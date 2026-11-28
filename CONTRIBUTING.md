@@ -48,9 +48,10 @@ All of the following must pass:
 - **Build** — tsup produces ESM + CJS + `.d.ts` for every subpath
 - **Size** — every subpath stays within the budget in `scripts/check-size.mjs`
 
-Mutation testing (Stryker, `break: 100`) is not part of the per-PR checks. It runs on
-`main` after merge and as a weekly cold run (`Mutation (full)`); only a cold
-`pnpm mutation:full` verdict is evidence.
+Mutation testing (Stryker, `break: 100`) is not part of the per-PR checks, and no
+merge starts it. It runs on `main` as the `Mutation (full)` workflow, weekly and
+dispatched for each release. Only a cold verdict, from that workflow or from
+`pnpm mutation:full`, is evidence.
 
 ## Commits — Conventional Commits
 
