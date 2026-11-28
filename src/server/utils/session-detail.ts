@@ -153,9 +153,7 @@ export function parseStoredDetail(raw: string): StoredSessionDetail | null {
     if (
       // Stryker disable next-line ConditionalExpression,LogicalOperator: `parsed === null` is subsumed by the adjacent `typeof parsed !== 'object'` clause (typeof null is 'object' but the field reads below reject it identically)
       parsed === null ||
-      // Stryker disable next-line ConditionalExpression: equivalent — a non-object
-      // parsed value reaches the field reads below as `undefined` on every property,
-      // which reject it with the identical outcome
+      // Stryker disable next-line ConditionalExpression: equivalent — the field reads below reject a non-object identically
       typeof parsed !== 'object' ||
       typeof p['device'] !== 'string' ||
       typeof p['ip'] !== 'string' ||

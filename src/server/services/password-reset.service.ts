@@ -683,11 +683,9 @@ export class PasswordResetService {
    */
   private async passwordFingerprintOf(userId: string, tenantId: string): Promise<string> {
     const user = await pinned(this.userRepo.findById({ id: userId, tenantId }))
-    // Stryker disable next-line StringLiteral: the sentinel's VALUE is unobservable today, because
-    // the only consumer that tests for it — `assertResetTokenStillBound` — reads an empty
-    // fingerprint as "this token predates the binding" and accepts it. So a passwordless account's
-    // token is accepted whatever this returns: as `''` via that early return, and as any other
-    // string by comparing equal to itself on the next line.
+    // Stryker disable next-line StringLiteral: the sentinel's VALUE is unobservable today, because the only consumer that tests for it — `assertResetTokenStillBound` — reads an empty fingerprint as "this token predates the binding" and accepts it.
+    // So a passwordless account's token is accepted whatever this returns: as `''` via that early
+    // return, and as any other string by comparing equal to itself on the next line.
     //
     // Which also means the sentence above ("invalidated as soon as one is set") does not hold: the
     // two readings of `''` — "no local password" here, "predates the binding" there — collide, and

@@ -218,7 +218,7 @@ Create the file **`stryker.config.json`** at the repo root. Use exactly this con
 
   // --- Incremental mode ---
   // Was off for the baseline run (Phase 3), so that first report would be complete.
-  // `true` since 2026-08-07: the per-push CI gate reuses the cached baseline. `pnpm mutation:full`
+  // `true` since 2026-08-07: a run reuses the cached baseline. `pnpm mutation:full`
   // deletes that baseline first, and the weekly `Mutation (full)` workflow is what measures the truth.
   "incremental": true,
   "incrementalFile": "reports/stryker-incremental.json",

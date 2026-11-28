@@ -527,8 +527,8 @@ export class TokenManagerService {
     // record and a malformed value with one guard. Neither is evidence the session is old, and
     // ending a session on a field that cannot be read would be a self-inflicted outage.
     const bornAt = Date.parse(session.familyCreatedAt)
-    // Stryker disable next-line ConditionalExpression: equivalent — `NaN > cap` is false, so
-    // dropping this guard reaches the same decision by a longer route. It states the intent.
+    // Stryker disable next-line ConditionalExpression: equivalent — `NaN > cap` is false, so dropping this guard reaches the same decision by a longer route.
+    // It states the intent.
     if (!Number.isFinite(bornAt)) return
 
     if (Date.now() - bornAt > capDays * 86_400_000) {
@@ -670,12 +670,10 @@ export class TokenManagerService {
       parsed = parseJson(json)
     } catch {
       logEvent(this.logger, 'AUTH_RECORD_INVALID', { record: 'session_json' })
-      // Stryker disable CallExpression: equivalent — the warn above has already been emitted, and
-      // with this throw deleted `parsed` stays undefined, so the shape check immediately below
-      // refuses the record with the identical AuthException and code. No test can separate the
-      // two: same log line, same error, same ordering. Verified by deleting it and running the
-      // suite. Block form because the reason wraps, and a wrapped `next-line` binds to its own
-      // continuation rather than to the statement.
+      // Stryker disable CallExpression: equivalent — the warn above has already been emitted, and with this throw deleted `parsed` stays undefined, so the shape check immediately below refuses the record with the identical AuthException and code.
+      // No test can separate the two: same log line, same error, same ordering. Verified by
+      // deleting it and running the suite. Block form because the reason wraps, and a wrapped
+      // `next-line` binds to its own continuation rather than to the statement.
       throw new AuthException(AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID)
     }
     // Stryker restore CallExpression
