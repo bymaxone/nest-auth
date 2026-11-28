@@ -221,6 +221,29 @@ describe('a revocation the store refuses part-way (real Redis)', () => {
     expect(await statusOf('/me', sibling)).toBe(401)
   })
 
+  // Scenario: a session is revoked while the user may not run SET, and the call is repeated once it
+  // may. Expected: the first call fails and the retry refuses both access tokens. Why: the retry
+  // reads the sign-in id from the named record, so that record must outlast a refused entry.
+  it('writes the entry on a retry when the SET command was refused', async () => {
+    const account = await register()
+    const [target, sibling] = await siblings('/refresh', account)
+    const sessionHash = hashOf(target.refreshToken)
+    const revokeTarget = (): Promise<void> =>
+      boot.app
+        .get(SessionService)
+        .revokeSession({ userId: account.userId, tenantId: TENANT, sessionHash })
+
+    await admin.call('ACL', 'SETUSER', ACL_USER, '-set')
+    await expect(revokeTarget()).rejects.toThrow()
+    await admin.call('ACL', 'SETUSER', ACL_USER, '+set')
+    await revokeTarget()
+
+    expect(await statusOf('/me', target)).toBe(401)
+    expect(await statusOf('/me', sibling)).toBe(401)
+    expect(await refreshStatus('/refresh', target)).toBe(401)
+    expect(await refreshStatus('/refresh', sibling)).toBe(401)
+  })
+
   // Scenario: a session whose record names no family is revoked while the store refuses the epoch.
   // Expected: the retry removes it and refuses its access tokens. Why: removing the session first
   // leaves the retry nothing to find, and those access tokens would then be reported as ended.
