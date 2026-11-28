@@ -1,7 +1,6 @@
 /**
- * @fileoverview The exact contents of the tables a repository answer is read by. The compiler pins
- * the family of each kind, not whether a field is strict or lenient, and behaviour specs reach only
- * some of the entries. Here each table is written out a second time.
+ * @fileoverview The exact contents of the tables a repository answer is read by. Some changes to a
+ * kind compile and leave the behaviour specs green. Here each table is written out a second time.
  *
  * @layer Test
  */

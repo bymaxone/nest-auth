@@ -62,7 +62,7 @@ describe('the contents of the baseline tables', () => {
     expect(BASELINED_ITERATORS).toStrictEqual(ITERATORS)
   })
 
-  // A holder left out is one whose protocol members are no longer compared.
+  // A symbol key added to a holder is counted only while the holder is on this list.
   it('holds exactly the prototypes the protocols read', () => {
     expect(PROTOCOL_HOLDERS).toStrictEqual([
       'Array.prototype',
@@ -76,7 +76,7 @@ describe('the contents of the baseline tables', () => {
     ])
   })
 
-  // The compiler ties this list to the table of constructors, so only this notices both losing a name.
+  // The compiler ties this list to the table of constructors; a name removed from both compiles.
   it('holds exactly the constructors whose species is compared', () => {
     expect(SPECIES_CONSTRUCTORS).toStrictEqual([
       'Array',
@@ -105,7 +105,7 @@ describe('the contents of the baseline tables', () => {
     ])
   })
 
-  // Some bindings are named by no source this repository scans, so no scan can ask for them back.
+  // The source scan does not ask for every one of these back once it is removed.
   it('holds exactly the compared global bindings', () => {
     expect(BASELINED_GLOBALS).toStrictEqual(GLOBALS)
   })
