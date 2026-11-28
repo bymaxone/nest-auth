@@ -10,7 +10,7 @@ import { JWT_SIGN_UNSHADOWABLE } from './dependency-options'
 
 describe('the signing options that cannot be shadowed', () => {
   // The list is the record of the signing options that have no neutral value.
-  it('holds exactly the six options the schema refuses as undefined', () => {
+  it('holds exactly these six names in JWT_SIGN_UNSHADOWABLE', () => {
     expect(JWT_SIGN_UNSHADOWABLE).toStrictEqual([
       'keyid',
       'notBefore',

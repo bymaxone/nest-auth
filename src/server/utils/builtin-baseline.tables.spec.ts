@@ -58,12 +58,12 @@ const GLOBALS = [
 
 describe('the contents of the baseline tables', () => {
   // The iterator protocol the language calls on its own: each holder with the function compared on it.
-  it('holds exactly the iterator functions of each holder', () => {
+  it('holds exactly these entries in BASELINED_ITERATORS', () => {
     expect(BASELINED_ITERATORS).toStrictEqual(ITERATORS)
   })
 
   // A symbol key added to a holder is counted only while the holder is on this list.
-  it('holds exactly the prototypes the protocols read', () => {
+  it('holds exactly these entries in PROTOCOL_HOLDERS', () => {
     expect(PROTOCOL_HOLDERS).toStrictEqual([
       'Array.prototype',
       'Date.prototype',
@@ -77,7 +77,7 @@ describe('the contents of the baseline tables', () => {
   })
 
   // The compiler ties this list to the table of constructors; a name removed from both compiles.
-  it('holds exactly the constructors whose species is compared', () => {
+  it('holds exactly these entries in SPECIES_CONSTRUCTORS', () => {
     expect(SPECIES_CONSTRUCTORS).toStrictEqual([
       'Array',
       'ArrayBuffer',
@@ -90,7 +90,7 @@ describe('the contents of the baseline tables', () => {
   })
 
   // The accessors a regular expression answers about itself through.
-  it('holds exactly the compared accessors of RegExp.prototype', () => {
+  it('holds exactly these entries in BASELINED_REGEXP_ACCESSORS', () => {
     expect(BASELINED_REGEXP_ACCESSORS).toStrictEqual([
       'dotAll',
       'flags',
@@ -106,7 +106,7 @@ describe('the contents of the baseline tables', () => {
   })
 
   // The source scan does not ask for every one of these back once it is removed.
-  it('holds exactly the compared global bindings', () => {
+  it('holds exactly these entries in BASELINED_GLOBALS', () => {
     expect(BASELINED_GLOBALS).toStrictEqual(GLOBALS)
   })
 })

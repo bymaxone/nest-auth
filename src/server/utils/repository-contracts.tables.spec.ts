@@ -1,6 +1,6 @@
 /**
- * @fileoverview The exact contents of the tables a repository answer is read by. Some changes to a
- * kind compile and leave the behaviour specs green. Here each table is written out a second time.
+ * @fileoverview The exact contents of the record contracts, of the contracts of the three paged
+ * methods of the membership repository and of the credential fields, written out a second time.
  *
  * @layer Test
  */
@@ -104,7 +104,7 @@ const MEMBERSHIP_WITH_WORKSPACE = {
 
 describe('the contents of the repository contract tables', () => {
   // A strict field made lenient, or a lenient one made strict, changes what an answer is refused for.
-  it('reads every record by exactly these kinds', () => {
+  it('holds exactly these tables in RECORD_CONTRACTS', () => {
     expect(RECORD_CONTRACTS).toStrictEqual({
       workspace: WORKSPACE,
       membership: MEMBERSHIP,
@@ -120,12 +120,12 @@ describe('the contents of the repository contract tables', () => {
     ['listForUser', pageOf(MEMBERSHIP_WITH_WORKSPACE)],
     ['listForWorkspace', pageOf(MEMBERSHIP)],
     ['listSoleOwned', pageOf(WORKSPACE)]
-  ] as const)('reads the page of %s by exactly this table', (method, page) => {
+  ] as const)('holds exactly this contract for %s', (method, page) => {
     expect(MEMBERSHIP_REPOSITORY_CONTRACT[method]).toStrictEqual(page)
   })
 
   // A name left out is a credential a spread of a copy could carry out.
-  it('treats exactly these fields as credentials', () => {
+  it('holds exactly these names in CREDENTIAL_FIELDS', () => {
     expect([...CREDENTIAL_FIELDS]).toStrictEqual([
       'passwordHash',
       'mfaSecret',
