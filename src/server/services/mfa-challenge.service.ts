@@ -324,7 +324,7 @@ export class MfaChallengeService {
     const existingCodes =
       user.mfaRecoveryCodes ??
       /* istanbul ignore next -- verifyRecoveryCode returns ≥0 only after iterating a non-null array */
-      // Stryker disable next-line ArrayDeclaration: unreachable — this branch is only taken when `verifyRecoveryCode` matched a code inside an array it had to iterate first.
+      // Stryker disable next-line ArrayDeclaration: unreachable — `verifyRecoveryCode` matched only after iterating an array.
       []
     await pinned(
       this.records.transition(context, userId, tenantId, (current) =>

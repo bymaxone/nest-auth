@@ -330,7 +330,7 @@ export function resolveOptions(given: BymaxAuthModuleOptions): ResolvedOptions {
     rateLimit: {
       ...DEFAULT_OPTIONS.rateLimit,
       ...userOptions.rateLimit,
-      // Stryker disable next-line OptionalChaining: unreachable — `validateClientIpSource` has run, and it returns only when `rateLimit` is an object (naming a source or disabling limiting)
+      // Stryker disable next-line OptionalChaining: unreachable — `validateClientIpSource` ran, and returns only when `rateLimit` is an object
       clientIpSource: userOptions.rateLimit?.clientIpSource ?? 'peer'
     },
 
