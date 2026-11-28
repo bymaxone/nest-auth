@@ -38,9 +38,9 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - Revoking one session on the dashboard (`DELETE /sessions/:id`, `SessionService.revokeSession`
   and `revokeOtherSession`) removes the whole sign-in in one script when the stored session names a
   family, so a call refused for the family or the access entry can be repeated and then ends every
-  session of the sign-in. A call whose script is refused does not fire `onSessionsRevoked`. When
-  the record names no family, `revokeOtherSession` advances the account's token epoch before it
-  removes the session.
+  session of the sign-in. A call whose script is refused does not fire `onSessionsRevoked`; the
+  repeated call that succeeds names every session of the sign-in in it. When the record names no
+  family, `revokeOtherSession` advances the account's token epoch before it removes the session.
 
   **Apply to a derived backend:** nothing to change.
 

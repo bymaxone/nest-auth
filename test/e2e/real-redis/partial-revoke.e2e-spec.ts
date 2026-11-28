@@ -14,7 +14,7 @@ import { createHash } from 'node:crypto'
 import Redis from 'ioredis'
 import request from 'supertest'
 
-import { BYMAX_AUTH_REDIS_CLIENT } from '../../../src/server/bymax-auth.constants'
+import { BYMAX_AUTH_HOOKS, BYMAX_AUTH_REDIS_CLIENT } from '../../../src/server/bymax-auth.constants'
 import { AuthRedisService } from '../../../src/server/redis/auth-redis.service'
 import { MfaService } from '../../../src/server/services/mfa.service'
 import { PasswordService } from '../../../src/server/services/password.service'
@@ -47,6 +47,8 @@ describe('a revocation the store refuses part-way (real Redis)', () => {
   let boot: BootstrappedTestApp
   let client: Redis
   let sequence = 0
+  /** Every session `onSessionsRevoked` has been told of, across the calls of one row. */
+  let announced: string[]
 
   /** Gives the application's user write access to every key family but the ones named. */
   async function refuseWrites(...families: string[]): Promise<void> {
@@ -80,12 +82,22 @@ describe('a revocation the store refuses part-way (real Redis)', () => {
       '+@all'
     )
     client = new Redis(store.url, { username: ACL_USER, password: ACL_PASSWORD })
+    announced = []
+    const hooks = {
+      onSessionsRevoked: (event: { sessionIds: string[] }): void => {
+        announced.push(...event.sessionIds)
+      }
+    }
     boot = await bootstrapTestApp(
       { platform: { enabled: true } },
       {
         controllers: { auth: true, sessions: true, platform: true, mfa: true },
         mutateBuilder: (builder) =>
-          builder.overrideProvider(BYMAX_AUTH_REDIS_CLIENT).useValue(client)
+          builder
+            .overrideProvider(BYMAX_AUTH_REDIS_CLIENT)
+            .useValue(client)
+            .overrideProvider(BYMAX_AUTH_HOOKS)
+            .useValue(hooks)
       }
     )
     await refuseWrites()
@@ -222,8 +234,9 @@ describe('a revocation the store refuses part-way (real Redis)', () => {
   })
 
   // Scenario: a session is revoked while the user may not run SET, and the call is repeated once it
-  // may. Expected: the first call fails and the retry refuses both access tokens. Why: the retry
-  // reads the sign-in id from the named record, so that record must outlast a refused entry.
+  // may. Expected: the first call fails and announces nothing, the retry refuses both access tokens
+  // and names both sessions once. Why: the retry reads the sign-in id from the named record and the
+  // other sessions from the family, so both must outlast a refused entry.
   it('writes the entry on a retry when the SET command was refused', async () => {
     const account = await register()
     const [target, sibling] = await siblings('/refresh', account)
@@ -235,6 +248,7 @@ describe('a revocation the store refuses part-way (real Redis)', () => {
 
     await admin.call('ACL', 'SETUSER', ACL_USER, '-set')
     await expect(revokeTarget()).rejects.toThrow()
+    expect(announced).toEqual([])
     await admin.call('ACL', 'SETUSER', ACL_USER, '+set')
     await revokeTarget()
 
@@ -242,6 +256,28 @@ describe('a revocation the store refuses part-way (real Redis)', () => {
     expect(await statusOf('/me', sibling)).toBe(401)
     expect(await refreshStatus('/refresh', target)).toBe(401)
     expect(await refreshStatus('/refresh', sibling)).toBe(401)
+    expect([...announced].sort()).toEqual([sessionHash, hashOf(sibling.refreshToken)].sort())
+  })
+
+  // Scenario: the only session of a sign-in is revoked while the server is over its memory limit.
+  // Expected: it is removed and its access token refused. Why: with no other session to delete
+  // first, the script would open with the entry, which such a server refuses.
+  it('ends a sign-in with one session when the server is out of memory', async () => {
+    const account = await register()
+    const sessionHash = hashOf(account.refreshToken)
+
+    await admin.config('SET', 'maxmemory', '1')
+    try {
+      await boot.app
+        .get(SessionService)
+        .revokeSession({ userId: account.userId, tenantId: TENANT, sessionHash })
+    } finally {
+      await admin.config('SET', 'maxmemory', '0')
+    }
+
+    expect(await refreshStatus('/refresh', account)).toBe(401)
+    expect(await statusOf('/me', account)).toBe(401)
+    expect(announced).toEqual([sessionHash])
   })
 
   // Scenario: a session whose record names no family is revoked while the store refuses the epoch.
