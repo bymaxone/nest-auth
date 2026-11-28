@@ -1061,10 +1061,8 @@ export class AuthRedisService {
     if (raw === null) return checked(none)
     try {
       const parsed: unknown = parseJson(raw)
-      // Stryker disable next-line ConditionalExpression,LogicalOperator: defensive shape guard
-      // fully masked by what follows — a scalar reads `['userId']` as `undefined` and fails the
-      // string test, and `null` throws on the index and is caught below. Every mutant of it
-      // returns the same empty owner through a different path
+      // Stryker disable next-line ConditionalExpression,LogicalOperator: defensive shape guard fully masked by what follows — a scalar reads `['userId']` as `undefined` and fails the string test, and `null` throws on the index and is caught below.
+      // Every mutant of it returns the same empty owner through a different path
       if (typeof parsed !== 'object' || parsed === null) return checked(none)
       const record = parsed as Record<string, unknown>
       const userId = record['userId']

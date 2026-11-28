@@ -1,10 +1,10 @@
 # The full cold mutation run. The logic lives once in `bymaxone/.github`; what stays here is
 # what is genuinely local: when it runs and how long it may take.
 #
-# Why it exists: `stryker.config.json` sets `incremental: true`, so the per-push job re-tests
-# only what changed and finishes inside the minutes a routine gate is allowed to take. That is a
-# trade — an incremental run reuses stored verdicts, and reused verdicts for STATIC mutants can
-# be stale. The fast signal is here every push; the truth is measured cold, once a week.
+# This is where CI gets its mutation verdicts: the weekly run below, plus a run dispatched on
+# main for each release. ci.yml runs no mutation job and says why. It is cold on purpose:
+# `stryker.config.json` sets `incremental: true`, and an incremental run reuses stored verdicts,
+# which for STATIC mutants can be stale.
 name: Mutation (full)
 
 on:
@@ -37,7 +37,7 @@ jobs:
       # runner has 16 GB, so two workers and their parent are what one runner holds; six shards
       # split the 16,200 CPU-seconds of Stryker work of a cold run, so no runner holds the whole
       # run. The count and the concurrency are passed here and not written into
-      # stryker.config.json, which the per-push incremental job and local runs share.
+      # stryker.config.json, which local runs share.
       shards: 6
       concurrency: 2
       # The ceiling of one shard. Nothing blocks on this job, so a wide ceiling costs only the

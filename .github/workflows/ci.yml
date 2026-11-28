@@ -1,9 +1,9 @@
 # CI — thin caller of the org-wide reusable pipeline (bymaxone/.github).
 #
-# The generic library jobs (lint, typecheck, unit+coverage, mutation) run via
+# The generic library jobs (lint, typecheck, unit+coverage) run via
 # node-lib-ci.yml. This library's build-output integrity across its five subpaths
-# and the bundle-size budget stay here. Mutation runs only on a push to main /
-# manual dispatch, never on PRs.
+# and the bundle-size budget stay here. Mutation testing is not part of this
+# workflow; see mutation-full.yml.
 name: CI
 
 on:
@@ -17,10 +17,7 @@ concurrency:
   group: ci-${{ github.ref }}
   # Conditional, because a caller's block cancels the whole run — including the jobs the
   # reusable contributes — regardless of what the reusable declares. Superseding is right on a
-  # branch and wrong here: the mutation gate runs only on the default branch, takes over an hour
-  # cold, and any merge inside that window would end it. #77's run was killed at 15 minutes by
-  # the merge of #78, so that commit has no mutation verdict and the incremental baseline it
-  # would have written was never saved. See bymaxone/.github#27 for the same change upstream.
+  # branch; on the default branch every commit keeps its own verdict.
   cancel-in-progress: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
 
 permissions:
@@ -33,15 +30,12 @@ jobs:
       run-format-check: true # runs `pnpm format:check` (prettier --check .) as a hard gate
       run-build: false # build + integrity + size verified in the `verify` job below
       unit-command: pnpm test:cov:all
-      run-mutation: true
-      mutation-source-globs: '^(src/)'
-      # A cold run does not fit the shared 45-minute default and was being cancelled on every
-      # push to main, so the gate produced nothing. This library keeps `ignoreStatic: false`
-      # deliberately — that is how it caught a refresh cookie shipping `httpOnly: false` — and
-      # Stryker reports the 443 static mutants that choice keeps in scope as 6% of the total
-      # but 83% of the time. 240 rather than a tighter number on purpose: a completed run is
-      # what tells us the real duration, and undershooting costs another cancelled hour.
-      mutation-timeout-minutes: 240
+      # No mutation job on push. The reusable runs it as one job on one hosted runner, and
+      # that job was lost with "runner lost communication" in runs 46155994006, 46120510936 and
+      # 46107282025. In cold run 46132878547, one of six shards alone took 249 minutes. Mutation
+      # verdicts come from mutation-full.yml: its weekly cold run, plus a cold run dispatched on
+      # main for each release.
+      run-mutation: false
 
   # Library-specific verification: full build, output integrity across every
   # subpath, and the brotli bundle-size budget.
@@ -79,6 +73,8 @@ jobs:
         run: pnpm check:runtime
       - name: Documentation matches the built package
         run: pnpm check:published
+      - name: Stryker directives parse and carry their reason
+        run: pnpm check:mutants
       # A source file over 800 lines is a finding unless it is on the frozen baseline, which can only
       # shrink. On a pull request the baseline is also compared with the base branch's, so a change
       # cannot admit the offender it adds by editing the list.

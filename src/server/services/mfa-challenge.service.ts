@@ -76,10 +76,10 @@ function spliceSpentCode(
 ): MfaRecordUpdate | null {
   if (!current.mfaEnabled) return null
   if (!holdsSecret(current.mfaSecret, opened.secret, mfa)) return null
-  // Stryker disable next-line ArrayDeclaration: the fallback's CONTENTS are unobservable. It
-  // stands in for "this account has no recovery codes", and the only thing done with the list
-  // is `indexOf(spentDigest)` — a digest that cannot be in a list the account does not have,
-  // so any placeholder yields the same -1 and the same early return
+  // Stryker disable next-line ArrayDeclaration: the fallback's CONTENTS are unobservable.
+  // It stands in for "this account has no recovery codes", and the only thing done with the list is
+  // `indexOf(spentDigest)` — a digest that cannot be in a list the account does not have, so any
+  // placeholder yields the same -1 and the same early return
   const currentCodes = current.mfaRecoveryCodes ?? []
   // Re-locate the code in the CURRENT list: the index computed against the earlier read
   // may name a different code, or none, after a concurrent write.
@@ -277,9 +277,7 @@ export class MfaChallengeService {
       )
       return checked({ valid, recoveryIndex: -1 })
     }
-    // Stryker disable next-line ArrayDeclaration: equivalent — the fallback stands in for an
-    // account with no stored codes, and any content it could hold fails the constant-time
-    // comparison exactly as the empty array does.
+    // Stryker disable next-line ArrayDeclaration: equivalent — the fallback stands in for an account with no stored codes, and any content it could hold fails the constant-time comparison exactly as the empty array does.
     const recoveryCodes = user.mfaRecoveryCodes ?? []
     const recoveryIndex = await pinned(
       verifyRecoveryCode(code, recoveryCodes, this.options.hmacKey, this.options.previousHmacKeys)
@@ -326,8 +324,7 @@ export class MfaChallengeService {
     const existingCodes =
       user.mfaRecoveryCodes ??
       /* istanbul ignore next -- verifyRecoveryCode returns ≥0 only after iterating a non-null array */
-      // Stryker disable next-line ArrayDeclaration: unreachable — this branch is only taken
-      // when `verifyRecoveryCode` matched a code inside an array it had to iterate first.
+      // Stryker disable next-line ArrayDeclaration: unreachable — this branch is only taken when `verifyRecoveryCode` matched a code inside an array it had to iterate first.
       []
     await pinned(
       this.records.transition(context, userId, tenantId, (current) =>

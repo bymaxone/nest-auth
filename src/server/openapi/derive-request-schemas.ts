@@ -98,12 +98,9 @@ export type MetadataReader = (dto: DtoClass) => readonly ValidationEntry[]
 export const readValidationMetadata: MetadataReader = (dto) =>
   getMetadataStorage().getTargetValidationMetadatas(
     dto,
-    // Stryker disable next-line StringLiteral: equivalent. The schema name selects an additional
-    // target registered through class-validator's schema API, which this library never uses — an
-    // unknown name contributes nothing, so any value returns the same set as the empty one.
+    // Stryker disable next-line StringLiteral: equivalent. The schema name selects an additional target registered through class-validator's schema API, which this library never uses — an unknown name contributes nothing, so any value returns the same set as the empty one.
     '',
-    // Stryker disable next-line BooleanLiteral: equivalent. `always` only re-admits entries that
-    // group filtering excluded, and nothing is excluded here because `strictGroups` is false.
+    // Stryker disable next-line BooleanLiteral: equivalent. `always` only re-admits entries that group filtering excluded, and nothing is excluded here because `strictGroups` is false.
     // Measured: a grouped class returns the same two entries under either value.
     false,
     false
