@@ -300,10 +300,9 @@ export function AuthProvider({
    * reads `statusRef` immediately after awaiting this function sees
    * the post-dispatch status, not the pre-dispatch one.
    */
-  // Stryker disable ArrayDeclaration: the dependency arrays below hold only referentially
-  // stable values, so adding, removing or replacing an entry cannot change memoization or
-  // how often an effect re-runs. The per-line form of this directive does not bind when the
-  // array shares its line with the callback's closing brace, hence the block form.
+  // Stryker disable ArrayDeclaration: the dependency arrays below hold only referentially stable values, so adding, removing or replacing an entry cannot change memoization or how often an effect re-runs.
+  // The per-line form of this directive does not bind when the array shares its line with the
+  // callback's closing brace, hence the block form.
   const syncedDispatch = useCallback((action: AuthAction): void => {
     dispatch(action)
     switch (action.type) {

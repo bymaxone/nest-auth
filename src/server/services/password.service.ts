@@ -50,9 +50,7 @@ const SALT_BYTES = 16
  * verify and the timing oracle it exists to close would reopen. Deriving under the CONFIGURED
  * parameters is what keeps the two paths equal.
  */
-// Stryker disable next-line StringLiteral: the decoy salt's VALUE is meaningless — the branch
-// exists to spend one derivation at the configured cost, and any salt (including an empty one)
-// costs the same and still compares unequal
+// Stryker disable next-line StringLiteral: the decoy salt's VALUE is meaningless — the branch exists to spend one derivation at the configured cost, and any salt (including an empty one) costs the same and still compares unequal
 const DUMMY_SALT = Buffer.from('d6732149f98b3938274691d8c2f3ee63', 'hex')
 
 /**
@@ -414,9 +412,7 @@ export class PasswordService {
       // and this interface exposes none. The line already carries the two facts an operator acts
       // on — the check did not answer, and the password was admitted.
       //
-      // Stryker disable next-line StringLiteral: diagnostic-only log text; the behaviour under
-      // test is that the password is ADMITTED and a line is emitted, neither of which the
-      // wording changes
+      // Stryker disable next-line StringLiteral: diagnostic-only log text; the behaviour under test is that the password is ADMITTED and a line is emitted, neither of which the wording changes
       logEvent(this.logger, 'AUTH_BREACH_CHECK_UNAVAILABLE', { reason: 'threw' })
       return
     }
@@ -557,11 +553,10 @@ export class PasswordService {
    */
   async compareDummy(plain: string): Promise<boolean> {
     assertRootIsStandard()
-    // Stryker disable next-line ObjectLiteral: emptying the options makes scrypt fall back to
-    // its own defaults, which still derives a key and still compares unequal — so the RESULT is
-    // identical and no assertion can separate them. What the mutant actually breaks is the
-    // property this method exists for: that the decoy costs the same as a real verify, which is
-    // a timing equivalence and not a value any test can read without measuring the clock
+    // Stryker disable next-line ObjectLiteral: emptying the options makes scrypt fall back to its own defaults, which still derives a key and still compares unequal — so the RESULT is identical and no assertion can separate them.
+    // What the mutant actually breaks is the property this method exists for: that the decoy costs
+    // the same as a real verify, which is a timing equivalence and not a value any test can read
+    // without measuring the clock
     const candidate = await pinned(
       scrypt(plain, DUMMY_SALT, SCRYPT_KEY_LEN, {
         ...SCRYPT_SHADOWS,

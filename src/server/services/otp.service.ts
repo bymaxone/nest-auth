@@ -142,10 +142,8 @@ return { 'PRESENT', code }
  */
 function parseOtpVerifyReply(raw: unknown): ['EXPIRED' | 'MAX' | 'PRESENT', string] {
   if (!Array.isArray(raw)) return expired()
-  // Stryker disable next-line ConditionalExpression,EqualityOperator: no reply distinguishes it. A
-  // shorter array has no second element, which the string check below refuses on its own, and a
-  // one-element `['MAX']` answers the same OTP_INVALID after the same padding as an expiry. The
-  // arity is asserted because the wire contract is two elements
+  // Stryker disable next-line ConditionalExpression,EqualityOperator: no reply distinguishes it. A shorter array has no second element, which the string check below refuses on its own, and a one-element `['MAX']` answers the same OTP_INVALID after the same padding as an expiry.
+  // The arity is asserted because the wire contract is two elements
   if (raw.length < 2) return expired()
   const [tag, storedCode] = raw as [unknown, unknown]
   // Taken before the code is inspected, because `MAX` carries an EMPTY second element by contract
@@ -159,10 +157,8 @@ function parseOtpVerifyReply(raw: unknown): ['EXPIRED' | 'MAX' | 'PRESENT', stri
   // can tell.
   // Stryker disable next-line ConditionalExpression,StringLiteral: MAX and EXPIRED answer alike
   if (tag === 'MAX') return maxed()
-  // Stryker disable next-line ConditionalExpression: MAX and EXPIRED are deliberately the same
-  // answer — same code, same padding, nothing in the response separating them — so routing an
-  // unknown tag to either arm cannot be observed. They are kept distinct because the two are
-  // different facts in the log
+  // Stryker disable next-line ConditionalExpression: MAX and EXPIRED are deliberately the same answer — same code, same padding, nothing in the response separating them — so routing an unknown tag to either arm cannot be observed.
+  // They are kept distinct because the two are different facts in the log
   if (tag !== 'PRESENT') return expired()
   // For a PRESENT record the code is the credential, and one that is not a string, or is an empty
   // one, is a record nobody wrote to spec — refused as expiry like every other malformed shape
@@ -191,8 +187,7 @@ function parseOtpVerifyReply(raw: unknown): ['EXPIRED' | 'MAX' | 'PRESENT', stri
  * comparison, which is why the value is a constant here rather than a decision at each site.
  */
 function expired(): ['EXPIRED', string] {
-  // Stryker disable next-line StringLiteral: unreachable as a value — every branch returning this
-  // throws before the code is compared
+  // Stryker disable next-line StringLiteral: unreachable as a value — every branch returning this throws before the code is compared
   return ['EXPIRED', '']
 }
 
@@ -204,8 +199,7 @@ function expired(): ['EXPIRED', string] {
  * through from the reply.
  */
 function maxed(): ['MAX', string] {
-  // Stryker disable next-line StringLiteral: unreachable as a value — the MAX arm in `verify`
-  // throws before the code is compared
+  // Stryker disable next-line StringLiteral: unreachable as a value — the MAX arm in `verify` throws before the code is compared
   return ['MAX', '']
 }
 
