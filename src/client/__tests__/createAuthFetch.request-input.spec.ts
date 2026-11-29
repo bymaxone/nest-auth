@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * `createAuthFetch` measured against a real HTTP server: what reaches the wire is the assertion,
  * so `fetch` is not mocked.
  */
