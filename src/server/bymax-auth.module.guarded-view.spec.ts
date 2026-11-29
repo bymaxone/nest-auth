@@ -6,7 +6,7 @@
  */
 
 import { Inject, Injectable } from '@nestjs/common'
-import { Test } from '@nestjs/testing'
+import { Test, type TestingModule } from '@nestjs/testing'
 
 import { BYMAX_AUTH_REDIS_CLIENT, BYMAX_AUTH_USER_REPOSITORY } from './bymax-auth.constants'
 import { BymaxAuthModule } from './bymax-auth.module'
@@ -24,7 +24,19 @@ class RepoProbe {
   constructor(@Inject(BYMAX_AUTH_USER_REPOSITORY) readonly repo: unknown) {}
 }
 
+/** A Redis double with the listener methods the readiness check attaches and detaches. */
+function redisDouble(extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return { on: jest.fn(), off: jest.fn(), once: jest.fn(), ...extra }
+}
+
 describe('BymaxAuthModule guarded repository view', () => {
+  let open: TestingModule | undefined
+
+  afterEach(async () => {
+    await open?.close()
+    open = undefined
+  })
+
   // Scenario: a host registers its user repository. Expected: AuthService is not handed the host's instance, what it
   // reads back is a copy of the host's record (nested arrays included), and a module that injects the exported token
   // gets the host's own instance. Why: a failed read of a record must end in the library's error, while a host
@@ -37,13 +49,14 @@ describe('BymaxAuthModule guarded repository view', () => {
         BymaxAuthModule.registerAsync({
           useFactory: () => OPTIONS,
           extraProviders: [
-            { provide: BYMAX_AUTH_REDIS_CLIENT, useValue: {} },
+            { provide: BYMAX_AUTH_REDIS_CLIENT, useValue: redisDouble() },
             { provide: BYMAX_AUTH_USER_REPOSITORY, useValue: repository }
           ]
         })
       ],
       providers: [RepoProbe]
     }).compile()
+    open = module
 
     const seen = Reflect.get(module.get(AuthService), 'userRepo') as typeof repository
     const answered = (await seen.findByEmail()) as typeof record
@@ -71,16 +84,18 @@ describe('BymaxAuthModule guarded repository view', () => {
           extraProviders: [
             {
               provide: BYMAX_AUTH_REDIS_CLIENT,
-              useValue: { ping: jest.fn().mockResolvedValue('PONG') }
+              useValue: redisDouble({ ping: jest.fn().mockResolvedValue('PONG') })
             },
             { provide: BYMAX_AUTH_USER_REPOSITORY, useValue: repository }
           ]
         })
       ]
     }).compile()
+    open = module
 
     await module.init()
     await module.close()
+    open = undefined
 
     expect(repository.onModuleInit).toHaveBeenCalledTimes(1)
     expect(repository.onModuleDestroy).toHaveBeenCalledTimes(1)
