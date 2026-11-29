@@ -7,6 +7,7 @@
 
 import { Redis } from 'ioredis'
 
+import { heardInChild } from '../__tests__/heard'
 import { isRefusal } from '../utils/object-prototype-guard'
 import { mappingOutages } from './redis-outage'
 
@@ -24,20 +25,10 @@ async function turn(): Promise<void> {
   await new Promise((done) => setImmediate(done))
 }
 
-/** Runs `body` and answers the rejections the process reported as unhandled meanwhile. */
-async function unhandledDuring(body: () => void): Promise<unknown[]> {
-  const reported: unknown[] = []
-  const listener = (reason: unknown): void => {
-    reported.push(reason)
-  }
-  process.on('unhandledRejection', listener)
-  try {
-    body()
-    await turn()
-  } finally {
-    process.off('unhandledRejection', listener)
-  }
-  return reported
+/** Runs `body`, then lets the turns pass in which an unhandled rejection would be reported. */
+async function during(body: () => void): Promise<void> {
+  body()
+  await turn()
 }
 
 /** Plants a key on `Object.prototype` for the duration of `body`, which is how a polluted process looks to the guard. */
@@ -56,6 +47,8 @@ async function whilePlanted(body: () => Promise<void>): Promise<void> {
 }
 
 describe('mappingOutages and a rejection the call answered', () => {
+  const heard = heardInChild()
+
   // Scenario: a command answers a rejected promise whose own `then` is a getter that throws. Expected: the wrapper throws that
   // error and the rejection is not reported as unhandled. Why: `isThenable` reads `then` and that read throws before any handler
   // is attached, so only the mark made before the read keeps the rejection from ending the process.
@@ -69,7 +62,7 @@ describe('mappingOutages and a rejection the call answered', () => {
     const command = methodOf(answer)
     let thrown: unknown
 
-    const unhandled = await unhandledDuring(() => {
+    await during(() => {
       try {
         command()
       } catch (error) {
@@ -78,7 +71,12 @@ describe('mappingOutages and a rejection the call answered', () => {
     })
 
     expect(thrown).toEqual(new Error('then read'))
-    expect(unhandled).toEqual([])
+    // A listener in this sandbox is never called, so the same call runs in a process of its own, which counts what it reports.
+    expect(heard('outage:then-throws')).toEqual({
+      exit: 0,
+      unhandled: 0,
+      outcome: 'threw:then read'
+    })
   })
 })
 

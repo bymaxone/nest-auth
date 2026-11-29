@@ -4,6 +4,7 @@
  * @layer Test
  */
 
+import { heardInChild } from '../__tests__/heard'
 import { AuthException } from '../errors/auth-exception'
 import { allOf, started, withDeadline } from './settle'
 
@@ -31,6 +32,9 @@ afterEach(() => {
   jest.useRealTimers()
 })
 
+// A listener for `unhandledRejection` in this sandbox is never called: a process of its own counts what the same calls report.
+const heard = heardInChild()
+
 describe('started', () => {
   // Scenario: a value, a thenable and a promise. Expected: each is answered as a native promise would be.
   it('answers a value, a thenable and a promise', async () => {
@@ -45,17 +49,11 @@ describe('started', () => {
 
   // Scenario: a call that rejects while nobody awaits it yet. Expected: no unhandled rejection, and the rejection when awaited.
   it('takes a rejection until it is awaited', async () => {
-    const unhandled = jest.fn()
-    process.on('unhandledRejection', unhandled)
-    try {
-      const call = started(Promise.reject(new Error('early')))
-      await new Promise((done) => setImmediate(done))
+    const call = started(Promise.reject(new Error('early')))
+    await new Promise((done) => setImmediate(done))
 
-      expect(unhandled).not.toHaveBeenCalled()
-      await expect(unbox(call)).rejects.toThrow('early')
-    } finally {
-      process.off('unhandledRejection', unhandled)
-    }
+    await expect(unbox(call)).rejects.toThrow('early')
+    expect(heard('settle:started-early')).toEqual({ exit: 0, unhandled: 0, outcome: 'threw:early' })
   })
 })
 
@@ -98,27 +96,24 @@ describe('allOf', () => {
 
   // Scenario: the second call rejects while the first never settles. Expected: that rejection at once, with no unhandled rejection.
   // Why: `Promise.all` rejected on the first failure, and a read that hangs must not hold back the failure of another.
+  // The process of its own is asked first: a broken `allOf` never settles here, and the test would end by its timeout instead.
   it('rejects as soon as a call fails, without waiting for an earlier one', async () => {
-    const unhandled = jest.fn()
-    process.on('unhandledRejection', unhandled)
-    try {
-      const first = deferred<number>()
-      const all = allOf([first.promise, Promise.reject(new Error('second'))])
+    expect(heard('settle:all-of-second')).toEqual({
+      exit: 0,
+      unhandled: 0,
+      outcome: 'threw:second'
+    })
+    const first = deferred<number>()
+    const all = allOf([first.promise, Promise.reject(new Error('second'))])
 
-      await expect(unbox(all)).rejects.toThrow('second')
-      await new Promise((done) => setImmediate(done))
-      expect(unhandled).not.toHaveBeenCalled()
-    } finally {
-      process.off('unhandledRejection', unhandled)
-    }
+    await expect(unbox(all)).rejects.toThrow('second')
+    await new Promise((done) => setImmediate(done))
   })
 
   // Scenario: `Promise.prototype.constructor` becomes a getter that throws while a started call is already rejected, and is put back.
   // Expected: no unhandled rejection, and the failure is still the call's own. Why: `then` asks the promise for its constructor
   // before it attaches a handler, so a throw there left the rejection of the call with none.
   it('keeps a rejection handled when the constructor of promises throws', async () => {
-    const unhandled = jest.fn()
-    process.on('unhandledRejection', unhandled)
     const own = Object.getOwnPropertyDescriptor(
       Promise.prototype,
       'constructor'
@@ -139,12 +134,15 @@ describe('allOf', () => {
       }
       await new Promise((done) => setImmediate(done))
 
-      expect(unhandled).not.toHaveBeenCalled()
       await expect(unbox(answer)).rejects.toThrow()
     } finally {
       Object.defineProperty(Promise.prototype, 'constructor', own)
-      process.off('unhandledRejection', unhandled)
     }
+    expect(heard('settle:started-constructor-throws')).toEqual({
+      exit: 0,
+      unhandled: 0,
+      outcome: 'threw:Internal server error'
+    })
   })
 
   // Scenario: two calls that reject. Expected: the one that failed first is the one thrown.

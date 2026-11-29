@@ -5,6 +5,7 @@
  * @layer Test
  */
 
+import { heardInChild } from '../__tests__/heard'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import { AuthTracing } from './auth-tracing'
@@ -198,6 +199,9 @@ describe('AuthTracing', () => {
 })
 
 describe('AuthTracing and the promise handed to a tracer that never looks at it', () => {
+  // A listener for `unhandledRejection` in this sandbox is never called: a process of its own counts what the same calls report.
+  const heard = heardInChild()
+
   // Scenario: the operation fails and the tracer drops the promise it was handed without attaching a handler. Expected: the failure
   // reaches the caller and the process reports no unhandled rejection. Why: the promise handed to the tracer is a copy of the
   // operation's own outcome that nothing in the library waits on, so only the mark made when it was built keeps its rejection heard.
@@ -207,23 +211,17 @@ describe('AuthTracing and the promise handed to a tracer that never looks at it'
     }
     const failure = new Error('the operation failed')
     const tracing = await loaded()
-    const reported: unknown[] = []
-    const listener = (reason: unknown): void => {
-      reported.push(reason)
-    }
-    process.on('unhandledRejection', listener)
-    let thrown: unknown
-    try {
-      thrown = await tracing
-        .span('auth.login', {}, () => Promise.reject(failure))
-        .catch((error: unknown) => error)
-      await new Promise((done) => setImmediate(done))
-      await new Promise((done) => setImmediate(done))
-    } finally {
-      process.off('unhandledRejection', listener)
-    }
+    const thrown = await tracing
+      .span('auth.login', {}, () => Promise.reject(failure))
+      .catch((error: unknown) => error)
+    await new Promise((done) => setImmediate(done))
+    await new Promise((done) => setImmediate(done))
 
     expect(thrown).toBe(failure)
-    expect(reported).toEqual([])
+    expect(heard('tracing:dropped')).toEqual({
+      exit: 0,
+      unhandled: 0,
+      outcome: 'threw:failure|spans:1'
+    })
   })
 })
