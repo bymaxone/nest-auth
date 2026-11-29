@@ -19,9 +19,14 @@ const sibling = 'b'.repeat(64)
 const elsewhere = 'c'.repeat(64)
 const session = { userId: 'u1', tenantId: 't1', sessionHash: named }
 const options = { hmacKey: 'k', jwt: { accessExpiresIn: '5m' } }
-const index = sessionIndexKey('dashboard', 'u1', options.hmacKey, 't1')
+let index: string
 const notFound = { response: { error: { code: 'auth.session_not_found' } } }
 let port = 7600
+
+// Derived before the tests and not at load, so a key derivation that throws fails the tests below rather than the file.
+beforeAll(() => {
+  index = sessionIndexKey('dashboard', 'u1', options.hmacKey, 't1')
+})
 
 describe('endStoredSession', () => {
   let client: InstanceType<typeof RedisMock>

@@ -147,9 +147,12 @@ describe('generateTotpSecret', () => {
 // ---------------------------------------------------------------------------
 
 describe('buildTotpUri', () => {
-  // SECRET is initialized once at describe scope. generateTotpSecret() is a pure crypto call with
-  // no side effects and no time dependency, so it is safe to call before any test hooks run.
-  const SECRET = generateTotpSecret().base32
+  // SECRET is generated once, before the tests and not at load, so a secret generator that throws
+  // fails the tests below rather than the file.
+  let SECRET: string
+  beforeAll(() => {
+    SECRET = generateTotpSecret().base32
+  })
   const EMAIL = 'user@example.com'
   const ISSUER = 'My App'
 
@@ -254,7 +257,11 @@ describe('generateTotp', () => {
 describe('generateHotp — RFC 4226 test vectors', () => {
   // The RFC 4226 test key is the ASCII string "12345678901234567890" (20 bytes).
   // Encode it as Base32 using our own toBase32 to avoid hardcoding the Base32 form.
-  const rfcKeyBase32 = toBase32(Buffer.from('12345678901234567890', 'ascii'))
+  // It is encoded before the tests and not at load, so an encoder that throws fails the tests below rather than the file.
+  let rfcKeyBase32: string
+  beforeAll(() => {
+    rfcKeyBase32 = toBase32(Buffer.from('12345678901234567890', 'ascii'))
+  })
 
   const expectedCodes = [
     '755224', // counter 0

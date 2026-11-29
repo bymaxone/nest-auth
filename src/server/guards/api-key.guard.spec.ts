@@ -12,7 +12,7 @@ import {
   FakeClock,
   KEY_ID,
   MemoryApiKeyRepository,
-  SENTINEL_KEY,
+  sentinelKey,
   SENTINEL_SECRET,
   makeOptions,
   makeRow
@@ -23,41 +23,53 @@ import { ApiKeyGuard } from './api-key.guard'
 // Routes under test: the metadata is real, so the guard reads what Nest would give it.
 // ---------------------------------------------------------------------------
 
-@ApiKeyScopes('admin')
-class ClassScoped {
-  inherits(): void {}
+/** Declares the routes. Called before the tests and not at load, so a decorator that throws fails the tests rather than the file. */
+function defineRoutes() {
+  @ApiKeyScopes('admin')
+  class ClassScoped {
+    inherits(): void {}
 
-  @ApiKeyScopes('read')
-  narrows(): void {}
+    @ApiKeyScopes('read')
+    narrows(): void {}
+
+    @ApiKeyScopes()
+    emptyHandler(): void {}
+  }
+
+  class Undeclared {
+    bare(): void {}
+  }
 
   @ApiKeyScopes()
-  emptyHandler(): void {}
+  class EmptyClass {
+    bare(): void {}
+  }
+
+  class Mixed {
+    mixed(): void {}
+
+    allWrong(): void {}
+  }
+  Reflect.defineMetadata(API_KEY_SCOPES_KEY, ['read', 1], Mixed.prototype.mixed)
+  Reflect.defineMetadata(API_KEY_SCOPES_KEY, [1, 2], Mixed.prototype.allWrong)
+
+  class Plain {
+    @ApiKeyScopes('read', 'operate')
+    both(): void {}
+
+    @ApiKeyScopes('read')
+    read(): void {}
+  }
+
+  return { ClassScoped, Undeclared, EmptyClass, Mixed, Plain }
 }
 
-class Undeclared {
-  bare(): void {}
-}
+type Routes = ReturnType<typeof defineRoutes>
+let routes: Routes
 
-@ApiKeyScopes()
-class EmptyClass {
-  bare(): void {}
-}
-
-class Mixed {
-  mixed(): void {}
-
-  allWrong(): void {}
-}
-Reflect.defineMetadata(API_KEY_SCOPES_KEY, ['read', 1], Mixed.prototype.mixed)
-Reflect.defineMetadata(API_KEY_SCOPES_KEY, [1, 2], Mixed.prototype.allWrong)
-
-class Plain {
-  @ApiKeyScopes('read', 'operate')
-  both(): void {}
-
-  @ApiKeyScopes('read')
-  read(): void {}
-}
+beforeAll(() => {
+  routes = defineRoutes()
+})
 
 type Req = {
   method: string
@@ -139,16 +151,16 @@ describe('ApiKeyGuard', () => {
     // A valid key holding every declared scope is admitted and the principal is attached.
     it('admits a key holding every required scope and attaches the principal', async () => {
       const { guard } = build()
-      const req = request(SENTINEL_KEY)
-      await expect(guard.canActivate(contextFor(Plain, 'both', req))).resolves.toBe(true)
+      const req = request(sentinelKey())
+      await expect(guard.canActivate(contextFor(routes.Plain, 'both', req))).resolves.toBe(true)
       expect(req.apiKey).toEqual({ id: KEY_ID, label: 'automation', scopes: ['read', 'operate'] })
     })
 
     // The attached principal cannot be altered by the handler.
     it('freezes the principal and its scopes', async () => {
       const { guard } = build()
-      const req = request(SENTINEL_KEY)
-      await guard.canActivate(contextFor(Plain, 'read', req))
+      const req = request(sentinelKey())
+      await guard.canActivate(contextFor(routes.Plain, 'read', req))
       const principal = req.apiKey as { scopes: string[] }
       expect(Object.isFrozen(principal)).toBe(true)
       expect(Object.isFrozen(principal.scopes)).toBe(true)
@@ -157,8 +169,8 @@ describe('ApiKeyGuard', () => {
     // The principal never carries the digest or the secret.
     it('attaches nothing secret', async () => {
       const { guard } = build()
-      const req = request(SENTINEL_KEY)
-      await guard.canActivate(contextFor(Plain, 'read', req))
+      const req = request(sentinelKey())
+      await guard.canActivate(contextFor(routes.Plain, 'read', req))
       expect(JSON.stringify(req.apiKey)).not.toContain(SENTINEL_SECRET)
       expect(Object.keys(req.apiKey as object).sort()).toEqual(['id', 'label', 'scopes'])
     })
@@ -171,8 +183,8 @@ describe('ApiKeyGuard', () => {
         record: jest.fn()
       } as never)
       const guard = new ApiKeyGuard(new Reflector(), verifier, opts, null)
-      const req = request(undefined, { headers: { 'x-machine-key': SENTINEL_KEY } })
-      await expect(guard.canActivate(contextFor(Plain, 'read', req))).resolves.toBe(true)
+      const req = request(undefined, { headers: { 'x-machine-key': sentinelKey() } })
+      await expect(guard.canActivate(contextFor(routes.Plain, 'read', req))).resolves.toBe(true)
     })
   })
 
@@ -181,7 +193,7 @@ describe('ApiKeyGuard', () => {
     it('refuses a valid key missing one of the declared scopes', async () => {
       const { guard } = build({ rows: [makeRow({ scopes: ['read'] })] })
       expect(
-        await codeOf(guard.canActivate(contextFor(Plain, 'both', request(SENTINEL_KEY))))
+        await codeOf(guard.canActivate(contextFor(routes.Plain, 'both', request(sentinelKey()))))
       ).toBe(AUTH_ERROR_CODES.API_KEY_SCOPE_INSUFFICIENT)
     })
 
@@ -189,7 +201,7 @@ describe('ApiKeyGuard', () => {
     it('lets the handler narrow the class declaration', async () => {
       const { guard } = build({ rows: [makeRow({ scopes: ['read'] })] })
       await expect(
-        guard.canActivate(contextFor(ClassScoped, 'narrows', request(SENTINEL_KEY)))
+        guard.canActivate(contextFor(routes.ClassScoped, 'narrows', request(sentinelKey())))
       ).resolves.toBe(true)
     })
 
@@ -197,7 +209,9 @@ describe('ApiKeyGuard', () => {
     it('falls back to the class declaration', async () => {
       const { guard } = build({ rows: [makeRow({ scopes: ['read'] })] })
       expect(
-        await codeOf(guard.canActivate(contextFor(ClassScoped, 'inherits', request(SENTINEL_KEY))))
+        await codeOf(
+          guard.canActivate(contextFor(routes.ClassScoped, 'inherits', request(sentinelKey())))
+        )
       ).toBe(AUTH_ERROR_CODES.API_KEY_SCOPE_INSUFFICIENT)
     })
 
@@ -205,23 +219,26 @@ describe('ApiKeyGuard', () => {
     it('does not treat admin as implying read', async () => {
       const { guard } = build({ rows: [makeRow({ scopes: ['admin'] })] })
       expect(
-        await codeOf(guard.canActivate(contextFor(Plain, 'read', request(SENTINEL_KEY))))
+        await codeOf(guard.canActivate(contextFor(routes.Plain, 'read', request(sentinelKey()))))
       ).toBe(AUTH_ERROR_CODES.API_KEY_SCOPE_INSUFFICIENT)
     })
   })
 
   describe('credentials', () => {
     it.each([
-      ['missing', undefined],
-      ['malformed', 'garbage'],
-      ['unknown', formatApiKey('bak', '5a1d9e40-7b3c-4f6a-8c21-0e9d4b6a3f12', SENTINEL_SECRET)],
-      ['wrong', formatApiKey('bak', KEY_ID, 'A'.repeat(43))],
-      ['a repeated header', ['a', 'b']]
+      ['missing', (): undefined => undefined],
+      ['malformed', (): string => 'garbage'],
+      [
+        'unknown',
+        (): string => formatApiKey('bak', '5a1d9e40-7b3c-4f6a-8c21-0e9d4b6a3f12', SENTINEL_SECRET)
+      ],
+      ['wrong', (): string => formatApiKey('bak', KEY_ID, 'A'.repeat(43))],
+      ['a repeated header', (): string[] => ['a', 'b']]
     ])('answers the same code for a %s key', async (_name, header) => {
       const { guard } = build()
-      expect(await codeOf(guard.canActivate(contextFor(Plain, 'read', request(header))))).toBe(
-        AUTH_ERROR_CODES.API_KEY_INVALID
-      )
+      expect(
+        await codeOf(guard.canActivate(contextFor(routes.Plain, 'read', request(header()))))
+      ).toBe(AUTH_ERROR_CODES.API_KEY_INVALID)
     })
 
     it.each([
@@ -230,7 +247,7 @@ describe('ApiKeyGuard', () => {
     ])('answers the same code for a %s key', async (_name, patch) => {
       const { guard } = build({ rows: [makeRow(patch)] })
       expect(
-        await codeOf(guard.canActivate(contextFor(Plain, 'read', request(SENTINEL_KEY))))
+        await codeOf(guard.canActivate(contextFor(routes.Plain, 'read', request(sentinelKey()))))
       ).toBe(AUTH_ERROR_CODES.API_KEY_INVALID)
     })
 
@@ -238,9 +255,9 @@ describe('ApiKeyGuard', () => {
     it('ignores the Authorization header', async () => {
       const { guard } = build()
       const req = request(undefined, {
-        headers: { authorization: `Bearer ${SENTINEL_KEY}` }
+        headers: { authorization: `Bearer ${sentinelKey()}` }
       })
-      expect(await codeOf(guard.canActivate(contextFor(Plain, 'read', req)))).toBe(
+      expect(await codeOf(guard.canActivate(contextFor(routes.Plain, 'read', req)))).toBe(
         AUTH_ERROR_CODES.API_KEY_INVALID
       )
     })
@@ -250,7 +267,7 @@ describe('ApiKeyGuard', () => {
       const { guard, repo, events, errors } = build()
       repo.failWith = new Error(`down ${SENTINEL_SECRET}`)
       expect(
-        await codeOf(guard.canActivate(contextFor(Plain, 'read', request(SENTINEL_KEY))))
+        await codeOf(guard.canActivate(contextFor(routes.Plain, 'read', request(sentinelKey()))))
       ).toBe(AUTH_ERROR_CODES.INTERNAL)
       expect(events[0]?.event).toMatchObject({ outcome: 'denied', reason: 'store_error' })
       expect(JSON.stringify(errors)).not.toContain(SENTINEL_SECRET)
@@ -262,15 +279,17 @@ describe('ApiKeyGuard', () => {
 
   describe('a route that declares no scopes', () => {
     it.each([
-      ['no declaration', Undeclared, 'bare'],
-      ['an empty class declaration', EmptyClass, 'bare'],
-      ['an empty handler declaration', ClassScoped, 'emptyHandler'],
-      ['a declaration mixing a string and a non-string', Mixed, 'mixed'],
-      ['a declaration of only non-strings', Mixed, 'allWrong']
+      ['no declaration', 'Undeclared', 'bare'],
+      ['an empty class declaration', 'EmptyClass', 'bare'],
+      ['an empty handler declaration', 'ClassScoped', 'emptyHandler'],
+      ['a declaration mixing a string and a non-string', 'Mixed', 'mixed'],
+      ['a declaration of only non-strings', 'Mixed', 'allWrong']
     ])('is refused with %s', async (_name, cls, method) => {
       const { guard } = build()
       expect(
-        await codeOf(guard.canActivate(contextFor(cls as never, method, request(SENTINEL_KEY))))
+        await codeOf(
+          guard.canActivate(contextFor(routes[cls as keyof Routes], method, request(sentinelKey())))
+        )
       ).toBe(AUTH_ERROR_CODES.FORBIDDEN)
     })
 
@@ -279,19 +298,19 @@ describe('ApiKeyGuard', () => {
     // credential paths, which is why it is separate in the walker and in the README.
     it('does no credential work', async () => {
       const { guard, repo } = build()
-      await codeOf(guard.canActivate(contextFor(Undeclared, 'bare', request(SENTINEL_KEY))))
-      await codeOf(guard.canActivate(contextFor(Undeclared, 'bare', request(undefined))))
+      await codeOf(guard.canActivate(contextFor(routes.Undeclared, 'bare', request(sentinelKey()))))
+      await codeOf(guard.canActivate(contextFor(routes.Undeclared, 'bare', request(undefined))))
       expect(repo.calls).toEqual([])
     })
 
     // The verb is client-supplied and the pattern is host-authored; neither reaches the log.
     it('writes nothing of the method or the route to the log', async () => {
       const { guard, errors } = build()
-      const req = request(SENTINEL_KEY, {
+      const req = request(sentinelKey(), {
         method: 'GET\nforged: entry',
         route: { path: '/a\r\nb' }
       })
-      await codeOf(guard.canActivate(contextFor(Undeclared, 'bare', req)))
+      await codeOf(guard.canActivate(contextFor(routes.Undeclared, 'bare', req)))
       expect(errors).toEqual([eventOf('AUTH_API_KEY_REFUSED', { reason: 'unscoped_route' })])
       expect(JSON.stringify(errors)).not.toContain('forged')
     })
@@ -299,7 +318,7 @@ describe('ApiKeyGuard', () => {
     // It is an audit event too, and the log records the refusal of an unscoped route.
     it('is audited and logged as a refused unscoped route', async () => {
       const { guard, events, errors } = build()
-      await codeOf(guard.canActivate(contextFor(Undeclared, 'bare', request(SENTINEL_KEY))))
+      await codeOf(guard.canActivate(contextFor(routes.Undeclared, 'bare', request(sentinelKey()))))
       expect(events[0]?.event).toMatchObject({
         outcome: 'denied',
         reason: 'route_undeclared',
@@ -315,9 +334,9 @@ describe('ApiKeyGuard', () => {
     // One event per request, for the admitted one and for every kind of refusal.
     it('fires exactly once for every outcome', async () => {
       const { guard, events } = build()
-      await guard.canActivate(contextFor(Plain, 'read', request(SENTINEL_KEY)))
-      await codeOf(guard.canActivate(contextFor(Plain, 'read', request('garbage'))))
-      await codeOf(guard.canActivate(contextFor(Plain, 'read', request(undefined))))
+      await guard.canActivate(contextFor(routes.Plain, 'read', request(sentinelKey())))
+      await codeOf(guard.canActivate(contextFor(routes.Plain, 'read', request('garbage'))))
+      await codeOf(guard.canActivate(contextFor(routes.Plain, 'read', request(undefined))))
       expect(events.map((e) => [e.event.outcome, e.event.reason])).toEqual([
         ['allowed', null],
         ['denied', 'malformed'],
@@ -328,7 +347,7 @@ describe('ApiKeyGuard', () => {
     // The event names the label, the route pattern, the method, the scopes and the address.
     it('carries label, route, method, scopes and address', async () => {
       const { guard, events } = build()
-      await guard.canActivate(contextFor(Plain, 'both', request(SENTINEL_KEY)))
+      await guard.canActivate(contextFor(routes.Plain, 'both', request(sentinelKey())))
       expect(events[0]?.event).toEqual({
         outcome: 'allowed',
         reason: null,
@@ -349,9 +368,9 @@ describe('ApiKeyGuard', () => {
       const written = `junk-${'x'.repeat(300)}`
       await guard.canActivate(
         contextFor(
-          Plain,
+          routes.Plain,
           'both',
-          request(SENTINEL_KEY, {
+          request(sentinelKey(), {
             ip: written,
             ips: [written],
             socket: { remoteAddress: '10.0.0.1' }
@@ -367,13 +386,13 @@ describe('ApiKeyGuard', () => {
       const { guard, events } = build()
       await codeOf(
         guard.canActivate(
-          contextFor(Plain, 'read', request(formatApiKey('bak', KEY_ID, 'A'.repeat(43))))
+          contextFor(routes.Plain, 'read', request(formatApiKey('bak', KEY_ID, 'A'.repeat(43))))
         )
       )
       await codeOf(
         guard.canActivate(
           contextFor(
-            Plain,
+            routes.Plain,
             'read',
             request(formatApiKey('bak', '5a1d9e40-7b3c-4f6a-8c21-0e9d4b6a3f12', SENTINEL_SECRET))
           )
@@ -390,7 +409,7 @@ describe('ApiKeyGuard', () => {
     // A scope refusal reports who was refused, so an operator sees which machine is misconfigured.
     it('names the key on a scope refusal', async () => {
       const { guard, events } = build({ rows: [makeRow({ scopes: ['read'] })] })
-      await codeOf(guard.canActivate(contextFor(Plain, 'both', request(SENTINEL_KEY))))
+      await codeOf(guard.canActivate(contextFor(routes.Plain, 'both', request(sentinelKey()))))
       expect(events[0]?.event).toMatchObject({
         reason: 'scope_insufficient',
         keyId: KEY_ID,
@@ -402,10 +421,10 @@ describe('ApiKeyGuard', () => {
     it('reports an empty route when the framework matched no pattern', async () => {
       const { guard, events } = build()
       await guard.canActivate(
-        contextFor(Plain, 'read', request(SENTINEL_KEY, { route: undefined }))
+        contextFor(routes.Plain, 'read', request(sentinelKey(), { route: undefined }))
       )
       await guard.canActivate(
-        contextFor(Plain, 'read', request(SENTINEL_KEY, { route: { path: /raw/ } }))
+        contextFor(routes.Plain, 'read', request(sentinelKey(), { route: { path: /raw/ } }))
       )
       expect(events.map((e) => e.event.route)).toEqual(['', ''])
     })
@@ -413,9 +432,9 @@ describe('ApiKeyGuard', () => {
     // An absent client address becomes an empty string, as in every other hook context.
     it('uses an empty address when the request has none', async () => {
       const { guard, events } = build()
-      const req = request(SENTINEL_KEY)
+      const req = request(sentinelKey())
       delete req.ip
-      await guard.canActivate(contextFor(Plain, 'read', req))
+      await guard.canActivate(contextFor(routes.Plain, 'read', req))
       expect(events[0]?.event.ip).toBe('')
       expect(events[0]?.context.ip).toBe('')
     })
@@ -424,9 +443,9 @@ describe('ApiKeyGuard', () => {
     // of a request that did not send one.
     it('strips the key header from the context and defaults the user agent', async () => {
       const { guard, events } = build()
-      const req = request(SENTINEL_KEY)
+      const req = request(sentinelKey())
       delete req.headers['user-agent']
-      await guard.canActivate(contextFor(Plain, 'read', req))
+      await guard.canActivate(contextFor(routes.Plain, 'read', req))
       expect(events[0]?.context.userAgent).toBe('')
       expect(events[0]?.context.sanitizedHeaders).toEqual({ 'x-trace': 'abc' })
     })
@@ -446,9 +465,9 @@ describe('ApiKeyGuard', () => {
       })
       await guard.canActivate(
         contextFor(
-          Plain,
+          routes.Plain,
           'read',
-          request(undefined, { headers: { 'machine-credential': SENTINEL_KEY } })
+          request(undefined, { headers: { 'machine-credential': sentinelKey() } })
         )
       )
       expect(JSON.stringify(events[0])).not.toContain(SENTINEL_SECRET)
@@ -461,7 +480,7 @@ describe('ApiKeyGuard', () => {
     ])('works with %s', async (_name, hooks) => {
       const { guard } = build({ hooks })
       await expect(
-        guard.canActivate(contextFor(Plain, 'read', request(SENTINEL_KEY)))
+        guard.canActivate(contextFor(routes.Plain, 'read', request(sentinelKey())))
       ).resolves.toBe(true)
     })
 
@@ -473,8 +492,8 @@ describe('ApiKeyGuard', () => {
         ['a hooks object without the method', {}]
       ])('denies a valid request with %s', async (_name, hooks) => {
         const { guard, errors } = build({ auditMode: 'required', hooks })
-        const req = request(SENTINEL_KEY)
-        expect(await codeOf(guard.canActivate(contextFor(Plain, 'read', req)))).toBe(
+        const req = request(sentinelKey())
+        expect(await codeOf(guard.canActivate(contextFor(routes.Plain, 'read', req)))).toBe(
           AUTH_ERROR_CODES.INTERNAL
         )
         expect(req.apiKey).toBeUndefined()
@@ -496,7 +515,7 @@ describe('ApiKeyGuard', () => {
       ])('admits the request when the hook %s', async (_name, onApiKeyRequest, how) => {
         const { guard, errors } = build({ hooks: { onApiKeyRequest } })
         await expect(
-          guard.canActivate(contextFor(Plain, 'read', request(SENTINEL_KEY)))
+          guard.canActivate(contextFor(routes.Plain, 'read', request(sentinelKey())))
         ).resolves.toBe(true)
         await new Promise((resolve) => setImmediate(resolve))
         expect(errors).toEqual([eventOf('AUTH_HOOK_FAILED', { hook: 'onApiKeyRequest', how })])
@@ -510,7 +529,7 @@ describe('ApiKeyGuard', () => {
         })
         const { guard } = build({ hooks: { onApiKeyRequest: () => gate } })
         await expect(
-          guard.canActivate(contextFor(Plain, 'read', request(SENTINEL_KEY)))
+          guard.canActivate(contextFor(routes.Plain, 'read', request(sentinelKey())))
         ).resolves.toBe(true)
         release()
       })
@@ -529,7 +548,7 @@ describe('ApiKeyGuard', () => {
             }
           }
         })
-        await guard.canActivate(contextFor(Plain, 'read', request(SENTINEL_KEY)))
+        await guard.canActivate(contextFor(routes.Plain, 'read', request(sentinelKey())))
         order.push('admitted')
         expect(order).toEqual(['hook', 'admitted'])
       })
@@ -540,8 +559,8 @@ describe('ApiKeyGuard', () => {
           auditMode: 'required',
           hooks: { onApiKeyRequest: () => Promise.reject(new Error('row not written')) }
         })
-        const req = request(SENTINEL_KEY)
-        expect(await codeOf(guard.canActivate(contextFor(Plain, 'read', req)))).toBe(
+        const req = request(sentinelKey())
+        expect(await codeOf(guard.canActivate(contextFor(routes.Plain, 'read', req)))).toBe(
           AUTH_ERROR_CODES.INTERNAL
         )
         expect(req.apiKey).toBeUndefined()
@@ -556,9 +575,9 @@ describe('ApiKeyGuard', () => {
           auditMode: 'required',
           hooks: { onApiKeyRequest: () => Promise.reject(new Error('row not written')) }
         })
-        expect(await codeOf(guard.canActivate(contextFor(Plain, 'read', request('garbage'))))).toBe(
-          AUTH_ERROR_CODES.API_KEY_INVALID
-        )
+        expect(
+          await codeOf(guard.canActivate(contextFor(routes.Plain, 'read', request('garbage'))))
+        ).toBe(AUTH_ERROR_CODES.API_KEY_INVALID)
       })
     })
   })
@@ -567,36 +586,48 @@ describe('ApiKeyGuard', () => {
     // Every refusal path is driven with a recognisable key. Neither the full key nor its secret
     // may appear in a log line, an exception, the hook event, the hook context or the request.
     it.each([
-      ['admitted', {}, Plain, 'read', undefined],
+      ['admitted', {}, 'Plain', 'read', (): undefined => undefined],
       [
         'wrong secret',
         {},
-        Plain,
+        'Plain',
         'read',
-        formatApiKey('bak', KEY_ID, `${SENTINEL_SECRET.slice(1)}Z`)
+        (): string => formatApiKey('bak', KEY_ID, `${SENTINEL_SECRET.slice(1)}Z`)
       ],
       [
         'unknown id',
         {},
-        Plain,
+        'Plain',
         'read',
-        formatApiKey('bak', '5a1d9e40-7b3c-4f6a-8c21-0e9d4b6a3f12', SENTINEL_SECRET)
+        (): string => formatApiKey('bak', '5a1d9e40-7b3c-4f6a-8c21-0e9d4b6a3f12', SENTINEL_SECRET)
       ],
-      ['revoked', { revokedAt: new Date('2020-01-01') }, Plain, 'read', undefined],
-      ['expired', { expiresAt: new Date('2020-01-01') }, Plain, 'read', undefined],
-      ['missing scope', { scopes: ['read'] }, Plain, 'both', undefined],
-      ['undeclared route', {}, Undeclared, 'bare', undefined],
-      ['malformed', {}, Plain, 'read', `${SENTINEL_KEY}!`]
+      [
+        'revoked',
+        { revokedAt: new Date('2020-01-01') },
+        'Plain',
+        'read',
+        (): undefined => undefined
+      ],
+      [
+        'expired',
+        { expiresAt: new Date('2020-01-01') },
+        'Plain',
+        'read',
+        (): undefined => undefined
+      ],
+      ['missing scope', { scopes: ['read'] }, 'Plain', 'both', (): undefined => undefined],
+      ['undeclared route', {}, 'Undeclared', 'bare', (): undefined => undefined],
+      ['malformed', {}, 'Plain', 'read', (): string => `${sentinelKey()}!`]
     ])('%s', async (_name, patch, cls, method, header) => {
       const capturedLogs: unknown[] = []
       jest.spyOn(Logger.prototype, 'warn').mockImplementation((m) => {
         capturedLogs.push(m)
       })
       const { guard, events, errors } = build({ rows: [makeRow(patch)] })
-      const req = request(header ?? SENTINEL_KEY)
+      const req = request(header() ?? sentinelKey())
       let thrown: unknown
       try {
-        await guard.canActivate(contextFor(cls as never, method, req))
+        await guard.canActivate(contextFor(routes[cls as keyof Routes], method, req))
       } catch (err) {
         thrown = err
       }
@@ -614,7 +645,7 @@ describe('ApiKeyGuard', () => {
         req.apiKey ?? null
       ])
       expect(everything).not.toContain(SENTINEL_SECRET)
-      expect(everything).not.toContain(SENTINEL_KEY)
+      expect(everything).not.toContain(sentinelKey())
       expect(everything).not.toContain(SENTINEL_SECRET.slice(1))
     })
   })

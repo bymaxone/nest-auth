@@ -153,9 +153,15 @@ const real = jest.requireActual<typeof import('./object-prototype-guard')>(
 )
 
 describe('the modules that decide the root guard, the ownership of a key, the dependency options and the verification', () => {
-  const service = new JwtService(jwtModuleOptions(SECRET))
-  const token = service.sign({ sub: 'user' }, { noTimestamp: true })
-  const expired = service.sign({ sub: 'user', exp: 1 }, { noTimestamp: true })
+  let service: JwtService
+  let token: string
+  let expired: string
+  // Built before the tests and not at load, so an options builder that throws fails the tests below rather than the file.
+  beforeAll(() => {
+    service = new JwtService(jwtModuleOptions(SECRET))
+    token = service.sign({ sub: 'user' }, { noTimestamp: true })
+    expired = service.sign({ sub: 'user', exp: 1 }, { noTimestamp: true })
+  })
 
   /** Runs one step and keeps going when it refuses: with every built-in replaced the guard refuses, and the rest must still run. */
   const attempt = (step: () => unknown): void => {
