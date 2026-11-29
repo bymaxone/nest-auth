@@ -5,6 +5,7 @@
  * @layer Test
  */
 
+import { heardInChild } from '../__tests__/heard'
 import { readHostOptionsAsync } from './host-read'
 import { assertNoThenOnChain, isRefusal } from './object-prototype-guard'
 import {
@@ -25,21 +26,14 @@ async function turn(): Promise<void> {
   await new Promise((done) => setImmediate(done))
 }
 
-/** Runs `body` and answers the rejections the process reported as unhandled meanwhile. */
-async function unhandledDuring(body: () => Promise<void> | void): Promise<unknown[]> {
-  const reported: unknown[] = []
-  const listener = (reason: unknown): void => {
-    reported.push(reason)
-  }
-  process.on('unhandledRejection', listener)
-  try {
-    await body()
-    await turn()
-  } finally {
-    process.off('unhandledRejection', listener)
-  }
-  return reported
+/** Runs `body`, then lets the turns pass in which an unhandled rejection would be reported. */
+async function during(body: () => Promise<void> | void): Promise<void> {
+  await body()
+  await turn()
 }
+
+// A listener for `unhandledRejection` in this sandbox is never called: a process of its own counts what the same calls report.
+const heard = heardInChild()
 
 /** A promise that already rejected and cannot take an own `constructor`, so the pin refuses it. */
 function frozenRejection(message: string): Promise<never> {
@@ -66,72 +60,76 @@ describe('a rejection nothing awaits, because the pin refused its promise', () =
   it('is heard by detached', async () => {
     const onFailure = jest.fn()
 
-    const unhandled = await unhandledDuring(() => {
+    await during(() => {
       detached(() => frozenRejection('detached'), onFailure)
     })
 
-    expect(unhandled).toEqual([])
     expect(onFailure).toHaveBeenCalledWith('rejected', expect.anything())
+    expect(heard('survivors:detached')).toEqual({
+      exit: 0,
+      unhandled: 0,
+      outcome: 'failures:rejected'
+    })
   })
 
   // Scenario: `started` is given a frozen, rejected promise. Expected: no unhandled rejection, and reading the answer throws.
   it('is heard by started', async () => {
     let call: Awaited<ReturnType<typeof started>> | undefined
 
-    const unhandled = await unhandledDuring(async () => {
+    await during(async () => {
       call = await started(frozenRejection('started'))
     })
 
-    expect(unhandled).toEqual([])
     expect(() => call?.value).toThrow()
+    expect(heard('survivors:started')).toEqual({ exit: 0, unhandled: 0, outcome: 'threw' })
   })
 
   // Scenario: `withDeadline` runs work that answers a frozen, rejected promise. Expected: no unhandled rejection, and the wait is refused.
   it('is heard by withDeadline', async () => {
     let answer: Awaited<ReturnType<typeof withDeadline>> | undefined
 
-    const unhandled = await unhandledDuring(async () => {
+    await during(async () => {
       answer = await withDeadline(() => frozenRejection('deadline'), 1000, 'late')
     })
 
-    expect(unhandled).toEqual([])
     expect(() => answer?.value).toThrow()
+    expect(heard('survivors:with-deadline')).toEqual({ exit: 0, unhandled: 0, outcome: 'threw' })
   })
 
   // Scenario: a frozen, rejected promise is pinned and the caller drops it on the refusal. Expected: the refusal is thrown and the
   // rejection is not reported as unhandled. Why: the pin is the one place every caller passes, and none of them awaits the promise.
   it('is heard by the pin that refuses it', async () => {
-    const unhandled = await unhandledDuring(() => {
+    await during(() => {
       expect(() => pinned(frozenRejection('pinned'))).toThrow()
     })
 
-    expect(unhandled).toEqual([])
+    expect(heard('survivors:pinned')).toEqual({ exit: 0, unhandled: 0, outcome: 'threw' })
   })
 
   // Scenario: the host's options factory answers a frozen, rejected promise. Expected: the configuration error, and nothing unhandled.
   it('is heard by the read of the options of the host', async () => {
     let refusal: unknown
 
-    const unhandled = await unhandledDuring(async () => {
+    await during(async () => {
       refusal = await readHostOptionsAsync(() => frozenRejection('options')).catch(
         (error: unknown) => error
       )
     })
 
-    expect(unhandled).toEqual([])
     expect(refusal).toBeInstanceOf(Error)
+    expect(heard('survivors:host-options')).toEqual({ exit: 0, unhandled: 0, outcome: 'refused' })
   })
 
   // Scenario: the root is not standard when `awaiting` is given a promise that rejects. Expected: the refusal is thrown and the
   // rejection is still heard. Why: the promise is never awaited, so the catch of `awaiting` is the only place that marks it.
   it('is heard by awaiting when the root check refuses', async () => {
-    const unhandled = await unhandledDuring(() =>
+    await during(() =>
       withReplacedConstructor(() => {
         expect(() => awaiting(Promise.reject(new Error('refused first')))).toThrow()
       })
     )
 
-    expect(unhandled).toEqual([])
+    expect(heard('survivors:awaiting-refused')).toEqual({ exit: 0, unhandled: 0, outcome: 'threw' })
   })
 })
 
@@ -149,17 +147,16 @@ describe('markHandled', () => {
     } as typeof original
 
     try {
-      const unhandled = await unhandledDuring(() =>
+      await during(() =>
         withReplacedConstructor(() => {
           markHandled(work)
         })
       )
-
-      expect(unhandled).toEqual([])
     } finally {
       Promise.prototype.then = original
     }
     expect(seen).not.toHaveBeenCalled()
+    expect(heard('survivors:replaced-slot')).toEqual({ exit: 0, unhandled: 0, outcome: 'marked' })
   })
 
   // Scenario: a thenable, which is not a native promise. Expected: its `then` is never called. Why: there is nothing to mark, and
