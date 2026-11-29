@@ -56,7 +56,7 @@ needs `@types/react` 19.
 
 ### Known limits
 
-These replace the ones listed under 1.6.0. Each is stated for a Redis
+These replace the ones listed under 1.6.0. Each refusal below is stated for a Redis
 [ACL that refuses a key](https://redis.io/docs/latest/operate/oss_and_stack/management/security/acl/#key-permissions)
 the library writes: the server rejects the command before it runs, so no ordering or script writes
 that key. Give the application's user write access to every key under its namespace.
