@@ -130,7 +130,7 @@ describe('jwt.secret rotation (E2E)', () => {
   }
 
   afterEach(async () => {
-    await Promise.all(apps.splice(0).map((app) => app.close()))
+    await Promise.all(apps.splice(0).map((app) => app?.close()))
   })
 
   // The epoch that refused the token before the rotation is found under the same name after it,

@@ -166,7 +166,7 @@ describe('invitation writers that overlap (E2E)', () => {
 
   afterEach(async () => {
     jest.restoreAllMocks()
-    await app.close()
+    await app?.close()
   })
 
   const invite = () =>

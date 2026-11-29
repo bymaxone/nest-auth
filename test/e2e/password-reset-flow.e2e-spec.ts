@@ -192,7 +192,7 @@ describe('password reset flow (E2E)', () => {
     })
 
     afterAll(async () => {
-      await app.close()
+      await app?.close()
     })
 
     // Verifies that POST /password/forgot-password returns 200 without revealing whether the email exists.
@@ -285,7 +285,7 @@ describe('password reset flow (E2E)', () => {
     })
 
     afterAll(async () => {
-      await app.close()
+      await app?.close()
     })
 
     // Each `forgot-password` writes its own `pw_reset:` key, so several can be alive at once.
@@ -368,7 +368,7 @@ describe('password reset flow (E2E)', () => {
     })
 
     afterAll(async () => {
-      await app.close()
+      await app?.close()
     })
 
     /** Registers an account and returns its tokens. */
@@ -549,7 +549,7 @@ describe('password reset flow (E2E)', () => {
     })
 
     afterAll(async () => {
-      await app.close()
+      await app?.close()
     })
 
     // Verifies that POST /password/forgot-password returns 200 in OTP mode without leaking existence.

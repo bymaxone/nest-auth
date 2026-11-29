@@ -57,7 +57,7 @@ describe('WITHDRAW_INVITATION_SCRIPT', () => {
     await redis.set(INDEX, 'h')
   })
 
-  afterEach(() => redis.disconnect())
+  afterEach(() => redis?.disconnect())
 
   /** Withdraws the invitation `h`, having read `judged` under it. */
   const withdraw = (judged: string | null): Promise<string> =>

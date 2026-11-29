@@ -146,7 +146,7 @@ describe('OpenAPI contributor (E2E)', () => {
   let boot: BootstrappedTestApp
 
   afterEach(async () => {
-    await boot.app.close()
+    await boot?.app.close()
   })
 
   // Verifies the provider is registered and discoverable. nest-core finds contributors by

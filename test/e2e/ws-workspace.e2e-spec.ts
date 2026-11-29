@@ -160,7 +160,7 @@ describe('workspace authorization on a socket and in a job (E2E)', () => {
   })
 
   afterAll(async () => {
-    await app.close()
+    await app?.close()
   })
 
   async function signUp(): Promise<{ id: string; token: string }> {

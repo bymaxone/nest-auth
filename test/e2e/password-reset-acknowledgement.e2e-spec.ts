@@ -47,7 +47,7 @@ describe('password-reset request routes acknowledge with the contract body (E2E)
   })
 
   afterAll(async () => {
-    await app.close()
+    await app?.close()
   })
 
   // Scenario: the contract names both routes. Expected: this suite exercises exactly those.

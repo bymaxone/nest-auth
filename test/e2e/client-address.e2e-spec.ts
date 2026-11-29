@@ -103,7 +103,7 @@ describe('client address behind a trusted proxy (E2E)', () => {
     })
 
     afterEach(async () => {
-      await fixture.app.close()
+      await fixture?.app.close()
     })
 
     // Scenario: a client varies a client-written entry that is not an address on every request,
@@ -182,7 +182,7 @@ describe('client address behind a trusted proxy (E2E)', () => {
     })
 
     afterEach(async () => {
-      await fixture.app.close()
+      await fixture?.app.close()
     })
 
     // Scenario: the limiter is keyed on the socket, but the app's `trust proxy` makes `req.ip`

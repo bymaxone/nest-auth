@@ -67,7 +67,7 @@ describe('values a host serves for the fields of a contract (E2E)', () => {
   })
 
   afterEach(async () => {
-    await app.close()
+    await app?.close()
   })
 
   // Scenario: a user whose entity serves its fields through the prototype, logging in, reading its own profile,

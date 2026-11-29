@@ -38,7 +38,7 @@ describe('"all except the current session" requires a live current session (E2E)
   })
 
   afterEach(async () => {
-    await app.close()
+    await app?.close()
   })
 
   /** A new account with its first session. */

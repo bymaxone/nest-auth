@@ -62,7 +62,7 @@ describe('session listing when a detail read fails (E2E)', () => {
   })
 
   afterEach(async () => {
-    await app.close()
+    await app?.close()
   })
 
   // Scenario: the store is healthy. Expected: 200 and the one live session is listed.

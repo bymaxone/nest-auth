@@ -134,8 +134,8 @@ describe.each(CASES)('Redis outage, $name (real Redis, E2E)', ({ outage, options
   })
 
   afterAll(async () => {
-    await app.close()
-    client.disconnect()
+    await app?.close()
+    client?.disconnect()
     if (outage === 'pause') {
       const runtime = await getContainerRuntimeClient()
       // Already running when the recovery scenario unpaused it.
@@ -144,7 +144,7 @@ describe.each(CASES)('Redis outage, $name (real Redis, E2E)', ({ outage, options
         .unpause()
         .catch(() => undefined)
     }
-    await store.container.stop().catch(() => undefined)
+    await store?.container.stop().catch(() => undefined)
   })
 
   // Scenario: a login, right or wrong password. Expected: the brute-force read comes first and

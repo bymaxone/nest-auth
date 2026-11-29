@@ -138,7 +138,7 @@ describe('enforceTenantBinding behind a Host-rewriting proxy (E2E)', () => {
     })
 
     afterAll(async () => {
-      await app.close()
+      await app?.close()
     })
 
     // The proxy presents the upstream host and forwards the public one. The peer is trusted, so the
@@ -180,7 +180,7 @@ describe('enforceTenantBinding behind a Host-rewriting proxy (E2E)', () => {
     })
 
     afterAll(async () => {
-      await app.close()
+      await app?.close()
     })
 
     // The same handshake, from a peer the policy does not trust: the forwarded host is a claim the
@@ -212,7 +212,7 @@ describe('enforceTenantBinding behind a Host-rewriting proxy (E2E)', () => {
     })
 
     afterAll(async () => {
-      await app.close()
+      await app?.close()
     })
 
     // The default: X-Forwarded-Host is never read, so a client cannot choose its own host.

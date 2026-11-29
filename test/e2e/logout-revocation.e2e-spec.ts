@@ -103,7 +103,7 @@ describe('logout when the store refuses a revocation write (E2E)', () => {
     })
 
     afterEach(async () => {
-      await app.close()
+      await app?.close()
     })
 
     // Scenario: the store refuses the access-token blacklist write. Expected: logout answers a 5xx,
@@ -217,7 +217,7 @@ describe('logout when the store refuses a revocation write (E2E)', () => {
     })
 
     afterEach(async () => {
-      await app.close()
+      await app?.close()
     })
 
     const logout = (): request.Test =>

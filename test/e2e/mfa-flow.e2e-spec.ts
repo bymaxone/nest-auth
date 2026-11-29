@@ -165,7 +165,7 @@ describe('mfa flow (E2E)', () => {
     })
 
     afterAll(async () => {
-      await app.close()
+      await app?.close()
     })
 
     // Verifies that POST /mfa/setup returns a Base32 secret and a QR code URI for the authenticated user.
@@ -296,7 +296,7 @@ describe('mfa flow (E2E)', () => {
     })
 
     afterAll(async () => {
-      await app.close()
+      await app?.close()
     })
 
     // Verifies that login on an MFA-enabled account returns the mfaRequired discriminator and a temp token.
@@ -403,7 +403,7 @@ describe('mfa flow (E2E)', () => {
     })
 
     afterAll(async () => {
-      await app.close()
+      await app?.close()
     })
 
     // Verifies that POST /mfa/challenge accepts a valid recovery code and returns 200 with full tokens.

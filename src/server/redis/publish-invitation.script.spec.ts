@@ -82,7 +82,7 @@ describe('PUBLISH_INVITATION_SCRIPT', () => {
     redis = new RedisMock({ port: port++ })
   })
 
-  afterEach(() => redis.disconnect())
+  afterEach(() => redis?.disconnect())
 
   // With nothing pending the record and the index are written, both for the lifetime asked.
   it('stores the record and its index', async () => {

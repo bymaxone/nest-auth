@@ -29,7 +29,7 @@ describe('redeeming a WebSocket ticket (E2E)', () => {
   })
 
   afterAll(async () => {
-    await boot.app.close()
+    await boot?.app.close()
   })
 
   /** Registers an account and mints a ticket from the session that opens. */
