@@ -888,8 +888,8 @@ whatever the address and whichever workspace; it answers `429` with no `Retry-Af
 | `POST /workspaces/:workspaceId/invitations/resend` | 10 per 5 minutes          | 20 invitations per hour, shared with invite |
 | `POST /workspaces/:workspaceId/transfer-ownership` | 3 per 5 minutes           | —                                           |
 
-An invitation is also resent at most 5 times, and not within 60 seconds of its last token. A resend
-refused for either reason, an invite refused by `maxPendingInvitationsPerWorkspace`, and an
+An invitation is also resent at most 5 times, and not within 60 seconds of its last token. A refusal
+for either reason, an invite refused by `maxPendingInvitationsPerWorkspace`, and an
 invitation write or revoke that lost to a concurrent change of the same invitation answer `429`
 with no `Retry-After` too.
 
