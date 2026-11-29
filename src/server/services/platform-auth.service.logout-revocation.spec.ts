@@ -42,6 +42,7 @@ const mockRedis = {
   setRevocation: jest.fn(),
   del: jest.fn(),
   get: jest.fn(),
+  smembers: jest.fn(),
   srem: jest.fn()
 }
 const mockTokenManager = { verifyPlatformIgnoringExpiry: jest.fn() }
@@ -63,36 +64,41 @@ async function flushMicrotasks(ticks = 4): Promise<void> {
   for (let i = 0; i < ticks; i += 1) await Promise.resolve()
 }
 
+/** The service over fresh mocks that accept every write. */
+async function buildService(): Promise<PlatformAuthService> {
+  jest.resetAllMocks()
+  mockRedis.readSessionOwner.mockResolvedValue({ userId: ADMIN_ID, tenantId: undefined })
+  mockRedis.setRevocation.mockResolvedValue(undefined)
+  mockRedis.revokeFamily.mockResolvedValue({ sessionHashes: [] })
+  mockRedis.del.mockResolvedValue(undefined)
+  mockRedis.srem.mockResolvedValue(1)
+  mockHooks.afterPlatformLogout.mockResolvedValue(undefined)
+  mockTokenManager.verifyPlatformIgnoringExpiry.mockReturnValue({
+    jti: JTI,
+    sub: ADMIN_ID,
+    exp: Math.floor(Date.now() / 1000) + 900
+  })
+
+  const module = await Test.createTestingModule({
+    providers: [
+      PlatformAuthService,
+      { provide: BYMAX_AUTH_OPTIONS, useValue: mockOptions },
+      { provide: GUARDED_PLATFORM_USER_REPOSITORY, useValue: {} },
+      { provide: PasswordService, useValue: {} },
+      { provide: TokenManagerService, useValue: mockTokenManager },
+      { provide: BruteForceService, useValue: {} },
+      { provide: AuthRedisService, useValue: mockRedis },
+      { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks }
+    ]
+  }).compile()
+  return module.get(PlatformAuthService)
+}
+
 describe('PlatformAuthService.logout — refused revocation writes', () => {
   let service: PlatformAuthService
 
   beforeEach(async () => {
-    jest.resetAllMocks()
-    mockRedis.readSessionOwner.mockResolvedValue({ userId: ADMIN_ID, tenantId: undefined })
-    mockRedis.setRevocation.mockResolvedValue(undefined)
-    mockRedis.revokeFamily.mockResolvedValue({ sessionHashes: [] })
-    mockRedis.del.mockResolvedValue(undefined)
-    mockRedis.srem.mockResolvedValue(1)
-    mockHooks.afterPlatformLogout.mockResolvedValue(undefined)
-    mockTokenManager.verifyPlatformIgnoringExpiry.mockReturnValue({
-      jti: JTI,
-      sub: ADMIN_ID,
-      exp: Math.floor(Date.now() / 1000) + 900
-    })
-
-    const module = await Test.createTestingModule({
-      providers: [
-        PlatformAuthService,
-        { provide: BYMAX_AUTH_OPTIONS, useValue: mockOptions },
-        { provide: GUARDED_PLATFORM_USER_REPOSITORY, useValue: {} },
-        { provide: PasswordService, useValue: {} },
-        { provide: TokenManagerService, useValue: mockTokenManager },
-        { provide: BruteForceService, useValue: {} },
-        { provide: AuthRedisService, useValue: mockRedis },
-        { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks }
-      ]
-    }).compile()
-    service = module.get(PlatformAuthService)
+    service = await buildService()
   })
 
   /** Refuses the first write of the blacklist entry, and nothing else. */
@@ -476,5 +482,81 @@ describe('PlatformAuthService.logout — refused revocation writes', () => {
     await expect(service.logout('access.jwt', RAW_REFRESH)).resolves.toBe('')
 
     expect(mockRedis.srem).not.toHaveBeenCalled()
+  })
+})
+
+describe('PlatformAuthService.logout — a refresh token that has already rotated', () => {
+  const SUCCESSOR = 'b'.repeat(64)
+  const RECORDLESS = 'a'.repeat(64)
+  let service: PlatformAuthService
+
+  beforeEach(async () => {
+    service = await buildService()
+    mockRedis.readSessionOwner.mockImplementation(async (key: string) =>
+      key === `prt:${SUCCESSOR}`
+        ? { userId: ADMIN_ID, tenantId: undefined }
+        : { userId: '', tenantId: undefined }
+    )
+    mockRedis.get.mockImplementation(async (key: string) => (key === `pcf:${HASH}` ? FAMILY : null))
+    mockRedis.smembers.mockImplementation(async (key: string) =>
+      key === `pfam:${FAMILY}` ? [RECORDLESS, SUCCESSOR] : []
+    )
+    mockRedis.revokeFamily.mockResolvedValue({ sessionHashes: [SUCCESSOR] })
+  })
+
+  // Scenario: the client rotated, then logs out with the token it had before. Expected: the
+  // sign-in the consumed marker names is ended, access tokens included, and announced as a logout.
+  // Why: the token no longer names a live session, and its successor would otherwise stay live.
+  it('should end the sign-in the rotated token belongs to', async () => {
+    await service.logout('access.token', RAW_REFRESH)
+    await flushMicrotasks()
+
+    expect(mockRedis.revokeFamily).toHaveBeenCalledWith(FAMILY, 'platform')
+    expect(mockRedis.setRevocation).toHaveBeenCalledWith(`prvs:${FAMILY}`, '1', 360)
+    expect(mockHooks.afterPlatformLogout).toHaveBeenCalledTimes(1)
+  })
+
+  // Scenario: no member of the family names an account. Expected: the family and its entry are
+  // still written, and nothing is announced. Why: the consumed marker alone names the sign-in.
+  it('should end the sign-in when no account can be read from it', async () => {
+    mockRedis.smembers.mockResolvedValue([])
+    mockRedis.revokeFamily.mockResolvedValue({ sessionHashes: [] })
+
+    await service.logout('access.token', RAW_REFRESH)
+    await flushMicrotasks()
+
+    expect(mockRedis.revokeFamily).toHaveBeenCalledWith(FAMILY, 'platform')
+    expect(mockRedis.setRevocation).toHaveBeenCalledWith(`prvs:${FAMILY}`, '1', 360)
+    expect(mockHooks.afterPlatformLogout).not.toHaveBeenCalled()
+    expect(mockRedis.setRevocation).not.toHaveBeenCalledWith(
+      `plp:${HASH}`,
+      expect.anything(),
+      expect.anything()
+    )
+  })
+
+  // Scenario: the removal of the family is refused. Expected: the logout rejects, and the marker
+  // records the account under the presented token. Why: the repeat has to be able to finish it.
+  it('should reject and keep what a repeat reads when the family removal is refused', async () => {
+    mockRedis.revokeFamily.mockRejectedValue(STORE_REFUSED)
+
+    await expect(service.logout('access.token', RAW_REFRESH)).rejects.toBe(STORE_REFUSED)
+
+    expect(mockRedis.setRevocation).toHaveBeenCalledWith(
+      `plp:${HASH}`,
+      expect.stringContaining(FAMILY),
+      300
+    )
+  })
+
+  // Scenario: a token nothing traces. Expected: no family is touched. Why: the control for the
+  // rows above — an unknown or expired token ends nobody's sign-in.
+  it('should end no sign-in for a token with no consumed marker', async () => {
+    mockRedis.get.mockResolvedValue(null)
+
+    await service.logout('access.token', RAW_REFRESH)
+
+    expect(mockRedis.revokeFamily).not.toHaveBeenCalled()
+    expect(mockRedis.smembers).not.toHaveBeenCalled()
   })
 })

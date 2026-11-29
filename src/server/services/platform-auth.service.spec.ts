@@ -123,7 +123,6 @@ const mockTokenManager = {
   reissuePlatformAccessWithAuthority: jest.fn(),
   verifyPlatformIgnoringExpiry: jest.fn()
 }
-
 const mockBruteForce = {
   isLockedOut: jest.fn(),
   recordFailure: jest.fn(),
@@ -132,6 +131,7 @@ const mockBruteForce = {
 }
 
 const mockRedis = {
+  get: jest.fn(),
   setRevocation: jest.fn(),
   del: jest.fn(),
   srem: jest.fn(),

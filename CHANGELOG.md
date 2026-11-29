@@ -44,11 +44,14 @@ needs `@types/react` 19.
 - A logout writes its retry marker before it removes anything. When the marker is refused, the
   sign-in is removed only together with its access entry, in one script, so a repeated logout still
   ends it.
+- A logout presenting a refresh token that was already exchanged ends the sign-in it belonged to, on
+  both planes. It answered success and left the session the exchange produced live. It is not reported
+  as reuse.
 - A logout or an eviction refused the removal of a sign-in's sessions still writes its access entry.
 - A revocation of every session advances the token epoch also when the session sweep fails.
 - The shared wire contract, now version 10, states these writes: when the entry of a session is
-  written, that every logout of a live session writes its retry marker, and what a concurrent logout
-  can announce twice.
+  written, that every logout of a live session writes its retry marker, that a logout with an
+  exchanged token ends the sign-in, and what a concurrent logout can announce twice.
 
 **Apply to a derived backend:** nothing to change.
 
@@ -67,8 +70,9 @@ that key. Give the application's user write access to every key under its namesp
 - Logout, family (`fam:`, `pfam:`) refused: the call errors and the access tokens are refused. Until
   a repeated logout succeeds the presented refresh token is kept, and refreshes once the key can be
   written again. The access tokens it mints are refused only while the session entry lasts, the access
-  lifetime plus 60 seconds; after that the sign-in mints accepted ones until a live token logs it
-  out.
+  lifetime plus 60 seconds; after that the sign-in mints accepted ones until a repeated logout
+  succeeds, presenting that token or a later one. A repeat presenting a token exchanged more than a
+  refresh lifetime ago ends nothing: nothing traces it to its sign-in any more.
 - Eviction past the session limit, session entry refused: the login succeeds and the evicted sign-in
   cannot refresh, but its access tokens are accepted until they expire.
 - Eviction past the session limit, family refused: the login succeeds and the access tokens already

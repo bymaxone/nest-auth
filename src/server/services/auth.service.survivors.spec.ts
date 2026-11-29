@@ -54,6 +54,7 @@ const AUTH_RESULT = { user: USER, accessToken: 'access.jwt', rawRefreshToken: 'r
 const mockUserRepo = { findById: jest.fn() }
 const mockHooks = { afterLogout: jest.fn() }
 const mockRedis = {
+  get: jest.fn(),
   readSessionOwner: jest.fn(),
   set: jest.fn(),
   setRevocation: jest.fn(),
