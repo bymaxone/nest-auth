@@ -22,6 +22,7 @@ export default [
       'scripts/function-length-key.mjs',
       'scripts/check-dist-fresh.mjs',
       'scripts/check-dist-fresh.test.mjs',
+      'scripts/git-env-isolation.test.mjs',
       'src/check-double-assertions.spec.ts',
       'src/check-function-length.spec.ts',
       'src/check-function-length.baseline.spec.ts',
