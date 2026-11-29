@@ -75,7 +75,7 @@ These are not vulnerabilities in `@bymax-one/nest-auth` itself:
 
 Code that runs in the same process as the library (your application, its dependencies, a monitor or a polyfill) is trusted, as it is in Node itself. The guards that refuse a replaced built-in, a planted `then` or a polluted prototype (`auth.internal`) are best-effort hardening against accidents and some injection flaws, not a security boundary: code that can run in the process can also read the keys, call the repositories and patch what the library has not yet captured. Known limits are listed in the CHANGELOG (1.5.16).
 
-Only the built-ins in `src/server/utils/captured-builtins.ts` and `src/server/crypto/captured-crypto.ts` are bound when the module loads. Every other built-in the library calls by name is compared when a decision is made (check-time), not bound at load, so a call made after that check reads the global again. Binding the remaining call sites at load is a 2.0 candidate.
+The built-ins in `src/server/utils/captured-builtins.ts` and `src/server/crypto/captured-crypto.ts` are bound when the module loads. A built-in the library calls by name and does not take at load is at most compared when a decision is made (check-time; which ones are compared is in `src/server/utils/builtin-baseline.ts`), so a call made after that check reads the global again. Binding the remaining call sites at load is a 2.0 candidate.
 
 ## Security best practices for consumers
 
