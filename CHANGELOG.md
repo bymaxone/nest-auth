@@ -65,6 +65,15 @@ needs `@types/react` 19.
   `application/json` instead of as multipart.
 - A `ReadableStream` given as `init.body` is not sent a second time after a refresh: the caller
   receives the original 401.
+- Hardening of built-in reads. The comparisons of secrets (`timingSafeCompare`, the API key digest,
+  the TOTP code), the copy of a repository's answer, the role lookups in the hierarchy, the Redis
+  outage view, the parsing of the WebSocket ticket, the OAuth error redirect, the Google requests,
+  the integer readers and the `limit` of the workspace listings call `Buffer.from`, `Object.hasOwn`,
+  `Object.getOwnPropertyDescriptor`, `Object.getPrototypeOf`, `Object.create`,
+  `Object.defineProperty`, `Object.freeze`, `Reflect.get`, `Reflect.apply`, `URL`,
+  `URLSearchParams`, `Number` and `parseInt` through copies taken when the module loads, instead of
+  reading the global again after the root guard ran. A spec pins those call sites. Other built-ins
+  called by name are still compared when a decision is made, not bound at load (see `SECURITY.md`).
 
 **Apply to a derived backend:** nothing to change.
 
