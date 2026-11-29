@@ -547,7 +547,7 @@ below is the measured one, not the one from when the suite was half this size.
 
 ## Accepted runtime errors: code that runs when a module loads
 
-Eleven mutants are reported as `RuntimeError` rather than killed, all under `src/server/utils/`, and
+The mutants in this table are reported as `RuntimeError` rather than killed, all under `src/server/utils/`, and
 all on code that runs once, when its module is imported:
 
 | File                  | Line | Mutants | What the line is                                                                                     |
@@ -556,7 +556,7 @@ all on code that runs once, when its module is imported:
 | `builtin-baseline.ts` |  442 |       2 | The loop that picks the reader of symbol keys by comparing each protocol holder at load              |
 | `builtin-baseline.ts` |  455 |       1 | The loop that records each symbol-keyed function of a protocol holder                                |
 | `builtin-baseline.ts` |  471 |       2 | The loop that records the species, and the prototype's `constructor`, of each species constructor    |
-| `host-read.ts`        |  441 |       2 | `base === 'nested'` in `decoyOf`, which builds the decoy of every repository contract at load (:451) |
+| `host-read.ts`        |  441 |       2 | `base === 'nested'` in `decoyOf`, which builds the decoy of every repository contract at load (:452) |
 | `settle.ts`           |  295 |       2 | The loop of `PinnedAll` over the keys of a prototype, run when a decorated class is defined          |
 | `settle.ts`           |  298 |       1 | The guard of that loop that skips `constructor` and every key that is not a method                   |
 
@@ -574,8 +574,8 @@ import failure it exists to prove.
 `RedisReadinessService` implements only `OnApplicationBootstrap`
 (`src/server/redis/redis-readiness.service.ts:96`). Each PING attempt clears its own timer when it
 settles (`settle`, :122), but the pause between attempts (`pause`, the `setTimeout` at :80) cannot be
-cancelled, so an application closed during the startup retries keeps the process alive until the
-budget runs out. A test that closes such an application waits on that timer; no mutant is involved.
+cancelled, so an application closed during the startup retries, with its client left open, keeps the
+process alive until the budget runs out. A test that closes such an application waits on that timer; no mutant is involved.
 A 2.0 candidate: an `OnModuleDestroy` that clears the wait, and a `pause()` that can be cancelled.
 The CHANGELOG lists it under Known limits.
 
