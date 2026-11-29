@@ -71,6 +71,50 @@ async function turn(): Promise<void> {
   await new Promise((done) => setImmediate(done))
 }
 
+/** A session service whose user lookup rejects while `Promise[Symbol.species]` throws once when read. */
+function sessionOverRejectingLookup(): SessionService {
+  const users = guardRepository(
+    {
+      findById: () => {
+        Object.defineProperty(Promise, Symbol.species, {
+          configurable: true,
+          get() {
+            Object.defineProperty(Promise, Symbol.species, ownSpecies)
+            throw new Error('species')
+          }
+        })
+        return Promise.reject(new Error('db down'))
+      }
+    } as never,
+    USER_REPOSITORY_CONTRACT
+  )
+  const options = {
+    hmacKey: 'k',
+    jwt: { secret: 's', refreshExpiresInDays: 7 },
+    sessions: { enabled: false, defaultMaxSessions: 5, evictionStrategy: 'fifo' }
+  }
+  const answer =
+    <T>(value: T) =>
+    (): Promise<T> =>
+      Promise.resolve(value)
+  const redis = {
+    eval: answer(0),
+    set: answer('OK'),
+    get: answer(null),
+    sadd: answer(1),
+    smembers: answer([]),
+    expire: answer(1),
+    pruneExpiredGraceMembers: answer(0),
+    pruneDeadMembers: answer(0)
+  }
+  return new SessionService(
+    options as never,
+    users as never,
+    { onNewSession: () => undefined } as never,
+    redis as never
+  )
+}
+
 /** Runs `body` and answers `threw:<message>` for what it threw, or `returned`. */
 function thrownBy(body: () => unknown): string {
   try {
@@ -283,46 +327,7 @@ const SCENARIOS: Record<string, () => Promise<string>> = {
 
   // host-caller-pins.spec.ts: the species getter throws once while a session is created, and the lookup of the user rejects.
   'host-caller:session-lookup': async () => {
-    const users = guardRepository(
-      {
-        findById: () => {
-          Object.defineProperty(Promise, Symbol.species, {
-            configurable: true,
-            get() {
-              Object.defineProperty(Promise, Symbol.species, ownSpecies)
-              throw new Error('species')
-            }
-          })
-          return Promise.reject(new Error('db down'))
-        }
-      } as never,
-      USER_REPOSITORY_CONTRACT
-    )
-    const options = {
-      hmacKey: 'k',
-      jwt: { secret: 's', refreshExpiresInDays: 7 },
-      sessions: { enabled: false, defaultMaxSessions: 5, evictionStrategy: 'fifo' }
-    }
-    const answer =
-      <T>(value: T) =>
-      (): Promise<T> =>
-        Promise.resolve(value)
-    const redis = {
-      eval: answer(0),
-      set: answer('OK'),
-      get: answer(null),
-      sadd: answer(1),
-      smembers: answer([]),
-      expire: answer(1),
-      pruneExpiredGraceMembers: answer(0),
-      pruneDeadMembers: answer(0)
-    }
-    const service = new SessionService(
-      options as never,
-      users as never,
-      { onNewSession: () => undefined } as never,
-      redis as never
-    )
+    const service = sessionOverRejectingLookup()
     let result: string
     try {
       await service.createSession({
