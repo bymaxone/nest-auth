@@ -67,15 +67,15 @@ that key. Give the application's user write access to every key under its namesp
 - Logout, family (`fam:`, `pfam:`) refused: the call errors and the access tokens are refused. Until
   a repeated logout succeeds the presented refresh token is kept, and refreshes once the key can be
   written again. The access tokens it mints are refused only while the session entry lasts, the access
-  lifetime plus 60 seconds; after that the kept refresh token mints accepted ones until a logout
-  succeeds.
+  lifetime plus 60 seconds; after that the sign-in mints accepted ones until a live token logs it
+  out.
 - Eviction past the session limit, session entry refused: the login succeeds and the evicted sign-in
   cannot refresh, but its access tokens are accepted until they expire.
 - Eviction past the session limit, family refused: the login succeeds and the access tokens already
-  issued to the evicted sign-in are refused, but its other sessions keep refreshing until they are
+  issued to the evicted sign-in are refused, but its other sessions stay live until they are
   revoked or a later eviction removes them.
 - MFA enable, MFA disable and password reset, session removal refused: the call errors, repeating it
-  is refused, and the sessions keep refreshing until every session of the account is revoked. The
+  is refused, and the sessions stay live until every session of the account is revoked. The
   access tokens issued before the call are refused.
 - MFA enable, MFA disable, password reset and change to another password, token epoch refused: the
   call errors, repeating it is refused, and access tokens are accepted until they expire. Refresh of
