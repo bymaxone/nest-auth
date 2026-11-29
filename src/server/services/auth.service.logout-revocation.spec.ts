@@ -654,6 +654,21 @@ describe('AuthService.logout — a refresh token that has already rotated', () =
     )
   })
 
+  // Scenario: every read answers and no member listed has a live record. Expected: the family is
+  // removed and nothing is announced. Why: no session exists, so there is nothing to report.
+  it('should end a family with no live member and announce nothing', async () => {
+    mockRedis.smembers.mockResolvedValue([SUCCESSOR])
+    mockRedis.readSessionOwner.mockResolvedValue({ userId: '', tenantId: undefined })
+    mockRedis.revokeFamily.mockResolvedValue({ sessionHashes: [SUCCESSOR] })
+
+    await service.logout('access.token', RAW_REFRESH)
+    await flushMicrotasks()
+
+    expect(mockRedis.readSessionOwner).toHaveBeenCalledWith(`rt:${SUCCESSOR}`)
+    expect(mockRedis.revokeFamily).toHaveBeenCalledWith(FAMILY, 'dashboard')
+    expect(mockHooks.afterLogout).not.toHaveBeenCalled()
+  })
+
   // Scenario: the removal of the family is refused. Expected: the logout rejects, and the marker
   // records the account under the presented token. Why: the repeat has to be able to finish it.
   it('should reject and keep what a repeat reads when the family removal is refused', async () => {
