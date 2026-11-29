@@ -46,6 +46,9 @@ needs `@types/react` 19.
   ends it.
 - A logout or an eviction refused the removal of a sign-in's sessions still writes its access entry.
 - A revocation of every session advances the token epoch also when the session sweep fails.
+- The shared wire contract, now version 10, states these writes: when the entry of a session is
+  written, that every logout of a live session writes its retry marker, and what a concurrent logout
+  can announce twice.
 
 **Apply to a derived backend:** nothing to change.
 
@@ -63,7 +66,9 @@ that key. Give the application's user write access to every key under its namesp
   session entry still refuses it when the session record names a family.
 - Logout, family (`fam:`, `pfam:`) refused: the call errors and the access tokens are refused. Until
   a repeated logout succeeds the presented refresh token is kept, and refreshes once the key can be
-  written again; the access token it mints is refused while the session entry lasts.
+  written again. The access tokens it mints are refused only while the session entry lasts, the access
+  lifetime plus 60 seconds; after that the kept refresh token mints accepted ones until a logout
+  succeeds.
 - Eviction past the session limit, session entry refused: the login succeeds and the evicted sign-in
   cannot refresh, but its access tokens are accepted until they expire.
 - Eviction past the session limit, family refused: the login succeeds and the access tokens already

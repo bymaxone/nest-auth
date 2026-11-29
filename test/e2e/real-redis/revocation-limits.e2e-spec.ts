@@ -342,6 +342,47 @@ describe('a revocation the store only partly accepts (real Redis)', () => {
     expect(await statusOf('/me', rotated.body as Tokens)).toBe(401)
   })
 
+  /** Drops the access entry and the retry marker of that logout, as their lifetimes ending would. */
+  async function expireLogout(tokens: Tokens): Promise<void> {
+    const payload = Buffer.from(tokens.accessToken.split('.')[1] ?? '', 'base64url').toString()
+    const { sid } = JSON.parse(payload) as { sid: string }
+    const marker = createHash('sha256').update(tokens.refreshToken).digest('hex')
+    const namespace = boot.options.redisNamespace as string
+    expect(await admin.del(`${namespace}:rvs:${sid}`, `${namespace}:lp:${marker}`)).toBe(2)
+  }
+
+  const rotation = async (tokens: Tokens): Promise<Tokens> => {
+    const res = await request(server()).post('/refresh').send({ refreshToken: tokens.refreshToken })
+    expect(res.status).toBe(200)
+    return res.body as Tokens
+  }
+
+  // Scenario: the client rotates after that refused logout, and the entry and the marker then expire.
+  // Expected: the rotated sign-in mints accepted access tokens; a repeat with the old refresh token
+  // ends nothing, and a logout with the current one ends it. Why: the documented limit has an end
+  // only through a logout that still finds the session.
+  it('keeps a rotated sign-in alive once the entry of the refused logout expires', async () => {
+    const { mine, out } = await signedInTwice()
+    await refuseWrites('fam')
+    expect(await out()).toBeGreaterThanOrEqual(500)
+    await refuseWrites()
+    const rotated = await rotation(mine)
+
+    await expireLogout(mine)
+    const minted = await rotation(rotated)
+    expect(await statusOf('/me', minted)).toBe(200)
+    expect(await out()).toBe(204)
+    expect(await statusOf('/me', minted)).toBe(200)
+
+    const current = await request(server())
+      .post('/logout')
+      .set('Authorization', `Bearer ${minted.accessToken}`)
+      .send({ refreshToken: minted.refreshToken })
+    expect(current.status).toBe(204)
+    expect(await statusOf('/me', minted)).toBe(401)
+    expect(await refreshStatus('/refresh', minted)).toBe(401)
+  })
+
   const jtiOf = (accessToken: string): string => {
     const payload = Buffer.from(accessToken.split('.')[1] ?? '', 'base64url').toString()
     return (JSON.parse(payload) as { jti: string }).jti
