@@ -249,9 +249,9 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // key, the unmount cleanup and the revalidation of the session before a broadcast reloads the list,
 // each of which keeps another account's or a dead provider's state from being shown. The per-subpath
 // notes above are point-in-time calibration records; the two arrays below hold the budgets.
-// The client auth surface measured 3,425 B, grown 149 B to keep the headers, body and signal of a
-// `Request` input, to label only a string body or an absent one as JSON, and to return the 401 of a
-// stream body instead of sending it again.
+// The client auth surface measures 3,425 B against its 3.36 KiB (3,440 B) line. It includes what keeps
+// the headers, body and signal of a `Request` input, labels only a string body or an absent one as
+// JSON, and returns the 401 of a stream body instead of sending it again.
 // The three react lines hold the measured brotli size plus about 30 bytes: the auth surface 1.25 KiB
 // (1247 B), the workspace surface 2.54 KiB (2568 B) and the entry file 3.71 KiB (3767 B). A budget is
 // a measured size plus headroom, so a change that crosses it states the new measurement here.
