@@ -3068,8 +3068,8 @@ These dependencies must be installed in the host application that uses the serve
 | `@nestjs/core`      | `^11.1.18`             | Framework core — module system, DI container                                                   |
 | `@nestjs/jwt`       | `^11.0.0`              | Issuance and verification of JWTs                                                              |
 | `@nestjs/throttler` | `^6.0.0`               | Optional: `@Throttle` decorators (the primary limit is the library's own `AuthRateLimitGuard`) |
-| `class-transformer` | `^0.5.0`               | DTO transformation                                                                             |
-| `class-validator`   | `^0.14.0 \|\| ^0.15.0` | DTO validation                                                                                 |
+| `class-transformer` | `^0.5.1`               | DTO transformation                                                                             |
+| `class-validator`   | `^0.14.2 \|\| ^0.15.0` | DTO validation                                                                                 |
 | `ioredis`           | `^6.0.0`               | Redis client                                                                                   |
 | `reflect-metadata`  | `^0.2.0`               | Metadata reflection for decorators                                                             |
 | `express`           | `^5.0.0`               | HTTP types and runtime used by the controllers and guards                                      |
@@ -3088,13 +3088,13 @@ The package **has no direct dependencies** (`"dependencies": {}`), so it adds no
 
 ### 18.4 Peer Dependencies by Subpath
 
-| Subpath      | Peer Dependencies                                                                                                                                                                                                                                            |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `.` (server) | `@nestjs/common ^11`, `@nestjs/core ^11`, `@nestjs/jwt ^11`, `@nestjs/throttler ^6` (optional), `ioredis ^6`, `class-transformer ^0.5`, `class-validator ^0.14 \|\| ^0.15`, `reflect-metadata ^0.2`, `express ^5`, `@types/express ^5`, `server-only ^0.0.1` |
-| `./shared`   | None                                                                                                                                                                                                                                                         |
-| `./client`   | None                                                                                                                                                                                                                                                         |
-| `./react`    | `react ^19`                                                                                                                                                                                                                                                  |
-| `./nextjs`   | `next ^16`, `react ^19`                                                                                                                                                                                                                                      |
+| Subpath      | Peer Dependencies                                                                                                                                                                                                                                                |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.` (server) | `@nestjs/common ^11`, `@nestjs/core ^11`, `@nestjs/jwt ^11`, `@nestjs/throttler ^6` (optional), `ioredis ^6`, `class-transformer ^0.5.1`, `class-validator ^0.14.2 \|\| ^0.15`, `reflect-metadata ^0.2`, `express ^5`, `@types/express ^5`, `server-only ^0.0.1` |
+| `./shared`   | None                                                                                                                                                                                                                                                             |
+| `./client`   | None                                                                                                                                                                                                                                                             |
+| `./react`    | `react ^19`                                                                                                                                                                                                                                                      |
+| `./nextjs`   | `next ^16`, `react ^19`                                                                                                                                                                                                                                          |
 
 ### 18.5 Example `package.json`
 
@@ -3170,8 +3170,8 @@ The package **has no direct dependencies** (`"dependencies": {}`), so it adds no
     "@nestjs/throttler": "^6.0.0",
     "@nestjs/websockets": "^11.0.0",
     "@types/express": "^5.0.0",
-    "class-transformer": "^0.5.0",
-    "class-validator": "^0.14.0 || ^0.15.0",
+    "class-transformer": "^0.5.1",
+    "class-validator": "^0.14.2 || ^0.15.0",
     "express": "^5.0.0",
     "ioredis": "^6.0.0",
     "react": "^19.0.0",
