@@ -22,8 +22,8 @@ export interface LogoutOwner extends SessionOwner {
   readonly fromSession: boolean
   /**
    * The refusal of a read that would have named the sign-in or its account, empty when none was
-   * refused. The logout then ends the access tokens, leaves the sign-in for a repeat to read its
-   * owner from, and raises it.
+   * refused. The logout then ends what access it can name, leaves the sign-in for a repeat to read
+   * its owner from, and raises it.
    */
   readonly unread: readonly unknown[]
 }

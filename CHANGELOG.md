@@ -50,8 +50,8 @@ needs `@types/react` 19.
 - A logout presenting a refresh token that was already exchanged ends the sign-in it belonged to, on
   both planes, when the session has a family id and the exchange is within one refresh lifetime. It
   answered success and left the session the exchange produced live. It is not reported as reuse. When
-  a read that names the account fails, the call errors, the access tokens are ended and the sign-in is
-  left for a repeated logout.
+  a read that names the account fails, the call errors and the sign-in is left for a repeated logout;
+  its access tokens are refused when its family id was read.
 - A logout or an eviction refused the removal of a sign-in's sessions still writes its access entry.
 - A revocation of every session advances the token epoch also when the session sweep fails.
 - The shared wire contract, now version 10, states when the entry of a session and the retry marker
