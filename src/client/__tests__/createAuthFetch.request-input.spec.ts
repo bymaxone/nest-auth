@@ -1,8 +1,8 @@
 /**
  * @jest-environment node
  *
- * `createAuthFetch` given a `Request`, or a body that is not a string, measured against a real
- * HTTP server: what reaches the wire is the assertion, so `fetch` is not mocked.
+ * `createAuthFetch` measured against a real HTTP server: what reaches the wire is the assertion,
+ * so `fetch` is not mocked.
  */
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -20,7 +20,7 @@ interface Seen {
   body: string
 }
 
-/** What the server does with the next requests to anything but the refresh route. */
+/** What the server does with the requests it receives. */
 interface Script {
   unauthorized: number
   refreshStatus: number
@@ -255,7 +255,7 @@ describe('createAuthFetch, Request input and non-string bodies', () => {
         setTimeout(run, 20)
       }, 20)
     }
-    // Built here so that only the returned controller and the wrapper refer to the Request.
+    // Built here so that nothing but the wrapper holds the Request.
     const start = (config: AuthFetchConfig): [AbortController, Promise<string>] => {
       const controller = new AbortController()
       const request = new Request(url(), { signal: controller.signal })

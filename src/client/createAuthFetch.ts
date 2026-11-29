@@ -132,8 +132,8 @@ export interface AuthFetchConfig {
  *
  * @remarks
  * A {@link Request} input keeps its method, headers, body and signal: `init` replaces what it
- * names, `init.headers` header by header. Its body is cloned before the first send so that a
- * retry can send it again.
+ * names, `init.headers` header by header. A body taken from it is cloned before the first send,
+ * so that a retry can send it again.
  *
  * A `ReadableStream` given as `init.body` is read once and is not retried: the refresh still
  * runs, and the caller receives the original 401.
@@ -141,7 +141,7 @@ export interface AuthFetchConfig {
 export type AuthFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
 
 /**
- * The content type of a JSON body, the default of a request that sends one or sends nothing.
+ * The default content type of a request whose body is a string, or that has none.
  *
  * Declared at module scope so the array allocation only happens once
  * across all factory calls.
@@ -361,8 +361,7 @@ function takesJsonContentType(request: Request | undefined, body: RequestInit['b
 }
 
 /**
- * Merge the headers of one request: the JSON default, the configured defaults, the headers of the
- * `Request` input and `init.headers`, a later source replacing an earlier one name by name.
+ * Merge header sources, a later one replacing an earlier one name by name.
  *
  * Returns a `Headers` rather than a record so the case rules survive the return: a record hands
  * the caller a structure in which `Content-Type` and `content-type` are two different things,
@@ -382,8 +381,8 @@ function mergeHeaders(...sources: (HeadersInit | undefined)[]): Headers {
 }
 
 /**
- * What one call sends: its init, the `Request` a retry takes when the first send spends the
- * caller's one, and whether it can be sent a second time.
+ * What one call sends: its init, the `Request` a retry takes in place of the caller's, and
+ * whether it can be sent a second time.
  *
  * A `Request` is cloned only when its body is the one to send, so that one already consumed,
  * whose body `init.body` replaces, is still accepted.
