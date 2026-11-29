@@ -56,8 +56,20 @@ needs `@types/react` 19.
 - A revocation of every session advances the token epoch also when the session sweep fails.
 - The shared wire contract, now version 10, states when the entry of a session and the retry marker
   of a logout are written.
+- `createAuthFetch` keeps a `Request` input: its headers and its signal were dropped, so an abort
+  of the `Request` did not cancel the call under the default timeout, and the retry after a refresh
+  failed when the `Request` had a body. Headers are now merged as `defaultHeaders`, then the
+  `Request`'s, then `init.headers`.
+- `createAuthFetch` no longer labels every body as JSON. `Content-Type: application/json` is added
+  only when `init.body` is a string or there is no body; a `FormData` upload was sent as
+  `application/json` instead of as multipart.
+- A `ReadableStream` given as `init.body` is not sent a second time after a refresh: the caller
+  receives the original 401.
 
 **Apply to a derived backend:** nothing to change.
+
+**Apply to a derived frontend:** a call that passes a `Request` with a body, or an `init.body`
+that is not a string, and relied on the JSON content type, must now set it in `init.headers`.
 
 ### Known limits
 
