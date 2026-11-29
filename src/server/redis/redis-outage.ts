@@ -54,8 +54,7 @@ const MESSAGE_KINDS: ReadonlyMap<string, RedisOutageKind> = new Map([
  */
 const NAME_KINDS: ReadonlyMap<string, RedisOutageKind> = new Map([
   ['MaxRetriesPerRequestError', 'unreachable'],
-  ['CommandTimeoutDuringMaintenanceError', 'timeout'],
-  ['SocketTimeoutDuringMaintenanceError', 'timeout']
+  ['CommandTimeoutDuringMaintenanceError', 'timeout']
 ])
 
 /** The network errors Node reports on a failed connection, in `error.code`. */

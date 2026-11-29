@@ -73,14 +73,6 @@ const OUTAGES: readonly Case[] = [
     kind: 'timeout'
   },
   {
-    label: 'a socket that timed out during server maintenance',
-    error: named(
-      'SocketTimeoutDuringMaintenanceError',
-      "Socket timeout during server maintenance. Expecting data, but didn't receive any in 400ms."
-    ),
-    kind: 'timeout'
-  },
-  {
     label: 'a connection handoff with no offline queue',
     error: new Error(
       'Command cannot be queued during a connection handoff because enableOfflineQueue is false'
