@@ -11,6 +11,7 @@
 
 import { rethrowRefusal } from './object-prototype-guard'
 import { pinned } from './settle'
+import { settleWrites } from './settle-writes'
 import { durationToSeconds } from '../config/duration'
 import { sessionId } from '../constants/session-id'
 import type { AuthRedisService } from '../redis/auth-redis.service'
@@ -52,7 +53,7 @@ export function sessionRevocationTtlSeconds(accessExpiresIn: string): number {
  * @param accessExpiresIn - The resolved `jwt.accessExpiresIn` time span.
  */
 export async function revokeSessionAccess(
-  redis: Pick<AuthRedisService, 'set'>,
+  redis: Pick<AuthRedisService, 'setRevocation'>,
   plane: SessionPlane,
   familyId: unknown,
   accessExpiresIn: string
@@ -60,35 +61,49 @@ export async function revokeSessionAccess(
   const sid = sessionId(familyId)
   if (sid === undefined) return
   const ttl = sessionRevocationTtlSeconds(accessExpiresIn)
-  await pinned(redis.set(sessionRevocationKey(plane, sid), '1', ttl))
+  await pinned(redis.setRevocation(sessionRevocationKey(plane, sid), '1', ttl))
 }
 
 /**
- * Ends one sign-in: every live refresh session of the family, then their access tokens.
+ * Ends one sign-in: every live refresh session of the family, and their access tokens.
  *
  * A grace-window recovery leaves two sessions under one family id, so the entry refuses the access
- * tokens of both. The sessions are removed first and the entry written only once they are, so no
- * session is left able to refresh into an access token that is then refused.
+ * tokens of both. The entry is written even when the family removal is refused: it ends the access
+ * tokens already issued, and the refusal reaches the caller, who has not ended the sign-in.
  *
  * @param redis - The store.
  * @param plane - The plane the sessions belong to.
  * @param familyId - The family id read from the record of the session being ended.
  * @param accessExpiresIn - The resolved `jwt.accessExpiresIn` time span.
- * @param removed - Told the hashes the family named, before the entry is written, so a refused
- *   write still reports them. Not called when `familyId` is not one a token could carry.
+ * @param removed - Told the hashes the family named, before the entry is written on its own, so a
+ *   refused entry still reports them. Not called when `familyId` is not one a token could carry.
+ * @param together - Writes the entry and removes the family in one script, entry first, so a
+ *   refused entry leaves the sessions for a repeat to read.
+ * @throws What the family removal raised, or else what the entry raised.
  */
 export async function endSignIn(
-  redis: Pick<AuthRedisService, 'revokeFamily' | 'set'>,
+  redis: Pick<AuthRedisService, 'revokeFamily' | 'setRevocation'>,
   plane: SessionPlane,
   familyId: unknown,
   accessExpiresIn: string,
-  removed: (sessionHashes: string[]) => void
+  removed: (sessionHashes: string[]) => void,
+  together = false
 ): Promise<void> {
   const sid = sessionId(familyId)
   if (sid === undefined) return
-  const { sessionHashes } = await pinned(redis.revokeFamily(sid, plane))
-  removed(sessionHashes)
-  await pinned(revokeSessionAccess(redis, plane, sid, accessExpiresIn))
+  const endAccess = (): Promise<void> => revokeSessionAccess(redis, plane, sid, accessExpiresIn)
+  const ttlSeconds = sessionRevocationTtlSeconds(accessExpiresIn)
+  const entry = { key: sessionRevocationKey(plane, sid), ttlSeconds }
+  try {
+    const { sessionHashes } = await pinned(
+      together ? redis.revokeFamily(sid, plane, entry) : redis.revokeFamily(sid, plane)
+    )
+    removed(sessionHashes)
+  } catch (refused: unknown) {
+    await pinned(settleWrites([endAccess]))
+    throw refused
+  }
+  if (!together) await pinned(endAccess())
 }
 
 /** The session a logout ends, and how long an access token lives. */
@@ -98,6 +113,11 @@ export interface EndedSessionAccess {
   accessExpiresIn: string
   /** Told every session hash the sign-in held, once they are ended. */
   ended: (sessionHashes: string[]) => void
+  /**
+   * The refusals of the reads that name the account. Any one of them leaves the sign-in in place:
+   * only the sign-in can name its owner to a repeat, so its access tokens are all that is ended.
+   */
+  unread?: readonly unknown[]
 }
 
 /**
@@ -109,22 +129,30 @@ export interface EndedSessionAccess {
  * tolerant — absent, malformed or signed by a secret nobody holds yields no blacklist write.
  *
  * @param redis - The store.
- * @param session - The plane and family id from the session's own record, the access lifetime, and
- *   who is told which sessions ended.
+ * @param session - The plane and family id from the session's own record, the access lifetime,
+ *   who is told which sessions ended, and the refused reads of the account, if any.
  * @param verify - Verifies the presented access token, ignoring its expiry.
+ * @param together - Passed to {@link endSignIn}.
  * @returns The writes to hand to `settleWrites`.
  */
 export function logoutAccessWrites(
-  redis: Pick<AuthRedisService, 'revokeFamily' | 'set'>,
-  { plane, familyId, accessExpiresIn, ended }: EndedSessionAccess,
-  verify: () => { jti: string; exp: number }
+  redis: Pick<AuthRedisService, 'revokeFamily' | 'setRevocation'>,
+  { plane, familyId, accessExpiresIn, ended, unread = [] }: EndedSessionAccess,
+  verify: () => { jti: string; exp: number },
+  together = false
 ): Array<() => Promise<unknown>> {
-  const endSession = (): Promise<void> => endSignIn(redis, plane, familyId, accessExpiresIn, ended)
+  const endSession = (): Promise<void> =>
+    unread.length > 0
+      ? revokeSessionAccess(redis, plane, familyId, accessExpiresIn)
+      : endSignIn(redis, plane, familyId, accessExpiresIn, ended, together)
   try {
     const payload = verify()
     const remainingTtl = payload.exp - Math.floor(Date.now() / 1000)
     if (remainingTtl > 0) {
-      return [(): Promise<unknown> => redis.set(`rv:${payload.jti}`, '1', remainingTtl), endSession]
+      return [
+        (): Promise<unknown> => redis.setRevocation(`rv:${payload.jti}`, '1', remainingTtl),
+        endSession
+      ]
     }
   } catch (error) {
     rethrowRefusal(error)

@@ -15,14 +15,14 @@ const OWNER = { userId: 'user-1', tenantId: 'tenant-1' }
 const UNAVAILABLE = new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE)
 
 describe('settlePendingLogout under a store outage', () => {
-  const redis = { set: jest.fn(), del: jest.fn(), get: jest.fn() }
+  const redis = { setRevocation: jest.fn(), del: jest.fn(), get: jest.fn() }
   const asRedis = redis as object as AuthRedisService
   const asLogger = new Logger('pending-logout-test')
 
   beforeEach(() => {
     jest.resetAllMocks()
     jest.spyOn(asLogger, 'warn').mockImplementation(() => undefined)
-    redis.set.mockResolvedValue(undefined)
+    redis.setRevocation.mockResolvedValue(undefined)
   })
 
   // Scenario: an owner read from the marker whose claim cannot be made because the store does not
@@ -56,7 +56,7 @@ describe('settlePendingLogout under a store outage', () => {
     await expect(settlePendingLogout(asRedis, KEY, true, OWNER, 900, asLogger)).rejects.toBe(
       UNAVAILABLE
     )
-    expect(redis.set).toHaveBeenCalledTimes(1)
+    expect(redis.setRevocation).toHaveBeenCalledTimes(1)
   })
 
   // Scenario: the second read fails with something that is not an outage. Expected: the internal

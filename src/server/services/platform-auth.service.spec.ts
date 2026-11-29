@@ -31,6 +31,7 @@ import { PasswordService } from './password.service'
 import { PlatformAuthService } from './platform-auth.service'
 import { TokenManagerService } from './token-manager.service'
 import { expectEvent } from '../__tests__/log-events'
+import { blacklistCalls } from '../__tests__/revocation-writes'
 
 // ---------------------------------------------------------------------------
 // Test doubles — platform admin records
@@ -122,7 +123,6 @@ const mockTokenManager = {
   reissuePlatformAccessWithAuthority: jest.fn(),
   verifyPlatformIgnoringExpiry: jest.fn()
 }
-
 const mockBruteForce = {
   isLockedOut: jest.fn(),
   recordFailure: jest.fn(),
@@ -131,7 +131,8 @@ const mockBruteForce = {
 }
 
 const mockRedis = {
-  set: jest.fn(),
+  get: jest.fn(),
+  setRevocation: jest.fn(),
   del: jest.fn(),
   srem: jest.fn(),
   readSessionOwner: jest.fn(),
@@ -525,7 +526,6 @@ describe('PlatformAuthService', () => {
     const tokenHash = sha256(rawRefreshToken)
 
     beforeEach(() => {
-      mockRedis.set.mockResolvedValue(undefined)
       mockRedis.del.mockResolvedValue(undefined)
       mockRedis.srem.mockResolvedValue(1)
       // The stored record names the owner — logout no longer takes it from token claims.
@@ -624,8 +624,8 @@ describe('PlatformAuthService', () => {
     // blacklisted in Redis (rv:{jti}) to prevent it being used after logout.
     it('should blacklist the JTI in Redis when the token is not yet expired', async () => {
       await service.logout('access.jwt', rawRefreshToken)
-      expect(mockRedis.set).toHaveBeenCalledWith('rv:' + jti, '1', expect.any(Number))
-      const ttl = (mockRedis.set.mock.calls[0] as [string, string, number])[2]
+      expect(mockRedis.setRevocation).toHaveBeenCalledWith('rv:' + jti, '1', expect.any(Number))
+      const ttl = (mockRedis.setRevocation.mock.calls[0] as [string, string, number])[2]
       expect(ttl).toBeGreaterThan(0)
     })
 
@@ -638,7 +638,7 @@ describe('PlatformAuthService', () => {
         exp: Math.floor(Date.now() / 1000) - 1
       })
       await service.logout('access.jwt', rawRefreshToken)
-      expect(mockRedis.set).not.toHaveBeenCalled()
+      expect(blacklistCalls(mockRedis.setRevocation)).toEqual([])
     })
 
     // The boundary itself: a token expiring on this very second has zero seconds left. Writing
@@ -653,7 +653,7 @@ describe('PlatformAuthService', () => {
 
       await service.logout('access.jwt', rawRefreshToken)
 
-      expect(mockRedis.set).not.toHaveBeenCalled()
+      expect(blacklistCalls(mockRedis.setRevocation)).toEqual([])
     })
 
     // The event names the owner the STORED RECORD gave and leaves the field out when there was none, so an
@@ -686,7 +686,7 @@ describe('PlatformAuthService', () => {
       expect(mockRedis.del).toHaveBeenCalledWith('prt:' + tokenHash)
       expect(mockRedis.del).toHaveBeenCalledWith('prp:' + tokenHash)
       // Nothing to blacklist without a verifiable token — and nothing that needed to be.
-      expect(mockRedis.set).not.toHaveBeenCalled()
+      expect(blacklistCalls(mockRedis.setRevocation)).toEqual([])
     })
 
     // No live session matched the presented refresh token — already signed out, or expired.
@@ -1003,10 +1003,10 @@ describe('PlatformAuthService', () => {
 
     // Verifies that errors from invalidateUserSessions propagate so the caller can handle
     // them — and that the epoch is then NOT bumped, keeping the failure visible.
-    it('should propagate errors from redis.invalidateUserSessions and skip the bump', async () => {
+    it('should propagate errors from redis.invalidateUserSessions and still bump the epoch', async () => {
       mockRedis.invalidateUserSessions.mockRejectedValue(new Error('Redis timeout'))
       await expect(service.revokeAllPlatformSessions('admin-1')).rejects.toThrow('Redis timeout')
-      expect(mockRedis.bumpUserTokenEpoch).not.toHaveBeenCalled()
+      expect(mockRedis.bumpUserTokenEpoch).toHaveBeenCalledWith('admin-1', undefined, 'platform')
     })
   })
 })

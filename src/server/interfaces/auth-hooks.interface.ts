@@ -255,8 +255,9 @@ export interface IAuthHooks {
    * Use this hook to clean up session-related state, emit audit events, or
    * notify downstream services.
    *
-   * Fired by a logout that completes and can name its owner, from the session record or from the
-   * marker a failed attempt left. A failed attempt does not fire it; its retry does, once for
+   * Fired by a logout that completes and can name its owner, from the session record, from the
+   * marker a failed attempt left or, for a refresh token already exchanged, from a session its
+   * sign-in still holds. A failed attempt does not fire it; its retry does, once for
    * retries made one after another, and possibly more than once when attempts run concurrently.
    * A logout is not reported when the marker could not be written or has expired by the retry.
    *

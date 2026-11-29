@@ -40,6 +40,7 @@ import { logoutNotice } from '../utils/announce-logout'
 import { assertNotBlocked } from '../utils/assert-not-blocked'
 import { resolveClientAddress } from '../utils/client-address'
 import { describeChannelStatus } from '../utils/describe-error'
+import { readLogoutOwner } from '../utils/logout-owner'
 import { toSafeUser } from '../utils/mfa-safe-user'
 import { normalizeEmail } from '../utils/normalize-email'
 import { settleLogoutWrites, settlePendingLogout } from '../utils/pending-logout'
@@ -530,6 +531,10 @@ export class AuthService {
    * system to sign out. The refresh token is the credential that authorizes this operation,
    * and possession of it is what the caller proves.
    *
+   * A token that was already exchanged still ends the sign-in it belonged to, so the session the
+   * exchange produced does not outlive the logout; see {@link readLogoutOwner}. It is not reported
+   * as reuse.
+   *
    * The owner is read from the stored session rather than from the access token's claims, so
    * an absent, expired or forged access token cannot name a different user's session. The
    * access token is still *verified* (signature and pinned algorithm) before its `jti` is
@@ -539,22 +544,16 @@ export class AuthService {
    * @param accessToken - Raw JWT access token. Optional in practice: absent or expired is the
    *   normal case, and only a signature-valid token contributes a blacklist entry.
    * @param rawRefreshToken - Raw opaque refresh token (session key is derived from its hash).
-   * @returns The id of the user whose session was revoked, or `''` when no live session
-   *   matched the presented refresh token (already logged out, or expired).
+   * @returns The id of the user whose session was revoked, or `''` when nothing kept for the
+   *   presented refresh token names an account (already logged out, or expired).
    */
   async logout(accessToken: string, rawRefreshToken: string): Promise<string> {
-    // The stored session names its owner. Presenting the refresh token proves possession;
-    // the record proves whose it is. Claims from an unverified token would not.
-    //
-    // A session that is gone may belong to an earlier attempt that failed part-way: that attempt
-    // leaves a short-lived marker naming its owner for exactly this call. The owner then comes from
-    // the marker, which this library wrote from the session record, never from a token's claims.
+    // The stored session names its owner. Presenting the refresh token proves possession; the
+    // record proves whose it is. Claims from an unverified token would not.
     const sessionHash = sha256(rawRefreshToken)
     const markerKey = logoutPendingKey('dashboard', sessionHash)
-    const live = await pinned(this.redis.readSessionOwner(`rt:${sessionHash}`))
-    const fromSession = live.userId !== ''
-    const record = fromSession ? live : await pinned(this.redis.readSessionOwner(markerKey))
-    const { userId, tenantId, familyId } = record
+    const record = await pinned(readLogoutOwner(this.redis, 'dashboard', sessionHash))
+    const { userId, tenantId, familyId, fromSession, unread } = record
     logEvent(this.logger, 'AUTH_LOGOUT', { plane: 'dashboard', ...(userId ? { userId } : {}) })
 
     // A failed attempt keeps what its retry reads; `rp:` goes too, since a grace hit mints.
@@ -563,7 +562,7 @@ export class AuthService {
     const owner = { userId, tenantId, familyId }
     const marker = { key: markerKey, owner, ttlSeconds: markerTtl }
     const writes = {
-      access: this.blacklistWrites(accessToken, { familyId, ended: notice.signInEnded }),
+      access: this.blacklistWrites(accessToken, { familyId, ended: notice.signInEnded, unread }),
       session: [
         (): Promise<unknown> => notice.after(this.redis.del(`rt:${sessionHash}`)),
         (): Promise<unknown> =>
@@ -573,7 +572,7 @@ export class AuthService {
     }
     const keep = fromSession ? { ...marker, redis: this.redis, logger: this.logger } : undefined
     const failures = await pinned(settleLogoutWrites(writes, keep))
-    raiseFirst(failures)
+    raiseFirst([...failures, ...unread])
 
     // The hooks name who was signed out, so they fire only when the session or the marker said who.
     if (
@@ -597,10 +596,10 @@ export class AuthService {
    */
   private blacklistWrites(
     accessToken: string,
-    ended: Pick<EndedSessionAccess, 'familyId' | 'ended'>
-  ): Array<() => Promise<unknown>> {
+    ended: Pick<EndedSessionAccess, 'familyId' | 'ended' | 'unread'>
+  ): (together: boolean) => Array<() => Promise<unknown>> {
     const session = { ...ended, accessExpiresIn: this.options.jwt.accessExpiresIn }
-    return logoutAccessWrites(this.redis, { plane: 'dashboard', ...session }, () =>
+    return logoutAccessWrites.bind(null, this.redis, { plane: 'dashboard', ...session }, () =>
       this.tokenManager.verifyIgnoringExpiry(accessToken)
     )
   }
@@ -811,8 +810,8 @@ export class AuthService {
    * own, so a ban takes effect within one access-token lifetime even if this is never called
    * — but that is a backstop, not the mechanism.
    *
-   * The epoch is bumped after the sweep, not before: a failure in the sweep then leaves the
-   * operation visibly incomplete rather than reading as done while the sessions live on.
+   * The epoch is bumped after the sweep, and also when the sweep fails. The call then still
+   * errors, so it does not read as done while sessions live on.
    *
    * @param params - See {@link RevokeAllSessionsParams}. Both keyspaces are scoped to the tenant,
    *   so naming the wrong one revokes the colliding id in another tenant instead.

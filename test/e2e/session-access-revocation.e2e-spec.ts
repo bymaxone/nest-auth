@@ -344,11 +344,13 @@ describe('access tokens of an ended session (E2E)', () => {
       const earlier = await register()
       const current = await rotate('/refresh', earlier)
       const redis = boot.app.get(AuthRedisService)
-      const set = redis.set.bind(redis)
-      const refused = jest.spyOn(redis, 'set').mockImplementation(async (key, value, ttl) => {
-        if (key.startsWith('rvs:')) throw new Error('READONLY')
-        await set(key, value, ttl)
-      })
+      const write = redis.setRevocation.bind(redis)
+      const refused = jest
+        .spyOn(redis, 'setRevocation')
+        .mockImplementation(async (key, value, ttl) => {
+          if (key.startsWith('rvs:')) throw new Error('READONLY')
+          await write(key, value, ttl)
+        })
 
       await expect(
         boot.app.get(AuthService).logout(current.accessToken, current.refreshToken)

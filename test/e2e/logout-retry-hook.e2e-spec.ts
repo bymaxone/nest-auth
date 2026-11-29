@@ -45,14 +45,14 @@ function recordingHooks(): { hooks: IAuthHooks; calls: LogoutCall[] } {
 /** Makes the next write of an access-token blacklist entry reject, once. */
 function failBlacklistOnce(app: INestApplication): void {
   const redis = app.get(AuthRedisService)
-  const set = redis.set.bind(redis)
+  const write = redis.setRevocation.bind(redis)
   let failed = false
-  jest.spyOn(redis, 'set').mockImplementation(async (key: string, value: string, ttl?: number) => {
+  jest.spyOn(redis, 'setRevocation').mockImplementation(async (key, value, ttl) => {
     if (key.startsWith('rv:') && !failed) {
       failed = true
       throw new Error('ECONNRESET')
     }
-    return set(key, value, ttl)
+    return write(key, value, ttl)
   })
 }
 

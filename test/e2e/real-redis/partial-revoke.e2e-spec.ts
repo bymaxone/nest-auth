@@ -20,19 +20,13 @@ import { MfaService } from '../../../src/server/services/mfa.service'
 import { PasswordService } from '../../../src/server/services/password.service'
 import { SessionService } from '../../../src/server/services/session.service'
 import { bootstrapTestApp, type BootstrappedTestApp } from '../setup'
+import { FAMILIES } from './key-families'
 import { startRedisContainer, type StartedRedis } from './redis-container'
 
 const PASSWORD = 'PartialRevoke123!-xyz'
 const TENANT = 'tenant-1'
 const ACL_USER = 'partial-revoke'
 const ACL_PASSWORD = 'partial-revoke-secret'
-
-/** Every key family the library writes, so one can be left read-only while the rest stay open. */
-const FAMILIES = (
-  'account cf dashboard ec pcf ep fam inv invidx lf lp mfa mfalock os otp pep pfam platform plp prp ' +
-  'prt prvs psd psess ra rcu resend revoked rl rp rt rv rvs sd sess tu uev us wad wads wie winv ' +
-  'winvidx winvrl winvset wir wm wms wmv wsp wst wsv'
-).split(' ')
 
 interface Tokens {
   accessToken: string
@@ -378,12 +372,12 @@ describe('a revocation the store refuses part-way (real Redis)', () => {
   })
 
   // Scenario: a logout refused both its access entry and the marker, then repeated. Expected: the
-  // documented limit: the repeat answers success, refresh is refused and the sibling's access token
-  // is accepted. Why: the family removal took the session, and nothing names the owner.
+  // repeat ends the sign-in, access tokens included. Why: with no marker the removal runs only with
+  // the entry, so the refused attempt keeps the session the repeat reads.
   it.each([
     ['/logout', '/refresh', '/me', ['rvs', 'lp']],
     ['/platform/logout', '/platform/refresh', '/platform/me', ['prvs', 'plp']]
-  ] as const)('%s leaves access tokens to expire', async (path, refresh, me, refused) => {
+  ] as const)('%s ends the access tokens on that repeat', async (path, refresh, me, refused) => {
     const { mine, sibling, out } = await signedInTwice(path, refresh)
 
     await refuseWrites(...refused)
@@ -391,7 +385,7 @@ describe('a revocation the store refuses part-way (real Redis)', () => {
     await refuseWrites()
     expect(await out()).toBe(204)
 
-    expect(await statusOf(me, sibling)).toBe(200)
+    expect(await statusOf(me, sibling)).toBe(401)
     expect(await refreshStatus(refresh, sibling)).toBe(401)
   })
 

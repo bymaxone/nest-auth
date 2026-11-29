@@ -41,7 +41,7 @@ function store(refused: string[] = [], siblings: string[] = []): EvictionStore {
       tenantId: 't1',
       familyId: familyOf[key as keyof typeof familyOf]
     })),
-    set: jest.fn(async (key: string) => {
+    setRevocation: jest.fn(async (key: string) => {
       if (refused.includes(key)) throw new Error('refused')
     }),
     del: jest.fn(async (key: string) => {
@@ -158,7 +158,7 @@ describe('evictSessions', () => {
 
     await evictSessions(redis, null, new Logger(), request, entries)
 
-    expect((redis.set as jest.Mock).mock.calls).toEqual([
+    expect((redis.setRevocation as jest.Mock).mock.calls).toEqual([
       [`rvs:${familyOf['rt:a']}`, '1', 960],
       [`rvs:${familyOf['rt:b']}`, '1', 960]
     ])
@@ -171,7 +171,7 @@ describe('evictSessions', () => {
 
     await evictSessions(redis, null, new Logger(), request, [{ member: 'rt:a', memberHash: 'a' }])
 
-    expect(redis.set).not.toHaveBeenCalled()
+    expect(redis.setRevocation).not.toHaveBeenCalled()
   })
 
   // Scenario: the entry is refused. Expected: the index and detail cleanup still run, and the

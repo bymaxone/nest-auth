@@ -19,20 +19,20 @@ describe('revokeSessionAccess', () => {
     ['dashboard' as const, 'rvs'],
     ['platform' as const, 'prvs']
   ])('writes the %s entry', async (plane, prefix) => {
-    const set = jest.fn(async () => undefined)
+    const setRevocation = jest.fn(async () => undefined)
 
-    await revokeSessionAccess({ set }, plane, familyId, '1h')
+    await revokeSessionAccess({ setRevocation }, plane, familyId, '1h')
 
-    expect(set.mock.calls).toEqual([[`${prefix}:${familyId}`, '1', 3660]])
+    expect(setRevocation.mock.calls).toEqual([[`${prefix}:${familyId}`, '1', 3660]])
   })
 
   // Scenario: a record with no family, or one no token could carry. Expected: nothing written.
   it.each([undefined, '', 'family:1', 7])('writes nothing for %p', async (value) => {
-    const set = jest.fn(async () => undefined)
+    const setRevocation = jest.fn(async () => undefined)
 
-    await revokeSessionAccess({ set }, 'dashboard', value, '15m')
+    await revokeSessionAccess({ setRevocation }, 'dashboard', value, '15m')
 
-    expect(set).not.toHaveBeenCalled()
+    expect(setRevocation).not.toHaveBeenCalled()
   })
 })
 
@@ -66,31 +66,72 @@ describe('endSignIn', () => {
     ['dashboard' as const, 'rvs'],
     ['platform' as const, 'prvs']
   ])('removes the %s sessions before writing the entry', async (plane, prefix) => {
-    const set = jest.fn(async () => undefined)
+    const setRevocation = jest.fn(async () => undefined)
     const revokeFamily = jest.fn(async () => family(['a', 'b']))
 
     const removed = jest.fn()
 
-    await endSignIn({ set, revokeFamily }, plane, familyId, '5m', removed)
+    await endSignIn({ setRevocation, revokeFamily }, plane, familyId, '5m', removed)
 
     expect(removed.mock.calls).toEqual([[['a', 'b']]])
 
     expect(revokeFamily.mock.calls).toEqual([[familyId, plane]])
-    expect(set.mock.calls).toEqual([[`${prefix}:${familyId}`, '1', 360]])
+    expect(setRevocation.mock.calls).toEqual([[`${prefix}:${familyId}`, '1', 360]])
     expect(revokeFamily.mock.invocationCallOrder[0]).toBeLessThan(
-      set.mock.invocationCallOrder[0] ?? 0
+      setRevocation.mock.invocationCallOrder[0] ?? 0
     )
   })
 
   // Scenario: a record with no family a token could carry. Expected: nothing removed or written.
   it.each([undefined, '', 'family:1', 7])('does nothing for %p', async (value) => {
-    const set = jest.fn(async () => undefined)
+    const setRevocation = jest.fn(async () => undefined)
     const revokeFamily = jest.fn(async () => family(['a']))
     const removed = jest.fn()
 
-    await endSignIn({ set, revokeFamily }, 'dashboard', value, '5m', removed)
+    await endSignIn({ setRevocation, revokeFamily }, 'dashboard', value, '5m', removed)
 
-    expect([revokeFamily.mock.calls, set.mock.calls, removed.mock.calls]).toEqual([[], [], []])
+    expect([revokeFamily.mock.calls, setRevocation.mock.calls, removed.mock.calls]).toEqual([
+      [],
+      [],
+      []
+    ])
+  })
+})
+
+describe('endSignIn with a store that refuses', () => {
+  // Scenario: the entry is asked to go with the family. Expected: one removal carrying the entry,
+  // and no second write of it.
+  it('hands the entry to the removal when the two are asked together', async () => {
+    const setRevocation = jest.fn(async () => undefined)
+    const revokeFamily = jest.fn(async () => family(['a']))
+
+    await endSignIn({ setRevocation, revokeFamily }, 'platform', familyId, '5m', jest.fn(), true)
+
+    expect(revokeFamily.mock.calls).toEqual([
+      [familyId, 'platform', { key: `prvs:${familyId}`, ttlSeconds: 360 }]
+    ])
+    expect(setRevocation).not.toHaveBeenCalled()
+  })
+
+  // Scenario: the removal is refused. Expected: the entry is still written and the refusal raised,
+  // whether or not the entry is taken.
+  it.each([
+    ['taken', false],
+    ['refused too', true]
+  ])('writes the entry of a refused removal, which is %s', async (_name, refuses) => {
+    const refused = new Error('family refused')
+    const setRevocation = jest.fn(async () => {
+      if (refuses) throw new Error('entry refused')
+    })
+    const revokeFamily = jest.fn(async () => Promise.reject(refused))
+    const removed = jest.fn()
+
+    await expect(
+      endSignIn({ setRevocation, revokeFamily }, 'dashboard', familyId, '5m', removed)
+    ).rejects.toBe(refused)
+
+    expect(setRevocation.mock.calls).toEqual([[`rvs:${familyId}`, '1', 360]])
+    expect(removed).not.toHaveBeenCalled()
   })
 })
 
@@ -98,11 +139,11 @@ describe('logoutAccessWrites', () => {
   // Scenario: the sessions are removed and the entry refused. Expected: still told what was removed,
   // then the refusal raised.
   it('tells what was removed when the entry is refused', async () => {
-    const set = jest.fn(async (): Promise<void> => Promise.reject(new Error('READONLY')))
+    const setRevocation = jest.fn(async (): Promise<void> => Promise.reject(new Error('READONLY')))
     const revokeFamily = jest.fn(async () => family(['h', 'sibling']))
     const told = jest.fn()
     const writes = logoutAccessWrites(
-      { set, revokeFamily },
+      { setRevocation, revokeFamily },
       { plane: 'dashboard', familyId, accessExpiresIn: '5m', ended: told },
       () => {
         throw new Error('bad signature')
@@ -119,13 +160,14 @@ describe('logoutAccessWrites', () => {
 
   /** The writes made when `verify` answers as given. */
   async function written(verify: () => { jti: string; exp: number }): Promise<unknown[]> {
-    const set = jest.fn(async () => undefined)
+    const setRevocation = jest.fn(async () => undefined)
     const revokeFamily = jest.fn(async () => family(['h']))
     const told = jest.fn()
     const session = { ...ended, ended: told }
-    for (const write of logoutAccessWrites({ set, revokeFamily }, session, verify)) await write()
+    for (const write of logoutAccessWrites({ setRevocation, revokeFamily }, session, verify))
+      await write()
     expect(told.mock.calls).toEqual([[['h']]])
-    return set.mock.calls
+    return setRevocation.mock.calls
   }
 
   beforeEach(() => jest.useFakeTimers({ now: 1_000_000_000 }))
