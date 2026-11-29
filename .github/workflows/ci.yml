@@ -36,6 +36,11 @@ jobs:
       # verdicts come from mutation-full.yml: its weekly cold run, plus a cold run dispatched on
       # main for each release.
       run-mutation: false
+      # Typecheck and unit tests with each peer named here at the lowest version its range
+      # declares. `react` has its own job below, `peer-floor-react`.
+      peer-floor: >-
+        @bymax-one/nest-core @opentelemetry/api class-transformer class-validator express ioredis
+        next prom-client server-only
 
   # Library-specific verification: full build, output integrity across every
   # subpath, and the brotli bundle-size budget.
@@ -134,6 +139,43 @@ jobs:
       - name: End-to-end tests against a real Redis
         run: pnpm test:e2e:redis
 
+  # The shared job lowers only declared peers. The specs render with `react-dom`, which refuses a
+  # version other than that of `react` and is not a peer, so this job lowers the two together,
+  # with `@types/react`.
+  peer-floor-react:
+    name: Declared peer floor (react)
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: bymaxone/.github/.github/actions/setup-node-pnpm@v1
+      - name: Install react, react-dom and @types/react at the floor of their ranges
+        env:
+          REACT_FLOOR: 19.0.0
+        run: |
+          set -euo pipefail
+          for name in react @types/react; do
+            declared="$(node -p "require('./package.json').peerDependencies['$name']")"
+            if [ "$declared" != "^$REACT_FLOOR" ]; then
+              echo "::error title=peer-floor-react::$name declares $declared, this job tests $REACT_FLOOR"
+              exit 1
+            fi
+          done
+          pnpm add --save-dev --save-exact "react@$REACT_FLOOR" "react-dom@$REACT_FLOOR" \
+            "@types/react@$REACT_FLOOR"
+          for name in react react-dom @types/react; do
+            installed="$(node -p "require('./node_modules/$name/package.json').version")"
+            if [ "$installed" != "$REACT_FLOOR" ]; then
+              echo "::error title=peer-floor-react::$name $installed is installed, not $REACT_FLOOR"
+              exit 1
+            fi
+          done
+      - run: pnpm typecheck
+      - run: pnpm test:cov:all
+
   secret-scan:
     name: Secret scan
     runs-on: ubuntu-latest
@@ -178,7 +220,7 @@ jobs:
   ci-pass:
     name: CI passed
     if: always()
-    needs: [ci, verify, e2e-redis, secret-scan, security]
+    needs: [ci, verify, e2e-redis, peer-floor-react, secret-scan, security]
     runs-on: ubuntu-latest
     # Once this is the required check, a hung runner holds every merge behind it
     # for GitHub's default of six hours. The job is one comparison, so a short

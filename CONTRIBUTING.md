@@ -69,7 +69,7 @@ The `pre-commit` hook runs lint-staged (ESLint + Prettier on staged files).
 - Keep PRs focused and small.
 - Record user-facing changes under the `Unreleased` section of `CHANGELOG.md`.
 - All CI checks must be green; the required check is `CI passed`, which aggregates the
-  `ci`, `verify` and `security` jobs.
+  `ci`, `verify`, `e2e-redis`, `peer-floor-react`, `secret-scan` and `security` jobs.
 
 ## License
 
