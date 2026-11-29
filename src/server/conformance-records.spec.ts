@@ -361,8 +361,6 @@ describe('wire contract: refreshSession record across rotation', () => {
 
 describe('wire contract: sessionDetail record', () => {
   const { fields, optionalFields } = declared('sessionDetail')
-  const HASH = sha256('raw-refresh-token')
-  const NEW_HASH = sha256('rotated-refresh-token')
 
   // Scenario: a new dashboard session is issued with sessions enabled. Expected: the `sd:` record
   // written with it carries the contract's prefix and the value's keys equal the declared set. Why:
@@ -384,6 +382,8 @@ describe('wire contract: sessionDetail record', () => {
   // hash has the same declared key set as a freshly created one. Why: rotation is the second
   // writer of the record, and a field dropped there would only show on a rotated session.
   it('rotateSession stores exactly the declared fields under the declared prefix', async () => {
+    const HASH = sha256('raw-refresh-token')
+    const NEW_HASH = sha256('rotated-refresh-token')
     const service = await build(SessionService)
 
     await service.rotateSession(HASH, NEW_HASH, '1.2.3.4', 'Mozilla/5.0 Chrome/123.0')

@@ -17,10 +17,14 @@ describe('createSilentRefreshHandler — a refused caller is sent to the login p
     fetchSpy.mockRestore()
   })
 
-  const handler = createSilentRefreshHandler({
-    apiBase: 'https://api.example.com',
-    loginPath: '/login',
-    cookieNames: { access: 'access_token', refresh: 'refresh_token', hasSession: 'has_session' }
+  // Created before the tests and not at load, so a factory that throws fails the tests below rather than the file.
+  let handler: ReturnType<typeof createSilentRefreshHandler>
+  beforeAll(() => {
+    handler = createSilentRefreshHandler({
+      apiBase: 'https://api.example.com',
+      loginPath: '/login',
+      cookieNames: { access: 'access_token', refresh: 'refresh_token', hasSession: 'has_session' }
+    })
   })
 
   // Scenario: a user follows a link from another site (or another origin on the same site) into

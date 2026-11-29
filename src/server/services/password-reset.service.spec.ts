@@ -2017,7 +2017,7 @@ describe('PasswordResetService', () => {
   })
 
   describe('email canonicalization', () => {
-    const canonical = hmacSha256('tenant1:user@example.com', HMAC_KEY)
+    const canonical = (): string => hmacSha256('tenant1:user@example.com', HMAC_KEY)
 
     it('initiateReset draws on the canonical cooldown key', async () => {
       mockRedis.setnx.mockResolvedValue(false) // already sent within the window
@@ -2028,7 +2028,7 @@ describe('PasswordResetService', () => {
       )
 
       expect(mockRedis.setnx).toHaveBeenCalledWith(
-        `resend:password_reset:${canonical}`,
+        `resend:password_reset:${canonical()}`,
         expect.any(Number)
       )
     })
@@ -2039,7 +2039,7 @@ describe('PasswordResetService', () => {
       await service.resendOtp({ email: 'User@Example.com', tenantId: 'tenant1' } as never, mockReq)
 
       expect(mockRedis.setnx).toHaveBeenCalledWith(
-        `resend:password_reset:${canonical}`,
+        `resend:password_reset:${canonical()}`,
         expect.any(Number)
       )
     })
@@ -2055,7 +2055,7 @@ describe('PasswordResetService', () => {
         )
         .catch(() => undefined)
 
-      expect(mockOtpService.verify).toHaveBeenCalledWith('password_reset', canonical, '123456')
+      expect(mockOtpService.verify).toHaveBeenCalledWith('password_reset', canonical(), '123456')
     })
   })
 

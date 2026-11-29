@@ -1037,13 +1037,13 @@ describe('InvitationService', () => {
 
   describe('revokeInvitation', () => {
     /** The index key the service derives for the fixture invitee. */
-    const INDEX_KEY = `invidx:tenant-1:${hmacSha256('invited@example.com', HMAC_KEY)}`
+    const indexKey = (): string => `invidx:tenant-1:${hmacSha256('invited@example.com', HMAC_KEY)}`
     const TOKEN_HASH = 'b'.repeat(64)
 
     beforeEach(() => {
       mockUserRepo.findById.mockResolvedValue(INVITER)
       mockRedis.get.mockImplementation((key: string) =>
-        Promise.resolve(key === INDEX_KEY ? TOKEN_HASH : JSON.stringify(VALID_STORED_INVITATION))
+        Promise.resolve(key === indexKey() ? TOKEN_HASH : JSON.stringify(VALID_STORED_INVITATION))
       )
       mockRedis.del.mockResolvedValue(true)
     })
@@ -1056,7 +1056,7 @@ describe('InvitationService', () => {
         service.revokeInvitation('inviter-1', 'invited@example.com', 'tenant-1')
       ).resolves.toBe(true)
 
-      const keys = [INDEX_KEY, `inv:${TOKEN_HASH}`]
+      const keys = [indexKey(), `inv:${TOKEN_HASH}`]
       expect(mockRedis.eval).toHaveBeenCalledWith(expect.any(String), keys, expect.any(Array))
       // The record is READ under the same key it is deleted under, or the role check below
       // would be reading someone else's invitation — or nothing at all, which reads as
@@ -1083,7 +1083,7 @@ describe('InvitationService', () => {
     it('normalizes the address before looking it up', async () => {
       await service.revokeInvitation('inviter-1', '  INVITED@Example.com  ', 'tenant-1')
 
-      expect(mockRedis.get).toHaveBeenCalledWith(INDEX_KEY)
+      expect(mockRedis.get).toHaveBeenCalledWith(indexKey())
     })
 
     // Idempotent, and deliberately silent about which case it was: answering differently
@@ -1107,7 +1107,7 @@ describe('InvitationService', () => {
       mockUserRepo.findById.mockResolvedValue({ ...INVITER, role: 'member' })
       mockRedis.get.mockImplementation((key: string) =>
         Promise.resolve(
-          key === INDEX_KEY
+          key === indexKey()
             ? TOKEN_HASH
             : JSON.stringify({ ...VALID_STORED_INVITATION, role: 'admin' })
         )
@@ -1159,7 +1159,7 @@ describe('InvitationService', () => {
     // accepted either, and leaving it indexed would be worse than removing it.
     it('withdraws an unparseable record without a role check', async () => {
       mockRedis.get.mockImplementation((key: string) =>
-        Promise.resolve(key === INDEX_KEY ? TOKEN_HASH : 'not-json')
+        Promise.resolve(key === indexKey() ? TOKEN_HASH : 'not-json')
       )
 
       await expect(
@@ -1174,7 +1174,7 @@ describe('InvitationService', () => {
       ['a record that has already expired', null]
     ])('withdraws over %s', async (_label, record) => {
       mockRedis.get.mockImplementation((key: string) =>
-        Promise.resolve(key === INDEX_KEY ? TOKEN_HASH : record)
+        Promise.resolve(key === indexKey() ? TOKEN_HASH : record)
       )
 
       await expect(

@@ -19,16 +19,21 @@ const define = Object.defineProperty
 const getOwn = Object.getOwnPropertyDescriptor
 
 const SECRET = 'xY9!kL2@mN5#pQ8$rS1%tU4^vW7&zA0B'
-const OPTIONS: ResolvedOptions = resolveOptions({
-  jwt: { secret: SECRET },
-  roles: { hierarchy: { ADMIN: [] } },
-  rateLimit: { clientIpSource: 'peer' },
-  workspaces: {
-    enabled: true,
-    membershipCacheTtlSeconds: 0,
-    roles: { hierarchy: { owner: ['editor'], editor: [] }, ownerRole: 'owner' }
-  }
-} as BymaxAuthModuleOptions)
+let OPTIONS: ResolvedOptions
+
+// Resolved before the tests and not at load, so an options resolver that throws fails the tests below rather than the file.
+beforeAll(() => {
+  OPTIONS = resolveOptions({
+    jwt: { secret: SECRET },
+    roles: { hierarchy: { ADMIN: [] } },
+    rateLimit: { clientIpSource: 'peer' },
+    workspaces: {
+      enabled: true,
+      membershipCacheTtlSeconds: 0,
+      roles: { hierarchy: { owner: ['editor'], editor: [] }, ownerRole: 'owner' }
+    }
+  } as BymaxAuthModuleOptions)
+})
 
 /** Replaces `Set.prototype.has`, once however many lookups call it, and sets what puts it back. */
 function replaceDuringLookup(restore: { current: () => void; done?: boolean }): void {

@@ -523,7 +523,7 @@ describe('PlatformAuthService', () => {
     const userId = 'admin-1'
     const jti = 'a1b2c3d4-1234-4abc-8def-a1b2c3d4e5f6'
     const rawRefreshToken = 'some-opaque-refresh-token'
-    const tokenHash = sha256(rawRefreshToken)
+    const tokenHash = (): string => sha256(rawRefreshToken)
 
     beforeEach(() => {
       mockRedis.del.mockResolvedValue(undefined)
@@ -683,8 +683,8 @@ describe('PlatformAuthService', () => {
       const owner = await service.logout('', rawRefreshToken)
 
       expect(owner).toBe(userId)
-      expect(mockRedis.del).toHaveBeenCalledWith('prt:' + tokenHash)
-      expect(mockRedis.del).toHaveBeenCalledWith('prp:' + tokenHash)
+      expect(mockRedis.del).toHaveBeenCalledWith('prt:' + tokenHash())
+      expect(mockRedis.del).toHaveBeenCalledWith('prp:' + tokenHash())
       // Nothing to blacklist without a verifiable token — and nothing that needed to be.
       expect(blacklistCalls(mockRedis.setRevocation)).toEqual([])
     })
@@ -701,7 +701,7 @@ describe('PlatformAuthService', () => {
       expect(mockRedis.srem).not.toHaveBeenCalled()
       // The keys are still deleted — a DEL of an absent key is a harmless no-op, and doing it
       // unconditionally is what makes a half-rotated session final.
-      expect(mockRedis.del).toHaveBeenCalledWith('prt:' + tokenHash)
+      expect(mockRedis.del).toHaveBeenCalledWith('prt:' + tokenHash())
     })
 
     // A forged access token must not be able to blacklist a `jti` it does not own: the
@@ -715,7 +715,7 @@ describe('PlatformAuthService', () => {
       const owner = await service.logout('access.jwt', rawRefreshToken)
 
       expect(owner).toBe('the-real-owner')
-      expect(mockRedis.readSessionOwner).toHaveBeenCalledWith('prt:' + tokenHash)
+      expect(mockRedis.readSessionOwner).toHaveBeenCalledWith('prt:' + tokenHash())
     })
 
     // Scenario: logout must prune the session from the platform index and drop its detail
@@ -728,9 +728,9 @@ describe('PlatformAuthService', () => {
 
       await service.logout('access.jwt', rawRefreshToken)
 
-      expect(mockRedis.srem).toHaveBeenCalledWith(platformIndexKey(userId), 'prt:' + tokenHash)
-      expect(mockRedis.srem).toHaveBeenCalledWith(platformIndexKey(userId), 'prp:' + tokenHash)
-      expect(mockRedis.del).toHaveBeenCalledWith('psd:' + tokenHash)
+      expect(mockRedis.srem).toHaveBeenCalledWith(platformIndexKey(userId), 'prt:' + tokenHash())
+      expect(mockRedis.srem).toHaveBeenCalledWith(platformIndexKey(userId), 'prp:' + tokenHash())
+      expect(mockRedis.del).toHaveBeenCalledWith('psd:' + tokenHash())
     })
 
     // Scenario: the same logout, watching the dashboard index. Expected: untouched. Why: the
@@ -742,14 +742,14 @@ describe('PlatformAuthService', () => {
 
       await service.logout('access.jwt', rawRefreshToken)
 
-      expect(mockRedis.srem).not.toHaveBeenCalledWith('sess:' + userId, 'prt:' + tokenHash)
-      expect(mockRedis.srem).not.toHaveBeenCalledWith('sess:' + userId, 'prp:' + tokenHash)
+      expect(mockRedis.srem).not.toHaveBeenCalledWith('sess:' + userId, 'prt:' + tokenHash())
+      expect(mockRedis.srem).not.toHaveBeenCalledWith('sess:' + userId, 'prp:' + tokenHash())
     })
 
     // Verifies that the primary platform refresh token key (prt:{hash}) is deleted from Redis.
     it('should delete prt:{sha256(rawRefreshToken)} from Redis', async () => {
       await service.logout('access.jwt', rawRefreshToken)
-      expect(mockRedis.del).toHaveBeenCalledWith('prt:' + tokenHash)
+      expect(mockRedis.del).toHaveBeenCalledWith('prt:' + tokenHash())
     })
 
     // Scenario: logout of an admin; expected: the logout event on the platform plane, naming the admin. Why: pins
@@ -766,20 +766,20 @@ describe('PlatformAuthService', () => {
     // so a partially-rotated session cannot be reused after the admin logs out.
     it('should delete prp:{sha256(rawRefreshToken)} from Redis', async () => {
       await service.logout('access.jwt', rawRefreshToken)
-      expect(mockRedis.del).toHaveBeenCalledWith('prp:' + tokenHash)
+      expect(mockRedis.del).toHaveBeenCalledWith('prp:' + tokenHash())
     })
 
     // Verifies that prt:{hash} is removed from the per-user psess: SET so that
     // a future revokeAllPlatformSessions call does not try to delete an already-gone key.
     it('should srem prt:{hash} from the derived platform index', async () => {
       await service.logout('access.jwt', rawRefreshToken)
-      expect(mockRedis.srem).toHaveBeenCalledWith(platformIndexKey(userId), 'prt:' + tokenHash)
+      expect(mockRedis.srem).toHaveBeenCalledWith(platformIndexKey(userId), 'prt:' + tokenHash())
     })
 
     // Verifies that prp:{hash} is also removed from the per-user psess: SET.
     it('should srem prp:{hash} from the derived platform index', async () => {
       await service.logout('access.jwt', rawRefreshToken)
-      expect(mockRedis.srem).toHaveBeenCalledWith(platformIndexKey(userId), 'prp:' + tokenHash)
+      expect(mockRedis.srem).toHaveBeenCalledWith(platformIndexKey(userId), 'prp:' + tokenHash())
     })
   })
 
