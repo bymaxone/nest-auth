@@ -34,6 +34,27 @@ describe('expectLinearScaling', () => {
     )
   })
 
+  // Scenario: quadratic work whose first runs are ten times slower, as cold code or a busy moment makes
+  // them, on a clock the work itself advances. Expected: rejected — the slow runs may not all fall on
+  // the small size, where they would raise the limit above what the quadratic run takes.
+  it('rejects quadratic work when the first runs are slow', async () => {
+    let now = 0
+    let calls = 0
+    const clock = jest.spyOn(performance, 'now').mockImplementation(() => now)
+    const slowAtFirst = (size: number): void => {
+      calls += 1
+      now += size * size * 1e-6 * (calls <= 5 ? 10 : 1)
+    }
+
+    try {
+      await expect(expectLinearScaling(slowAtFirst, 500, 10_000)).rejects.toThrow(
+        /grew faster than linearly/
+      )
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
   // Scenario: async work, as the Next.js reader is. Expected: awaited, so the timing includes it.
   it('awaits asynchronous work', async () => {
     await expect(
