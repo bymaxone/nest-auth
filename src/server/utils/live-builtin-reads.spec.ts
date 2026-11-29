@@ -2,7 +2,7 @@
  * @fileoverview A scan of the source text: the files whose decisions call the copies of `captured-builtins` do not go back to
  * calling the global by name.
  *
- * Each entry pins one file and one call that was switched to its copy, with the number of bare calls that legitimately remain
+ * Each entry names one file and one call that must go through its copy there, with the number of bare calls allowed to remain
  * (one that runs once while the module loads, or one outside the hardened set). Comments are stripped first, so a JSDoc that
  * names the global does not count.
  *
@@ -35,8 +35,8 @@ const BARE = {
 type Bare = keyof typeof BARE
 
 /**
- * The files and the calls switched in each, with the bare calls that remain on purpose: in `totp.ts` the decoding of the secret
- * (outside the comparison), in `host-read.ts` the read of the typed-array prototype when the module loads.
+ * The files and the calls each must make through a copy, with the bare calls allowed on purpose: in `totp.ts` the decoding of the
+ * secret (outside the comparison), in `host-read.ts` the read of the typed-array prototype when the module loads.
  */
 const PINNED: [file: string, name: Bare, remaining: number][] = [
   ['crypto/secure-token.ts', 'Buffer.from', 0],
