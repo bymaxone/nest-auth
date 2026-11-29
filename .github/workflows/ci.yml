@@ -141,7 +141,8 @@ jobs:
 
   # The shared job lowers only declared peers. The specs render with `react-dom`, which refuses a
   # version other than that of `react` and is not a peer, so this job lowers the two together,
-  # with `@types/react`.
+  # with `@types/react`. `@types/react-dom` is no peer either; it is pinned to the same minor, so
+  # the install has no unmet peer.
   peer-floor-react:
     name: Declared peer floor (react)
     needs: ci
@@ -152,9 +153,10 @@ jobs:
         with:
           persist-credentials: false
       - uses: bymaxone/.github/.github/actions/setup-node-pnpm@v1
-      - name: Install react, react-dom and @types/react at the floor of their ranges
+      - name: Install react, react-dom and their types at the floor of the react range
         env:
           REACT_FLOOR: 19.0.0
+          TYPES_REACT_DOM: 19.0.6
         run: |
           set -euo pipefail
           for name in react @types/react; do
@@ -165,7 +167,7 @@ jobs:
             fi
           done
           pnpm add --save-dev --save-exact "react@$REACT_FLOOR" "react-dom@$REACT_FLOOR" \
-            "@types/react@$REACT_FLOOR"
+            "@types/react@$REACT_FLOOR" "@types/react-dom@$TYPES_REACT_DOM"
           for name in react react-dom @types/react; do
             installed="$(node -p "require('./node_modules/$name/package.json').version")"
             if [ "$installed" != "$REACT_FLOOR" ]; then
@@ -173,6 +175,11 @@ jobs:
               exit 1
             fi
           done
+          installed="$(node -p "require('./node_modules/@types/react-dom/package.json').version")"
+          if [ "$installed" != "$TYPES_REACT_DOM" ]; then
+            echo "::error title=peer-floor-react::@types/react-dom $installed is installed, not $TYPES_REACT_DOM"
+            exit 1
+          fi
       - run: pnpm typecheck
       - run: pnpm test:cov:all
 
