@@ -25,9 +25,13 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   can throw `classTransformer.classToPlain is not a function`.
 - The `class-validator` peer range is `^0.14.2 || ^0.15.0`, up from `^0.14.0 || ^0.15.0`. Before
   `0.14.2`, `IsOptional` registers its metadata without a name, and the test suite does not pass.
+- The `@types/react` peer range is `^19.0.0`, instead of `*`, the line of the `react` peer.
+- The `@bymax-one/nest-core` peer range is `^1.6.15`, instead of `>=1.6.15`, so a future major is not
+  declared supported before it is tested.
 
 **Apply to a derived backend:** install `class-transformer` `0.5.1` or later and, on the `0.14` line,
-`class-validator` `0.14.2` or later.
+`class-validator` `0.14.2` or later. A TypeScript project on the `./react` or `./nextjs` subpath
+needs `@types/react` 19.
 
 ## [1.6.0] - 2026-11-28
 

@@ -140,7 +140,8 @@ jobs:
         run: pnpm test:e2e:redis
 
   # The shared job lowers only declared peers. The specs render with `react-dom`, which refuses a
-  # version other than that of `react` and is not a peer, so this job lowers the two together.
+  # version other than that of `react` and is not a peer, so this job lowers the two together,
+  # with `@types/react`.
   peer-floor-react:
     name: Declared peer floor (react)
     needs: ci
@@ -151,18 +152,21 @@ jobs:
         with:
           persist-credentials: false
       - uses: bymaxone/.github/.github/actions/setup-node-pnpm@v1
-      - name: Install react and react-dom at the floor of the react range
+      - name: Install react, react-dom and @types/react at the floor of their ranges
         env:
           REACT_FLOOR: 19.0.0
         run: |
           set -euo pipefail
-          declared="$(node -p "require('./package.json').peerDependencies.react")"
-          if [ "$declared" != "^$REACT_FLOOR" ]; then
-            echo "::error title=peer-floor-react::react declares $declared, this job tests $REACT_FLOOR"
-            exit 1
-          fi
-          pnpm add --save-dev --save-exact "react@$REACT_FLOOR" "react-dom@$REACT_FLOOR"
-          for name in react react-dom; do
+          for name in react @types/react; do
+            declared="$(node -p "require('./package.json').peerDependencies['$name']")"
+            if [ "$declared" != "^$REACT_FLOOR" ]; then
+              echo "::error title=peer-floor-react::$name declares $declared, this job tests $REACT_FLOOR"
+              exit 1
+            fi
+          done
+          pnpm add --save-dev --save-exact "react@$REACT_FLOOR" "react-dom@$REACT_FLOOR" \
+            "@types/react@$REACT_FLOOR"
+          for name in react react-dom @types/react; do
             installed="$(node -p "require('./node_modules/$name/package.json').version")"
             if [ "$installed" != "$REACT_FLOOR" ]; then
               echo "::error title=peer-floor-react::$name $installed is installed, not $REACT_FLOOR"
