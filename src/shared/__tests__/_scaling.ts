@@ -5,7 +5,7 @@
  * loaded one. What a linear-time claim says is about growth, so this times the same work on a small
  * and on a large input and compares the two: a loaded machine slows both and the ratio holds. Each
  * size is timed best-of-several, which discards the runs a busy machine interrupted, and the two
- * sizes take turns, so that a slow spell cannot fall on one size alone.
+ * sizes take turns, so that a slow spell spanning several runs reaches both of them.
  */
 
 /** How many times each size is timed; the fastest run stands for it. */
