@@ -51,7 +51,7 @@ needs `@types/react` 19.
 
 ### Known limits
 
-These replace the ones listed under 1.6.0. Each needs a Redis
+These replace the ones listed under 1.6.0. Each is stated for a Redis
 [ACL that refuses a key](https://redis.io/docs/latest/operate/oss_and_stack/management/security/acl/#key-permissions)
 the library writes: the server rejects the command before it runs, so no ordering or script writes
 that key. Give the application's user write access to every key under its namespace.
@@ -63,12 +63,12 @@ that key. Give the application's user write access to every key under its namesp
   session entry still refuses it when the session record names a family.
 - Logout, family (`fam:`, `pfam:`) refused: the call errors and the access tokens are refused. Until
   a repeated logout succeeds the presented refresh token is kept, and refreshes once the key can be
-  written again; the access token it mints is refused.
+  written again; the access token it mints is refused while the session entry lasts.
 - Eviction past the session limit, session entry refused: the login succeeds and the evicted sign-in
   cannot refresh, but its access tokens are accepted until they expire.
-- Eviction past the session limit, family refused: the login succeeds and the access tokens of the
-  evicted sign-in are refused, but its other sessions keep refreshing until they are revoked or a
-  later eviction removes them.
+- Eviction past the session limit, family refused: the login succeeds and the access tokens already
+  issued to the evicted sign-in are refused, but its other sessions keep refreshing until they are
+  revoked or a later eviction removes them.
 - MFA enable, MFA disable and password reset, session removal refused: the call errors, repeating it
   is refused, and the sessions keep refreshing until every session of the account is revoked. The
   access tokens issued before the call are refused.

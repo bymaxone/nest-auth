@@ -461,10 +461,8 @@ export class PlatformAuthService {
    *
    * The token epoch is then advanced, so outstanding platform **access** tokens die with
    * the refresh sessions rather than working on to expiry — "log out everywhere" that
-   * leaves every access token alive is not what those words promise. Bumped after the
-   * sweep for the same reason the dashboard flow bumps last: a failure in the sweep
-   * leaves the epoch untouched and the operation visibly incomplete, instead of the
-   * reverse, which would read as done while the sessions live on.
+   * leaves every access token alive is not what those words promise. The epoch is bumped
+   * after the sweep, and also when the sweep fails; the call then still errors.
    *
    * @param userId - The platform admin's internal ID.
    */

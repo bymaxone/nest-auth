@@ -811,8 +811,8 @@ export class AuthService {
    * own, so a ban takes effect within one access-token lifetime even if this is never called
    * — but that is a backstop, not the mechanism.
    *
-   * The epoch is bumped after the sweep, not before: a failure in the sweep then leaves the
-   * operation visibly incomplete rather than reading as done while the sessions live on.
+   * The epoch is bumped after the sweep, and also when the sweep fails. The call then still
+   * errors, so it does not read as done while sessions live on.
    *
    * @param params - See {@link RevokeAllSessionsParams}. Both keyspaces are scoped to the tenant,
    *   so naming the wrong one revokes the colliding id in another tenant instead.
