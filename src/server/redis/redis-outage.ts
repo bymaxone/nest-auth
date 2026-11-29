@@ -48,15 +48,6 @@ const MESSAGE_KINDS: ReadonlyMap<string, RedisOutageKind> = new Map([
   ]
 ])
 
-/**
- * The error classes of ioredis that say the kind by their name. They are matched by name because
- * the supported range includes releases that do not export them.
- */
-const NAME_KINDS: ReadonlyMap<string, RedisOutageKind> = new Map([
-  ['MaxRetriesPerRequestError', 'unreachable'],
-  ['CommandTimeoutDuringMaintenanceError', 'timeout']
-])
-
 /** The network errors Node reports on a failed connection, in `error.code`. */
 export const NETWORK_CODES: ReadonlySet<string> = new Set([
   'ECONNREFUSED',
@@ -93,8 +84,9 @@ export const UNAVAILABLE_REPLIES: ReadonlySet<string> = new Set([
  */
 export function redisOutageKindOf(error: unknown): RedisOutageKind | undefined {
   if (!(error instanceof Error)) return undefined
-  const named = NAME_KINDS.get(error.name)
-  if (named !== undefined) return named
+  if (error.name === 'MaxRetriesPerRequestError') return 'unreachable'
+  // By name: the supported range includes releases that do not export the class.
+  if (error.name === 'CommandTimeoutDuringMaintenanceError') return 'timeout'
   if (error.name === 'ReplyError') {
     // `split` always yields a first element, so the assertion only narrows what the index lookup widens.
     return UNAVAILABLE_REPLIES.has(error.message.split(' ', 1)[0] as string)
