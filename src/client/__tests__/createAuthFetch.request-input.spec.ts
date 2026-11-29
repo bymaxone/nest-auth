@@ -248,11 +248,15 @@ describe('createAuthFetch, Request input and non-string bodies', () => {
       expect(contentTypes()).toEqual([undefined])
     })
 
-    it('is added to a Request that carries no body', async () => {
-      await wrapper()(new Request(url()))
+    // A POST or DELETE may carry a body, so only `Request.body` being `null` says this one has none.
+    it.each(['GET', 'POST', 'DELETE'])(
+      'is added to a %s Request that carries no body',
+      async (method) => {
+        await wrapper()(new Request(url(), { method }))
 
-      expect(contentTypes()).toEqual(['application/json'])
-    })
+        expect(contentTypes()).toEqual(['application/json'])
+      }
+    )
 
     // Firefox ships `Request.body` only in preview, so the property reads `undefined` there.
     it.each([
