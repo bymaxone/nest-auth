@@ -1,4 +1,4 @@
-import { isIPv6 } from './captured-builtins'
+import { isIPv6, parseInteger, toNumber } from './captured-builtins'
 
 /** Groups in a full IPv6 address. */
 const IPV6_GROUPS = 8
@@ -75,7 +75,7 @@ function expandIPv6(address: string): number[] {
   // indexing: `noUncheckedIndexedAccess` would otherwise demand a fallback per octet, and each
   // one would be a branch no input can reach.
   if (tail.includes('.')) {
-    const packed = tail.split('.').reduce((acc, octet) => (acc << 8) | Number(octet), 0)
+    const packed = tail.split('.').reduce((acc, octet) => (acc << 8) | toNumber(octet), 0)
     const high = (packed >>> 16) & 0xffff
     const low = packed & 0xffff
     text = `${text.slice(0, lastColon + 1)}${high.toString(16)}:${low.toString(16)}`
@@ -86,7 +86,7 @@ function expandIPv6(address: string): number[] {
   const [head, compressed] = text.split('::') as [string, string | undefined]
 
   const parse = (part: string): number[] =>
-    part === '' ? [] : part.split(':').map((group) => parseInt(group, 16))
+    part === '' ? [] : part.split(':').map((group) => parseInteger(group, 16))
 
   const left = parse(head)
   // No `::` means the address is already written out in full.

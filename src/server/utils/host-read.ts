@@ -27,7 +27,15 @@ import {
   BYMAX_AUTH_USER_REPOSITORY,
   BYMAX_AUTH_WORKSPACE_REPOSITORY
 } from '../bymax-auth.constants'
-import { applyFunction, hasOwn } from './captured-builtins'
+import {
+  applyFunction,
+  createObject,
+  defineKey,
+  getDescriptor,
+  getKey,
+  hasOwn,
+  prototypeOf
+} from './captured-builtins'
 import { readOwnOrClass } from './own-or-class'
 import {
   API_KEY_REPOSITORY_CONTRACT,
@@ -141,7 +149,7 @@ function configurationError(error: unknown): Error {
  * dropped. The caller says whether the field shows in a spread of the copy.
  */
 function define(copy: object, key: string, value: unknown, enumerable: boolean): void {
-  Object.defineProperty(copy, key, { value, enumerable, writable: true, configurable: true })
+  defineKey(copy, key, { value, enumerable, writable: true, configurable: true })
 }
 
 /** The object the host's repository returned behind each copy of it. Filled by the copy itself, which is the only read. */
@@ -166,8 +174,8 @@ function isDateLike(value: object): value is Date {
 
 /** Whether an object is plain: made by an object literal or `Object.create(null)`, in this realm or in another. */
 function isPlainObject(value: object): boolean {
-  const prototype: unknown = Object.getPrototypeOf(value)
-  return prototype === null || Object.getPrototypeOf(prototype as object) === null
+  const prototype: unknown = prototypeOf(value)
+  return prototype === null || prototypeOf(prototype as object) === null
 }
 
 /** A contract that reads a record or a list, as opposed to a plain answer, and one that reads a record. */
@@ -354,15 +362,15 @@ function readScalar(value: unknown, spec: string, run: Read): unknown {
  * is an accessor is left out, because reading it is what the contract forbids.
  */
 function copyRecord(value: object, contract: RecordContract, run: Read): unknown {
-  const copy = Object.create(null) as Record<string, unknown>
+  const copy = createObject(null) as Record<string, unknown>
   rememberUnder(run, value, contract, copy)
   ENTITIES.set(copy, value)
   const source = value as Record<string, unknown>
   const keys = Object.keys(value)
   follow(run, keys.length)
   for (const key of keys) {
-    if (Object.hasOwn(contract.fields, key)) continue
-    const descriptor = Object.getOwnPropertyDescriptor(value, key)
+    if (hasOwn(contract.fields, key)) continue
+    const descriptor = getDescriptor(value, key)
     if (descriptor !== undefined && hasOwn(descriptor, 'value'))
       define(copy, key, descriptor.value, true)
   }
@@ -532,7 +540,7 @@ export function guardRepository<T extends object>(host: T, contract: ErasedRepos
       if (LIFECYCLE_HOOKS.has(key)) return undefined
       let member: unknown
       try {
-        member = Reflect.get(host, key, host)
+        member = getKey(host, key, host)
       } catch (error: unknown) {
         // Awaiting the view reads `then`, and a symbol is no method name: neither may become a function that never settles.
         if (key === 'then' || typeof key === 'symbol') return undefined
@@ -572,8 +580,7 @@ async function answerOf(
     throw new AuthException(AUTH_ERROR_CODES.INTERNAL, undefined, { cause: error })
   }
   // A method the interface does not have is not one the library calls: its answer goes out as the host gave it.
-  const promised =
-    typeof key === 'string' && Object.hasOwn(contract, key) ? contract[key] : undefined
+  const promised = typeof key === 'string' && hasOwn(contract, key) ? contract[key] : undefined
   const copied = promised === undefined ? answer : copyHostRecord(answer, promised)
   // The copy is read for `then` when it is returned, so the root is checked as the last statement.
   return checked(copied)

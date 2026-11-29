@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from './captured-crypto'
-import { stringifyJson } from '../utils/captured-builtins'
+import { bufferFrom, stringifyJson } from '../utils/captured-builtins'
 import { assertRootIsStandard } from '../utils/object-prototype-guard'
 
 /**
@@ -341,8 +341,8 @@ export function verifyTotp(secretBase32: string, code: string, window = 1): bool
     // Use constant-time comparison to prevent timing attacks.
     // Both strings are always exactly TOTP_DIGITS characters, so the length
     // guard in timingSafeEqual never short-circuits on valid expected values.
-    const expectedBuf = Buffer.from(expected, 'utf8')
-    const codeBuf = Buffer.from(code, 'utf8')
+    const expectedBuf = bufferFrom(expected, 'utf8')
+    const codeBuf = bufferFrom(code, 'utf8')
     // Stryker disable next-line ConditionalExpression: defensive length guard — the 6-digit format check above guarantees both buffers are 6 bytes here, so this is always true; it shields timingSafeEqual (which throws on length mismatch) if that guard ever changes
     if (expectedBuf.length === codeBuf.length && timingSafeEqual(expectedBuf, codeBuf)) {
       return true

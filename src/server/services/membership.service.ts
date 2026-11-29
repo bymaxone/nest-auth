@@ -26,6 +26,7 @@ import type {
 } from '../interfaces/membership-repository.interface'
 import type { WorkspaceAuditEvent } from '../interfaces/workspace-audit.interface'
 import type { AuthWorkspace, WorkspaceRef } from '../interfaces/workspace-repository.interface'
+import { hasOwn } from '../utils/captured-builtins'
 import { assertRootIsStandard } from '../utils/object-prototype-guard'
 import { hasRole } from '../utils/roles.util'
 import { checked, pinned, PinnedAll } from '../utils/settle'
@@ -278,7 +279,7 @@ export class MembershipService {
     context: HookContext
   ): Promise<void> {
     const { hierarchy, ownerRole } = this.group.roles
-    if (!Object.hasOwn(hierarchy, role)) {
+    if (!hasOwn(hierarchy, role)) {
       throw new AuthException(AUTH_ERROR_CODES.VALIDATION, [
         { field: 'role', message: 'role must be one of the workspace roles' }
       ])
@@ -452,10 +453,7 @@ export class MembershipService {
       throw new AuthException(AUTH_ERROR_CODES.INSUFFICIENT_WORKSPACE_ROLE)
     }
     if (actor.userId === toUserId) throw invalid('userId', 'ownership cannot be handed to oneself')
-    if (
-      demoteFromTo !== null &&
-      (!Object.hasOwn(hierarchy, demoteFromTo) || demoteFromTo === ownerRole)
-    ) {
+    if (demoteFromTo !== null && (!hasOwn(hierarchy, demoteFromTo) || demoteFromTo === ownerRole)) {
       throw invalid(
         'demoteSelfTo',
         'demoteSelfTo must be a workspace role other than the owner role'
@@ -473,7 +471,7 @@ export class MembershipService {
    *   `auth.insufficient_workspace_role` when the actor may not grant it.
    */
   assertMayGrant(actorRole: string, role: string): void {
-    if (!Object.hasOwn(this.group.roles.hierarchy, role)) {
+    if (!hasOwn(this.group.roles.hierarchy, role)) {
       throw invalid('role', 'role must be one of the workspace roles')
     }
     if (!this.outranks(actorRole, role)) {

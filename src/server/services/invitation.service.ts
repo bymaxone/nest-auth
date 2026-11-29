@@ -26,7 +26,7 @@ import type { InvitationPublication } from '../redis/publish-invitation.script'
 import { releaseIndex } from '../redis/release-index.script'
 import { withdrawInvitation } from '../redis/withdraw-invitation.script'
 import { assertNotBlocked } from '../utils/assert-not-blocked'
-import { parseJson, stringifyJson } from '../utils/captured-builtins'
+import { hasOwn, parseJson, stringifyJson } from '../utils/captured-builtins'
 import { describeChannelStatus } from '../utils/describe-error'
 import { normalizeEmail } from '../utils/normalize-email'
 import { assertRootIsStandard } from '../utils/object-prototype-guard'
@@ -126,7 +126,7 @@ export class InvitationService {
     const hierarchy = this.options.roles.hierarchy
 
     // Validate that the requested role exists in the configured hierarchy.
-    if (!Object.hasOwn(hierarchy, role)) {
+    if (!hasOwn(hierarchy, role)) {
       throw new AuthException(AUTH_ERROR_CODES.INSUFFICIENT_ROLE)
     }
 
@@ -618,7 +618,7 @@ export class InvitationService {
     await pinned(this.releaseAccepted(invitation, dto.token))
 
     // Re-validate role against the hierarchy to guard against Redis tampering.
-    if (!Object.hasOwn(this.options.roles.hierarchy, invitation.role)) {
+    if (!hasOwn(this.options.roles.hierarchy, invitation.role)) {
       throw new AuthException(AUTH_ERROR_CODES.INVALID_INVITATION_TOKEN)
     }
 

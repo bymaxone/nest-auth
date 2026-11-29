@@ -11,6 +11,7 @@ import {
   randomBytes,
   timingSafeEqual as cryptoTimingSafeEqual
 } from './captured-crypto'
+import { bufferFrom } from '../utils/captured-builtins'
 import { assertRootIsStandard } from '../utils/object-prototype-guard'
 
 /**
@@ -103,8 +104,8 @@ export function sha256(input: string): string {
  */
 export function timingSafeCompare(a: string, b: string): boolean {
   assertRootIsStandard()
-  const bufA = Buffer.from(a, 'utf8')
-  const bufB = Buffer.from(b, 'utf8')
+  const bufA = bufferFrom(a, 'utf8')
+  const bufB = bufferFrom(b, 'utf8')
   if (bufA.length !== bufB.length) return false
   return cryptoTimingSafeEqual(bufA, bufB)
 }

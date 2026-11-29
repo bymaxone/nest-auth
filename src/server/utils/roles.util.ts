@@ -4,6 +4,8 @@
  * @layer Utility
  */
 
+import { hasOwn } from './captured-builtins'
+
 /**
  * Checks whether a user role satisfies a required role in a denormalized hierarchy.
  *
@@ -38,10 +40,10 @@ export function hasRole(
   hierarchy: Record<string, string[]>
 ): boolean {
   if (userRole === requiredRole) return true
-  if (!Object.hasOwn(hierarchy, userRole)) return false
-  // eslint-disable-next-line security/detect-object-injection -- guarded by Object.hasOwn above; userRole comes from a verified JWT claim
+  if (!hasOwn(hierarchy, userRole)) return false
+  // eslint-disable-next-line security/detect-object-injection -- guarded by hasOwn above; userRole comes from a verified JWT claim
   const inherited = hierarchy[userRole]
   // noUncheckedIndexedAccess makes `inherited` typed as `string[] | undefined`;
-  // the Object.hasOwn guard above ensures it is defined at runtime.
+  // the hasOwn guard above ensures it is defined at runtime.
   return inherited !== undefined && inherited.includes(requiredRole)
 }
