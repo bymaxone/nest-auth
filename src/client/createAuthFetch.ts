@@ -62,8 +62,14 @@ export interface AuthFetchConfig {
   /**
    * Headers merged into every request.
    *
-   * Default: `{ 'Content-Type': 'application/json' }`. Headers passed
-   * per-request in `fetch(..., { headers })` override these.
+   * A header replaces one of the same name set before it: these defaults, then the headers of a
+   * {@link Request} input, then `init.headers`. What is configured here is sent as configured,
+   * whatever the body. They are copied when the wrapper is built: a later change to the object
+   * changes nothing, and an invalid header name throws there.
+   *
+   * Apart from them, `Content-Type: application/json` is added to a request whose `init.body` is
+   * a string, and to one with no body. Any other body gets no content type from this wrapper, so
+   * the platform sets the one that body has, if it has one.
    */
   defaultHeaders?: Record<string, string>
 
@@ -126,24 +132,22 @@ export interface AuthFetchConfig {
  * configured credentials, headers, refresh interception, and retry.
  *
  * @remarks
- * Passing a {@link Request} object whose body is a stream is not
- * supported when the request may be retried after a refresh —
- * `Request` body streams can only be read once, and the retry will
- * fail with `TypeError: body already used`. Prefer passing a URL
- * string plus an `init` with a string/`FormData`/`URLSearchParams`
- * body, which can be re-sent safely. This restriction does not
- * apply to GET/HEAD requests or to requests that do not receive a
- * 401 response.
+ * A {@link Request} input keeps its method, headers, body and signal: `init` replaces what it
+ * names, `init.headers` header by header. A body taken from it is cloned before the first send,
+ * so that a retry can send it again.
+ *
+ * A `ReadableStream` given as `init.body` is read once and is not retried: the refresh still
+ * runs, and the caller receives the original 401.
  */
 export type AuthFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
 
 /**
- * Default headers applied when the consumer supplies none.
+ * The default content type of a request whose body is a string, or that has none.
  *
  * Declared at module scope so the array allocation only happens once
  * across all factory calls.
  */
-const DEFAULT_HEADERS: Readonly<Record<string, string>> = Object.freeze({
+const JSON_HEADERS: Readonly<Record<string, string>> = Object.freeze({
   'Content-Type': 'application/json'
 })
 
@@ -340,37 +344,82 @@ function applyHeaders(target: Headers, source: HeadersInit): void {
 }
 
 /**
- * Build the factory-level defaults: the built-ins, with the consumer's overriding them.
+ * Whether a request takes the JSON content type: its `init.body` is a string, or it has no body.
  *
- * @param configured - `config.defaultHeaders`, if the consumer supplied any.
- * @returns The resolved defaults, with HTTP's case rules already applied.
+ * `Request.body` is `null` when there is none. A browser without that property leaves it
+ * `undefined`, and there only the methods that cannot carry a body are known to have none.
+ * Firefox ships it only in preview, per `api.Request.body` of mdn/browser-compat-data:
+ * https://developer.mozilla.org/en-US/docs/Web/API/Request/body#browser_compatibility
+ *
+ * @param request - The `Request` input, if the caller passed one.
+ * @param body - `init.body`, which replaces the body of the `Request` unless `null` or absent.
+ * @returns `true` when the default applies.
  */
-function buildDefaultHeaders(configured: Record<string, string> | undefined): Headers {
-  const defaults = new Headers()
-  applyHeaders(defaults, DEFAULT_HEADERS)
-  if (configured !== undefined) {
-    applyHeaders(defaults, configured)
-  }
-  return defaults
+function takesJsonContentType(request: Request | undefined, body: RequestInit['body']): boolean {
+  if (body != null) return typeof body === 'string'
+  if (request === undefined || request.body === null) return true
+  return request.method === 'GET' || request.method === 'HEAD'
 }
 
 /**
- * Merge the per-request headers over the factory defaults.
+ * Merge header sources, a later one replacing an earlier one name by name.
  *
  * Returns a `Headers` rather than a record so the case rules survive the return: a record hands
  * the caller a structure in which `Content-Type` and `content-type` are two different things,
  * which is how the duplicate arose in the first place.
  *
- * @param defaults - The factory defaults from {@link buildDefaultHeaders}.
- * @param perRequest - The caller's `init.headers`, in any legal shape.
- * @returns The merged headers, per-request values winning.
+ * @param sources - The header sources in order of precedence, lowest first.
+ * @returns The merged headers.
  */
-function mergeHeaders(defaults: Headers, perRequest: HeadersInit | undefined): Headers {
-  const merged = new Headers(defaults)
-  if (perRequest !== undefined) {
-    applyHeaders(merged, perRequest)
+function mergeHeaders(...sources: (HeadersInit | undefined)[]): Headers {
+  const merged = new Headers()
+  for (const source of sources) {
+    if (source !== undefined) {
+      applyHeaders(merged, source)
+    }
   }
   return merged
+}
+
+/**
+ * What one call sends: its init, the `Request` a retry takes in place of the caller's, and
+ * whether it can be sent a second time.
+ *
+ * A `Request` is cloned only when its body is the one to send, so that one already consumed,
+ * whose body `init.body` replaces, is still accepted.
+ *
+ * Its signal is put in the init rather than left to the input, and it is the caller's `Request`'s
+ * own: the signal of a clone stops following it once the garbage collector runs.
+ */
+function planRequest(
+  input: RequestInfo | URL,
+  init: RequestInit | undefined,
+  defaults: HeadersInit | undefined,
+  credentials: RequestCredentials
+): { init: RequestInit; spare: Request | undefined; replayable: boolean } {
+  // A runtime can offer `fetch` without `Request`, where `instanceof` would throw.
+  const request = typeof Request !== 'undefined' && input instanceof Request ? input : undefined
+  const body = init?.body
+  const planned: RequestInit = {
+    ...(init ?? {}),
+    credentials,
+    headers: mergeHeaders(
+      takesJsonContentType(request, body) ? JSON_HEADERS : undefined,
+      defaults,
+      request?.headers,
+      init?.headers
+    )
+  }
+  if (request !== undefined && init?.signal === undefined) {
+    planned.signal = request.signal
+  }
+  return {
+    init: planned,
+    spare: body == null ? request?.clone() : undefined,
+    // Known by its reader: the stream may come from an implementation other than the global one.
+    replayable:
+      typeof (body as Partial<ReadableStream> | null | undefined)?.getReader !== 'function'
+  }
 }
 
 /**
@@ -579,7 +628,7 @@ export function createAuthFetch(config: AuthFetchConfig = {}): AuthFetch {
   const baseUrl = config.baseUrl
   const refreshEndpoint = config.refreshEndpoint ?? AUTH_PROXY_ROUTES.clientRefresh
   const credentials: RequestCredentials = config.credentials ?? 'include'
-  const defaultHeaders = buildDefaultHeaders(config.defaultHeaders)
+  const defaultHeaders = mergeHeaders(config.defaultHeaders)
   const onSessionExpired = config.onSessionExpired
   const onRefreshFailed = config.onRefreshFailed
   const timeoutMs = requestTimeoutOf(config.timeout)
@@ -626,12 +675,7 @@ export function createAuthFetch(config: AuthFetchConfig = {}): AuthFetch {
   }
 
   return async function authFetch(input, init): Promise<Response> {
-    const initBase: RequestInit = {
-      ...(init ?? {}),
-      credentials,
-      headers: mergeHeaders(defaultHeaders, init?.headers)
-    }
-
+    const plan = planRequest(input, init, defaultHeaders, credentials)
     const url = resolveRequestUrl(input, baseUrl)
 
     // The fetch target uses the resolved URL only when `baseUrl` was
@@ -644,7 +688,7 @@ export function createAuthFetch(config: AuthFetchConfig = {}): AuthFetch {
       // Stryker disable next-line ConditionalExpression: when baseUrl is undefined the ternary returns `input` regardless, so the guard's boolean is unobservable
       baseUrl !== undefined && typeof input === 'string' ? url : input
 
-    const firstAttempt = attachTimeout(initBase, timeoutMs)
+    const firstAttempt = attachTimeout(plan.init, timeoutMs)
     let response: Response
     try {
       response = await fetch(targetForFetch, firstAttempt.init)
@@ -709,14 +753,15 @@ export function createAuthFetch(config: AuthFetchConfig = {}): AuthFetch {
       return response
     }
 
-    if (!outcome.ok) return response
+    // A stream was read by the first send, so there is nothing left to send again.
+    if (!outcome.ok || !plan.replayable) return response
 
     // Retry the original request once. We deliberately do not loop —
     // a fresh 401 after a successful refresh indicates a server-side
     // authorization decision (RBAC, status), not an auth gap.
-    const retryAttempt = attachTimeout(initBase, timeoutMs)
+    const retryAttempt = attachTimeout(plan.init, timeoutMs)
     try {
-      return await fetch(targetForFetch, retryAttempt.init)
+      return await fetch(plan.spare ?? targetForFetch, retryAttempt.init)
     } finally {
       retryAttempt.cleanup()
     }
