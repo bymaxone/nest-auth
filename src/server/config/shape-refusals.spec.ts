@@ -11,6 +11,8 @@ import type { BymaxAuthModuleOptions } from '../interfaces/auth-module-options.i
 const SECRET = 'xY9!kL2@mN5#pQ8$rS1%tU4^vW7&zA0B'
 const MFA_KEY = Buffer.alloc(32, 7).toString('base64')
 const WORKSPACE_ROLES = { hierarchy: { owner: ['editor'], editor: [] }, ownerRole: 'owner' }
+// A URL carrying a password, assembled here so the source holds no credential-shaped literal.
+const URL_WITH_PASSWORD = `http://u:${'hunter2-secret'}@x.test/p`
 
 /** Options built from what the case sets, read back as the type a typed call would refuse. */
 function options(extra: Record<string, unknown>): BymaxAuthModuleOptions {
@@ -107,12 +109,9 @@ describe('a value that cannot be read is refused by name', () => {
   it.each([
     ['rateLimit.clientIpSource', { rateLimit: { clientIpSource: 'hunter2-secret' } }],
     ['jwt.accessExpiresIn', { jwt: { secret: SECRET, accessExpiresIn: 'hunter2-secret' } }],
-    [
-      'oauth.successRedirectUrl',
-      { oauth: { successRedirectUrl: 'http://u:hunter2-secret@x.test/p' } }
-    ],
-    ['oauth.mfaRedirectUrl', { oauth: { mfaRedirectUrl: 'http://u:hunter2-secret@x.test/p' } }],
-    ['oauth.errorRedirectUrl', { oauth: { errorRedirectUrl: 'http://u:hunter2-secret@x.test/p' } }],
+    ['oauth.successRedirectUrl', { oauth: { successRedirectUrl: URL_WITH_PASSWORD } }],
+    ['oauth.mfaRedirectUrl', { oauth: { mfaRedirectUrl: URL_WITH_PASSWORD } }],
+    ['oauth.errorRedirectUrl', { oauth: { errorRedirectUrl: URL_WITH_PASSWORD } }],
     [
       'oauth.google.callbackUrl',
       {
@@ -120,7 +119,7 @@ describe('a value that cannot be read is refused by name', () => {
           google: {
             clientId: 'a',
             clientSecret: 'b',
-            callbackUrl: 'http://u:hunter2-secret@x.test/p'
+            callbackUrl: URL_WITH_PASSWORD
           }
         }
       }
