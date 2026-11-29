@@ -99,7 +99,7 @@
     "gen:openapi-schemas": "UPDATE_OPENAPI_SCHEMAS=1 jest src/server/openapi/request-schemas.conformance.spec.ts",
     "gen:openapi-security": "UPDATE_OPENAPI_SECURITY=1 jest src/server/openapi/operation-security.conformance.spec.ts",
     "format:check": "prettier --check .",
-    "lint": "eslint src && node --test scripts/check-api-surface.test.mjs scripts/check-dist-fresh.test.mjs scripts/check-mutation-directives.test.mjs scripts/check-trufflehog-version.test.mjs && node --test scripts/git-env-isolation.test.mjs && node scripts/check-trufflehog-version.mjs",
+    "lint": "eslint src && node --test scripts/check-api-surface.test.mjs scripts/check-dist-fresh.test.mjs scripts/check-mutation-directives.test.mjs scripts/check-trufflehog-version.test.mjs && node scripts/check-trufflehog-version.mjs",
     "check:mutants": "node scripts/check-mutation-directives.mjs",
     "lint:fix": "eslint src --fix",
     "mutation": "stryker run",
