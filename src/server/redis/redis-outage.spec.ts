@@ -3,7 +3,8 @@
  *
  * The error shapes below are not invented: each message and name was captured from a real ioredis
  * client against a paused container, a stopped one, and the two other client configurations a host
- * may use, and from a real Redis 8 server for the reply errors.
+ * may use, and from a real Redis 8 server for the reply errors. The maintenance failures were
+ * captured from a client against a local server that announces a migration or a handoff.
  */
 
 import { readFileSync } from 'node:fs'
@@ -63,6 +64,29 @@ const OUTAGES: readonly Case[] = [
     kind: 'closed'
   },
   { label: 'a bounded retry count', error: MAX_RETRIES, kind: 'unreachable' },
+  {
+    label: 'a command that timed out during server maintenance',
+    error: named(
+      'CommandTimeoutDuringMaintenanceError',
+      'Command timed out during server maintenance (relaxed timeout: 400ms)'
+    ),
+    kind: 'timeout'
+  },
+  {
+    label: 'a socket that timed out during server maintenance',
+    error: named(
+      'SocketTimeoutDuringMaintenanceError',
+      "Socket timeout during server maintenance. Expecting data, but didn't receive any in 400ms."
+    ),
+    kind: 'timeout'
+  },
+  {
+    label: 'a connection handoff with no offline queue',
+    error: new Error(
+      'Command cannot be queued during a connection handoff because enableOfflineQueue is false'
+    ),
+    kind: 'closed'
+  },
   ...NETWORK_CODES_UNDER_TEST.map((code) => ({
     label: `a ${code} network error`,
     error: named('Error', `connect ${code}`, { code }),
@@ -111,6 +135,23 @@ const NOT_OUTAGES: readonly Case[] = [
   {
     label: 'a message that only contains one of ours',
     error: new Error('the Command timed out again'),
+    kind: undefined
+  },
+  {
+    label: 'an error that only mentions a maintenance timeout class',
+    error: new Error('CommandTimeoutDuringMaintenanceError'),
+    kind: undefined
+  },
+  {
+    label: 'a class name that only contains a maintenance timeout class',
+    error: named('NotCommandTimeoutDuringMaintenanceError', 'x'),
+    kind: undefined
+  },
+  {
+    label: 'a message that only contains the handoff refusal',
+    error: new Error(
+      'ERR Command cannot be queued during a connection handoff because enableOfflineQueue is false'
+    ),
     kind: undefined
   },
   { label: 'a string', error: 'Command timed out', kind: undefined },

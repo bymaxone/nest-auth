@@ -18,6 +18,12 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ## [Unreleased]
 
+### Fixed
+
+- A Redis call that `ioredis` 6.1.0 fails with `CommandTimeoutDuringMaintenanceError`, or refuses during a
+  connection handoff with `enableOfflineQueue: false`, answers `503 auth.service_unavailable` instead of
+  `500 auth.internal`.
+
 ### Changed
 
 - The `class-transformer` peer range is `^0.5.1`, up from `^0.5.0`. `0.5.0` does not export
