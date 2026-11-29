@@ -33,6 +33,48 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 `class-validator` `0.14.2` or later. A TypeScript project on the `./react` or `./nextjs` subpath
 needs `@types/react` 19.
 
+### Fixed
+
+- A Redis that reached `maxmemory` under `noeviction` now takes the writes that revoke. A logout, an
+  eviction past the session limit and a revocation of every session could delete sessions and be
+  refused the entry or token epoch that ends their access tokens. Each such write is now a script
+  whose first write takes no memory, so the server runs it
+  ([script atomicity](https://redis.io/docs/latest/develop/programmability/eval-intro/),
+  [low-memory conditions](https://redis.io/docs/latest/develop/programmability/eval-intro/#execution-under-low-memory-conditions)).
+- A logout writes its retry marker before it removes anything. When the marker is refused, the
+  sign-in is removed only together with its access entry, in one script, so a repeated logout still
+  ends it.
+- A logout or an eviction refused the removal of a sign-in's sessions still writes its access entry.
+- A revocation of every session advances the token epoch also when the session sweep fails.
+
+**Apply to a derived backend:** nothing to change.
+
+### Known limits
+
+These replace the ones listed under 1.6.0. Each needs a Redis
+[ACL that refuses a key](https://redis.io/docs/latest/operate/oss_and_stack/management/security/acl/#key-permissions)
+the library writes: the server rejects the command before it runs, so no ordering or script writes
+that key. Give the application's user write access to every key under its namespace.
+
+- Logout, session entry (`rvs:`, `prvs:`) refused: the call errors, and until a repeated logout
+  succeeds the other access tokens of the sign-in are accepted. Refresh is refused.
+- Logout, blacklist entry (`rv:`) refused: the call errors. A repeat that presents no access token,
+  or another one, succeeds without blacklisting the first token, which only that token names. The
+  session entry still refuses it when the session record names a family.
+- Logout, family (`fam:`, `pfam:`) refused: the call errors and the access tokens are refused. Until
+  a repeated logout succeeds the presented refresh token is kept, and refreshes once the key can be
+  written again; the access token it mints is refused.
+- Eviction past the session limit, session entry refused: the login succeeds and the evicted sign-in
+  cannot refresh, but its access tokens are accepted until they expire.
+- Eviction past the session limit, family refused: the login succeeds and the access tokens of the
+  evicted sign-in are refused, but its other sessions keep refreshing until they are revoked or a
+  later eviction removes them.
+- MFA enable, MFA disable and password reset, session removal refused: the call errors, repeating it
+  is refused, and the sessions keep refreshing until every session of the account is revoked.
+- MFA enable, MFA disable, password reset and change to another password, token epoch refused: the
+  call errors, repeating it is refused, and access tokens are accepted until they expire. Refresh of
+  the ended sessions is refused.
+
 ## [1.6.0] - 2026-11-28
 
 ### Changed

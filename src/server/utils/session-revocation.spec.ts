@@ -150,7 +150,8 @@ describe('revokeEverySession', () => {
     expect(onSessionsRevoked).toHaveBeenCalledTimes(1)
   })
 
-  // Scenario: the deletion is refused. Expected: no announcement. Why: nothing was revoked.
+  // Scenario: the deletion is refused. Expected: the epoch is still advanced and nothing is announced.
+  // Why: the epoch is a key of its own, and no session was reported removed.
   it('announces nothing when the deletion is refused', async () => {
     const calls: string[] = []
     const onSessionsRevoked = jest.fn()
@@ -159,7 +160,7 @@ describe('revokeEverySession', () => {
       revokeEverySession(store(calls, 'delete'), { onSessionsRevoked }, logger, revocation)
     ).rejects.toThrow('delete refused')
 
-    expect(calls).toEqual(['delete'])
+    expect(calls).toEqual(['delete', 'epoch'])
     expect(onSessionsRevoked).not.toHaveBeenCalled()
   })
 })

@@ -19,7 +19,7 @@ import type { AuthRedisService } from '../redis/auth-redis.service'
 /** The store operations an eviction needs. */
 export type EvictionStore = Pick<
   AuthRedisService,
-  'del' | 'srem' | 'set' | 'smembers' | 'readSessionOwner' | 'revokeFamily'
+  'del' | 'srem' | 'setRevocation' | 'smembers' | 'readSessionOwner' | 'revokeFamily'
 >
 
 /** The account and the request an eviction pass is made for, and the account's session index. */

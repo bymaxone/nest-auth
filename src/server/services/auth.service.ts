@@ -598,9 +598,9 @@ export class AuthService {
   private blacklistWrites(
     accessToken: string,
     ended: Pick<EndedSessionAccess, 'familyId' | 'ended'>
-  ): Array<() => Promise<unknown>> {
+  ): (together: boolean) => Array<() => Promise<unknown>> {
     const session = { ...ended, accessExpiresIn: this.options.jwt.accessExpiresIn }
-    return logoutAccessWrites(this.redis, { plane: 'dashboard', ...session }, () =>
+    return logoutAccessWrites.bind(null, this.redis, { plane: 'dashboard', ...session }, () =>
       this.tokenManager.verifyIgnoringExpiry(accessToken)
     )
   }

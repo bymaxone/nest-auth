@@ -9,6 +9,7 @@ import type { Logger } from '@nestjs/common'
 
 import { runDetached } from './run-detached'
 import { pinned } from './settle'
+import { settleWrites } from './settle-writes'
 import type { IAuthHooks, SessionsRevokedEvent } from '../interfaces/auth-hooks.interface'
 import type { AuthRedisService } from '../redis/auth-redis.service'
 
@@ -41,8 +42,9 @@ export function announceSessionsRevoked(
 /**
  * Deletes every refresh session of an account, advances its token epoch and announces it.
  *
- * The announcement is made once the sessions are deleted, whether or not the epoch write that
- * follows succeeds; a refused deletion announces nothing. Either refusal reaches the caller.
+ * The epoch is advanced even when the deletion is refused: it ends the access tokens already
+ * issued. The announcement is made once the sessions are deleted, whether or not the epoch write
+ * succeeds; a refused deletion announces nothing. Either refusal reaches the caller.
  *
  * @param redis - The store.
  * @param hooks - The host's hooks, if any.
@@ -56,9 +58,15 @@ export async function revokeEverySession(
   revocation: Omit<SessionsRevokedEvent, 'sessionIds'>
 ): Promise<void> {
   const { userId, tenantId, plane } = revocation
-  await pinned(redis.invalidateUserSessions(userId, tenantId, plane))
+  const bump = (): Promise<number> => redis.bumpUserTokenEpoch(userId, tenantId, plane)
   try {
-    await pinned(redis.bumpUserTokenEpoch(userId, tenantId, plane))
+    await pinned(redis.invalidateUserSessions(userId, tenantId, plane))
+  } catch (refused: unknown) {
+    await pinned(settleWrites([bump]))
+    throw refused
+  }
+  try {
+    await pinned(bump())
   } finally {
     announceSessionsRevoked(hooks, logger, revocation)
   }

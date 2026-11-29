@@ -1,12 +1,13 @@
 /**
- * @fileoverview The marker a failed logout leaves for its retry: the order of a logout's writes
- * around it, writing it when an attempt fails, and settling it when a logout completes.
+ * @fileoverview The marker a logout leaves for its retry: written before the logout removes
+ * anything, the order of the writes that follow, and settling it when a logout completes.
  *
  * The guarantee is exactly-once for sequential retries: a failed attempt, then retries one after
  * another, announce the logout once. It is at-least-once when attempts of one logout run
- * concurrently, because attempts that all read the live session each announce on completing, and
- * a failed attempt that is slower than a successful one can write its marker after that one has
- * cleared it, leaving a marker a later retry claims.
+ * concurrently: attempts that all read the live session each announce on completing, an attempt
+ * that finds the session gone can claim the marker of one still running, and a failed attempt that
+ * is slower than a successful one can write its marker after that one has cleared it, leaving a
+ * marker a later retry claims.
  *
  * @layer Utility
  */
@@ -32,8 +33,11 @@ export interface PendingLogoutOwner {
 
 /** The writes of one logout, in the groups their order depends on. */
 export interface LogoutWrites {
-  /** The writes that end access tokens, the one that ends the sign-in last. */
-  readonly access: ReadonlyArray<() => Promise<unknown>>
+  /**
+   * The writes that end access tokens, the one that ends the sign-in last. `together` asks that
+   * one to leave the sessions in place unless it can also write their access entry.
+   */
+  readonly access: (together: boolean) => ReadonlyArray<() => Promise<unknown>>
   /** The writes that delete the session a retry would read its owner from. */
   readonly session: ReadonlyArray<() => Promise<unknown>>
   /** The writes that depend on neither. */
@@ -52,9 +56,10 @@ export interface PendingLogoutMarker {
 /**
  * Runs the writes of a logout so that a retry can finish what an attempt could not.
  *
- * The session is deleted here only once its sign-in has ended, so that a retry made at any later
- * time can still read its owner from it. The marker is written when any write failed: ending the
- * sign-in can remove the session and then be refused its access entry.
+ * The marker is written first, so a retry can name the owner whatever is removed afterwards. When
+ * the store refuses it, the sign-in is ended only together with its access entry, and the marker is
+ * tried again if a write failed. Either way the session is deleted here only once its sign-in has
+ * ended, so that a retry made after the marker expired can still read its owner from it.
  *
  * @param writes - The writes, grouped.
  * @param marker - What to record for the retry; absent when the owner did not come from the stored
@@ -65,31 +70,35 @@ export async function settleLogoutWrites(
   { access, session, rest }: LogoutWrites,
   marker: PendingLogoutMarker | undefined
 ): Promise<unknown[]> {
-  const before = await pinned(settleWrites(access.slice(0, -1)))
-  const end = await pinned(settleWrites(access.slice(-1)))
+  const remember = async (): Promise<boolean> => {
+    if (marker === undefined) return true
+    const { redis, key, owner, ttlSeconds, logger } = marker
+    return await pinned(rememberPendingLogout(redis, key, owner, ttlSeconds, logger))
+  }
+  const kept = await pinned(remember())
+  const ending = access(!kept)
+  const before = await pinned(settleWrites(ending.slice(0, -1)))
+  const end = await pinned(settleWrites(ending.slice(-1)))
   const deletable = end.length === 0 || marker === undefined
   const deleted = deletable ? await pinned(settleWrites(session)) : []
   const others = await pinned(settleWrites(rest))
   const failures = [...before, ...end, ...deleted, ...others]
-  if (marker !== undefined && failures.length > 0) {
-    const { redis, key, owner, ttlSeconds, logger } = marker
-    await pinned(rememberPendingLogout(redis, key, owner, ttlSeconds, logger))
-  }
+  if (!kept && failures.length > 0) await pinned(remember())
   return checked(failures)
 }
 
 /**
- * Records who a failed logout belonged to, for the retry that will complete it.
+ * Records who a logout belongs to, for the retry that will complete it.
  *
  * An attempt that fails may have deleted the refresh session already, so the retry would find no
- * record naming its owner. The write is best effort: the logout is already failing, and a marker
- * that cannot be written leaves the retry exactly where it would have been without one.
+ * record naming its owner. A refused write is reported, not raised.
  *
  * @param redis - The Redis wrapper.
  * @param key - The un-namespaced marker key.
  * @param owner - The account the session record named.
  * @param ttlSeconds - How long the marker lives.
  * @param logger - Where a refused write is reported, without the key.
+ * @returns Whether the store took the marker.
  */
 export async function rememberPendingLogout(
   redis: AuthRedisService,
@@ -97,13 +106,15 @@ export async function rememberPendingLogout(
   owner: PendingLogoutOwner,
   ttlSeconds: number,
   logger: Logger
-): Promise<void> {
+): Promise<boolean> {
   try {
     // `JSON.stringify` omits an undefined `tenantId`, which is how a record with no tenant is
     // written: the field is absent, never the string `undefined`.
-    await pinned(redis.set(key, stringifyJson({ ...owner }), ttlSeconds))
+    await pinned(redis.setRevocation(key, stringifyJson({ ...owner }), ttlSeconds))
+    return true
   } catch (err: unknown) {
     logStore(logger, 'AUTH_STORE_DEGRADED', 'logout_owner_keep', err)
+    return false
   }
 }
 

@@ -18,7 +18,7 @@ const CLEARED = { operation: 'logout_marker_clear', detail: '<error>' }
 const REFUSED = new Error('READONLY You can not write against a read only replica')
 
 describe('pending logout marker', () => {
-  const redis = { set: jest.fn(), del: jest.fn(), get: jest.fn() }
+  const redis = { setRevocation: jest.fn(), del: jest.fn(), get: jest.fn() }
   const logger = { warn: jest.fn() }
   const asRedis = redis as unknown as AuthRedisService
   const asLogger = logger as unknown as Logger
@@ -26,7 +26,7 @@ describe('pending logout marker', () => {
 
   beforeEach(() => {
     jest.resetAllMocks()
-    redis.set.mockResolvedValue(undefined)
+    redis.setRevocation.mockResolvedValue(undefined)
     redis.del.mockResolvedValue(true)
   })
 
@@ -43,9 +43,9 @@ describe('pending logout marker', () => {
     ])(
       'writes the owner with %s under the key and lifetime it was given',
       async (_name, owner, json) => {
-        await rememberPendingLogout(asRedis, KEY, owner, 900, asLogger)
+        await expect(rememberPendingLogout(asRedis, KEY, owner, 900, asLogger)).resolves.toBe(true)
 
-        expect(redis.set).toHaveBeenCalledWith(KEY, json, 900)
+        expect(redis.setRevocation).toHaveBeenCalledWith(KEY, json, 900)
         expect(logger.warn).not.toHaveBeenCalled()
       }
     )
@@ -53,7 +53,7 @@ describe('pending logout marker', () => {
     // The write is best effort: a refused write is reported without the key or the owner, and never
     // thrown, because the logout is already failing and its own error is the one to raise.
     it('reports a refused write without throwing and without naming the key or the owner', async () => {
-      redis.set.mockRejectedValue(REFUSED)
+      redis.setRevocation.mockRejectedValue(REFUSED)
 
       await expect(
         rememberPendingLogout(
@@ -63,7 +63,7 @@ describe('pending logout marker', () => {
           300,
           asLogger
         )
-      ).resolves.toBeUndefined()
+      ).resolves.toBe(false)
 
       expect(logger.warn).toHaveBeenCalledTimes(1)
       expectEvent(warned, 'AUTH_STORE_DEGRADED', KEPT, [KEY, 'user-1'])
@@ -83,10 +83,10 @@ describe('pending logout marker', () => {
         ran.push(name)
         return refused.includes(name) ? Promise.reject(new Error(name)) : Promise.resolve()
       }
-      redis.set.mockImplementation(write('marker'))
+      redis.setRevocation.mockImplementation(write('marker'))
       const failures = await settleLogoutWrites(
         {
-          access: [write('token'), write('end')],
+          access: () => [write('token'), write('end')],
           session: [write('session')],
           rest: [write('rest')]
         },
@@ -95,22 +95,44 @@ describe('pending logout marker', () => {
       return { ran, raised: failures.map((failure) => (failure as Error).message) }
     }
 
-    // The session is deleted only once the sign-in has ended. The marker is written for any failure,
-    // since a refused end can have removed the session already.
+    // The marker is written first. The session is deleted only once the sign-in has ended.
     it.each([
-      ['nothing', [], ['token', 'end', 'session', 'rest'], []],
-      ['a token write', ['token'], ['token', 'end', 'session', 'rest', 'marker'], ['token']],
-      ['the end of the sign-in', ['end'], ['token', 'end', 'rest', 'marker'], ['end']],
+      ['nothing', [], ['marker', 'token', 'end', 'session', 'rest'], []],
+      ['a token write', ['token'], ['marker', 'token', 'end', 'session', 'rest'], ['token']],
+      ['the end of the sign-in', ['end'], ['marker', 'token', 'end', 'rest'], ['end']],
       [
         'the deletion of the session',
         ['session'],
-        ['token', 'end', 'session', 'rest', 'marker'],
+        ['marker', 'token', 'end', 'session', 'rest'],
         ['session']
       ],
-      ['a later write', ['rest'], ['token', 'end', 'session', 'rest', 'marker'], ['rest']]
+      ['a later write', ['rest'], ['marker', 'token', 'end', 'session', 'rest'], ['rest']],
+      ['the marker', ['marker'], ['marker', 'token', 'end', 'session', 'rest'], []],
+      [
+        'the marker and a later write',
+        ['marker', 'rest'],
+        ['marker', 'token', 'end', 'session', 'rest', 'marker'],
+        ['rest']
+      ]
     ])('with %s refused', async (_name, refused, ran, raised) => {
       // Strict, so that an extra entry which carries no message is not taken for no entry.
       await expect(settle(refused)).resolves.toStrictEqual({ ran, raised })
+    })
+
+    // The access writes are asked to keep the sessions with their entry only when the store refused
+    // the marker, and never when there is no marker to write.
+    it.each([
+      ['taken', false, marker, false],
+      ['refused', true, marker, true],
+      ['not needed', true, null, false]
+    ])('asks for the coupled end when the marker is %s', async (_name, refuses, keep, together) => {
+      if (refuses) redis.setRevocation.mockRejectedValue(REFUSED)
+      else redis.setRevocation.mockResolvedValue(undefined)
+      const access = jest.fn(() => [])
+
+      await settleLogoutWrites({ access, session: [], rest: [] }, keep ?? undefined)
+
+      expect(access).toHaveBeenCalledWith(together)
     })
 
     // Only the last access write ends the sign-in: any number may precede it, each runs once, and a
@@ -121,18 +143,18 @@ describe('pending logout marker', () => {
         ran.push(name)
         return name === 'second' ? Promise.reject(new Error(name)) : Promise.resolve()
       }
-      redis.set.mockImplementation(write('marker'))
+      redis.setRevocation.mockImplementation(write('marker'))
 
       const failures = await settleLogoutWrites(
         {
-          access: [write('first'), write('second'), write('end')],
+          access: () => [write('first'), write('second'), write('end')],
           session: [write('session')],
           rest: []
         },
         marker
       )
 
-      expect(ran).toStrictEqual(['first', 'second', 'end', 'session', 'marker'])
+      expect(ran).toStrictEqual(['marker', 'first', 'second', 'end', 'session'])
       expect(failures).toStrictEqual([new Error('second')])
     })
 
@@ -194,7 +216,7 @@ describe('pending logout marker', () => {
       expect(logger.warn).toHaveBeenCalledTimes(1)
       expectEvent(warned, 'AUTH_STORE_DEGRADED', CLEARED, [KEY])
       expect(redis.get).not.toHaveBeenCalled()
-      expect(redis.set).not.toHaveBeenCalled()
+      expect(redis.setRevocation).not.toHaveBeenCalled()
     })
 
     describe('a stale marker whose removal the store refuses', () => {
@@ -221,7 +243,7 @@ describe('pending logout marker', () => {
         )
 
         expect(redis.get).toHaveBeenCalledWith(KEY)
-        expect(redis.set).not.toHaveBeenCalled()
+        expect(redis.setRevocation).not.toHaveBeenCalled()
       })
 
       // A marker still there would be claimed, and announced, by the retry; announcing now would
@@ -231,7 +253,7 @@ describe('pending logout marker', () => {
 
         expect(await refusedCode()).toBe(AUTH_ERROR_CODES.INTERNAL)
 
-        expect(redis.set).not.toHaveBeenCalled()
+        expect(redis.setRevocation).not.toHaveBeenCalled()
       })
 
       // Whether a marker is left is unknown, so the owner is recorded again, best effort, under
@@ -241,7 +263,7 @@ describe('pending logout marker', () => {
 
         expect(await refusedCode()).toBe(AUTH_ERROR_CODES.INTERNAL)
 
-        expect(redis.set).toHaveBeenCalledWith(
+        expect(redis.setRevocation).toHaveBeenCalledWith(
           KEY,
           '{"userId":"user-1","tenantId":"tenant-1"}',
           900
@@ -251,7 +273,7 @@ describe('pending logout marker', () => {
       // The rewrite is best effort: a refused rewrite does not replace the error the logout answers.
       it('answers the error when the rewrite is refused too', async () => {
         redis.get.mockRejectedValue(REFUSED)
-        redis.set.mockRejectedValue(REFUSED)
+        redis.setRevocation.mockRejectedValue(REFUSED)
 
         expect(await refusedCode()).toBe(AUTH_ERROR_CODES.INTERNAL)
       })

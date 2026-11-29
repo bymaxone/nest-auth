@@ -227,7 +227,7 @@ describe('PlatformAuthService logout', () => {
   function service(removed: boolean, refused = true): PlatformAuthService {
     const store = {
       readSessionOwner: async () => ({ userId: 'a1' }),
-      set: async () => {
+      setRevocation: async () => {
         if (refused) throw new Error('refused')
       },
       del: async () => removed,

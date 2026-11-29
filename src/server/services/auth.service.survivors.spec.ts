@@ -56,6 +56,7 @@ const mockHooks = { afterLogout: jest.fn() }
 const mockRedis = {
   readSessionOwner: jest.fn(),
   set: jest.fn(),
+  setRevocation: jest.fn(),
   del: jest.fn(),
   getUserTokenEpoch: jest.fn()
 }
@@ -157,7 +158,7 @@ describe('AuthService.issueTokensForUserId', () => {
 
 describe('AuthService.logout and the index of sessions', () => {
   beforeEach(() => {
-    mockRedis.set.mockResolvedValue(undefined)
+    mockRedis.setRevocation.mockResolvedValue(undefined)
     mockRedis.del.mockResolvedValue(undefined)
     mockHooks.afterLogout.mockResolvedValue(undefined)
     mockTokenManager.verifyIgnoringExpiry.mockReturnValue({ jti: 'jti1', exp: 9_999_999_999 })

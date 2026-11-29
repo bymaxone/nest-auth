@@ -293,9 +293,9 @@ export class PlatformAuthService {
   private blacklistWrites(
     accessToken: string,
     ended: Pick<EndedSessionAccess, 'familyId' | 'ended'>
-  ): Array<() => Promise<unknown>> {
+  ): (together: boolean) => Array<() => Promise<unknown>> {
     const session = { ...ended, accessExpiresIn: this.options.jwt.accessExpiresIn }
-    return logoutAccessWrites(this.redis, { plane: 'platform', ...session }, () =>
+    return logoutAccessWrites.bind(null, this.redis, { plane: 'platform', ...session }, () =>
       this.tokenManager.verifyPlatformIgnoringExpiry(accessToken)
     )
   }

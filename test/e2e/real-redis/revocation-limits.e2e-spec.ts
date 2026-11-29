@@ -247,7 +247,7 @@ describe('a revocation the store only partly accepts (real Redis)', () => {
 
   // Scenario: the limit pushes a session out while the store refuses its family. Expected: the login
   // succeeds, the chosen session does not refresh, its sibling does, and the access tokens are
-  // accepted. Why: only the family names the sibling, and the server refuses the key.
+  // refused. Why: only the family names the sibling, and the server refuses that key, not the entry.
   it('cannot reach the sibling of an eviction whose family the ACL refuses', async () => {
     const account = await register()
     const [one, two] = await siblings('/refresh', account)
@@ -261,8 +261,8 @@ describe('a revocation the store only partly accepts (real Redis)', () => {
     })
     await login(account.email)
 
-    expect(await statusOf('/me', one)).toBe(200)
-    expect(await statusOf('/me', two)).toBe(200)
+    expect(await statusOf('/me', one)).toBe(401)
+    expect(await statusOf('/me', two)).toBe(401)
     await refuseWrites()
     const statuses = [await refreshStatus('/refresh', one), await refreshStatus('/refresh', two)]
     expect(statuses.sort()).toEqual([200, 401])
@@ -309,16 +309,93 @@ describe('a revocation the store only partly accepts (real Redis)', () => {
     return { mine, sibling, out }
   }
 
-  // Scenario: a logout the store refuses the family. Expected: it fails, and the presented token
-  // still refreshes. Why: the server cannot be made to write a key the user may not write.
+  // Scenario: a logout the store refuses the family. Expected: it fails, the access token is refused
+  // and the presented token still refreshes. Why: the server cannot be made to write a key the user
+  // may not write, and the entry is a key of its own.
   it('cannot end the sign-in of a logout whose family the ACL refuses', async () => {
     const { mine, out } = await signedInTwice()
 
     await refuseWrites('fam')
     expect(await out()).toBeGreaterThanOrEqual(500)
+    expect(await statusOf('/me', mine)).toBe(401)
     await refuseWrites()
 
     expect(await refreshStatus('/refresh', mine)).toBe(200)
+  })
+
+  // Scenario: the refresh token is rotated after that refused logout. Expected: while the family is
+  // refused the rotation fails; once allowed it succeeds and its access token is refused. Why: the
+  // entry names the sign-in, so it covers the tokens a rotation mints.
+  it('refuses the access token a rotation mints after a logout refused the family', async () => {
+    const { mine, out } = await signedInTwice()
+    const rotate = (): request.Test =>
+      request(server()).post('/refresh').send({ refreshToken: mine.refreshToken })
+
+    await refuseWrites('fam')
+    expect(await out()).toBeGreaterThanOrEqual(500)
+    const refused = await rotate()
+    await refuseWrites()
+    const rotated = await rotate()
+
+    expect(refused.status).toBeGreaterThanOrEqual(500)
+    expect(rotated.status).toBe(200)
+    expect(await statusOf('/me', rotated.body as Tokens)).toBe(401)
+  })
+
+  const jtiOf = (accessToken: string): string => {
+    const payload = Buffer.from(accessToken.split('.')[1] ?? '', 'base64url').toString()
+    return (JSON.parse(payload) as { jti: string }).jti
+  }
+
+  const blacklisted = (accessToken: string): Promise<number> =>
+    admin.exists(`${boot.options.redisNamespace as string}:rv:${jtiOf(accessToken)}`)
+
+  /** A logout refused only its blacklist entry, and the repeat presenting `access`, if any. */
+  async function refusedBlacklist(plane: '' | '/platform') {
+    const first = plane === '' ? await register() : await platformLogin()
+    const [mine] = await siblings(`${plane}/refresh`, first)
+    const out = async (access?: string): Promise<number> => {
+      const call = request(server()).post(`${plane}/logout`)
+      if (access !== undefined) call.set('Authorization', `Bearer ${access}`)
+      return (await call.send({ refreshToken: mine.refreshToken })).status
+    }
+    await refuseWrites('rv')
+    expect(await out(mine.accessToken)).toBeGreaterThanOrEqual(500)
+    await refuseWrites()
+    expect(await blacklisted(mine.accessToken)).toBe(0)
+    return { first, mine, out }
+  }
+
+  // Scenario: that logout repeated with the same access token, after the session is gone. Expected:
+  // the repeat writes the entry. Why: the marker is what still names the sign-in.
+  it.each(['', '/platform'] as const)(
+    '%s/logout writes the refused blacklist entry on the repeat',
+    async (plane) => {
+      const { mine, out } = await refusedBlacklist(plane)
+
+      expect(await out(mine.accessToken)).toBe(204)
+
+      expect(await blacklisted(mine.accessToken)).toBe(1)
+      expect(await statusOf(`${plane}/me`, mine)).toBe(401)
+    }
+  )
+
+  // Scenario: that logout repeated with no access token, or another one. Expected: the documented
+  // limit: the repeat answers success with no blacklist entry for the first token, which the entry of
+  // its sign-in refuses. Why: only the token itself carries its id.
+  it.each([
+    ['', 'no'],
+    ['', 'another'],
+    ['/platform', 'no'],
+    ['/platform', 'another']
+  ] as const)('%s/logout repeated with %s access token', async (plane, presented) => {
+    const { first, mine, out } = await refusedBlacklist(plane)
+    const other = presented === 'no' ? undefined : first.accessToken
+
+    expect(await out(other)).toBe(204)
+
+    expect(await blacklisted(mine.accessToken)).toBe(0)
+    expect(await statusOf(`${plane}/me`, mine)).toBe(401)
   })
 
   // Scenario: a logout refused both its access entry and the marker, then repeated. Expected: the

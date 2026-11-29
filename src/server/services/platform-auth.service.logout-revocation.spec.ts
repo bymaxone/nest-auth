@@ -39,6 +39,7 @@ const mockRedis = {
   revokeFamily: jest.fn(),
   readSessionOwner: jest.fn(),
   set: jest.fn(),
+  setRevocation: jest.fn(),
   del: jest.fn(),
   get: jest.fn(),
   srem: jest.fn()
@@ -68,7 +69,7 @@ describe('PlatformAuthService.logout — refused revocation writes', () => {
   beforeEach(async () => {
     jest.resetAllMocks()
     mockRedis.readSessionOwner.mockResolvedValue({ userId: ADMIN_ID, tenantId: undefined })
-    mockRedis.set.mockResolvedValue(undefined)
+    mockRedis.setRevocation.mockResolvedValue(undefined)
     mockRedis.revokeFamily.mockResolvedValue({ sessionHashes: [] })
     mockRedis.del.mockResolvedValue(undefined)
     mockRedis.srem.mockResolvedValue(1)
@@ -94,6 +95,16 @@ describe('PlatformAuthService.logout — refused revocation writes', () => {
     service = module.get(PlatformAuthService)
   })
 
+  /** Refuses the first write of the blacklist entry, and nothing else. */
+  function refuseBlacklistOnce(): void {
+    let refused = false
+    mockRedis.setRevocation.mockImplementation(async (key: string) => {
+      if (refused || !key.startsWith('rv:')) return
+      refused = true
+      throw STORE_REFUSED
+    })
+  }
+
   // Scenario: the entry that ends the session's access tokens is refused. Expected: logout rejects,
   // the refresh session is not deleted here and the marker keeps the family id. Why: the retry reads
   // it from the session however late it comes, or from the marker when the family removal took it.
@@ -103,16 +114,16 @@ describe('PlatformAuthService.logout — refused revocation writes', () => {
       tenantId: undefined,
       familyId: FAMILY
     })
-    mockRedis.set.mockImplementation((key: string) =>
+    mockRedis.setRevocation.mockImplementation((key: string) =>
       key === `prvs:${FAMILY}` ? Promise.reject(STORE_REFUSED) : Promise.resolve(undefined)
     )
 
     await expect(service.logout('access.jwt', RAW_REFRESH)).rejects.toBe(STORE_REFUSED)
 
-    expect(mockRedis.set).toHaveBeenCalledWith(`prvs:${FAMILY}`, '1', 360)
+    expect(mockRedis.setRevocation).toHaveBeenCalledWith(`prvs:${FAMILY}`, '1', 360)
     expect(mockRedis.del).not.toHaveBeenCalledWith(`prt:${HASH}`)
     const marker = expect.stringContaining(`"familyId":"${FAMILY}"`)
-    expect(mockRedis.set).toHaveBeenCalledWith(expect.any(String), marker, 300)
+    expect(mockRedis.setRevocation).toHaveBeenCalledWith(expect.any(String), marker, 300)
   })
 
   // Scenario: the store refuses the blacklist write but serves everything else. Expected: logout
@@ -121,7 +132,7 @@ describe('PlatformAuthService.logout — refused revocation writes', () => {
   // access token no longer works while it does, and stopping at the first failure would leave the
   // seven-day refresh session of the highest-privilege identity alive as well.
   it('should reject with the refusal and still remove the refresh session when the blacklist write is refused', async () => {
-    mockRedis.set.mockRejectedValue(STORE_REFUSED)
+    mockRedis.setRevocation.mockRejectedValue(STORE_REFUSED)
 
     await expect(service.logout('access.jwt', RAW_REFRESH)).rejects.toBe(STORE_REFUSED)
 
@@ -143,7 +154,7 @@ describe('PlatformAuthService.logout — refused revocation writes', () => {
 
     await expect(service.logout('access.jwt', RAW_REFRESH)).rejects.toBe(STORE_REFUSED)
 
-    expect(mockRedis.set).toHaveBeenCalledWith(`rv:${JTI}`, '1', expect.any(Number))
+    expect(mockRedis.setRevocation).toHaveBeenCalledWith(`rv:${JTI}`, '1', expect.any(Number))
     expect(mockRedis.del).toHaveBeenCalledWith(`prp:${HASH}`)
     expect(mockRedis.srem).not.toHaveBeenCalledWith(expect.any(String), `prt:${HASH}`)
     expect(mockRedis.del).not.toHaveBeenCalledWith(`psd:${HASH}`)
@@ -179,7 +190,7 @@ describe('PlatformAuthService.logout — refused revocation writes', () => {
   // Scenario: more than one write is refused. Expected: the FIRST refusal is the one raised, in the
   // order the writes are made, so the error does not depend on which failure settled last.
   it('should raise the first refusal when several writes are refused', async () => {
-    mockRedis.set.mockRejectedValue(STORE_REFUSED)
+    mockRedis.setRevocation.mockRejectedValue(STORE_REFUSED)
     mockRedis.del.mockRejectedValue(OTHER_REFUSAL)
 
     await expect(service.logout('access.jwt', RAW_REFRESH)).rejects.toBe(STORE_REFUSED)
@@ -191,7 +202,7 @@ describe('PlatformAuthService.logout — refused revocation writes', () => {
   // Scenario: a refused logout. Expected: the logout hook does not fire, because that logout did
   // not complete.
   it('should not announce a logout that did not complete', async () => {
-    mockRedis.set.mockRejectedValue(STORE_REFUSED)
+    mockRedis.setRevocation.mockRejectedValue(STORE_REFUSED)
 
     await expect(service.logout('access.jwt', RAW_REFRESH)).rejects.toBe(STORE_REFUSED)
     await flushMicrotasks()
@@ -202,16 +213,16 @@ describe('PlatformAuthService.logout — refused revocation writes', () => {
   // Scenario: the same logout again once the store accepts writes. Expected: it completes and
   // writes the blacklist entry; a retry is idempotent.
   it('should complete a retried logout once the store accepts writes again', async () => {
-    mockRedis.set.mockRejectedValueOnce(STORE_REFUSED)
+    refuseBlacklistOnce()
     await expect(service.logout('access.jwt', RAW_REFRESH)).rejects.toBe(STORE_REFUSED)
 
     await expect(service.logout('access.jwt', RAW_REFRESH)).resolves.toBe(ADMIN_ID)
 
-    const blacklistWrites = mockRedis.set.mock.calls.filter(([key]) =>
+    const blacklistWrites = mockRedis.setRevocation.mock.calls.filter(([key]) =>
       String(key).startsWith('rv:')
     )
     expect(blacklistWrites).toHaveLength(2)
-    expect(mockRedis.set).toHaveBeenLastCalledWith(`rv:${JTI}`, '1', expect.any(Number))
+    expect(mockRedis.setRevocation).toHaveBeenLastCalledWith(`rv:${JTI}`, '1', expect.any(Number))
   })
 
   /** Makes the owner lookup answer by key: the live `prt:` record and the retry marker `plp:`. */
@@ -228,12 +239,12 @@ describe('PlatformAuthService.logout — refused revocation writes', () => {
   // least five minutes; the retry reads the marker, completes, removes it and fires the hook once.
   // Why: only the marker still says whose logout it was.
   it('should announce the logout on the retry that completes it, for the owner the marker names', async () => {
-    mockRedis.set.mockRejectedValueOnce(STORE_REFUSED)
+    refuseBlacklistOnce()
     await expect(service.logout('access.jwt', RAW_REFRESH)).rejects.toBe(STORE_REFUSED)
     await flushMicrotasks()
 
     expect(mockHooks.afterPlatformLogout).not.toHaveBeenCalled()
-    expect(mockRedis.set).toHaveBeenCalledWith(
+    expect(mockRedis.setRevocation).toHaveBeenCalledWith(
       `plp:${HASH}`,
       JSON.stringify({ userId: ADMIN_ID }),
       300
@@ -262,9 +273,9 @@ describe('PlatformAuthService.logout — refused revocation writes', () => {
     await flushMicrotasks()
     expect(mockHooks.afterPlatformLogout).toHaveBeenCalledTimes(1)
 
-    mockRedis.set.mockRejectedValueOnce(STORE_REFUSED)
+    refuseBlacklistOnce()
     await expect(service.logout('access.jwt', RAW_REFRESH)).rejects.toBe(STORE_REFUSED)
-    expect(mockRedis.set).toHaveBeenCalledWith(`plp:${HASH}`, expect.any(String), 300)
+    expect(mockRedis.setRevocation).toHaveBeenCalledWith(`plp:${HASH}`, expect.any(String), 300)
 
     ownerKnownBy('', ADMIN_ID)
     mockRedis.del.mockResolvedValue(true)
@@ -286,6 +297,40 @@ describe('PlatformAuthService.logout — refused revocation writes', () => {
     expect(mockHooks.afterPlatformLogout).not.toHaveBeenCalled()
   })
 
+  // Scenario: the blacklist entry is refused, the session is deleted, and the retry finds only the
+  // marker. Expected: the first call fails and the retry writes the entry of the token it presents.
+  it('should write the refused blacklist entry on a retry that finds only the marker', async () => {
+    refuseBlacklistOnce()
+    await expect(service.logout('access.jwt', RAW_REFRESH)).rejects.toBe(STORE_REFUSED)
+    ownerKnownBy('', ADMIN_ID)
+    mockRedis.setRevocation.mockClear()
+
+    await expect(service.logout('access.jwt', RAW_REFRESH)).resolves.toBe(ADMIN_ID)
+
+    expect(mockRedis.setRevocation).toHaveBeenCalledWith(`rv:${JTI}`, '1', expect.any(Number))
+  })
+
+  // Scenario: the same, with a retry whose access token does not verify. Expected: it succeeds and
+  // writes no blacklist entry. Why: the marker names the owner and the sign-in, never the id of a
+  // token, so a retry can only blacklist the token it presents.
+  it('should succeed without the blacklist entry when the retry presents no usable token', async () => {
+    refuseBlacklistOnce()
+    await expect(service.logout('access.jwt', RAW_REFRESH)).rejects.toBe(STORE_REFUSED)
+    ownerKnownBy('', ADMIN_ID)
+    mockRedis.setRevocation.mockClear()
+    mockTokenManager.verifyPlatformIgnoringExpiry.mockImplementation(() => {
+      throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
+    })
+
+    await expect(service.logout('', RAW_REFRESH)).resolves.toBe(ADMIN_ID)
+
+    expect(mockRedis.setRevocation).not.toHaveBeenCalledWith(
+      expect.stringMatching(/^rv:/),
+      '1',
+      expect.any(Number)
+    )
+  })
+
   // Scenario: no session and no marker. Expected: silent, and the marker key is left alone.
   it('should stay silent, and leave the marker key alone, when nothing names an owner', async () => {
     ownerKnownBy('', '')
@@ -303,11 +348,7 @@ describe('PlatformAuthService.logout — refused revocation writes', () => {
     await expect(service.logout('access.jwt', RAW_REFRESH)).resolves.toBe(ADMIN_ID)
     await flushMicrotasks()
 
-    expect(mockRedis.set).not.toHaveBeenCalledWith(
-      `plp:${HASH}`,
-      expect.anything(),
-      expect.anything()
-    )
+    expect(mockRedis.setRevocation).toHaveBeenCalledWith(`plp:${HASH}`, expect.any(String), 300)
     expect(mockRedis.del).toHaveBeenCalledWith(`plp:${HASH}`)
     expect(mockHooks.afterPlatformLogout).toHaveBeenCalledTimes(1)
   })
@@ -315,7 +356,7 @@ describe('PlatformAuthService.logout — refused revocation writes', () => {
   // Scenario: the marker cannot be written while the logout is already failing. Expected: the caller
   // still gets the original refusal.
   it('should raise the original refusal when the marker cannot be written', async () => {
-    mockRedis.set.mockImplementation(async (key: string) => {
+    mockRedis.setRevocation.mockImplementation(async (key: string) => {
       if (key.startsWith('rv:')) throw STORE_REFUSED
       throw OTHER_REFUSAL
     })
@@ -378,7 +419,7 @@ describe('PlatformAuthService.logout — refused revocation writes', () => {
       await expect(service.logout('access.jwt', RAW_REFRESH)).rejects.toBeInstanceOf(AuthException)
       await flushMicrotasks()
 
-      expect(mockRedis.set).toHaveBeenCalledWith(
+      expect(mockRedis.setRevocation).toHaveBeenCalledWith(
         expect.stringMatching(/^plp:/),
         expect.stringContaining('"userId"'),
         expect.any(Number)
@@ -391,11 +432,11 @@ describe('PlatformAuthService.logout — refused revocation writes', () => {
   // it is written from the session record only, and the existing one is left to expire.
   it('should not rewrite the marker when a retry that found only the marker fails again', async () => {
     ownerKnownBy('', ADMIN_ID)
-    mockRedis.set.mockRejectedValue(STORE_REFUSED)
+    mockRedis.setRevocation.mockRejectedValue(STORE_REFUSED)
 
     await expect(service.logout('access.jwt', RAW_REFRESH)).rejects.toBe(STORE_REFUSED)
 
-    expect(mockRedis.set).not.toHaveBeenCalledWith(
+    expect(mockRedis.setRevocation).not.toHaveBeenCalledWith(
       `plp:${HASH}`,
       expect.anything(),
       expect.anything()
@@ -411,7 +452,7 @@ describe('PlatformAuthService.logout — refused revocation writes', () => {
 
     await expect(service.logout('garbage', RAW_REFRESH)).resolves.toBe(ADMIN_ID)
 
-    expect(mockRedis.set).not.toHaveBeenCalled()
+    expect(mockRedis.setRevocation.mock.calls.map(([key]) => key)).toEqual([`plp:${HASH}`])
     expect(mockRedis.del).toHaveBeenCalledWith(`prt:${HASH}`)
   })
 
@@ -422,7 +463,7 @@ describe('PlatformAuthService.logout — refused revocation writes', () => {
 
     await expect(service.logout('access.jwt', RAW_REFRESH)).rejects.toBe(STORE_REFUSED)
 
-    expect(mockRedis.set).not.toHaveBeenCalled()
+    expect(mockRedis.setRevocation).not.toHaveBeenCalled()
     expect(mockRedis.del).not.toHaveBeenCalled()
     expect(mockRedis.srem).not.toHaveBeenCalled()
   })

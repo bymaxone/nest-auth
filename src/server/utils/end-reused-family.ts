@@ -44,7 +44,7 @@ export interface ReusedFamily {
  * worse than an empty object a consumer can see is empty.
  */
 export async function endReusedFamily(
-  redis: Pick<AuthRedisService, 'revokeFamily' | 'set'>,
+  redis: Pick<AuthRedisService, 'revokeFamily' | 'setRevocation'>,
   hooks: IAuthHooks | null,
   logger: Logger,
   { accessExpiresIn }: { accessExpiresIn: string },
