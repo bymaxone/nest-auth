@@ -227,7 +227,7 @@ export class PlatformAuthService {
     const ended = { ...owner, sessionHash: tokenHash }
     const notice = logoutNotice(this.hooks, this.logger, ended, 'platform')
     const writes = {
-      access: this.blacklistWrites(accessToken, { familyId, ended: notice.signInEnded }),
+      access: this.blacklistWrites(accessToken, { familyId, ended: notice.signInEnded, unread }),
       ...this.recordWrites(userId, tokenHash, notice)
     }
 
@@ -289,7 +289,7 @@ export class PlatformAuthService {
    */
   private blacklistWrites(
     accessToken: string,
-    ended: Pick<EndedSessionAccess, 'familyId' | 'ended'>
+    ended: Pick<EndedSessionAccess, 'familyId' | 'ended' | 'unread'>
   ): (together: boolean) => Array<() => Promise<unknown>> {
     const session = { ...ended, accessExpiresIn: this.options.jwt.accessExpiresIn }
     return logoutAccessWrites.bind(null, this.redis, { plane: 'platform', ...session }, () =>

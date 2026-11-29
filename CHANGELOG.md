@@ -49,7 +49,9 @@ needs `@types/react` 19.
   ends it.
 - A logout presenting a refresh token that was already exchanged ends the sign-in it belonged to, on
   both planes, when the session has a family id and the exchange is within one refresh lifetime. It
-  answered success and left the session the exchange produced live. It is not reported as reuse.
+  answered success and left the session the exchange produced live. It is not reported as reuse. When
+  a read that names the account fails, the call errors, the access tokens are ended and the sign-in is
+  left for a repeated logout.
 - A logout or an eviction refused the removal of a sign-in's sessions still writes its access entry.
 - A revocation of every session advances the token epoch also when the session sweep fails.
 - The shared wire contract, now version 10, states when the entry of a session and the retry marker
@@ -73,8 +75,8 @@ that key. Give the application's user write access to every key under its namesp
   or another one, succeeds without blacklisting the first token, which only that token names. The
   session entry still refuses it when the session record names a family.
 - Logout, family (`fam:`, `pfam:`) refused: the call errors and the access tokens are refused. Until
-  a repeated logout succeeds the presented refresh token is kept, and refreshes once the key can be
-  written again. The access tokens it mints are refused only while the session entry lasts, the access
+  a repeated logout succeeds the sign-in's current refresh token is kept, and refreshes once the key
+  can be written again. The access tokens it mints are refused only while the session entry lasts, the access
   lifetime plus 60 seconds; after that the sign-in mints accepted ones until a repeated logout
   succeeds, presenting that token or a later one. A repeat presenting a token exchanged more than a
   refresh lifetime ago ends nothing: nothing traces it to its sign-in any more.

@@ -561,9 +561,9 @@ describe('PlatformAuthService.logout — a refresh token that has already rotate
   })
 
   // Scenario: the store refuses one of the reads that name the sign-in. Expected: the logout
-  // rejects with that refusal, still writes the entry of the presented access token and removes
-  // the grace pointer, and ends the family when its id was read. Why: those writes need nothing
-  // from the refused read, and success would tell the client the sign-in ended.
+  // rejects with that refusal, writes the entry of the presented access token, removes the grace
+  // pointer, writes the session entry when the family id was read, and leaves the sign-in. Why:
+  // success would tell the client the sign-in ended, and only the sign-in can name its owner.
   it.each([
     ['consumed marker', 'get', 0],
     ['family', 'smembers', 1],
@@ -583,12 +583,42 @@ describe('PlatformAuthService.logout — a refresh token that has already rotate
       await expect(service.logout('access.token', RAW_REFRESH)).rejects.toBe(STORE_REFUSED)
       await flushMicrotasks()
 
-      expect(mockRedis.setRevocation).toHaveBeenCalledWith(`rv:${JTI}`, '1', expect.any(Number))
-      expect(mockRedis.del).toHaveBeenCalledWith(`prp:${HASH}`)
-      expect(mockRedis.revokeFamily).toHaveBeenCalledTimes(ends)
-      const entries = mockRedis.setRevocation.mock.calls.filter(([key]) => key === `prvs:${FAMILY}`)
-      expect(entries).toHaveLength(ends)
+      // Every write of the attempt, so one that removes the sign-in cannot be added unnoticed.
+      const written = mockRedis.setRevocation.mock.calls.map(([key]) => key)
+      expect(written).toEqual([`rv:${JTI}`, ...(ends === 1 ? [`prvs:${FAMILY}`] : [])])
+      const deleted = mockRedis.del.mock.calls.map(([key]) => key)
+      expect(deleted.sort()).toEqual([`prp:${HASH}`, `prt:${HASH}`, `psd:${HASH}`])
+      expect(mockRedis.revokeFamily).not.toHaveBeenCalled()
       expect(mockHooks.afterPlatformLogout).not.toHaveBeenCalled()
     }
   )
+
+  // Scenario: one of those reads fails once and the client repeats. Expected: the repeat ends the
+  // sign-in and announces the logout once. Why: an attempt that cannot name the owner must leave
+  // what the repeat names it from, or the host is never told the sign-in ended.
+  it.each([
+    ['consumed marker', 'get'],
+    ['family', 'smembers'],
+    ['member record', 'readSessionOwner']
+  ] as const)('should announce once on the repeat after a failed %s read', async (_, call) => {
+    const answer = mockRedis.readSessionOwner.getMockImplementation()
+    mockRedis.smembers.mockResolvedValue([SUCCESSOR])
+    const read = mockRedis[call].getMockImplementation()
+    let failed = false
+    mockRedis[call].mockImplementation(async (key: string) => {
+      const names = call !== 'readSessionOwner' || key === `prt:${SUCCESSOR}`
+      if (names && !failed) {
+        failed = true
+        throw STORE_REFUSED
+      }
+      return call === 'readSessionOwner' ? answer?.(key) : read?.(key)
+    })
+
+    await expect(service.logout('access.token', RAW_REFRESH)).rejects.toBe(STORE_REFUSED)
+    await service.logout('access.token', RAW_REFRESH)
+    await flushMicrotasks()
+
+    expect(mockRedis.revokeFamily).toHaveBeenCalledTimes(1)
+    expect(mockHooks.afterPlatformLogout).toHaveBeenCalledTimes(1)
+  })
 })

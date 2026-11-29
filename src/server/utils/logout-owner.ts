@@ -22,7 +22,8 @@ export interface LogoutOwner extends SessionOwner {
   readonly fromSession: boolean
   /**
    * The refusal of a read that would have named the sign-in or its account, empty when none was
-   * refused. The logout still makes every write it can, then raises it.
+   * refused. The logout then ends the access tokens, leaves the sign-in for a repeat to read its
+   * owner from, and raises it.
    */
   readonly unread: readonly unknown[]
 }
@@ -60,8 +61,7 @@ export async function readLogoutOwner(
  * Reads the sign-in a rotated token belonged to, through the marker its rotation planted, and the
  * account from a session that sign-in still holds.
  *
- * A refused read is returned and not raised: the writes of the logout that need no answer from it
- * still have to be made.
+ * A refused read is returned and not raised: the access tokens still have to be ended.
  */
 async function readRotatedOwner(
   redis: OwnerStore,

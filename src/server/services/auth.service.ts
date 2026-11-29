@@ -562,7 +562,7 @@ export class AuthService {
     const owner = { userId, tenantId, familyId }
     const marker = { key: markerKey, owner, ttlSeconds: markerTtl }
     const writes = {
-      access: this.blacklistWrites(accessToken, { familyId, ended: notice.signInEnded }),
+      access: this.blacklistWrites(accessToken, { familyId, ended: notice.signInEnded, unread }),
       session: [
         (): Promise<unknown> => notice.after(this.redis.del(`rt:${sessionHash}`)),
         (): Promise<unknown> =>
@@ -596,7 +596,7 @@ export class AuthService {
    */
   private blacklistWrites(
     accessToken: string,
-    ended: Pick<EndedSessionAccess, 'familyId' | 'ended'>
+    ended: Pick<EndedSessionAccess, 'familyId' | 'ended' | 'unread'>
   ): (together: boolean) => Array<() => Promise<unknown>> {
     const session = { ...ended, accessExpiresIn: this.options.jwt.accessExpiresIn }
     return logoutAccessWrites.bind(null, this.redis, { plane: 'dashboard', ...session }, () =>

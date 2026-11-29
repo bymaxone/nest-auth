@@ -113,6 +113,11 @@ export interface EndedSessionAccess {
   accessExpiresIn: string
   /** Told every session hash the sign-in held, once they are ended. */
   ended: (sessionHashes: string[]) => void
+  /**
+   * The refusals of the reads that name the account. Any one of them leaves the sign-in in place:
+   * only the sign-in can name its owner to a repeat, so its access tokens are all that is ended.
+   */
+  unread?: readonly unknown[]
 }
 
 /**
@@ -124,20 +129,22 @@ export interface EndedSessionAccess {
  * tolerant — absent, malformed or signed by a secret nobody holds yields no blacklist write.
  *
  * @param redis - The store.
- * @param session - The plane and family id from the session's own record, the access lifetime, and
- *   who is told which sessions ended.
+ * @param session - The plane and family id from the session's own record, the access lifetime,
+ *   who is told which sessions ended, and the refused reads of the account, if any.
  * @param verify - Verifies the presented access token, ignoring its expiry.
  * @param together - Passed to {@link endSignIn}.
  * @returns The writes to hand to `settleWrites`.
  */
 export function logoutAccessWrites(
   redis: Pick<AuthRedisService, 'revokeFamily' | 'setRevocation'>,
-  { plane, familyId, accessExpiresIn, ended }: EndedSessionAccess,
+  { plane, familyId, accessExpiresIn, ended, unread = [] }: EndedSessionAccess,
   verify: () => { jti: string; exp: number },
   together = false
 ): Array<() => Promise<unknown>> {
   const endSession = (): Promise<void> =>
-    endSignIn(redis, plane, familyId, accessExpiresIn, ended, together)
+    unread.length > 0
+      ? revokeSessionAccess(redis, plane, familyId, accessExpiresIn)
+      : endSignIn(redis, plane, familyId, accessExpiresIn, ended, together)
   try {
     const payload = verify()
     const remainingTtl = payload.exp - Math.floor(Date.now() / 1000)

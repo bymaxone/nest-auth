@@ -1098,7 +1098,7 @@ Where the table says **logged**, the call is not awaited: a throw or a rejection
 
 Ending one session ends its whole sign-in, so `sessionIds` can name more than one session; a logout names the others in a second event.
 
-A logout presenting a refresh token that was already exchanged ends the sign-in that token belonged to, when the session has a family id and the exchange is within one refresh lifetime. Its reason is `logout`, and the second event names the presented token, which was no longer a session. It is not reported as reuse: `onRefreshTokenReuseDetected` does not fire, since a tab holding an old token and signing out is not theft.
+A logout presenting a refresh token that was already exchanged ends the sign-in that token belonged to, when the session has a family id and the exchange is within one refresh lifetime. Its reason is `logout`, and the second event names the presented token, which was no longer a session. It is not reported as reuse: `onRefreshTokenReuseDetected` does not fire, since a tab holding an old token and signing out is not theft. When a read that names the account fails, the logout rejects, ends the access tokens and leaves the sign-in for a repeated logout, so the hooks fire once it succeeds.
 
 It receives `{ userId, tenantId?, plane, reason, sessionIds? }`. `tenantId` is absent on the platform plane and for a session record that names none. `sessionIds` holds the SHA-256 hashes of the revoked refresh sessions when the operation names them; when it is absent, the event does not say which sessions ended, so treat any session of that account as possibly revoked.
 
