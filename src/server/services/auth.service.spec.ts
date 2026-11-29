@@ -3032,9 +3032,9 @@ describe('AuthService', () => {
       const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
 
       // Act & Assert
-      await expect(
-        sessionEnabledService.logout('access.jwt', 'raw-refresh-token')
-      ).resolves.not.toThrow()
+      await expect(sessionEnabledService.logout('access.jwt', 'raw-refresh-token')).resolves.toBe(
+        USER.id
+      )
 
       // SESSION_NOT_FOUND must be swallowed silently — the cleanup-failed warning must NOT fire.
       // Kills the `if (errCode !== SESSION_NOT_FOUND)` -> `if (true)` ConditionalExpression
@@ -3128,7 +3128,7 @@ describe('AuthService', () => {
       // Act & Assert — refresh should not throw even if session rotation fails
       await expect(
         sessionEnabledService.refresh('old-raw-refresh', '1.2.3.4', 'TestBrowser')
-      ).resolves.not.toThrow()
+      ).resolves.toMatchObject({ accessToken: rotatedResult.accessToken })
 
       await new Promise((r) => setImmediate(r))
       expectEvent(warnSpy, 'AUTH_STORE_DEGRADED', {
