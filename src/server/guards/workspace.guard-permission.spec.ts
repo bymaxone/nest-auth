@@ -31,40 +31,52 @@ const DENIED = {
 
 const HIERARCHY = { owner: ['editor', 'viewer'], editor: ['viewer'], viewer: [] }
 
-class Routes {
-  @WorkspacePermission('manageWorkspace')
-  rename(): void {}
+/** Declares the decorated classes. Called before the tests and not at load, so a decorator that throws fails the tests rather than the file. */
+function defineClasses() {
+  class Routes {
+    @WorkspacePermission('manageWorkspace')
+    rename(): void {}
 
-  @WorkspacePermission('deleteWorkspace')
-  remove(): void {}
+    @WorkspacePermission('deleteWorkspace')
+    remove(): void {}
+
+    @WorkspacePermission('manageMembers')
+    members(): void {}
+
+    @WorkspacePermission('viewMembers')
+    list(): void {}
+
+    @WorkspacePermission('manageMembers')
+    @WorkspaceRoles('viewer')
+    both(): void {}
+  }
 
   @WorkspacePermission('manageMembers')
-  members(): void {}
+  class ClassPermission {
+    inherit(): void {}
 
-  @WorkspacePermission('viewMembers')
-  list(): void {}
+    @WorkspaceRoles('viewer')
+    override(): void {}
+  }
 
-  @WorkspacePermission('manageMembers')
   @WorkspaceRoles('viewer')
-  both(): void {}
+  class ClassRoles {
+    @WorkspacePermission('manageMembers')
+    override(): void {}
+
+    @WorkspaceRoles()
+    emptied(): void {}
+  }
+
+  return { Routes, ClassPermission, ClassRoles }
 }
 
-@WorkspacePermission('manageMembers')
-class ClassPermission {
-  inherit(): void {}
+type Classes = ReturnType<typeof defineClasses>
+let classes: Classes
 
-  @WorkspaceRoles('viewer')
-  override(): void {}
-}
-
-@WorkspaceRoles('viewer')
-class ClassRoles {
-  @WorkspacePermission('manageMembers')
-  override(): void {}
-
-  @WorkspaceRoles()
-  emptied(): void {}
-}
+beforeAll(() => {
+  classes = defineClasses()
+})
 
 function guardFor(
   permissions: WorkspaceOptions['permissions'],
@@ -137,7 +149,7 @@ describe('WorkspaceGuard with @WorkspacePermission', () => {
   ])('applies the default roles of %s to a %s', async (method, role, expected) => {
     const { guard } = guardFor(undefined, role)
 
-    await expect(outcome(guard, contextOf(Routes, method))).resolves.toBe(expected)
+    await expect(outcome(guard, contextOf(classes.Routes, method))).resolves.toBe(expected)
   })
 
   it.each([
@@ -150,8 +162,8 @@ describe('WorkspaceGuard with @WorkspacePermission', () => {
     const editor = guardFor(configured, 'editor')
     const viewer = guardFor(configured, 'viewer')
 
-    const forEditor = await outcome(editor.guard, contextOf(Routes, method))
-    const forViewer = await outcome(viewer.guard, contextOf(Routes, method))
+    const forEditor = await outcome(editor.guard, contextOf(classes.Routes, method))
+    const forViewer = await outcome(viewer.guard, contextOf(classes.Routes, method))
 
     expect(forEditor).toBe(
       method === 'list' ? AUTH_ERROR_CODES.INSUFFICIENT_WORKSPACE_ROLE : 'allowed'
@@ -162,13 +174,13 @@ describe('WorkspaceGuard with @WorkspacePermission', () => {
   it('lets every member list when viewMembers is the any-member marker', async () => {
     const { guard } = guardFor({ viewMembers: [ANY_WORKSPACE_MEMBER] }, 'viewer')
 
-    await expect(outcome(guard, contextOf(Routes, 'list'))).resolves.toBe('allowed')
+    await expect(outcome(guard, contextOf(classes.Routes, 'list'))).resolves.toBe('allowed')
   })
 
   it('refuses a target that declares both a permission and roles, before any lookup', async () => {
     const { guard, resolveAccess } = guardFor(undefined, 'owner')
 
-    await expect(outcome(guard, contextOf(Routes, 'both'))).resolves.toBe(
+    await expect(outcome(guard, contextOf(classes.Routes, 'both'))).resolves.toBe(
       AUTH_ERROR_CODES.FORBIDDEN
     )
     expect(resolveAccess).not.toHaveBeenCalled()
@@ -178,24 +190,26 @@ describe('WorkspaceGuard with @WorkspacePermission', () => {
     const owner = guardFor(undefined, 'owner')
     const editor = guardFor(undefined, 'editor')
 
-    await expect(outcome(owner.guard, contextOf(ClassPermission, 'inherit'))).resolves.toBe(
+    await expect(outcome(owner.guard, contextOf(classes.ClassPermission, 'inherit'))).resolves.toBe(
       'allowed'
     )
-    await expect(outcome(editor.guard, contextOf(ClassPermission, 'inherit'))).resolves.toBe(
-      AUTH_ERROR_CODES.INSUFFICIENT_WORKSPACE_ROLE
-    )
+    await expect(
+      outcome(editor.guard, contextOf(classes.ClassPermission, 'inherit'))
+    ).resolves.toBe(AUTH_ERROR_CODES.INSUFFICIENT_WORKSPACE_ROLE)
   })
 
   it('lets a handler roles declaration replace the class permission', async () => {
     const { guard } = guardFor(undefined, 'viewer')
 
-    await expect(outcome(guard, contextOf(ClassPermission, 'override'))).resolves.toBe('allowed')
+    await expect(outcome(guard, contextOf(classes.ClassPermission, 'override'))).resolves.toBe(
+      'allowed'
+    )
   })
 
   it('lets a handler permission replace the class roles', async () => {
     const { guard } = guardFor(undefined, 'viewer')
 
-    await expect(outcome(guard, contextOf(ClassRoles, 'override'))).resolves.toBe(
+    await expect(outcome(guard, contextOf(classes.ClassRoles, 'override'))).resolves.toBe(
       AUTH_ERROR_CODES.INSUFFICIENT_WORKSPACE_ROLE
     )
   })
@@ -206,7 +220,7 @@ describe('WorkspaceGuard with @WorkspacePermission', () => {
   it('refuses a handler with an empty roles list instead of using the class roles', async () => {
     const { guard, resolveAccess } = guardFor(undefined, 'viewer')
 
-    await expect(outcome(guard, contextOf(ClassRoles, 'emptied'))).resolves.toBe(
+    await expect(outcome(guard, contextOf(classes.ClassRoles, 'emptied'))).resolves.toBe(
       AUTH_ERROR_CODES.FORBIDDEN
     )
     expect(resolveAccess).not.toHaveBeenCalled()
@@ -214,7 +228,7 @@ describe('WorkspaceGuard with @WorkspacePermission', () => {
 
   // The metadata key is part of what a host that writes its own guard reads.
   it('stores the declared action under a stable metadata key', () => {
-    const handler = Routes.prototype.rename
+    const handler = classes.Routes.prototype.rename
 
     expect(Reflect.getMetadata('workspacePermission', handler)).toBe('manageWorkspace')
   })
