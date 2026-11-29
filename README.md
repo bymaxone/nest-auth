@@ -628,12 +628,12 @@ export function Providers({ children }: { children: React.ReactNode }) {
 > the method, headers, body and signal of the `Request` are kept, and `init` replaces what it
 > names. Headers are merged name by name, each source replacing the one before: `defaultHeaders`,
 > then the `Request`'s, then `init.headers`. `Content-Type: application/json` is added only to a
-> request whose `init.body` is a string and to one with no body, so `FormData`, `URLSearchParams`,
-> `Blob`, byte and stream bodies get the content type the platform gives them, or none;
-> `defaultHeaders` are sent as configured. In a browser without `Request.body`, such as Firefox, a
-> `Request` passed without `init.body` gets the default only when its method is GET or HEAD. A retry after a refresh sends the same body, from a
-> clone of the `Request` taken before the first send. A `ReadableStream` given as `init.body` can
-> be read only once: the refresh still runs, and the original 401 is returned without a retry.
+> request whose `init.body` is a string and to one with no body, so any other body gets the content
+> type the platform gives it, or none; `defaultHeaders` are sent as configured. In a browser without `Request.body`, such as Firefox, a
+> `Request` passed without `init.body` gets the default only when its method is GET or HEAD. A
+> retry after a refresh sends the same body, a `Request`'s own from a clone taken before the first
+> send. A `ReadableStream` given as `init.body` can be read only once: the refresh still runs, and
+> the original 401 is returned without a retry.
 
 ```tsx
 // app/(dashboard)/profile.tsx

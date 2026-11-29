@@ -68,9 +68,8 @@ needs `@types/react` 19.
 
 **Apply to a derived backend:** nothing to change.
 
-**Apply to a derived frontend:** a call that sends bytes, an untyped `Blob`, or a `Request` whose
-body has no content type, and relied on the JSON content type, must now set it in
-`init.headers`. Headers in `defaultHeaders` are sent as before.
+**Apply to a derived frontend:** a call that passes a `Request` with a body, or an `init.body`
+that is not a string, and relied on the JSON content type, must now set it in `init.headers`.
 
 ### Known limits
 
