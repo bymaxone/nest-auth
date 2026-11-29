@@ -110,8 +110,8 @@ that key. Give the application's user write access to every key under its namesp
   `revokeAllPlatformSessions` on the platform plane).
 - An application closed while the startup check of Redis is still retrying does not stop that
   check. `RedisReadinessService` implements only `OnApplicationBootstrap`: each attempt clears its
-  own timer once it settles, but the pause between attempts is a timer nothing can cancel, so the
-  check keeps the process alive until its startup budget runs out. A candidate for 2.0 is an
+  own timer once it settles, but the pause between attempts is a timer nothing can cancel, so
+  unless the client is closed the check keeps the process alive until its startup budget runs out. A candidate for 2.0 is an
   `OnModuleDestroy` that clears the wait, with a pause that can be cancelled.
 
 ## [1.6.0] - 2026-11-28
