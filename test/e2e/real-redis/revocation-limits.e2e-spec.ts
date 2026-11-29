@@ -407,6 +407,33 @@ describe('a revocation the store only partly accepts (real Redis)', () => {
     expect(await refreshStatus('/refresh', minted)).toBe(401)
   })
 
+  /** Rewrites the stored session as a release without families wrote it. */
+  async function forgetFamily(tokens: Tokens): Promise<void> {
+    const hash = createHash('sha256').update(tokens.refreshToken).digest('hex')
+    const key = `${boot.options.redisNamespace as string}:rt:${hash}`
+    const stored = JSON.parse((await admin.get(key)) ?? '') as Record<string, unknown>
+    delete stored['familyId']
+    delete stored['familyCreatedAt']
+    await admin.set(key, JSON.stringify(stored), 'KEEPTTL')
+  }
+
+  // Scenario: a session with no family id is exchanged, and the client signs out with the exchanged
+  // token. Expected: the documented limit: success, and the successor still refreshes; a logout with
+  // the current token ends it. Why: rotation keeps such a session without a family, so it plants no
+  // consumed-token marker.
+  it('ends nothing for an exchanged token of a session with no family', async () => {
+    const mine = await register()
+    await forgetFamily(mine)
+    const successor = await rotation(mine)
+    expect(await admin.exists(consumedKey(mine))).toBe(0)
+
+    expect((await logout('', mine)).status).toBe(204)
+    const next = await rotation(successor)
+
+    expect((await logout('', next)).status).toBe(204)
+    expect(await refreshStatus('/refresh', next)).toBe(401)
+  })
+
   // Scenario: a client signs out with a refresh token it has already exchanged. Expected: the
   // successor is refused. Why: the logout is of the sign-in, not of one token of it.
   it.each(['', '/platform'] as const)(

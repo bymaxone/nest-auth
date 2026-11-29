@@ -45,8 +45,8 @@ needs `@types/react` 19.
   sign-in is removed only together with its access entry, in one script, so a repeated logout still
   ends it.
 - A logout presenting a refresh token that was already exchanged ends the sign-in it belonged to, on
-  both planes. It answered success and left the session the exchange produced live. It is not reported
-  as reuse.
+  both planes, when the session has a family id and the exchange is within one refresh lifetime. It
+  answered success and left the session the exchange produced live. It is not reported as reuse.
 - A logout or an eviction refused the removal of a sign-in's sessions still writes its access entry.
 - A revocation of every session advances the token epoch also when the session sweep fails.
 - The shared wire contract, now version 10, states when the entry of a session and the retry marker
@@ -83,6 +83,9 @@ that key. Give the application's user write access to every key under its namesp
 - MFA enable, MFA disable, password reset and change to another password, token epoch refused: the
   call errors, repeating it is refused, and access tokens are accepted until they expire. Refresh of
   the ended sessions is refused.
+- A session record written without a family id, by a release before 1.1.0, keeps none through
+  rotation, whatever the store accepts: a logout presenting a token it already exchanged succeeds and
+  ends nothing. A logout with its current token ends it.
 
 ## [1.6.0] - 2026-11-28
 
