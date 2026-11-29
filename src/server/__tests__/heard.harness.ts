@@ -254,7 +254,9 @@ const SCENARIOS: Record<string, () => Promise<string>> = {
   'survivors:awaiting-refused': async () => {
     Object.defineProperty(Promise.prototype, 'constructor', {
       ...ownConstructor,
-      value: function Other() {}
+      value: function Other() {
+        // A constructor that is not the intrinsic Promise; its body is never run.
+      }
     })
     let thrown: string
     try {
@@ -271,7 +273,9 @@ const SCENARIOS: Record<string, () => Promise<string>> = {
     const work = frozenRejection('replaced slot')
     Object.defineProperty(Promise.prototype, 'constructor', {
       ...ownConstructor,
-      value: function Other() {}
+      value: function Other() {
+        // A constructor that is not the intrinsic Promise; its body is never run.
+      }
     })
     try {
       markHandled(work)
@@ -388,7 +392,9 @@ const SCENARIOS: Record<string, () => Promise<string>> = {
             })
           }
         })
-        return function NotPromise(): void {}
+        return function NotPromise(): void {
+          // A constructor that is not the intrinsic Promise; its body is never run.
+        }
       }
     })
     try {
