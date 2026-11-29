@@ -4,7 +4,8 @@
  * A wall-clock bound ("under 250 ms") measures the machine as much as the code, and fails on a
  * loaded one. What a linear-time claim says is about growth, so this times the same work on a small
  * and on a large input and compares the two: a loaded machine slows both and the ratio holds. Each
- * size is timed best-of-several, which discards the runs a busy machine interrupted.
+ * size is timed best-of-several, which discards the runs a busy machine interrupted, and the two
+ * sizes take turns, so that a slow spell cannot fall on one size alone.
  */
 
 /** How many times each size is timed; the fastest run stands for it. */
@@ -17,20 +18,16 @@ const RESOLUTION_MS = 0.05
 const SLACK = 5
 
 /**
- * The fastest of several timings of `work` on an input of `size`.
+ * One timing of `work` on an input of `size`.
  *
  * @param work - The work under test; it checks its own result.
  * @param size - The input size handed to it.
- * @returns The fastest run, in milliseconds.
+ * @returns How long the run took, in milliseconds.
  */
-async function fastest(work: (size: number) => unknown, size: number): Promise<number> {
-  let best = Infinity
-  for (let run = 0; run < RUNS; run += 1) {
-    const started = performance.now()
-    await work(size)
-    best = Math.min(best, performance.now() - started)
-  }
-  return best
+async function timed(work: (size: number) => unknown, size: number): Promise<number> {
+  const started = performance.now()
+  await work(size)
+  return performance.now() - started
 }
 
 /**
@@ -49,8 +46,13 @@ export async function expectLinearScaling(
   small: number,
   large: number
 ): Promise<void> {
-  const smallMs = Math.max(await fastest(work, small), RESOLUTION_MS)
-  const largeMs = await fastest(work, large)
+  let smallBest = Infinity
+  let largeMs = Infinity
+  for (let run = 0; run < RUNS; run += 1) {
+    smallBest = Math.min(smallBest, await timed(work, small))
+    largeMs = Math.min(largeMs, await timed(work, large))
+  }
+  const smallMs = Math.max(smallBest, RESOLUTION_MS)
   const limit = smallMs * (large / small) * SLACK
   if (largeMs >= limit) {
     throw new Error(
