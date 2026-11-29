@@ -74,7 +74,7 @@ describe('a logout that needed a retry (E2E)', () => {
   })
 
   afterEach(async () => {
-    await boot.app.close()
+    await boot?.app.close()
   })
 
   describe('dashboard', () => {

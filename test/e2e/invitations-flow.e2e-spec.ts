@@ -245,7 +245,7 @@ describe('invitations flow (E2E)', () => {
     })
 
     afterAll(async () => {
-      await app.close()
+      await app?.close()
     })
 
     // Verifies that POST /invitations with a valid admin bearer token returns 204 No Content.
@@ -407,7 +407,7 @@ describe('invitations flow (E2E)', () => {
     })
 
     afterAll(async () => {
-      await app.close()
+      await app?.close()
     })
 
     // Verifies both tokens were really minted. Without it, every refusal below is satisfied by

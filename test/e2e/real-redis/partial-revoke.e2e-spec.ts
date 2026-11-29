@@ -59,8 +59,8 @@ describe('a revocation the store refuses part-way (real Redis)', () => {
   })
 
   afterAll(async () => {
-    admin.disconnect()
-    await store.container.stop()
+    admin?.disconnect()
+    await store?.container.stop()
   })
 
   beforeEach(async () => {
@@ -98,8 +98,8 @@ describe('a revocation the store refuses part-way (real Redis)', () => {
   })
 
   afterEach(async () => {
-    await boot.app.close()
-    client.disconnect()
+    await boot?.app.close()
+    client?.disconnect()
   })
 
   const server = (): ReturnType<BootstrappedTestApp['app']['getHttpServer']> =>

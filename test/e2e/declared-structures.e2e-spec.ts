@@ -236,7 +236,7 @@ describe.each(httpStructures)('declared structure — %s over HTTP', (_name, ent
   })
 
   afterAll(async () => {
-    await app.close()
+    await app?.close()
   })
 
   // Verifies each probe body is answered exactly as the overlay says. The bodies that violate the
@@ -312,7 +312,7 @@ describe.each(policyFloors)('declared policy floor — %s', (_name, entry) => {
     })
 
     afterAll(async () => {
-      await app.close()
+      await app?.close()
     })
 
     // Verifies the gap between the two floors is real and visible. The unit suite proves the pipe
@@ -346,7 +346,7 @@ describe.each(handlerRefusals)('declared handler refusal — %s', (_name, entry)
   })
 
   afterAll(async () => {
-    await app.close()
+    await app?.close()
   })
 
   // Verifies what the running application answers each probe. The unit suite has already read
@@ -392,7 +392,7 @@ describe.each(indistinguishables)('declared anti-enumeration — %s', (_name, en
   })
 
   afterAll(async () => {
-    await app.close()
+    await app?.close()
   })
 
   // Verifies the two responses are identical, not merely both successful. Asserting each one

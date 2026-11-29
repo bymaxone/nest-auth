@@ -110,7 +110,7 @@ describe('a client built with keyPrefix (E2E, real Redis)', () => {
   afterEach(async () => {
     await booted?.close()
     booted = undefined
-    raw.disconnect()
+    raw?.disconnect()
   })
 
   it('ends every refresh token on a revoke of all sessions', async () => {

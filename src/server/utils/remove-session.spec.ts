@@ -70,7 +70,7 @@ describe('endStoredSession', () => {
     connect()
   })
 
-  afterEach(() => client.disconnect())
+  afterEach(() => client?.disconnect())
 
   // Scenario: one of two sessions of a sign-in is ended. Expected: both and their details are gone,
   // the family with them, the entry stands for the access lifetime and a margin, and the other

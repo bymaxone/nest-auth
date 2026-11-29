@@ -103,7 +103,7 @@ describe('platform auth flow (E2E)', () => {
     })
 
     afterEach(async () => {
-      await boot.app.close()
+      await boot?.app.close()
     })
 
     // Verifies that /platform/login returns a bearer pair AND the admin record.
@@ -168,7 +168,7 @@ describe('platform auth flow (E2E)', () => {
     })
 
     afterEach(async () => {
-      await boot.app.close()
+      await boot?.app.close()
     })
 
     // Verifies that /platform/refresh rotates the refresh token and returns a
@@ -201,7 +201,7 @@ describe('platform auth flow (E2E)', () => {
     })
 
     afterEach(async () => {
-      await boot.app.close()
+      await boot?.app.close()
     })
 
     // Verifies that /platform/logout adds the JTI to the revocation list so
@@ -237,7 +237,7 @@ describe('platform auth flow (E2E)', () => {
     })
 
     afterEach(async () => {
-      await boot.app.close()
+      await boot?.app.close()
     })
 
     // Verifies that DELETE /platform/sessions revokes every active refresh
@@ -273,7 +273,7 @@ describe('platform auth flow (E2E)', () => {
     })
 
     afterEach(async () => {
-      await boot.app.close()
+      await boot?.app.close()
     })
 
     // Verifies that a dashboard access token is rejected by JwtPlatformGuard

@@ -27,7 +27,7 @@ describe.each(['cookie', 'both'] as const)('a refresh cookie, in %s delivery (E2
   })
 
   afterAll(async () => {
-    await app.close()
+    await app?.close()
   })
 
   /** A new account's cookies, as the `Cookie` header a browser would send. */

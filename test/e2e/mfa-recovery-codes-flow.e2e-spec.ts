@@ -267,7 +267,7 @@ describe('dashboard regenerate recovery codes flow (E2E)', () => {
     })
 
     afterAll(async () => {
-      await fixture.app.close()
+      await fixture?.app.close()
     })
 
     // Verifies that the regenerate endpoint returns the fresh plain-text codes.
@@ -695,7 +695,7 @@ describe('MFA challenge across the two surfaces (E2E)', () => {
   })
 
   afterAll(async () => {
-    await boot.app.close()
+    await boot?.app.close()
   })
 
   /** Logs in and returns the temp token the surface hands back instead of a session. */

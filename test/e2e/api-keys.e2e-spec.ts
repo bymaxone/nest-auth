@@ -206,7 +206,7 @@ describe('service API keys (e2e)', () => {
   })
 
   afterEach(async () => {
-    await h.app.close()
+    await h?.app.close()
   })
 
   describe('admission', () => {

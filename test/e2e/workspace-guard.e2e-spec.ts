@@ -190,7 +190,7 @@ describe('WorkspaceGuard (E2E)', () => {
   })
 
   afterAll(async () => {
-    await app.close()
+    await app?.close()
   })
 
   it('admits an active member holding the required role and exposes the access', async () => {

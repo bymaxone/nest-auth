@@ -136,7 +136,7 @@ describe('enforceTenantBinding on the WebSocket guard (E2E)', () => {
   })
 
   afterAll(async () => {
-    await app.close()
+    await app?.close()
   })
 
   async function mintTicket(): Promise<string> {

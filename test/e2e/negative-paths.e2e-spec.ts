@@ -55,7 +55,7 @@ describe('logout and refresh with no credential (E2E)', () => {
   })
 
   afterAll(async () => {
-    await boot.app.close()
+    await boot?.app.close()
   })
 
   // Both handlers read their credential through `extractAccessToken(req) ?? ''` /
@@ -126,7 +126,7 @@ describe('cookie readers on a host with no cookie parser (E2E)', () => {
   })
 
   afterAll(async () => {
-    await boot.app.close()
+    await boot?.app.close()
   })
 
   // `cookie-parser` is the consumer's to mount — this library takes no dependency on it and a
@@ -182,7 +182,7 @@ describe('the published validation contract reaches the wire (E2E)', () => {
   })
 
   afterAll(async () => {
-    await boot.app.close()
+    await boot?.app.close()
   })
 
   // Verifies an undeclared property is REFUSED, not stripped — which is what
@@ -240,7 +240,7 @@ describe('/invitations/accept negative paths (E2E)', () => {
   })
 
   afterAll(async () => {
-    await boot.app.close()
+    await boot?.app.close()
   })
 
   // Verifies that submitting a token Tagged Out of nowhere returns the
@@ -350,7 +350,7 @@ describe('sessions negative paths (E2E)', () => {
   })
 
   afterAll(async () => {
-    await boot.app.close()
+    await boot?.app.close()
   })
 
   // Verifies that user A cannot revoke a session belonging to user B.
@@ -538,7 +538,7 @@ describe('OAuth negative paths (E2E)', () => {
   })
 
   afterAll(async () => {
-    await boot.app.close()
+    await boot?.app.close()
   })
 
   // Verifies that requesting an OAuth flow for a provider that is not
@@ -581,7 +581,7 @@ describe('body tenantId under a configured resolver (E2E)', () => {
   })
 
   afterAll(async () => {
-    await boot.app.close()
+    await boot?.app.close()
   })
 
   // Verifies the refusal over real HTTP, on the flow a security audit of a derived backend

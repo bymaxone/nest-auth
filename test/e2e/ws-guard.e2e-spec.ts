@@ -244,7 +244,7 @@ describe('WsJwtGuard under a real handshake (E2E)', () => {
   })
 
   afterAll(async () => {
-    await app.close()
+    await app?.close()
   })
 
   /** Mints a single-use upgrade ticket the way a browser client has to. */

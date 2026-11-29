@@ -30,7 +30,7 @@ describe('auth flow (E2E)', () => {
     })
 
     afterEach(async () => {
-      await app.close()
+      await app?.close()
     })
 
     // Verifies that POST /register returns a 201 with access + refresh tokens and the user object.
@@ -186,7 +186,7 @@ describe('auth flow (E2E)', () => {
     })
 
     afterEach(async () => {
-      await app.close()
+      await app?.close()
     })
 
     // Verifies that POST /login in cookie mode returns 200 and Set-Cookie headers with HttpOnly + SameSite.

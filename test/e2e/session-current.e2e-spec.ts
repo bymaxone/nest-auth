@@ -55,7 +55,7 @@ describe('the current session of a listing, bearer delivery (E2E)', () => {
   })
 
   afterAll(async () => {
-    await boot.app.close()
+    await boot?.app.close()
   })
 
   /** Two logins of one account. */

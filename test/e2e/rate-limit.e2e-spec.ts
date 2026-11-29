@@ -31,7 +31,7 @@ describe('per-IP rate limiting (E2E)', () => {
   })
 
   afterAll(async () => {
-    await app.close()
+    await app?.close()
   })
 
   /** One login attempt with wrong credentials — the request still counts against the limit. */

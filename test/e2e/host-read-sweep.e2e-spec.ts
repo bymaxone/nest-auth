@@ -287,7 +287,7 @@ describe('the host-read sweep', () => {
   jest.setTimeout(300_000)
 
   afterAll(() => {
-    for (const client of accessClients) client.disconnect()
+    for (const client of accessClients) client?.disconnect()
   })
 
   // Scenario: the options the host returns from the factory. Expected: every read that throws ends in the

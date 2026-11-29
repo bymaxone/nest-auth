@@ -109,7 +109,7 @@ describe('refresh keeps the second factor (E2E)', () => {
   })
 
   afterAll(async () => {
-    await app.close()
+    await app?.close()
   })
 
   // The baseline: the token the challenge issued reaches the route. Without this, a failure after

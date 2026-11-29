@@ -178,7 +178,7 @@ describe('email verification flow (E2E)', () => {
     })
 
     afterEach(async () => {
-      await fixture.app.close()
+      await fixture?.app.close()
     })
 
     // Verifies that the OTP returned in the email actually verifies the user
@@ -275,7 +275,7 @@ describe('email verification flow (E2E)', () => {
     })
 
     afterEach(async () => {
-      await fixture.app.close()
+      await fixture?.app.close()
     })
 
     // Verifies that the resend endpoint dispatches a fresh OTP that

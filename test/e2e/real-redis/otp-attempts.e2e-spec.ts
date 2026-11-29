@@ -34,8 +34,8 @@ describe('the OTP attempt counter (E2E, real Redis)', () => {
   })
 
   afterAll(async () => {
-    await boot.app.close()
-    client.disconnect()
+    await boot?.app.close()
+    client?.disconnect()
   })
 
   /** Stores a code under `who`, then sets the counter, or removes it for `null`. */
