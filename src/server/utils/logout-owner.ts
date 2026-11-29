@@ -20,6 +20,11 @@ export interface LogoutOwner extends SessionOwner {
    * attempt. Only then is there anything left for a marker to be written from.
    */
   readonly fromSession: boolean
+  /**
+   * The refusal of a read that would have named the sign-in or its account, empty when none was
+   * refused. The logout still makes every write it can, then raises it.
+   */
+  readonly unread: readonly unknown[]
 }
 
 /**
@@ -35,6 +40,7 @@ export interface LogoutOwner extends SessionOwner {
  * @param tokenHash - The SHA-256 of the presented refresh token.
  * @returns The owner. `userId` is `''` when nothing names an account; a `familyId` can still be
  *   present then, for a rotated token whose sign-in has no readable session.
+ * @throws When the session or the marker of the presented token cannot be read.
  */
 export async function readLogoutOwner(
   redis: OwnerStore,
@@ -43,9 +49,9 @@ export async function readLogoutOwner(
 ): Promise<LogoutOwner> {
   const live = plane === 'dashboard' ? 'rt' : 'prt'
   const session = await pinned(redis.readSessionOwner(`${live}:${tokenHash}`))
-  if (session.userId !== '') return checked({ ...session, fromSession: true })
+  if (session.userId !== '') return checked({ ...session, fromSession: true, unread: [] })
   const marker = await pinned(redis.readSessionOwner(logoutPendingKey(plane, tokenHash)))
-  if (marker.userId !== '') return checked({ ...marker, fromSession: false })
+  if (marker.userId !== '') return checked({ ...marker, fromSession: false, unread: [] })
   const rotated = await pinned(readRotatedOwner(redis, plane, tokenHash))
   return checked({ ...rotated, fromSession: rotated.userId !== '' })
 }
@@ -53,16 +59,17 @@ export async function readLogoutOwner(
 /**
  * Reads the sign-in a rotated token belonged to, through the marker its rotation planted, and the
  * account from a session that sign-in still holds.
+ *
+ * A refused read is returned and not raised: the writes of the logout that need no answer from it
+ * still have to be made.
  */
 async function readRotatedOwner(
   redis: OwnerStore,
   plane: 'dashboard' | 'platform',
   tokenHash: string
-): Promise<SessionOwner> {
+): Promise<SessionOwner & Pick<LogoutOwner, 'unread'>> {
   const [consumed, family, live] =
     plane === 'dashboard' ? ['cf', 'fam', 'rt'] : ['pcf', 'pfam', 'prt']
-  const familyId = sessionId(await pinned(redis.get(`${consumed}:${tokenHash}`)))
-  if (familyId === undefined) return checked({ userId: '', tenantId: undefined })
   const ownerOf = async (members: string[]): Promise<SessionOwner> => {
     for (const member of members) {
       const owner = await pinned(redis.readSessionOwner(`${live}:${member}`))
@@ -70,8 +77,16 @@ async function readRotatedOwner(
     }
     return checked({ userId: '', tenantId: undefined })
   }
-  const { userId, tenantId } = await pinned(
-    readFamily(() => redis.smembers(`${family}:${familyId}`), ownerOf)
-  )
-  return checked({ userId, tenantId, familyId })
+  let named: Pick<SessionOwner, 'familyId'> = {}
+  try {
+    const familyId = sessionId(await pinned(redis.get(`${consumed}:${tokenHash}`)))
+    if (familyId === undefined) return checked({ userId: '', tenantId: undefined, unread: [] })
+    named = { familyId }
+    const { userId, tenantId } = await pinned(
+      readFamily(() => redis.smembers(`${family}:${familyId}`), ownerOf)
+    )
+    return checked({ userId, tenantId, familyId, unread: [] })
+  } catch (refused: unknown) {
+    return checked({ ...named, userId: '', tenantId: undefined, unread: [refused] })
+  }
 }

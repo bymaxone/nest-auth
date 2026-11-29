@@ -220,7 +220,7 @@ export class PlatformAuthService {
     const tokenHash = sha256(rawRefreshToken)
     const markerKey = logoutPendingKey('platform', tokenHash)
     const record = await pinned(readLogoutOwner(this.redis, 'platform', tokenHash))
-    const { userId, familyId, fromSession } = record
+    const { userId, familyId, fromSession, unread } = record
     logEvent(this.logger, 'AUTH_LOGOUT', { plane: 'platform', ...(userId ? { userId } : {}) })
 
     const owner = { userId, tenantId: undefined, familyId }
@@ -236,7 +236,7 @@ export class PlatformAuthService {
     const marker = { key: markerKey, owner, ttlSeconds: markerTtl }
     const keep = fromSession ? { ...marker, redis: this.redis, logger: this.logger } : undefined
     const failures = await pinned(settleLogoutWrites(writes, keep))
-    raiseFirst(failures)
+    raiseFirst([...failures, ...unread])
 
     if (
       userId !== '' &&

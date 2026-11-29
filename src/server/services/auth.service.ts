@@ -553,7 +553,7 @@ export class AuthService {
     const sessionHash = sha256(rawRefreshToken)
     const markerKey = logoutPendingKey('dashboard', sessionHash)
     const record = await pinned(readLogoutOwner(this.redis, 'dashboard', sessionHash))
-    const { userId, tenantId, familyId, fromSession } = record
+    const { userId, tenantId, familyId, fromSession, unread } = record
     logEvent(this.logger, 'AUTH_LOGOUT', { plane: 'dashboard', ...(userId ? { userId } : {}) })
 
     // A failed attempt keeps what its retry reads; `rp:` goes too, since a grace hit mints.
@@ -572,7 +572,7 @@ export class AuthService {
     }
     const keep = fromSession ? { ...marker, redis: this.redis, logger: this.logger } : undefined
     const failures = await pinned(settleLogoutWrites(writes, keep))
-    raiseFirst(failures)
+    raiseFirst([...failures, ...unread])
 
     // The hooks name who was signed out, so they fire only when the session or the marker said who.
     if (

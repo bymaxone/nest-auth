@@ -28,6 +28,9 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - The `@types/react` peer range is `^19.0.0`, instead of `*`, the line of the `react` peer.
 - The `@bymax-one/nest-core` peer range is `^1.6.15`, instead of `>=1.6.15`, so a future major is not
   declared supported before it is tested.
+- A logout refused both the session entry and the retry marker (`lp:`, `plp:`) now keeps the sign-in:
+  it refreshes until a repeated logout succeeds, which ends it, access tokens included. 1.6.0 listed
+  that case as refresh refused, with the other access tokens accepted until they expire.
 
 **Apply to a derived backend:** install `class-transformer` `0.5.1` or later and, on the `0.14` line,
 `class-validator` `0.14.2` or later. A TypeScript project on the `./react` or `./nextjs` subpath

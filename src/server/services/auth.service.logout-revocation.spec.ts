@@ -678,4 +678,36 @@ describe('AuthService.logout — a refresh token that has already rotated', () =
     expect(mockRedis.revokeFamily).not.toHaveBeenCalled()
     expect(mockRedis.smembers).not.toHaveBeenCalled()
   })
+
+  // Scenario: the store refuses one of the reads that name the sign-in. Expected: the logout
+  // rejects with that refusal, still writes the entry of the presented access token and removes
+  // the grace pointer, and ends the family when its id was read. Why: those writes need nothing
+  // from the refused read, and success would tell the client the sign-in ended.
+  it.each([
+    ['consumed marker', 'get', 0],
+    ['family', 'smembers', 1],
+    ['member record', 'readSessionOwner', 1]
+  ] as const)(
+    'should still write what it can when the %s read is refused',
+    async (_, call, ends) => {
+      const answer = mockRedis.readSessionOwner.getMockImplementation()
+      mockRedis[call].mockImplementation(async (key: string) => {
+        if (call !== 'readSessionOwner' || key === `rt:${SUCCESSOR}`) throw STORE_REFUSED
+        return answer?.(key)
+      })
+      if (call === 'readSessionOwner') {
+        mockRedis.smembers.mockResolvedValue([SUCCESSOR])
+      }
+
+      await expect(service.logout('access.token', RAW_REFRESH)).rejects.toBe(STORE_REFUSED)
+      await flushMicrotasks()
+
+      expect(mockRedis.setRevocation).toHaveBeenCalledWith(`rv:${JTI}`, '1', expect.any(Number))
+      expect(mockRedis.del).toHaveBeenCalledWith(`rp:${HASH}`)
+      expect(mockRedis.revokeFamily).toHaveBeenCalledTimes(ends)
+      const entries = mockRedis.setRevocation.mock.calls.filter(([key]) => key === `rvs:${FAMILY}`)
+      expect(entries).toHaveLength(ends)
+      expect(mockHooks.afterLogout).not.toHaveBeenCalled()
+    }
+  )
 })

@@ -476,6 +476,42 @@ describe('a revocation the store only partly accepts (real Redis)', () => {
     }
   )
 
+  /** Leaves the library's user with no access at all to `lost`, reads included. */
+  async function loseAccess(lost: string): Promise<void> {
+    const namespace = boot.options.redisNamespace as string
+    const keys = FAMILIES.filter((family) => family !== lost).map(
+      (family) => `~${namespace}:${family}:*`
+    )
+    await admin.call('ACL', 'SETUSER', ACL_USER, 'resetkeys', ...keys)
+  }
+
+  // Scenario: a logout with an exchanged token while the ACL names no family key, reads included.
+  // Expected: it fails, the access tokens of the sign-in are refused, and a repeat ends it once
+  // the access is back. Why: the entry needs only the family id, which the consumed marker holds.
+  it.each([
+    ['', 'fam'],
+    ['/platform', 'pfam']
+  ] as const)(
+    '%s/logout with an exchanged token and an unreadable family ends access',
+    async (plane, family) => {
+      const first = plane === '' ? await register() : await platformLogin()
+      const [mine] = await siblings(`${plane}/refresh`, first)
+      const exchanged = await request(server())
+        .post(`${plane}/refresh`)
+        .send({ refreshToken: mine.refreshToken })
+      const successor = exchanged.body as Tokens
+
+      await loseAccess(family)
+      expect((await logout(plane, mine)).status).toBeGreaterThanOrEqual(500)
+      expect(await statusOf(`${plane}/me`, mine)).toBe(401)
+      expect(await statusOf(`${plane}/me`, successor)).toBe(401)
+      await refuseWrites()
+      expect((await logout(plane, mine)).status).toBe(204)
+
+      expect(await refreshStatus(`${plane}/refresh`, successor)).toBe(401)
+    }
+  )
+
   const jtiOf = (accessToken: string): string => {
     const payload = Buffer.from(accessToken.split('.')[1] ?? '', 'base64url').toString()
     return (JSON.parse(payload) as { jti: string }).jti

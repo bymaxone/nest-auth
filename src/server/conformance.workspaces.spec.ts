@@ -68,7 +68,7 @@ const WORKSPACE_CODES = [
 ] as const
 
 describe('workspace membership cache conformance', () => {
-  it('is declared by a contract at version 7', () => {
+  it('reads a contract at version 10', () => {
     expect(contract.version).toBe(10)
   })
 
