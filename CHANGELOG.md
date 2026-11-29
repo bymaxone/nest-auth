@@ -62,7 +62,7 @@ needs `@types/react` 19.
   `Request`'s, then `init.headers`.
 - `createAuthFetch` no longer labels every body as JSON. `Content-Type: application/json` is added
   only when `init.body` is a string or there is no body; a `FormData` upload was sent as
-  `application/json`, so a server could not read it.
+  `application/json` instead of as multipart.
 - A `ReadableStream` given as `init.body` is not sent a second time after a refresh: the caller
   receives the original 401.
 
