@@ -20,19 +20,13 @@ import { MfaService } from '../../../src/server/services/mfa.service'
 import { PasswordService } from '../../../src/server/services/password.service'
 import { SessionService } from '../../../src/server/services/session.service'
 import { bootstrapTestApp, type BootstrappedTestApp } from '../setup'
+import { FAMILIES } from './key-families'
 import { startRedisContainer, type StartedRedis } from './redis-container'
 
 const PASSWORD = 'PartialRevoke123!-xyz'
 const TENANT = 'tenant-1'
 const ACL_USER = 'partial-revoke'
 const ACL_PASSWORD = 'partial-revoke-secret'
-
-/** Every key family the library writes, so one can be left read-only while the rest stay open. */
-const FAMILIES = (
-  'account cf dashboard ec pcf ep fam inv invidx lf lp mfa mfalock os otp pep pfam platform plp prp ' +
-  'prt prvs psd psess ra rcu resend revoked rl rp rt rv rvs sd sess tu uev us wad wads wie winv ' +
-  'winvidx winvrl winvset wir wm wms wmv wsp wst wsv'
-).split(' ')
 
 interface Tokens {
   accessToken: string

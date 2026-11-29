@@ -1,0 +1,338 @@
+/**
+ * @fileoverview A revocation a REAL Redis accepts some writes of and refuses others, over its memory
+ * limit or by ACL.
+ *
+ * With `maxmemory` reached and `noeviction`, the server refuses a command that adds data and runs one
+ * that frees it, so a revocation can delete a session and be refused the entry that ends its access
+ * tokens. A key ACL refuses one key family whatever the command does. The server is this file's own:
+ * the memory limit is not separated by key namespace.
+ *
+ * @layer Test
+ */
+
+import { createHash } from 'node:crypto'
+
+import Redis from 'ioredis'
+import request from 'supertest'
+
+import { BYMAX_AUTH_REDIS_CLIENT } from '../../../src/server/bymax-auth.constants'
+import { AuthRedisService } from '../../../src/server/redis/auth-redis.service'
+import { AuthService } from '../../../src/server/services/auth.service'
+import { PasswordService } from '../../../src/server/services/password.service'
+import { bootstrapTestApp, type BootstrappedTestApp } from '../setup'
+import { FAMILIES } from './key-families'
+import { startRedisContainer, type StartedRedis } from './redis-container'
+
+const PASSWORD = 'OomRevoke123!-xyz'
+const TENANT = 'tenant-1'
+const ACL_USER = 'refused-revoke'
+const ACL_PASSWORD = 'refused-revoke-secret'
+
+interface Tokens {
+  accessToken: string
+  refreshToken: string
+}
+
+describe('a revocation the store only partly accepts (real Redis)', () => {
+  let store: StartedRedis
+  let admin: Redis
+  let client: Redis
+  let boot: BootstrappedTestApp
+  let sequence = 0
+
+  beforeAll(async () => {
+    store = await startRedisContainer()
+    admin = new Redis(store.url)
+  })
+
+  afterAll(async () => {
+    admin.disconnect()
+    await store.container.stop()
+  })
+
+  beforeEach(async () => {
+    await admin.call(
+      'ACL',
+      'SETUSER',
+      ACL_USER,
+      'reset',
+      'on',
+      `>${ACL_PASSWORD}`,
+      '~*',
+      '&*',
+      '+@all'
+    )
+    client = new Redis(store.url, { username: ACL_USER, password: ACL_PASSWORD })
+    boot = await bootstrapTestApp(
+      { platform: { enabled: true }, sessions: { enabled: true, defaultMaxSessions: 2 } },
+      {
+        controllers: { auth: true, platform: true },
+        mutateBuilder: (builder) =>
+          builder.overrideProvider(BYMAX_AUTH_REDIS_CLIENT).useValue(client)
+      }
+    )
+  })
+
+  afterEach(async () => {
+    jest.restoreAllMocks()
+    await admin.config('SET', 'maxmemory', '0')
+    await boot.app.close()
+    client.disconnect()
+  })
+
+  const server = (): ReturnType<BootstrappedTestApp['app']['getHttpServer']> =>
+    boot.app.getHttpServer()
+
+  const fillMemory = async (): Promise<void> => {
+    await admin.config('SET', 'maxmemory', '1')
+    // The row proves nothing unless the server is refusing writes that add data.
+    await expect(admin.set('oom-probe', '1')).rejects.toThrow(/^OOM /)
+  }
+
+  const freeMemory = async (): Promise<void> => {
+    await admin.config('SET', 'maxmemory', '0')
+  }
+
+  /** Takes the application's write access to the named key families away. */
+  async function refuseWrites(...families: string[]): Promise<void> {
+    const namespace = boot.options.redisNamespace as string
+    const keys = FAMILIES.map(
+      (family) => `${families.includes(family) ? '%R' : ''}~${namespace}:${family}:*`
+    )
+    await admin.call('ACL', 'SETUSER', ACL_USER, 'resetkeys', ...keys)
+  }
+
+  const revokeAll = (userId: string): Promise<void> =>
+    boot.app.get(AuthService).revokeAllSessions({ userId, tenantId: TENANT })
+
+  async function register(): Promise<Tokens & { userId: string; email: string }> {
+    sequence += 1
+    const email = `oom-${sequence}@example.com`
+    const res = await request(server())
+      .post('/register')
+      .send({ email, password: PASSWORD, name: 'Oom', tenantId: TENANT })
+    expect(res.status).toBe(201)
+    const body = res.body as Tokens & { user: { id: string } }
+    return { ...body, userId: body.user.id, email }
+  }
+
+  async function login(email: string): Promise<Tokens> {
+    const res = await request(server())
+      .post('/login')
+      .send({ email, password: PASSWORD, tenantId: TENANT })
+    expect(res.status).toBe(200)
+    return res.body as Tokens
+  }
+
+  async function platformLogin(): Promise<Tokens> {
+    const passwordHash = await boot.app.get(PasswordService).hash(PASSWORD)
+    boot.platformRepo.seed({
+      id: 'platform-admin-oom',
+      email: 'oom-admin@example.com',
+      name: 'Oom Admin',
+      passwordHash,
+      role: 'SUPER_ADMIN',
+      status: 'active',
+      mfaEnabled: false,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      lastLoginAt: null
+    })
+    const res = await request(server())
+      .post('/platform/login')
+      .send({ email: 'oom-admin@example.com', password: PASSWORD })
+    expect(res.status).toBe(200)
+    return res.body as Tokens
+  }
+
+  /** Presents one refresh token twice inside its grace window: two live sessions of one sign-in. */
+  async function siblings(path: string, first: Tokens): Promise<[Tokens, Tokens]> {
+    const rotate = async (): Promise<Tokens> => {
+      const res = await request(server()).post(path).send({ refreshToken: first.refreshToken })
+      expect(res.status).toBe(200)
+      return res.body as Tokens
+    }
+    return [await rotate(), await rotate()]
+  }
+
+  async function refreshStatus(path: string, tokens: Tokens): Promise<number> {
+    const res = await request(server()).post(path).send({ refreshToken: tokens.refreshToken })
+    return res.status
+  }
+
+  async function statusOf(path: string, tokens: Tokens): Promise<number> {
+    const res = await request(server())
+      .get(path)
+      .set('Authorization', `Bearer ${tokens.accessToken}`)
+    return res.status
+  }
+
+  // Scenario: a logout while the store is out of memory. Expected: it succeeds and ends both sessions
+  // of the sign-in, access tokens included. Why: the removal frees memory and is applied, so a
+  // refused entry leaves access tokens accepted for a session that is gone.
+  it.each([
+    ['/logout', '/refresh', '/me'],
+    ['/platform/logout', '/platform/refresh', '/platform/me']
+  ] as const)('%s ends the whole sign-in', async (path, refresh, me) => {
+    const first = path === '/logout' ? await register() : await platformLogin()
+    const [mine, sibling] = await siblings(refresh, first)
+
+    await fillMemory()
+    const res = await request(server())
+      .post(path)
+      .set('Authorization', `Bearer ${mine.accessToken}`)
+      .send({ refreshToken: mine.refreshToken })
+    await freeMemory()
+
+    expect(res.status).toBe(204)
+    expect(await statusOf(me, mine)).toBe(401)
+    expect(await statusOf(me, sibling)).toBe(401)
+    expect(await refreshStatus(refresh, mine)).toBe(401)
+    expect(await refreshStatus(refresh, sibling)).toBe(401)
+  })
+
+  // Scenario: the server runs out of memory between the session a login creates and the eviction the
+  // limit then makes. Expected: the evicted sign-in is ended, access tokens included. Why: the login
+  // succeeds and nothing repeats an eviction.
+  it('ends an evicted sign-in, access tokens included', async () => {
+    const account = await register()
+    const [one, two] = await siblings('/refresh', account)
+    const redis = boot.app.get(AuthRedisService)
+    const read = redis.readSessionOwner.bind(redis)
+    const evicting = jest.spyOn(redis, 'readSessionOwner').mockImplementationOnce(async (key) => {
+      await fillMemory()
+      return read(key)
+    })
+
+    const kept = await login(account.email)
+    await freeMemory()
+
+    expect(evicting).toHaveBeenCalled()
+    expect(await refreshStatus('/refresh', one)).toBe(401)
+    expect(await refreshStatus('/refresh', two)).toBe(401)
+    expect(await statusOf('/me', one)).toBe(401)
+    expect(await statusOf('/me', two)).toBe(401)
+    expect(await statusOf('/me', kept)).toBe(200)
+  })
+
+  // Scenario: every session of an account is revoked while the store is out of memory. Expected: the
+  // call succeeds and the access tokens are refused. Why: the sessions are deleted and the epoch that
+  // ends the access tokens is a write that adds data.
+  it('ends every session of an account, access tokens included', async () => {
+    const account = await register()
+
+    await fillMemory()
+    await expect(revokeAll(account.userId)).resolves.toBeUndefined()
+    await freeMemory()
+
+    expect(await statusOf('/me', account)).toBe(401)
+    expect(await refreshStatus('/refresh', account)).toBe(401)
+  })
+
+  // Scenario: the limit pushes a session out while the store refuses its access entry. Expected: the
+  // login succeeds, neither session of the evicted sign-in refreshes, and their access tokens are
+  // accepted. Why: the server cannot be made to write a key the application's user may not write.
+  it('cannot end the access tokens of an eviction whose entry the ACL refuses', async () => {
+    const account = await register()
+    const [one, two] = await siblings('/refresh', account)
+
+    await refuseWrites('rvs')
+    await login(account.email)
+
+    expect(await refreshStatus('/refresh', one)).toBe(401)
+    expect(await refreshStatus('/refresh', two)).toBe(401)
+    expect(await statusOf('/me', one)).toBe(200)
+    expect(await statusOf('/me', two)).toBe(200)
+  })
+
+  // Scenario: the limit pushes a session out while the store refuses its family. Expected: the login
+  // succeeds, the chosen session does not refresh, its sibling does, and the access tokens are
+  // accepted. Why: only the family names the sibling, and the server refuses the key.
+  it('cannot reach the sibling of an eviction whose family the ACL refuses', async () => {
+    const account = await register()
+    const [one, two] = await siblings('/refresh', account)
+
+    // A login writes the family of its new session, so the refusal starts with the eviction.
+    const redis = boot.app.get(AuthRedisService)
+    const read = redis.readSessionOwner.bind(redis)
+    jest.spyOn(redis, 'readSessionOwner').mockImplementationOnce(async (key) => {
+      await refuseWrites('fam')
+      return read(key)
+    })
+    await login(account.email)
+
+    expect(await statusOf('/me', one)).toBe(200)
+    expect(await statusOf('/me', two)).toBe(200)
+    await refuseWrites()
+    const statuses = [await refreshStatus('/refresh', one), await refreshStatus('/refresh', two)]
+    expect(statuses.sort()).toEqual([200, 401])
+  })
+
+  // Scenario: every session of an account is revoked while the store refuses the session index.
+  // Expected: the call fails, the sessions still refresh, and the access tokens issued before it are
+  // refused. Why: the epoch is a key of its own, so a refused sweep must not leave it unwritten.
+  it('ends the access tokens when the session sweep is refused', async () => {
+    const account = await register()
+
+    await refuseWrites('sess')
+    await expect(revokeAll(account.userId)).rejects.toThrow()
+    await refuseWrites()
+
+    expect(await statusOf('/me', account)).toBe(401)
+    expect(await refreshStatus('/refresh', account)).toBe(200)
+  })
+
+  // Scenario: every session of an account is revoked while the store refuses the epoch. Expected: the
+  // call fails, refresh is refused, and the access tokens are accepted. Why: the server cannot be made
+  // to write a key the application's user may not write.
+  it('cannot end the access tokens when the ACL refuses the epoch', async () => {
+    const account = await register()
+
+    await refuseWrites('ep')
+    await expect(revokeAll(account.userId)).rejects.toThrow()
+    await refuseWrites()
+
+    expect(await statusOf('/me', account)).toBe(200)
+    expect(await refreshStatus('/refresh', account)).toBe(401)
+  })
+
+  /** Two sessions of one sign-in, and the logout of the first. */
+  async function signedInTwice() {
+    const [mine, sibling] = await siblings('/refresh', await register())
+    const out = async (): Promise<number> => {
+      const res = await request(server())
+        .post('/logout')
+        .set('Authorization', `Bearer ${mine.accessToken}`)
+        .send({ refreshToken: mine.refreshToken })
+      return res.status
+    }
+    return { mine, sibling, out }
+  }
+
+  // Scenario: a logout the store refuses the family. Expected: it fails, and the presented token
+  // still refreshes. Why: the server cannot be made to write a key the user may not write.
+  it('cannot end the sign-in of a logout whose family the ACL refuses', async () => {
+    const { mine, out } = await signedInTwice()
+
+    await refuseWrites('fam')
+    expect(await out()).toBeGreaterThanOrEqual(500)
+    await refuseWrites()
+
+    expect(await refreshStatus('/refresh', mine)).toBe(200)
+  })
+
+  // Scenario: a logout refused both its access entry and the marker, then repeated. Expected: the
+  // repeat ends the sign-in, access tokens included. Why: a repeat that answers success while the
+  // entry was never written reports a revocation that did not happen.
+  it('writes the entry on the repeat of a logout refused the entry and the marker', async () => {
+    const { sibling, out } = await signedInTwice()
+
+    await refuseWrites('rvs', 'lp')
+    expect(await out()).toBeGreaterThanOrEqual(500)
+    await refuseWrites()
+    expect(await out()).toBe(204)
+
+    expect(await statusOf('/me', sibling)).toBe(401)
+    expect(await refreshStatus('/refresh', sibling)).toBe(401)
+  })
+})
