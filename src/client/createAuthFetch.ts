@@ -278,8 +278,8 @@ async function readErrorCode(response: Response): Promise<string | undefined> {
  */
 function resolveRequestUrl(input: RequestInfo | URL, baseUrl: string | undefined): string {
   if (typeof input === 'string') {
-    // Stryker disable next-line ConditionalExpression: when baseUrl is undefined the expression returns `input` unchanged regardless of the guard's boolean, so `true` is indistinguishable here
-    return baseUrl !== undefined && !/^https?:\/\//i.test(input) ? `${baseUrl}${input}` : input
+    if (baseUrl === undefined || /^https?:\/\//i.test(input)) return input
+    return `${baseUrl}${input}`
   }
   if (input instanceof URL) {
     return input.toString()
@@ -644,7 +644,6 @@ export function createAuthFetch(config: AuthFetchConfig = {}): AuthFetch {
    * @param err - Whatever the consumer's callback threw or rejected with.
    */
   const reportCallbackError = (err: unknown): void => {
-    // Stryker disable next-line StringLiteral: diagnostic-only console.warn label for a swallowed callback error; no consumer behavior depends on the text
     console.warn('[nest-auth] onRefreshFailed callback threw:', err)
   }
 
@@ -678,15 +677,11 @@ export function createAuthFetch(config: AuthFetchConfig = {}): AuthFetch {
     const plan = planRequest(input, init, defaultHeaders, credentials)
     const url = resolveRequestUrl(input, baseUrl)
 
-    // The fetch target uses the resolved URL only when `baseUrl` was
-    // applied to a relative string input; in every other case we
-    // forward the original `input` as-is so existing `Request` objects
-    // and absolute URLs reach `fetch` unmodified. URL semantics
-    // (scheme, origin, validation) remain `fetch`'s responsibility —
-    // the skip-list check above operates on pathname only.
-    const targetForFetch: RequestInfo | URL =
-      // Stryker disable next-line ConditionalExpression: when baseUrl is undefined the ternary returns `input` regardless, so the guard's boolean is unobservable
-      baseUrl !== undefined && typeof input === 'string' ? url : input
+    // A string input is sent as resolved: `resolveRequestUrl` returns it unchanged unless
+    // `baseUrl` was applied to a relative path. A `URL` or a `Request` is forwarded as-is,
+    // so it reaches `fetch` unmodified. URL semantics (scheme, origin, validation) remain
+    // `fetch`'s responsibility — the skip-list check operates on pathname only.
+    const targetForFetch: RequestInfo | URL = typeof input === 'string' ? url : input
 
     const firstAttempt = attachTimeout(plan.init, timeoutMs)
     let response: Response
@@ -747,7 +742,6 @@ export function createAuthFetch(config: AuthFetchConfig = {}): AuthFetch {
       try {
         onSessionExpired?.()
       } catch (err: unknown) {
-        // Stryker disable next-line StringLiteral: diagnostic-only console.warn label for a swallowed callback error; no consumer behavior depends on the text
         console.warn('[nest-auth] onSessionExpired callback threw:', err)
       }
       return response

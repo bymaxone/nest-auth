@@ -870,6 +870,29 @@ settings group an object; any other type is refused at startup naming the option
 > hop append or overwrite the header. An entry that is not an address is never a key; the limit is
 > charged to the nearest trusted hop instead.
 
+> [!WARNING]
+> **`'peer'` behind a proxy limits every client together.** The socket address is then the proxy's,
+> so all clients share one bucket: a limit meant for one caller is spent by all of them. Behind a
+> proxy, set `rateLimit.clientIpSource: 'trusted-proxy'` and configure `trust proxy` for the real
+> hop count.
+
+Two layers limit the workspace invitation and ownership routes. The route limit counts per client
+address, as `clientIpSource` resolves it, with an IPv6 address counted per /64; it answers `429`
+with `Retry-After` set to the window length. The inviter limit counts per account in its tenant,
+whatever the address and whichever workspace; it answers `429` with no `Retry-After`. Both answer
+`error.code` `auth.too_many_requests`.
+
+| Route                                              | Route limit (per address) | Inviter limit (per account)                 |
+| -------------------------------------------------- | ------------------------- | ------------------------------------------- |
+| `POST /workspaces/:workspaceId/invitations`        | 30 per hour               | 20 invitations per hour, shared with resend |
+| `POST /workspaces/:workspaceId/invitations/resend` | 10 per 5 minutes          | 20 invitations per hour, shared with invite |
+| `POST /workspaces/:workspaceId/transfer-ownership` | 3 per 5 minutes           | —                                           |
+
+An invitation is also resent at most 5 times, and not within 60 seconds of its last token. A resend
+refused for either reason, an invite refused by `maxPendingInvitationsPerWorkspace`, and an
+invitation write or revoke that lost to a concurrent change of the same invitation answer `429`
+with no `Retry-After` too.
+
 > [!TIP]
 > **Binding tokens to an issuer and an audience.** `jwt.issuer` and `jwt.audience` are off by
 > default. Set either and its value is stamped on every token this backend mints and **required**

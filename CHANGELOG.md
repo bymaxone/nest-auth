@@ -65,6 +65,10 @@ needs `@types/react` 19.
   `application/json` instead of as multipart.
 - A `ReadableStream` given as `init.body` is not sent a second time after a refresh: the caller
   receives the original 401.
+- The documentation of `auth.too_many_requests` no longer says every such answer carries
+  `Retry-After`: only the per-route limit sets it. The README lists both limits on the workspace
+  invitation routes, the route limit per client address and the hourly cap per inviter, and warns
+  that `clientIpSource: 'peer'` behind a proxy puts every client in one bucket.
 
 **Apply to a derived backend:** nothing to change.
 
@@ -108,6 +112,10 @@ that key. Give the application's user write access to every key under its namesp
   ends nothing. A logout with its current token ends it, and revoking every session of the
   account ends it whichever token the client holds (`revokeAllSessions`, or
   `revokeAllPlatformSessions` on the platform plane).
+
+Apart from Redis: a `429` raised by an invitation service carries no `Retry-After`. That covers
+the hourly cap per inviter, the resend cooldown and count, the pending cap of a workspace, and an
+invitation write or revoke that lost to a concurrent change. Only the per-route limit sets it.
 
 ## [1.6.0] - 2026-11-28
 

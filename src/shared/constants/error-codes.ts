@@ -81,7 +81,10 @@ export const AUTH_ERROR_CODES = {
    */
   VALIDATION: 'auth.validation',
 
-  /** The caller exceeded a per-IP rate limit on an auth route. */
+  /**
+   * The caller reached a request limit, or an invitation write lost to a concurrent one. Only the
+   * per-route limit, counted per client address, carries `Retry-After`.
+   */
   TOO_MANY_REQUESTS: 'auth.too_many_requests',
 
   /**
