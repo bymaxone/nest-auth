@@ -397,7 +397,7 @@ function planRequest(
   defaults: HeadersInit | undefined,
   credentials: RequestCredentials
 ): { init: RequestInit; spare: Request | undefined; replayable: boolean } {
-  // A runtime can offer `fetch` without these globals, where `instanceof` would throw.
+  // A runtime can offer `fetch` without `Request`, where `instanceof` would throw.
   const request = typeof Request !== 'undefined' && input instanceof Request ? input : undefined
   const body = init?.body
   const planned: RequestInit = {
@@ -416,7 +416,9 @@ function planRequest(
   return {
     init: planned,
     spare: body == null ? request?.clone() : undefined,
-    replayable: typeof ReadableStream === 'undefined' || !(body instanceof ReadableStream)
+    // Known by its reader: the stream may come from an implementation other than the global one.
+    replayable:
+      typeof (body as Partial<ReadableStream> | null | undefined)?.getReader !== 'function'
   }
 }
 

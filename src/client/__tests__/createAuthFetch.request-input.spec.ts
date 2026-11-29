@@ -194,6 +194,28 @@ describe('createAuthFetch, Request input and non-string bodies', () => {
       expect(response.status).toBe(401)
       expect(onSessionExpired).toHaveBeenCalledTimes(1)
     })
+
+    // A stream from an imported implementation still arrives where the global is not defined.
+    it('does not send a stream again without the ReadableStream global', async () => {
+      script.unauthorized = 1
+      const body = new Blob(['once']).stream() as ReadableStream<Uint8Array>
+      const original = Object.getOwnPropertyDescriptor(globalThis, 'ReadableStream')
+      const authFetch = wrapper()
+      Reflect.deleteProperty(globalThis, 'ReadableStream')
+
+      try {
+        const response = await authFetch(url(), {
+          method: 'POST',
+          body,
+          duplex: 'half'
+        } as RequestInit)
+
+        expect(response.status).toBe(401)
+        expect(seen.map((s) => s.body)).toEqual(['once'])
+      } finally {
+        Object.defineProperty(globalThis, 'ReadableStream', original as PropertyDescriptor)
+      }
+    })
   })
 
   describe('the default JSON content type', () => {
