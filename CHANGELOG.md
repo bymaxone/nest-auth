@@ -20,6 +20,23 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Changed
 
+- The `class-transformer` peer range is `^0.5.1`, up from `^0.5.0`. `0.5.0` does not export
+  `classToPlain`, which the `ValidationPipe` of `@nestjs/common` calls: with it, validating a request
+  can throw `classTransformer.classToPlain is not a function`.
+- The `class-validator` peer range is `^0.14.2 || ^0.15.0`, up from `^0.14.0 || ^0.15.0`. Before
+  `0.14.2`, `IsOptional` registers its metadata without a name, and the test suite does not pass.
+- The `@types/react` peer range is `^19.0.0`, instead of `*`, the line of the `react` peer.
+- The `@bymax-one/nest-core` peer range is `^1.6.15`, instead of `>=1.6.15`, so a future major is not
+  declared supported before it is tested.
+
+**Apply to a derived backend:** install `class-transformer` `0.5.1` or later and, on the `0.14` line,
+`class-validator` `0.14.2` or later. A TypeScript project on the `./react` or `./nextjs` subpath
+needs `@types/react` 19.
+
+## [1.6.0] - 2026-11-28
+
+### Changed
+
 - Ending one session now also ends the access tokens of that session: a logout and a replayed
   refresh token on both identity planes, and eviction past the session limit and
   `SessionService.revokeSession` on the dashboard. An access token issued earlier in the session,
@@ -5959,7 +5976,8 @@ ever installable.
 - Phase 4 password-reset tests cover: both `token` and `otp` flows, mutual exclusivity validation, `verifiedToken` exchange, resend cooldown, anti-enumeration (no error on unknown email), and session invalidation on reset
 - Phase 5 tests cover: platform login with MFA path and brute-force lockout, `JwtPlatformGuard` cross-context rejection, `PlatformRolesGuard` hierarchy enforcement, OAuth CSRF state lifecycle, `onOAuthLogin` hook resolution strategies, and invitation role-authorization + acceptance single-use enforcement
 
-[Unreleased]: https://github.com/bymaxone/nest-auth/compare/v1.5.24...HEAD
+[Unreleased]: https://github.com/bymaxone/nest-auth/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/bymaxone/nest-auth/compare/v1.5.24...v1.6.0
 [1.5.24]: https://github.com/bymaxone/nest-auth/compare/v1.5.23...v1.5.24
 [1.5.23]: https://github.com/bymaxone/nest-auth/compare/v1.5.22...v1.5.23
 [1.5.22]: https://github.com/bymaxone/nest-auth/compare/v1.5.21...v1.5.22

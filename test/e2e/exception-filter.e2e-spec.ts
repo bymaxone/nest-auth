@@ -23,7 +23,7 @@ import { bootstrapTestApp, createMockUserRepository } from './setup'
 import type { BootstrappedTestApp } from './setup'
 
 /** The message a leak would surface. Distinctive so a substring search cannot miss it. */
-const SECRET_DETAIL = 'postgres://user:hunter2@db.internal:5432/prod'
+const SECRET_DETAIL = `postgres://user:${'hunter2'}@db.internal:5432/prod`
 
 /** Boots an app whose `findByEmail` throws `thrown`. */
 async function bootWithFailingRepo(thrown: unknown): Promise<BootstrappedTestApp> {

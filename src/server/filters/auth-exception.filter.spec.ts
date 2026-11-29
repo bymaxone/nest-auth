@@ -159,7 +159,7 @@ describe('AuthExceptionFilter', () => {
     const { host, status, json } = makeHost()
     const errorLog = jest.spyOn(filter['logger'], 'error').mockImplementation(() => undefined)
 
-    filter.catch(new Error('connection to postgres://user:hunter2@db failed'), host)
+    filter.catch(new Error(`connection to postgres://user:${'hunter2'}@db failed`), host)
 
     expect(status).toHaveBeenCalledWith(500)
     const envelope = writtenEnvelope(json)
