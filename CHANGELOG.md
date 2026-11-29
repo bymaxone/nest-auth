@@ -49,9 +49,8 @@ needs `@types/react` 19.
   as reuse.
 - A logout or an eviction refused the removal of a sign-in's sessions still writes its access entry.
 - A revocation of every session advances the token epoch also when the session sweep fails.
-- The shared wire contract, now version 10, states these writes: when the entry of a session is
-  written, that every logout of a live session writes its retry marker, that a logout with an
-  exchanged token ends the sign-in, and what a concurrent logout can announce twice.
+- The shared wire contract, now version 10, states when the entry of a session and the retry marker
+  of a logout are written.
 
 **Apply to a derived backend:** nothing to change.
 
@@ -79,8 +78,8 @@ that key. Give the application's user write access to every key under its namesp
   issued to the evicted sign-in are refused, but its other sessions stay live until they are
   revoked or a later eviction removes them.
 - MFA enable, MFA disable and password reset, session removal refused: the call errors, repeating it
-  is refused, and the sessions stay live until every session of the account is revoked. The
-  access tokens issued before the call are refused.
+  is refused, and the sessions stay live until they are revoked. The access tokens issued before
+  the call are refused.
 - MFA enable, MFA disable, password reset and change to another password, token epoch refused: the
   call errors, repeating it is refused, and access tokens are accepted until they expire. Refresh of
   the ended sessions is refused.
