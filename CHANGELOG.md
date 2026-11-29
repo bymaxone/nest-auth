@@ -70,7 +70,8 @@ that key. Give the application's user write access to every key under its namesp
   evicted sign-in are refused, but its other sessions keep refreshing until they are revoked or a
   later eviction removes them.
 - MFA enable, MFA disable and password reset, session removal refused: the call errors, repeating it
-  is refused, and the sessions keep refreshing until every session of the account is revoked.
+  is refused, and the sessions keep refreshing until every session of the account is revoked. The
+  access tokens issued before the call are refused.
 - MFA enable, MFA disable, password reset and change to another password, token epoch refused: the
   call errors, repeating it is refused, and access tokens are accepted until they expire. Refresh of
   the ended sessions is refused.
