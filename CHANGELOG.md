@@ -63,6 +63,9 @@ that key. Give the application's user write access to every key under its namesp
 
 - Logout, session entry (`rvs:`, `prvs:`) refused: the call errors, and until a repeated logout
   succeeds the other access tokens of the sign-in are accepted. Refresh is refused.
+- Logout, session entry and retry marker (`lp:`, `plp:`) both refused: the call errors, nothing of
+  the sign-in is removed, and until a repeated logout succeeds it refreshes and its other access
+  tokens are accepted.
 - Logout, blacklist entry (`rv:`) refused: the call errors. A repeat that presents no access token,
   or another one, succeeds without blacklisting the first token, which only that token names. The
   session entry still refuses it when the session record names a family.

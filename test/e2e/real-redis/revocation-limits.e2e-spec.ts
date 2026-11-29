@@ -533,13 +533,16 @@ describe('a revocation the store only partly accepts (real Redis)', () => {
   })
 
   // Scenario: a logout refused both its access entry and the marker, then repeated. Expected: the
-  // repeat ends the sign-in, access tokens included. Why: a repeat that answers success while the
+  // first removes nothing, and the repeat ends the sign-in, access tokens included. Why: a repeat that answers success while the
   // entry was never written reports a revocation that did not happen.
   it('writes the entry on the repeat of a logout refused the entry and the marker', async () => {
-    const { sibling, out } = await signedInTwice()
+    const { mine, sibling, out } = await signedInTwice()
+    const hash = createHash('sha256').update(mine.refreshToken).digest('hex')
 
     await refuseWrites('rvs', 'lp')
     expect(await out()).toBeGreaterThanOrEqual(500)
+    expect(await admin.exists(`${boot.options.redisNamespace as string}:rt:${hash}`)).toBe(1)
+    expect(await statusOf('/me', sibling)).toBe(200)
     await refuseWrites()
     expect(await out()).toBe(204)
 
