@@ -69,8 +69,22 @@ describe('AuthProvider revalidateInterval floor', () => {
     expect(await revalidationsOver(10_000, 30_000)).toBe(3)
   })
 
-  // Scenario: zero. Expected: the loop is disabled, not clamped up to the floor.
+  // Scenario: zero. Expected: the loop is disabled, not clamped up to the floor. No interval is started before time runs: a
+  // loop of 0 ms never lets fake time advance, and would exhaust the memory of the worker before any assertion could name it.
   it('disables the loop for 0', async () => {
+    const interval = jest.spyOn(globalThis, 'setInterval')
+    const client = createMockClient()
+    client.getMe.mockResolvedValue(MOCK_USER)
+    render(
+      <AuthProvider client={client} revalidateInterval={0}>
+        <div />
+      </AuthProvider>
+    )
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(interval).not.toHaveBeenCalled()
+    interval.mockRestore()
     expect(await revalidationsOver(0, DEFAULT_MS * 2)).toBe(0)
   })
 
