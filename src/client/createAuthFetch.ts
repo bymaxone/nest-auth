@@ -64,7 +64,8 @@ export interface AuthFetchConfig {
    *
    * A header replaces one of the same name set before it: these defaults, then the headers of a
    * {@link Request} input, then `init.headers`. What is configured here is sent as configured,
-   * whatever the body.
+   * whatever the body. They are copied when the wrapper is built: a later change to the object
+   * changes nothing, and an invalid header name throws there.
    *
    * Apart from them, `Content-Type: application/json` is added to a request whose `init.body` is
    * a string, and to one with no body. Any other body gets no content type from this wrapper, so
@@ -396,7 +397,8 @@ function planRequest(
   defaults: HeadersInit | undefined,
   credentials: RequestCredentials
 ): { init: RequestInit; spare: Request | undefined; replayable: boolean } {
-  const request = input instanceof Request ? input : undefined
+  // A runtime can offer `fetch` without these globals, where `instanceof` would throw.
+  const request = typeof Request !== 'undefined' && input instanceof Request ? input : undefined
   const body = init?.body
   const planned: RequestInit = {
     ...(init ?? {}),
@@ -414,7 +416,7 @@ function planRequest(
   return {
     init: planned,
     spare: body == null ? request?.clone() : undefined,
-    replayable: !(body instanceof ReadableStream)
+    replayable: typeof ReadableStream === 'undefined' || !(body instanceof ReadableStream)
   }
 }
 
@@ -624,7 +626,7 @@ export function createAuthFetch(config: AuthFetchConfig = {}): AuthFetch {
   const baseUrl = config.baseUrl
   const refreshEndpoint = config.refreshEndpoint ?? AUTH_PROXY_ROUTES.clientRefresh
   const credentials: RequestCredentials = config.credentials ?? 'include'
-  const defaultHeaders = config.defaultHeaders
+  const defaultHeaders = mergeHeaders(config.defaultHeaders)
   const onSessionExpired = config.onSessionExpired
   const onRefreshFailed = config.onRefreshFailed
   const timeoutMs = requestTimeoutOf(config.timeout)

@@ -90,6 +90,20 @@ describe('createAuthFetch, Request input and non-string bodies', () => {
   }
 
   describe('headers', () => {
+    it('copies the configured headers when the wrapper is built', async () => {
+      const configured = { 'x-tenant': 'a' }
+      const authFetch = wrapper({ defaultHeaders: configured })
+      configured['x-tenant'] = 'b'
+
+      await authFetch(url())
+
+      expect(seen[0]?.headers['x-tenant']).toBe('a')
+    })
+
+    it('refuses an invalid configured header name when the wrapper is built', () => {
+      expect(() => wrapper({ defaultHeaders: { 'bad name': 'v' } })).toThrow('invalid header name')
+    })
+
     it('keeps the headers of a Request, on the first send and on the retry', async () => {
       script.unauthorized = 1
       const request = new Request(url(), {
@@ -240,6 +254,26 @@ describe('createAuthFetch, Request input and non-string bodies', () => {
       })
 
       expect(contentTypes()).toEqual(['text/plain'])
+    })
+  })
+
+  // A DOM emulation or a mobile runtime can offer `fetch` without these globals.
+  describe('a runtime without an optional global', () => {
+    it.each(['Request', 'ReadableStream'] as const)('sends without %s', async (name) => {
+      const sent = jest.spyOn(globalThis, 'fetch').mockResolvedValue({ status: 200 } as Response)
+      const authFetch = wrapper()
+      const original = Object.getOwnPropertyDescriptor(globalThis, name) as PropertyDescriptor
+      // Deleted rather than set to undefined, so that a bare reference to the name throws.
+      Reflect.deleteProperty(globalThis, name)
+
+      try {
+        const response = await authFetch(url(), { method: 'POST', body: '{}' })
+
+        expect(response.status).toBe(200)
+      } finally {
+        Object.defineProperty(globalThis, name, original)
+      }
+      expect(sent).toHaveBeenCalledTimes(1)
     })
   })
 
