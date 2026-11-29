@@ -224,15 +224,15 @@ describe('AuthService.logout — refused revocation writes', () => {
   // The title takes a label, never the error: an error prints its stack, whose paths differ in the
   // mutation sandbox, and the run is then reported as having skipped the test.
   it.each([
-    ['the store refuses it', STORE_REFUSED],
-    ['the session is gone', new AuthException(AUTH_ERROR_CODES.SESSION_NOT_FOUND)]
+    ['the store refuses it', (): unknown => STORE_REFUSED],
+    ['the session is gone', (): unknown => new AuthException(AUTH_ERROR_CODES.SESSION_NOT_FOUND)]
   ])(
     'should announce no revocation when neither removal deletes the session (%s)',
     async (_label, refusal) => {
       mockRedis.del.mockImplementation((key: string) =>
         key === `rt:${HASH}` ? Promise.reject(STORE_REFUSED) : Promise.resolve(true)
       )
-      jest.mocked(removeStoredSession).mockRejectedValue(refusal)
+      jest.mocked(removeStoredSession).mockRejectedValue(refusal())
 
       await expect(service.logout('access.jwt', RAW_REFRESH)).rejects.toBe(STORE_REFUSED)
       await flushMicrotasks()

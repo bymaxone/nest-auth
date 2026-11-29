@@ -26,12 +26,15 @@ describe('observed refusal', () => {
 
   // Scenario: an unmarked exception, and values that are not objects. Expected: no kind.
   it.each([
-    ['an unmarked exception', new AuthException(AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID)],
-    ['a string', 'reuse_detected'],
-    ['null', null],
-    ['undefined', undefined]
+    [
+      'an unmarked exception',
+      (): unknown => new AuthException(AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID)
+    ],
+    ['a string', (): unknown => 'reuse_detected'],
+    ['null', (): unknown => null],
+    ['undefined', (): unknown => undefined]
   ])('reads no kind from %s', (_case, value) => {
-    expect(observedRefusal(value)).toBeUndefined()
+    expect(observedRefusal(value())).toBeUndefined()
   })
 })
 
@@ -49,12 +52,12 @@ describe('the plane of a refusal', () => {
   })
 
   it.each([
-    ['an unmarked exception', new AuthException(AUTH_ERROR_CODES.MFA_INVALID_CODE)],
-    ['a string', 'platform'],
-    ['null', null],
-    ['undefined', undefined]
+    ['an unmarked exception', (): unknown => new AuthException(AUTH_ERROR_CODES.MFA_INVALID_CODE)],
+    ['a string', (): unknown => 'platform'],
+    ['null', (): unknown => null],
+    ['undefined', (): unknown => undefined]
   ])('reads no plane from %s', (_case, value) => {
-    expect(markedPlane(value)).toBeUndefined()
+    expect(markedPlane(value())).toBeUndefined()
   })
 
   // Scenario: a flow run under a plane that returns, throws an exception, and throws something that is not
