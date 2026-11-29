@@ -85,7 +85,9 @@ that key. Give the application's user write access to every key under its namesp
   the ended sessions is refused.
 - A session record written without a family id, by a release before 1.1.0, keeps none through
   rotation, whatever the store accepts: a logout presenting a token it already exchanged succeeds and
-  ends nothing. A logout with its current token ends it.
+  ends nothing. A logout with its current token ends it, and revoking every session of the
+  account ends it whichever token the client holds (`revokeAllSessions`, or
+  `revokeAllPlatformSessions` on the platform plane).
 
 ## [1.6.0] - 2026-11-28
 

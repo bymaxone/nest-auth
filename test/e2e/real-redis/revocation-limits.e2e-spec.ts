@@ -19,6 +19,7 @@ import { BYMAX_AUTH_REDIS_CLIENT } from '../../../src/server/bymax-auth.constant
 import { AuthRedisService } from '../../../src/server/redis/auth-redis.service'
 import { AuthService } from '../../../src/server/services/auth.service'
 import { PasswordService } from '../../../src/server/services/password.service'
+import { PlatformAuthService } from '../../../src/server/services/platform-auth.service'
 import { bootstrapTestApp, type BootstrappedTestApp } from '../setup'
 import { FAMILIES } from './key-families'
 import { startRedisContainer, type StartedRedis } from './redis-container'
@@ -408,9 +409,9 @@ describe('a revocation the store only partly accepts (real Redis)', () => {
   })
 
   /** Rewrites the stored session as a release without families wrote it. */
-  async function forgetFamily(tokens: Tokens): Promise<void> {
+  async function forgetFamily(tokens: Tokens, live = 'rt'): Promise<void> {
     const hash = createHash('sha256').update(tokens.refreshToken).digest('hex')
-    const key = `${boot.options.redisNamespace as string}:rt:${hash}`
+    const key = `${boot.options.redisNamespace as string}:${live}:${hash}`
     const stored = JSON.parse((await admin.get(key)) ?? '') as Record<string, unknown>
     delete stored['familyId']
     delete stored['familyCreatedAt']
@@ -433,6 +434,28 @@ describe('a revocation the store only partly accepts (real Redis)', () => {
     expect((await logout('', next)).status).toBe(204)
     expect(await refreshStatus('/refresh', next)).toBe(401)
   })
+
+  // Scenario: every session of the account is revoked while one of them has no family id.
+  // Expected: its successor is refused, although the revocation holds none of its tokens.
+  // Why: this is the remedy for the limit above, and it reads the account's session index.
+  it.each(['', '/platform'] as const)(
+    '%s revocation of every session ends a session with no family',
+    async (plane) => {
+      const account = plane === '' ? await register() : undefined
+      const first = account ?? (await platformLogin())
+      await forgetFamily(first, plane === '' ? 'rt' : 'prt')
+      const res = await request(server())
+        .post(`${plane}/refresh`)
+        .send({ refreshToken: first.refreshToken })
+      expect(res.status).toBe(200)
+
+      await (account === undefined
+        ? boot.app.get(PlatformAuthService).revokeAllPlatformSessions('platform-admin-oom')
+        : revokeAll(account.userId))
+
+      expect(await refreshStatus(`${plane}/refresh`, res.body as Tokens)).toBe(401)
+    }
+  )
 
   // Scenario: a client signs out with a refresh token it has already exchanged. Expected: the
   // successor is refused. Why: the logout is of the sign-in, not of one token of it.
