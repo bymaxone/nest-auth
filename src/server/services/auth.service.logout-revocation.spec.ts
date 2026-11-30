@@ -47,8 +47,10 @@ const mockRedis = {
   revokeFamily: jest.fn(),
   readSessionOwner: jest.fn(),
   set: jest.fn(),
+  setRevocation: jest.fn(),
   del: jest.fn(),
-  get: jest.fn()
+  get: jest.fn(),
+  smembers: jest.fn()
 }
 const mockTokenManager = { verifyIgnoringExpiry: jest.fn() }
 const mockSessionService = {}
@@ -71,41 +73,56 @@ async function flushMicrotasks(ticks = 4): Promise<void> {
   for (let i = 0; i < ticks; i += 1) await Promise.resolve()
 }
 
+/** The service over fresh mocks that accept every write. */
+async function buildService(): Promise<AuthService> {
+  jest.resetAllMocks()
+  mockRedis.readSessionOwner.mockResolvedValue({ userId: 'user-1', tenantId: 'tenant-1' })
+  mockRedis.setRevocation.mockResolvedValue(undefined)
+  mockRedis.revokeFamily.mockResolvedValue({ sessionHashes: [] })
+  mockRedis.del.mockResolvedValue(true)
+  jest.mocked(removeStoredSession).mockResolvedValue(undefined)
+  mockHooks.afterLogout.mockResolvedValue(undefined)
+  mockTokenManager.verifyIgnoringExpiry.mockReturnValue({
+    jti: JTI,
+    sub: 'user-1',
+    exp: Math.floor(Date.now() / 1000) + 900
+  })
+
+  const module = await Test.createTestingModule({
+    providers: [
+      AuthService,
+      { provide: BYMAX_AUTH_OPTIONS, useValue: mockOptions },
+      { provide: GUARDED_USER_REPOSITORY, useValue: {} },
+      { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: {} },
+      { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks },
+      { provide: PasswordService, useValue: {} },
+      { provide: TokenManagerService, useValue: mockTokenManager },
+      { provide: BruteForceService, useValue: {} },
+      { provide: AuthRedisService, useValue: mockRedis },
+      { provide: OtpService, useValue: {} },
+      { provide: SessionService, useValue: mockSessionService },
+      { provide: AccountStatusService, useValue: {} }
+    ]
+  }).compile()
+  return module.get(AuthService)
+}
+
 describe('AuthService.logout — refused revocation writes', () => {
   let service: AuthService
 
   beforeEach(async () => {
-    jest.resetAllMocks()
-    mockRedis.readSessionOwner.mockResolvedValue({ userId: 'user-1', tenantId: 'tenant-1' })
-    mockRedis.set.mockResolvedValue(undefined)
-    mockRedis.revokeFamily.mockResolvedValue({ sessionHashes: [] })
-    mockRedis.del.mockResolvedValue(true)
-    jest.mocked(removeStoredSession).mockResolvedValue(undefined)
-    mockHooks.afterLogout.mockResolvedValue(undefined)
-    mockTokenManager.verifyIgnoringExpiry.mockReturnValue({
-      jti: JTI,
-      sub: 'user-1',
-      exp: Math.floor(Date.now() / 1000) + 900
-    })
-
-    const module = await Test.createTestingModule({
-      providers: [
-        AuthService,
-        { provide: BYMAX_AUTH_OPTIONS, useValue: mockOptions },
-        { provide: GUARDED_USER_REPOSITORY, useValue: {} },
-        { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: {} },
-        { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks },
-        { provide: PasswordService, useValue: {} },
-        { provide: TokenManagerService, useValue: mockTokenManager },
-        { provide: BruteForceService, useValue: {} },
-        { provide: AuthRedisService, useValue: mockRedis },
-        { provide: OtpService, useValue: {} },
-        { provide: SessionService, useValue: mockSessionService },
-        { provide: AccountStatusService, useValue: {} }
-      ]
-    }).compile()
-    service = module.get(AuthService)
+    service = await buildService()
   })
+
+  /** Refuses the first write of the blacklist entry, and nothing else. */
+  function refuseBlacklistOnce(): void {
+    let refused = false
+    mockRedis.setRevocation.mockImplementation(async (key: string) => {
+      if (refused || !key.startsWith('rv:')) return
+      refused = true
+      throw STORE_REFUSED
+    })
+  }
 
   // Scenario: the entry that ends the session's access tokens is refused. Expected: logout rejects,
   // the refresh session is not deleted here and the marker keeps the family id. Why: the retry reads
@@ -116,16 +133,16 @@ describe('AuthService.logout — refused revocation writes', () => {
       tenantId: 'tenant-1',
       familyId: FAMILY
     })
-    mockRedis.set.mockImplementation((key: string) =>
+    mockRedis.setRevocation.mockImplementation((key: string) =>
       key === `rvs:${FAMILY}` ? Promise.reject(STORE_REFUSED) : Promise.resolve(undefined)
     )
 
     await expect(service.logout('access.jwt', RAW_REFRESH)).rejects.toBe(STORE_REFUSED)
 
-    expect(mockRedis.set).toHaveBeenCalledWith(`rvs:${FAMILY}`, '1', 360)
+    expect(mockRedis.setRevocation).toHaveBeenCalledWith(`rvs:${FAMILY}`, '1', 360)
     expect(mockRedis.del).not.toHaveBeenCalledWith(`rt:${HASH}`)
     const marker = expect.stringContaining(`"familyId":"${FAMILY}"`)
-    expect(mockRedis.set).toHaveBeenCalledWith(expect.any(String), marker, 300)
+    expect(mockRedis.setRevocation).toHaveBeenCalledWith(expect.any(String), marker, 300)
   })
 
   // Scenario: the store refuses the blacklist write but serves everything else. Expected: logout
@@ -134,7 +151,7 @@ describe('AuthService.logout — refused revocation writes', () => {
   // works while it does, and stopping at the first failure would leave the long-lived refresh
   // session alive as well.
   it('should reject with the refusal and still remove the refresh session when the blacklist write is refused', async () => {
-    mockRedis.set.mockRejectedValue(STORE_REFUSED)
+    mockRedis.setRevocation.mockRejectedValue(STORE_REFUSED)
 
     await expect(service.logout('access.jwt', RAW_REFRESH)).rejects.toBe(STORE_REFUSED)
 
@@ -152,7 +169,7 @@ describe('AuthService.logout — refused revocation writes', () => {
 
     await expect(service.logout('access.jwt', RAW_REFRESH)).rejects.toBe(STORE_REFUSED)
 
-    expect(mockRedis.set).toHaveBeenCalledWith(`rv:${JTI}`, '1', expect.any(Number))
+    expect(mockRedis.setRevocation).toHaveBeenCalledWith(`rv:${JTI}`, '1', expect.any(Number))
     expect(mockRedis.del).toHaveBeenCalledWith(`rp:${HASH}`)
   })
 
@@ -172,7 +189,7 @@ describe('AuthService.logout — refused revocation writes', () => {
   // order the writes are made (blacklist, refresh key, grace pointer), so the error does not depend
   // on which of several failures happened to settle last.
   it('should raise the first refusal when several writes are refused', async () => {
-    mockRedis.set.mockRejectedValue(STORE_REFUSED)
+    mockRedis.setRevocation.mockRejectedValue(STORE_REFUSED)
     mockRedis.del.mockRejectedValue(OTHER_REFUSAL)
 
     await expect(service.logout('access.jwt', RAW_REFRESH)).rejects.toBe(STORE_REFUSED)
@@ -183,7 +200,7 @@ describe('AuthService.logout — refused revocation writes', () => {
   // Scenario: the session is deleted and another write is refused. Expected: the revocation is
   // announced even though the logout did not complete. Why: the session is already gone.
   it('should announce the revoked session when another write is refused', async () => {
-    mockRedis.set.mockRejectedValue(STORE_REFUSED)
+    mockRedis.setRevocation.mockRejectedValue(STORE_REFUSED)
 
     await expect(service.logout('access.jwt', RAW_REFRESH)).rejects.toBe(STORE_REFUSED)
     await flushMicrotasks()
@@ -207,15 +224,15 @@ describe('AuthService.logout — refused revocation writes', () => {
   // The title takes a label, never the error: an error prints its stack, whose paths differ in the
   // mutation sandbox, and the run is then reported as having skipped the test.
   it.each([
-    ['the store refuses it', STORE_REFUSED],
-    ['the session is gone', new AuthException(AUTH_ERROR_CODES.SESSION_NOT_FOUND)]
+    ['the store refuses it', (): unknown => STORE_REFUSED],
+    ['the session is gone', (): unknown => new AuthException(AUTH_ERROR_CODES.SESSION_NOT_FOUND)]
   ])(
     'should announce no revocation when neither removal deletes the session (%s)',
     async (_label, refusal) => {
       mockRedis.del.mockImplementation((key: string) =>
         key === `rt:${HASH}` ? Promise.reject(STORE_REFUSED) : Promise.resolve(true)
       )
-      jest.mocked(removeStoredSession).mockRejectedValue(refusal)
+      jest.mocked(removeStoredSession).mockRejectedValue(refusal())
 
       await expect(service.logout('access.jwt', RAW_REFRESH)).rejects.toBe(STORE_REFUSED)
       await flushMicrotasks()
@@ -280,7 +297,7 @@ describe('AuthService.logout — refused revocation writes', () => {
   // Scenario: a refused logout. Expected: the logout hook does not fire. Why: the hook announces a
   // completed logout, and this one did not complete.
   it('should not announce a logout that did not complete', async () => {
-    mockRedis.set.mockRejectedValue(STORE_REFUSED)
+    mockRedis.setRevocation.mockRejectedValue(STORE_REFUSED)
 
     await expect(service.logout('access.jwt', RAW_REFRESH)).rejects.toBe(STORE_REFUSED)
     await flushMicrotasks()
@@ -292,16 +309,16 @@ describe('AuthService.logout — refused revocation writes', () => {
   // writes the blacklist entry. Why: a client that was told the logout failed has to be able to
   // retry it, and a retry is idempotent: deleting absent keys and re-setting the entry is harmless.
   it('should complete a retried logout once the store accepts writes again', async () => {
-    mockRedis.set.mockRejectedValueOnce(STORE_REFUSED)
+    refuseBlacklistOnce()
     await expect(service.logout('access.jwt', RAW_REFRESH)).rejects.toBe(STORE_REFUSED)
 
     await expect(service.logout('access.jwt', RAW_REFRESH)).resolves.toBe('user-1')
 
-    const blacklistWrites = mockRedis.set.mock.calls.filter(([key]) =>
+    const blacklistWrites = mockRedis.setRevocation.mock.calls.filter(([key]) =>
       String(key).startsWith('rv:')
     )
     expect(blacklistWrites).toHaveLength(2)
-    expect(mockRedis.set).toHaveBeenLastCalledWith(`rv:${JTI}`, '1', expect.any(Number))
+    expect(mockRedis.setRevocation).toHaveBeenLastCalledWith(`rv:${JTI}`, '1', expect.any(Number))
   })
 
   /**
@@ -327,12 +344,12 @@ describe('AuthService.logout — refused revocation writes', () => {
   // the hook once for that owner. Why: the retry completed the logout, and only the marker still
   // says whose it was.
   it('should announce the logout on the retry that completes it, for the owner the marker names', async () => {
-    mockRedis.set.mockRejectedValueOnce(STORE_REFUSED)
+    refuseBlacklistOnce()
     await expect(service.logout('access.jwt', RAW_REFRESH)).rejects.toBe(STORE_REFUSED)
     await flushMicrotasks()
 
     expect(mockHooks.afterLogout).not.toHaveBeenCalled()
-    expect(mockRedis.set).toHaveBeenCalledWith(
+    expect(mockRedis.setRevocation).toHaveBeenCalledWith(
       `lp:${HASH}`,
       JSON.stringify({ userId: 'user-1', tenantId: 'tenant-1' }),
       300
@@ -362,9 +379,9 @@ describe('AuthService.logout — refused revocation writes', () => {
     await flushMicrotasks()
     expect(mockHooks.afterLogout).toHaveBeenCalledTimes(1)
 
-    mockRedis.set.mockRejectedValueOnce(STORE_REFUSED)
+    refuseBlacklistOnce()
     await expect(service.logout('access.jwt', RAW_REFRESH)).rejects.toBe(STORE_REFUSED)
-    expect(mockRedis.set).toHaveBeenCalledWith(`lp:${HASH}`, expect.any(String), 300)
+    expect(mockRedis.setRevocation).toHaveBeenCalledWith(`lp:${HASH}`, expect.any(String), 300)
 
     ownerKnownBy(NO_OWNER, OWNER)
     mockRedis.del.mockResolvedValue(true)
@@ -387,6 +404,40 @@ describe('AuthService.logout — refused revocation writes', () => {
     expect(mockHooks.afterLogout).not.toHaveBeenCalled()
   })
 
+  // Scenario: the blacklist entry is refused, the session is deleted, and the retry finds only the
+  // marker. Expected: the first call fails and the retry writes the entry of the token it presents.
+  it('should write the refused blacklist entry on a retry that finds only the marker', async () => {
+    refuseBlacklistOnce()
+    await expect(service.logout('access.jwt', RAW_REFRESH)).rejects.toBe(STORE_REFUSED)
+    ownerKnownBy(NO_OWNER, OWNER)
+    mockRedis.setRevocation.mockClear()
+
+    await expect(service.logout('access.jwt', RAW_REFRESH)).resolves.toBe('user-1')
+
+    expect(mockRedis.setRevocation).toHaveBeenCalledWith(`rv:${JTI}`, '1', expect.any(Number))
+  })
+
+  // Scenario: the same, with a retry whose access token does not verify. Expected: it succeeds and
+  // writes no blacklist entry. Why: the marker names the owner and the sign-in, never the id of a
+  // token, so a retry can only blacklist the token it presents.
+  it('should succeed without the blacklist entry when the retry presents no usable token', async () => {
+    refuseBlacklistOnce()
+    await expect(service.logout('access.jwt', RAW_REFRESH)).rejects.toBe(STORE_REFUSED)
+    ownerKnownBy(NO_OWNER, OWNER)
+    mockRedis.setRevocation.mockClear()
+    mockTokenManager.verifyIgnoringExpiry.mockImplementation(() => {
+      throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
+    })
+
+    await expect(service.logout('', RAW_REFRESH)).resolves.toBe('user-1')
+
+    expect(mockRedis.setRevocation).not.toHaveBeenCalledWith(
+      expect.stringMatching(/^rv:/),
+      '1',
+      expect.any(Number)
+    )
+  })
+
   // Scenario: no session and no marker, a logout nothing had started. Expected: it completes,
   // answers the empty owner, fires nothing and does not touch the marker key. Why: nobody to name.
   it('should stay silent, and leave the marker key alone, when nothing names an owner', async () => {
@@ -399,7 +450,7 @@ describe('AuthService.logout — refused revocation writes', () => {
     expect(mockRedis.del).not.toHaveBeenCalledWith(`lp:${HASH}`)
   })
 
-  // Scenario: a logout that needed no retry. Expected: no marker is written on the success path, the
+  // Scenario: a logout that needed no retry. Expected: the marker is written before the removals, the
   // hook fires once, and a marker left by an earlier failed attempt is removed. Why: the session
   // still existed (the earlier attempt could not delete it), so the owner came from the session and
   // the stale marker must not announce a second time later.
@@ -407,11 +458,7 @@ describe('AuthService.logout — refused revocation writes', () => {
     await expect(service.logout('access.jwt', RAW_REFRESH)).resolves.toBe('user-1')
     await flushMicrotasks()
 
-    expect(mockRedis.set).not.toHaveBeenCalledWith(
-      `lp:${HASH}`,
-      expect.anything(),
-      expect.anything()
-    )
+    expect(mockRedis.setRevocation).toHaveBeenCalledWith(`lp:${HASH}`, expect.any(String), 300)
     expect(mockRedis.del).toHaveBeenCalledWith(`lp:${HASH}`)
     expect(mockHooks.afterLogout).toHaveBeenCalledTimes(1)
   })
@@ -420,7 +467,7 @@ describe('AuthService.logout — refused revocation writes', () => {
   // still gets the original refusal, not the marker's. Why: the marker is best effort; it must not
   // replace the error the client acts on.
   it('should raise the original refusal when the marker cannot be written', async () => {
-    mockRedis.set.mockImplementation(async (key: string) => {
+    mockRedis.setRevocation.mockImplementation(async (key: string) => {
       if (key.startsWith('rv:')) throw STORE_REFUSED
       throw OTHER_REFUSAL
     })
@@ -483,7 +530,7 @@ describe('AuthService.logout — refused revocation writes', () => {
       await expect(service.logout('access.jwt', RAW_REFRESH)).rejects.toBeInstanceOf(AuthException)
       await flushMicrotasks()
 
-      expect(mockRedis.set).toHaveBeenCalledWith(
+      expect(mockRedis.setRevocation).toHaveBeenCalledWith(
         expect.stringMatching(/^lp:/),
         expect.stringContaining('"userId"'),
         expect.any(Number)
@@ -497,11 +544,11 @@ describe('AuthService.logout — refused revocation writes', () => {
   // only the marker leaves the existing one to expire.
   it('should not rewrite the marker when a retry that found only the marker fails again', async () => {
     ownerKnownBy(NO_OWNER, OWNER)
-    mockRedis.set.mockRejectedValue(STORE_REFUSED)
+    mockRedis.setRevocation.mockRejectedValue(STORE_REFUSED)
 
     await expect(service.logout('access.jwt', RAW_REFRESH)).rejects.toBe(STORE_REFUSED)
 
-    expect(mockRedis.set).not.toHaveBeenCalledWith(
+    expect(mockRedis.setRevocation).not.toHaveBeenCalledWith(
       `lp:${HASH}`,
       expect.anything(),
       expect.anything()
@@ -518,7 +565,7 @@ describe('AuthService.logout — refused revocation writes', () => {
 
     await expect(service.logout('garbage', RAW_REFRESH)).resolves.toBe('user-1')
 
-    expect(mockRedis.set).not.toHaveBeenCalled()
+    expect(mockRedis.setRevocation.mock.calls.map(([key]) => key)).toEqual([`lp:${HASH}`])
     expect(mockRedis.del).toHaveBeenCalledWith(`rt:${HASH}`)
     expect(mockRedis.del).toHaveBeenCalledWith(`rp:${HASH}`)
   })
@@ -531,7 +578,7 @@ describe('AuthService.logout — refused revocation writes', () => {
 
     await expect(service.logout('access.jwt', RAW_REFRESH)).rejects.toBe(STORE_REFUSED)
 
-    expect(mockRedis.set).not.toHaveBeenCalled()
+    expect(mockRedis.setRevocation).not.toHaveBeenCalled()
     expect(mockRedis.del).not.toHaveBeenCalled()
   })
 
@@ -546,5 +593,166 @@ describe('AuthService.logout — refused revocation writes', () => {
 
     expect(warn).toHaveBeenCalled()
     warn.mockRestore()
+  })
+})
+
+describe('AuthService.logout — a refresh token that has already rotated', () => {
+  const SUCCESSOR = 'b'.repeat(64)
+  const RECORDLESS = 'a'.repeat(64)
+  let service: AuthService
+
+  beforeEach(async () => {
+    service = await buildService()
+    mockRedis.readSessionOwner.mockImplementation(async (key: string) =>
+      key === `rt:${SUCCESSOR}`
+        ? { userId: 'user-1', tenantId: 'tenant-1' }
+        : { userId: '', tenantId: undefined }
+    )
+    mockRedis.get.mockImplementation(async (key: string) => (key === `cf:${HASH}` ? FAMILY : null))
+    mockRedis.smembers.mockImplementation(async (key: string) =>
+      key === `fam:${FAMILY}` ? [RECORDLESS, SUCCESSOR] : []
+    )
+    mockRedis.revokeFamily.mockResolvedValue({ sessionHashes: [SUCCESSOR] })
+  })
+
+  // Scenario: the client rotated, then logs out with the token it had before. Expected: the
+  // sign-in the consumed marker names is ended, access tokens included, and announced as a logout.
+  // Why: the token no longer names a live session, and its successor would otherwise stay live.
+  it('should end the sign-in the rotated token belongs to', async () => {
+    await service.logout('access.token', RAW_REFRESH)
+    await flushMicrotasks()
+
+    expect(mockRedis.revokeFamily).toHaveBeenCalledWith(FAMILY, 'dashboard')
+    expect(mockRedis.setRevocation).toHaveBeenCalledWith(`rvs:${FAMILY}`, '1', 360)
+    expect(mockHooks.afterLogout).toHaveBeenCalledTimes(1)
+    const told = mockHooks.onSessionsRevoked.mock.calls.map(([event]) => [
+      event.reason,
+      event.sessionIds
+    ])
+    expect(told).toEqual([
+      ['logout', [SUCCESSOR]],
+      ['logout', [HASH]]
+    ])
+  })
+
+  // Scenario: no member of the family names an account. Expected: the family and its entry are
+  // still written, and nothing is announced. Why: the consumed marker alone names the sign-in.
+  it('should end the sign-in when no account can be read from it', async () => {
+    mockRedis.smembers.mockResolvedValue([])
+    mockRedis.revokeFamily.mockResolvedValue({ sessionHashes: [] })
+
+    await service.logout('access.token', RAW_REFRESH)
+    await flushMicrotasks()
+
+    expect(mockRedis.revokeFamily).toHaveBeenCalledWith(FAMILY, 'dashboard')
+    expect(mockRedis.setRevocation).toHaveBeenCalledWith(`rvs:${FAMILY}`, '1', 360)
+    expect(mockHooks.afterLogout).not.toHaveBeenCalled()
+    expect(mockRedis.setRevocation).not.toHaveBeenCalledWith(
+      `lp:${HASH}`,
+      expect.anything(),
+      expect.anything()
+    )
+  })
+
+  // Scenario: every read answers and no member listed has a live record. Expected: the family is
+  // removed and nothing is announced. Why: no session exists, so there is nothing to report.
+  it('should end a family with no live member and announce nothing', async () => {
+    mockRedis.smembers.mockResolvedValue([SUCCESSOR])
+    mockRedis.readSessionOwner.mockResolvedValue({ userId: '', tenantId: undefined })
+    mockRedis.revokeFamily.mockResolvedValue({ sessionHashes: [SUCCESSOR] })
+
+    await service.logout('access.token', RAW_REFRESH)
+    await flushMicrotasks()
+
+    expect(mockRedis.readSessionOwner).toHaveBeenCalledWith(`rt:${SUCCESSOR}`)
+    expect(mockRedis.revokeFamily).toHaveBeenCalledWith(FAMILY, 'dashboard')
+    expect(mockHooks.afterLogout).not.toHaveBeenCalled()
+  })
+
+  // Scenario: the removal of the family is refused. Expected: the logout rejects, and the marker
+  // records the account under the presented token. Why: the repeat has to be able to finish it.
+  it('should reject and keep what a repeat reads when the family removal is refused', async () => {
+    mockRedis.revokeFamily.mockRejectedValue(STORE_REFUSED)
+
+    await expect(service.logout('access.token', RAW_REFRESH)).rejects.toBe(STORE_REFUSED)
+
+    expect(mockRedis.setRevocation).toHaveBeenCalledWith(
+      `lp:${HASH}`,
+      expect.stringContaining(FAMILY),
+      300
+    )
+  })
+
+  // Scenario: a token nothing traces. Expected: no family is touched. Why: the control for the
+  // rows above — an unknown or expired token ends nobody's sign-in.
+  it('should end no sign-in for a token with no consumed marker', async () => {
+    mockRedis.get.mockResolvedValue(null)
+
+    await service.logout('access.token', RAW_REFRESH)
+
+    expect(mockRedis.revokeFamily).not.toHaveBeenCalled()
+    expect(mockRedis.smembers).not.toHaveBeenCalled()
+  })
+
+  // Scenario: the store refuses one of the reads that name the sign-in. Expected: the logout
+  // rejects with that refusal, writes the entry of the presented access token, removes the grace
+  // pointer, writes the session entry when the family id was read, and leaves the sign-in. Why:
+  // success would tell the client the sign-in ended, and only the sign-in can name its owner.
+  it.each([
+    ['consumed marker', 'get', 0],
+    ['family', 'smembers', 1],
+    ['member record', 'readSessionOwner', 1]
+  ] as const)(
+    'should still write what it can when the %s read is refused',
+    async (_, call, ends) => {
+      const answer = mockRedis.readSessionOwner.getMockImplementation()
+      mockRedis[call].mockImplementation(async (key: string) => {
+        if (call !== 'readSessionOwner' || key === `rt:${SUCCESSOR}`) throw STORE_REFUSED
+        return answer?.(key)
+      })
+      if (call === 'readSessionOwner') {
+        mockRedis.smembers.mockResolvedValue([SUCCESSOR])
+      }
+
+      await expect(service.logout('access.token', RAW_REFRESH)).rejects.toBe(STORE_REFUSED)
+      await flushMicrotasks()
+
+      // Every write of the attempt, so one that removes the sign-in cannot be added unnoticed.
+      const written = mockRedis.setRevocation.mock.calls.map(([key]) => key)
+      expect(written).toEqual([`rv:${JTI}`, ...(ends === 1 ? [`rvs:${FAMILY}`] : [])])
+      const deleted = mockRedis.del.mock.calls.map(([key]) => key)
+      expect(deleted.sort()).toEqual([`rp:${HASH}`, `rt:${HASH}`])
+      expect(mockRedis.revokeFamily).not.toHaveBeenCalled()
+      expect(mockHooks.afterLogout).not.toHaveBeenCalled()
+    }
+  )
+
+  // Scenario: one of those reads fails once and the client repeats. Expected: the repeat ends the
+  // sign-in and announces the logout once. Why: an attempt that cannot name the owner must leave
+  // what the repeat names it from, or the host is never told the sign-in ended.
+  it.each([
+    ['consumed marker', 'get'],
+    ['family', 'smembers'],
+    ['member record', 'readSessionOwner']
+  ] as const)('should announce once on the repeat after a failed %s read', async (_, call) => {
+    const answer = mockRedis.readSessionOwner.getMockImplementation()
+    mockRedis.smembers.mockResolvedValue([SUCCESSOR])
+    const read = mockRedis[call].getMockImplementation()
+    let failed = false
+    mockRedis[call].mockImplementation(async (key: string) => {
+      const names = call !== 'readSessionOwner' || key === `rt:${SUCCESSOR}`
+      if (names && !failed) {
+        failed = true
+        throw STORE_REFUSED
+      }
+      return call === 'readSessionOwner' ? answer?.(key) : read?.(key)
+    })
+
+    await expect(service.logout('access.token', RAW_REFRESH)).rejects.toBe(STORE_REFUSED)
+    await service.logout('access.token', RAW_REFRESH)
+    await flushMicrotasks()
+
+    expect(mockRedis.revokeFamily).toHaveBeenCalledTimes(1)
+    expect(mockHooks.afterLogout).toHaveBeenCalledTimes(1)
   })
 })

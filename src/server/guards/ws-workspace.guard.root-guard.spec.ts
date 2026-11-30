@@ -33,16 +33,28 @@ const DENIED = {
   admit: (_ref: unknown, decide: () => unknown) => decide()
 } as Partial<WorkspaceDeniedEventsService> as WorkspaceDeniedEventsService
 
-class Gateway {
-  @WorkspaceRoles('editor')
-  edit(): void {}
+/** Declares the decorated classes. Called before the tests and not at load, so a decorator that throws fails the tests rather than the file. */
+function defineGateways() {
+  class Gateway {
+    @WorkspaceRoles('editor')
+    edit(): void {}
+  }
+
+  return { Gateway }
 }
+
+type Gateways = ReturnType<typeof defineGateways>
+let gateways: Gateways
+
+beforeAll(() => {
+  gateways = defineGateways()
+})
 
 function context(): ExecutionContext {
   const client = { data: { user: { sub: 'u1', tenantId: 't1' } } }
   return Object.assign({} as ExecutionContext, {
-    getHandler: () => Gateway.prototype.edit,
-    getClass: () => Gateway,
+    getHandler: () => gateways.Gateway.prototype.edit,
+    getClass: () => gateways.Gateway,
     switchToWs: () => ({ getClient: () => client, getData: () => ({ workspaceId: 'w1' }) })
   })
 }

@@ -16,7 +16,7 @@ import { AuthRedisService } from '../redis/auth-redis.service'
 import { SessionService } from './session.service'
 
 /** Six listed sessions against a limit of five, the first the oldest. */
-const HASHES = Array.from({ length: 6 }, (_, i) => sha256(`refused-eviction-${i}`))
+let HASHES: string[]
 
 const redis = {
   get: jest.fn((key: string) =>
@@ -25,7 +25,7 @@ const redis = {
   set: jest.fn().mockResolvedValue(undefined),
   del: jest.fn().mockRejectedValue(new Error('READONLY')),
   srem: jest.fn().mockResolvedValue(1),
-  smembers: jest.fn().mockResolvedValue(HASHES.map((hash) => `rt:${hash}`)),
+  smembers: jest.fn(),
   eval: jest.fn().mockResolvedValue(1),
   pruneExpiredGraceMembers: jest.fn().mockResolvedValue(0),
   readSessionOwner: jest.fn().mockResolvedValue({})
@@ -40,6 +40,12 @@ const options = {
 const hooks = { onSessionEvicted: jest.fn() }
 
 describe('SessionService session limit', () => {
+  // Hashed before the test and not at load, so a digest that throws fails the test rather than the file.
+  beforeAll(() => {
+    HASHES = Array.from({ length: 6 }, (_, i) => sha256(`refused-eviction-${i}`))
+    redis.smembers.mockResolvedValue(HASHES.map((hash) => `rt:${hash}`))
+  })
+
   afterEach(() => {
     jest.restoreAllMocks()
   })

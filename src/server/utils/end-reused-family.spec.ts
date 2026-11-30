@@ -23,7 +23,7 @@ function store(
   ownerId: string,
   tenantId?: string,
   sessionHashes: string[] = []
-): Pick<AuthRedisService, 'revokeFamily' | 'set'> {
+): Pick<AuthRedisService, 'revokeFamily' | 'setRevocation'> {
   return {
     revokeFamily: jest.fn(async () => ({
       removed: sessionHashes.length,
@@ -31,7 +31,7 @@ function store(
       ownerId,
       tenantId
     })),
-    set: jest.fn(async () => undefined)
+    setRevocation: jest.fn(async () => undefined)
   }
 }
 
@@ -113,7 +113,9 @@ describe('endReusedFamily', () => {
 
     await endReusedFamily(redis, { onSessionsRevoked }, new Logger(), jwt, { kind, ...presented })
 
-    expect((redis.set as jest.Mock).mock.calls).toEqual([[`${prefix}:${familyId}`, '1', 960]])
+    expect((redis.setRevocation as jest.Mock).mock.calls).toEqual([
+      [`${prefix}:${familyId}`, '1', 960]
+    ])
     expect(onSessionsRevoked.mock.calls[0]?.[0]).toHaveProperty('sessionIds', ['h1'])
   })
 
@@ -121,7 +123,7 @@ describe('endReusedFamily', () => {
   // the other hook still runs, and the failure reaches the caller.
   it('announces the revocation and then raises a refused write', async () => {
     const redis = store('u1', 't1', ['h1'])
-    jest.mocked(redis.set).mockRejectedValue(new Error('refused'))
+    jest.mocked(redis.setRevocation).mockRejectedValue(new Error('refused'))
     const hooks = { onSessionsRevoked: jest.fn(), onRefreshTokenReuseDetected: jest.fn() }
 
     await expect(

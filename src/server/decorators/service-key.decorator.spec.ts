@@ -6,10 +6,19 @@ import { IS_PUBLIC_KEY } from './public.decorator'
 import { ServiceKey } from './service-key.decorator'
 
 describe('ServiceKey decorator', () => {
-  class Controller {
-    @ServiceKey('read', 'operate')
-    handler(): void {}
+  /** Declares the controller class. */
+  function defineController() {
+    class Controller {
+      @ServiceKey('read', 'operate')
+      handler(): void {}
+    }
+    return Controller
   }
+  let Controller: ReturnType<typeof defineController>
+  // Declared before the tests and not at load, so a decorator that throws fails the tests below rather than the file.
+  beforeAll(() => {
+    Controller = defineController()
+  })
 
   // It declares the scopes the key must hold.
   it('declares the scopes', () => {

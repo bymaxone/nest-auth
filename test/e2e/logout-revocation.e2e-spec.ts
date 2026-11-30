@@ -14,6 +14,7 @@ import request from 'supertest'
 
 import { BYMAX_AUTH_REDIS_CLIENT } from '../../src/server/bymax-auth.constants'
 import { AuthRedisService } from '../../src/server/redis/auth-redis.service'
+import { SET_REVOCATION_LUA } from '../../src/server/redis/revocation-scripts'
 import { PasswordService } from '../../src/server/services/password.service'
 import {
   bootstrapTestApp,
@@ -38,6 +39,12 @@ function refuses(refusal: Refusal | null, command: string, key: string): boolean
   return refuses(refusal.also ?? null, command, key)
 }
 
+/** The command and key a call stands for: a revocation entry is a `set` written by a script. */
+function writeOf(command: string, args: unknown[]): [string, string] {
+  if (command === 'eval' && args[0] === SET_REVOCATION_LUA) return ['set', String(args[2])]
+  return [command, String(args[0])]
+}
+
 /** A Redis whose writes matching `refusal.current` fail the way a store at its memory limit does. */
 function flaky(redis: Redis, refusal: { current: Refusal | null }): Redis {
   return new Proxy(redis, {
@@ -45,7 +52,7 @@ function flaky(redis: Redis, refusal: { current: Refusal | null }): Redis {
       const value: unknown = Reflect.get(target, prop, receiver)
       if (typeof value !== 'function') return value
       return (...args: unknown[]): unknown => {
-        if (refuses(refusal.current, String(prop), String(args[0]))) {
+        if (refuses(refusal.current, ...writeOf(String(prop), args))) {
           return Promise.reject(new Error(REFUSED))
         }
         return (value as (...a: unknown[]) => unknown).apply(target, args)

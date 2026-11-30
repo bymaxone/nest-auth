@@ -23,7 +23,8 @@ const redis = {
   getUserTokenEpoch: jest.fn(),
   rotateRefreshSession: jest.fn(),
   revokeFamily: jest.fn(),
-  set: jest.fn()
+  set: jest.fn(),
+  setRevocation: jest.fn()
 }
 const verify = jest.fn()
 const options = {

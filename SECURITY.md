@@ -73,7 +73,7 @@ These are not vulnerabilities in `@bymax-one/nest-auth` itself:
 
 ## Threat model: same-process code
 
-Code that runs in the same process as the library (your application, its dependencies, a monitor or a polyfill) is trusted, as it is in Node itself. The guards that refuse a replaced built-in, a planted `then` or a polluted prototype (`auth.internal`) are best-effort hardening against accidents and some injection flaws, not a security boundary: code that can run in the process can also read the keys, call the repositories and patch what the library has not yet captured. Known limits are listed in the CHANGELOG (1.5.16).
+Code that runs in the same process as the library (your application, its dependencies, a monitor or a polyfill) is trusted, as it is in Node itself. The guards that refuse a replaced built-in, a planted `then` or a polluted prototype (`auth.internal`) are best-effort hardening against accidents and some injection flaws, not a security boundary: code that can run in the process can also read the keys, call the repositories and patch what the library has not yet captured. Known limits are listed in the CHANGELOG, under **Known limits** of the releases that state any.
 
 ## Security best practices for consumers
 

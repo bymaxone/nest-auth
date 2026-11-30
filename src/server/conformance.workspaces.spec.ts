@@ -68,8 +68,8 @@ const WORKSPACE_CODES = [
 ] as const
 
 describe('workspace membership cache conformance', () => {
-  it('is declared by a contract at version 7', () => {
-    expect(contract.version).toBe(9)
+  it('reads a contract at version 10', () => {
+    expect(contract.version).toBe(10)
   })
 
   it('pins the derived HMAC key the vectors are computed with', () => {

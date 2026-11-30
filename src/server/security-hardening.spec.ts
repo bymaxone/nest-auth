@@ -69,19 +69,22 @@ function dashboardPayload(overrides: Record<string, unknown> = {}): Record<strin
   }
 }
 
-const options = {
-  jwt: {
-    secret: JWT_SECRET,
-    algorithm: 'HS256' as const,
-    accessExpiresIn: '15m',
-    refreshExpiresInDays: 7,
-    accessCookieMaxAgeMs: 900_000
-  },
-  hmacKey: hmacSha256('irrelevant', JWT_SECRET),
-  previousHmacKeys: [],
-  blockedStatuses: ['BANNED', 'INACTIVE', 'SUSPENDED'],
-  cookies: { accessTokenName: 'access_token', refreshTokenName: 'refresh_token' },
-  tokenDelivery: 'bearer'
+/** The resolved options the guards read, built per test so a digest that throws fails a test rather than the file. */
+function hardeningOptions(): Record<string, unknown> {
+  return {
+    jwt: {
+      secret: JWT_SECRET,
+      algorithm: 'HS256' as const,
+      accessExpiresIn: '15m',
+      refreshExpiresInDays: 7,
+      accessCookieMaxAgeMs: 900_000
+    },
+    hmacKey: hmacSha256('irrelevant', JWT_SECRET),
+    previousHmacKeys: [],
+    blockedStatuses: ['BANNED', 'INACTIVE', 'SUSPENDED'],
+    cookies: { accessTokenName: 'access_token', refreshTokenName: 'refresh_token' },
+    tokenDelivery: 'bearer'
+  }
 }
 
 /** Redis double that reports nothing revoked and no cutoff — the permissive baseline. */
@@ -131,6 +134,7 @@ describe('security hardening — adversarial', () => {
     permissiveRedis.getUserTokenEpoch.mockResolvedValue(0)
 
     jwtService = new JwtService({ secret: JWT_SECRET })
+    const options = hardeningOptions()
     const delivery = new TokenDeliveryService(options as never)
     dashboardGuard = new JwtAuthGuard(
       jwtService,

@@ -31,6 +31,7 @@ import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
 import { TokenManagerService } from './token-manager.service'
 import { eventsReceived, expectEvent, serialized } from '../__tests__/log-events'
+import { blacklistCalls } from '../__tests__/revocation-writes'
 
 jest.mock('../utils/remove-session', () => ({ removeStoredSession: jest.fn() }))
 // Mock the anti-enumeration sleep so timing-normalization delays are observable and instant.
@@ -130,6 +131,7 @@ const mockBruteForce = {
 const mockRedis = {
   get: jest.fn(),
   set: jest.fn(),
+  setRevocation: jest.fn(),
   del: jest.fn(),
   setnx: jest.fn(),
   readSessionOwner: jest.fn(),
@@ -1517,14 +1519,14 @@ describe('AuthService', () => {
       const jti = 'some-jti'
       const exp = Math.floor(Date.now() / 1000) + 900
       mockTokenManager.verifyIgnoringExpiry.mockReturnValue({ jti, sub: 'user-1', exp })
-      mockRedis.set.mockResolvedValue(undefined)
+      mockRedis.setRevocation.mockResolvedValue(undefined)
       mockRedis.del.mockResolvedValue(undefined)
       mockHooks.afterLogout.mockResolvedValue(undefined)
 
       await service.logout('access.token', 'raw-refresh')
 
-      expect(mockRedis.set).toHaveBeenCalledWith(`rv:${jti}`, '1', expect.any(Number))
-      const ttl = (mockRedis.set.mock.calls[0] as [string, string, number])[2]
+      expect(mockRedis.setRevocation).toHaveBeenCalledWith(`rv:${jti}`, '1', expect.any(Number))
+      const ttl = blacklistCalls(mockRedis.setRevocation)[0]?.[2] as number
       expect(ttl).toBeGreaterThan(800)
       expect(ttl).toBeLessThanOrEqual(900)
       expect(mockRedis.del).toHaveBeenCalledWith(expect.stringMatching(/^rt:/))
@@ -1542,7 +1544,7 @@ describe('AuthService', () => {
 
       await service.logout('access.token', 'raw-refresh')
 
-      expect(mockRedis.set).not.toHaveBeenCalled()
+      expect(blacklistCalls(mockRedis.setRevocation)).toEqual([])
       expect(mockRedis.del).toHaveBeenCalledWith(expect.stringMatching(/^rt:/))
     })
 
@@ -1562,7 +1564,7 @@ describe('AuthService', () => {
 
       await service.logout('access.token', 'raw-refresh')
 
-      expect(mockRedis.set).not.toHaveBeenCalled()
+      expect(blacklistCalls(mockRedis.setRevocation)).toEqual([])
       nowSpy.mockRestore()
     })
 
@@ -1578,7 +1580,7 @@ describe('AuthService', () => {
         sub: 'user-1',
         exp: Math.floor(Date.now() / 1000) + 300
       })
-      mockRedis.set.mockResolvedValue(undefined)
+      mockRedis.setRevocation.mockResolvedValue(undefined)
       mockRedis.del.mockResolvedValue(undefined)
       mockHooks.afterLogout.mockResolvedValue(undefined)
 
@@ -1597,7 +1599,7 @@ describe('AuthService', () => {
         sub: 'user-1',
         exp: Math.floor(Date.now() / 1000) + 900
       })
-      mockRedis.set.mockResolvedValue(undefined)
+      mockRedis.setRevocation.mockResolvedValue(undefined)
       mockRedis.del.mockResolvedValue(undefined)
       mockHooks.afterLogout.mockResolvedValue(undefined)
       const logSpy = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined)
@@ -1618,14 +1620,14 @@ describe('AuthService', () => {
     it('should revoke the session when the access token has expired', async () => {
       const expiredButSigned = { jti: 'jti-expired', sub: USER.id, exp: 1 }
       mockTokenManager.verifyIgnoringExpiry.mockReturnValue(expiredButSigned)
-      mockRedis.set.mockResolvedValue(undefined)
+      mockRedis.setRevocation.mockResolvedValue(undefined)
       mockRedis.del.mockResolvedValue(undefined)
 
       await expect(service.logout('expired.jwt', 'raw-refresh')).resolves.toBe(USER.id)
 
       expect(mockRedis.del).toHaveBeenCalledWith(expect.stringMatching(/^rt:[0-9a-f]{64}$/))
       // Nothing to blacklist: the token's remaining lifetime is already zero.
-      expect(mockRedis.set).not.toHaveBeenCalledWith('rv:jti-expired', '1', expect.any(Number))
+      expect(blacklistCalls(mockRedis.setRevocation)).toEqual([])
     })
 
     // Scenario: the owner is taken from the STORED session, never from the token's claims.
@@ -1639,7 +1641,7 @@ describe('AuthService', () => {
         sub: 'someone-else',
         exp: Math.floor(Date.now() / 1000) + 900
       })
-      mockRedis.set.mockResolvedValue(undefined)
+      mockRedis.setRevocation.mockResolvedValue(undefined)
       mockRedis.del.mockResolvedValue(undefined)
 
       await expect(service.logout('access.jwt', 'raw-refresh')).resolves.toBe('real-owner')
@@ -1670,11 +1672,7 @@ describe('AuthService', () => {
       await expect(service.logout('bad.token', 'refresh')).resolves.toBe(USER.id)
       expect(mockRedis.del).toHaveBeenCalledWith(expect.stringMatching(/^rt:[0-9a-f]{64}$/))
       // …and nothing was blacklisted, since no verified jti was available.
-      expect(mockRedis.set).not.toHaveBeenCalledWith(
-        expect.stringMatching(/^rv:/),
-        '1',
-        expect.any(Number)
-      )
+      expect(blacklistCalls(mockRedis.setRevocation)).toEqual([])
     })
 
     // Scenario: a refresh token that matches no live session — already logged out, or expired
@@ -1698,7 +1696,7 @@ describe('AuthService', () => {
         sub: 'user-1',
         exp: Math.floor(Date.now() / 1000) + 900
       })
-      mockRedis.set.mockResolvedValue(undefined)
+      mockRedis.setRevocation.mockResolvedValue(undefined)
       mockRedis.del.mockResolvedValue(undefined)
       mockHooks.afterLogout.mockRejectedValue(new Error('hook error'))
 
@@ -1719,7 +1717,7 @@ describe('AuthService', () => {
         sub: 'user-1',
         exp: Math.floor(Date.now() / 1000) + 900
       })
-      mockRedis.set.mockResolvedValue(undefined)
+      mockRedis.setRevocation.mockResolvedValue(undefined)
       mockRedis.del.mockResolvedValue(undefined)
       mockHooks.afterLogout.mockRejectedValue(new Error('audit sink refused user-1'))
 
@@ -1746,7 +1744,7 @@ describe('AuthService', () => {
         sub: 'real-owner',
         exp: Math.floor(Date.now() / 1000) + 900
       })
-      mockRedis.set.mockResolvedValueOnce(undefined)
+      mockRedis.setRevocation.mockResolvedValueOnce(undefined)
       mockRedis.del.mockResolvedValue(undefined)
       const loggerSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
       // The message carries the account id, so the assertion below pins the REDACTION as well as
@@ -2983,7 +2981,7 @@ describe('AuthService', () => {
     it('logout: calls removeStoredSession for the session hash', async () => {
       // Arrange
       mockRedis.del.mockResolvedValue(undefined)
-      mockRedis.set.mockResolvedValue(undefined)
+      mockRedis.setRevocation.mockResolvedValue(undefined)
       mockTokenManager.verifyIgnoringExpiry.mockReturnValue({ jti: 'jti1', exp: 9_999_999_999 })
       jest.mocked(removeStoredSession).mockResolvedValue(undefined)
       mockHooks.afterLogout.mockResolvedValue(undefined)
@@ -3007,7 +3005,7 @@ describe('AuthService', () => {
     // reachable only from stored data, so nothing else in the suite reaches it.
     it('logout: skips the index revoke when the record names no tenant', async () => {
       mockRedis.del.mockResolvedValue(undefined)
-      mockRedis.set.mockResolvedValue(undefined)
+      mockRedis.setRevocation.mockResolvedValue(undefined)
       // Once, so the shared mock is not left tenant-less for the tests that follow.
       mockRedis.readSessionOwner.mockResolvedValueOnce({ userId: USER.id, tenantId: undefined })
       mockTokenManager.verifyIgnoringExpiry.mockReturnValue({ jti: 'jti1', exp: 9_999_999_999 })
@@ -3025,7 +3023,7 @@ describe('AuthService', () => {
     it('logout: swallows SESSION_NOT_FOUND from removeStoredSession', async () => {
       // Arrange
       mockRedis.del.mockResolvedValue(undefined)
-      mockRedis.set.mockResolvedValue(undefined)
+      mockRedis.setRevocation.mockResolvedValue(undefined)
       mockTokenManager.verifyIgnoringExpiry.mockReturnValue({ jti: 'jti2', exp: 9_999_999_999 })
       jest
         .mocked(removeStoredSession)
@@ -3049,7 +3047,7 @@ describe('AuthService', () => {
     it('logout: logs warn for non-SESSION_NOT_FOUND errors from removeStoredSession', async () => {
       // Arrange
       mockRedis.del.mockResolvedValue(undefined)
-      mockRedis.set.mockResolvedValue(undefined)
+      mockRedis.setRevocation.mockResolvedValue(undefined)
       mockTokenManager.verifyIgnoringExpiry.mockReturnValue({ jti: 'jti3', exp: 9_999_999_999 })
       const otherError = new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
       jest.mocked(removeStoredSession).mockRejectedValue(otherError)
@@ -3071,7 +3069,7 @@ describe('AuthService', () => {
     it('logout: logs warn when removeStoredSession rejects with a non-AuthException error', async () => {
       // Arrange — plain Error covers the `err instanceof AuthException` false branch
       mockRedis.del.mockResolvedValue(undefined)
-      mockRedis.set.mockResolvedValue(undefined)
+      mockRedis.setRevocation.mockResolvedValue(undefined)
       mockTokenManager.verifyIgnoringExpiry.mockReturnValue({ jti: 'jti4', exp: 9_999_999_999 })
       jest.mocked(removeStoredSession).mockRejectedValue(new Error('unexpected redis failure'))
       mockHooks.afterLogout.mockResolvedValue(undefined)
@@ -3225,7 +3223,7 @@ describe('AuthService', () => {
         sub: 'user-1',
         exp: Math.floor(Date.now() / 1000) + 900
       })
-      mockRedis.set.mockResolvedValue(undefined)
+      mockRedis.setRevocation.mockResolvedValue(undefined)
       mockRedis.del.mockResolvedValue(undefined)
       mockRedis.readSessionOwner.mockResolvedValue({ userId: 'user-1', tenantId: 'tenant-1' })
 

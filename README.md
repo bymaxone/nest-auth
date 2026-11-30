@@ -624,6 +624,17 @@ export function Providers({ children }: { children: React.ReactNode }) {
 > was warranted and failed. `AuthProvider`'s own `onSessionExpired` prop is a different hook: it
 > reacts to a 401 from the session read itself.
 
+> **What `createAuthFetch` sends.** It takes the same arguments as `fetch`, a `Request` included:
+> the method, headers, body and signal of the `Request` are kept, and `init` replaces what it
+> names. Headers are merged name by name, each source replacing the one before: `defaultHeaders`,
+> then the `Request`'s, then `init.headers`. `Content-Type: application/json` is added only to a
+> request whose `init.body` is a string and to one with no body, so any other body gets the content
+> type the platform gives it, or none; `defaultHeaders` are sent as configured. In a browser without `Request.body`, such as Firefox, a
+> `Request` passed without `init.body` gets the default only when its method is GET or HEAD. A
+> retry after a refresh sends the same body, a `Request`'s own from a clone taken before the first
+> send. A `ReadableStream` given as `init.body` can be read only once: the refresh still runs, and
+> the original 401 is returned without a retry.
+
 ```tsx
 // app/(dashboard)/profile.tsx
 'use client'
@@ -858,6 +869,29 @@ settings group an object; any other type is refused at startup naming the option
 > header unchanged lets the client choose its address; behind such a hop use `'peer'`, or make the
 > hop append or overwrite the header. An entry that is not an address is never a key; the limit is
 > charged to the nearest trusted hop instead.
+
+> [!WARNING]
+> **`'peer'` behind a proxy limits every client together.** The socket address is then the proxy's,
+> so all clients share one bucket: a limit meant for one caller is spent by all of them. Behind a
+> proxy, set `rateLimit.clientIpSource: 'trusted-proxy'` and configure `trust proxy` for the real
+> hop count.
+
+Two layers limit the workspace invitation and ownership routes. The route limit counts per client
+address, as `clientIpSource` resolves it, with an IPv6 address counted per /64; it answers `429`
+with `Retry-After` set to the window length. The inviter limit counts per account in its tenant,
+whatever the address and whichever workspace; it answers `429` with no `Retry-After`. Both answer
+`error.code` `auth.too_many_requests`.
+
+| Route                                              | Route limit (per address) | Inviter limit (per account)                 |
+| -------------------------------------------------- | ------------------------- | ------------------------------------------- |
+| `POST /workspaces/:workspaceId/invitations`        | 30 per hour               | 20 invitations per hour, shared with resend |
+| `POST /workspaces/:workspaceId/invitations/resend` | 10 per 5 minutes          | 20 invitations per hour, shared with invite |
+| `POST /workspaces/:workspaceId/transfer-ownership` | 3 per 5 minutes           | —                                           |
+
+An invitation is also resent at most 5 times, and not within 60 seconds of its last token. A refusal
+for either reason, an invite refused by `maxPendingInvitationsPerWorkspace`, and an
+invitation write or revoke that lost to a concurrent change of the same invitation answer `429`
+with no `Retry-After` too.
 
 > [!TIP]
 > **Binding tokens to an issuer and an audience.** `jwt.issuer` and `jwt.audience` are off by
@@ -1101,6 +1135,8 @@ Where the table says **logged**, the call is not awaited: a throw or a rejection
 `onSessionsRevoked` is the one hook to implement when the host keeps state per session, such as open sockets or a cache. The more specific hooks in the table still fire beside it.
 
 Ending one session ends its whole sign-in, so `sessionIds` can name more than one session; a logout names the others in a second event.
+
+A logout presenting a refresh token that was already exchanged ends the sign-in that token belonged to, when the session has a family id and the exchange is within one refresh lifetime. Its reason is `logout`, and the second event names the presented token, which was no longer a session. It is not reported as reuse: `onRefreshTokenReuseDetected` does not fire, since a tab holding an old token and signing out is not theft. When a read that names the account fails, the logout rejects and leaves the sign-in for a repeated logout, which ends and announces it; the access tokens already issued to the sign-in are refused when its family id was read.
 
 It receives `{ userId, tenantId?, plane, reason, sessionIds? }`. `tenantId` is absent on the platform plane and for a session record that names none. `sessionIds` holds the SHA-256 hashes of the revoked refresh sessions when the operation names them; when it is absent, the event does not say which sessions ended, so treat any session of that account as possibly revoked.
 
@@ -1534,7 +1570,7 @@ A Nest `Logger` calls the host logger and discards what it returns, so a host lo
 | `AUTH_IDENTIFIER_REFUSED`             | error | brute-force: an identifier was refused                                                  | An identifier passed to the lockout counter is not usable (reason: forbidden_characters, too_long)                                                                 | `reason`                             |
 | `AUTH_LOGIN_SUCCEEDED`                | log   | login: succeeded                                                                        | A login completes and its tokens are issued (via: password, oauth)                                                                                                 | `plane`, `userId`, `tenantId`, `via` |
 | `AUTH_LOGIN_MFA_CHALLENGED`           | log   | login: MFA challenge issued                                                             | A login is answered with an MFA challenge instead of tokens (via: password, oauth)                                                                                 | `plane`, `userId`, `tenantId`, `via` |
-| `AUTH_LOGOUT`                         | log   | logout                                                                                  | A session is logged out; the user id is left out when no live session was found                                                                                    | `plane`, `userId`                    |
+| `AUTH_LOGOUT`                         | log   | logout                                                                                  | A logout has looked up its owner; the user id is left out when no account could be named                                                                           | `plane`, `userId`                    |
 | `AUTH_USER_REGISTERED`                | log   | register: user registered                                                               | A registration, or an OAuth login that creates one, makes an account (via: password, oauth)                                                                        | `userId`, `tenantId`, `via`          |
 | `AUTH_TOKENS_ISSUED`                  | log   | tokens issued for an existing user                                                      | The host asks the library to issue tokens for a user id it has already authenticated                                                                               | `userId`, `tenantId`                 |
 | `AUTH_EMAIL_VERIFIED`                 | log   | email verified                                                                          | The email address of an account is verified                                                                                                                        | `userId`, `tenantId`                 |

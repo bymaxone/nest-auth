@@ -57,15 +57,22 @@ describe('AuthProvider revalidation failures of a signed-in user', () => {
 
   // Scenario: a failure that says nothing about the session. Expected: the user stays signed in, the
   // host is not told the session expired, and the next tick can recover.
+  // Each error is a function the test calls, so a constructor that throws fails the test rather than the file.
   it.each([
-    ['a 503 from a server whose store is down', new AuthClientError('unavailable', 503)],
-    ['a 500', new AuthClientError('boom', 500)],
-    ['a 502 from a proxy in front of a restarting server', new AuthClientError('bad gateway', 502)],
-    ['a 504', new AuthClientError('gateway timeout', 504)],
-    ['a 429 throttle', new AuthClientError('slow down', 429)],
-    ['a network failure', new TypeError('Failed to fetch')]
+    [
+      'a 503 from a server whose store is down',
+      (): unknown => new AuthClientError('unavailable', 503)
+    ],
+    ['a 500', (): unknown => new AuthClientError('boom', 500)],
+    [
+      'a 502 from a proxy in front of a restarting server',
+      (): unknown => new AuthClientError('bad gateway', 502)
+    ],
+    ['a 504', (): unknown => new AuthClientError('gateway timeout', 504)],
+    ['a 429 throttle', (): unknown => new AuthClientError('slow down', 429)],
+    ['a network failure', (): unknown => new TypeError('Failed to fetch')]
   ])('keeps the user signed in through %s', async (_label, error) => {
-    const { onSessionExpired, state } = await tickWith(error)
+    const { onSessionExpired, state } = await tickWith(error())
 
     expect(state()).toBe(`authenticated:${MOCK_USER.email}`)
     expect(onSessionExpired).not.toHaveBeenCalled()

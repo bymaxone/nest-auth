@@ -12,6 +12,7 @@ import type { SessionExtra } from './create-session-script'
 import { integerReply } from './integer-reply'
 import { mappingOutages } from './redis-outage'
 import type { RefreshRotationOutcome, RefreshRotationParams } from './refresh-rotation'
+import { BUMP_EPOCH_LUA, REVOKE_FAMILY_LUA, SET_REVOCATION_LUA } from './revocation-scripts'
 import { readFamily, removedSessions, sessionOwner } from './session-records'
 import type { RevokedFamily, SessionOwner } from './session-records'
 import { storedNamespace } from './stored-namespace'
@@ -220,41 +221,6 @@ return false
 `
 
 /**
- * Revokes every live session in a refresh-token family in one transaction.
- *
- * Change it together with rust-auth's `crates/bymax-auth-redis/src/lua/revoke_family.lua`.
- *
- * ```text
- * KEYS[1] = fam:{family} (already namespaced)
- * ARGV[1] = namespace   ARGV[2] = live prefix   ARGV[3] = detail prefix
- * ARGV[4] = the owner's index key, or '' when no member record was readable
- * ```
- *
- * The caller resolves the owner: every member of one family belongs to one user, and reading
- * a record in the host language keeps the script free of `cjson`. The script re-reads the
- * membership, so a member added in between is revoked too, and its reply names what it removed.
- */
-const REVOKE_FAMILY_LUA = `
-local members = redis.call('SMEMBERS', KEYS[1])
-if #members == 0 then
-  redis.call('DEL', KEYS[1])
-  return members
-end
-local ns, rt, sd, sess_key = ARGV[1], ARGV[2], ARGV[3], ARGV[4]
-for _, hash in ipairs(members) do
-  redis.call('DEL', ns .. ':' .. rt .. ':' .. hash)
-  redis.call('DEL', ns .. ':' .. sd .. ':' .. hash)
-  if sess_key ~= '' then
-    -- The index stores full key suffixes, not bare hashes, so the member to prune is
-    -- \`rt:{hash}\` (\`prt:{hash}\` on the platform plane).
-    redis.call('SREM', sess_key, rt .. ':' .. hash)
-  end
-end
-redis.call('DEL', KEYS[1])
-return members
-`
-
-/**
  * Internal Redis service for @bymax-one/nest-auth.
  *
  * Wraps the host-provided ioredis client and automatically prefixes every key
@@ -343,6 +309,17 @@ export class AuthRedisService {
     } else {
       await pinned(this.#redis.set(this.prefix(key), value))
     }
+  }
+
+  /**
+   * Writes an entry that revokes, which a server at its memory limit still takes.
+   *
+   * @param key - Application key (namespace prefix is applied automatically).
+   * @param value - The value to store.
+   * @param ttl - Lifetime in seconds.
+   */
+  async setRevocation(key: string, value: string, ttl: number): Promise<void> {
+    await pinned(this.eval(SET_REVOCATION_LUA, [key], [value, String(ttl)]))
   }
 
   /**
@@ -683,7 +660,8 @@ export class AuthRedisService {
    */
   async revokeFamily(
     familyId: string,
-    kind: 'dashboard' | 'platform' = 'dashboard'
+    kind: 'dashboard' | 'platform' = 'dashboard',
+    entry?: { key: string; ttlSeconds: number }
   ): Promise<RevokedFamily> {
     if (familyId === '') return checked({ removed: 0, sessionHashes: [], ownerId: '' })
     const p = prefixesFor(kind)
@@ -702,9 +680,10 @@ export class AuthRedisService {
     const indexKey = nameable
       ? `${this.stored}:${sessionIndexKey(kind, ownerId, this.#hmacKey, tenantId)}`
       : ''
-    const reply = await pinned(
-      this.eval(REVOKE_FAMILY_LUA, [key], [this.stored, p.live, p.detail, indexKey])
-    )
+    const keys = entry === undefined ? [key] : [key, entry.key]
+    const args = [this.stored, p.live, p.detail, indexKey]
+    if (entry !== undefined) args.push(String(entry.ttlSeconds))
+    const reply = await pinned(this.eval(REVOKE_FAMILY_LUA, keys, args))
     return checked({ ...removedSessions(members, reply), ownerId, tenantId })
   }
 
@@ -1105,13 +1084,7 @@ export class AuthRedisService {
     // `stamped < epoch` is false for every token and the revocation quietly stops applying.
     // rust-auth has always issued the unconditional `EXPIRE`; this is the same contract.
     const result = await pinned(
-      this.eval(
-        `local v = redis.call('INCR', KEYS[1])
-       redis.call('EXPIRE', KEYS[1], ARGV[1])
-       return v`,
-        [key],
-        [String(TOKEN_EPOCH_RETENTION_SECONDS)]
-      )
+      this.eval(BUMP_EPOCH_LUA, [key], [String(TOKEN_EPOCH_RETENTION_SECONDS)])
     )
     return integerReply(result)
   }

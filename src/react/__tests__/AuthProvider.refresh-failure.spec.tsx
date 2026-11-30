@@ -49,13 +49,15 @@ describe('AuthProvider refresh() when the server could not confirm', () => {
   // Scenario: a 5xx, a throttle, a network failure and an abort. Expected: the promise rejects with
   // that same error, the session stays authenticated with the same user, and no expiry is signalled.
   // Why: none of them says anything about the session, so the caller must be told it was not checked.
+  // Each error is a function the test calls, so a constructor that throws fails the test rather than the file.
   it.each([
-    ['a 503', new AuthClientError('unavailable', 503)],
-    ['a 502', new AuthClientError('bad gateway', 502)],
-    ['a 429', new AuthClientError('throttled', 429)],
-    ['a network failure', new TypeError('Failed to fetch')],
-    ['an abort', new DOMException('aborted', 'AbortError')]
-  ])('rejects with the failure and keeps the session after %s', async (_label, failure) => {
+    ['a 503', (): unknown => new AuthClientError('unavailable', 503)],
+    ['a 502', (): unknown => new AuthClientError('bad gateway', 502)],
+    ['a 429', (): unknown => new AuthClientError('throttled', 429)],
+    ['a network failure', (): unknown => new TypeError('Failed to fetch')],
+    ['an abort', (): unknown => new DOMException('aborted', 'AbortError')]
+  ])('rejects with the failure and keeps the session after %s', async (_label, makeFailure) => {
+    const failure = makeFailure()
     const onSessionExpired = jest.fn()
     const { result } = await signedInThenFailing(failure, onSessionExpired)
 

@@ -34,10 +34,94 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - The `@types/react` peer range is `^19.0.0`, instead of `*`, the line of the `react` peer.
 - The `@bymax-one/nest-core` peer range is `^1.6.15`, instead of `>=1.6.15`, so a future major is not
   declared supported before it is tested.
+- A logout refused both the session entry and the retry marker (`lp:`, `plp:`) now keeps the sign-in:
+  it refreshes until a repeated logout succeeds, which ends it, access tokens included. 1.6.0 listed
+  that case as refresh refused, with the other access tokens accepted until they expire.
 
 **Apply to a derived backend:** install `class-transformer` `0.5.1` or later and, on the `0.14` line,
 `class-validator` `0.14.2` or later. A TypeScript project on the `./react` or `./nextjs` subpath
 needs `@types/react` 19.
+
+### Fixed
+
+- A Redis that reached `maxmemory` under `noeviction` now takes the writes that revoke. A logout, an
+  eviction past the session limit and a revocation of every session could delete sessions and be
+  refused the entry or token epoch that ends their access tokens. Each such write is now a script
+  whose first write takes no memory, so the server runs it
+  ([script atomicity](https://redis.io/docs/latest/develop/programmability/eval-intro/),
+  [low-memory conditions](https://redis.io/docs/latest/develop/programmability/eval-intro/#execution-under-low-memory-conditions)).
+- A logout writes its retry marker before it removes anything. When the marker is refused, the
+  sign-in is removed only together with its access entry, in one script, so a repeated logout still
+  ends it.
+- A logout presenting a refresh token that was already exchanged ends the sign-in it belonged to, on
+  both planes, when the session has a family id and the exchange is within one refresh lifetime. It
+  answered success and left the session the exchange produced live. It is not reported as reuse. When
+  a read that names the account fails, the call errors and the sign-in is left for a repeated logout;
+  the access tokens already issued to it are refused when its family id was read.
+- A logout or an eviction refused the removal of a sign-in's sessions still writes its access entry.
+- A revocation of every session advances the token epoch also when the session sweep fails.
+- The shared wire contract, now version 10, states when the entry of a session and the retry marker
+  of a logout are written.
+- `createAuthFetch` keeps a `Request` input: its headers and its signal were dropped, so an abort
+  of the `Request` did not cancel the call under the default timeout, and the retry after a refresh
+  failed when the `Request` had a body. Headers are now merged as `defaultHeaders`, then the
+  `Request`'s, then `init.headers`.
+- `createAuthFetch` no longer labels every body as JSON. `Content-Type: application/json` is added
+  only when `init.body` is a string or there is no body; a `FormData` upload was sent as
+  `application/json` instead of as multipart.
+- A `ReadableStream` given as `init.body` is not sent a second time after a refresh: the caller
+  receives the original 401.
+- The documentation of `auth.too_many_requests` no longer says every such answer carries
+  `Retry-After`: only the per-route limit sets it. The README lists both limits on the workspace
+  invitation routes, the route limit per client address and the hourly cap per inviter, and warns
+  that `clientIpSource: 'peer'` behind a proxy puts every client in one bucket.
+
+**Apply to a derived backend:** nothing to change.
+
+**Apply to a derived frontend:** a call that passes a `Request` with a body, or an `init.body`
+that is not a string, and relied on the JSON content type, must now set it in `init.headers`.
+
+### Known limits
+
+These replace the ones listed under 1.6.0. Each refusal below is stated for a Redis
+[ACL that refuses a key](https://redis.io/docs/latest/operate/oss_and_stack/management/security/acl/#key-permissions)
+the library writes: the server rejects the command before it runs, so no ordering or script writes
+that key. Give the application's user write access to every key under its namespace.
+
+- Logout, session entry (`rvs:`, `prvs:`) refused: the call errors, and until a repeated logout
+  succeeds the other access tokens of the sign-in are accepted. Refresh is refused.
+- Logout, session entry and retry marker (`lp:`, `plp:`) both refused: the call errors, nothing of
+  the sign-in is removed, and until a repeated logout succeeds it refreshes and its other access
+  tokens are accepted.
+- Logout, blacklist entry (`rv:`) refused: the call errors. A repeat that presents no access token,
+  or another one, succeeds without blacklisting the first token, which only that token names. The
+  session entry still refuses it when the session record names a family.
+- Logout, family (`fam:`, `pfam:`) refused: the call errors and the access tokens are refused. Until
+  a repeated logout succeeds the sign-in's current refresh token is kept, and refreshes once the key
+  can be written again. The access tokens it mints are refused only while the session entry lasts, the access
+  lifetime plus 60 seconds; after that the sign-in mints accepted ones until a repeated logout
+  succeeds, presenting that token or a later one. A repeat presenting a token exchanged more than a
+  refresh lifetime ago ends nothing: nothing traces it to its sign-in any more.
+- Eviction past the session limit, session entry refused: the login succeeds and the evicted sign-in
+  cannot refresh, but its access tokens are accepted until they expire.
+- Eviction past the session limit, family refused: the login succeeds and the access tokens already
+  issued to the evicted sign-in are refused, but its other sessions stay live until they are
+  revoked or a later eviction removes them.
+- MFA enable, MFA disable and password reset, session removal refused: the call errors, repeating it
+  is refused, and the sessions stay live until they are revoked. The access tokens issued before
+  the call are refused.
+- MFA enable, MFA disable, password reset and change to another password, token epoch refused: the
+  call errors, repeating it is refused, and access tokens are accepted until they expire. Refresh of
+  the ended sessions is refused.
+- A session record written without a family id, by a release before 1.1.0, keeps none through
+  rotation, whatever the store accepts: a logout presenting a token it already exchanged succeeds and
+  ends nothing. A logout with its current token ends it, and revoking every session of the
+  account ends it whichever token the client holds (`revokeAllSessions`, or
+  `revokeAllPlatformSessions` on the platform plane).
+
+Apart from Redis: a `429` raised by an invitation service carries no `Retry-After`. That covers
+the hourly cap per inviter, the resend cooldown and count, the pending cap of a workspace, and an
+invitation write or revoke that lost to a concurrent change. Only the per-route limit sets it.
 
 ## [1.6.0] - 2026-11-28
 

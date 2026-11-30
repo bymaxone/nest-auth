@@ -20,8 +20,15 @@ import {
 import * as captured from './captured-builtins'
 
 const AT = new Date('2026-11-13T12:00:00.000Z')
-const POSITION = workspacePositionOf(AT, '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d')
-const QUERY = workspaceQueryKey('listForUser', 'acme', 'u1')
+let POSITION: string
+let QUERY: string
+
+// Built before the tests and not at load, so a codec that throws fails the tests below rather than the file. The tables
+// below hold each value that comes from the codec as a function, called by the test, for the same reason.
+beforeAll(() => {
+  POSITION = workspacePositionOf(AT, '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d')
+  QUERY = workspaceQueryKey('listForUser', 'acme', 'u1')
+})
 
 /**
  * Cursors in the pair format, base64url of the JSON of `[query, position]`, written by an encoder
@@ -159,12 +166,12 @@ describe('encodeWorkspaceCursor and decodeWorkspaceCursor', () => {
   // Scenario: a cursor issued for another query (another tenant, member, workspace, listing).
   // Expected: none, so the page restarts and never reads another scope.
   it.each([
-    ['another tenant', workspaceQueryKey('listForUser', 'other', 'u1')],
-    ['another member', workspaceQueryKey('listForUser', 'acme', 'u2')],
-    ['another listing', workspaceQueryKey('listForWorkspace', 'acme', 'u1')],
-    ['a different arity', workspaceQueryKey('listForUser', 'acme')]
+    ['another tenant', () => workspaceQueryKey('listForUser', 'other', 'u1')],
+    ['another member', () => workspaceQueryKey('listForUser', 'acme', 'u2')],
+    ['another listing', () => workspaceQueryKey('listForWorkspace', 'acme', 'u1')],
+    ['a different arity', () => workspaceQueryKey('listForUser', 'acme')]
   ])('reads a cursor for %s as none', (_label, other) => {
-    expect(decodeWorkspaceCursor(encodeWorkspaceCursor(other, POSITION), QUERY)).toBeUndefined()
+    expect(decodeWorkspaceCursor(encodeWorkspaceCursor(other(), POSITION), QUERY)).toBeUndefined()
   })
 
   // Scenario: values that are not strings, as `?cursor=a&cursor=b` or a job can produce. Expected:
@@ -176,57 +183,71 @@ describe('encodeWorkspaceCursor and decodeWorkspaceCursor', () => {
     }
   )
 
-  const valid = encodeWorkspaceCursor(QUERY, POSITION)
+  let valid: string
+  beforeAll(() => {
+    valid = encodeWorkspaceCursor(QUERY, POSITION)
+  })
 
   // Scenario: a cursor that is not exactly what the encoder writes. Expected: none for each.
   it.each([
-    ['empty', ''],
-    ['noise characters spliced in', `${valid.slice(0, 6)}!!**${valid.slice(6)}`],
-    ['padded', `${valid}==`],
-    ['in the standard base64 alphabet', Buffer.from(valid, 'base64url').toString('base64')],
-    ['truncated', valid.slice(0, -3)],
-    ['extended', `${valid}AAAA`],
-    ['with a flipped final character', `${valid.slice(0, -1)}${valid.endsWith('A') ? 'B' : 'A'}`],
-    ['plain text', 'not a cursor'],
-    ['a number in JSON', cursorOf(5)],
-    ['JSON null', cursorOf(null)],
-    ['a JSON object', cursorOf({ 0: QUERY, 1: POSITION, length: 2 })],
-    ['an array of one', cursorOf([QUERY])],
-    ['an array of three', cursorOf([QUERY, POSITION, 'x'])],
-    ['an array of two with a number position', cursorOf([QUERY, 1])],
-    ['an array of two with a null position', cursorOf([QUERY, null])],
-    ['an array of two with a number query', cursorOf([1, POSITION])],
-    ['an array of two with an array position', cursorOf([QUERY, [POSITION]])],
-    ['nested arrays', cursorOf([[QUERY], [POSITION]])],
-    ['an empty position', cursorOf([QUERY, ''])],
+    ['empty', () => ''],
+    ['noise characters spliced in', () => `${valid.slice(0, 6)}!!**${valid.slice(6)}`],
+    ['padded', () => `${valid}==`],
+    ['in the standard base64 alphabet', () => Buffer.from(valid, 'base64url').toString('base64')],
+    ['truncated', () => valid.slice(0, -3)],
+    ['extended', () => `${valid}AAAA`],
+    [
+      'with a flipped final character',
+      () => `${valid.slice(0, -1)}${valid.endsWith('A') ? 'B' : 'A'}`
+    ],
+    ['plain text', () => 'not a cursor'],
+    ['a number in JSON', () => cursorOf(5)],
+    ['JSON null', () => cursorOf(null)],
+    ['a JSON object', () => cursorOf({ 0: QUERY, 1: POSITION, length: 2 })],
+    ['an array of one', () => cursorOf([QUERY])],
+    ['an array of three', () => cursorOf([QUERY, POSITION, 'x'])],
+    ['an array of two with a number position', () => cursorOf([QUERY, 1])],
+    ['an array of two with a null position', () => cursorOf([QUERY, null])],
+    ['an array of two with a number query', () => cursorOf([1, POSITION])],
+    ['an array of two with an array position', () => cursorOf([QUERY, [POSITION]])],
+    ['nested arrays', () => cursorOf([[QUERY], [POSITION]])],
+    ['an empty position', () => cursorOf([QUERY, ''])],
     [
       'JSON with spaces',
-      Buffer.from(`[ ${JSON.stringify(QUERY)} , ${JSON.stringify(POSITION)} ]`).toString(
-        'base64url'
-      )
+      () =>
+        Buffer.from(`[ ${JSON.stringify(QUERY)} , ${JSON.stringify(POSITION)} ]`).toString(
+          'base64url'
+        )
     ],
     [
       'JSON with a leading byte order mark',
-      Buffer.from(`\uFEFF${JSON.stringify([QUERY, POSITION])}`).toString('base64url')
+      () => Buffer.from(`\uFEFF${JSON.stringify([QUERY, POSITION])}`).toString('base64url')
     ],
     [
       'JSON with an escaped character',
-      Buffer.from(JSON.stringify([QUERY, POSITION]).replace('l', '\\u006c')).toString('base64url')
+      () =>
+        Buffer.from(JSON.stringify([QUERY, POSITION]).replace('l', '\\u006c')).toString('base64url')
     ],
-    ['a position that is not an instant', cursorOf([QUERY, 'whatever'])],
-    ['a position with no id', cursorOf([QUERY, workspacePositionOf(AT, '')])],
-    ['a position whose id holds a NUL', cursorOf([QUERY, workspacePositionOf(AT, 'a\u0000b')])],
-    ['a position whose id holds a newline', cursorOf([QUERY, workspacePositionOf(AT, 'a\nb')])],
+    ['a position that is not an instant', () => cursorOf([QUERY, 'whatever'])],
+    ['a position with no id', () => cursorOf([QUERY, workspacePositionOf(AT, '')])],
+    [
+      'a position whose id holds a NUL',
+      () => cursorOf([QUERY, workspacePositionOf(AT, 'a\u0000b')])
+    ],
+    [
+      'a position whose id holds a newline',
+      () => cursorOf([QUERY, workspacePositionOf(AT, 'a\nb')])
+    ],
     [
       'a position whose id holds a C1 control',
-      cursorOf([QUERY, workspacePositionOf(AT, 'a\u0085b')])
+      () => cursorOf([QUERY, workspacePositionOf(AT, 'a\u0085b')])
     ],
     [
       'a position whose id is 129 code points',
-      cursorOf([QUERY, workspacePositionOf(AT, 'a'.repeat(129))])
+      () => cursorOf([QUERY, workspacePositionOf(AT, 'a'.repeat(129))])
     ]
   ])('reads a cursor that is %s as none', (_label, cursor) => {
-    expect(decodeWorkspaceCursor(cursor, QUERY)).toBeUndefined()
+    expect(decodeWorkspaceCursor(cursor(), QUERY)).toBeUndefined()
   })
 
   // Scenario: a position holding an unpaired surrogate, and a payload that is not UTF-8. Expected:
@@ -280,16 +301,18 @@ describe('what encode refuses', () => {
   // Scenario: a position the decoder reads as none. Expected: a RangeError at issue time, so a client
   // following nextCursor can never be sent back to the first page by a cursor the library wrote.
   it.each([
-    ['an empty position', ''],
-    ['a position that is not an instant', 'whatever'],
-    ['a position with no id', workspacePositionOf(AT, '')],
-    ['a lone high surrogate', workspacePositionOf(AT, '\uD800')],
-    ['a lone low surrogate', workspacePositionOf(AT, 'a\uDC00b')],
-    ['a NUL in the id', workspacePositionOf(AT, 'a\u0000b')],
-    ['a DEL in the id', workspacePositionOf(AT, 'a\u007fb')],
-    ['an id of 129 code points', workspacePositionOf(AT, 'a'.repeat(129))]
+    ['an empty position', () => ''],
+    ['a position that is not an instant', () => 'whatever'],
+    ['a position with no id', () => workspacePositionOf(AT, '')],
+    ['a lone high surrogate', () => workspacePositionOf(AT, '\uD800')],
+    ['a lone low surrogate', () => workspacePositionOf(AT, 'a\uDC00b')],
+    ['a NUL in the id', () => workspacePositionOf(AT, 'a\u0000b')],
+    ['a DEL in the id', () => workspacePositionOf(AT, 'a\u007fb')],
+    ['an id of 129 code points', () => workspacePositionOf(AT, 'a'.repeat(129))]
   ])('refuses %s', (_label, position) => {
-    expect(() => encodeWorkspaceCursor(QUERY, position)).toThrow(RangeError)
+    const made = position()
+
+    expect(() => encodeWorkspaceCursor(QUERY, made)).toThrow(RangeError)
   })
 
   // Scenario: an id over the bound. Expected: the message names it and its length in code points.

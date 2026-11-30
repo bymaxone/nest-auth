@@ -16,6 +16,7 @@ import {
   makeRow
 } from './__tests__/api-key-fixtures'
 import { apiKeyDigest } from '../crypto/api-key'
+import type { AuthApiKey } from '../interfaces/api-key-repository.interface'
 
 function build(rows = [makeRow()]): {
   service: ApiKeyService
@@ -341,12 +342,16 @@ describe('ApiKeyService', () => {
 
     // A key nobody can use any more is not re-issued.
     it.each([
-      ['unknown', 'unknown', []],
-      ['malformed id', 'nope', [makeRow()]],
-      ['revoked', KEY_ID, [makeRow({ revokedAt: new Date(NOW.getTime() - 1) })]],
-      ['expired', KEY_ID, [makeRow({ expiresAt: new Date(NOW.getTime() - 1) })]]
+      ['unknown', 'unknown', (): AuthApiKey[] => []],
+      ['malformed id', 'nope', (): AuthApiKey[] => [makeRow()]],
+      [
+        'revoked',
+        KEY_ID,
+        (): AuthApiKey[] => [makeRow({ revokedAt: new Date(NOW.getTime() - 1) })]
+      ],
+      ['expired', KEY_ID, (): AuthApiKey[] => [makeRow({ expiresAt: new Date(NOW.getTime() - 1) })]]
     ])('answers not found for a %s key', async (_name, id, rows) => {
-      const { service, repo } = build(rows)
+      const { service, repo } = build(rows())
       const target = id === 'unknown' ? '5a1d9e40-7b3c-4f6a-8c21-0e9d4b6a3f12' : id
       expect(await codeOf(service.rotate(target, { overlapSeconds: 0 }))).toBe(
         AUTH_ERROR_CODES.API_KEY_NOT_FOUND

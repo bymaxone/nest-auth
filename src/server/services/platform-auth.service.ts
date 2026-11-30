@@ -34,6 +34,7 @@ import { logEvent } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { logoutNotice, type LogoutNotice } from '../utils/announce-logout'
 import { assertNotBlocked } from '../utils/assert-not-blocked'
+import { readLogoutOwner } from '../utils/logout-owner'
 import { platformUserAsSafeUser } from '../utils/mfa-safe-user'
 import { normalizeEmail } from '../utils/normalize-email'
 import { settleLogoutWrites, settlePendingLogout, type LogoutWrites } from '../utils/pending-logout'
@@ -205,32 +206,28 @@ export class PlatformAuthService {
    * Logs out a platform administrator by revoking the access token JTI and
    * deleting the associated platform refresh session from Redis.
    *
-   * @param userId - The authenticated admin's ID (from the verified JWT `sub` claim).
-   * @param jti - The JWT ID claim (`jti`) from the access token (for revocation blacklist).
-   * @param exp - The expiry Unix timestamp from the access token (for TTL calculation).
+   * A token that was already exchanged still ends the sign-in it belonged to; see
+   * {@link readLogoutOwner}. It is not reported as reuse.
+   *
+   * @param accessToken - Raw access token; absent, malformed or expired adds no blacklist entry.
    * @param rawRefreshToken - The raw opaque platform refresh token.
+   * @returns The id of the administrator, or `''` when nothing kept for the token names one.
    */
   async logout(accessToken: string, rawRefreshToken: string): Promise<string> {
     // The stored session names its owner: presenting the refresh token proves possession and the
     // record proves whose it is, so an operator whose access token has long expired can still sign
     // out. Claims read from an access token would not name the owner once it has expired.
-    //
-    // A session that is gone may belong to an earlier attempt that failed part-way: that attempt
-    // leaves a short-lived marker naming its owner for exactly this call, written from the session
-    // record.
     const tokenHash = sha256(rawRefreshToken)
     const markerKey = logoutPendingKey('platform', tokenHash)
-    const live = await pinned(this.redis.readSessionOwner(`prt:${tokenHash}`))
-    const fromSession = live.userId !== ''
-    const record = fromSession ? live : await pinned(this.redis.readSessionOwner(markerKey))
-    const { userId, familyId } = record
+    const record = await pinned(readLogoutOwner(this.redis, 'platform', tokenHash))
+    const { userId, familyId, fromSession, unread } = record
     logEvent(this.logger, 'AUTH_LOGOUT', { plane: 'platform', ...(userId ? { userId } : {}) })
 
     const owner = { userId, tenantId: undefined, familyId }
     const ended = { ...owner, sessionHash: tokenHash }
     const notice = logoutNotice(this.hooks, this.logger, ended, 'platform')
     const writes = {
-      access: this.blacklistWrites(accessToken, { familyId, ended: notice.signInEnded }),
+      access: this.blacklistWrites(accessToken, { familyId, ended: notice.signInEnded, unread }),
       ...this.recordWrites(userId, tokenHash, notice)
     }
 
@@ -239,7 +236,7 @@ export class PlatformAuthService {
     const marker = { key: markerKey, owner, ttlSeconds: markerTtl }
     const keep = fromSession ? { ...marker, redis: this.redis, logger: this.logger } : undefined
     const failures = await pinned(settleLogoutWrites(writes, keep))
-    raiseFirst(failures)
+    raiseFirst([...failures, ...unread])
 
     if (
       userId !== '' &&
@@ -292,10 +289,10 @@ export class PlatformAuthService {
    */
   private blacklistWrites(
     accessToken: string,
-    ended: Pick<EndedSessionAccess, 'familyId' | 'ended'>
-  ): Array<() => Promise<unknown>> {
+    ended: Pick<EndedSessionAccess, 'familyId' | 'ended' | 'unread'>
+  ): (together: boolean) => Array<() => Promise<unknown>> {
     const session = { ...ended, accessExpiresIn: this.options.jwt.accessExpiresIn }
-    return logoutAccessWrites(this.redis, { plane: 'platform', ...session }, () =>
+    return logoutAccessWrites.bind(null, this.redis, { plane: 'platform', ...session }, () =>
       this.tokenManager.verifyPlatformIgnoringExpiry(accessToken)
     )
   }
@@ -461,10 +458,8 @@ export class PlatformAuthService {
    *
    * The token epoch is then advanced, so outstanding platform **access** tokens die with
    * the refresh sessions rather than working on to expiry — "log out everywhere" that
-   * leaves every access token alive is not what those words promise. Bumped after the
-   * sweep for the same reason the dashboard flow bumps last: a failure in the sweep
-   * leaves the epoch untouched and the operation visibly incomplete, instead of the
-   * reverse, which would read as done while the sessions live on.
+   * leaves every access token alive is not what those words promise. The epoch is bumped
+   * after the sweep, and also when the sweep fails; the call then still errors.
    *
    * @param userId - The platform admin's internal ID.
    */

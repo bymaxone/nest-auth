@@ -45,34 +45,46 @@ function options(extra: Record<string, unknown> = {}): BymaxAuthModuleOptions {
   }
 }
 
-class Gateway {
-  @WorkspaceRoles('editor')
-  edit(): void {}
+/** Declares the decorated classes. Called before the tests and not at load, so a decorator that throws fails the tests rather than the file. */
+function defineGateways() {
+  class Gateway {
+    @WorkspaceRoles('editor')
+    edit(): void {}
 
-  @WorkspaceRoles(ANY_WORKSPACE_MEMBER)
-  read(): void {}
+    @WorkspaceRoles(ANY_WORKSPACE_MEMBER)
+    read(): void {}
 
-  @WorkspaceRoles('owner')
-  @AllowPendingWorkspace()
-  own(): void {}
+    @WorkspaceRoles('owner')
+    @AllowPendingWorkspace()
+    own(): void {}
 
-  @WorkspacePermission('viewMembers')
-  members(): void {}
+    @WorkspacePermission('viewMembers')
+    members(): void {}
 
-  undeclared(): void {}
+    undeclared(): void {}
+  }
+
+  return { Gateway }
 }
+
+type Gateways = ReturnType<typeof defineGateways>
+let gateways: Gateways
+
+beforeAll(() => {
+  gateways = defineGateways()
+})
 
 const IDENTITY = { sub: 'u1', tenantId: 't1' }
 
 /** A WS execution context for a handler, with the client's data and the message. */
 function contextFor(
-  handler: keyof Gateway,
+  handler: keyof InstanceType<Gateways['Gateway']>,
   client: { data: Record<string, unknown> },
   message: unknown
 ): ExecutionContext {
   return Object.assign({} as ExecutionContext, {
-    getHandler: () => Gateway.prototype[handler],
-    getClass: () => Gateway,
+    getHandler: () => gateways.Gateway.prototype[handler],
+    getClass: () => gateways.Gateway,
     switchToWs: () => ({ getClient: () => client, getData: () => message })
   })
 }

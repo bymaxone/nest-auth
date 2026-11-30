@@ -11,7 +11,7 @@ import {
   buildAuthOpenApiFragment,
   OPENAPI_CONTRACT_VERSION
 } from './auth-openapi-fragment'
-import type { RegisteredControllers } from './auth-openapi-fragment'
+import type { AuthOpenApiFragment, RegisteredControllers } from './auth-openapi-fragment'
 import { DEFAULTS, EVERYTHING, optionsFor } from './__tests__/fragment-fixtures'
 
 /** The length bounds the refresh token carries in every body that names it. */
@@ -239,7 +239,10 @@ describe('buildAuthOpenApiFragment', () => {
   })
 
   describe('tokenDelivery: cookie', () => {
-    const fragment = buildAuthOpenApiFragment(optionsFor('cookie'), EVERYTHING)
+    let fragment: AuthOpenApiFragment
+    beforeAll(() => {
+      fragment = buildAuthOpenApiFragment(optionsFor('cookie'), EVERYTHING)
+    })
 
     // Verifies the access requirement is the cookie alone, and that the scheme carries the
     // configured NAME — the reason this cannot be a static document in the first place.
@@ -295,7 +298,10 @@ describe('buildAuthOpenApiFragment', () => {
   })
 
   describe('tokenDelivery: bearer', () => {
-    const fragment = buildAuthOpenApiFragment(optionsFor('bearer'), EVERYTHING)
+    let fragment: AuthOpenApiFragment
+    beforeAll(() => {
+      fragment = buildAuthOpenApiFragment(optionsFor('bearer'), EVERYTHING)
+    })
 
     it('requires the bearer token and defines no cookie scheme', () => {
       expect(fragment.operations['AuthController.me']).toEqual({
@@ -439,7 +445,10 @@ describe('buildAuthOpenApiFragment', () => {
   })
 
   describe('tokenDelivery: both', () => {
-    const fragment = buildAuthOpenApiFragment(optionsFor('both'), EVERYTHING)
+    let fragment: AuthOpenApiFragment
+    beforeAll(() => {
+      fragment = buildAuthOpenApiFragment(optionsFor('both'), EVERYTHING)
+    })
 
     // Verifies the alternation is a two-entry LIST. One entry with two schemes would mean AND —
     // a server demanding the same credential twice — and it is the mistake the four-name
@@ -486,7 +495,10 @@ describe('buildAuthOpenApiFragment', () => {
   })
 
   describe('two credentials at once, under tokenDelivery: both', () => {
-    const fragment = buildAuthOpenApiFragment(optionsFor('both'), EVERYTHING)
+    let fragment: AuthOpenApiFragment
+    beforeAll(() => {
+      fragment = buildAuthOpenApiFragment(optionsFor('both'), EVERYTHING)
+    })
 
     // Every access form, once with the refresh cookie beside it and once without — the product,
     // because a caller may present the access token either way and the refresh token either as

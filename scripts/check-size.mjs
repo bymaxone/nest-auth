@@ -192,6 +192,9 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 //     an OAuth invitation account after its session is issued.
 //     189.28 KiB (193,823 B) sits 7 B above the measured 193,816 B, which also holds the ending of a
 //     whole sign-in when one of its sessions ends.
+//     190.68 KiB (195,253 B) sits 30 B above the measured 195,223 B, which also holds the
+//     revocation-scripts module, the marker-first logout path and the logout of an exchanged token, all
+//     shipped with tests.
 //   observability  1.31 KiB → 1.34 KiB: the metrics contributor and the readiness indicator, which read the
 //     tally, the closed sets and the probe from the server entry and so bundle none of them.
 //   shared   2.35 KiB →  3 KiB  (~28% headroom)
@@ -232,11 +235,10 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 //   react    1.71 KiB →  2.5 KiB (~46% headroom; hooks surface may expand)
 //   nextjs   8.16 KiB → 10 KiB  (~22% headroom)
 //
-// BUDGETS IN FORCE. The `SURFACES` lines are the budget that counts: `client auth surface`
-// (createAuthClient) and `react auth surface` (AuthProvider, useSession) carry 3.3 and 1.2 KiB, the
-// measured 3.12 and 1.13 plus about 5%, and a feature a frontend can leave unimported gets a line of
-// its own when it lands instead of being added to these. Those two lines protect a frontend that
-// uses no workspace, so they sit close to the measured size. `createAuthClient` imports its own
+// BUDGETS IN FORCE. The `SURFACES` lines are the budget that counts. A feature a frontend can leave
+// unimported gets a line of its own when it lands instead of being added to `client auth surface`
+// (createAuthClient) or `react auth surface` (AuthProvider, useSession). Those two lines protect a
+// frontend that uses no workspace, so they sit close to the measured size. `createAuthClient` imports its own
 // route groups and never the aggregate `AUTH_ROUTES`, because the aggregate keeps every route
 // family, the 16 workspace routes among them, in a frontend that uses none.
 // The `BUDGETS` lines hold the measured size plus a few percent of headroom: the client, react and
@@ -247,6 +249,9 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // key, the unmount cleanup and the revalidation of the session before a broadcast reloads the list,
 // each of which keeps another account's or a dead provider's state from being shown. The per-subpath
 // notes above are point-in-time calibration records; the two arrays below hold the budgets.
+// The client auth surface measures 3,425 B against its 3.36 KiB (3,440 B) line. It includes what keeps
+// the headers, body and signal of a `Request` input, labels only a string body or an absent one as
+// JSON, and returns the 401 of a stream body instead of sending it again.
 // The three react lines hold the measured brotli size plus about 30 bytes: the auth surface 1.25 KiB
 // (1247 B), the workspace surface 2.54 KiB (2568 B) and the entry file 3.71 KiB (3767 B). A budget is
 // a measured size plus headroom, so a change that crosses it states the new measurement here.
@@ -259,7 +264,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // `__name` or a numbered variant of it, because the surface lines alone have enough headroom to hide
 // the loss.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 194_746 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 195_253 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1.34 * 1024 },
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5 * 1024 },
   { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 4.6 * 1024 },
@@ -276,7 +281,7 @@ const SURFACES = [
     name: 'client  auth surface (createAuthClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient'],
-    brotli: 3.3 * 1024
+    brotli: 3_440
   },
   {
     name: 'react   auth surface (AuthProvider, useSession)',
