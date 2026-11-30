@@ -1017,6 +1017,10 @@ behaviour for origins that already exist. It is required as soon as `cookies.sam
 is set, and refused otherwise — that posture is the only one where the browser sends the session
 cookie cross-site, and it is the only one where the origin check has anything to authorize.
 
+> **Known limit.** The type declarations of `ioredis` 6.1.0 import `redis-errors`, which ships no types, so a project that
+> compiles them with [`skipLibCheck`](https://www.typescriptlang.org/tsconfig/#skipLibCheck) off and `noImplicitAny` on
+> reports `TS7016` inside `ioredis`. Add the types with `npm i -D @types/redis-errors`, or set `skipLibCheck` to `true`.
+
 > [!IMPORTANT]
 > **Bound your Redis client.** Every authentication and authorization decision here reads Redis and
 > **fails closed**: when Redis is unreachable the request is refused with `503

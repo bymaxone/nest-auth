@@ -38,6 +38,9 @@ needs `@types/react` 19.
 
 ### Fixed
 
+- A Redis call that `ioredis` 6.1.0 fails with `CommandTimeoutDuringMaintenanceError`, or refuses during a
+  connection handoff with `enableOfflineQueue: false`, answers `503 auth.service_unavailable` instead of
+  `500 auth.internal`.
 - A Redis that reached `maxmemory` under `noeviction` now takes the writes that revoke. A logout, an
   eviction past the session limit and a revocation of every session could delete sessions and be
   refused the entry or token epoch that ends their access tokens. Each such write is now a script
