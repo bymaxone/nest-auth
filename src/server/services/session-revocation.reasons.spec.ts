@@ -15,8 +15,8 @@ import { SessionService } from './session.service'
 import { sha256 } from '../crypto/secure-token'
 import type { SessionsRevokedEvent } from '../interfaces/auth-hooks.interface'
 
-const kept = sha256('kept')
-const other = sha256('other')
+let kept: string
+let other: string
 const account = { userId: 'u1', tenantId: 't1' }
 const onSessionsRevoked = jest.fn<void, [SessionsRevokedEvent]>()
 const hooks = { onSessionsRevoked }
@@ -39,6 +39,11 @@ function build<T>(Service: new (...args: never[]) => T, ...args: unknown[]): T {
 /** The events announced, in order. */
 const events = (): SessionsRevokedEvent[] => onSessionsRevoked.mock.calls.map(([event]) => event)
 
+// Hashed before the tests and not at load, so a digest that throws fails the tests below rather than the file.
+beforeAll(() => {
+  kept = sha256('kept')
+  other = sha256('other')
+})
 beforeEach(() => {
   jest.resetAllMocks()
   redis.eval.mockResolvedValue(1)
@@ -52,7 +57,10 @@ afterEach(() => jest.restoreAllMocks())
 describe('SessionService', () => {
   const sessions = (): SessionService =>
     build(SessionService, { hmacKey: 'k', jwt: {} }, {}, hooks, redis)
-  const target = { ...account, sessionHash: other }
+  const target = (): typeof account & { sessionHash: string } => ({
+    ...account,
+    sessionHash: other
+  })
   const revoked = (reason: string, sessionIds: string[]) => ({
     userId: 'u1',
     tenantId: 't1',
@@ -63,7 +71,7 @@ describe('SessionService', () => {
 
   // Scenario: one session revoked directly. Expected: one event naming it.
   it('announces a revoked session', async () => {
-    await sessions().revokeSession(target)
+    await sessions().revokeSession(target())
 
     expect(events()).toEqual([revoked('session_revoked', [other])])
   })
@@ -73,7 +81,7 @@ describe('SessionService', () => {
   it('announces nothing when the epoch write is refused', async () => {
     redis.bumpUserTokenEpoch.mockRejectedValue(new Error('refused'))
 
-    await expect(sessions().revokeOtherSession(target)).rejects.toThrow('refused')
+    await expect(sessions().revokeOtherSession(target())).rejects.toThrow('refused')
 
     expect(redis.eval).not.toHaveBeenCalled()
     expect(events()).toEqual([])

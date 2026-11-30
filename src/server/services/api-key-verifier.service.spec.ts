@@ -8,15 +8,16 @@ import {
   KEY_ID,
   MemoryApiKeyRepository,
   NOW,
-  SENTINEL_KEY,
+  sentinelKey,
   SENTINEL_SECRET,
   makeOptions,
   makeRow
 } from './__tests__/api-key-fixtures'
 
 const OTHER_ID = '5a1d9e40-7b3c-4f6a-8c21-0e9d4b6a3f12'
-const WRONG_KEY = formatApiKey('bak', KEY_ID, 'A'.repeat(43))
-const UNKNOWN_KEY = formatApiKey('bak', OTHER_ID, SENTINEL_SECRET)
+// Functions and not constants, so a formatter that throws fails the tests that call them rather than the file.
+const wrongKey = (): string => formatApiKey('bak', KEY_ID, 'A'.repeat(43))
+const unknownKey = (): string => formatApiKey('bak', OTHER_ID, SENTINEL_SECRET)
 
 /** Builds a verifier over a repository and clock, with the last-used recorder observable. */
 function build(rows = [makeRow()]): {
@@ -87,29 +88,29 @@ describe('ApiKeyVerifierService', () => {
     // A well-formed key for an active row is accepted and the row is returned.
     it('accepts a valid key', async () => {
       const { verifier } = build()
-      const verdict = await verifier.verify(SENTINEL_KEY)
+      const verdict = await verifier.verify(sentinelKey())
       expect(verdict).toEqual({ ok: true, key: makeRow() })
     })
 
     // A successful verification tells the last-used recorder, with the clock's instant.
     it('records the use of an accepted key and nothing for a refused one', async () => {
       const { verifier, recorded } = build()
-      await verifier.verify(WRONG_KEY)
+      await verifier.verify(wrongKey())
       await verifier.verify(undefined)
       expect(recorded).toEqual([])
-      await verifier.verify(SENTINEL_KEY)
+      await verifier.verify(sentinelKey())
       expect(recorded).toEqual([{ id: KEY_ID, at: NOW }])
     })
 
     it.each([
-      ['missing', undefined, 'missing'],
-      ['malformed', 'not-a-key', 'malformed'],
-      ['an array header', [SENTINEL_KEY], 'malformed'],
-      ['unknown', UNKNOWN_KEY, 'unknown'],
-      ['wrong secret', WRONG_KEY, 'wrong_secret']
+      ['missing', (): undefined => undefined, 'missing'],
+      ['malformed', (): string => 'not-a-key', 'malformed'],
+      ['an array header', (): string[] => [sentinelKey()], 'malformed'],
+      ['unknown', unknownKey, 'unknown'],
+      ['wrong secret', wrongKey, 'wrong_secret']
     ])('refuses a %s key', async (_name, header, reason) => {
       const { verifier } = build()
-      const verdict = await verifier.verify(header)
+      const verdict = await verifier.verify(header())
       expect(verdict.ok).toBe(false)
       expect(verdict).toMatchObject({ reason })
     })
@@ -118,9 +119,9 @@ describe('ApiKeyVerifierService', () => {
     // value never reports a row even if the dummy id happened to exist.
     it('reports the identified row for a wrong secret and none for a malformed key', async () => {
       const { verifier } = build()
-      expect(await verifier.verify(WRONG_KEY)).toMatchObject({ key: { id: KEY_ID } })
+      expect(await verifier.verify(wrongKey())).toMatchObject({ key: { id: KEY_ID } })
       expect(await verifier.verify('nope')).toMatchObject({ key: null })
-      expect(await verifier.verify(UNKNOWN_KEY)).toMatchObject({ key: null })
+      expect(await verifier.verify(unknownKey())).toMatchObject({ key: null })
     })
 
     // Even when a row exists under the dummy id the dummy substitution can never admit it.
@@ -134,7 +135,7 @@ describe('ApiKeyVerifierService', () => {
     // A corrupted stored digest is a mismatch, not an exception and not a match.
     it('treats a corrupted stored digest as a wrong secret', async () => {
       const { verifier } = build([makeRow({ digest: 'corrupt' })])
-      expect(await verifier.verify(SENTINEL_KEY)).toMatchObject({
+      expect(await verifier.verify(sentinelKey())).toMatchObject({
         ok: false,
         reason: 'wrong_secret'
       })
@@ -144,7 +145,7 @@ describe('ApiKeyVerifierService', () => {
     it('propagates a store fault', async () => {
       const { verifier, repo } = build()
       repo.failWith = new Error('db down')
-      await expect(verifier.verify(SENTINEL_KEY)).rejects.toThrow('db down')
+      await expect(verifier.verify(sentinelKey())).rejects.toThrow('db down')
     })
   })
 
@@ -154,11 +155,11 @@ describe('ApiKeyVerifierService', () => {
       const expiresAt = new Date(NOW.getTime() + 1000)
       const { verifier, clock } = build([makeRow({ expiresAt })])
       clock.current = new Date(expiresAt.getTime() - 1)
-      expect((await verifier.verify(SENTINEL_KEY)).ok).toBe(true)
+      expect((await verifier.verify(sentinelKey())).ok).toBe(true)
       clock.current = new Date(expiresAt.getTime())
-      expect(await verifier.verify(SENTINEL_KEY)).toMatchObject({ ok: false, reason: 'expired' })
+      expect(await verifier.verify(sentinelKey())).toMatchObject({ ok: false, reason: 'expired' })
       clock.current = new Date(expiresAt.getTime() + 1)
-      expect(await verifier.verify(SENTINEL_KEY)).toMatchObject({ ok: false, reason: 'expired' })
+      expect(await verifier.verify(sentinelKey())).toMatchObject({ ok: false, reason: 'expired' })
     })
 
     // Revocation does not wait for a clock: a row with `revokedAt` set is revoked on every
@@ -171,7 +172,7 @@ describe('ApiKeyVerifierService', () => {
     ])('refuses a key revoked %s', async (_name, offsetMs) => {
       const revokedAt = new Date(NOW.getTime() + offsetMs)
       const { verifier } = build([makeRow({ revokedAt })])
-      expect(await verifier.verify(SENTINEL_KEY)).toMatchObject({ ok: false, reason: 'revoked' })
+      expect(await verifier.verify(sentinelKey())).toMatchObject({ ok: false, reason: 'revoked' })
     })
 
     // A date the store could not parse compares false against every instant, so a check written
@@ -179,12 +180,12 @@ describe('ApiKeyVerifierService', () => {
     it('refuses a key whose revokedAt or expiresAt is an invalid date', async () => {
       const bad = new Date('not a date')
       const revoked = build([makeRow({ revokedAt: bad })])
-      expect(await revoked.verifier.verify(SENTINEL_KEY)).toMatchObject({
+      expect(await revoked.verifier.verify(sentinelKey())).toMatchObject({
         ok: false,
         reason: 'revoked'
       })
       const expired = build([makeRow({ expiresAt: bad })])
-      expect(await expired.verifier.verify(SENTINEL_KEY)).toMatchObject({
+      expect(await expired.verifier.verify(sentinelKey())).toMatchObject({
         ok: false,
         reason: 'expired'
       })
@@ -194,13 +195,13 @@ describe('ApiKeyVerifierService', () => {
     it('reports revoked before expired when both apply', async () => {
       const past = new Date(NOW.getTime() - 1000)
       const { verifier } = build([makeRow({ revokedAt: past, expiresAt: past })])
-      expect(await verifier.verify(SENTINEL_KEY)).toMatchObject({ reason: 'revoked' })
+      expect(await verifier.verify(sentinelKey())).toMatchObject({ reason: 'revoked' })
     })
   })
 
   describe('identical steps for every key', () => {
     const ok = (verifier: ApiKeyVerifierService): Promise<ApiKeyVerdict> =>
-      verifier.verify(SENTINEL_KEY)
+      verifier.verify(sentinelKey())
     const baseline = ['parse', 'lookup', 'digest', 'compare', 'clock']
 
     // The accepted path defines the sequence every refusal must repeat.
@@ -213,19 +214,29 @@ describe('ApiKeyVerifierService', () => {
     // Each refusal reason runs the same steps in the same order as the accepted key: nothing
     // returns early, so no reason can be told apart by what the code did.
     it.each([
-      ['missing', (v: ApiKeyVerifierService) => v.verify(undefined), [makeRow()], 'missing'],
-      ['malformed', (v: ApiKeyVerifierService) => v.verify('garbage'), [makeRow()], 'malformed'],
-      ['unknown', (v: ApiKeyVerifierService) => v.verify(UNKNOWN_KEY), [makeRow()], 'unknown'],
+      ['missing', (v: ApiKeyVerifierService) => v.verify(undefined), () => [makeRow()], 'missing'],
+      [
+        'malformed',
+        (v: ApiKeyVerifierService) => v.verify('garbage'),
+        () => [makeRow()],
+        'malformed'
+      ],
+      [
+        'unknown',
+        (v: ApiKeyVerifierService) => v.verify(unknownKey()),
+        () => [makeRow()],
+        'unknown'
+      ],
       [
         'wrong secret',
-        (v: ApiKeyVerifierService) => v.verify(WRONG_KEY),
-        [makeRow()],
+        (v: ApiKeyVerifierService) => v.verify(wrongKey()),
+        () => [makeRow()],
         'wrong_secret'
       ],
-      ['revoked', ok, [makeRow({ revokedAt: new Date(NOW.getTime() - 1) })], 'revoked'],
-      ['expired', ok, [makeRow({ expiresAt: new Date(NOW.getTime() - 1) })], 'expired']
+      ['revoked', ok, () => [makeRow({ revokedAt: new Date(NOW.getTime() - 1) })], 'revoked'],
+      ['expired', ok, () => [makeRow({ expiresAt: new Date(NOW.getTime() - 1) })], 'expired']
     ])('takes the accepted sequence for a %s key', async (_name, run, rows, reason) => {
-      const { steps, verdict } = await stepsOf(run, rows)
+      const { steps, verdict } = await stepsOf(run, rows())
       expect(verdict).toMatchObject({ ok: false, reason })
       expect(steps).toEqual(baseline)
     })
@@ -240,7 +251,7 @@ describe('ApiKeyVerifierService', () => {
         return real(a, b)
       })
       const { verifier } = build()
-      await verifier.verify(UNKNOWN_KEY)
+      await verifier.verify(unknownKey())
       expect(compared).toHaveLength(1)
       expect(compared[0]?.[0]).toMatch(/^[0-9a-f]{64}$/)
       expect(compared[0]?.[1]).toBe(apiKeyCrypto.API_KEY_DUMMY_DIGEST)

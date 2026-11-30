@@ -14,8 +14,14 @@ export const PEPPER = 'pepper-for-tests-0123456789abcdefABCDEF!'
 export const KEY_ID = '0b8f3c1e-5d2a-4c7e-9a14-6f3e8d2b7a90'
 /** A distinctive 43-character secret: a leak anywhere is findable by substring. */
 export const SENTINEL_SECRET = 'SENTINELsecretSENTINELsecretSENTINELsecret_'
-/** The plaintext key for {@link SENTINEL_SECRET}: a leak anywhere is findable by substring. */
-export const SENTINEL_KEY = formatApiKey('bak', KEY_ID, SENTINEL_SECRET)
+/**
+ * The plaintext key for {@link SENTINEL_SECRET}: a leak anywhere is findable by substring. A function
+ * and not a constant, so a formatter that throws fails the tests that call it rather than every file
+ * that imports these fixtures.
+ */
+export function sentinelKey(): string {
+  return formatApiKey('bak', KEY_ID, SENTINEL_SECRET)
+}
 /** The instant every {@link FakeClock} starts at. */
 export const NOW = new Date('2026-06-01T12:00:00.000Z')
 

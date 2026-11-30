@@ -265,8 +265,13 @@ describe('what the library refuses to do while the root holds a planted key', ()
   const options = Object.assign({} as ResolvedOptions, {
     jwt: { secret: SECRET, algorithm: 'HS256', previousSecrets: [] }
   })
-  const service = new JwtService(jwtModuleOptions(SECRET))
-  const token = service.sign({ sub: 'user' }, { expiresIn: 600 })
+  let service: JwtService
+  let token: string
+  // Built before the tests and not at load, so an options builder that throws fails the tests below rather than the file.
+  beforeAll(() => {
+    service = new JwtService(jwtModuleOptions(SECRET))
+    token = service.sign({ sub: 'user' }, { expiresIn: 600 })
+  })
   const passwords = async (): Promise<PasswordService> =>
     (
       await Test.createTestingModule({

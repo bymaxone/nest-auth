@@ -20,14 +20,15 @@ describe('isServiceUnavailable as the package exports it', () => {
   })
 
   // Scenario: other AuthExceptions and values that are not one. Expected: not the 503.
+  // Each value is a function the test calls, so an exception that throws on construction fails the test rather than the file.
   it.each([
-    ['another AuthException', new AuthException(AUTH_ERROR_CODES.INTERNAL)],
-    ['a plain Error', new Error('Command timed out')],
-    ['a string', 'auth.service_unavailable'],
-    ['null', null],
-    ['undefined', undefined]
+    ['another AuthException', (): unknown => new AuthException(AUTH_ERROR_CODES.INTERNAL)],
+    ['a plain Error', (): unknown => new Error('Command timed out')],
+    ['a string', (): unknown => 'auth.service_unavailable'],
+    ['null', (): unknown => null],
+    ['undefined', (): unknown => undefined]
   ])('does not take %s for the 503', (_name, value) => {
-    expect(isServiceUnavailable(value)).toBe(false)
+    expect(isServiceUnavailable(value())).toBe(false)
   })
 
   // Scenario: an AuthException whose cause is the store's error, as the library throws it.

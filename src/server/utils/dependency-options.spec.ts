@@ -63,7 +63,11 @@ function outcome(service: JwtService, token: string, ignoreExpiration = false): 
 }
 
 describe('verifying with a key planted on Object.prototype', () => {
-  const service = new JwtService(jwtModuleOptions(SECRET))
+  let service: JwtService
+  // Built before the tests and not at load, so an options builder that throws fails the tests below rather than the file.
+  beforeAll(() => {
+    service = new JwtService(jwtModuleOptions(SECRET))
+  })
 
   // Scenario: each option name `@nestjs/jwt` or `jsonwebtoken` reads and the library does not set, planted on
   // Object.prototype with a value that would accept a forged or an expired token, and the token that value is aimed at.
@@ -134,7 +138,11 @@ function refusalOf(call: () => unknown): string {
 }
 
 describe('the options that decide how a key and a clock are judged, planted on Object.prototype', () => {
-  const service = new JwtService(jwtModuleOptions(SECRET))
+  let service: JwtService
+  // Built before the tests and not at load, so an options builder that throws fails the tests below rather than the file.
+  beforeAll(() => {
+    service = new JwtService(jwtModuleOptions(SECRET))
+  })
   const early = real.sign({ sub: 'user' }, { expiresIn: 600, notBefore: 300 })
   const asymmetric = real.sign(
     { sub: 'user' },
@@ -208,7 +216,11 @@ describe('the options that decide how a key and a clock are judged, planted on O
 })
 
 describe('signing with a key planted on Object.prototype', () => {
-  const service = new JwtService(jwtModuleOptions(SECRET))
+  let service: JwtService
+  // Built before the tests and not at load, so an options builder that throws fails the tests below rather than the file.
+  beforeAll(() => {
+    service = new JwtService(jwtModuleOptions(SECRET))
+  })
   const chosen = { expiresIn: '10m', secret: SECRET, algorithm: 'HS256' }
   const sign = (): string =>
     service.sign({ sub: 'usér €' }, { ...JWT_SIGN_SHADOWS, ...chosen } as JwtSignOptions)

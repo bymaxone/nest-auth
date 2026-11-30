@@ -26,7 +26,7 @@ import { RELEASE_INDEX_SCRIPT } from '../redis/release-index.script'
 import { WITHDRAW_INVITATION_SCRIPT } from '../redis/withdraw-invitation.script'
 
 const HMAC_KEY = 'invitation-release-spec-key'
-const INDEX_KEY = `invidx:tenant-1:${hmacSha256('invited@example.com', HMAC_KEY)}`
+let INDEX_KEY: string
 const TOKEN_HASH = 'b'.repeat(64)
 const TOKEN = 'a'.repeat(64)
 const STORED = JSON.stringify({
@@ -47,6 +47,11 @@ const OPTIONS = {
 
 const redis = { get: jest.fn(), del: jest.fn(), getdel: jest.fn(), eval: jest.fn() }
 const userRepo = { findById: jest.fn(), findByEmail: jest.fn(), create: jest.fn() }
+
+// Derived before the tests and not at load, so a digest that throws fails the tests below rather than the file.
+beforeAll(() => {
+  INDEX_KEY = `invidx:tenant-1:${hmacSha256('invited@example.com', HMAC_KEY)}`
+})
 
 describe('InvitationService and the invitee index under a concurrent writer', () => {
   let service: InvitationService

@@ -33,18 +33,18 @@ describe('the reason an unreadable position is refused', () => {
   // cause and then says the cursor could never be followed, so the operator who reads it knows what
   // to fix and why a cursor was refused at all.
   it.each([
-    ['it is not a canonical instant followed by an id', 'not-an-instant-0000000000000000'],
-    ['its id is empty', INSTANT],
+    ['it is not a canonical instant followed by an id', () => 'not-an-instant-0000000000000000'],
+    ['its id is empty', () => INSTANT],
     [
       'its id holds a control character or an unpaired surrogate',
-      workspacePositionOf(AT, 'row\u0000id')
+      () => workspacePositionOf(AT, 'row\u0000id')
     ],
     [
       'its id holds a control character or an unpaired surrogate',
-      workspacePositionOf(AT, 'row\ud800id')
+      () => workspacePositionOf(AT, 'row\ud800id')
     ]
   ])('says %s', (reason, position) => {
-    expect(refusal('q', position)).toBe(
+    expect(refusal('q', position())).toBe(
       `workspace cursor position is refused because ${reason}: ${TAIL}`
     )
   })

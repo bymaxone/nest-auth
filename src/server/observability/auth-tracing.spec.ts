@@ -107,12 +107,13 @@ describe('AuthTracing', () => {
   // Scenario: the operation fails with something that is not a library error, and with a library error whose
   // code is not shaped like one. Expected: a generic code, never the text.
   it.each([
-    ['a plain error', new Error('SENTINEL-4242 secret@example.com')],
-    ['a thrown string', 'SENTINEL-4242'],
-    ['an unshaped code', new AuthException('Auth.Weird Code' as never)],
-    ['a code with a prefix', new AuthException('x.auth.foo' as never)],
-    ['a code with a suffix', new AuthException('auth.foo.bar' as never)]
-  ])('reports a generic code for %s', async (_case, failure) => {
+    ['a plain error', (): unknown => new Error('SENTINEL-4242 secret@example.com')],
+    ['a thrown string', (): unknown => 'SENTINEL-4242'],
+    ['an unshaped code', (): unknown => new AuthException('Auth.Weird Code' as never)],
+    ['a code with a prefix', (): unknown => new AuthException('x.auth.foo' as never)],
+    ['a code with a suffix', (): unknown => new AuthException('auth.foo.bar' as never)]
+  ])('reports a generic code for %s', async (_case, makeFailure) => {
+    const failure = makeFailure()
     const live = span()
     startActiveSpan = (_name, _options, fn) => fn(live)
 

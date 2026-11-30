@@ -566,22 +566,23 @@ describe('useWorkspaces', () => {
       expect(onWorkspaceAccessLost).not.toHaveBeenCalled()
     })
 
+    // Each value is a function the test calls, so a constructor that throws fails the test rather than the file.
     it.each([
-      ['an error that is not an AuthClientError', new Error('boom')],
-      ['a string', 'auth.workspace_not_found'],
-      ['null', null],
-      ['an AuthClientError with another code', refusal('auth.token_invalid')],
-      ['an AuthClientError with no code', new AuthClientError('x', 500)],
+      ['an error that is not an AuthClientError', (): unknown => new Error('boom')],
+      ['a string', (): unknown => 'auth.workspace_not_found'],
+      ['null', (): unknown => null],
+      ['an AuthClientError with another code', (): unknown => refusal('auth.token_invalid')],
+      ['an AuthClientError with no code', (): unknown => new AuthClientError('x', 500)],
       [
         'an object that only looks like one',
-        { name: 'Error', code: 'auth.workspace_not_found', status: 404 }
+        (): unknown => ({ name: 'Error', code: 'auth.workspace_not_found', status: 404 })
       ]
     ])('leaves %s alone', async (_name, error) => {
       const onWorkspaceAccessLost = jest.fn()
       const { result } = mount(signedIn(), { current: { onWorkspaceAccessLost } })
       await settle()
 
-      expect(result.current.handleWorkspaceError('w2', error)).toBe(false)
+      expect(result.current.handleWorkspaceError('w2', error())).toBe(false)
       expect(onWorkspaceAccessLost).not.toHaveBeenCalled()
     })
 

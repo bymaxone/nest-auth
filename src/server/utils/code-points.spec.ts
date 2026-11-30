@@ -55,12 +55,16 @@ describe('the code-point helpers', () => {
 })
 
 describe('every bounded service check on user text counts code points', () => {
-  const passwords = new PasswordService(
-    {
-      password: { minLength: 15, costFactor: 2 ** 14, blockSize: 8, parallelization: 1 }
-    } as ResolvedOptions,
-    { isBreached: jest.fn() }
-  )
+  let passwords: PasswordService
+  // Built before the tests and not at load, so a constructor that throws fails the tests below rather than the file.
+  beforeAll(() => {
+    passwords = new PasswordService(
+      {
+        password: { minLength: 15, costFactor: 2 ** 14, blockSize: 8, parallelization: 1 }
+      } as ResolvedOptions,
+      { isBreached: jest.fn() }
+    )
+  })
   // `validatedLabel` is private and reads no instance state, so it is run on the prototype.
   const label = (value: string): unknown =>
     ApiKeyService.prototype['validatedLabel'].call(ApiKeyService.prototype, value)

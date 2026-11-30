@@ -165,10 +165,15 @@ describe('hostHasKey', () => {
 })
 
 /** The typed errors a host repository throws on purpose, kept so a test can ask for those very instances. */
-const typedErrors = {
-  typed: new AuthException(AUTH_ERROR_CODES.EMAIL_ALREADY_EXISTS),
-  http: new HttpException('conflict', 409)
-}
+let typedErrors: { typed: AuthException; http: HttpException }
+
+// Built before the tests and not at load, so an exception that throws on construction fails the tests below rather than the file.
+beforeAll(() => {
+  typedErrors = {
+    typed: new AuthException(AUTH_ERROR_CODES.EMAIL_ALREADY_EXISTS),
+    http: new HttpException('conflict', 409)
+  }
+})
 
 describe('guardRepository', () => {
   const record = { id: 'u1' }

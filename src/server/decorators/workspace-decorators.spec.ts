@@ -20,10 +20,19 @@ describe('WorkspaceRoles', () => {
     expect(WORKSPACE_ROLES_KEY).toBe('workspaceRoles')
   })
 
-  class Controller {
-    @WorkspaceRoles('owner', ANY_WORKSPACE_MEMBER)
-    handler(): void {}
+  /** Declares the controller class. */
+  function defineController() {
+    class Controller {
+      @WorkspaceRoles('owner', ANY_WORKSPACE_MEMBER)
+      handler(): void {}
+    }
+    return Controller
   }
+  let Controller: ReturnType<typeof defineController>
+  // Declared before the tests and not at load, so a decorator that throws fails the tests below rather than the file.
+  beforeAll(() => {
+    Controller = defineController()
+  })
 
   it('stores the declared roles on the handler', () => {
     const stored: unknown = Reflect.getMetadata(WORKSPACE_ROLES_KEY, Controller.prototype.handler)
