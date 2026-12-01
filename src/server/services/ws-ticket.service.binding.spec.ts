@@ -212,8 +212,8 @@ describe('WsTicketService.redeem under enforceTenantBinding', () => {
     ).rejects.toMatchObject({ response: { error: { code: AUTH_ERROR_CODES.TOKEN_INVALID } } })
   })
 
-  // Without `request` the binding is not applied, so a caller that omits it is admitted as before
-  // and told once per service instance.
+  // Without `request` the binding is not applied: the call is admitted without request-derived
+  // tenant binding, and one warning per service instance says so.
   it('admits without a request and says so once', async () => {
     await expect(service.redeem('t')).resolves.toStrictEqual(snapshot())
     await expect(service.redeem('t')).resolves.toStrictEqual(snapshot())
