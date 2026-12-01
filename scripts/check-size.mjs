@@ -269,10 +269,10 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // route groups and never the aggregate `AUTH_ROUTES`, because the aggregate keeps every route
 // family, the 16 workspace routes among them, in a frontend that uses none.
 // The `BUDGETS` lines hold the measured size plus a few percent of headroom: the client, react and
-// nextjs entries measure 4.25, 3.54 and 9.11 KiB against 4.6, 3.6 and 9.5, because each entry file
+// nextjs entries measure 4.54, 3.68 and 9.31 KiB against 4.6, 3.71 and 9.5, because each entry file
 // holds the whole workspace surface (the workspace client, the provider and its hooks, the access
 // reader and the landing hint), which a frontend that imports none of it never ships. The react
-// workspace surface measures 2.42 against 2.5, and that provider carries the load abort, the account
+// workspace surface measures 2.51 against 2.54, and that provider carries the load abort, the account
 // key, the unmount cleanup and the revalidation of the session before a broadcast reloads the list,
 // each of which keeps another account's or a dead provider's state from being shown. The per-subpath
 // notes above are point-in-time calibration records; the two arrays below hold the budgets.
