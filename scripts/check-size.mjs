@@ -314,18 +314,19 @@ const SURFACES = [
   // it the shared error-code table that every client import carries). The client reuses the typed
   // methods of `createAuthClient` through `clientOver`, not `createAuthClient` itself, so neither
   // bearer line carries the cookie wrapper; built on `createAuthClient`, the client measured
-  // 4,611 B.
+  // 4,611 B. Binding a rotation to the session it started from (a sign-in or a logout under way
+  // ends it) moved the wrapper to 3,182 B and the client to 4,243 B; each line is 30 B above that.
   {
     name: 'client  bearer fetch (createBearerAuthFetch, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthFetch', 'createMemoryTokenStore'],
-    brotli: 3_162
+    brotli: 3_212
   },
   {
     name: 'client  bearer client (createBearerAuthClient, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthClient', 'createMemoryTokenStore'],
-    brotli: 4_139
+    brotli: 4_273
   },
   {
     name: 'client  bearer compose point (persistAuthResult)',
