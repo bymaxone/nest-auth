@@ -27,7 +27,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   empty string, written for an account that had no password, is still accepted. The shared wire
   contract states the field as required.
 
-  **Apply to a derived backend:** nothing to change in code. Every release since 1.1.0 (2026-08-04)
+  **Apply to a derived backend:** nothing to change in code. Every release since 1.1.0 (2026-08-03)
   writes the field on both records. A record without it exists only if a 1.0.x deploy configured a
   reset TTL longer than the time since 1.1.0 and upgrades straight to this release. Its user gets the
   invalid-link answer and requests a new link.
