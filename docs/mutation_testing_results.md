@@ -556,7 +556,7 @@ all on code that runs once, when its module is imported:
 | `builtin-baseline.ts` |  442 |       2 | The loop that picks the reader of symbol keys by comparing each protocol holder at load              |
 | `builtin-baseline.ts` |  455 |       1 | The loop that records each symbol-keyed function of a protocol holder                                |
 | `builtin-baseline.ts` |  471 |       2 | The loop that records the species, and the prototype's `constructor`, of each species constructor    |
-| `host-read.ts`        |  441 |       2 | `base === 'nested'` in `decoyOf`, which builds the decoy of every repository contract at load (:452) |
+| `host-read.ts`        |  449 |       2 | `base === 'nested'` in `decoyOf`, which builds the decoy of every repository contract at load (:468) |
 | `settle.ts`           |  295 |       2 | The loop of `PinnedAll` over the keys of a prototype, run when a decorated class is defined          |
 | `settle.ts`           |  298 |       1 | The guard of that loop that skips `constructor` and every key that is not a method                   |
 
