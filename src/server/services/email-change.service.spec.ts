@@ -581,7 +581,7 @@ describe('EmailChangeService', () => {
 
     // `requestChange` refuses an account with no password, so no writer produces an empty
     // fingerprint; a record that carries one is read as a value and accepted unbound.
-    it('accepts an empty stored fingerprint without reading the account password', async () => {
+    it('accepts an empty stored fingerprint when the account has a password', async () => {
       mockRedis.getdel.mockResolvedValue(storedContext({ passwordFingerprint: '' }))
       mockUserRepo.findById.mockResolvedValue({ ...USER, passwordHash: 'scrypt:brand:new' })
 
