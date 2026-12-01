@@ -24,9 +24,10 @@ import { AuthException } from '../errors/auth-exception'
 import type { HookContext, IAuthHooks } from '../interfaces/auth-hooks.interface'
 import type { DashboardJwtPayload } from '../interfaces/jwt-payload.interface'
 import type { AuthUser, IUserRepository } from '../interfaces/user-repository.interface'
-import { logEvent } from '../observability/log-event'
+import { logEvent, logStore } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { toSafeUser } from '../utils/mfa-safe-user'
+import { normalizeEmail } from '../utils/normalize-email'
 import { runDetached } from '../utils/run-detached'
 import { revokeEverySession } from '../utils/session-revocation'
 import { pinned, PinnedAll } from '../utils/settle'
@@ -49,7 +50,8 @@ export type AccountDeletionCaller = Pick<DashboardJwtPayload, 'sub' | 'tenantId'
  *    of it may still be live.
  * 5. The library's own records of the account are dropped: a pending MFA enrolment, the one-time
  *    codes of a pending email verification or password reset, and the cached account status.
- * 6. `IUserRepository.delete` removes or anonymises the row.
+ * 6. `IUserRepository.delete` removes or anonymises the row, and the cached account status is
+ *    dropped again, since a status read between step 5 and the removal fills it anew.
  * 7. `afterAccountDeletion` is told, without being awaited.
  *
  * Steps 3 to 5 are idempotent, so a deletion that failed part-way completes on a retry.
@@ -129,6 +131,7 @@ export class AccountDeletionService implements OnModuleInit {
     )
     await pinned(this.dropLibraryRecords(user, ref.tenantId))
     await pinned(this.userRepo.delete?.({ id: user.id, tenantId: ref.tenantId }))
+    await pinned(this.dropCachedStatus(user.id, ref.tenantId))
 
     logEvent(this.logger, 'AUTH_ACCOUNT_DELETED', { tenantId: ref.tenantId, userId: user.id })
     const after = this.hooks?.afterAccountDeletion?.bind(this.hooks)
@@ -158,7 +161,8 @@ export class AccountDeletionService implements OnModuleInit {
    */
   private async dropLibraryRecords(user: AuthUser, tenantId: string): Promise<void> {
     const { hmacKey } = this.options
-    const address = hmacSha256(`${tenantId}:${user.email}`, hmacKey)
+    // The codes are issued under the normalized address, whatever spelling the row stores.
+    const address = hmacSha256(`${tenantId}:${normalizeEmail(user.email)}`, hmacKey)
     const subject = hmacSha256(userSubject('dashboard', user.id, tenantId), hmacKey)
     const failures = await pinned(
       settleWrites([
@@ -169,5 +173,19 @@ export class AccountDeletionService implements OnModuleInit {
       ])
     )
     raiseFirst(failures)
+  }
+
+  /**
+   * Drops the cached account status once more, after the row is gone: a status read that ran
+   * between the first invalidation and the removal would otherwise keep the deleted account's
+   * tokens passing the status check until the cache expires. Best effort, since the account is
+   * already deleted and a thrown error would report a failure for work that succeeded.
+   */
+  private async dropCachedStatus(userId: string, tenantId: string): Promise<void> {
+    try {
+      await pinned(this.accountStatus.invalidate({ userId, tenantId }))
+    } catch (err: unknown) {
+      logStore(this.logger, 'AUTH_STORE_FAILED', 'cache_invalidation', err)
+    }
   }
 }

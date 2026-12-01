@@ -233,6 +233,32 @@ describe('account deletion (E2E)', () => {
       expect((await me(target.app, account)).status).toBe(200)
     })
 
+    // Each wrong password counts toward the re-proof lockout, so a stolen access token cannot
+    // guess the password here without limit. The right password is refused once the budget is spent.
+    it('locks the re-proof after repeated wrong passwords and keeps the account', async () => {
+      const account = await signUp(target.app)
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const wrong = await deleteAccount(target.app, account, { password: `${PASSWORD}-wrong` })
+        expectAuthError(wrong, 'auth.invalid_credentials')
+      }
+
+      const res = await deleteAccount(target.app, account, { password: PASSWORD })
+
+      expectAuthError(res, 'auth.account_locked')
+      expect(repo.users.has(account.id)).toBe(true)
+    })
+
+    it('refuses a request without an access token and keeps the account', async () => {
+      const account = await signUp(target.app)
+
+      const res = await request(target.app.getHttpServer())
+        .post('/account/delete')
+        .send({ password: PASSWORD })
+
+      expect(res.status).toBe(401)
+      expect(repo.users.has(account.id)).toBe(true)
+    })
+
     // An account with no password proves itself by having signed in moments ago.
     it('deletes an account without a password after a recent sign-in', async () => {
       const account = await signUp(target.app)

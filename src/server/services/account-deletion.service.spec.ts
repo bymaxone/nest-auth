@@ -157,8 +157,38 @@ describe('AccountDeletionService', () => {
         `del otp:email_verification:${ADDRESS}`,
         `del otp:password_reset:${ADDRESS}`,
         'invalidate',
-        'delete'
+        'delete',
+        'invalidate'
       ])
+    })
+
+    // The one-time codes are issued under the lower-cased address; a stored address with capitals
+    // must still reach them, or a code survives for the address's next registrant.
+    it('drops the one-time codes of an address stored with capitals', async () => {
+      userRepo.findById.mockResolvedValue({ ...USER, email: ' Owner@Example.COM' })
+
+      await build().deleteAccount(CALLER, 'right', CONTEXT)
+
+      expect(redis.del).toHaveBeenCalledWith(`otp:email_verification:${ADDRESS}`)
+      expect(redis.del).toHaveBeenCalledWith(`otp:password_reset:${ADDRESS}`)
+    })
+
+    // A status read between the first invalidation and the row's removal fills the cache again.
+    // The account is gone either way, so a failure here is logged and the deletion still reports.
+    it('completes and logs when the status cannot be dropped once the row is gone', async () => {
+      const errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
+      const logSpy = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined)
+      accountStatus.invalidate
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(new Error('redis down'))
+
+      await expect(build().deleteAccount(CALLER, 'right', CONTEXT)).resolves.toBeUndefined()
+      await flush()
+
+      expect(accountStatus.invalidate).toHaveBeenCalledTimes(2)
+      expect(eventsReceived(errorSpy)).toContain('AUTH_STORE_FAILED')
+      expect(eventsReceived(logSpy)).toContain('AUTH_ACCOUNT_DELETED')
+      expect(hooks?.afterAccountDeletion).toHaveBeenCalled()
     })
 
     // Each collaborator is told exactly which account, in which tenant: never a bare user id.
