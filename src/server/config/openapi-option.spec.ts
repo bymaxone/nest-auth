@@ -22,12 +22,16 @@ function optionsWith(openapi?: unknown): BymaxAuthModuleOptions {
 }
 
 describe('openapi option', () => {
-  // Scenario: no `openapi` group, an empty one, and one whose `errorBodies` is `null`. Expected:
-  // `'nested'`. Why: the fragment declares the body this library's filter writes unless the host
-  // chose otherwise, and an unset key means the default everywhere in these options.
-  it.each([undefined, {}, { errorBodies: null }])('resolves %p to nested', (openapi) => {
-    expect(resolveOptions(optionsWith(openapi)).openapi).toEqual({ errorBodies: 'nested' })
-  })
+  // Scenario: no `openapi` group, an empty one, and one whose `errorBodies` is `null` or an own key
+  // holding `undefined`. Expected: `'nested'`. Why: the fragment declares the body this library's
+  // filter writes unless the host chose otherwise, and an unset key means the default everywhere in
+  // these options.
+  it.each([undefined, {}, { errorBodies: null }, { errorBodies: undefined }])(
+    'resolves %p to nested',
+    (openapi) => {
+      expect(resolveOptions(optionsWith(openapi)).openapi).toEqual({ errorBodies: 'nested' })
+    }
+  )
 
   // Scenario: each documented value. Expected: it is kept. Why: the fragment reads only the
   // resolved value.
