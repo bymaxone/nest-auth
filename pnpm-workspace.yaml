@@ -89,8 +89,9 @@ overrides:
   'sharp@<0.35.5': '>=0.35.5'
   # GHSA-27r3-jxmh-p828 (7.5). Pulled by `express` 5. Remove once express requires >=2.4.0.
   'body-parser@2': '^2.4.0'
-  # GHSA-2gc4-cqfq-p2gv (7.5). Pulled by `socket.io`. Remove once socket.io requires >=6.6.10.
-  'engine.io@6': '^6.6.10'
+  # GHSA-2gc4-cqfq-p2gv (7.5), fixed in 6.6.10, and GHSA-v775-f652-7rv6 (high), fixed in 6.6.12.
+  # Pulled by `socket.io`. Remove once socket.io requires >=6.6.12.
+  'engine.io@6': '^6.6.12'
   # GHSA-8r5x-fm3f-whwj (9.8), GHSA-p8wg-vrv2-v86f (9.2), GHSA-xw65-4hp5-5hc7 (4.7). Pulled by `ts-jest`.
   # Remove once ts-jest requires >=4.7.10.
   'handlebars@4': '^4.7.10'
