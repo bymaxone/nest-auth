@@ -95,7 +95,7 @@ function compilerOptions(): CompilerOptions {
     ...parsed.options,
     noEmit: true,
     strict: true,
-    skipLibCheck: true,
+    skipLibCheck: false,
     baseUrl: ROOT,
     rootDir: ROOT,
     paths: { '@bymax-one/nest-auth': [join(ROOT, 'src', 'server', 'index.ts')] },
