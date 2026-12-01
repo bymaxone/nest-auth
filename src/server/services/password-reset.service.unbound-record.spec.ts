@@ -58,7 +58,10 @@ const mockRedis = {
   bumpUserTokenEpoch: jest.fn()
 }
 
-const mockReq = { ip: '1.2.3.4', headers: { 'user-agent': 'TestBrowser' } } as unknown as Request
+const mockReq = {
+  ip: '1.2.3.4',
+  headers: { 'user-agent': 'TestBrowser' }
+} as Partial<Request> as Request
 
 /** The account every record here names, holding a password now. */
 const ACCOUNT = { id: 'u1', email: 'user@example.com', status: 'active', passwordHash: 'scrypt:x' }
