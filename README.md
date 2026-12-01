@@ -1128,6 +1128,8 @@ Where the table says **logged**, the call is not awaited: a throw or a rejection
 | `afterInvitationAccepted`          | An invitation creates the account: invitation acceptance, workspace invitation signup, or a workspace invitation completed by an OAuth sign-in that created the account. It runs once the account's session is issued: a failure to issue it answers the request with an error and runs no hook, with the account created and the token spent. Not when a signed-in user accepts a workspace invitation. | Logged.                                                                                                                                                     |
 | `beforeWorkspaceCreate`            | Before a workspace is written: workspace creation, and acceptance of an invitation that creates the workspace. On an invitation signup the account does not exist yet: `context.accountPending` is `true` and the user is provisional, with an empty `id`. `allowed: false` answers `403 auth.forbidden` with the `reason`.                                                                              | The creation is refused with what was thrown.                                                                                                               |
 | `onWorkspaceEvent`                 | A workspace or membership change has committed, or an invitation was sent, resent, revoked or accepted; also `access.denied` (rate-limited) and `workspace.switched`. A bootstrap acceptance that creates the workspace reports `workspace.created`, and `invitation.accepted` as every acceptance does.                                                                                                 | Logged.                                                                                                                                                     |
+| `beforeAccountDeletion`            | `POST /account/delete`, after the caller re-proves who they are and before anything is changed. It returns a `BeforeAccountDeletionResult`; `allowed: false` answers `403 auth.forbidden` with the `reason`, so keep it free of anything sensitive.                                                                                                                                                      | The deletion is refused with what was thrown, and nothing is changed.                                                                                       |
+| `afterAccountDeletion`             | `POST /account/delete`, once the memberships, the sessions, the library's own records and the row are gone. It receives a `DeletedAccount`, `{ id, tenantId, email }`, copied before the row went: the place to erase what the host keeps elsewhere.                                                                                                                                                     | Logged; the caller is still answered as deleted.                                                                                                            |
 | `onApiKeyRequest`                  | Every request to a route guarded by `ApiKeyGuard`, refusals included.                                                                                                                                                                                                                                                                                                                                    | Logged. Under `apiKeys.auditMode: 'required'` the call is awaited, and a throw, or no such hook, denies the request.                                        |
 
 ### Following every revocation
@@ -1153,8 +1155,24 @@ It receives `{ userId, tenantId?, plane, reason, sessionIds? }`. `tenantId` is a
 | `mfa_disabled`           | MFA removal, by the user or by `resetMfa`, including a reset of an account with no factor.                        | No           |
 | `session_evicted`        | The session limit.                                                                                                | Yes          |
 | `refresh_reuse`          | A replayed refresh token whose family was revoked, when the owner is known.                                       | If any       |
+| `account_deleted`        | `POST /account/delete`.                                                                                           | No           |
 
 It runs after the store has deleted the sessions and is not awaited. It also runs when the sessions were deleted but a later write was refused, so the operation can fail after the event. A retried or repeated operation can report the same account again: handle it idempotently. A revocation that can name no account is not reported.
+
+### Deleting an account
+
+`controllers.accountDeletion: true` mounts `POST /account/delete`, through which a signed-in caller deletes their own account. It is opt-in, and the module refuses to boot unless your `IUserRepository` implements `delete`. The account and its tenant come from the access token, never the body.
+
+The caller re-proves who they are: with `{ password }`, which counts toward the same lockout as the other re-proof routes, or, for an account with no password, by a sign-in moments ago (`auth.reauthentication_required` otherwise). Then the steps run in this order, and each refusal stops the ones after it:
+
+1. `beforeAccountDeletion` may refuse (`403 auth.forbidden`).
+2. With workspaces enabled, every membership is removed; the only owner of an active or suspended workspace is refused with `409 auth.last_owner` and nothing is removed.
+3. Every session is revoked (`onSessionsRevoked` with `account_deleted`), which also ends every access token already issued.
+4. The library's own records of the account are dropped: a pending MFA enrolment, the one-time codes of a pending email verification or password reset, and the cached account status.
+5. `IUserRepository.delete` removes the row, or anonymises it. A hard delete frees the address for a new registration; an anonymised row that keeps the address keeps it taken. Either way `findById` and `findByEmail` must stop returning the account.
+6. The answer is `204` with the auth cookies cleared, and `afterAccountDeletion` is told, without being awaited.
+
+A deletion that fails part-way leaves the account in place, and a retry completes it. The deletion does not revoke the API keys the account created; revoke them in your own flow.
 
 ---
 
@@ -1491,9 +1509,10 @@ an inbound `x-workspace-id` and never sets one. Path values go through `fillRout
 ### Hooks, account deletion and the threat model
 
 `beforeWorkspaceCreate` can refuse a creation and `onWorkspaceEvent` reports what happens, best-effort.
-A host that deletes a user must call `MembershipService.removeAllForUser(tenantId, userId,
-actorUserId, context)` first; it refuses with `409 auth.last_owner` while the account is the only
-owner of an active or suspended workspace. A workspace id is never trusted from the body, a header
+A host that deletes a user itself must call `MembershipService.removeAllForUser(tenantId, userId,
+actorUserId, context)` first; `POST /account/delete` does that for the caller's own account. Both
+refuse with `409 auth.last_owner` while the account is the only owner of an active or suspended
+workspace. A workspace id is never trusted from the body, a header
 or a stored default, and non-members and nonexistent workspaces are indistinguishable. All of it is in
 [Workspaces: reference](./docs/workspaces.md).
 
@@ -1618,7 +1637,7 @@ A Nest `Logger` calls the host logger and discards what it returns, so a host lo
 
 The fields that name a step come from sets the library owns, typed in the code and listed here; none is ever text a host or a store wrote.
 
-- **`hook`** of `AUTH_HOOK_FAILED`: `beforeRegister`, `afterRegister`, `beforeLogin`, `afterLogin`, `afterLogout`, `afterPlatformLogout`, `onLoginFailed`, `onLockout`, `onRefreshTokenReuseDetected`, `afterMfaEnabled`, `afterMfaDisabled`, `afterMfaRecoveryCodesRegenerated`, `onNewSession`, `afterEmailVerified`, `afterPasswordReset`, `onOAuthLogin`, `afterInvitationAccepted`, `onSessionEvicted`, `onSessionsRevoked`, `onApiKeyRequest`, `beforeWorkspaceCreate`, `onWorkspaceEvent`, `updateLastLogin`, `accessDenied`, `maxSessionsResolver`.
+- **`hook`** of `AUTH_HOOK_FAILED`: `beforeRegister`, `afterRegister`, `beforeLogin`, `afterLogin`, `afterLogout`, `afterPlatformLogout`, `onLoginFailed`, `onLockout`, `onRefreshTokenReuseDetected`, `afterMfaEnabled`, `afterMfaDisabled`, `afterMfaRecoveryCodesRegenerated`, `onNewSession`, `afterEmailVerified`, `afterPasswordReset`, `onOAuthLogin`, `afterInvitationAccepted`, `onSessionEvicted`, `onSessionsRevoked`, `onApiKeyRequest`, `beforeWorkspaceCreate`, `onWorkspaceEvent`, `beforeAccountDeletion`, `afterAccountDeletion`, `updateLastLogin`, `accessDenied`, `maxSessionsResolver`.
 - **`operation`** of `AUTH_STORE_FAILED` and `AUTH_STORE_DEGRADED`: `account_status_cache_write`, `api_key_last_used_flush`, `api_key_lookup`, `cache_invalidation`, `dead_member_prune`, `grace_pointer_prune`, `logout_marker_clear`, `logout_owner_keep`, `mfa_lock_release`, `mfa_reencryption`, `new_session_user_lookup`, `redis` (a failed call of the Redis store that is not an outage; written `redis:<family>`, such as `redis:rl`, `redis:lf` or `redis:ep`, when the first key the command names has a family), `rehash_on_verify`, `resend_cooldown_release`, `reset_account_lookup`, `reset_cooldown_release`, `reset_cooldown_store`, `reset_issue`, `session_cleanup`, `session_detail_read`, `session_detail_rotation`, `session_record_read`, `workspace_cache_read`, `workspace_cache_write`.
 - **`kind`** of `AUTH_DELIVERY_FAILED`: `passwordResetToken`, `passwordResetOtp`, `emailVerificationOtp`, `passwordChanged`, `emailChangeVerification`, `emailChanged`, `mfaEnabled`, `mfaDisabled`, `newSessionAlert`, `invitation`, `workspaceInvitation`, `email_verification_otp`, `password_changed_notice`, `password_reset_token`, `password_reset_otp`, `mfa_enabled_notice`, `mfa_disabled_notice`, `mfa_reset_notice`, `email_change_notice`.
 
@@ -1822,6 +1841,7 @@ Conditionally registered controllers (mfa, sessions, platform, invitations, oaut
 | POST   | `/invitations/revoke`          | `JwtAuthGuard`, `UserStatusGuard`  | Withdraw a pending invitation                               |
 | POST   | `/email/change`                | `JwtAuthGuard`, `UserStatusGuard`  | Request an address change (re-proves the current password)  |
 | POST   | `/email/change/confirm`        | Public                             | Confirm it with the token mailed to the new address         |
+| POST   | `/account/delete`              | `JwtAuthGuard`, `UserStatusGuard`  | Delete the caller's own account (re-proves the caller)      |
 | POST   | `/platform/login`              | Public                             | Platform admin login (separate token context)               |
 | POST   | `/platform/mfa/challenge`      | Public                             | Platform admin MFA challenge                                |
 | GET    | `/platform/me`                 | `JwtPlatformGuard`                 | Current platform admin payload                              |
