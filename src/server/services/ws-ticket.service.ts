@@ -229,7 +229,9 @@ export class WsTicketService {
     // Before the session and account reads: a connection on another tenant's host is refused
     // without a store round trip. A snapshot with no tenant has nothing to bind.
     if (snapshot.tenantId !== undefined) {
-      await pinned(this.assertBound(snapshot.tenantId, options?.request))
+      await pinned(
+        this.assertBound(snapshot.tenantId, options?.request, expectedTenantId !== undefined)
+      )
     }
     await pinned(this.assertSessionStands(snapshot))
     await pinned(this.assertAccountUsable(snapshot))
@@ -242,14 +244,21 @@ export class WsTicketService {
    *
    * Without `request` there is nothing to resolve, so the binding is not applied. A host that
    * enabled it is told so once per instance, as `verifyAccessToken` does, rather than refused:
-   * a caller that never passed the request keeps the behaviour it had.
+   * a caller that never passed the request keeps the behaviour it had. A caller that passed
+   * `expectedTenantId` is bound by it, and is not told.
    *
    * @param tenantId - The snapshot's tenant.
    * @param request - The upgrade request, when the caller passed it.
+   * @param expectedTenant - Whether the caller passed `expectedTenantId`, which `redeem` has
+   *   already held the snapshot to.
    * @throws {@link AuthException} `auth.token_invalid` when the request resolves to another
    *   tenant or to none.
    */
-  private async assertBound(tenantId: string, request: HandshakeLike | undefined): Promise<void> {
+  private async assertBound(
+    tenantId: string,
+    request: HandshakeLike | undefined,
+    expectedTenant: boolean
+  ): Promise<void> {
     if (request !== undefined) {
       try {
         await pinned(assertTenantBinding(this.options, request, tenantId))
@@ -259,7 +268,7 @@ export class WsTicketService {
       }
       return
     }
-    if (tenantBindingEnforced(this.options) && !this.warnedUnbound) {
+    if (!expectedTenant && tenantBindingEnforced(this.options) && !this.warnedUnbound) {
       this.warnedUnbound = true
       this.logger.warn(
         'redeem: enforceTenantBinding is on but no request was passed, so the tenant binding ' +

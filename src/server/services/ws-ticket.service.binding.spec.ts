@@ -182,7 +182,7 @@ describe('WsTicketService.redeem under enforceTenantBinding', () => {
   })
 
   // A snapshot with no tenant has nothing to bind; the platform account is checked instead.
-  it('does not bind a snapshot that names no tenant', async () => {
+  it('keeps admitting a snapshot that names no tenant under the binding', async () => {
     redis.redeemWsTicket.mockResolvedValue(platformSnapshot())
 
     await expect(
@@ -190,6 +190,13 @@ describe('WsTicketService.redeem under enforceTenantBinding', () => {
     ).resolves.toStrictEqual(platformSnapshot())
     expect(tenantIdResolver).not.toHaveBeenCalled()
     expect(accountStatus.assertPlatformAccountUsable).toHaveBeenCalledWith('user-9')
+  })
+
+  // A caller bound by `expectedTenantId` has nothing to be told, whether or not it passed a request.
+  it('does not warn when expectedTenantId binds the call', async () => {
+    await expect(service.redeem('t', snapshot().tenantId)).resolves.toStrictEqual(snapshot())
+
+    expect(warnings(warn).filter((line) => UNBOUND_WARNING.test(line))).toHaveLength(0)
   })
 
   // `requireTenant` still refuses that snapshot, whatever request comes with it.

@@ -183,7 +183,7 @@ describe('enforceTenantBinding on the WebSocket guard (E2E)', () => {
 
   // The guard hands its handshake to `redeem`, so the binding on the ticket path is applied there
   // and the warning a caller without a request gets is never logged for the guard.
-  it('binds a ticket upgrade without warning that the binding was skipped', async () => {
+  it('keeps binding a ticket upgrade without warning that the binding was skipped', async () => {
     const warn = jest.spyOn(Logger.prototype, 'warn')
     try {
       const admitted = await whoami(port, { tenant: 'tenant-a', ticket: await mintTicket() })
