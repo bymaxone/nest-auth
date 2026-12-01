@@ -26,8 +26,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   field was read as "no binding" and accepted, and a non-string one on a reset record was too. The
   empty string, written for a reset token minted for an account that had no password, is a value
   like any other: accepted while the account still has no password, and refused once it has one,
-  as a token whose password changed. It used to be accepted whatever the account held. The shared
-  wire contract states the field as required.
+  as a token whose password changed. It used to be accepted whatever the account held.
 
   **Apply to a derived backend:** nothing to change in code. Every release since 1.1.0 (2026-08-03)
   writes the field on both records. A record without it exists only if a 1.0.x deploy configured a
