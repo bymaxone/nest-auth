@@ -199,7 +199,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 //     checks of the ioredis 6.1.0 maintenance errors.
 //     190.91 KiB (195,496 B) sits 30 B above the measured 195,466 B, which also holds the captured copies of
 //     the built-ins that the guarded call sites read.
-//     191.14 KiB (195,726 B) sits 30 B above the measured 195,696 B, which also holds the tenant binding of
+//     191.20 KiB (195,785 B) sits 30 B above the measured 195,755 B, which also holds the tenant binding of
 //     a redeemed WebSocket ticket.
 //   observability  1.31 KiB → 1.34 KiB: the metrics contributor and the readiness indicator, which read the
 //     tally, the closed sets and the probe from the server entry and so bundle none of them.
