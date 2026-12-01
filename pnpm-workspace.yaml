@@ -58,8 +58,9 @@ overrides:
   #
   # GHSA-cf2h-pxjq-68xw (high, quadratic compile time, 11.0.0 to 11.0.6), GHSA-c859-jr93-m5j4 and
   # GHSA-hqmv-qgp3-jx75 (medium, up to 11.0.7) raise the floor to 11.0.8. Stryker asks for ~10.2.4,
-  # so this entry is what lands it on 11. Held at exactly 11.0.9 because 11.0.10 is less than seven
-  # days old; widen to '>=11.0.8 <12' once it is.
+  # so this entry is what lands it on 11. Pinned to an exact release because a resolved version must
+  # have been published for at least seven days; widen to '>=11.0.8 <12' when the newest 11.x
+  # release meets that.
   'minimatch@>=10.0.0 <11.0.8': '11.0.9'
   'test-exclude@^7': '^8'
   # GHSA-3g3m-2fjr-6pw4 `glob` >=9.0.0 <14.0.2, fixed in 14.0.2. Reached only through test, coverage
@@ -119,6 +120,7 @@ overrides:
   'tmp@<0.2.6': '>=0.2.6'
   # GHSA-37g9-w4hg-h9qr (high) — memory exhaustion through unbounded automatic pong replies, fixed in
   # 8.23.0. Reached only through dev dependencies (@nestjs/platform-ws, socket.io, socket.io-client).
-  # Scoped to major 8, the only ws line in the graph. Held at exactly 8.23.0 because 8.23.1 is less
-  # than seven days old; widen to '>=8.23.0 <9' once it is.
+  # Scoped to major 8, the only ws line in the graph. Pinned to the fixed release because a resolved
+  # version must have been published for at least seven days; widen to '>=8.23.0 <9' when the newest
+  # 8.x release meets that.
   'ws@>=8.0.0 <8.23.0': '8.23.0'
