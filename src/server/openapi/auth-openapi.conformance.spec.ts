@@ -74,11 +74,13 @@ const EVERYTHING: RegisteredControllers = {
   workspaceInvitations: true
 }
 
-/** Enough resolved options for the fragment builder, which reads three fields. */
+/** Enough resolved options for the fragment builder, which reads these fields. */
 function optionsFor(tokenDelivery: ResolvedOptions['tokenDelivery']): ResolvedOptions {
   return {
     tokenDelivery,
-    cookies: { accessTokenName: 'access_token', refreshTokenName: 'refresh_token' }
+    cookies: { accessTokenName: 'access_token', refreshTokenName: 'refresh_token' },
+    rateLimit: { enabled: true },
+    openapi: { errorBodies: 'nested' }
   } as unknown as ResolvedOptions
 }
 

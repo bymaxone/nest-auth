@@ -52,7 +52,8 @@ const TOP_KEYS = {
   enforceTenantBinding: true,
   isTrustedProxy: true,
   controllers: true,
-  userStatusCacheTtlSeconds: true
+  userStatusCacheTtlSeconds: true,
+  openapi: true
 } satisfies Keys<BymaxAuthModuleOptions>
 
 /**
@@ -149,7 +150,8 @@ const GROUP_KEYS = {
     accessDeniedEvents: true,
     resolveRequestWorkspace: true,
     resolveWsWorkspace: true
-  } satisfies Keys<Group<'workspaces'>>
+  } satisfies Keys<Group<'workspaces'>>,
+  openapi: { errorBodies: true } satisfies Keys<Group<'openapi'>>
 }
 
 /**

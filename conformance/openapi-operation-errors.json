@@ -1,0 +1,732 @@
+{
+  "$comment": [
+    "The error codes each operation this library mounts can answer, grouped by HTTP status, as the",
+    "OpenAPI fragment contributes them under `x-bymax-error-codes`.",
+    "",
+    "GENERATED from the table `OPERATION_ERRORS` in src/server/openapi/operation-errors.ts. Do not",
+    "edit by hand: run `operation-errors.conformance.spec.ts` with UPDATE_OPENAPI_ERRORS=1 and review",
+    "the diff. That suite fails when this file differs from what the code produces.",
+    "",
+    "Keys are `METHOD /path`, the path relative to the route prefix the host applies. The 429",
+    "`auth.too_many_requests` entries are contributed only when the deployment enables `rateLimit`;",
+    "this file lists them as if it did. Server errors (5xx) are not listed per operation."
+  ],
+  "operations": {
+    "DELETE /platform/sessions": {
+      "401": ["auth.platform_auth_required", "auth.token_invalid"],
+      "403": ["auth.untrusted_origin"],
+      "429": ["auth.too_many_requests"]
+    },
+    "DELETE /sessions/:id": {
+      "400": ["auth.validation"],
+      "401": ["auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.email_not_verified",
+        "auth.pending_approval",
+        "auth.untrusted_origin"
+      ],
+      "404": ["auth.session_not_found"],
+      "429": ["auth.too_many_requests"]
+    },
+    "DELETE /workspaces/:workspaceId/members/:userId": {
+      "400": ["auth.validation"],
+      "401": ["auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.email_not_verified",
+        "auth.insufficient_workspace_role",
+        "auth.pending_approval",
+        "auth.untrusted_origin"
+      ],
+      "404": ["auth.workspace_not_found"],
+      "409": ["auth.last_owner", "auth.workspace_pending_deletion"],
+      "429": ["auth.too_many_requests"]
+    },
+    "GET /me": {
+      "401": ["auth.token_invalid"]
+    },
+    "GET /oauth/:provider": {
+      "400": ["auth.invalid_invitation_token", "auth.validation"],
+      "401": ["auth.oauth_failed"],
+      "429": ["auth.too_many_requests"]
+    },
+    "GET /oauth/:provider/callback": {
+      "400": ["auth.invalid_invitation_token", "auth.validation"],
+      "401": ["auth.oauth_failed"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.email_not_verified",
+        "auth.forbidden",
+        "auth.invitation_email_mismatch",
+        "auth.pending_approval",
+        "auth.registration_closed",
+        "auth.workspace_limit_reached"
+      ],
+      "409": ["auth.oauth_email_mismatch"],
+      "429": ["auth.too_many_requests"]
+    },
+    "GET /platform/me": {
+      "401": ["auth.platform_auth_required", "auth.token_invalid"]
+    },
+    "GET /sessions": {
+      "400": ["auth.validation"],
+      "401": ["auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.email_not_verified",
+        "auth.pending_approval"
+      ],
+      "429": ["auth.too_many_requests"]
+    },
+    "GET /workspaces": {
+      "400": ["auth.validation"],
+      "401": ["auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.email_not_verified",
+        "auth.pending_approval"
+      ],
+      "429": ["auth.too_many_requests"]
+    },
+    "GET /workspaces/:workspaceId/access": {
+      "400": ["auth.validation"],
+      "401": ["auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.email_not_verified",
+        "auth.insufficient_workspace_role",
+        "auth.pending_approval"
+      ],
+      "404": ["auth.workspace_not_found"],
+      "409": ["auth.workspace_pending_deletion"],
+      "429": ["auth.too_many_requests"]
+    },
+    "GET /workspaces/:workspaceId/invitations": {
+      "400": ["auth.validation"],
+      "401": ["auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.email_not_verified",
+        "auth.insufficient_workspace_role",
+        "auth.pending_approval"
+      ],
+      "404": ["auth.workspace_not_found"],
+      "409": ["auth.workspace_pending_deletion"],
+      "429": ["auth.too_many_requests"]
+    },
+    "GET /workspaces/:workspaceId/members": {
+      "400": ["auth.validation"],
+      "401": ["auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.email_not_verified",
+        "auth.insufficient_workspace_role",
+        "auth.pending_approval"
+      ],
+      "404": ["auth.workspace_not_found"],
+      "409": ["auth.workspace_pending_deletion"],
+      "429": ["auth.too_many_requests"]
+    },
+    "PATCH /workspaces/:workspaceId": {
+      "400": ["auth.validation"],
+      "401": ["auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.email_not_verified",
+        "auth.insufficient_workspace_role",
+        "auth.pending_approval",
+        "auth.untrusted_origin"
+      ],
+      "404": ["auth.workspace_not_found"],
+      "409": ["auth.workspace_pending_deletion"],
+      "415": ["auth.validation"],
+      "429": ["auth.too_many_requests"]
+    },
+    "PATCH /workspaces/:workspaceId/members/:userId": {
+      "400": ["auth.validation"],
+      "401": ["auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.email_not_verified",
+        "auth.insufficient_workspace_role",
+        "auth.pending_approval",
+        "auth.untrusted_origin"
+      ],
+      "404": ["auth.workspace_not_found"],
+      "409": ["auth.last_owner", "auth.workspace_pending_deletion"],
+      "415": ["auth.validation"],
+      "429": ["auth.too_many_requests"]
+    },
+    "POST /email/change": {
+      "400": ["auth.validation"],
+      "401": ["auth.invalid_credentials", "auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.email_not_verified",
+        "auth.pending_approval",
+        "auth.untrusted_origin"
+      ],
+      "409": ["auth.email_already_exists"],
+      "415": ["auth.validation"],
+      "429": ["auth.account_locked", "auth.too_many_requests"]
+    },
+    "POST /email/change/confirm": {
+      "400": ["auth.email_change_token_invalid", "auth.validation"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.pending_approval",
+        "auth.untrusted_origin"
+      ],
+      "409": ["auth.email_already_exists"],
+      "415": ["auth.validation"],
+      "429": ["auth.too_many_requests"]
+    },
+    "POST /invitations": {
+      "400": ["auth.validation"],
+      "401": ["auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.email_not_verified",
+        "auth.insufficient_role",
+        "auth.pending_approval",
+        "auth.untrusted_origin"
+      ],
+      "415": ["auth.validation"],
+      "429": ["auth.too_many_requests"]
+    },
+    "POST /invitations/accept": {
+      "400": ["auth.invalid_invitation_token", "auth.password_compromised", "auth.validation"],
+      "403": ["auth.untrusted_origin"],
+      "409": ["auth.email_already_exists"],
+      "415": ["auth.validation"],
+      "429": ["auth.too_many_requests"]
+    },
+    "POST /invitations/revoke": {
+      "400": ["auth.validation"],
+      "401": ["auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.email_not_verified",
+        "auth.insufficient_role",
+        "auth.pending_approval",
+        "auth.untrusted_origin"
+      ],
+      "415": ["auth.validation"],
+      "429": ["auth.too_many_requests"]
+    },
+    "POST /login": {
+      "400": ["auth.validation"],
+      "401": ["auth.invalid_credentials"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.email_not_verified",
+        "auth.pending_approval",
+        "auth.untrusted_origin"
+      ],
+      "415": ["auth.validation"],
+      "429": ["auth.account_locked", "auth.too_many_requests"]
+    },
+    "POST /logout": {
+      "400": ["auth.validation"],
+      "403": ["auth.untrusted_origin"],
+      "429": ["auth.too_many_requests"]
+    },
+    "POST /mfa/challenge": {
+      "400": ["auth.mfa_not_enabled", "auth.validation"],
+      "401": ["auth.mfa_invalid_code", "auth.mfa_temp_token_invalid", "auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.pending_approval",
+        "auth.untrusted_origin"
+      ],
+      "409": ["auth.mfa_state_conflict"],
+      "415": ["auth.validation"],
+      "429": ["auth.account_locked", "auth.too_many_requests"]
+    },
+    "POST /mfa/disable": {
+      "400": ["auth.mfa_not_enabled", "auth.validation"],
+      "401": ["auth.mfa_invalid_code", "auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.email_not_verified",
+        "auth.pending_approval",
+        "auth.untrusted_origin"
+      ],
+      "409": ["auth.mfa_state_conflict"],
+      "415": ["auth.validation"],
+      "429": ["auth.account_locked", "auth.too_many_requests"]
+    },
+    "POST /mfa/recovery-codes": {
+      "400": ["auth.mfa_not_enabled", "auth.validation"],
+      "401": ["auth.mfa_invalid_code", "auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.email_not_verified",
+        "auth.pending_approval",
+        "auth.untrusted_origin"
+      ],
+      "409": ["auth.mfa_state_conflict"],
+      "415": ["auth.validation"],
+      "429": ["auth.account_locked", "auth.too_many_requests"]
+    },
+    "POST /mfa/setup": {
+      "400": ["auth.mfa_setup_required", "auth.validation"],
+      "401": ["auth.invalid_credentials", "auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.email_not_verified",
+        "auth.pending_approval",
+        "auth.reauthentication_required",
+        "auth.untrusted_origin"
+      ],
+      "409": ["auth.mfa_already_enabled", "auth.mfa_state_conflict"],
+      "415": ["auth.validation"],
+      "429": ["auth.account_locked", "auth.too_many_requests"]
+    },
+    "POST /mfa/verify-enable": {
+      "400": ["auth.mfa_setup_required", "auth.validation"],
+      "401": ["auth.mfa_invalid_code", "auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.email_not_verified",
+        "auth.pending_approval",
+        "auth.untrusted_origin"
+      ],
+      "409": ["auth.mfa_already_enabled", "auth.mfa_state_conflict"],
+      "415": ["auth.validation"],
+      "429": ["auth.too_many_requests"]
+    },
+    "POST /password/change": {
+      "400": ["auth.password_compromised", "auth.validation"],
+      "401": ["auth.invalid_credentials", "auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.email_not_verified",
+        "auth.pending_approval",
+        "auth.untrusted_origin"
+      ],
+      "404": ["auth.session_not_found"],
+      "415": ["auth.validation"],
+      "429": ["auth.account_locked", "auth.too_many_requests"]
+    },
+    "POST /password/forgot-password": {
+      "400": ["auth.validation"],
+      "403": ["auth.untrusted_origin"],
+      "415": ["auth.validation"],
+      "429": ["auth.too_many_requests"]
+    },
+    "POST /password/resend-otp": {
+      "400": ["auth.validation"],
+      "403": ["auth.untrusted_origin"],
+      "415": ["auth.validation"],
+      "429": ["auth.too_many_requests"]
+    },
+    "POST /password/reset-password": {
+      "400": ["auth.password_compromised", "auth.password_reset_token_invalid", "auth.validation"],
+      "401": ["auth.otp_invalid"],
+      "403": ["auth.untrusted_origin"],
+      "415": ["auth.validation"],
+      "429": ["auth.too_many_requests"]
+    },
+    "POST /password/verify-otp": {
+      "400": ["auth.password_reset_token_invalid", "auth.validation"],
+      "401": ["auth.otp_invalid"],
+      "403": ["auth.untrusted_origin"],
+      "415": ["auth.validation"],
+      "429": ["auth.too_many_requests"]
+    },
+    "POST /platform/login": {
+      "400": ["auth.validation"],
+      "401": ["auth.invalid_credentials"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.pending_approval",
+        "auth.untrusted_origin"
+      ],
+      "415": ["auth.validation"],
+      "429": ["auth.account_locked", "auth.too_many_requests"]
+    },
+    "POST /platform/logout": {
+      "400": ["auth.validation"],
+      "403": ["auth.untrusted_origin"],
+      "429": ["auth.too_many_requests"]
+    },
+    "POST /platform/mfa/challenge": {
+      "400": ["auth.mfa_not_enabled", "auth.validation"],
+      "401": [
+        "auth.mfa_invalid_code",
+        "auth.mfa_temp_token_invalid",
+        "auth.platform_auth_required",
+        "auth.token_invalid"
+      ],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.pending_approval",
+        "auth.untrusted_origin"
+      ],
+      "409": ["auth.mfa_state_conflict"],
+      "415": ["auth.validation"],
+      "429": ["auth.account_locked", "auth.too_many_requests"]
+    },
+    "POST /platform/mfa/disable": {
+      "400": ["auth.mfa_not_enabled", "auth.validation"],
+      "401": ["auth.mfa_invalid_code", "auth.platform_auth_required", "auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.pending_approval",
+        "auth.untrusted_origin"
+      ],
+      "409": ["auth.mfa_state_conflict"],
+      "415": ["auth.validation"],
+      "429": ["auth.account_locked", "auth.too_many_requests"]
+    },
+    "POST /platform/mfa/recovery-codes": {
+      "400": ["auth.mfa_not_enabled", "auth.validation"],
+      "401": ["auth.mfa_invalid_code", "auth.platform_auth_required", "auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.pending_approval",
+        "auth.untrusted_origin"
+      ],
+      "409": ["auth.mfa_state_conflict"],
+      "415": ["auth.validation"],
+      "429": ["auth.account_locked", "auth.too_many_requests"]
+    },
+    "POST /platform/mfa/setup": {
+      "400": ["auth.mfa_setup_required", "auth.validation"],
+      "401": ["auth.invalid_credentials", "auth.platform_auth_required", "auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.pending_approval",
+        "auth.reauthentication_required",
+        "auth.untrusted_origin"
+      ],
+      "409": ["auth.mfa_already_enabled", "auth.mfa_state_conflict"],
+      "415": ["auth.validation"],
+      "429": ["auth.account_locked", "auth.too_many_requests"]
+    },
+    "POST /platform/mfa/verify-enable": {
+      "400": ["auth.mfa_setup_required", "auth.validation"],
+      "401": ["auth.mfa_invalid_code", "auth.platform_auth_required", "auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.pending_approval",
+        "auth.untrusted_origin"
+      ],
+      "409": ["auth.mfa_already_enabled", "auth.mfa_state_conflict"],
+      "415": ["auth.validation"],
+      "429": ["auth.too_many_requests"]
+    },
+    "POST /platform/refresh": {
+      "400": ["auth.validation"],
+      "401": ["auth.refresh_token_invalid", "auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.pending_approval",
+        "auth.untrusted_origin"
+      ],
+      "429": ["auth.too_many_requests"]
+    },
+    "POST /refresh": {
+      "400": ["auth.validation"],
+      "401": ["auth.refresh_token_invalid", "auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.email_not_verified",
+        "auth.pending_approval",
+        "auth.untrusted_origin"
+      ],
+      "429": ["auth.too_many_requests"]
+    },
+    "POST /register": {
+      "400": ["auth.password_compromised", "auth.validation"],
+      "403": ["auth.forbidden", "auth.registration_closed", "auth.untrusted_origin"],
+      "409": ["auth.email_already_exists"],
+      "415": ["auth.validation"],
+      "429": ["auth.too_many_requests"]
+    },
+    "POST /resend-verification": {
+      "400": ["auth.validation"],
+      "403": ["auth.untrusted_origin"],
+      "415": ["auth.validation"],
+      "429": ["auth.too_many_requests"]
+    },
+    "POST /sessions/revoke-all": {
+      "400": ["auth.validation"],
+      "401": ["auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.email_not_verified",
+        "auth.pending_approval",
+        "auth.untrusted_origin"
+      ],
+      "404": ["auth.session_not_found"],
+      "429": ["auth.too_many_requests"]
+    },
+    "POST /verify-email": {
+      "400": ["auth.validation"],
+      "401": ["auth.otp_invalid"],
+      "403": ["auth.untrusted_origin"],
+      "415": ["auth.validation"],
+      "429": ["auth.too_many_requests"]
+    },
+    "POST /workspaces": {
+      "400": ["auth.validation"],
+      "401": ["auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.email_not_verified",
+        "auth.forbidden",
+        "auth.pending_approval",
+        "auth.untrusted_origin",
+        "auth.workspace_limit_reached"
+      ],
+      "415": ["auth.validation"],
+      "429": ["auth.too_many_requests"]
+    },
+    "POST /workspaces/:workspaceId/invitations": {
+      "400": ["auth.validation"],
+      "401": ["auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.email_not_verified",
+        "auth.insufficient_workspace_role",
+        "auth.pending_approval",
+        "auth.untrusted_origin"
+      ],
+      "404": ["auth.workspace_not_found"],
+      "409": ["auth.already_member", "auth.workspace_pending_deletion"],
+      "415": ["auth.validation"],
+      "429": ["auth.too_many_requests"]
+    },
+    "POST /workspaces/:workspaceId/invitations/resend": {
+      "400": ["auth.validation"],
+      "401": ["auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.email_not_verified",
+        "auth.insufficient_workspace_role",
+        "auth.pending_approval",
+        "auth.untrusted_origin"
+      ],
+      "404": ["auth.workspace_not_found"],
+      "409": ["auth.workspace_pending_deletion"],
+      "415": ["auth.validation"],
+      "429": ["auth.too_many_requests"]
+    },
+    "POST /workspaces/:workspaceId/invitations/revoke": {
+      "400": ["auth.validation"],
+      "401": ["auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.email_not_verified",
+        "auth.insufficient_workspace_role",
+        "auth.pending_approval",
+        "auth.untrusted_origin"
+      ],
+      "404": ["auth.workspace_not_found"],
+      "409": ["auth.workspace_pending_deletion"],
+      "415": ["auth.validation"],
+      "429": ["auth.too_many_requests"]
+    },
+    "POST /workspaces/:workspaceId/leave": {
+      "400": ["auth.validation"],
+      "401": ["auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.email_not_verified",
+        "auth.insufficient_workspace_role",
+        "auth.pending_approval",
+        "auth.untrusted_origin"
+      ],
+      "404": ["auth.workspace_not_found"],
+      "409": ["auth.last_owner", "auth.workspace_pending_deletion"],
+      "415": ["auth.validation"],
+      "429": ["auth.too_many_requests"]
+    },
+    "POST /workspaces/:workspaceId/restore": {
+      "400": ["auth.validation"],
+      "401": ["auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.email_not_verified",
+        "auth.insufficient_workspace_role",
+        "auth.pending_approval",
+        "auth.untrusted_origin"
+      ],
+      "404": ["auth.workspace_not_found"],
+      "409": ["auth.workspace_pending_deletion"],
+      "415": ["auth.validation"],
+      "429": ["auth.too_many_requests"]
+    },
+    "POST /workspaces/:workspaceId/schedule-deletion": {
+      "400": ["auth.validation"],
+      "401": ["auth.invalid_credentials", "auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.email_not_verified",
+        "auth.insufficient_workspace_role",
+        "auth.pending_approval",
+        "auth.reauthentication_required",
+        "auth.untrusted_origin"
+      ],
+      "404": ["auth.workspace_not_found"],
+      "409": ["auth.workspace_pending_deletion"],
+      "415": ["auth.validation"],
+      "429": ["auth.account_locked", "auth.too_many_requests"]
+    },
+    "POST /workspaces/:workspaceId/switch": {
+      "400": ["auth.validation"],
+      "401": ["auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.email_not_verified",
+        "auth.insufficient_workspace_role",
+        "auth.pending_approval",
+        "auth.untrusted_origin"
+      ],
+      "404": ["auth.workspace_not_found"],
+      "409": ["auth.workspace_pending_deletion"],
+      "415": ["auth.validation"],
+      "429": ["auth.too_many_requests"]
+    },
+    "POST /workspaces/:workspaceId/transfer-ownership": {
+      "400": ["auth.validation"],
+      "401": ["auth.invalid_credentials", "auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.email_not_verified",
+        "auth.insufficient_workspace_role",
+        "auth.pending_approval",
+        "auth.reauthentication_required",
+        "auth.untrusted_origin"
+      ],
+      "404": ["auth.workspace_not_found"],
+      "409": ["auth.last_owner", "auth.workspace_pending_deletion"],
+      "415": ["auth.validation"],
+      "429": ["auth.account_locked", "auth.too_many_requests"]
+    },
+    "POST /workspaces/invitations/accept": {
+      "400": ["auth.invalid_invitation_token", "auth.validation"],
+      "401": ["auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.email_not_verified",
+        "auth.forbidden",
+        "auth.invitation_email_mismatch",
+        "auth.pending_approval",
+        "auth.untrusted_origin",
+        "auth.workspace_limit_reached"
+      ],
+      "415": ["auth.validation"],
+      "429": ["auth.too_many_requests"]
+    },
+    "POST /workspaces/invitations/accept-signup": {
+      "400": ["auth.invalid_invitation_token", "auth.password_compromised", "auth.validation"],
+      "403": ["auth.forbidden", "auth.untrusted_origin", "auth.workspace_limit_reached"],
+      "409": ["auth.email_already_exists"],
+      "415": ["auth.validation"],
+      "429": ["auth.too_many_requests"]
+    },
+    "POST /workspaces/invitations/preview": {
+      "400": ["auth.invalid_invitation_token", "auth.validation"],
+      "403": ["auth.untrusted_origin"],
+      "415": ["auth.validation"],
+      "429": ["auth.too_many_requests"]
+    },
+    "POST /ws-ticket": {
+      "401": ["auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.email_not_verified",
+        "auth.mfa_required",
+        "auth.pending_approval",
+        "auth.untrusted_origin"
+      ],
+      "429": ["auth.too_many_requests"]
+    }
+  }
+}

@@ -14,6 +14,7 @@ import { describeReceived } from './describe-received'
 import { durationToSeconds } from './duration'
 import { withoutInheritedKeys } from './no-inherited-keys'
 import { readOptions, validateOptionValues } from './option-values'
+import { overDefaults } from './over-defaults'
 import { validatePlatformAdmin } from './platform-options'
 import { validateSecretStrength } from './secret-strength'
 import { assertArray, assertKnownChildren, assertObject } from './shape-checks'
@@ -74,6 +75,7 @@ export type ResolvedOptions = Omit<
   | 'redisNamespace'
   | 'routePrefix'
   | 'userStatusCacheTtlSeconds'
+  | 'openapi'
   | 'environment'
   | 'secureCookies'
   | 'mfa'
@@ -114,6 +116,7 @@ export type ResolvedOptions = Omit<
   redisNamespace: string
   routePrefix: string
   userStatusCacheTtlSeconds: number
+  openapi: Required<NonNullable<BymaxAuthModuleOptions['openapi']>>
   /**
    * The deployment environment as the host declared it. The only input that answers "is this
    * production"; the library never reads `process.env`. See
@@ -303,15 +306,9 @@ export function resolveOptions(given: BymaxAuthModuleOptions): ResolvedOptions {
 
     registration: resolveRegistration(userOptions),
 
-    emailChange: {
-      ...DEFAULT_OPTIONS.emailChange,
-      ...userOptions.emailChange
-    },
+    emailChange: overDefaults(DEFAULT_OPTIONS.emailChange, userOptions.emailChange),
 
-    controllers: {
-      ...DEFAULT_OPTIONS.controllers,
-      ...userOptions.controllers
-    },
+    controllers: overDefaults(DEFAULT_OPTIONS.controllers, userOptions.controllers),
 
     blockedStatuses: [...(userOptions.blockedStatuses ?? DEFAULT_OPTIONS.blockedStatuses)],
 
@@ -321,6 +318,7 @@ export function resolveOptions(given: BymaxAuthModuleOptions): ResolvedOptions {
 
     userStatusCacheTtlSeconds:
       userOptions.userStatusCacheTtlSeconds ?? DEFAULT_OPTIONS.userStatusCacheTtlSeconds,
+    openapi: overDefaults(DEFAULT_OPTIONS.openapi, userOptions.openapi),
 
     // Evaluated once at startup — not re-evaluated per request.
     //

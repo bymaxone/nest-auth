@@ -54,7 +54,8 @@ export const OBJECT_GROUPS: readonly string[] = [
   'workspaces.permissions',
   'jwt',
   'mfa',
-  'apiKeys'
+  'apiKeys',
+  'openapi'
 ]
 
 /** The value at a dotted path, or `undefined` when a step is missing or is not an object. */
