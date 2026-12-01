@@ -4,13 +4,13 @@
  * @layer Utils
  */
 
-import type { Logger } from '@nestjs/common'
+import { Logger } from '@nestjs/common'
 
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { storedResetRecord } from '../services/__tests__/reset-record-fixtures'
 import { parseResetContext } from './reset-context'
 
-const logger = { warn: jest.fn() } as unknown as Logger
+const logger = new Logger('reset-context.spec')
 
 describe('parseResetContext', () => {
   // The contract's four fields are strings, and each is checked on its own: a record that is
