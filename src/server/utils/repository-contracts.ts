@@ -301,7 +301,8 @@ export const USER_REPOSITORY_CONTRACT: RepositoryContract<IUserRepository> = {
   updateEmail: 'void',
   findByOAuthId: orNothing(USER),
   linkOAuth: 'void',
-  createWithOAuth: USER
+  createWithOAuth: USER,
+  delete: 'void'
 }
 
 /** What is read from each answer of the platform user repository. */

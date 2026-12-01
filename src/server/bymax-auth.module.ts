@@ -27,6 +27,7 @@ import {
 import { validateRegistrationShapes } from './config/provider-shape'
 import { resolveOptions, type ResolvedOptions } from './config/resolved-options'
 import { assertInvitationControllers, assertWorkspaceProviders } from './config/workspace-options'
+import { AccountDeletionController } from './controllers/account-deletion.controller'
 import { AuthController } from './controllers/auth.controller'
 import { EmailChangeController } from './controllers/email-change.controller'
 import { InvitationController } from './controllers/invitation.controller'
@@ -63,6 +64,7 @@ import { CommonPasswordChecker } from './providers/common-password-checker.provi
 import { NoOpEmailProvider } from './providers/no-op-email.provider'
 import { AuthRedisService } from './redis/auth-redis.service'
 import { RedisReadinessService } from './redis/redis-readiness.service'
+import { AccountDeletionService } from './services/account-deletion.service'
 import { AccountStatusService } from './services/account-status.service'
 import { SystemApiKeyClock } from './services/api-key-clock'
 import { ApiKeyLastUsedService } from './services/api-key-last-used.service'
@@ -177,7 +179,8 @@ export const AUTH_CONTROLLERS: readonly Type<object>[] = [
   InvitationController,
   EmailChangeController,
   WorkspaceController,
-  WorkspaceInvitationController
+  WorkspaceInvitationController,
+  AccountDeletionController
 ]
 
 /**
@@ -327,6 +330,10 @@ export class BymaxAuthModule {
     // provider cannot deliver the verification token, so a deployment that enables the flow
     // without wiring the message fails at startup rather than at a user's first attempt.
     const includeEmailChange = controllerFlags.emailChange === true
+
+    // AccountDeletionController — opt-in. The service refuses to boot when the user repository
+    // implements no `delete`.
+    const includeAccountDeletion = controllerFlags.accountDeletion === true
 
     // WorkspaceController — opt-in. Needs the workspace layer, which the repository providers
     // register and `workspaces.enabled` configures; the factory below checks both.
@@ -527,7 +534,8 @@ export class BymaxAuthModule {
       ...(includeInvitations ? [InvitationController] : []),
       ...(includeEmailChange ? [EmailChangeController] : []),
       ...(includeWorkspaceController ? [WorkspaceController] : []),
-      ...(includeWorkspaceInvitations ? [WorkspaceInvitationController] : [])
+      ...(includeWorkspaceInvitations ? [WorkspaceInvitationController] : []),
+      ...(includeAccountDeletion ? [AccountDeletionController] : [])
     ]
 
     // MfaService and MfaRequiredGuard are only registered when MFA is enabled so
@@ -570,6 +578,11 @@ export class BymaxAuthModule {
 
     // EmailChangeService — only when controllers.emailChange: true.
     const emailChangeProviders: Provider[] = includeEmailChange ? [EmailChangeService] : []
+
+    // AccountDeletionService — only when controllers.accountDeletion: true.
+    const accountDeletionProviders: Provider[] = includeAccountDeletion
+      ? [AccountDeletionService]
+      : []
 
     return {
       module: BymaxAuthModule,
@@ -618,7 +631,8 @@ export class BymaxAuthModule {
             emailChange: includeEmailChange,
             oauth: includeOAuth,
             workspaces: includeWorkspaceController,
-            workspaceInvitations: includeWorkspaceInvitations
+            workspaceInvitations: includeWorkspaceInvitations,
+            accountDeletion: includeAccountDeletion
           } satisfies RegisteredControllers
         },
         AuthOpenApiContributor,
@@ -677,6 +691,8 @@ export class BymaxAuthModule {
         ...invitationProviders,
         // Address-change service — only when controllers.emailChange: true.
         ...emailChangeProviders,
+        // Account-deletion service — only when controllers.accountDeletion: true.
+        ...accountDeletionProviders,
         // Service API keys — only when the host supplied the repository.
         ...apiKeyProviders,
         ...workspaceProviders,
@@ -730,6 +746,8 @@ export class BymaxAuthModule {
         // Export EmailChangeService — a host app may want to drive the flow from its own
         // profile screen rather than through the shipped controller.
         ...emailChangeProviders,
+        // Export AccountDeletionService — a host may drive the deletion from its own route.
+        ...accountDeletionProviders,
         // Export AuthRedisService so host-app modules that apply JwtPlatformGuard,
         // WsJwtGuard, or other guards via @UseGuards() have AuthRedisService in scope.
         // NestJS auto-registers @UseGuards() guards as local providers in the controller's

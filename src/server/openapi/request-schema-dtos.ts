@@ -20,6 +20,7 @@ import { ChangePasswordDto } from '../dto/change-password.dto'
 import { ConfirmEmailChangeDto } from '../dto/confirm-email-change.dto'
 import { CreateInvitationDto } from '../dto/create-invitation.dto'
 import { CreateWorkspaceDto } from '../dto/create-workspace.dto'
+import { DeleteAccountDto } from '../dto/delete-account.dto'
 import { ForgotPasswordDto } from '../dto/forgot-password.dto'
 import { InviteToWorkspaceDto } from '../dto/invite-to-workspace.dto'
 import { LoginDto } from '../dto/login.dto'
@@ -58,6 +59,7 @@ export const REQUEST_SCHEMA_DTOS: readonly DtoClass[] = [
   ConfirmEmailChangeDto,
   CreateInvitationDto,
   CreateWorkspaceDto,
+  DeleteAccountDto,
   ForgotPasswordDto,
   InviteToWorkspaceDto,
   LoginDto,

@@ -109,6 +109,7 @@ export interface RegisteredControllers {
   oauth: boolean
   workspaces: boolean
   workspaceInvitations: boolean
+  accountDeletion: boolean
 }
 
 /** One OpenAPI object, copied into the document and never interpreted. */
@@ -283,6 +284,9 @@ export const OPERATIONS: Readonly<
     'EmailChangeController.requestChange': 'access',
     // Public because the holder is proving control of a mailbox, not of a session.
     'EmailChangeController.confirmChange': 'none'
+  },
+  accountDeletion: {
+    'AccountDeletionController.deleteAccount': 'access'
   },
   oauth: {
     'OAuthController.initiate': 'none',
@@ -709,7 +713,8 @@ function schemesFor(
     registered.mfa ||
     registered.sessions ||
     registered.invitations ||
-    registered.emailChange
+    registered.emailChange ||
+    registered.accountDeletion
 
   if (dashboardMounted && cookieDelivery) {
     schemes[AUTH_SECURITY_SCHEMES.accessCookie] = {

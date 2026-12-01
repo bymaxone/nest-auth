@@ -486,4 +486,18 @@ export interface IUserRepository {
    * @returns The newly created user record with all fields populated.
    */
   createWithOAuth(data: CreateWithOAuthData): Promise<AuthUser>
+
+  /**
+   * Deletes the account, or anonymises it, as the host chooses. Optional: implement it to enable
+   * `controllers.accountDeletion`, which refuses to boot without it.
+   *
+   * Called last, after the account's memberships, sessions and the library's own records of it are
+   * gone. A hard delete frees the address, so the same address can register again; an anonymising
+   * update that replaces the address with a reserved one keeps the row and its history, and the
+   * old address can register again only if the row no longer holds it. Either way `findById` and
+   * `findByEmail` must stop returning the account once this resolves.
+   *
+   * @param params - See {@link TenantScopedUserRef}.
+   */
+  delete?(params: TenantScopedUserRef): Promise<void>
 }

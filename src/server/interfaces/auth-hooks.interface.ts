@@ -7,9 +7,9 @@
  * `apiKeys.auditMode: 'required'` every API-key request is refused without `onApiKeyRequest`.
  *
  * @remarks
- * - `beforeRegister`, `beforeLogin`, `onOAuthLogin`, `beforeWorkspaceCreate` and, under
- *   `apiKeys.auditMode: 'required'`, `onApiKeyRequest` are awaited: they delay the request, and a
- *   throw from one fails it.
+ * - `beforeRegister`, `beforeLogin`, `onOAuthLogin`, `beforeWorkspaceCreate`,
+ *   `beforeAccountDeletion` and, under `apiKeys.auditMode: 'required'`, `onApiKeyRequest` are
+ *   awaited: they delay the request, and a throw from one fails it.
  * - Every other call is not awaited: a throw or a rejection is logged as `AUTH_HOOK_FAILED` and
  *   changes nothing.
  * - Never access raw HTTP headers inside hooks — use `context.sanitizedHeaders`
@@ -139,6 +139,7 @@ export interface OAuthLoginResult {
  * - `mfa_enabled` / `mfa_disabled`: the second factor changed.
  * - `session_evicted`: the session limit pushed out a session.
  * - `refresh_reuse`: a consumed refresh token was replayed and its family was revoked.
+ * - `account_deleted`: the account is being deleted.
  */
 export type SessionRevocationReason =
   | 'logout'
@@ -152,6 +153,7 @@ export type SessionRevocationReason =
   | 'mfa_disabled'
   | 'session_evicted'
   | 'refresh_reuse'
+  | 'account_deleted'
 
 /** What {@link IAuthHooks.onSessionsRevoked} is told about one revocation. */
 export interface SessionsRevokedEvent {
@@ -576,6 +578,56 @@ export interface IAuthHooks {
    * @param context - Request metadata (IP, user agent, sanitized headers).
    */
   onWorkspaceEvent?(event: WorkspaceAuditEvent, context: HookContext): Promise<void> | void
+
+  /**
+   * Called before an account is deleted, and able to refuse it (an unpaid invoice, a legal hold).
+   *
+   * Runs after the caller has re-proved who they are and before anything is changed, so a refusal
+   * leaves the account, its memberships and its sessions as they were. A refusal answers
+   * `403 auth.forbidden`; `reason` is returned to the caller, so keep it free of anything
+   * sensitive. A hook that throws refuses the deletion too.
+   *
+   * @param user - The account about to be deleted.
+   * @param context - Request metadata (IP, user agent, sanitized headers).
+   * @returns Whether to proceed.
+   */
+  beforeAccountDeletion?(
+    user: SafeAuthUser,
+    context: HookContext
+  ): Promise<BeforeAccountDeletionResult> | BeforeAccountDeletionResult
+
+  /**
+   * Called once an account has been deleted: its memberships removed, its sessions revoked, the
+   * library's own records of it cleared and the repository row gone. The place to erase what the
+   * host keeps about the account elsewhere.
+   *
+   * Not awaited, and never rolls the deletion back: by the time it runs the identity no longer
+   * exists, so a throw or a rejection is logged as `AUTH_HOOK_FAILED` and the caller is still
+   * answered as deleted. A host that must not lose this step records the snapshot durably before
+   * doing slow work with it.
+   *
+   * @param account - Who was deleted: the id, the tenant and the address, copied before the row went.
+   * @param context - Request metadata (IP, user agent, sanitized headers).
+   */
+  afterAccountDeletion?(account: DeletedAccount, context: HookContext): Promise<void> | void
+}
+
+/** Return value of the {@link IAuthHooks.beforeAccountDeletion} hook. */
+export interface BeforeAccountDeletionResult {
+  /** When `false`, the account is not deleted and `reason` is returned to the caller. */
+  allowed: boolean
+  /** Human-readable explanation surfaced when `allowed` is `false`; keep it non-sensitive. */
+  reason?: string
+}
+
+/** What {@link IAuthHooks.afterAccountDeletion} is told about the account that was deleted. */
+export interface DeletedAccount {
+  /** The deleted account's id. */
+  id: string
+  /** The tenant it belonged to. */
+  tenantId: string
+  /** Its address, which a hard delete has now freed for a new registration. */
+  email: string
 }
 
 /** Return value of the {@link IAuthHooks.beforeWorkspaceCreate} hook. */
