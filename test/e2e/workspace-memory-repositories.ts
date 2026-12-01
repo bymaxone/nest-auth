@@ -256,7 +256,11 @@ function removalOfEveryMembership(store: Store): Pick<IMembershipRepository, 're
   return {
     removeAllForUser: async ({ userId, ownerRole }) => {
       const mine = [...store.members.values()].filter((m) => m.userId === userId)
-      const blocking = mine.filter((m) => soleOwner(store, m.workspaceId, userId, ownerRole))
+      const blocking = mine.filter(
+        (m) =>
+          !['pending_deletion', 'deleted'].includes(store.rows.get(m.workspaceId)?.status ?? '') &&
+          soleOwner(store, m.workspaceId, userId, ownerRole)
+      )
       if (blocking.length > 0) {
         return { result: 'last_owner', workspaceIds: blocking.map((m) => m.workspaceId) }
       }
