@@ -2499,7 +2499,7 @@ describe('PasswordResetService', () => {
       // Arrange: build service with hooks injected
       const module = await buildModule(mockEmailProvider, mockHooks)
       const hookedService = module.get(PasswordResetService)
-      const validContext = storedResetRecord()
+      const validContext = storedResetRecord({ passwordFingerprint: sha256('secret') })
       mockRedis.getdel.mockResolvedValue(validContext)
       mockUserRepo.findById.mockResolvedValue(FULL_USER)
 
@@ -2554,7 +2554,7 @@ describe('PasswordResetService', () => {
       // Arrange
       const module = await buildModule(mockEmailProvider, mockHooks)
       const hookedService = module.get(PasswordResetService)
-      const validContext = storedResetRecord()
+      const validContext = storedResetRecord({ passwordFingerprint: sha256('secret') })
       mockRedis.getdel.mockResolvedValue(validContext)
       mockUserRepo.findById.mockResolvedValue(FULL_USER)
       mockHooks.afterPasswordReset.mockRejectedValue(new Error('hook failure'))

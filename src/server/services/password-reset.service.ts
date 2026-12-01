@@ -683,9 +683,7 @@ export class PasswordResetService {
    */
   private async passwordFingerprintOf(userId: string, tenantId: string): Promise<string> {
     const user = await pinned(this.userRepo.findById({ id: userId, tenantId }))
-    // Stryker disable next-line StringLiteral: equivalent. The sentinel is only ever compared with
-    // this method's own result for the same account, so any constant that is not a sha256 digest
-    // gives the same verdict: accepted while the account still has no password, refused once it has one.
+    // Stryker disable next-line StringLiteral: equivalent, the sentinel is only compared with this method's own result for the same account, so any non-digest constant gives the same verdict
     return user?.passwordHash ? sha256(user.passwordHash) : ''
   }
 
