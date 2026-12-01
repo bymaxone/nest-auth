@@ -10,6 +10,9 @@
  * @layer Test
  */
 
+import { createHmac } from 'node:crypto'
+
+import { Controller, Get, UseGuards } from '@nestjs/common'
 import type { INestApplication } from '@nestjs/common'
 import request from 'supertest'
 
@@ -17,6 +20,9 @@ import {
   BYMAX_AUTH_MEMBERSHIP_REPOSITORY,
   BYMAX_AUTH_WORKSPACE_REPOSITORY
 } from '../../src/server/bymax-auth.constants'
+import { JwtAuthGuard } from '../../src/server/guards/jwt-auth.guard'
+import { MfaRequiredGuard } from '../../src/server/guards/mfa-required.guard'
+import { UserStatusGuard } from '../../src/server/guards/user-status.guard'
 import type { SafeAuthUser } from '../../src/server/interfaces/user-repository.interface'
 import type { HookContext } from '../../src/server/interfaces/auth-hooks.interface'
 import { WorkspaceAccessService } from '../../src/server/services/workspace-access.service'
@@ -39,6 +45,79 @@ interface Account {
   authorization: string
 }
 
+/** An account that signed in through the second factor, with both of its tokens. */
+interface MfaAccount extends Account {
+  accessToken: string
+  refreshToken: string
+}
+
+/** A host route behind `JwtAuthGuard` → `UserStatusGuard` → `MfaRequiredGuard`. */
+@Controller('host')
+class MfaGatedController {
+  @Get('mfa-gated')
+  @UseGuards(JwtAuthGuard, UserStatusGuard, MfaRequiredGuard)
+  gated(): { admitted: true } {
+    return { admitted: true }
+  }
+}
+
+/** TOTP step length in seconds (RFC 6238 default, the one the library uses). */
+const STEP_SECONDS = 30
+
+/** Decodes an RFC 4648 base32 string. */
+function base32Decode(input: string): Buffer {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
+  let bits = ''
+  for (const char of input.replace(/=+$/, '').toUpperCase()) {
+    bits += alphabet.indexOf(char).toString(2).padStart(5, '0')
+  }
+  const bytes: number[] = []
+  for (let i = 0; i + 8 <= bits.length; i += 8) bytes.push(parseInt(bits.slice(i, i + 8), 2))
+  return Buffer.from(bytes)
+}
+
+/** RFC 6238 TOTP (HMAC-SHA-1, 6 digits) for the step containing `time`, in epoch milliseconds. */
+function totp(base32Secret: string, time: number): string {
+  const counter = Buffer.alloc(8)
+  counter.writeBigUInt64BE(BigInt(Math.floor(time / 1000 / STEP_SECONDS)))
+  const digest = createHmac('sha1', base32Decode(base32Secret)).update(counter).digest()
+  const offset = (digest[digest.length - 1] as number) & 0x0f
+  const value = digest.readUInt32BE(offset) & 0x7fffffff
+  return (value % 1_000_000).toString().padStart(6, '0')
+}
+
+/** The `sid` (refresh family) and `jti` claims of an access token, read without verifying it. */
+function sessionClaims(accessToken: string): { sid: unknown; jti: unknown } {
+  const payload = JSON.parse(
+    Buffer.from(accessToken.split('.')[1] ?? '', 'base64url').toString('utf8')
+  ) as { sid?: unknown; jti?: unknown }
+  return { sid: payload.sid, jti: payload.jti }
+}
+
+/**
+ * The key families that hold a session, its refresh tokens and its second factor. The workspace
+ * families and the account status cache are left out: a switch records the active workspace and
+ * reads the account's status, and neither is part of the session.
+ */
+const SESSION_FAMILIES = new Set([
+  'rt',
+  'rp',
+  'sess',
+  'sd',
+  'rv',
+  'rvs',
+  'lp',
+  'fam',
+  'ep',
+  'tu',
+  'ra',
+  'rcu',
+  'reauth',
+  'mfa',
+  'mfa_setup',
+  'mfalock'
+])
+
 describe('workspace read routes (E2E)', () => {
   let boot: BootstrappedTestApp
   let app: INestApplication
@@ -59,7 +138,8 @@ describe('workspace read routes (E2E)', () => {
         }
       },
       {
-        controllers: { auth: true, workspaces: true },
+        controllers: { auth: true, mfa: true, workspaces: true },
+        hostControllers: [MfaGatedController],
         extraModuleProviders: [
           { provide: BYMAX_AUTH_WORKSPACE_REPOSITORY, useValue: repositories.workspaces },
           { provide: BYMAX_AUTH_MEMBERSHIP_REPOSITORY, useValue: repositories.memberships }
@@ -113,6 +193,97 @@ describe('workspace read routes (E2E)', () => {
 
   function get(path: string, account: Account): request.Test {
     return request(app.getHttpServer()).get(path).set('Authorization', account.authorization)
+  }
+
+  /** A registered account that enabled TOTP and then signed in through the challenge. */
+  async function signUpWithMfa(): Promise<MfaAccount> {
+    const account = await signUp()
+    const server = app.getHttpServer()
+    const setup = await request(server)
+      .post('/mfa/setup')
+      .set('Authorization', account.authorization)
+      .send({ password: 'SuperSecret123!' })
+    const secret = setup.body.secret as string
+    await request(server)
+      .post('/mfa/verify-enable')
+      .set('Authorization', account.authorization)
+      .send({ code: totp(secret, Date.now()) })
+      .expect(204)
+    // The challenge code is one step ahead of the one spent enabling MFA, whose replay marker is stored.
+    const login = await request(server)
+      .post('/login')
+      .send({ email: account.user.email, password: 'SuperSecret123!', tenantId: 'tenant-1' })
+    const challenge = await request(server)
+      .post('/mfa/challenge')
+      .send({
+        mfaTempToken: login.body.mfaTempToken as string,
+        code: totp(secret, Date.now() + STEP_SECONDS * 1000)
+      })
+      .expect(200)
+    const { accessToken, refreshToken } = challenge.body as {
+      accessToken: string
+      refreshToken: string
+    }
+    return { ...account, authorization: `Bearer ${accessToken}`, accessToken, refreshToken }
+  }
+
+  /** Every key of the session, refresh and MFA families, with its value and whether it expires. */
+  async function sessionKeys(): Promise<Record<string, unknown>> {
+    const namespace = boot.options.redisNamespace ?? 'auth'
+    const snapshot: Record<string, unknown> = {}
+    for (const key of (await boot.redis.keys(`${namespace}:*`)).sort()) {
+      const family = key.slice(namespace.length + 1).split(':')[0] ?? ''
+      if (!SESSION_FAMILIES.has(family)) continue
+      snapshot[key] = { value: await valueOf(key), expires: (await boot.redis.pttl(key)) > 0 }
+    }
+    return snapshot
+  }
+
+  /** A key's value, read by its type, with set members sorted. */
+  async function valueOf(key: string): Promise<unknown> {
+    const type = await boot.redis.type(key)
+    if (type === 'string') return [type, await boot.redis.get(key)]
+    if (type === 'hash') return [type, await boot.redis.hgetall(key)]
+    if (type === 'set') return [type, (await boot.redis.smembers(key)).sort()]
+    if (type === 'zset') return [type, await boot.redis.zrange(key, 0, -1, 'WITHSCORES')]
+    if (type === 'list') return [type, await boot.redis.lrange(key, 0, -1)]
+    return [type]
+  }
+
+  /**
+   * Switches `account` to `workspaceId` and returns the response, the session keys before and
+   * after, and the switch's own answer status.
+   */
+  async function switchObserved(
+    account: MfaAccount,
+    workspaceId: string
+  ): Promise<{ res: request.Response; before: unknown; after: unknown }> {
+    const before = await sessionKeys()
+    const res = await request(app.getHttpServer())
+      .post(`/workspaces/${workspaceId}/switch`)
+      .set('Authorization', account.authorization)
+    const after = await sessionKeys()
+    return { res, before, after }
+  }
+
+  /**
+   * After a switch, the pre-switch refresh token still rotates within the same refresh family,
+   * and the pre-switch access token still reaches an MFA-gated route.
+   */
+  async function expectSessionUntouched(account: MfaAccount): Promise<void> {
+    const server = app.getHttpServer()
+    const gated = await request(server)
+      .get('/host/mfa-gated')
+      .set('Authorization', account.authorization)
+    expect(gated.status).toBe(200)
+
+    const refreshed = await request(server)
+      .post('/refresh')
+      .send({ refreshToken: account.refreshToken })
+    expect(refreshed.status).toBe(200)
+    const rotated = refreshed.body as { accessToken: string; refreshToken: string }
+    expect(sessionClaims(rotated.accessToken).sid).toBe(sessionClaims(account.accessToken).sid)
+    expect(rotated.refreshToken).not.toBe(account.refreshToken)
   }
 
   describe('GET /workspaces', () => {
@@ -230,6 +401,49 @@ describe('workspace read routes (E2E)', () => {
   })
 
   describe('POST /workspaces/:workspaceId/switch', () => {
+    // Scenario: a member who signed in through the second factor switches to a workspace they
+    // belong to. Expected: 204 and no Set-Cookie; every session, refresh and MFA key is unchanged
+    // byte for byte, with its expiry; the token the caller holds still names the same session and
+    // refresh family; the pre-switch refresh token still rotates in that family; and the token
+    // still reaches an MFA-gated route. Why: a switch records a preference, and a session it
+    // re-issued or dropped would sign the caller out or strip the second factor it was proven with.
+    it('leaves the session, its refresh and its second factor untouched on a switch', async () => {
+      const member = await signUpWithMfa()
+      const id = await createWorkspace(member, 'Switched To')
+      const claimsBefore = sessionClaims(member.accessToken)
+
+      const { res, before, after } = await switchObserved(member, id)
+
+      expect(res.status).toBe(204)
+      expect(res.headers['set-cookie']).toBeUndefined()
+      expect(Object.keys(before as object).length).toBeGreaterThan(0)
+      expect(after).toEqual(before)
+      expect(typeof claimsBefore.sid).toBe('string')
+      expect(sessionClaims(member.accessToken)).toEqual(claimsBefore)
+      await expectSessionUntouched(member)
+    })
+
+    // Scenario: the same account asks to switch to a workspace it is not a member of. Expected: the
+    // refusal a missing workspace gets, and otherwise exactly what a granted switch leaves: no
+    // Set-Cookie, the session keys unchanged, the refresh family rotating and the MFA-gated route
+    // admitting the token. Why: a refusal must not cost the caller the session they hold.
+    it('leaves the session, its refresh and its second factor untouched on a refused switch', async () => {
+      const owner = await signUp()
+      const outsider = await signUpWithMfa()
+      const id = await createWorkspace(owner, 'Not Theirs')
+      const claimsBefore = sessionClaims(outsider.accessToken)
+
+      const { res, before, after } = await switchObserved(outsider, id)
+
+      expectAuthError(res, 'auth.workspace_not_found')
+      expect(res.headers['set-cookie']).toBeUndefined()
+      expect(Object.keys(before as object).length).toBeGreaterThan(0)
+      expect(after).toEqual(before)
+      expect(typeof claimsBefore.sid).toBe('string')
+      expect(sessionClaims(outsider.accessToken)).toEqual(claimsBefore)
+      await expectSessionUntouched(outsider)
+    })
+
     it('answers a non-member as a missing workspace and records nothing', async () => {
       const alice = await signUp()
       const outsider = await signUp()
