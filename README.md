@@ -1522,7 +1522,12 @@ oauth: {
 import { createIdTokenClient } from '@bymax-one/nest-auth/client'
 
 const native = createIdTokenClient({ baseUrl: 'https://api.example.com' })
-const result = await native.signInWithIdToken('apple', { idToken, nonce: rawNonce, name, tenantId })
+const result = await native.signInWithIdToken('apple', {
+  idToken,
+  nonce: rawNonce,
+  name: fullName,
+  tenantId
+})
 ```
 
 A provider takes ID tokens only when its audience list is set; the route refuses the others. The
