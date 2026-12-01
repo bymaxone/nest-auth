@@ -39,6 +39,17 @@ async function codeOf(run: Promise<unknown>): Promise<string | undefined> {
   return undefined
 }
 
+/** The error the exception of `run` reports as its cause. */
+async function causeOf(run: Promise<unknown>): Promise<unknown> {
+  try {
+    await run
+  } catch (error: unknown) {
+    if (error instanceof AuthException) return error.cause
+    throw error
+  }
+  return undefined
+}
+
 describe('JwksClient', () => {
   let fetchSpy: jest.SpyInstance
   let errorLog: jest.SpyInstance
@@ -268,6 +279,135 @@ describe('JwksClient', () => {
       await client.findKey('k1')
       now += 10
       await expectUnavailable(client)
+    })
+  })
+
+  describe('the reason a fetch failed', () => {
+    const keySetBody = new TextEncoder().encode(JSON.stringify({ keys: [signer.jwk] }))
+
+    // Scenario: each way the document is refused, with a body that would otherwise be a usable key set wherever
+    // the refusal is not about the body. Expected: 503 whose cause names the reason. Why: a refusal that fell
+    // through to the parser would also answer 503, so the cause is what shows which check refused it.
+    it.each([
+      [
+        'a status that is not ok',
+        () => jwksResponse([signer.jwk], { status: 500 }),
+        {},
+        'jwks: status 500'
+      ],
+      [
+        'a response with no body',
+        () => new Response(null, { status: 200 }),
+        {},
+        'jwks: empty response'
+      ],
+      [
+        'a body that is an array',
+        () => new Response('[]', { status: 200 }),
+        {},
+        'jwks: not a key set'
+      ],
+      [
+        'a body that lists no key set',
+        () => new Response('{"keys":{}}', { status: 200 }),
+        {},
+        'jwks: not a key set'
+      ],
+      [
+        'more keys than the bound',
+        () => jwksResponse([signer.jwk, other.jwk]),
+        { maxKeys: 1 },
+        'jwks: too many keys'
+      ],
+      [
+        'more bytes than the bound',
+        () => streamed([keySetBody.slice(0, 40), keySetBody.slice(40)]),
+        { maxBytes: keySetBody.byteLength - 1 },
+        'jwks: response too large'
+      ]
+    ])('names %s', async (_name, response, limits, message) => {
+      fetchSpy.mockResolvedValueOnce(response())
+      const client = new JwksClient('google', URL, limits)
+      await expect(causeOf(client.findKey('k1'))).resolves.toEqual(new Error(message))
+    })
+
+    // Scenario: the provider never answers and ignores the abort signal. Expected: the deadline of the fetch
+    // ends it, with its own message as the cause of the 503.
+    it('names the deadline when the fetch never settles', async () => {
+      fetchSpy.mockImplementationOnce(() => new Promise(() => undefined))
+      const client = new JwksClient('google', URL, { timeoutMs: 20 })
+      await expect(causeOf(client.findKey('k1'))).resolves.toEqual(new Error('jwks: timed out'))
+    })
+
+    // Scenario: a document that streams past the bound. Expected: the rest of the stream is not read: the
+    // reader is cancelled, which the source of the stream sees.
+    it('cancels the stream once it is past the bound', async () => {
+      const cancel = jest.fn()
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(keySetBody)
+        },
+        cancel
+      })
+      fetchSpy.mockResolvedValueOnce(new Response(stream, { status: 200 }))
+      const client = new JwksClient('google', URL, { maxBytes: keySetBody.byteLength - 1 })
+      await expect(codeOf(client.findKey('k1'))).resolves.toBe(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE)
+      expect(cancel).toHaveBeenCalledTimes(1)
+    })
+
+    // Scenario: any fetch that fails. Expected: one error event of the logger named for the client, carrying the
+    // provider and a description of the failure, and the event's own name.
+    it('logs the provider and the failure under the name of the client', async () => {
+      fetchSpy.mockRejectedValueOnce(new TypeError('fetch failed'))
+      await codeOf(new JwksClient('apple', URL).findKey('k1'))
+      expect(errorLog).toHaveBeenCalledTimes(1)
+      expect(errorLog).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'AUTH_OAUTH_JWKS_UNAVAILABLE',
+          via: 'apple',
+          detail: expect.any(String)
+        })
+      )
+      expect((errorLog.mock.instances[0] as { context?: string }).context).toBe('JwksClient')
+    })
+  })
+
+  describe('a document whose shape comes from a planted prototype', () => {
+    /** Plants `value` under `name` on `prototype` while `run` runs, and removes it after. */
+    async function planted(
+      prototype: object,
+      name: string,
+      value: unknown,
+      run: () => Promise<void>
+    ): Promise<void> {
+      Object.defineProperty(prototype, name, { value, configurable: true })
+      try {
+        await run()
+      } finally {
+        delete (prototype as Record<string, unknown>)[name]
+      }
+    }
+
+    // Scenario: the document is a number and `Number.prototype` carries a `keys` list. Expected: still refused,
+    // because a document that is not an object is not read for its keys at all.
+    it('does not read the keys of a document that is not an object', async () => {
+      await planted(Number.prototype, 'keys', [], async () => {
+        fetchSpy.mockResolvedValueOnce(new Response('5', { status: 200 }))
+        const client = new JwksClient('google', URL)
+        await expect(codeOf(client.findKey('k1'))).resolves.toBe(
+          AUTH_ERROR_CODES.SERVICE_UNAVAILABLE
+        )
+      })
+    })
+
+    // Scenario: an entry that is a string and `String.prototype` carries a `kid`. Expected: the entry is skipped,
+    // because an entry that is not an object is not read for its key id at all.
+    it('does not read the key id of an entry that is not an object', async () => {
+      await planted(String.prototype, 'kid', 'planted', async () => {
+        fetchSpy.mockResolvedValueOnce(jwksResponse(['text', signer.jwk]))
+        const client = new JwksClient('google', URL)
+        await expect(client.findKey('planted')).resolves.toBeUndefined()
+      })
     })
   })
 })

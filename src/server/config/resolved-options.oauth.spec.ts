@@ -95,6 +95,30 @@ describe('the ID-token audiences at boot', () => {
     expect(() => resolveOptions(withOAuth(oauth))).toThrow(path)
   })
 
+  // Scenario: an empty audience list, for each provider. Expected: the whole message of the refusal: the path, what
+  // is wrong and when it applies. Why: the message is what the host reads at boot to fix the option.
+  it.each([
+    ['oauth.google.idTokenAudiences', { google: { ...GOOGLE, idTokenAudiences: [] } }],
+    ['oauth.apple.audiences', { apple: { audiences: [] } }]
+  ])('words the refusal of an empty %s', (path, oauth) => {
+    expect(() => resolveOptions(withOAuth(oauth))).toThrow(
+      `[BymaxAuthModule] ${path} must list at least one client ID, and no empty one, when ID-token sign-in is configured.`
+    )
+  })
+
+  // Scenario: a maximum age outside its bounds. Expected: the refusal names the option and the bounds, and says
+  // what the window is for. Why: the window is how long a leaked token can be replayed, and the host reads that
+  // sentence when it picks a number.
+  it('explains the window of the maximum age when it refuses one', () => {
+    const run = (): unknown =>
+      resolveOptions(
+        withOAuth({ apple: { audiences: ['com.example.app'] }, idTokenMaxAgeSeconds: 30 })
+      )
+    expect(run).toThrow('oauth.idTokenMaxAgeSeconds must be a whole number between 60 and 3600')
+    expect(run).toThrow('It is the oldest ID token the native sign-in accepts, by its iat: ')
+    expect(run).toThrow('how long a leaked token can be replayed.')
+  })
+
   // Scenario: audience lists that are not lists of strings. Expected: refused at boot by the path.
   it.each([
     ['oauth.google.idTokenAudiences', { google: { ...GOOGLE, idTokenAudiences: 'ios' } }],

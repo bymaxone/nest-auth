@@ -16,6 +16,7 @@ import {
 } from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { GoogleOAuthPlugin } from './google/google-oauth.plugin'
+import * as verifierModule from './id-token/id-token-verifier'
 import { OAUTH_ID_TOKEN_VERIFIERS, OAUTH_PLUGINS } from './oauth.constants'
 import { OAuthController } from './oauth.controller'
 import {
@@ -135,6 +136,32 @@ describe('buildOAuthIdTokenVerifiers', () => {
       idTokenMaxAgeSeconds: 120
     }
     expect(names(both)).toEqual(['google', 'apple'])
+  })
+
+  // Scenario: the audiences of both providers, with and without a maximum age. Expected: the builder is handed the
+  // audiences, and the maximum age only when the options set one. Why: the age decides how old a token may be, and
+  // the verifiers built from it hide it, so what the builder receives is where it shows.
+  it('hands the audiences and the maximum age to the builder', () => {
+    const spy = jest.spyOn(verifierModule, 'buildIdTokenVerifiers')
+    try {
+      const audiences = {
+        google: { ...GOOGLE, idTokenAudiences: ['ios'] },
+        apple: { audiences: ['com.example.app'] }
+      }
+      names({ ...audiences, idTokenMaxAgeSeconds: 120 })
+      names(audiences)
+      expect(spy).toHaveBeenNthCalledWith(1, {
+        googleAudiences: ['ios'],
+        appleAudiences: ['com.example.app'],
+        maxAgeSeconds: 120
+      })
+      expect(spy).toHaveBeenNthCalledWith(2, {
+        googleAudiences: ['ios'],
+        appleAudiences: ['com.example.app']
+      })
+    } finally {
+      spy.mockRestore()
+    }
   })
 })
 

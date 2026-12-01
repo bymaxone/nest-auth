@@ -150,6 +150,39 @@ describe('OAuthService.signInWithIdToken', () => {
       }
     )
 
+    // Scenario: a verifier registered under a name the route segment may not take: uppercase, a stray lowercase end or
+    // start, a punctuation mark, 65 characters, or nothing. Expected: auth.oauth_failed and the verifier never
+    // called. Why: the name is checked on its own, so the answer does not hang on the verifier lookup.
+    it.each([
+      ['GOOGLE'],
+      ['Xgoogle'],
+      ['googleX'],
+      ['google!'],
+      ['!google'],
+      ['a'.repeat(65)],
+      ['']
+    ])('refuses the name %p even when a verifier carries it', async (name) => {
+      const odd = { name, verifyIdToken: jest.fn() }
+      service = await build([odd])
+      await expect(codeOf(signIn(name))).resolves.toBe(AUTH_ERROR_CODES.OAUTH_FAILED)
+      expect(odd.verifyIdToken).not.toHaveBeenCalled()
+    })
+
+    // Scenario: a name of 64 lowercase letters, digits and hyphens. Expected: the verifier is reached, so the bound
+    // is inclusive.
+    it('reaches the verifier of a name of 64 characters', async () => {
+      const name = 'a-1'.repeat(21) + 'b'
+      const edge = {
+        name,
+        verifyIdToken: jest
+          .fn()
+          .mockRejectedValue(new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE))
+      }
+      service = await build([edge])
+      await expect(codeOf(signIn(name))).resolves.toBe(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE)
+      expect(edge.verifyIdToken).toHaveBeenCalledTimes(1)
+    })
+
     // Scenario: the module registered no ID-token verifier. Expected: auth.oauth_failed for every provider.
     it('refuses every provider when none is configured', async () => {
       service = await build(null)

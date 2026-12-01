@@ -75,9 +75,27 @@ describe('decodeIdToken', () => {
     ['a header that is an array', `${segment([1])}.${segment({})}.c`],
     ['claims that are null', `${segment({})}.${segment(null)}.c`],
     ['claims that are a string', `${segment({})}.${segment('text')}.c`],
-    ['a token over 8192 characters', `${segment({})}.${'a'.repeat(8192)}.c`]
+    ['a token over 8192 characters', `${segment({})}.${'a'.repeat(8192)}.c`],
+    ['four segments that each decode', `${segment({})}.${segment({})}.c.d`],
+    ['two segments that each decode', `${segment({})}.${segment({})}`]
   ])('refuses %s as malformed', (_name, token) => {
     expect(reasonOf(() => decodeIdToken(token))).toBe('malformed')
+  })
+
+  // Scenario: a token over 8192 characters whose three segments are otherwise sound. Expected: `malformed`. Why:
+  // the length is the only check that refuses it, where a long garbage segment would fail the JSON parse anyway.
+  it('refuses a long token whose segments decode', () => {
+    const token = `${segment({})}.${segment({ pad: 'a'.repeat(9000) })}.c`
+    expect(token.length).toBeGreaterThan(8192)
+    expect(reasonOf(() => decodeIdToken(token))).toBe('malformed')
+  })
+
+  // Scenario: a refusal. Expected: an Error named for the class, whose message carries the reason.
+  it('names the refusal and its reason', () => {
+    const refusal = new IdTokenRefusal('nonce')
+    expect(refusal).toBeInstanceOf(Error)
+    expect(refusal.name).toBe('IdTokenRefusal')
+    expect(refusal.message).toBe('id token refused: nonce')
   })
 
   // Scenario: a token of exactly 8192 characters. Expected: the bound is inclusive, so it decodes.
@@ -141,6 +159,12 @@ describe('importRsaKey', () => {
     const key = importRsaKey(entry)
     expect(key.asymmetricKeyType).toBe('rsa')
     expect(key.asymmetricKeyDetails?.modulusLength).toBe(2048)
+  })
+
+  // Scenario: the RSA members of a real key under another type. Expected: `key`. Why: the type is the only thing
+  // refusing it, because the import is told the members are RSA whatever the entry says.
+  it('refuses an entry of another type that carries RSA members', () => {
+    expect(reasonOf(() => importRsaKey({ ...signer.jwk, kty: 'EC' }))).toBe('key')
   })
 
   // Scenario: an RSA key of 1024 bits. Expected: `key`, the modulus is under 2048 bits.

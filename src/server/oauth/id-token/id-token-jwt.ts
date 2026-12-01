@@ -88,7 +88,7 @@ function decodeObject(segment: string): Readonly<Record<string, unknown>> {
   try {
     value = parseJson(bufferFrom(segment, 'base64url').toString('utf8'))
   } catch {
-    throw new IdTokenRefusal('malformed')
+    // `value` stays undefined, and the check below refuses it as malformed.
   }
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new IdTokenRefusal('malformed')
@@ -180,7 +180,7 @@ export function checkSignature(token: DecodedIdToken, key: KeyObject): void {
 
 /** Whether `value` is a finite number of seconds. */
 function isTime(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value)
+  return Number.isFinite(value)
 }
 
 /** Checks `aud`: one string or a non-empty list, every member of it on the allow-list. */
