@@ -22,6 +22,9 @@
     "resolveJsonModule": true,
     "outDir": "./dist",
     "rootDir": "./src",
+    // next@16.4.6's declarations do not type-check in a program that loads src/nextjs: they import
+    // modules without types here (react-server-dom-webpack, next/dist/compiled/*) and name lib types
+    // outside ES2022 + DOM. tsconfig.server.json does not load next and checks declarations.
     "skipLibCheck": true,
     "paths": {
       "@bymax-one/nest-auth": ["./src/server/index.ts"],

@@ -63,8 +63,7 @@ const config: Config = {
     '!src/**/*.spec.tsx',
     '!src/**/*.test.ts',
     '!src/**/__tests__/**',
-    '!src/**/index.ts',
-    '!src/**/*.d.ts'
+    '!src/**/index.ts'
   ],
   coverageReporters: ['text', 'lcov', 'clover'],
   coverageThreshold: {
