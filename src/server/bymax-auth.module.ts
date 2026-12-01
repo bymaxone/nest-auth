@@ -10,6 +10,7 @@ import { DynamicModule, Module, type Provider, type Type } from '@nestjs/common'
 import { DiscoveryModule } from '@nestjs/core'
 import { JwtModule } from '@nestjs/jwt'
 
+import { withAccountDeletion } from './account-deletion-wiring'
 import {
   BYMAX_AUTH_API_KEY_CLOCK,
   BYMAX_AUTH_API_KEY_REPOSITORY,
@@ -64,7 +65,6 @@ import { CommonPasswordChecker } from './providers/common-password-checker.provi
 import { NoOpEmailProvider } from './providers/no-op-email.provider'
 import { AuthRedisService } from './redis/auth-redis.service'
 import { RedisReadinessService } from './redis/redis-readiness.service'
-import { AccountDeletionService } from './services/account-deletion.service'
 import { AccountStatusService } from './services/account-status.service'
 import { SystemApiKeyClock } from './services/api-key-clock'
 import { ApiKeyLastUsedService } from './services/api-key-last-used.service'
@@ -266,9 +266,8 @@ export class BymaxAuthModule {
     // BYMAX_AUTH_USER_REPOSITORY is required by AuthService, AccountStatusService (and through
     // it UserStatusGuard), SessionService, MfaService, OAuthService, InvitationService, and
     // PasswordResetService. Without it every request that touches user data fails with a NestJS
-    // injection error at runtime. Catching
-    // the omission here — at synchronous module-build time — gives a clear startup error
-    // instead of a cryptic "No provider for BYMAX_AUTH_USER_REPOSITORY" from NestJS internals.
+    // injection error at runtime. Catching the omission here — at synchronous module-build time —
+    // gives a clear startup error, not a cryptic "No provider for BYMAX_AUTH_USER_REPOSITORY".
     if (!hasProviderToken(extraProviders, BYMAX_AUTH_USER_REPOSITORY)) {
       throw new Error(
         '[BymaxAuthModule] BYMAX_AUTH_USER_REPOSITORY is required in extraProviders. ' +
@@ -330,10 +329,6 @@ export class BymaxAuthModule {
     // provider cannot deliver the verification token, so a deployment that enables the flow
     // without wiring the message fails at startup rather than at a user's first attempt.
     const includeEmailChange = controllerFlags.emailChange === true
-
-    // AccountDeletionController — opt-in. The service refuses to boot when the user repository
-    // implements no `delete`.
-    const includeAccountDeletion = controllerFlags.accountDeletion === true
 
     // WorkspaceController — opt-in. Needs the workspace layer, which the repository providers
     // register and `workspaces.enabled` configures; the factory below checks both.
@@ -534,8 +529,7 @@ export class BymaxAuthModule {
       ...(includeInvitations ? [InvitationController] : []),
       ...(includeEmailChange ? [EmailChangeController] : []),
       ...(includeWorkspaceController ? [WorkspaceController] : []),
-      ...(includeWorkspaceInvitations ? [WorkspaceInvitationController] : []),
-      ...(includeAccountDeletion ? [AccountDeletionController] : [])
+      ...(includeWorkspaceInvitations ? [WorkspaceInvitationController] : [])
     ]
 
     // MfaService and MfaRequiredGuard are only registered when MFA is enabled so
@@ -579,12 +573,7 @@ export class BymaxAuthModule {
     // EmailChangeService — only when controllers.emailChange: true.
     const emailChangeProviders: Provider[] = includeEmailChange ? [EmailChangeService] : []
 
-    // AccountDeletionService — only when controllers.accountDeletion: true.
-    const accountDeletionProviders: Provider[] = includeAccountDeletion
-      ? [AccountDeletionService]
-      : []
-
-    return {
+    return withAccountDeletion(controllerFlags.accountDeletion === true, {
       module: BymaxAuthModule,
       imports: [
         ...(options.imports ?? []),
@@ -632,7 +621,7 @@ export class BymaxAuthModule {
             oauth: includeOAuth,
             workspaces: includeWorkspaceController,
             workspaceInvitations: includeWorkspaceInvitations,
-            accountDeletion: includeAccountDeletion
+            accountDeletion: controllerFlags.accountDeletion === true
           } satisfies RegisteredControllers
         },
         AuthOpenApiContributor,
@@ -691,8 +680,6 @@ export class BymaxAuthModule {
         ...invitationProviders,
         // Address-change service — only when controllers.emailChange: true.
         ...emailChangeProviders,
-        // Account-deletion service — only when controllers.accountDeletion: true.
-        ...accountDeletionProviders,
         // Service API keys — only when the host supplied the repository.
         ...apiKeyProviders,
         ...workspaceProviders,
@@ -746,8 +733,6 @@ export class BymaxAuthModule {
         // Export EmailChangeService — a host app may want to drive the flow from its own
         // profile screen rather than through the shipped controller.
         ...emailChangeProviders,
-        // Export AccountDeletionService — a host may drive the deletion from its own route.
-        ...accountDeletionProviders,
         // Export AuthRedisService so host-app modules that apply JwtPlatformGuard,
         // WsJwtGuard, or other guards via @UseGuards() have AuthRedisService in scope.
         // NestJS auto-registers @UseGuards() guards as local providers in the controller's
@@ -808,6 +793,6 @@ export class BymaxAuthModule {
         // @UseGuards() have JwtService in scope.
         JwtModule
       ]
-    }
+    })
   }
 }
