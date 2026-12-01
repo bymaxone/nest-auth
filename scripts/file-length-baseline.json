@@ -19,7 +19,7 @@
     "src/server/services/auth.service.ts": 1408,
     "src/server/services/invitation.service.spec.ts": 1546,
     "src/server/services/mfa.service.spec.ts": 4609,
-    "src/server/services/password-reset.service.spec.ts": 2607,
+    "src/server/services/password-reset.service.spec.ts": 2580,
     "src/server/services/password-reset.service.ts": 906,
     "src/server/services/password.service.spec.ts": 914,
     "src/server/services/platform-auth.service.spec.ts": 1012,

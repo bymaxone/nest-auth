@@ -683,14 +683,14 @@ export class PasswordResetService {
    */
   private async passwordFingerprintOf(userId: string, tenantId: string): Promise<string> {
     const user = await pinned(this.userRepo.findById({ id: userId, tenantId }))
-    // Stryker disable next-line StringLiteral: the sentinel's VALUE is unobservable today, because the only consumer that tests for it — `assertResetTokenStillBound` — reads an empty fingerprint as "this token predates the binding" and accepts it.
+    // Stryker disable next-line StringLiteral: the sentinel's VALUE is unobservable today, because the only consumer that tests for it — `assertResetTokenStillBound` — accepts an empty stored fingerprint before reading the account.
     // So a passwordless account's token is accepted whatever this returns: as `''` via that early
     // return, and as any other string by comparing equal to itself on the next line.
     //
     // Which also means the sentence above ("invalidated as soon as one is set") does not hold: the
-    // two readings of `''` — "no local password" here, "predates the binding" there — collide, and
-    // the accepting one wins. Reconciling them is a behaviour change to the stored record format
-    // shared with the sibling implementation, so it is recorded here rather than made silently
+    // early return accepts `''` whatever password the account holds now. Closing that is a
+    // behaviour change to the stored record format shared with the sibling implementation, so it
+    // is recorded here rather than made silently
     return user?.passwordHash ? sha256(user.passwordHash) : ''
   }
 
@@ -703,9 +703,9 @@ export class PasswordResetService {
    * attacker read. The binding makes the first completed reset, or an authenticated change,
    * invalidate all of them.
    *
-   * An empty stored fingerprint means the token predates the binding (a rolling deploy, or a
-   * sibling implementation that has not taken this change), and is accepted: refusing those
-   * would break every reset in flight for a window this narrow.
+   * An empty stored fingerprint was minted for an account with no password, and is accepted. A
+   * record with no fingerprint, or a non-string one, never reaches here: {@link parseResetContext}
+   * refuses it like an unknown token.
    */
   private async assertResetTokenStillBound(context: ResetContext): Promise<void> {
     if (context.passwordFingerprint === '') return

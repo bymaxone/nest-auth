@@ -20,6 +20,19 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Changed
 
+- **Behaviour change:** a password-reset record (`pw_reset:`, `pw_vtok:`) or an email-change record
+  (`ec:`) without `passwordFingerprint`, or with a value that is not a string, is refused like an
+  unknown token: `auth.password_reset_token_invalid` or `auth.email_change_token_invalid`. An absent
+  field was read as "no binding" and accepted, and a non-string one on a reset record was too. The
+  empty string, written for an account that had no password, is still accepted. The shared wire
+  contract states the field as required.
+
+  **Apply to a derived backend:** nothing to change in code. Every release since 1.1.0 (2026-08-04)
+  writes the field on both records, and the default TTLs are 600 s for a reset and 3,600 s for an
+  email change. A record without it exists only if a 1.0.x deploy configured a reset TTL longer than
+  the time since 1.1.0 (about four months) and upgrades straight to this release. Its user gets the
+  invalid-link answer and requests a new link.
+
 - The `class-transformer` peer range is `^0.5.1`, up from `^0.5.0`. `0.5.0` does not export
   `classToPlain`, which the `ValidationPipe` of `@nestjs/common` calls: with it, validating a request
   can throw `classTransformer.classToPlain is not a function`.
