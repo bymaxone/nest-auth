@@ -17,6 +17,7 @@ import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import { logEvent } from '../observability/log-event'
 import type { StoreOperation } from '../observability/log-event'
+import { applyFunction, getKey } from '../utils/captured-builtins'
 import { assertRootIsStandard } from '../utils/object-prototype-guard'
 import { checked, markHandled, pinned } from '../utils/settle'
 
@@ -209,10 +210,10 @@ async function mappingOutage(
 export function mappingOutages(redis: Redis, namespace: string): Redis {
   return new Proxy(redis, {
     get(target, property): unknown {
-      const value: unknown = Reflect.get(target, property, target)
+      const value: unknown = getKey(target, property, target)
       if (typeof value !== 'function') return value
       return (...args: unknown[]): unknown => {
-        const result: unknown = Reflect.apply(value, target, args)
+        const result: unknown = applyFunction(value, target, args)
         // Before `isThenable` reads `then`: that read can throw, and a rejection with no handler ends the process.
         markHandled(result)
         return isThenable(result)

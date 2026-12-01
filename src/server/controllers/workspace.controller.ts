@@ -54,6 +54,7 @@ import { createAuthValidationPipe } from '../pipes/auth-validation.pipe'
 import { MembershipService } from '../services/membership.service'
 import { WorkspaceActionsService } from '../services/workspace-actions.service'
 import { WorkspaceService } from '../services/workspace.service'
+import { toNumber } from '../utils/captured-builtins'
 import { dashboardHookContext } from '../utils/request-hook-context'
 import { Pinned, pinned } from '../utils/settle'
 import {
@@ -519,7 +520,7 @@ export class WorkspaceController {
 function pageOf(query: WorkspacePageQueryDto): { cursor?: string; limit?: number } {
   return {
     ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
-    ...(query.limit === undefined ? {} : { limit: Number(query.limit) })
+    ...(query.limit === undefined ? {} : { limit: toNumber(query.limit) })
   }
 }
 

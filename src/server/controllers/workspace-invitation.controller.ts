@@ -56,6 +56,7 @@ import { TokenDeliveryService } from '../services/token-delivery.service'
 import { WorkspaceInvitationAcceptService } from '../services/workspace-invitation-accept.service'
 import type { AcceptedInvitation } from '../services/workspace-invitation-accept.service'
 import { WorkspaceInvitationService } from '../services/workspace-invitation.service'
+import { toNumber } from '../utils/captured-builtins'
 import { resolveClientAddress } from '../utils/client-address'
 import { dashboardHookContext } from '../utils/request-hook-context'
 import { Pinned, pinned } from '../utils/settle'
@@ -279,7 +280,7 @@ export class WorkspaceInvitationController {
 function pageOf(query: WorkspacePageQueryDto): { cursor?: string; limit?: number } {
   return {
     ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
-    ...(query.limit === undefined ? {} : { limit: Number(query.limit) })
+    ...(query.limit === undefined ? {} : { limit: toNumber(query.limit) })
   }
 }
 

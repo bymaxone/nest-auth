@@ -45,6 +45,7 @@ import type {
 } from '../interfaces/workspace-repository.interface'
 import { logEvent } from '../observability/log-event'
 import { assertNotBlocked } from '../utils/assert-not-blocked'
+import { freezeObject, hasOwn } from '../utils/captured-builtins'
 import { toSafeUser } from '../utils/mfa-safe-user'
 import { normalizeEmail } from '../utils/normalize-email'
 import { runDetached } from '../utils/run-detached'
@@ -345,7 +346,7 @@ export class WorkspaceInvitationAcceptService {
   private grantsAKnownRole(record: StoredWorkspaceInvitation): boolean {
     return record.kind === 'bootstrap'
       ? record.role === this.group.roles.ownerRole
-      : Object.hasOwn(this.group.roles.hierarchy, record.role)
+      : hasOwn(this.group.roles.hierarchy, record.role)
   }
 
   /**
@@ -607,7 +608,7 @@ function isInGoodStanding(user: { status: string }, blocked: readonly string[]):
  * has an empty id, no role and no status, so a check that looks it up finds nothing.
  */
 function provisionalUser(tenantId: string, account: { email: string; name: string }): SafeAuthUser {
-  return Object.freeze({
+  return freezeObject({
     id: '',
     email: account.email,
     name: account.name,

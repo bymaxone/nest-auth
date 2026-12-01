@@ -72,6 +72,10 @@ needs `@types/react` 19.
   `Retry-After`: only the per-route limit sets it. The README lists both limits on the workspace
   invitation routes, the route limit per client address and the hourly cap per inviter, and warns
   that `clientIpSource: 'peer'` behind a proxy puts every client in one bucket.
+- Hardening of built-in reads. The call sites pinned by `src/server/utils/live-builtin-reads.spec.ts`
+  call the copies in `src/server/utils/captured-builtins.ts`, taken when the module loads, instead of
+  reading the global again after the root guard ran. A built-in called by name and not taken at load
+  is at most compared when a decision is made (see `SECURITY.md`).
 
 **Apply to a derived backend:** nothing to change.
 

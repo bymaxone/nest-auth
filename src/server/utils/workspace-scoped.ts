@@ -1,4 +1,4 @@
-import { stringifyJson } from './captured-builtins'
+import { stringifyJson, toNumber } from './captured-builtins'
 /**
  * @fileoverview Names scoped to a workspace: the keys, rooms and prefixes a host builds for
  * storage, cache, sockets and queues, encoded so two workspaces can never share one.
@@ -64,7 +64,7 @@ export function decodeWorkspaceScopedName(name: string): {
     const colon = bytes.indexOf(0x3a, at)
     const prefix = bytes.toString('utf8', at, colon)
     if (!/^(?:0|[1-9]\d*)$/.test(prefix)) throw malformed(name)
-    const end = colon + 1 + Number(prefix)
+    const end = colon + 1 + toNumber(prefix)
     if (end > bytes.length) throw malformed(name)
     pieces.push(bytes.toString('utf8', colon + 1, end))
     at = end

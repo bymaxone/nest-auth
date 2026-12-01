@@ -63,6 +63,7 @@ import type {
   CookieAuthResponse
 } from '../services/token-delivery.service'
 import { TokenDeliveryService } from '../services/token-delivery.service'
+import { URLOf } from '../utils/captured-builtins'
 import { resolveClientAddress } from '../utils/client-address'
 import { cookieOptions } from '../utils/dependency-options'
 import { assertRootIsStandard } from '../utils/object-prototype-guard'
@@ -114,11 +115,11 @@ function extractErrorCode(exception: AuthException): string {
 function appendErrorQueryParam(url: string, errorCode: string): string {
   if (url.startsWith('/')) {
     const dummyBase = 'http://placeholder.invalid'
-    const parsed = new URL(url, dummyBase)
+    const parsed = new URLOf(url, dummyBase)
     parsed.searchParams.set('error', errorCode)
     return parsed.pathname + parsed.search + parsed.hash
   }
-  const parsed = new URL(url)
+  const parsed = new URLOf(url)
   parsed.searchParams.set('error', errorCode)
   return parsed.toString()
 }

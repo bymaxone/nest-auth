@@ -2,8 +2,10 @@
  * @fileoverview The built-ins the root guard, the verification and the signature call, taken when the module loads.
  *
  * A flaw that can plant a key on `Object.prototype` can also replace a built-in, and a check that calls the live one is blinded
- * by the replacement. These are the copies the checks call, so replacing `Object.hasOwn` or `Reflect.get` afterwards changes
- * nothing they decide. The array iterator, `Map`, `Set` and the array methods are not here because the checks do not use
+ * by the replacement. These are the copies the checks, the copy of a repository's answer, the comparisons of secrets and the
+ * parsers of the guards call, so a global replaced afterwards (`Object.hasOwn`, `Reflect.get`, `Buffer.from`, `URL`) changes
+ * nothing those calls decide. A built-in that is not taken here and is called by name elsewhere is not bound at load: it is
+ * compared when a decision is made (`builtin-baseline.ts`). The array iterator, `Map`, `Set` and the array methods are not here because the checks do not use
  * them: they are written with indexed loops and null-prototype records.
  *
  * @layer Utility
@@ -86,6 +88,21 @@ export const captureStack = Error.captureStackTrace
 export const parseJson: (text: string) => unknown = JSON.parse
 /** `JSON.stringify` as it was when the module loaded: what the library writes to its stores goes through this copy. */
 export const stringifyJson: (value: unknown) => string = JSON.stringify
+
+/** `Buffer.from` as it was when the module loaded: the bytes of the secrets the library compares. It reads no `this`. */
+export const bufferFrom: (text: string, encoding: BufferEncoding) => Buffer = Buffer.from
+
+/** The `URL` constructor as it was when the module loaded. */
+export const URLOf = URL
+
+/** The `URLSearchParams` constructor as it was when the module loaded. */
+export const URLSearchParamsOf = URLSearchParams
+
+/** `Number`, called as a function, as it was when the module loaded: the number a string spells. */
+export const toNumber: (value: unknown) => number = Number
+
+/** `parseInt` as it was when the module loaded. */
+export const parseInteger = parseInt
 
 /** `net.isIP` as it was when the module loaded: the family of an address (4, 6 or 0), which keys the rate limit and the client address. */
 export const isIP: (input: string) => number = net.isIP
