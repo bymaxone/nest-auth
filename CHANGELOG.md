@@ -18,6 +18,21 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ## [Unreleased]
 
+### Added
+
+- Account deletion, opt-in with `controllers.accountDeletion: true`: `POST /account/delete` deletes
+  the caller's own account. The caller re-proves who they are (the password, or a recent sign-in for
+  an account without one); then `beforeAccountDeletion` may refuse, every workspace membership is
+  removed (`409 auth.last_owner` for the only owner of a workspace), every session is revoked with
+  the reason `account_deleted`, the library's own records of the account are dropped, and
+  `IUserRepository.delete` removes or anonymises the row. `afterAccountDeletion` is told afterwards.
+  A deletion that fails part-way completes on a retry. API keys the account created are not revoked.
+
+**Apply to a derived backend:** nothing changes unless you enable the route. To enable it, implement
+`IUserRepository.delete`, which the module requires at boot when the route is on; the decision about
+the last owner of a workspace belongs inside the write of `IMembershipRepository.removeAllForUser`,
+which a real repository must make atomically.
+
 ### Changed
 
 - The `class-transformer` peer range is `^0.5.1`, up from `^0.5.0`. `0.5.0` does not export
