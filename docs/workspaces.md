@@ -60,6 +60,34 @@ not resumed after the challenge. The signed-in caller accepts it with `POST
 workspaces/invitations/accept` and the same token, so a host whose members use MFA should send the
 token again from its accept page after sign-in.
 
+## Jobs, storage and caches
+
+The guard protects a request. Anything the host keeps or runs outside one, a queued job, an uploaded
+file, a cache entry or a socket room, needs the workspace carried with it and checked again where it
+is used.
+
+- **A queued job** carries a `WorkspaceJobContext`: `tenantId`, `workspaceId` and `actorUserId`,
+  built with `stampJobContext(workspace)` from what `@CurrentWorkspace()` returned. It holds no role
+  on purpose. It is a claim, not a proof: the job can run long after the request, and the member
+  may have been removed, demoted or banned in between. Before any side effect the worker calls
+  `WorkspaceAccessService.assertStillAuthorized(context, roles, { allowPending? })`, which reads the
+  workspace, the membership and the account from the repositories and never from a cache, refuses
+  exactly as the guard would, and returns the role held now. A `workspaceId` read from a job payload
+  is never used without that call.
+- **Stored objects, cache keys and room names** are built with
+  `workspaceScopedName(tenantId, workspaceId, ...parts)`, with the tenant and workspace from the
+  guard or from a `WorkspaceJobContext` that passed `assertStillAuthorized`, never from the body.
+  Each piece is written as its UTF-8 length, a colon and its text (`workspaceScopedName('t1', 'w1',
+'room')` is `2:t12:w14:room`), so no text in a part can move the boundary between pieces and two
+  workspaces never share a name. It refuses C0 controls, DEL and unpaired surrogates, which several
+  storage backends reject or mangle. `decodeWorkspaceScopedName(name)` reads a name
+  back into its tenant, workspace and parts, so a listing or a cleanup job can tell which workspace
+  an object belongs to without parsing it by hand.
+- **Deleting a workspace** leaves the host's own data alone: the library finalizes the workspace
+  row and reports `workspace.deleted`. Objects and cache entries named under it are the host's to
+  remove. `workspaceScopedName(tenantId, workspaceId)` with no parts is the prefix every name of
+  that workspace starts with, and no other workspace's names do, so a cleanup job can list by it.
+
 ## Threat model
 
 A workspace id is never trusted from the body, a header or a stored default; the guard resolves it
