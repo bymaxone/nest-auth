@@ -71,7 +71,8 @@ function handshake(host: string, extra: Partial<HandshakeLike> = {}): HandshakeL
 }
 
 /** The warning a caller that omits `request` gets under the binding. */
-const UNBOUND_WARNING = /no request was passed/
+const UNBOUND_WARNING =
+  /enforceTenantBinding is on but no request was passed, so the tenant binding is not applied to this call\. Pass the handshake as `request`\./
 
 /** Every warning the logger received, as text. */
 function warnings(warn: jest.SpyInstance): string[] {
