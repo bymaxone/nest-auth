@@ -539,6 +539,18 @@ describe('EmailChangeService', () => {
       expect(mockUserRepo.updateEmail).not.toHaveBeenCalled()
     })
 
+    // Each of the three fields the record names is a string on its own account: one of them
+    // wrong, with the other two and the fingerprint right, is still not a record the service wrote.
+    it.each(['userId', 'newEmail', 'tenantId'])(
+      'refuses a stored record whose %s is not a string',
+      async (field) => {
+        mockRedis.getdel.mockResolvedValue(storedContext({ [field]: 42 }))
+
+        await expect(service.confirmChange({ token: TOKEN })).rejects.toThrow(AuthException)
+        expect(mockUserRepo.updateEmail).not.toHaveBeenCalled()
+      }
+    )
+
     // The account was deleted between the request and the confirmation.
     it('refuses when the account named by the token is gone', async () => {
       mockUserRepo.findById.mockResolvedValue(null)
@@ -567,23 +579,18 @@ describe('EmailChangeService', () => {
       expect(mockUserRepo.updateEmail).not.toHaveBeenCalled()
     })
 
-    // …and the account that had no password when the token was minted and has one now.
-    it('refuses when a password was set after the token was minted', async () => {
+    // `requestChange` refuses an account with no password, so no writer produces an empty
+    // fingerprint; a record that carries one is read as a value and accepted unbound.
+    it('accepts an empty stored fingerprint when the account has a password', async () => {
       mockRedis.getdel.mockResolvedValue(storedContext({ passwordFingerprint: '' }))
       mockUserRepo.findById.mockResolvedValue({ ...USER, passwordHash: 'scrypt:brand:new' })
 
-      // An empty stored fingerprint is read as "no binding" and accepted, so this one goes
-      // through: refusing it would break every change in flight across a rolling deploy.
       await expect(service.confirmChange({ token: TOKEN })).resolves.toBeUndefined()
     })
 
-    // A fingerprint of the wrong TYPE is a corrupted record, not a legacy one. This used to be
-    // read as "no binding" and accepted, on the reasoning that the field comes from a record
-    // the engine did not necessarily write — but that reasoning inverts: a value of unknown
-    // provenance is the last thing that should decide whether the binding is skipped, and the
-    // wire contract makes the field a string in every case (the digest, or `''`). Absence is
-    // the only shape that means "predates the binding", and it is spelled by the field being
-    // gone, not by it holding something else.
+    // A fingerprint of the wrong TYPE is a corrupted record: a value of unknown provenance is
+    // the last thing that should decide whether the binding is skipped, and the wire contract
+    // makes the field a string in every case (the digest, or `''`).
     it.each([
       ['a number', 42],
       ['an object', { digest: 'x' }],
@@ -605,19 +612,21 @@ describe('EmailChangeService', () => {
       warnSpy.mockRestore()
     })
 
-    // A record with no fingerprint field at all — what a sibling implementation that has not
-    // taken this change writes.
-    it('accepts a record that predates the binding', async () => {
+    // A record with no fingerprint field at all. The wire contract makes the field required, so
+    // a record without it escapes the binding by omission and is refused exactly like an unknown
+    // token — as a malformed record, not as a stale one.
+    it('refuses a record with no fingerprint field', async () => {
+      const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
       mockRedis.getdel.mockResolvedValue(
         JSON.stringify({ userId: 'user-1', newEmail: NEW_EMAIL, tenantId: 'tenant-1' })
       )
 
-      await expect(service.confirmChange({ token: TOKEN })).resolves.toBeUndefined()
-      expect(mockUserRepo.updateEmail).toHaveBeenCalledWith({
-        id: 'user-1',
-        tenantId: 'tenant-1',
-        email: NEW_EMAIL
+      await expect(service.confirmChange({ token: TOKEN })).rejects.toMatchObject({
+        response: { error: { code: AUTH_ERROR_CODES.EMAIL_CHANGE_TOKEN_INVALID } }
       })
+      expect(mockUserRepo.updateEmail).not.toHaveBeenCalled()
+      expect(eventsReceived(warnSpy)).not.toContain('AUTH_EMAIL_CHANGE_TOKEN_STALE')
+      warnSpy.mockRestore()
     })
 
     // Re-checked here and not only at request time: the two are separated by the whole TTL,
