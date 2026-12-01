@@ -70,6 +70,8 @@ function deletingRepository(mode: DeleteMode): MockUserRepository {
 interface BootOptions {
   hooks?: IAuthHooks
   workspaces?: boolean
+  /** Issues password resets as one-time codes, the kind deletion must drop. */
+  otpReset?: boolean
 }
 
 /** Boots the application with the deletion route and the given user repository. */
@@ -77,14 +79,17 @@ async function boot(repo: object, options: BootOptions = {}): Promise<Bootstrapp
   const repositories = memoryRepositories()
   const workspaces = options.workspaces === true
   return bootstrapTestApp(
-    workspaces
-      ? {
-          workspaces: {
-            enabled: true,
-            roles: { hierarchy: { owner: ['viewer'], viewer: [] }, ownerRole: 'owner' }
+    {
+      ...(workspaces
+        ? {
+            workspaces: {
+              enabled: true,
+              roles: { hierarchy: { owner: ['viewer'], viewer: [] }, ownerRole: 'owner' }
+            }
           }
-        }
-      : {},
+        : {}),
+      ...(options.otpReset === true ? { passwordReset: { method: 'otp' as const } } : {})
+    },
     {
       controllers: { auth: true, accountDeletion: true, ...(workspaces ? { workspaces } : {}) },
       extraModuleProviders: [
@@ -208,6 +213,30 @@ describe('account deletion (E2E)', () => {
 
     expect(deleted.status).toBe(204)
     expectAuthError(again, 'auth.email_already_exists')
+  })
+
+  // The codes are issued under the lower-cased address. A host may store the address with
+  // capitals, and deletion must still reach the key the issuer wrote, not a key of its own.
+  it('drops a pending reset code of an address stored with capitals', async () => {
+    const repo = deletingRepository('hard')
+    const target = await boot(repo, { otpReset: true })
+    const account = await signUp(target.app)
+    const forgot = await request(target.app.getHttpServer())
+      .post('/password/forgot-password')
+      .send({ email: EMAIL, tenantId: TENANT })
+    const stored = repo.users.get(account.id)
+    if (stored === undefined) throw new Error('registered user missing from the repository')
+    repo.users.set(account.id, { ...stored, email: 'Leaving@Example.COM' })
+    const pending = await target.redis.keys('*otp:password_reset:*')
+
+    const res = await deleteAccount(target.app, account, { password: PASSWORD })
+    const left = await target.redis.keys('*otp:*')
+    await target.app.close()
+
+    expect(forgot.status).toBe(200)
+    expect(pending).toHaveLength(1)
+    expect(res.status).toBe(204)
+    expect(left).toEqual([])
   })
 
   describe('re-proof', () => {
