@@ -125,6 +125,16 @@ describe('errorResponses', () => {
     for (const response of Object.values(responses)) expect(response).not.toHaveProperty('content')
   })
 
+  // Scenario: one response built for a single code. Expected: the codes sit under the literal key
+  // `x-bymax-error-codes`. Why: generated clients read that name from the served document, so it is
+  // pinned here as written rather than through the constant that produces it.
+  it('writes the codes under the x-bymax-error-codes key', () => {
+    const responses = errorResponses(['auth.token_invalid'], true, 'none')
+
+    expect(responses['401']).toHaveProperty(['x-bymax-error-codes'], ['auth.token_invalid'])
+    expect(ERROR_CODES_EXTENSION).toBe('x-bymax-error-codes')
+  })
+
   // Scenario: every status the catalogue maps a code to. Expected: Node names each one. Why: the
   // description starts with that reason phrase, and an unnamed status would print "undefined".
   it('has a reason phrase for every status in the catalogue', () => {

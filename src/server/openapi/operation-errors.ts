@@ -119,7 +119,7 @@ export function errorResponses(
         add(AUTH_ERROR_STATUS[code], code)
   }
   const responses: Record<string, Readonly<Record<string, unknown>>> = {}
-  for (const [status, set] of [...byStatus].sort(([a], [b]) => a - b)) {
+  for (const [status, set] of byStatus) {
     const codes = [...set].sort()
     responses[String(status)] = {
       // Every status in the catalogue has a reason phrase; `operation-errors.spec.ts` asserts it.
