@@ -57,7 +57,7 @@ Under `enforceTenantBinding`, also pass the upgrade request in the third argumen
 binding described below to a ticket that names a tenant, before the session or the account is read,
 and refuses a mismatch with `auth.token_invalid` and the `AUTH_WS_TICKET_REFUSED` reason
 `tenant_binding`. Without `request` the binding is not applied, and the service logs one warning
-saying so. `WsJwtGuard` passes the handshake.
+saying so, unless you passed the expected tenant. `WsJwtGuard` passes the handshake.
 
 Non-browser clients that can set headers keep using `Authorization: Bearer` at the handshake;
 both channels are accepted, and a ticket wins when both are present. On the Bearer path

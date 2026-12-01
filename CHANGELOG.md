@@ -38,7 +38,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   unless the configured `tenantIdResolver` resolves the request to that tenant, with
   `X-Forwarded-Host` read only from a peer `isTrustedProxy` approves. The refusal consumes the ticket
   and logs `AUTH_WS_TICKET_REFUSED` with the new reason `tenant_binding`. Without `request` the
-  binding is not applied and one warning says so; a caller that does not pass it behaves as before.
+  binding is not applied and one warning says so, unless the caller passed an expected tenant; a caller that does not pass it behaves as before.
   `HandshakeLike`, the type of `request`, is exported.
 
 ### Behaviour change
