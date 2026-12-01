@@ -102,6 +102,8 @@ describe('ID-token verifiers', () => {
     const logged = JSON.stringify(warn.mock.calls)
     expect(logged).toContain(reason)
     expect(logged).toMatch(/"via":"(google|apple)"/)
+    // The logger carries the verifier's name, the context a host's log pipeline filters on.
+    expect((warn.mock.instances[0] as { context?: string }).context).toBe('IdTokenVerifier')
   }
 
   describe('the providers built', () => {
@@ -154,6 +156,14 @@ describe('ID-token verifiers', () => {
       })
       expect(profile.name).toBe('From App')
       expect(profile.avatar).toBeUndefined()
+    })
+
+    // Scenario: an empty name claim. Expected: no name on the profile, not an empty one.
+    it('keeps no name for an empty name claim', async () => {
+      const profile = await verifiers.google.verifyIdToken({
+        idToken: signToken(signer, googleClaims({ name: '' }))
+      })
+      expect('name' in profile).toBe(false)
     })
 
     // Scenario: the issuer without its scheme, which Google also uses. Expected: accepted.
@@ -255,6 +265,13 @@ describe('ID-token verifiers', () => {
         email: '',
         emailVerified: false
       })
+    })
+
+    // Scenario: no address, but `email_verified` says "true". Expected: not verified, there is no address to verify.
+    it('does not verify a missing address', async () => {
+      const token = signToken(signer, appleClaims({ email: undefined, email_verified: 'true' }))
+      const profile = await verifiers.apple.verifyIdToken({ idToken: token, nonce: RAW_NONCE })
+      expect(profile.emailVerified).toBe(false)
     })
 
     // Scenario: a private relay address. Expected: kept as the address, verified as Apple says.
