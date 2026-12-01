@@ -595,13 +595,19 @@ describe('AuthProvider — revalidation loop', () => {
   // A zero (or negative) interval must fully disable the loop so
   // short-lived flows (sign-up wizards) do not incur any background
   // work. We run the timer forward and assert no extra calls happen.
+  // No interval may exist before the clock moves: a 0 ms interval makes
+  // `advanceTimersByTime` fire without end until the heap runs out, so
+  // `setInterval` is checked first and such a provider fails here instead
+  // of crashing the worker.
   it('disables the interval when revalidateInterval is 0', async () => {
     const client = createMockClient()
     client.getMe.mockResolvedValue(MOCK_USER)
+    const startInterval = jest.spyOn(globalThis, 'setInterval')
     await act(async () => {
       renderContext(client, { revalidateInterval: 0 })
     })
     expect(client.getMe).toHaveBeenCalledTimes(1)
+    expect(startInterval).not.toHaveBeenCalled()
     jest.advanceTimersByTime(10_000)
     expect(client.getMe).toHaveBeenCalledTimes(1)
   })
@@ -818,14 +824,18 @@ describe('AuthProvider — revalidation loop', () => {
   // the loop. This pins that dependency — if the effect's dep array were
   // emptied, the effect would run once at mount (disabled) and never
   // re-subscribe, so the interval would stay dead after the prop change.
+  // `setInterval` is pinned before the first advance for the reason given
+  // on the 0-interval test above.
   it('starts the interval when revalidateInterval changes from 0 to a positive value', async () => {
     const client = createMockClient()
     client.getMe.mockResolvedValue(MOCK_USER)
+    const startInterval = jest.spyOn(globalThis, 'setInterval')
     let harness: { rerender: (next: HarnessProps) => void } | undefined
     await act(async () => {
       harness = renderProvider({ client, revalidateInterval: 0 })
     })
     expect(client.getMe).toHaveBeenCalledTimes(1)
+    expect(startInterval).not.toHaveBeenCalled()
     jest.advanceTimersByTime(5000)
     expect(client.getMe).toHaveBeenCalledTimes(1)
     await act(async () => {
