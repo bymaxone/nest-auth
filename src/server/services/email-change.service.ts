@@ -305,9 +305,10 @@ export class EmailChangeService implements OnModuleInit {
   /**
    * Refuses a token whose binding no longer matches the account's password.
    *
-   * The empty string is accepted for the reason it is written, an account that had no password
-   * when the token was minted. A record with no fingerprint, or a non-string one, cannot reach
-   * here: it fails {@link isEmailChangeContext} and the token is refused before this runs.
+   * {@link requestChange} refuses an account with no password, so it never writes the empty
+   * string; one that arrives is accepted unbound, as a value like any other. A record with no
+   * fingerprint, or a non-string one, cannot reach here: it fails {@link isEmailChangeContext}
+   * and the token is refused before this runs.
    *
    * @param context - The stored record.
    * @param user - The account it names.

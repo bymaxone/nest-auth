@@ -567,13 +567,12 @@ describe('EmailChangeService', () => {
       expect(mockUserRepo.updateEmail).not.toHaveBeenCalled()
     })
 
-    // …and the account that had no password when the token was minted and has one now.
-    it('refuses when a password was set after the token was minted', async () => {
+    // `requestChange` refuses an account with no password, so no writer produces an empty
+    // fingerprint; a record that carries one is read as a value and accepted unbound.
+    it('accepts an empty stored fingerprint without reading the account password', async () => {
       mockRedis.getdel.mockResolvedValue(storedContext({ passwordFingerprint: '' }))
       mockUserRepo.findById.mockResolvedValue({ ...USER, passwordHash: 'scrypt:brand:new' })
 
-      // An empty stored fingerprint is accepted before the account's current password is read,
-      // so this one goes through.
       await expect(service.confirmChange({ token: TOKEN })).resolves.toBeUndefined()
     })
 

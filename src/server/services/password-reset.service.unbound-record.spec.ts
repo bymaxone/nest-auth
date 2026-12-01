@@ -7,7 +7,8 @@
  * binding by omission, so it is refused exactly like an unknown token, on the `pw_reset:` key (the
  * emailed token) and on the `pw_vtok:` key (the token a verified OTP yields). It is refused as a
  * malformed record: the stale-token event would say the password changed, which nothing here shows.
- * The empty string is a value, not an absence, and stays accepted on both keys.
+ * The empty string is a value, not an absence: it binds the token to an account with no password,
+ * so it is accepted while the account has none and refused once it has one, on both keys.
  *
  * Kept apart from `password-reset.service.spec.ts` because that file is over the size limit.
  */
@@ -160,6 +161,25 @@ describe('PasswordResetService — a stored reset record without a password bind
         tenantId: 'tenant1',
         passwordHash: '$hashed$'
       })
+    })
+
+    // The empty fingerprint binds the token to "no password": once the account has one, the token
+    // is stale like any other whose password changed, and the stale event is logged.
+    it('refuses a record with the empty fingerprint once the account has a password', async () => {
+      const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+      mockRedis.getdel.mockResolvedValue(storedResetRecord())
+
+      const caught = await service.resetPassword({ ...baseDto, ...proof }, mockReq).then(
+        () => undefined,
+        (err: unknown) => err
+      )
+
+      expect(caught).toMatchObject({
+        response: { error: { code: AUTH_ERROR_CODES.PASSWORD_RESET_TOKEN_INVALID } }
+      })
+      expect(mockUserRepo.updatePassword).not.toHaveBeenCalled()
+      expect(eventsReceived(warnSpy)).toContain('AUTH_PASSWORD_RESET_TOKEN_STALE')
+      warnSpy.mockRestore()
     })
   })
 })
