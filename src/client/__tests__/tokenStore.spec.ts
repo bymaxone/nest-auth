@@ -8,9 +8,12 @@ import type { BearerAuthResult } from '@bymax-one/nest-auth/shared'
 
 import {
   type AuthTokenStore,
+  clearTokens,
   createMemoryTokenStore,
   hasTokenPair,
   persistAuthResult,
+  persistRotation,
+  sessionOf,
   writeCountOf
 } from '../tokenStore'
 
@@ -158,5 +161,89 @@ describe('persistAuthResult', () => {
     // Assert
     await expect(pending).rejects.toBe(failure)
     expect(writeCountOf(store)).toBe(0)
+  })
+})
+
+describe('session generations', () => {
+  it('starts a new generation on a sign-in write and on a clear, and not on a rotation write', async () => {
+    /* Only a sign-in or a clear ends a session; a rotation continues the one it started from. */
+    // Arrange
+    const store = createMemoryTokenStore()
+    const before = sessionOf(store)
+
+    // Act
+    await persistAuthResult(store, bearerResult())
+    const afterSignIn = sessionOf(store)
+    const wrote = await persistRotation(store, bearerResult('a2', 'r2'), afterSignIn)
+    const afterRotation = sessionOf(store)
+    await clearTokens(store)
+
+    // Assert
+    expect(before).toBe(0)
+    expect(afterSignIn).toBe(1)
+    expect(wrote).toBe(true)
+    expect(afterRotation).toBe(1)
+    expect(sessionOf(store)).toBe(2)
+    expect(store.get()).toBeNull()
+    expect(writeCountOf(store)).toBe(2)
+  })
+
+  it('writes a rotated pair, copying only the tokens, while the generation is unchanged', async () => {
+    /* The rotation's write counts, so a request that waited on it retries with the stored token. */
+    // Arrange
+    const set = jest.fn()
+    const store: AuthTokenStore = { get: () => null, set, clear: jest.fn() }
+
+    // Act
+    const wrote = await persistRotation(store, bearerResult('a1', 'r1'), sessionOf(store))
+
+    // Assert
+    expect(wrote).toBe(true)
+    expect(set).toHaveBeenCalledWith({ accessToken: 'a1', refreshToken: 'r1' })
+    expect(writeCountOf(store)).toBe(1)
+  })
+
+  it('writes nothing for a generation a sign-in or a clear has ended', async () => {
+    /* A pair rotated from an ended session must not overwrite or revive the store. */
+    // Arrange
+    const store = createMemoryTokenStore()
+    const started = sessionOf(store)
+    await clearTokens(store)
+
+    // Act
+    const wrote = await persistRotation(store, bearerResult(), started)
+
+    // Assert
+    expect(wrote).toBe(false)
+    expect(store.get()).toBeNull()
+    expect(writeCountOf(store)).toBe(0)
+  })
+
+  it.each([
+    [
+      'a sign-in write',
+      (store: AuthTokenStore): Promise<void> => persistAuthResult(store, bearerResult('b', 'rb'))
+    ],
+    ['a clear', (store: AuthTokenStore): Promise<void> => clearTokens(store)]
+  ])('ends the generation as soon as %s begins, before the store finishes', async (_label, end) => {
+    /* A keychain is asynchronous: a rotation finishing meanwhile must already see the new session. */
+    // Arrange
+    let finish!: () => void
+    const held = new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    const set = jest.fn(() => held)
+    const store: AuthTokenStore = { get: () => null, set, clear: () => held }
+    const started = sessionOf(store)
+
+    // Act
+    const ending = end(store)
+    const wrote = await persistRotation(store, bearerResult('a2', 'r2'), started)
+    finish()
+    await ending
+
+    // Assert
+    expect(wrote).toBe(false)
+    expect(set).not.toHaveBeenCalledWith({ accessToken: 'a2', refreshToken: 'r2' })
   })
 })

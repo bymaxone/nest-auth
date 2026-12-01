@@ -413,47 +413,56 @@ describe('createBearerAuthFetch — rotation', () => {
     expect(onSessionExpired).not.toHaveBeenCalled()
   })
 
-  it('retries with the stored token, without rotating, when the pair changed while the request was out', async () => {
-    /* Another request (or a sign-in) already replaced the pair: rotating again would present a
-       refresh token the server has already rotated away. */
+  it('retries with the stored token, without rotating, when another request rotated while it was out', async () => {
+    /* Rotating again would present a refresh token the server has already rotated away. */
     // Arrange
     const store = createMemoryTokenStore(PAIR)
     const authFetch = createBearerAuthFetch({ baseUrl: BASE, tokenStore: store })
-    const first = deferred<Response>()
-    fetchSpy.mockReturnValueOnce(first.promise).mockResolvedValueOnce(json(200, {}))
+    const late = deferred<Response>()
+    fetchSpy
+      .mockReturnValueOnce(late.promise)
+      .mockResolvedValueOnce(expired())
+      .mockResolvedValueOnce(json(200, ROTATED))
+      .mockResolvedValue(json(200, {}))
 
     // Act
-    const pending = authFetch('/api/me')
+    const pending = authFetch('/api/b')
     await new Promise((resolve) => setTimeout(resolve, 5))
-    await persistAuthResult(store, { ...ROTATED, user: ROTATED.user as never })
-    first.resolve(expired())
+    const first = await authFetch('/api/a')
+    late.resolve(expired())
     const response = await pending
 
     // Assert
+    expect(first.status).toBe(200)
     expect(response.status).toBe(200)
-    expect(fetchSpy).toHaveBeenCalledTimes(2)
-    expect(authorizationOf(1)).toBe('Bearer access-2')
+    expect(fetchSpy.mock.calls.filter(([i]) => String(i).endsWith('/refresh'))).toHaveLength(1)
+    expect(fetchSpy).toHaveBeenCalledTimes(5)
+    expect(authorizationOf(4)).toBe('Bearer access-2')
   })
 
-  it('returns the 401 when the pair changed to nothing while the request was out', async () => {
-    /* A pair written and then cleared leaves nothing to retry with. */
+  it('returns the 401 when the host emptied the store after another request rotated', async () => {
+    /* A pair rotated and then cleared leaves nothing to retry with. */
     // Arrange
     const store = createMemoryTokenStore(PAIR)
     const authFetch = createBearerAuthFetch({ baseUrl: BASE, tokenStore: store })
-    const first = deferred<Response>()
-    fetchSpy.mockReturnValueOnce(first.promise)
+    const late = deferred<Response>()
+    fetchSpy
+      .mockReturnValueOnce(late.promise)
+      .mockResolvedValueOnce(expired())
+      .mockResolvedValueOnce(json(200, ROTATED))
+      .mockResolvedValue(json(200, {}))
 
     // Act
-    const pending = authFetch('/api/me')
+    const pending = authFetch('/api/b')
     await new Promise((resolve) => setTimeout(resolve, 5))
-    await persistAuthResult(store, { ...ROTATED, user: ROTATED.user as never })
+    await authFetch('/api/a')
     await store.clear()
-    first.resolve(expired())
+    late.resolve(expired())
     const response = await pending
 
     // Assert
     expect(response.status).toBe(401)
-    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    expect(fetchSpy).toHaveBeenCalledTimes(4)
   })
 
   it('returns the 401 without a refresh when the store emptied before the rotation read it', async () => {
@@ -472,6 +481,153 @@ describe('createBearerAuthFetch — rotation', () => {
     // Assert
     expect(response.status).toBe(401)
     expect(fetchSpy).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('createBearerAuthFetch — a sign-in during a rotation', () => {
+  const B_PAIR: AuthTokens = { accessToken: 'access-b', refreshToken: 'refresh-b' }
+
+  /** Signs B in, as every sign-in flow of the client does. */
+  async function signInB(store: AuthTokenStore): Promise<void> {
+    await persistAuthResult(store, { ...B_PAIR, user: ROTATED.user as never })
+  }
+
+  /** Routes the refresh to `refresh`; every request under `expiredTokens` gets the expired 401. */
+  function route(refresh: () => Promise<Response>, expiredTokens: string[]): void {
+    fetchSpy.mockImplementation((input, init) => {
+      if (String(input).endsWith('/auth/refresh')) return refresh()
+      const auth = new Headers(init?.headers).get('authorization') ?? ''
+      return Promise.resolve(expiredTokens.includes(auth) ? expired() : json(200, {}))
+    })
+  }
+
+  it("keeps B's pair when A's rotation succeeds after B signed in", async () => {
+    /* A's rotated pair belongs to a session the store no longer holds. */
+    // Arrange
+    const store = createMemoryTokenStore(PAIR)
+    const authFetch = createBearerAuthFetch({ baseUrl: BASE, tokenStore: store })
+    const refresh = deferred<Response>()
+    route(() => refresh.promise, ['Bearer access-1'])
+
+    // Act
+    const pending = authFetch('/api/a')
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    await signInB(store)
+    refresh.resolve(json(200, ROTATED))
+    const response = await pending
+
+    // Assert
+    expect(store.get()).toEqual(B_PAIR)
+    expect(response.status).toBe(401)
+    expect(fetchSpy).toHaveBeenCalledTimes(2)
+  })
+
+  it("keeps B's pair, and reports no expiry, when A's rotation is refused after B signed in", async () => {
+    /* The refusal concerns A's session; B's is untouched. The failed rotation is still reported. */
+    // Arrange
+    const store = createMemoryTokenStore(PAIR)
+    const onSessionExpired = jest.fn()
+    const onRefreshFailed = jest.fn()
+    const authFetch = createBearerAuthFetch({
+      baseUrl: BASE,
+      tokenStore: store,
+      onSessionExpired,
+      onRefreshFailed
+    })
+    const refresh = deferred<Response>()
+    route(() => refresh.promise, ['Bearer access-1'])
+
+    // Act
+    const pending = authFetch('/api/a')
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    await signInB(store)
+    refresh.resolve(json(401))
+    const response = await pending
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    // Assert
+    expect(store.get()).toEqual(B_PAIR)
+    expect(response.status).toBe(401)
+    expect(onSessionExpired).not.toHaveBeenCalled()
+    expect(onRefreshFailed).toHaveBeenCalledWith({ ok: false, reason: 'rejected', status: 401 })
+  })
+
+  it("does not replay A's request under B's token", async () => {
+    /* A's request body was meant for A's session; sending it under B's token acts as B. */
+    // Arrange
+    const store = createMemoryTokenStore(PAIR)
+    const authFetch = createBearerAuthFetch({ baseUrl: BASE, tokenStore: store })
+    const first = deferred<Response>()
+    fetchSpy.mockReturnValueOnce(first.promise).mockResolvedValue(json(200, {}))
+
+    // Act
+    const pending = authFetch('/api/a', { method: 'POST', body: 'for-a' })
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    await signInB(store)
+    first.resolve(expired())
+    const response = await pending
+
+    // Assert
+    expect(response.status).toBe(401)
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it("starts B's own rotation instead of joining A's", async () => {
+    /* A's rotation presents A's refresh token; its answer cannot serve a request made under B. */
+    // Arrange
+    const store = createMemoryTokenStore(PAIR)
+    const authFetch = createBearerAuthFetch({ baseUrl: BASE, tokenStore: store })
+    const refreshA = deferred<Response>()
+    const ROTATED_B = { user: ROTATED.user, accessToken: 'access-b2', refreshToken: 'refresh-b2' }
+    const answers = [refreshA.promise, Promise.resolve(json(200, ROTATED_B))]
+    route(() => answers.shift() as Promise<Response>, ['Bearer access-1', 'Bearer access-b'])
+
+    // Act
+    const pendingA = authFetch('/api/a')
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    await signInB(store)
+    const pendingB = authFetch('/api/b')
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    refreshA.resolve(json(200, ROTATED))
+    const [responseA, responseB] = await Promise.all([pendingA, pendingB])
+
+    // Assert
+    const bodies = fetchSpy.mock.calls
+      .filter(([input]) => String(input).endsWith('/refresh'))
+      .map(([, init]) => JSON.parse(String(init?.body)) as unknown)
+    expect(bodies).toEqual([{ refreshToken: 'refresh-1' }, { refreshToken: 'refresh-b' }])
+    expect(responseB.status).toBe(200)
+    expect(responseA.status).toBe(401)
+    expect(store.get()).toEqual({ accessToken: 'access-b2', refreshToken: 'refresh-b2' })
+  })
+
+  it('keeps a newer rotation joinable after the stale one settles', async () => {
+    /* The stale rotation, settling last, must not drop the entry of the rotation that replaced it. */
+    // Arrange
+    const store = createMemoryTokenStore(PAIR)
+    const authFetch = createBearerAuthFetch({ baseUrl: BASE, tokenStore: store })
+    const refreshA = deferred<Response>()
+    const refreshB = deferred<Response>()
+    const ROTATED_B = { user: ROTATED.user, accessToken: 'access-b2', refreshToken: 'refresh-b2' }
+    const answers = [refreshA.promise, refreshB.promise]
+    route(() => answers.shift() as Promise<Response>, ['Bearer access-1', 'Bearer access-b'])
+
+    // Act
+    const pendingA = authFetch('/api/a')
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    await signInB(store)
+    const pendingB1 = authFetch('/api/b1')
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    refreshA.resolve(json(200, ROTATED))
+    await pendingA
+    const pendingB2 = authFetch('/api/b2')
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    refreshB.resolve(json(200, ROTATED_B))
+    const responses = await Promise.all([pendingB1, pendingB2])
+
+    // Assert
+    expect(fetchSpy.mock.calls.filter(([i]) => String(i).endsWith('/refresh'))).toHaveLength(2)
+    expect(responses.map((r) => r.status)).toEqual([200, 200])
   })
 })
 

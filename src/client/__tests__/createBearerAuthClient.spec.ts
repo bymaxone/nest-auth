@@ -155,6 +155,24 @@ describe('createBearerAuthClient — refresh', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1)
   })
 
+  it('starts a new rotation once the previous one has settled', async () => {
+    /* A settled rotation is not joined: the second refresh presents the token the first stored. */
+    // Arrange
+    const { auth } = setup(PAIR)
+    const NEXT = { user: USER, accessToken: 'access-3', refreshToken: 'refresh-3' }
+    fetchSpy.mockResolvedValueOnce(json(200, SESSION)).mockResolvedValueOnce(json(200, NEXT))
+
+    // Act
+    await auth.refresh()
+    const second = await auth.refresh()
+
+    // Assert
+    expect(second).toEqual(NEXT)
+    expect(JSON.parse(String(fetchSpy.mock.calls[1]?.[1]?.body))).toEqual({
+      refreshToken: 'refresh-2'
+    })
+  })
+
   it.each([
     ['an empty store', undefined, undefined, 401, 'No session to refresh'],
     ['a refused token', PAIR, json(401), 401, 'Refresh failed: rejected'],
@@ -223,6 +241,53 @@ describe('createBearerAuthClient — logout', () => {
     await expect(pending).rejects.toBeInstanceOf(TypeError)
     expect(store.get()).toBeNull()
   })
+
+  it.each([
+    ['answers', (): Promise<Response> => Promise.resolve(json(204))],
+    ['fails', (): Promise<Response> => Promise.resolve(json(503))],
+    ['cannot be reached', (): Promise<Response> => Promise.reject(new TypeError('offline'))]
+  ])(
+    'leaves the store empty when a rotation answers after a logout whose server %s',
+    async (_label, logoutAnswer) => {
+      /* The rotation started from the session the logout ended: its pair must not sign the device
+         back in, and the next request goes out without a token. */
+      // Arrange
+      const { auth, store } = setup(PAIR)
+      let answerRefresh!: (response: Response) => void
+      const refresh = new Promise<Response>((resolve) => {
+        answerRefresh = resolve
+      })
+      fetchSpy.mockImplementation((input, init) => {
+        const url = String(input)
+        if (url.endsWith('/auth/refresh')) return refresh
+        if (url.endsWith('/auth/logout')) return logoutAnswer()
+        const authorization = new Headers(init?.headers).get('authorization')
+        return Promise.resolve(
+          authorization === 'Bearer access-1'
+            ? new Response(JSON.stringify({ error: { code: 'auth.token_invalid' } }), {
+                status: 401,
+                headers: { 'Content-Type': 'application/json' }
+              })
+            : json(200, {})
+        )
+      })
+
+      // Act
+      const pending = auth.authFetch('/api/me')
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      await auth.logout().catch(() => undefined)
+      answerRefresh(json(200, SESSION))
+      const response = await pending
+      await auth.authFetch('/api/next')
+
+      // Assert
+      expect(store.get()).toBeNull()
+      expect(response.status).toBe(401)
+      const last = fetchSpy.mock.calls.at(-1)
+      expect(last?.[0]).toBe(`${BASE}/api/next`)
+      expect(new Headers(last?.[1]?.headers).get('authorization')).toBeNull()
+    }
+  )
 
   it('sends nothing when the store is empty', async () => {
     /* There is no session to revoke. */

@@ -7,6 +7,10 @@
  * the pair on an expired-token 401 with the refresh token in the body, writes the rotated pair to
  * the store before any request is retried, and runs one rotation at a time per store.
  *
+ * A request carrying the token is sent with `redirect: 'manual'`, so the token never follows a
+ * redirect where the runtime's `fetch` honours that option. React Native's `fetch` may follow
+ * redirects natively; there, point `baseUrl` only at an endpoint that never redirects.
+ *
  * Runtime: only `fetch`, `Headers`, `AbortController`, `URL` and timers. Nothing here reads
  * `window`, `document` or `localStorage`, so it runs on Hermes (React Native) and in Node.
  */
@@ -30,7 +34,14 @@ import {
   type AuthFetch,
   type RefreshFailure
 } from './createAuthFetch'
-import { type AuthTokenStore, hasTokenPair, persistAuthResult, writeCountOf } from './tokenStore'
+import {
+  type AuthTokenStore,
+  clearTokens,
+  hasTokenPair,
+  persistRotation,
+  sessionOf,
+  writeCountOf
+} from './tokenStore'
 import { isTimerDelay, MAX_TIMER_DELAY_MS } from '../shared/utils/timer-delay'
 
 /** Configuration of {@link createBearerAuthFetch}. */
@@ -41,6 +52,9 @@ export interface BearerAuthFetchConfig {
    * Required, and the boundary of the token: the `Authorization` header is attached only to a
    * request whose URL has this origin and lies under this path. A request to any other origin goes
    * out without it. A relative input is resolved against it.
+   *
+   * On React Native, whose `fetch` may follow a redirect despite `redirect: 'manual'`, point it
+   * only at an endpoint that never redirects.
    */
   baseUrl: string
 
@@ -59,7 +73,8 @@ export interface BearerAuthFetchConfig {
   defaultHeaders?: Record<string, string>
 
   /**
-   * Called once when the server refuses the refresh token. The store is already cleared.
+   * Called once when the server refuses the refresh token of the session the store still holds.
+   * The store is already cleared. A refusal that arrives after a sign-in or a logout calls nothing.
    *
    * Errors it throws or rejects with are reported through `console.warn`.
    */
@@ -68,7 +83,8 @@ export interface BearerAuthFetchConfig {
   /**
    * Called once per failed rotation, before {@link onSessionExpired}, with the reason.
    *
-   * Only `'rejected'` ends the session. `'unavailable'` (a 5xx, a 429) and `'unreachable'` (no
+   * Only `'rejected'` ends the session, and only while the store still holds the session the
+   * rotation started from. `'unavailable'` (a 5xx, a 429) and `'unreachable'` (no
    * network) keep the store as it is: a phone loses its connection constantly, and that must never
    * sign the person out. Errors it throws or rejects with are reported through `console.warn`.
    */
@@ -80,7 +96,8 @@ export interface BearerAuthFetchConfig {
 
 /**
  * What one rotation produced: the new result, or why there is none. `null` when the store held no
- * pair, so there was nothing to present.
+ * pair, so there was nothing to present, or when a sign-in or a logout ended that session before
+ * the rotated pair arrived, so it was not stored.
  */
 export type BearerRefreshOutcome =
   { readonly ok: true; readonly result: BearerAuthResult } | RefreshFailure | null
@@ -91,7 +108,7 @@ export type BearerRefreshOutcome =
 export interface BearerTransport {
   /** The wrapper itself. */
   readonly authFetch: AuthFetch
-  /** Rotates the pair, joining a rotation of the same store already under way. */
+  /** Rotates the pair, joining a rotation of the same store and session already under way. */
   readonly rotate: () => Promise<BearerRefreshOutcome>
   /** The absolute URL of an auth route, such as `url('logout')`. */
   readonly url: (path: string) => string
@@ -99,14 +116,21 @@ export interface BearerTransport {
   readonly store: AuthTokenStore
 }
 
+/** A rotation under way, and the session generation it started from. */
+interface Rotation {
+  readonly generation: number
+  readonly promise: Promise<BearerRefreshOutcome>
+}
+
 /**
  * The rotation under way for each store.
  *
  * Keyed by the store rather than held per wrapper, so a wrapper and a client built over the same
  * store still rotate once: the server treats a refresh token presented twice outside its grace
- * window as theft and revokes the whole login.
+ * window as theft and revokes the whole login. A rotation is joined only from the session
+ * generation it started from; after a sign-in or a logout, a new one starts and replaces it here.
  */
-const rotations = new WeakMap<AuthTokenStore, Promise<BearerRefreshOutcome>>()
+const rotations = new WeakMap<AuthTokenStore, Rotation>()
 
 /**
  * The parsed `baseUrl`, refused unless it is an absolute `http:` or `https:` URL.
@@ -177,7 +201,8 @@ function timeoutOf(timeout: number | undefined): number {
  *
  * A request that carries the token does not follow a redirect: it is sent with
  * `redirect: 'manual'` (or `'error'` when the caller asked for that), so the 3xx reaches the
- * caller and the token never reaches the redirect's target.
+ * caller and the token never reaches the redirect's target. That holds only where the runtime's
+ * `fetch` honours the option; React Native's may follow redirects natively.
  *
  * @param target - What `fetch` receives as its input.
  * @param init - The planned init; not modified, so a retry can reuse it.
@@ -257,16 +282,19 @@ async function refreshFailureOf(response: Response): Promise<RefreshFailure> {
  *
  * The write completes before this resolves, so no request is retried with a pair the store does
  * not hold. A write that fails rejects, and the request that waited on it rejects with that error.
+ * A pair that arrives after a sign-in or a logout started a new session is not written.
  *
  * @param endpoint - The absolute refresh URL.
  * @param store - The token store.
  * @param credentials - The credentials policy.
- * @returns The outcome; `null` when the store held no pair.
+ * @param generation - The session generation the rotation started from.
+ * @returns The outcome; `null` when the store held no pair, or the session it held has ended.
  */
 async function performBearerRefresh(
   endpoint: string,
   store: AuthTokenStore,
-  credentials: RequestCredentials
+  credentials: RequestCredentials,
+  generation: number
 ): Promise<BearerRefreshOutcome> {
   const tokens = await store.get()
   if (tokens === null) return null
@@ -289,8 +317,7 @@ async function performBearerRefresh(
   // about the credential.
   if (!hasTokenPair(body)) return { ok: false, reason: 'unavailable', status: response.status }
   const result = body as BearerAuthResult
-  await persistAuthResult(store, result)
-  return { ok: true, result }
+  return (await persistRotation(store, result, generation)) ? { ok: true, result } : null
 }
 
 /**
@@ -313,9 +340,9 @@ function notify(name: string, run: () => unknown): void {
 }
 
 /**
- * The rotation of one wrapper: one refresh per store at a time, shared by every wrapper over that
- * store, whose failure clears the store and tells the host once per rotation rather than once per
- * waiter.
+ * The rotation of one wrapper: one refresh per store and session at a time, shared by every wrapper
+ * over that store, whose failure tells the host once per rotation rather than once per waiter. A
+ * refusal clears the store only while it still holds the session the rotation started from.
  */
 function rotatorOf(
   config: BearerAuthFetchConfig,
@@ -324,31 +351,41 @@ function rotatorOf(
 ): () => Promise<BearerRefreshOutcome> {
   const store = config.tokenStore
 
-  async function settle(outcome: BearerRefreshOutcome): Promise<BearerRefreshOutcome> {
+  async function settle(
+    outcome: BearerRefreshOutcome,
+    generation: number
+  ): Promise<BearerRefreshOutcome> {
     if (outcome === null || outcome.ok) return outcome
     notify('onRefreshFailed', () => config.onRefreshFailed?.(outcome))
-    if (outcome.reason === 'rejected') {
-      await store.clear()
+    // A refusal that arrives after a sign-in or a logout concerns a session the store no longer
+    // holds: the store, and whoever signed in since, are left alone.
+    if (outcome.reason === 'rejected' && sessionOf(store) === generation) {
+      await clearTokens(store)
       notify('onSessionExpired', () => config.onSessionExpired?.())
     }
     return outcome
   }
 
-  async function attempt(): Promise<BearerRefreshOutcome> {
+  async function attempt(generation: number): Promise<BearerRefreshOutcome> {
     try {
-      return await settle(await performBearerRefresh(refreshUrl, store, credentials))
+      return await settle(
+        await performBearerRefresh(refreshUrl, store, credentials, generation),
+        generation
+      )
     } finally {
-      // Runs after at least one await, so always after the `set` below.
-      rotations.delete(store)
+      // Runs after at least one await, so always after the `set` below. Generations only grow, so
+      // an entry of the same generation is this one, never a newer rotation that replaced it.
+      if (rotations.get(store)?.generation === generation) rotations.delete(store)
     }
   }
 
   return (): Promise<BearerRefreshOutcome> => {
+    const generation = sessionOf(store)
     const pending = rotations.get(store)
-    if (pending !== undefined) return pending
-    const started = attempt()
-    rotations.set(store, started)
-    return started
+    if (pending?.generation === generation) return pending.promise
+    const promise = attempt(generation)
+    rotations.set(store, { generation, promise })
+    return promise
   }
 }
 
@@ -373,8 +410,15 @@ export function createBearerTransport(config: BearerAuthFetchConfig): BearerTran
 
   const rotate = rotatorOf(config, url(AUTH_DASHBOARD_ROUTES.refresh), credentials)
 
-  /** The token to retry with: the stored one when another request already rotated, else a new one. */
-  async function retryToken(writesWhenSent: number): Promise<string | undefined> {
+  /**
+   * The token to retry with: none when a sign-in or a logout ended the session the request was sent
+   * under, the stored one when another request already rotated, else a new one.
+   */
+  async function retryToken(
+    writesWhenSent: number,
+    sessionWhenSent: number
+  ): Promise<string | undefined> {
+    if (sessionOf(store) !== sessionWhenSent) return undefined
     if (writeCountOf(store) !== writesWhenSent) return (await store.get())?.accessToken
     const outcome = await rotate()
     return outcome?.ok === true ? outcome.result.accessToken : undefined
@@ -385,6 +429,7 @@ export function createBearerTransport(config: BearerAuthFetchConfig): BearerTran
     const resolved = resolveRequestUrl(input, baseUrl)
     const target: RequestInfo | URL = typeof input === 'string' ? resolved : input
     const writes = writeCountOf(store)
+    const session = sessionOf(store)
     // The skip list holds the routes that issue or end a session (and the platform plane), so a
     // dashboard token never goes to them unasked.
     const tokens =
@@ -392,7 +437,7 @@ export function createBearerTransport(config: BearerAuthFetchConfig): BearerTran
     const response = await send(target, plan.init, tokens?.accessToken, timeoutMs)
     if (tokens === null || response.status !== 401) return response
     if (!(await isExpiredSessionResponse(response))) return response
-    const accessToken = await retryToken(writes)
+    const accessToken = await retryToken(writes, session)
     // A stream was read by the first send, so there is nothing left to send again.
     if (accessToken === undefined || !plan.replayable) return response
     return send(plan.spare ?? target, plan.init, accessToken, timeoutMs)
@@ -407,7 +452,9 @@ export function createBearerTransport(config: BearerAuthFetchConfig): BearerTran
  * Every request to `baseUrl` carries `Authorization: Bearer <accessToken>` read from the store,
  * except the routes that issue or end a session. An expired-token 401 rotates the pair once,
  * whatever the number of requests that failed together, writes the new pair to the store, and
- * retries each request once. Only a refused refresh token clears the store.
+ * retries each request once. Only a refused refresh token clears the store. A request is never
+ * retried, and a rotation never writes or clears the store, once a sign-in or a logout has
+ * replaced the session it started from.
  *
  * @example
  * ```ts

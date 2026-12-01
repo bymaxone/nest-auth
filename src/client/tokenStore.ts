@@ -39,12 +39,19 @@ export interface AuthTokenStore {
 /**
  * How many times this package has written each store.
  *
- * A request that got a 401 compares the count it was sent under with the current one: a higher
- * count means another request already rotated the pair (or a sign-in replaced it), so the request
- * is retried with the stored token instead of rotating a second time. Counting writes avoids
- * comparing token values, which a review rightly treats as a secret comparison.
+ * A request that got a 401, in the session it was sent under, compares the count it was sent under
+ * with the current one: a higher count means another request already rotated the pair, so the
+ * request is retried with the stored token instead of rotating a second time. Counting writes
+ * avoids comparing token values, which a review rightly treats as a secret comparison.
  */
 const writes = new WeakMap<AuthTokenStore, number>()
+
+/**
+ * The session generation of each store: a sign-in write or a clear made by this package starts a
+ * new one. A rotation writes or clears, and a request is retried, only within the generation it
+ * started from, so nothing that began under one session lands in the next.
+ */
+const sessions = new WeakMap<AuthTokenStore, number>()
 
 /**
  * How many times this package has written `store`.
@@ -56,6 +63,50 @@ const writes = new WeakMap<AuthTokenStore, number>()
  */
 export function writeCountOf(store: AuthTokenStore): number {
   return writes.get(store) ?? 0
+}
+
+/**
+ * The session generation of `store`. Not part of the public API.
+ *
+ * @param store - A token store.
+ * @returns The generation, `0` before the first sign-in or clear.
+ */
+export function sessionOf(store: AuthTokenStore): number {
+  return sessions.get(store) ?? 0
+}
+
+/**
+ * Clears `store` and starts a new session generation, so a rotation under way cannot write its
+ * pair back. Not part of the public API.
+ *
+ * @param store - A token store.
+ * @returns Once the store has finished clearing.
+ */
+export async function clearTokens(store: AuthTokenStore): Promise<void> {
+  // Before the clear, so a rotation that finishes while the store clears already sees it.
+  sessions.set(store, sessionOf(store) + 1)
+  await store.clear()
+}
+
+/**
+ * Writes a rotated pair, unless a sign-in or a clear started a new session generation since the
+ * rotation began. Not part of the public API.
+ *
+ * @param store - A token store.
+ * @param result - The refresh answer; carries a pair.
+ * @param generation - The generation the rotation started from.
+ * @returns Whether the pair was written.
+ * @throws Whatever the store's `set` throws or rejects with.
+ */
+export async function persistRotation(
+  store: AuthTokenStore,
+  result: AuthTokens,
+  generation: number
+): Promise<boolean> {
+  if (sessionOf(store) !== generation) return false
+  await store.set(copyPair(result))
+  writes.set(store, writeCountOf(store) + 1)
+  return true
 }
 
 /**
@@ -112,7 +163,8 @@ export function hasTokenPair(value: unknown): value is AuthTokens {
  *
  * The bearer client calls this for every flow it runs. Call it yourself for a session obtained
  * outside that client, such as a native sign-in that exchanges a provider's ID token, so the
- * client's refresh and logout pick the session up.
+ * client's refresh and logout pick the session up. It starts a new session: a rotation still under
+ * way for the previous one does not overwrite it.
  *
  * @example
  * ```ts
@@ -136,6 +188,8 @@ export async function persistAuthResult(
       "persistAuthResult: the result carries no token pair; the server must use tokenDelivery 'bearer' or 'both'."
     )
   }
+  // Before the write, so a rotation that finishes while the store writes already sees it.
+  sessions.set(store, sessionOf(store) + 1)
   await store.set(copyPair(result))
   writes.set(store, writeCountOf(store) + 1)
 }

@@ -2,9 +2,10 @@
  * Typed bearer-mode client: the {@link AuthClient} flows for a host that holds its own tokens.
  *
  * Built on {@link createBearerTransport}, so the wrapper, the explicit `refresh()` and the
- * automatic rotation share one single-flight per store. Every flow that returns a session writes
- * the pair to the store before it resolves, and `logout()` clears the store whatever the server
- * answers. Shipped as a separate function, so a cookie-mode consumer bundles none of it.
+ * automatic rotation share one single-flight per store and session. Every flow that returns a
+ * session writes the pair to the store before it resolves, and `logout()` clears the store
+ * whatever the server answers. Shipped as a separate function, so a cookie-mode consumer bundles
+ * none of it.
  */
 
 import {
@@ -21,7 +22,7 @@ import {
   type BearerRefreshOutcome,
   createBearerTransport
 } from './createBearerAuthFetch'
-import { type AuthTokenStore, persistAuthResult } from './tokenStore'
+import { type AuthTokenStore, clearTokens, persistAuthResult } from './tokenStore'
 
 /** Configuration of {@link createBearerAuthClient}: the same as the bearer wrapper's. */
 export type BearerAuthClientConfig = BearerAuthFetchConfig
@@ -42,7 +43,8 @@ export interface BearerAuthClient extends AuthClient {
   /**
    * Presents the stored refresh token and writes the rotated pair to the store.
    *
-   * Joins a rotation of the same store already under way rather than presenting the token twice.
+   * Joins a rotation of the same store and session already under way rather than presenting the
+   * token twice.
    *
    * @throws {AuthClientError} With status 401 when the store is empty or the server refused the
    *   token (the store is then cleared); with the server's status for a 5xx or 429; with status
@@ -58,8 +60,8 @@ export interface BearerAuthClient extends AuthClient {
    * token in the body, then clears the store.
    *
    * The store is cleared whatever the server answers, including no answer at all; a failed answer
-   * still rejects, so the caller knows the server did not confirm the revocation. With an empty
-   * store nothing is sent.
+   * still rejects, so the caller knows the server did not confirm the revocation. A rotation still
+   * under way when the store is cleared writes nothing back. With an empty store nothing is sent.
    */
   logout(): Promise<void>
 
@@ -110,7 +112,7 @@ async function logoutWith(authFetch: AuthFetch, url: string, store: AuthTokenSto
     })
     await expectNoContent(response)
   } finally {
-    await store.clear()
+    await clearTokens(store)
   }
 }
 

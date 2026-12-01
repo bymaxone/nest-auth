@@ -1152,8 +1152,9 @@ What the bearer client does, and what it guarantees:
   carries the `Authorization` header only when its URL has the same origin and lies under the same
   path. A request elsewhere goes out without it. A request that carries it does not follow a
   redirect (`redirect: 'manual'`), so a 3xx comes back to you and never reaches the other host.
-  React Native's `fetch` follows redirects whatever it is asked, so on that runtime keep the
-  server from redirecting the API paths.
+  That guarantee holds only where the runtime's `fetch` honours `redirect: 'manual'`. React
+  Native's `fetch` may follow redirects natively, so on React Native point `baseUrl` only at an
+  endpoint that never redirects.
 - **The routes that issue or end a session get no automatic header**: `login`, `register`,
   `refresh`, `logout`, `mfa/challenge` and the platform routes. `logout()` sets the header itself.
 - **Rotation is single-flight per store.** Any number of requests that fail together with an
@@ -1164,7 +1165,10 @@ What the bearer client does, and what it guarantees:
   429 or a network error calls `onRefreshFailed` with `'unavailable'` or `'unreachable'` and keeps
   the pair. A store whose `set` throws makes the request reject with that error.
 - `login`, `register` and `mfaChallenge` write the pair they receive before they resolve; `refresh()`
-  joins any rotation already under way.
+  joins any rotation already under way for the same session.
+- **A sign-in or a logout ends what the previous session had under way.** A rotation that answers
+  afterwards writes nothing, clears nothing and calls no `onSessionExpired`, and a request sent
+  before it is not retried under the new session's token: its 401 comes back to you.
 
 `createBearerAuthFetch({ baseUrl, tokenStore, ... })` is the wrapper alone, for an app that calls
 the auth routes itself.
