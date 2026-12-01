@@ -188,7 +188,7 @@ const ABSENT = 'the answer lacks a field its method promises'
 const NOT_A_TIME = 'the answer holds a date that is not a time'
 
 /** The value itself when it is of the kind, and a refusal when it is not. */
-function accept(ok: boolean, value: unknown): unknown {
+function accept<T>(ok: boolean, value: T): T {
   if (!ok) throw new Error(WRONG_KIND)
   return value
 }
@@ -229,7 +229,8 @@ function copyStrings(value: unknown, read: Read): string[] {
   const copy: string[] = []
   for (let index = 0; index < value.length; index += 1) {
     const element: unknown = value[index]
-    copy.push(accept(typeof element === 'string', element) as string)
+    const kept = accept(typeof element === 'string', element)
+    copy.push(kept as string)
   }
   return copy
 }
@@ -266,7 +267,7 @@ const NOT_AN_ID_TEXT: ReadonlySet<string> = new Set(['undefined', 'null'])
  * refused; a string the host gave is kept as it is. Kept as that text, read once.
  */
 function readId(value: unknown): string {
-  if (typeof value === 'number') return accept(Number.isSafeInteger(value), String(value)) as string
+  if (typeof value === 'number') return accept(Number.isSafeInteger(value), String(value))
   if (typeof value !== 'string' && (!isHostInstance(value) || isBuiltInValue(value as object)))
     throw new Error(WRONG_KIND)
   const text = String(value)
@@ -274,7 +275,7 @@ function readId(value: unknown): string {
   return accept(
     text.trim() !== '' && !NOT_AN_ID_TEXT.has(text) && !(printed && text.startsWith('[object ')),
     text
-  ) as string
+  )
 }
 
 /**
@@ -317,7 +318,7 @@ const READERS = {
   '~id': readId,
   '~string': readInforming,
   '~date': readInformingDate
-} as const
+}
 
 /** The kinds that are read by a reader of their own. */
 type ReaderName = keyof typeof READERS
