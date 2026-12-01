@@ -22,6 +22,7 @@ import {
 } from '../bymax-auth.constants'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
+import { expectEvent } from '../__tests__/log-events'
 import type { OAuthProfile } from '../interfaces/oauth-provider.interface'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { SessionService } from '../services/session.service'
@@ -434,6 +435,90 @@ describe('OAuthService.signInWithIdToken', () => {
       expect(userRepo.findByEmail).toHaveBeenCalledWith({
         email: 'person@example.com',
         tenantId: 'tenant-1'
+      })
+    })
+  })
+
+  describe('an account that holds another link', () => {
+    const HELD = { ...ACCOUNT, oauthProvider: 'google', oauthProviderId: 'old-sub' }
+
+    // Scenario: the account at the address holds a Google link to another subject, and the host's
+    // hook answers `link` for a Google or an Apple token. Expected: auth.oauth_failed, nothing
+    // written, no session. Why: a link replaces the account's single provider slot, so it would
+    // silently move the account to the new subject.
+    it.each([['google'], ['apple']])(
+      'refuses a %s link over another subject, whatever the hook says',
+      async (provider) => {
+        const verifier = provider === 'google' ? google : apple
+        verifier.verifyIdToken.mockResolvedValue(profile(provider))
+        userRepo.findByEmail.mockResolvedValue(HELD)
+        hooks.onOAuthLogin.mockResolvedValue({ action: 'link' })
+        await expect(codeOf(signIn(provider, { nonce: 'raw' }))).resolves.toBe(
+          AUTH_ERROR_CODES.OAUTH_FAILED
+        )
+        expect(userRepo.linkOAuth).not.toHaveBeenCalled()
+        expect(tokenManager.issueTokens).not.toHaveBeenCalled()
+      }
+    )
+
+    // Scenario: a Google token for `google-sub`, and an account whose slot holds another provider
+    // with the same subject string, or only one of the two fields. Expected: refused. Why: either
+    // field alone is a link, and the provider and subject must both match.
+    it.each([
+      ['another provider', { oauthProvider: 'apple', oauthProviderId: 'google-sub' }],
+      ['a provider without a subject', { oauthProvider: 'google', oauthProviderId: null }],
+      ['a subject without a provider', { oauthProvider: null, oauthProviderId: 'google-sub' }]
+    ])('refuses a link over a slot holding %s', async (_case, slot) => {
+      google.verifyIdToken.mockResolvedValue(profile('google'))
+      userRepo.findByEmail.mockResolvedValue({ ...ACCOUNT, ...slot })
+      hooks.onOAuthLogin.mockResolvedValue({ action: 'link' })
+      await expect(codeOf(signIn('google'))).resolves.toBe(AUTH_ERROR_CODES.OAUTH_FAILED)
+      expect(userRepo.linkOAuth).not.toHaveBeenCalled()
+    })
+
+    // Scenario: an account whose slot is empty, as a database may hand it back: both fields null,
+    // or both empty. Expected: linked. Why: an empty slot holds no identity to move.
+    it.each([
+      ['null', { oauthProvider: null, oauthProviderId: null }],
+      ['empty', { oauthProvider: '', oauthProviderId: '' }]
+    ])('links an account whose slot is %s', async (_case, slot) => {
+      google.verifyIdToken.mockResolvedValue(profile('google'))
+      userRepo.findByEmail.mockResolvedValue({ ...ACCOUNT, ...slot })
+      hooks.onOAuthLogin.mockResolvedValue({ action: 'link' })
+      userRepo.findById.mockResolvedValue(ACCOUNT)
+      await expect(signIn('google')).resolves.toBe(ISSUED)
+      expect(userRepo.linkOAuth).toHaveBeenCalledTimes(1)
+    })
+
+    // Scenario: the refusal above. Expected: one event with no fields, naming neither subject nor
+    // address. Why: the log must not tell which account holds which identity.
+    it('logs the refused link without a subject or an address', async () => {
+      const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+      google.verifyIdToken.mockResolvedValue(profile('google'))
+      userRepo.findByEmail.mockResolvedValue(HELD)
+      hooks.onOAuthLogin.mockResolvedValue({ action: 'link' })
+      await expect(codeOf(signIn('google'))).resolves.toBe(AUTH_ERROR_CODES.OAUTH_FAILED)
+      expectEvent(warnSpy, 'AUTH_OAUTH_LINK_REFUSED', {}, [
+        'old-sub',
+        'google-sub',
+        'person@example.com'
+      ])
+    })
+
+    // Scenario: the account holds the token's own subject, and the hook answers `link`. Expected:
+    // signed in, the same link written again. Why: a repeat sign-in is idempotent.
+    it('keeps signing in the account that holds the same subject', async () => {
+      const own = { ...ACCOUNT, oauthProvider: 'google', oauthProviderId: 'google-sub' }
+      google.verifyIdToken.mockResolvedValue(profile('google'))
+      userRepo.findByOAuthId.mockResolvedValue(own)
+      hooks.onOAuthLogin.mockResolvedValue({ action: 'link' })
+      userRepo.findById.mockResolvedValue(own)
+      await expect(signIn('google')).resolves.toBe(ISSUED)
+      expect(userRepo.linkOAuth).toHaveBeenCalledWith({
+        id: 'user-1',
+        tenantId: 'tenant-1',
+        provider: 'google',
+        providerId: 'google-sub'
       })
     })
   })

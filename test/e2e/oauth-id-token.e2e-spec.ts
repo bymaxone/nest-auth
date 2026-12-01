@@ -12,6 +12,7 @@
 import { createHash } from 'node:crypto'
 
 import type { INestApplication } from '@nestjs/common'
+import type { Redis } from 'ioredis'
 import request from 'supertest'
 
 import { BYMAX_AUTH_HOOKS } from '../../src/server/bymax-auth.constants'
@@ -73,20 +74,43 @@ async function bootApp(
   signer: TestSigner,
   overrides: Partial<BymaxAuthModuleOptions>,
   hooks: IAuthHooks | null
-): Promise<{ app: INestApplication; repo: MockUserRepository; fetchMock: jest.SpyInstance }> {
+): Promise<{
+  app: INestApplication
+  repo: MockUserRepository
+  redis: Redis
+  fetchMock: jest.SpyInstance
+}> {
   const fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = String(input)
     if (url === GOOGLE_JWKS || url === APPLE_JWKS) return jwksResponse([signer.jwk])
     throw new Error(`unexpected fetch of ${url}`)
   })
-  const { app, repo } = await bootstrapTestApp(
+  const { app, repo, redis } = await bootstrapTestApp(
     { oauth: OAUTH, ...overrides },
     {
       controllers: { auth: true, oauth: true },
       extraModuleProviders: hooks === null ? [] : [{ provide: BYMAX_AUTH_HOOKS, useValue: hooks }]
     }
   )
-  return { app, repo, fetchMock }
+  return { app, repo, redis, fetchMock }
+}
+
+/**
+ * Creates a password account at an address and links it to a Google subject, as an earlier
+ * sign-in would have.
+ *
+ * @returns The account's id.
+ */
+async function heldAccount(repo: MockUserRepository, email: string, sub: string): Promise<string> {
+  const owner = await repo.create({
+    email,
+    name: 'Owner',
+    passwordHash: 'hash',
+    tenantId: TENANT,
+    status: 'active'
+  })
+  await repo.linkOAuth({ id: owner.id, tenantId: TENANT, provider: 'google', providerId: sub })
+  return owner.id
 }
 
 /** A Google token for `sub`, with the address verified unless `extra` says otherwise. */
@@ -317,6 +341,55 @@ describe('native sign-in by ID token (E2E)', () => {
       }
     })
 
+    // Scenario: the account at the address holds a Google link to another subject, and the host's
+    // hook answers `link` for a Google or an Apple token at that address. Expected: 401
+    // auth.oauth_failed, and the old link is kept. Why: a link replaces the account's single
+    // provider slot, so it would move the account to the new subject.
+    it.each([
+      [
+        'google',
+        (sub: string, email: string) => ({
+          idToken: googleToken(signer, sub, { email }),
+          tenantId: TENANT
+        })
+      ],
+      [
+        'apple',
+        (sub: string, email: string) => ({
+          idToken: appleToken(signer, sub, { email }),
+          nonce: RAW_NONCE,
+          tenantId: TENANT
+        })
+      ]
+    ])('refuses a host link of a %s token over another subject', async (provider, body) => {
+      const email = `held-${provider}@example.com`
+      const id = await heldAccount(repo, email, `old-${provider}`)
+      hook.current = { action: 'link' }
+
+      const res = await post(provider, body(`new-${provider}`, email))
+
+      expectAuthError(res, 'auth.oauth_failed')
+      expect(repo.users.get(id)?.oauthProvider).toBe('google')
+      expect(repo.users.get(id)?.oauthProviderId).toBe(`old-${provider}`)
+    })
+
+    // Scenario: the account holds the token's own subject, and the host's hook answers `link`.
+    // Expected: 200, the same link. Why: a repeat sign-in is idempotent.
+    it('still signs in the account that holds the same subject on a host link', async () => {
+      const email = 'held-same@example.com'
+      const id = await heldAccount(repo, email, 'same-sub')
+      hook.current = { action: 'link' }
+
+      const res = await post('google', {
+        idToken: googleToken(signer, 'same-sub', { email }),
+        tenantId: TENANT
+      })
+
+      expect(res.status).toBe(200)
+      expect(res.body.user.id).toBe(id)
+      expect(repo.users.get(id)?.oauthProviderId).toBe('same-sub')
+    })
+
     // Scenario: the linked account has a second factor. Expected: the MFA challenge, not a session.
     it('answers the MFA challenge for an account with a second factor', async () => {
       hook.current = { action: 'create' }
@@ -450,6 +523,43 @@ describe('native sign-in by ID token (E2E)', () => {
       expect(repo.users.get(first.body.user.id as string)?.email).toBe('default-switch@example.com')
     })
 
+    // Row 5. Scenario: a password account owns a verified address, and a Google token for a new
+    // subject carries it. Expected: 401 auth.oauth_failed, and the account gains no link. Why: the
+    // default never links by address.
+    it('never links a password account by its verified address', async () => {
+      const owner = await repo.create({
+        email: 'default-password@example.com',
+        name: 'Owner',
+        passwordHash: 'hash',
+        tenantId: TENANT,
+        status: 'active'
+      })
+
+      const res = await post('google', {
+        idToken: googleToken(signer, 'default-password-new', {
+          email: 'default-password@example.com'
+        }),
+        tenantId: TENANT
+      })
+
+      expectAuthError(res, 'auth.oauth_failed')
+      expect(repo.users.get(owner.id)?.oauthProviderId ?? null).toBeNull()
+    })
+
+    // Row 5, the overwrite. Scenario: the account at the address holds a Google link to `old-sub`,
+    // and a Google token for a new subject carries the address. Expected: refused, `old-sub` kept.
+    it('never moves a Google link to a new subject at the same address', async () => {
+      const id = await heldAccount(repo, 'default-held@example.com', 'default-old-sub')
+
+      const res = await post('google', {
+        idToken: googleToken(signer, 'default-new-sub', { email: 'default-held@example.com' }),
+        tenantId: TENANT
+      })
+
+      expectAuthError(res, 'auth.oauth_failed')
+      expect(repo.users.get(id)?.oauthProviderId).toBe('default-old-sub')
+    })
+
     // Row 4. Scenario: a linked Apple account is suspended, and its token carries no address.
     // Expected: the hook keeps the link and the status check refuses the account.
     it('refuses a suspended linked account after the default hook keeps its link', async () => {
@@ -461,6 +571,51 @@ describe('native sign-in by ID token (E2E)', () => {
       const res = await apple('default-suspended', NO_EMAIL)
 
       expectAuthError(res, 'auth.account_suspended')
+    })
+  })
+
+  describe('a refused link', () => {
+    let app: INestApplication
+    let repo: MockUserRepository
+    let redis: Redis
+    const hook: HookState = { current: { action: 'link' }, seen: null }
+
+    beforeAll(async () => {
+      ;({ app, repo, redis } = await bootApp(signer, { tokenDelivery: 'both' }, hooksFor(hook)))
+    })
+
+    afterAll(async () => {
+      await app.close()
+    })
+
+    beforeEach(() => {
+      jest.spyOn(globalThis, 'fetch').mockImplementation(async () => jwksResponse([signer.jwk]))
+    })
+
+    const google = (sub: string, email: string) =>
+      request(app.getHttpServer())
+        .post('/oauth/google/token')
+        .send({ idToken: googleToken(signer, sub, { email }), tenantId: TENANT })
+
+    // Scenario: the host's hook answers `link` over an account that holds another subject, in a
+    // mode that delivers cookies. Expected: 401, no Set-Cookie, and no refresh session or session
+    // index written in Redis; then the holder of the subject signs in and gets both, which shows
+    // the assertions can see a session. Why: a refusal must leave nothing a client could use.
+    it('sets no cookie and writes no session', async () => {
+      await heldAccount(repo, 'refused@example.com', 'refused-old')
+
+      const refused = await google('refused-new', 'refused@example.com')
+
+      expectAuthError(refused, 'auth.oauth_failed')
+      expect(refused.headers['set-cookie']).toBeUndefined()
+      expect(await redis.keys('*rt:*')).toEqual([])
+      expect(await redis.keys('*sess:*')).toEqual([])
+
+      const holder = await google('refused-old', 'refused@example.com')
+
+      expect(holder.status).toBe(200)
+      expect(cookieNames(holder)).toEqual(expect.arrayContaining(['access_token', 'refresh_token']))
+      expect(await redis.keys('*rt:*')).not.toEqual([])
     })
   })
 

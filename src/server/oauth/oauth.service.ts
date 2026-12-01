@@ -855,7 +855,8 @@ export class OAuthService {
    * @param profile - The provider's profile.
    * @param existingAuthUser - The account to link, or `null` when there is none.
    * @returns The account re-read after linking.
-   * @throws `AuthException(OAUTH_FAILED)` when there is no account to link or it cannot be re-read.
+   * @throws `AuthException(OAUTH_FAILED)` when there is no account to link, it holds another link,
+   *   or it cannot be re-read.
    */
   private async linkAccount(
     provider: string,
@@ -864,6 +865,13 @@ export class OAuthService {
   ): Promise<AuthUser> {
     if (!existingAuthUser) {
       // Hook returned 'link' but there is no existing user — treat as OAuth failure.
+      throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
+    }
+    // An account has one provider slot and a link overwrites it: one holding another identity is
+    // refused, so it is never moved to a new subject. An empty slot (absent, null or '') holds none.
+    const { oauthProvider: held, oauthProviderId: heldId } = existingAuthUser
+    if ((held || heldId) && (held !== provider || heldId !== profile.providerId)) {
+      logEvent(this.logger, 'AUTH_OAUTH_LINK_REFUSED')
       throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
     }
     await pinned(

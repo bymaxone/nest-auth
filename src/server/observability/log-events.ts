@@ -241,6 +241,11 @@ export const AUTH_LOG_EVENTS = {
     message: 'oauth: create refused, the account already exists',
     fields: []
   },
+  AUTH_OAUTH_LINK_REFUSED: {
+    level: 'warn',
+    message: 'oauth: link refused, the account holds another link',
+    fields: []
+  },
   AUTH_OAUTH_PROVIDER_ERROR: {
     level: 'warn',
     message: 'oauth: the provider returned an error on the callback',

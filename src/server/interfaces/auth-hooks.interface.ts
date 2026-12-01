@@ -489,7 +489,9 @@ export interface IAuthHooks {
    *   is not linked to anyone. The redirect flow never looks it up by email. A native ID-token
    *   sign-in without a link offers the account owning the token's address only when the provider
    *   verified it. `context.oauthLogin.linkedBySubject` says which it is. Choosing `'create'` for an
-   *   address another account already owns is refused with `auth.oauth_email_mismatch`.
+   *   address another account already owns is refused with `auth.oauth_email_mismatch`. Choosing
+   *   `'link'` for an account that already holds another provider identity is refused with
+   *   `auth.oauth_failed`, and its old link is kept.
    * @param context - Request metadata (IP, user agent, sanitized headers), and `oauthLogin`: how
    *   the account was found and whether the token carried an `email` claim. A native token without
    *   one has `profile.email === ''`, and is never given to this hook without a subject link.

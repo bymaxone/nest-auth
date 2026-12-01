@@ -29,7 +29,7 @@ import type { SafeAuthUser } from '../interfaces/user-repository.interface'
  *   provider identity is not linked yet and its token carries an address; keep the link of an
  *   account found by the provider subject when the native token carries no `email` claim at all;
  *   keep a link when the linked user's address equals the profile's and the provider verified it;
- *   reject otherwise.
+ *   never link an account found by its address; reject otherwise.
  * - All other hooks are no-ops (return `void`).
  *
  * Replace this with a custom `IAuthHooks` implementation to enforce domain
@@ -76,6 +76,10 @@ export class NoOpAuthHooks implements IAuthHooks {
     if (existingUser === null) {
       if (login?.emailClaimed === false) return { action: 'reject', reason: 'No email' }
       return { action: 'create' }
+    }
+
+    if (login?.linkedBySubject === false) {
+      return { action: 'reject', reason: 'Not linked by subject' }
     }
 
     if (login?.linkedBySubject === true && login.emailClaimed === false) {

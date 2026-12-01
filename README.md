@@ -1557,9 +1557,16 @@ The tenant resolves as in password login: `tenantIdResolver` when you set one, t
   `email` claim at all (`emailClaimed`). A present address that differs, is empty or is unverified is
   refused as before, and with a subject link the token's address never selects another account.
   The account's status checks run after the hook.
+- **The default never links by email; a host hook may link an unlinked account only.** The default
+  `NoOpAuthHooks` refuses an account offered because it owns the token's address. A host
+  `onOAuthLogin` may answer `link` for it, but an account that already holds another provider
+  identity (another subject, or another provider) is never linked, whatever the hook answers: the
+  old link is kept and the sign-in answers `401 auth.oauth_failed`, with no session and no cookie.
 
 **Limits.**
 
+- **One provider link per account.** The default never links by email; a host hook may link an
+  unlinked account only. An account linked to Google cannot also sign in with Apple through a link.
 - **No replay store.** The library keeps no record of the tokens it accepted, so a leaked token
   can be replayed until it is `idTokenMaxAgeSeconds` old. Keep the age short, and use the Apple nonce.
 - **Google needs its redirect fields** (`clientId`, `clientSecret`, `callbackUrl`) even when you
@@ -1662,6 +1669,7 @@ A Nest `Logger` calls the host logger and discards what it returns, so a host lo
 | `AUTH_MFA_SETUP_KEY_CONSUMED`         | warn  | MFA: the setup key was consumed by a concurrent request                                 | Two requests race to confirm the same MFA setup and one loses                                                                                                                                                                                | none                                 |
 | `AUTH_INVITATION_REFUSED`             | warn  | invitation: refused                                                                     | An invitation is refused (reason: outranked, changed_under_rank_check, revoke_outranked, inviter_cannot_grant)                                                                                                                               | `reason`                             |
 | `AUTH_OAUTH_CREATE_REFUSED`           | warn  | oauth: create refused, the account already exists                                       | An OAuth profile would create an account that already exists in the tenant                                                                                                                                                                   | none                                 |
+| `AUTH_OAUTH_LINK_REFUSED`             | warn  | oauth: link refused, the account holds another link                                     | An OAuth sign-in would link an account that already holds another provider identity                                                                                                                                                          | none                                 |
 | `AUTH_OAUTH_PROVIDER_ERROR`           | warn  | oauth: the provider returned an error on the callback                                   | The provider redirects back with an error instead of a code (error: an RFC 6749 code, or other)                                                                                                                                              | `error`                              |
 | `AUTH_OAUTH_EXCHANGE_FAILED`          | error | oauth: the code exchange or profile fetch failed                                        | The plugin fails during the code exchange or the profile fetch                                                                                                                                                                               | `detail`                             |
 | `AUTH_OAUTH_ID_TOKEN_REFUSED`         | warn  | oauth: ID token refused                                                                 | A native ID-token sign-in is refused (via: google, apple; reason: malformed, algorithm, header, unknown_key, key, signature, issuer, audience, expired, not_yet_valid, issued_in_future, too_old, subject, nonce, email, email_not_verified) | `via`, `reason`                      |
