@@ -49,9 +49,9 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - A `link` over an account that already holds another provider identity (another subject, or
   another provider) is refused with `401 auth.oauth_failed`, whatever the hook answers, and the old
   link is kept.
-- A native sign-in never offers an account that has not verified its own address: it answers
-  `401 auth.oauth_failed` before the hook runs, with no session and no cookie, and the account is
-  left untouched.
+- A native sign-in never offers an account that has not verified its own address: a token with a
+  verified address answers `401 auth.oauth_failed` before the hook runs, and the account is left
+  untouched.
 
 **Apply to a derived backend:** nothing moves for a host that does not set the new options. A host
 taking native sign-ins sets the audience lists; the library keeps no replay store, so a token can be
