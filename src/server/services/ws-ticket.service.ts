@@ -185,7 +185,8 @@ export class WsTicketService {
    *
    * @param ticket - The raw ticket from the upgrade request.
    * @param expectedTenantId - The tenant this connection belongs to. A host that calls this
-   *   itself must pass it or `options.request`: without either a ticket of any tenant is accepted.
+   *   itself must pass it, or `options.request` under `enforceTenantBinding`: without either a
+   *   ticket of any tenant is accepted.
    * @param options - `requireTenant` refuses a snapshot that names no tenant before anything is
    *   read for it. `request` is the upgrade request: under `enforceTenantBinding` a snapshot with
    *   a tenant is refused unless the configured `tenantIdResolver` resolves the request to that
