@@ -199,6 +199,8 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 //     checks of the ioredis 6.1.0 maintenance errors.
 //     190.91 KiB (195,496 B) sits 30 B above the measured 195,466 B, which also holds the captured copies of
 //     the built-ins that the guarded call sites read.
+//     191.24 KiB (195,834 B) sits 30 B above the measured 195,804 B, which also holds the tenant binding of
+//     a redeemed WebSocket ticket.
 //   observability  1.31 KiB → 1.34 KiB: the metrics contributor and the readiness indicator, which read the
 //     tally, the closed sets and the probe from the server entry and so bundle none of them.
 //   shared   2.35 KiB →  3 KiB  (~28% headroom)
@@ -268,7 +270,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // `__name` or a numbered variant of it, because the surface lines alone have enough headroom to hide
 // the loss.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 195_496 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 195_834 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1.34 * 1024 },
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5 * 1024 },
   { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 4.6 * 1024 },
