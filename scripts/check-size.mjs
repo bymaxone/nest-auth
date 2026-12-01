@@ -202,7 +202,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 //     195.86 KiB (200,560 B) sits 30 B above the measured 200,530 B, which also holds the native sign-in
 //     by ID token: the token verifier, the provider key fetch and cache, the token route and its DTO,
 //     and the hook context and module wiring.
-//     196.02 KiB (200,728 B) sits 30 B above the measured 200,698 B, which also holds the refusal of a
+//     195.92 KiB (200,618 B) sits 30 B above the measured 200,588 B, which also holds the refusal of a
 //     link the default hooks do not choose: an account another identity holds, or one that never
 //     verified its own address.
 //   observability  1.31 KiB → 1.34 KiB: the metrics contributor and the readiness indicator, which read the
@@ -278,7 +278,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // `__name` or a numbered variant of it, because the surface lines alone have enough headroom to hide
 // the loss.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 200_728 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 200_618 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1.34 * 1024 },
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5 * 1024 },
   { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 4_766 },

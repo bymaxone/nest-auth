@@ -419,7 +419,7 @@ export class OAuthService {
       logEvent(this.logger, 'AUTH_OAUTH_LINK_REFUSED')
       throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
     }
-    return user
+    return checked(user)
   }
 
   /**
