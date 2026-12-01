@@ -306,27 +306,30 @@ export class EmailChangeService implements OnModuleInit {
    * Refuses a token whose binding no longer matches the account's password.
    *
    * {@link requestChange} refuses an account with no password, so it never writes the empty
-   * string; one that arrives is accepted unbound, as a value like any other. A record with no
-   * fingerprint, or a non-string one, cannot reach here: it fails {@link isEmailChangeContext}
-   * and the token is refused before this runs.
+   * string; one can still arrive from an older writer or another implementation, and it names an
+   * account that had no password. It is accepted while the account still has none and refused once
+   * it has one, as a token whose password changed. A record with no fingerprint, or a non-string
+   * one, cannot reach here: it fails {@link isEmailChangeContext} and the token is refused before
+   * this runs.
    *
    * @param context - The stored record.
    * @param user - The account it names.
    */
   private assertStillBound(context: EmailChangeContext, user: AuthUser): void {
     const stored = context.passwordFingerprint
-    if (stored === '') return
+    if (stored === '' && user.passwordHash === null) return
 
     // An account with no password cannot match a non-empty fingerprint — and `stored` is
-    // non-empty by the guard above — so the comparison is decided before it is made. Written
-    // as its own refusal rather than as a value that could never match: a placeholder here
-    // would read as a comparison that might succeed.
+    // non-empty here, the empty one having returned above for such an account — so the
+    // comparison is decided before it is made. Written as its own refusal rather than as a
+    // value that could never match: a placeholder here would read as a comparison that might
+    // succeed.
     const current = user.passwordHash === null ? null : sha256(user.passwordHash)
     // Stryker disable next-line ConditionalExpression: the `current === null` arm cannot be observed.
-    // `stored` is a non-empty string by the guard above, so when `current` is null the second arm
-    // (`stored !== current`) is already true and refuses on its own — which is exactly the "decided
-    // before it is made" the comment above describes. It is spelled out to say why, not to change
-    // the answer
+    // `stored` is non-empty when `current` is null, the early return having taken that case, so
+    // the second arm (`stored !== current`) is already true and refuses on its own — which is
+    // exactly the "decided before it is made" the comment above describes. It is spelled out to
+    // say why, not to change the answer
     if (current === null || stored !== current) {
       logEvent(this.logger, 'AUTH_EMAIL_CHANGE_TOKEN_STALE')
       throw new AuthException(AUTH_ERROR_CODES.EMAIL_CHANGE_TOKEN_INVALID)

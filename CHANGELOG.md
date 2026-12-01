@@ -106,6 +106,15 @@ needs `@types/react` 19.
 
 ### Fixed
 
+- **An email-change token with an empty `passwordFingerprint` is refused once the account has a
+  password.** The reader took the empty string as "no binding" whatever the account held, so a
+  token minted for an account with no password (by an older writer, or by another implementation)
+  survived the account's first password change. It is now accepted only while the account still has
+  no password, and refused as a stale token once it has one, as the password-reset reader already
+  does. `conformance/wire-contract.json` states the rule, so its SHA-256 pin moves with it.
+  **Apply to a derived backend:** nothing to change in code; a derived reader of the `ec:` record
+  should refuse an empty fingerprint once the account has a password.
+
 - A Redis call that `ioredis` 6.1.0 fails with `CommandTimeoutDuringMaintenanceError`, or refuses during a
   connection handoff with `enableOfflineQueue: false`, answers `503 auth.service_unavailable` instead of
   `500 auth.internal`.
