@@ -244,8 +244,8 @@ export class WsTicketService {
    *
    * Without `request` there is nothing to resolve, so the binding is not applied. A host that
    * enabled it is told so once per instance, as `verifyAccessToken` does, rather than refused:
-   * a caller that never passed the request keeps the behaviour it had. A caller that passed
-   * `expectedTenantId` is bound by it, and is not told.
+   * a call without the request is admitted unbound. A caller that passed `expectedTenantId` is
+   * bound by it, and is not told.
    *
    * @param tenantId - The snapshot's tenant.
    * @param request - The upgrade request, when the caller passed it.
