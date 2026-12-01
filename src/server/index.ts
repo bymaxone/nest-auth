@@ -446,6 +446,7 @@ export type {
 export { AccountStatusService } from './services/account-status.service'
 export { WS_TICKET_TTL_SECONDS } from './interfaces/ws-ticket.interface'
 export type { WsTicketSnapshot } from './interfaces/ws-ticket.interface'
+export type { HandshakeLike } from './utils/handshake-request'
 export type {
   BearerAuthResponse,
   BothAuthResponse,
