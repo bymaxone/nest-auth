@@ -251,6 +251,16 @@ export const AUTH_LOG_EVENTS = {
     message: 'oauth: the code exchange or profile fetch failed',
     fields: ['detail']
   },
+  AUTH_OAUTH_ID_TOKEN_REFUSED: {
+    level: 'warn',
+    message: 'oauth: ID token refused',
+    fields: ['via', 'reason']
+  },
+  AUTH_OAUTH_JWKS_UNAVAILABLE: {
+    level: 'error',
+    message: 'oauth: the provider signing keys could not be fetched',
+    fields: ['via', 'detail']
+  },
   AUTH_DELIVERY_FAILED: {
     level: 'error',
     message: 'delivery failed',

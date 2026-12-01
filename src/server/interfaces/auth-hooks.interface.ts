@@ -75,6 +75,29 @@ export interface HookContext {
    * cannot be looked up. Absent on every other call.
    */
   accountPending?: boolean
+  /**
+   * How the library found the account of an OAuth sign-in. Set on every context of an OAuth
+   * sign-in, the {@link IAuthHooks.onOAuthLogin} call included; absent on every other flow.
+   */
+  oauthLogin?: OAuthLoginContext
+}
+
+/**
+ * What the library knows about an OAuth sign-in before {@link IAuthHooks.onOAuthLogin} decides it.
+ */
+export interface OAuthLoginContext {
+  /**
+   * `true` when the `existingUser` given to the hook is the account already linked to this
+   * provider subject (`findByOAuthId`); `false` when it is an account found by a verified address,
+   * or when there is none.
+   */
+  linkedBySubject: boolean
+  /**
+   * `false` only when the provider's ID token carried no `email` claim at all (Apple after the
+   * first sign-in). The redirect flow always carries one; an empty or unverified address is a
+   * claim that is present.
+   */
+  emailClaimed: boolean
 }
 
 /**
@@ -463,10 +486,13 @@ export interface IAuthHooks {
    * @param profile - Normalized OAuth profile from the provider.
    * @param existingUser - The user already linked to this provider identity (credential
    *   fields omitted), found by provider id within the flow's tenant; `null` when this identity
-   *   is not linked to anyone. It is NOT looked up by email, so an account that merely shares
-   *   the profile's address does not appear here. Choosing `'create'` for an address another
-   *   account already owns is refused with `auth.oauth_email_mismatch`.
-   * @param context - Request metadata (IP, user agent, sanitized headers).
+   *   is not linked to anyone. The redirect flow never looks it up by email. A native ID-token
+   *   sign-in without a link offers the account owning the token's address only when the provider
+   *   verified it. `context.oauthLogin.linkedBySubject` says which it is. Choosing `'create'` for an
+   *   address another account already owns is refused with `auth.oauth_email_mismatch`.
+   * @param context - Request metadata (IP, user agent, sanitized headers), and `oauthLogin`: how
+   *   the account was found and whether the token carried an `email` claim. A native token without
+   *   one has `profile.email === ''`, and is never given to this hook without a subject link.
    * @returns An {@link OAuthLoginResult} controlling the account resolution strategy.
    */
   onOAuthLogin?(

@@ -1,15 +1,16 @@
 /**
  * OAuth 2.0 controller for @bymax-one/nest-auth.
  *
- * Exposes two endpoints per provider:
+ * Exposes three endpoints per provider:
  *  - `GET /oauth/:provider?tenantId=xxx` — initiates the flow (302 redirect to provider).
  *  - `GET /oauth/:provider/callback?code=xxx&state=xxx` — handles the provider callback.
+ *  - `POST /oauth/:provider/token` — signs a native client in with its provider's ID token.
  *
  * Route prefix (`oauth`) is relative — the consuming application applies a global prefix
  * (e.g. `/auth`) via `RouterModule` or `setGlobalPrefix`, producing final routes such as
  * `/auth/oauth/google` and `/auth/oauth/google/callback`.
  *
- * Both endpoints are `@Public()` — the OAuth flow is unauthenticated by design.
+ * Every endpoint is `@Public()` — the OAuth flow is unauthenticated by design.
  * `@SkipMfa()` prevents `MfaRequiredGuard` from blocking the callback route when
  * it is applied globally.
  *
@@ -17,6 +18,7 @@
  */
 
 import {
+  Body,
   Controller,
   Get,
   HttpCode,
@@ -24,6 +26,7 @@ import {
   Inject,
   Logger,
   Param,
+  Post,
   Query,
   Req,
   Res,
@@ -47,6 +50,7 @@ import { AuthRateLimit } from '../decorators/auth-rate-limit.decorator'
 import { Public } from '../decorators/public.decorator'
 import { SkipMfa } from '../decorators/skip-mfa.decorator'
 import { OAuthCallbackQueryDto } from '../dto/oauth-callback-query.dto'
+import { OAuthIdTokenDto } from '../dto/oauth-id-token.dto'
 import { OAuthInitiateQueryDto } from '../dto/oauth-initiate-query.dto'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
@@ -358,6 +362,47 @@ export class OAuthController {
     }
 
     return body
+  }
+
+  // ---------------------------------------------------------------------------
+  // POST /oauth/:provider/token
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Signs a native client in with the ID token its provider's SDK handed it.
+   *
+   * The provider is one configured for ID tokens (`oauth.google.idTokenAudiences`,
+   * `oauth.apple.audiences`). Every refused token answers the same `401 auth.oauth_failed`, and
+   * a provider whose signing keys cannot be fetched answers `503 auth.service_unavailable`. No
+   * redirect is ever issued: the caller is an app, not a browser following the flow. An account
+   * with a second factor receives the MFA challenge in the body, as password login answers it.
+   *
+   * @param provider - `google` or `apple`.
+   * @param dto - The ID token, the raw nonce, the display name and the tenant.
+   * @param req - Incoming request (IP, User-Agent, tenant resolver and delivery mode).
+   * @param res - Express response in passthrough mode (used for cookie delivery).
+   * @returns The auth response shaped by `tokenDelivery`, or the MFA challenge.
+   */
+  @Throttle(AUTH_THROTTLE_CONFIGS.oauthIdToken)
+  @AuthRateLimit(AUTH_THROTTLE_CONFIGS.oauthIdToken)
+  @HttpCode(HttpStatus.OK)
+  @Post(':provider/token')
+  @Pinned()
+  async token(
+    @Param('provider') provider: string,
+    @Body() dto: OAuthIdTokenDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response
+  ): Promise<CookieAuthResponse | BearerAuthResponse | BothAuthResponse | OAuthMfaChallengeResult> {
+    assertRootIsStandard()
+    // Stryker disable next-line MethodExpression: the resolver returns at most 45 characters, so this cap never takes effect and stays only as a second line of defence
+    const ip = resolveClientAddress(req).slice(0, 64)
+    const userAgent = String(req.headers['user-agent'] ?? '').slice(0, 512)
+    const result = await pinned(
+      this.oauthService.signInWithIdToken(provider, dto, req, ip, userAgent)
+    )
+    if (isOAuthMfaChallenge(result)) return result
+    return this.tokenDelivery.deliverAuthResponse(res, result, req)
   }
 
   // ---------------------------------------------------------------------------

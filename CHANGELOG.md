@@ -18,6 +18,39 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ## [Unreleased]
 
+### Added
+
+- Native sign-in with Apple and Google ID tokens: `POST /oauth/:provider/token` (under
+  `controllers.oauth`) takes the ID token a native app's provider SDK hands it and answers as a login
+  does, or with the MFA challenge. The token is verified on `node:crypto`: keys only from the
+  provider's fixed JWKS URL (timeout, size bound, bounded cache, one rate-limited refetch on an unknown
+  `kid`), `RS256` with RSA keys of 2048 bits or more, exact `iss`, `aud` from an allow-list, `exp`/`nbf`/`iat`
+  with 60 s of skew, a maximum token age, Apple's hashed nonce, and Google's `email_verified`. Every
+  refusal answers `401 auth.oauth_failed`; a JWKS failure answers `503 auth.service_unavailable`.
+- Options `oauth.google.idTokenAudiences`, `oauth.apple.audiences` and `oauth.idTokenMaxAgeSeconds`
+  (60–3600, default 600), validated at boot.
+- Throttle `oauthIdToken`, 5 requests a minute per IP, and its row in the wire contract's `rateLimits`.
+- Route constant `AUTH_ROUTES.oauth.token`, the shared types `IdTokenProvider`,
+  `IdTokenSignInRequest` and `IdTokenSignInResult`, and the client factory `createIdTokenClient` with `signInWithIdToken(provider, input)`.
+- Log events `AUTH_OAUTH_ID_TOKEN_REFUSED` and `AUTH_OAUTH_JWKS_UNAVAILABLE`.
+
+### Behaviour change
+
+- The default `NoOpAuthHooks.onOAuthLogin` keeps the account linked to a provider subject when the
+  native ID token carries no `email` claim at all (Apple after the first sign-in), and refuses a
+  token without an `email` claim and without a subject link instead of creating an account. It reads
+  the new `HookContext.oauthLogin` (`OAuthLoginContext`: `linkedBySubject`, `emailClaimed`), which the
+  library sets on every hook context of an OAuth sign-in, redirect and native. A present address that
+  differs, is empty or is unverified is refused exactly as before, and the redirect flow always
+  reports `emailClaimed: true`. Apple tokens whose `email` claim is present but empty or `null` are
+  now refused.
+
+**Apply to a derived backend:** nothing moves for a host that does not set the new options. A host
+taking native sign-ins sets the audience lists; the library keeps no replay store, so a token can be
+replayed until it reaches `idTokenMaxAgeSeconds`.
+A host with its own `onOAuthLogin` sees no change beyond the new context field; one that
+delegates to `NoOpAuthHooks` gets the subject-link rule above for native tokens without an address.
+
 ### Changed
 
 - The `class-transformer` peer range is `^0.5.1`, up from `^0.5.0`. `0.5.0` does not export

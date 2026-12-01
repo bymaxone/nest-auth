@@ -9,12 +9,21 @@
  * Its authorizeUrl() is used to inspect internal scope state through the public API.
  */
 
-import { BYMAX_AUTH_USER_REPOSITORY, GUARDED_USER_REPOSITORY } from '../bymax-auth.constants'
+import {
+  BYMAX_AUTH_OPTIONS,
+  BYMAX_AUTH_USER_REPOSITORY,
+  GUARDED_USER_REPOSITORY
+} from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { GoogleOAuthPlugin } from './google/google-oauth.plugin'
-import { OAUTH_PLUGINS } from './oauth.constants'
+import { OAUTH_ID_TOKEN_VERIFIERS, OAUTH_PLUGINS } from './oauth.constants'
 import { OAuthController } from './oauth.controller'
-import { buildOAuthPlugins, OAuthModule } from './oauth.module'
+import {
+  buildOAuthIdTokenVerifiers,
+  buildOAuthPlugins,
+  OAuthModule,
+  oauthOptionFactories
+} from './oauth.module'
 import { OAuthService } from './oauth.service'
 
 // ---------------------------------------------------------------------------
@@ -93,6 +102,58 @@ describe('buildOAuthPlugins', () => {
 })
 
 // ---------------------------------------------------------------------------
+// buildOAuthIdTokenVerifiers
+// ---------------------------------------------------------------------------
+
+describe('buildOAuthIdTokenVerifiers', () => {
+  const GOOGLE = {
+    clientId: 'cid',
+    clientSecret: 'csec',
+    callbackUrl: 'https://app.example.com/cb'
+  }
+
+  /** The verifier names built from an `oauth` block. */
+  function names(oauth: object | undefined): string[] {
+    const options = (oauth === undefined ? {} : { oauth }) as unknown as ResolvedOptions
+    return buildOAuthIdTokenVerifiers(options).map((verifier) => verifier.name)
+  }
+
+  // Scenario: no oauth block, and Google configured for the redirect flow only. Expected: no verifier.
+  it('builds none without ID-token audiences', () => {
+    expect(names(undefined)).toEqual([])
+    expect(names({ google: GOOGLE })).toEqual([])
+  })
+
+  // Scenario: Google with ID-token audiences, Apple with its audiences, and both with a maximum age. Expected: a
+  // verifier per configured provider.
+  it('builds a verifier per provider configured for ID tokens', () => {
+    expect(names({ google: { ...GOOGLE, idTokenAudiences: ['ios'] } })).toEqual(['google'])
+    expect(names({ apple: { audiences: ['com.example.app'] } })).toEqual(['apple'])
+    const both = {
+      google: { ...GOOGLE, idTokenAudiences: ['ios'] },
+      apple: { audiences: ['com.example.app'] },
+      idTokenMaxAgeSeconds: 120
+    }
+    expect(names(both)).toEqual(['google', 'apple'])
+  })
+})
+
+describe('oauthOptionFactories', () => {
+  // Scenario: the factories registerAsync() registers. Expected: the plugins and the verifiers,
+  // each built by its builder from the resolved options.
+  it('builds the plugins and the verifiers from the resolved options', () => {
+    expect(oauthOptionFactories()).toEqual([
+      { provide: OAUTH_PLUGINS, useFactory: buildOAuthPlugins, inject: [BYMAX_AUTH_OPTIONS] },
+      {
+        provide: OAUTH_ID_TOKEN_VERIFIERS,
+        useFactory: buildOAuthIdTokenVerifiers,
+        inject: [BYMAX_AUTH_OPTIONS]
+      }
+    ])
+  })
+})
+
+// ---------------------------------------------------------------------------
 // OAuthModule.getOAuthProviders
 // ---------------------------------------------------------------------------
 
@@ -103,20 +164,23 @@ describe('OAuthModule.getOAuthProviders', () => {
   it('should return the OAUTH_PLUGINS value provider, OAuthService and the guarded user repository', () => {
     const providers = OAuthModule.getOAuthProviders(makeOptions())
 
-    expect(providers).toHaveLength(3)
+    expect(providers).toHaveLength(4)
 
     // First element must be the OAUTH_PLUGINS value provider.
     const first = providers[0] as { provide: symbol; useValue: unknown }
     expect(first.provide).toBe(OAUTH_PLUGINS)
     expect(Array.isArray(first.useValue)).toBe(true)
 
-    // Second element must be the OAuthService class (constructor shorthand).
-    expect(providers[1]).toBe(OAuthService)
+    // Second element is the ID-token verifiers, empty when no provider accepts ID tokens.
+    expect(providers[1]).toEqual({ provide: OAUTH_ID_TOKEN_VERIFIERS, useValue: [] })
 
-    // Third element must build the guarded view from the host's own repository token.
-    const third = providers[2] as { provide: symbol; inject: symbol[] }
-    expect(third.provide).toBe(GUARDED_USER_REPOSITORY)
-    expect(third.inject).toEqual([BYMAX_AUTH_USER_REPOSITORY])
+    // Third element must be the OAuthService class (constructor shorthand).
+    expect(providers[2]).toBe(OAuthService)
+
+    // Fourth element must build the guarded view from the host's own repository token.
+    const fourth = providers[3] as { provide: symbol; inject: symbol[] }
+    expect(fourth.provide).toBe(GUARDED_USER_REPOSITORY)
+    expect(fourth.inject).toEqual([BYMAX_AUTH_USER_REPOSITORY])
   })
 
   // Verifies that the OAUTH_PLUGINS.useValue contains a GoogleOAuthPlugin when google is configured,

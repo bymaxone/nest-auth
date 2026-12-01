@@ -20,9 +20,10 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 import type { Request, Response } from 'express'
 
+import type { IdTokenSignIn, OAuthIdTokenVerifier } from './id-token/id-token-verifier'
 import { vetInvitation, type PendingInvitation } from './oauth-invitation'
 import { isStoredOAuthState, type StoredOAuthState } from './oauth-state'
-import { OAUTH_PLUGINS } from './oauth.constants'
+import { OAUTH_ID_TOKEN_VERIFIERS, OAUTH_PLUGINS } from './oauth.constants'
 import { pluginDeadlineMs, withDeadline } from './plugin-deadline'
 import {
   BYMAX_AUTH_HOOKS,
@@ -39,7 +40,12 @@ import { createHash } from '../crypto/captured-crypto'
 import { generateSecureToken, sha256, timingSafeCompare } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
-import type { HookContext, IAuthHooks, OAuthLoginResult } from '../interfaces/auth-hooks.interface'
+import type {
+  HookContext,
+  IAuthHooks,
+  OAuthLoginContext,
+  OAuthLoginResult
+} from '../interfaces/auth-hooks.interface'
 import type { AuthResult, OAuthMfaChallengeResult } from '../interfaces/auth-result.interface'
 import type { OAuthProfile, OAuthProviderPlugin } from '../interfaces/oauth-provider.interface'
 import type {
@@ -122,7 +128,11 @@ export class OAuthService {
     // Present only when `workspaces.enabled`; without it a flow cannot carry an invitation.
     @Inject(WorkspaceInvitationAcceptService)
     @Optional()
-    private readonly invitations: WorkspaceInvitationAcceptService | null = null
+    private readonly invitations: WorkspaceInvitationAcceptService | null = null,
+    // One per provider configured with the audiences of its ID tokens; none disables the route.
+    @Inject(OAUTH_ID_TOKEN_VERIFIERS)
+    @Optional()
+    private readonly idTokenVerifiers: readonly OAuthIdTokenVerifier[] | null = null
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -298,10 +308,162 @@ export class OAuthService {
       this.userRepo.findByOAuthId({ provider, providerId: profile.providerId, tenantId })
     )
 
+    return checked(
+      await pinned(
+        this.signInWithProfile(
+          {
+            provider,
+            tenantId,
+            profile,
+            existingAuthUser,
+            // A redirect profile always carries an address claim; an empty one is refused later.
+            oauthLogin: { linkedBySubject: existingAuthUser !== null, emailClaimed: true },
+            ip,
+            userAgent,
+            headers
+          },
+          invitation
+        )
+      )
+    )
+  }
+
+  // ---------------------------------------------------------------------------
+  // signInWithIdToken()
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Signs a native client in with the ID token its provider's SDK handed it.
+   *
+   * Sequence:
+   * 1. Finds the verifier of the provider; one exists only when the provider is configured with
+   *    the audiences of its tokens.
+   * 2. Resolves the tenant exactly as password login does.
+   * 3. Verifies the token: signature, issuer, audience, times and the provider's claim rules.
+   * 4. Looks up the account linked to the provider's subject. Without one, the account owning
+   *    the token's address is offered to `onOAuthLogin` to link, only when the provider verified
+   *    that address; a token without an address signs in only through an existing link.
+   * 5. Runs the same account resolution, gates and session issuance as the redirect callback.
+   *
+   * @param provider - `google` or `apple`, the route segment.
+   * @param input - The ID token, the raw nonce, the display name and the tenant the client sent.
+   * @param req - The request, read by the tenant resolver and given to the hooks as headers.
+   * @param ip - The client address.
+   * @param userAgent - The `User-Agent` header.
+   * @returns The auth result, or the MFA challenge when the account has a second factor.
+   * @throws `AuthException(OAUTH_FAILED)` for an unconfigured provider, a refused token or a
+   *   refused sign-in; `AuthException(SERVICE_UNAVAILABLE)` when the provider's keys cannot be
+   *   fetched.
+   */
+  async signInWithIdToken(
+    provider: string,
+    input: IdTokenSignIn & { readonly tenantId?: string },
+    req: Request,
+    ip: string,
+    userAgent: string
+  ): Promise<AuthResult | OAuthMfaChallengeResult> {
+    const verifier = this.resolveIdTokenVerifier(provider)
+    const resolver = this.options.tenantIdResolver
+    const tenantId = await pinned(resolveTenantId(input.tenantId, req, resolver))
+    const profile = await pinned(verifier.verifyIdToken(input))
+    const linked = await pinned(
+      this.userRepo.findByOAuthId({ provider, providerId: profile.providerId, tenantId })
+    )
+    const existingAuthUser = linked ?? (await pinned(this.findLinkCandidate(profile, tenantId)))
+    const headers = req.headers
+    return checked(
+      await pinned(
+        this.signInWithProfile(
+          {
+            provider,
+            tenantId,
+            profile,
+            existingAuthUser,
+            // The verifier maps only an absent `email` claim to an empty address.
+            oauthLogin: {
+              linkedBySubject: linked !== null,
+              emailClaimed: profile.email.length > 0
+            },
+            ip,
+            userAgent,
+            headers
+          },
+          null
+        )
+      )
+    )
+  }
+
+  /**
+   * Finds the account a token's address may link to, when the token has no link yet.
+   *
+   * @param profile - The verified profile.
+   * @param tenantId - The tenant the sign-in resolved to.
+   * @returns The account owning a verified address, or `null` for an unverified one: an address
+   *   the provider did not verify proves nothing about the mailbox, so it never links.
+   * @throws `AuthException(OAUTH_FAILED)` for a token without an address: a first sign-in has
+   *   nothing to create an account from.
+   */
+  private async findLinkCandidate(
+    profile: OAuthProfile,
+    tenantId: string
+  ): Promise<AuthUser | null> {
+    if (profile.email.length === 0) throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
+    if (!profile.emailVerified) return checked(null)
+    return checked(await pinned(this.userRepo.findByEmail({ email: profile.email, tenantId })))
+  }
+
+  /**
+   * Finds the ID-token verifier of a provider.
+   *
+   * @param provider - The route segment.
+   * @returns The verifier.
+   * @throws `AuthException(OAUTH_FAILED)` for a malformed name or a provider not configured for
+   *   ID tokens.
+   */
+  private resolveIdTokenVerifier(provider: string): OAuthIdTokenVerifier {
+    if (!/^[a-z0-9-]{1,64}$/.test(provider)) {
+      throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
+    }
+    const verifier = this.idTokenVerifiers?.find((candidate) => candidate.name === provider)
+    if (verifier === undefined) throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
+    return verifier
+  }
+
+  /**
+   * The tail both sign-ins share once a profile is trusted: `onOAuthLogin` decides, the account is
+   * created, linked or signed in, the status and verification gates run, and either the MFA
+   * challenge or the session is issued.
+   *
+   * @param flow - The provider, the tenant, the verified profile, the account already found for it
+   *   or `null`, how it was found (given to the hooks as `oauthLogin`), and the request facts the
+   *   hooks are given.
+   * @param invitation - The vetted invitation the flow carries, or `null`.
+   * @returns The auth result, or the MFA challenge.
+   * @throws `AuthException` when the hook is absent or rejects, or a gate refuses the account.
+   */
+  private async signInWithProfile(
+    flow: {
+      provider: string
+      tenantId: string
+      profile: OAuthProfile
+      existingAuthUser: AuthUser | null
+      oauthLogin: OAuthLoginContext
+      ip: string
+      userAgent: string
+      headers: Record<string, string | string[] | undefined>
+    },
+    invitation: PendingInvitation | null
+  ): Promise<AuthResult | OAuthMfaChallengeResult> {
+    const { provider, tenantId, profile, existingAuthUser, ip, userAgent, headers } = flow
+
     // Strip credential fields before passing to the hook.
     const existingUser: SafeAuthUser | null = existingAuthUser ? toSafeUser(existingAuthUser) : null
 
-    const hookContext = callbackHookContext(tenantId, profile.email, ip, userAgent, headers)
+    const hookContext: HookContext = {
+      ...callbackHookContext(tenantId, profile.email, ip, userAgent, headers),
+      oauthLogin: flow.oauthLogin
+    }
 
     // Run the onOAuthLogin hook — required for account resolution strategy.
     // Null hooks or a missing onOAuthLogin method both result in OAUTH_FAILED,
@@ -753,6 +915,9 @@ export class OAuthService {
     const { provider, tenantId, profile, hookResult, existingAuthUser } = flow
     switch (hookResult.action) {
       case 'create':
+        // An account is created from an address: a profile without one (an Apple token after the
+        // first sign-in of the app) has nothing to create from and nothing to collide-check against.
+        if (profile.email.length === 0) throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
         if (invitation === null && this.options.registration === 'invitation-only') {
           throw new AuthException(AUTH_ERROR_CODES.REGISTRATION_CLOSED)
         }

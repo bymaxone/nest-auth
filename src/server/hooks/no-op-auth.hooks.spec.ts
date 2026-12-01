@@ -128,6 +128,63 @@ describe('NoOpAuthHooks', () => {
     })
   })
 
+  describe('onOAuthLogin, by how the account was found', () => {
+    const NO_CLAIM = { ...PROFILE, provider: 'apple', email: '', emailVerified: false }
+    const login = (linkedBySubject: boolean, emailClaimed: boolean): HookContext => ({
+      ...CONTEXT,
+      oauthLogin: { linkedBySubject, emailClaimed }
+    })
+
+    // Row 1. Scenario: the account is the one linked to the subject, and the token carried no email
+    // claim at all. Expected: the link is kept.
+    it('keeps a subject link when the token carries no email claim', () => {
+      expect(hooks.onOAuthLogin(NO_CLAIM, EXISTING_USER, login(true, false))).toEqual({
+        action: 'link'
+      })
+    })
+
+    // Row 1, the refusals it leaves as they were. Scenario: an empty address that is a claim, a
+    // missing flag, an account found by address, a present address that differs, a present address
+    // the provider did not verify. Expected: refused with today's reasons; nothing is inferred from
+    // the addresses.
+    it.each([
+      ['an empty email that is a claim', NO_CLAIM, login(true, true), 'Email mismatch'],
+      ['a context without the flags', NO_CLAIM, CONTEXT, 'Email mismatch'],
+      ['an account found by address', NO_CLAIM, login(false, false), 'Email mismatch'],
+      [
+        'a different email',
+        { ...PROFILE, email: 'other@example.com' },
+        login(true, true),
+        'Email mismatch'
+      ],
+      [
+        'an unverified email',
+        { ...PROFILE, emailVerified: false },
+        login(true, true),
+        'Email not verified'
+      ]
+    ])('refuses %s', (_case, profile, context, reason) => {
+      expect(hooks.onOAuthLogin(profile, EXISTING_USER, context)).toEqual({
+        action: 'reject',
+        reason
+      })
+    })
+
+    // Row 2. Scenario: no subject link and no email claim. Expected: refused, never `create`.
+    it('never creates an account from a token without an email claim', () => {
+      expect(hooks.onOAuthLogin(NO_CLAIM, null, login(false, false))).toEqual({
+        action: 'reject',
+        reason: 'No email'
+      })
+    })
+
+    // Row 2, the redirect flow. Scenario: no link, and a flow that carries an email claim. Expected:
+    // `create`, as today.
+    it('still creates for an unlinked identity whose token carries an email', () => {
+      expect(hooks.onOAuthLogin(PROFILE, null, login(false, true))).toEqual({ action: 'create' })
+    })
+  })
+
   // ---------------------------------------------------------------------------
   // Optional hooks — NoOpAuthHooks only implements beforeRegister and onOAuthLogin;
   // all other hooks are undefined (not present on the class).

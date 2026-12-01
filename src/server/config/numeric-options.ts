@@ -126,6 +126,14 @@ function validateWholeNumberOptions(userOptions: BymaxAuthModuleOptions): void {
       'engages, silently; a window past a week locks an account for a month over a few typos.'
   )
   assertWholeNumber(
+    'oauth.idTokenMaxAgeSeconds',
+    userOptions.oauth?.idTokenMaxAgeSeconds,
+    60,
+    3600,
+    'It is the oldest ID token the native sign-in accepts, by its iat: the library keeps no record ' +
+      'of the tokens it accepted, so this window is how long a leaked token can be replayed.'
+  )
+  assertWholeNumber(
     'userStatusCacheTtlSeconds',
     userOptions.userStatusCacheTtlSeconds,
     1,

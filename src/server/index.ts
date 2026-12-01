@@ -110,6 +110,7 @@ export type {
   ApiKeyDenyReason,
   HookContext,
   IAuthHooks,
+  OAuthLoginContext,
   OAuthLoginResult,
   SessionRevocationReason,
   SessionsRevokedEvent

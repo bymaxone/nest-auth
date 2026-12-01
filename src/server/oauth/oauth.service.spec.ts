@@ -1352,6 +1352,43 @@ describe('OAuthService', () => {
       expect(hookContext.sanitizedHeaders).toHaveProperty('x-request-id', 'req-001')
     })
 
+    // Rows 1 and 2, redirect flow. Scenario: an unlinked identity, then a linked one. Expected: the
+    // hook is told whether the account came from the subject link, and that the redirect profile
+    // always carries an email claim.
+    it.each([
+      ['an unlinked identity', null, { linkedBySubject: false, emailClaimed: true }],
+      ['a linked identity', AUTH_USER, { linkedBySubject: true, emailClaimed: true }]
+    ])('tells onOAuthLogin how it found %s', async (_case, linked, oauthLogin) => {
+      setupHappyPathCreate()
+      mockUserRepo.findByOAuthId.mockResolvedValue(linked)
+
+      await service.handleCallback('google', 'code', 'state', 'state', '1.2.3.4', 'UA', {})
+
+      expect(mockHooks.onOAuthLogin.mock.calls[0]?.[2]).toEqual(
+        expect.objectContaining({ oauthLogin })
+      )
+    })
+
+    // Row 3, redirect flow. Scenario: the subject is linked to one account and the profile's
+    // address belongs to another. Expected: the hook is offered the subject's account; the address
+    // never selects an account.
+    it('never selects an account by the address when the subject is linked', async () => {
+      setupHappyPathCreate()
+      mockPlugin.fetchProfile.mockResolvedValue({ ...OAUTH_PROFILE, email: 'other@example.com' })
+      mockUserRepo.findByOAuthId.mockResolvedValue(AUTH_USER)
+      mockHooks.onOAuthLogin.mockResolvedValue({ action: 'reject' })
+
+      await expect(
+        service.handleCallback('google', 'code', 'state', 'state', '1.2.3.4', 'UA', {})
+      ).rejects.toMatchObject({ response: { error: { code: AUTH_ERROR_CODES.OAUTH_FAILED } } })
+
+      expect(mockUserRepo.findByEmail).not.toHaveBeenCalled()
+      expect(mockHooks.onOAuthLogin.mock.calls[0]?.[1]).toEqual(
+        expect.objectContaining({ id: AUTH_USER.id })
+      )
+      expect(mockUserRepo.linkOAuth).not.toHaveBeenCalled()
+    })
+
     // Verifies that the CSRF state key stored in Redis follows the 'os:{sha256(state)}' format.
     it('should use os:{sha256(state)} as the Redis key for state validation', async () => {
       setupHappyPathCreate()

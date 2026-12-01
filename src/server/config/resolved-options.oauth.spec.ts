@@ -55,3 +55,51 @@ describe('the resolved oauth options', () => {
     expect(resolved.oauth?.google?.clientSecret).toBe('secret')
   })
 })
+
+describe('the ID-token audiences at boot', () => {
+  /** The options with the `oauth` block given. */
+  function withOAuth(oauth: object): BymaxAuthModuleOptions {
+    return { ...withGoogle(), oauth } as BymaxAuthModuleOptions
+  }
+
+  // Scenario: Google with ID-token audiences, Apple with its audiences, and a maximum age. Expected: resolved, the
+  // lists copied as written.
+  it('takes audience lists for Google and Apple', () => {
+    const resolved = resolveOptions(
+      withOAuth({
+        google: { ...GOOGLE, idTokenAudiences: ['ios-client', 'android-client'] },
+        apple: { audiences: ['com.example.app'] },
+        idTokenMaxAgeSeconds: 300
+      })
+    )
+    expect(resolved.oauth?.google?.idTokenAudiences).toEqual(['ios-client', 'android-client'])
+    expect(resolved.oauth?.apple?.audiences).toEqual(['com.example.app'])
+    expect(resolved.oauth?.idTokenMaxAgeSeconds).toBe(300)
+  })
+
+  // Scenario: Apple configured alone, with no redirect fields. Expected: resolved; Apple has no secret or callback.
+  it('takes Apple without a client secret or callback', () => {
+    expect(() =>
+      resolveOptions(withOAuth({ apple: { audiences: ['com.example.app'] } }))
+    ).not.toThrow()
+  })
+
+  // Scenario: empty lists, a blank client ID, and Apple without its list. Expected: refused at boot by the path.
+  it.each([
+    ['oauth.google.idTokenAudiences', { google: { ...GOOGLE, idTokenAudiences: [] } }],
+    ['oauth.google.idTokenAudiences', { google: { ...GOOGLE, idTokenAudiences: ['ios', ' '] } }],
+    ['oauth.apple.audiences', { apple: { audiences: [] } }],
+    ['oauth.apple.audiences', { apple: { audiences: [''] } }],
+    ['oauth.apple.audiences', { apple: {} }]
+  ])('refuses an unusable %s', (path, oauth) => {
+    expect(() => resolveOptions(withOAuth(oauth))).toThrow(path)
+  })
+
+  // Scenario: audience lists that are not lists of strings. Expected: refused at boot by the path.
+  it.each([
+    ['oauth.google.idTokenAudiences', { google: { ...GOOGLE, idTokenAudiences: 'ios' } }],
+    ['oauth.apple.audiences', { apple: { audiences: [7] } }]
+  ])('refuses a %s that is not a list of strings', (path, oauth) => {
+    expect(() => resolveOptions(withOAuth(oauth))).toThrow(path)
+  })
+})

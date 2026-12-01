@@ -915,6 +915,37 @@ function validatePasswordMemoryParameters(password: BymaxAuthModuleOptions['pass
   }
 }
 
+/**
+ * Requires an ID-token audience list to hold at least one non-empty client ID. An empty list would make the native
+ * route answer every token with a refusal, and an empty entry is a missing environment variable, never a client ID.
+ *
+ * @param path - The option's dotted path.
+ * @param value - The configured list, already checked to be a list of strings when present.
+ * @param required - Whether the list must be present.
+ * @throws {Error} Naming the option.
+ */
+function validateIdTokenAudiences(path: string, value: unknown, required: boolean): void {
+  if (value === undefined && !required) return
+  const list = value as readonly string[] | undefined
+  if (list === undefined || list.length === 0 || list.some((entry) => entry.trim() === '')) {
+    throw new Error(
+      `[BymaxAuthModule] ${path} must list at least one client ID, and no empty one, ` +
+        `when ID-token sign-in is configured.`
+    )
+  }
+}
+
+/**
+ * The keys of the `oauth` block that are not provider blocks: the redirect URLs, which
+ * `validateOAuth*RedirectUrl` checks, and `idTokenMaxAgeSeconds`, which the numeric checks bound.
+ */
+const OAUTH_NON_PROVIDER_KEYS: ReadonlySet<string> = new Set([
+  'successRedirectUrl',
+  'mfaRedirectUrl',
+  'errorRedirectUrl',
+  'idTokenMaxAgeSeconds'
+])
+
 /** Fields required on every configured OAuth provider. */
 const REQUIRED_OAUTH_FIELDS = ['clientId', 'clientSecret', 'callbackUrl'] as const
 
@@ -925,18 +956,23 @@ function validateOAuthProviders(
   if (!oauth) return
 
   for (const [providerOrField, rawConfig] of Object.entries(oauth)) {
-    // The redirect URLs are not provider blocks; `validateOAuth*RedirectUrl` below checks them.
-    if (
-      providerOrField === 'successRedirectUrl' ||
-      providerOrField === 'mfaRedirectUrl' ||
-      providerOrField === 'errorRedirectUrl'
-    )
-      continue
+    if (OAUTH_NON_PROVIDER_KEYS.has(providerOrField)) continue
 
     const provider = providerOrField
     // A string-keyed record for field-level access only; ResolvedOptions keeps the public type.
     assertObject(`oauth.${provider}`, rawConfig)
     const config = rawConfig as Record<string, unknown>
+
+    // Apple signs in by ID token only: its one field is the audience list, and it has no secret or callback.
+    if (provider === 'apple') {
+      validateIdTokenAudiences('oauth.apple.audiences', config['audiences'], true)
+      continue
+    }
+    validateIdTokenAudiences(
+      `oauth.${provider}.idTokenAudiences`,
+      config['idTokenAudiences'],
+      false
+    )
 
     for (const field of REQUIRED_OAUTH_FIELDS) {
       // eslint-disable-next-line security/detect-object-injection -- field is from a const tuple

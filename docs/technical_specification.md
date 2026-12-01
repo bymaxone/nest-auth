@@ -130,10 +130,14 @@ Functionality for platform administration:
 
 External authentication providers:
 
-| Module             | Activation                   | Responsibility        |
-| ------------------ | ---------------------------- | --------------------- |
-| **Google OAuth**   | `oauth: { google: { ... } }` | Login via Google      |
-| _Future providers_ | `oauth: { github: { ... } }` | Extensible via plugin |
+| Module                    | Activation                                | Responsibility                                           |
+| ------------------------- | ----------------------------------------- | -------------------------------------------------------- |
+| **Google OAuth**          | `oauth: { google: { ... } }`              | Login via Google (redirect flow)                         |
+| **Google native sign-in** | `oauth: { google: { idTokenAudiences } }` | Login with a Google ID token, `POST /oauth/google/token` |
+| **Apple native sign-in**  | `oauth: { apple: { audiences } }`         | Login with an Apple ID token, `POST /oauth/apple/token`  |
+
+Google and Apple are the only providers. The `OAuthProviderPlugin` interface describes the redirect
+flow of the Google plugin; the module registers no other plugin and offers no option to add one.
 
 > **Principle:** When an opt-in module is not configured, its controllers, guards, and services are **not registered** in the NestJS container. This ensures zero overhead and no unnecessary dependencies.
 
