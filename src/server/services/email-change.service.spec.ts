@@ -539,6 +539,18 @@ describe('EmailChangeService', () => {
       expect(mockUserRepo.updateEmail).not.toHaveBeenCalled()
     })
 
+    // Each of the three fields the record names is a string on its own account: one of them
+    // wrong, with the other two and the fingerprint right, is still not a record the service wrote.
+    it.each(['userId', 'newEmail', 'tenantId'])(
+      'refuses a stored record whose %s is not a string',
+      async (field) => {
+        mockRedis.getdel.mockResolvedValue(storedContext({ [field]: 42 }))
+
+        await expect(service.confirmChange({ token: TOKEN })).rejects.toThrow(AuthException)
+        expect(mockUserRepo.updateEmail).not.toHaveBeenCalled()
+      }
+    )
+
     // The account was deleted between the request and the confirmation.
     it('refuses when the account named by the token is gone', async () => {
       mockUserRepo.findById.mockResolvedValue(null)
