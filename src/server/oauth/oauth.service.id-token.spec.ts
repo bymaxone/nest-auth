@@ -426,6 +426,35 @@ describe('OAuthService.signInWithIdToken', () => {
       }
     )
 
+    // Scenario: the provider verified the token's address, but the account owning it never verified
+    // it, and the hook would link or create. Expected: auth.oauth_failed before the hook runs; no
+    // link, no account, no session. Why: anyone can register an address they do not own and leave
+    // it unverified; offering that account would hand it to the provider identity, or to whoever
+    // registered it first.
+    it.each([['link'], ['create']])(
+      'withholds an account that never verified its address (hook: %s)',
+      async (action) => {
+        google.verifyIdToken.mockResolvedValue(profile('google'))
+        userRepo.findByEmail.mockResolvedValue({ ...ACCOUNT, emailVerified: false })
+        hooks.onOAuthLogin.mockResolvedValue({ action })
+        await expect(codeOf(signIn('google'))).resolves.toBe(AUTH_ERROR_CODES.OAUTH_FAILED)
+        expect(hooks.onOAuthLogin).not.toHaveBeenCalled()
+        expect(userRepo.linkOAuth).not.toHaveBeenCalled()
+        expect(userRepo.createWithOAuth).not.toHaveBeenCalled()
+        expect(tokenManager.issueTokens).not.toHaveBeenCalled()
+      }
+    )
+
+    // Scenario: the withheld account above. Expected: one event with no fields, naming neither the
+    // subject nor the address.
+    it('logs the withheld account without a subject or an address', async () => {
+      const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+      google.verifyIdToken.mockResolvedValue(profile('google'))
+      userRepo.findByEmail.mockResolvedValue({ ...ACCOUNT, emailVerified: false })
+      await expect(codeOf(signIn('google'))).resolves.toBe(AUTH_ERROR_CODES.OAUTH_FAILED)
+      expectEvent(warnSpy, 'AUTH_OAUTH_LINK_REFUSED', {}, ['google-sub', 'person@example.com'])
+    })
+
     // Scenario: a verified address no account owns, the hook choosing link. Expected: auth.oauth_failed, nothing to
     // link.
     it('refuses a link with no account owning the address', async () => {

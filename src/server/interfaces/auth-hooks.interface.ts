@@ -488,7 +488,8 @@ export interface IAuthHooks {
    *   fields omitted), found by provider id within the flow's tenant; `null` when this identity
    *   is not linked to anyone. The redirect flow never looks it up by email. A native ID-token
    *   sign-in without a link offers the account owning the token's address only when the provider
-   *   verified it. `context.oauthLogin.linkedBySubject` says which it is. Choosing `'create'` for an
+   *   verified it, and refuses the sign-in when that account never verified the address itself.
+   *   `context.oauthLogin.linkedBySubject` says which it is. Choosing `'create'` for an
    *   address another account already owns is refused with `auth.oauth_email_mismatch`. Choosing
    *   `'link'` for an account that already holds another provider identity is refused with
    *   `auth.oauth_failed`, and its old link is kept.

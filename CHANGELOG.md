@@ -44,12 +44,22 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   differs, is empty or is unverified is refused exactly as before, and the redirect flow always
   reports `emailClaimed: true`. Apple tokens whose `email` claim is present but empty or `null` are
   now refused.
+- The default `NoOpAuthHooks.onOAuthLogin` never links by address: an account it is offered with
+  `context.oauthLogin.linkedBySubject` `false` is rejected.
+- A `link` over an account that already holds another provider identity (another subject, or
+  another provider) is refused with `401 auth.oauth_failed`, whatever the hook answers, and the old
+  link is kept.
+- A native sign-in never offers an account that has not verified its own address: it answers
+  `401 auth.oauth_failed` before the hook runs, with no session and no cookie, and the account is
+  left untouched.
 
 **Apply to a derived backend:** nothing moves for a host that does not set the new options. A host
 taking native sign-ins sets the audience lists; the library keeps no replay store, so a token can be
 replayed until it reaches `idTokenMaxAgeSeconds`.
-A host with its own `onOAuthLogin` sees no change beyond the new context field; one that
-delegates to `NoOpAuthHooks` gets the subject-link rule above for native tokens without an address.
+A host with its own `onOAuthLogin` that takes native sign-ins sees more than the new context field:
+on that route its `existingUser` can be an account found by a verified address, not by the subject.
+Read `context.oauthLogin.linkedBySubject` before answering `link`: `false` means the account was
+found by its address. One that delegates to `NoOpAuthHooks` gets the rules above.
 
 ### Changed
 

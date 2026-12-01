@@ -243,7 +243,7 @@ export const AUTH_LOG_EVENTS = {
   },
   AUTH_OAUTH_LINK_REFUSED: {
     level: 'warn',
-    message: 'oauth: link refused, the account holds another link',
+    message: 'oauth: link refused',
     fields: []
   },
   AUTH_OAUTH_PROVIDER_ERROR: {

@@ -401,8 +401,8 @@ export class OAuthService {
    * @param tenantId - The tenant the sign-in resolved to.
    * @returns The account owning a verified address, or `null` for an unverified one: an address
    *   the provider did not verify proves nothing about the mailbox, so it never links.
-   * @throws `AuthException(OAUTH_FAILED)` for a token without an address: a first sign-in has
-   *   nothing to create an account from.
+   * @throws `AuthException(OAUTH_FAILED)` for a token without an address, or an account that never
+   *   verified the address.
    */
   private async findLinkCandidate(
     profile: OAuthProfile,
@@ -410,7 +410,16 @@ export class OAuthService {
   ): Promise<AuthUser | null> {
     if (profile.email.length === 0) throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
     if (!profile.emailVerified) return checked(null)
-    return checked(await pinned(this.userRepo.findByEmail({ email: profile.email, tenantId })))
+    const user = checked(
+      await pinned(this.userRepo.findByEmail({ email: profile.email, tenantId }))
+    )
+    // Anyone may register an address and never verify it: such an account is refused here, before
+    // the hook, so it is neither linked nor collides as a create (a different answer).
+    if (user && user.emailVerified !== true) {
+      logEvent(this.logger, 'AUTH_OAUTH_LINK_REFUSED')
+      throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
+    }
+    return user
   }
 
   /**

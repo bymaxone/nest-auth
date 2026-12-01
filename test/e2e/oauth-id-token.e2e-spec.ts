@@ -107,7 +107,8 @@ async function heldAccount(repo: MockUserRepository, email: string, sub: string)
     name: 'Owner',
     passwordHash: 'hash',
     tenantId: TENANT,
-    status: 'active'
+    status: 'active',
+    emailVerified: true
   })
   await repo.linkOAuth({ id: owner.id, tenantId: TENANT, provider: 'google', providerId: sub })
   return owner.id
@@ -289,7 +290,8 @@ describe('native sign-in by ID token (E2E)', () => {
         name: 'Owner',
         passwordHash: 'hash',
         tenantId: TENANT,
-        status: 'active'
+        status: 'active',
+        emailVerified: true
       })
       hook.current = { action: 'link' }
 
@@ -532,7 +534,8 @@ describe('native sign-in by ID token (E2E)', () => {
         name: 'Owner',
         passwordHash: 'hash',
         tenantId: TENANT,
-        status: 'active'
+        status: 'active',
+        emailVerified: true
       })
 
       const res = await post('google', {
@@ -616,6 +619,64 @@ describe('native sign-in by ID token (E2E)', () => {
       expect(holder.status).toBe(200)
       expect(cookieNames(holder)).toEqual(expect.arrayContaining(['access_token', 'refresh_token']))
       expect(await redis.keys('*rt:*')).not.toEqual([])
+    })
+  })
+
+  describe('an account that never verified its address', () => {
+    let hostApp: INestApplication
+    let hostRepo: MockUserRepository
+    let hostRedis: Redis
+    let defaultApp: INestApplication
+    let defaultRepo: MockUserRepository
+    const hook: HookState = { current: { action: 'link' }, seen: null }
+
+    beforeAll(async () => {
+      const delivery = { tokenDelivery: 'both' } as const
+      ;({
+        app: hostApp,
+        repo: hostRepo,
+        redis: hostRedis
+      } = await bootApp(signer, delivery, hooksFor(hook)))
+      ;({ app: defaultApp, repo: defaultRepo } = await bootApp(signer, delivery, null))
+    })
+
+    afterAll(async () => {
+      await hostApp.close()
+      await defaultApp.close()
+    })
+
+    beforeEach(() => {
+      jest.spyOn(globalThis, 'fetch').mockImplementation(async () => jwksResponse([signer.jwk]))
+    })
+
+    const google = (app: INestApplication, email: string) =>
+      request(app.getHttpServer())
+        .post('/oauth/google/token')
+        .send({ idToken: googleToken(signer, 'hijack-sub', { email }), tenantId: TENANT })
+    const owner = (repo: MockUserRepository, email: string, emailVerified: boolean) =>
+      repo.create({ email, name: 'Owner', passwordHash: 'hash', tenantId: TENANT, emailVerified })
+
+    // Scenario: someone registered the address with a password and never verified it; its owner then
+    // signs in with Google, and the host's hook would link. Expected: the same 401 and body as the
+    // default's refusal of a verified account found by its address, no cookie, no refresh session
+    // or session index, and the account unchanged. Why: a pre-registered account must not take
+    // over the provider identity, and the answer must not tell the two cases apart.
+    it('is never offered, and the refusal matches every other', async () => {
+      const victim = await owner(hostRepo, 'preclaimed@example.com', false)
+      const before = { ...hostRepo.users.get(victim.id) }
+      await owner(defaultRepo, 'linked-by-address@example.com', true)
+
+      const withheld = await google(hostApp, 'preclaimed@example.com')
+      const baseline = await google(defaultApp, 'linked-by-address@example.com')
+
+      expectAuthError(withheld, 'auth.oauth_failed')
+      expect(withheld.status).toBe(baseline.status)
+      expect(withheld.body).toEqual(baseline.body)
+      expect(hook.seen).toBeNull()
+      expect(withheld.headers['set-cookie']).toBeUndefined()
+      expect(await hostRedis.keys('*rt:*')).toEqual([])
+      expect(await hostRedis.keys('*sess:*')).toEqual([])
+      expect(hostRepo.users.get(victim.id)).toEqual(before)
     })
   })
 
