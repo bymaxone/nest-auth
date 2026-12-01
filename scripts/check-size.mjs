@@ -199,8 +199,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 //     checks of the ioredis 6.1.0 maintenance errors.
 //     190.91 KiB (195,496 B) sits 30 B above the measured 195,466 B, which also holds the captured copies of
 //     the built-ins that the guarded call sites read.
-//     190.89 KiB (195,473 B) sits 30 B above the measured 195,443 B, after the casts were taken off the
-//     expressions they wrapped.
+//     190.89 KiB (195,473 B) sits 30 B above the measured 195,443 B.
 //   observability  1.31 KiB → 1.34 KiB: the metrics contributor and the readiness indicator, which read the
 //     tally, the closed sets and the probe from the server entry and so bundle none of them.
 //   shared   2.35 KiB →  3 KiB  (~28% headroom)
