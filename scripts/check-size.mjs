@@ -307,20 +307,22 @@ const SURFACES = [
   },
   // The bearer lines are what a native app ships, and a cookie frontend never imports them. Each
   // sits 30 B above its measurement when bearer mode landed: the wrapper with the memory store
-  // 3,137 B, the client with the memory store 4,611 B (it builds on `createAuthClient`, so it
-  // carries the cookie wrapper's helpers too) and the compose point alone 1,332 B (most of it the
-  // shared error-code table that every client import carries).
+  // 3,132 B, the client with the memory store 4,109 B and the compose point alone 1,332 B (most of
+  // it the shared error-code table that every client import carries). The client reuses the typed
+  // methods of `createAuthClient` through `clientOver`, not `createAuthClient` itself, so neither
+  // bearer line carries the cookie wrapper; built on `createAuthClient`, the client measured
+  // 4,611 B.
   {
     name: 'client  bearer fetch (createBearerAuthFetch, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthFetch', 'createMemoryTokenStore'],
-    brotli: 3_167
+    brotli: 3_162
   },
   {
     name: 'client  bearer client (createBearerAuthClient, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthClient', 'createMemoryTokenStore'],
-    brotli: 4_641
+    brotli: 4_139
   },
   {
     name: 'client  bearer compose point (persistAuthResult)',

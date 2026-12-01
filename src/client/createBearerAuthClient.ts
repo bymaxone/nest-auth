@@ -14,7 +14,7 @@ import {
   type BearerLoginResult
 } from '@bymax-one/nest-auth/shared'
 
-import { type AuthClient, createAuthClient, expectNoContent } from './createAuthClient'
+import { type AuthClient, clientOver, expectNoContent } from './createAuthClient'
 import { type AuthFetch, type RefreshFailure } from './createAuthFetch'
 import {
   type BearerAuthFetchConfig,
@@ -137,8 +137,10 @@ async function logoutWith(authFetch: AuthFetch, url: string, store: AuthTokenSto
  * @throws {TypeError} When `baseUrl` is not an absolute http(s) URL, or `timeout` is out of range.
  */
 export function createBearerAuthClient(config: BearerAuthClientConfig): BearerAuthClient {
-  const { authFetch, rotate, baseUrl, url, store } = createBearerTransport(config)
-  const base = createAuthClient({ baseUrl, routePrefix: config.routePrefix ?? 'auth', authFetch })
+  const { authFetch, rotate, url, store } = createBearerTransport(config)
+  // The typed methods over the bearer wrapper, without `createAuthClient`, whose transport would
+  // bring the cookie wrapper into a native app's bundle.
+  const base = clientOver({ authFetch, url })
 
   async function persisted(result: unknown): Promise<BearerAuthResult> {
     await persistAuthResult(store, result as BearerAuthResult)

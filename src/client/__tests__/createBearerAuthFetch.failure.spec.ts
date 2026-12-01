@@ -96,6 +96,32 @@ describe('createBearerAuthFetch — a failure that keeps the session', () => {
     expect(onRefreshFailed).toHaveBeenCalledWith({ ok: false, reason: 'unreachable', status: null })
     expect(onSessionExpired).not.toHaveBeenCalled()
   })
+
+  it('classifies the answer when dropping its body is refused, with no unhandled rejection', async () => {
+    /* A body already locked by a reader refuses `cancel()`; the drain swallows that refusal. */
+    // Arrange
+    const { authFetch, onRefreshFailed } = setup()
+    const answer = json(503, { message: 'down' })
+    const body = answer.body as ReadableStream<Uint8Array>
+    body.getReader()
+    const cancel = jest.spyOn(body, 'cancel')
+    const unhandled = jest.fn()
+    process.on('unhandledRejection', unhandled)
+    fetchSpy.mockResolvedValueOnce(expired()).mockResolvedValueOnce(answer)
+
+    // Act
+    const response = await authFetch('/api/me')
+    await new Promise((resolve) => setImmediate(resolve))
+    process.off('unhandledRejection', unhandled)
+
+    // Assert
+    expect(response.status).toBe(401)
+    expect(cancel).toHaveBeenCalledTimes(1)
+    // Matched by name: the stream's TypeError comes from Node's own realm, not the test's.
+    await expect(cancel.mock.results[0]?.value).rejects.toMatchObject({ name: 'TypeError' })
+    expect(onRefreshFailed).toHaveBeenCalledWith({ ok: false, reason: 'unavailable', status: 503 })
+    expect(unhandled).not.toHaveBeenCalled()
+  })
 })
 
 describe('createBearerAuthFetch — a refused refresh token', () => {

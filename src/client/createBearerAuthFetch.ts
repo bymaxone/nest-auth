@@ -93,8 +93,6 @@ export interface BearerTransport {
   readonly authFetch: AuthFetch
   /** Rotates the pair, joining a rotation of the same store already under way. */
   readonly rotate: () => Promise<BearerRefreshOutcome>
-  /** `baseUrl` without its trailing slashes. */
-  readonly baseUrl: string
   /** The absolute URL of an auth route, such as `url('logout')`. */
   readonly url: (path: string) => string
   /** The store the wrapper reads. */
@@ -208,6 +206,36 @@ async function send(
 }
 
 /**
+ * Releases a response body nobody will read, so the connection goes back to the pool.
+ *
+ * A body that is already locked or errored refuses the cancel; that refusal is expected and has
+ * nothing to report, so it is swallowed here rather than left as an unhandled rejection.
+ *
+ * @param response - The response whose body is dropped.
+ */
+async function drain(response: Response): Promise<void> {
+  try {
+    await response.body?.cancel()
+  } catch {
+    // Locked or errored: nothing left to release.
+  }
+}
+
+/**
+ * The parsed JSON body of a response, or `undefined` when it is not JSON.
+ *
+ * @param response - The response, unconsumed.
+ * @returns The parsed value, or `undefined`.
+ */
+async function jsonOf(response: Response): Promise<unknown> {
+  try {
+    return (await response.json()) as unknown
+  } catch {
+    return undefined
+  }
+}
+
+/**
  * Why a refresh answer that is not a 2xx produced no session, read as the cookie wrapper reads it.
  *
  * @param response - The refresh response, unconsumed.
@@ -217,7 +245,7 @@ async function refreshFailureOf(response: Response): Promise<RefreshFailure> {
   const { status } = response
   // Read before the drain: `clone()` throws on a disturbed body.
   const code = status === 403 ? await readErrorCode(response) : undefined
-  void response.body?.cancel().catch(/* istanbul ignore next */ () => undefined)
+  void drain(response)
   if (status === 401 || (code !== undefined && TERMINAL_REFRESH_CODES.has(code))) {
     return { ok: false, reason: 'rejected', status }
   }
@@ -256,7 +284,7 @@ async function performBearerRefresh(
     return { ok: false, reason: 'unreachable', status: null }
   }
   if (!response.ok) return refreshFailureOf(response)
-  const body: unknown = await response.json().catch(() => undefined)
+  const body = await jsonOf(response)
   // A 2xx without a pair is a server not under bearer delivery: nothing to store, and nothing said
   // about the credential.
   if (!hasTokenPair(body)) return { ok: false, reason: 'unavailable', status: response.status }
@@ -272,14 +300,16 @@ async function performBearerRefresh(
  * @param run - Calls the callback.
  */
 function notify(name: string, run: () => unknown): void {
-  const report = (err: unknown): void => {
-    console.warn(`[nest-auth] ${name} callback threw:`, err)
+  // An async function runs `run` synchronously, up to its first await, and turns both a throw and
+  // a rejection of what it returns into one catch.
+  const guarded = async (): Promise<void> => {
+    try {
+      await run()
+    } catch (err: unknown) {
+      console.warn(`[nest-auth] ${name} callback threw:`, err)
+    }
   }
-  try {
-    void Promise.resolve(run()).catch(report)
-  } catch (err: unknown) {
-    report(err)
-  }
+  void guarded()
 }
 
 /**
@@ -304,14 +334,21 @@ function rotatorOf(
     return outcome
   }
 
+  async function attempt(): Promise<BearerRefreshOutcome> {
+    try {
+      return await settle(await performBearerRefresh(refreshUrl, store, credentials))
+    } finally {
+      // Runs after at least one await, so always after the `set` below.
+      rotations.delete(store)
+    }
+  }
+
   return (): Promise<BearerRefreshOutcome> => {
     const pending = rotations.get(store)
     if (pending !== undefined) return pending
-    const attempt = performBearerRefresh(refreshUrl, store, credentials)
-      .then(settle)
-      .finally(() => rotations.delete(store))
-    rotations.set(store, attempt)
-    return attempt
+    const started = attempt()
+    rotations.set(store, started)
+    return started
   }
 }
 
@@ -361,7 +398,7 @@ export function createBearerTransport(config: BearerAuthFetchConfig): BearerTran
     return send(plan.spare ?? target, plan.init, accessToken, timeoutMs)
   }
 
-  return { authFetch, rotate, baseUrl, url, store }
+  return { authFetch, rotate, url, store }
 }
 
 /**
