@@ -199,6 +199,9 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 //     checks of the ioredis 6.1.0 maintenance errors.
 //     190.91 KiB (195,496 B) sits 30 B above the measured 195,466 B, which also holds the captured copies of
 //     the built-ins that the guarded call sites read.
+//     195.86 KiB (200,560 B) sits 30 B above the measured 200,530 B, which also holds the native sign-in
+//     by ID token: the token verifier, the provider key fetch and cache, the token route and its DTO,
+//     and the hook context and module wiring.
 //   observability  1.31 KiB → 1.34 KiB: the metrics contributor and the readiness indicator, which read the
 //     tally, the closed sets and the probe from the server entry and so bundle none of them.
 //   shared   2.35 KiB →  3 KiB  (~28% headroom)
@@ -261,7 +264,8 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // a measured size plus headroom, so a change that crosses it states the new measurement here.
 // The native sign-in surface (`createIdTokenClient`) measured 3,205 B when it landed, and its line holds that
 // plus 30 B (3,235 B). It is a line of its own because a web frontend never imports it: `createAuthClient`
-// does not reach it, and that line measured 3,414 B with it in the entry, 3,435 B before.
+// does not reach it, and that line measured 3,414 B with it in the entry, 3,435 B before. The client entry
+// file holds it as well and measured 4,736 B; its line holds that plus 30 B (4,766 B).
 //
 // WHY THE SURFACES CAN BE TRUSTED. A consumer's bundler can only drop what it can prove unused, and a
 // top-level `__name(...)` call, which `keepNames` adds after every function, cannot be proven unused.
@@ -271,10 +275,10 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // `__name` or a numbered variant of it, because the surface lines alone have enough headroom to hide
 // the loss.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 195_496 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 200_560 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1.34 * 1024 },
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5 * 1024 },
-  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 4.6 * 1024 },
+  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 4_766 },
   { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 3.71 * 1024 },
   { name: 'nextjs  (proxy + handlers)', path: 'dist/nextjs/index.mjs', brotli: 9.5 * 1024 }
 ]
