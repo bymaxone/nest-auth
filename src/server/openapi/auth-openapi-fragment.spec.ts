@@ -201,6 +201,7 @@ describe('buildAuthOpenApiFragment', () => {
       'InvitationController.accept': PUBLIC,
       'EmailChangeController.requestChange': ACCESS,
       'EmailChangeController.confirmChange': PUBLIC,
+      'AccountDeletionController.deleteAccount': ACCESS,
       'OAuthController.initiate': PUBLIC,
       'OAuthController.callback': PUBLIC
     })

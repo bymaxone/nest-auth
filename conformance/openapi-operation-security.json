@@ -40,6 +40,7 @@
     "GET /workspaces/:workspaceId/members": "access",
     "PATCH /workspaces/:workspaceId": "access",
     "PATCH /workspaces/:workspaceId/members/:userId": "access",
+    "POST /account/delete": "access",
     "POST /email/change": "access",
     "POST /email/change/confirm": "none",
     "POST /invitations": "access",

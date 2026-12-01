@@ -112,6 +112,6 @@ describe('buildAuthOpenApiFragment request schemas', () => {
 
     expect(schemas).not.toHaveProperty('OAuthInitiateQueryDto')
     expect(schemas).not.toHaveProperty('OAuthCallbackQueryDto')
-    expect(Object.keys(schemas)).toHaveLength(30)
+    expect(Object.keys(schemas)).toHaveLength(31)
   })
 })
