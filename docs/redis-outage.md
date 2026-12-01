@@ -34,14 +34,18 @@ body.
 
 One function decides, `redisOutageKindOf` in `src/server/redis/redis-outage.ts`. The messages were
 captured from a real ioredis client against a real Redis 8 container, paused, stopped and with each of
-the other two client configurations a host may use.
+the other two client configurations a host may use. The maintenance failures in the table, new in ioredis 6.1.0,
+were captured from a 6.1.0 client against a local server that announces a migration or a handoff, not
+against a server doing one. `SocketTimeoutDuringMaintenanceError` is not listed: the client destroys the socket with
+it, and in that capture it reached the `error` event while the pending command was refused with
+`Connection is closed.`.
 
-| Kind          | What the client reports                                                                            | Situation                                               |
-| ------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `timeout`     | `Command timed out`                                                                                | server paused or partitioned; client still reconnecting |
-| `closed`      | `Connection is closed.` · `Stream isn't writeable and enableOfflineQueue options is false`         | connection gone and no queue to hold the command        |
-| `unreachable` | `MaxRetriesPerRequestError` · `ECONNREFUSED`, `ECONNRESET`, `ETIMEDOUT`, `EPIPE`, `ENOTFOUND`, ... | the client gave up its retries, or the network said so  |
-| `unavailable` | reply error `READONLY` · `LOADING` · `MASTERDOWN` · `CLUSTERDOWN` · `TRYAGAIN`                     | Redis answered that it cannot serve this command now    |
+| Kind          | What the client reports                                                                                                                                                                 | Situation                                                                         |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `timeout`     | `Command timed out` · `CommandTimeoutDuringMaintenanceError`                                                                                                                            | server paused or partitioned; client still reconnecting; server under maintenance |
+| `closed`      | `Connection is closed.` · `Stream isn't writeable and enableOfflineQueue options is false` · `Command cannot be queued during a connection handoff because enableOfflineQueue is false` | connection gone, or writes paused for a handoff, and no queue to hold the command |
+| `unreachable` | `MaxRetriesPerRequestError` · `ECONNREFUSED`, `ECONNRESET`, `ETIMEDOUT`, `EPIPE`, `ENOTFOUND`, ...                                                                                      | the client gave up its retries, or the network said so                            |
+| `unavailable` | reply error `READONLY` · `LOADING` · `MASTERDOWN` · `CLUSTERDOWN` · `TRYAGAIN`                                                                                                          | Redis answered that it cannot serve this command now                              |
 
 Everything else a call of the client rejects with is **not** an outage: a reply error that is a
 mistake (`NOSCRIPT`, `WRONGTYPE`, `ERR ...`), an `AbortError`, an error class this table does not

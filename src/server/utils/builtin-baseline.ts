@@ -58,7 +58,7 @@ export const BASELINED_STATICS = {
     'keys',
     'values'
   ],
-  Reflect: ['apply', 'deleteProperty', 'get', 'set'],
+  Reflect: ['deleteProperty', 'get', 'set'],
   Array: ['from', 'isArray'],
   Number: ['isFinite', 'isInteger', 'isNaN', 'isSafeInteger', 'parseFloat'],
   Math: ['abs', 'ceil', 'floor', 'log2', 'max', 'min', 'round'],

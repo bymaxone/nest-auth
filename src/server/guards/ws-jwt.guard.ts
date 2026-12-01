@@ -11,6 +11,7 @@ import type { WsTicketSnapshot } from '../interfaces/ws-ticket.interface'
 import { AuthTokenVerifierService } from '../services/auth-token-verifier.service'
 import { WsTicketService } from '../services/ws-ticket.service'
 import { assertTenantBinding } from '../utils/assert-tenant-binding'
+import { URLOf } from '../utils/captured-builtins'
 import type { HandshakeLike } from '../utils/handshake-request'
 import { pinned, PinnedMethods } from '../utils/settle'
 
@@ -240,7 +241,7 @@ function readUpgradeTicket(handshake: NonNullable<WsClient['handshake']>): strin
   // unparseable URL carries no ticket, which is the same answer as a URL carrying none.
   let params: URLSearchParams
   try {
-    params = new URL(url, 'http://ws.invalid').searchParams
+    params = new URLOf(url, 'http://ws.invalid').searchParams
   } catch {
     return undefined
   }

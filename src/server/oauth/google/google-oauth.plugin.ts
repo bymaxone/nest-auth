@@ -17,6 +17,7 @@
  */
 
 import type { OAuthProfile, OAuthProviderPlugin } from '../../interfaces/oauth-provider.interface'
+import { URLSearchParamsOf } from '../../utils/captured-builtins'
 import { checked, pinned } from '../../utils/settle'
 
 /** Google OAuth 2.0 authorization endpoint. */
@@ -92,7 +93,7 @@ export class GoogleOAuthPlugin implements OAuthProviderPlugin {
    * @returns Full authorization URL to redirect the user to.
    */
   authorizeUrl(state: string, codeChallenge?: string): string {
-    const params = new URLSearchParams({
+    const params = new URLSearchParamsOf({
       client_id: this.clientId,
       redirect_uri: this.callbackUrl,
       response_type: 'code',
@@ -129,7 +130,7 @@ export class GoogleOAuthPlugin implements OAuthProviderPlugin {
     expires_in?: number
     scope?: string
   }> {
-    const body = new URLSearchParams({
+    const body = new URLSearchParamsOf({
       code,
       client_id: this.clientId,
       client_secret: this.#clientSecret,

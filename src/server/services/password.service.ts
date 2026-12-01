@@ -15,6 +15,7 @@ import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { IPasswordBreachChecker } from '../interfaces/password-breach-checker.interface'
 import { logEvent } from '../observability/log-event'
+import { toNumber } from '../utils/captured-builtins'
 import { isShorterThanCodePoints } from '../utils/code-points'
 import { SCRYPT_SHADOWS } from '../utils/dependency-options'
 import { assertRootIsStandard } from '../utils/object-prototype-guard'
@@ -148,7 +149,7 @@ function parsePhcParams(text: string): { ln: number; r: number; p: number } | nu
     // which wins — so it is refused instead of resolved.
     if (found.has(key)) return null
     if (!/^(0|[1-9][0-9]*)$/.test(raw)) return null
-    found.set(key, Number(raw))
+    found.set(key, toNumber(raw))
   }
   const [ln, r, p] = [found.get('ln'), found.get('r'), found.get('p')]
   if (ln === undefined || r === undefined || p === undefined) return null

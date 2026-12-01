@@ -5,9 +5,14 @@
  * `@Throttle()` decorator from `@nestjs/throttler` >= 6.0.0.
  *
  * @remarks
- * These are **recommendations** — the consuming application applies them via
- * `@Throttle(AUTH_THROTTLE_CONFIGS.login)` on controller methods. The host
- * application must configure `ThrottlerModule` globally for these to take effect.
+ * A route that declares an entry with `@AuthRateLimit` is limited by `AuthRateLimitGuard` over
+ * Redis, with no host wiring; the same entry under `@Throttle` takes effect only where the host
+ * configures `ThrottlerModule`.
+ *
+ * "Per IP" below means per client address as `rateLimit.clientIpSource` resolves it: the socket
+ * peer under `'peer'`, where every client behind a proxy shares the proxy's bucket, and `req.ip`
+ * under `'trusted-proxy'`. An IPv6 address is counted per /64. A limit a service applies per
+ * account, such as the hourly cap per inviter (`workspace-invitation-limits.ts`), is not here.
  *
  * This layer provides IP-based rate limiting. Email-based brute-force protection
  * (tracking failed login attempts per email) is always active independently via

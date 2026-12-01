@@ -17,6 +17,7 @@ import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import { logEvent } from '../observability/log-event'
 import type { StoreOperation } from '../observability/log-event'
+import { applyFunction, getKey } from '../utils/captured-builtins'
 import { assertRootIsStandard } from '../utils/object-prototype-guard'
 import { checked, markHandled, pinned } from '../utils/settle'
 
@@ -34,13 +35,18 @@ import { checked, markHandled, pinned } from '../utils/settle'
 export type RedisOutageKind = 'timeout' | 'closed' | 'unreachable' | 'unavailable'
 
 /**
- * The messages ioredis raises as a plain `Error`, with no `code`, taken from a real client against
- * a paused container, a stopped one, and each of the two other client configurations a host may use.
+ * The messages ioredis raises as a plain `Error`, with no `code`, taken from a real client: against
+ * a paused container, a stopped one and the two other client configurations a host may use, and,
+ * for the connection handoff, against a local server that announces one.
  */
 const MESSAGE_KINDS: ReadonlyMap<string, RedisOutageKind> = new Map([
   ['Command timed out', 'timeout'],
   ['Connection is closed.', 'closed'],
-  ["Stream isn't writeable and enableOfflineQueue options is false", 'closed']
+  ["Stream isn't writeable and enableOfflineQueue options is false", 'closed'],
+  [
+    'Command cannot be queued during a connection handoff because enableOfflineQueue is false',
+    'closed'
+  ]
 ])
 
 /** The network errors Node reports on a failed connection, in `error.code`. */
@@ -80,6 +86,8 @@ export const UNAVAILABLE_REPLIES: ReadonlySet<string> = new Set([
 export function redisOutageKindOf(error: unknown): RedisOutageKind | undefined {
   if (!(error instanceof Error)) return undefined
   if (error.name === 'MaxRetriesPerRequestError') return 'unreachable'
+  // By name: the supported range includes releases that do not export the class.
+  if (error.name === 'CommandTimeoutDuringMaintenanceError') return 'timeout'
   if (error.name === 'ReplyError') {
     // `split` always yields a first element, so the assertion only narrows what the index lookup widens.
     return UNAVAILABLE_REPLIES.has(error.message.split(' ', 1)[0] as string)
@@ -202,10 +210,10 @@ async function mappingOutage(
 export function mappingOutages(redis: Redis, namespace: string): Redis {
   return new Proxy(redis, {
     get(target, property): unknown {
-      const value: unknown = Reflect.get(target, property, target)
+      const value: unknown = getKey(target, property, target)
       if (typeof value !== 'function') return value
       return (...args: unknown[]): unknown => {
-        const result: unknown = Reflect.apply(value, target, args)
+        const result: unknown = applyFunction(value, target, args)
         // Before `isThenable` reads `then`: that read can throw, and a rejection with no handler ends the process.
         markHandled(result)
         return isThenable(result)

@@ -23,7 +23,7 @@ import type {
 } from '../interfaces/auth-hooks.interface'
 import { logEvent, logHook, logStore } from '../observability/log-event'
 import { ApiKeyVerifierService } from '../services/api-key-verifier.service'
-import { applyFunction } from '../utils/captured-builtins'
+import { applyFunction, freezeObject } from '../utils/captured-builtins'
 import { resolveClientAddress } from '../utils/client-address'
 import { assertRootIsStandard, rethrowRefusal } from '../utils/object-prototype-guard'
 import { runDetached } from '../utils/run-detached'
@@ -106,10 +106,10 @@ export class ApiKeyGuard implements CanActivate {
     // `required` audit mode: a request whose audit row could not be written is not admitted.
     if (!delivered) throw new AuthException(AUTH_ERROR_CODES.INTERNAL)
 
-    request.apiKey = Object.freeze({
+    request.apiKey = freezeObject({
       id: key.id,
       label: key.label,
-      scopes: Object.freeze([...key.scopes])
+      scopes: freezeObject([...key.scopes])
     })
     return true
   }

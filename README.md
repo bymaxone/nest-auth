@@ -870,6 +870,29 @@ settings group an object; any other type is refused at startup naming the option
 > hop append or overwrite the header. An entry that is not an address is never a key; the limit is
 > charged to the nearest trusted hop instead.
 
+> [!WARNING]
+> **`'peer'` behind a proxy limits every client together.** The socket address is then the proxy's,
+> so all clients share one bucket: a limit meant for one caller is spent by all of them. Behind a
+> proxy, set `rateLimit.clientIpSource: 'trusted-proxy'` and configure `trust proxy` for the real
+> hop count.
+
+Two layers limit the workspace invitation and ownership routes. The route limit counts per client
+address, as `clientIpSource` resolves it, with an IPv6 address counted per /64; it answers `429`
+with `Retry-After` set to the window length. The inviter limit counts per account in its tenant,
+whatever the address and whichever workspace; it answers `429` with no `Retry-After`. Both answer
+`error.code` `auth.too_many_requests`.
+
+| Route                                              | Route limit (per address) | Inviter limit (per account)                 |
+| -------------------------------------------------- | ------------------------- | ------------------------------------------- |
+| `POST /workspaces/:workspaceId/invitations`        | 30 per hour               | 20 invitations per hour, shared with resend |
+| `POST /workspaces/:workspaceId/invitations/resend` | 10 per 5 minutes          | 20 invitations per hour, shared with invite |
+| `POST /workspaces/:workspaceId/transfer-ownership` | 3 per 5 minutes           | —                                           |
+
+An invitation is also resent at most 5 times, and not within 60 seconds of its last token. A refusal
+for either reason, an invite refused by `maxPendingInvitationsPerWorkspace`, and an
+invitation write or revoke that lost to a concurrent change of the same invitation answer `429`
+with no `Retry-After` too.
+
 > [!TIP]
 > **Binding tokens to an issuer and an audience.** `jwt.issuer` and `jwt.audience` are off by
 > default. Set either and its value is stamped on every token this backend mints and **required**
@@ -993,6 +1016,10 @@ recorded birth time and are never capped, whatever the value — they age out un
 behaviour for origins that already exist. It is required as soon as `cookies.sameSite: 'none'`
 is set, and refused otherwise — that posture is the only one where the browser sends the session
 cookie cross-site, and it is the only one where the origin check has anything to authorize.
+
+> **Known limit.** The type declarations of `ioredis` 6.1.0 import `redis-errors`, which ships no types, so a project that
+> compiles them with [`skipLibCheck`](https://www.typescriptlang.org/tsconfig/#skipLibCheck) off and `noImplicitAny` on
+> reports `TS7016` inside `ioredis`. Add the types with `npm i -D @types/redis-errors`, or set `skipLibCheck` to `true`.
 
 > [!IMPORTANT]
 > **Bound your Redis client.** Every authentication and authorization decision here reads Redis and
@@ -1664,7 +1691,7 @@ Access tokens are short-lived (default 15 minutes) and immediately revocable: a 
 
 Code running in your process can plant a key on `Object.prototype` or replace a built-in after the library loaded (`Array.prototype.some`, `Map.prototype.get`, `crypto.timingSafeEqual`, `Reflect.getMetadata`). A role check, a revocation lookup, a token signature check and an `@Public()` route are all decided with such built-ins, so the library does not decide with a runtime it cannot vouch for.
 
-- The primitives the library calls itself (the comparisons of secrets, the digests, the random bytes, `JSON.parse` and `JSON.stringify`) are taken once, when the module loads.
+- Some primitives are taken once, when the module loads (`src/server/utils/captured-builtins.ts`, `src/server/crypto/captured-crypto.ts`). A built-in the library calls by name and does not take at load is not bound: at most it is compared when a decision is made, as the next item says.
 - What it cannot copy (the functions the JWT libraries read at each call: `node:crypto` and the `Hash`, `Hmac`, `Sign` and `Verify` objects it hands back, `JSON.parse` and `JSON.stringify`, `Buffer`; `Reflector`; the methods of arrays, strings, maps and sets that the guards and services decide with) is recorded when the module loads and compared whenever a decision is made: at the entry of a verification, a signature, a hash and a cookie, at the start of each guard that decides, and again after each lookup a guard or a service waits for.
 - A call made while one of them differs, or while a key is planted on `Object.prototype`, is refused with `auth.internal` (HTTP 500) and a count, never a name. A refusal is not turned into another answer, so a polluted process answers 500 and does not look like every token being invalid.
 
