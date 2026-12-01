@@ -27,6 +27,13 @@ import ts from 'typescript'
 // that export, so reading it here is both the convention and a use of the thing being shipped:
 // the scheme-table arm now compares the README against the exact value a consumer receives.
 import { AUTH_SECURITY_SCHEMES } from '../../src/server/index'
+import { AUTH_THROTTLE_CONFIGS } from '../../src/server/index'
+import {
+  INVITATIONS_PER_INVITER_PER_HOUR,
+  INVITER_WINDOW_SECONDS,
+  MAX_RESENDS,
+  RESEND_COOLDOWN_SECONDS
+} from '../../src/server/constants/workspace-invitation-limits'
 
 /**
  * Recorded when a barrel uses `export * from`, which names nothing this suite can collect.
@@ -292,6 +299,45 @@ function schemeTable(readme: string): string {
   return body.join('\n')
 }
 
+/** The header cell that identifies the README table of the invitation-route limits. */
+const LIMITS_HEADER = 'Route limit (per address)'
+
+/**
+ * The rows of the README table of invitation-route limits, keyed by the route cell.
+ *
+ * @param readme - The README text.
+ * @returns Each row's remaining cells, keyed by its route without backticks; empty when the
+ *   table is missing.
+ */
+function limitRows(readme: string): Map<string, string[]> {
+  const lines = readme.split('\n').map((line) => line.trimEnd())
+  const header = lines.findIndex((line) => line.startsWith('|') && line.includes(LIMITS_HEADER))
+  const rows = new Map<string, string[]>()
+  if (header === -1) return rows
+  for (const line of lines.slice(header + 2)) {
+    if (!line.startsWith('|')) break
+    const [route = '', ...rest] = line
+      .slice(1, -1)
+      .split('|')
+      .map((cell) => cell.trim())
+    rows.set(route.replaceAll('`', ''), rest)
+  }
+  return rows
+}
+
+/**
+ * The README wording of a window length.
+ *
+ * @param ms - The window in milliseconds.
+ * @returns `per hour` or `per N minutes`.
+ * @throws {@link Error} for a window the table has no wording for.
+ */
+function perWindow(ms: number): string {
+  if (ms === 3_600_000) return 'per hour'
+  if (ms % 60_000 === 0 && ms < 3_600_000) return `per ${ms / 60_000} minutes`
+  throw new Error(`no README wording for a ${ms} ms window`)
+}
+
 describe('README contract (E2E)', () => {
   // The reference pages are found through the README's links. If that finds none, every arm below
   // reads the README alone, so the discovery is pinned here: every page it documents must be read.
@@ -442,5 +488,31 @@ describe('README contract (E2E)', () => {
       .filter((name) => !declared.includes(name as (typeof declared)[number]))
 
     expect([...new Set(invented)]).toEqual([])
+  })
+
+  // The limits table restates numbers the guard and the invitation service enforce. A row written
+  // by hand drifts the first time a limit moves, so every number in it is read from its constant.
+  it('states the invitation-route limits the code enforces', () => {
+    const rows = limitRows(README)
+    const inviter = `${INVITATIONS_PER_INVITER_PER_HOUR} invitations ${perWindow(INVITER_WINDOW_SECONDS * 1_000)}`
+    const route = (name: keyof typeof AUTH_THROTTLE_CONFIGS): string => {
+      const { limit, ttl } = AUTH_THROTTLE_CONFIGS[name].default
+      return `${limit} ${perWindow(ttl)}`
+    }
+
+    expect(Object.fromEntries(rows)).toEqual({
+      'POST /workspaces/:workspaceId/invitations': [
+        route('workspaceInvite'),
+        `${inviter}, shared with resend`
+      ],
+      'POST /workspaces/:workspaceId/invitations/resend': [
+        route('workspaceInvitationResend'),
+        `${inviter}, shared with invite`
+      ],
+      'POST /workspaces/:workspaceId/transfer-ownership': [route('workspaceTransferOwnership'), '—']
+    })
+    expect(README).toContain(
+      `resent at most ${MAX_RESENDS} times, and not within ${RESEND_COOLDOWN_SECONDS} seconds`
+    )
   })
 })

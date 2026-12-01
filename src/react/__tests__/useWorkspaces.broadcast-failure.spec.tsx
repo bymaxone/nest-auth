@@ -22,15 +22,16 @@ describe('a workspace broadcast whose revalidation could not be confirmed', () =
   // Scenario: another tab broadcasts while the session check cannot be confirmed. Expected: the list
   // reloads once, as it does when the check is answered. Why: the broadcast cannot read the rejection,
   // so a reload chained after a bare `then` would never run.
+  // Each error is a function the test calls, so a constructor that throws fails the test rather than the file.
   it.each([
-    ['a 503', new AuthClientError('unavailable', 503)],
-    ['a network failure', new TypeError('Failed to fetch')]
+    ['a 503', (): unknown => new AuthClientError('unavailable', 503)],
+    ['a network failure', (): unknown => new TypeError('Failed to fetch')]
   ])('reloads after %s', async (_label, failure) => {
     const client = signedIn()
     const { result } = mount(client)
     await settle()
     const loads = client.listWorkspaces.mock.calls.length
-    client.getMe.mockRejectedValueOnce(failure)
+    client.getMe.mockRejectedValueOnce(failure())
 
     act(() => {
       new FakeChannel('nest-auth:workspaces').postMessage({ type: 'workspaces-changed' })

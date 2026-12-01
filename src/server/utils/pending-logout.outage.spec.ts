@@ -12,7 +12,12 @@ import { settlePendingLogout } from './pending-logout'
 
 const KEY = 'lp:abc'
 const OWNER = { userId: 'user-1', tenantId: 'tenant-1' }
-const UNAVAILABLE = new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE)
+let UNAVAILABLE: AuthException
+
+// Built before the tests and not at load, so an exception that throws on construction fails the tests below rather than the file.
+beforeAll(() => {
+  UNAVAILABLE = new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE)
+})
 
 describe('settlePendingLogout under a store outage', () => {
   const redis = { setRevocation: jest.fn(), del: jest.fn(), get: jest.fn() }

@@ -17,7 +17,7 @@ import {
   FakeClock,
   KEY_ID,
   MemoryApiKeyRepository,
-  SENTINEL_KEY,
+  sentinelKey,
   makeOptions,
   makeRow
 } from '../services/__tests__/api-key-fixtures'
@@ -28,10 +28,22 @@ import { ApiKeyGuard } from './api-key.guard'
 const define = Object.defineProperty
 const getOwn = Object.getOwnPropertyDescriptor
 
-class Route {
-  @ApiKeyScopes('read')
-  read(): void {}
+/** Declares the decorated classes. Called before the tests and not at load, so a decorator that throws fails the tests rather than the file. */
+function defineRoutes() {
+  class Route {
+    @ApiKeyScopes('read')
+    read(): void {}
+  }
+
+  return { Route }
 }
+
+type Routes = ReturnType<typeof defineRoutes>
+let routes: Routes
+
+beforeAll(() => {
+  routes = defineRoutes()
+})
 
 /** Replaces `key` of `holder` and returns what puts it back. */
 function replace(holder: object, key: string, stub: unknown): () => void {
@@ -45,11 +57,11 @@ function context(): ExecutionContext {
     method: 'GET',
     route: { path: '/videos/:id' },
     ip: '10.0.0.7',
-    headers: { 'x-api-key': SENTINEL_KEY, 'user-agent': 'agent/1' }
+    headers: { 'x-api-key': sentinelKey(), 'user-agent': 'agent/1' }
   }
   return Object.assign({} as ExecutionContext, {
-    getHandler: () => Route.prototype.read,
-    getClass: () => Route,
+    getHandler: () => routes.Route.prototype.read,
+    getClass: () => routes.Route,
     switchToHttp: () => ({ getRequest: () => request })
   })
 }

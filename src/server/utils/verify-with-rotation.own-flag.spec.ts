@@ -18,11 +18,16 @@ const SECRET = 'real-secret-real-secret-real-secret-1234'
 const options = Object.assign({} as ResolvedOptions, {
   jwt: { secret: SECRET, algorithm: 'HS256', previousSecrets: [] }
 })
-const service = new JwtService(jwtModuleOptions(SECRET))
-const expired = service.sign(
-  { sub: 'user', exp: Math.floor(Date.now() / 1000) - 3600 },
-  { noTimestamp: true }
-)
+let service: JwtService
+let expired: string
+// Built before the tests and not at load, so an options builder that throws fails the tests below rather than the file.
+beforeAll(() => {
+  service = new JwtService(jwtModuleOptions(SECRET))
+  expired = service.sign(
+    { sub: 'user', exp: Math.floor(Date.now() / 1000) - 3600 },
+    { noTimestamp: true }
+  )
+})
 
 describe('the flag that lets a verification ignore the expiry', () => {
   // Scenario: an expired token, verified with no flag, while `ignoreExpiration` is planted on Object.prototype as true.

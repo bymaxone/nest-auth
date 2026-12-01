@@ -15,7 +15,12 @@ import { assertRootIsStandard } from './object-prototype-guard'
 
 const KEY = Buffer.alloc(32, 3).toString('base64')
 const OTHER_KEY = Buffer.alloc(32, 4).toString('base64')
-const STORED = encrypt('JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', KEY)
+let STORED: string
+
+// Encrypted before the tests and not at load, so a cipher that throws fails the tests below rather than the file.
+beforeAll(() => {
+  STORED = encrypt('JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', KEY)
+})
 
 /** The refusal of the guard, made while a key is planted on the root. */
 function refusal(): unknown {

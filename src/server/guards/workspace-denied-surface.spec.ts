@@ -21,21 +21,26 @@ import type { BymaxAuthModuleOptions } from '../interfaces/auth-module-options.i
 import type { WorkspaceAccessService } from '../services/workspace-access.service'
 import type { WorkspaceDeniedEventsService } from '../services/workspace-denied-events.service'
 
-class Handlers {
-  @WorkspaceRoles('editor')
-  edit(): void {}
-}
+let Handlers: new () => { edit(): void }
+let OPTIONS: ResolvedOptions
 
-const GROUP = resolveWorkspaceOptions({
-  workspaces: {
-    enabled: true,
-    roles: { hierarchy: { owner: ['editor'], editor: [] }, ownerRole: 'owner' }
+// Declared and resolved before the tests and not at load, so a decorator or a resolver that throws fails the tests below
+// rather than the file.
+beforeAll(() => {
+  class Decorated {
+    @WorkspaceRoles('editor')
+    edit(): void {}
   }
-} as Partial<BymaxAuthModuleOptions> as BymaxAuthModuleOptions)
-
-if (GROUP === undefined) throw new Error('the workspace group did not resolve')
-
-const OPTIONS = Object.assign({} as ResolvedOptions, { workspaces: GROUP })
+  Handlers = Decorated
+  const group = resolveWorkspaceOptions({
+    workspaces: {
+      enabled: true,
+      roles: { hierarchy: { owner: ['editor'], editor: [] }, ownerRole: 'owner' }
+    }
+  } as Partial<BymaxAuthModuleOptions> as BymaxAuthModuleOptions)
+  if (group === undefined) throw new Error('the workspace group did not resolve')
+  OPTIONS = Object.assign({} as ResolvedOptions, { workspaces: group })
+})
 
 function harness(access: unknown) {
   const admit = jest.fn((_denied: unknown, decide: () => unknown) => decide())
@@ -48,8 +53,6 @@ function harness(access: unknown) {
   }
 }
 
-const handler = Handlers.prototype.edit
-
 function httpContext(): ExecutionContext {
   const request = {
     headers: {},
@@ -57,7 +60,7 @@ function httpContext(): ExecutionContext {
     user: { type: 'dashboard', sub: 'u1', tenantId: 't1', role: 'MEMBER', jti: 'j' }
   }
   const context: Partial<ExecutionContext> = {
-    getHandler: () => handler,
+    getHandler: () => Handlers.prototype.edit,
     getClass: (() => Handlers) as ExecutionContext['getClass'],
     switchToHttp: () =>
       ({ getRequest: () => request }) as ReturnType<ExecutionContext['switchToHttp']>
@@ -68,7 +71,7 @@ function httpContext(): ExecutionContext {
 function wsContext(): ExecutionContext {
   const client = { data: { user: { sub: 'u1', tenantId: 't1' } } }
   const context: Partial<ExecutionContext> = {
-    getHandler: () => handler,
+    getHandler: () => Handlers.prototype.edit,
     getClass: (() => Handlers) as ExecutionContext['getClass'],
     switchToWs: () =>
       ({ getClient: () => client, getData: () => ({ workspaceId: 'w1' }) }) as ReturnType<

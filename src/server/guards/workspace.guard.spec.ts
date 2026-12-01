@@ -48,41 +48,53 @@ function moduleOptions(extra: Partial<BymaxAuthModuleOptions> = {}): BymaxAuthMo
   }
 }
 
-class Declared {
-  @WorkspaceRoles('editor')
-  edit(): void {}
+/** Declares the decorated classes. Called before the tests and not at load, so a decorator that throws fails the tests rather than the file. */
+function defineClasses() {
+  class Declared {
+    @WorkspaceRoles('editor')
+    edit(): void {}
 
-  @WorkspaceRoles(ANY_WORKSPACE_MEMBER)
-  read(): void {}
+    @WorkspaceRoles(ANY_WORKSPACE_MEMBER)
+    read(): void {}
 
-  @WorkspaceRoles('owner')
-  own(): void {}
+    @WorkspaceRoles('owner')
+    own(): void {}
 
-  @WorkspaceRoles('owner', 'viewer')
-  either(): void {}
+    @WorkspaceRoles('owner', 'viewer')
+    either(): void {}
 
-  undeclared(): void {}
+    undeclared(): void {}
 
-  @WorkspaceRoles()
-  empty(): void {}
+    @WorkspaceRoles()
+    empty(): void {}
+  }
+
+  class Pending {
+    @WorkspaceRoles('owner')
+    @AllowPendingWorkspace()
+    restore(): void {}
+
+    @WorkspaceRoles('owner')
+    other(): void {}
+  }
+
+  @WorkspaceRoles('viewer')
+  class ClassDeclared {
+    inherit(): void {}
+
+    @WorkspaceRoles('owner')
+    override(): void {}
+  }
+
+  return { Declared, Pending, ClassDeclared }
 }
 
-class Pending {
-  @WorkspaceRoles('owner')
-  @AllowPendingWorkspace()
-  restore(): void {}
+type Classes = ReturnType<typeof defineClasses>
+let classes: Classes
 
-  @WorkspaceRoles('owner')
-  other(): void {}
-}
-
-@WorkspaceRoles('viewer')
-class ClassDeclared {
-  inherit(): void {}
-
-  @WorkspaceRoles('owner')
-  override(): void {}
-}
+beforeAll(() => {
+  classes = defineClasses()
+})
 
 interface Harness {
   guard: WorkspaceGuard
@@ -170,7 +182,7 @@ describe('WorkspaceGuard', () => {
   describe('the declaration', () => {
     it.each(['undeclared', 'empty'])('closes a route whose declaration is %s', async (method) => {
       const { guard, resolveMembership } = build()
-      const context = contextOf(Declared, method, requestFor({ workspaceId: 'w1' }))
+      const context = contextOf(classes.Declared, method, requestFor({ workspaceId: 'w1' }))
 
       await expect(refusal(guard, context)).resolves.toBe(AUTH_ERROR_CODES.FORBIDDEN)
       expect(resolveMembership).not.toHaveBeenCalled()
@@ -181,9 +193,9 @@ describe('WorkspaceGuard', () => {
       const request = requestFor({ workspaceId: 'w1' }, {})
       delete request['user']
 
-      await expect(refusal(guard, contextOf(Declared, 'undeclared', request))).resolves.toBe(
-        AUTH_ERROR_CODES.FORBIDDEN
-      )
+      await expect(
+        refusal(guard, contextOf(classes.Declared, 'undeclared', request))
+      ).resolves.toBe(AUTH_ERROR_CODES.FORBIDDEN)
       expect(resolveMembership).not.toHaveBeenCalled()
     })
 
@@ -197,7 +209,10 @@ describe('WorkspaceGuard', () => {
       })
 
       await expect(
-        refusal(guard, contextOf(ClassDeclared, 'inherit', requestFor({ workspaceId: 'w1' })))
+        refusal(
+          guard,
+          contextOf(classes.ClassDeclared, 'inherit', requestFor({ workspaceId: 'w1' }))
+        )
       ).resolves.toBe('allowed')
     })
 
@@ -211,7 +226,10 @@ describe('WorkspaceGuard', () => {
       })
 
       await expect(
-        refusal(guard, contextOf(ClassDeclared, 'override', requestFor({ workspaceId: 'w1' })))
+        refusal(
+          guard,
+          contextOf(classes.ClassDeclared, 'override', requestFor({ workspaceId: 'w1' }))
+        )
       ).resolves.toBe(AUTH_ERROR_CODES.INSUFFICIENT_WORKSPACE_ROLE)
     })
   })
@@ -228,7 +246,7 @@ describe('WorkspaceGuard', () => {
       const request = requestFor({ workspaceId: 'w1' }, user ?? {})
       if (user === undefined) delete request['user']
 
-      await expect(refusal(guard, contextOf(Declared, 'read', request))).resolves.toBe(
+      await expect(refusal(guard, contextOf(classes.Declared, 'read', request))).resolves.toBe(
         AUTH_ERROR_CODES.TOKEN_INVALID
       )
       expect(resolveMembership).not.toHaveBeenCalled()
@@ -239,9 +257,9 @@ describe('WorkspaceGuard', () => {
     it('refuses a request that names none', async () => {
       const { guard, resolveMembership } = build()
 
-      await expect(refusal(guard, contextOf(Declared, 'read', requestFor({})))).resolves.toBe(
-        AUTH_ERROR_CODES.WORKSPACE_REQUIRED
-      )
+      await expect(
+        refusal(guard, contextOf(classes.Declared, 'read', requestFor({})))
+      ).resolves.toBe(AUTH_ERROR_CODES.WORKSPACE_REQUIRED)
       expect(resolveMembership).not.toHaveBeenCalled()
     })
 
@@ -257,7 +275,7 @@ describe('WorkspaceGuard', () => {
         role: 'owner'
       })
 
-      await guard.canActivate(contextOf(Declared, 'read', requestFor({})))
+      await guard.canActivate(contextOf(classes.Declared, 'read', requestFor({})))
 
       expect(resolveMembership).toHaveBeenCalledWith({
         tenantId: 't1',
@@ -278,7 +296,11 @@ describe('WorkspaceGuard', () => {
       })
 
       await guard.canActivate(
-        contextOf(Declared, 'read', requestFor({ workspaceId: 'w1', tenantId: 'attacker-tenant' }))
+        contextOf(
+          classes.Declared,
+          'read',
+          requestFor({ workspaceId: 'w1', tenantId: 'attacker-tenant' })
+        )
       )
 
       expect(resolveMembership).toHaveBeenCalledWith({
@@ -293,7 +315,7 @@ describe('WorkspaceGuard', () => {
       resolveMembership.mockResolvedValue(null)
 
       await expect(
-        refusal(guard, contextOf(Declared, 'read', requestFor({ workspaceId: 'w1' })))
+        refusal(guard, contextOf(classes.Declared, 'read', requestFor({ workspaceId: 'w1' })))
       ).resolves.toBe(AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND)
     })
   })
@@ -306,7 +328,7 @@ describe('WorkspaceGuard', () => {
       resolveAccess.mockResolvedValue({ kind: 'pending_deletion', member: owner })
 
       await expect(
-        refusal(guard, contextOf(Pending, 'other', requestFor({ workspaceId: 'w1' })))
+        refusal(guard, contextOf(classes.Pending, 'other', requestFor({ workspaceId: 'w1' })))
       ).resolves.toBe(AUTH_ERROR_CODES.WORKSPACE_PENDING_DELETION)
     })
 
@@ -315,7 +337,9 @@ describe('WorkspaceGuard', () => {
       resolveAccess.mockResolvedValue({ kind: 'pending_deletion', member: owner })
       const request = requestFor({ workspaceId: 'w1' })
 
-      await expect(refusal(guard, contextOf(Pending, 'restore', request))).resolves.toBe('allowed')
+      await expect(refusal(guard, contextOf(classes.Pending, 'restore', request))).resolves.toBe(
+        'allowed'
+      )
       expect(request['workspace']).toEqual(owner)
     })
 
@@ -327,7 +351,7 @@ describe('WorkspaceGuard', () => {
       })
 
       await expect(
-        refusal(guard, contextOf(Pending, 'restore', requestFor({ workspaceId: 'w1' })))
+        refusal(guard, contextOf(classes.Pending, 'restore', requestFor({ workspaceId: 'w1' })))
       ).resolves.toBe(AUTH_ERROR_CODES.INSUFFICIENT_WORKSPACE_ROLE)
     })
   })
@@ -348,7 +372,7 @@ describe('WorkspaceGuard', () => {
       resolveMembership.mockResolvedValue({ tenantId: 't1', workspaceId: 'w1', userId: 'u1', role })
 
       await expect(
-        refusal(guard, contextOf(Declared, method, requestFor({ workspaceId: 'w1' })))
+        refusal(guard, contextOf(classes.Declared, method, requestFor({ workspaceId: 'w1' })))
       ).resolves.toBe(expected)
     })
   })
@@ -364,7 +388,7 @@ describe('WorkspaceGuard', () => {
     })
     const request = requestFor({ workspaceId: 'w1' })
 
-    const allowed = await guard.canActivate(contextOf(Declared, 'edit', request))
+    const allowed = await guard.canActivate(contextOf(classes.Declared, 'edit', request))
 
     expect(allowed).toBe(true)
     expect(request['workspace']).toEqual({

@@ -26,7 +26,7 @@ import { TokenManagerService } from '../services/token-manager.service'
 import { WorkspaceInvitationAcceptService } from '../services/workspace-invitation-accept.service'
 
 const RAW_TOKEN = 'ab'.repeat(32)
-const HASH = sha256(RAW_TOKEN)
+let HASH: string
 const STATE = 'c'.repeat(64)
 
 const USER = {
@@ -51,7 +51,13 @@ const PROFILE = {
   name: 'Invitee'
 }
 
-const LOADED = { key: `winv:${HASH}`, record: { kind: 'member' } }
+let LOADED: { key: string; record: { kind: string } }
+
+// Hashed before the tests and not at load, so a digest that throws fails the tests below rather than the file.
+beforeAll(() => {
+  HASH = sha256(RAW_TOKEN)
+  LOADED = { key: `winv:${HASH}`, record: { kind: 'member' } }
+})
 
 /** A stored state record as the initiating half writes it. */
 function stored(extra: Record<string, unknown> = {}): string {
@@ -371,16 +377,17 @@ describe('OAuthService with workspace invitations', () => {
       expect(accepts.completeOAuth).not.toHaveBeenCalled()
     })
 
+    // Each record is a function the test calls, so the hash it carries is read when the test runs and not at load.
     it.each([
-      ['a hash of the wrong length', { workspaceInvitation: 'abc' }],
-      ['a hash one character short', { workspaceInvitation: HASH.slice(1) }],
-      ['a hash with a character before it', { workspaceInvitation: `a${HASH}` }],
-      ['a hash with a character after it', { workspaceInvitation: `${HASH}a` }],
-      ['a hash that is not a string', { workspaceInvitation: 5 }]
+      ['a hash of the wrong length', () => ({ workspaceInvitation: 'abc' })],
+      ['a hash one character short', () => ({ workspaceInvitation: HASH.slice(1) })],
+      ['a hash with a character before it', () => ({ workspaceInvitation: `a${HASH}` })],
+      ['a hash with a character after it', () => ({ workspaceInvitation: `${HASH}a` })],
+      ['a hash that is not a string', () => ({ workspaceInvitation: 5 })]
     ])('refuses a state record carrying %s', async (_n, extra) => {
       const service = await build()
 
-      expect(await code(callback(service, stored(extra)))).toBe(AUTH_ERROR_CODES.OAUTH_FAILED)
+      expect(await code(callback(service, stored(extra())))).toBe(AUTH_ERROR_CODES.OAUTH_FAILED)
     })
 
     it('refuses a record that names an invitation when workspaces are not enabled', async () => {

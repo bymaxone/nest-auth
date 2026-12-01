@@ -35,13 +35,18 @@ import { checked, markHandled, pinned } from '../utils/settle'
 export type RedisOutageKind = 'timeout' | 'closed' | 'unreachable' | 'unavailable'
 
 /**
- * The messages ioredis raises as a plain `Error`, with no `code`, taken from a real client against
- * a paused container, a stopped one, and each of the two other client configurations a host may use.
+ * The messages ioredis raises as a plain `Error`, with no `code`, taken from a real client: against
+ * a paused container, a stopped one and the two other client configurations a host may use, and,
+ * for the connection handoff, against a local server that announces one.
  */
 const MESSAGE_KINDS: ReadonlyMap<string, RedisOutageKind> = new Map([
   ['Command timed out', 'timeout'],
   ['Connection is closed.', 'closed'],
-  ["Stream isn't writeable and enableOfflineQueue options is false", 'closed']
+  ["Stream isn't writeable and enableOfflineQueue options is false", 'closed'],
+  [
+    'Command cannot be queued during a connection handoff because enableOfflineQueue is false',
+    'closed'
+  ]
 ])
 
 /** The network errors Node reports on a failed connection, in `error.code`. */
@@ -81,6 +86,8 @@ export const UNAVAILABLE_REPLIES: ReadonlySet<string> = new Set([
 export function redisOutageKindOf(error: unknown): RedisOutageKind | undefined {
   if (!(error instanceof Error)) return undefined
   if (error.name === 'MaxRetriesPerRequestError') return 'unreachable'
+  // By name: the supported range includes releases that do not export the class.
+  if (error.name === 'CommandTimeoutDuringMaintenanceError') return 'timeout'
   if (error.name === 'ReplyError') {
     // `split` always yields a first element, so the assertion only narrows what the index lookup widens.
     return UNAVAILABLE_REPLIES.has(error.message.split(' ', 1)[0] as string)

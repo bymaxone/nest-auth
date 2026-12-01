@@ -17,8 +17,13 @@ const ATTACKER = 'attacker-secret-attacker-secret-1234'
 const options = Object.assign({} as ResolvedOptions, {
   jwt: { secret: SECRET, algorithm: 'HS256', previousSecrets: [] }
 })
-const service = new JwtService(jwtModuleOptions(SECRET))
-const forged = new JwtService(jwtModuleOptions(ATTACKER)).sign({ sub: 'u', role: 'ADMIN' })
+let service: JwtService
+let forged: string
+// Built before the tests and not at load, so an options builder that throws fails the tests below rather than the file.
+beforeAll(() => {
+  service = new JwtService(jwtModuleOptions(SECRET))
+  forged = new JwtService(jwtModuleOptions(ATTACKER)).sign({ sub: 'u', role: 'ADMIN' })
+})
 
 // The test's own copies: the windows below replace functions of `node:crypto`.
 const nodeCrypto = jest.requireActual<Record<string, unknown>>('node:crypto')

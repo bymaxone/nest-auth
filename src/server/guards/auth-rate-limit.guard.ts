@@ -108,16 +108,15 @@ export class AuthRateLimitGuard implements CanActivate {
   /**
    * The address this request is counted against.
    *
-   * `'peer'` — the default — reads the socket directly, so `X-Forwarded-For` cannot influence
-   * it. `'trusted-proxy'` uses the resolved client address, which starts from `req.ip` (honouring
-   * the app's `trust proxy` setting and the forwarding headers it admits) and never returns a
-   * string that is not an address, so a caller cannot mint a bucket by writing one.
+   * `'peer'` reads the socket directly, so `X-Forwarded-For` cannot influence it; behind a proxy
+   * that address is the proxy's, and every client shares one bucket. `'trusted-proxy'` uses the
+   * resolved client address, which starts from `req.ip` (honouring the app's `trust proxy`
+   * setting and the forwarding headers it admits) and never returns a string that is not an
+   * address, so a caller cannot mint a bucket by writing one. Neither is a default: the module
+   * refuses to start with rate limiting enabled and no `clientIpSource`.
    *
-   * The default is the strict one because the two failure modes are not symmetric: keying on
-   * the peer address behind a proxy over-counts, which is visible and recoverable, while
-   * trusting a header the caller controls means the limiter reports success and enforces
-   * nothing. An address that cannot be read at all falls back to a constant, so those requests
-   * share one bucket rather than each getting an unlimited one.
+   * An address that cannot be read at all falls back to a constant, so those requests share one
+   * bucket rather than each getting an unlimited one.
    *
    * @param request - The incoming request.
    * @returns The address to key on.

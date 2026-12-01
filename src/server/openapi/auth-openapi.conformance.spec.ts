@@ -125,19 +125,30 @@ describe('OpenAPI contributor — conformance', () => {
   // the verb is what makes Nest register an operation, and it is what the route explorer reads.
   // A path without one registers nothing for a fragment key to match. It is also the check the
   // e2e suite already uses to resolve a handler's method, so the two agree.
-  it.each(Object.keys(buildAuthOpenApiFragment(optionsFor('both'), EVERYTHING).operations))(
-    '%s names a real route handler',
-    (key) => {
+  //
+  // One test over the keys and not an `it.each`: the table would be built while the file loads, so
+  // a builder that throws would fail the file instead of this test. Each key travels in what is
+  // compared, so a failure still names it.
+  it('names a real route handler in every operation key', () => {
+    const keys = Object.keys(buildAuthOpenApiFragment(optionsFor('both'), EVERYTHING).operations)
+
+    expect(keys.length).toBeGreaterThan(0)
+    for (const key of keys) {
       const [controllerName, method] = key.split('.')
       const controller = CONTROLLERS[controllerName!]
+      const target = (controller?.prototype as Record<string, unknown> | undefined)?.[method!]
 
-      expect(controller).toBeDefined()
-      const target = (controller!.prototype as Record<string, unknown>)[method!]
-
-      expect(typeof target).toBe('function')
-      expect(Reflect.hasMetadata(METHOD_METADATA, target as object)).toBe(true)
+      expect({ key, controller: controller !== undefined, type: typeof target }).toEqual({
+        key,
+        controller: true,
+        type: 'function'
+      })
+      expect({ key, routed: Reflect.hasMetadata(METHOD_METADATA, target as object) }).toEqual({
+        key,
+        routed: true
+      })
     }
-  )
+  })
 
   // Verifies the reverse direction — every ROUTE handler on a mounted controller is described.
   // Without it the table can silently fall behind: a new endpoint ships undescribed, the

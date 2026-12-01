@@ -35,19 +35,31 @@ afterEach(() => {
   Object.defineProperty(Promise.prototype, 'constructor', prototypeConstructor)
 })
 
-@PinnedMethods('decide', 'refuse')
-class Decided {
-  public readonly seen: unknown[] = []
+/** Declares the decorated classes. Called before the tests and not at load, so a decorator that throws fails the tests rather than the file. */
+function defineFixtures() {
+  @PinnedMethods('decide', 'refuse')
+  class Decided {
+    public readonly seen: unknown[] = []
 
-  async decide(first: string, second: number): Promise<string> {
-    this.seen.push(first, second)
-    return Promise.resolve(`${first}:${second}`)
+    async decide(first: string, second: number): Promise<string> {
+      this.seen.push(first, second)
+      return Promise.resolve(`${first}:${second}`)
+    }
+
+    async refuse(): Promise<never> {
+      throw new Error('refused')
+    }
   }
 
-  async refuse(): Promise<never> {
-    throw new Error('refused')
-  }
+  return { Decided }
 }
+
+type Fixtures = ReturnType<typeof defineFixtures>
+let fixtures: Fixtures
+
+beforeAll(() => {
+  fixtures = defineFixtures()
+})
 
 describe('pinned', () => {
   // Scenario: a native promise. Expected: the same promise, with its own constructor the language's. Why: an own property
@@ -223,7 +235,7 @@ describe('pinned', () => {
 describe('@PinnedMethods()', () => {
   // Scenario: a decorated async method called with arguments. Expected: it runs on the instance it was called on, with them.
   it('calls the method with its this and its arguments', async () => {
-    const decided = new Decided()
+    const decided = new fixtures.Decided()
 
     await expect(decided.decide('a', 2)).resolves.toBe('a:2')
     expect(decided.seen).toEqual(['a', 2])
@@ -231,7 +243,7 @@ describe('@PinnedMethods()', () => {
 
   // Scenario: the promise it returns. Expected: it has the own constructor of the language.
   it('returns a promise with an own constructor', async () => {
-    const promise = new Decided().decide('a', 1)
+    const promise = new fixtures.Decided().decide('a', 1)
 
     expect(Object.getOwnPropertyDescriptor(promise, 'constructor')?.value).toBe(Promise)
     await promise
@@ -240,7 +252,7 @@ describe('@PinnedMethods()', () => {
   // Scenario: the caller awaits what a decision returned, an answer and a refusal, with the constructor watched. Expected: the
   // answer and the refusal, and no read of the constructor for either promise. Why: the caller's `await` is the last hop.
   it('lets the caller await an answer and a refusal without a read of the constructor', async () => {
-    const decided = new Decided()
+    const decided = new fixtures.Decided()
     const answer = decided.decide('a', 3)
     const refusal = decided.refuse()
     let reads = 0
@@ -259,19 +271,28 @@ describe('@PinnedMethods()', () => {
 })
 
 describe('@Pinned() on a route handler', () => {
-  class Handler {
-    @Pinned()
-    async handle(this: Handler, left: string, right: number): Promise<string> {
-      await Promise.resolve()
-      return `${left}:${right}:${this instanceof Handler}`
+  /** Declares the handler class. */
+  function defineHandler() {
+    class Handler {
+      @Pinned()
+      async handle(this: Handler, left: string, right: number): Promise<string> {
+        await Promise.resolve()
+        return `${left}:${right}:${this instanceof Handler}`
+      }
     }
+    return Handler
   }
+  let RouteHandler: ReturnType<typeof defineHandler>
+  // Declared before the tests and not at load, so a decorator that throws fails the tests below rather than the file.
+  beforeAll(() => {
+    RouteHandler = defineHandler()
+  })
 
   // Scenario: a handler decorated on the method, called with arguments. Expected: it keeps `this` and the arguments, answers the
   // same value, and the promise it returns has the own constructor. Why: a route handler is decorated per method because Nest reads
   // the route from the method itself, which a class decorator would replace.
   it('keeps this and the arguments, and returns a pinned promise', async () => {
-    const promise = new Handler().handle('a', 2)
+    const promise = new RouteHandler().handle('a', 2)
 
     expect(Object.getOwnPropertyDescriptor(promise, 'constructor')?.value).toBe(Promise)
     await expect(promise).resolves.toBe('a:2:true')
@@ -279,6 +300,6 @@ describe('@Pinned() on a route handler', () => {
   // Scenario: the wrapper a route handler becomes. Expected: it is named like the method. Why: the document builder of
   // `@nestjs/swagger` finds the parameter types of a handler by `method.name`, and without them registers no schema for a DTO.
   it('is named like the method it wraps', () => {
-    expect(Handler.prototype.handle.name).toBe('handle')
+    expect(RouteHandler.prototype.handle.name).toBe('handle')
   })
 })

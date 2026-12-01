@@ -202,7 +202,11 @@ export const AUTH_ERROR_CODES = {
   VALIDATION: 'auth.validation',
 
   /**
-   * The caller exceeded a per-IP rate limit on an auth route. Carries `Retry-After`.
+   * The caller reached a request limit, or an invitation write lost to a concurrent one. Only the
+   * per-route limit of `@AuthRateLimit`, counted per client address, sets `Retry-After`, to the
+   * window length. A refusal raised by an invitation service sets none: the hourly cap per
+   * inviter, the resend cooldown and count, the pending cap of a workspace, and a write or revoke
+   * that lost to a concurrent change of the same invitation.
    * Distinct from `ACCOUNT_LOCKED`, which is the per-identity brute-force lockout.
    */
   TOO_MANY_REQUESTS: 'auth.too_many_requests',

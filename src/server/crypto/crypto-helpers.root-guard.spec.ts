@@ -18,11 +18,19 @@ const nodeCrypto = nodeCryptoModule
 const define = Object.defineProperty
 const getOwn = Object.getOwnPropertyDescriptor
 
-const SECRET = generateTotpSecret().base32
-const DIGEST = apiKeyDigest('a', 'p')
-const OTHER = apiKeyDigest('b', 'p')
 const AES_KEY = Buffer.alloc(32, 7).toString('base64')
-const SEALED = encrypt('secret', AES_KEY)
+let SECRET: string
+let DIGEST: string
+let OTHER: string
+let SEALED: string
+
+// Derived before the tests and not at load, so a helper that throws fails the tests below rather than the file.
+beforeAll(() => {
+  SECRET = generateTotpSecret().base32
+  DIGEST = apiKeyDigest('a', 'p')
+  OTHER = apiKeyDigest('b', 'p')
+  SEALED = encrypt('secret', AES_KEY)
+})
 
 /** The helpers, each as a call that is valid on a standard runtime. */
 const HELPERS: readonly (readonly [string, () => unknown])[] = [

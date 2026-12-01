@@ -21,12 +21,16 @@ import {
 import type { Harness } from './__tests__/workspace-invitation-accept-harness'
 import { CONTEXT, WORKSPACE_REF, workspaceRow } from './__tests__/workspace-service-harness'
 import { invitationKey } from '../constants/workspace-invitation-keys'
-import { sha256 } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { expectEvent } from '../__tests__/log-events'
 import { toSafeUser } from '../utils/mfa-safe-user'
 
-const HASH = sha256(TOKEN)
+/**
+ * The SHA-256 of `TOKEN`, written out rather than computed: the `it.each` table below is built while the file loads, where a
+ * digest that throws would fail the file instead of a test. The seed stores the record under the library's own digest, so a
+ * digest that drifts from this value fails every test that redeems it.
+ */
+const HASH = 'ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb'
 const VERIFIED = { email: EMAIL, emailVerified: true }
 
 /** Whether the invitation seeded under `TOKEN` is still redeemable. */

@@ -18,7 +18,12 @@ const nodeCrypto = jest.requireActual<Record<string, unknown>>('node:crypto')
 const define = Object.defineProperty
 const getOwn = Object.getOwnPropertyDescriptor
 
-const TOTP_SECRET = generateTotpSecret().base32
+let TOTP_SECRET: string
+
+// Generated before the tests and not at load, so a secret generator that throws fails the tests below rather than the file.
+beforeAll(() => {
+  TOTP_SECRET = generateTotpSecret().base32
+})
 
 /** Runs `run` with `name` of `node:crypto` replaced by `stub`, and puts it back. */
 function withReplaced<T>(name: string, stub: unknown, run: () => T): T {

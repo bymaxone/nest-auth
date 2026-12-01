@@ -13,7 +13,12 @@ import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import { answerResetRequest, type ResetRequest } from './answer-reset-request'
 
-const UNAVAILABLE = new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE)
+let UNAVAILABLE: AuthException
+
+// Built before the tests and not at load, so an exception that throws on construction fails the tests below rather than the file.
+beforeAll(() => {
+  UNAVAILABLE = new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE)
+})
 const FLOOR_MS = 120
 
 describe('answerResetRequest under a store outage', () => {
