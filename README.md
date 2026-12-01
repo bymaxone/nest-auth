@@ -1093,6 +1093,103 @@ BymaxAuthModule.registerAsync({
 
 ---
 
+## 📱 Native apps (React Native / Expo)
+
+A native app has no cookie jar the server can rely on, so it holds the token pair itself. Run the
+server with `tokenDelivery: 'bearer'` (or `'both'`), and build the client with the bearer functions
+of `@bymax-one/nest-auth/client`. They are separate from `createAuthFetch` and `createAuthClient`,
+so a cookie-mode app bundles none of them.
+
+**Where the tokens live is yours to decide, through one port.** `AuthTokenStore` has three methods,
+each synchronous or returning a promise. Back it with the platform keychain (iOS Keychain, Android
+Keystore), **never plain storage**: `AsyncStorage`, a file or a log puts a credential that lives
+for days where any backup or debugging tool can read it. `createMemoryTokenStore()` is the
+in-memory implementation, for tests and for a process allowed to lose its session on exit.
+
+```ts
+import * as SecureStore from 'expo-secure-store'
+import {
+  createBearerAuthClient,
+  type AuthTokens,
+  type AuthTokenStore
+} from '@bymax-one/nest-auth/client'
+
+const KEY = 'auth.tokens'
+
+// The platform keychain, never AsyncStorage.
+const tokenStore: AuthTokenStore = {
+  async get() {
+    const raw = await SecureStore.getItemAsync(KEY)
+    return raw === null ? null : (JSON.parse(raw) as AuthTokens)
+  },
+  set: (tokens) => SecureStore.setItemAsync(KEY, JSON.stringify(tokens)),
+  clear: () => SecureStore.deleteItemAsync(KEY)
+}
+
+export const auth = createBearerAuthClient({
+  baseUrl: 'https://api.example.com',
+  tokenStore,
+  // Only a refresh token the server refused ends the session; the store is already empty here.
+  onSessionExpired: () => navigation.navigate('SignIn'),
+  // An outage or a lost connection keeps the store: a phone loses its network constantly.
+  onRefreshFailed: ({ reason }) => console.info('refresh failed:', reason)
+})
+
+const result = await auth.login({ email, password, tenantId: 'default' })
+if ('mfaRequired' in result) await auth.mfaChallenge(result.mfaTempToken, code)
+
+// Every request to baseUrl carries `Authorization: Bearer …`; an expired token is rotated once,
+// stored, and the request retried.
+const projects = await auth.authFetch('/api/projects')
+
+// Sends the refresh token to be revoked, and clears the store whatever the server answers.
+await auth.logout()
+```
+
+What the bearer client does, and what it guarantees:
+
+- **The token goes only to `baseUrl`.** `baseUrl` must be an absolute `http(s)` URL, and a request
+  carries the `Authorization` header only when its URL has the same origin and lies under the same
+  path. A request elsewhere goes out without it. A request that carries it does not follow a
+  redirect (`redirect: 'manual'`), so a 3xx comes back to you and never reaches the other host.
+  React Native's `fetch` follows redirects whatever it is asked, so on that runtime keep the
+  server from redirecting the API paths.
+- **The routes that issue or end a session get no automatic header**: `login`, `register`,
+  `refresh`, `logout`, `mfa/challenge` and the platform routes. `logout()` sets the header itself.
+- **Rotation is single-flight per store.** Any number of requests that fail together with an
+  expired token cause one refresh, which sends `{ refreshToken }` in the body. The new pair is
+  written to the store, and that write has finished, before any request is retried.
+- **Only a refused refresh token clears the store.** A 401, or a 403 for a blocked account, clears
+  it and calls `onRefreshFailed({ reason: 'rejected' })` then `onSessionExpired`, once. A 5xx, a
+  429 or a network error calls `onRefreshFailed` with `'unavailable'` or `'unreachable'` and keeps
+  the pair. A store whose `set` throws makes the request reject with that error.
+- `login`, `register` and `mfaChallenge` write the pair they receive before they resolve; `refresh()`
+  joins any rotation already under way.
+
+`createBearerAuthFetch({ baseUrl, tokenStore, ... })` is the wrapper alone, for an app that calls
+the auth routes itself.
+
+**A session obtained another way.** A native sign-in that exchanges a provider's ID token for a
+session answers a `BearerAuthResult` (from `@bymax-one/nest-auth/shared`). Hand it to the same
+store with `persistAuthResult`, and the client's rotation and logout take it from there:
+
+```ts
+import { persistAuthResult } from '@bymax-one/nest-auth/client'
+import type { BearerAuthResult } from '@bymax-one/nest-auth/shared'
+
+const session: BearerAuthResult = await exchangeIdToken(idToken)
+await persistAuthResult(tokenStore, session)
+```
+
+**React.** `AuthProvider` reads no browser global, and a `BearerAuthClient` is an `AuthClient`, so
+`<AuthProvider client={auth}>` works in a React Native tree unchanged, with `useSession`,
+`useAuth` and `useAuthStatus`. One difference from cookie mode: `auth.logout()` clears the store
+even when the server fails to answer, and still rejects so you can tell the user; the provider then
+keeps its signed-in state as it does in cookie mode, so route to the sign-in screen yourself on
+that rejection. The Next.js subpath is for the web only.
+
+---
+
 ## 🪝 Auth hooks
 
 `IAuthHooks` is where a host reacts to, or refuses, what the library does. Provide it under the `BYMAX_AUTH_HOOKS` token:
