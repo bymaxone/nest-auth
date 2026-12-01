@@ -27,7 +27,8 @@ export interface ResetContext {
    * means the first completed reset — or an authenticated change — invalidates every one of
    * them at once, with no per-user index to keep in step.
    *
-   * Empty for an account that had no password (OAuth-only) at issue time.
+   * Empty for an account that had no password (OAuth-only) at issue time. Required: a record
+   * without it, or with a non-string value, is refused like an unknown token.
    */
   passwordFingerprint: string
 }
@@ -38,7 +39,7 @@ export interface ResetContext {
  * @param json - The stored record.
  * @param logger - The logger a corrupted record is reported to.
  * @throws {@link AuthException} `PASSWORD_RESET_TOKEN_INVALID` if the JSON is
- *   malformed or missing required fields.
+ *   malformed or missing required fields, `passwordFingerprint` included.
  */
 export function parseResetContext(json: string, logger: Logger): ResetContext {
   // Narrow try scope to JSON.parse only — so that future logic added after
@@ -62,21 +63,17 @@ export function parseResetContext(json: string, logger: Logger): ResetContext {
     !('tenantId' in parsed) ||
     typeof (parsed as Record<string, unknown>)['userId'] !== 'string' ||
     typeof (parsed as Record<string, unknown>)['email'] !== 'string' ||
-    typeof (parsed as Record<string, unknown>)['tenantId'] !== 'string'
+    typeof (parsed as Record<string, unknown>)['tenantId'] !== 'string' ||
+    typeof (parsed as Record<string, unknown>)['passwordFingerprint'] !== 'string'
   ) {
     throw new AuthException(AUTH_ERROR_CODES.PASSWORD_RESET_TOKEN_INVALID)
   }
 
   const record = parsed as Record<string, unknown>
-  const fingerprint = record['passwordFingerprint']
   return {
     userId: record['userId'] as string,
     email: record['email'] as string,
     tenantId: record['tenantId'] as string,
-    // Absent on a record written by an older build, or by a sibling that has not taken this
-    // change yet. Treated as "no binding" rather than as a mismatch: refusing every such
-    // token would break every reset in flight during a rolling deploy, which is a worse
-    // outcome than the narrow window this closes.
-    passwordFingerprint: typeof fingerprint === 'string' ? fingerprint : ''
+    passwordFingerprint: record['passwordFingerprint'] as string
   }
 }
