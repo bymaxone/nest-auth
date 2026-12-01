@@ -18,7 +18,22 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ## [Unreleased]
 
+### Added
+
+- `WsTicketService.redeem` takes the upgrade request as `request` in its third argument. Under
+  `enforceTenantBinding` a ticket that names a tenant is then refused with `auth.token_invalid`
+  unless the configured `tenantIdResolver` resolves the request to that tenant, with
+  `X-Forwarded-Host` read only from a peer `isTrustedProxy` approves. The refusal consumes the ticket
+  and logs `AUTH_WS_TICKET_REFUSED` with the new reason `tenant_binding`. Without `request` the
+  binding is not applied and one warning says so; a caller that does not pass it behaves as before.
+  `HandshakeLike`, the type of `request`, is exported.
+
 ### Changed
+
+- `WsJwtGuard` hands its handshake to `redeem` instead of binding the tenant after it, so on the
+  ticket path the binding now runs before the session is read: a ticket on another tenant's host
+  costs no revocation lookup, and its refusal also logs `AUTH_WS_TICKET_REFUSED` (reason
+  `tenant_binding`). The client still receives `auth.token_invalid`.
 
 - The `class-transformer` peer range is `^0.5.1`, up from `^0.5.0`. `0.5.0` does not export
   `classToPlain`, which the `ValidationPipe` of `@nestjs/common` calls: with it, validating a request
