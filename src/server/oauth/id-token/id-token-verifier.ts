@@ -35,8 +35,11 @@ export const DEFAULT_ID_TOKEN_MAX_AGE_SECONDS = 600
 export interface IdTokenSignIn {
   /** The provider's ID token, a compact JWS. */
   readonly idToken: string
-  /** The raw nonce the client generated for this sign-in. Required for Apple; checked for Google when sent. */
-  readonly nonce?: string
+  /**
+   * The raw nonce the client generated for this sign-in. Required for Apple; checked for Google when sent. `null` is
+   * no nonce: the request body admits it, because `@IsOptional()` skips validation for `null`.
+   */
+  readonly nonce?: string | null
   /** A display name the client got from the provider; Apple hands it to the app, never in the token. */
   readonly name?: string
 }
@@ -156,7 +159,7 @@ export class IdTokenVerifier implements OAuthIdTokenVerifier {
       if (entry === undefined) throw new IdTokenRefusal('unknown_key')
       checkSignature(token, importRsaKey(entry))
       const subject = checkClaims(token.claims, this.policy, Math.floor(Date.now() / 1000))
-      this.rules.checkNonce(token.claims, input.nonce)
+      this.rules.checkNonce(token.claims, input.nonce ?? undefined)
       return checked(this.rules.toProfile(subject, token.claims, input))
     } catch (error: unknown) {
       if (!(error instanceof IdTokenRefusal)) throw error

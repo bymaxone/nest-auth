@@ -172,6 +172,15 @@ describe('ID-token verifiers', () => {
       ).resolves.toMatchObject({ provider: 'google' })
     })
 
+    // Scenario: the client sends `nonce: null`, which the request body admits, and the token carries a nonce.
+    // Expected: no nonce, so the token is accepted as when the field is omitted; never a TypeError.
+    it('reads a null nonce as no nonce', async () => {
+      const claims = googleClaims({ nonce: RAW_NONCE })
+      await expect(
+        verifiers.google.verifyIdToken({ idToken: signToken(signer, claims), nonce: null })
+      ).resolves.toMatchObject({ provider: 'google' })
+    })
+
     // Scenario: email_verified false. Expected: refused.
     it('refuses email_verified false', async () => {
       const token = signToken(signer, googleClaims({ email_verified: false }))
@@ -281,6 +290,13 @@ describe('ID-token verifiers', () => {
     it('refuses a missing nonce', async () => {
       const token = signToken(signer, appleClaims())
       await expectRefused(verifiers.apple.verifyIdToken({ idToken: token }), 'nonce')
+    })
+
+    // Scenario: the client sends `nonce: null`, which the request body admits. Expected: refused as a missing
+    // nonce, never a TypeError.
+    it('refuses a null nonce', async () => {
+      const token = signToken(signer, appleClaims())
+      await expectRefused(verifiers.apple.verifyIdToken({ idToken: token, nonce: null }), 'nonce')
     })
 
     // Scenario: the token carries no nonce. Expected: refused.

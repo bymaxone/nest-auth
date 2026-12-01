@@ -451,6 +451,26 @@ describe('native sign-in by ID token (E2E)', () => {
       expect(forged.body).toEqual(noNonce.body)
     })
 
+    // Scenario: `nonce: null`, which the DTO admits because `@IsOptional()` skips `null`. Expected:
+    // Apple refuses it with the generic 401, and Google reads it as no nonce and signs in; never 500.
+    it('reads a null nonce as no nonce', async () => {
+      hook.current = { action: 'create' }
+      const apple = await post('apple', {
+        idToken: appleToken(signer, 'null-nonce'),
+        nonce: null,
+        tenantId: TENANT
+      })
+      const google = await post('google', {
+        idToken: googleToken(signer, 'g-null-nonce', { nonce: RAW_NONCE }),
+        nonce: null,
+        tenantId: TENANT
+      })
+
+      expectAuthError(apple, 'auth.oauth_failed')
+      expect(google.status).toBe(200)
+      expect(google.body.user).toEqual(expect.objectContaining({ oauthProvider: 'google' }))
+    })
+
     // Scenario: a provider not configured for ID tokens. Expected: the same 401.
     it('refuses an unknown provider', async () => {
       const res = await post('github', { idToken: googleToken(signer, 'any'), tenantId: TENANT })

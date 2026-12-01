@@ -265,10 +265,10 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // The three react lines hold the measured brotli size plus about 30 bytes: the auth surface 1.25 KiB
 // (1247 B), the workspace surface 2.54 KiB (2568 B) and the entry file 3.71 KiB (3767 B). A budget is
 // a measured size plus headroom, so a change that crosses it states the new measurement here.
-// The native sign-in surface (`createIdTokenClient`) measured 3,205 B when it landed, and its line holds that
-// plus 30 B (3,235 B). It is a line of its own because a web frontend never imports it: `createAuthClient`
-// does not reach it, and that line measured 3,414 B with it in the entry, 3,435 B before. The client entry
-// file holds it as well and measured 4,736 B; its line holds that plus 30 B (4,766 B).
+// The native sign-in surface (`createIdTokenClient`) measures 3,205 B, and its line holds that plus 30 B
+// (3,235 B). It is a line of its own because a web frontend never imports it: `createAuthClient` does not
+// reach it, and that line measures 3,414 B with it in the entry. The client entry file holds it as well and
+// measures 4,736 B; its line holds that plus 30 B (4,766 B).
 //
 // WHY THE SURFACES CAN BE TRUSTED. A consumer's bundler can only drop what it can prove unused, and a
 // top-level `__name(...)` call, which `keepNames` adds after every function, cannot be proven unused.
