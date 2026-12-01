@@ -28,9 +28,8 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   contract states the field as required.
 
   **Apply to a derived backend:** nothing to change in code. Every release since 1.1.0 (2026-08-04)
-  writes the field on both records, and the default TTLs are 600 s for a reset and 3,600 s for an
-  email change. A record without it exists only if a 1.0.x deploy configured a reset TTL longer than
-  the time since 1.1.0 (about four months) and upgrades straight to this release. Its user gets the
+  writes the field on both records. A record without it exists only if a 1.0.x deploy configured a
+  reset TTL longer than the time since 1.1.0 and upgrades straight to this release. Its user gets the
   invalid-link answer and requests a new link.
 
 - The `class-transformer` peer range is `^0.5.1`, up from `^0.5.0`. `0.5.0` does not export
