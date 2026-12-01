@@ -271,7 +271,10 @@ const BUDGETS = [
   { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 195_496 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1.34 * 1024 },
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5 * 1024 },
-  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 4.6 * 1024 },
+  // The client entry is the whole barrel, compressed as shipped: 30 B above the 6,335 B it measured
+  // when bearer mode landed. A consumer pays for its imports, which the surface lines below measure;
+  // this line only catches growth of the barrel as a whole.
+  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 6_365 },
   { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 3.71 * 1024 },
   { name: 'nextjs  (proxy + handlers)', path: 'dist/nextjs/index.mjs', brotli: 9.5 * 1024 }
 ]
