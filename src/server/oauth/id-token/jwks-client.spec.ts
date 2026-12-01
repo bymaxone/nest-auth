@@ -99,10 +99,11 @@ describe('JwksClient', () => {
   // Scenario: an id the provider does not publish, even after the refetch. Expected: undefined after exactly one
   // refetch.
   it('answers no key for an id still unknown after one refetch', async () => {
-    fetchSpy.mockResolvedValue(jwksResponse([signer.jwk]))
-    const client = new JwksClient('google', URL)
+    fetchSpy.mockImplementation(() => Promise.resolve(jwksResponse([signer.jwk])))
+    const client = new JwksClient('google', URL, { refetchIntervalMs: 0 })
+    await client.findKey('k1')
     await expect(client.findKey('missing')).resolves.toBeUndefined()
-    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    expect(fetchSpy).toHaveBeenCalledTimes(2)
   })
 
   // Scenario: a stream of invented key ids within the refetch interval. Expected: no fetch beyond the first; each
