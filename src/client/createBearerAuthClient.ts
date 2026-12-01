@@ -1,0 +1,160 @@
+/**
+ * Typed bearer-mode client: the {@link AuthClient} flows for a host that holds its own tokens.
+ *
+ * Built on {@link createBearerTransport}, so the wrapper, the explicit `refresh()` and the
+ * automatic rotation share one single-flight per store. Every flow that returns a session writes
+ * the pair to the store before it resolves, and `logout()` clears the store whatever the server
+ * answers. Shipped as a separate function, so a cookie-mode consumer bundles none of it.
+ */
+
+import {
+  AUTH_DASHBOARD_ROUTES,
+  AuthClientError,
+  type BearerAuthResult,
+  type BearerLoginResult
+} from '@bymax-one/nest-auth/shared'
+
+import { type AuthClient, createAuthClient, expectNoContent } from './createAuthClient'
+import { type AuthFetch, type RefreshFailure } from './createAuthFetch'
+import {
+  type BearerAuthFetchConfig,
+  type BearerRefreshOutcome,
+  createBearerTransport
+} from './createBearerAuthFetch'
+import { type AuthTokenStore, persistAuthResult } from './tokenStore'
+
+/** Configuration of {@link createBearerAuthClient}: the same as the bearer wrapper's. */
+export type BearerAuthClientConfig = BearerAuthFetchConfig
+
+/**
+ * The typed client under bearer delivery.
+ *
+ * The same methods as {@link AuthClient}, each returning the token pair as well, so it can be
+ * handed to `AuthProvider` unchanged.
+ */
+export interface BearerAuthClient extends AuthClient {
+  /** As {@link AuthClient.login}; a full result is written to the store before this resolves. */
+  login(input: Parameters<AuthClient['login']>[0]): Promise<BearerLoginResult>
+
+  /** As {@link AuthClient.register}; the pair is written to the store before this resolves. */
+  register(data: Parameters<AuthClient['register']>[0]): Promise<BearerAuthResult>
+
+  /**
+   * Presents the stored refresh token and writes the rotated pair to the store.
+   *
+   * Joins a rotation of the same store already under way rather than presenting the token twice.
+   *
+   * @throws {AuthClientError} With status 401 when the store is empty or the server refused the
+   *   token (the store is then cleared); with the server's status for a 5xx or 429; with status
+   *   `0` when the server could not be reached. Only the refusal clears the store.
+   */
+  refresh(): Promise<BearerAuthResult>
+
+  /** As {@link AuthClient.mfaChallenge}; the pair is written to the store before this resolves. */
+  mfaChallenge(tempToken: string, code: string): Promise<BearerAuthResult>
+
+  /**
+   * Revokes the session on the server, sending the access token as a header and the refresh
+   * token in the body, then clears the store.
+   *
+   * The store is cleared whatever the server answers, including no answer at all; a failed answer
+   * still rejects, so the caller knows the server did not confirm the revocation. With an empty
+   * store nothing is sent.
+   */
+  logout(): Promise<void>
+
+  /** The wrapper this client sends through, for the host's own calls to the same server. */
+  readonly authFetch: AuthFetch
+}
+
+/**
+ * The error a failed rotation surfaces as.
+ *
+ * @param failure - Why the rotation produced no session; `null` for an empty store.
+ * @returns The error to throw.
+ */
+function refreshError(failure: RefreshFailure | null): AuthClientError {
+  if (failure === null) return new AuthClientError('No session to refresh', 401)
+  return new AuthClientError(`Refresh failed: ${failure.reason}`, failure.status ?? 0)
+}
+
+/**
+ * The result of a rotation, or the error it failed with.
+ *
+ * @param outcome - What the rotation produced.
+ * @returns The new result.
+ * @throws {AuthClientError} When it produced none.
+ */
+function resultOf(outcome: BearerRefreshOutcome): BearerAuthResult {
+  if (outcome?.ok === true) return outcome.result
+  throw refreshError(outcome)
+}
+
+/**
+ * Sends the logout request with the stored pair, then clears the store.
+ *
+ * @param authFetch - The bearer wrapper.
+ * @param url - The absolute logout URL.
+ * @param store - The token store.
+ */
+async function logoutWith(authFetch: AuthFetch, url: string, store: AuthTokenStore): Promise<void> {
+  const tokens = await store.get()
+  if (tokens === null) return
+  try {
+    const response = await authFetch(url, {
+      method: 'POST',
+      // The body carries the refresh token: a redirect must not carry it anywhere else.
+      redirect: 'manual',
+      headers: { Authorization: `Bearer ${tokens.accessToken}` },
+      body: JSON.stringify({ refreshToken: tokens.refreshToken })
+    })
+    await expectNoContent(response)
+  } finally {
+    await store.clear()
+  }
+}
+
+/**
+ * Build a typed client for a host that holds its own tokens, such as a React Native app.
+ *
+ * The server must deliver tokens in the body (`tokenDelivery: 'bearer'` or `'both'`).
+ *
+ * @example
+ * ```ts
+ * const auth = createBearerAuthClient({
+ *   baseUrl: 'https://api.example.com',
+ *   tokenStore,
+ *   onSessionExpired: () => navigation.navigate('SignIn')
+ * })
+ *
+ * const result = await auth.login({ email, password, tenantId: 'default' })
+ * if ('mfaRequired' in result) await auth.mfaChallenge(result.mfaTempToken, code)
+ * const response = await auth.authFetch('/api/projects')
+ * ```
+ *
+ * @param config - The bearer configuration.
+ * @returns The client.
+ * @throws {TypeError} When `baseUrl` is not an absolute http(s) URL, or `timeout` is out of range.
+ */
+export function createBearerAuthClient(config: BearerAuthClientConfig): BearerAuthClient {
+  const { authFetch, rotate, baseUrl, url, store } = createBearerTransport(config)
+  const base = createAuthClient({ baseUrl, routePrefix: config.routePrefix ?? 'auth', authFetch })
+
+  async function persisted(result: unknown): Promise<BearerAuthResult> {
+    await persistAuthResult(store, result as BearerAuthResult)
+    return result as BearerAuthResult
+  }
+
+  return {
+    ...base,
+    authFetch,
+    async login(input): Promise<BearerLoginResult> {
+      const result = (await base.login(input)) as BearerLoginResult
+      return 'mfaRequired' in result ? result : persisted(result)
+    },
+    register: async (data) => persisted(await base.register(data)),
+    mfaChallenge: async (tempToken, code) => persisted(await base.mfaChallenge(tempToken, code)),
+    refresh: async () => resultOf(await rotate()),
+    logout: () => logoutWith(authFetch, url(AUTH_DASHBOARD_ROUTES.logout), store)
+  }
+}

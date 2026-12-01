@@ -1,0 +1,238 @@
+/**
+ * Unit tests for `createBearerAuthClient`: every flow that returns a session writes the pair to
+ * the store, `refresh()` shares the wrapper's rotation, and `logout()` clears the store whatever
+ * the server answers.
+ */
+
+import { AuthClientError } from '@bymax-one/nest-auth/shared'
+
+import { createBearerAuthClient } from '../createBearerAuthClient'
+import { type AuthTokens, type AuthTokenStore, createMemoryTokenStore } from '../tokenStore'
+
+type FetchSpy = jest.Mock<Promise<Response>, [RequestInfo | URL, RequestInit | undefined]>
+
+const BASE = 'https://api.example.com'
+const PAIR: AuthTokens = { accessToken: 'access-1', refreshToken: 'refresh-1' }
+const USER = { id: 'u1', email: 'a@example.com' }
+const SESSION = { user: USER, accessToken: 'access-2', refreshToken: 'refresh-2' }
+const LOGIN = { email: 'a@example.com', password: 'pw', tenantId: 't' }
+
+let fetchSpy: FetchSpy
+
+beforeEach(() => {
+  fetchSpy = jest.fn()
+  globalThis.fetch = fetchSpy as unknown as typeof fetch
+})
+
+/** A JSON response; `undefined` sends no body. */
+function json(status: number, body?: unknown): Response {
+  return new Response(body === undefined ? null : JSON.stringify(body), { status })
+}
+
+/** A client over a memory store. */
+function setup(initial?: AuthTokens): {
+  auth: ReturnType<typeof createBearerAuthClient>
+  store: AuthTokenStore
+} {
+  const store = createMemoryTokenStore(initial)
+  return { auth: createBearerAuthClient({ baseUrl: BASE, tokenStore: store }), store }
+}
+
+describe('createBearerAuthClient — flows that start a session', () => {
+  it('stores the pair a login returns, and sends no token to the login route', async () => {
+    /* Login issues the session, so it must not carry a stale one. */
+    // Arrange
+    const { auth, store } = setup(PAIR)
+    fetchSpy.mockResolvedValueOnce(json(200, SESSION))
+
+    // Act
+    const result = await auth.login(LOGIN)
+
+    // Assert
+    expect(result).toEqual(SESSION)
+    expect(store.get()).toEqual({ accessToken: 'access-2', refreshToken: 'refresh-2' })
+    expect(fetchSpy.mock.calls[0]?.[0]).toBe(`${BASE}/auth/login`)
+    expect(new Headers(fetchSpy.mock.calls[0]?.[1]?.headers).get('authorization')).toBeNull()
+  })
+
+  it('stores nothing for a login that asks for MFA, then stores the pair the challenge returns', async () => {
+    /* The temp token is not a session; the challenge answer is. */
+    // Arrange
+    const { auth, store } = setup()
+    fetchSpy
+      .mockResolvedValueOnce(json(200, { mfaRequired: true, mfaTempToken: 'tmp' }))
+      .mockResolvedValueOnce(json(200, SESSION))
+
+    // Act
+    const challenge = await auth.login(LOGIN)
+    const stored = store.get()
+    const result = await auth.mfaChallenge('tmp', '123456')
+
+    // Assert
+    expect(challenge).toEqual({ mfaRequired: true, mfaTempToken: 'tmp' })
+    expect(stored).toBeNull()
+    expect(result).toEqual(SESSION)
+    expect((store.get() as AuthTokens | null)?.refreshToken).toBe('refresh-2')
+    expect(JSON.parse(String(fetchSpy.mock.calls[1]?.[1]?.body))).toEqual({
+      mfaTempToken: 'tmp',
+      code: '123456'
+    })
+  })
+
+  it('stores the pair a registration returns', async () => {
+    /* The server signs a new account in, so the store holds its session. */
+    // Arrange
+    const { auth, store } = setup()
+    fetchSpy.mockResolvedValueOnce(json(201, SESSION))
+
+    // Act
+    const result = await auth.register({ ...LOGIN, name: 'A' })
+
+    // Assert
+    expect(result).toEqual(SESSION)
+    expect((store.get() as AuthTokens | null)?.accessToken).toBe('access-2')
+  })
+
+  it('refuses a session answer without a pair, as a cookie-mode server sends', async () => {
+    /* Storing an empty token would leave the client thinking it is signed in. */
+    // Arrange
+    const { auth, store } = setup()
+    fetchSpy.mockResolvedValueOnce(json(200, { user: USER, accessToken: '' }))
+
+    // Act
+    const pending = auth.login(LOGIN)
+
+    // Assert
+    await expect(pending).rejects.toBeInstanceOf(TypeError)
+    expect(store.get()).toBeNull()
+  })
+
+  it('reuses the base client for the flows that need no token handling', async () => {
+    /* getMe goes through the bearer wrapper, so it carries the token. */
+    // Arrange
+    const { auth } = setup(PAIR)
+    fetchSpy.mockResolvedValueOnce(json(200, USER))
+
+    // Act
+    const me = await auth.getMe()
+
+    // Assert
+    expect(me).toEqual(USER)
+    expect(new Headers(fetchSpy.mock.calls[0]?.[1]?.headers).get('authorization')).toBe(
+      'Bearer access-1'
+    )
+  })
+})
+
+describe('createBearerAuthClient — refresh', () => {
+  it('rotates the pair and returns the new session', async () => {
+    /* An explicit refresh presents the stored refresh token in the body. */
+    // Arrange
+    const { auth, store } = setup(PAIR)
+    fetchSpy.mockResolvedValueOnce(json(200, SESSION))
+
+    // Act
+    const result = await auth.refresh()
+
+    // Assert
+    expect(result).toEqual(SESSION)
+    expect((store.get() as AuthTokens | null)?.refreshToken).toBe('refresh-2')
+    expect(JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body))).toEqual({
+      refreshToken: 'refresh-1'
+    })
+  })
+
+  it('shares one rotation between concurrent calls', async () => {
+    /* Two explicit refreshes must not present the same refresh token twice. */
+    // Arrange
+    const { auth } = setup(PAIR)
+    fetchSpy.mockResolvedValue(json(200, SESSION))
+
+    // Act
+    await Promise.all([auth.refresh(), auth.refresh()])
+
+    // Assert
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['an empty store', undefined, undefined, 401, 'No session to refresh'],
+    ['a refused token', PAIR, json(401), 401, 'Refresh failed: rejected'],
+    ['an outage', PAIR, json(503), 503, 'Refresh failed: unavailable'],
+    ['no network', PAIR, new TypeError('offline'), 0, 'Refresh failed: unreachable']
+  ])('throws an AuthClientError for %s', async (_label, initial, answer, status, message) => {
+    /* The status tells AuthProvider whether the answer is final: 401 is, 503 and 0 are not. */
+    // Arrange
+    const { auth } = setup(initial)
+    if (answer instanceof Response) fetchSpy.mockResolvedValueOnce(answer)
+    else if (answer !== undefined) fetchSpy.mockRejectedValueOnce(answer)
+
+    // Act
+    const pending = auth.refresh()
+
+    // Assert
+    await expect(pending).rejects.toEqual(new AuthClientError(message, status))
+    await expect(pending).rejects.toMatchObject({ status })
+  })
+})
+
+describe('createBearerAuthClient — logout', () => {
+  it('sends both tokens, the access token as a header and the refresh token in the body', async () => {
+    /* The server revokes the session named by the refresh token. */
+    // Arrange
+    const { auth, store } = setup(PAIR)
+    fetchSpy.mockResolvedValueOnce(json(204))
+
+    // Act
+    await auth.logout()
+
+    // Assert
+    const [url, init] = fetchSpy.mock.calls[0] ?? []
+    expect(url).toBe(`${BASE}/auth/logout`)
+    expect(init?.redirect).toBe('manual')
+    expect(new Headers(init?.headers).get('authorization')).toBe('Bearer access-1')
+    expect(JSON.parse(String(init?.body))).toEqual({ refreshToken: 'refresh-1' })
+    expect(store.get()).toBeNull()
+  })
+
+  it('clears the store when the server fails, and still rejects', async () => {
+    /* The device forgets the session whatever happens; the caller learns the server did not
+       confirm it. */
+    // Arrange
+    const { auth, store } = setup(PAIR)
+    fetchSpy.mockResolvedValueOnce(json(503, { message: 'down', statusCode: 503, error: 'x' }))
+
+    // Act
+    const pending = auth.logout()
+
+    // Assert
+    await expect(pending).rejects.toMatchObject({ status: 503 })
+    expect(store.get()).toBeNull()
+  })
+
+  it('clears the store when the server cannot be reached', async () => {
+    /* No answer at all is still no reason to keep the tokens on the device. */
+    // Arrange
+    const { auth, store } = setup(PAIR)
+    fetchSpy.mockRejectedValueOnce(new TypeError('offline'))
+
+    // Act
+    const pending = auth.logout()
+
+    // Assert
+    await expect(pending).rejects.toBeInstanceOf(TypeError)
+    expect(store.get()).toBeNull()
+  })
+
+  it('sends nothing when the store is empty', async () => {
+    /* There is no session to revoke. */
+    // Arrange
+    const { auth } = setup()
+
+    // Act
+    await auth.logout()
+
+    // Assert
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+})

@@ -1,0 +1,392 @@
+/**
+ * Bearer-mode fetch wrapper for native apps and other clients that hold their own tokens.
+ *
+ * The cookie wrapper's sibling, built from the same private helpers and shipped as a separate
+ * function so that a cookie-mode consumer bundles none of it. It reads the pair from a host-supplied
+ * {@link AuthTokenStore}, sends `Authorization: Bearer` only to the configured `baseUrl`, rotates
+ * the pair on an expired-token 401 with the refresh token in the body, writes the rotated pair to
+ * the store before any request is retried, and runs one rotation at a time per store.
+ *
+ * Runtime: only `fetch`, `Headers`, `AbortController`, `URL` and timers. Nothing here reads
+ * `window`, `document` or `localStorage`, so it runs on Hermes (React Native) and in Node.
+ */
+
+import {
+  AUTH_DASHBOARD_ROUTES,
+  buildAuthRefreshSkipSuffixes,
+  trimSlashes,
+  type BearerAuthResult
+} from '@bymax-one/nest-auth/shared'
+
+import {
+  attachTimeout,
+  isExpiredSessionResponse,
+  JSON_HEADERS,
+  planRequest,
+  readErrorCode,
+  resolveRequestUrl,
+  shouldSkipRefreshOnUrl,
+  TERMINAL_REFRESH_CODES,
+  type AuthFetch,
+  type RefreshFailure
+} from './createAuthFetch'
+import { type AuthTokenStore, hasTokenPair, persistAuthResult, writeCountOf } from './tokenStore'
+import { isTimerDelay, MAX_TIMER_DELAY_MS } from '../shared/utils/timer-delay'
+
+/** Configuration of {@link createBearerAuthFetch}. */
+export interface BearerAuthFetchConfig {
+  /**
+   * Absolute `http(s)` URL of the nest-auth server, such as `'https://api.example.com'`.
+   *
+   * Required, and the boundary of the token: the `Authorization` header is attached only to a
+   * request whose URL has this origin and lies under this path. A request to any other origin goes
+   * out without it. A relative input is resolved against it.
+   */
+  baseUrl: string
+
+  /** Where the token pair lives. Back it with the platform keychain, never plain storage. */
+  tokenStore: AuthTokenStore
+
+  /** The server's `routePrefix`. Default: `'auth'`. */
+  routePrefix?: string
+
+  /**
+   * Credentials policy of every request. Default: `'omit'`, since a bearer session needs no cookie.
+   */
+  credentials?: RequestCredentials
+
+  /** Headers merged into every request, as in {@link AuthFetchConfig.defaultHeaders}. */
+  defaultHeaders?: Record<string, string>
+
+  /**
+   * Called once when the server refuses the refresh token. The store is already cleared.
+   *
+   * Errors it throws or rejects with are reported through `console.warn`.
+   */
+  onSessionExpired?: () => void
+
+  /**
+   * Called once per failed rotation, before {@link onSessionExpired}, with the reason.
+   *
+   * Only `'rejected'` ends the session. `'unavailable'` (a 5xx, a 429) and `'unreachable'` (no
+   * network) keep the store as it is: a phone loses its connection constantly, and that must never
+   * sign the person out. Errors it throws or rejects with are reported through `console.warn`.
+   */
+  onRefreshFailed?: (failure: RefreshFailure) => void
+
+  /** Per-request timeout in milliseconds, as in {@link AuthFetchConfig.timeout}. Default `30_000`. */
+  timeout?: number
+}
+
+/**
+ * What one rotation produced: the new result, or why there is none. `null` when the store held no
+ * pair, so there was nothing to present.
+ */
+export type BearerRefreshOutcome =
+  { readonly ok: true; readonly result: BearerAuthResult } | RefreshFailure | null
+
+/**
+ * The parts of a bearer wrapper the bearer client reuses. Not part of the public API.
+ */
+export interface BearerTransport {
+  /** The wrapper itself. */
+  readonly authFetch: AuthFetch
+  /** Rotates the pair, joining a rotation of the same store already under way. */
+  readonly rotate: () => Promise<BearerRefreshOutcome>
+  /** `baseUrl` without its trailing slashes. */
+  readonly baseUrl: string
+  /** The absolute URL of an auth route, such as `url('logout')`. */
+  readonly url: (path: string) => string
+  /** The store the wrapper reads. */
+  readonly store: AuthTokenStore
+}
+
+/**
+ * The rotation under way for each store.
+ *
+ * Keyed by the store rather than held per wrapper, so a wrapper and a client built over the same
+ * store still rotate once: the server treats a refresh token presented twice outside its grace
+ * window as theft and revokes the whole login.
+ */
+const rotations = new WeakMap<AuthTokenStore, Promise<BearerRefreshOutcome>>()
+
+/**
+ * The parsed `baseUrl`, refused unless it is an absolute `http:` or `https:` URL.
+ *
+ * @param baseUrl - The configured base URL.
+ * @returns The parsed URL.
+ * @throws {TypeError} For anything else, since the token boundary would be undefined.
+ */
+function parseBaseUrl(baseUrl: string): URL {
+  let base: URL | undefined
+  try {
+    base = new URL(baseUrl)
+  } catch {
+    base = undefined
+  }
+  if (base?.protocol !== 'https:' && base?.protocol !== 'http:') {
+    throw new TypeError(
+      'createBearerAuthFetch: baseUrl must be an absolute http(s) URL, such as https://api.example.com.'
+    )
+  }
+  return base
+}
+
+/**
+ * A test of whether a URL may receive the token: same origin as the base, and under its path.
+ *
+ * A URL that does not parse may not; neither may one that only starts with the same characters,
+ * such as `https://api.example.com.evil.test` for a base of `https://api.example.com`.
+ *
+ * @param base - The parsed base URL.
+ * @returns The test.
+ */
+function tokenScopeOf(base: URL): (url: string) => boolean {
+  const basePath = trimSlashes(base.pathname, false)
+  return (url) => {
+    let target: URL
+    try {
+      target = new URL(url)
+    } catch {
+      return false
+    }
+    return (
+      target.origin === base.origin &&
+      (target.pathname === basePath || target.pathname.startsWith(`${basePath}/`))
+    )
+  }
+}
+
+/**
+ * The per-request timeout a configuration asks for, refused as `createAuthFetch` refuses it.
+ *
+ * @param timeout - The option, `undefined` for the default.
+ * @returns The timeout in milliseconds, `0` for none.
+ * @throws {TypeError} For anything but a number from `0` to `2147483647`.
+ */
+function timeoutOf(timeout: number | undefined): number {
+  const timeoutMs = timeout ?? 30_000
+  if (!isTimerDelay(timeoutMs)) {
+    throw new TypeError(
+      `createBearerAuthFetch: timeout must be a number of milliseconds from 0 to ${MAX_TIMER_DELAY_MS}.`
+    )
+  }
+  return timeoutMs
+}
+
+/**
+ * Sends one attempt, with the token when one is given.
+ *
+ * A request that carries the token does not follow a redirect: it is sent with
+ * `redirect: 'manual'` (or `'error'` when the caller asked for that), so the 3xx reaches the
+ * caller and the token never reaches the redirect's target.
+ *
+ * @param target - What `fetch` receives as its input.
+ * @param init - The planned init; not modified, so a retry can reuse it.
+ * @param accessToken - The token to attach, or `undefined` for none.
+ * @param timeoutMs - The per-request timeout.
+ * @returns The response.
+ */
+async function send(
+  target: RequestInfo | URL,
+  init: RequestInit,
+  accessToken: string | undefined,
+  timeoutMs: number
+): Promise<Response> {
+  const headers = new Headers(init.headers)
+  const sent: RequestInit = { ...init, headers }
+  if (accessToken !== undefined) {
+    headers.set('Authorization', `Bearer ${accessToken}`)
+    sent.redirect = init.redirect === 'error' ? 'error' : 'manual'
+  }
+  const attempt = attachTimeout(sent, timeoutMs)
+  try {
+    return await fetch(target, attempt.init)
+  } finally {
+    attempt.cleanup()
+  }
+}
+
+/**
+ * Why a refresh answer that is not a 2xx produced no session, read as the cookie wrapper reads it.
+ *
+ * @param response - The refresh response, unconsumed.
+ * @returns `rejected` for a 401 or a 403 naming a terminal account state; `unavailable` otherwise.
+ */
+async function refreshFailureOf(response: Response): Promise<RefreshFailure> {
+  const { status } = response
+  // Read before the drain: `clone()` throws on a disturbed body.
+  const code = status === 403 ? await readErrorCode(response) : undefined
+  void response.body?.cancel().catch(/* istanbul ignore next */ () => undefined)
+  if (status === 401 || (code !== undefined && TERMINAL_REFRESH_CODES.has(code))) {
+    return { ok: false, reason: 'rejected', status }
+  }
+  return { ok: false, reason: 'unavailable', status }
+}
+
+/**
+ * Presents the stored refresh token and writes the rotated pair to the store.
+ *
+ * The write completes before this resolves, so no request is retried with a pair the store does
+ * not hold. A write that fails rejects, and the request that waited on it rejects with that error.
+ *
+ * @param endpoint - The absolute refresh URL.
+ * @param store - The token store.
+ * @param credentials - The credentials policy.
+ * @returns The outcome; `null` when the store held no pair.
+ */
+async function performBearerRefresh(
+  endpoint: string,
+  store: AuthTokenStore,
+  credentials: RequestCredentials
+): Promise<BearerRefreshOutcome> {
+  const tokens = await store.get()
+  if (tokens === null) return null
+  let response: Response
+  try {
+    response = await fetch(endpoint, {
+      method: 'POST',
+      credentials,
+      // The body carries the refresh token: a redirect must not carry it anywhere else.
+      redirect: 'manual',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ refreshToken: tokens.refreshToken })
+    })
+  } catch {
+    return { ok: false, reason: 'unreachable', status: null }
+  }
+  if (!response.ok) return refreshFailureOf(response)
+  const body: unknown = await response.json().catch(() => undefined)
+  // A 2xx without a pair is a server not under bearer delivery: nothing to store, and nothing said
+  // about the credential.
+  if (!hasTokenPair(body)) return { ok: false, reason: 'unavailable', status: response.status }
+  const result = body as BearerAuthResult
+  await persistAuthResult(store, result)
+  return { ok: true, result }
+}
+
+/**
+ * Runs a consumer callback, reporting what it throws or rejects with instead of propagating it.
+ *
+ * @param name - The option name, for the report.
+ * @param run - Calls the callback.
+ */
+function notify(name: string, run: () => unknown): void {
+  const report = (err: unknown): void => {
+    console.warn(`[nest-auth] ${name} callback threw:`, err)
+  }
+  try {
+    void Promise.resolve(run()).catch(report)
+  } catch (err: unknown) {
+    report(err)
+  }
+}
+
+/**
+ * The rotation of one wrapper: one refresh per store at a time, shared by every wrapper over that
+ * store, whose failure clears the store and tells the host once per rotation rather than once per
+ * waiter.
+ */
+function rotatorOf(
+  config: BearerAuthFetchConfig,
+  refreshUrl: string,
+  credentials: RequestCredentials
+): () => Promise<BearerRefreshOutcome> {
+  const store = config.tokenStore
+
+  async function settle(outcome: BearerRefreshOutcome): Promise<BearerRefreshOutcome> {
+    if (outcome === null || outcome.ok) return outcome
+    notify('onRefreshFailed', () => config.onRefreshFailed?.(outcome))
+    if (outcome.reason === 'rejected') {
+      await store.clear()
+      notify('onSessionExpired', () => config.onSessionExpired?.())
+    }
+    return outcome
+  }
+
+  return (): Promise<BearerRefreshOutcome> => {
+    const pending = rotations.get(store)
+    if (pending !== undefined) return pending
+    const attempt = performBearerRefresh(refreshUrl, store, credentials)
+      .then(settle)
+      .finally(() => rotations.delete(store))
+    rotations.set(store, attempt)
+    return attempt
+  }
+}
+
+/**
+ * Builds the bearer wrapper and the rotation the bearer client shares with it.
+ *
+ * Not part of the public API: {@link createBearerAuthFetch} and `createBearerAuthClient` are.
+ *
+ * @param config - The bearer configuration.
+ * @returns The transport.
+ */
+export function createBearerTransport(config: BearerAuthFetchConfig): BearerTransport {
+  const inScope = tokenScopeOf(parseBaseUrl(config.baseUrl))
+  const baseUrl = trimSlashes(config.baseUrl, false)
+  const store = config.tokenStore
+  const credentials: RequestCredentials = config.credentials ?? 'omit'
+  const timeoutMs = timeoutOf(config.timeout)
+  const routePrefix = trimSlashes(config.routePrefix ?? 'auth', true)
+  const skip = buildAuthRefreshSkipSuffixes(config.routePrefix)
+  const url = (path: string): string =>
+    [baseUrl, routePrefix, path].filter((part) => part.length > 0).join('/')
+
+  const rotate = rotatorOf(config, url(AUTH_DASHBOARD_ROUTES.refresh), credentials)
+
+  /** The token to retry with: the stored one when another request already rotated, else a new one. */
+  async function retryToken(writesWhenSent: number): Promise<string | undefined> {
+    if (writeCountOf(store) !== writesWhenSent) return (await store.get())?.accessToken
+    const outcome = await rotate()
+    return outcome?.ok === true ? outcome.result.accessToken : undefined
+  }
+
+  const authFetch: AuthFetch = async (input, init) => {
+    const plan = planRequest(input, init, config.defaultHeaders, credentials)
+    const resolved = resolveRequestUrl(input, baseUrl)
+    const target: RequestInfo | URL = typeof input === 'string' ? resolved : input
+    const writes = writeCountOf(store)
+    // The skip list holds the routes that issue or end a session (and the platform plane), so a
+    // dashboard token never goes to them unasked.
+    const tokens =
+      inScope(resolved) && !shouldSkipRefreshOnUrl(resolved, skip) ? await store.get() : null
+    const response = await send(target, plan.init, tokens?.accessToken, timeoutMs)
+    if (tokens === null || response.status !== 401) return response
+    if (!(await isExpiredSessionResponse(response))) return response
+    const accessToken = await retryToken(writes)
+    // A stream was read by the first send, so there is nothing left to send again.
+    if (accessToken === undefined || !plan.replayable) return response
+    return send(plan.spare ?? target, plan.init, accessToken, timeoutMs)
+  }
+
+  return { authFetch, rotate, baseUrl, url, store }
+}
+
+/**
+ * Create a fetch wrapper for a client that holds its own tokens, such as a React Native app.
+ *
+ * Every request to `baseUrl` carries `Authorization: Bearer <accessToken>` read from the store,
+ * except the routes that issue or end a session. An expired-token 401 rotates the pair once,
+ * whatever the number of requests that failed together, writes the new pair to the store, and
+ * retries each request once. Only a refused refresh token clears the store.
+ *
+ * @example
+ * ```ts
+ * const authFetch = createBearerAuthFetch({
+ *   baseUrl: 'https://api.example.com',
+ *   tokenStore,
+ *   onSessionExpired: () => navigation.navigate('SignIn')
+ * })
+ *
+ * const response = await authFetch('/api/projects')
+ * ```
+ *
+ * @param config - The bearer configuration.
+ * @returns A fetch-compatible function.
+ * @throws {TypeError} When `baseUrl` is not an absolute http(s) URL, or `timeout` is out of range.
+ */
+export function createBearerAuthFetch(config: BearerAuthFetchConfig): AuthFetch {
+  return createBearerTransport(config).authFetch
+}

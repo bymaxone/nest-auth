@@ -177,6 +177,41 @@ const EXEMPT_METHODS: Exemption[] = [
       "Browser code: no server-side decision rests on it. The library's guards and services run in the NestJS process; this runs in the page, whose own scripts already share its realm, so a replaced prototype there is not a boundary the library defends."
   },
   {
+    file: 'client/createBearerAuthFetch.ts',
+    site: 'attempt: .finally',
+    count: 1,
+    reason:
+      "Client code, in a page or a native app: no server-side decision rests on it. The library's guards and services run in the NestJS process; this runs in the app's own JavaScript, whose other scripts already share its realm, so a replaced prototype there is not a boundary the library defends."
+  },
+  {
+    file: 'client/createBearerAuthFetch.ts',
+    site: 'attempt: .then',
+    count: 1,
+    reason:
+      "Client code, in a page or a native app: no server-side decision rests on it. The library's guards and services run in the NestJS process; this runs in the app's own JavaScript, whose other scripts already share its realm, so a replaced prototype there is not a boundary the library defends."
+  },
+  {
+    file: 'client/createBearerAuthFetch.ts',
+    site: 'body: .catch',
+    count: 1,
+    reason:
+      "Client code, in a page or a native app: no server-side decision rests on it. The library's guards and services run in the NestJS process; this runs in the app's own JavaScript, whose other scripts already share its realm, so a replaced prototype there is not a boundary the library defends."
+  },
+  {
+    file: 'client/createBearerAuthFetch.ts',
+    site: 'notify: .catch',
+    count: 1,
+    reason:
+      "Client code, in a page or a native app: no server-side decision rests on it. The library's guards and services run in the NestJS process; this runs in the app's own JavaScript, whose other scripts already share its realm, so a replaced prototype there is not a boundary the library defends."
+  },
+  {
+    file: 'client/createBearerAuthFetch.ts',
+    site: 'refreshFailureOf: .catch',
+    count: 1,
+    reason:
+      "Client code, in a page or a native app: no server-side decision rests on it. The library's guards and services run in the NestJS process; this runs in the app's own JavaScript, whose other scripts already share its realm, so a replaced prototype there is not a boundary the library defends."
+  },
+  {
     file: 'react/workspaceState.ts',
     site: 'useBroadcastReload: .catch',
     count: 1,
@@ -211,6 +246,13 @@ const EXEMPT_STATICS: Exemption[] = [
     count: 1,
     reason:
       "Browser code: no server-side decision rests on it. The library's guards and services run in the NestJS process; this runs in the page, whose own scripts already share its realm, so a replaced prototype there is not a boundary the library defends."
+  },
+  {
+    file: 'client/createBearerAuthFetch.ts',
+    site: 'notify: Promise.resolve',
+    count: 1,
+    reason:
+      "Client code, in a page or a native app: no server-side decision rests on it. The library's guards and services run in the NestJS process; this runs in the app's own JavaScript, whose other scripts already share its realm, so a replaced prototype there is not a boundary the library defends."
   },
   {
     file: 'react/useWorkspaces.ts',
