@@ -232,8 +232,28 @@ function membershipWrites(store: Store): Partial<IMembershipRepository> {
       store.members.delete(membershipKey(workspaceId, userId))
       return 'ok'
     },
-    // The last-owner rule is decided again inside the write, so an owner left alone between the
-    // library's read and this call is still refused and nothing is removed.
+    ...removalOfEveryMembership(store),
+    transferOwnership: async ({ workspaceId, fromUserId, toUserId, ownerRole, demoteFromTo }) => {
+      const from = store.members.get(membershipKey(workspaceId, fromUserId))
+      const to = store.members.get(membershipKey(workspaceId, toUserId))
+      if (from?.role !== ownerRole) return 'not_found'
+      if (to?.status !== 'active') return 'target_not_member'
+      store.members.set(membershipKey(workspaceId, toUserId), { ...to, role: ownerRole })
+      if (demoteFromTo !== null) {
+        store.members.set(membershipKey(workspaceId, fromUserId), { ...from, role: demoteFromTo })
+      }
+      return 'ok'
+    }
+  }
+}
+
+/**
+ * The removal of every membership of an account. The last-owner rule is decided again inside the
+ * write, so an owner left alone between the library's read and this call is still refused and
+ * nothing is removed.
+ */
+function removalOfEveryMembership(store: Store): Pick<IMembershipRepository, 'removeAllForUser'> {
+  return {
     removeAllForUser: async ({ userId, ownerRole }) => {
       const mine = [...store.members.values()].filter((m) => m.userId === userId)
       const blocking = mine.filter((m) => soleOwner(store, m.workspaceId, userId, ownerRole))
@@ -245,17 +265,6 @@ function membershipWrites(store: Store): Partial<IMembershipRepository> {
         result: 'ok',
         removed: mine.map((m) => ({ workspaceId: m.workspaceId, role: m.role }))
       }
-    },
-    transferOwnership: async ({ workspaceId, fromUserId, toUserId, ownerRole, demoteFromTo }) => {
-      const from = store.members.get(membershipKey(workspaceId, fromUserId))
-      const to = store.members.get(membershipKey(workspaceId, toUserId))
-      if (from?.role !== ownerRole) return 'not_found'
-      if (to?.status !== 'active') return 'target_not_member'
-      store.members.set(membershipKey(workspaceId, toUserId), { ...to, role: ownerRole })
-      if (demoteFromTo !== null) {
-        store.members.set(membershipKey(workspaceId, fromUserId), { ...from, role: demoteFromTo })
-      }
-      return 'ok'
     }
   }
 }
