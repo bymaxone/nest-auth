@@ -17,6 +17,17 @@ import { DEFAULTS, EVERYTHING, optionsFor } from './__tests__/fragment-fixtures'
 /** The length bounds the refresh token carries in every body that names it. */
 const TOKEN_BOUNDS = { minLength: 1, maxLength: 2048 } as const
 
+/**
+ * An operation without its `responses`, so the tests below pin the security requirement and body
+ * exactly; the error responses have their own tests in `operation-errors.spec.ts` and below.
+ */
+function withoutResponses(
+  operation: Readonly<Record<string, unknown>> | undefined
+): Readonly<Record<string, unknown>> {
+  const { responses: _responses, ...rest } = operation ?? {}
+  return rest
+}
+
 describe('buildAuthOpenApiFragment', () => {
   // Verifies the fragment self-describes its contract revision. A fragment crossing a package
   // boundary is data, and only the value travelling at runtime can say which shape it is.
@@ -232,8 +243,10 @@ describe('buildAuthOpenApiFragment', () => {
   it('declares public operations as explicitly unauthenticated', () => {
     const fragment = buildAuthOpenApiFragment(optionsFor('cookie'), DEFAULTS)
 
-    expect(fragment.operations['AuthController.login']).toEqual({ security: [] })
-    expect(fragment.operations['PasswordResetController.forgotPassword']).toEqual({ security: [] })
+    expect(withoutResponses(fragment.operations['AuthController.login'])).toEqual({ security: [] })
+    expect(withoutResponses(fragment.operations['PasswordResetController.forgotPassword'])).toEqual(
+      { security: [] }
+    )
   })
 
   describe('tokenDelivery: cookie', () => {
@@ -245,7 +258,7 @@ describe('buildAuthOpenApiFragment', () => {
     // Verifies the access requirement is the cookie alone, and that the scheme carries the
     // configured NAME — the reason this cannot be a static document in the first place.
     it('requires the access cookie, under the configured cookie name', () => {
-      expect(fragment.operations['AuthController.me']).toEqual({
+      expect(withoutResponses(fragment.operations['AuthController.me'])).toEqual({
         security: [{ [AUTH_SECURITY_SCHEMES.accessCookie]: [] }]
       })
       // Pinned whole: a Security Scheme Object is copied into the consumer's document verbatim,
@@ -270,7 +283,7 @@ describe('buildAuthOpenApiFragment', () => {
     // Verifies refresh is the refresh cookie and carries NO request body: on this deployment the
     // token is never read from one.
     it('requires the refresh cookie and contributes no body', () => {
-      expect(fragment.operations['AuthController.refresh']).toEqual({
+      expect(withoutResponses(fragment.operations['AuthController.refresh'])).toEqual({
         security: [{ [AUTH_SECURITY_SCHEMES.refreshCookie]: [] }]
       })
     })
@@ -302,7 +315,7 @@ describe('buildAuthOpenApiFragment', () => {
     })
 
     it('requires the bearer token and defines no cookie scheme', () => {
-      expect(fragment.operations['AuthController.me']).toEqual({
+      expect(withoutResponses(fragment.operations['AuthController.me'])).toEqual({
         security: [{ [AUTH_SECURITY_SCHEMES.accessBearer]: [] }]
       })
       expect(fragment.components.securitySchemes[AUTH_SECURITY_SCHEMES.accessBearer]).toEqual({
@@ -452,7 +465,7 @@ describe('buildAuthOpenApiFragment', () => {
     // a server demanding the same credential twice — and it is the mistake the four-name
     // vocabulary exists to make impossible to write by accident.
     it('offers the two access transports as alternatives, not as a conjunction', () => {
-      expect(fragment.operations['AuthController.me']).toEqual({
+      expect(withoutResponses(fragment.operations['AuthController.me'])).toEqual({
         security: [
           { [AUTH_SECURITY_SCHEMES.accessCookie]: [] },
           { [AUTH_SECURITY_SCHEMES.accessBearer]: [] }
@@ -565,7 +578,7 @@ describe('buildAuthOpenApiFragment', () => {
       (tokenDelivery) => {
         const fragment = buildAuthOpenApiFragment(optionsFor(tokenDelivery), EVERYTHING)
 
-        expect(fragment.operations['PlatformAuthController.me']).toEqual({
+        expect(withoutResponses(fragment.operations['PlatformAuthController.me'])).toEqual({
           security: [{ [AUTH_SECURITY_SCHEMES.platformBearer]: [] }]
         })
         expect(fragment.components.securitySchemes[AUTH_SECURITY_SCHEMES.platformBearer]).toEqual({

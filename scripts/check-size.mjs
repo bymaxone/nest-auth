@@ -211,6 +211,9 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 //     sign-in by ID token and the tenant binding of a redeemed WebSocket ticket.
 //     201,231 B sits 30 B above the measured 201,201 B, which also holds the server-issued nonce of the
 //     native sign-in: its route, the DTO, the one-time store and the mode option.
+//     202,796 B sits 30 B above the measured 202,766 B, which also holds the per-operation error
+//     responses of the OpenAPI fragment, the `openapi.errorBodies` option and the rows of the
+//     native sign-in routes.
 //   observability  1.31 KiB → 1.34 KiB: the metrics contributor and the readiness indicator, which read the
 //     tally, the closed sets and the probe from the server entry and so bundle none of them.
 //   shared   2.35 KiB →  3 KiB  (~28% headroom)
@@ -284,7 +287,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // `__name` or a numbered variant of it, because the surface lines alone have enough headroom to hide
 // the loss.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 201_231 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 202_796 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1.34 * 1024 },
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5 * 1024 },
   // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of
