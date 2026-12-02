@@ -79,6 +79,18 @@ which a real repository must make atomically.
 
 ### Behaviour change
 
+- The records keyed on a tenant and an address no longer share a preimage across different pairs. The
+  one-time-code records (and the resend cooldown keyed with them) and the dashboard login-failure
+  counter joined the two with a bare `:`, so tenant `a` with address `b:c@x` and tenant `a:b` with
+  address `c@x` named the same record. Both now prefix the tenant with its length in UTF-8 bytes, the
+  encoding the other derived keys already use: `{utf8ByteLength(tenantId)}:{tenantId}:{email}` for the
+  code record, `dashboard:{utf8ByteLength(tenantId)}:{tenantId}:{email}` for the counter. Account
+  deletion drops the codes under the same preimage. A code issued before the upgrade is refused once and
+  must be requested again (the codes are short-lived, so the effect ends with their expiry), and a login
+  failure counter starts from zero once.
+  **Apply to a derived backend:** derive both preimages as above, and take the new `otpRecord` and
+  `dashboard` templates, the known-answer vector and the contract hash from the wire contract.
+
 - The native sign-in by ID token requires, from 1.8.0, a nonce this server issued, by default, for Google as well as
   Apple: a request without one answers `401 auth.oauth_failed` before the provider's keys are fetched.
   **Apply to a derived backend:** have the app call `POST /oauth/:provider/nonce` and send the result

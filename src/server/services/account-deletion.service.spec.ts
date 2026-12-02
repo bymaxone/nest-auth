@@ -46,7 +46,7 @@ const CONTEXT: HookContext = {
   sanitizedHeaders: {}
 }
 
-const ADDRESS = hmacSha256(`tenant-1:${USER.email}`, HMAC_KEY)
+const ADDRESS = hmacSha256(`8:tenant-1:${USER.email}`, HMAC_KEY)
 const SUBJECT = hmacSha256(userSubject('dashboard', 'user-1', 'tenant-1'), HMAC_KEY)
 
 /** Every step the deletion takes, recorded in the order it was taken. */
@@ -171,6 +171,26 @@ describe('AccountDeletionService', () => {
 
       expect(redis.del).toHaveBeenCalledWith(`otp:email_verification:${ADDRESS}`)
       expect(redis.del).toHaveBeenCalledWith(`otp:password_reset:${ADDRESS}`)
+    })
+
+    // The codes are keyed by tenant and address. Two accounts whose pairs differ only in where the
+    // separator falls must not reach each other's records, whatever either address contains.
+    it('never reaches the one-time codes of a different tenant whose pair shares the text', async () => {
+      const drop = async (tenantId: string, email: string): Promise<string[]> => {
+        redis.del.mockClear()
+        userRepo.findById.mockResolvedValue({ ...USER, tenantId, email })
+        await build().deleteAccount({ ...CALLER, tenantId }, 'right', { ...CONTEXT, tenantId })
+        return redis.del.mock.calls
+          .map(([key]) => String(key))
+          .filter((key) => key.startsWith('otp:'))
+      }
+
+      const first = await drop('a', 'b:c@example.com')
+      const second = await drop('a:b', 'c@example.com')
+
+      expect(first).toHaveLength(2)
+      expect(second).toHaveLength(2)
+      expect(first.filter((key) => second.includes(key))).toEqual([])
     })
 
     // A status read between the first invalidation and the row's removal fills the cache again.

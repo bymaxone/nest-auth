@@ -17,6 +17,7 @@ import {
   GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
+import { otpRecordSubject } from '../constants/tenant-email-subjects'
 import { userSubject } from '../constants/user-subject'
 import { hmacSha256 } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
@@ -162,7 +163,7 @@ export class AccountDeletionService implements OnModuleInit {
   private async dropLibraryRecords(user: AuthUser, tenantId: string): Promise<void> {
     const { hmacKey } = this.options
     // The codes are issued under the normalized address, whatever spelling the row stores.
-    const address = hmacSha256(`${tenantId}:${normalizeEmail(user.email)}`, hmacKey)
+    const address = hmacSha256(otpRecordSubject(tenantId, normalizeEmail(user.email)), hmacKey)
     const subject = hmacSha256(userSubject('dashboard', user.id, tenantId), hmacKey)
     const failures = await pinned(
       settleWrites([

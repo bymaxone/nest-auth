@@ -1122,7 +1122,7 @@ describe('PasswordResetService', () => {
         // Assert
         const [purpose, identifier] = mockOtpService.store.mock.calls[0] as [string, string]
         expect(purpose).toBe('password_reset')
-        expect(identifier).toBe(hmacSha256(`${dto.tenantId}:${dto.email}`, HMAC_KEY))
+        expect(identifier).toBe(hmacSha256(`7:${dto.tenantId}:${dto.email}`, HMAC_KEY))
       })
 
       // Verifies that does NOT send OTP email to blocked user.
@@ -1761,7 +1761,7 @@ describe('PasswordResetService', () => {
       // PASSWORD_RESET_PURPOSE ('' ) or the otpIdentifier message ('') is caught.
       expect(mockOtpService.verify).toHaveBeenCalledWith(
         'password_reset',
-        hmacSha256(`${baseDto.tenantId}:${baseDto.email}`, HMAC_KEY),
+        hmacSha256(`${baseDto.tenantId.length}:${baseDto.tenantId}:${baseDto.email}`, HMAC_KEY),
         '654321'
       )
       expect(mockPasswordService.hash).toHaveBeenCalledWith(baseDto.newPassword)
@@ -2002,7 +2002,7 @@ describe('PasswordResetService', () => {
   })
 
   describe('email canonicalization', () => {
-    const canonical = (): string => hmacSha256('tenant1:user@example.com', HMAC_KEY)
+    const canonical = (): string => hmacSha256('7:tenant1:user@example.com', HMAC_KEY)
 
     it('initiateReset draws on the canonical cooldown key', async () => {
       mockRedis.setnx.mockResolvedValue(false) // already sent within the window
@@ -2155,7 +2155,7 @@ describe('PasswordResetService', () => {
 
       // Assert
       const [key, ttl] = mockRedis.setnx.mock.calls[0] as [string, number]
-      const expectedIdentifier = hmacSha256(`${dto.tenantId}:${dto.email}`, HMAC_KEY)
+      const expectedIdentifier = hmacSha256(`7:${dto.tenantId}:${dto.email}`, HMAC_KEY)
       expect(key).toBe(`resend:password_reset:${expectedIdentifier}`)
       expect(ttl).toBe(60)
     })

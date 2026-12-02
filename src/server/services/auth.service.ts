@@ -15,6 +15,7 @@ import { SessionService } from './session.service'
 import { CREDENTIAL_PROVED, TokenManagerService } from './token-manager.service'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { logoutPendingKey, logoutPendingTtlSeconds } from '../constants/logout-pending'
+import { dashboardLockoutSubject, otpRecordSubject } from '../constants/tenant-email-subjects'
 import { hmacSha256, sha256 } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
@@ -1182,18 +1183,17 @@ export class AuthService {
    *
    * HMAC rather than a bare digest because an address is low-entropy: a bare SHA-256 of one is
    * reversible by dictionary, and these identifiers are the Redis key an operator can read.
-   * The preimage is pinned by `conformance/wire-contract.json` and shared byte-for-byte with
-   * rust-auth, which keys the same records in the same Redis.
+   * The preimage is `otpRecordSubject`, pinned by `conformance/wire-contract.json` and shared
+   * byte-for-byte with rust-auth, which keys the same records in the same Redis.
    *
-   * Deliberately distinct from {@link lockoutIdentifier}: that one namespaces the login
-   * keyspace with a `dashboard:` prefix, and the two must never collide.
+   * Distinct from {@link lockoutIdentifier}, whose `dashboard:` prefix keeps the keyspaces apart.
    *
    * @param tenantId - Tenant scope.
    * @param email - The canonicalized address.
    * @returns Hex HMAC-SHA-256 identifier.
    */
   private otpIdentifier(tenantId: string, email: string): string {
-    return hmacSha256(`${tenantId}:${email}`, this.options.hmacKey)
+    return hmacSha256(otpRecordSubject(tenantId, email), this.options.hmacKey)
   }
   /**
    * The brute-force counter key for a dashboard account.
@@ -1217,7 +1217,7 @@ export class AuthService {
    */
 
   private lockoutIdentifier(tenantId: string, email: string): string {
-    return hmacSha256(`dashboard:${tenantId}:${email}`, this.options.hmacKey)
+    return hmacSha256(dashboardLockoutSubject(tenantId, email), this.options.hmacKey)
   }
 
   private async resolveTenantId(dtoTenantId: string | undefined, req: Request): Promise<string> {

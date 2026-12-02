@@ -45,6 +45,7 @@ import { apiKeyDigest, formatApiKey, generateApiKeySecret, parseApiKey } from '.
 import { WS_TICKET_TTL_SECONDS } from './interfaces/ws-ticket.interface'
 import { PasswordService } from './services/password.service'
 import { SESSION_END_PREFIX_SOURCES } from './__tests__/session-end-prefix-sources'
+import { dashboardLockoutSubject, otpRecordSubject } from './constants/tenant-email-subjects'
 import { WORKSPACE_PREFIX_SOURCES } from './__tests__/workspace-prefix-sources'
 import { AuthRedisService } from './redis/auth-redis.service'
 import { TokenDeliveryService } from './services/token-delivery.service'
@@ -146,7 +147,7 @@ const contract = JSON.parse(contractSource) as WireContract
  * unavailable in the Stryker sandbox, and a check that skipped itself there would pass on the
  * broken state in the place the mutation gate runs.
  */
-const CONTRACT_SHA256 = '8c2ad991910241f6697ee43013c633ed0027ca29afb4b2753ac6afd0db49f9ff'
+const CONTRACT_SHA256 = '6f94a79b8f393799b6a66b94ca49bf408c5ff5c27a304beb56cf279f0536a6e3'
 
 /** Minimal options accepted by resolveOptions; only the derivation is under test here. */
 const MINIMAL_OPTIONS = {
@@ -209,9 +210,7 @@ describe('cross-implementation conformance', () => {
      * preimage that has to agree with the contract.
      */
     const PREIMAGE_SOURCES: Record<string, string> = {
-      dashboard: 'services/auth.service.ts',
       platform: 'services/platform-auth.service.ts',
-      otpRecord: 'services/auth.service.ts',
       inviteeIndex: 'services/invitation.service.ts'
     }
 
