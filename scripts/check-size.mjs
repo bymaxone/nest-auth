@@ -217,6 +217,8 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 //     204,352 B sits 30 B above the measured 204,322 B, which also holds the opt-in account
 //     deletion: its service, controller and request body, the hooks it calls, and the operation's
 //     error responses in the OpenAPI fragment.
+//     204,409 B sits 30 B above the measured 204,379 B, which also holds the length-prefixed
+//     tenant of the code record and the login-failure counter.
 //   observability  1.31 KiB → 1.34 KiB: the metrics contributor and the readiness indicator, which read the
 //     tally, the closed sets and the probe from the server entry and so bundle none of them.
 //   shared   2.35 KiB →  3 KiB  (~28% headroom)
@@ -295,7 +297,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // `__name` or a numbered variant of it, because the surface lines alone have enough headroom to hide
 // the loss.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 204_352 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 204_409 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1.34 * 1024 },
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_186 },
   // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of
