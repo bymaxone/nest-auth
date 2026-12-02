@@ -206,6 +206,23 @@ export async function clearTokens(store: AuthTokenStore): Promise<number> {
 }
 
 /**
+ * Clears `store` only while it still holds the session `generation` names. Every clear that follows
+ * an await goes through here, so a sign-in that began during the await keeps its pair. Not part of
+ * the public API.
+ *
+ * @param store - A token store.
+ * @param generation - The generation the caller started from.
+ * @returns The generation the clear started, or `null` when another session owns the store and
+ *   nothing was cleared.
+ */
+export async function clearIfStill(
+  store: AuthTokenStore,
+  generation: number
+): Promise<number | null> {
+  return sessionOf(store) === generation ? clearTokens(store) : null
+}
+
+/**
  * Reads the pair of `store` once the write or clear under way has ended, so a request never sends
  * the pair a session change is about to replace. Not part of the public API.
  *
@@ -251,12 +268,10 @@ export async function persistRotation(
   } catch (err: unknown) {
     // The server consumed the stored refresh token to issue this pair. Keeping it would replay it
     // past its grace window, which the server reads as theft and answers by revoking the login.
-    if (sessionOf(store) === generation) {
-      try {
-        await clearTokens(store)
-      } catch {
-        // The store that refused the write may refuse the clear; the write's error is the one to report.
-      }
+    try {
+      await clearIfStill(store, generation)
+    } catch {
+      // The store that refused the write may refuse the clear; the write's error is the one to report.
     }
     throw err
   }

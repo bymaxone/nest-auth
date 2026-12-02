@@ -25,7 +25,7 @@ import {
 import {
   type AuthTokens,
   type AuthTokenStore,
-  clearTokens,
+  clearIfStill,
   persistAuthResult,
   readTokens,
   sessionOf
@@ -115,7 +115,7 @@ async function logoutWith(authFetch: AuthFetch, url: string, store: AuthTokenSto
   } catch (err) {
     // A read the store never answered is no reason to keep the session: the clear is queued behind it.
     try {
-      await clearTokens(store)
+      await clearIfStill(store, generation)
     } catch {
       // The read failure is the one the caller gets.
     }
@@ -134,7 +134,7 @@ async function logoutWith(authFetch: AuthFetch, url: string, store: AuthTokenSto
     await expectNoContent(response)
   } finally {
     // A sign-in that began while the logout was in flight owns the store: its pair is not cleared.
-    if (sessionOf(store) === generation) await clearTokens(store)
+    await clearIfStill(store, generation)
   }
 }
 

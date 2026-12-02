@@ -274,7 +274,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // The native sign-in surface (`createIdTokenClient`) measures 3,257 B, and its line holds that plus 30 B
 // (3,287 B). It is a line of its own because a web frontend never imports it: `createAuthClient` does not
 // reach it, and that line measures 3,414 B with it in the entry. The client entry file holds it as well; with
-// the bearer client beside it, the entry measures 7,283 B and its line holds 7,313 B.
+// the bearer client beside it, the entry measures 7,288 B and its line holds 7,313 B.
 //
 // WHY THE SURFACES CAN BE TRUSTED. A consumer's bundler can only drop what it can prove unused, and a
 // top-level `__name(...)` call, which `keepNames` adds after every function, cannot be proven unused.
@@ -288,7 +288,7 @@ const BUDGETS = [
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1.34 * 1024 },
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5 * 1024 },
   // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of
-  // 7,283 B, which holds the bearer client and `createIdTokenClient` together. A consumer pays only
+  // 7,288 B, which holds the bearer client and `createIdTokenClient` together. A consumer pays only
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
   // as a whole.
   { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 7_313 },
@@ -326,8 +326,8 @@ const SURFACES = [
     brotli: 2.54 * 1024
   },
   // The bearer lines are what a native app ships, and a cookie frontend never imports them. Each
-  // holds its measurement with headroom: the wrapper with the memory store 3,611 B (budget 3,641 B),
-  // the client with the memory store 4,687 B (4,717 B) and the compose point alone 1,597 B (1,627 B),
+  // holds its measurement with headroom: the wrapper with the memory store 3,618 B (budget 3,641 B),
+  // the client with the memory store 4,703 B (4,717 B) and the compose point alone 1,597 B (1,627 B),
   // most of it the shared error-code table that every client import carries. The client reuses the typed methods of `createAuthClient`
   // through `clientOver`, not `createAuthClient` itself, so neither bearer line carries the cookie
   // wrapper. The `createAuthClient` line measures 3,437 B, 37 B below its budget; its 9,668 raw bytes

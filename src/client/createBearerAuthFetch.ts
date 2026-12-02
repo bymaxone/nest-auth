@@ -38,7 +38,7 @@ import {
 } from './createAuthFetch'
 import {
   type AuthTokenStore,
-  clearTokens,
+  clearIfStill,
   hasTokenPair,
   persistRotation,
   readTokens,
@@ -421,10 +421,10 @@ function rotatorOf(
     notify('onRefreshFailed', () => config.onRefreshFailed?.(outcome))
     // A refusal that arrives after a sign-in or a logout concerns a session the store no longer
     // holds: the store, and whoever signed in since, are left alone.
-    if (outcome.reason === 'rejected' && sessionOf(store) === generation) {
-      const cleared = await clearTokens(store)
+    if (outcome.reason === 'rejected') {
+      const cleared = await clearIfStill(store, generation)
       // A sign-in that began during the clear owns the store: the host is not told it ended.
-      if (sessionOf(store) === cleared) {
+      if (cleared !== null && sessionOf(store) === cleared) {
         notify('onSessionExpired', () => config.onSessionExpired?.())
       }
     }

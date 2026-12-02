@@ -608,3 +608,92 @@ describe('bearer mode — store changes land in the order they began', () => {
     expect(await store.get()).toBeNull()
   })
 })
+
+describe('bearer mode — a clear that follows an await leaves a session that signed in meanwhile', () => {
+  const SIGNED_IN_B = { accessToken: PAIR_B.accessToken, refreshToken: PAIR_B.refreshToken }
+
+  it('keeps the new session when the logout read fails after another account signed in', async () => {
+    /* The logout read is pending when B signs in; the read then fails: the clear it queues spares B. */
+    // Arrange
+    const inner = createMemoryTokenStore(PAIR_A)
+    const gate = deferred()
+    const store: AuthTokenStore = {
+      get: async () => {
+        await gate.promise
+        throw new Error('read failed')
+      },
+      set: (tokens) => inner.set(tokens),
+      clear: () => inner.clear()
+    }
+    const client = createBearerAuthClient({ baseUrl: BASE, tokenStore: store })
+
+    // Act
+    const loggingOut = client.logout().catch((err: unknown) => err)
+    await settled()
+    await persistAuthResult(store, PAIR_B)
+    gate.resolve()
+    const failure = await loggingOut
+
+    // Assert
+    expect(failure).toEqual(new Error('read failed'))
+    expect(await inner.get()).toEqual(SIGNED_IN_B)
+  })
+
+  it('keeps the new session when the write of a rotated pair fails after another account signed in', async () => {
+    /* The rotated pair is refused by the store after B signed in: the clear that answers it spares B. */
+    // Arrange
+    const inner = createMemoryTokenStore(PAIR_A)
+    const gate = deferred()
+    let writes = 0
+    const store: AuthTokenStore = {
+      get: () => inner.get(),
+      set: async (tokens) => {
+        writes += 1
+        if (writes === 1) {
+          await gate.promise
+          throw new Error('write refused')
+        }
+        await inner.set(tokens)
+      },
+      clear: () => inner.clear()
+    }
+    const authFetch = createBearerAuthFetch({ baseUrl: BASE, tokenStore: store })
+    fetchSpy.mockImplementation(async (input) =>
+      String(input).endsWith('/auth/refresh') ? json(200, ROTATED) : expired()
+    )
+
+    // Act
+    const request = authFetch(`${BASE}/api/projects`).catch((err: unknown) => err)
+    await settled()
+    const signIn = persistAuthResult(store, PAIR_B)
+    gate.resolve()
+    await request
+    await signIn
+
+    // Assert
+    expect(await inner.get()).toEqual(SIGNED_IN_B)
+  })
+
+  it('keeps the new session when a refusal of the refresh arrives after another account signed in', async () => {
+    /* The server refuses the old session after B signed in: B is neither cleared nor reported as ended. */
+    // Arrange
+    const store = createMemoryTokenStore(PAIR_A)
+    const onSessionExpired = jest.fn()
+    const authFetch = createBearerAuthFetch({ baseUrl: BASE, tokenStore: store, onSessionExpired })
+    const refusal = deferred<Response>()
+    fetchSpy.mockImplementation(async (input) =>
+      String(input).endsWith('/auth/refresh') ? refusal.promise : expired()
+    )
+
+    // Act
+    const request = authFetch(`${BASE}/api/projects`)
+    await settled()
+    await persistAuthResult(store, PAIR_B)
+    refusal.resolve(json(401))
+    await request
+
+    // Assert
+    expect(onSessionExpired).not.toHaveBeenCalled()
+    expect(await store.get()).toEqual(SIGNED_IN_B)
+  })
+})
