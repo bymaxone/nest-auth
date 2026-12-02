@@ -1101,8 +1101,8 @@ server with `tokenDelivery: 'bearer'` (or `'both'`), and build the client with t
 of `@bymax-one/nest-auth/client`. They are separate from `createAuthFetch` and `createAuthClient`,
 so a cookie-mode app bundles none of them.
 
-**Where the tokens live is yours to decide, through one port.** `AuthTokenStore` has three methods,
-each synchronous or returning a promise. Back it with the platform keychain (iOS Keychain, Android
+**Where the tokens live is yours to decide, through one port.** Each method of `AuthTokenStore` is
+synchronous or returns a promise. Back it with the platform keychain (iOS Keychain, Android
 Keystore), **never plain storage**: `AsyncStorage`, a file or a log puts a credential that lives
 for days where any backup or debugging tool can read it. `createMemoryTokenStore()` is the
 in-memory implementation, for tests and for a process allowed to lose its session on exit.
@@ -1156,8 +1156,7 @@ What the bearer client does, and what it guarantees:
   That guarantee holds only where the runtime's `fetch` honours `redirect: 'manual'`. React
   Native's `fetch` may follow redirects natively, so on React Native point `baseUrl` only at an
   endpoint that never redirects.
-- **The routes that issue or end a session get no automatic header**: `login`, `register`,
-  `refresh`, `logout`, `mfa/challenge` and the platform routes. `logout()` sets the header itself.
+- **The routes that issue or end a session get no automatic header**; `logout()` sets it itself.
 - **Rotation is single-flight per store.** Any number of requests that fail together with an
   expired token cause one refresh, which sends `{ refreshToken }` in the body. The new pair is
   written to the store, and that write has finished, before any request is retried.
@@ -1186,11 +1185,11 @@ const session: BearerAuthResult = await exchangeIdToken(idToken)
 await persistAuthResult(tokenStore, session)
 ```
 
-**React.** `AuthProvider` reads no browser global, and a `BearerAuthClient` is an `AuthClient`, so
+**React.** A `BearerAuthClient` is an `AuthClient`, so
 `<AuthProvider client={auth}>` works in a React Native tree unchanged, with `useSession`,
 `useAuth` and `useAuthStatus`. One difference from cookie mode: `auth.logout()` clears the store
 even when the server fails to answer, and still rejects so you can tell the user; the provider then
-keeps its signed-in state as it does in cookie mode, so route to the sign-in screen yourself on
+keeps its signed-in state, so route to the sign-in screen yourself on
 that rejection. The Next.js subpath is for the web only.
 
 ---
