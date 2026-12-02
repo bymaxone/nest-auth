@@ -616,8 +616,7 @@ export class AuthService {
    * @param sessionHash - The SHA-256 of the raw refresh token.
    * @throws The store's rejection when the `sd:{hash}` delete of the no-owner branch is refused, so
    *   the logout fails and can be retried; the owner branch reports a refusal through the log instead.
-   * @returns `true` when the removal of the owner's index entry completed, which is what lets
-   *   `onSessionsRevoked` be told. `false` when sessions are off, when the record names no user or no
+   * @returns `true` when the removal of the owner's index entry completed. `false` when sessions are off, when the record names no user or no
    *   tenant (`sd:{hash}` is still deleted, but no index entry is removed), or when the session was
    *   already gone or the removal failed.
    */
