@@ -386,6 +386,28 @@ function mergeHeaders(...sources: (HeadersInit | undefined)[]): Headers {
 }
 
 /**
+ * The headers of a refresh request: the configured defaults, then `Content-Type: application/json`,
+ * which a default cannot replace.
+ *
+ * @param defaults - The `defaultHeaders` the wrapper was configured with.
+ * @returns The headers to send.
+ */
+export function refreshHeaders(defaults: HeadersInit | undefined): Headers {
+  return mergeHeaders(defaults, JSON_HEADERS)
+}
+
+/**
+ * The init of the cookie client's refresh request: an empty POST carrying the refresh headers.
+ *
+ * @param credentials - The `RequestCredentials` mode the wrapper was configured with.
+ * @param defaults - The default headers of the wrapper.
+ * @returns The init to fetch with.
+ */
+function refreshInit(credentials: RequestCredentials, defaults: Headers): RequestInit {
+  return { method: 'POST', credentials, headers: refreshHeaders(defaults) }
+}
+
+/**
  * What one call sends: its init, the `Request` a retry takes in place of the caller's, and
  * whether it can be sent a second time.
  *
@@ -538,18 +560,17 @@ export type RefreshOutcome = { readonly ok: true } | RefreshFailure
  *
  * @param endpoint - Absolute or relative URL of the refresh route.
  * @param credentials - The `RequestCredentials` mode the wrapper was configured with.
+ * @param defaults - The default headers of the wrapper, sent with the refresh as they are on any
+ *   request.
  * @returns `{ ok: true }`, or the reason it did not produce a session.
  */
 async function performRefresh(
   endpoint: string,
-  credentials: RequestCredentials
+  credentials: RequestCredentials,
+  defaults: Headers
 ): Promise<RefreshOutcome> {
   try {
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      credentials,
-      headers: { 'Content-Type': 'application/json' }
-    })
+    const response = await fetch(endpoint, refreshInit(credentials, defaults))
     const { ok, status } = response
 
     // The 403 code is read BEFORE the drain below, and the order is load-bearing: `cancel()`
@@ -670,7 +691,7 @@ export function createAuthFetch(config: AuthFetchConfig = {}): AuthFetch {
     if (inFlightRefresh !== null) {
       return inFlightRefresh
     }
-    const attempt = performRefresh(refreshEndpoint, credentials).finally(() => {
+    const attempt = performRefresh(refreshEndpoint, credentials, defaultHeaders).finally(() => {
       inFlightRefresh = null
     })
     inFlightRefresh = attempt

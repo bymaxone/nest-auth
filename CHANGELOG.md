@@ -28,6 +28,11 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   `oauth.idTokenNonce` (`'server'`, the default, or `'client'`), throttle `oauthIdTokenNonce`, `AUTH_ROUTES.oauth.nonce`, the shared type `IdTokenNonce` and `getNonce(provider, tenantId?)`
   on the client from `createIdTokenClient`, and the wire contract's `oin` namespace.
 
+### Fixed
+
+- The cookie client's refresh request now sends the configured `defaultHeaders` too, as every other request of
+  `createAuthFetch` already did. `Content-Type: application/json` is applied last, so a default cannot replace it.
+
 ### Behaviour change
 
 - The native sign-in by ID token requires, from 1.8.0, a nonce this server issued, by default, for Google as well as

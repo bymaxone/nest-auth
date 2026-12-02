@@ -27,9 +27,9 @@ import {
 import {
   attachTimeout,
   isExpiredSessionResponse,
-  JSON_HEADERS,
   planRequest,
   readErrorCode,
+  refreshHeaders,
   resolveRequestUrl,
   shouldSkipRefreshOnUrl,
   TERMINAL_REFRESH_CODES,
@@ -331,6 +331,7 @@ async function refreshFailureOf(response: Response): Promise<RefreshFailure> {
  * @param credentials - The credentials policy.
  * @param generation - The session generation the rotation started from.
  * @param timeoutMs - The timeout of the refresh request; `0` for none.
+ * @param headers - The headers to send, from {@link refreshHeaders}.
  * @returns The outcome; `null` when the store held no pair, or the session it held has ended.
  */
 async function performBearerRefresh(
@@ -338,7 +339,8 @@ async function performBearerRefresh(
   store: AuthTokenStore,
   credentials: RequestCredentials,
   generation: number,
-  timeoutMs: number
+  timeoutMs: number,
+  headers: Headers
 ): Promise<BearerRefreshOutcome> {
   const tokens = await readTokens(store)
   // A sign-in or a logout that began during the read owns the store: its refresh token is not
@@ -350,7 +352,7 @@ async function performBearerRefresh(
       credentials,
       // The body carries the refresh token: a redirect must not carry it anywhere else.
       redirect: 'manual',
-      headers: JSON_HEADERS,
+      headers,
       body: JSON.stringify({ refreshToken: tokens.refreshToken })
     },
     timeoutMs
@@ -412,6 +414,7 @@ function rotatorOf(
   timeoutMs: number
 ): () => Promise<BearerRefreshOutcome> {
   const store = config.tokenStore
+  const headers = refreshHeaders(config.defaultHeaders)
 
   async function settle(
     outcome: BearerRefreshOutcome,
@@ -434,7 +437,7 @@ function rotatorOf(
   async function attempt(generation: number): Promise<BearerRefreshOutcome> {
     try {
       return await settle(
-        await performBearerRefresh(refreshUrl, store, credentials, generation, timeoutMs),
+        await performBearerRefresh(refreshUrl, store, credentials, generation, timeoutMs, headers),
         generation
       )
     } finally {
