@@ -510,7 +510,10 @@ export function createBearerTransport(config: BearerAuthFetchConfig): BearerTran
   const authFetch: AuthFetch = async (input, init) => {
     const plan = planRequest(input, init, config.defaultHeaders, credentials)
     const resolved = resolveRequestUrl(input, baseUrl)
-    const target: RequestInfo | URL = typeof input === 'string' ? resolved : input
+    // A `URL` is read once, here: the caller can change it while the store is read or a rotation
+    // runs, and what is sent must be what was checked. A `Request` cannot change its url.
+    const target: RequestInfo | URL =
+      typeof input === 'string' || input instanceof URL ? resolved : input
     const writes = writeCountOf(store)
     const session = sessionOf(store)
     // The skip list holds the routes that issue or end a session (and the platform plane), so a

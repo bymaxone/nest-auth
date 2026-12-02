@@ -33,6 +33,13 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - The cookie client's refresh request now sends the configured `defaultHeaders` too, as every other request of
   `createAuthFetch` already did. `Content-Type: application/json` is applied last, so a default cannot replace it.
 
+### Security
+
+- The bearer fetch wrapper now sends the destination it checked. A `URL` passed as the input could be
+  changed by the caller while the wrapper waited for the token store or for a rotation, and the token was then
+  sent to the changed destination. The wrapper reads a `URL` once, as the string it checks, for the first send
+  and for the retry. A `Request` input cannot change its url and is sent as given.
+
 ### Behaviour change
 
 - The native sign-in by ID token requires, from 1.8.0, a nonce this server issued, by default, for Google as well as
