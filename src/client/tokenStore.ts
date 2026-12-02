@@ -216,7 +216,11 @@ export async function persistAuthResult(
   // Before the write, so a rotation that finishes while the store writes already sees it.
   sessions.set(store, sessionOf(store) + 1)
   // A clear still under way would land after this write and take the new pair with it.
-  await clears.get(store)?.catch(() => undefined)
+  try {
+    await clears.get(store)
+  } catch {
+    // The caller of that clear receives its failure; this write only waits for the clear to end.
+  }
   await store.set(copyPair(result))
   writes.set(store, writeCountOf(store) + 1)
 }

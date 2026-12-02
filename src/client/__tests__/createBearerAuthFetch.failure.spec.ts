@@ -284,6 +284,41 @@ describe('createBearerAuthFetch — a refresh that never answers', () => {
     expect(onRefreshFailed).toHaveBeenCalledWith({ ok: false, reason: 'unreachable', status: null })
   })
 
+  it('aborts the refresh when a 2xx sends its headers and stalls the body, keeping the pair', async () => {
+    /* The timeout covers the body: a stalled body must not hold the rotation, and every waiter, forever. */
+    // Arrange
+    jest.useFakeTimers()
+    const store = createMemoryTokenStore(PAIR)
+    const onRefreshFailed = jest.fn()
+    const authFetch = createBearerAuthFetch({
+      baseUrl: BASE,
+      tokenStore: store,
+      timeout: 5_000,
+      onRefreshFailed
+    })
+    fetchSpy.mockResolvedValueOnce(expired()).mockImplementationOnce(
+      async (_input, init) =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              init?.signal?.addEventListener('abort', () => controller.error(new Error('aborted')))
+            }
+          }),
+          { status: 200 }
+        )
+    )
+    const settled = jest.fn()
+
+    // Act
+    void authFetch('/api/me').then(settled)
+    await jest.advanceTimersByTimeAsync(5_000)
+
+    // Assert
+    expect(settled).toHaveBeenCalledTimes(1)
+    expect(store.get()).toEqual(PAIR)
+    expect(onRefreshFailed).toHaveBeenCalledWith({ ok: false, reason: 'unreachable', status: null })
+  })
+
   it('sends the refresh without a signal when the timeout is disabled', async () => {
     /* A deployment that disables the timeout asked for no deadline on any request. */
     // Arrange

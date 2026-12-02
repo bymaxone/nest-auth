@@ -321,16 +321,24 @@ async function performBearerRefresh(
     timeoutMs
   )
   let response: Response
+  let body: unknown
+  let failure: RefreshFailure | undefined
   try {
     response = await fetch(endpoint, attempt.init)
+    // The timeout runs until the body is read, so an answer that stalls cannot hold every waiter.
+    if (response.ok) body = await jsonOf(response)
+    else failure = await refreshFailureOf(response)
+    // A body cut off by the timeout reads as no body: it is an unreachable refresh, not a 2xx
+    // without a pair.
+    if (attempt.init.signal?.aborted === true)
+      return { ok: false, reason: 'unreachable', status: null }
   } catch {
     // A refresh that outlives the timeout lands here too, so it cannot hold every waiter forever.
     return { ok: false, reason: 'unreachable', status: null }
   } finally {
     attempt.cleanup()
   }
-  if (!response.ok) return refreshFailureOf(response)
-  const body = await jsonOf(response)
+  if (failure !== undefined) return failure
   // A 2xx without a pair is a server not under bearer delivery: nothing to store, and nothing said
   // about the credential.
   if (!hasTokenPair(body)) return { ok: false, reason: 'unavailable', status: response.status }
