@@ -163,7 +163,8 @@ const KEPT_GROUP_KEYS = {
     errorRedirectUrl: true,
     google: true,
     apple: true,
-    idTokenMaxAgeSeconds: true
+    idTokenMaxAgeSeconds: true,
+    idTokenNonce: true
   } satisfies Keys<Group<'oauth'>>,
   roles: { hierarchy: true, platformHierarchy: true } satisfies Keys<Group<'roles'>>
 }

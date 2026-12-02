@@ -50,6 +50,7 @@ import { AuthRateLimit } from '../decorators/auth-rate-limit.decorator'
 import { Public } from '../decorators/public.decorator'
 import { SkipMfa } from '../decorators/skip-mfa.decorator'
 import { OAuthCallbackQueryDto } from '../dto/oauth-callback-query.dto'
+import { OAuthIdTokenNonceDto } from '../dto/oauth-id-token-nonce.dto'
 import { OAuthIdTokenDto } from '../dto/oauth-id-token.dto'
 import { OAuthInitiateQueryDto } from '../dto/oauth-initiate-query.dto'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
@@ -71,7 +72,7 @@ import { URLOf } from '../utils/captured-builtins'
 import { resolveClientAddress } from '../utils/client-address'
 import { cookieOptions } from '../utils/dependency-options'
 import { assertRootIsStandard } from '../utils/object-prototype-guard'
-import { Pinned, pinned } from '../utils/settle'
+import { checked, Pinned, pinned } from '../utils/settle'
 
 // ---------------------------------------------------------------------------
 // Internal helpers
@@ -367,6 +368,32 @@ export class OAuthController {
   // ---------------------------------------------------------------------------
   // POST /oauth/:provider/token
   // ---------------------------------------------------------------------------
+
+  /**
+   * Issues the one-time nonce of a native sign-in.
+   *
+   * The app puts the nonce, hashed as its provider's SDK requires, into the request to the provider, and sends the
+   * raw nonce back with the token. Each nonce is valid once, for ten minutes, for the provider and tenant it was
+   * issued for. A provider not configured for ID tokens answers `401 auth.oauth_failed`, as the sign-in does.
+   *
+   * @param provider - `google` or `apple`.
+   * @param dto - The tenant the nonce is for.
+   * @param req - Incoming request (tenant resolver).
+   * @returns The raw nonce and its lifetime in seconds.
+   */
+  @Throttle(AUTH_THROTTLE_CONFIGS.oauthIdTokenNonce)
+  @AuthRateLimit(AUTH_THROTTLE_CONFIGS.oauthIdTokenNonce)
+  @HttpCode(HttpStatus.OK)
+  @Post(':provider/nonce')
+  @Pinned()
+  async nonce(
+    @Param('provider') provider: string,
+    @Body() dto: OAuthIdTokenNonceDto,
+    @Req() req: Request
+  ): Promise<{ nonce: string; expiresIn: number }> {
+    assertRootIsStandard()
+    return checked(await pinned(this.oauthService.issueIdTokenNonce(provider, dto.tenantId, req)))
+  }
 
   /**
    * Signs a native client in with the ID token its provider's SDK handed it.

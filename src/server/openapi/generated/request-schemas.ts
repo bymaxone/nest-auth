@@ -423,6 +423,17 @@ export const REQUEST_SCHEMAS: Readonly<Record<string, DerivedObjectSchema>> = {
       "idToken"
     ]
   },
+  "OAuthIdTokenNonceDto": {
+    "type": "object",
+    "properties": {
+      "tenantId": {
+        "type": "string",
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+        "maxLength": 128,
+        "minLength": 1
+      }
+    }
+  },
   "OAuthInitiateQueryDto": {
     "type": "object",
     "properties": {

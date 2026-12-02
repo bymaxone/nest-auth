@@ -126,4 +126,20 @@ describe('the ID-token audiences at boot', () => {
   ])('refuses a %s that is not a list of strings', (path, oauth) => {
     expect(() => resolveOptions(withOAuth(oauth))).toThrow(path)
   })
+
+  // Scenario: the nonce mode set to either word, and left out. Expected: resolved, and the mode kept as given.
+  it.each([['server'], ['client'], [undefined]])('takes the nonce mode %p', (mode) => {
+    const resolved = resolveOptions(
+      withOAuth({ apple: { audiences: ['com.example.app'] }, idTokenNonce: mode })
+    )
+    expect(resolved.oauth?.idTokenNonce).toBe(mode)
+  })
+
+  // Scenario: a nonce mode that is neither word, or not a string. Expected: refused at boot naming the option,
+  // since a typo must not leave the check to whichever side the code defaults to.
+  it.each([['Server'], ['none'], [''], [true], [null]])('refuses the nonce mode %p', (mode) => {
+    expect(() =>
+      resolveOptions(withOAuth({ apple: { audiences: ['com.example.app'] }, idTokenNonce: mode }))
+    ).toThrow("[BymaxAuthModule] oauth.idTokenNonce must be one of 'server', 'client'")
+  })
 })

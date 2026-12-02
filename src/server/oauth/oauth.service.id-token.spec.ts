@@ -57,7 +57,9 @@ const userRepo = {
 const hooks = { onOAuthLogin: jest.fn() }
 const tokenManager = { issueTokens: jest.fn(), issueMfaTempToken: jest.fn() }
 const sessionService = { createSession: jest.fn() }
+// The nonce is the app's own here: the server-issued nonce has its own spec.
 const OPTIONS = {
+  oauth: { idTokenNonce: 'client' },
   sessions: { enabled: false },
   blockedStatuses: ['BANNED', 'INACTIVE', 'SUSPENDED'],
   emailVerification: { required: false }

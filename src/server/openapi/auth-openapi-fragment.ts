@@ -287,6 +287,8 @@ export const OPERATIONS: Readonly<
   oauth: {
     'OAuthController.initiate': 'none',
     'OAuthController.callback': 'none',
+    // Issues the nonce of a sign-in that has no session yet; the provider and the optional tenant are the whole input.
+    'OAuthController.nonce': 'none',
     // The provider's ID token in the body is the credential; the caller has no session yet.
     'OAuthController.token': 'none'
   },

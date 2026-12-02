@@ -146,7 +146,7 @@ const contract = JSON.parse(contractSource) as WireContract
  * unavailable in the Stryker sandbox, and a check that skipped itself there would pass on the
  * broken state in the place the mutation gate runs.
  */
-const CONTRACT_SHA256 = '3834b8938046f1665e99643b1628e57e17a83cc4c9197b29c6ce8f31292b97e2'
+const CONTRACT_SHA256 = 'ead9a93e6d342301afa31cc1f1fa2b63dabdfbc3d5b3a2d67964225d450e0fc9'
 
 /** Minimal options accepted by resolveOptions; only the derivation is under test here. */
 const MINIMAL_OPTIONS = {
@@ -358,11 +358,11 @@ describe('cross-implementation conformance', () => {
       otpResendCooldown: 'services/password-reset.service.ts',
       oauthState: 'oauth/oauth.service.ts',
       wsTicket: 'redis/auth-redis.service.ts',
+      idTokenNonce: 'oauth/id-token-nonce.ts',
       invitation: 'services/invitation.service.ts',
       invitationIndex: 'services/invitation.service.ts',
       recoveryCodeClaim: 'services/mfa-record.service.ts',
-      // Assembled in its own module rather than inline, because both the writer
-      // (`TokenManagerService`) and the reader (`MfaService`) have to derive it identically.
+      // Own module: the writer (`TokenManagerService`) and reader (`MfaService`) derive it alike.
       recentAuthMarker: 'constants/recent-auth.ts',
       emailChangeToken: 'services/email-change.service.ts',
       pendingMfaSetup: 'services/mfa.service.ts',

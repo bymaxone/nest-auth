@@ -196,7 +196,9 @@ export const AUTH_OAUTH_ROUTES = {
   /** GET — the provider redirects back here with the authorization code. */
   callback: 'oauth/:provider/callback',
   /** POST — a native client signs in with the ID token its provider's SDK handed it. */
-  token: 'oauth/:provider/token'
+  token: 'oauth/:provider/token',
+  /** POST — issues the one-time nonce a native sign-in carries, bound to the provider and the tenant. */
+  nonce: 'oauth/:provider/nonce'
 } as const
 
 /**
