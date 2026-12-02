@@ -88,10 +88,10 @@ which a real repository must make atomically.
   deletion drops the codes under the same preimage. A code issued before the upgrade is refused once and
   must be requested again (the codes are short-lived, so the effect ends with their expiry), and a login
   failure counter starts from zero once.
-  This is **wire contract version 11** (10 shipped in 1.7.0), so a backend that pins the version can tell
+  This is **wire contract version 11**, so a backend that pins the version can tell
   the two preimages apart.
   **Apply to a derived backend:** derive both preimages as above, and take the new `otpRecord` and
-  `dashboard` templates, the known-answer vector and the contract hash from the wire contract.
+  `dashboard` templates and the known-answer vector from the wire contract.
 
 - The native sign-in by ID token requires, from 1.8.0, a nonce this server issued, by default, for Google as well as
   Apple: a request without one answers `401 auth.oauth_failed` before the provider's keys are fetched.
