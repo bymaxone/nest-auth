@@ -12,6 +12,10 @@
  *
  * Zero runtime dependencies: relies only on the global `fetch` and the
  * stable constants exported from `@bymax-one/nest-auth/shared`.
+ *
+ * The helpers this module exports besides {@link createAuthFetch} are shared with the bearer
+ * wrapper (`createBearerAuthFetch`) and are not part of the public API: the subpath barrel does
+ * not re-export them, and a bundler drops the ones a consumer's import does not reach.
  */
 
 import {
@@ -147,7 +151,7 @@ export type AuthFetch = (input: RequestInfo | URL, init?: RequestInit) => Promis
  * Declared at module scope so the array allocation only happens once
  * across all factory calls.
  */
-const JSON_HEADERS: Readonly<Record<string, string>> = Object.freeze({
+export const JSON_HEADERS: Readonly<Record<string, string>> = Object.freeze({
   'Content-Type': 'application/json'
 })
 
@@ -164,7 +168,7 @@ const JSON_HEADERS: Readonly<Record<string, string>> = Object.freeze({
  * Defensive: invalid URLs are treated as non-skipped — calling code
  * can let the underlying `fetch` produce its own clearer error.
  */
-function shouldSkipRefreshOnUrl(url: string, suffixes: readonly string[]): boolean {
+export function shouldSkipRefreshOnUrl(url: string, suffixes: readonly string[]): boolean {
   let pathname: string
 
   try {
@@ -222,7 +226,7 @@ const ERROR_BODY_READ_TIMEOUT_MS = 2_000
  * @param response - The 401 response, unconsumed.
  * @returns `true` when a refresh could plausibly help.
  */
-async function isExpiredSessionResponse(response: Response): Promise<boolean> {
+export async function isExpiredSessionResponse(response: Response): Promise<boolean> {
   const code = await readErrorCode(response)
 
   return code === undefined || code === AUTH_ERROR_CODES.TOKEN_INVALID
@@ -237,7 +241,7 @@ async function isExpiredSessionResponse(response: Response): Promise<boolean> {
  * @param response - Any response, unconsumed. Read from a CLONE, so the caller keeps its body.
  * @returns The `code`, or `undefined` if the body is absent, unreadable, slow, or not an envelope.
  */
-async function readErrorCode(response: Response): Promise<string | undefined> {
+export async function readErrorCode(response: Response): Promise<string | undefined> {
   const clone = response.clone()
   let timer: ReturnType<typeof setTimeout> | undefined
 
@@ -276,7 +280,7 @@ async function readErrorCode(response: Response): Promise<string | undefined> {
  * skip-list check. Always returns a string so downstream logic does
  * not need to branch on `RequestInfo` shapes.
  */
-function resolveRequestUrl(input: RequestInfo | URL, baseUrl: string | undefined): string {
+export function resolveRequestUrl(input: RequestInfo | URL, baseUrl: string | undefined): string {
   if (typeof input === 'string') {
     if (baseUrl === undefined || /^https?:\/\//i.test(input)) return input
     return `${baseUrl}${input}`
@@ -371,7 +375,7 @@ function takesJsonContentType(request: Request | undefined, body: RequestInit['b
  * @param sources - The header sources in order of precedence, lowest first.
  * @returns The merged headers.
  */
-function mergeHeaders(...sources: (HeadersInit | undefined)[]): Headers {
+export function mergeHeaders(...sources: (HeadersInit | undefined)[]): Headers {
   const merged = new Headers()
   for (const source of sources) {
     if (source !== undefined) {
@@ -379,6 +383,28 @@ function mergeHeaders(...sources: (HeadersInit | undefined)[]): Headers {
     }
   }
   return merged
+}
+
+/**
+ * The headers of a refresh request: the configured defaults, then `Content-Type: application/json`,
+ * which a default cannot replace.
+ *
+ * @param defaults - The `defaultHeaders` the wrapper was configured with.
+ * @returns The headers to send.
+ */
+export function refreshHeaders(defaults: HeadersInit | undefined): Headers {
+  return mergeHeaders(defaults, JSON_HEADERS)
+}
+
+/**
+ * The init of the cookie client's refresh request: an empty POST carrying the refresh headers.
+ *
+ * @param credentials - The `RequestCredentials` mode the wrapper was configured with.
+ * @param defaults - The default headers of the wrapper.
+ * @returns The init to fetch with.
+ */
+function refreshInit(credentials: RequestCredentials, defaults: Headers): RequestInit {
+  return { method: 'POST', credentials, headers: refreshHeaders(defaults) }
 }
 
 /**
@@ -391,7 +417,7 @@ function mergeHeaders(...sources: (HeadersInit | undefined)[]): Headers {
  * Its signal is put in the init rather than left to the input, and it is the caller's `Request`'s
  * own: the signal of a clone stops following it once the garbage collector runs.
  */
-function planRequest(
+export function planRequest(
   input: RequestInfo | URL,
   init: RequestInit | undefined,
   defaults: HeadersInit | undefined,
@@ -429,7 +455,7 @@ function planRequest(
  * cancelled when EITHER the consumer aborts OR the timeout fires.
  * Returns a no-op cleanup when timeout is disabled.
  */
-function attachTimeout(
+export function attachTimeout(
   init: RequestInit,
   timeoutMs: number
 ): { init: RequestInit; cleanup: () => void } {
@@ -475,7 +501,7 @@ function attachTimeout(
  * `trustedOrigins` would sign out every user if 403 were read as expiry — which is why the code
  * decides and the status alone does not.
  */
-const TERMINAL_REFRESH_CODES: ReadonlySet<string> = new Set([
+export const TERMINAL_REFRESH_CODES: ReadonlySet<string> = new Set([
   AUTH_ERROR_CODES.ACCOUNT_INACTIVE,
   AUTH_ERROR_CODES.ACCOUNT_SUSPENDED,
   AUTH_ERROR_CODES.ACCOUNT_BANNED,
@@ -534,18 +560,17 @@ export type RefreshOutcome = { readonly ok: true } | RefreshFailure
  *
  * @param endpoint - Absolute or relative URL of the refresh route.
  * @param credentials - The `RequestCredentials` mode the wrapper was configured with.
+ * @param defaults - The default headers of the wrapper, sent with the refresh as they are on any
+ *   request.
  * @returns `{ ok: true }`, or the reason it did not produce a session.
  */
 async function performRefresh(
   endpoint: string,
-  credentials: RequestCredentials
+  credentials: RequestCredentials,
+  defaults: Headers
 ): Promise<RefreshOutcome> {
   try {
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      credentials,
-      headers: { 'Content-Type': 'application/json' }
-    })
+    const response = await fetch(endpoint, refreshInit(credentials, defaults))
     const { ok, status } = response
 
     // The 403 code is read BEFORE the drain below, and the order is load-bearing: `cancel()`
@@ -666,7 +691,7 @@ export function createAuthFetch(config: AuthFetchConfig = {}): AuthFetch {
     if (inFlightRefresh !== null) {
       return inFlightRefresh
     }
-    const attempt = performRefresh(refreshEndpoint, credentials).finally(() => {
+    const attempt = performRefresh(refreshEndpoint, credentials, defaultHeaders).finally(() => {
       inFlightRefresh = null
     })
     inFlightRefresh = attempt

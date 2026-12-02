@@ -47,6 +47,21 @@ export { createIdTokenClient } from './createIdTokenClient'
 export type { IdTokenClientMethods } from './createIdTokenClient'
 
 // ---------------------------------------------------------------------------
+// Bearer mode (native apps)
+// ---------------------------------------------------------------------------
+//
+// Separate entry functions, so a cookie-mode consumer bundles none of this.
+
+export { createBearerAuthFetch } from './createBearerAuthFetch'
+export type { BearerAuthFetchConfig } from './createBearerAuthFetch'
+
+export { createBearerAuthClient } from './createBearerAuthClient'
+export type { BearerAuthClient, BearerAuthClientConfig } from './createBearerAuthClient'
+
+export { AuthTokenStoreTimeoutError, createMemoryTokenStore, persistAuthResult } from './tokenStore'
+export type { AuthTokens, AuthTokenStore } from './tokenStore'
+
+// ---------------------------------------------------------------------------
 // Re-exports from shared
 // ---------------------------------------------------------------------------
 //
@@ -56,4 +71,9 @@ export type { IdTokenClientMethods } from './createIdTokenClient'
 // behind the `@bymax-one/nest-auth/shared` import path so callers
 // who need the full surface go to a single, authoritative place.
 export { AuthClientError } from '@bymax-one/nest-auth/shared'
-export type { AuthErrorCode, AuthErrorResponse } from '@bymax-one/nest-auth/shared'
+export type {
+  AuthErrorCode,
+  AuthErrorResponse,
+  BearerAuthResult,
+  BearerLoginResult
+} from '@bymax-one/nest-auth/shared'

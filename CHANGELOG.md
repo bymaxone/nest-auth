@@ -44,6 +44,18 @@ your description, and the codes listed here for it are dropped. If your backend 
 exception filter that writes a different error body, set `openapi: { errorBodies: 'none' }` and
 document that body where the filter is defined.
 
+### Fixed
+
+- The cookie client's refresh request now sends the configured `defaultHeaders` too, as every other request of
+  `createAuthFetch` already did. `Content-Type: application/json` is applied last, so a default cannot replace it.
+
+### Security
+
+- The bearer fetch wrapper now sends the destination it checked. A `URL` passed as the input could be
+  changed by the caller while the wrapper waited for the token store or for a rotation, and the token was then
+  sent to the changed destination. The wrapper reads a `URL` once, as the string it checks, for the first send
+  and for the retry, so `fetch` receives that string and not the `URL` object. A `Request` input cannot change its url and is sent as given.
+
 ### Behaviour change
 
 - The native sign-in by ID token requires, from 1.8.0, a nonce this server issued, by default, for Google as well as
@@ -55,7 +67,7 @@ document that body where the filter is defined.
 
 ### Fixed
 
-- A logout whose refresh record names no owner now also deletes the session's `sd:{hash}` detail
+- A logout whose refresh record names no user or no tenant now also deletes the session's `sd:{hash}` detail
   record. It was left behind until it expired, because only the removal that names an owner
   deleted it.
 

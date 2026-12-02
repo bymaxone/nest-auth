@@ -30,6 +30,39 @@ export interface AuthResult {
 }
 
 /**
+ * Result the server answers with under `tokenDelivery: 'bearer'` or `'both'`: the user and BOTH
+ * tokens, in the body.
+ *
+ * What `register`, `login`, `refresh`, the MFA challenge and the OAuth token exchange return to a
+ * client that holds its own tokens, such as a native app. The browser guidance on
+ * {@link AuthResult.accessToken} does not apply to it: a native app keeps the pair in the
+ * platform keychain (the iOS Keychain or the Android Keystore, for example through
+ * `expo-secure-store`) and never in plain storage such as `AsyncStorage`, files or logs.
+ *
+ * @remarks
+ * Hand it to `persistAuthResult` from `@bymax-one/nest-auth/client` to put the pair into an
+ * `AuthTokenStore`; the bearer client does that itself for the flows it runs.
+ */
+export interface BearerAuthResult extends AuthResult {
+  /**
+   * Opaque refresh token. A credential that outlives the access token by days.
+   *
+   * @warning
+   * Present it only to the refresh and logout routes of the server that issued it, and only
+   * once: the server rotates it on every refresh and treats a second presentation outside its
+   * grace window as theft, revoking the whole login. Never log it or place it in a URL.
+   */
+  refreshToken: string
+}
+
+/**
+ * Discriminated union of the login responses under bearer delivery.
+ *
+ * Branch on `'mfaRequired' in result`, as for {@link LoginResult}.
+ */
+export type BearerLoginResult = BearerAuthResult | MfaChallengeResult
+
+/**
  * Result returned by the client after a successful platform admin login or refresh.
  *
  * @remarks
