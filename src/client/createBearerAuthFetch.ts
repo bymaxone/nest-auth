@@ -379,8 +379,11 @@ function rotatorOf(
     // A refusal that arrives after a sign-in or a logout concerns a session the store no longer
     // holds: the store, and whoever signed in since, are left alone.
     if (outcome.reason === 'rejected' && sessionOf(store) === generation) {
-      await clearTokens(store)
-      notify('onSessionExpired', () => config.onSessionExpired?.())
+      const cleared = await clearTokens(store)
+      // A sign-in that began during the clear owns the store: the host is not told it ended.
+      if (sessionOf(store) === cleared) {
+        notify('onSessionExpired', () => config.onSessionExpired?.())
+      }
     }
     return outcome
   }
@@ -409,6 +412,34 @@ function rotatorOf(
 }
 
 /**
+ * The token to retry with: none when a sign-in or a logout ended the session the request was sent
+ * under, the stored one when another request already rotated, else a new one.
+ *
+ * @param store - The store the request's wrapper was built with.
+ * @param rotate - The rotation shared by every wrapper over that store.
+ * @param writesWhenSent - The write count of the store when the request was sent.
+ * @param sessionWhenSent - The session generation of the store when the request was sent.
+ * @returns The access token to retry with, or `undefined` for no retry.
+ */
+async function retryToken(
+  store: AuthTokenStore,
+  rotate: () => Promise<BearerRefreshOutcome>,
+  writesWhenSent: number,
+  sessionWhenSent: number
+): Promise<string | undefined> {
+  if (sessionOf(store) !== sessionWhenSent) return undefined
+  let token: string | undefined
+  if (writeCountOf(store) !== writesWhenSent) {
+    token = (await store.get())?.accessToken
+  } else {
+    const outcome = await rotate()
+    token = outcome?.ok === true ? outcome.result.accessToken : undefined
+  }
+  // Whatever was awaited above, a sign-in or a logout since the request was sent ends its retry.
+  return sessionOf(store) === sessionWhenSent ? token : undefined
+}
+
+/**
  * Builds the bearer wrapper and the rotation the bearer client shares with it.
  *
  * Not part of the public API: {@link createBearerAuthFetch} and `createBearerAuthClient` are.
@@ -429,20 +460,6 @@ export function createBearerTransport(config: BearerAuthFetchConfig): BearerTran
 
   const rotate = rotatorOf(config, url(AUTH_DASHBOARD_ROUTES.refresh), credentials, timeoutMs)
 
-  /**
-   * The token to retry with: none when a sign-in or a logout ended the session the request was sent
-   * under, the stored one when another request already rotated, else a new one.
-   */
-  async function retryToken(
-    writesWhenSent: number,
-    sessionWhenSent: number
-  ): Promise<string | undefined> {
-    if (sessionOf(store) !== sessionWhenSent) return undefined
-    if (writeCountOf(store) !== writesWhenSent) return (await store.get())?.accessToken
-    const outcome = await rotate()
-    return outcome?.ok === true ? outcome.result.accessToken : undefined
-  }
-
   const authFetch: AuthFetch = async (input, init) => {
     const plan = planRequest(input, init, config.defaultHeaders, credentials)
     const resolved = resolveRequestUrl(input, baseUrl)
@@ -456,7 +473,7 @@ export function createBearerTransport(config: BearerAuthFetchConfig): BearerTran
     const response = await send(target, plan.init, tokens?.accessToken, timeoutMs)
     if (tokens === null || response.status !== 401) return response
     if (!(await isExpiredSessionResponse(response))) return response
-    const accessToken = await retryToken(writes, session)
+    const accessToken = await retryToken(store, rotate, writes, session)
     // A stream was read by the first send, so there is nothing left to send again.
     if (accessToken === undefined || !plan.replayable) return response
     return send(plan.spare ?? target, plan.init, accessToken, timeoutMs)

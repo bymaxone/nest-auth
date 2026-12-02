@@ -1,0 +1,212 @@
+/**
+ * @jest-environment node
+ *
+ * An await that resumes after a sign-in must not act on the session the sign-in replaced. One case
+ * per await that is followed by a write, a clear or a retry: the rotated pair's write, the
+ * clear that ends a refused session, the read before a retry, and the logout's clear.
+ */
+
+import type { BearerAuthResult } from '@bymax-one/nest-auth/shared'
+
+import {
+  type AuthTokens,
+  type AuthTokenStore,
+  createBearerAuthClient,
+  createBearerAuthFetch,
+  createMemoryTokenStore,
+  persistAuthResult
+} from '../index'
+
+type FetchSpy = jest.Mock<Promise<Response>, [RequestInfo | URL, RequestInit?]>
+
+const BASE = 'https://api.example.com'
+const PAIR_A: AuthTokens = { accessToken: 'access-a', refreshToken: 'refresh-a' }
+const USER = { id: 'u1', email: 'a@example.com' } as BearerAuthResult['user']
+const PAIR_B: BearerAuthResult = { user: USER, accessToken: 'access-b', refreshToken: 'refresh-b' }
+const ROTATED: BearerAuthResult = {
+  user: USER,
+  accessToken: 'access-a2',
+  refreshToken: 'refresh-a2'
+}
+
+let fetchSpy: FetchSpy
+
+beforeEach(() => {
+  fetchSpy = jest.fn()
+  globalThis.fetch = fetchSpy
+})
+
+afterEach(() => {
+  jest.restoreAllMocks()
+})
+
+/** A JSON response; `undefined` sends no body. */
+function json(status: number, body?: unknown): Response {
+  return new Response(body === undefined ? null : JSON.stringify(body), { status })
+}
+
+/** The 401 the server answers for an expired access token. */
+function expired(): Response {
+  return json(401, { error: { code: 'auth.token_invalid' } })
+}
+
+/** Lets every promise that can settle without outside help do so. */
+function settled(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve))
+}
+
+/** A promise settled by hand. */
+function deferred<T = void>(): { promise: Promise<T>; resolve: (value: T) => void } {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((done) => {
+    resolve = done
+  })
+  return { promise, resolve }
+}
+
+/** The calls to a URL suffix. */
+function callsTo(suffix: string): number {
+  return fetchSpy.mock.calls.filter(([input]) => String(input).endsWith(suffix)).length
+}
+
+/** A memory store whose reads, writes or clears can be held until the test releases them. */
+function heldStore(): {
+  store: AuthTokenStore
+  hold: (operation: 'get' | 'set' | 'clear') => () => void
+} {
+  const inner = createMemoryTokenStore(PAIR_A)
+  const holds: Partial<Record<'get' | 'set' | 'clear', Promise<void>>> = {}
+  const store: AuthTokenStore = {
+    get: async () => {
+      const value = inner.get()
+      await holds.get
+      return value
+    },
+    set: async (tokens) => {
+      await holds.set
+      await inner.set(tokens)
+    },
+    clear: async () => {
+      await holds.clear
+      await inner.clear()
+    }
+  }
+  return {
+    store,
+    hold: (operation) => {
+      const gate = deferred()
+      holds[operation] = gate.promise
+      return () => {
+        delete holds[operation]
+        gate.resolve()
+      }
+    }
+  }
+}
+
+describe('bearer mode — an await that resumes after the session was replaced', () => {
+  it('does not retry a request with the pair whose write a sign-in overtook', async () => {
+    /* The rotated pair is being written when another account signs in: the stale request is not retried. */
+    // Arrange
+    const { store, hold } = heldStore()
+    const authFetch = createBearerAuthFetch({ baseUrl: BASE, tokenStore: store })
+    fetchSpy.mockImplementation(async (input) =>
+      String(input).endsWith('/auth/refresh') ? json(200, ROTATED) : expired()
+    )
+    const release = hold('set')
+
+    // Act
+    const request = authFetch(`${BASE}/api/projects`, { method: 'POST', body: '{}' })
+    await settled()
+    const signIn = persistAuthResult(store, PAIR_B)
+    release()
+    const response = await request
+    await signIn
+
+    // Assert
+    expect(response.status).toBe(401)
+    expect(callsTo('/api/projects')).toBe(1)
+    expect(await store.get()).toEqual({
+      accessToken: PAIR_B.accessToken,
+      refreshToken: PAIR_B.refreshToken
+    })
+  })
+
+  it('does not tell the host the session expired when a sign-in began during the clear', async () => {
+    /* The refused session is being cleared when another account signs in: nobody is told it ended. */
+    // Arrange
+    const { store, hold } = heldStore()
+    const onSessionExpired = jest.fn()
+    const authFetch = createBearerAuthFetch({ baseUrl: BASE, tokenStore: store, onSessionExpired })
+    fetchSpy.mockImplementation(async (input) =>
+      String(input).endsWith('/auth/refresh') ? json(401) : expired()
+    )
+    const release = hold('clear')
+
+    // Act
+    const request = authFetch(`${BASE}/api/projects`)
+    await settled()
+    const signIn = persistAuthResult(store, PAIR_B)
+    release()
+    await request
+    await signIn
+
+    // Assert
+    expect(onSessionExpired).not.toHaveBeenCalled()
+    expect(await store.get()).toEqual({
+      accessToken: PAIR_B.accessToken,
+      refreshToken: PAIR_B.refreshToken
+    })
+  })
+
+  it('does not retry with a token read after a sign-in replaced the session', async () => {
+    /* A request that finds another request already rotated reads the store; a sign-in during that read ends its retry. */
+    // Arrange
+    const { store, hold } = heldStore()
+    const client = createBearerAuthClient({ baseUrl: BASE, tokenStore: store })
+    const answer = deferred<Response>()
+    fetchSpy.mockImplementation(async (input) => {
+      const url = String(input)
+      if (url.endsWith('/auth/refresh')) return json(200, ROTATED)
+      return url.endsWith('/api/slow') ? answer.promise : json(200, {})
+    })
+    const slow = client.authFetch(`${BASE}/api/slow`)
+    await settled()
+    await client.refresh()
+
+    // Act
+    const release = hold('get')
+    answer.resolve(expired())
+    await settled()
+    const signIn = persistAuthResult(store, PAIR_B)
+    release()
+    const response = await slow
+    await signIn
+
+    // Assert
+    expect(response.status).toBe(401)
+    expect(callsTo('/api/slow')).toBe(1)
+  })
+
+  it('does not clear a session that signed in while the logout was in flight', async () => {
+    /* The logout's answer arrives after another account signed in: that account keeps its pair. */
+    // Arrange
+    const store = createMemoryTokenStore(PAIR_A)
+    const client = createBearerAuthClient({ baseUrl: BASE, tokenStore: store })
+    const answer = deferred<Response>()
+    fetchSpy.mockImplementation(async () => answer.promise)
+
+    // Act
+    const logout = client.logout()
+    await settled()
+    await persistAuthResult(store, PAIR_B)
+    answer.resolve(json(204))
+    await logout
+
+    // Assert
+    expect(await store.get()).toEqual({
+      accessToken: PAIR_B.accessToken,
+      refreshToken: PAIR_B.refreshToken
+    })
+  })
+})

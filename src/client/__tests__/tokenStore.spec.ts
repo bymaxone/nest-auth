@@ -225,7 +225,12 @@ describe('session generations', () => {
       'a sign-in write',
       (store: AuthTokenStore): Promise<void> => persistAuthResult(store, bearerResult('b', 'rb'))
     ],
-    ['a clear', (store: AuthTokenStore): Promise<void> => clearTokens(store)]
+    [
+      'a clear',
+      async (store: AuthTokenStore): Promise<void> => {
+        await clearTokens(store)
+      }
+    ]
   ])('ends the generation as soon as %s begins, before the store finishes', async (_label, end) => {
     /* A keychain is asynchronous: a rotation finishing meanwhile must already see the new session. */
     // Arrange

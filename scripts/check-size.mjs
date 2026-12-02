@@ -285,11 +285,11 @@ const BUDGETS = [
   { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 200_801 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1.34 * 1024 },
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5 * 1024 },
-  // The client entry is the whole barrel, compressed as shipped: 30 B above the 6,588 B it measures
-  // now that it holds the union of the bearer client (6,335 B when it landed) and `createIdTokenClient`
-  // (4,736 B alone on main). A consumer pays for its imports, which the surface lines below measure and
-  // which all held their budgets on the union; this line only catches growth of the barrel as a whole.
-  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 6_722 },
+  // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of
+  // 6,788 B, which holds the bearer client and `createIdTokenClient` together. A consumer pays only
+  // for its imports, which the surface lines below measure; this line catches growth of the barrel
+  // as a whole.
+  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 6_814 },
   { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 3.71 * 1024 },
   { name: 'nextjs  (proxy + handlers)', path: 'dist/nextjs/index.mjs', brotli: 9.5 * 1024 }
 ]
@@ -324,34 +324,30 @@ const SURFACES = [
     brotli: 2.54 * 1024
   },
   // The bearer lines are what a native app ships, and a cookie frontend never imports them. Each
-  // sits 30 B above its measurement when bearer mode landed: the wrapper with the memory store
-  // 3,132 B, the client with the memory store 4,109 B and the compose point alone 1,332 B (most of
-  // it the shared error-code table that every client import carries). The client reuses the typed
-  // methods of `createAuthClient` through `clientOver`, not `createAuthClient` itself, so neither
-  // bearer line carries the cookie wrapper; built on `createAuthClient`, the client measured
-  // 4,611 B. Binding a rotation to the session it started from (a sign-in or a logout under way
-  // ends it) moved the wrapper to 3,182 B and the client to 4,243 B; each line is 30 B above that.
-  // Refusing a cleartext base URL, a timeout on the refresh request and clearing a store that refuses
-  // the rotated pair moved them to 3,285 B and 4,319 B, the entry to 6,692 B, and the `createAuthClient`
-  // line to 3,444 B (3,474 B with 30 B). That last one holds the same 9,668 bytes before and after: the
-  // minifier renamed a few identifiers once the barrel grew, and brotli sees those names, not new code.
+  // sits 30 B above its measurement: the wrapper with the memory store 3,322 B, the client with the
+  // memory store 4,411 B and the compose point alone 1,373 B (most of it the shared error-code table
+  // that every client import carries). The client reuses the typed methods of `createAuthClient`
+  // through `clientOver`, not `createAuthClient` itself, so neither bearer line carries the cookie
+  // wrapper. The `createAuthClient` line measures 3,444 B, 30 B below its budget; its 9,668 raw bytes
+  // do not change with the bearer code, and brotli sees only the identifiers the minifier picks for
+  // the whole barrel.
   {
     name: 'client  bearer fetch (createBearerAuthFetch, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthFetch', 'createMemoryTokenStore'],
-    brotli: 3_315
+    brotli: 3_352
   },
   {
     name: 'client  bearer client (createBearerAuthClient, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthClient', 'createMemoryTokenStore'],
-    brotli: 4_349
+    brotli: 4_441
   },
   {
     name: 'client  bearer compose point (persistAuthResult)',
     from: 'dist/client/index.mjs',
     exports: ['persistAuthResult'],
-    brotli: 1_362
+    brotli: 1_403
   },
   {
     name: 'client  native sign-in surface (createIdTokenClient)',

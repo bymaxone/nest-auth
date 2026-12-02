@@ -53,6 +53,9 @@ const writes = new WeakMap<AuthTokenStore, number>()
  */
 const sessions = new WeakMap<AuthTokenStore, number>()
 
+/** The clear of each store that is still under way, so a sign-in writes only once it is over. */
+const clears = new WeakMap<AuthTokenStore, Promise<void>>()
+
 /**
  * How many times this package has written `store`.
  *
@@ -80,12 +83,17 @@ export function sessionOf(store: AuthTokenStore): number {
  * pair back. Not part of the public API.
  *
  * @param store - A token store.
- * @returns Once the store has finished clearing.
+ * @returns The generation the clear started, once the store has finished clearing: a caller that
+ *   finds the store on another generation afterwards knows a sign-in began during the clear.
  */
-export async function clearTokens(store: AuthTokenStore): Promise<void> {
+export async function clearTokens(store: AuthTokenStore): Promise<number> {
   // Before the clear, so a rotation that finishes while the store clears already sees it.
-  sessions.set(store, sessionOf(store) + 1)
-  await store.clear()
+  const generation = sessionOf(store) + 1
+  sessions.set(store, generation)
+  const clearing = (async (): Promise<void> => store.clear())()
+  clears.set(store, clearing)
+  await clearing
+  return generation
 }
 
 /**
@@ -119,6 +127,9 @@ export async function persistRotation(
     }
     throw err
   }
+  // A sign-in or a logout that began while the store wrote owns the store now, and the request that
+  // started the rotation is not retried with this pair.
+  if (sessionOf(store) !== generation) return false
   writes.set(store, writeCountOf(store) + 1)
   return true
 }
@@ -204,6 +215,8 @@ export async function persistAuthResult(
   }
   // Before the write, so a rotation that finishes while the store writes already sees it.
   sessions.set(store, sessionOf(store) + 1)
+  // A clear still under way would land after this write and take the new pair with it.
+  await clears.get(store)?.catch(() => undefined)
   await store.set(copyPair(result))
   writes.set(store, writeCountOf(store) + 1)
 }
