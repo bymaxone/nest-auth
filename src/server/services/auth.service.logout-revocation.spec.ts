@@ -220,7 +220,7 @@ describe('AuthService.logout — refused revocation writes', () => {
   })
 
   // Scenario: the session delete is refused and the metadata removal, which deletes the same key,
-  // removes nothing either. Expected: no revocation is announced. Why: this call revoked no session.
+  // does not delete the session either (it is refused, or it finds the session gone). Expected: no revocation is announced. Why: this call revoked no session.
   // The title takes a label, never the error: an error prints its stack, whose paths differ in the
   // mutation sandbox, and the run is then reported as having skipped the test.
   it.each([

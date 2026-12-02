@@ -612,7 +612,10 @@ export class AuthService {
    * @param userId - The owner, empty when none is known.
    * @param tenantId - The owner's tenant, absent when the record carried none.
    * @param sessionHash - The SHA-256 of the raw refresh token.
-   * @returns Whether this removal deleted the session, which it can after a refused DEL.
+   * @returns `true` when the removal of the owner's index entry completed, which is what lets
+   *   `onSessionsRevoked` be told. `false` when sessions are off, when the record names no user or no
+   *   tenant (`sd:{hash}` is still deleted, but no index entry is removed), or when the session was
+   *   already gone or the removal failed.
    */
   private async revokeSessionMetadata(
     userId: string,
