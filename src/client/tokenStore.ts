@@ -83,6 +83,25 @@ export function sessionOf(store: AuthTokenStore): number {
 }
 
 /**
+ * Runs a write or a clear of `store` once the one before it has ended, so the changes land in the
+ * order they began even on a store that does not order its own calls. The failure of an earlier
+ * change belongs to its caller and does not stop this one.
+ */
+function change(store: AuthTokenStore, run: () => Promise<void> | void): Promise<void> {
+  const previous = changes.get(store)
+  const next = (async (): Promise<void> => {
+    try {
+      await previous
+    } catch {
+      // The caller of that change receives its failure; this one only waits for it to end.
+    }
+    await run()
+  })()
+  changes.set(store, next)
+  return next
+}
+
+/**
  * Clears `store` and starts a new session generation, so a rotation under way cannot write its
  * pair back. Not part of the public API.
  *
@@ -94,9 +113,7 @@ export async function clearTokens(store: AuthTokenStore): Promise<number> {
   // Before the clear, so a rotation that finishes while the store clears already sees it.
   const generation = sessionOf(store) + 1
   sessions.set(store, generation)
-  const clearing = (async (): Promise<void> => store.clear())()
-  changes.set(store, clearing)
-  await clearing
+  await change(store, () => store.clear())
   return generation
 }
 
@@ -135,7 +152,7 @@ export async function persistRotation(
 ): Promise<boolean> {
   if (sessionOf(store) !== generation) return false
   try {
-    await store.set(copyPair(result))
+    await change(store, () => store.set(copyPair(result)))
   } catch (err: unknown) {
     // The server consumed the stored refresh token to issue this pair. Keeping it would replay it
     // past its grace window, which the server reads as theft and answers by revoking the login.
@@ -236,17 +253,6 @@ export async function persistAuthResult(
   }
   // Before the write, so a rotation that finishes while the store writes already sees it.
   sessions.set(store, sessionOf(store) + 1)
-  const previous = changes.get(store)
-  const writing = (async (): Promise<void> => {
-    // A clear still under way would land after this write and take the new pair with it.
-    try {
-      await previous
-    } catch {
-      // The caller of that change receives its failure; this write only waits for it to end.
-    }
-    await store.set(copyPair(result))
-  })()
-  changes.set(store, writing)
-  await writing
+  await change(store, () => store.set(copyPair(result)))
   writes.set(store, writeCountOf(store) + 1)
 }

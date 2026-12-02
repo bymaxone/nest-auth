@@ -120,6 +120,23 @@ function lateReadStore(): { store: AuthTokenStore; release: () => void } {
   return { store, release: gate.resolve }
 }
 
+/** A memory store whose first write is held until the test releases it; later writes land at once. */
+function firstWriteHeldStore(): { store: AuthTokenStore; release: () => void } {
+  const inner = createMemoryTokenStore(PAIR_A)
+  const gate = deferred()
+  let writes = 0
+  const store: AuthTokenStore = {
+    get: () => inner.get(),
+    set: async (tokens) => {
+      writes += 1
+      if (writes === 1) await gate.promise
+      await inner.set(tokens)
+    },
+    clear: () => inner.clear()
+  }
+  return { store, release: gate.resolve }
+}
+
 /** The refresh tokens the calls to a URL suffix carried in their bodies. */
 function refreshTokensSentTo(suffix: string): unknown[] {
   return fetchSpy.mock.calls
@@ -517,5 +534,68 @@ describe('bearer mode — a read that begins while the store is changing', () =>
     expect(new Headers(fetchSpy.mock.calls[0]?.[1]?.headers).get('authorization')).toBe(
       'Bearer access-a'
     )
+  })
+})
+
+describe('bearer mode — store changes land in the order they began', () => {
+  it('leaves the store empty when a clear began after a sign-in whose write is still pending', async () => {
+    /* The sign-in write lands last if the clear does not wait for it, and the logout would not log out. */
+    // Arrange
+    const { store, release } = firstWriteHeldStore()
+
+    // Act
+    const signIn = persistAuthResult(store, PAIR_B)
+    await settled()
+    const clearing = clearTokens(store)
+    await settled()
+    release()
+    await signIn
+    await clearing
+
+    // Assert
+    expect(await store.get()).toBeNull()
+  })
+
+  it('leaves the new pair when a sign-in began after a rotation whose write is still pending', async () => {
+    /* The rotated pair of the old session lands last if the sign-in does not wait for it. */
+    // Arrange
+    const { store, release } = firstWriteHeldStore()
+    const client = createBearerAuthClient({ baseUrl: BASE, tokenStore: store })
+    fetchSpy.mockImplementation(async () => json(200, ROTATED))
+
+    // Act
+    const refreshing = client.refresh().catch(() => undefined)
+    await settled()
+    const signIn = persistAuthResult(store, PAIR_B)
+    await settled()
+    release()
+    await refreshing
+    await signIn
+
+    // Assert
+    expect(await store.get()).toEqual({
+      accessToken: PAIR_B.accessToken,
+      refreshToken: PAIR_B.refreshToken
+    })
+  })
+
+  it('leaves the store empty when a clear began after a rotation whose write is still pending', async () => {
+    /* The rotated pair lands after the clear if the clear does not wait for it. */
+    // Arrange
+    const { store, release } = firstWriteHeldStore()
+    const client = createBearerAuthClient({ baseUrl: BASE, tokenStore: store })
+    fetchSpy.mockImplementation(async () => json(200, ROTATED))
+
+    // Act
+    const refreshing = client.refresh().catch(() => undefined)
+    await settled()
+    const clearing = clearTokens(store)
+    await settled()
+    release()
+    await refreshing
+    await clearing
+
+    // Assert
+    expect(await store.get()).toBeNull()
   })
 })

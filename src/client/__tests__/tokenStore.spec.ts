@@ -328,8 +328,10 @@ describe('persistRotation — a store that refuses the rotated pair', () => {
     outcome.catch(() => undefined)
 
     // Act
-    await persistAuthResult(store, bearerResult('b', 'rb'))
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    const signIn = persistAuthResult(store, bearerResult('b', 'rb'))
     refuse(refusal)
+    await signIn
 
     // Assert
     await expect(outcome).rejects.toBe(refusal)
