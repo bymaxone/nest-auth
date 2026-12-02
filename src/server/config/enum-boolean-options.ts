@@ -52,7 +52,9 @@ export const ENUM_OPTIONS: Readonly<Record<string, readonly string[]>> = {
   tokenDelivery: ['cookie', 'bearer', 'both'],
   environment: ['production', 'development', 'test'],
   'cookies.sameSite': ['lax', 'strict', 'none'],
-  'passwordReset.method': ['token', 'otp']
+  'passwordReset.method': ['token', 'otp'],
+  'oauth.idTokenNonce': ['server', 'client'],
+  'openapi.errorBodies': ['nested', 'none']
 }
 
 /** The value at a dotted path, or `undefined` when a step is missing. */

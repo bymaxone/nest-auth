@@ -106,6 +106,7 @@
     "totpReplayMarker": "tu",
     "oauthState": "os",
     "wsTicket": "wst",
+    "idTokenNonce": "oin",
     "invitation": "inv",
     "recoveryCodeClaim": "rcu",
     "recentAuthMarker": "ra",
@@ -1276,6 +1277,12 @@
       ],
       "passwordFingerprint": "sha256 of the account's password hash at the moment the token was minted, or the empty string when the account had none. Several reset tokens can be alive at once, and completing one used to leave the rest valid — the wrong end state exactly when it matters, since a victim resetting BECAUSE an attacker read a link from their mailbox had not closed the link the attacker read. The binding makes the first completed reset invalidate all of them, with no per-user index to keep in step. The field is REQUIRED: a record without it, or with a non-string value, is refused exactly like an unknown token (`auth.password_reset_token_invalid`), so no record escapes the binding by omission. The empty string is not a missing field: it is the value for an account that had no password when the token was minted, and it is compared like any other value: accepted while the account still has no password, refused like a stale token once it has one."
     },
+    "idTokenNonce": {
+      "key": "oin:{sha256(nonce)}",
+      "value": "{provider}:{tenantId}",
+      "ttlSeconds": 600,
+      "$comment": "The one-time nonce of a native ID-token sign-in, issued by POST oauth/:provider/nonce and consumed by POST oauth/:provider/token. Only the SHA-256 of the 64-hex nonce is a key, the value is the provider and tenant it was issued for, and it is written with its lifetime in one command. In server mode the verified token's `nonce` claim must equal the raw nonce (Google) or its lowercase SHA-256 hex (Apple), and that comparison happens before the nonce is spent; a token without a matching claim answers 401 auth.oauth_failed and spends nothing. The sign-in reads and deletes it in one step after the token verified, whether or not the binding matches, so a nonce presented for another provider or tenant is spent. A missing, expired, used or mismatched nonce answers 401 auth.oauth_failed; a Redis failure fails the sign-in closed and never falls back to a nonce the client chose. oauth.idTokenNonce: 'client' opts out and never reads this key."
+    },
     "oauthState": {
       "key": "os:{sha256(state)}",
       "fields": [
@@ -1379,6 +1386,7 @@
     "oauthInitiate": "10/60",
     "oauthCallback": "10/60",
     "oauthIdToken": "5/60",
+    "oauthIdTokenNonce": "10/60",
     "workspaceList": "30/60",
     "workspaceAccess": "60/60",
     "workspaceSwitch": "20/60",
@@ -1866,6 +1874,7 @@
       "POST mfa/recovery-codes",
       "POST platform/login",
       "POST oauth/:provider/token",
+      "POST oauth/:provider/nonce",
       "POST platform/mfa/challenge",
       "POST platform/mfa/verify-enable",
       "POST platform/mfa/disable",

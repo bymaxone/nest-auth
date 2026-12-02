@@ -18,7 +18,8 @@ const MOCK_BEARER_RESPONSE = { accessToken: 'at.jwt' }
 const mockOAuthService = {
   initiateOAuth: jest.fn(),
   handleCallback: jest.fn(),
-  signInWithIdToken: jest.fn()
+  signInWithIdToken: jest.fn(),
+  issueIdTokenNonce: jest.fn()
 }
 
 const mockTokenDelivery = {
@@ -97,5 +98,18 @@ describe('OAuthController token()', () => {
     await controller.token('google', dto as never, makeReq(headers), res)
 
     expect(mockOAuthService.signInWithIdToken.mock.calls[0]?.[4]).toBe(expected)
+  })
+
+  // Scenario: a request for a nonce. Expected: the service gets the provider, the body's tenant and the request, and
+  // its answer is returned as is, with no session delivered.
+  it('returns the nonce the service issues', async () => {
+    const req = makeReq()
+    const issued = { nonce: 'n'.repeat(64), expiresIn: 600 }
+    mockOAuthService.issueIdTokenNonce.mockResolvedValue(issued)
+
+    await expect(controller.nonce('apple', { tenantId: 'tenant-1' }, req)).resolves.toBe(issued)
+
+    expect(mockOAuthService.issueIdTokenNonce).toHaveBeenCalledWith('apple', 'tenant-1', req)
+    expect(mockTokenDelivery.deliverAuthResponse).not.toHaveBeenCalled()
   })
 })

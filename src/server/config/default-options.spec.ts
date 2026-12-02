@@ -69,7 +69,8 @@ const EXPECTED_DEFAULTS = {
   blockedStatuses: ['BANNED', 'INACTIVE', 'SUSPENDED'],
   redisNamespace: 'auth',
   routePrefix: 'auth',
-  userStatusCacheTtlSeconds: 60
+  userStatusCacheTtlSeconds: 60,
+  openapi: { errorBodies: 'nested' }
 }
 
 describe('DEFAULT_OPTIONS', () => {

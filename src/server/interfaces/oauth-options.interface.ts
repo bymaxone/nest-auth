@@ -157,4 +157,13 @@ export interface OAuthOptions {
    * on `exp`, `nbf` and `iat`. An integer from 60 to 3600; defaults to 600 (10 minutes).
    */
   idTokenMaxAgeSeconds?: number
+
+  /**
+   * Who chooses the nonce of a native sign-in. `'server'` (the default): the app asks
+   * `POST oauth/:provider/nonce` for a one-time nonce, hashes it into the request to the provider as the SDK
+   * requires, and the sign-in is accepted only with a nonce the server issued for that provider and tenant and has
+   * not yet seen. `'client'`: the app chooses its own nonce and the library only compares it with the token's claim,
+   * which leaves a replay of a captured token and nonce inside `idTokenMaxAgeSeconds` accepted.
+   */
+  idTokenNonce?: 'server' | 'client'
 }

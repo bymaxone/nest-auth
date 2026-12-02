@@ -18,6 +18,41 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ## [Unreleased]
 
+### Added
+
+- From 1.8.0, a server-issued nonce for the native sign-in: `POST /oauth/:provider/nonce` (body `{ tenantId? }`)
+  answers `{ nonce, expiresIn: 600 }`. The nonce is random, stored as `oin:{sha256(nonce)}` with the
+  value `provider:tenant` in one `SET ... EX`, and spent with `GETDEL` once the token has verified, so
+  it signs in once, for the provider and tenant it was issued for; a nonce presented for another binding
+  is spent too. A Redis failure refuses the sign-in and never falls back to a client-chosen nonce. Option
+  `oauth.idTokenNonce` (`'server'`, the default, or `'client'`), throttle `oauthIdTokenNonce`, `AUTH_ROUTES.oauth.nonce`, the shared type `IdTokenNonce` and `getNonce(provider, tenantId?)`
+  on the client from `createIdTokenClient`, and the wire contract's `oin` namespace.
+- From 1.8.0, every operation the OpenAPI fragment contributes lists its client-error responses (4xx),
+  grouped by status. Each response has a `description` naming its codes, an `x-bymax-error-codes`
+  array, and, by default, an `application/json` body: the `{ error: { code, message, details } }`
+  envelope, with `code` limited to that status's codes. The throttle guard's
+  `429 auth.too_many_requests` is listed on a throttled operation only when `rateLimit.enabled`. Server errors (5xx) are not listed per
+  operation. The table is generated into `conformance/openapi-operation-errors.json`. On a full run,
+  the end-to-end suite fails on a code an operation answered without declaring it, and on a declared
+  code no suite produced.
+- From 1.8.0, `openapi.errorBodies` (`'nested' | 'none'`, default `'nested'`) chooses the body those error
+  responses declare. `'nested'` declares the envelope above. `'none'` declares no `content` key,
+  only the `description` and `x-bymax-error-codes`. Any other value is refused at startup.
+
+**Apply to a derived backend:** a status your own `@ApiResponse` already describes with a body keeps
+your description, and the codes listed here for it are dropped. If your backend registers an
+exception filter that writes a different error body, set `openapi: { errorBodies: 'none' }` and
+document that body where the filter is defined.
+
+### Behaviour change
+
+- The native sign-in by ID token requires, from 1.8.0, a nonce this server issued, by default, for Google as well as
+  Apple: a request without one answers `401 auth.oauth_failed` before the provider's keys are fetched.
+  **Apply to a derived backend:** have the app call `POST /oauth/:provider/nonce` and send the result
+  with the token (Apple hashes it into the token request as before), or set `oauth.idTokenNonce: 'client'`
+  to keep the nonce the app chooses. Add the `oin` namespace and the `oauthIdTokenNonce` limit to your
+  copy of the wire contract.
+
 ### Fixed
 
 - A logout whose refresh record names no owner now also deletes the session's `sd:{hash}` detail

@@ -55,8 +55,13 @@ function hooksFor(state: HookState): IAuthHooks {
   }
 }
 
-/** The oauth block configuring both providers for ID tokens. */
+/**
+ * The oauth block configuring both providers for ID tokens. The app brings its own nonce here, so the
+ * scenarios below exercise the verifier and the account resolution; the server-issued nonce has a
+ * block of its own.
+ */
 const OAUTH: NonNullable<BymaxAuthModuleOptions['oauth']> = {
+  idTokenNonce: 'client',
   google: {
     clientId: 'web-client',
     clientSecret: 'web-secret',
@@ -73,7 +78,8 @@ const OAUTH: NonNullable<BymaxAuthModuleOptions['oauth']> = {
 async function bootApp(
   signer: TestSigner,
   overrides: Partial<BymaxAuthModuleOptions>,
-  hooks: IAuthHooks | null
+  hooks: IAuthHooks | null,
+  extraControllers: { invitations?: boolean } = {}
 ): Promise<{
   app: INestApplication
   repo: MockUserRepository
@@ -88,7 +94,7 @@ async function bootApp(
   const { app, repo, redis } = await bootstrapTestApp(
     { oauth: OAUTH, ...overrides },
     {
-      controllers: { auth: true, oauth: true },
+      controllers: { auth: true, oauth: true, ...extraControllers },
       extraModuleProviders: hooks === null ? [] : [{ provide: BYMAX_AUTH_HOOKS, useValue: hooks }]
     }
   )
@@ -711,6 +717,29 @@ describe('native sign-in by ID token (E2E)', () => {
           .send({ idToken: googleToken(signer, 'no-hook'), tenantId: TENANT })
 
         expectAuthError(res, 'auth.oauth_failed')
+      } finally {
+        await app.close()
+      }
+    })
+
+    // Scenario: the hook creates an account while registration is by invitation only, and the
+    // sign-in carries no invitation. Expected: 403 auth.registration_closed, and no account.
+    it('refuses to create an account while registration is closed', async () => {
+      const { app, repo } = await bootApp(
+        signer,
+        { registration: 'invitation-only', invitations: { enabled: true } },
+        hooksFor({ current: { action: 'create' }, seen: null }),
+        { invitations: true }
+      )
+      try {
+        const res = await request(app.getHttpServer())
+          .post('/oauth/google/token')
+          .send({ idToken: googleToken(signer, 'closed-registration'), tenantId: TENANT })
+
+        expectAuthError(res, 'auth.registration_closed')
+        expect(
+          await repo.findByEmail({ email: 'closed-registration@example.com', tenantId: TENANT })
+        ).toBeNull()
       } finally {
         await app.close()
       }

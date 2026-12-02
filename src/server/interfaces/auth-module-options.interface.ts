@@ -1,8 +1,7 @@
 /**
  * @fileoverview Main configuration contract for {@link BymaxAuthModule}.
  *
- * Defines `BymaxAuthModuleOptions` and all nested option groups consumed by
- * `resolveOptions()` at module initialisation time.
+ * Defines `BymaxAuthModuleOptions` and every nested option group, read by `resolveOptions()`.
  *
  * @layer Interface
  */
@@ -16,6 +15,7 @@ import type {
 import type { ApiKeyOptions } from './api-key-options.interface'
 import type { ControllerFlags } from './controller-flags.interface'
 import type { OAuthOptions } from './oauth-options.interface'
+import type { OpenApiOptionGroup } from './openapi-options.interface'
 import type { AuthUser } from './user-repository.interface'
 import type { RegistrationMode, WorkspaceOptions } from './workspace-options.interface'
 
@@ -126,7 +126,7 @@ export interface TenantResolverRequest {
   readonly hostname: string
 }
 
-export interface BymaxAuthModuleOptions {
+export interface BymaxAuthModuleOptions extends OpenApiOptionGroup {
   /**
    * Secret the Redis identifiers derive from. Optional; default: `jwt.secret`.
    *
