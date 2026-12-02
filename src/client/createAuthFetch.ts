@@ -12,6 +12,10 @@
  *
  * Zero runtime dependencies: relies only on the global `fetch` and the
  * stable constants exported from `@bymax-one/nest-auth/shared`.
+ *
+ * The helpers this module exports besides {@link createAuthFetch} are shared with the bearer
+ * wrapper (`createBearerAuthFetch`) and are not part of the public API: the subpath barrel does
+ * not re-export them, and a bundler drops the ones a consumer's import does not reach.
  */
 
 import {
@@ -147,7 +151,7 @@ export type AuthFetch = (input: RequestInfo | URL, init?: RequestInit) => Promis
  * Declared at module scope so the array allocation only happens once
  * across all factory calls.
  */
-const JSON_HEADERS: Readonly<Record<string, string>> = Object.freeze({
+export const JSON_HEADERS: Readonly<Record<string, string>> = Object.freeze({
   'Content-Type': 'application/json'
 })
 
@@ -164,7 +168,7 @@ const JSON_HEADERS: Readonly<Record<string, string>> = Object.freeze({
  * Defensive: invalid URLs are treated as non-skipped — calling code
  * can let the underlying `fetch` produce its own clearer error.
  */
-function shouldSkipRefreshOnUrl(url: string, suffixes: readonly string[]): boolean {
+export function shouldSkipRefreshOnUrl(url: string, suffixes: readonly string[]): boolean {
   let pathname: string
 
   try {
@@ -222,7 +226,7 @@ const ERROR_BODY_READ_TIMEOUT_MS = 2_000
  * @param response - The 401 response, unconsumed.
  * @returns `true` when a refresh could plausibly help.
  */
-async function isExpiredSessionResponse(response: Response): Promise<boolean> {
+export async function isExpiredSessionResponse(response: Response): Promise<boolean> {
   const code = await readErrorCode(response)
 
   return code === undefined || code === AUTH_ERROR_CODES.TOKEN_INVALID
@@ -237,7 +241,7 @@ async function isExpiredSessionResponse(response: Response): Promise<boolean> {
  * @param response - Any response, unconsumed. Read from a CLONE, so the caller keeps its body.
  * @returns The `code`, or `undefined` if the body is absent, unreadable, slow, or not an envelope.
  */
-async function readErrorCode(response: Response): Promise<string | undefined> {
+export async function readErrorCode(response: Response): Promise<string | undefined> {
   const clone = response.clone()
   let timer: ReturnType<typeof setTimeout> | undefined
 
@@ -276,7 +280,7 @@ async function readErrorCode(response: Response): Promise<string | undefined> {
  * skip-list check. Always returns a string so downstream logic does
  * not need to branch on `RequestInfo` shapes.
  */
-function resolveRequestUrl(input: RequestInfo | URL, baseUrl: string | undefined): string {
+export function resolveRequestUrl(input: RequestInfo | URL, baseUrl: string | undefined): string {
   if (typeof input === 'string') {
     if (baseUrl === undefined || /^https?:\/\//i.test(input)) return input
     return `${baseUrl}${input}`
@@ -371,7 +375,7 @@ function takesJsonContentType(request: Request | undefined, body: RequestInit['b
  * @param sources - The header sources in order of precedence, lowest first.
  * @returns The merged headers.
  */
-function mergeHeaders(...sources: (HeadersInit | undefined)[]): Headers {
+export function mergeHeaders(...sources: (HeadersInit | undefined)[]): Headers {
   const merged = new Headers()
   for (const source of sources) {
     if (source !== undefined) {
@@ -379,6 +383,28 @@ function mergeHeaders(...sources: (HeadersInit | undefined)[]): Headers {
     }
   }
   return merged
+}
+
+/**
+ * The headers of a refresh request: the configured defaults, then `Content-Type: application/json`,
+ * which a default cannot replace.
+ *
+ * @param defaults - The `defaultHeaders` the wrapper was configured with.
+ * @returns The headers to send.
+ */
+export function refreshHeaders(defaults: HeadersInit | undefined): Headers {
+  return mergeHeaders(defaults, JSON_HEADERS)
+}
+
+/**
+ * The init of the cookie client's refresh request: an empty POST carrying the refresh headers.
+ *
+ * @param credentials - The `RequestCredentials` mode the wrapper was configured with.
+ * @param defaults - The default headers of the wrapper.
+ * @returns The init to fetch with.
+ */
+function refreshInit(credentials: RequestCredentials, defaults: Headers): RequestInit {
+  return { method: 'POST', credentials, headers: refreshHeaders(defaults) }
 }
 
 /**
@@ -391,7 +417,7 @@ function mergeHeaders(...sources: (HeadersInit | undefined)[]): Headers {
  * Its signal is put in the init rather than left to the input, and it is the caller's `Request`'s
  * own: the signal of a clone stops following it once the garbage collector runs.
  */
-function planRequest(
+export function planRequest(
   input: RequestInfo | URL,
   init: RequestInit | undefined,
   defaults: HeadersInit | undefined,
@@ -429,7 +455,7 @@ function planRequest(
  * cancelled when EITHER the consumer aborts OR the timeout fires.
  * Returns a no-op cleanup when timeout is disabled.
  */
-function attachTimeout(
+export function attachTimeout(
   init: RequestInit,
   timeoutMs: number
 ): { init: RequestInit; cleanup: () => void } {
@@ -475,7 +501,7 @@ function attachTimeout(
  * `trustedOrigins` would sign out every user if 403 were read as expiry — which is why the code
  * decides and the status alone does not.
  */
-const TERMINAL_REFRESH_CODES: ReadonlySet<string> = new Set([
+export const TERMINAL_REFRESH_CODES: ReadonlySet<string> = new Set([
   AUTH_ERROR_CODES.ACCOUNT_INACTIVE,
   AUTH_ERROR_CODES.ACCOUNT_SUSPENDED,
   AUTH_ERROR_CODES.ACCOUNT_BANNED,
@@ -523,6 +549,44 @@ export interface RefreshFailure {
 
 export type RefreshOutcome = { readonly ok: true } | RefreshFailure
 
+/** Classifies the answer of the refresh route and releases its body. */
+async function readRefreshOutcome(response: Response): Promise<RefreshOutcome> {
+  const { ok, status } = response
+
+  // The 403 code is read BEFORE the drain below, and the order is load-bearing: `cancel()`
+  // disturbs the body, and `clone()` on a disturbed response throws. Getting this backwards
+  // turned every 403 into `unreachable` with a null status — the read threw, the outer `catch`
+  // caught it, and the classification silently became "no answer at all".
+  const code = status === 403 ? await readErrorCode(response) : undefined
+
+  // Deliberately NOT awaited. Draining releases the connection in runtimes that hold it
+  // open until the stream ends, and nothing downstream needs the drain to have COMPLETED —
+  // the status has already been read. Under request interception (MSW, undici in jsdom)
+  // the promise this returns never settles, so awaiting it deadlocks every call whose
+  // response carries a body. `/auth/refresh` carries one on success as well as on failure,
+  // which put the deadlock on the happy path at every rotation and made the refresh path
+  // untestable.
+  void response.body?.cancel().catch(/* istanbul ignore next */ () => undefined)
+
+  if (ok) return { ok: true }
+
+  if (status === 401) return { ok: false, reason: 'rejected', status }
+
+  // 403 is decided by the CODE, because the status is overloaded on this route. The origin
+  // guard answers `auth.untrusted_origin` with 403 — reading that as expiry signs out every
+  // user of a deployment with a wrong `trustedOrigins`. But `refresh` also revokes every session
+  // before rethrowing a blocked-account status, and then there is nothing left to refresh.
+  //
+  // This wrapper has to read it: the body is drained here, and the caller receives the ORIGINAL
+  // resource response, so there is no code left for it to consult. No second `status === 403`
+  // here: `code` is read only on that status.
+  if (code !== undefined && TERMINAL_REFRESH_CODES.has(code)) {
+    return { ok: false, reason: 'rejected', status }
+  }
+
+  return { ok: false, reason: 'unavailable', status }
+}
+
 /**
  * Fire the refresh endpoint and report what came back.
  *
@@ -534,61 +598,34 @@ export type RefreshOutcome = { readonly ok: true } | RefreshFailure
  *
  * @param endpoint - Absolute or relative URL of the refresh route.
  * @param credentials - The `RequestCredentials` mode the wrapper was configured with.
+ * @param defaults - The default headers of the wrapper, sent with the refresh as they are on any
+ *   request.
+ * @param timeoutMs - How long the refresh may take, `0` for no bound.
  * @returns `{ ok: true }`, or the reason it did not produce a session.
  */
 async function performRefresh(
   endpoint: string,
-  credentials: RequestCredentials
+  credentials: RequestCredentials,
+  defaults: Headers,
+  timeoutMs: number
 ): Promise<RefreshOutcome> {
+  // Every waiter joins this one promise, so it needs a bound of its own. The consumer's signal is
+  // deliberately not part of it: one caller's abort must not cancel what the others wait on.
+  const attempt = attachTimeout(refreshInit(credentials, defaults), timeoutMs)
+
   try {
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      credentials,
-      headers: { 'Content-Type': 'application/json' }
-    })
-    const { ok, status } = response
+    const outcome = await readRefreshOutcome(await fetch(endpoint, attempt.init))
 
-    // The 403 code is read BEFORE the drain below, and the order is load-bearing: `cancel()`
-    // disturbs the body, and `clone()` on a disturbed response throws. Getting this backwards
-    // turned every 403 into `unreachable` with a null status — the read threw, the outer `catch`
-    // caught it, and the classification silently became "no answer at all".
-    const code = status === 403 ? await readErrorCode(response) : undefined
-
-    // Deliberately NOT awaited. Draining releases the connection in runtimes that hold it
-    // open until the stream ends, and nothing downstream needs the drain to have COMPLETED —
-    // the status has already been read. Under request interception (MSW, undici in jsdom)
-    // the promise this returns never settles, so awaiting it deadlocks every call whose
-    // response carries a body. `/auth/refresh` carries one on success as well as on failure,
-    // which put the deadlock on the happy path at every rotation and made the refresh path
-    // untestable.
-    void response.body?.cancel().catch(/* istanbul ignore next */ () => undefined)
-
-    if (ok) return { ok: true }
-
-    if (status === 401) return { ok: false, reason: 'rejected', status }
-
-    // 403 is decided by the CODE, because the status is overloaded on this route. The origin
-    // guard covers the whole controller and answers `auth.untrusted_origin` with 403 — reading
-    // that as expiry signs out every user of a deployment with a wrong `trustedOrigins`. But
-    // `refresh` also revokes every session before rethrowing a blocked-account status, and by
-    // then there is genuinely nothing left to refresh.
-    //
-    // This wrapper has to read it: the body is drained here, and the caller receives the ORIGINAL
-    // resource response rather than the refresh's, so there is no code left for it to consult.
-    // An earlier version of this comment claimed otherwise and was simply wrong.
-    // No second `status === 403` here: `code` is read only on that status, so a defined code
-    // already means the account gate ran. The duplicate check was there and the mutation gate
-    // showed it dead — which also showed what the guard above is really holding, and it now has
-    // a test of its own.
-    if (code !== undefined && TERMINAL_REFRESH_CODES.has(code)) {
-      return { ok: false, reason: 'rejected', status }
-    }
-
-    return { ok: false, reason: 'unavailable', status }
+    // The body read has its own, possibly later, bound; a refresh past `timeoutMs` is no answer.
+    return attempt.init.signal?.aborted === true
+      ? { ok: false, reason: 'unreachable', status: null }
+      : outcome
   } catch {
     // No answer at all: offline, DNS, CORS, an aborted request. The session is very likely intact
-    // and the next attempt may well succeed.
+    // and the next attempt may well succeed. A refresh cut off by its timeout lands here too.
     return { ok: false, reason: 'unreachable', status: null }
+  } finally {
+    attempt.cleanup()
   }
 }
 
@@ -666,11 +703,11 @@ export function createAuthFetch(config: AuthFetchConfig = {}): AuthFetch {
     if (inFlightRefresh !== null) {
       return inFlightRefresh
     }
-    const attempt = performRefresh(refreshEndpoint, credentials).finally(() => {
-      inFlightRefresh = null
-    })
-    inFlightRefresh = attempt
-    return attempt
+    const run = performRefresh(refreshEndpoint, credentials, defaultHeaders, timeoutMs).finally(
+      () => (inFlightRefresh = null)
+    )
+    inFlightRefresh = run
+    return run
   }
 
   return async function authFetch(input, init): Promise<Response> {

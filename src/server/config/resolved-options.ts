@@ -13,7 +13,9 @@ import { DEFAULT_OPTIONS } from './default-options'
 import { describeReceived } from './describe-received'
 import { durationToSeconds } from './duration'
 import { withoutInheritedKeys } from './no-inherited-keys'
+import { OAUTH_NON_PROVIDER_KEYS, validateIdTokenAudiencesOf } from './oauth-id-token-options'
 import { readOptions, validateOptionValues } from './option-values'
+import { overDefaults } from './over-defaults'
 import { validatePlatformAdmin } from './platform-options'
 import { validateSecretStrength } from './secret-strength'
 import { assertArray, assertKnownChildren, assertObject } from './shape-checks'
@@ -74,6 +76,7 @@ export type ResolvedOptions = Omit<
   | 'redisNamespace'
   | 'routePrefix'
   | 'userStatusCacheTtlSeconds'
+  | 'openapi'
   | 'environment'
   | 'secureCookies'
   | 'mfa'
@@ -114,6 +117,7 @@ export type ResolvedOptions = Omit<
   redisNamespace: string
   routePrefix: string
   userStatusCacheTtlSeconds: number
+  openapi: Required<NonNullable<BymaxAuthModuleOptions['openapi']>>
   /**
    * The deployment environment as the host declared it. The only input that answers "is this
    * production"; the library never reads `process.env`. See
@@ -303,15 +307,9 @@ export function resolveOptions(given: BymaxAuthModuleOptions): ResolvedOptions {
 
     registration: resolveRegistration(userOptions),
 
-    emailChange: {
-      ...DEFAULT_OPTIONS.emailChange,
-      ...userOptions.emailChange
-    },
+    emailChange: overDefaults(DEFAULT_OPTIONS.emailChange, userOptions.emailChange),
 
-    controllers: {
-      ...DEFAULT_OPTIONS.controllers,
-      ...userOptions.controllers
-    },
+    controllers: overDefaults(DEFAULT_OPTIONS.controllers, userOptions.controllers),
 
     blockedStatuses: [...(userOptions.blockedStatuses ?? DEFAULT_OPTIONS.blockedStatuses)],
 
@@ -321,6 +319,7 @@ export function resolveOptions(given: BymaxAuthModuleOptions): ResolvedOptions {
 
     userStatusCacheTtlSeconds:
       userOptions.userStatusCacheTtlSeconds ?? DEFAULT_OPTIONS.userStatusCacheTtlSeconds,
+    openapi: overDefaults(DEFAULT_OPTIONS.openapi, userOptions.openapi),
 
     // Evaluated once at startup — not re-evaluated per request.
     //
@@ -925,18 +924,14 @@ function validateOAuthProviders(
   if (!oauth) return
 
   for (const [providerOrField, rawConfig] of Object.entries(oauth)) {
-    // The redirect URLs are not provider blocks; `validateOAuth*RedirectUrl` below checks them.
-    if (
-      providerOrField === 'successRedirectUrl' ||
-      providerOrField === 'mfaRedirectUrl' ||
-      providerOrField === 'errorRedirectUrl'
-    )
-      continue
+    if (OAUTH_NON_PROVIDER_KEYS.has(providerOrField)) continue
 
     const provider = providerOrField
     // A string-keyed record for field-level access only; ResolvedOptions keeps the public type.
     assertObject(`oauth.${provider}`, rawConfig)
     const config = rawConfig as Record<string, unknown>
+
+    if (validateIdTokenAudiencesOf(provider, config)) continue
 
     for (const field of REQUIRED_OAUTH_FIELDS) {
       // eslint-disable-next-line security/detect-object-injection -- field is from a const tuple

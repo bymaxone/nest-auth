@@ -128,6 +128,91 @@ describe('NoOpAuthHooks', () => {
     })
   })
 
+  describe('onOAuthLogin, by how the account was found', () => {
+    const NO_CLAIM = { ...PROFILE, provider: 'apple', email: '', emailVerified: false }
+    const login = (linkedBySubject: boolean, emailClaimed: boolean): HookContext => ({
+      ...CONTEXT,
+      oauthLogin: { linkedBySubject, emailClaimed }
+    })
+
+    // Row 1. Scenario: the account is the one linked to the subject, and the token carried no email
+    // claim at all. Expected: the link is kept.
+    it('keeps a subject link when the token carries no email claim', () => {
+      expect(hooks.onOAuthLogin(NO_CLAIM, EXISTING_USER, login(true, false))).toEqual({
+        action: 'link'
+      })
+    })
+
+    // Row 1, the refusals it leaves as they were. Scenario: an empty address that is a claim, a
+    // missing flag, a present address that differs, a present address the provider did not verify.
+    // Expected: refused with today's reasons; nothing is inferred from the addresses.
+    it.each([
+      ['an empty email that is a claim', NO_CLAIM, login(true, true), 'Email mismatch'],
+      ['a context without the flags', NO_CLAIM, CONTEXT, 'Email mismatch'],
+      [
+        'a different email',
+        { ...PROFILE, email: 'other@example.com' },
+        login(true, true),
+        'Email mismatch'
+      ],
+      [
+        'an unverified email',
+        { ...PROFILE, emailVerified: false },
+        login(true, true),
+        'Email not verified'
+      ]
+    ])('refuses %s', (_case, profile, context, reason) => {
+      expect(hooks.onOAuthLogin(profile, EXISTING_USER, context)).toEqual({
+        action: 'reject',
+        reason
+      })
+    })
+
+    // Row 2. Scenario: no subject link and no email claim. Expected: refused, never `create`.
+    it('never creates an account from a token without an email claim', () => {
+      expect(hooks.onOAuthLogin(NO_CLAIM, null, login(false, false))).toEqual({
+        action: 'reject',
+        reason: 'No email'
+      })
+    })
+
+    // Row 2, the redirect flow. Scenario: a redirect-shaped first sign-in — no account, and the
+    // context the redirect callback passes when no account holds the subject (`linkedBySubject`
+    // false, `emailClaimed` true). Expected: `create`, as today. Why: the refusal of an account
+    // found by address must not reach a first sign-in, which has no account at all.
+    it('still creates on a redirect-shaped first sign-in', () => {
+      expect(hooks.onOAuthLogin(PROFILE, null, login(false, true))).toEqual({ action: 'create' })
+    })
+
+    // Row 3. Scenario: an account offered because it owns the token's address, not because it holds
+    // the subject — with a verified matching address, and without any address claim. Expected:
+    // refused. Why: the default never links by address; a host hook may choose to.
+    it.each([
+      ['a verified matching address', PROFILE, login(false, true)],
+      ['no address claim', NO_CLAIM, login(false, false)]
+    ])('never links an account found by its address (%s)', (_case, profile, context) => {
+      expect(hooks.onOAuthLogin(profile, EXISTING_USER, context)).toEqual({
+        action: 'reject',
+        reason: 'Not linked by subject'
+      })
+    })
+
+    // Row 3, the overwrite. Scenario: the account at the address already holds a Google link to
+    // another subject, and a token for a new subject arrives. Expected: refused. Why: linking would
+    // replace the old subject, which is the account takeover of a reassigned address.
+    it('never moves an existing provider link to a new subject', () => {
+      const linked: SafeAuthUser = {
+        ...EXISTING_USER,
+        oauthProvider: 'google',
+        oauthProviderId: 'old-sub'
+      }
+      expect(hooks.onOAuthLogin(PROFILE, linked, login(false, true))).toEqual({
+        action: 'reject',
+        reason: 'Not linked by subject'
+      })
+    })
+  })
+
   // ---------------------------------------------------------------------------
   // Optional hooks — NoOpAuthHooks only implements beforeRegister and onOAuthLogin;
   // all other hooks are undefined (not present on the class).

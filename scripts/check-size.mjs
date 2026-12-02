@@ -199,8 +199,24 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 //     checks of the ioredis 6.1.0 maintenance errors.
 //     190.91 KiB (195,496 B) sits 30 B above the measured 195,466 B, which also holds the captured copies of
 //     the built-ins that the guarded call sites read.
-//     192.41 KiB (197,031 B) sits 30 B above the measured 197,001 B, which also holds the opt-in
-//     account deletion: its service, controller and request body, and the hooks it calls.
+//     191.24 KiB (195,834 B) sits 30 B above the measured 195,804 B, which also holds the tenant binding of
+//     a redeemed WebSocket ticket.
+//     195.86 KiB (200,560 B) sits 30 B above the measured 200,530 B, which also holds the native sign-in
+//     by ID token: the token verifier, the provider key fetch and cache, the token route and its DTO,
+//     and the hook context and module wiring.
+//     195.92 KiB (200,618 B) sits 30 B above the measured 200,588 B, which also holds the refusal of a
+//     link the default hooks do not choose: an account another identity holds, or one that never
+//     verified its own address.
+//     196.09 KiB (200,801 B) sits 30 B above the measured 200,771 B, which also holds both the native
+//     sign-in by ID token and the tenant binding of a redeemed WebSocket ticket.
+//     201,231 B sits 30 B above the measured 201,201 B, which also holds the server-issued nonce of the
+//     native sign-in: its route, the DTO, the one-time store and the mode option.
+//     202,796 B sits 30 B above the measured 202,766 B, which also holds the per-operation error
+//     responses of the OpenAPI fragment, the `openapi.errorBodies` option and the rows of the
+//     native sign-in routes.
+//     204,352 B sits 30 B above the measured 204,322 B, which also holds the opt-in account
+//     deletion: its service, controller and request body, the hooks it calls, and the operation's
+//     error responses in the OpenAPI fragment.
 //   observability  1.31 KiB → 1.34 KiB: the metrics contributor and the readiness indicator, which read the
 //     tally, the closed sets and the probe from the server entry and so bundle none of them.
 //   shared   2.35 KiB →  3 KiB  (~28% headroom)
@@ -225,6 +241,8 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 //     invitation routes, each of which a client composes a URL from, and `fillRoute` with
 //     `pathSegment`, the one way a caller-supplied value becomes a path segment, and
 //     `trimSlashes`, the one slash trimmer.
+//     5,186 B sits 30 B above the measured 5,156 B, which also holds the account deletion route
+//     and the family it needed in `AUTH_ROUTES`.
 //   client   2.64 KiB →  3.5 KiB (~33% headroom; fetch client may grow with auth flows)
 //     Raised to 4.25 KiB: the 401 interceptor stopped deciding by path alone and now reads the
 //     error code, because a path list cannot separate the two meanings a single JWT-guarded
@@ -255,13 +273,19 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // key, the unmount cleanup and the revalidation of the session before a broadcast reloads the list,
 // each of which keeps another account's or a dead provider's state from being shown. The per-subpath
 // notes above are point-in-time calibration records; the two arrays below hold the budgets.
-// The client auth surface measures 3,441 B against its 3.39 KiB (3,471 B) line. It includes what keeps
+// The client auth surface measures 3,425 B against its 3.36 KiB (3,440 B) line. It includes what keeps
 // the headers, body and signal of a `Request` input, labels only a string body or an absent one as
-// JSON, and returns the 401 of a stream body instead of sending it again. The last 16 B are the
-// `account` entry of the shared route map, which the client bundles; no client code changed.
+// JSON, and returns the 401 of a stream body instead of sending it again.
 // The three react lines hold the measured brotli size plus about 30 bytes: the auth surface 1.25 KiB
 // (1247 B), the workspace surface 2.54 KiB (2568 B) and the entry file 3.71 KiB (3767 B). A budget is
 // a measured size plus headroom, so a change that crosses it states the new measurement here.
+// The native sign-in surface (`createIdTokenClient`) measures 3,257 B, and its line holds that plus 30 B
+// (3,287 B). It is a line of its own because a web frontend never imports it: `createAuthClient` does not
+// reach it, and that line measures 3,414 B with it in the entry. The client entry file holds it as well; with
+// the bearer client beside it, the entry measures 7,339 B and its line holds 7,367 B.
+// The cookie-mode refresh is bounded by the request timeout (`createAuthFetch`), which the auth
+// surface (3,503 B) and the native sign-in surface (3,289 B) both carry; each line holds its
+// measurement plus 30 B. The client entry file measures 7,360 B and stays within its line.
 //
 // WHY THE SURFACES CAN BE TRUSTED. A consumer's bundler can only drop what it can prove unused, and a
 // top-level `__name(...)` call, which `keepNames` adds after every function, cannot be proven unused.
@@ -271,10 +295,14 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // `__name` or a numbered variant of it, because the surface lines alone have enough headroom to hide
 // the loss.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 197_031 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 204_352 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1.34 * 1024 },
-  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5 * 1024 },
-  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 4.6 * 1024 },
+  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_186 },
+  // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of
+  // 7,339 B, which holds the bearer client and `createIdTokenClient` together. A consumer pays only
+  // for its imports, which the surface lines below measure; this line catches growth of the barrel
+  // as a whole.
+  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 7_367 },
   { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 3.71 * 1024 },
   { name: 'nextjs  (proxy + handlers)', path: 'dist/nextjs/index.mjs', brotli: 9.5 * 1024 }
 ]
@@ -288,7 +316,7 @@ const SURFACES = [
     name: 'client  auth surface (createAuthClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient'],
-    brotli: 3_471
+    brotli: 3_533
   },
   {
     name: 'react   auth surface (AuthProvider, useSession)',
@@ -307,6 +335,38 @@ const SURFACES = [
     from: 'dist/react/index.mjs',
     exports: ['AuthProvider', 'useSession', 'WorkspaceProvider', 'useWorkspaces'],
     brotli: 2.54 * 1024
+  },
+  // The bearer lines are what a native app ships, and a cookie frontend never imports them. Each
+  // holds its measurement with headroom: the wrapper with the memory store 3,660 B (budget 3,690 B),
+  // the client with the memory store 4,726 B (4,756 B) and the compose point alone 1,597 B (1,627 B),
+  // most of it the shared error-code table that every client import carries. The client reuses the typed methods of `createAuthClient`
+  // through `clientOver`, not `createAuthClient` itself, so neither bearer line carries the cookie
+  // wrapper. The `createAuthClient` line measures 3,437 B, 37 B below its budget; its 9,668 raw bytes
+  // do not change with the bearer code, and brotli sees only the identifiers the minifier picks for
+  // the whole barrel.
+  {
+    name: 'client  bearer fetch (createBearerAuthFetch, createMemoryTokenStore)',
+    from: 'dist/client/index.mjs',
+    exports: ['createBearerAuthFetch', 'createMemoryTokenStore'],
+    brotli: 3_690
+  },
+  {
+    name: 'client  bearer client (createBearerAuthClient, createMemoryTokenStore)',
+    from: 'dist/client/index.mjs',
+    exports: ['createBearerAuthClient', 'createMemoryTokenStore'],
+    brotli: 4_756
+  },
+  {
+    name: 'client  bearer compose point (persistAuthResult)',
+    from: 'dist/client/index.mjs',
+    exports: ['persistAuthResult'],
+    brotli: 1_627
+  },
+  {
+    name: 'client  native sign-in surface (createIdTokenClient)',
+    from: 'dist/client/index.mjs',
+    exports: ['createIdTokenClient'],
+    brotli: 3_319
   }
 ]
 
@@ -398,7 +458,8 @@ for (const { name, from, exports: names, brotli: limit } of SURFACES) {
  * extends another class and is not listed fails the check, so a new one cannot skip it.
  */
 const ERROR_CLASSES = [
-  { name: 'AuthClientError', from: 'dist/shared/index.mjs', args: ['message', 500] }
+  { name: 'AuthClientError', from: 'dist/shared/index.mjs', args: ['message', 500] },
+  { name: 'AuthTokenStoreTimeoutError', from: 'dist/client/index.mjs', args: ['get', 10] }
 ]
 
 /** The published entries a browser bundles. */

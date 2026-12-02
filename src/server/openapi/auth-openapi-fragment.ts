@@ -17,6 +17,7 @@
  */
 import type { DerivedObjectSchema } from './derive-request-schemas'
 import { REQUEST_SCHEMAS } from './generated/request-schemas'
+import { OPERATION_ERRORS, errorResponses } from './operation-errors'
 import { REQUEST_SCHEMAS_BY_CONTROLLER } from './request-schema-mounts'
 import type { ResolvedOptions } from '../config/resolved-options'
 import type { BymaxAuthModuleOptions } from '../interfaces/auth-module-options.interface'
@@ -290,7 +291,11 @@ export const OPERATIONS: Readonly<
   },
   oauth: {
     'OAuthController.initiate': 'none',
-    'OAuthController.callback': 'none'
+    'OAuthController.callback': 'none',
+    // Issues the nonce of a sign-in that has no session yet; the provider and the optional tenant are the whole input.
+    'OAuthController.nonce': 'none',
+    // The provider's ID token in the body is the credential; the caller has no session yet.
+    'OAuthController.token': 'none'
   },
   workspaces: {
     'WorkspaceController.list': 'access',
@@ -522,10 +527,17 @@ export function buildAuthOpenApiFragment(
   for (const [controller, handlers] of Object.entries(OPERATIONS)) {
     if (!registered[controller as keyof RegisteredControllers]) continue
 
+    const errors = OPERATION_ERRORS[controller as keyof RegisteredControllers]
     for (const [handler, credential] of Object.entries(handlers)) {
       const described = describe(credential, cookieDelivery, bearerDelivery)
       const note = OPERATION_DESCRIPTIONS.get(handler)
-      operations[handler] = note === undefined ? described : { ...described, description: note }
+      // A handler with no row would describe no errors at all; refusing names it at boot instead.
+      const sources = errors[handler]
+      if (sources === undefined) throw new Error(`no OPERATION_ERRORS row for ${handler}`)
+      operations[handler] = {
+        ...(note === undefined ? described : { ...described, description: note }),
+        responses: errorResponses(sources, options.rateLimit.enabled, options.openapi.errorBodies)
+      }
     }
   }
 

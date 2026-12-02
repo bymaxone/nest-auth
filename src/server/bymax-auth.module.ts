@@ -54,9 +54,8 @@ import { WsWorkspaceGuard } from './guards/ws-workspace.guard'
 import { NoOpAuthHooks } from './hooks/no-op-auth.hooks'
 import { NoStoreInterceptor } from './interceptors/no-store.interceptor'
 import type { AuthModuleAsyncOptions } from './interfaces/auth-module-options.interface'
-import { OAUTH_PLUGINS } from './oauth/oauth.constants'
 import { OAuthController } from './oauth/oauth.controller'
-import { buildOAuthPlugins } from './oauth/oauth.module'
+import { oauthOptionFactories } from './oauth/oauth.module'
 import { OAuthService } from './oauth/oauth.service'
 import { OBSERVABILITY_EXPORTS, OBSERVABILITY_PROVIDERS } from './observability/providers'
 import type { RegisteredControllers } from './openapi/auth-openapi-fragment'
@@ -553,19 +552,10 @@ export class BymaxAuthModule {
       ? [PlatformAuthService, JwtPlatformGuard, PlatformRolesGuard]
       : []
 
-    // OAuth providers — OAUTH_PLUGINS is built lazily from BYMAX_AUTH_OPTIONS so that
-    // buildOAuthPlugins() runs after the resolved options are available. OAuthService
-    // is registered as a class provider alongside it.
-    const oauthProviders: Provider[] = includeOAuth
-      ? [
-          {
-            provide: OAUTH_PLUGINS,
-            useFactory: (opts: ResolvedOptions) => buildOAuthPlugins(opts),
-            inject: [BYMAX_AUTH_OPTIONS]
-          },
-          OAuthService
-        ]
-      : []
+    // OAuth providers — the plugins and the ID-token verifiers are built lazily from
+    // BYMAX_AUTH_OPTIONS, so they run after the resolved options are available. OAuthService
+    // is registered as a class provider alongside them.
+    const oauthProviders: Provider[] = includeOAuth ? [...oauthOptionFactories(), OAuthService] : []
 
     // InvitationService — only when controllers.invitations: true.
     const invitationProviders: Provider[] = includeInvitations ? [InvitationService] : []

@@ -37,6 +37,7 @@ import { SessionService } from './session.service'
 import { sleep } from '../utils/sleep'
 import type { Request } from 'express'
 import { eventsReceived, expectEvent } from '../__tests__/log-events'
+import { storedResetRecord } from './__tests__/reset-record-fixtures'
 
 const mockSleep = sleep as jest.MockedFunction<typeof sleep>
 
@@ -1156,11 +1157,7 @@ describe('PasswordResetService', () => {
       newPassword: 'NewPassword123!'
     }
 
-    const validContext = JSON.stringify({
-      userId: 'u1',
-      email: 'user@example.com',
-      tenantId: 'tenant1'
-    })
+    const validContext = storedResetRecord()
 
     // Verifies that throws PASSWORD_RESET_TOKEN_INVALID when proofCount > 1 (token + otp).
     it('throws PASSWORD_RESET_TOKEN_INVALID when proofCount > 1 (token + otp)', async () => {
@@ -1276,11 +1273,7 @@ describe('PasswordResetService', () => {
     // Verifies that throws PASSWORD_RESET_TOKEN_INVALID when email mismatch in stored context.
     it('throws PASSWORD_RESET_TOKEN_INVALID when email mismatch in stored context', async () => {
       // Arrange
-      const mismatchContext = JSON.stringify({
-        userId: 'u1',
-        email: 'other@example.com',
-        tenantId: 'tenant1'
-      })
+      const mismatchContext = storedResetRecord({ email: 'other@example.com' })
       mockRedis.getdel.mockResolvedValue(mismatchContext)
       const dto = { ...baseDto, token: 'mytoken' }
 
@@ -1299,11 +1292,7 @@ describe('PasswordResetService', () => {
     // Verifies that throws PASSWORD_RESET_TOKEN_INVALID when tenantId mismatch in stored context.
     it('throws PASSWORD_RESET_TOKEN_INVALID when tenantId mismatch in stored context', async () => {
       // Arrange
-      const mismatchContext = JSON.stringify({
-        userId: 'u1',
-        email: 'user@example.com',
-        tenantId: 'other-tenant'
-      })
+      const mismatchContext = storedResetRecord({ tenantId: 'other-tenant' })
       mockRedis.getdel.mockResolvedValue(mismatchContext)
       const dto = { ...baseDto, token: 'mytoken' }
 
@@ -1678,11 +1667,7 @@ describe('PasswordResetService', () => {
     // Verifies that resets password via verifiedToken path when dto.verifiedToken is present.
     it('resets password via verifiedToken path when dto.verifiedToken is present', async () => {
       // Arrange
-      const verifiedContext = JSON.stringify({
-        userId: 'u2',
-        email: 'user@example.com',
-        tenantId: 'tenant1'
-      })
+      const verifiedContext = storedResetRecord({ userId: 'u2' })
       mockRedis.getdel.mockResolvedValue(verifiedContext)
       const dto = { ...baseDto, verifiedToken: 'a'.repeat(64) }
 
@@ -1720,7 +1705,7 @@ describe('PasswordResetService', () => {
     it('throws PASSWORD_RESET_TOKEN_INVALID when verifiedToken context email does not match', async () => {
       // Arrange
       mockRedis.getdel.mockResolvedValue(
-        JSON.stringify({ userId: 'u2', email: 'other@example.com', tenantId: 'tenant1' })
+        storedResetRecord({ userId: 'u2', email: 'other@example.com' })
       )
       const dto = { ...baseDto, verifiedToken: 'c'.repeat(64) }
 
@@ -1740,7 +1725,7 @@ describe('PasswordResetService', () => {
     it('throws PASSWORD_RESET_TOKEN_INVALID when verifiedToken context tenantId does not match', async () => {
       // Arrange
       mockRedis.getdel.mockResolvedValue(
-        JSON.stringify({ userId: 'u2', email: 'user@example.com', tenantId: 'other-tenant' })
+        storedResetRecord({ userId: 'u2', tenantId: 'other-tenant' })
       )
       const dto = { ...baseDto, verifiedToken: 'd'.repeat(64) }
 
@@ -2514,11 +2499,7 @@ describe('PasswordResetService', () => {
       // Arrange: build service with hooks injected
       const module = await buildModule(mockEmailProvider, mockHooks)
       const hookedService = module.get(PasswordResetService)
-      const validContext = JSON.stringify({
-        userId: 'u1',
-        email: 'user@example.com',
-        tenantId: 'tenant1'
-      })
+      const validContext = storedResetRecord({ passwordFingerprint: sha256('secret') })
       mockRedis.getdel.mockResolvedValue(validContext)
       mockUserRepo.findById.mockResolvedValue(FULL_USER)
 
@@ -2548,11 +2529,7 @@ describe('PasswordResetService', () => {
       // Arrange
       const module = await buildModule(mockEmailProvider, mockHooks)
       const hookedService = module.get(PasswordResetService)
-      const validContext = JSON.stringify({
-        userId: 'u1',
-        email: 'user@example.com',
-        tenantId: 'tenant1'
-      })
+      const validContext = storedResetRecord()
       mockRedis.getdel.mockResolvedValue(validContext)
       mockUserRepo.findById.mockResolvedValue(null)
 
@@ -2577,11 +2554,7 @@ describe('PasswordResetService', () => {
       // Arrange
       const module = await buildModule(mockEmailProvider, mockHooks)
       const hookedService = module.get(PasswordResetService)
-      const validContext = JSON.stringify({
-        userId: 'u1',
-        email: 'user@example.com',
-        tenantId: 'tenant1'
-      })
+      const validContext = storedResetRecord({ passwordFingerprint: sha256('secret') })
       mockRedis.getdel.mockResolvedValue(validContext)
       mockUserRepo.findById.mockResolvedValue(FULL_USER)
       mockHooks.afterPasswordReset.mockRejectedValue(new Error('hook failure'))

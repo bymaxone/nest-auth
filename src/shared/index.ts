@@ -50,6 +50,12 @@ export type { AuthPlatformUserClient, AuthUserClient } from './types/auth-user.t
 
 export type {
   AuthResult,
+  BearerAuthResult,
+  BearerLoginResult,
+  IdTokenNonce,
+  IdTokenProvider,
+  IdTokenSignInRequest,
+  IdTokenSignInResult,
   LoginResult,
   MfaChallengeResult,
   PlatformAuthResult,

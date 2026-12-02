@@ -12,6 +12,8 @@ export { MfaRegenerateRecoveryCodesDto } from './mfa-regenerate-recovery-codes.d
 export { MfaSetupDto } from './mfa-setup.dto'
 export { MfaVerifyDto } from './mfa-verify.dto'
 export { OAuthCallbackQueryDto } from './oauth-callback-query.dto'
+export { OAuthIdTokenDto } from './oauth-id-token.dto'
+export { OAuthIdTokenNonceDto } from './oauth-id-token-nonce.dto'
 export { OAuthInitiateQueryDto } from './oauth-initiate-query.dto'
 export { PlatformLoginDto } from './platform-login.dto'
 export { RefreshTokenBodyDto } from './refresh-token-body.dto'

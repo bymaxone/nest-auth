@@ -52,7 +52,7 @@ const USER = {
 const AUTH_RESULT = { user: USER, accessToken: 'access.jwt', rawRefreshToken: 'raw-refresh-uuid' }
 
 const mockUserRepo = { findById: jest.fn() }
-const mockHooks = { afterLogout: jest.fn() }
+const mockHooks = { afterLogout: jest.fn(), onSessionsRevoked: jest.fn() }
 const mockRedis = {
   get: jest.fn(),
   readSessionOwner: jest.fn(),
@@ -187,5 +187,19 @@ describe('AuthService.logout and the index of sessions', () => {
 
     expect(owner).toBe(USER.id)
     expect(removeStoredSession).not.toHaveBeenCalled()
+  })
+
+  // Scenario: sessions are off, the stored session names its owner, the delete of the refresh session reports no key deleted and the entry
+  // that ends the access token is refused. Expected: the logout rejects and no revocation is announced. Why: with sessions off there is
+  // no index removal to report a revoked session, and the completed-logout announcement is never reached on a refused logout.
+  it('announces no revocation when sessions are off and the logout is refused', async () => {
+    const service = await build(false)
+    mockRedis.readSessionOwner.mockResolvedValue({ userId: USER.id, tenantId: USER.tenantId })
+    mockRedis.del.mockResolvedValue(0)
+    mockRedis.setRevocation.mockRejectedValue(new Error('OOM command not allowed'))
+
+    await expect(service.logout('access.jwt', 'raw-refresh-token')).rejects.toThrow('OOM')
+
+    expect(mockHooks.onSessionsRevoked).not.toHaveBeenCalled()
   })
 })

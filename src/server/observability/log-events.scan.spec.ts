@@ -134,6 +134,10 @@ describe('the code that writes log events', () => {
       starts: 'verifyAccessToken: enforceTenantBinding'
     },
     {
+      file: 'services/ws-ticket.service.ts',
+      starts: 'redeem: enforceTenantBinding is on but no request'
+    },
+    {
       file: 'services/workspace-denied-events.service.ts',
       starts: 'access.denied events are not being emitted'
     },

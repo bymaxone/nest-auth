@@ -44,7 +44,7 @@ export const REQUEST_SCHEMAS_BY_CONTROLLER: Readonly<
   invitations: ['CreateInvitationDto', 'RevokeInvitationDto', 'AcceptInvitationDto'],
   emailChange: ['ChangeEmailDto', 'ConfirmEmailChangeDto'],
   accountDeletion: ['DeleteAccountDto'],
-  oauth: [],
+  oauth: ['OAuthIdTokenDto', 'OAuthIdTokenNonceDto'],
   workspaces: [
     'CreateWorkspaceDto',
     'RenameWorkspaceDto',

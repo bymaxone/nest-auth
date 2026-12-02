@@ -121,6 +121,19 @@ describe('logout when the store refuses a revocation write (E2E)', () => {
       expect(remaining).toEqual([])
     })
 
+    // Scenario: the refresh record is gone but its detail record is not, so nothing names an owner.
+    // Expected: logout completes and no `sd:` key is left. Why: the detail record is named by the
+    // hash the caller presented, and kept it would outlive the session it describes.
+    it('should leave no session detail record when the refresh record names no owner', async () => {
+      expect(await store.keys('*sd:*')).toHaveLength(1)
+      await store.del(...(await store.keys('*rt:*')))
+
+      const res = await request(app.getHttpServer()).post('/logout').set('Cookie', cookies)
+
+      expect(res.status).toBe(204)
+      expect(await store.keys('*sd:*')).toEqual([])
+    })
+
     // Scenario: the same logout retried once the store accepts writes. Expected: 204, the cookies
     // are cleared, and the access token is now refused. Why: the client was told the logout failed
     // and kept its cookies precisely so that this retry works.
