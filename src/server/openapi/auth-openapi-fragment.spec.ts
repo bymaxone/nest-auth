@@ -113,10 +113,7 @@ describe('buildAuthOpenApiFragment', () => {
     // Access required, refresh read: the pair is one AND-entry, and the access-alone entry beside
     // it is what says the operation still answers without the refresh token.
     const ACCESS_WITH_OPTIONAL_REFRESH = [
-      {
-        [AUTH_SECURITY_SCHEMES.accessCookie]: [],
-        [AUTH_SECURITY_SCHEMES.refreshCookie]: []
-      },
+      { [AUTH_SECURITY_SCHEMES.accessCookie]: [], [AUTH_SECURITY_SCHEMES.refreshCookie]: [] },
       { [AUTH_SECURITY_SCHEMES.accessCookie]: [] }
     ]
     const PLATFORM = [{ [AUTH_SECURITY_SCHEMES.platformBearer]: [] }]
@@ -202,6 +199,7 @@ describe('buildAuthOpenApiFragment', () => {
       'EmailChangeController.confirmChange': PUBLIC,
       'OAuthController.initiate': PUBLIC,
       'OAuthController.callback': PUBLIC,
+      'OAuthController.nonce': PUBLIC,
       'OAuthController.token': PUBLIC
     })
   })

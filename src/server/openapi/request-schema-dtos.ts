@@ -30,6 +30,7 @@ import { MfaRegenerateRecoveryCodesDto } from '../dto/mfa-regenerate-recovery-co
 import { MfaSetupDto } from '../dto/mfa-setup.dto'
 import { MfaVerifyDto } from '../dto/mfa-verify.dto'
 import { OAuthCallbackQueryDto } from '../dto/oauth-callback-query.dto'
+import { OAuthIdTokenNonceDto } from '../dto/oauth-id-token-nonce.dto'
 import { OAuthIdTokenDto } from '../dto/oauth-id-token.dto'
 import { OAuthInitiateQueryDto } from '../dto/oauth-initiate-query.dto'
 import { PlatformLoginDto } from '../dto/platform-login.dto'
@@ -70,6 +71,7 @@ export const REQUEST_SCHEMA_DTOS: readonly DtoClass[] = [
   MfaVerifyDto,
   OAuthCallbackQueryDto,
   OAuthIdTokenDto,
+  OAuthIdTokenNonceDto,
   OAuthInitiateQueryDto,
   PlatformLoginDto,
   PreviewWorkspaceInvitationDto,

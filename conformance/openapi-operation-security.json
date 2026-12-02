@@ -52,6 +52,7 @@
     "POST /mfa/recovery-codes": "access",
     "POST /mfa/setup": "access",
     "POST /mfa/verify-enable": "access",
+    "POST /oauth/:provider/nonce": "none",
     "POST /oauth/:provider/token": "none",
     "POST /password/change": "accessWithOptionalRefresh",
     "POST /password/forgot-password": "none",

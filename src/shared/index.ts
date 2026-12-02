@@ -51,6 +51,7 @@ export type {
   AuthResult,
   BearerAuthResult,
   BearerLoginResult,
+  IdTokenNonce,
   IdTokenProvider,
   IdTokenSignInRequest,
   IdTokenSignInResult,

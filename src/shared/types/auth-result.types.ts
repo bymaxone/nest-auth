@@ -159,5 +159,13 @@ export interface IdTokenSignInRequest {
   tenantId?: string
 }
 
+/** What `POST oauth/:provider/nonce` answers: the one-time nonce of a native sign-in and its lifetime. */
+export interface IdTokenNonce {
+  /** The raw nonce: hash it as the provider's SDK requires into the provider request, send it back as `nonce`. */
+  nonce: string
+  /** Seconds the nonce stays valid. */
+  expiresIn: number
+}
+
 /** What `POST oauth/:provider/token` answers: a session, or the MFA challenge. */
 export type IdTokenSignInResult = LoginResult
