@@ -608,10 +608,14 @@ export class AuthService {
    * Removes the session's records and index member, deleting `rt:{hash}` again, so it also ends a
    * session whose first DEL was refused. SESSION_NOT_FOUND: evicted, revoked or another account's.
    * The record's tenant names the index, never the caller's; without one only `sd:{hash}` goes.
+   * The tenant is never guessed: the index key is derived from the user and the tenant, so a guessed
+   * tenant would address another account's index, not this session's.
    *
    * @param userId - The owner, empty when none is known.
    * @param tenantId - The owner's tenant, absent when the record carried none.
    * @param sessionHash - The SHA-256 of the raw refresh token.
+   * @throws The store's rejection when the `sd:{hash}` delete of the no-owner branch is refused, so
+   *   the logout fails and can be retried; the owner branch reports a refusal through the log instead.
    * @returns `true` when the removal of the owner's index entry completed, which is what lets
    *   `onSessionsRevoked` be told. `false` when sessions are off, when the record names no user or no
    *   tenant (`sd:{hash}` is still deleted, but no index entry is removed), or when the session was
