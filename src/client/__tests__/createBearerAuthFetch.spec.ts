@@ -14,7 +14,7 @@ import {
   persistAuthResult
 } from '../tokenStore'
 
-type FetchSpy = jest.Mock<Promise<Response>, [RequestInfo | URL, RequestInit | undefined]>
+type FetchSpy = jest.Mock<Promise<Response>, [RequestInfo | URL, RequestInit?]>
 
 const BASE = 'https://api.example.com'
 const PAIR: AuthTokens = { accessToken: 'access-1', refreshToken: 'refresh-1' }
@@ -24,7 +24,7 @@ let fetchSpy: FetchSpy
 
 beforeEach(() => {
   fetchSpy = jest.fn()
-  globalThis.fetch = fetchSpy as unknown as typeof fetch
+  globalThis.fetch = fetchSpy
 })
 
 afterEach(() => {

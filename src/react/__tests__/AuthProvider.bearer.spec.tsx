@@ -22,7 +22,7 @@ import { AuthContext, type AuthContextValue } from '../context'
 
 import { MOCK_USER } from './_testHelpers'
 
-type FetchSpy = jest.Mock<Promise<Response>, [RequestInfo | URL, RequestInit | undefined]>
+type FetchSpy = jest.Mock<Promise<Response>, [RequestInfo | URL, RequestInit?]>
 
 const BASE = 'https://api.example.com'
 
@@ -57,7 +57,7 @@ describe('AuthProvider with a bearer client', () => {
 
   beforeEach(() => {
     fetchSpy = jest.fn()
-    globalThis.fetch = fetchSpy as unknown as typeof fetch
+    globalThis.fetch = fetchSpy
   })
 
   it('reads the session with the stored token and signs out by emptying the store', async () => {

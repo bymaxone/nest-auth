@@ -6,7 +6,7 @@
 import { createBearerAuthFetch } from '../createBearerAuthFetch'
 import { type AuthTokens, createMemoryTokenStore } from '../tokenStore'
 
-type FetchSpy = jest.Mock<Promise<Response>, [RequestInfo | URL, RequestInit | undefined]>
+type FetchSpy = jest.Mock<Promise<Response>, [RequestInfo | URL, RequestInit?]>
 
 const BASE = 'https://api.example.com'
 const PAIR: AuthTokens = { accessToken: 'access-1', refreshToken: 'refresh-1' }
@@ -15,7 +15,7 @@ let fetchSpy: FetchSpy
 
 beforeEach(() => {
   fetchSpy = jest.fn()
-  globalThis.fetch = fetchSpy as unknown as typeof fetch
+  globalThis.fetch = fetchSpy
 })
 
 afterEach(() => {
@@ -236,7 +236,7 @@ describe('createBearerAuthFetch — a callback that fails', () => {
     const authFetch = createBearerAuthFetch({
       baseUrl: BASE,
       tokenStore: createMemoryTokenStore(PAIR),
-      onRefreshFailed: () => Promise.reject(rejected) as unknown as void
+      onRefreshFailed: () => Promise.reject(rejected)
     })
     fetchSpy.mockResolvedValueOnce(expired()).mockResolvedValueOnce(json(503))
 

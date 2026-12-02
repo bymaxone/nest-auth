@@ -11,7 +11,7 @@ import type { BearerAuthResult } from '@bymax-one/nest-auth/shared'
 import * as client from '../index'
 import { createBearerAuthClient, createMemoryTokenStore, persistAuthResult } from '../index'
 
-type FetchSpy = jest.Mock<Promise<Response>, [RequestInfo | URL, RequestInit | undefined]>
+type FetchSpy = jest.Mock<Promise<Response>, [RequestInfo | URL, RequestInit?]>
 
 const BASE = 'https://api.example.com'
 const ACCESS = 'access-SECRET-a1'
@@ -27,7 +27,7 @@ let fetchSpy: FetchSpy
 
 beforeEach(() => {
   fetchSpy = jest.fn()
-  globalThis.fetch = fetchSpy as unknown as typeof fetch
+  globalThis.fetch = fetchSpy
 })
 
 afterEach(() => {
@@ -102,7 +102,7 @@ describe('bearer mode — no token in a log line or an error', () => {
         persistAuthResult(createMemoryTokenStore(), {
           ...NEXT,
           refreshToken: ''
-        } as unknown as BearerAuthResult)
+        } as BearerAuthResult)
       )
     )
     await new Promise((resolve) => setImmediate(resolve))

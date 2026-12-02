@@ -8,7 +8,7 @@
 
 import { createBearerAuthClient, createMemoryTokenStore } from '../index'
 
-type FetchSpy = jest.Mock<Promise<Response>, [RequestInfo | URL, RequestInit | undefined]>
+type FetchSpy = jest.Mock<Promise<Response>, [RequestInfo | URL, RequestInit?]>
 
 /** A JSON response. */
 function json(status: number, body?: unknown): Response {
@@ -34,7 +34,7 @@ describe('bearer mode without a DOM', () => {
     /* Every bearer code path a native app hits, end to end, with no browser global to lean on. */
     // Arrange
     const fetchSpy: FetchSpy = jest.fn()
-    globalThis.fetch = fetchSpy as unknown as typeof fetch
+    globalThis.fetch = fetchSpy
     const store = createMemoryTokenStore()
     const auth = createBearerAuthClient({ baseUrl: 'https://api.example.com', tokenStore: store })
     const user = { id: 'u1' }
