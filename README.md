@@ -302,6 +302,12 @@ export class PrismaUserRepository implements IUserRepository {
       }
     })
   }
+
+  // Optional: implement it to enable `controllers.accountDeletion`. `deleteMany` takes the
+  // compound filter, so a row of another tenant is never touched.
+  async delete({ id, tenantId }: TenantScopedUserRef): Promise<void> {
+    await this.prisma.user.deleteMany({ where: { id, tenantId } })
+  }
 }
 ```
 

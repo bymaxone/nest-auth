@@ -133,7 +133,7 @@ export class AccountDeletionService implements OnModuleInit {
     await pinned(this.userRepo.delete?.({ id: user.id, tenantId: ref.tenantId }))
     await pinned(this.dropCachedStatus(user.id, ref.tenantId))
 
-    logEvent(this.logger, 'AUTH_ACCOUNT_DELETED', { tenantId: ref.tenantId, userId: user.id })
+    logEvent(this.logger, 'AUTH_ACCOUNT_DELETED', { tenantId: user.tenantId, userId: user.id })
     const after = this.hooks?.afterAccountDeletion?.bind(this.hooks)
     if (after !== undefined) {
       const account = { id: user.id, tenantId: ref.tenantId, email: user.email }
