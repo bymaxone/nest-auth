@@ -53,6 +53,12 @@ document that body where the filter is defined.
   to keep the nonce the app chooses. Add the `oin` namespace and the `oauthIdTokenNonce` limit to your
   copy of the wire contract.
 
+### Fixed
+
+- A logout whose refresh record names no owner now also deletes the session's `sd:{hash}` detail
+  record. It was left behind until it expired, because only the removal that names an owner
+  deleted it.
+
 ## [1.7.0] - 2026-12-02
 
 ### Added
