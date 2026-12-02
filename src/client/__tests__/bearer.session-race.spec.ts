@@ -105,6 +105,28 @@ function heldStore(): {
   }
 }
 
+/** A memory store whose reads answer from the store as it is when the test releases them. */
+function lateReadStore(): { store: AuthTokenStore; release: () => void } {
+  const inner = createMemoryTokenStore(PAIR_A)
+  const gate = deferred()
+  const store: AuthTokenStore = {
+    get: async () => {
+      await gate.promise
+      return inner.get()
+    },
+    set: (tokens) => inner.set(tokens),
+    clear: () => inner.clear()
+  }
+  return { store, release: gate.resolve }
+}
+
+/** The refresh tokens the calls to a URL suffix carried in their bodies. */
+function refreshTokensSentTo(suffix: string): unknown[] {
+  return fetchSpy.mock.calls
+    .filter(([input]) => String(input).endsWith(suffix))
+    .map(([, init]) => (JSON.parse(String(init?.body)) as { refreshToken?: unknown }).refreshToken)
+}
+
 describe('bearer mode — an await that resumes after the session was replaced', () => {
   it('does not retry a request with the pair whose write a sign-in overtook', async () => {
     /* The rotated pair is being written when another account signs in: the stale request is not retried. */
@@ -239,5 +261,69 @@ describe('bearer mode — an await that resumes after the session was replaced',
       accessToken: PAIR_B.accessToken,
       refreshToken: PAIR_B.refreshToken
     })
+  })
+})
+
+describe('bearer mode — a read that resumes after the session was replaced', () => {
+  const SIGNED_IN = { accessToken: PAIR_B.accessToken, refreshToken: PAIR_B.refreshToken }
+
+  it('sends no refresh token read after a sign-in replaced the session', async () => {
+    /* The refresh reads the store; another account signs in before that read answers. */
+    // Arrange
+    const { store, release } = lateReadStore()
+    const client = createBearerAuthClient({ baseUrl: BASE, tokenStore: store })
+    fetchSpy.mockImplementation(async () => json(200, ROTATED))
+
+    // Act
+    const refreshing = client.refresh().catch((err: unknown) => err)
+    await settled()
+    await persistAuthResult(store, PAIR_B)
+    release()
+    await refreshing
+
+    // Assert
+    expect(callsTo('/auth/refresh')).toBe(0)
+    expect(await store.get()).toEqual(SIGNED_IN)
+  })
+
+  it('sends no logout request with a pair read after a sign-in replaced the session', async () => {
+    /* The logout reads the store; another account signs in before that read answers. */
+    // Arrange
+    const { store, release } = lateReadStore()
+    const client = createBearerAuthClient({ baseUrl: BASE, tokenStore: store })
+    fetchSpy.mockImplementation(async () => json(204))
+
+    // Act
+    const loggingOut = client.logout()
+    await settled()
+    await persistAuthResult(store, PAIR_B)
+    release()
+    await loggingOut
+
+    // Assert
+    expect(callsTo('/auth/logout')).toBe(0)
+    expect(await store.get()).toEqual(SIGNED_IN)
+  })
+
+  it('sends the pair its read returned, and rotates nothing, when a sign-in came first', async () => {
+    /* An access token is not spent by use: the request carries the signed-in pair and no refresh runs. */
+    // Arrange
+    const { store, release } = lateReadStore()
+    const authFetch = createBearerAuthFetch({ baseUrl: BASE, tokenStore: store })
+    fetchSpy.mockImplementation(async () => expired())
+
+    // Act
+    const request = authFetch(`${BASE}/api/projects`)
+    await settled()
+    await persistAuthResult(store, PAIR_B)
+    release()
+    const response = await request
+
+    // Assert
+    expect(response.status).toBe(401)
+    expect(callsTo('/auth/refresh')).toBe(0)
+    expect(callsTo('/api/projects')).toBe(1)
+    expect(refreshTokensSentTo('/auth/refresh')).toEqual([])
+    expect(await store.get()).toEqual(SIGNED_IN)
   })
 })

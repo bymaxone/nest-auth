@@ -103,7 +103,8 @@ function resultOf(outcome: BearerRefreshOutcome): BearerAuthResult {
 async function logoutWith(authFetch: AuthFetch, url: string, store: AuthTokenStore): Promise<void> {
   const generation = sessionOf(store)
   const tokens = await store.get()
-  if (tokens === null) return
+  // A sign-in that began during the read owns the store: its pair is not this logout's to send.
+  if (tokens === null || sessionOf(store) !== generation) return
   try {
     const response = await authFetch(url, {
       method: 'POST',

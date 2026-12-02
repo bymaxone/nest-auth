@@ -308,7 +308,9 @@ async function performBearerRefresh(
   timeoutMs: number
 ): Promise<BearerRefreshOutcome> {
   const tokens = await store.get()
-  if (tokens === null) return null
+  // A sign-in or a logout that began during the read owns the store: its refresh token is not
+  // this rotation's to send.
+  if (tokens === null || sessionOf(store) !== generation) return null
   const attempt = attachTimeout(
     {
       method: 'POST',
