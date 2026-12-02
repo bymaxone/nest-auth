@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * An await that resumes after a sign-in must not act on the session the sign-in replaced. One case
  * per await that is followed by a write, a clear or a retry: the rotated pair's write, the
  * clear that ends a refused session, the read before a retry, and the logout's clear.

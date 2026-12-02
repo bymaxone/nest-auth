@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The token against a real redirect: two loopback servers, the configured one answering 302 to
  * the other. Run on the runtime's own `fetch`, because what a redirect carries is decided by the
  * fetch implementation, not by anything a mock could show.

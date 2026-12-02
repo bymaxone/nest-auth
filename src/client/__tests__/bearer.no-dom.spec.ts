@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The bearer client in a runtime with no DOM, as on React Native: the whole flow runs with
  * `window`, `document` and `localStorage` absent, which a reference to any of them would turn into
  * a `ReferenceError`.

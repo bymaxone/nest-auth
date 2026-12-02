@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * The three conditions the bearer client ships under, each pinned on its own: no token reaches a
  * log line or an error message, the memory store is the only store the library ships and no
  * storage API is touched, and a refresh is single-flight however it is started.

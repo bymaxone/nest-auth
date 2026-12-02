@@ -1,6 +1,4 @@
 /**
- * @jest-environment node
- *
  * A host store that never answers must not stall the client: each get, set and clear gives up
  * after a bound with a typed error, and the changes that come after it still land in order, so a
  * write that settles late can neither survive a logout nor overwrite a newer pair.
