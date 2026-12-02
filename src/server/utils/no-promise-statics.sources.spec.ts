@@ -150,13 +150,6 @@ const EXEMPT_METHODS: Exemption[] = [
   },
   {
     file: 'client/createAuthFetch.ts',
-    site: 'attempt: .finally',
-    count: 1,
-    reason:
-      "Browser code: no server-side decision rests on it. The library's guards and services run in the NestJS process; this runs in the page, whose own scripts already share its realm, so a replaced prototype there is not a boundary the library defends."
-  },
-  {
-    file: 'client/createAuthFetch.ts',
     site: 'body: .catch',
     count: 1,
     reason:
@@ -171,7 +164,14 @@ const EXEMPT_METHODS: Exemption[] = [
   },
   {
     file: 'client/createAuthFetch.ts',
-    site: 'performRefresh: .catch',
+    site: 'readRefreshOutcome: .catch',
+    count: 1,
+    reason:
+      "Browser code: no server-side decision rests on it. The library's guards and services run in the NestJS process; this runs in the page, whose own scripts already share its realm, so a replaced prototype there is not a boundary the library defends."
+  },
+  {
+    file: 'client/createAuthFetch.ts',
+    site: 'run: .finally',
     count: 1,
     reason:
       "Browser code: no server-side decision rests on it. The library's guards and services run in the NestJS process; this runs in the page, whose own scripts already share its realm, so a replaced prototype there is not a boundary the library defends."

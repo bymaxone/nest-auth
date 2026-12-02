@@ -3,7 +3,6 @@
     "[\"src/client/__tests__/createAuthFetch.spec.ts\",[\"container\",\"describe\",\"createAuthFetch — single-flight refresh dedup\"],[\"test\",\"it\",\"coalesces 5 concurrent 401s into a single refresh round-trip\"]]": 57,
     "[\"src/client/createAuthFetch.ts\",[\"fn\",\"createAuthFetch\"]]": 137,
     "[\"src/client/createAuthFetch.ts\",[\"fn\",\"createAuthFetch\"],[\"anon\"]]": 87,
-    "[\"src/client/createAuthFetch.ts\",[\"fn\",\"performRefresh\"]]": 52,
     "[\"src/nextjs/createAuthProxy.ts\",[\"fn\",\"runProxy\"]]": 51,
     "[\"src/nextjs/createClientRefreshHandler.ts\",[\"fn\",\"createClientRefreshHandler\"]]": 56,
     "[\"src/nextjs/createLogoutHandler.ts\",[\"fn\",\"createLogoutHandler\"]]": 56,
