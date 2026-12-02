@@ -16,6 +16,7 @@ import {
   createMemoryTokenStore,
   persistAuthResult
 } from '../index'
+import { clearTokens } from '../tokenStore'
 
 type FetchSpy = jest.Mock<Promise<Response>, [RequestInfo | URL, RequestInit?]>
 
@@ -204,6 +205,36 @@ describe('bearer mode — an await that resumes after the session was replaced',
     await logout
 
     // Assert
+    expect(await store.get()).toEqual({
+      accessToken: PAIR_B.accessToken,
+      refreshToken: PAIR_B.refreshToken
+    })
+  })
+
+  it('still writes the new pair when the clear it waited for rejects, and reports that to the clear', async () => {
+    /* A refused clear is its own caller's error; the sign-in that waited for it must neither fail nor skip its write. */
+    // Arrange
+    const inner = createMemoryTokenStore(PAIR_A)
+    const refusal = new Error('keychain locked')
+    const clearing = deferred()
+    const store: AuthTokenStore = {
+      get: () => inner.get(),
+      set: (tokens) => inner.set(tokens),
+      clear: async () => {
+        await clearing.promise
+        throw refusal
+      }
+    }
+
+    // Act
+    const cleared = clearTokens(store)
+    const signIn = persistAuthResult(store, PAIR_B)
+    await settled()
+    clearing.resolve()
+
+    // Assert
+    await expect(cleared).rejects.toBe(refusal)
+    await expect(signIn).resolves.toBeUndefined()
     expect(await store.get()).toEqual({
       accessToken: PAIR_B.accessToken,
       refreshToken: PAIR_B.refreshToken
