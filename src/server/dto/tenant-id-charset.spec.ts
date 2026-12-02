@@ -17,6 +17,7 @@ import { validate } from 'class-validator'
 
 import { ForgotPasswordDto } from './forgot-password.dto'
 import { LoginDto } from './login.dto'
+import { OAuthIdTokenDto } from './oauth-id-token.dto'
 import { OAuthInitiateQueryDto } from './oauth-initiate-query.dto'
 import { RegisterDto } from './register.dto'
 import { ResendOtpDto } from './resend-otp.dto'
@@ -43,7 +44,8 @@ const CASES: ReadonlyArray<readonly [string, new () => object, Record<string, un
     // just as well, so the fixture was never valid and nothing said so.
     { email: 'a@b.com', newPassword: 'Password1!', otp: '123456' }
   ],
-  ['OAuthInitiateQueryDto', OAuthInitiateQueryDto, {}]
+  ['OAuthInitiateQueryDto', OAuthInitiateQueryDto, {}],
+  ['OAuthIdTokenDto', OAuthIdTokenDto, { idToken: 'a.b.c' }]
 ]
 
 /** The control characters that end a record in a line-oriented log pipeline. */

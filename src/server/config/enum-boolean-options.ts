@@ -53,6 +53,7 @@ export const ENUM_OPTIONS: Readonly<Record<string, readonly string[]>> = {
   environment: ['production', 'development', 'test'],
   'cookies.sameSite': ['lax', 'strict', 'none'],
   'passwordReset.method': ['token', 'otp'],
+  'oauth.idTokenNonce': ['server', 'client'],
   'openapi.errorBodies': ['nested', 'none']
 }
 

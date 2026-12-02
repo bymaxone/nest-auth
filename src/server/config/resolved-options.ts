@@ -13,6 +13,7 @@ import { DEFAULT_OPTIONS } from './default-options'
 import { describeReceived } from './describe-received'
 import { durationToSeconds } from './duration'
 import { withoutInheritedKeys } from './no-inherited-keys'
+import { OAUTH_NON_PROVIDER_KEYS, validateIdTokenAudiencesOf } from './oauth-id-token-options'
 import { readOptions, validateOptionValues } from './option-values'
 import { overDefaults } from './over-defaults'
 import { validatePlatformAdmin } from './platform-options'
@@ -923,18 +924,14 @@ function validateOAuthProviders(
   if (!oauth) return
 
   for (const [providerOrField, rawConfig] of Object.entries(oauth)) {
-    // The redirect URLs are not provider blocks; `validateOAuth*RedirectUrl` below checks them.
-    if (
-      providerOrField === 'successRedirectUrl' ||
-      providerOrField === 'mfaRedirectUrl' ||
-      providerOrField === 'errorRedirectUrl'
-    )
-      continue
+    if (OAUTH_NON_PROVIDER_KEYS.has(providerOrField)) continue
 
     const provider = providerOrField
     // A string-keyed record for field-level access only; ResolvedOptions keeps the public type.
     assertObject(`oauth.${provider}`, rawConfig)
     const config = rawConfig as Record<string, unknown>
+
+    if (validateIdTokenAudiencesOf(provider, config)) continue
 
     for (const field of REQUIRED_OAUTH_FIELDS) {
       // eslint-disable-next-line security/detect-object-injection -- field is from a const tuple

@@ -55,3 +55,91 @@ describe('the resolved oauth options', () => {
     expect(resolved.oauth?.google?.clientSecret).toBe('secret')
   })
 })
+
+describe('the ID-token audiences at boot', () => {
+  /** The options with the `oauth` block given. */
+  function withOAuth(oauth: object): BymaxAuthModuleOptions {
+    return { ...withGoogle(), oauth } as BymaxAuthModuleOptions
+  }
+
+  // Scenario: Google with ID-token audiences, Apple with its audiences, and a maximum age. Expected: resolved, the
+  // lists copied as written.
+  it('takes audience lists for Google and Apple', () => {
+    const resolved = resolveOptions(
+      withOAuth({
+        google: { ...GOOGLE, idTokenAudiences: ['ios-client', 'android-client'] },
+        apple: { audiences: ['com.example.app'] },
+        idTokenMaxAgeSeconds: 300
+      })
+    )
+    expect(resolved.oauth?.google?.idTokenAudiences).toEqual(['ios-client', 'android-client'])
+    expect(resolved.oauth?.apple?.audiences).toEqual(['com.example.app'])
+    expect(resolved.oauth?.idTokenMaxAgeSeconds).toBe(300)
+  })
+
+  // Scenario: Apple configured alone, with no redirect fields. Expected: resolved; Apple has no secret or callback.
+  it('takes Apple without a client secret or callback', () => {
+    expect(() =>
+      resolveOptions(withOAuth({ apple: { audiences: ['com.example.app'] } }))
+    ).not.toThrow()
+  })
+
+  // Scenario: empty lists, a blank client ID, and Apple without its list. Expected: refused at boot by the path.
+  it.each([
+    ['oauth.google.idTokenAudiences', { google: { ...GOOGLE, idTokenAudiences: [] } }],
+    ['oauth.google.idTokenAudiences', { google: { ...GOOGLE, idTokenAudiences: ['ios', ' '] } }],
+    ['oauth.apple.audiences', { apple: { audiences: [] } }],
+    ['oauth.apple.audiences', { apple: { audiences: [''] } }],
+    ['oauth.apple.audiences', { apple: {} }]
+  ])('refuses an unusable %s', (path, oauth) => {
+    expect(() => resolveOptions(withOAuth(oauth))).toThrow(path)
+  })
+
+  // Scenario: an empty audience list, for each provider. Expected: the whole message of the refusal: the path, what
+  // is wrong and when it applies. Why: the message is what the host reads at boot to fix the option.
+  it.each([
+    ['oauth.google.idTokenAudiences', { google: { ...GOOGLE, idTokenAudiences: [] } }],
+    ['oauth.apple.audiences', { apple: { audiences: [] } }]
+  ])('words the refusal of an empty %s', (path, oauth) => {
+    expect(() => resolveOptions(withOAuth(oauth))).toThrow(
+      `[BymaxAuthModule] ${path} must list at least one client ID, and no empty one, when ID-token sign-in is configured.`
+    )
+  })
+
+  // Scenario: a maximum age outside its bounds. Expected: the refusal names the option and the bounds, and says
+  // what the window is for. Why: the window is how long a leaked token can be replayed, and the host reads that
+  // sentence when it picks a number.
+  it('explains the window of the maximum age when it refuses one', () => {
+    const run = (): unknown =>
+      resolveOptions(
+        withOAuth({ apple: { audiences: ['com.example.app'] }, idTokenMaxAgeSeconds: 30 })
+      )
+    expect(run).toThrow('oauth.idTokenMaxAgeSeconds must be a whole number between 60 and 3600')
+    expect(run).toThrow('It is the oldest ID token the native sign-in accepts, by its iat: ')
+    expect(run).toThrow('how long a leaked token can be replayed.')
+  })
+
+  // Scenario: audience lists that are not lists of strings. Expected: refused at boot by the path.
+  it.each([
+    ['oauth.google.idTokenAudiences', { google: { ...GOOGLE, idTokenAudiences: 'ios' } }],
+    ['oauth.apple.audiences', { apple: { audiences: [7] } }]
+  ])('refuses a %s that is not a list of strings', (path, oauth) => {
+    expect(() => resolveOptions(withOAuth(oauth))).toThrow(path)
+  })
+
+  // Scenario: the nonce mode set to either word, and left out. Expected: resolved, and the mode kept as given.
+  it.each([['server'], ['client'], [undefined]])('takes the nonce mode %p', (mode) => {
+    const resolved = resolveOptions(
+      withOAuth({ apple: { audiences: ['com.example.app'] }, idTokenNonce: mode })
+    )
+    expect(resolved.oauth?.idTokenNonce).toBe(mode)
+  })
+
+  // Scenario: a nonce mode that is neither word, or not a string. Expected: refused at boot naming the option,
+  // since a typo must not leave the check to whichever side the code defaults to.
+  it.each([['Server'], ['none'], [''], [true], [null]])('refuses the nonce mode %p', (mode) => {
+    expect(() =>
+      resolveOptions(withOAuth({ apple: { audiences: ['com.example.app'] }, idTokenNonce: mode }))
+    ).toThrow("[BymaxAuthModule] oauth.idTokenNonce must be one of 'server', 'client'")
+  })
+})

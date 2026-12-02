@@ -33,7 +33,9 @@ export const TEXT_OPTIONS: readonly string[] = [
 export const TEXT_LIST_OPTIONS: readonly string[] = [
   'blockedStatuses',
   'cookies.trustedOrigins',
-  'password.blocklist'
+  'password.blocklist',
+  'oauth.google.idTokenAudiences',
+  'oauth.apple.audiences'
 ]
 
 /** The groups a host passes as an object, each optional. */

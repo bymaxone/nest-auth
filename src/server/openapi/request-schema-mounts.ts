@@ -43,7 +43,7 @@ export const REQUEST_SCHEMAS_BY_CONTROLLER: Readonly<
   platformMfa: ['MfaSetupDto', 'MfaVerifyDto', 'MfaDisableDto', 'MfaRegenerateRecoveryCodesDto'],
   invitations: ['CreateInvitationDto', 'RevokeInvitationDto', 'AcceptInvitationDto'],
   emailChange: ['ChangeEmailDto', 'ConfirmEmailChangeDto'],
-  oauth: [],
+  oauth: ['OAuthIdTokenDto', 'OAuthIdTokenNonceDto'],
   workspaces: [
     'CreateWorkspaceDto',
     'RenameWorkspaceDto',

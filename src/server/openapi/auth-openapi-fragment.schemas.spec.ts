@@ -103,14 +103,15 @@ describe('buildAuthOpenApiFragment request schemas', () => {
     jest.dontMock('./generated/request-schemas')
   })
 
-  // Scenario: every family mounted. Expected: every body DTO and no query DTO. Why: the query
-  // DTOs are not request bodies, and a schema contributed for a name the document never registers
+  // Scenario: every family mounted. Expected: every body DTO, the native sign-in body among them, and no query DTO.
+  // Why: the query DTOs are not request bodies, and a schema contributed for a name the document never registers
   // is a component nothing references.
   it('contributes no schema for the OAuth query DTOs', () => {
     const { schemas } = buildAuthOpenApiFragment(optionsFor('cookie'), EVERYTHING).components
 
     expect(schemas).not.toHaveProperty('OAuthInitiateQueryDto')
     expect(schemas).not.toHaveProperty('OAuthCallbackQueryDto')
-    expect(Object.keys(schemas)).toHaveLength(30)
+    expect(schemas).toHaveProperty('OAuthIdTokenDto')
+    expect(Object.keys(schemas)).toHaveLength(32)
   })
 })

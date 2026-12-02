@@ -242,12 +242,14 @@ describe('OpenAPI error responses (E2E)', () => {
 
   // A route behind a token guard, called with no credential, answers a `401` it declares. The
   // operations below declare a `401` too, but take their credential or proof in the body or the
-  // query, so an empty call fails validation before any credential is checked.
+  // query, so a call without a credential fails validation before any credential is checked.
   const CREDENTIAL_IN_PAYLOAD = new Set([
     'GET /oauth/:provider',
     'GET /oauth/:provider/callback',
     'POST /login',
     'POST /mfa/challenge',
+    'POST /oauth/:provider/nonce',
+    'POST /oauth/:provider/token',
     'POST /password/reset-password',
     'POST /password/verify-otp',
     'POST /platform/login',

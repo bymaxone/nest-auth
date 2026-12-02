@@ -183,17 +183,22 @@ export const AUTH_INVITATION_ROUTES = {
 } as const
 
 /**
- * OAuth routes (`oauth.google` configured).
+ * OAuth routes (`controllers.oauth` with a provider configured).
  *
- * Mounted under `oauth/` (`src/server/oauth/oauth.controller.ts`). Both carry a
- * `:provider` segment that must be substituted before the request is issued —
- * `'google'` is the only provider this library implements today.
+ * Mounted under `oauth/` (`src/server/oauth/oauth.controller.ts`). Each carries a
+ * `:provider` segment that must be substituted before the request is issued. The
+ * redirect flow serves the registered plugins (`'google'` ships with the library);
+ * the ID-token route serves `'google'` and `'apple'` when configured for ID tokens.
  */
 export const AUTH_OAUTH_ROUTES = {
   /** GET — redirect the browser to the provider's consent screen. */
   initiate: 'oauth/:provider',
   /** GET — the provider redirects back here with the authorization code. */
-  callback: 'oauth/:provider/callback'
+  callback: 'oauth/:provider/callback',
+  /** POST — a native client signs in with the ID token its provider's SDK handed it. */
+  token: 'oauth/:provider/token',
+  /** POST — issues the one-time nonce a native sign-in carries, bound to the provider and the tenant. */
+  nonce: 'oauth/:provider/nonce'
 } as const
 
 /**

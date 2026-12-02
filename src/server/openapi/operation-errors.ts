@@ -499,6 +499,18 @@ export const OPERATION_ERRORS: Readonly<
       'auth.oauth_email_mismatch',
       ...BLOCKED,
       ...WORKSPACE_ACCEPT
+    ],
+    'OAuthController.nonce': ['origin', 'encoding', 'dto', 'throttle', 'auth.oauth_failed'],
+    'OAuthController.token': [
+      'origin',
+      'encoding',
+      'dto',
+      'throttle',
+      'auth.oauth_failed',
+      'auth.registration_closed',
+      'auth.oauth_email_mismatch',
+      'auth.email_not_verified',
+      ...BLOCKED
     ]
   },
   workspaces: {

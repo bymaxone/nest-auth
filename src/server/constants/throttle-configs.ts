@@ -161,6 +161,13 @@ export const AUTH_THROTTLE_CONFIGS = {
    */
   oauthCallback: { default: { limit: 10, ttl: 60_000 } },
 
+  /**
+   * POST /auth/oauth/:provider/token — 5 requests per minute per IP. One request is a whole native
+   * sign-in, so it carries the `login` limit, and each one may cost a signature check.
+   */
+  oauthIdToken: { default: { limit: 5, ttl: 60_000 } },
+  oauthIdTokenNonce: { default: { limit: 10, ttl: 60_000 } },
+
   /** GET /workspaces — 30 requests per minute per IP. A workspace switcher reads it on load. */
   workspaceList: { default: { limit: 30, ttl: 60_000 } },
 

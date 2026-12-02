@@ -100,3 +100,39 @@ export type LoginResult = AuthResult | MfaChallengeResult
  * Discriminated union of all possible platform admin login responses.
  */
 export type PlatformLoginResult = PlatformAuthResult | MfaChallengeResult
+
+/** The providers whose ID tokens the native sign-in accepts. */
+export type IdTokenProvider = 'google' | 'apple'
+
+/**
+ * What a native client sends to `POST oauth/:provider/token`.
+ *
+ * @remarks
+ * `idToken` is a credential: never log it or persist it. The token is accepted only while it is
+ * younger than the server's maximum age (10 minutes by default), so send it as soon as the
+ * provider's SDK returns it.
+ */
+export interface IdTokenSignInRequest {
+  /** The ID token the provider's SDK returned, a compact JWS. */
+  idToken: string
+  /**
+   * The raw nonce the app generated and handed the provider's SDK. Required for Apple, whose token
+   * carries its SHA-256 (hex). For Google, checked against the token when sent.
+   */
+  nonce?: string
+  /** The display name the provider gave the app (Apple gives it on the first sign-in only). */
+  name?: string
+  /** The tenant of the sign-in, as for password login. */
+  tenantId?: string
+}
+
+/** What `POST oauth/:provider/nonce` answers: the one-time nonce of a native sign-in and its lifetime. */
+export interface IdTokenNonce {
+  /** The raw nonce: hash it as the provider's SDK requires into the provider request, send it back as `nonce`. */
+  nonce: string
+  /** Seconds the nonce stays valid. */
+  expiresIn: number
+}
+
+/** What `POST oauth/:provider/token` answers: a session, or the MFA challenge. */
+export type IdTokenSignInResult = LoginResult

@@ -201,8 +201,19 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 //     the built-ins that the guarded call sites read.
 //     191.24 KiB (195,834 B) sits 30 B above the measured 195,804 B, which also holds the tenant binding of
 //     a redeemed WebSocket ticket.
-//     192.59 KiB (197,213 B) sits 30 B above the measured 197,183 B, which also holds the per-operation
-//     error responses of the OpenAPI fragment and the `openapi.errorBodies` option.
+//     195.86 KiB (200,560 B) sits 30 B above the measured 200,530 B, which also holds the native sign-in
+//     by ID token: the token verifier, the provider key fetch and cache, the token route and its DTO,
+//     and the hook context and module wiring.
+//     195.92 KiB (200,618 B) sits 30 B above the measured 200,588 B, which also holds the refusal of a
+//     link the default hooks do not choose: an account another identity holds, or one that never
+//     verified its own address.
+//     196.09 KiB (200,801 B) sits 30 B above the measured 200,771 B, which also holds both the native
+//     sign-in by ID token and the tenant binding of a redeemed WebSocket ticket.
+//     201,231 B sits 30 B above the measured 201,201 B, which also holds the server-issued nonce of the
+//     native sign-in: its route, the DTO, the one-time store and the mode option.
+//     202,796 B sits 30 B above the measured 202,766 B, which also holds the per-operation error
+//     responses of the OpenAPI fragment, the `openapi.errorBodies` option and the rows of the
+//     native sign-in routes.
 //   observability  1.31 KiB → 1.34 KiB: the metrics contributor and the readiness indicator, which read the
 //     tally, the closed sets and the probe from the server entry and so bundle none of them.
 //   shared   2.35 KiB →  3 KiB  (~28% headroom)
@@ -263,6 +274,10 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // The three react lines hold the measured brotli size plus about 30 bytes: the auth surface 1.25 KiB
 // (1247 B), the workspace surface 2.54 KiB (2568 B) and the entry file 3.71 KiB (3767 B). A budget is
 // a measured size plus headroom, so a change that crosses it states the new measurement here.
+// The native sign-in surface (`createIdTokenClient`) measures 3,257 B, and its line holds that plus 30 B
+// (3,287 B). It is a line of its own because a web frontend never imports it: `createAuthClient` does not
+// reach it, and that line measures 3,414 B with it in the entry. The client entry file holds it as well and
+// measures 4,775 B; its line holds that plus 30 B (4,805 B).
 //
 // WHY THE SURFACES CAN BE TRUSTED. A consumer's bundler can only drop what it can prove unused, and a
 // top-level `__name(...)` call, which `keepNames` adds after every function, cannot be proven unused.
@@ -272,10 +287,10 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // `__name` or a numbered variant of it, because the surface lines alone have enough headroom to hide
 // the loss.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 197_213 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 202_796 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1.34 * 1024 },
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5 * 1024 },
-  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 4.6 * 1024 },
+  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 4_805 },
   { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 3.71 * 1024 },
   { name: 'nextjs  (proxy + handlers)', path: 'dist/nextjs/index.mjs', brotli: 9.5 * 1024 }
 ]
@@ -308,6 +323,12 @@ const SURFACES = [
     from: 'dist/react/index.mjs',
     exports: ['AuthProvider', 'useSession', 'WorkspaceProvider', 'useWorkspaces'],
     brotli: 2.54 * 1024
+  },
+  {
+    name: 'client  native sign-in surface (createIdTokenClient)',
+    from: 'dist/client/index.mjs',
+    exports: ['createIdTokenClient'],
+    brotli: 3_287
   }
 ]
 

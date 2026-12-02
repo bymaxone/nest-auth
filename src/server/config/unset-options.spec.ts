@@ -493,6 +493,39 @@ describe('an unset option means its default', () => {
     })
   })
 
+  // Scenario: `oauth.apple` as a class whose audiences are a getter on the prototype, as an accessor pair, and as a
+  // Proxy. Expected: each is read through the property into a plain object that carries the list. Why: a spread
+  // copies own enumerable keys only, so the block would resolve empty and Apple would never be verified.
+  it.each([
+    [
+      'a class with a getter',
+      (): object =>
+        new (class Apple {
+          get audiences(): string[] {
+            return ['com.example.app']
+          }
+        })()
+    ],
+    [
+      'an accessor pair',
+      (): object => Object.defineProperties({}, { audiences: { get: () => ['com.example.app'] } })
+    ],
+    [
+      'a Proxy',
+      (): object =>
+        new Proxy(
+          {},
+          { get: (_target, key) => (key === 'audiences' ? ['com.example.app'] : undefined) }
+        )
+    ]
+  ])('reads oauth.apple given as %s into a plain object', (_case, make) => {
+    const oauth: unknown = Reflect.get(dropUnset(optionsWith('oauth', { apple: make() })), 'oauth')
+    const apple: unknown = Reflect.get(oauth as object, 'apple')
+
+    expect(Object.getPrototypeOf(apple)).toBeNull()
+    expect({ ...(apple as object) }).toStrictEqual({ audiences: ['com.example.app'] })
+  })
+
   // Scenario: a scope list on a class `oauth.google`. Expected: carried through, as the other keys are.
   it('carries the scope of a class oauth.google', () => {
     class Google {

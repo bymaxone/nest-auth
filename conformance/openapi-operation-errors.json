@@ -337,6 +337,29 @@
       "415": ["auth.validation"],
       "429": ["auth.too_many_requests"]
     },
+    "POST /oauth/:provider/nonce": {
+      "400": ["auth.validation"],
+      "401": ["auth.oauth_failed"],
+      "403": ["auth.untrusted_origin"],
+      "415": ["auth.validation"],
+      "429": ["auth.too_many_requests"]
+    },
+    "POST /oauth/:provider/token": {
+      "400": ["auth.validation"],
+      "401": ["auth.oauth_failed"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.email_not_verified",
+        "auth.pending_approval",
+        "auth.registration_closed",
+        "auth.untrusted_origin"
+      ],
+      "409": ["auth.oauth_email_mismatch"],
+      "415": ["auth.validation"],
+      "429": ["auth.too_many_requests"]
+    },
     "POST /password/change": {
       "400": ["auth.password_compromised", "auth.validation"],
       "401": ["auth.invalid_credentials", "auth.token_invalid"],
