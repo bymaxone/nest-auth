@@ -549,12 +549,7 @@ export interface RefreshFailure {
 
 export type RefreshOutcome = { readonly ok: true } | RefreshFailure
 
-/**
- * Classifies the answer of the refresh route, and releases its body.
- *
- * @param response - The refresh response, unconsumed.
- * @returns `{ ok: true }`, or the reason the answer did not produce a session.
- */
+/** Classifies the answer of the refresh route and releases its body. */
 async function readRefreshOutcome(response: Response): Promise<RefreshOutcome> {
   const { ok, status } = response
 
@@ -578,18 +573,13 @@ async function readRefreshOutcome(response: Response): Promise<RefreshOutcome> {
   if (status === 401) return { ok: false, reason: 'rejected', status }
 
   // 403 is decided by the CODE, because the status is overloaded on this route. The origin
-  // guard covers the whole controller and answers `auth.untrusted_origin` with 403 — reading
-  // that as expiry signs out every user of a deployment with a wrong `trustedOrigins`. But
-  // `refresh` also revokes every session before rethrowing a blocked-account status, and by
-  // then there is genuinely nothing left to refresh.
+  // guard answers `auth.untrusted_origin` with 403 — reading that as expiry signs out every
+  // user of a deployment with a wrong `trustedOrigins`. But `refresh` also revokes every session
+  // before rethrowing a blocked-account status, and then there is nothing left to refresh.
   //
   // This wrapper has to read it: the body is drained here, and the caller receives the ORIGINAL
-  // resource response rather than the refresh's, so there is no code left for it to consult.
-  // An earlier version of this comment claimed otherwise and was simply wrong.
-  // No second `status === 403` here: `code` is read only on that status, so a defined code
-  // already means the account gate ran. The duplicate check was there and the mutation gate
-  // showed it dead — which also showed what the guard above is really holding, and it now has
-  // a test of its own.
+  // resource response, so there is no code left for it to consult. No second `status === 403`
+  // here: `code` is read only on that status.
   if (code !== undefined && TERMINAL_REFRESH_CODES.has(code)) {
     return { ok: false, reason: 'rejected', status }
   }
@@ -610,8 +600,7 @@ async function readRefreshOutcome(response: Response): Promise<RefreshOutcome> {
  * @param credentials - The `RequestCredentials` mode the wrapper was configured with.
  * @param defaults - The default headers of the wrapper, sent with the refresh as they are on any
  *   request.
- * @param timeoutMs - How long the refresh may take, `0` for no bound. One that outlives it is
- *   reported as unreachable to every request waiting on it.
+ * @param timeoutMs - How long the refresh may take, `0` for no bound.
  * @returns `{ ok: true }`, or the reason it did not produce a session.
  */
 async function performRefresh(
@@ -620,17 +609,14 @@ async function performRefresh(
   defaults: Headers,
   timeoutMs: number
 ): Promise<RefreshOutcome> {
-  // The refresh is one promise every waiter joins, so a refresh that never answers would hold all
-  // of them. Its timer is its own and runs until the one body read is done; the consumer's signal
-  // is deliberately not part of it, because one caller's abort must not cancel the refresh the
-  // others wait on, and the timeout must not abort a caller's request.
+  // Every waiter joins this one promise, so it needs a bound of its own. The consumer's signal is
+  // deliberately not part of it: one caller's abort must not cancel what the others wait on.
   const attempt = attachTimeout(refreshInit(credentials, defaults), timeoutMs)
 
   try {
     const outcome = await readRefreshOutcome(await fetch(endpoint, attempt.init))
 
-    // A refresh that outlived the timeout is no answer at all, however far it got: the body read
-    // gives up on its own bound, which can be later than `timeoutMs`.
+    // The body read has its own, possibly later, bound; a refresh past `timeoutMs` is no answer.
     return attempt.init.signal?.aborted === true
       ? { ok: false, reason: 'unreachable', status: null }
       : outcome
