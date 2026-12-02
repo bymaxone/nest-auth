@@ -57,6 +57,13 @@ function neverAnswers(init: Init): Promise<Response> {
   })
 }
 
+/** A request that ignores its signal and answers once `delayMs` have passed. */
+function answersLate(status: number, delayMs: number): Promise<Response> {
+  return new Promise((resolve) => {
+    setTimeout(() => resolve(new Response(null, { status })), delayMs)
+  })
+}
+
 /** How the refresh route answers; every other route answers an expired session. */
 function routeWith(onRefresh: (init: Init) => Promise<Response>): void {
   fetchSpy.mockImplementation((input, init) =>
@@ -241,5 +248,76 @@ describe('createAuthFetch — the refresh is bounded by the timeout', () => {
     expect(laterSignal?.aborted).toBe(false)
     await jest.advanceTimersByTimeAsync(TIMEOUT_MS)
     expect((await later).status).toBe(401)
+  })
+
+  // Scenario: the refresh request ignores its abort and answers after the timeout, with a success
+  // or with a refusal. Expected: either way it is unreachable, the session is not reported as
+  // expired and the original request is not sent again. Why: an answer past the bound is no
+  // answer, so it must not be acted on as a verdict about the session.
+  it.each([
+    ['a late success', 200],
+    ['a late refusal', 401]
+  ])('treats %s from a request that ignores its abort as unreachable', async (_why, status) => {
+    // Arrange
+    routeWith(() => answersLate(status, TIMEOUT_MS + 500))
+    const { authFetch, failed, expiredCalls } = build()
+    const statuses: number[] = []
+
+    // Act
+    void authFetch('/api/a').then((res) => statuses.push(res.status))
+    await jest.advanceTimersByTimeAsync(TIMEOUT_MS + 500)
+
+    // Assert
+    expect(failed).toEqual([{ ok: false, reason: 'unreachable', status: null }])
+    expect(statuses).toEqual([401])
+    expect(expiredCalls()).toBe(0)
+    expect(fetchSpy.mock.calls.filter(([input]) => String(input) === '/api/a')).toHaveLength(1)
+  })
+
+  // Scenario: a second request joins the refresh while it is in flight, and the refresh times out.
+  // Expected: both settle unreachable, and the next expired request starts exactly one new
+  // refresh. Why: the single-flight slot must be free again whoever was waiting on it.
+  it('frees the refresh slot after a timeout that a second waiter joined', async () => {
+    // Arrange
+    routeWith(neverAnswers)
+    const { authFetch, failed } = build()
+    const first = authFetch('/api/a')
+    await jest.advanceTimersByTimeAsync(400)
+    const joiner = authFetch('/api/b')
+    await jest.advanceTimersByTimeAsync(TIMEOUT_MS)
+    await Promise.all([first, joiner])
+    expect(failed).toHaveLength(2)
+    expect(refreshCalls()).toBe(1)
+
+    // Act
+    void authFetch('/api/c')
+    await jest.advanceTimersByTimeAsync(0)
+
+    // Assert
+    expect(refreshCalls()).toBe(2)
+  })
+
+  // Scenario: the refresh answers a 403 that names a blocked account before the timeout. Expected:
+  // it is rejected and the session is reported as expired. Why: a terminal answer inside the bound
+  // is a verdict; the timer must not turn it into unreachable.
+  it('keeps a terminal 403 that arrives before the timeout as rejected', async () => {
+    // Arrange
+    routeWith(() =>
+      Promise.resolve(
+        new Response(JSON.stringify({ error: { code: 'auth.account_banned' } }), {
+          status: 403,
+          headers: { 'Content-Type': 'application/json' }
+        })
+      )
+    )
+    const { authFetch, failed, expiredCalls } = build()
+
+    // Act
+    void authFetch('/api/a')
+    await jest.advanceTimersByTimeAsync(100)
+
+    // Assert
+    expect(failed).toEqual([{ ok: false, reason: 'rejected', status: 403 }])
+    expect(expiredCalls()).toBe(1)
   })
 })
