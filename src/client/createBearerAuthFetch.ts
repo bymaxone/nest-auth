@@ -471,7 +471,8 @@ export function createBearerTransport(config: BearerAuthFetchConfig): BearerTran
  * Every request to `baseUrl` carries `Authorization: Bearer <accessToken>` read from the store,
  * except the routes that issue or end a session. An expired-token 401 rotates the pair once,
  * whatever the number of requests that failed together, writes the new pair to the store, and
- * retries each request once. Only a refused refresh token clears the store. A request is never
+ * retries each request once. The store is cleared only when the refresh token is refused, or when it
+ * refuses the rotated pair, since the token the server consumed must not stay in it. A request is never
  * retried, and a rotation never writes or clears the store, once a sign-in or a logout has
  * replaced the session it started from.
  *
