@@ -1166,7 +1166,7 @@ What the bearer client does, and what it guarantees:
   written to the store, and that write has finished, before any request is retried.
 - **The store is cleared only when the refresh token is refused or the store refuses the new pair.**
   A 401, or a 403 for a blocked account, clears it and calls `onRefreshFailed({ reason: 'rejected' })`
-  then `onSessionExpired`, once. A 5xx, a 429, a timeout or a network error calls `onRefreshFailed`
+  then `onSessionExpired`, once. Any other failure calls `onRefreshFailed`
   with `'unavailable'` or `'unreachable'` and keeps the pair. A store whose `set` throws makes the
   request reject with that error, after the store is cleared if it allows it: the server has already
   consumed the old refresh token, so keeping it would only get the login revoked.
