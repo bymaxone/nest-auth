@@ -22,7 +22,13 @@ import {
   type BearerRefreshOutcome,
   createBearerTransport
 } from './createBearerAuthFetch'
-import { type AuthTokenStore, clearTokens, persistAuthResult, sessionOf } from './tokenStore'
+import {
+  type AuthTokenStore,
+  clearTokens,
+  persistAuthResult,
+  readTokens,
+  sessionOf
+} from './tokenStore'
 
 /** Configuration of {@link createBearerAuthClient}: the same as the bearer wrapper's. */
 export type BearerAuthClientConfig = BearerAuthFetchConfig
@@ -102,7 +108,7 @@ function resultOf(outcome: BearerRefreshOutcome): BearerAuthResult {
  */
 async function logoutWith(authFetch: AuthFetch, url: string, store: AuthTokenStore): Promise<void> {
   const generation = sessionOf(store)
-  const tokens = await store.get()
+  const tokens = await readTokens(store)
   // A sign-in that began during the read owns the store: its pair is not this logout's to send.
   if (tokens === null || sessionOf(store) !== generation) return
   try {

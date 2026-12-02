@@ -41,6 +41,7 @@ import {
   clearTokens,
   hasTokenPair,
   persistRotation,
+  readTokens,
   sessionOf,
   writeCountOf
 } from './tokenStore'
@@ -307,7 +308,7 @@ async function performBearerRefresh(
   generation: number,
   timeoutMs: number
 ): Promise<BearerRefreshOutcome> {
-  const tokens = await store.get()
+  const tokens = await readTokens(store)
   // A sign-in or a logout that began during the read owns the store: its refresh token is not
   // this rotation's to send.
   if (tokens === null || sessionOf(store) !== generation) return null
@@ -440,7 +441,7 @@ async function retryToken(
   if (sessionOf(store) !== sessionWhenSent) return undefined
   let token: string | undefined
   if (writeCountOf(store) !== writesWhenSent) {
-    token = (await store.get())?.accessToken
+    token = (await readTokens(store))?.accessToken
   } else {
     const outcome = await rotate()
     token = outcome?.ok === true ? outcome.result.accessToken : undefined
@@ -479,7 +480,7 @@ export function createBearerTransport(config: BearerAuthFetchConfig): BearerTran
     // The skip list holds the routes that issue or end a session (and the platform plane), so a
     // dashboard token never goes to them unasked.
     const tokens =
-      inScope(resolved) && !shouldSkipRefreshOnUrl(resolved, skip) ? await store.get() : null
+      inScope(resolved) && !shouldSkipRefreshOnUrl(resolved, skip) ? await readTokens(store) : null
     const response = await send(target, plan.init, tokens?.accessToken, timeoutMs)
     if (tokens === null || response.status !== 401) return response
     if (!(await isExpiredSessionResponse(response))) return response

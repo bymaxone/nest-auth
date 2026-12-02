@@ -53,8 +53,12 @@ const writes = new WeakMap<AuthTokenStore, number>()
  */
 const sessions = new WeakMap<AuthTokenStore, number>()
 
-/** The clear of each store that is still under way, so a sign-in writes only once it is over. */
-const clears = new WeakMap<AuthTokenStore, Promise<void>>()
+/**
+ * The sign-in write or clear of each store that was last started, so a sign-in writes, and a read
+ * answers, only once it is over: until then the store still holds the pair it replaces, under a
+ * generation that already belongs to the next session.
+ */
+const changes = new WeakMap<AuthTokenStore, Promise<void>>()
 
 /**
  * How many times this package has written `store`.
@@ -91,9 +95,26 @@ export async function clearTokens(store: AuthTokenStore): Promise<number> {
   const generation = sessionOf(store) + 1
   sessions.set(store, generation)
   const clearing = (async (): Promise<void> => store.clear())()
-  clears.set(store, clearing)
+  changes.set(store, clearing)
   await clearing
   return generation
+}
+
+/**
+ * Reads the pair of `store` once the sign-in write or clear under way has ended, so a request never
+ * sends the pair a session change is about to replace. Not part of the public API.
+ *
+ * @param store - A token store.
+ * @returns The stored pair, or `null` when there is none.
+ * @throws Whatever the store's `get` throws or rejects with.
+ */
+export async function readTokens(store: AuthTokenStore): Promise<AuthTokens | null> {
+  try {
+    await changes.get(store)
+  } catch {
+    // The caller of that change receives its failure; this read only waits for it to end.
+  }
+  return store.get()
 }
 
 /**
@@ -215,12 +236,17 @@ export async function persistAuthResult(
   }
   // Before the write, so a rotation that finishes while the store writes already sees it.
   sessions.set(store, sessionOf(store) + 1)
-  // A clear still under way would land after this write and take the new pair with it.
-  try {
-    await clears.get(store)
-  } catch {
-    // The caller of that clear receives its failure; this write only waits for the clear to end.
-  }
-  await store.set(copyPair(result))
+  const previous = changes.get(store)
+  const writing = (async (): Promise<void> => {
+    // A clear still under way would land after this write and take the new pair with it.
+    try {
+      await previous
+    } catch {
+      // The caller of that change receives its failure; this write only waits for it to end.
+    }
+    await store.set(copyPair(result))
+  })()
+  changes.set(store, writing)
+  await writing
   writes.set(store, writeCountOf(store) + 1)
 }

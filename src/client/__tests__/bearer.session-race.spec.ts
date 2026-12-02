@@ -377,3 +377,145 @@ describe('bearer mode — a read that resumes after the session was replaced', (
     expect(await store.get()).toEqual(SIGNED_IN)
   })
 })
+
+describe('bearer mode — a read that begins while the store is changing', () => {
+  it('reads the pair a sign-in is writing, not the one it replaces, and rotates nothing', async () => {
+    /* The store still holds A while B is being written: the request waits for the write and sends B. */
+    // Arrange
+    const { store, hold } = heldStore()
+    const authFetch = createBearerAuthFetch({ baseUrl: BASE, tokenStore: store })
+    fetchSpy.mockImplementation(async (input) =>
+      String(input).endsWith('/auth/refresh') ? json(200, ROTATED) : expired()
+    )
+    const release = hold('set')
+
+    // Act
+    const signIn = persistAuthResult(store, PAIR_B)
+    const request = authFetch(`${BASE}/api/projects`)
+    await settled()
+    release()
+    await signIn
+    await request
+
+    // Assert
+    expect(refreshTokensSentTo('/auth/refresh')).toEqual([])
+    expect(await store.get()).toEqual({
+      accessToken: PAIR_B.accessToken,
+      refreshToken: PAIR_B.refreshToken
+    })
+  })
+
+  it('sends no credential for a session whose clear is still under way', async () => {
+    /* The store still holds A while it clears: the request waits for the clear and goes out unauthenticated. */
+    // Arrange
+    const { store, hold } = heldStore()
+    const authFetch = createBearerAuthFetch({ baseUrl: BASE, tokenStore: store })
+    fetchSpy.mockImplementation(async (input) =>
+      String(input).endsWith('/auth/refresh') ? json(200, ROTATED) : expired()
+    )
+    const release = hold('clear')
+
+    // Act
+    const clearing = clearTokens(store)
+    const request = authFetch(`${BASE}/api/projects`)
+    await settled()
+    release()
+    await clearing
+    const response = await request
+
+    // Assert
+    expect(response.status).toBe(401)
+    expect(callsTo('/auth/refresh')).toBe(0)
+    expect(await store.get()).toBeNull()
+  })
+
+  it('sends the refresh token a sign-in is writing, not the one it replaces', async () => {
+    /* A refresh that begins while B is being written waits for the write and presents B's token. */
+    // Arrange
+    const { store, hold } = heldStore()
+    const client = createBearerAuthClient({ baseUrl: BASE, tokenStore: store })
+    fetchSpy.mockImplementation(async () => json(200, ROTATED))
+    const release = hold('set')
+
+    // Act
+    const signIn = persistAuthResult(store, PAIR_B)
+    const refreshing = client.refresh()
+    await settled()
+    release()
+    await signIn
+    await refreshing
+
+    // Assert
+    expect(refreshTokensSentTo('/auth/refresh')).toEqual([PAIR_B.refreshToken])
+  })
+
+  it('sends the pair a sign-in is writing to the logout, not the one it replaces', async () => {
+    /* A logout that begins while B is being written waits for the write and ends B's session. */
+    // Arrange
+    const { store, hold } = heldStore()
+    const client = createBearerAuthClient({ baseUrl: BASE, tokenStore: store })
+    fetchSpy.mockImplementation(async () => new Response(null, { status: 204 }))
+    const release = hold('set')
+
+    // Act
+    const signIn = persistAuthResult(store, PAIR_B)
+    const loggingOut = client.logout()
+    await settled()
+    release()
+    await signIn
+    await loggingOut
+
+    // Assert
+    expect(refreshTokensSentTo('/auth/logout')).toEqual([PAIR_B.refreshToken])
+  })
+
+  it('writes a sign-in only after the clear under way has landed', async () => {
+    /* A clear that landed after the write would take the new pair with it. */
+    // Arrange
+    const { store, hold } = heldStore()
+    const release = hold('clear')
+
+    // Act
+    const clearing = clearTokens(store)
+    const signIn = persistAuthResult(store, PAIR_B)
+    await settled()
+    release()
+    await clearing
+    await signIn
+
+    // Assert
+    expect(await store.get()).toEqual({
+      accessToken: PAIR_B.accessToken,
+      refreshToken: PAIR_B.refreshToken
+    })
+  })
+
+  it('reads the store anyway when the change it waited for failed', async () => {
+    /* The clear rejects: its caller is told, and a request that waited for it is not failed with it. */
+    // Arrange
+    const inner = createMemoryTokenStore(PAIR_A)
+    const store: AuthTokenStore = {
+      get: () => inner.get(),
+      set: (tokens) => inner.set(tokens),
+      clear: async () => {
+        throw new Error('keychain locked')
+      }
+    }
+    const authFetch = createBearerAuthFetch({ baseUrl: BASE, tokenStore: store })
+    fetchSpy.mockImplementation(async () => json(200, {}))
+
+    // Act
+    const clearing = clearTokens(store).then(
+      () => 'cleared',
+      () => 'failed'
+    )
+    const response = await authFetch(`${BASE}/api/projects`)
+
+    // Assert
+    expect(await clearing).toBe('failed')
+    expect(response.status).toBe(200)
+    expect(new Headers(fetchSpy.mock.calls[0]?.[1]?.headers).get('authorization')).toBe(
+      'Bearer access-a'
+    )
+  })
+})
