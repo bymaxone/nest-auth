@@ -43,6 +43,9 @@ export type {
   WorkspaceRequestInit
 } from './createWorkspaceClient'
 
+export { createIdTokenClient } from './createIdTokenClient'
+export type { IdTokenClientMethods } from './createIdTokenClient'
+
 // ---------------------------------------------------------------------------
 // Re-exports from shared
 // ---------------------------------------------------------------------------

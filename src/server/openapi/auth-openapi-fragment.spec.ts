@@ -131,10 +131,9 @@ describe('buildAuthOpenApiFragment', () => {
     expect(security).toEqual({
       'AuthController.register': PUBLIC,
       'AuthController.login': PUBLIC,
-      // Every form it reads, richest first, and the empty entry last: `logout` requires nothing
-      // (a user whose access token expired must still be able to sign out) but blacklists the
-      // access token's `jti` when it gets one, so a document that named only the refresh cookie
-      // would have generated clients perform a weaker logout than the server supports.
+      // Every form it reads, richest first, and the empty entry last: `logout` requires nothing (a user whose
+      // access token expired must still sign out) but blacklists the access token's `jti` when it gets one, so a
+      // document naming only the refresh cookie would have clients perform a weaker logout than the server does.
       'AuthController.logout': [
         {
           [AUTH_SECURITY_SCHEMES.accessCookie]: [],
@@ -202,7 +201,8 @@ describe('buildAuthOpenApiFragment', () => {
       'EmailChangeController.requestChange': ACCESS,
       'EmailChangeController.confirmChange': PUBLIC,
       'OAuthController.initiate': PUBLIC,
-      'OAuthController.callback': PUBLIC
+      'OAuthController.callback': PUBLIC,
+      'OAuthController.token': PUBLIC
     })
   })
 

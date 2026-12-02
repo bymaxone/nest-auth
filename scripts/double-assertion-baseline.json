@@ -48,7 +48,6 @@
     "src/server/interceptors/no-store.interceptor.spec.ts": 3,
     "src/server/oauth/google/google-oauth.plugin.spec.ts": 2,
     "src/server/oauth/oauth.controller.spec.ts": 48,
-    "src/server/oauth/oauth.module.spec.ts": 1,
     "src/server/oauth/oauth.service.spec.ts": 2,
     "src/server/openapi/auth-openapi-descriptions.spec.ts": 1,
     "src/server/openapi/auth-openapi.conformance.spec.ts": 1,
