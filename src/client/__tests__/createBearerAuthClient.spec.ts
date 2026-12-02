@@ -72,7 +72,7 @@ describe('createBearerAuthClient — flows that start a session', () => {
     expect(challenge).toEqual({ mfaRequired: true, mfaTempToken: 'tmp' })
     expect(stored).toBeNull()
     expect(result).toEqual(SESSION)
-    expect((store.get() as AuthTokens | null)?.refreshToken).toBe('refresh-2')
+    expect(store.get()).toEqual({ accessToken: 'access-2', refreshToken: 'refresh-2' })
     expect(JSON.parse(String(fetchSpy.mock.calls[1]?.[1]?.body))).toEqual({
       mfaTempToken: 'tmp',
       code: '123456'
@@ -90,7 +90,7 @@ describe('createBearerAuthClient — flows that start a session', () => {
 
     // Assert
     expect(result).toEqual(SESSION)
-    expect((store.get() as AuthTokens | null)?.accessToken).toBe('access-2')
+    expect(store.get()).toEqual({ accessToken: 'access-2', refreshToken: 'refresh-2' })
   })
 
   it('refuses a session answer without a pair, as a cookie-mode server sends', async () => {
@@ -136,7 +136,7 @@ describe('createBearerAuthClient — refresh', () => {
 
     // Assert
     expect(result).toEqual(SESSION)
-    expect((store.get() as AuthTokens | null)?.refreshToken).toBe('refresh-2')
+    expect(store.get()).toEqual({ accessToken: 'access-2', refreshToken: 'refresh-2' })
     expect(JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body))).toEqual({
       refreshToken: 'refresh-1'
     })
