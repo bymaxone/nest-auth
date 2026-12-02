@@ -262,8 +262,11 @@ describe('OpenAPI contributor (E2E)', () => {
 
     expect(boot.options.tokenDelivery).toBe('bearer')
     expect(Object.keys(fragment.components.securitySchemes)).toEqual(['bymaxAuthAccessBearer'])
+    // The error responses are asserted in `openapi-error-responses.e2e-spec.ts`; here only their
+    // presence, so the operation still carries no key beyond security and responses.
     expect(fragment.operations['AuthController.me']).toEqual({
-      security: [{ bymaxAuthAccessBearer: [] }]
+      security: [{ bymaxAuthAccessBearer: [] }],
+      responses: expect.any(Object)
     })
   })
 })

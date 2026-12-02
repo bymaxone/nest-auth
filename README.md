@@ -2046,6 +2046,19 @@ import { AUTH_SECURITY_SCHEMES } from '@bymax-one/nest-auth'
 const security = [{ [AUTH_SECURITY_SCHEMES.accessCookie]: [] }]
 ```
 
+Each operation also lists the client errors (4xx) it can answer, one response per status. Each
+response has a `description` naming its codes and an `x-bymax-error-codes` array a generated client
+can switch on. The throttle guard's `429 auth.too_many_requests` appears only when `rateLimit.enabled`. Server errors
+(5xx) are not listed per operation. The body each response declares follows `openapi.errorBodies`:
+
+| `openapi.errorBodies` | what each error response declares                                                                                   |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `'nested'` (default)  | an `application/json` body: `{ error: { code, message, details } }`, the body `AuthExceptionFilter` writes          |
+| `'none'`              | no `content` key: the `description` and `x-bymax-error-codes` only, so another filter's library can document a body |
+
+With nest-core's envelope filter enabled, set `openapi: { errorBodies: 'none' }`: that filter writes
+its own body. Any other value is refused at startup.
+
 This package does not depend on `@bymax-one/nest-core`. From nest-core 1.6.1 the request-body
 schemas of every mounted DTO are described too. Which nest-core version contributes what, how to
 remove hand-written `operationSecurity` entries and derive the document-level default with

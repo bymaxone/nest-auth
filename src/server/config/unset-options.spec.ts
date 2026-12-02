@@ -61,6 +61,7 @@ const GROUPS = [
   'emailChange',
   'invitations',
   'controllers',
+  'openapi',
   'mfa'
 ] as const
 
