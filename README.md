@@ -1553,16 +1553,14 @@ Every refused token answers the same `401 auth.oauth_failed`; the reason goes on
 `AUTH_OAUTH_ID_TOKEN_REFUSED` log event. The route has its own limit, 5 requests a minute per IP.
 
 **The nonce.** `oauth.idTokenNonce` is `'server'` by default. `POST /oauth/:provider/nonce`
-(body `{ tenantId? }`, 10 requests a minute per IP) answers `{ nonce, expiresIn: 600 }`: 256 random
-bits, valid once, for 10 minutes, for that provider and tenant. Redis holds only `oin:{sha256(nonce)}`
+(body `{ tenantId? }`) answers `{ nonce, expiresIn }`: a random nonce, valid once, for that provider and tenant. Redis holds only `oin:{sha256(nonce)}`
 with the value `provider:tenant`, so a dump never yields a usable nonce. The sign-in refuses a request
 with no nonce before it fetches any provider key, verifies the token, then consumes the nonce in one
 `GETDEL` round trip: a nonce that is unknown, expired, already used or issued for another provider or
 tenant answers `401 auth.oauth_failed`, and a mismatched nonce is spent, not retried. A token that fails
 verification leaves the nonce unspent. A Redis failure fails the sign-in closed; it never falls back to a
 nonce the app chose. The mint answers the same for a tenant that exists and one that does not, and
-refuses a provider that is not configured for ID tokens with the sign-in's own `401`. The limit is one
-bucket per client IP, so every nonce a caller mints counts against its own address. Set `idTokenNonce: 'client'` to keep the
+refuses a provider that is not configured for ID tokens with the sign-in's own `401`. Set `idTokenNonce: 'client'` to keep the
 earlier behavior, where the app chooses the nonce, Apple requires it and Google compares it when sent;
 nothing is read from or written to Redis then.
 

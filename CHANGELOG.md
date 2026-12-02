@@ -34,12 +34,11 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   `IdTokenSignInRequest` and `IdTokenSignInResult`, and the client factory `createIdTokenClient` with `signInWithIdToken(provider, input)`.
 - Log events `AUTH_OAUTH_ID_TOKEN_REFUSED` and `AUTH_OAUTH_JWKS_UNAVAILABLE`.
 - A server-issued nonce for the native sign-in: `POST /oauth/:provider/nonce` (body `{ tenantId? }`)
-  answers `{ nonce, expiresIn: 600 }`. The nonce is 32 random bytes, stored as `oin:{sha256(nonce)}` with the
+  answers `{ nonce, expiresIn: 600 }`. The nonce is random, stored as `oin:{sha256(nonce)}` with the
   value `provider:tenant` in one `SET ... EX`, and spent with `GETDEL` once the token has verified, so
   it signs in once, for the provider and tenant it was issued for; a nonce presented for another binding
   is spent too. A Redis failure refuses the sign-in and never falls back to a client-chosen nonce. Option
-  `oauth.idTokenNonce` (`'server'`, the default, or `'client'`), throttle `oauthIdTokenNonce` (10 requests
-  a minute per IP), `AUTH_ROUTES.oauth.nonce`, the shared type `IdTokenNonce` and `getNonce(provider, tenantId?)`
+  `oauth.idTokenNonce` (`'server'`, the default, or `'client'`), throttle `oauthIdTokenNonce`, `AUTH_ROUTES.oauth.nonce`, the shared type `IdTokenNonce` and `getNonce(provider, tenantId?)`
   on the client from `createIdTokenClient`, and the wire contract's `oin` namespace.
 - `WsTicketService.redeem` takes the upgrade request as `request` in its third argument. Under
   `enforceTenantBinding` a ticket that names a tenant is then refused with `auth.token_invalid`
