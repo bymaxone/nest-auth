@@ -48,7 +48,8 @@ export interface BearerAuthClient extends AuthClient {
    *
    * @throws {AuthClientError} With status 401 when the store is empty or the server refused the
    *   token (the store is then cleared); with the server's status for a 5xx or 429; with status
-   *   `0` when the server could not be reached. Only the refusal clears the store.
+   *   `0` when the server could not be reached. A store that refuses the rotated pair is cleared
+   *   too, and its own error is thrown.
    */
   refresh(): Promise<BearerAuthResult>
 
