@@ -66,6 +66,9 @@ needs `@types/react` 19.
 
 ### Fixed
 
+- A logout whose refresh record names no owner now also deletes the session's `sd:{hash}` detail
+  record. It was left behind until it expired, because only the removal that names an owner
+  deleted it.
 - A Redis call that `ioredis` 6.1.0 fails with `CommandTimeoutDuringMaintenanceError`, or refuses during a
   connection handoff with `enableOfflineQueue: false`, answers `503 auth.service_unavailable` instead of
   `500 auth.internal`.
