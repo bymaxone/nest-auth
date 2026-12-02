@@ -607,9 +607,7 @@ export class AuthService {
   /**
    * Removes the session's records and index member, deleting `rt:{hash}` again, so it also ends a
    * session whose first DEL was refused. SESSION_NOT_FOUND: evicted, revoked or another account's.
-   *
-   * The tenant names the index and comes off the record, not the caller. Without one (a pre-upgrade
-   * write) only `sd:{hash}` goes, as the hash names it; a guessed tenant would name nobody's index.
+   * The record's tenant names the index, never the caller's; without one only `sd:{hash}` goes.
    *
    * @param userId - The owner, empty when none is known.
    * @param tenantId - The owner's tenant, absent when the record carried none.
@@ -622,8 +620,10 @@ export class AuthService {
     sessionHash: string
   ): Promise<boolean> {
     if (!this.options.sessions.enabled) return false
-    if (!userId || tenantId === undefined)
-      return pinned(this.redis.del(`sd:${sessionHash}`)).then(() => false)
+    if (!userId || tenantId === undefined) {
+      await pinned(this.redis.del(`sd:${sessionHash}`))
+      return false
+    }
     try {
       await pinned(
         removeStoredSession(this.redis, this.options.hmacKey, { userId, tenantId, sessionHash })
