@@ -233,6 +233,56 @@ describe('bearer mode — an await that resumes after the session was replaced',
     })
   })
 
+  it('reports a refresh as ended, not as done, when a sign-in overtook the write of its pair', async () => {
+    /* The rotated pair is written when another account signs in: the caller of refresh() is not told it succeeded. */
+    // Arrange
+    const { store, hold } = heldStore()
+    const client = createBearerAuthClient({ baseUrl: BASE, tokenStore: store })
+    fetchSpy.mockImplementation(async () => json(200, ROTATED))
+    const release = hold('set')
+
+    // Act
+    const refreshing = client.refresh().then(
+      () => 'resolved',
+      () => 'rejected'
+    )
+    await settled()
+    const signIn = persistAuthResult(store, PAIR_B)
+    release()
+    const outcome = await refreshing
+    await signIn
+
+    // Assert
+    expect(outcome).toBe('rejected')
+    expect(await store.get()).toEqual({
+      accessToken: PAIR_B.accessToken,
+      refreshToken: PAIR_B.refreshToken
+    })
+  })
+
+  it('reads the store no more once a logout ended the session a request was sent under', async () => {
+    /* The request's 401 arrives after the logout: the retry is not attempted, so nothing is read or sent. */
+    // Arrange
+    const inner = createMemoryTokenStore(PAIR_A)
+    const get = jest.fn(() => inner.get())
+    const store: AuthTokenStore = { get, set: (t) => inner.set(t), clear: () => inner.clear() }
+    const authFetch = createBearerAuthFetch({ baseUrl: BASE, tokenStore: store })
+    const answer = deferred<Response>()
+    fetchSpy.mockImplementation(async () => answer.promise)
+
+    // Act
+    const request = authFetch(`${BASE}/api/projects`)
+    await settled()
+    await clearTokens(store)
+    answer.resolve(expired())
+    const response = await request
+
+    // Assert
+    expect(response.status).toBe(401)
+    expect(get).toHaveBeenCalledTimes(1)
+    expect(callsTo('/auth/refresh')).toBe(0)
+  })
+
   it('still writes the new pair when the clear it waited for rejects, and reports that to the clear', async () => {
     /* A refused clear is its own caller's error; the sign-in that waited for it must neither fail nor skip its write. */
     // Arrange
