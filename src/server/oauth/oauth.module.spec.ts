@@ -39,7 +39,9 @@ type GoogleConfig = {
 }
 
 function makeOptions(googleConfig?: GoogleConfig): ResolvedOptions {
-  return (googleConfig ? { oauth: { google: googleConfig } } : {}) as unknown as ResolvedOptions
+  return (googleConfig
+    ? { oauth: { google: googleConfig } }
+    : {}) as Partial<ResolvedOptions> as ResolvedOptions
 }
 
 // ---------------------------------------------------------------------------
@@ -115,7 +117,9 @@ describe('buildOAuthIdTokenVerifiers', () => {
 
   /** The verifier names built from an `oauth` block. */
   function names(oauth: object | undefined): string[] {
-    const options = (oauth === undefined ? {} : { oauth }) as unknown as ResolvedOptions
+    const options = (oauth === undefined
+      ? {}
+      : { oauth }) as Partial<ResolvedOptions> as ResolvedOptions
     return buildOAuthIdTokenVerifiers(options).map((verifier) => verifier.name)
   }
 

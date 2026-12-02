@@ -29,8 +29,8 @@ describe('OAuthController token()', () => {
   let controller: OAuthController
 
   const makeReq = (headers: Record<string, string> = { 'user-agent': 'App/1.0' }) =>
-    ({ ip: '1.2.3.4', headers }) as unknown as Request
-  const res = { cookie: jest.fn() } as unknown as Response
+    ({ ip: '1.2.3.4', headers }) as Partial<Request> as Request
+  const res = { cookie: jest.fn() } as Partial<Response> as Response
   const dto = { idToken: 'a.b.c', nonce: 'raw', tenantId: 'tenant-1' }
 
   beforeEach(async () => {

@@ -214,13 +214,11 @@ describe('importRsaKey', () => {
 
   // Scenario: the import yields a key that reports no modulus length, or a key that is not RSA. Expected: `key`; an
   // unknown size is never taken for a large one.
-  it.each([
-    ['reports no modulus length', { asymmetricKeyType: 'rsa', asymmetricKeyDetails: undefined }],
+  it.each<[string, Partial<KeyObject>]>([
+    ['reports no modulus length', { asymmetricKeyType: 'rsa' }],
     ['is not RSA', { asymmetricKeyType: 'ec', asymmetricKeyDetails: { modulusLength: 4096 } }]
   ])('refuses an imported key that %s', (_name, imported) => {
-    const spy = jest
-      .spyOn(captured, 'createPublicKey')
-      .mockReturnValueOnce(imported as unknown as KeyObject)
+    const spy = jest.spyOn(captured, 'createPublicKey').mockReturnValueOnce(imported as KeyObject)
     try {
       expect(reasonOf(() => importRsaKey(signer.jwk))).toBe('key')
     } finally {

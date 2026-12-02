@@ -47,7 +47,7 @@ describe('the native sign-in call', () => {
   // unset ones are left out.
   it('sends only the fields of the request', async () => {
     const { client, sent } = build(json(200, { mfaRequired: true, mfaTempToken: 't' }))
-    const input = { idToken: 'a.b.c', password: 'never-sent' } as unknown as { idToken: string }
+    const input = { idToken: 'a.b.c', password: 'never-sent' }
 
     await expect(client.signInWithIdToken('google', input)).resolves.toEqual({
       mfaRequired: true,

@@ -66,7 +66,7 @@ const OPTIONS = {
 const google = { name: 'google', verifyIdToken: jest.fn() }
 const apple = { name: 'apple', verifyIdToken: jest.fn() }
 
-const req = { ip: '1.2.3.4', headers: { 'user-agent': 'App/1.0' } } as unknown as Request
+const req = { ip: '1.2.3.4', headers: { 'user-agent': 'App/1.0' } } as Partial<Request> as Request
 
 /** A verified profile of the provider. */
 function profile(provider: string, extra: Partial<OAuthProfile> = {}): OAuthProfile {
