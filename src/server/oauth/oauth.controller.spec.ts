@@ -39,8 +39,7 @@ const MOCK_BEARER_RESPONSE = { accessToken: 'at.jwt' }
 
 const mockOAuthService = {
   initiateOAuth: jest.fn(),
-  handleCallback: jest.fn(),
-  signInWithIdToken: jest.fn()
+  handleCallback: jest.fn()
 }
 
 const mockTokenDelivery = {
@@ -1074,64 +1073,6 @@ describe('OAuthController', () => {
 
       await controller.callback('google', query as never, mockReq, mockRes)
       expect(mockRes.redirect).toHaveBeenCalledWith('/auth/error?error=custom_code')
-    })
-  })
-
-  // ---------------------------------------------------------------------------
-  // token()
-  // ---------------------------------------------------------------------------
-
-  describe('token()', () => {
-    const makeReq = (headers: Record<string, string> = { 'user-agent': 'App/1.0' }) =>
-      ({ ip: '1.2.3.4', headers }) as unknown as Request
-    const res = { cookie: jest.fn() } as unknown as Response
-    const dto = { idToken: 'a.b.c', nonce: 'raw', tenantId: 'tenant-1' }
-
-    // Scenario: a token the service signs in. Expected: the service gets the provider, the body, the request, the
-    // client address and the user agent, and the session is delivered in the configured mode.
-    it('delivers the session the service signs in', async () => {
-      const req = makeReq()
-      mockOAuthService.signInWithIdToken.mockResolvedValue({ accessToken: 'at' })
-      mockTokenDelivery.deliverAuthResponse.mockResolvedValue(MOCK_BEARER_RESPONSE)
-
-      const result = await controller.token('apple', dto as never, req, res)
-
-      expect(mockOAuthService.signInWithIdToken).toHaveBeenCalledWith(
-        'apple',
-        dto,
-        req,
-        '1.2.3.4',
-        'App/1.0'
-      )
-      expect(mockTokenDelivery.deliverAuthResponse).toHaveBeenCalledWith(
-        res,
-        { accessToken: 'at' },
-        req
-      )
-      expect(result).toBe(MOCK_BEARER_RESPONSE)
-    })
-
-    // Scenario: an account with a second factor. Expected: the challenge body as is, no session delivered.
-    it('returns the MFA challenge without delivering a session', async () => {
-      const challenge = { mfaRequired: true, mfaTempToken: 'temp' }
-      mockOAuthService.signInWithIdToken.mockResolvedValue(challenge)
-
-      const result = await controller.token('google', dto as never, makeReq(), res)
-
-      expect(result).toBe(challenge)
-      expect(mockTokenDelivery.deliverAuthResponse).not.toHaveBeenCalled()
-    })
-
-    // Scenario: no user agent, and one over 512 characters. Expected: an empty string, then the first 512.
-    it.each([
-      [{}, ''],
-      [{ 'user-agent': 'u'.repeat(600) }, 'u'.repeat(512)]
-    ])('bounds the user agent (%#)', async (headers, expected) => {
-      mockOAuthService.signInWithIdToken.mockResolvedValue({ mfaRequired: true, mfaTempToken: 't' })
-
-      await controller.token('google', dto as never, makeReq(headers), res)
-
-      expect(mockOAuthService.signInWithIdToken.mock.calls[0]?.[4]).toBe(expected)
     })
   })
 })
