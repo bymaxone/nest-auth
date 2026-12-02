@@ -55,6 +55,8 @@ document that body where the filter is defined.
   receives `{ ok: false, reason: 'unreachable', status: null }` once per waiter, and `onSessionExpired` does
   not fire, since the session was not refused. The next 401 starts a new refresh. The refresh runs on a
   signal of its own, so a consumer's `AbortSignal` is neither aborted nor affected by it.
+  With a `timeout` below 2 s, a 403 whose body arrives after the timeout is reported `unreachable`, not
+  `rejected`; the next 401 retries.
 
 ### Security
 
