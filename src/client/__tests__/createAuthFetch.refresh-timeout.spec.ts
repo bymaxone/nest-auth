@@ -113,9 +113,9 @@ describe('createAuthFetch — the refresh is bounded by the timeout', () => {
 
   // Scenario: the refresh answers 403 with a body that never ends, and `timeout` is shorter than
   // the bound the body read has on its own. Expected: once that read gives up the refresh is
-  // unreachable, not unavailable. Why: the timer runs until the body is read, as the bearer
-  // client's does, so a refresh that outlived it is no answer at all.
-  it('reports a refresh whose body stalls as unreachable at the timeout', async () => {
+  // unreachable, not unavailable. Why: the timer runs until the body is read, so a refresh that
+  // outlived it is no answer at all.
+  it('reports a refresh whose 403 body stalls as unreachable once the body read gives up', async () => {
     // Arrange
     routeWith((init) => {
       init?.signal?.addEventListener('abort', () => undefined)
