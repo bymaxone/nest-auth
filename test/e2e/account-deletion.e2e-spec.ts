@@ -277,6 +277,15 @@ describe('account deletion (E2E)', () => {
       expect(repo.users.has(account.id)).toBe(true)
     })
 
+    it('refuses a body that is not a password and keeps the account', async () => {
+      const account = await signUp(target.app)
+
+      const res = await deleteAccount(target.app, account, { password: '' })
+
+      expectAuthError(res, 'auth.validation')
+      expect(repo.users.has(account.id)).toBe(true)
+    })
+
     it('refuses a request without an access token and keeps the account', async () => {
       const account = await signUp(target.app)
 
