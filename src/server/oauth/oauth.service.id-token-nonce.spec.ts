@@ -200,6 +200,18 @@ describe('the server-issued nonce of a native sign-in', () => {
       expect(redis.getdel).not.toHaveBeenCalled()
     })
 
+    // Scenario: a server-mode sign-in. Expected: the verifier receives the raw nonce to compare with the token's
+    // claim, and the nonce is spent only once that comparison has passed. Why: the claim is the only link between
+    // the minted nonce and the provider-signed token.
+    it('hands the raw nonce to the verifier and spends it after the comparison', async () => {
+      redis.getdel.mockResolvedValue('google:tenant-1')
+      await signIn({ nonce: 'raw' })
+      expect(google.verifyIdToken).toHaveBeenCalledWith(expect.objectContaining({ nonce: 'raw' }))
+      const verified = google.verifyIdToken.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY
+      const spent = redis.getdel.mock.invocationCallOrder[0] ?? Number.NEGATIVE_INFINITY
+      expect(verified).toBeLessThan(spent)
+    })
+
     // Scenario: Redis fails while consuming. Expected: the sign-in fails closed, and no client-chosen nonce is
     // accepted in its place.
     it('fails closed when Redis cannot be reached', async () => {
