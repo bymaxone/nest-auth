@@ -608,8 +608,6 @@ export class AuthService {
    * Removes the session's records and index member, deleting `rt:{hash}` again, so it also ends a
    * session whose first DEL was refused. SESSION_NOT_FOUND: evicted, revoked or another account's.
    * The record's tenant names the index, never the caller's; without one only `sd:{hash}` goes.
-   * The tenant is never guessed: the index key is derived from the user and the tenant, so a guessed
-   * tenant would address another account's index, not this session's.
    *
    * @param userId - The owner, empty when none is known.
    * @param tenantId - The owner's tenant, absent when the record carried none.
