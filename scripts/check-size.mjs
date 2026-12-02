@@ -278,6 +278,9 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // (3,287 B). It is a line of its own because a web frontend never imports it: `createAuthClient` does not
 // reach it, and that line measures 3,414 B with it in the entry. The client entry file holds it as well; with
 // the bearer client beside it, the entry measures 7,339 B and its line holds 7,367 B.
+// The cookie-mode refresh is bounded by the request timeout (`createAuthFetch`), which the auth
+// surface (3,503 B) and the native sign-in surface (3,289 B) both carry; each line holds its
+// measurement plus 30 B. The client entry file measures 7,360 B and stays within its line.
 //
 // WHY THE SURFACES CAN BE TRUSTED. A consumer's bundler can only drop what it can prove unused, and a
 // top-level `__name(...)` call, which `keepNames` adds after every function, cannot be proven unused.
@@ -308,7 +311,7 @@ const SURFACES = [
     name: 'client  auth surface (createAuthClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient'],
-    brotli: 3_474
+    brotli: 3_533
   },
   {
     name: 'react   auth surface (AuthProvider, useSession)',
@@ -358,7 +361,7 @@ const SURFACES = [
     name: 'client  native sign-in surface (createIdTokenClient)',
     from: 'dist/client/index.mjs',
     exports: ['createIdTokenClient'],
-    brotli: 3_287
+    brotli: 3_319
   }
 ]
 
