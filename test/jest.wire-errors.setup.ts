@@ -15,8 +15,8 @@ import { sep } from 'node:path'
 const suite = expect.getState().testPath ?? ''
 
 if (suite.includes(`${sep}test${sep}e2e${sep}`)) {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports -- see the note above
-  const recorder =
-    require('./support/wire-error-recorder') as typeof import('./support/wire-error-recorder')
+  const recorder = jest.requireActual<typeof import('./support/wire-error-recorder')>(
+    './support/wire-error-recorder'
+  )
   afterAll(recorder.installWireErrorRecorder(suite))
 }

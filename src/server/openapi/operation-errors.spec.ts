@@ -126,8 +126,8 @@ describe('errorResponses', () => {
   })
 
   // Scenario: one response built for a single code. Expected: the codes sit under the literal key
-  // `x-bymax-error-codes`. Why: generated clients read that name from the served document, so it is
-  // pinned here as written rather than through the constant that produces it.
+  // `x-bymax-error-codes`. Why: the name is pinned here as written, not through the constant that
+  // produces it, so renaming the constant fails this case.
   it('writes the codes under the x-bymax-error-codes key', () => {
     const responses = errorResponses(['auth.token_invalid'], true, 'none')
 
