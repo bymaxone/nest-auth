@@ -182,8 +182,10 @@ export class ApiKeyGuard implements CanActivate {
       ip: resolveClientAddress(request)
     }
     const context = this.hookContext(request)
-    const run = (): Promise<void> | void =>
-      applyFunction(hook, this.hooks, [event, context]) as Promise<void> | void
+    const run = (): Promise<void> | void => {
+      const outcome = applyFunction(hook, this.hooks, [event, context])
+      return outcome as Promise<void> | void
+    }
 
     if (this.options.apiKeys.auditMode === 'required') {
       try {

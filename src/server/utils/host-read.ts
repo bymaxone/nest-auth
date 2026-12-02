@@ -229,7 +229,8 @@ function copyStrings(value: unknown, read: Read): string[] {
   const copy: string[] = []
   for (let index = 0; index < value.length; index += 1) {
     const element: unknown = value[index]
-    copy.push(accept(typeof element === 'string', element) as string)
+    const text = accept(typeof element === 'string', element)
+    copy.push(text as string)
   }
   return copy
 }
@@ -271,10 +272,11 @@ function readId(value: unknown): string {
     throw new Error(WRONG_KIND)
   const text = String(value)
   const printed = typeof value !== 'string'
-  return accept(
+  const id = accept(
     text.trim() !== '' && !NOT_AN_ID_TEXT.has(text) && !(printed && text.startsWith('[object ')),
     text
-  ) as string
+  )
+  return id as string
 }
 
 /**

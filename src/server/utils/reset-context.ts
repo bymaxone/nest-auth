@@ -70,10 +70,11 @@ export function parseResetContext(json: string, logger: Logger): ResetContext {
   }
 
   const record = parsed as Record<string, unknown>
+  const { userId, email, tenantId, passwordFingerprint } = record
   return {
-    userId: record['userId'] as string,
-    email: record['email'] as string,
-    tenantId: record['tenantId'] as string,
-    passwordFingerprint: record['passwordFingerprint'] as string
+    userId: userId as string,
+    email: email as string,
+    tenantId: tenantId as string,
+    passwordFingerprint: passwordFingerprint as string
   }
 }
