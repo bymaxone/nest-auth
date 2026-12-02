@@ -89,7 +89,7 @@ function build(timeout: number = TIMEOUT_MS): {
 describe('createAuthFetch — the refresh is bounded by the timeout', () => {
   // Scenario: the refresh request never answers while two requests wait on it. Expected: after
   // `timeout` both settle with their own 401, each is told the refresh was unreachable, and the
-  // session is not reported as expired. Why: a hung refresh held every waiter forever.
+  // session is not reported as expired. Why: the refresh is shared, so one that never answers would hold every waiter.
   it('settles every waiter with its 401 once a refresh that never answers times out', async () => {
     // Arrange
     routeWith(neverAnswers)
@@ -163,7 +163,7 @@ describe('createAuthFetch — the refresh is bounded by the timeout', () => {
   })
 
   // Scenario: `timeout: 0` disables the timeout. Expected: no timer is left running for the
-  // refresh, which then waits as before. Why: `0` means no bound, as it does for a request.
+  // refresh, which then waits unbounded. Why: `0` means no bound, as it does for a request.
   it('starts no timer for the refresh when the timeout is 0', async () => {
     // Arrange
     routeWith(neverAnswers)
