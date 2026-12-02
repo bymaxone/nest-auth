@@ -144,6 +144,13 @@ function refreshTokensSentTo(suffix: string): unknown[] {
     .map(([, init]) => (JSON.parse(String(init?.body)) as { refreshToken?: unknown }).refreshToken)
 }
 
+/** The Authorization header each call to a URL suffix carried (null when it carried none). */
+function bearerSentTo(suffix: string): Array<string | null> {
+  return fetchSpy.mock.calls
+    .filter(([input]) => String(input).endsWith(suffix))
+    .map(([, init]) => new Headers(init?.headers).get('authorization'))
+}
+
 describe('bearer mode — an await that resumes after the session was replaced', () => {
   it('does not retry a request with the pair whose write a sign-in overtook', async () => {
     /* The rotated pair is being written when another account signs in: the stale request is not retried. */
@@ -391,6 +398,7 @@ describe('bearer mode — a read that resumes after the session was replaced', (
     expect(callsTo('/auth/refresh')).toBe(0)
     expect(callsTo('/api/projects')).toBe(1)
     expect(refreshTokensSentTo('/auth/refresh')).toEqual([])
+    expect(bearerSentTo('/api/projects')).toEqual([`Bearer ${PAIR_B.accessToken}`])
     expect(await store.get()).toEqual(SIGNED_IN)
   })
 })
@@ -415,6 +423,7 @@ describe('bearer mode — a read that begins while the store is changing', () =>
     await request
 
     // Assert
+    expect([...new Set(bearerSentTo('/api/projects'))]).toEqual([`Bearer ${PAIR_B.accessToken}`])
     expect(refreshTokensSentTo('/auth/refresh')).toEqual([])
     expect(await store.get()).toEqual({
       accessToken: PAIR_B.accessToken,
