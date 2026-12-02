@@ -612,11 +612,7 @@ export class AuthService {
    * @param userId - The owner, empty when none is known.
    * @param tenantId - The owner's tenant, absent when the record carried none.
    * @param sessionHash - The SHA-256 of the raw refresh token.
-   * @throws The store's rejection when the `sd:{hash}` delete of the no-owner branch is refused, so
-   *   the logout fails and can be retried; the owner branch reports a refusal through the log instead.
-   * @returns `true` when the removal of the owner's index entry completed. `false` when sessions are off, when the record names no user or no
-   *   tenant (`sd:{hash}` is still deleted, but no index entry is removed), or when the session was
-   *   already gone or the removal failed.
+   * @returns Whether the owner's index entry was removed. A refused no-owner `sd:` DEL rejects.
    */
   private async revokeSessionMetadata(
     userId: string,
