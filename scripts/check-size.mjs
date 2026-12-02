@@ -274,7 +274,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // The native sign-in surface (`createIdTokenClient`) measures 3,257 B, and its line holds that plus 30 B
 // (3,287 B). It is a line of its own because a web frontend never imports it: `createAuthClient` does not
 // reach it, and that line measures 3,414 B with it in the entry. The client entry file holds it as well; with
-// the bearer client beside it, the entry measures 6,926 B and its line holds 6,956 B.
+// the bearer client beside it, the entry measures 7,283 B and its line holds 7,313 B.
 //
 // WHY THE SURFACES CAN BE TRUSTED. A consumer's bundler can only drop what it can prove unused, and a
 // top-level `__name(...)` call, which `keepNames` adds after every function, cannot be proven unused.
@@ -288,10 +288,10 @@ const BUDGETS = [
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1.34 * 1024 },
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5 * 1024 },
   // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of
-  // 6,926 B, which holds the bearer client and `createIdTokenClient` together. A consumer pays only
+  // 7,283 B, which holds the bearer client and `createIdTokenClient` together. A consumer pays only
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
   // as a whole.
-  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 6_956 },
+  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 7_313 },
   { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 3.71 * 1024 },
   { name: 'nextjs  (proxy + handlers)', path: 'dist/nextjs/index.mjs', brotli: 9.5 * 1024 }
 ]
@@ -326,30 +326,30 @@ const SURFACES = [
     brotli: 2.54 * 1024
   },
   // The bearer lines are what a native app ships, and a cookie frontend never imports them. Each
-  // holds its measurement with headroom: the wrapper with the memory store 3,377 B (budget 3,399 B),
-  // the client with the memory store 4,473 B (4,503 B) and the compose point alone 1,400 B (1,403 B),
+  // holds its measurement with headroom: the wrapper with the memory store 3,611 B (budget 3,641 B),
+  // the client with the memory store 4,687 B (4,717 B) and the compose point alone 1,597 B (1,627 B),
   // most of it the shared error-code table that every client import carries. The client reuses the typed methods of `createAuthClient`
   // through `clientOver`, not `createAuthClient` itself, so neither bearer line carries the cookie
-  // wrapper. The `createAuthClient` line measures 3,444 B, 30 B below its budget; its 9,668 raw bytes
+  // wrapper. The `createAuthClient` line measures 3,437 B, 37 B below its budget; its 9,668 raw bytes
   // do not change with the bearer code, and brotli sees only the identifiers the minifier picks for
   // the whole barrel.
   {
     name: 'client  bearer fetch (createBearerAuthFetch, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthFetch', 'createMemoryTokenStore'],
-    brotli: 3_399
+    brotli: 3_641
   },
   {
     name: 'client  bearer client (createBearerAuthClient, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthClient', 'createMemoryTokenStore'],
-    brotli: 4_503
+    brotli: 4_717
   },
   {
     name: 'client  bearer compose point (persistAuthResult)',
     from: 'dist/client/index.mjs',
     exports: ['persistAuthResult'],
-    brotli: 1_403
+    brotli: 1_627
   },
   {
     name: 'client  native sign-in surface (createIdTokenClient)',
@@ -447,7 +447,8 @@ for (const { name, from, exports: names, brotli: limit } of SURFACES) {
  * extends another class and is not listed fails the check, so a new one cannot skip it.
  */
 const ERROR_CLASSES = [
-  { name: 'AuthClientError', from: 'dist/shared/index.mjs', args: ['message', 500] }
+  { name: 'AuthClientError', from: 'dist/shared/index.mjs', args: ['message', 500] },
+  { name: 'AuthTokenStoreTimeoutError', from: 'dist/client/index.mjs', args: ['get', 10] }
 ]
 
 /** The published entries a browser bundles. */

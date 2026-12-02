@@ -42,6 +42,7 @@ import {
   hasTokenPair,
   persistRotation,
   readTokens,
+  setStoreTimeout,
   sessionOf,
   writeCountOf
 } from './tokenStore'
@@ -95,6 +96,20 @@ export interface BearerAuthFetchConfig {
 
   /** Per-request timeout in milliseconds, as in {@link AuthFetchConfig.timeout}. Default `30_000`. */
   timeout?: number
+
+  /**
+   * How long one call to the token store (`get`, `set` or `clear`) may take, in whole
+   * milliseconds. `0` waits without a bound. Default `10_000`: a judgment, not a measurement. It is
+   * well above what a keychain read or write takes (milliseconds), so a slow device does not trip
+   * it, and well below the point where a person gives up on a screen that is not answering; the
+   * time of a biometric prompt is the host's to account for, which is what the option is for.
+   *
+   * A call that outlasts it rejects with {@link AuthTokenStoreTimeoutError} and the client moves
+   * on; the host's call is not cancelled and may still settle later. Writes and clears that come
+   * after it wait for it to end, so a late write never outlives a logout or overwrites a newer
+   * pair. It applies to the store, so the last wrapper built over a store sets it.
+   */
+  storeTimeout?: number
 }
 
 /**
@@ -204,6 +219,23 @@ function timeoutOf(timeout: number | undefined): number {
     )
   }
   return timeoutMs
+}
+
+/**
+ * The bound of a store call a configuration asks for, refused as the request timeout is.
+ *
+ * @param storeTimeout - The option, `undefined` for the default.
+ * @returns The bound in milliseconds, `0` for none.
+ * @throws {TypeError} For anything but a whole number from `0` to `2147483647`.
+ */
+function storeTimeoutOf(storeTimeout: number | undefined): number {
+  const bound = storeTimeout ?? 10_000
+  if (!Number.isInteger(bound) || !isTimerDelay(bound)) {
+    throw new TypeError(
+      `createBearerAuthFetch: storeTimeout must be a whole number of milliseconds from 0 to ${MAX_TIMER_DELAY_MS}.`
+    )
+  }
+  return bound
 }
 
 /**
@@ -464,6 +496,7 @@ export function createBearerTransport(config: BearerAuthFetchConfig): BearerTran
   const store = config.tokenStore
   const credentials: RequestCredentials = config.credentials ?? 'omit'
   const timeoutMs = timeoutOf(config.timeout)
+  setStoreTimeout(store, storeTimeoutOf(config.storeTimeout))
   const routePrefix = trimSlashes(config.routePrefix ?? 'auth', true)
   const skip = buildAuthRefreshSkipSuffixes(config.routePrefix)
   const url = (path: string): string =>

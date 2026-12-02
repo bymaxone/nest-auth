@@ -1170,6 +1170,16 @@ What the bearer client does, and what it guarantees:
   with `'unavailable'` or `'unreachable'` and keeps the pair. A store whose `set` throws makes the
   request reject with that error, after the store is cleared if it allows it: the server has already
   consumed the old refresh token, so keeping it would only get the login revoked.
+- **A store that never answers does not stall the client.** Each `get`, `set` and `clear` gives up
+  after `storeTimeout` (whole milliseconds, `0` for no bound; default `10_000`, a judgment and not a
+  measurement: far above a keychain's milliseconds, short of where a person gives up; raise it if
+  your store waits on a biometric prompt) and rejects with
+  `AuthTokenStoreTimeoutError`, whose `operation` and `timeoutMs` say which call and how long; the
+  message carries no token. The call itself cannot be cancelled and may still settle later, so
+  every later write and clear of that store waits for it to end: a late write never outlives a
+  `logout()` that resolved, and never overwrites a newer pair. A write whose caller already gave up
+  and that had not begun is dropped. If the store never answers, `logout()` rejects instead of
+  resolving. `storeTimeout` belongs to the store: the last wrapper built over it sets it.
 - `login`, `register` and `mfaChallenge` write the pair they receive before they resolve; `refresh()`
   joins any rotation already under way for the same session.
 - **A sign-in or a logout ends what the previous session had under way.** A rotation that answers

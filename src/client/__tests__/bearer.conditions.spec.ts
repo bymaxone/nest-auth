@@ -123,7 +123,8 @@ describe('bearer mode — the memory store is the only store', () => {
     const names = Object.keys(client)
 
     // Act
-    const stores = names.filter((name) => /store/i.test(name))
+    // The timeout error of a store call is named after the store but is not one.
+    const stores = names.filter((name) => /store/i.test(name) && !name.endsWith('Error'))
 
     // Assert
     expect(stores).toEqual(['createMemoryTokenStore'])

@@ -54,11 +54,87 @@ const writes = new WeakMap<AuthTokenStore, number>()
 const sessions = new WeakMap<AuthTokenStore, number>()
 
 /**
- * The sign-in write or clear of each store that was last started, so a sign-in writes, and a read
- * answers, only once it is over: until then the store still holds the pair it replaces, under a
- * generation that already belongs to the next session.
+ * The write or clear of each store that was last started, so a write, and a read, runs only once
+ * it is over: until then the store still holds the pair it replaces, under a generation that
+ * already belongs to the next session.
  */
 const changes = new WeakMap<AuthTokenStore, Promise<void>>()
+
+/** How long a call to a host store may take before its caller gives up, when the host sets none. */
+const DEFAULT_STORE_TIMEOUT_MS = 10_000
+
+/** The bound of each store, as a wrapper built over it configured it. */
+const bounds = new WeakMap<AuthTokenStore, number>()
+
+/** The store call that gave up. */
+export type AuthTokenStoreOperation = 'get' | 'set' | 'clear'
+
+/**
+ * A call to the host's {@link AuthTokenStore} that did not settle within the bound, which is
+ * `storeTimeout` of the wrapper (default 10 s).
+ *
+ * The call itself is not cancelled, since a host promise cannot be: it may still settle later. The
+ * client keeps every later write and clear of that store behind it, so a late write can neither
+ * outlive a logout nor overwrite a newer pair. The message carries no token.
+ */
+export class AuthTokenStoreTimeoutError extends Error {
+  /** The call that gave up. */
+  readonly operation: AuthTokenStoreOperation
+  /** The bound that elapsed, in milliseconds. */
+  readonly timeoutMs: number
+
+  constructor(operation: AuthTokenStoreOperation, timeoutMs: number) {
+    super(`The token store did not answer ${operation}() within ${timeoutMs} ms`)
+    this.name = 'AuthTokenStoreTimeoutError'
+    this.operation = operation
+    this.timeoutMs = timeoutMs
+  }
+}
+
+/**
+ * Sets how long a call to `store` may take. Not part of the public API: the wrappers call it with
+ * their `storeTimeout`.
+ *
+ * @param store - A token store.
+ * @param timeoutMs - Milliseconds; `0` for no bound.
+ */
+export function setStoreTimeout(store: AuthTokenStore, timeoutMs: number): void {
+  bounds.set(store, timeoutMs)
+}
+
+/**
+ * Gives up on `work` after the bound of `store`. The work itself keeps running.
+ *
+ * @param store - The store whose bound applies.
+ * @param operation - Named in the error.
+ * @param work - What to wait for.
+ * @param onTimeout - Run when the bound elapsed first.
+ */
+function bounded<T>(
+  store: AuthTokenStore,
+  operation: AuthTokenStoreOperation,
+  work: Promise<T>,
+  onTimeout?: () => void
+): Promise<T> {
+  const timeoutMs = bounds.get(store) ?? DEFAULT_STORE_TIMEOUT_MS
+  if (timeoutMs === 0) return work
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      onTimeout?.()
+      reject(new AuthTokenStoreTimeoutError(operation, timeoutMs))
+    }, timeoutMs)
+    void (async (): Promise<void> => {
+      try {
+        const value = await work
+        clearTimeout(timer)
+        resolve(value)
+      } catch (err: unknown) {
+        clearTimeout(timer)
+        reject(err)
+      }
+    })()
+  })
+}
 
 /**
  * How many times this package has written `store`.
@@ -86,19 +162,31 @@ export function sessionOf(store: AuthTokenStore): number {
  * Runs a write or a clear of `store` once the one before it has ended, so the changes land in the
  * order they began even on a store that does not order its own calls. The failure of an earlier
  * change belongs to its caller and does not stop this one.
+ *
+ * The caller gives up after the bound of the store, but the change stays in line: a clear still
+ * runs once the call in front of it ends, so a logout is never skipped. A write whose caller has
+ * already given up, and that has not begun, is dropped: its caller was told it failed.
  */
-function change(store: AuthTokenStore, run: () => Promise<void> | void): Promise<void> {
+function change(
+  store: AuthTokenStore,
+  operation: 'set' | 'clear',
+  run: () => Promise<void> | void
+): Promise<void> {
   const previous = changes.get(store)
+  let abandoned = false
   const next = (async (): Promise<void> => {
     try {
       await previous
     } catch {
       // The caller of that change receives its failure; this one only waits for it to end.
     }
+    if (abandoned && operation === 'set') return
     await run()
   })()
   changes.set(store, next)
-  return next
+  return bounded(store, operation, next, () => {
+    abandoned = true
+  })
 }
 
 /**
@@ -113,25 +201,32 @@ export async function clearTokens(store: AuthTokenStore): Promise<number> {
   // Before the clear, so a rotation that finishes while the store clears already sees it.
   const generation = sessionOf(store) + 1
   sessions.set(store, generation)
-  await change(store, () => store.clear())
+  await change(store, 'clear', () => store.clear())
   return generation
 }
 
 /**
- * Reads the pair of `store` once the sign-in write or clear under way has ended, so a request never
- * sends the pair a session change is about to replace. Not part of the public API.
+ * Reads the pair of `store` once the write or clear under way has ended, so a request never sends
+ * the pair a session change is about to replace. Not part of the public API.
  *
  * @param store - A token store.
  * @returns The stored pair, or `null` when there is none.
+ * @throws {AuthTokenStoreTimeoutError} When the wait and the read together outlast the bound.
  * @throws Whatever the store's `get` throws or rejects with.
  */
-export async function readTokens(store: AuthTokenStore): Promise<AuthTokens | null> {
-  try {
-    await changes.get(store)
-  } catch {
-    // The caller of that change receives its failure; this read only waits for it to end.
-  }
-  return store.get()
+export function readTokens(store: AuthTokenStore): Promise<AuthTokens | null> {
+  return bounded(
+    store,
+    'get',
+    (async (): Promise<AuthTokens | null> => {
+      try {
+        await changes.get(store)
+      } catch {
+        // The caller of that change receives its failure; this read only waits for it to end.
+      }
+      return store.get()
+    })()
+  )
 }
 
 /**
@@ -152,7 +247,7 @@ export async function persistRotation(
 ): Promise<boolean> {
   if (sessionOf(store) !== generation) return false
   try {
-    await change(store, () => store.set(copyPair(result)))
+    await change(store, 'set', () => store.set(copyPair(result)))
   } catch (err: unknown) {
     // The server consumed the stored refresh token to issue this pair. Keeping it would replay it
     // past its grace window, which the server reads as theft and answers by revoking the login.
@@ -253,6 +348,6 @@ export async function persistAuthResult(
   }
   // Before the write, so a rotation that finishes while the store writes already sees it.
   sessions.set(store, sessionOf(store) + 1)
-  await change(store, () => store.set(copyPair(result)))
+  await change(store, 'set', () => store.set(copyPair(result)))
   writes.set(store, writeCountOf(store) + 1)
 }
