@@ -111,6 +111,7 @@ describe('createBearerAuthFetch — a URL changed while the wrapper waits', () =
     await pending
 
     // Assert
+    // Two entries: the first send, which the 401 answered, and the retry that carries the new token.
     expect(hostsWithToken()).toEqual(['api.example.com', 'api.example.com'])
   })
 

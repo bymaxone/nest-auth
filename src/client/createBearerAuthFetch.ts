@@ -522,7 +522,8 @@ export function createBearerTransport(config: BearerAuthFetchConfig): BearerTran
     const plan = planRequest(input, init, defaultHeaders, credentials)
     const resolved = resolveRequestUrl(input, baseUrl)
     // A `URL` is read once, here: the caller can change it while the store is read or a rotation
-    // runs, and what is sent must be what was checked. A `Request` cannot change its url.
+    // runs, and what is sent must be what was checked. A `Request` cannot change its url. The retry
+    // sends the same `target`, or `plan.spare` (a clone of a `Request` with no body) when there is one.
     const target: RequestInfo | URL =
       typeof input === 'string' || input instanceof URL ? resolved : input
     const writes = writeCountOf(store)

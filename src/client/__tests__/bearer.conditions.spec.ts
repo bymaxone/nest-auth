@@ -163,6 +163,7 @@ describe('bearer mode — the memory store is the only store', () => {
     }
 
     // Assert
+    // Five sends: register, the expired getMe, the refresh, the retried getMe and logout.
     expect(fetchSpy).toHaveBeenCalledTimes(5)
     expect(touched).toEqual([])
   })

@@ -38,7 +38,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - The bearer fetch wrapper now sends the destination it checked. A `URL` passed as the input could be
   changed by the caller while the wrapper waited for the token store or for a rotation, and the token was then
   sent to the changed destination. The wrapper reads a `URL` once, as the string it checks, for the first send
-  and for the retry. A `Request` input cannot change its url and is sent as given.
+  and for the retry, so `fetch` receives that string and not the `URL` object. A `Request` input cannot change its url and is sent as given.
 
 ### Behaviour change
 

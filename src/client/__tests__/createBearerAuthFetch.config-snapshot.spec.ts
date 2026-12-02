@@ -40,7 +40,7 @@ function headerSentTo(suffix: string, name: string): Array<string | null> {
 
 describe('createBearerAuthFetch — a configuration changed after the wrapper was built', () => {
   it('sends the default headers it was built with on a request, not the ones set since', async () => {
-    /* The request path read the live record; the rotation had copied it, so the two disagreed. */
+    /* The headers are copied once, when the wrapper is built, so a later change to the record does not reach a request. */
     // Arrange
     const defaultHeaders: Record<string, string> = { 'X-Tenant': 'built-with' }
     const authFetch = createBearerAuthFetch({
@@ -59,7 +59,7 @@ describe('createBearerAuthFetch — a configuration changed after the wrapper wa
   })
 
   it('sends the default headers it was built with on the refresh, not the ones set since', async () => {
-    /* One snapshot serves both transports: the refresh and the request carry the same value. */
+    /* A guard, not a regression: the refresh already used a copy. This pins that it keeps the snapshot. */
     // Arrange
     const defaultHeaders: Record<string, string> = { 'X-Tenant': 'built-with' }
     const client = createBearerAuthClient({
@@ -99,7 +99,7 @@ describe('createBearerAuthFetch — a configuration changed after the wrapper wa
   })
 
   it('calls the failure callbacks it was built with, not the ones set since', async () => {
-    /* The callbacks are read when a rotation ends; the cookie wrapper reads them at construction. */
+    /* The callbacks are taken once, when the wrapper is built, as the cookie wrapper takes them. */
     // Arrange
     const built = { onRefreshFailed: jest.fn(), onSessionExpired: jest.fn() }
     const later = { onRefreshFailed: jest.fn(), onSessionExpired: jest.fn() }
