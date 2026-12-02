@@ -71,6 +71,19 @@ describe('one-time sign-in nonce', () => {
       expect(store.getdel).toHaveBeenCalledWith(keyOf('raw'))
     })
 
+    // Scenario: a call with no nonce at all, as a direct caller can make. Expected: refused, and the read is the one
+    // for the empty string, so an absent nonce is looked up like any other value and never spends a different key.
+    it.each([[undefined], [null]])(
+      'reads the key of the empty string for a nonce of %p',
+      async (nonce) => {
+        store.getdel.mockResolvedValue(null)
+        await expect(codeOf(() => spendNonce(store, nonce, 'google:t'))).resolves.toBe(
+          AUTH_ERROR_CODES.OAUTH_FAILED
+        )
+        expect(store.getdel).toHaveBeenCalledWith(keyOf(''))
+      }
+    )
+
     // Scenario: a nonce issued for another provider or tenant. Expected: refused, having been consumed by the same
     // command that read it. Why: a nonce presented for the wrong binding is spent, not retried.
     it.each([['apple:tenant-1'], ['google:tenant-2'], ['']])(

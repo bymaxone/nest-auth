@@ -21,7 +21,8 @@ import { OAuthService } from './oauth.service'
 const service = {
   initiateOAuth: jest.fn(),
   handleCallback: jest.fn(),
-  signInWithIdToken: jest.fn()
+  signInWithIdToken: jest.fn(),
+  issueIdTokenNonce: jest.fn()
 }
 
 describe('OAuthController while a key is planted on Object.prototype', () => {
@@ -89,6 +90,10 @@ describe('OAuthController while a key is planted on Object.prototype', () => {
       'the native sign-in',
       (): Promise<unknown> =>
         controller.token('google', { idToken: 'a.b.c' } as never, req, res as never)
+    ],
+    [
+      'the mint of a native sign-in nonce',
+      (): Promise<unknown> => controller.nonce('google', { tenantId: 't' } as never, req)
     ]
   ] as const)('refuses %s', async (_what, run) => {
     const refusal = await planted(run)
@@ -100,6 +105,7 @@ describe('OAuthController while a key is planted on Object.prototype', () => {
     expect(service.handleCallback).not.toHaveBeenCalled()
     expect(service.initiateOAuth).not.toHaveBeenCalled()
     expect(service.signInWithIdToken).not.toHaveBeenCalled()
+    expect(service.issueIdTokenNonce).not.toHaveBeenCalled()
     expect(res.redirect).not.toHaveBeenCalled()
   })
 })
