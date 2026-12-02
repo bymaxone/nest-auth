@@ -189,7 +189,7 @@ describe('AuthService.logout and the index of sessions', () => {
     expect(removeStoredSession).not.toHaveBeenCalled()
   })
 
-  // Scenario: sessions are off, the stored session names its owner, the delete of the refresh session removes nothing and the entry
+  // Scenario: sessions are off, the stored session names its owner, the delete of the refresh session reports no key deleted and the entry
   // that ends the access token is refused. Expected: the logout rejects and no revocation is announced. Why: with sessions off there is
   // no index removal to report a revoked session, and the completed-logout announcement is never reached on a refused logout.
   it('announces no revocation when sessions are off and the logout is refused', async () => {

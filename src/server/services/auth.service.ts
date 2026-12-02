@@ -612,7 +612,7 @@ export class AuthService {
    * @param userId - The owner, empty when none is known.
    * @param tenantId - The owner's tenant, absent when the record carried none.
    * @param sessionHash - The SHA-256 of the raw refresh token.
-   * @returns Whether this removal deleted the session, which it can after a refused DEL.
+   * @returns Whether the owner's index entry was removed. A refused no-owner `sd:` DEL rejects.
    */
   private async revokeSessionMetadata(
     userId: string,
