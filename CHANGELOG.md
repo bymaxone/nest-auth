@@ -48,14 +48,13 @@ document that body where the filter is defined.
 
 - The cookie client's refresh request now sends the configured `defaultHeaders` too, as every other request of
   `createAuthFetch` already did. `Content-Type: application/json` is applied last, so a default cannot replace it.
-- The cookie client's refresh is now bounded by the `timeout` option, as the bearer client's already was.
+- The cookie client's refresh is now bounded by the `timeout` option.
   Behaviour change: a refresh that does not answer, or whose error body stalls, used to hold every request
   waiting on it for as long as the connection stayed open. It now resolves as `'unreachable'` after `timeout`
   ms (default 30000; `0` still means no bound). Each waiting request keeps its own 401, `onRefreshFailed`
   receives `{ ok: false, reason: 'unreachable', status: null }` once per waiter, and `onSessionExpired` does
   not fire, since the session was not refused. The next 401 starts a new refresh. The refresh runs on a
-  signal of its own, so a consumer's `AbortSignal` is neither aborted nor affected by it. The client
-  bundle grows by about 30 B (brotli).
+  signal of its own, so a consumer's `AbortSignal` is neither aborted nor affected by it.
 
 ### Security
 
