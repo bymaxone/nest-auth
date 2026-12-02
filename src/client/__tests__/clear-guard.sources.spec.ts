@@ -2,8 +2,8 @@
  * @fileoverview Only `tokenStore.ts` may start an unguarded clear of a token store.
  *
  * A clear that follows an await must spare a session another account started meanwhile, so every
- * such clear goes through `clearIfStill`. A second caller of `clearTokens` is the shape of the bug
- * that reached this code four times; this scan names it before a case has to.
+ * such clear goes through `clearIfStill`. A second caller of `clearTokens` would clear that session
+ * unguarded, so this scan fails on it before any case has to.
  *
  * @layer Test
  */
