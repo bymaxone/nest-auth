@@ -33,6 +33,8 @@ import { readStampedEpoch } from '../utils'
 import { AccountStatusService } from './account-status.service'
 import { AuthRevocationService } from './auth-revocation.service'
 import { assertNotBlocked } from '../utils/assert-not-blocked'
+import { assertTenantBinding, tenantBindingEnforced } from '../utils/assert-tenant-binding'
+import type { HandshakeLike } from '../utils/handshake-request'
 import { checked, pinned, PinnedAll } from '../utils/settle'
 
 /**
@@ -45,6 +47,7 @@ const EXPIRY_MARGIN_SECONDS = 1
 @Injectable()
 export class WsTicketService {
   private readonly logger = new Logger(WsTicketService.name)
+  private warnedUnbound = false
 
   constructor(
     @Inject(AuthRedisService) private readonly redis: AuthRedisService,
@@ -182,21 +185,24 @@ export class WsTicketService {
    *
    * @param ticket - The raw ticket from the upgrade request.
    * @param expectedTenantId - The tenant this connection belongs to. A host that calls this
-   *   itself must pass it: without it a ticket of any tenant is accepted. {@link WsJwtGuard}
-   *   binds the tenant on its own, under `enforceTenantBinding`.
+   *   itself must pass it, or `options.request` under `enforceTenantBinding`: without either a
+   *   ticket of any tenant is accepted.
    * @param options - `requireTenant` refuses a snapshot that names no tenant before anything is
-   *   read for it. {@link WsJwtGuard} passes it, because the socket it admits is a dashboard one.
+   *   read for it. `request` is the upgrade request: under `enforceTenantBinding` a snapshot with
+   *   a tenant is refused unless the configured `tenantIdResolver` resolves the request to that
+   *   tenant, with `X-Forwarded-Host` believed only from a peer `isTrustedProxy` approves.
+   *   {@link WsJwtGuard} passes both, because the socket it admits is a dashboard one.
    * @returns The identity the socket is authorized as.
    * @throws {@link AuthException} `auth.token_invalid` when the ticket is unknown, already
    *   redeemed or expired, was minted by a session since revoked, names another tenant than the
-   *   expected one or none where one is required, or its account is gone — deliberately
+   *   expected one or the request's, or none where one is required, or its account is gone — deliberately
    *   indistinguishable to the caller — and the `auth.*` code of the status when the account is
    *   blocked.
    */
   async redeem(
     ticket: string,
     expectedTenantId?: string,
-    options?: { requireTenant?: boolean }
+    options?: { requireTenant?: boolean; request?: HandshakeLike }
   ): Promise<WsTicketSnapshot> {
     const snapshot = ticket ? await pinned(this.redis.redeemWsTicket(ticket)) : null
     if (!snapshot) {
@@ -220,9 +226,55 @@ export class WsTicketService {
     if (options?.requireTenant === true && !snapshot.tenantId) {
       throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
     }
+    // Before the session and account reads: a connection on another tenant's host is refused
+    // without a store round trip. A snapshot with no tenant has nothing to bind.
+    if (snapshot.tenantId !== undefined) {
+      await pinned(
+        this.assertBound(snapshot.tenantId, options?.request, expectedTenantId !== undefined)
+      )
+    }
     await pinned(this.assertSessionStands(snapshot))
     await pinned(this.assertAccountUsable(snapshot))
     return checked(snapshot)
+  }
+
+  /**
+   * Holds the snapshot's tenant to the tenant the upgrade request resolves to, under
+   * `enforceTenantBinding`.
+   *
+   * Without `request` there is nothing to resolve, so the binding is not applied. A host that
+   * enabled it is told so once per instance, as `verifyAccessToken` does, rather than refused:
+   * a call without the request is admitted unbound. A caller that passed `expectedTenantId` is
+   * bound by it, and is not told.
+   *
+   * @param tenantId - The snapshot's tenant.
+   * @param request - The upgrade request, when the caller passed it.
+   * @param expectedTenant - Whether the caller passed `expectedTenantId`, which `redeem` has
+   *   already held the snapshot to.
+   * @throws {@link AuthException} `auth.token_invalid` when the request resolves to another
+   *   tenant or to none.
+   */
+  private async assertBound(
+    tenantId: string,
+    request: HandshakeLike | undefined,
+    expectedTenant: boolean
+  ): Promise<void> {
+    if (request !== undefined) {
+      try {
+        await pinned(assertTenantBinding(this.options, request, tenantId))
+      } catch (error) {
+        logEvent(this.logger, 'AUTH_WS_TICKET_REFUSED', { reason: 'tenant_binding' })
+        throw error
+      }
+      return
+    }
+    if (!expectedTenant && tenantBindingEnforced(this.options) && !this.warnedUnbound) {
+      this.warnedUnbound = true
+      this.logger.warn(
+        'redeem: enforceTenantBinding is on but no request was passed, so the tenant binding ' +
+          'is not applied to this call. Pass the handshake as `request`.'
+      )
+    }
   }
 
   /**

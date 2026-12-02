@@ -18,7 +18,11 @@ import { TokenDeliveryService } from '../services/token-delivery.service'
 import { OAuthController } from './oauth.controller'
 import { OAuthService } from './oauth.service'
 
-const service = { initiateOAuth: jest.fn(), handleCallback: jest.fn() }
+const service = {
+  initiateOAuth: jest.fn(),
+  handleCallback: jest.fn(),
+  signInWithIdToken: jest.fn()
+}
 
 describe('OAuthController while a key is planted on Object.prototype', () => {
   let controller: OAuthController
@@ -68,7 +72,7 @@ describe('OAuthController while a key is planted on Object.prototype', () => {
     }
   }
 
-  // Scenario: the callback and the start of the flow, called while a key is planted. Expected: each is refused as `auth.internal`,
+  // Scenario: the callback, the start of the flow and the native sign-in, called while a key is planted. Expected: each is refused as `auth.internal`,
   // the service is never called and the browser is not redirected. Why: the callback answers a failure with a redirect to an
   // address read from the options, and nothing planted may choose it.
   it.each([
@@ -80,6 +84,11 @@ describe('OAuthController while a key is planted on Object.prototype', () => {
     [
       'the start of the flow',
       (): Promise<unknown> => controller.initiate('google', { tenantId: 't' } as never, req, res)
+    ],
+    [
+      'the native sign-in',
+      (): Promise<unknown> =>
+        controller.token('google', { idToken: 'a.b.c' } as never, req, res as never)
     ]
   ] as const)('refuses %s', async (_what, run) => {
     const refusal = await planted(run)
@@ -90,6 +99,7 @@ describe('OAuthController while a key is planted on Object.prototype', () => {
     })
     expect(service.handleCallback).not.toHaveBeenCalled()
     expect(service.initiateOAuth).not.toHaveBeenCalled()
+    expect(service.signInWithIdToken).not.toHaveBeenCalled()
     expect(res.redirect).not.toHaveBeenCalled()
   })
 })

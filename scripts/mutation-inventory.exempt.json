@@ -64,6 +64,10 @@
     "reason": "Parses the specs as text with the TypeScript compiler; it imports only node modules and typescript and executes no source under src, so the related-test lookup is right to leave it out."
   },
   {
+    "file": "src/server/utils/live-builtin-reads.spec.ts",
+    "reason": "Reads the hardened files under src/server as text with node:fs and counts bare built-in calls with regular expressions; it imports only node modules and executes no source under src, so the related-test lookup is right to leave it out."
+  },
+  {
     "file": "src/server/utils/no-promise-statics.sources.spec.ts",
     "reason": "Scans the files under src/server as text with the TypeScript parser; it imports only node modules and `typescript` and executes no source under src, so the related-test lookup never selects it."
   },

@@ -335,3 +335,32 @@ describe('the role hierarchy of the resolved options', () => {
     )
   })
 })
+
+describe('the ID-token audiences of the resolved options', () => {
+  const GOOGLE = { clientId: 'id', clientSecret: 'secret', callbackUrl: 'https://app.example/cb' }
+
+  /** Options with the audiences the host keeps by reference. */
+  function withAudiences(google: string[], apple: string[]): BymaxAuthModuleOptions {
+    return {
+      ...optionsWith({ hierarchy: { MEMBER: [] } }),
+      oauth: { google: { ...GOOGLE, idTokenAudiences: google }, apple: { audiences: apple } }
+    } as BymaxAuthModuleOptions
+  }
+
+  // Scenario: the audience lists mutated by the host after the options resolved. Expected: the resolved options do
+  // not change, and do not hold the host's arrays. Why: a client ID added later would be a token audience the
+  // validation never saw.
+  it('holds its own copy of the audiences of Google and Apple', () => {
+    const google = ['ios']
+    const apple = ['com.example.app']
+    const resolved = resolveOptions(withAudiences(google, apple))
+
+    google.push('attacker-client')
+    apple.push('attacker-app')
+
+    expect(resolved.oauth?.google?.idTokenAudiences).toEqual(['ios'])
+    expect(resolved.oauth?.apple?.audiences).toEqual(['com.example.app'])
+    expect(resolved.oauth?.google?.idTokenAudiences).not.toBe(google)
+    expect(resolved.oauth?.apple?.audiences).not.toBe(apple)
+  })
+})

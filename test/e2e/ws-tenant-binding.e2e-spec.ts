@@ -9,7 +9,7 @@
  */
 
 import type { INestApplication } from '@nestjs/common'
-import { Inject, UseGuards } from '@nestjs/common'
+import { Inject, Logger, UseGuards } from '@nestjs/common'
 import { ConnectedSocket, SubscribeMessage, WebSocketGateway } from '@nestjs/websockets'
 import request from 'supertest'
 import { io } from 'socket.io-client'
@@ -17,6 +17,7 @@ import type { Socket as ClientSocket } from 'socket.io-client'
 
 import { WsJwtGuard } from '../../src/server/guards/ws-jwt.guard'
 import { AuthTokenVerifierService } from '../../src/server/services/auth-token-verifier.service'
+import { WsTicketService } from '../../src/server/services/ws-ticket.service'
 import { bootstrapTestApp } from './setup'
 
 /** The identity the guard attached to the socket, as the handler sees it. */
@@ -180,6 +181,24 @@ describe('enforceTenantBinding on the WebSocket guard (E2E)', () => {
     expect(result.ok).toBe(false)
   })
 
+  // The guard hands its handshake to `redeem`, so the binding on the ticket path is applied there
+  // and the warning a caller without a request gets is never logged for the guard.
+  it('keeps binding a ticket upgrade without warning that the binding was skipped', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn')
+    try {
+      const admitted = await whoami(port, { tenant: 'tenant-a', ticket: await mintTicket() })
+      const refused = await whoami(port, { tenant: 'tenant-b', ticket: await mintTicket() })
+
+      expect(admitted.ok).toBe(true)
+      expect(refused.ok).toBe(false)
+      expect(warn.mock.calls.map((call: unknown[]) => String(call[0]))).not.toContainEqual(
+        expect.stringMatching(/no request was passed/)
+      )
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   it('refuses a bearer handshake that names no tenant', async () => {
     const result = await whoami(port, { token: accessToken })
 
@@ -195,5 +214,113 @@ describe('enforceTenantBinding on the WebSocket guard (E2E)', () => {
     const result = await whoami(port, { tenant, token: accessToken, namespace: '/verified' })
 
     expect(result.ok && result.user).toEqual({ ok })
+  })
+})
+
+/** The tenant each public host serves. */
+const TENANT_OF_HOST: Record<string, string> = {
+  'a.example.com': 'tenant-a',
+  'b.example.com': 'tenant-b'
+}
+
+/** The proxy the host trusts to report `X-Forwarded-Host`. */
+const PROXY = '10.0.0.2'
+
+// A host that calls `redeem` itself, with the upgrade request: the binding the guard applies, with
+// the tenant read from the host the way a host-per-tenant deployment reads it.
+describe('enforceTenantBinding on WsTicketService.redeem (E2E)', () => {
+  let app: INestApplication
+  let accessToken: string
+
+  beforeAll(async () => {
+    const boot = await bootstrapTestApp({
+      enforceTenantBinding: true,
+      tenantIdResolver: (req) => {
+        const id = TENANT_OF_HOST[req.hostname ?? '']
+        if (id === undefined) throw new Error('unknown host')
+        return id
+      },
+      isTrustedProxy: (peer) => peer === PROXY
+    })
+    app = boot.app
+
+    const registered = await request(app.getHttpServer())
+      .post('/register')
+      .set('Host', 'a.example.com')
+      .send({ email: 'redeem-bound@example.com', password: PASSWORD, name: 'Redeem Bound' })
+    accessToken = registered.body.accessToken as string
+  })
+
+  afterAll(async () => {
+    await app.close()
+  })
+
+  async function mintTicket(): Promise<string> {
+    const res = await request(app.getHttpServer())
+      .post('/ws-ticket')
+      .set('Host', 'a.example.com')
+      .set('Authorization', `Bearer ${accessToken}`)
+    expect(res.status).toBe(200)
+    return (res.body as { ticket: string }).ticket
+  }
+
+  const refused = { response: { error: { code: 'auth.token_invalid' } } }
+
+  it('admits a ticket redeemed on the host of its tenant', async () => {
+    const ticket = await mintTicket()
+
+    await expect(
+      app.get(WsTicketService).redeem(ticket, undefined, {
+        request: { headers: { host: 'a.example.com' } }
+      })
+    ).resolves.toEqual(expect.objectContaining({ tenantId: 'tenant-a' }))
+  })
+
+  it('refuses a ticket redeemed on the host of another tenant', async () => {
+    const ticket = await mintTicket()
+
+    await expect(
+      app.get(WsTicketService).redeem(ticket, undefined, {
+        request: { headers: { host: 'b.example.com' } }
+      })
+    ).rejects.toMatchObject(refused)
+  })
+
+  it('ignores a forwarded host sent by an untrusted peer', async () => {
+    const ticket = await mintTicket()
+
+    await expect(
+      app.get(WsTicketService).redeem(ticket, undefined, {
+        request: {
+          headers: { host: 'b.example.com', 'x-forwarded-host': 'a.example.com' },
+          remoteAddress: '203.0.113.7'
+        }
+      })
+    ).rejects.toMatchObject(refused)
+  })
+
+  it('honours a forwarded host sent by the trusted proxy', async () => {
+    const ticket = await mintTicket()
+
+    await expect(
+      app.get(WsTicketService).redeem(ticket, undefined, {
+        request: {
+          headers: { host: 'internal:8080', 'x-forwarded-host': 'a.example.com' },
+          remoteAddress: PROXY
+        }
+      })
+    ).resolves.toEqual(expect.objectContaining({ tenantId: 'tenant-a' }))
+  })
+
+  it('consumes the ticket it refuses', async () => {
+    const ticket = await mintTicket()
+    const tickets = app.get(WsTicketService)
+    await expect(
+      tickets.redeem(ticket, undefined, { request: { headers: { host: 'b.example.com' } } })
+    ).rejects.toMatchObject(refused)
+
+    await expect(
+      tickets.redeem(ticket, undefined, { request: { headers: { host: 'a.example.com' } } })
+    ).rejects.toMatchObject(refused)
   })
 })

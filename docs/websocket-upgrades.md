@@ -46,12 +46,18 @@ longer reports that logout: end or re-authenticate a long-lived socket by then.
 
 **If you call `WsTicketService.redeem` yourself, pass the tenant the connection belongs to** as the
 second argument. A ticket of another tenant is then refused with `auth.token_invalid`; without the
-argument a ticket of any tenant is accepted. A refused ticket is consumed. `WsJwtGuard` does not
-need this: under `enforceTenantBinding` it binds the tenant itself, as described below.
+argument a ticket of any tenant is accepted. A refused ticket is consumed.
 
 A caller that serves dashboard sockets only can also pass `{ requireTenant: true }` as the third
 argument: a ticket that names no tenant is then refused with `auth.token_invalid` before the session
 or the account is read. `WsJwtGuard` passes it.
+
+Under `enforceTenantBinding`, also pass the upgrade request in the third argument as `request`
+(`{ headers, url?, remoteAddress? }`, the exported `HandshakeLike`). `redeem` then applies the tenant
+binding described below to a ticket that names a tenant, before the session or the account is read,
+and refuses a mismatch with `auth.token_invalid` and the `AUTH_WS_TICKET_REFUSED` reason
+`tenant_binding`. Without `request` the binding is not applied, and the service logs one warning
+saying so, unless you passed the expected tenant. `WsJwtGuard` passes the handshake.
 
 Non-browser clients that can set headers keep using `Authorization: Bearer` at the handshake;
 both channels are accepted, and a ticket wins when both are present. On the Bearer path
@@ -123,7 +129,8 @@ over as separate values, an empty first element, a predicate that throws or answ
 element is used, as in Express.) Those cases can therefore only make the binding stricter, never
 admit a tenant the client chose. The
 peer address comes from `WsJwtGuard` itself (Socket.IO's `handshake.address`); a caller of
-`AuthTokenVerifierService.verifyAccessToken` passes it as `request.remoteAddress`.
+`AuthTokenVerifierService.verifyAccessToken` or `WsTicketService.redeem` passes it as
+`request.remoteAddress`.
 
 Both channels live on the client's `handshake`, and only a **Socket.IO** client has one — with
 `@nestjs/platform-ws` the gateway receives the raw `ws` socket, which carries no `handshake` and
