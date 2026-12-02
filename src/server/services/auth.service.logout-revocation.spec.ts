@@ -450,6 +450,29 @@ describe('AuthService.logout — refused revocation writes', () => {
     expect(mockRedis.del).not.toHaveBeenCalledWith(`lp:${HASH}`)
   })
 
+  // Scenario: a logout whose session names no owner, so no index member can be removed. Expected:
+  // the detail record `sd:{hash}` is deleted anyway, with the refresh key. Why: it is keyed by the
+  // hash the caller presented, and left behind it keeps a session the listing would still show.
+  it('should delete the session detail record when nothing names an owner', async () => {
+    ownerKnownBy(NO_OWNER, NO_OWNER)
+
+    await service.logout('access.jwt', RAW_REFRESH)
+
+    expect(mockRedis.del).toHaveBeenCalledWith(`rt:${HASH}`)
+    expect(mockRedis.del).toHaveBeenCalledWith(`sd:${HASH}`)
+  })
+
+  // Scenario: no owner is named and the store refuses the detail record delete. Expected: logout
+  // rejects with the refusal. Why: answering success would leave a record the caller believes gone.
+  it('should reject when the detail record delete is refused and nothing names an owner', async () => {
+    ownerKnownBy(NO_OWNER, NO_OWNER)
+    mockRedis.del.mockImplementation((key: string) =>
+      key === `sd:${HASH}` ? Promise.reject(STORE_REFUSED) : Promise.resolve(true)
+    )
+
+    await expect(service.logout('access.jwt', RAW_REFRESH)).rejects.toBe(STORE_REFUSED)
+  })
+
   // Scenario: a logout that needed no retry. Expected: the marker is written before the removals, the
   // hook fires once, and a marker left by an earlier failed attempt is removed. Why: the session
   // still existed (the earlier attempt could not delete it), so the owner came from the session and
@@ -721,7 +744,7 @@ describe('AuthService.logout — a refresh token that has already rotated', () =
       const written = mockRedis.setRevocation.mock.calls.map(([key]) => key)
       expect(written).toEqual([`rv:${JTI}`, ...(ends === 1 ? [`rvs:${FAMILY}`] : [])])
       const deleted = mockRedis.del.mock.calls.map(([key]) => key)
-      expect(deleted.sort()).toEqual([`rp:${HASH}`, `rt:${HASH}`])
+      expect(deleted.sort()).toEqual([`rp:${HASH}`, `rt:${HASH}`, `sd:${HASH}`])
       expect(mockRedis.revokeFamily).not.toHaveBeenCalled()
       expect(mockHooks.afterLogout).not.toHaveBeenCalled()
     }
