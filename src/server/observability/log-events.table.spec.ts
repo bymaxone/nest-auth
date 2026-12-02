@@ -101,6 +101,11 @@ const EXPECTED_LOG_EVENTS = {
     message: 'lockout cleared by an administrator',
     fields: ['tenantId']
   },
+  AUTH_ACCOUNT_DELETED: {
+    level: 'log',
+    message: 'account deletion: account deleted',
+    fields: ['tenantId', 'userId']
+  },
   AUTH_EMAIL_CHANGE_REQUESTED: {
     level: 'log',
     message: 'email change: verification sent',

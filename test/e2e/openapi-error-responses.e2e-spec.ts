@@ -28,12 +28,13 @@ import request from 'supertest'
 import {
   BYMAX_AUTH_EMAIL_PROVIDER,
   BYMAX_AUTH_MEMBERSHIP_REPOSITORY,
+  BYMAX_AUTH_USER_REPOSITORY,
   BYMAX_AUTH_WORKSPACE_REPOSITORY
 } from '../../src/server/bymax-auth.constants'
 import { AuthOpenApiContributor } from '../../src/server/openapi/auth-openapi.contributor'
 import type { AuthErrorCode } from '../../src/server/errors/auth-error-codes'
 import { ERROR_CODES_EXTENSION, envelopeSchema } from '../../src/server/openapi/operation-errors'
-import { bootstrapTestApp, createMockEmailProvider } from './setup'
+import { bootstrapTestApp, createMockEmailProvider, createMockUserRepository } from './setup'
 import type { BootstrappedTestApp } from './setup'
 import { memoryRepositories } from './workspace-memory-repositories'
 
@@ -68,6 +69,10 @@ const EVERY_CONTROLLER = {
     { provide: BYMAX_AUTH_WORKSPACE_REPOSITORY, useValue: repositories.workspaces },
     { provide: BYMAX_AUTH_MEMBERSHIP_REPOSITORY, useValue: repositories.memberships },
     {
+      provide: BYMAX_AUTH_USER_REPOSITORY,
+      useValue: { ...createMockUserRepository(), delete: async (): Promise<void> => undefined }
+    },
+    {
       provide: BYMAX_AUTH_EMAIL_PROVIDER,
       useValue: {
         ...createMockEmailProvider(),
@@ -83,6 +88,7 @@ const EVERY_CONTROLLER = {
     platform: true,
     invitations: true,
     emailChange: true,
+    accountDeletion: true,
     oauth: true,
     workspaces: true,
     workspaceInvitations: true

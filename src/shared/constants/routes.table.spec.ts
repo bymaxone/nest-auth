@@ -164,6 +164,7 @@ const EXPECTED_ROUTES = {
     revoke: 'invitations/revoke'
   },
   emailChange: { request: 'email/change', confirm: 'email/change/confirm' },
+  account: { delete: 'account/delete' },
   oauth: {
     initiate: 'oauth/:provider',
     callback: 'oauth/:provider/callback',
