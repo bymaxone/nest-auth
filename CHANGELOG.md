@@ -18,6 +18,25 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ## [Unreleased]
 
+### Added
+
+- From 1.8.0, a server-issued nonce for the native sign-in: `POST /oauth/:provider/nonce` (body `{ tenantId? }`)
+  answers `{ nonce, expiresIn: 600 }`. The nonce is random, stored as `oin:{sha256(nonce)}` with the
+  value `provider:tenant` in one `SET ... EX`, and spent with `GETDEL` once the token has verified, so
+  it signs in once, for the provider and tenant it was issued for; a nonce presented for another binding
+  is spent too. A Redis failure refuses the sign-in and never falls back to a client-chosen nonce. Option
+  `oauth.idTokenNonce` (`'server'`, the default, or `'client'`), throttle `oauthIdTokenNonce`, `AUTH_ROUTES.oauth.nonce`, the shared type `IdTokenNonce` and `getNonce(provider, tenantId?)`
+  on the client from `createIdTokenClient`, and the wire contract's `oin` namespace.
+
+### Behaviour change
+
+- The native sign-in by ID token requires, from 1.8.0, a nonce this server issued, by default, for Google as well as
+  Apple: a request without one answers `401 auth.oauth_failed` before the provider's keys are fetched.
+  **Apply to a derived backend:** have the app call `POST /oauth/:provider/nonce` and send the result
+  with the token (Apple hashes it into the token request as before), or set `oauth.idTokenNonce: 'client'`
+  to keep the nonce the app chooses. Add the `oin` namespace and the `oauthIdTokenNonce` limit to your
+  copy of the wire contract.
+
 ## [1.7.0] - 2026-12-02
 
 ### Added
@@ -39,13 +58,6 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - Route constant `AUTH_ROUTES.oauth.token`, the shared types `IdTokenProvider`,
   `IdTokenSignInRequest` and `IdTokenSignInResult`, and the client factory `createIdTokenClient` with `signInWithIdToken(provider, input)`.
 - Log events `AUTH_OAUTH_ID_TOKEN_REFUSED` and `AUTH_OAUTH_JWKS_UNAVAILABLE`.
-- A server-issued nonce for the native sign-in: `POST /oauth/:provider/nonce` (body `{ tenantId? }`)
-  answers `{ nonce, expiresIn: 600 }`. The nonce is random, stored as `oin:{sha256(nonce)}` with the
-  value `provider:tenant` in one `SET ... EX`, and spent with `GETDEL` once the token has verified, so
-  it signs in once, for the provider and tenant it was issued for; a nonce presented for another binding
-  is spent too. A Redis failure refuses the sign-in and never falls back to a client-chosen nonce. Option
-  `oauth.idTokenNonce` (`'server'`, the default, or `'client'`), throttle `oauthIdTokenNonce`, `AUTH_ROUTES.oauth.nonce`, the shared type `IdTokenNonce` and `getNonce(provider, tenantId?)`
-  on the client from `createIdTokenClient`, and the wire contract's `oin` namespace.
 - `WsTicketService.redeem` takes the upgrade request as `request` in its third argument. Under
   `enforceTenantBinding` a ticket that names a tenant is then refused with `auth.token_invalid`
   unless the configured `tenantIdResolver` resolves the request to that tenant, with
@@ -56,12 +68,6 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Behaviour change
 
-- The native sign-in by ID token requires a nonce this server issued, by default, for Google as well as
-  Apple: a request without one answers `401 auth.oauth_failed` before the provider's keys are fetched.
-  **Apply to a derived backend:** have the app call `POST /oauth/:provider/nonce` and send the result
-  with the token (Apple hashes it into the token request as before), or set `oauth.idTokenNonce: 'client'`
-  to keep the nonce the app chooses. Add the `oin` namespace and the `oauthIdTokenNonce` limit to your
-  copy of the wire contract.
 - The default `NoOpAuthHooks.onOAuthLogin` keeps the account linked to a provider subject when the
   native ID token carries no `email` claim at all (Apple after the first sign-in), and refuses a
   token without an `email` claim and without a subject link instead of creating an account. It reads
