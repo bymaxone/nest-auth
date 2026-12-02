@@ -375,7 +375,7 @@ function takesJsonContentType(request: Request | undefined, body: RequestInit['b
  * @param sources - The header sources in order of precedence, lowest first.
  * @returns The merged headers.
  */
-function mergeHeaders(...sources: (HeadersInit | undefined)[]): Headers {
+export function mergeHeaders(...sources: (HeadersInit | undefined)[]): Headers {
   const merged = new Headers()
   for (const source of sources) {
     if (source !== undefined) {

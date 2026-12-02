@@ -449,6 +449,7 @@ describe('bearer mode — a read that begins while the store is changing', () =>
 
     // Assert
     expect(response.status).toBe(401)
+    expect(bearerSentTo('/api/projects')).toEqual([null])
     expect(callsTo('/auth/refresh')).toBe(0)
     expect(await store.get()).toBeNull()
   })
@@ -471,6 +472,7 @@ describe('bearer mode — a read that begins while the store is changing', () =>
 
     // Assert
     expect(refreshTokensSentTo('/auth/refresh')).toEqual([PAIR_B.refreshToken])
+    expect(bearerSentTo('/auth/refresh')).toEqual([null])
   })
 
   it('sends the pair a sign-in is writing to the logout, not the one it replaces', async () => {

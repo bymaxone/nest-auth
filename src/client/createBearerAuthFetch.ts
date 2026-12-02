@@ -27,6 +27,7 @@ import {
 import {
   attachTimeout,
   isExpiredSessionResponse,
+  mergeHeaders,
   planRequest,
   readErrorCode,
   refreshHeaders,
@@ -411,24 +412,25 @@ function rotatorOf(
   config: BearerAuthFetchConfig,
   refreshUrl: string,
   credentials: RequestCredentials,
-  timeoutMs: number
+  timeoutMs: number,
+  headers: Headers
 ): () => Promise<BearerRefreshOutcome> {
   const store = config.tokenStore
-  const headers = refreshHeaders(config.defaultHeaders)
+  const { onRefreshFailed, onSessionExpired } = config
 
   async function settle(
     outcome: BearerRefreshOutcome,
     generation: number
   ): Promise<BearerRefreshOutcome> {
     if (outcome === null || outcome.ok) return outcome
-    notify('onRefreshFailed', () => config.onRefreshFailed?.(outcome))
+    notify('onRefreshFailed', () => onRefreshFailed?.(outcome))
     // A refusal that arrives after a sign-in or a logout concerns a session the store no longer
     // holds: the store, and whoever signed in since, are left alone.
     if (outcome.reason === 'rejected') {
       const cleared = await clearIfStill(store, generation)
       // A sign-in that began during the clear owns the store: the host is not told it ended.
       if (cleared !== null && sessionOf(store) === cleared) {
-        notify('onSessionExpired', () => config.onSessionExpired?.())
+        notify('onSessionExpired', () => onSessionExpired?.())
       }
     }
     return outcome
@@ -502,13 +504,22 @@ export function createBearerTransport(config: BearerAuthFetchConfig): BearerTran
   setStoreTimeout(store, storeTimeoutOf(config.storeTimeout))
   const routePrefix = trimSlashes(config.routePrefix ?? 'auth', true)
   const skip = buildAuthRefreshSkipSuffixes(config.routePrefix)
+  // Read once, like everything else here: the host can change `config` after it built the wrapper.
+  // One copy serves the request and the rotation, so the two cannot send different headers.
+  const defaultHeaders = mergeHeaders(config.defaultHeaders)
   const url = (path: string): string =>
     [baseUrl, routePrefix, path].filter((part) => part.length > 0).join('/')
 
-  const rotate = rotatorOf(config, url(AUTH_DASHBOARD_ROUTES.refresh), credentials, timeoutMs)
+  const rotate = rotatorOf(
+    config,
+    url(AUTH_DASHBOARD_ROUTES.refresh),
+    credentials,
+    timeoutMs,
+    refreshHeaders(defaultHeaders)
+  )
 
   const authFetch: AuthFetch = async (input, init) => {
-    const plan = planRequest(input, init, config.defaultHeaders, credentials)
+    const plan = planRequest(input, init, defaultHeaders, credentials)
     const resolved = resolveRequestUrl(input, baseUrl)
     // A `URL` is read once, here: the caller can change it while the store is read or a rotation
     // runs, and what is sent must be what was checked. A `Request` cannot change its url.
