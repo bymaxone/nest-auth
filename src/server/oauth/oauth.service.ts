@@ -21,6 +21,7 @@ import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 import type { Request, Response } from 'express'
 
 import type { IdTokenSignIn, OAuthIdTokenVerifier } from './id-token/id-token-verifier'
+import { ID_TOKEN_NONCE_TTL_SECONDS, mintNonce, requireNonce, spendNonce } from './id-token-nonce'
 import { findLinkCandidate, createAccount, linkAccount } from './oauth-account'
 import { vetInvitation, type PendingInvitation } from './oauth-invitation'
 import type { StoredOAuthState } from './oauth-state'
@@ -72,12 +73,7 @@ import { awaiting, checked, pinned, PinnedAll } from '../utils/settle'
 /** TTL for the OAuth CSRF state value stored in Redis (10 minutes). */
 const OAUTH_STATE_TTL_SECONDS = 600
 
-/**
- * URL-safe base64 (RFC 4648 §5) — no padding, `+` → `-`, `/` → `_`.
- *
- * Used for the PKCE `code_challenge` derivation. Node's `Buffer.toString('base64url')`
- * handles all three substitutions natively.
- */
+/** URL-safe base64 (RFC 4648 §5), unpadded: the PKCE `code_challenge` encoding. */
 function base64url(input: Buffer): string {
   return input.toString('base64url')
 }
@@ -337,6 +333,28 @@ export class OAuthService {
   // ---------------------------------------------------------------------------
 
   /**
+   * Issues the one-time nonce a native sign-in carries, bound to the provider and the tenant. An unknown
+   * provider is refused as the sign-in refuses it, so the answer reveals nothing the sign-in does not.
+   *
+   * @param provider - `google` or `apple`, the route segment.
+   * @param tenantIdInput - The tenant the app names, resolved as password login resolves it.
+   * @param req - The request, read by the tenant resolver.
+   * @returns The raw nonce and its lifetime in seconds.
+   */
+  async issueIdTokenNonce(
+    provider: string,
+    tenantIdInput: string | undefined,
+    req: Request
+  ): Promise<{ nonce: string; expiresIn: number }> {
+    this.resolveIdTokenVerifier(provider)
+    const tenantId = await pinned(
+      resolveTenantId(tenantIdInput, req, this.options.tenantIdResolver)
+    )
+    const nonce = await pinned(mintNonce(this.redis, `${provider}:${tenantId}`))
+    return checked({ nonce, expiresIn: ID_TOKEN_NONCE_TTL_SECONDS })
+  }
+
+  /**
    * Signs a native client in with the ID token its provider's SDK handed it.
    *
    * Sequence:
@@ -369,7 +387,10 @@ export class OAuthService {
     const verifier = this.resolveIdTokenVerifier(provider)
     const resolver = this.options.tenantIdResolver
     const tenantId = await pinned(resolveTenantId(input.tenantId, req, resolver))
+    const serverNonce = this.options.oauth?.idTokenNonce !== 'client'
+    if (serverNonce) requireNonce(input.nonce)
     const profile = await pinned(verifier.verifyIdToken(input))
+    if (serverNonce) await pinned(spendNonce(this.redis, input.nonce, `${provider}:${tenantId}`))
     const linked = await pinned(
       this.userRepo.findByOAuthId({ provider, providerId: profile.providerId, tenantId })
     )

@@ -823,7 +823,7 @@ All options are configurable via `registerAsync()`. Here are the key configurati
 | **cookies** (MFA)          | `mfaTempCookiePath` — set it to the real `/mfa` path when the app uses a Nest global prefix or a different `routePrefix`                                                       | `/auth/mfa` (it does not follow `routePrefix`)          |
 | **emailChange**            | `tokenTtlSeconds`; the flow itself is switched on by `controllers.emailChange`                                                                                                 | `3600`                                                  |
 | **oauth** (redirects)      | `successRedirectUrl`, `mfaRedirectUrl`, `errorRedirectUrl`                                                                                                                     | —                                                       |
-| **oauth** (native)         | `google.idTokenAudiences`, `apple: { audiences }`, `idTokenMaxAgeSeconds` — see [Native sign-in](#-native-sign-in-apple-and-google-id-tokens)                                  | unset (route answers `401`), `600`                      |
+| **oauth** (native)         | `google.idTokenAudiences`, `apple: { audiences }`, `idTokenMaxAgeSeconds`, `idTokenNonce` — see [Native sign-in](#-native-sign-in-apple-and-google-id-tokens)                  | unset (route answers `401`), `600`, `'server'`          |
 | **`enforceTenantBinding`** | Top-level: the guards re-resolve the tenant and refuse a token whose `tenantId` differs; needs `tenantIdResolver`                                                              | `false`                                                 |
 | **`isTrustedProxy`**       | Top-level predicate: whether the peer of a WebSocket upgrade is a proxy whose `X-Forwarded-Host` may be believed                                                               | unset                                                   |
 | **controllers**            | Toggle individual controllers on/off — passed to `registerAsync()` itself, never returned from `useFactory` (which refuses it at startup)                                      | `auth`, `passwordReset` on; rest opt-in                 |
@@ -1503,9 +1503,10 @@ or a stored default, and non-members and nonexistent workspaces are indistinguis
 ## 📱 Native sign-in (Apple and Google ID tokens)
 
 A native app signs in with the ID token its provider's SDK hands it (Sign in with Apple,
-Google Sign-In): it posts the token to `POST /oauth/:provider/token` (`apple` or `google`), and
-the server answers exactly as a login does in the configured `tokenDelivery`, or with the MFA
-challenge. No redirect, no browser.
+Google Sign-In): it first asks `POST /oauth/:provider/nonce` for a one-time nonce, hands the
+provider's SDK that nonce (hashed as the SDK requires), then posts the token and the raw nonce to
+`POST /oauth/:provider/token` (`apple` or `google`). The server answers exactly as a login does in
+the configured `tokenDelivery`, or with the MFA challenge. No redirect, no browser.
 
 ```typescript
 oauth: {
@@ -1514,7 +1515,8 @@ oauth: {
     idTokenAudiences: ['<ios-client-id>', '<android-client-id>']
   },
   apple: { audiences: ['com.example.app'] },     // the bundle IDs / Services IDs of your apps
-  idTokenMaxAgeSeconds: 600                      // 60..3600, default 600
+  idTokenMaxAgeSeconds: 600,                     // 60..3600, default 600
+  idTokenNonce: 'server'                         // 'server' (default) or 'client'
 }
 ```
 
@@ -1522,6 +1524,8 @@ oauth: {
 import { createIdTokenClient } from '@bymax-one/nest-auth/client'
 
 const native = createIdTokenClient({ baseUrl: 'https://api.example.com' })
+const { nonce: rawNonce } = await native.getNonce('apple', tenantId)
+// ...hash rawNonce as the provider's SDK requires, run the SDK, then:
 const result = await native.signInWithIdToken('apple', {
   idToken,
   nonce: rawNonce,
@@ -1541,12 +1545,24 @@ server verifies every token itself, with `node:crypto`:
   other algorithm are refused.
 - **Claims**: `iss` exactly the provider's, `aud` in your list, `exp`, `nbf` and `iat` with 60 seconds
   of skew, and an `iat` no older than `idTokenMaxAgeSeconds`.
-- **Nonce**: Apple requires it; the app sends the raw nonce, and the token must carry its SHA-256.
-  Google compares it when the app sends one.
+- **Nonce**: the app sends the raw nonce it got from `POST /oauth/:provider/nonce`, and the token must
+  carry it as the provider's SDK hashes it (Apple's SHA-256). See _The nonce_ below.
 - **Address**: Google requires `email_verified: true`. Apple's `email_verified` may be `true` or `"true"`.
 
 Every refused token answers the same `401 auth.oauth_failed`; the reason goes only to the
 `AUTH_OAUTH_ID_TOKEN_REFUSED` log event. The route has its own limit, 5 requests a minute per IP.
+
+**The nonce.** `oauth.idTokenNonce` is `'server'` by default. `POST /oauth/:provider/nonce`
+(body `{ tenantId? }`) answers `{ nonce, expiresIn }`: a random nonce, valid once, for that provider and tenant. Redis holds only `oin:{sha256(nonce)}`
+with the value `provider:tenant`, so a dump never yields a usable nonce. The sign-in refuses a request
+with no nonce before it fetches any provider key, verifies the token, then consumes the nonce in one
+`GETDEL` round trip: a nonce that is unknown, expired, already used or issued for another provider or
+tenant answers `401 auth.oauth_failed`, and a mismatched nonce is spent, not retried. A token that fails
+verification leaves the nonce unspent. A Redis failure fails the sign-in closed; it never falls back to a
+nonce the app chose. The mint answers the same for a tenant that exists and one that does not, and
+refuses a provider that is not configured for ID tokens with the sign-in's own `401`. Set `idTokenNonce: 'client'` to keep the
+earlier behavior, where the app chooses the nonce, Apple requires it and Google compares it when sent;
+nothing is read from or written to Redis then.
 
 The tenant resolves as in password login: `tenantIdResolver` when you set one, the body's
 `tenantId` otherwise. The account resolves as in the redirect flow, through `onOAuthLogin`:
@@ -1574,8 +1590,9 @@ The tenant resolves as in password login: `tenantIdResolver` when you set one, t
 
 - **One provider link per account.** The default never links by email; a host hook may link an
   unlinked account only. An account linked to Google cannot also sign in with Apple through a link.
-- **No replay store.** The library keeps no record of the tokens it accepted, so a leaked token
-  can be replayed until it is `idTokenMaxAgeSeconds` old. Keep the age short, and use the Apple nonce.
+- **Replay.** In `'server'` mode a token is bound to a nonce this server issued and spent, so a
+  leaked token cannot be replayed. In `'client'` mode the library keeps no record of the tokens it
+  accepted, so a leaked token can be replayed until it is `idTokenMaxAgeSeconds` old.
 - **Google needs its redirect fields** (`clientId`, `clientSecret`, `callbackUrl`) even when you
   use only native sign-in.
 

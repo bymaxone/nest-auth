@@ -55,8 +55,13 @@ function hooksFor(state: HookState): IAuthHooks {
   }
 }
 
-/** The oauth block configuring both providers for ID tokens. */
+/**
+ * The oauth block configuring both providers for ID tokens. The app brings its own nonce here, so the
+ * scenarios below exercise the verifier and the account resolution; the server-issued nonce has a
+ * block of its own.
+ */
 const OAUTH: NonNullable<BymaxAuthModuleOptions['oauth']> = {
+  idTokenNonce: 'client',
   google: {
     clientId: 'web-client',
     clientSecret: 'web-secret',

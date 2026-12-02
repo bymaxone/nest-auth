@@ -74,4 +74,30 @@ describe('the native sign-in call', () => {
     expect((error as AuthClientError).status).toBe(401)
     expect((error as AuthClientError).code).toBe('auth.oauth_failed')
   })
+
+  // Scenario: asking for a nonce, with and without a tenant. Expected: a POST to the provider's nonce route carrying
+  // only the tenant, and the nonce and its lifetime returned as sent.
+  it('asks the provider route for a nonce', async () => {
+    const issued = { nonce: 'n'.repeat(64), expiresIn: 600 }
+    const { client, sent } = build(json(200, issued))
+
+    await expect(client.getNonce('apple', 't1')).resolves.toEqual(issued)
+    await expect(client.getNonce('google')).resolves.toEqual(issued)
+
+    expect(sent).toEqual([
+      { url: `${BASE}/auth/oauth/apple/nonce`, method: 'POST', body: { tenantId: 't1' } },
+      { url: `${BASE}/auth/oauth/google/nonce`, method: 'POST', body: {} }
+    ])
+  })
+
+  // Scenario: the server refuses the provider. Expected: an AuthClientError with the status and the code.
+  it('throws the refusal of a nonce as an AuthClientError', async () => {
+    const refusal = { error: { code: 'auth.oauth_failed', message: 'OAuth failed', details: null } }
+    const { client } = build(json(401, refusal))
+
+    const error: unknown = await client.getNonce('google').catch((caught: unknown) => caught)
+
+    expect(error).toBeInstanceOf(AuthClientError)
+    expect((error as AuthClientError).code).toBe('auth.oauth_failed')
+  })
 })
