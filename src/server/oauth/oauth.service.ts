@@ -20,9 +20,12 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 import type { Request, Response } from 'express'
 
+import type { IdTokenSignIn, OAuthIdTokenVerifier } from './id-token/id-token-verifier'
+import { findLinkCandidate, createAccount, linkAccount } from './oauth-account'
 import { vetInvitation, type PendingInvitation } from './oauth-invitation'
-import { isStoredOAuthState, type StoredOAuthState } from './oauth-state'
-import { OAUTH_PLUGINS } from './oauth.constants'
+import type { StoredOAuthState } from './oauth-state'
+import { consumeState } from './oauth-state-store'
+import { OAUTH_ID_TOKEN_VERIFIERS, OAUTH_PLUGINS } from './oauth.constants'
 import { pluginDeadlineMs, withDeadline } from './plugin-deadline'
 import {
   BYMAX_AUTH_HOOKS,
@@ -36,10 +39,15 @@ import {
   OAUTH_STATE_COOKIE_SAME_SITE
 } from '../constants/oauth-state-cookie'
 import { createHash } from '../crypto/captured-crypto'
-import { generateSecureToken, sha256, timingSafeCompare } from '../crypto/secure-token'
+import { generateSecureToken, sha256 } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
-import type { HookContext, IAuthHooks, OAuthLoginResult } from '../interfaces/auth-hooks.interface'
+import type {
+  HookContext,
+  IAuthHooks,
+  OAuthLoginContext,
+  OAuthLoginResult
+} from '../interfaces/auth-hooks.interface'
 import type { AuthResult, OAuthMfaChallengeResult } from '../interfaces/auth-result.interface'
 import type { OAuthProfile, OAuthProviderPlugin } from '../interfaces/oauth-provider.interface'
 import type {
@@ -53,7 +61,7 @@ import { SessionService } from '../services/session.service'
 import { CREDENTIAL_PROVED, TokenManagerService } from '../services/token-manager.service'
 import { WorkspaceInvitationAcceptService } from '../services/workspace-invitation-accept.service'
 import { assertNotBlocked } from '../utils/assert-not-blocked'
-import { parseJson, stringifyJson } from '../utils/captured-builtins'
+import { stringifyJson } from '../utils/captured-builtins'
 import { cookieOptions } from '../utils/dependency-options'
 import { describeChannelStatus } from '../utils/describe-error'
 import { resolveTenantId } from '../utils/resolve-tenant-id'
@@ -122,7 +130,11 @@ export class OAuthService {
     // Present only when `workspaces.enabled`; without it a flow cannot carry an invitation.
     @Inject(WorkspaceInvitationAcceptService)
     @Optional()
-    private readonly invitations: WorkspaceInvitationAcceptService | null = null
+    private readonly invitations: WorkspaceInvitationAcceptService | null = null,
+    // One per provider configured with the audiences of its ID tokens; none disables the route.
+    @Inject(OAUTH_ID_TOKEN_VERIFIERS)
+    @Optional()
+    private readonly idTokenVerifiers: readonly OAuthIdTokenVerifier[] | null = null
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -288,7 +300,9 @@ export class OAuthService {
     // state the user would otherwise have to restart the whole flow to replace.
     const plugin = this.resolvePlugin(provider)
 
-    const record = await pinned(this.consumeState(provider, state, stateCookie))
+    const record = await pinned(
+      consumeState({ redis: this.redis, logger: this.logger }, provider, state, stateCookie)
+    )
     const { tenantId, codeVerifier } = record
     const profile = await pinned(this.fetchProfile(plugin, provider, code, codeVerifier))
     const invitation = await pinned(vetInvitation(this.invitations, record, profile))
@@ -298,10 +312,147 @@ export class OAuthService {
       this.userRepo.findByOAuthId({ provider, providerId: profile.providerId, tenantId })
     )
 
+    return checked(
+      await pinned(
+        this.signInWithProfile(
+          {
+            provider,
+            tenantId,
+            profile,
+            existingAuthUser,
+            // A redirect profile always carries an address claim; an empty one is refused later.
+            oauthLogin: { linkedBySubject: existingAuthUser !== null, emailClaimed: true },
+            ip,
+            userAgent,
+            headers
+          },
+          invitation
+        )
+      )
+    )
+  }
+
+  // ---------------------------------------------------------------------------
+  // signInWithIdToken()
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Signs a native client in with the ID token its provider's SDK handed it.
+   *
+   * Sequence:
+   * 1. Finds the verifier of the provider; one exists only when the provider is configured with
+   *    the audiences of its tokens.
+   * 2. Resolves the tenant exactly as password login does.
+   * 3. Verifies the token: signature, issuer, audience, times and the provider's claim rules.
+   * 4. Looks up the account linked to the provider's subject. Without one, the account owning
+   *    the token's address is offered to `onOAuthLogin` to link, only when the provider verified
+   *    that address; a token without an address signs in only through an existing link.
+   * 5. Runs the same account resolution, gates and session issuance as the redirect callback.
+   *
+   * @param provider - `google` or `apple`, the route segment.
+   * @param input - The ID token, the raw nonce, the display name and the tenant the client sent.
+   * @param req - The request, read by the tenant resolver and given to the hooks as headers.
+   * @param ip - The client address.
+   * @param userAgent - The `User-Agent` header.
+   * @returns The auth result, or the MFA challenge when the account has a second factor.
+   * @throws `AuthException(OAUTH_FAILED)` for an unconfigured provider, a refused token or a
+   *   refused sign-in; `AuthException(SERVICE_UNAVAILABLE)` when the provider's keys cannot be
+   *   fetched.
+   */
+  async signInWithIdToken(
+    provider: string,
+    input: IdTokenSignIn & { readonly tenantId?: string },
+    req: Request,
+    ip: string,
+    userAgent: string
+  ): Promise<AuthResult | OAuthMfaChallengeResult> {
+    const verifier = this.resolveIdTokenVerifier(provider)
+    const resolver = this.options.tenantIdResolver
+    const tenantId = await pinned(resolveTenantId(input.tenantId, req, resolver))
+    const profile = await pinned(verifier.verifyIdToken(input))
+    const linked = await pinned(
+      this.userRepo.findByOAuthId({ provider, providerId: profile.providerId, tenantId })
+    )
+    const existingAuthUser =
+      linked ??
+      (await pinned(
+        findLinkCandidate({ userRepo: this.userRepo, logger: this.logger }, profile, tenantId)
+      ))
+    const headers = req.headers
+    return checked(
+      await pinned(
+        this.signInWithProfile(
+          {
+            provider,
+            tenantId,
+            profile,
+            existingAuthUser,
+            // The verifier maps only an absent `email` claim to an empty address.
+            oauthLogin: {
+              linkedBySubject: linked !== null,
+              emailClaimed: profile.email.length > 0
+            },
+            ip,
+            userAgent,
+            headers
+          },
+          null
+        )
+      )
+    )
+  }
+
+  /**
+   * Finds the ID-token verifier of a provider.
+   *
+   * @param provider - The route segment.
+   * @returns The verifier.
+   * @throws `AuthException(OAUTH_FAILED)` for a malformed name or a provider not configured for
+   *   ID tokens.
+   */
+  private resolveIdTokenVerifier(provider: string): OAuthIdTokenVerifier {
+    if (!/^[a-z0-9-]{1,64}$/.test(provider)) {
+      throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
+    }
+    const verifier = this.idTokenVerifiers?.find((candidate) => candidate.name === provider)
+    if (verifier === undefined) throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
+    return verifier
+  }
+
+  /**
+   * The tail both sign-ins share once a profile is trusted: `onOAuthLogin` decides, the account is
+   * created, linked or signed in, the status and verification gates run, and either the MFA
+   * challenge or the session is issued.
+   *
+   * @param flow - The provider, the tenant, the verified profile, the account already found for it
+   *   or `null`, how it was found (given to the hooks as `oauthLogin`), and the request facts the
+   *   hooks are given.
+   * @param invitation - The vetted invitation the flow carries, or `null`.
+   * @returns The auth result, or the MFA challenge.
+   * @throws `AuthException` when the hook is absent or rejects, or a gate refuses the account.
+   */
+  private async signInWithProfile(
+    flow: {
+      provider: string
+      tenantId: string
+      profile: OAuthProfile
+      existingAuthUser: AuthUser | null
+      oauthLogin: OAuthLoginContext
+      ip: string
+      userAgent: string
+      headers: Record<string, string | string[] | undefined>
+    },
+    invitation: PendingInvitation | null
+  ): Promise<AuthResult | OAuthMfaChallengeResult> {
+    const { provider, tenantId, profile, existingAuthUser, ip, userAgent, headers } = flow
+
     // Strip credential fields before passing to the hook.
     const existingUser: SafeAuthUser | null = existingAuthUser ? toSafeUser(existingAuthUser) : null
 
-    const hookContext = callbackHookContext(tenantId, profile.email, ip, userAgent, headers)
+    const hookContext: HookContext = {
+      ...callbackHookContext(tenantId, profile.email, ip, userAgent, headers),
+      oauthLogin: flow.oauthLogin
+    }
 
     // Run the onOAuthLogin hook — required for account resolution strategy.
     // Null hooks or a missing onOAuthLogin method both result in OAUTH_FAILED,
@@ -496,94 +647,6 @@ export class OAuthService {
   }
 
   /**
-   * Validates and spends the `state` of a callback.
-   *
-   * The state must be bound to this browser by the `oauth_state` cookie, must exist (and is
-   * deleted as it is read), must parse, and must name the provider the callback names.
-   *
-   * @param provider - The provider named by the callback path.
-   * @param state - The `state` query value.
-   * @param stateCookie - The `oauth_state` cookie value, or `undefined` when none was sent.
-   * @returns The stored record of the flow.
-   * @throws `AuthException(OAUTH_FAILED)` for a state that is unbound, missing, unparseable,
-   *   malformed or minted for another provider.
-   */
-  private async consumeState(
-    provider: string,
-    state: string,
-    stateCookie: string | undefined
-  ): Promise<StoredOAuthState> {
-    // Bind the callback to the browser that started the flow (RFC 6749 §10.12). A `state`
-    // that merely exists in Redis proves only that *somebody* started a flow: an attacker can
-    // run their own authorization to the point of holding a valid `?code=…&state=…` URL, never
-    // visit it, and lure the victim there instead — the victim's browser would then be logged
-    // into the attacker's account, and anything they added afterwards would be the attacker's
-    // to read. Only the cookie distinguishes the two, so a missing one is as fatal as a wrong
-    // one. Checked before `getdel` so a callback that fails the binding cannot burn a state
-    // the legitimate browser is still entitled to complete. Hashes are compared rather than
-    // the raw values so the constant-time path is not skipped by a length mismatch.
-    if (stateCookie === undefined || !timingSafeCompare(sha256(state), sha256(stateCookie))) {
-      logEvent(this.logger, 'AUTH_OAUTH_STATE_REFUSED', { reason: 'not_bound' })
-      throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
-    }
-
-    const stored = await pinned(this.readState(state))
-
-    // Mix-up defence (RFC 9700 §2.1/§4.4). `provider` here comes from the callback's own URL
-    // path; the record says which provider the flow was actually started with. A mismatch means
-    // this state was minted for somebody else, and consuming it would forward the `code` and
-    // the PKCE `code_verifier` to a provider the user never authorized — which is exactly what
-    // lets a hostile provider redeem an honest one's code.
-    //
-    // A plain comparison, deliberately, unlike the state-cookie binding above: this is not a
-    // secret. Both sides are provider names drawn from the registered plugins, and the
-    // callback's own value is a URL path segment the caller supplied. There is nothing here for
-    // a timing side channel to reveal, and a constant-time compare would only imply otherwise.
-    if (stored.provider !== provider) {
-      logEvent(this.logger, 'AUTH_OAUTH_STATE_REFUSED', { reason: 'provider_mismatch' })
-      throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
-    }
-
-    return checked(stored)
-  }
-
-  /**
-   * Reads and deletes the state record of a flow, in one step so it can be used once.
-   *
-   * @param state - The `state` query value.
-   * @returns The stored record.
-   * @throws `AuthException(OAUTH_FAILED)` for a state that is missing, unparseable or malformed.
-   */
-  private async readState(state: string): Promise<StoredOAuthState> {
-    // Atomically read and delete the CSRF state — single-use enforcement.
-    const stateKey = `os:${sha256(state)}`
-    const rawState = await pinned(this.redis.getdel(stateKey))
-
-    if (!rawState) {
-      logEvent(this.logger, 'AUTH_OAUTH_STATE_REFUSED', { reason: 'invalid_or_expired' })
-      throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
-    }
-
-    let parsedState: unknown
-    try {
-      parsedState = parseJson(rawState)
-    } catch {
-      // A state key that exists but does not parse is corrupted storage, not a stale or
-      // forged callback — the two are indistinguishable to the caller (both answer
-      // OAUTH_FAILED) and only this line tells them apart in an operator's logs.
-      logEvent(this.logger, 'AUTH_OAUTH_STATE_REFUSED', { reason: 'unparseable' })
-      // Stryker disable next-line CallExpression: equivalent — the warn above is already emitted, and with this throw gone the unparsed state fails `isStoredOAuthState` on the next line and raises the identical OAUTH_FAILED.
-      throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
-    }
-
-    if (!isStoredOAuthState(parsedState)) {
-      throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
-    }
-
-    return checked(parsedState)
-  }
-
-  /**
    * Exchanges the authorization code and fetches the provider's profile.
    *
    * @param plugin - The provider plugin.
@@ -626,106 +689,6 @@ export class OAuthService {
   }
 
   /**
-   * Provisions a new account from a verified OAuth profile.
-   *
-   * @param provider - The provider name.
-   * @param tenantId - The tenant the flow resolved to.
-   * @param profile - The provider's profile.
-   * @param beforeCreate - Told what is about to be created; throwing creates nothing.
-   * @returns The created account.
-   * @throws `AuthException(OAUTH_EMAIL_MISMATCH)` when the address already belongs to an account.
-   */
-  private async createAccount(
-    provider: string,
-    tenantId: string,
-    profile: OAuthProfile,
-    beforeCreate: (account: { email: string; name: string }) => Promise<unknown>
-  ): Promise<AuthUser> {
-    // `String.prototype.split` always returns at least one element on a
-    // non-empty input (which `@IsEmail` has already validated), so the
-    // `?? profile.email` defence-in-depth branch is not expected at runtime.
-    /* istanbul ignore next -- defensive fallback: split('@')[0] is always defined for a validated email */
-    const derivedName = profile.name ?? profile.email.split('@')[0] ?? profile.email
-
-    // An account may already own this address without being linked to this OAuth identity
-    // — a local registration, or a link to a different provider. `findByOAuthId` above does
-    // not see it, so creating would violate the repository's uniqueness constraint and
-    // surface as an opaque 500. It is a conflict, and the caller can act on it (sign in and
-    // link instead), so it is reported as one. rust-auth answers the same 409
-    // `auth.oauth_email_mismatch` for the same collision.
-    //
-    // A concurrent create between this check and the insert still reaches the repository.
-    // Nothing portable can be done about that here — `IUserRepository` is host-implemented
-    // and its errors are untyped — so the check closes the deterministic case and leaves
-    // the race to the constraint.
-    if (await pinned(this.userRepo.findByEmail({ email: profile.email, tenantId }))) {
-      logEvent(this.logger, 'AUTH_OAUTH_CREATE_REFUSED')
-      throw new AuthException(AUTH_ERROR_CODES.OAUTH_EMAIL_MISMATCH)
-    }
-
-    await pinned(beforeCreate({ email: profile.email, name: derivedName }))
-    const created = await pinned(
-      this.userRepo.createWithOAuth({
-        email: profile.email,
-        name: derivedName,
-        tenantId,
-        // What the provider actually asserted, not a convenient constant. An account created
-        // from an unverified address belongs to whoever controls the OAuth account, not to
-        // whoever controls the mailbox; marking it verified would make the consumer's
-        // "this email is proven" invariant false from the first login.
-        emailVerified: profile.emailVerified,
-        oauthProvider: provider,
-        oauthProviderId: profile.providerId
-      })
-    )
-    logEvent(this.logger, 'AUTH_USER_REGISTERED', {
-      userId: created.id,
-      tenantId: created.tenantId,
-      via: 'oauth'
-    })
-    return checked(created)
-  }
-
-  /**
-   * Links the OAuth identity to the account the flow already found.
-   *
-   * @param provider - The provider name.
-   * @param profile - The provider's profile.
-   * @param existingAuthUser - The account to link, or `null` when there is none.
-   * @returns The account re-read after linking.
-   * @throws `AuthException(OAUTH_FAILED)` when there is no account to link or it cannot be re-read.
-   */
-  private async linkAccount(
-    provider: string,
-    profile: OAuthProfile,
-    existingAuthUser: AuthUser | null
-  ): Promise<AuthUser> {
-    if (!existingAuthUser) {
-      // Hook returned 'link' but there is no existing user — treat as OAuth failure.
-      throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
-    }
-    await pinned(
-      this.userRepo.linkOAuth({
-        id: existingAuthUser.id,
-        tenantId: existingAuthUser.tenantId,
-        provider,
-        providerId: profile.providerId
-      })
-    )
-    // Re-fetch by primary key (more direct than findByOAuthId — id is already known).
-    const linked = await pinned(
-      this.userRepo.findById({
-        id: existingAuthUser.id,
-        tenantId: existingAuthUser.tenantId
-      })
-    )
-    if (!linked) {
-      throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
-    }
-    return checked(linked)
-  }
-
-  /**
    * Carries out the account strategy the `onOAuthLogin` hook chose.
    *
    * Under `registration: 'invitation-only'` a `create` is allowed only for a flow that carries a
@@ -753,18 +716,36 @@ export class OAuthService {
     const { provider, tenantId, profile, hookResult, existingAuthUser } = flow
     switch (hookResult.action) {
       case 'create':
+        // An account is created from an address: a profile without one (an Apple token after the
+        // first sign-in of the app) has nothing to create from and nothing to collide-check against.
+        if (profile.email.length === 0) throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
         if (invitation === null && this.options.registration === 'invitation-only') {
           throw new AuthException(AUTH_ERROR_CODES.REGISTRATION_CLOSED)
         }
         return checked(
           await pinned(
-            this.createAccount(provider, tenantId, profile, async (account) => {
-              await pinned(invitation?.judgeNewAccount(account, flow.hookContext))
-            })
+            createAccount(
+              { userRepo: this.userRepo, logger: this.logger },
+              provider,
+              tenantId,
+              profile,
+              async (account) => {
+                await pinned(invitation?.judgeNewAccount(account, flow.hookContext))
+              }
+            )
           )
         )
       case 'link':
-        return checked(await pinned(this.linkAccount(provider, profile, existingAuthUser)))
+        return checked(
+          await pinned(
+            linkAccount(
+              { userRepo: this.userRepo, logger: this.logger },
+              provider,
+              profile,
+              existingAuthUser
+            )
+          )
+        )
       case 'reject':
       default:
         throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)

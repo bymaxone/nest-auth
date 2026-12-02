@@ -28,9 +28,15 @@
 
 import { Module, type DynamicModule, type Provider } from '@nestjs/common'
 
-import { BYMAX_AUTH_USER_REPOSITORY, GUARDED_USER_REPOSITORY } from '../bymax-auth.constants'
+import {
+  BYMAX_AUTH_OPTIONS,
+  BYMAX_AUTH_USER_REPOSITORY,
+  GUARDED_USER_REPOSITORY
+} from '../bymax-auth.constants'
 import { GoogleOAuthPlugin } from './google/google-oauth.plugin'
-import { OAUTH_PLUGINS } from './oauth.constants'
+import { buildIdTokenVerifiers } from './id-token/id-token-verifier'
+import type { OAuthIdTokenVerifier } from './id-token/id-token-verifier'
+import { OAUTH_ID_TOKEN_VERIFIERS, OAUTH_PLUGINS } from './oauth.constants'
 import { OAuthController } from './oauth.controller'
 import { OAuthService } from './oauth.service'
 import type { ResolvedOptions } from '../config/resolved-options'
@@ -68,6 +74,41 @@ export function buildOAuthPlugins(options: ResolvedOptions): OAuthProviderPlugin
   }
 
   return plugins
+}
+
+/**
+ * The OAuth providers `BymaxAuthModule.registerAsync()` builds once the options resolve: the plugins
+ * and the ID-token verifiers, each a factory over `BYMAX_AUTH_OPTIONS`.
+ *
+ * @returns The two factory providers.
+ */
+export function oauthOptionFactories(): Provider[] {
+  return [
+    { provide: OAUTH_PLUGINS, useFactory: buildOAuthPlugins, inject: [BYMAX_AUTH_OPTIONS] },
+    {
+      provide: OAUTH_ID_TOKEN_VERIFIERS,
+      useFactory: buildOAuthIdTokenVerifiers,
+      inject: [BYMAX_AUTH_OPTIONS]
+    }
+  ]
+}
+
+/**
+ * Builds the ID-token verifiers of the native sign-in: Google when `oauth.google.idTokenAudiences` is set, Apple
+ * when `oauth.apple` is.
+ *
+ * @param options - Fully resolved module options.
+ * @returns The verifiers; empty when neither provider accepts ID tokens.
+ */
+export function buildOAuthIdTokenVerifiers(options: ResolvedOptions): OAuthIdTokenVerifier[] {
+  const oauth = options.oauth
+  return buildIdTokenVerifiers({
+    ...(oauth?.google?.idTokenAudiences ? { googleAudiences: oauth.google.idTokenAudiences } : {}),
+    ...(oauth?.apple ? { appleAudiences: oauth.apple.audiences } : {}),
+    ...(oauth?.idTokenMaxAgeSeconds === undefined
+      ? {}
+      : { maxAgeSeconds: oauth.idTokenMaxAgeSeconds })
+  })
 }
 
 // ---------------------------------------------------------------------------
@@ -108,6 +149,7 @@ export class OAuthModule {
   static getOAuthProviders(options: ResolvedOptions): Provider[] {
     return [
       { provide: OAUTH_PLUGINS, useValue: buildOAuthPlugins(options) },
+      { provide: OAUTH_ID_TOKEN_VERIFIERS, useValue: buildOAuthIdTokenVerifiers(options) },
       OAuthService,
       guardedViewProvider(
         BYMAX_AUTH_USER_REPOSITORY,

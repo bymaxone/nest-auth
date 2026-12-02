@@ -124,5 +124,37 @@ export interface OAuthOptions {
      * ```
      */
     scope?: string[]
+    /**
+     * The client IDs whose Google ID tokens `POST oauth/google/token` accepts: the `aud` of every token must be one
+     * of them (an exact match, and every audience of a token with several). Typically the iOS and Android client
+     * IDs of the app, and the web client ID when the app requests a server audience. Without it the native route
+     * answers `401 auth.oauth_failed` for Google.
+     *
+     * @example
+     * ```typescript
+     * idTokenAudiences: ['1234-ios.apps.googleusercontent.com', '1234-android.apps.googleusercontent.com']
+     * ```
+     */
+    idTokenAudiences?: string[]
   }
+
+  /**
+   * Sign in with Apple, by ID token only: `POST oauth/apple/token` verifies the identity token a native app got
+   * from Apple. There is no redirect flow for Apple.
+   */
+  apple?: {
+    /**
+     * The audiences accepted: the app's bundle ID, and the Services ID when a web client also signs in. Required,
+     * at least one.
+     */
+    audiences: string[]
+  }
+
+  /**
+   * The oldest ID token `POST oauth/:provider/token` accepts, measured from its `iat`, in seconds. A token older
+   * than this is refused even while its `exp` is in the future, which narrows the window in which a leaked token
+   * can be replayed (the library keeps no record of the tokens it accepted). Clock skew of 60 seconds is tolerated
+   * on `exp`, `nbf` and `iat`. An integer from 60 to 3600; defaults to 600 (10 minutes).
+   */
+  idTokenMaxAgeSeconds?: number
 }

@@ -49,6 +49,9 @@ export type { AuthPlatformUserClient, AuthUserClient } from './types/auth-user.t
 
 export type {
   AuthResult,
+  IdTokenProvider,
+  IdTokenSignInRequest,
+  IdTokenSignInResult,
   LoginResult,
   MfaChallengeResult,
   PlatformAuthResult,

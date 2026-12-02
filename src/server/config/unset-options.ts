@@ -161,7 +161,9 @@ const KEPT_GROUP_KEYS = {
     successRedirectUrl: true,
     mfaRedirectUrl: true,
     errorRedirectUrl: true,
-    google: true
+    google: true,
+    apple: true,
+    idTokenMaxAgeSeconds: true
   } satisfies Keys<Group<'oauth'>>,
   roles: { hierarchy: true, platformHierarchy: true } satisfies Keys<Group<'roles'>>
 }
@@ -171,8 +173,12 @@ const OAUTH_GOOGLE_KEYS = {
   clientId: true,
   clientSecret: true,
   callbackUrl: true,
-  scope: true
+  scope: true,
+  idTokenAudiences: true
 } satisfies Keys<NonNullable<Group<'oauth'>['google']>>
+
+/** The keys of `oauth.apple`, read the same way as those of `oauth.google`. */
+const OAUTH_APPLE_KEYS = { audiences: true } satisfies Keys<NonNullable<Group<'oauth'>['apple']>>
 
 /** The `workspaces` sub-groups read by property, each with its keys; all but `accessDeniedEvents` keep an unset key as the host wrote it. */
 const WORKSPACE_SUBGROUP_KEYS: Readonly<Record<string, readonly string[]>> = {
@@ -269,6 +275,10 @@ export function dropUnset(options: BymaxAuthModuleOptions): BymaxAuthModuleOptio
     const google = readOwnOrClass(oauth, 'google')
     if (isObjectGroup(google)) {
       Reflect.set(oauth, 'google', readKeptKeys(google, Object.keys(OAUTH_GOOGLE_KEYS)))
+    }
+    const apple = readOwnOrClass(oauth, 'apple')
+    if (isObjectGroup(apple)) {
+      Reflect.set(oauth, 'apple', readKeptKeys(apple, Object.keys(OAUTH_APPLE_KEYS)))
     }
   }
   return Object.assign(Object.create(null) as BymaxAuthModuleOptions, copy)

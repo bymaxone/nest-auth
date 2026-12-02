@@ -18,15 +18,69 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ## [Unreleased]
 
+### Fixed
+
+- A logout whose refresh record names no owner now also deletes the session's `sd:{hash}` detail
+  record. It was left behind until it expired, because only the removal that names an owner
+  deleted it.
+
+## [1.7.0] - 2026-12-02
+
 ### Added
 
+- Native sign-in with Apple and Google ID tokens: `POST /oauth/:provider/token` (under
+  `controllers.oauth`) takes the ID token a native app's provider SDK hands it and answers as a login
+  does, or with the MFA challenge. The token is verified on `node:crypto`: keys only from the
+  provider's fixed JWKS URL (timeout, size bound, bounded cache, one rate-limited refetch on an unknown
+  `kid`), `RS256` with RSA keys of 2048 bits or more, exact `iss`, `aud` from an allow-list, `exp`/`nbf`/`iat`
+  with 60 s of skew, a maximum token age, Apple's hashed nonce, and Google's `email_verified`. A
+  refused token answers `401 auth.oauth_failed`. The one exception is an Apple token whose address
+  the provider has not verified and that already belongs to an account: it would create over an
+  existing address, so it answers `409 auth.oauth_email_mismatch` (Google refuses an unverified
+  address at verification, with the `401`). A JWKS failure answers
+  `503 auth.service_unavailable`.
+- Options `oauth.google.idTokenAudiences`, `oauth.apple.audiences` and `oauth.idTokenMaxAgeSeconds`
+  (60–3600, default 600), validated at boot.
+- Throttle `oauthIdToken`, 5 requests a minute per IP, and its row in the wire contract's `rateLimits`.
+- Route constant `AUTH_ROUTES.oauth.token`, the shared types `IdTokenProvider`,
+  `IdTokenSignInRequest` and `IdTokenSignInResult`, and the client factory `createIdTokenClient` with `signInWithIdToken(provider, input)`.
+- Log events `AUTH_OAUTH_ID_TOKEN_REFUSED` and `AUTH_OAUTH_JWKS_UNAVAILABLE`.
 - `WsTicketService.redeem` takes the upgrade request as `request` in its third argument. Under
   `enforceTenantBinding` a ticket that names a tenant is then refused with `auth.token_invalid`
   unless the configured `tenantIdResolver` resolves the request to that tenant, with
   `X-Forwarded-Host` read only from a peer `isTrustedProxy` approves. The refusal consumes the ticket
   and logs `AUTH_WS_TICKET_REFUSED` with the new reason `tenant_binding`. Without `request` the
-  binding is not applied and one warning says so; a caller that does not pass it behaves as before.
+  binding is not applied and one warning says so, unless the caller passed an expected tenant; a caller that does not pass it behaves as before.
   `HandshakeLike`, the type of `request`, is exported.
+
+### Behaviour change
+
+- The default `NoOpAuthHooks.onOAuthLogin` keeps the account linked to a provider subject when the
+  native ID token carries no `email` claim at all (Apple after the first sign-in), and refuses a
+  token without an `email` claim and without a subject link instead of creating an account. It reads
+  the new `HookContext.oauthLogin` (`OAuthLoginContext`: `linkedBySubject`, `emailClaimed`), which the
+  library sets on every hook context of an OAuth sign-in, redirect and native. A present address that
+  differs, is empty or is unverified is refused exactly as before, and the redirect flow always
+  reports `emailClaimed: true`. Apple tokens whose `email` claim is present but empty or `null` are
+  now refused.
+- The default `NoOpAuthHooks.onOAuthLogin` never links by address: an account it is offered with
+  `context.oauthLogin.linkedBySubject` `false` is rejected.
+- A `link` over an account that already holds another provider identity (another subject, or
+  another provider) is refused with `401 auth.oauth_failed`, whatever the hook answers, and the old
+  link is kept.
+- A native sign-in never offers an account that has not verified its own address: a token with a
+  verified address answers `401 auth.oauth_failed` with no session and no cookie before the hook
+  runs, and the account is left untouched.
+
+**Apply to a derived backend:** nothing moves for a host that does not set the new options. A host
+taking native sign-ins sets the audience lists; the library keeps no replay store, so a token can be
+replayed until it reaches `idTokenMaxAgeSeconds`. **From 1.8.0 the native sign-in requires a
+server-issued nonce unless the host opts out:** plan the native app's change now, because a token
+without that nonce will then be refused.
+A host with its own `onOAuthLogin` that takes native sign-ins sees more than the new context field:
+on that route its `existingUser` can be an account found by a verified address, not by the subject.
+Read `context.oauthLogin.linkedBySubject` before answering `link`: `false` means the account was
+found by its address. One that delegates to `NoOpAuthHooks` gets the rules above.
 
 ### Changed
 
@@ -66,9 +120,15 @@ needs `@types/react` 19.
 
 ### Fixed
 
-- A logout whose refresh record names no owner now also deletes the session's `sd:{hash}` detail
-  record. It was left behind until it expired, because only the removal that names an owner
-  deleted it.
+- **An email-change token with an empty `passwordFingerprint` is refused once the account has a
+  password.** The reader took the empty string as "no binding" whatever the account held, so a
+  token minted for an account with no password (by an older writer, or by another implementation)
+  survived the account's first password change. It is now accepted only while the account still has
+  no password, and refused as a stale token once it has one, as the password-reset reader already
+  does. `conformance/wire-contract.json` states the rule, so its SHA-256 pin moves with it.
+  **Apply to a derived backend:** nothing to change in code; a derived reader of the `ec:` record
+  should refuse an empty fingerprint once the account has a password.
+
 - A Redis call that `ioredis` 6.1.0 fails with `CommandTimeoutDuringMaintenanceError`, or refuses during a
   connection handoff with `enableOfflineQueue: false`, answers `503 auth.service_unavailable` instead of
   `500 auth.internal`.
@@ -6098,7 +6158,8 @@ ever installable.
 - Phase 4 password-reset tests cover: both `token` and `otp` flows, mutual exclusivity validation, `verifiedToken` exchange, resend cooldown, anti-enumeration (no error on unknown email), and session invalidation on reset
 - Phase 5 tests cover: platform login with MFA path and brute-force lockout, `JwtPlatformGuard` cross-context rejection, `PlatformRolesGuard` hierarchy enforcement, OAuth CSRF state lifecycle, `onOAuthLogin` hook resolution strategies, and invitation role-authorization + acceptance single-use enforcement
 
-[Unreleased]: https://github.com/bymaxone/nest-auth/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/bymaxone/nest-auth/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/bymaxone/nest-auth/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/bymaxone/nest-auth/compare/v1.5.24...v1.6.0
 [1.5.24]: https://github.com/bymaxone/nest-auth/compare/v1.5.23...v1.5.24
 [1.5.23]: https://github.com/bymaxone/nest-auth/compare/v1.5.22...v1.5.23
