@@ -207,6 +207,7 @@ describe('createBearerAuthClient — logout', () => {
     // Assert
     const [url, init] = fetchSpy.mock.calls[0] ?? []
     expect(url).toBe(`${BASE}/auth/logout`)
+    expect(init?.method).toBe('POST')
     expect(init?.redirect).toBe('manual')
     expect(new Headers(init?.headers).get('authorization')).toBe('Bearer access-1')
     expect(JSON.parse(String(init?.body))).toEqual({ refreshToken: 'refresh-1' })

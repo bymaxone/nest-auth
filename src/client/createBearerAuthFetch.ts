@@ -167,7 +167,7 @@ function parseBaseUrl(baseUrl: string): URL {
   try {
     base = new URL(baseUrl)
   } catch {
-    base = undefined
+    // Unparsable: `base` stays undefined and is refused below.
   }
   if (
     base?.protocol !== 'https:' &&
@@ -429,7 +429,7 @@ function rotatorOf(
     if (outcome.reason === 'rejected') {
       const cleared = await clearIfStill(store, generation)
       // A sign-in that began during the clear owns the store: the host is not told it ended.
-      if (cleared !== null && sessionOf(store) === cleared) {
+      if (sessionOf(store) === cleared) {
         notify('onSessionExpired', () => onSessionExpired?.())
       }
     }
@@ -497,7 +497,8 @@ async function retryToken(
  */
 export function createBearerTransport(config: BearerAuthFetchConfig): BearerTransport {
   const inScope = tokenScopeOf(parseBaseUrl(config.baseUrl))
-  const baseUrl = trimSlashes(config.baseUrl, false)
+  // `parseBaseUrl` has already refused a root-relative value, so the leading run is always empty.
+  const baseUrl = trimSlashes(config.baseUrl)
   const store = config.tokenStore
   const credentials: RequestCredentials = config.credentials ?? 'omit'
   const timeoutMs = timeoutOf(config.timeout)

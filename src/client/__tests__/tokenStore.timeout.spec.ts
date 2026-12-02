@@ -105,6 +105,10 @@ describe('token store calls — bounded', () => {
       expect(failure).toBeInstanceOf(AuthTokenStoreTimeoutError)
       expect((failure as AuthTokenStoreTimeoutError).operation).toBe(operation)
       expect((failure as AuthTokenStoreTimeoutError).timeoutMs).toBe(BOUND_MS)
+      expect((failure as AuthTokenStoreTimeoutError).name).toBe('AuthTokenStoreTimeoutError')
+      expect((failure as AuthTokenStoreTimeoutError).message).toBe(
+        `The token store did not answer ${operation}() within ${BOUND_MS} ms`
+      )
       expect(Date.now() - started).toBeLessThan(BOUND_MS * 20)
     }
   )
@@ -208,14 +212,20 @@ describe('token store calls — bounded', () => {
   it.each([-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 31])(
     'refuses a storeTimeout of %s',
     (storeTimeout) => {
-      /* The same range the request timeout accepts. */
-      expect(() =>
+      /* The same range the request timeout accepts, and an error that says what the range is. */
+      // Arrange
+      const build = (): unknown =>
         createBearerAuthFetch({
           baseUrl: 'https://api.example.com',
           tokenStore: createMemoryTokenStore(),
           storeTimeout
         })
-      ).toThrow(TypeError)
+
+      // Assert
+      expect(build).toThrow(TypeError)
+      expect(build).toThrow(
+        'createBearerAuthFetch: storeTimeout must be a whole number of milliseconds from 0 to 2147483647.'
+      )
     }
   )
 })
