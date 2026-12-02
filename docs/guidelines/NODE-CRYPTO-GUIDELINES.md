@@ -599,7 +599,7 @@ function otpIdentifier(tenantId: string, email: string, hmacKey: string): string
   return hmacSha256(`${tenantId}:${email}`, hmacKey)
 }
 
-// Redis key: auth:otp:password_reset:{hmac_sha256(hmacKey, "{tenantId}:{email}")}
+// Redis key: auth:otp:password_reset:{hmac_sha256(hmacKey, "{utf8ByteLength(tenantId)}:{tenantId}:{email}")}
 ```
 
 ---

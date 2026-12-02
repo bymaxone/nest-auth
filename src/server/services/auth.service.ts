@@ -1085,7 +1085,7 @@ export class AuthService {
    * Clears an account's brute-force lockout so the next attempt is judged on its merits.
    *
    * A lockout is a denial of service the library imposes on its own users, and until now it
-   * could only be waited out: the counter is keyed by an HMAC of `{tenantId}:{email}` under
+   * could only be waited out: the counter is keyed by an HMAC of `dashboardLockoutSubject` under
    * the library's own `hmacKey`, which no consumer can derive, so a support desk facing "I
    * am locked out and I need in now" had nothing to offer. ASVS v5 §6.1.1 asks for an
    * administrative path to clear it — and the lockout is also the lever an attacker pulls to
@@ -1117,7 +1117,7 @@ export class AuthService {
    * tell anyone whether it had anything to do.
    *
    * A consumer cannot derive this themselves even with the source in hand. The counter is keyed
-   * by an HMAC of `dashboard:{tenantId}:{email}` under the library's own `hmacKey`, which is
+   * by an HMAC of `dashboardLockoutSubject` under the library's own `hmacKey`, which is
    * derived rather than supplied — and reproducing the preimage is precisely what keeping the
    * derivation in one place prevents. A third copy in a consumer repository is a third chance to
    * drift, and the failure is silent: a key that never exists reads as "not locked out" for every
