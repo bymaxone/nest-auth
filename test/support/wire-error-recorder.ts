@@ -13,7 +13,7 @@
 import { appendFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { response } from 'express'
+import type * as Express from 'express'
 import type { Request, Response } from 'express'
 
 /** The environment variable naming the directory the run records into. */
@@ -46,8 +46,12 @@ export function installWireErrorRecorder(suite: string): () => void {
   const write = (line: WireErrorLine): void => appendFileSync(file, `${JSON.stringify(line)}\n`)
   write({ kind: 'suite', suite })
 
-  // Imported through Jest's registry, which gives each test file its own `express`: the copy the
-  // suite's application is built from, so patching it reaches no other suite.
+  // The `express` that `@nestjs/platform-express` loads, because that copy answers the requests:
+  // when a peer-floor install gives the top level another version, patching `import 'express'`
+  // would record nothing. Loaded through Jest's registry, which gives each test file its own
+  // copy, so patching it reaches no other suite.
+  const platform = require.resolve('@nestjs/platform-express')
+  const { response } = require(require.resolve('express', { paths: [platform] })) as typeof Express
   const json = response.json
   response.json = function recordJson(this: Response, body?: unknown) {
     const code = codeOf(body)
