@@ -67,7 +67,7 @@ document that body where the filter is defined.
 
 ### Fixed
 
-- A logout whose refresh record names no owner now also deletes the session's `sd:{hash}` detail
+- A logout whose refresh record names no user or no tenant now also deletes the session's `sd:{hash}` detail
   record. It was left behind until it expired, because only the removal that names an owner
   deleted it.
 
