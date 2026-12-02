@@ -222,6 +222,11 @@ const UNREACHED: Readonly<Record<string, readonly string[]>> = {
   '403 auth.mfa_required': ['POST /ws-ticket']
 }
 
+/**
+ * Declared pairs no suite puts on the wire, each with its reason. A key is `<method> <route>
+ * <status> <code>`, or `* <status> <code>` for every operation. A listed pair is not reported as
+ * never observed.
+ */
 export const NOT_EXERCISED: Readonly<Record<string, string>> = {
   ...EVERY_OPERATION,
   ...Object.fromEntries(

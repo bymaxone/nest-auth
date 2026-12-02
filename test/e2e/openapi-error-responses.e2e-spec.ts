@@ -240,16 +240,32 @@ describe('OpenAPI error responses (E2E)', () => {
     ])
   })
 
-  // A route behind a token guard, called with no credential, answers a `401` it declares.
-  it.each(Object.keys(DECLARED).filter((key) => DECLARED[key]?.['401'] !== undefined))(
-    '%s answers a declared 401 code without a credential',
-    async (operation) => {
-      const res = await send(boot, operation, {})
-      const code = (res.body as { error?: { code?: string } }).error?.code ?? ''
+  // A route behind a token guard, called with no credential, answers a `401` it declares. The
+  // operations below declare a `401` too, but take their credential or proof in the body or the
+  // query, so an empty call fails validation before any credential is checked.
+  const CREDENTIAL_IN_PAYLOAD = new Set([
+    'GET /oauth/:provider',
+    'GET /oauth/:provider/callback',
+    'POST /login',
+    'POST /mfa/challenge',
+    'POST /password/reset-password',
+    'POST /password/verify-otp',
+    'POST /platform/login',
+    'POST /platform/mfa/challenge',
+    'POST /verify-email'
+  ])
 
-      expect(DECLARED[operation]?.[String(res.status)]).toContain(code)
-    }
-  )
+  it.each(
+    Object.keys(DECLARED).filter(
+      (key) => DECLARED[key]?.['401'] !== undefined && !CREDENTIAL_IN_PAYLOAD.has(key)
+    )
+  )('%s answers 401 with a declared code without a credential', async (operation) => {
+    const res = await send(boot, operation, {})
+    const code = (res.body as { error?: { code?: string } }).error?.code ?? ''
+
+    expect(res.status).toBe(401)
+    expect(DECLARED[operation]?.['401']).toContain(code)
+  })
 })
 
 describe('OpenAPI error responses with openapi.errorBodies none (E2E)', () => {

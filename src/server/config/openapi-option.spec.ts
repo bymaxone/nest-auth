@@ -52,9 +52,9 @@ describe('openapi option', () => {
     )
   })
 
-  // Scenario: a value outside the documented set, including the name the value had in the
-  // proposal. Expected: refused at startup, listing both documented values. Why: a typo would fall
-  // through to the default and declare a body the host turned off.
+  // Scenario: a value outside the documented set, including near misses such as a different
+  // case and an unlisted word. Expected: refused at startup, listing both documented values.
+  // Why: a typo would fall through to the default and declare a body the host turned off.
   it.each(['envelope', 'None', false])('refuses errorBodies %p', (errorBodies) => {
     expect(() => resolveOptions(optionsWith({ errorBodies }))).toThrow(
       "openapi.errorBodies must be one of 'nested', 'none'"

@@ -9,6 +9,7 @@ import { join } from 'node:path'
 
 import { WIRE_ERRORS_DIR } from './support/wire-error-recorder'
 
+/** Makes the run's wire-error directory and exports its path for the workers. */
 export default function setUpWireErrors(): void {
   process.env[WIRE_ERRORS_DIR] = mkdtempSync(join(tmpdir(), 'nest-auth-wire-errors-'))
 }

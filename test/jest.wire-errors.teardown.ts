@@ -34,6 +34,7 @@ function readLines(directory: string): WireErrorLine[] {
   )
 }
 
+/** Compares what the run observed on the wire with what the operations declare, then cleans up. */
 export default function checkWireErrors(): void {
   const directory = process.env[WIRE_ERRORS_DIR]
   if (directory === undefined) return
