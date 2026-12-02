@@ -266,6 +266,19 @@ describe('OpenAPI error responses (E2E)', () => {
     expect(res.status).toBe(401)
     expect(DECLARED[operation]?.['401']).toContain(code)
   })
+
+  // The same operations, called empty, fail validation: the answer is whatever status it carries,
+  // and its code is declared for that status. This is also the call that puts their `400` on the
+  // wire for the run-wide comparison in `test/jest.wire-errors.teardown.ts`.
+  it.each([...CREDENTIAL_IN_PAYLOAD])(
+    '%s answers an empty call with a declared code',
+    async (operation) => {
+      const res = await send(boot, operation, {})
+      const code = (res.body as { error?: { code?: string } }).error?.code ?? ''
+
+      expect(DECLARED[operation]?.[String(res.status)]).toContain(code)
+    }
+  )
 })
 
 describe('OpenAPI error responses with openapi.errorBodies none (E2E)', () => {
