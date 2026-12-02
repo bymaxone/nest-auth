@@ -248,3 +248,53 @@ describe('createBearerAuthFetch — a callback that fails', () => {
     expect(warn).toHaveBeenCalledWith('[nest-auth] onRefreshFailed callback threw:', rejected)
   })
 })
+
+describe('createBearerAuthFetch — a refresh that never answers', () => {
+  afterEach(() => {
+    jest.useRealTimers()
+  })
+
+  it('aborts the refresh at the timeout and reports it as unreachable, keeping the pair', async () => {
+    /* A hung refresh would hold every waiter, and every later request, for as long as it hangs. */
+    // Arrange
+    jest.useFakeTimers()
+    const store = createMemoryTokenStore(PAIR)
+    const onRefreshFailed = jest.fn()
+    const authFetch = createBearerAuthFetch({
+      baseUrl: BASE,
+      tokenStore: store,
+      timeout: 5_000,
+      onRefreshFailed
+    })
+    fetchSpy.mockResolvedValueOnce(expired()).mockImplementationOnce(
+      (_input, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new Error('aborted')))
+        })
+    )
+
+    // Act
+    const pending = authFetch('/api/me')
+    await jest.advanceTimersByTimeAsync(5_000)
+    const response = await pending
+
+    // Assert
+    expect(response.status).toBe(401)
+    expect(store.get()).toEqual(PAIR)
+    expect(onRefreshFailed).toHaveBeenCalledWith({ ok: false, reason: 'unreachable', status: null })
+  })
+
+  it('sends the refresh without a signal when the timeout is disabled', async () => {
+    /* A deployment that disables the timeout asked for no deadline on any request. */
+    // Arrange
+    const store = createMemoryTokenStore(PAIR)
+    const authFetch = createBearerAuthFetch({ baseUrl: BASE, tokenStore: store, timeout: 0 })
+    fetchSpy.mockResolvedValueOnce(expired()).mockResolvedValueOnce(json(503))
+
+    // Act
+    await authFetch('/api/me')
+
+    // Assert
+    expect(fetchSpy.mock.calls[1]?.[1]?.signal).toBeUndefined()
+  })
+})

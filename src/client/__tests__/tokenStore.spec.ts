@@ -7,6 +7,7 @@
 import type { BearerAuthResult } from '@bymax-one/nest-auth/shared'
 
 import {
+  type AuthTokens,
   type AuthTokenStore,
   clearTokens,
   createMemoryTokenStore,
@@ -245,5 +246,89 @@ describe('session generations', () => {
     // Assert
     expect(wrote).toBe(false)
     expect(set).not.toHaveBeenCalledWith({ accessToken: 'a2', refreshToken: 'r2' })
+  })
+})
+
+describe('persistRotation — a store that refuses the rotated pair', () => {
+  /** A store holding the consumed pair, whose `set` rejects with `refusal` and whose `clear` is `clear`. */
+  function refusing(
+    refusal: Error,
+    clear: () => void | Promise<void>
+  ): { store: AuthTokenStore; held: { value: AuthTokens | null } } {
+    const held: { value: AuthTokens | null } = {
+      value: { accessToken: 'a1', refreshToken: 'consumed' }
+    }
+    const store: AuthTokenStore = {
+      get: () => held.value,
+      set: () => Promise.reject(refusal),
+      clear: async () => {
+        await clear()
+        held.value = null
+      }
+    }
+    return { store, held }
+  }
+
+  it('clears the store and rethrows, so the consumed refresh token is never replayed', async () => {
+    /* The server consumed it for this pair: replayed past the grace window it revokes the login. */
+    // Arrange
+    const refusal = new Error('keychain locked')
+    const { store, held } = refusing(refusal, () => undefined)
+
+    // Act
+    const outcome = persistRotation(store, bearerResult('a2', 'r2'), sessionOf(store))
+
+    // Assert
+    await expect(outcome).rejects.toBe(refusal)
+    expect(held.value).toBeNull()
+  })
+
+  it('rethrows the write error when the clear fails as well', async () => {
+    /* The store that refused the write may refuse the clear; the caller still learns the first. */
+    // Arrange
+    const refusal = new Error('keychain locked')
+    const { store, held } = refusing(refusal, () => Promise.reject(new Error('clear refused')))
+
+    // Act
+    const outcome = persistRotation(store, bearerResult('a2', 'r2'), sessionOf(store))
+
+    // Assert
+    await expect(outcome).rejects.toBe(refusal)
+    expect(held.value).not.toBeNull()
+  })
+
+  it('leaves the store alone when a new session started while the write was refused', async () => {
+    /* What the store holds then is the new session's pair, not the consumed one. */
+    // Arrange
+    const refusal = new Error('keychain locked')
+    let held: AuthTokens | null = { accessToken: 'a1', refreshToken: 'consumed' }
+    let refuse!: (error: Error) => void
+    const set = jest
+      .fn<Promise<void>, [AuthTokens]>()
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((_resolve, reject) => {
+            refuse = reject
+          })
+      )
+      .mockImplementation((next) => {
+        held = next
+        return Promise.resolve()
+      })
+    const clear = jest.fn(() => {
+      held = null
+    })
+    const store: AuthTokenStore = { get: () => held, set, clear }
+    const outcome = persistRotation(store, bearerResult('a2', 'r2'), sessionOf(store))
+    outcome.catch(() => undefined)
+
+    // Act
+    await persistAuthResult(store, bearerResult('b', 'rb'))
+    refuse(refusal)
+
+    // Assert
+    await expect(outcome).rejects.toBe(refusal)
+    expect(clear).not.toHaveBeenCalled()
+    expect(held).toEqual({ accessToken: 'b', refreshToken: 'rb' })
   })
 })

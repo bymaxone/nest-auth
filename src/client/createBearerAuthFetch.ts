@@ -8,8 +8,10 @@
  * the store before any request is retried, and runs one rotation at a time per store.
  *
  * A request carrying the token is sent with `redirect: 'manual'`, so the token never follows a
- * redirect where the runtime's `fetch` honours that option. React Native's `fetch` may follow
- * redirects natively; there, point `baseUrl` only at an endpoint that never redirects.
+ * redirect where the runtime's `fetch` honours that option. React Native's networking docs list
+ * `redirect: 'manual'` among the options that do not work with `fetch`, and no source says what a
+ * native redirect does with the `Authorization` header; there, point `baseUrl` only at an endpoint
+ * that never redirects.
  *
  * Runtime: only `fetch`, `Headers`, `AbortController`, `URL` and timers. Nothing here reads
  * `window`, `document` or `localStorage`, so it runs on Hermes (React Native) and in Node.
@@ -132,12 +134,16 @@ interface Rotation {
  */
 const rotations = new WeakMap<AuthTokenStore, Rotation>()
 
+/** The hosts that may be reached over `http:`: the device's own loopback, where nothing is on the wire. */
+const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]'])
+
 /**
- * The parsed `baseUrl`, refused unless it is an absolute `http:` or `https:` URL.
+ * The parsed `baseUrl`, refused unless it is an absolute `https:` URL, or an `http:` one on loopback.
  *
  * @param baseUrl - The configured base URL.
  * @returns The parsed URL.
- * @throws {TypeError} For anything else, since the token boundary would be undefined.
+ * @throws {TypeError} For anything else, since the token boundary would be undefined, or the token
+ *   would cross the network in cleartext.
  */
 function parseBaseUrl(baseUrl: string): URL {
   let base: URL | undefined
@@ -146,9 +152,12 @@ function parseBaseUrl(baseUrl: string): URL {
   } catch {
     base = undefined
   }
-  if (base?.protocol !== 'https:' && base?.protocol !== 'http:') {
+  if (
+    base?.protocol !== 'https:' &&
+    !(base?.protocol === 'http:' && LOOPBACK_HOSTS.has(base.hostname))
+  ) {
     throw new TypeError(
-      'createBearerAuthFetch: baseUrl must be an absolute http(s) URL, such as https://api.example.com.'
+      'createBearerAuthFetch: baseUrl must be an absolute https URL, such as https://api.example.com; http is accepted only for localhost, 127.0.0.1 and [::1].'
     )
   }
   return base
@@ -288,28 +297,37 @@ async function refreshFailureOf(response: Response): Promise<RefreshFailure> {
  * @param store - The token store.
  * @param credentials - The credentials policy.
  * @param generation - The session generation the rotation started from.
+ * @param timeoutMs - The timeout of the refresh request; `0` for none.
  * @returns The outcome; `null` when the store held no pair, or the session it held has ended.
  */
 async function performBearerRefresh(
   endpoint: string,
   store: AuthTokenStore,
   credentials: RequestCredentials,
-  generation: number
+  generation: number,
+  timeoutMs: number
 ): Promise<BearerRefreshOutcome> {
   const tokens = await store.get()
   if (tokens === null) return null
-  let response: Response
-  try {
-    response = await fetch(endpoint, {
+  const attempt = attachTimeout(
+    {
       method: 'POST',
       credentials,
       // The body carries the refresh token: a redirect must not carry it anywhere else.
       redirect: 'manual',
       headers: JSON_HEADERS,
       body: JSON.stringify({ refreshToken: tokens.refreshToken })
-    })
+    },
+    timeoutMs
+  )
+  let response: Response
+  try {
+    response = await fetch(endpoint, attempt.init)
   } catch {
+    // A refresh that outlives the timeout lands here too, so it cannot hold every waiter forever.
     return { ok: false, reason: 'unreachable', status: null }
+  } finally {
+    attempt.cleanup()
   }
   if (!response.ok) return refreshFailureOf(response)
   const body = await jsonOf(response)
@@ -347,7 +365,8 @@ function notify(name: string, run: () => unknown): void {
 function rotatorOf(
   config: BearerAuthFetchConfig,
   refreshUrl: string,
-  credentials: RequestCredentials
+  credentials: RequestCredentials,
+  timeoutMs: number
 ): () => Promise<BearerRefreshOutcome> {
   const store = config.tokenStore
 
@@ -369,7 +388,7 @@ function rotatorOf(
   async function attempt(generation: number): Promise<BearerRefreshOutcome> {
     try {
       return await settle(
-        await performBearerRefresh(refreshUrl, store, credentials, generation),
+        await performBearerRefresh(refreshUrl, store, credentials, generation, timeoutMs),
         generation
       )
     } finally {
@@ -408,7 +427,7 @@ export function createBearerTransport(config: BearerAuthFetchConfig): BearerTran
   const url = (path: string): string =>
     [baseUrl, routePrefix, path].filter((part) => part.length > 0).join('/')
 
-  const rotate = rotatorOf(config, url(AUTH_DASHBOARD_ROUTES.refresh), credentials)
+  const rotate = rotatorOf(config, url(AUTH_DASHBOARD_ROUTES.refresh), credentials, timeoutMs)
 
   /**
    * The token to retry with: none when a sign-in or a logout ended the session the request was sent

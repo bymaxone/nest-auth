@@ -96,7 +96,8 @@ export async function clearTokens(store: AuthTokenStore): Promise<void> {
  * @param result - The refresh answer; carries a pair.
  * @param generation - The generation the rotation started from.
  * @returns Whether the pair was written.
- * @throws Whatever the store's `set` throws or rejects with.
+ * @throws Whatever the store's `set` throws or rejects with, after the store was cleared when it
+ *   still held the session the rotation started from.
  */
 export async function persistRotation(
   store: AuthTokenStore,
@@ -104,7 +105,20 @@ export async function persistRotation(
   generation: number
 ): Promise<boolean> {
   if (sessionOf(store) !== generation) return false
-  await store.set(copyPair(result))
+  try {
+    await store.set(copyPair(result))
+  } catch (err: unknown) {
+    // The server consumed the stored refresh token to issue this pair. Keeping it would replay it
+    // past its grace window, which the server reads as theft and answers by revoking the login.
+    if (sessionOf(store) === generation) {
+      try {
+        await clearTokens(store)
+      } catch {
+        // The store that refused the write may refuse the clear; the write's error is the one to report.
+      }
+    }
+    throw err
+  }
   writes.set(store, writeCountOf(store) + 1)
   return true
 }

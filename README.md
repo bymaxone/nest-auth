@@ -1149,13 +1149,17 @@ await auth.logout()
 
 What the bearer client does, and what it guarantees:
 
-- **The token goes only to `baseUrl`.** `baseUrl` must be an absolute `http(s)` URL, and a request
+- **The token goes only to `baseUrl`.** `baseUrl` must be an absolute `https` URL (`http` is
+  accepted only for `localhost`, `127.0.0.1` and `[::1]`; on an Android emulator run
+  `adb reverse tcp:<port> tcp:<port>` so `localhost` reaches your machine), and a request
   carries the `Authorization` header only when its URL has the same origin and lies under the same
   path. A request elsewhere goes out without it. A request that carries it does not follow a
   redirect (`redirect: 'manual'`), so a 3xx comes back to you and never reaches the other host.
   That guarantee holds only where the runtime's `fetch` honours `redirect: 'manual'`. React
-  Native's `fetch` may follow redirects natively, so on React Native point `baseUrl` only at an
-  endpoint that never redirects.
+  Native's [networking docs](https://reactnative.dev/docs/network) list `redirect: 'manual'` among
+  the options that do not work with `fetch`, and no source says what a native redirect does with
+  the `Authorization` header, so on React Native point `baseUrl` only at an endpoint that never
+  redirects.
 - **The routes that issue or end a session get no automatic header**; `logout()` sets it itself.
 - **Rotation is single-flight per store.** Any number of requests that fail together with an
   expired token cause one refresh, which sends `{ refreshToken }` in the body. The new pair is

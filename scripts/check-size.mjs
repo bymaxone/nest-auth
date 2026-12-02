@@ -289,7 +289,7 @@ const BUDGETS = [
   // now that it holds the union of the bearer client (6,335 B when it landed) and `createIdTokenClient`
   // (4,736 B alone on main). A consumer pays for its imports, which the surface lines below measure and
   // which all held their budgets on the union; this line only catches growth of the barrel as a whole.
-  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 6_618 },
+  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 6_722 },
   { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 3.71 * 1024 },
   { name: 'nextjs  (proxy + handlers)', path: 'dist/nextjs/index.mjs', brotli: 9.5 * 1024 }
 ]
@@ -303,7 +303,7 @@ const SURFACES = [
     name: 'client  auth surface (createAuthClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient'],
-    brotli: 3_440
+    brotli: 3_474
   },
   {
     name: 'react   auth surface (AuthProvider, useSession)',
@@ -331,17 +331,21 @@ const SURFACES = [
   // bearer line carries the cookie wrapper; built on `createAuthClient`, the client measured
   // 4,611 B. Binding a rotation to the session it started from (a sign-in or a logout under way
   // ends it) moved the wrapper to 3,182 B and the client to 4,243 B; each line is 30 B above that.
+  // Refusing a cleartext base URL, a timeout on the refresh request and clearing a store that refuses
+  // the rotated pair moved them to 3,285 B and 4,319 B, the entry to 6,692 B, and the `createAuthClient`
+  // line to 3,444 B (3,474 B with 30 B). That last one holds the same 9,668 bytes before and after: the
+  // minifier renamed a few identifiers once the barrel grew, and brotli sees those names, not new code.
   {
     name: 'client  bearer fetch (createBearerAuthFetch, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthFetch', 'createMemoryTokenStore'],
-    brotli: 3_212
+    brotli: 3_315
   },
   {
     name: 'client  bearer client (createBearerAuthClient, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthClient', 'createMemoryTokenStore'],
-    brotli: 4_273
+    brotli: 4_349
   },
   {
     name: 'client  bearer compose point (persistAuthResult)',

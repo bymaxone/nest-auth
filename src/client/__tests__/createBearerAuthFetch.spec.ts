@@ -70,10 +70,34 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
 }
 
 describe('createBearerAuthFetch — configuration', () => {
-  it.each(['/api', 'api.example.com', 'ftp://api.example.com', ''])(
-    'refuses the base URL %p',
+  it.each([
+    '/api',
+    'api.example.com',
+    'ftp://api.example.com',
+    '',
+    'http://api.example.com',
+    'http://10.0.2.2:3000',
+    'http://localhost.evil.test'
+  ])('refuses the base URL %p', (baseUrl) => {
+    /* Without an absolute https base, or a loopback one, the token has no safe origin to go to. */
+    // Arrange
+    const store = createMemoryTokenStore()
+
+    // Act
+    const build = (): unknown => createBearerAuthFetch({ baseUrl, tokenStore: store })
+
+    // Assert
+    expect(build).toThrow(
+      new TypeError(
+        'createBearerAuthFetch: baseUrl must be an absolute https URL, such as https://api.example.com; http is accepted only for localhost, 127.0.0.1 and [::1].'
+      )
+    )
+  })
+
+  it.each(['http://localhost:3000', 'http://127.0.0.1:3000', 'http://[::1]:3000'])(
+    'accepts the loopback base URL %p over http',
     (baseUrl) => {
-      /* Without an absolute http(s) base there is no origin to confine the token to. */
+      /* Nothing crosses a network between an app and its own device. */
       // Arrange
       const store = createMemoryTokenStore()
 
@@ -81,11 +105,7 @@ describe('createBearerAuthFetch — configuration', () => {
       const build = (): unknown => createBearerAuthFetch({ baseUrl, tokenStore: store })
 
       // Assert
-      expect(build).toThrow(
-        new TypeError(
-          'createBearerAuthFetch: baseUrl must be an absolute http(s) URL, such as https://api.example.com.'
-        )
-      )
+      expect(build).not.toThrow()
     }
   )
 
@@ -393,8 +413,8 @@ describe('createBearerAuthFetch — rotation', () => {
     expect(authorizationOf(2)).toBe('Bearer access-2')
   })
 
-  it('rejects with the store error when the rotated pair cannot be written, and clears nothing', async () => {
-    /* A failed write is an error the host sees; it is not a rejected session. */
+  it('rejects with the store error when the rotated pair cannot be written, and clears the consumed pair', async () => {
+    /* The host sees the error, not a rejected session; the pair the server consumed is not kept. */
     // Arrange
     const { store, clear } = spiedStore()
     const failure = new Error('keychain locked')
@@ -409,7 +429,7 @@ describe('createBearerAuthFetch — rotation', () => {
     // Assert
     await expect(pending).rejects.toBe(failure)
     expect(fetchSpy).toHaveBeenCalledTimes(2)
-    expect(clear).not.toHaveBeenCalled()
+    expect(clear).toHaveBeenCalledTimes(1)
     expect(onSessionExpired).not.toHaveBeenCalled()
   })
 
