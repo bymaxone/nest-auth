@@ -1260,7 +1260,9 @@
         "refused exactly like an unknown token (`auth.email_change_token_invalid`), so no record",
         "escapes the binding by omission. The empty string is not a missing field, but an account",
         "with no password cannot request an address change, so a writer never produces it here; a",
-        "reader accepts it as a value, not as an absence."
+        "reader that meets it treats it as the state of an account with no password: it accepts it",
+        "while the account still has none, and refuses it once the account has one, exactly as for a",
+        "token whose password changed."
       ],
       "passwordFingerprint": "sha256 of the account's password hash when the token was minted. A writer never produces the empty string for this record."
     },
