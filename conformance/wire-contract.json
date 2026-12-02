@@ -1256,10 +1256,13 @@
         "`passwordFingerprint` binds the token to the password in force when it was minted,",
         "exactly as the reset context does. An attacker who plants a change request and waits",
         "loses it the moment the victim changes their password — which is the first thing a",
-        "victim does. An ABSENT field is read as 'no binding' and accepted, so a rolling deploy",
-        "does not break the changes already in flight."
+        "victim does. The field is REQUIRED: a record without it, or with a non-string value, is",
+        "refused exactly like an unknown token (`auth.email_change_token_invalid`), so no record",
+        "escapes the binding by omission. The empty string is not a missing field, but an account",
+        "with no password cannot request an address change, so a writer never produces it here; a",
+        "reader accepts it as a value, not as an absence."
       ],
-      "passwordFingerprint": "sha256 of the account's password hash when the token was minted, or the empty string when the account had none."
+      "passwordFingerprint": "sha256 of the account's password hash when the token was minted. A writer never produces the empty string for this record."
     },
     "passwordResetContext": {
       "key": "pw_reset:{sha256(token)}",
@@ -1269,7 +1272,7 @@
         "tenantId",
         "passwordFingerprint"
       ],
-      "passwordFingerprint": "sha256 of the account's password hash at the moment the token was minted, or the empty string when the account had none. Several reset tokens can be alive at once, and completing one used to leave the rest valid — the wrong end state exactly when it matters, since a victim resetting BECAUSE an attacker read a link from their mailbox had not closed the link the attacker read. The binding makes the first completed reset invalidate all of them, with no per-user index to keep in step. An ABSENT field is read as 'no binding' and accepted, so a rolling deploy does not break the resets already in flight."
+      "passwordFingerprint": "sha256 of the account's password hash at the moment the token was minted, or the empty string when the account had none. Several reset tokens can be alive at once, and completing one used to leave the rest valid — the wrong end state exactly when it matters, since a victim resetting BECAUSE an attacker read a link from their mailbox had not closed the link the attacker read. The binding makes the first completed reset invalidate all of them, with no per-user index to keep in step. The field is REQUIRED: a record without it, or with a non-string value, is refused exactly like an unknown token (`auth.password_reset_token_invalid`), so no record escapes the binding by omission. The empty string is not a missing field: it is the value for an account that had no password when the token was minted, and it is compared like any other value: accepted while the account still has no password, refused like a stale token once it has one."
     },
     "oauthState": {
       "key": "os:{sha256(state)}",

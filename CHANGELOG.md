@@ -20,6 +20,13 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Added
 
+- `WsTicketService.redeem` takes the upgrade request as `request` in its third argument. Under
+  `enforceTenantBinding` a ticket that names a tenant is then refused with `auth.token_invalid`
+  unless the configured `tenantIdResolver` resolves the request to that tenant, with
+  `X-Forwarded-Host` read only from a peer `isTrustedProxy` approves. The refusal consumes the ticket
+  and logs `AUTH_WS_TICKET_REFUSED` with the new reason `tenant_binding`. Without `request` the
+  binding is not applied and one warning says so; a caller that does not pass it behaves as before.
+  `HandshakeLike`, the type of `request`, is exported.
 - Every operation the OpenAPI fragment contributes now lists its client-error responses (4xx),
   grouped by status. Each response has a `description` naming its codes, an `x-bymax-error-codes`
   array, and, by default, an `application/json` body: the `{ error: { code, message, details } }`
@@ -38,6 +45,24 @@ exception filter that writes a different error body, set `openapi: { errorBodies
 document that body where the filter is defined.
 
 ### Changed
+
+- `WsJwtGuard` hands its handshake to `redeem` instead of binding the tenant after it, so on the
+  ticket path the binding now runs before the session is read: a ticket on another tenant's host
+  costs no revocation lookup, and its refusal also logs `AUTH_WS_TICKET_REFUSED` (reason
+  `tenant_binding`). The client still receives `auth.token_invalid`.
+
+- **Behaviour change:** a password-reset record (`pw_reset:`, `pw_vtok:`) or an email-change record
+  (`ec:`) without `passwordFingerprint`, or with a value that is not a string, is refused like an
+  unknown token: `auth.password_reset_token_invalid` or `auth.email_change_token_invalid`. An absent
+  field was read as "no binding" and accepted, and a non-string one on a reset record was too. The
+  empty string, written for a reset token minted for an account that had no password, is a value
+  like any other: accepted while the account still has no password, and refused once it has one,
+  as a token whose password changed. It used to be accepted whatever the account held.
+
+  **Apply to a derived backend:** nothing to change in code. Every release since 1.1.0 (2026-08-03)
+  writes the field on both records. A record without it exists only if a 1.0.x deploy configured a
+  reset TTL longer than the time since 1.1.0 and upgrades straight to this release. Its user gets the
+  invalid-link answer and requests a new link.
 
 - The `class-transformer` peer range is `^0.5.1`, up from `^0.5.0`. `0.5.0` does not export
   `classToPlain`, which the `ValidationPipe` of `@nestjs/common` calls: with it, validating a request

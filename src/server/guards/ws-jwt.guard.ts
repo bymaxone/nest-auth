@@ -10,13 +10,23 @@ import { AuthException } from '../errors/auth-exception'
 import type { WsTicketSnapshot } from '../interfaces/ws-ticket.interface'
 import { AuthTokenVerifierService } from '../services/auth-token-verifier.service'
 import { WsTicketService } from '../services/ws-ticket.service'
-import { assertTenantBinding } from '../utils/assert-tenant-binding'
 import { URLOf } from '../utils/captured-builtins'
 import type { HandshakeLike } from '../utils/handshake-request'
 import { pinned, PinnedMethods } from '../utils/settle'
 
-/** The guard admits dashboard sockets, so a tenantless ticket is refused before any other read. */
-const DASHBOARD_TICKET = { requireTenant: true } as const
+/**
+ * The `redeem` options for a dashboard socket: a tenantless ticket is refused before any other
+ * read, and the tenant binding is applied to the handshake before the session is read.
+ *
+ * @param handshake - The connecting client's handshake.
+ * @returns The options the guard redeems a ticket with.
+ */
+function dashboardTicket(handshake: NonNullable<WsClient['handshake']>): {
+  requireTenant: true
+  request: HandshakeLike
+} {
+  return { requireTenant: true, request: bindingInput(handshake) }
+}
 
 /** Minimal shape of a WebSocket client as seen during the handshake. */
 type WsClient = {
@@ -128,9 +138,9 @@ export class WsJwtGuard implements CanActivate, OnModuleInit {
     // client that presents both is authenticated by the stronger, single-use credential.
     const ticket = readUpgradeTicket(handshake)
     if (ticket !== undefined) {
-      const snapshot = await pinned(this.wsTickets.redeem(ticket, undefined, DASHBOARD_TICKET))
+      const redeemed = this.wsTickets.redeem(ticket, undefined, dashboardTicket(handshake))
+      const snapshot = await pinned(redeemed)
       assertDashboardSnapshot(snapshot)
-      await pinned(assertTenantBinding(this.options, bindingInput(handshake), snapshot.tenantId))
       // The socket is authorized as the snapshot the ticket was minted from — a frozen copy of
       // what the access token proved at mint time. It is deliberately not a token: it carries
       // no signature to re-verify, and its `jti` and `epoch` are identifiers that `redeem` has
@@ -254,7 +264,7 @@ function readUpgradeTicket(handshake: NonNullable<WsClient['handshake']>): strin
  * `remoteAddress` when the transport reported one.
  *
  * @param handshake - The connecting client's handshake.
- * @returns The input for {@link assertTenantBinding}.
+ * @returns The input for the tenant binding `redeem` and `verifyAccessToken` apply.
  */
 function bindingInput(handshake: NonNullable<WsClient['handshake']>): HandshakeLike {
   return handshake.address === undefined
