@@ -23,15 +23,13 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - A request the host's deadline had already cut no longer writes a session or rotates one. When
   `@bymax-one/nest-core` answers `504` it aborts a signal it leaves on the request; the library now
   reads that signal (a value under that key that is not an `AbortSignal` is ignored) and refuses
-  the two scripts that make or replace a session, and the session-limit eviction, with the reason
+  the scripts that make or replace a session, and the session-limit eviction, with the reason
   the host gave. Before, a login the client had been told failed could still create its session and,
-  at the session limit, evict a live one. Every library controller carries the new
+  at the session limit, evict a live one. The library controllers carry the new
   `RequestDeadlineInterceptor`, which makes the signal visible to the services without changing any
-  public signature. Two cases remain by design: an abort that lands inside a single script call
+  public signature. Some cases remain by design: an abort that lands inside a single script call
   cannot undo that call, and an abort after the session write but before the response leaves a
   session the client was told did not happen.
-  The server bundle grows by 457 B brotli for the interceptor, the signal reader and the checks at the
-  two session scripts and the eviction; its size budget moves from 205,125 B to 205,582 B.
 
 ### Added
 
