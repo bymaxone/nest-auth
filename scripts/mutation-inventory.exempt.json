@@ -68,6 +68,10 @@
     "reason": "Parses the service sources with the TypeScript compiler as text; it imports only node modules and typescript and executes no source under src, so the related-test lookup is right to leave it out."
   },
   {
+    "file": "src/server/tenant-email-preimage-prose.spec.ts",
+    "reason": "Scans the shipped sources, the guidelines and the test comments as text for the old bare description of the tenant and e-mail preimage; it imports only node:fs and node:path and executes no source under src, so the related-test lookup never selects it."
+  },
+  {
     "file": "src/server/to-have-property-path.scan.spec.ts",
     "reason": "Parses the specs as text with the TypeScript compiler; it imports only node modules and typescript and executes no source under src, so the related-test lookup is right to leave it out."
   },

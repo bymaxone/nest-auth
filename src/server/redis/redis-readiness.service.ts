@@ -123,7 +123,8 @@ export class RedisReadinessService implements OnApplicationBootstrap, OnModuleDe
    */
   private whenReachable(timeoutMs: number): Promise<void> {
     const { status } = this.redis
-    if (status === 'end') {
+    // A cancel registered after closing would never run, so a closed service refuses here.
+    if (status === 'end' || this.closed) {
       return new IntrinsicPromise<void>((_resolve, reject) => {
         reject(new Error())
       })
@@ -170,6 +171,10 @@ export class RedisReadinessService implements OnApplicationBootstrap, OnModuleDe
   /** Sends the PING; closing stops the wait for its answer. */
   private ping(): Promise<void> {
     return new IntrinsicPromise<void>((resolve, reject) => {
+      if (this.closed) {
+        reject(new Error())
+        return
+      }
       const withdraw = this.cancelOnClose(() => {
         withdraw()
         reject(new Error())
@@ -209,7 +214,11 @@ export class RedisReadinessService implements OnApplicationBootstrap, OnModuleDe
   onModuleDestroy(): void {
     this.closed = true
     for (const cancel of [...this.cancels]) {
-      cancel()
+      try {
+        cancel()
+      } catch {
+        // Closing must not reject, and one failed cancel must not leave the rest running.
+      }
     }
   }
 
