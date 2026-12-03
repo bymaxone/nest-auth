@@ -30,6 +30,8 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   public signature. Two cases remain by design: an abort that lands inside a single script call
   cannot undo that call, and an abort after the session write but before the response leaves a
   session the client was told did not happen.
+  The server bundle grows by 457 B brotli for the interceptor, the signal reader and the checks at the
+  two session scripts and the eviction; its size budget moves from 205,125 B to 205,582 B.
 
 ### Added
 
