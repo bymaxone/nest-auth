@@ -26,7 +26,8 @@ const REPLY_CODE = /^[A-Z]{2,32}$/
 function replyCodeOf(error: unknown): string | undefined {
   if (!(error instanceof Error) || error.name !== 'ReplyError') return undefined
   // `split` always yields a first element.
-  const first = error.message.split(' ', 1)[0] as string
+  const code = error.message.split(' ', 1)[0]
+  const first = code as string
   return REPLY_CODE.test(first) ? first : undefined
 }
 

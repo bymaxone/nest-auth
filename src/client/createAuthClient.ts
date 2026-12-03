@@ -479,22 +479,6 @@ function sessionOf(result: AuthResult | MfaChallengeResult): AuthResult {
 }
 
 /**
- * The fields of a request body that carry a value, in the order given.
- *
- * An absent value must be an absent KEY. `JSON.stringify` already drops an `undefined` value, but a
- * reader cannot see that from the call site, and the difference matters: the server distinguishes
- * "the caller named no tenant" from "the caller named one", and refuses the second under a resolver.
- *
- * @param fields - The candidate fields.
- * @returns The fields whose value is not `undefined`.
- */
-function definedOnly(fields: Record<string, string | undefined>): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(fields).filter((entry): entry is [string, string] => entry[1] !== undefined)
-  )
-}
-
-/**
  * Build a typed {@link AuthClient} bound to a specific server.
  *
  * @example
@@ -548,7 +532,7 @@ export function clientOver({ authFetch, url }: AuthTransport): AuthClient {
     refresh: () => post<AuthResult>(AUTH_DASHBOARD_ROUTES.refresh, {}),
     getMe: () => get<AuthUserClient>(AUTH_DASHBOARD_ROUTES.me),
     forgotPassword: (email, tenantId) =>
-      postNoContent(AUTH_PASSWORD_ROUTES.forgotPassword, definedOnly({ email, tenantId })),
+      postNoContent(AUTH_PASSWORD_ROUTES.forgotPassword, { email, tenantId }),
 
     mfaChallenge: async (tempToken, code) =>
       sessionOf(
@@ -563,10 +547,14 @@ export function clientOver({ authFetch, url }: AuthTransport): AuthClient {
       // surrounding fields, and mutual exclusivity is checked server-side and surfaced as an
       // AuthClientError when violated.
       const { email, newPassword, tenantId, token, otp, verifiedToken } = input
-      return postNoContent(
-        AUTH_PASSWORD_ROUTES.resetPassword,
-        definedOnly({ email, newPassword, tenantId, token, otp, verifiedToken })
-      )
+      return postNoContent(AUTH_PASSWORD_ROUTES.resetPassword, {
+        email,
+        newPassword,
+        tenantId,
+        token,
+        otp,
+        verifiedToken
+      })
     }
   }
 }

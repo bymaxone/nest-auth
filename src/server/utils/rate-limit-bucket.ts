@@ -83,7 +83,8 @@ function expandIPv6(address: string): number[] {
 
   // `split` always yields at least one element, so `head` is a string; the cast says that once
   // rather than defaulting it and leaving an unreachable branch behind.
-  const [head, compressed] = text.split('::') as [string, string | undefined]
+  const halves = text.split('::')
+  const [head, compressed] = halves as [string, string | undefined]
 
   const parse = (part: string): number[] =>
     part === '' ? [] : part.split(':').map((group) => parseInteger(group, 16))
@@ -110,6 +111,7 @@ function toMappedIPv4(groups: number[]): string | null {
   // Reached only when group 5 is `ffff`, which means eight groups were parsed, so the last two
   // are present. The cast states that once; defaulting them would leave two branches no input
   // can reach.
-  const [high, low] = groups.slice(6) as [number, number]
+  const lastTwo = groups.slice(6)
+  const [high, low] = lastTwo as [number, number]
   return [high >> 8, high & 0xff, low >> 8, low & 0xff].join('.')
 }

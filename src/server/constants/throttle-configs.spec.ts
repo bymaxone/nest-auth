@@ -1,5 +1,6 @@
 /**
- * @fileoverview Pins every per-route rate limit of `AUTH_THROTTLE_CONFIGS`, as one object, so a changed, dropped or added limit shows up as a diff in this file.
+ * @fileoverview Pins every per-route rate limit of `AUTH_THROTTLE_CONFIGS`, as one object, so a
+ * changed, dropped or added limit shows up as a diff in this file.
  *
  * The limits are the library's own brute-force budget per route and both backends enforce them; the conformance spec only compares the routes the contract names. The table is declared `as const`, and Stryker's instrumenter skips every expression under an
  * `as` cast, so the mutation gate generates no mutants for its values; this spec is what holds them.
