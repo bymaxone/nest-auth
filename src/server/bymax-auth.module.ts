@@ -651,7 +651,7 @@ export class BymaxAuthModule {
         RequestEncodingGuard,
         TrustedOriginGuard,
         AuthRateLimitGuard,
-        // The interceptors every library controller applies, and what the second one counts with.
+        // Applied by every library controller.
         NoStoreInterceptor,
         ...OBSERVABILITY_PROVIDERS,
         RolesGuard,

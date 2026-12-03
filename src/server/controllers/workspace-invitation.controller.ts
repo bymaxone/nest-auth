@@ -43,6 +43,7 @@ import { TrustedOriginGuard } from '../guards/trusted-origin.guard'
 import { UserStatusGuard } from '../guards/user-status.guard'
 import { WorkspaceGuard } from '../guards/workspace.guard'
 import { NoStoreInterceptor } from '../interceptors/no-store.interceptor'
+import { RequestDeadlineInterceptor } from '../interceptors/request-deadline.interceptor'
 import type { DashboardJwtPayload } from '../interfaces/jwt-payload.interface'
 import type { WorkspaceInvitationPreview } from '../interfaces/workspace-invitation.interface'
 import type { WorkspaceRef } from '../interfaces/workspace-repository.interface'
@@ -76,7 +77,7 @@ import type { InvitationPage } from '../utils/workspace-invitation-page'
  *
  * @layer Controller
  */
-@UseInterceptors(NoStoreInterceptor)
+@UseInterceptors(NoStoreInterceptor, RequestDeadlineInterceptor)
 @Controller('workspaces')
 @UseGuards(RequestEncodingGuard, TrustedOriginGuard, AuthRateLimitGuard)
 @UsePipes(createAuthValidationPipe())

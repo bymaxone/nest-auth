@@ -1931,6 +1931,19 @@ The `tenantId` is always extracted from the validated JWT — never from the req
 
 Access tokens are short-lived (default 15 minutes) and immediately revocable: a Redis JTI blacklist refuses one token, and an entry keyed by the token's `sid` refuses every access token of a sign-in that ended and leaves the account's other sign-ins alone. Ending one session ends every refresh session of its sign-in. Refresh tokens rotate on every use with a configurable grace window to handle concurrent requests. This is the industry-standard hybrid approach used by Auth0, Okta, and SuperTokens — combining short lifetimes for low-latency revocation with rotating refresh tokens for session continuity.
 
+### A Request the Host's Deadline Already Cut
+
+With `@bymax-one/nest-core` **1.6.22 or later**, a request its deadline answered with `504` writes no
+session and evicts none: the library reads the signal nest-core leaves on the request and refuses to
+create or rotate a session, or to evict one for the session limit, once it has aborted. A
+`@bymax-one/nest-core` older than 1.6.22 leaves no signal, so nothing is refused and a request the
+client was told failed can still create its session. The peer range stays `^1.6.15` because the rest
+of the library works from that version; raise nest-core to 1.6.22 or later to get this protection.
+
+Two cases remain. An abort that lands inside a single script call cannot undo that call. An abort
+after the session was written but before the response leaves a session the client was told did not
+happen. An eviction that has started stops before the next session it would remove.
+
 ### A Process That Changes Its Own Built-ins
 
 Code running in your process can plant a key on `Object.prototype` or replace a built-in after the library loaded (`Array.prototype.some`, `Map.prototype.get`, `crypto.timingSafeEqual`, `Reflect.getMetadata`). A role check, a revocation lookup, a token signature check and an `@Public()` route are all decided with such built-ins, so the library does not decide with a runtime it cannot vouch for.

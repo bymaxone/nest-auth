@@ -7,6 +7,7 @@
 import type { Logger } from '@nestjs/common'
 
 import { describeChannelStatus } from './describe-error'
+import { throwIfRequestCut } from './request-deadline'
 import { runDetached } from './run-detached'
 import { endSignIn } from './session-access'
 import { announceSessionsRevoked } from './session-revocation'
@@ -64,6 +65,7 @@ async function removeEvicted(
   onRemoved: (sessionHashes: string[]) => void
 ): Promise<void> {
   const { familyId } = await pinned(redis.readSessionOwner(`rt:${memberHash}`))
+  throwIfRequestCut()
   await pinned(redis.del(`rt:${memberHash}`))
   onRemoved([memberHash])
   const endAccess = (): Promise<void> =>
@@ -95,6 +97,35 @@ async function isOverLimit(
   return checked(live.length > limit)
 }
 
+/** Fires `onSessionEvicted` for one session, fire-and-forget: its errors must not propagate. */
+function fireEvicted(
+  hooks: IAuthHooks | null,
+  logger: Logger,
+  context: HookContext,
+  { userId, hash }: { userId: string; hash: string }
+): void {
+  if (!hooks?.onSessionEvicted) return
+  const onSessionEvicted = hooks.onSessionEvicted.bind(hooks)
+  runDetached(logger, () => onSessionEvicted(userId, hash, context), 'onSessionEvicted')
+}
+
+/** Announces, once, every session whose refresh token the pass deleted. */
+function announceEvicted(
+  hooks: IAuthHooks | null,
+  logger: Logger,
+  { userId, tenantId }: { userId: string; tenantId: string },
+  evicted: ReadonlySet<string>
+): void {
+  if (evicted.size === 0) return
+  announceSessionsRevoked(hooks, logger, {
+    userId,
+    tenantId,
+    plane: 'dashboard',
+    reason: 'session_evicted',
+    sessionIds: [...evicted]
+  })
+}
+
 /**
  * Removes the sessions the limit pushed out. Ending one can remove others of its sign-in, and a
  * sibling can rotate meanwhile, so after a removal the index is read again before a further chosen
@@ -114,43 +145,31 @@ export async function evictSessions(
   const context = evictionContext({ userId, tenantId, ip, userAgent })
 
   const evicted = new Set<string>()
-  for (const entry of toEvict) {
-    try {
-      const unsettled = evicted.size > 0 && !evicted.has(entry.memberHash)
-      if (unsettled && !(await pinned(isOverLimit(redis, { index, limit }, evicted)))) continue
-      // Best-effort eviction: partial Redis failures leave stale keys that expire via TTL.
-      // The new session is already committed at this point — a mid-eviction failure
-      // MUST NOT propagate back to createSession callers.
-      await pinned(
-        removeEvicted(redis, { index, jwt }, entry, (sessionHashes) => {
-          for (const hash of sessionHashes) evicted.add(hash)
+  try {
+    for (const entry of toEvict) {
+      throwIfRequestCut()
+      try {
+        const unsettled = evicted.size > 0 && !evicted.has(entry.memberHash)
+        if (unsettled && !(await pinned(isOverLimit(redis, { index, limit }, evicted)))) continue
+        // Best-effort eviction: partial Redis failures leave stale keys that expire via TTL.
+        // The new session is already committed at this point — a mid-eviction failure
+        // MUST NOT propagate back to createSession callers.
+        await pinned(
+          removeEvicted(redis, { index, jwt }, entry, (sessionHashes) => {
+            for (const hash of sessionHashes) evicted.add(hash)
+          })
+        )
+      } catch (err: unknown) {
+        throwIfRequestCut()
+        logEvent(logger, 'AUTH_SESSION_EVICTION_FAILED', {
+          detail: describeChannelStatus(err)
         })
-      )
-    } catch (err: unknown) {
-      logEvent(logger, 'AUTH_SESSION_EVICTION_FAILED', {
-        detail: describeChannelStatus(err)
-      })
-      continue
-    }
+        continue
+      }
 
-    // Fire onSessionEvicted hook — fire-and-forget; errors must not propagate.
-    if (hooks?.onSessionEvicted) {
-      const onSessionEvicted = hooks.onSessionEvicted.bind(hooks)
-      runDetached(
-        logger,
-        () => onSessionEvicted(userId, entry.memberHash, context),
-        'onSessionEvicted'
-      )
+      fireEvicted(hooks, logger, context, { userId, hash: entry.memberHash })
     }
-  }
-
-  if (evicted.size > 0) {
-    announceSessionsRevoked(hooks, logger, {
-      userId,
-      tenantId,
-      plane: 'dashboard',
-      reason: 'session_evicted',
-      sessionIds: [...evicted]
-    })
+  } finally {
+    announceEvicted(hooks, logger, { userId, tenantId }, evicted)
   }
 }

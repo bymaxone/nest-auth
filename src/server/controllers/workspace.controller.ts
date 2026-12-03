@@ -48,6 +48,7 @@ import { TrustedOriginGuard } from '../guards/trusted-origin.guard'
 import { UserStatusGuard } from '../guards/user-status.guard'
 import { WorkspaceGuard } from '../guards/workspace.guard'
 import { NoStoreInterceptor } from '../interceptors/no-store.interceptor'
+import { RequestDeadlineInterceptor } from '../interceptors/request-deadline.interceptor'
 import type { DashboardJwtPayload } from '../interfaces/jwt-payload.interface'
 import type { WorkspaceRef } from '../interfaces/workspace-repository.interface'
 import { createAuthValidationPipe } from '../pipes/auth-validation.pipe'
@@ -93,7 +94,7 @@ import type {
  *
  * @layer Controller
  */
-@UseInterceptors(NoStoreInterceptor)
+@UseInterceptors(NoStoreInterceptor, RequestDeadlineInterceptor)
 @Controller('workspaces')
 // One decorator, in the order every other controller uses: the rate limiter runs before the token
 // is verified, so a flood of bad tokens is metered.
