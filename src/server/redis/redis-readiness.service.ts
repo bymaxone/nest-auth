@@ -159,7 +159,7 @@ export class RedisReadinessService implements OnApplicationBootstrap, OnModuleDe
       }, timeoutMs)
       const withdraw = this.cancelOnClose(() => {
         settle(() => {
-          reject(new Error('the application closed'))
+          reject(new Error())
         })
       })
       this.redis.once('ready', onReady)
@@ -171,7 +171,8 @@ export class RedisReadinessService implements OnApplicationBootstrap, OnModuleDe
   private ping(): Promise<void> {
     return new IntrinsicPromise<void>((resolve, reject) => {
       const withdraw = this.cancelOnClose(() => {
-        reject(new Error('the application closed'))
+        withdraw()
+        reject(new Error())
       })
       const run = async (): Promise<void> => {
         try {
@@ -208,7 +209,6 @@ export class RedisReadinessService implements OnApplicationBootstrap, OnModuleDe
   onModuleDestroy(): void {
     this.closed = true
     for (const cancel of [...this.cancels]) {
-      this.cancels.delete(cancel)
       cancel()
     }
   }

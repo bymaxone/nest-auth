@@ -39,6 +39,13 @@ function refusing(): Record<string, unknown> {
   }
 }
 
+/** How many things closing would still cancel: what the check started and has not finished. */
+function pending(service: RedisReadinessService): number {
+  const cancels: unknown = Reflect.get(service, 'cancels')
+  if (!(cancels instanceof Set)) throw new Error('the service keeps no set of cancels')
+  return cancels.size
+}
+
 describe('RedisReadinessService when the application closes', () => {
   beforeEach(() => {
     jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
@@ -137,6 +144,52 @@ describe('RedisReadinessService when the application closes', () => {
       service.onModuleDestroy()
     }).not.toThrow()
     expect(jest.getTimerCount()).toBe(0)
+  })
+  // Scenario: attempts keep failing, so the check pauses again and again. Expected: only the pause
+  // in progress is held for closing, not the ones that already ended.
+  it('holds only the pause in progress across several attempts', async () => {
+    const service = await check(refusing())
+    void service.onApplicationBootstrap().catch(() => undefined)
+
+    await jest.advanceTimersByTimeAsync(1500)
+
+    expect(pending(service)).toBe(1)
+    service.onModuleDestroy()
+    expect(pending(service)).toBe(0)
+  })
+
+  // Scenario: the client becomes ready and its PING is still in flight. Expected: the wait for
+  // `ready` is no longer held, only the PING is; closing then holds nothing.
+  it('holds only the PING once the client is ready', async () => {
+    const emitter = new EventEmitter()
+    const redis = Object.assign(refusing(), {
+      status: 'connecting',
+      once: emitter.once.bind(emitter),
+      off: emitter.off.bind(emitter),
+      ping: jest.fn(() => new Promise(() => undefined))
+    })
+    const service = await check(redis)
+    void service.onApplicationBootstrap().catch(() => undefined)
+    await jest.advanceTimersByTimeAsync(100)
+    expect(pending(service)).toBe(1)
+
+    emitter.emit('ready')
+    await jest.advanceTimersByTimeAsync(0)
+
+    expect(redis.ping).toHaveBeenCalledTimes(1)
+    expect(pending(service)).toBe(1)
+    service.onModuleDestroy()
+    expect(pending(service)).toBe(0)
+  })
+
+  // Scenario: the check passed. Expected: nothing is held for closing.
+  it('holds nothing once the check passed', async () => {
+    const redis = { ...refusing(), ping: jest.fn().mockResolvedValue('PONG') }
+    const service = await check(redis)
+
+    await service.onApplicationBootstrap()
+
+    expect(pending(service)).toBe(0)
   })
 })
 
