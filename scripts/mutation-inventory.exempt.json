@@ -20,6 +20,14 @@
     "reason": "Runs scripts/check-function-length.mjs as a child process and imports nothing from src/, so it judges no mutant."
   },
   {
+    "file": "src/client/__tests__/clear-guard.sources.spec.ts",
+    "reason": "Scans the files under src/client as text for callers of clearTokens; it imports only node:fs and node:path and executes no source under src, so the related-test lookup never selects it."
+  },
+  {
+    "file": "src/jest-environment.sources.spec.ts",
+    "reason": "Scans the spec files as text for a test-environment docblock tag; it imports only node:fs and node:path and executes no source under src, so the related-test lookup never selects it."
+  },
+  {
     "file": "src/mutate-const-tables.spec.ts",
     "reason": "Runs scripts/mutate-const-tables.mjs as a child process against a throwaway git repository; it imports no module from src."
   },
