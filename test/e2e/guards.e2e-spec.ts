@@ -222,7 +222,7 @@ describe('AuthRateLimitGuard — which address it keys on (E2E)', () => {
 
     try {
       // A DIFFERENT e-mail per address, which the first draft got wrong and the run caught: the
-      // brute-force lockout is keyed by `hmac(len(tenantId):tenantId:email)`, so reusing one identity
+      // brute-force lockout is keyed by `hmac(dashboard:len(tenantId):tenantId:email)`, so reusing one identity
       // locked the ACCOUNT and answered 429 from that control — the same status this case is
       // about, produced by a different mechanism. Distinct identities leave the per-IP bucket as
       // the only thing that can produce it.

@@ -56,7 +56,10 @@ export type AccountDeletionCaller = Pick<DashboardJwtPayload, 'sub' | 'tenantId'
  *    dropped again, since a status read between step 5 and the removal fills it anew.
  * 7. `afterAccountDeletion` is told, without being awaited.
  *
- * Steps 3 to 5 are idempotent, so a deletion that failed part-way completes on a retry.
+ * Steps 3 to 5 leave the same state when they run again: a retry finds no membership left to
+ * remove and drops records that are already gone. A deletion that failed after
+ * step 4 completes on a retry, but not with the same access token, since step 4 ended it; the
+ * caller signs in again first, and `onSessionsRevoked` is announced again by that retry.
  */
 @PinnedAll()
 @Injectable()
