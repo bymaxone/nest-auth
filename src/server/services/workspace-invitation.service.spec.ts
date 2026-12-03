@@ -660,6 +660,13 @@ describe('WorkspaceInvitationService', () => {
           'without it.'
       )
       expect(() => make(options, h.email).onModuleInit()).not.toThrow()
+      // Present but not callable is no better than absent: a class or factory provider is not
+      // inspected before the application is built, so this is the only place it is seen.
+      for (const sender of ['yes', {}, 1]) {
+        expect(() => make(options, { sendWorkspaceInvitation: sender }).onModuleInit()).toThrow(
+          /implements no sendWorkspaceInvitation/
+        )
+      }
     })
   })
 })
