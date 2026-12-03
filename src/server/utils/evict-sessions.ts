@@ -151,7 +151,6 @@ export async function evictSessions(
       try {
         const unsettled = evicted.size > 0 && !evicted.has(entry.memberHash)
         if (unsettled && !(await pinned(isOverLimit(redis, { index, limit }, evicted)))) continue
-        throwIfRequestCut()
         // Best-effort eviction: partial Redis failures leave stale keys that expire via TTL.
         // The new session is already committed at this point — a mid-eviction failure
         // MUST NOT propagate back to createSession callers.
