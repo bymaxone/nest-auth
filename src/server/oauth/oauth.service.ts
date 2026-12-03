@@ -737,8 +737,7 @@ export class OAuthService {
     const { provider, tenantId, profile, hookResult, existingAuthUser } = flow
     switch (hookResult.action) {
       case 'create':
-        // An account is created from an address: a profile without one (an Apple token after the
-        // first sign-in of the app) has nothing to create from and nothing to collide-check against.
+        // A profile without an address (an Apple token after the app's first sign-in) has nothing to create from.
         if (profile.email.length === 0) throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
         if (invitation === null && this.options.registration === 'invitation-only') {
           throw new AuthException(AUTH_ERROR_CODES.REGISTRATION_CLOSED)
@@ -763,7 +762,8 @@ export class OAuthService {
               { userRepo: this.userRepo, logger: this.logger },
               provider,
               profile,
-              existingAuthUser
+              existingAuthUser,
+              this.options.blockedStatuses
             )
           )
         )
