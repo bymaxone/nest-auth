@@ -36,6 +36,7 @@ import { RequestEncodingGuard } from '../guards/request-encoding.guard'
 import { TrustedOriginGuard } from '../guards/trusted-origin.guard'
 import { UserStatusGuard } from '../guards/user-status.guard'
 import { NoStoreInterceptor } from '../interceptors/no-store.interceptor'
+import { RequestDeadlineInterceptor } from '../interceptors/request-deadline.interceptor'
 import type { AuthResult, PlatformAuthResult } from '../interfaces/auth-result.interface'
 import type { DashboardJwtPayload } from '../interfaces/jwt-payload.interface'
 import { ObserveAuth } from '../observability/observe-auth'
@@ -126,7 +127,7 @@ function isTokenInvalidException(err: unknown): boolean {
  *
  * @layer Controller
  */
-@UseInterceptors(NoStoreInterceptor)
+@UseInterceptors(NoStoreInterceptor, RequestDeadlineInterceptor)
 @Controller('mfa')
 @UseGuards(RequestEncodingGuard, TrustedOriginGuard, AuthRateLimitGuard)
 @UsePipes(createAuthValidationPipe({ forbidUnknownValues: true }))

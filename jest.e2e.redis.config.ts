@@ -62,7 +62,10 @@ const config: Config = {
     // A revocation the server accepts only part of, over its memory limit or by ACL.
     '<rootDir>/real-redis/revocation-limits.e2e-spec.ts',
     // A client with `keyPrefix`: the names the scripts build must be the ones the client writes.
-    '<rootDir>/real-redis/key-prefix.e2e-spec.ts'
+    '<rootDir>/real-redis/key-prefix.e2e-spec.ts',
+    // A session-issuing request the consumer's deadline cut while its store replies slowly: a
+    // proxy in front of the real server holds every reply.
+    '<rootDir>/real-redis/deadline-cut.e2e-spec.ts'
   ],
   testPathIgnorePatterns: ['/node_modules/'],
   // The container, the Docker client and one ioredis connection per bootstrap leave handles

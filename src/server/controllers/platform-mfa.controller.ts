@@ -26,6 +26,7 @@ import { JwtPlatformGuard } from '../guards/jwt-platform.guard'
 import { RequestEncodingGuard } from '../guards/request-encoding.guard'
 import { TrustedOriginGuard } from '../guards/trusted-origin.guard'
 import { NoStoreInterceptor } from '../interceptors/no-store.interceptor'
+import { RequestDeadlineInterceptor } from '../interceptors/request-deadline.interceptor'
 import type { PlatformJwtPayload } from '../interfaces/jwt-payload.interface'
 import { createAuthValidationPipe } from '../pipes/auth-validation.pipe'
 import type { MfaSetupResult } from '../services/mfa.service'
@@ -64,7 +65,7 @@ import { Pinned, pinned } from '../utils/settle'
  *
  * @layer Controller
  */
-@UseInterceptors(NoStoreInterceptor)
+@UseInterceptors(NoStoreInterceptor, RequestDeadlineInterceptor)
 @Controller('platform/mfa')
 @UseGuards(RequestEncodingGuard, TrustedOriginGuard, AuthRateLimitGuard)
 @UsePipes(createAuthValidationPipe({ forbidUnknownValues: true }))

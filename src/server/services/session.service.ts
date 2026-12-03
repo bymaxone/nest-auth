@@ -22,6 +22,7 @@ import type { SessionAlertInfo } from '../interfaces/email-provider.interface'
 import type { IUserRepository } from '../interfaces/user-repository.interface'
 import { logEvent, logHook, logStore } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
+import { ROTATE_SESSION_DETAIL_LUA } from '../redis/session-detail-script'
 import { parseJson, stringifyJson } from '../utils/captured-builtins'
 import { deleteGracePointers } from '../utils/delete-grace-pointers'
 import { describeChannelStatus } from '../utils/describe-error'
@@ -35,6 +36,7 @@ import {
   removeStoredSession,
   SESSION_HASH_RE
 } from '../utils/remove-session'
+import { throwIfRequestCut } from '../utils/request-deadline'
 import { runDetached } from '../utils/run-detached'
 import { parseUserAgent, type StoredSessionDetail } from '../utils/session-detail'
 import { announceSessionsRevoked } from '../utils/session-revocation'
@@ -47,28 +49,6 @@ import { raiseFirst } from '../utils/settle-writes'
 
 /** Maximum stored IP length — IPv6 max is 45 characters. Truncated before Redis storage. */
 const MAX_IP_LENGTH = 45
-
-/**
- * Lua script for atomic session detail rotation.
- *
- * Deletes the old `sd:{oldHash}` detail record and atomically writes the new
- * `sd:{newHash}` record in a single round-trip. This prevents a window where
- * neither key exists between a non-atomic DEL + SET sequence, which would
- * cause `listSessions` to classify the session as stale and clean it up.
- *
- * KEYS[1] = `sd:{oldHash}` (auto-namespaced by AuthRedisService)
- * KEYS[2] = `sd:{newHash}` (auto-namespaced)
- * ARGV[1] = new detail JSON string
- * ARGV[2] = TTL in seconds (string-encoded positive integer)
- *
- * Returns: 1 after the write completes. Callers can assert `result === 1`
- * to detect silent network-level failures during the eval round-trip.
- */
-const ROTATE_SESSION_DETAIL_LUA = `
-redis.call('DEL', KEYS[1])
-redis.call('SET', KEYS[2], ARGV[1], 'EX', ARGV[2])
-return 1
-`
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -250,6 +230,7 @@ export class SessionService {
     const hash = sha256(rawRefreshToken)
     const device = parseUserAgent(userAgent)
 
+    throwIfRequestCut()
     await pinned(this.enforceSessionLimit(userId, tenantId, hash, ip, userAgent))
 
     // Fire onNewSession hook — fire-and-forget; errors must not propagate.
