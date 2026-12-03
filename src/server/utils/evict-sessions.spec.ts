@@ -7,6 +7,7 @@
 import { Logger } from '@nestjs/common'
 
 import { evictSessions } from './evict-sessions'
+import { underDeadline } from './request-deadline'
 import type { EvictionStore } from './evict-sessions'
 
 const request = {
@@ -59,6 +60,28 @@ describe('evictSessions', () => {
     jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
   })
   afterEach(() => jest.restoreAllMocks())
+
+  // Scenario: the deadline fires after the first session was removed. Expected: the pass rejects
+  // with the host's reason, deletes no further session, and still announces the one it removed.
+  it('stops at the next session once the deadline aborted and announces what it removed', async () => {
+    const controller = new AbortController()
+    const reason = new Error('Request deadline exceeded')
+    const redis = store()
+    const hooks = { onSessionsRevoked: jest.fn(), onSessionEvicted: jest.fn() }
+    jest.mocked(redis.setRevocation).mockImplementationOnce(async () => {
+      controller.abort(reason)
+    })
+
+    await expect(
+      underDeadline(controller.signal, () =>
+        evictSessions(redis, hooks, new Logger(), request, entries)
+      )
+    ).rejects.toBe(reason)
+
+    expect(redis.del).not.toHaveBeenCalledWith('rt:b')
+    expect(hooks.onSessionEvicted).toHaveBeenCalledTimes(1)
+    expect(hooks.onSessionsRevoked).toHaveBeenCalledTimes(1)
+  })
 
   // Scenario: two sessions pushed out. Expected: each removed from every key, one hook each, and
   // one revocation event naming both.

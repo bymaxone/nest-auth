@@ -20,15 +20,16 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Fixed
 
-- A request the host's deadline had already cut no longer writes a session or rotates one. When
-  `@bymax-one/nest-core` answers `504` it aborts a signal it leaves on the request; the library now
-  reads that signal and refuses the scripts that make or replace a session, and the session-limit
-  eviction, with the reason the host gave. Before, a login the client had been told failed could still create its session and,
-  at the session limit, evict a live one. The library controllers carry the new
-  `RequestDeadlineInterceptor`, which makes the signal visible to the services without changing any
-  public signature. Some cases remain by design: an abort that lands inside a single script call
-  cannot undo that call, and an abort after the session write but before the response leaves a
-  session the client was told did not happen.
+- A request the host's deadline had already cut no longer writes a session, rotates one or goes on
+  to evict one. With `@bymax-one/nest-core` 1.6.22 or later, which answers `504` and aborts a signal it
+  leaves on the request, the library reads that signal and refuses the scripts that make or replace a
+  session, and the session-limit eviction before it starts and before each session it removes, with the
+  reason the host gave. A nest-core older than 1.6.22 leaves no signal and gets no protection. Before, a
+  login the client had been told failed could still create its session and, at the session limit, evict
+  a live one. The library controllers carry the new `RequestDeadlineInterceptor`, which makes the signal
+  visible to the services without changing any public signature. Some cases remain by design: an abort
+  that lands inside a single script call cannot undo that call, and an abort after the session write but
+  before the response leaves a session the client was told did not happen.
 
 ### Added
 

@@ -72,6 +72,34 @@ describe('SessionService.createSession under a request deadline', () => {
     expect(redis.del).not.toHaveBeenCalled()
   })
 
+  // Scenario: the account is over its limit and the deadline fires while the limit is still being
+  // worked out, in the read of the index or in the read of the ages. Expected: it rejects with the
+  // host's reason and no session is deleted. Why: the earlier check passed, so only the one before
+  // the eviction keeps a cut request from costing a live session.
+  it.each(['smembers', 'get'] as const)(
+    'evicts no session when the deadline fires during %s',
+    async (name) => {
+      const controller = new AbortController()
+      const reason = new Error('Request deadline exceeded')
+      const members = ['rt:a', 'rt:b', 'rt:c', 'rt:d', 'rt:e', 'rt:f']
+      redis.smembers.mockImplementationOnce(async () => {
+        if (name === 'smembers') controller.abort(reason)
+        return members
+      })
+      redis.get.mockImplementationOnce(async () => {
+        controller.abort(reason)
+        return null
+      })
+
+      await expect(
+        underDeadline(controller.signal, () => service.createSession(params))
+      ).rejects.toBe(reason)
+
+      expect(redis.del).not.toHaveBeenCalled()
+      expect(redis.eval).not.toHaveBeenCalled()
+    }
+  )
+
   // Scenario: a live deadline, and none. Expected: the limit is enforced both times.
   it('enforces the limit while the deadline has not passed, and outside a request', async () => {
     await underDeadline(new AbortController().signal, () => service.createSession(params))

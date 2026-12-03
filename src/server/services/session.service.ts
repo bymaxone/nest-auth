@@ -747,8 +747,8 @@ export class SessionService {
       .slice(0, evictCount)
 
     const index = this.indexKey(userId, tenantId)
-    const { jwt } = this.options
-    const request = { userId, tenantId, ip, userAgent, index, limit, jwt }
+    const request = { userId, tenantId, ip, userAgent, index, limit, jwt: this.options.jwt }
+    throwIfRequestCut()
     await pinned(evictSessions(this.redis, this.hooks, this.logger, request, toEvict))
   }
 
