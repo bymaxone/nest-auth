@@ -7,6 +7,8 @@ import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { INTERCEPTORS_METADATA, PATH_METADATA } from '@nestjs/common/constants'
+import { ExecutionContextHost } from '@nestjs/core/helpers/execution-context-host'
+import { Observable, lastValueFrom } from 'rxjs'
 
 import { RequestDeadlineInterceptor } from './request-deadline.interceptor'
 import { throwIfRequestCut } from '../utils/request-deadline'
@@ -15,43 +17,27 @@ import type { CallHandler, ExecutionContext } from '@nestjs/common'
 
 const KEY = Symbol.for('@bymax-one/nest-core:request-deadline-signal')
 
-/** A stand-in for an Observable: runs `produce` with the subscriber on subscribe, like `new Observable(fn)`. */
-class FakeStream {
-  constructor(private readonly produce: (subscriber: Subscriber) => unknown) {}
-  subscribe(subscriber: Subscriber): unknown {
-    return this.produce(subscriber)
-  }
-}
-
-interface Subscriber {
-  done: (value: unknown) => void
-  failed: (error: unknown) => void
-}
-
 function contextOf(request: object): ExecutionContext {
-  return { switchToHttp: () => ({ getRequest: () => request }) } as unknown as ExecutionContext
+  return new ExecutionContextHost([request])
 }
 
 /** A handler whose work starts at subscribe and checks the deadline after an await. */
-function handlerThatChecks(): CallHandler {
+function handlerThatChecks(): CallHandler<string> {
   return {
     handle: () =>
-      new FakeStream((subscriber) => {
+      new Observable<string>((subscriber) => {
         void (async () => {
           await new Promise<void>((resolve) => setImmediate(resolve))
           throwIfRequestCut()
         })().then(
-          () => subscriber.done('ok'),
-          (error: unknown) => subscriber.failed(error)
+          () => {
+            subscriber.next('ok')
+            subscriber.complete()
+          },
+          (error: unknown) => subscriber.error(error)
         )
       })
-  } as unknown as CallHandler
-}
-
-function run(stream: unknown): Promise<unknown> {
-  return new Promise((resolve, reject) => {
-    ;(stream as FakeStream).subscribe({ done: resolve, failed: reject })
-  })
+  }
 }
 
 describe('RequestDeadlineInterceptor', () => {
@@ -59,8 +45,8 @@ describe('RequestDeadlineInterceptor', () => {
 
   // Scenario: no deadline on the request. Expected: the handler's own stream, untouched.
   it('should return the handler stream untouched when the request has no deadline', () => {
-    const stream = new FakeStream(() => undefined)
-    const next = { handle: () => stream } as unknown as CallHandler
+    const stream = new Observable<string>()
+    const next: CallHandler<string> = { handle: () => stream }
 
     expect(interceptor.intercept(contextOf({}), next)).toBe(stream)
   })
@@ -69,18 +55,18 @@ describe('RequestDeadlineInterceptor', () => {
   it('should ignore a value that is not an AbortSignal', async () => {
     const request = { [KEY]: { aborted: true } }
 
-    await expect(run(interceptor.intercept(contextOf(request), handlerThatChecks()))).resolves.toBe(
-      'ok'
-    )
+    await expect(
+      lastValueFrom(interceptor.intercept(contextOf(request), handlerThatChecks()))
+    ).resolves.toBe('ok')
   })
 
   // Scenario: a live deadline, the handler checks after an await. Expected: it completes.
   it('should let a handler finish while the deadline has not passed', async () => {
     const request = { [KEY]: new AbortController().signal }
 
-    await expect(run(interceptor.intercept(contextOf(request), handlerThatChecks()))).resolves.toBe(
-      'ok'
-    )
+    await expect(
+      lastValueFrom(interceptor.intercept(contextOf(request), handlerThatChecks()))
+    ).resolves.toBe('ok')
   })
 
   // Scenario: the deadline aborts before the handler's write, which sits after an await.
@@ -92,9 +78,9 @@ describe('RequestDeadlineInterceptor', () => {
     controller.abort(reason)
     const request = { [KEY]: controller.signal }
 
-    await expect(run(interceptor.intercept(contextOf(request), handlerThatChecks()))).rejects.toBe(
-      reason
-    )
+    await expect(
+      lastValueFrom(interceptor.intercept(contextOf(request), handlerThatChecks()))
+    ).rejects.toBe(reason)
   })
 
   // Scenario: every controller the library registers, found by walking the source, not by a hand
