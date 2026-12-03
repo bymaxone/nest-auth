@@ -569,14 +569,6 @@ surfaces as a load error of every suite that imports one, not as a failed assert
 (`dist/src/jest-test-runner.js`). A test cannot turn that into a kill without catching the
 import failure it exists to prove.
 
-### Known limit: the startup wait of Redis outlives a shutdown
-
-`RedisReadinessService` implements only `OnApplicationBootstrap`. Each PING attempt clears its own timer when it
-settles, but the pause between attempts (`pause`) cannot be
-cancelled, so an application closed during the startup retries, with its client left open, keeps the
-process alive until the budget runs out. A test that closes such an application waits on that timer; no mutant is involved.
-A 2.0 candidate: an `OnModuleDestroy` that clears the wait, and a `pause()` that can be cancelled.
-
 ---
 
 ## How to reproduce
