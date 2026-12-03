@@ -58,6 +58,9 @@ which a real repository must make atomically.
 
 ### Fixed
 
+- Closing the application can no longer reject, and a closed `RedisReadinessService` starts nothing.
+  `onModuleDestroy` runs every cancel even when one throws, and a PING or a wait for `ready` asked for
+  after closing refuses at once instead of registering a cancel that would never run.
 - An application closed while the startup check of Redis is still retrying now stops that check.
   `RedisReadinessService` implements `OnModuleDestroy`: closing the application ends the pause between
   two attempts, the wait for a connecting client (its listeners and its timer) and a PING in flight, and
