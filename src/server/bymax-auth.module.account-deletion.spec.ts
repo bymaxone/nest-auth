@@ -5,9 +5,14 @@
  * @layer Test
  */
 
+import { Inject, Injectable, Module } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 
-import { BYMAX_AUTH_REDIS_CLIENT, BYMAX_AUTH_USER_REPOSITORY } from './bymax-auth.constants'
+import {
+  BYMAX_AUTH_REDIS_CLIENT,
+  BYMAX_AUTH_REGISTERED_CONTROLLERS,
+  BYMAX_AUTH_USER_REPOSITORY
+} from './bymax-auth.constants'
 import { BymaxAuthModule } from './bymax-auth.module'
 import { AccountDeletionController } from './controllers/account-deletion.controller'
 import type { BymaxAuthModuleOptions } from './interfaces/auth-module-options.interface'
@@ -77,5 +82,71 @@ describe('BymaxAuthModule — account deletion', () => {
     const module = await compile({ findById: jest.fn() })
 
     await expect(module.init()).resolves.toBe(module)
+  })
+
+  // Scenario: a host module imports the auth module and injects the service into its own provider.
+  // Expected: the provider resolves it. Why: the service is exported so a host can drive a
+  // deletion from its own route; a provider that is registered but not exported would boot fine
+  // and then fail only in the host.
+  it('exports the service to a module that imports it', async () => {
+    // Arrange
+    @Injectable()
+    class HostRoute {
+      constructor(@Inject(AccountDeletionService) readonly deletion: AccountDeletionService) {}
+    }
+    @Module({
+      imports: [
+        BymaxAuthModule.registerAsync({
+          useFactory: () => OPTIONS,
+          controllers: { accountDeletion: true },
+          extraProviders: [REDIS, { provide: BYMAX_AUTH_USER_REPOSITORY, useValue: deleting }]
+        })
+      ],
+      providers: [HostRoute]
+    })
+    class HostModule {}
+
+    // Act
+    const module = await Test.createTestingModule({ imports: [HostModule] }).compile()
+
+    // Assert
+    expect(module.get(HostRoute).deletion).toBeInstanceOf(AccountDeletionService)
+  })
+
+  // Scenario: the switch is given as each value a host could pass. Expected: the registered-
+  // controllers record, which the OpenAPI document is built from, says on only for the boolean
+  // `true`. Why: the fragment names a handler the document must contain, so a record that said
+  // on for a route that was never mounted would fail the consumer's document build.
+  it.each([
+    ['omitted', '{}', false],
+    ['false', '{"accountDeletion":false}', false],
+    ['true', '{"accountDeletion":true}', true]
+  ])('records the route as mounted for %s: %s', async (_label, json, mounted) => {
+    // Arrange
+    const controllers = JSON.parse(json) as BymaxAuthModuleOptions['controllers']
+
+    // Act
+    const module = await compile(deleting, controllers)
+
+    // Assert
+    expect(module.get<{ accountDeletion: boolean }>(BYMAX_AUTH_REGISTERED_CONTROLLERS)).toEqual(
+      expect.objectContaining({ accountDeletion: mounted })
+    )
+  })
+
+  // A truthy value that is not a boolean never reaches the record: registration refuses it, so the
+  // route cannot be switched on by `'yes'` or `1`. The value arrives as JSON text so a host's
+  // untyped configuration is what the module sees.
+  it.each([
+    ['the string "yes"', '{"accountDeletion":"yes"}', '(received a string)'],
+    ['the number 1', '{"accountDeletion":1}', '(received 1)']
+  ])('refuses %s as the switch', (_label, json, received) => {
+    // Arrange
+    const controllers = JSON.parse(json) as BymaxAuthModuleOptions['controllers']
+
+    // Act / Assert
+    expect(() => compile(deleting, controllers)).toThrow(
+      `controllers.accountDeletion must be true or false ${received}`
+    )
   })
 })
