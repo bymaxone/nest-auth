@@ -163,5 +163,11 @@ describe('OAuthService: the status gate comes before a link', () => {
     userRepo.findById.mockResolvedValue(ACCOUNT)
     await expect(signIn()).resolves.toBe(ISSUED)
     expect(userRepo.linkOAuth).toHaveBeenCalledTimes(1)
+    expect(userRepo.linkOAuth).toHaveBeenCalledWith({
+      id: 'user-1',
+      tenantId: 'tenant-1',
+      provider: 'google',
+      providerId: 'google-sub'
+    })
   })
 })
