@@ -63,8 +63,7 @@ which a real repository must make atomically.
   two attempts, the wait for a connecting client (its listeners and its timer) and a PING in flight, and
   the check refuses with `The application closed before Redis answered PING at startup`. Before, the
   pause could not be cancelled, so unless the client was closed the retrying kept the process alive until
-  the 5 s startup budget ran out. The destroy path has three cancel points and adds 285 B (brotli) to
-  the server entry.
+  the startup budget ran out.
 - The cookie client's refresh request now sends the configured `defaultHeaders` too, as every other request of
   `createAuthFetch` already did. `Content-Type: application/json` is applied last, so a default cannot replace it.
 - The cookie client's refresh is now bounded by the `timeout` option.
