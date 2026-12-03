@@ -80,7 +80,15 @@ describe('evictSessions', () => {
 
     expect(redis.del).not.toHaveBeenCalledWith('rt:b')
     expect(hooks.onSessionEvicted).toHaveBeenCalledTimes(1)
+    expect(hooks.onSessionEvicted.mock.calls[0]?.[1]).toBe('a')
     expect(hooks.onSessionsRevoked).toHaveBeenCalledTimes(1)
+    expect(hooks.onSessionsRevoked).toHaveBeenCalledWith({
+      userId: 'u1',
+      tenantId: 't1',
+      plane: 'dashboard',
+      reason: 'session_evicted',
+      sessionIds: ['a']
+    })
   })
 
   // Scenario: the deadline fires while the index is read again before the second session. Expected:
@@ -104,6 +112,44 @@ describe('evictSessions', () => {
 
     expect(redis.del).not.toHaveBeenCalledWith('rt:b')
     expect(hooks.onSessionsRevoked).toHaveBeenCalledTimes(1)
+    expect(hooks.onSessionsRevoked).toHaveBeenCalledWith({
+      userId: 'u1',
+      tenantId: 't1',
+      plane: 'dashboard',
+      reason: 'session_evicted',
+      sessionIds: ['a']
+    })
+  })
+
+  // Scenario: the deadline fires while the owner of the second session is read. Expected: the pass
+  // rejects with the host's reason, that session is not deleted, and only the first is announced.
+  it('deletes no session when the deadline aborts while its owner is read', async () => {
+    const controller = new AbortController()
+    const reason = new Error('Request deadline exceeded')
+    const redis = store()
+    const hooks = { onSessionsRevoked: jest.fn(), onSessionEvicted: jest.fn() }
+    jest.mocked(redis.readSessionOwner).mockImplementationOnce(async (key: string) => ({
+      userId: 'u1',
+      tenantId: 't1',
+      familyId: familyOf[key as keyof typeof familyOf]
+    }))
+    jest.mocked(redis.readSessionOwner).mockImplementationOnce(async (key: string) => {
+      controller.abort(reason)
+      return { userId: 'u1', tenantId: 't1', familyId: familyOf[key as keyof typeof familyOf] }
+    })
+
+    await expect(
+      underDeadline(controller.signal, () =>
+        evictSessions(redis, hooks, new Logger(), request, entries)
+      )
+    ).rejects.toBe(reason)
+
+    expect(redis.del).not.toHaveBeenCalledWith('rt:b')
+    expect(hooks.onSessionEvicted).toHaveBeenCalledTimes(1)
+    expect(hooks.onSessionsRevoked).toHaveBeenCalledTimes(1)
+    expect(hooks.onSessionsRevoked).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionIds: ['a'] })
+    )
   })
 
   // Scenario: two sessions pushed out. Expected: each removed from every key, one hook each, and

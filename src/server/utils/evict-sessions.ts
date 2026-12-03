@@ -65,6 +65,7 @@ async function removeEvicted(
   onRemoved: (sessionHashes: string[]) => void
 ): Promise<void> {
   const { familyId } = await pinned(redis.readSessionOwner(`rt:${memberHash}`))
+  throwIfRequestCut()
   await pinned(redis.del(`rt:${memberHash}`))
   onRemoved([memberHash])
   const endAccess = (): Promise<void> =>
