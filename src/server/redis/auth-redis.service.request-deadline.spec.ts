@@ -1,7 +1,7 @@
 /**
  * @fileoverview A request the host's deadline already cut writes no session and rotates none:
- * `writeNewSession` and `rotateRefreshSession`, the two scripts that make or replace a session,
- * refuse before they reach the store. The same calls with a live deadline, or outside a request,
+ * `writeNewSession`, `rotateRefreshSession` and `writeRecoveredSession`, the three scripts that
+ * make or replace a session, refuse before they reach the store. The same calls with a live deadline, or outside a request,
  * run the script.
  */
 
@@ -31,10 +31,20 @@ const ROTATION = {
   refreshTtl: 60,
   graceTtl: 30
 }
+const RECOVERY = {
+  kind: 'dashboard' as const,
+  tenantId: 'tenant-1',
+  newHash: 'new',
+  newSessionJson: '{}',
+  familyId: 'f1',
+  userId: 'u1',
+  refreshTtl: 60
+}
 
 const WRITES = [
   ['writeNewSession', (s: AuthRedisService) => s.writeNewSession(NEW_SESSION)],
-  ['rotateRefreshSession', (s: AuthRedisService) => s.rotateRefreshSession(ROTATION)]
+  ['rotateRefreshSession', (s: AuthRedisService) => s.rotateRefreshSession(ROTATION)],
+  ['writeRecoveredSession', (s: AuthRedisService) => s.writeRecoveredSession(RECOVERY)]
 ] as const
 
 describe('the request deadline on the session scripts of AuthRedisService', () => {

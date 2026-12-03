@@ -534,8 +534,7 @@ export class AuthRedisService {
    * Writes the session a grace recovery produced, atomically with the check that the account
    * has not been swept out from under it.
    *
-   * See {@link RECOVER_GRACE_LUA} for what this closes and why the per-user session index is
-   * the right witness.
+   * See {@link RECOVER_GRACE_LUA} for what this closes and the witness it uses.
    *
    * @param params - The same bundle a rotation takes, minus the pointer fields the grace arm
    *   has already consumed.
@@ -552,6 +551,7 @@ export class AuthRedisService {
     userId: string
     refreshTtl: number
   }): Promise<boolean> {
+    throwIfRequestCut()
     const p = prefixesFor(params.kind)
     const written = await pinned(
       this.eval(
