@@ -218,9 +218,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 //     deletion: its service, controller and request body, the hooks it calls, its calls into the
 //     services that own the code and enrolment records it drops, and the operation's error
 //     responses in the OpenAPI fragment.
-//     205,196 B sits 30 B above the measured 205,166 B, which also holds the destroy path of the
-//     startup check of Redis: its set of cancels and the three things closing the application
-//     cancels (the pause between attempts, the wait for a connecting client and the PING in flight).
+//     205,196 B sits 30 B above the measured 205,166 B.
 //   observability  1.31 KiB → 1.34 KiB: the metrics contributor and the readiness indicator, which read the
 //     tally, the closed sets and the probe from the server entry and so bundle none of them.
 //   shared   2.35 KiB →  3 KiB  (~28% headroom)
