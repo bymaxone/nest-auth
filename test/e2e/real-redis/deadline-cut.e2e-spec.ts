@@ -1,6 +1,6 @@
 /**
  * @fileoverview A session-issuing request cut by the consumer's request deadline, on a real Redis
- * whose replies are slow (TASK-auth-409, QA-121).
+ * whose replies are slow.
  *
  * The deadline answers `504` and aborts its signal, which the library reads: a session write or
  * rotation that starts after the abort is refused, so a login the client never saw leaves no
@@ -167,7 +167,7 @@ describe('a password login cut by the request deadline (real Redis, slow store)'
   beforeEach(() => boot())
 
   // Scenario: the harness itself. Expected: the cut login is answered 504 with no tokens, which is
-  // what every row below relies on, and holds before and after the fix.
+  // what every row below relies on, and it holds whether or not the library refuses the cut work.
   it('answers the cut login 504, with no tokens', async () => {
     await passwordAccount('cut-control@example.com')
 

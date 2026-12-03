@@ -1,3 +1,10 @@
+/**
+ * @fileoverview Carries the request deadline of the host into the handler of a library controller,
+ * so the services below it can refuse work for a request the deadline already cut.
+ *
+ * @layer Interceptor
+ */
+
 import { Injectable } from '@nestjs/common'
 import type { CallHandler, ExecutionContext, NestInterceptor } from '@nestjs/common'
 
