@@ -218,6 +218,9 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 //     deletion: its service, controller and request body, the hooks it calls, its calls into the
 //     services that own the code and enrolment records it drops, and the operation's error
 //     responses in the OpenAPI fragment.
+//     205,196 B sits 30 B above the measured 205,166 B, which also holds the destroy path of the
+//     startup check of Redis: its set of cancels and the three things closing the application
+//     cancels (the pause between attempts, the wait for a connecting client and the PING in flight).
 //   observability  1.31 KiB → 1.34 KiB: the metrics contributor and the readiness indicator, which read the
 //     tally, the closed sets and the probe from the server entry and so bundle none of them.
 //   shared   2.35 KiB →  3 KiB  (~28% headroom)
@@ -296,7 +299,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // `__name` or a numbered variant of it, because the surface lines alone have enough headroom to hide
 // the loss.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 204_911 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 205_196 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1.34 * 1024 },
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_186 },
   // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of

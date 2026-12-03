@@ -58,6 +58,13 @@ which a real repository must make atomically.
 
 ### Fixed
 
+- An application closed while the startup check of Redis is still retrying now stops that check.
+  `RedisReadinessService` implements `OnModuleDestroy`: closing the application ends the pause between
+  two attempts, the wait for a connecting client (its listeners and its timer) and a PING in flight, and
+  the check refuses with `The application closed before Redis answered PING at startup`. Before, the
+  pause could not be cancelled, so unless the client was closed the retrying kept the process alive until
+  the 5 s startup budget ran out. The destroy path has three cancel points and adds 285 B (brotli) to
+  the server entry.
 - The cookie client's refresh request now sends the configured `defaultHeaders` too, as every other request of
   `createAuthFetch` already did. `Content-Type: application/json` is applied last, so a default cannot replace it.
 - The cookie client's refresh is now bounded by the `timeout` option.
@@ -292,11 +299,6 @@ that key. Give the application's user write access to every key under its namesp
   ends nothing. A logout with its current token ends it, and revoking every session of the
   account ends it whichever token the client holds (`revokeAllSessions`, or
   `revokeAllPlatformSessions` on the platform plane).
-- An application closed while the startup check of Redis is still retrying does not stop that
-  check. `RedisReadinessService` implements only `OnApplicationBootstrap`: each attempt clears its
-  own timer once it settles, but the pause between attempts is a timer nothing can cancel, so
-  unless the client is closed the check keeps the process alive until its startup budget runs out. A candidate for 2.0 is an
-  `OnModuleDestroy` that clears the wait, with a pause that can be cancelled.
 
 Apart from Redis: a `429` raised by an invitation service carries no `Retry-After`. That covers
 the hourly cap per inviter, the resend cooldown and count, the pending cap of a workspace, and an
