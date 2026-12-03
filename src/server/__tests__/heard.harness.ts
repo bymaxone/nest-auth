@@ -8,7 +8,7 @@
  */
 
 import { Logger } from '@nestjs/common'
-import { trace, type TracerProvider } from '@opentelemetry/api'
+import { trace, type Tracer, type TracerProvider } from '@opentelemetry/api'
 import type { Redis } from 'ioredis'
 
 import { AuthHealthProbe } from '../observability/auth-health-probe'
@@ -293,19 +293,14 @@ const SCENARIOS: Record<string, () => Promise<string>> = {
   // auth-tracing.spec.ts: the operation fails and the tracer drops the promise it was handed.
   'tracing:dropped': async () => {
     let spans = 0
-    const provider = {
-      getTracer: (): object => ({
-        startActiveSpan: (
-          _name: string,
-          _options: unknown,
-          fn: (span: unknown) => unknown
-        ): void => {
-          spans += 1
-          fn({ setStatus: () => undefined, end: () => undefined })
-        }
-      })
-    }
-    trace.setGlobalTracerProvider(provider as unknown as TracerProvider)
+    const tracer = {
+      startActiveSpan: (_name: string, _options: unknown, fn: (span: unknown) => unknown): void => {
+        spans += 1
+        fn({ setStatus: () => undefined, end: () => undefined })
+      }
+    } as Tracer
+    const provider: TracerProvider = { getTracer: () => tracer }
+    trace.setGlobalTracerProvider(provider)
     const tracing = new AuthTracing()
     await tracing.onModuleInit()
     const failure = new Error('the operation failed')
