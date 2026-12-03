@@ -214,15 +214,10 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 //     202,796 B sits 30 B above the measured 202,766 B, which also holds the per-operation error
 //     responses of the OpenAPI fragment, the `openapi.errorBodies` option and the rows of the
 //     native sign-in routes.
-//     204,352 B sits 30 B above the measured 204,322 B, which also holds the opt-in account
-//     deletion: its service, controller and request body, the hooks it calls, and the operation's
-//     error responses in the OpenAPI fragment.
-//     204,409 B sits 30 B above the measured 204,379 B, which also holds the length-prefixed
-//     tenant of the code record and the login-failure counter.
-//     204,787 B sits 30 B above the measured 204,757 B, which also holds the account deletion's
-//     calls into the services that own the code and enrolment records it drops.
-//     204,911 B sits 30 B above the measured 204,881 B, which also holds main's changes since the
-//     last measurement (the bare-value casts and the omitted-field serialization).
+//     204,911 B sits 30 B above the measured 204,881 B, which also holds the opt-in account
+//     deletion: its service, controller and request body, the hooks it calls, its calls into the
+//     services that own the code and enrolment records it drops, and the operation's error
+//     responses in the OpenAPI fragment.
 //   observability  1.31 KiB → 1.34 KiB: the metrics contributor and the readiness indicator, which read the
 //     tally, the closed sets and the probe from the server entry and so bundle none of them.
 //   shared   2.35 KiB →  3 KiB  (~28% headroom)
