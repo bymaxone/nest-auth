@@ -214,6 +214,10 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 //     202,796 B sits 30 B above the measured 202,766 B, which also holds the per-operation error
 //     responses of the OpenAPI fragment, the `openapi.errorBodies` option and the rows of the
 //     native sign-in routes.
+//     204,911 B sits 30 B above the measured 204,881 B, which also holds the opt-in account
+//     deletion: its service, controller and request body, the hooks it calls, its calls into the
+//     services that own the code and enrolment records it drops, and the operation's error
+//     responses in the OpenAPI fragment.
 //   observability  1.31 KiB → 1.34 KiB: the metrics contributor and the readiness indicator, which read the
 //     tally, the closed sets and the probe from the server entry and so bundle none of them.
 //   shared   2.35 KiB →  3 KiB  (~28% headroom)
@@ -238,6 +242,8 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 //     invitation routes, each of which a client composes a URL from, and `fillRoute` with
 //     `pathSegment`, the one way a caller-supplied value becomes a path segment, and
 //     `trimSlashes`, the one slash trimmer.
+//     5,186 B sits 30 B above the measured 5,156 B, which also holds the account deletion route
+//     and the family it needed in `AUTH_ROUTES`.
 //   client   2.64 KiB →  3.5 KiB (~33% headroom; fetch client may grow with auth flows)
 //     Raised to 4.25 KiB: the 401 interceptor stopped deciding by path alone and now reads the
 //     error code, because a path list cannot separate the two meanings a single JWT-guarded
@@ -290,9 +296,9 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // `__name` or a numbered variant of it, because the surface lines alone have enough headroom to hide
 // the loss.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 202_796 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 204_911 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1.34 * 1024 },
-  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5 * 1024 },
+  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_186 },
   // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of
   // 7,339 B, which holds the bearer client and `createIdTokenClient` together. A consumer pays only
   // for its imports, which the surface lines below measure; this line catches growth of the barrel

@@ -136,6 +136,45 @@ describe('OtpService', () => {
   })
 
   // ---------------------------------------------------------------------------
+  // invalidate
+  // ---------------------------------------------------------------------------
+
+  describe('invalidate', () => {
+    // Scenario: dropping a record for an address whose account is going away. Expected: the key
+    // deleted is exactly the one `store` writes and `verify` reads. Why: a drop that spelled the key
+    // differently would leave the code verifiable for the address's next registrant, with nothing
+    // failing.
+    it('should delete exactly the key that store writes and verify reads', async () => {
+      mockRedis.eval.mockResolvedValue(undefined)
+      await service.store('email_verification', 'user-hash', '123456', 600)
+      mockRedis.eval.mockResolvedValue(['PRESENT', fingerprint('user-hash', '123456')])
+      await service.verify('email_verification', 'user-hash', '123456')
+      const writeKey = (mockRedis.eval.mock.calls[0]?.[1] as string[])[0]
+      const readKey = (mockRedis.eval.mock.calls[1]?.[1] as string[])[0]
+      mockRedis.del.mockResolvedValue(true)
+
+      await service.invalidate('email_verification', 'user-hash')
+
+      expect(mockRedis.del).toHaveBeenCalledTimes(1)
+      expect(mockRedis.del).toHaveBeenCalledWith(writeKey)
+      expect(writeKey).toBe(readKey)
+    })
+
+    it('should resolve when there is no record to drop', async () => {
+      mockRedis.del.mockResolvedValue(false)
+
+      await expect(service.invalidate('password_reset', 'user-hash')).resolves.toBeUndefined()
+    })
+
+    it('should propagate a store failure rather than report the record dropped', async () => {
+      const failure = new Error('redis down')
+      mockRedis.del.mockRejectedValue(failure)
+
+      await expect(service.invalidate('password_reset', 'user-hash')).rejects.toBe(failure)
+    })
+  })
+
+  // ---------------------------------------------------------------------------
   // verify — success
   // ---------------------------------------------------------------------------
 

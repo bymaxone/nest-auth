@@ -156,6 +156,11 @@ export const AUTH_LOG_EVENTS = {
     message: 'email change: address changed',
     fields: ['userId']
   },
+  AUTH_ACCOUNT_DELETED: {
+    level: 'log',
+    message: 'account deletion: account deleted',
+    fields: ['tenantId', 'userId']
+  },
   AUTH_INVITATION_CREATED: {
     level: 'log',
     message: 'invitation created',

@@ -166,8 +166,8 @@ describe('resolveOptions — success', () => {
   it('should match the rust-auth known-answer vectors for key and identifier', () => {
     const secret = '0123456789abcdef0123456789abcdef'
     const expectedKey = '0dd66555bd2d89e0eb4ce050f1fef427bea6799bec27fb8e313f69ab965048c1'
-    const identifierMessage = 'tenant-a:user@example.com'
-    const expectedIdentifier = '609a759522bd8b397748fad2dbde07957cea580fe4f4f1f0ce0f526485de2b6d'
+    const identifierMessage = '8:tenant-a:user@example.com'
+    const expectedIdentifier = '842bc4fd56299577accb86d74b9deb39217f5970841f651b1ea1d5e1731bad22'
 
     const resolved = resolveOptions({ ...MINIMAL_OPTIONS, jwt: { secret } })
 

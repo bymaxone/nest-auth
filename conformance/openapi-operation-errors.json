@@ -178,6 +178,23 @@
       "415": ["auth.validation"],
       "429": ["auth.too_many_requests"]
     },
+    "POST /account/delete": {
+      "400": ["auth.validation"],
+      "401": ["auth.invalid_credentials", "auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.email_not_verified",
+        "auth.forbidden",
+        "auth.pending_approval",
+        "auth.reauthentication_required",
+        "auth.untrusted_origin"
+      ],
+      "409": ["auth.last_owner"],
+      "415": ["auth.validation"],
+      "429": ["auth.account_locked", "auth.too_many_requests"]
+    },
     "POST /email/change": {
       "400": ["auth.validation"],
       "401": ["auth.invalid_credentials", "auth.token_invalid"],

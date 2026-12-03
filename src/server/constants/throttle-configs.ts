@@ -136,6 +136,14 @@ export const AUTH_THROTTLE_CONFIGS = {
   /** POST /auth/email/change/confirm — 5 requests per minute per IP. */
   emailChangeConfirm: { default: { limit: 5, ttl: 60_000 } },
 
+  /**
+   * POST /auth/account/delete — 3 requests per 5 minutes per IP.
+   *
+   * The route re-proves the password, so it is a guessing door like the other re-proof routes;
+   * an owner deletes an account once.
+   */
+  accountDeletion: { default: { limit: 3, ttl: 300_000 } },
+
   /** GET /auth/sessions — 30 requests per minute per IP. */
   listSessions: { default: { limit: 30, ttl: 60_000 } },
 

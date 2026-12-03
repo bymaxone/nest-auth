@@ -186,6 +186,16 @@ export const REQUEST_SCHEMAS: Readonly<Record<string, DerivedObjectSchema>> = {
       "name"
     ]
   },
+  "DeleteAccountDto": {
+    "type": "object",
+    "properties": {
+      "password": {
+        "type": "string",
+        "maxLength": 128,
+        "minLength": 1
+      }
+    }
+  },
   "ForgotPasswordDto": {
     "type": "object",
     "properties": {

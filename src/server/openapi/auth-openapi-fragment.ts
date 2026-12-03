@@ -110,6 +110,7 @@ export interface RegisteredControllers {
   oauth: boolean
   workspaces: boolean
   workspaceInvitations: boolean
+  accountDeletion: boolean
 }
 
 /** One OpenAPI object, copied into the document and never interpreted. */
@@ -284,6 +285,9 @@ export const OPERATIONS: Readonly<
     'EmailChangeController.requestChange': 'access',
     // Public because the holder is proving control of a mailbox, not of a session.
     'EmailChangeController.confirmChange': 'none'
+  },
+  accountDeletion: {
+    'AccountDeletionController.deleteAccount': 'access'
   },
   oauth: {
     'OAuthController.initiate': 'none',
@@ -689,6 +693,17 @@ function describeTwoCredentials(
   }
 }
 
+/** The controller families whose operations reference a dashboard credential. */
+const DASHBOARD_FAMILIES = [
+  'auth',
+  'passwordReset',
+  'mfa',
+  'sessions',
+  'invitations',
+  'emailChange',
+  'accountDeletion'
+] as const satisfies readonly (keyof RegisteredControllers)[]
+
 /**
  * The scheme definitions a deployment can actually satisfy.
  *
@@ -711,17 +726,12 @@ function schemesFor(
   const schemes: Record<string, FragmentObject> = {}
 
   // The dashboard schemes exist only where a dashboard operation does, so ANY deployment without
-  // one defines neither — platform-only and oauth-only alike. `oauth` is deliberately absent from
-  // this list: its operations are public and reference no credential, so mounting it alone
-  // contributes operations and zero schemes. Naming only the platform case here reads as if it
-  // were the sole one, which is how it reached the README as a narrower rule than it is.
-  const dashboardMounted =
-    registered.auth ||
-    registered.passwordReset ||
-    registered.mfa ||
-    registered.sessions ||
-    registered.invitations ||
-    registered.emailChange
+  // one defines neither — platform-only and oauth-only alike. `oauth` is deliberately absent
+  // from `DASHBOARD_FAMILIES`: its operations are public and reference no credential, so
+  // mounting it alone contributes operations and zero schemes. Naming only the platform case
+  // here reads as if it were the sole one, which is how it reached the README as a narrower
+  // rule than it is.
+  const dashboardMounted = DASHBOARD_FAMILIES.some((family) => registered[family])
 
   if (dashboardMounted && cookieDelivery) {
     schemes[AUTH_SECURITY_SCHEMES.accessCookie] = {

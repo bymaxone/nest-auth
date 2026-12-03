@@ -53,6 +53,7 @@ const STAND_INS: Record<string, string> = {
         findUnique(args: { where: Where }): Promise<AuthUser | null>
         create(args: { data: Record<string, unknown> }): Promise<AuthUser>
         updateMany(args: { where: Where; data: Record<string, unknown> }): Promise<{ count: number }>
+        deleteMany(args: { where: Where }): Promise<{ count: number }>
       }
     }
   `,

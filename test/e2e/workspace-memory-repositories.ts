@@ -67,6 +67,12 @@ function owners(store: Store, workspaceId: string, ownerRole: string): AuthMembe
   )
 }
 
+/** Whether the user is the only active holder of the owner role in a workspace. */
+function soleOwner(store: Store, workspaceId: string, userId: string, ownerRole: string): boolean {
+  const held = owners(store, workspaceId, ownerRole)
+  return held.length === 1 && held[0]?.userId === userId
+}
+
 /** Whether the actor no longer holds, as an active member, the role the library judged them by. */
 function actorChanged(store: Store, workspaceId: string, actor: ActingMember): boolean {
   const row = store.members.get(membershipKey(workspaceId, actor.userId))
@@ -160,6 +166,12 @@ function membershipReads(store: Store): Partial<IMembershipRepository> {
         .sort((a, b) => a.userId.localeCompare(b.userId))
       return pageAfter(members, (m) => m.userId, cursor, limit)
     },
+    listSoleOwned: async ({ userId, ownerRole, cursor, limit }) => {
+      const sole = [...store.rows.values()]
+        .filter((w) => w.status !== 'deleted' && soleOwner(store, w.id, userId, ownerRole))
+        .sort((a, b) => a.id.localeCompare(b.id))
+      return pageAfter(sole, (w) => w.id, cursor, limit)
+    },
     getLastActiveWorkspaceId: async ({ userId }) => store.lastActive.get(userId) ?? null,
     setLastActiveWorkspaceId: async ({ userId, workspaceId }) => {
       store.lastActive.set(userId, workspaceId)
@@ -220,6 +232,7 @@ function membershipWrites(store: Store): Partial<IMembershipRepository> {
       store.members.delete(membershipKey(workspaceId, userId))
       return 'ok'
     },
+    ...removalOfEveryMembership(store),
     transferOwnership: async ({ workspaceId, fromUserId, toUserId, ownerRole, demoteFromTo }) => {
       const from = store.members.get(membershipKey(workspaceId, fromUserId))
       const to = store.members.get(membershipKey(workspaceId, toUserId))
@@ -230,6 +243,28 @@ function membershipWrites(store: Store): Partial<IMembershipRepository> {
         store.members.set(membershipKey(workspaceId, fromUserId), { ...from, role: demoteFromTo })
       }
       return 'ok'
+    }
+  }
+}
+
+/**
+ * The removal of every membership of an account. The last-owner rule is decided again inside the
+ * write, so an owner left alone between the library's read and this call is still refused and
+ * nothing is removed.
+ */
+function removalOfEveryMembership(store: Store): Pick<IMembershipRepository, 'removeAllForUser'> {
+  return {
+    removeAllForUser: async ({ userId, ownerRole }) => {
+      const mine = [...store.members.values()].filter((m) => m.userId === userId)
+      const blocking = mine.filter((m) => soleOwner(store, m.workspaceId, userId, ownerRole))
+      if (blocking.length > 0) {
+        return { result: 'last_owner', workspaceIds: blocking.map((m) => m.workspaceId) }
+      }
+      for (const m of mine) store.members.delete(membershipKey(m.workspaceId, userId))
+      return {
+        result: 'ok',
+        removed: mine.map((m) => ({ workspaceId: m.workspaceId, role: m.role }))
+      }
     }
   }
 }

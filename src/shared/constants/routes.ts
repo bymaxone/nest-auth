@@ -168,6 +168,21 @@ export const AUTH_EMAIL_CHANGE_ROUTES = {
 } as const
 
 /**
+ * Account routes (`controllers.accountDeletion: true`).
+ *
+ * Mounted under `account/` (`src/server/controllers/account-deletion.controller.ts`).
+ */
+export const AUTH_ACCOUNT_ROUTES = {
+  /**
+   * POST — delete the caller's own account, re-proving the caller.
+   *
+   * POST rather than DELETE because the password travels in the body, and a payload on DELETE has
+   * no defined semantics (RFC 9110), so an intermediary or a generated client may drop it.
+   */
+  delete: 'account/delete'
+} as const
+
+/**
  * Invitation routes (`controllers.invitations: true`).
  *
  * Mounted under `invitations/`
@@ -271,6 +286,7 @@ export const AUTH_ROUTES = {
   sessions: AUTH_SESSION_ROUTES,
   invitations: AUTH_INVITATION_ROUTES,
   emailChange: AUTH_EMAIL_CHANGE_ROUTES,
+  account: AUTH_ACCOUNT_ROUTES,
   oauth: AUTH_OAUTH_ROUTES,
   workspaces: AUTH_WORKSPACE_ROUTES
 } as const

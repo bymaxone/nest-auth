@@ -104,8 +104,10 @@ export type {
   PlatformAuthenticatedRequest
 } from './interfaces/authenticated-request.interface'
 export type {
+  BeforeAccountDeletionResult,
   BeforeRegisterResult,
   BeforeWorkspaceCreateResult,
+  DeletedAccount,
   ApiKeyAccessEvent,
   ApiKeyDenyReason,
   HookContext,
@@ -343,9 +345,11 @@ export type { RevokeAllSessionsParams } from './services/auth.service'
 // (the default). Importing it for a host module with the controller disabled causes an
 // injection error — register it in `extraProviders` in that case.
 export { EmailChangeService } from './services/email-change.service'
+// NOTE: `AccountDeletionService` is only registered when `controllers.accountDeletion` is `true`.
+export { AccountDeletionService } from './services/account-deletion.service'
 // `BruteForceService` is exported for consumers building their own lockout tooling. The
 // administrative unlock itself lives on `AuthService.unlockAccount`, because the counter is
-// keyed by an HMAC of `{tenantId}:{email}` under the library's own `hmacKey` — a key no
+// keyed by an HMAC of `dashboardLockoutSubject` under the library's own `hmacKey` — a key no
 // consumer can derive, which made the lockout unclearable from outside until v1.0.12.
 export { BruteForceService } from './services/brute-force.service'
 // NOTE: MfaService is only registered in the NestJS container when

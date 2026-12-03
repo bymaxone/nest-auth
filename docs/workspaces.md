@@ -24,9 +24,10 @@ afterwards fails; the call still fails.
 
 ## Deleting an account
 
-The library never deletes a user: `IUserRepository` has no delete. A host that deletes or anonymises
-a user row must remove that user's memberships first, or the rows stay behind, still count as
-members of their workspaces, and a deleted owner keeps a workspace from ever being seen as
+`POST /account/delete` (`controllers.accountDeletion: true`) removes the caller's memberships
+before it deletes the account, as described in the README. A host that deletes or anonymises a user
+row through its own flow must remove that user's memberships first, or the rows stay behind, still
+count as members of their workspaces, and a deleted owner keeps a workspace from ever being seen as
 orphaned. Call `MembershipService.removeAllForUser(tenantId, userId, actorUserId, context)` before
 the delete. `actorUserId` is the account itself, an administrator, or `null` for a job.
 

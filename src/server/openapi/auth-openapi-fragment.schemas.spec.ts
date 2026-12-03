@@ -80,7 +80,8 @@ describe('buildAuthOpenApiFragment request schemas', () => {
       emailChange: false,
       oauth: false,
       workspaces: false,
-      workspaceInvitations: false
+      workspaceInvitations: false,
+      accountDeletion: false
     }
 
     expect(buildAuthOpenApiFragment(optionsFor('cookie'), none).components.schemas).toEqual({})
@@ -112,6 +113,6 @@ describe('buildAuthOpenApiFragment request schemas', () => {
     expect(schemas).not.toHaveProperty('OAuthInitiateQueryDto')
     expect(schemas).not.toHaveProperty('OAuthCallbackQueryDto')
     expect(schemas).toHaveProperty('OAuthIdTokenDto')
-    expect(Object.keys(schemas)).toHaveLength(32)
+    expect(Object.keys(schemas)).toHaveLength(33)
   })
 })

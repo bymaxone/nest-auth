@@ -462,6 +462,21 @@ export const OPERATION_ERRORS: Readonly<
       'auth.email_already_exists'
     ]
   },
+  accountDeletion: {
+    'AccountDeletionController.deleteAccount': [
+      'origin',
+      'encoding',
+      'dto',
+      'throttle',
+      'jwt',
+      'accountStatus',
+      'auth.invalid_credentials',
+      'auth.account_locked',
+      'auth.reauthentication_required',
+      'auth.forbidden',
+      'auth.last_owner'
+    ]
+  },
   emailChange: {
     'EmailChangeController.requestChange': [
       'origin',

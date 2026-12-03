@@ -28,6 +28,20 @@ function withoutResponses(
   return rest
 }
 
+/** The security requirements the pinned operations name, under cookie delivery. */
+const PUBLIC: unknown[] = []
+const ACCESS = [{ [AUTH_SECURITY_SCHEMES.accessCookie]: [] }]
+// Access required, refresh read: the pair is one AND-entry, and the access-alone entry beside
+// it is what says the operation still answers without the refresh token.
+const ACCESS_WITH_OPTIONAL_REFRESH = [
+  {
+    [AUTH_SECURITY_SCHEMES.accessCookie]: [],
+    [AUTH_SECURITY_SCHEMES.refreshCookie]: []
+  },
+  { [AUTH_SECURITY_SCHEMES.accessCookie]: [] }
+]
+const PLATFORM = [{ [AUTH_SECURITY_SCHEMES.platformBearer]: [] }]
+
 describe('buildAuthOpenApiFragment', () => {
   // Verifies the fragment self-describes its contract revision. A fragment crossing a package
   // boundary is data, and only the value travelling at runtime can say which shape it is.
@@ -119,16 +133,6 @@ describe('buildAuthOpenApiFragment', () => {
   // credential the server requires. The table is a contract, so it is asserted as one.
   it('pins the credential of every operation it can mount', () => {
     const fragment = buildAuthOpenApiFragment(optionsFor('cookie'), EVERYTHING)
-    const PUBLIC: unknown[] = []
-    const ACCESS = [{ [AUTH_SECURITY_SCHEMES.accessCookie]: [] }]
-    // Access required, refresh read: the pair is one AND-entry, and the access-alone entry beside
-    // it is what says the operation still answers without the refresh token.
-    const ACCESS_WITH_OPTIONAL_REFRESH = [
-      { [AUTH_SECURITY_SCHEMES.accessCookie]: [], [AUTH_SECURITY_SCHEMES.refreshCookie]: [] },
-      { [AUTH_SECURITY_SCHEMES.accessCookie]: [] }
-    ]
-    const PLATFORM = [{ [AUTH_SECURITY_SCHEMES.platformBearer]: [] }]
-
     const security = Object.fromEntries(
       Object.entries(fragment.operations).map(([handler, operation]) => [
         handler,
@@ -208,6 +212,7 @@ describe('buildAuthOpenApiFragment', () => {
       'InvitationController.accept': PUBLIC,
       'EmailChangeController.requestChange': ACCESS,
       'EmailChangeController.confirmChange': PUBLIC,
+      'AccountDeletionController.deleteAccount': ACCESS,
       'OAuthController.initiate': PUBLIC,
       'OAuthController.callback': PUBLIC,
       'OAuthController.nonce': PUBLIC,

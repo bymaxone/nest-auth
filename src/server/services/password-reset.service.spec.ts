@@ -1103,11 +1103,11 @@ describe('PasswordResetService', () => {
       })
 
       // Scenario: OTP send path; expected: otpService.store receives the purpose 'password_reset'
-      // and the HMAC identifier derived from `${tenantId}:${email}`. Why: pins the
+      // and the HMAC identifier derived from `${len}:${tenantId}:${email}`. Why: pins the
       // PASSWORD_RESET_PURPOSE constant (emptying it -> '') and the otpIdentifier message
-      // (`${tenantId}:${email}` -> '' would change the HMAC), both of which determine the Redis
+      // (the preimage -> '' would change the HMAC), both of which determine the Redis
       // OTP keyspace.
-      it('stores the OTP under purpose=password_reset with the tenant:email HMAC identifier', async () => {
+      it('stores the OTP under purpose=password_reset with the length-prefixed tenant:email HMAC identifier', async () => {
         // Arrange
         mockUserRepo.findByEmail.mockResolvedValue({
           id: 'u1',
@@ -1122,7 +1122,7 @@ describe('PasswordResetService', () => {
         // Assert
         const [purpose, identifier] = mockOtpService.store.mock.calls[0] as [string, string]
         expect(purpose).toBe('password_reset')
-        expect(identifier).toBe(hmacSha256(`${dto.tenantId}:${dto.email}`, HMAC_KEY))
+        expect(identifier).toBe(hmacSha256(`7:${dto.tenantId}:${dto.email}`, HMAC_KEY))
       })
 
       // Verifies that does NOT send OTP email to blocked user.
@@ -1757,11 +1757,11 @@ describe('PasswordResetService', () => {
 
       // Assert
       expect(mockOtpService.verify).toHaveBeenCalledTimes(1)
-      // Pin the OTP purpose and the tenant:email HMAC identifier passed to verify, so emptying
+      // Pin the OTP purpose and the length-prefixed tenant:email HMAC identifier passed to verify, so emptying
       // PASSWORD_RESET_PURPOSE ('' ) or the otpIdentifier message ('') is caught.
       expect(mockOtpService.verify).toHaveBeenCalledWith(
         'password_reset',
-        hmacSha256(`${baseDto.tenantId}:${baseDto.email}`, HMAC_KEY),
+        hmacSha256(`${baseDto.tenantId.length}:${baseDto.tenantId}:${baseDto.email}`, HMAC_KEY),
         '654321'
       )
       expect(mockPasswordService.hash).toHaveBeenCalledWith(baseDto.newPassword)
@@ -1935,7 +1935,7 @@ describe('PasswordResetService', () => {
   // Note: `resendOtp` only applies when method='otp'. This describe uses `otpMethodService`,
   // not the outer `service` (which uses method='token'). The outer beforeEach still runs first
   // — clearing mocks and setting defaults — then this inner beforeEach builds the OTP module.
-  // Every control on the reset path is keyed on `hmac(tenantId:email)` — the OTP record, its
+  // Every control on the reset path is keyed on `hmac(len(tenantId):tenantId:email)` — the OTP record, its
   // five-attempt ceiling, and the cooldown `initiateReset` and `resendOtp` share. Left raw, a
   // change of case was a change of key: five fresh guesses at the same code per spelling, and
   // one send per minute per spelling. All four doors canonicalize before deriving it.
@@ -2002,7 +2002,7 @@ describe('PasswordResetService', () => {
   })
 
   describe('email canonicalization', () => {
-    const canonical = (): string => hmacSha256('tenant1:user@example.com', HMAC_KEY)
+    const canonical = (): string => hmacSha256('7:tenant1:user@example.com', HMAC_KEY)
 
     it('initiateReset draws on the canonical cooldown key', async () => {
       mockRedis.setnx.mockResolvedValue(false) // already sent within the window
@@ -2155,7 +2155,7 @@ describe('PasswordResetService', () => {
 
       // Assert
       const [key, ttl] = mockRedis.setnx.mock.calls[0] as [string, number]
-      const expectedIdentifier = hmacSha256(`${dto.tenantId}:${dto.email}`, HMAC_KEY)
+      const expectedIdentifier = hmacSha256(`7:${dto.tenantId}:${dto.email}`, HMAC_KEY)
       expect(key).toBe(`resend:password_reset:${expectedIdentifier}`)
       expect(ttl).toBe(60)
     })

@@ -38,11 +38,23 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - From 1.8.0, `openapi.errorBodies` (`'nested' | 'none'`, default `'nested'`) chooses the body those error
   responses declare. `'nested'` declares the envelope above. `'none'` declares no `content` key,
   only the `description` and `x-bymax-error-codes`. Any other value is refused at startup.
+- Account deletion, opt-in with `controllers.accountDeletion: true`: `POST /account/delete` deletes
+  the caller's own account. The caller re-proves who they are (the password, or a recent sign-in for
+  an account without one); then `beforeAccountDeletion` may refuse, every workspace membership is
+  removed (`409 auth.last_owner` for the only owner of a workspace), every session is revoked with
+  the reason `account_deleted`, the library's own records of the account are dropped, and
+  `IUserRepository.delete` removes or anonymises the row. `afterAccountDeletion` is told afterwards.
+  A deletion that fails part-way completes on a retry. API keys the account created are not revoked.
 
 **Apply to a derived backend:** a status your own `@ApiResponse` already describes with a body keeps
 your description, and the codes listed here for it are dropped. If your backend registers an
 exception filter that writes a different error body, set `openapi: { errorBodies: 'none' }` and
 document that body where the filter is defined.
+
+**Apply to a derived backend:** nothing changes unless you enable the route. To enable it, implement
+`IUserRepository.delete`, which the module requires at boot when the route is on; the decision about
+the last owner of a workspace belongs inside the write of `IMembershipRepository.removeAllForUser`,
+which a real repository must make atomically.
 
 ### Fixed
 
@@ -66,6 +78,20 @@ document that body where the filter is defined.
   and for the retry, so `fetch` receives that string and not the `URL` object. A `Request` input cannot change its url and is sent as given.
 
 ### Behaviour change
+
+- The records keyed on a tenant and an address no longer share a preimage across different pairs. The
+  one-time-code records (and the resend cooldown keyed with them) and the dashboard login-failure
+  counter joined the two with a bare `:`, so tenant `a` with address `b:c@x` and tenant `a:b` with
+  address `c@x` named the same record. Both now prefix the tenant with its length in UTF-8 bytes, the
+  encoding the other derived keys already use: `{utf8ByteLength(tenantId)}:{tenantId}:{email}` for the
+  code record, `dashboard:{utf8ByteLength(tenantId)}:{tenantId}:{email}` for the counter. Account
+  deletion drops the codes under the same preimage. A code issued before the upgrade is refused once and
+  must be requested again (the codes are short-lived, so the effect ends with their expiry), and a login
+  failure counter starts from zero once.
+  This is **wire contract version 11**, so a backend that pins the version can tell
+  the two preimages apart.
+  **Apply to a derived backend:** derive both preimages as above, and take the new `otpRecord` and
+  `dashboard` templates and the known-answer vector from the wire contract.
 
 - The native sign-in by ID token requires, from 1.8.0, a nonce this server issued, by default, for Google as well as
   Apple: a request without one answers `401 auth.oauth_failed` before the provider's keys are fetched.

@@ -13,6 +13,7 @@ import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { reproofCounterId } from '../constants/reproof-counter'
+import { otpRecordSubject } from '../constants/tenant-email-subjects'
 import { generateSecureToken, hmacSha256, sha256, timingSafeCompare } from '../crypto/secure-token'
 import type { ChangePasswordDto } from '../dto/change-password.dto'
 import type { ForgotPasswordDto } from '../dto/forgot-password.dto'
@@ -162,7 +163,7 @@ export class PasswordResetService {
     const tenantId = await pinned(resolveTenantId(dto.tenantId, req, this.options.tenantIdResolver))
     // The address is canonicalized here for the same reason the tenant is resolved here: every
     // control on this path is keyed on it. The OTP record, its five-attempt ceiling and the
-    // resend cooldown all hang off `hmac(tenantId:email)`, so left raw, `USER@x.com` and
+    // resend cooldown all hang off `hmac(len(tenantId):tenantId:email)`, so left raw, `USER@x.com` and
     // `user@x.com` key different records — varying the case alone bought a fresh attempt budget
     // and a fresh send, and the account lookup was left depending on whether the host's
     // repository happens to compare case-insensitively.
@@ -873,16 +874,15 @@ export class PasswordResetService {
   // ---------------------------------------------------------------------------
 
   /**
-   * Derives the HMAC-SHA-256 OTP identifier for a `tenantId + email` pair.
+   * Derives the HMAC-SHA-256 OTP identifier for a `tenantId + email` pair, over `otpRecordSubject`.
    *
-   * HMAC is used (not bare SHA-256) because `email` is low-entropy — a bare
-   * SHA-256 hash could be reversed by dictionary or rainbow-table lookup if
-   * the Redis keyspace were ever exposed. The derived `hmacKey` (distinct
-   * from `jwt.secret`) is used as the HMAC key so that a JWT-secret
-   * compromise does not directly reveal Redis identifiers.
+   * HMAC is used (not bare SHA-256) because `email` is low-entropy — a bare SHA-256 hash could
+   * be reversed by dictionary lookup if the Redis keyspace were ever exposed. The derived
+   * `hmacKey` (distinct from `jwt.secret`) keys it, so a JWT-secret compromise does not directly
+   * reveal Redis identifiers.
    */
   private otpIdentifier(tenantId: string, email: string): string {
-    return hmacSha256(`${tenantId}:${email}`, this.options.hmacKey)
+    return hmacSha256(otpRecordSubject(tenantId, email), this.options.hmacKey)
   }
 
   /**

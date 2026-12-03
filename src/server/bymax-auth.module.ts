@@ -10,6 +10,7 @@ import { DynamicModule, Module, type Provider, type Type } from '@nestjs/common'
 import { DiscoveryModule } from '@nestjs/core'
 import { JwtModule } from '@nestjs/jwt'
 
+import { withAccountDeletion } from './account-deletion-wiring'
 import {
   BYMAX_AUTH_API_KEY_CLOCK,
   BYMAX_AUTH_API_KEY_REPOSITORY,
@@ -27,6 +28,7 @@ import {
 import { validateRegistrationShapes } from './config/provider-shape'
 import { resolveOptions, type ResolvedOptions } from './config/resolved-options'
 import { assertInvitationControllers, assertWorkspaceProviders } from './config/workspace-options'
+import { AccountDeletionController } from './controllers/account-deletion.controller'
 import { AuthController } from './controllers/auth.controller'
 import { EmailChangeController } from './controllers/email-change.controller'
 import { InvitationController } from './controllers/invitation.controller'
@@ -176,7 +178,8 @@ export const AUTH_CONTROLLERS: readonly Type<object>[] = [
   InvitationController,
   EmailChangeController,
   WorkspaceController,
-  WorkspaceInvitationController
+  WorkspaceInvitationController,
+  AccountDeletionController
 ]
 
 /**
@@ -262,9 +265,8 @@ export class BymaxAuthModule {
     // BYMAX_AUTH_USER_REPOSITORY is required by AuthService, AccountStatusService (and through
     // it UserStatusGuard), SessionService, MfaService, OAuthService, InvitationService, and
     // PasswordResetService. Without it every request that touches user data fails with a NestJS
-    // injection error at runtime. Catching
-    // the omission here — at synchronous module-build time — gives a clear startup error
-    // instead of a cryptic "No provider for BYMAX_AUTH_USER_REPOSITORY" from NestJS internals.
+    // injection error at runtime. Catching the omission here — at synchronous module-build time —
+    // gives a clear startup error, not a cryptic "No provider for BYMAX_AUTH_USER_REPOSITORY".
     if (!hasProviderToken(extraProviders, BYMAX_AUTH_USER_REPOSITORY)) {
       throw new Error(
         '[BymaxAuthModule] BYMAX_AUTH_USER_REPOSITORY is required in extraProviders. ' +
@@ -561,7 +563,7 @@ export class BymaxAuthModule {
     // EmailChangeService — only when controllers.emailChange: true.
     const emailChangeProviders: Provider[] = includeEmailChange ? [EmailChangeService] : []
 
-    return {
+    return withAccountDeletion(controllerFlags.accountDeletion === true, {
       module: BymaxAuthModule,
       imports: [
         ...(options.imports ?? []),
@@ -608,7 +610,8 @@ export class BymaxAuthModule {
             emailChange: includeEmailChange,
             oauth: includeOAuth,
             workspaces: includeWorkspaceController,
-            workspaceInvitations: includeWorkspaceInvitations
+            workspaceInvitations: includeWorkspaceInvitations,
+            accountDeletion: controllerFlags.accountDeletion === true
           } satisfies RegisteredControllers
         },
         AuthOpenApiContributor,
@@ -780,6 +783,6 @@ export class BymaxAuthModule {
         // @UseGuards() have JwtService in scope.
         JwtModule
       ]
-    }
+    })
   }
 }

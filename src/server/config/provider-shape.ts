@@ -63,7 +63,9 @@ const HOOK_NAMES = Object.keys({
   onSessionsRevoked: true,
   onApiKeyRequest: true,
   beforeWorkspaceCreate: true,
-  onWorkspaceEvent: true
+  onWorkspaceEvent: true,
+  beforeAccountDeletion: true,
+  afterAccountDeletion: true
 } satisfies Record<keyof IAuthHooks, true>)
 
 /** Every email method the library calls by name, with the same compile-time completeness check. */

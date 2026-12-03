@@ -2273,7 +2273,7 @@ class OtpService {
   /**
    * Stores an OTP in Redis.
    * @param purpose Purpose of the OTP (e.g., 'password_reset', 'email_verification')
-   * @param identifier hmac_sha256(hmacKey, "{tenantId}:{email}") — scoped per tenant
+   * @param identifier hmac_sha256(hmacKey, "{utf8ByteLength(tenantId)}:{tenantId}:{email}") — scoped per tenant
    * @param code OTP code
    * @param ttlSeconds TTL in seconds
    */
@@ -2312,7 +2312,7 @@ class BruteForceService {
   /**
    * Checks whether an identifier is locked out.
    *
-   * @param identifier hmac_sha256(hmacKey, "dashboard:{tenantId}:{email}"), "platform:{email}" or the MFA subject — opaque; `:` is rejected
+   * @param identifier hmac_sha256(hmacKey, "dashboard:{utf8ByteLength(tenantId)}:{tenantId}:{email}"), "platform:{email}" or the MFA subject — opaque; `:` is rejected
    * @returns true if the number of attempts exceeded maxAttempts
    */
   isLockedOut(identifier: string): Promise<boolean>
@@ -2321,7 +2321,7 @@ class BruteForceService {
    * Records a failed attempt.
    * Increments the counter in Redis and sets TTL = windowSeconds.
    *
-   * @param identifier hmac_sha256(hmacKey, "dashboard:{tenantId}:{email}"), "platform:{email}" or the MFA subject — opaque; `:` is rejected
+   * @param identifier hmac_sha256(hmacKey, "dashboard:{utf8ByteLength(tenantId)}:{tenantId}:{email}"), "platform:{email}" or the MFA subject — opaque; `:` is rejected
    */
   recordFailure(identifier: string): Promise<void>
 
@@ -2329,7 +2329,7 @@ class BruteForceService {
    * Resets the failed-attempt counter.
    * Called after a successful login.
    *
-   * @param identifier hmac_sha256(hmacKey, "dashboard:{tenantId}:{email}"), "platform:{email}" or the MFA subject — opaque; `:` is rejected
+   * @param identifier hmac_sha256(hmacKey, "dashboard:{utf8ByteLength(tenantId)}:{tenantId}:{email}"), "platform:{email}" or the MFA subject — opaque; `:` is rejected
    */
   resetFailures(identifier: string): Promise<void>
 
