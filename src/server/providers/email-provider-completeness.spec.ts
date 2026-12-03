@@ -30,12 +30,13 @@ function sources(dir: string): string[] {
 
 /**
  * The provider methods a boot-time guard demands: the refusals written as
- * `if (!this.<provider>.<send method>) { throw ... }`.
+ * `if (!this.<provider>.<send method>) { throw ... }`, or the same with
+ * `typeof this.<provider>.<send method> !== 'function'` as the condition.
  *
  * Read from the syntax tree and not from the text, because a mutation run rewrites the sources
  * this spec reads: the condition becomes a chain of mutant switches that ends in the original
  * expression, and the body can move inside a switch of its own. Whichever shape the file has, an
- * `if` whose condition holds `!this.<x>.<send method>` and whose body throws is the guard.
+ * `if` whose condition holds that test and whose body throws is the guard.
  *
  * @param source - The text of a source file.
  * @returns The method names the guards in it require.
@@ -47,16 +48,30 @@ export function guardedMethods(source: string): string[] {
   const throws = (node: ts.Node): boolean =>
     ts.isThrowStatement(node) || ts.forEachChild(node, throws) === true
 
+  const providerMethod = (node: ts.Node): string | undefined =>
+    ts.isPropertyAccessExpression(node) &&
+    /^send\w+$/.test(node.name.text) &&
+    ts.isPropertyAccessExpression(node.expression) &&
+    node.expression.expression.kind === ts.SyntaxKind.ThisKeyword
+      ? node.name.text
+      : undefined
+
   const negatedProviderMethods = (node: ts.Node): void => {
-    if (
-      ts.isPrefixUnaryExpression(node) &&
-      node.operator === ts.SyntaxKind.ExclamationToken &&
-      ts.isPropertyAccessExpression(node.operand) &&
-      /^send\w+$/.test(node.operand.name.text) &&
-      ts.isPropertyAccessExpression(node.operand.expression) &&
-      node.operand.expression.expression.kind === ts.SyntaxKind.ThisKeyword
+    // `!this.<x>.<method>` and `typeof this.<x>.<method> !== 'function'` both say the method is
+    // missing; the right side of the comparison is not read, since a mutation run rewrites it.
+    let operand: ts.Node | undefined
+    if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.ExclamationToken) {
+      operand = node.operand
+    } else if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsEqualsToken &&
+      ts.isTypeOfExpression(node.left)
     ) {
-      names.push(node.operand.name.text)
+      operand = node.left.expression
+    }
+    const name = operand === undefined ? undefined : providerMethod(operand)
+    if (name !== undefined) {
+      names.push(name)
       return
     }
     ts.forEachChild(node, negatedProviderMethods)
@@ -117,6 +132,18 @@ describe('the bundled email provider', () => {
       ]
     ])('finds the guard behind %s', (_why, guard) => {
       expect(guardedMethods(guard)).toEqual(['sendThing'])
+    })
+
+    it('finds the method a boot-time guard demands of a function', () => {
+      const guard = `class A {\n  onModuleInit(): void {\n    if (typeof this.email.sendThing !== 'function') {\n      throw new Error('x')\n    }\n  }\n}`
+
+      expect(guardedMethods(guard)).toEqual(['sendThing'])
+    })
+
+    it('does not take a typeof test that keeps a function out for a guard of its absence', () => {
+      const other = `class A {\n  onModuleInit() {\n    if (typeof this.email.sendThing === 'function') {\n      throw new Error('x')\n    }\n  }\n}`
+
+      expect(guardedMethods(other)).toEqual([])
     })
 
     it('does not take a negation that guards no refusal for a guard', () => {

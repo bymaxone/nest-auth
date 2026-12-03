@@ -149,6 +149,26 @@ describe('EmailChangeService', () => {
       expect(() => withoutSender.onModuleInit()).toThrow(/its token without it/)
     })
 
+    // A class or factory provider is not inspected before the application is built, so this is the
+    // only place a value that is present but not callable is seen. Truthiness lets it through, and
+    // the first address change then fails inside the flow instead of at boot.
+    it.each([
+      ['a string', 'yes'],
+      ['an object', {}],
+      ['a number', 1]
+    ])('refuses to boot when the sender is %s and not a function', (_label, sender) => {
+      const withNonCallable = new EmailChangeService(
+        mockOptions as never,
+        mockUserRepo as never,
+        { sendEmailChangeVerification: sender } as never,
+        mockPasswordService as never,
+        mockRedis as never,
+        mockBruteForce as never
+      )
+
+      expect(() => withNonCallable.onModuleInit()).toThrow(/sendEmailChangeVerification/)
+    })
+
     it('boots when the provider can deliver it', () => {
       expect(() => service.onModuleInit()).not.toThrow()
     })
@@ -665,6 +685,28 @@ describe('EmailChangeService', () => {
 
     // …and a provider that implements no notification at all is not an error either: the
     // method is optional on the interface, so the change still lands.
+    // …but a notification that is present and not callable is a misconfiguration, not an absence:
+    // it is logged as a failed delivery, the same as a relay that rejects, and not skipped quietly.
+    it('logs a failed delivery when the notification is not callable', async () => {
+      const errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
+      const odd = new EmailChangeService(
+        mockOptions as never,
+        mockUserRepo as never,
+        { sendEmailChangeVerification: jest.fn(), sendEmailChangedNotification: 'yes' } as never,
+        mockPasswordService as never,
+        mockRedis as never,
+        mockBruteForce as never
+      )
+
+      await expect(odd.confirmChange({ token: TOKEN })).resolves.toBeUndefined()
+
+      expectEvent(errorSpy, 'AUTH_DELIVERY_FAILED', {
+        kind: 'email_change_notice',
+        detail: '<error>'
+      })
+      errorSpy.mockRestore()
+    })
+
     it('applies the change when the provider implements no notification', async () => {
       const silent = new EmailChangeService(
         mockOptions as never,
