@@ -737,8 +737,7 @@ export class OAuthService {
     const { provider, tenantId, profile, hookResult, existingAuthUser } = flow
     switch (hookResult.action) {
       case 'create':
-        // An account is created from an address: a profile without one (an Apple token after the
-        // first sign-in of the app) has nothing to create from and nothing to collide-check against.
+        // A profile without an address (an Apple token after the app's first sign-in) has nothing to create from.
         if (profile.email.length === 0) throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
         if (invitation === null && this.options.registration === 'invitation-only') {
           throw new AuthException(AUTH_ERROR_CODES.REGISTRATION_CLOSED)
@@ -757,42 +756,21 @@ export class OAuthService {
           )
         )
       case 'link':
-        return checked(await pinned(this.linkExisting(provider, profile, existingAuthUser)))
+        return checked(
+          await pinned(
+            linkAccount(
+              { userRepo: this.userRepo, logger: this.logger },
+              provider,
+              profile,
+              existingAuthUser,
+              this.options.blockedStatuses
+            )
+          )
+        )
       case 'reject':
       default:
         throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
     }
-  }
-
-  /**
-   * Links the OAuth identity to the account the flow found, unless that account may not sign in.
-   *
-   * @param provider - The provider name.
-   * @param profile - The provider's profile.
-   * @param existingAuthUser - The account to link, or `null` when there is none.
-   * @returns The account re-read after linking.
-   * @throws `AuthException` for a blocked status, or `OAUTH_FAILED` when the link cannot be made.
-   */
-  private async linkExisting(
-    provider: string,
-    profile: OAuthProfile,
-    existingAuthUser: AuthUser | null
-  ): Promise<AuthUser> {
-    // The status gate that follows the resolution runs once the link is written, and a link is a
-    // standing hold on the account: a blocked one is refused here, before `linkOAuth` writes it.
-    if (existingAuthUser) {
-      assertNotBlocked(existingAuthUser.status, this.options.blockedStatuses)
-    }
-    return checked(
-      await pinned(
-        linkAccount(
-          { userRepo: this.userRepo, logger: this.logger },
-          provider,
-          profile,
-          existingAuthUser
-        )
-      )
-    )
   }
 
   /**

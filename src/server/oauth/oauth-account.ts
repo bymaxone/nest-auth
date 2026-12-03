@@ -15,6 +15,7 @@ import { AuthException } from '../errors/auth-exception'
 import type { OAuthProfile } from '../interfaces/oauth-provider.interface'
 import type { AuthUser, IUserRepository } from '../interfaces/user-repository.interface'
 import { logEvent } from '../observability/log-event'
+import { assertNotBlocked } from '../utils/assert-not-blocked'
 import { checked, pinned } from '../utils/settle'
 
 /** What the account steps read and log through. */
@@ -122,20 +123,26 @@ export async function createAccount(
  * @param provider - The provider name.
  * @param profile - The provider's profile.
  * @param existingAuthUser - The account to link, or `null` when there is none.
+ * @param blockedStatuses - The statuses that may not sign in.
  * @returns The account re-read after linking.
- * @throws `AuthException(OAUTH_FAILED)` when there is no account to link, it holds another link,
+ * @throws `AuthException` with the code of its status when the account is blocked, before anything is
+ *   written; `AuthException(OAUTH_FAILED)` when there is no account to link, it holds another link,
  *   or it cannot be re-read.
  */
 export async function linkAccount(
   deps: OAuthAccountDeps,
   provider: string,
   profile: OAuthProfile,
-  existingAuthUser: AuthUser | null
+  existingAuthUser: AuthUser | null,
+  blockedStatuses: readonly string[]
 ): Promise<AuthUser> {
   if (!existingAuthUser) {
     // Hook returned 'link' but there is no existing user — treat as OAuth failure.
     throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
   }
+  // The status gate that follows the account resolution runs once the link is written, and a link
+  // is a standing hold on the account: a blocked one is refused here, before `linkOAuth` writes it.
+  assertNotBlocked(existingAuthUser.status, blockedStatuses)
   // An account has one provider slot and a link overwrites it: one holding another identity is
   // refused, so it is never moved to a new subject. An empty slot (absent, null or '') holds none.
   const { oauthProvider: held, oauthProviderId: heldId } = existingAuthUser
