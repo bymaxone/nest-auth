@@ -78,6 +78,7 @@ describe('evictSessions', () => {
       )
     ).rejects.toBe(reason)
 
+    expect(redis.smembers).not.toHaveBeenCalled()
     expect(redis.del).not.toHaveBeenCalledWith('rt:b')
     expect(hooks.onSessionEvicted).toHaveBeenCalledTimes(1)
     expect(hooks.onSessionEvicted.mock.calls[0]?.[1]).toBe('a')
