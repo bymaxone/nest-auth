@@ -18,6 +18,19 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ## [Unreleased]
 
+### Fixed
+
+- A request the host's deadline had already cut no longer writes a session or rotates one. When
+  `@bymax-one/nest-core` answers `504` it aborts a signal it leaves on the request; the library now
+  reads that signal (a value under that key that is not an `AbortSignal` is ignored) and refuses
+  the two scripts that make or replace a session, and the session-limit eviction, with the reason
+  the host gave. Before, a login the client had been told failed could still create its session and,
+  at the session limit, evict a live one. Every library controller carries the new
+  `RequestDeadlineInterceptor`, which makes the signal visible to the services without changing any
+  public signature. Two cases remain by design: an abort that lands inside a single script call
+  cannot undo that call, and an abort after the session write but before the response leaves a
+  session the client was told did not happen.
+
 ### Added
 
 - From 1.8.0, a server-issued nonce for the native sign-in: `POST /oauth/:provider/nonce` (body `{ tenantId? }`)

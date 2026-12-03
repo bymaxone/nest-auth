@@ -63,6 +63,7 @@ export const BASELINED_STATICS = {
   Number: ['isFinite', 'isInteger', 'isNaN', 'isSafeInteger', 'parseFloat'],
   Math: ['abs', 'ceil', 'floor', 'log2', 'max', 'min', 'round'],
   JSON: ['parse', 'stringify'],
+  Symbol: ['for'],
   Buffer: ['alloc', 'allocUnsafe', 'allocUnsafeSlow', 'byteLength', 'concat', 'from', 'isBuffer']
 } as const satisfies Record<string, readonly string[]>
 

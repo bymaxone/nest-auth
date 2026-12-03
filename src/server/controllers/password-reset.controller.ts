@@ -29,6 +29,7 @@ import { RequestEncodingGuard } from '../guards/request-encoding.guard'
 import { TrustedOriginGuard } from '../guards/trusted-origin.guard'
 import { UserStatusGuard } from '../guards/user-status.guard'
 import { NoStoreInterceptor } from '../interceptors/no-store.interceptor'
+import { RequestDeadlineInterceptor } from '../interceptors/request-deadline.interceptor'
 import type { DashboardJwtPayload } from '../interfaces/jwt-payload.interface'
 import { ObserveAuth } from '../observability/observe-auth'
 import { createAuthValidationPipe } from '../pipes/auth-validation.pipe'
@@ -63,7 +64,7 @@ import { Pinned, pinned } from '../utils/settle'
  * @layer Controller
  */
 @Public()
-@UseInterceptors(NoStoreInterceptor)
+@UseInterceptors(NoStoreInterceptor, RequestDeadlineInterceptor)
 @Controller('password')
 @UseGuards(RequestEncodingGuard, TrustedOriginGuard, AuthRateLimitGuard)
 @UsePipes(createAuthValidationPipe())

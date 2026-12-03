@@ -59,6 +59,7 @@ import { AuthRateLimitGuard } from '../guards/auth-rate-limit.guard'
 import { RequestEncodingGuard } from '../guards/request-encoding.guard'
 import { TrustedOriginGuard } from '../guards/trusted-origin.guard'
 import { NoStoreInterceptor } from '../interceptors/no-store.interceptor'
+import { RequestDeadlineInterceptor } from '../interceptors/request-deadline.interceptor'
 import type { AuthResult, OAuthMfaChallengeResult } from '../interfaces/auth-result.interface'
 import { logEvent } from '../observability/log-event'
 import { createAuthValidationPipe } from '../pipes/auth-validation.pipe'
@@ -176,7 +177,7 @@ function authorizationErrorCode(value: string): string {
  */
 @Public()
 @SkipMfa()
-@UseInterceptors(NoStoreInterceptor)
+@UseInterceptors(NoStoreInterceptor, RequestDeadlineInterceptor)
 @Controller('oauth')
 @UseGuards(RequestEncodingGuard, TrustedOriginGuard, AuthRateLimitGuard)
 @UsePipes(createAuthValidationPipe({ forbidUnknownValues: true }))

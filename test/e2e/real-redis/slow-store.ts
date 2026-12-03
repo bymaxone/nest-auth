@@ -11,9 +11,8 @@
  * at its bound, aborts a signal and answers `504` when nothing was written yet, then makes every
  * later write of that response a no-op. It mirrors the request deadline of `@bymax-one/nest-core`
  * (`applyHttpFloors({ requestDeadline })`, `src/http/http-floors.deadline.ts`), including the
- * registered symbol under which that deadline leaves its signal on the request, so a row can be
- * rewired to whatever the library ends up reading without changing how the cut is made. This
- * package does not depend on nest-core, so the copy lives here.
+ * registered symbol under which that deadline leaves its signal on the request, which is the
+ * one the library reads. This package does not depend on nest-core, so the copy lives here.
  *
  * @layer Test
  */

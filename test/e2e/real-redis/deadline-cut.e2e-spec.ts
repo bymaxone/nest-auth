@@ -2,25 +2,23 @@
  * @fileoverview A session-issuing request cut by the consumer's request deadline, on a real Redis
  * whose replies are slow (TASK-auth-409, QA-121).
  *
- * The deadline answers `504` and aborts its signal; the library does not read that signal, so the
- * handler runs on against the slow store, writes the session nobody received and, at the session
- * limit, evicts the oldest real one. Each row starts an account with two real sessions under a
- * limit of two, cuts one request, waits until the work it left behind has reached the store, and
- * then asks the two real sessions whether they still refresh.
+ * The deadline answers `504` and aborts its signal, which the library reads: a session write or
+ * rotation that starts after the abort is refused, so a login the client never saw leaves no
+ * session behind and, at the session limit, evicts none. Each row starts an account with two real
+ * sessions under a limit of two, cuts one request, waits until the work it left behind has
+ * reached the store, and then asks the two real sessions whether they still refresh.
  *
  * The cut is made by `slow-store.ts`: every Redis reply is held 250 ms and the deadline is 200 ms,
- * so the `504` is written before the first reply reaches the library and the whole flow, its
- * session write included, runs after it.
+ * so the `504` is written before the first reply reaches the library and the whole flow runs
+ * after it, across awaits: the rows therefore also prove the signal survives them.
  *
- * The rows that assert the fix are `it.failing`: each states what a cut request must leave behind
- * and fails today, which keeps this suite green until the fix lands and turns it red the moment a
- * row starts passing, so the marker cannot outlive the defect. The two plain rows are controls that
- * hold on both sides of the fix.
+ * The two controls hold with or without the check: the harness answers 504, and an uncut third
+ * login evicts the oldest session, so the limit the rows rely on is real.
  *
  * @layer Test
  */
 
-import type { INestApplication } from '@nestjs/common'
+import { Logger, type INestApplication } from '@nestjs/common'
 import IORedis from 'ioredis'
 import request from 'supertest'
 
@@ -179,6 +177,37 @@ describe('a password login cut by the request deadline (real Redis, slow store)'
     expect(answered.body?.refreshToken).toBeUndefined()
   })
 
+  // Scenario: a cut login whose handler is refused after the 504 was already sent. Expected: the
+  // refusal reaches no one: no unhandled rejection, no uncaught exception, and nothing logged that
+  // carries a token or the password. Why: the host's deadline owns the response by then, and a
+  // late write to it, or a rejection nobody awaits, would take the process down.
+  it('raises nothing and logs no secret when the cut login is refused after the 504', async () => {
+    await passwordAccount('cut-quiet@example.com')
+    const stray: unknown[] = []
+    const record = (error: unknown): number => stray.push(error)
+    process.on('unhandledRejection', record)
+    process.on('uncaughtException', record)
+    const logged: string[] = []
+    const spies = (['log', 'warn', 'error', 'debug', 'verbose'] as const).map((level) =>
+      jest.spyOn(Logger.prototype, level).mockImplementation((...args: unknown[]) => {
+        logged.push(args.map(String).join(' '))
+      })
+    )
+
+    try {
+      const answered = await cut(() => login('cut-quiet@example.com'))
+      expect(answered.status).toBe(504)
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    } finally {
+      process.off('unhandledRejection', record)
+      process.off('uncaughtException', record)
+      for (const spy of spies) spy.mockRestore()
+    }
+
+    expect(stray).toEqual([])
+    expect(logged.join('\n')).not.toMatch(/eyJ|refreshToken|DeadlineCut123/)
+  })
+
   // Scenario: the limit the rows rely on, with no cut. Expected: a third real login evicts R.
   it('evicts the oldest session on an uncut third login (control)', async () => {
     const { R, A } = await passwordAccount('cut-uncut@example.com')
@@ -195,9 +224,8 @@ describe('a password login cut by the request deadline (real Redis, slow store)'
   })
 
   // Scenario: one cut login. Expected: the answer said it failed, so the account is as it was —
-  // R and A still refresh and the list holds those two. Red today: the cut login writes a session
-  // nobody holds and evicts R.
-  it.failing('leaves both real sessions alive after one cut login', async () => {
+  // R and A still refresh and the list holds those two.
+  it('leaves both real sessions alive after one cut login', async () => {
     const { R, A } = await passwordAccount('cut-once@example.com')
 
     const outcome = await observe(await cut(() => login('cut-once@example.com')), A, { R, A })
@@ -210,9 +238,8 @@ describe('a password login cut by the request deadline (real Redis, slow store)'
     })
   })
 
-  // Scenario: two cut logins in a row. Expected: R and A still refresh. Red today: both are
-  // evicted, by two requests that each answered that they failed.
-  it.failing('leaves both real sessions alive after two cut logins', async () => {
+  // Scenario: two cut logins in a row. Expected: R and A still refresh.
+  it('leaves both real sessions alive after two cut logins', async () => {
     const { R, A } = await passwordAccount('cut-twice@example.com')
     await cut(() => login('cut-twice@example.com'))
 
@@ -227,8 +254,8 @@ describe('a password login cut by the request deadline (real Redis, slow store)'
   })
 
   // Scenario: a cut login, then its retry with the store healthy. Expected: the retry is a normal
-  // third login, so it evicts R and only R. Red today: A is evicted too, by the cut login.
-  it.failing('costs only the oldest session when a cut login is retried', async () => {
+  // third login, so it evicts R and only R.
+  it('costs only the oldest session when a cut login is retried', async () => {
     const { R, A } = await passwordAccount('cut-retry@example.com')
     await cut(() => login('cut-retry@example.com'))
     const retried = await login('cut-retry@example.com')
@@ -248,10 +275,9 @@ describe('a registration cut by the request deadline (real Redis, slow store)', 
   beforeEach(() => boot())
 
   // Scenario: a cut registration, then the account's first real login. Expected: the cut wrote no
-  // session, so the login is the account's only one. Red today: the list also holds the session
-  // the cut registration wrote. No eviction is reachable here: the account is new, so it holds no
+  // session, so the login is the account's only one. No eviction is reachable here: the account is new, so it holds no
   // real session the registration could evict.
-  it.failing('writes no session for a cut registration', async () => {
+  it('writes no session for a cut registration', async () => {
     const answered = await cut(() => register('cut-register@example.com'))
     const first = tokensOf(await login('cut-register@example.com'))
 
@@ -291,8 +317,8 @@ describe('an MFA challenge cut by the request deadline (real Redis, slow store)'
   beforeEach(() => boot())
 
   // Scenario: an MFA account with two real sessions, each from a completed challenge; a third
-  // challenge is cut. Expected: R and A still refresh. Red today: the cut challenge evicts R.
-  it.failing('leaves both real sessions alive after a cut challenge', async () => {
+  // challenge is cut. Expected: R and A still refresh.
+  it('leaves both real sessions alive after a cut challenge', async () => {
     const codes = await mfaAccount('cut-mfa@example.com')
     const R = tokensOf(await challenge('cut-mfa@example.com', codes[0] as string))
     const A = tokensOf(await challenge('cut-mfa@example.com', codes[1] as string))
@@ -370,8 +396,8 @@ describe('an OAuth callback cut by the request deadline (real Redis, slow store)
   )
 
   // Scenario: an OAuth account with two real sessions; a third callback is cut. Expected: R and A
-  // still refresh. Red today: the cut callback evicts R.
-  it.failing('leaves both real sessions alive after a cut callback', async () => {
+  // still refresh.
+  it('leaves both real sessions alive after a cut callback', async () => {
     const R = tokensOf(await oauthSignIn((call) => call()))
     const A = tokensOf(await oauthSignIn((call) => call()))
 
@@ -392,16 +418,13 @@ describe('a refresh cut by the request deadline (real Redis, slow store)', () =>
 
   // Scenario: A's refresh is cut, then retried with the same token inside the grace window.
   // Expected: the retry recovers A and the account still holds two sessions, R and A.
-  it.failing(
-    'keeps the account at two sessions when a cut refresh is retried in the grace window',
-    async () => {
-      const { R, A } = await passwordAccount('cut-refresh@example.com')
-      await cut(() => refresh(A.refreshToken))
-      const retried = await refresh(A.refreshToken)
+  it('keeps the account at two sessions when a cut refresh is retried in the grace window', async () => {
+    const { R, A } = await passwordAccount('cut-refresh@example.com')
+    await cut(() => refresh(A.refreshToken))
+    const retried = await refresh(A.refreshToken)
 
-      const outcome = await observe(retried, tokensOf(retried), { R })
+    const outcome = await observe(retried, tokensOf(retried), { R })
 
-      expect(outcome).toEqual({ cut: 200, cutTokens: true, listed: 2, refresh: { R: '200' } })
-    }
-  )
+    expect(outcome).toEqual({ cut: 200, cutTokens: true, listed: 2, refresh: { R: '200' } })
+  })
 })
