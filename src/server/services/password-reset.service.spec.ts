@@ -1103,11 +1103,11 @@ describe('PasswordResetService', () => {
       })
 
       // Scenario: OTP send path; expected: otpService.store receives the purpose 'password_reset'
-      // and the HMAC identifier derived from `${tenantId}:${email}`. Why: pins the
+      // and the HMAC identifier derived from `${len}:${tenantId}:${email}`. Why: pins the
       // PASSWORD_RESET_PURPOSE constant (emptying it -> '') and the otpIdentifier message
-      // (`${tenantId}:${email}` -> '' would change the HMAC), both of which determine the Redis
+      // (the preimage -> '' would change the HMAC), both of which determine the Redis
       // OTP keyspace.
-      it('stores the OTP under purpose=password_reset with the tenant:email HMAC identifier', async () => {
+      it('stores the OTP under purpose=password_reset with the length-prefixed tenant:email HMAC identifier', async () => {
         // Arrange
         mockUserRepo.findByEmail.mockResolvedValue({
           id: 'u1',
@@ -1757,7 +1757,7 @@ describe('PasswordResetService', () => {
 
       // Assert
       expect(mockOtpService.verify).toHaveBeenCalledTimes(1)
-      // Pin the OTP purpose and the tenant:email HMAC identifier passed to verify, so emptying
+      // Pin the OTP purpose and the length-prefixed tenant:email HMAC identifier passed to verify, so emptying
       // PASSWORD_RESET_PURPOSE ('' ) or the otpIdentifier message ('') is caught.
       expect(mockOtpService.verify).toHaveBeenCalledWith(
         'password_reset',
@@ -1935,7 +1935,7 @@ describe('PasswordResetService', () => {
   // Note: `resendOtp` only applies when method='otp'. This describe uses `otpMethodService`,
   // not the outer `service` (which uses method='token'). The outer beforeEach still runs first
   // — clearing mocks and setting defaults — then this inner beforeEach builds the OTP module.
-  // Every control on the reset path is keyed on `hmac(tenantId:email)` — the OTP record, its
+  // Every control on the reset path is keyed on `hmac(len(tenantId):tenantId:email)` — the OTP record, its
   // five-attempt ceiling, and the cooldown `initiateReset` and `resendOtp` share. Left raw, a
   // change of case was a change of key: five fresh guesses at the same code per spelling, and
   // one send per minute per spelling. All four doors canonicalize before deriving it.

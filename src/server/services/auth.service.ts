@@ -997,7 +997,7 @@ export class AuthService {
     // because the OTP identifier here would be derived from a different one.
     tenantId = await pinned(this.resolveTenantId(tenantId, req))
     // Canonicalized here, not merely at the door that issued the OTP: the record, its
-    // five-attempt ceiling and the resend cooldown all hang off `hmac(tenantId:email)`, so a
+    // five-attempt ceiling and the resend cooldown all hang off `hmac(len(tenantId):tenantId:email)`, so a
     // caller who varied the case of the address keyed a different record and drew a fresh
     // budget of guesses at the same six-digit code.
     email = normalizeEmail(email)

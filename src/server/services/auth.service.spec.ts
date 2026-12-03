@@ -1152,7 +1152,7 @@ describe('AuthService', () => {
     })
 
     // Scenario: brute-force identifier derivation. Expected: isLockedOut receives the HMAC of
-    // '{tenantId}:{email}'. Why: pins the hmac input template (line 185:37) so blanking it dies.
+    // '{len}:{tenantId}:{email}'. Why: pins the hmac input template (line 185:37) so blanking it dies.
     it('should compute the brute-force identifier from the tenant and email HMAC', async () => {
       await service.login(dto, mockReq)
       const expectedIdentifier = hmacSha256(`dashboard:8:tenant-1:${dto.email}`, HMAC_KEY)
@@ -2497,7 +2497,7 @@ describe('AuthService', () => {
       const logSpy = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined)
       await service.verifyEmail('tenant-1', 'user@example.com', '123456', mockReq)
 
-      // The OTP identifier must be the exact HMAC of '{tenant}:{email}' — kills the empty
+      // The OTP identifier must be the exact HMAC of '{len}:{tenant}:{email}' — kills the empty
       // hmac input mutant (line 397:35).
       const expectedIdentifier = hmacSha256('8:tenant-1:user@example.com', HMAC_KEY)
       expect(mockOtpService.verify).toHaveBeenCalledWith(
@@ -2619,7 +2619,7 @@ describe('AuthService', () => {
   // ---------------------------------------------------------------------------
 
   // The verification OTP, its five-attempt ceiling and the resend cooldown are all keyed on
-  // `hmac(tenantId:email)`. Left raw, a change of case was a change of key: the same six-digit
+  // `hmac(len(tenantId):tenantId:email)`. Left raw, a change of case was a change of key: the same six-digit
   // code could be guessed five times per spelling, and one send per minute became one send per
   // spelling. Both doors canonicalize the address before it reaches the identifier.
   describe('email canonicalization on the verification paths', () => {
@@ -2664,7 +2664,7 @@ describe('AuthService', () => {
       await service.resendVerificationEmail('tenant-1', 'user@example.com', mockReq)
 
       expect(mockOtpService.generate).toHaveBeenCalled()
-      // The cooldown SET NX key must be 'resend:email_verification:' + HMAC('{tenant}:{email}').
+      // The cooldown SET NX key must be 'resend:email_verification:' + HMAC('{len}:{tenant}:{email}').
       // Kills the whole-key blanking (line 431:25) and the empty hmac input (line 431:65).
       const expectedCooldownKey = `resend:email_verification:${hmacSha256('8:tenant-1:user@example.com', HMAC_KEY)}`
       expect(mockRedis.setnx).toHaveBeenCalledWith(expectedCooldownKey, 60)

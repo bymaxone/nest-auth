@@ -163,7 +163,7 @@ export class PasswordResetService {
     const tenantId = await pinned(resolveTenantId(dto.tenantId, req, this.options.tenantIdResolver))
     // The address is canonicalized here for the same reason the tenant is resolved here: every
     // control on this path is keyed on it. The OTP record, its five-attempt ceiling and the
-    // resend cooldown all hang off `hmac(tenantId:email)`, so left raw, `USER@x.com` and
+    // resend cooldown all hang off `hmac(len(tenantId):tenantId:email)`, so left raw, `USER@x.com` and
     // `user@x.com` key different records — varying the case alone bought a fresh attempt budget
     // and a fresh send, and the account lookup was left depending on whether the host's
     // repository happens to compare case-insensitively.

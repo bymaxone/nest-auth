@@ -276,7 +276,7 @@ export class OtpService {
    * Stores an OTP in Redis under `otp:{purpose}:{identifier}`.
    *
    * @param purpose - Logical purpose (e.g. `'email_verification'`, `'password_reset'`).
-   * @param identifier - User-scoped identifier (e.g. `sha256(tenantId + ':' + email)`).
+   * @param identifier - User-scoped identifier (e.g. `hmac(len(tenantId):tenantId:email)`).
    * @param code - The OTP string to store.
    * @param ttlSeconds - Time-to-live in seconds after which the OTP expires.
    */

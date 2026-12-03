@@ -536,12 +536,12 @@ SHA-256 is used for **non-password hashing** — specifically for hashing tokens
 
 ### Use Cases in This Project
 
-| Use Case                     | Input                       | Why SHA-256                                             |
-| ---------------------------- | --------------------------- | ------------------------------------------------------- |
-| Refresh token storage        | Random token (high entropy) | Fast lookup; token already has 256 bits of entropy      |
-| Password reset token storage | Random token                | Same as above                                           |
-| OTP identifier               | `tenantId:email`            | Deterministic, non-reversible identifier for Redis keys |
-| Token blacklisting           | JWT `jti`                   | Fast comparison for blacklisted tokens                  |
+| Use Case                     | Input                                | Why SHA-256                                             |
+| ---------------------------- | ------------------------------------ | ------------------------------------------------------- |
+| Refresh token storage        | Random token (high entropy)          | Fast lookup; token already has 256 bits of entropy      |
+| Password reset token storage | Random token                         | Same as above                                           |
+| OTP identifier               | `{len(tenantId)}:{tenantId}:{email}` | Deterministic, non-reversible identifier for Redis keys |
+| Token blacklisting           | JWT `jti`                            | Fast comparison for blacklisted tokens                  |
 
 ### Reference Implementation
 
@@ -596,7 +596,7 @@ For OTP storage keys in Redis, tenant-scoped identifiers are hashed to avoid sto
  * because an email has little entropy and a plain SHA-256 would be reversible by dictionary.
  */
 function otpIdentifier(tenantId: string, email: string, hmacKey: string): string {
-  return hmacSha256(`${tenantId}:${email}`, hmacKey)
+  return hmacSha256(`${Buffer.byteLength(tenantId, 'utf8')}:${tenantId}:${email}`, hmacKey)
 }
 
 // Redis key: auth:otp:password_reset:{hmac_sha256(hmacKey, "{utf8ByteLength(tenantId)}:{tenantId}:{email}")}

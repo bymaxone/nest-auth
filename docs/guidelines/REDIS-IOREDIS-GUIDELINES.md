@@ -156,7 +156,7 @@ function sha256(input: string): string {
 
 // Key construction examples:
 const refreshKey = `${namespace}:rt:${sha256(refreshToken)}`
-const bruteForceKey = `${namespace}:lf:${hmacSha256(`dashboard:${tenantId}:${email}`, hmacKey)}`
+const bruteForceKey = `${namespace}:lf:${hmacSha256(`dashboard:${Buffer.byteLength(tenantId, 'utf8')}:${tenantId}:${email}`, hmacKey)}`
 ```
 
 ### 2.3 Complete Key Reference Table
@@ -465,7 +465,7 @@ Value: Numeric counter (stored as string by Redis)
 TTL:   windowSeconds (default: 900s = 15 minutes)
 ```
 
-The key is scoped by `tenantId + ":" + email` so that a lockout on tenant A does not affect the same email on tenant B (multi-tenant isolation).
+The key is scoped by the length-prefixed `{utf8ByteLength(tenantId)}:{tenantId}:{email}` so that a lockout on tenant A does not affect the same email on tenant B (multi-tenant isolation).
 
 ### 5.3 Recording a Failed Attempt
 
@@ -819,13 +819,13 @@ TTL:   60 seconds
 
 ```typescript
 async canResendOtp(purpose: string, tenantId: string, email: string): Promise<boolean> {
-  const key = this.key("resend", `${purpose}:${sha256(tenantId + ":" + email)}`);
+  const key = this.key("resend", `${purpose}:${hmacSha256(`${Buffer.byteLength(tenantId, "utf8")}:${tenantId}:${email}`, hmacKey)}`);
   const exists = await this.redis.exists(key);
   return !exists;
 }
 
 async markOtpResent(purpose: string, tenantId: string, email: string): Promise<void> {
-  const key = this.key("resend", `${purpose}:${sha256(tenantId + ":" + email)}`);
+  const key = this.key("resend", `${purpose}:${hmacSha256(`${Buffer.byteLength(tenantId, "utf8")}:${tenantId}:${email}`, hmacKey)}`);
   await this.redis.set(key, "1", "EX", 60);
 }
 ```

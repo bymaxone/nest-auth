@@ -12,7 +12,7 @@
  * `findByEmail(email)` that ignores its second argument is the shape nobody notices, and under
  * one every distinct `tenantId` in a request body resolves the same account while deriving a
  * *different* HMAC-keyed identifier. That turns the brute-force lockout and the resend cooldown
- * — both keyed on `hmac(tenantId:email)` — into per-value budgets an attacker refills by
+ * — both keyed on `hmac(len(tenantId):tenantId:email)` — into per-value budgets an attacker refills by
  * rotating a field they control, so the 5-attempt ceiling and the 60-second cooldown never
  * engage.
  *
