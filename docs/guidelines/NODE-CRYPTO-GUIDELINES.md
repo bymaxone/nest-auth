@@ -536,12 +536,12 @@ SHA-256 is used for **non-password hashing** — specifically for hashing tokens
 
 ### Use Cases in This Project
 
-| Use Case                     | Input                                | Why SHA-256                                             |
-| ---------------------------- | ------------------------------------ | ------------------------------------------------------- |
-| Refresh token storage        | Random token (high entropy)          | Fast lookup; token already has 256 bits of entropy      |
-| Password reset token storage | Random token                         | Same as above                                           |
-| OTP identifier               | `{len(tenantId)}:{tenantId}:{email}` | Deterministic, non-reversible identifier for Redis keys |
-| Token blacklisting           | JWT `jti`                            | Fast comparison for blacklisted tokens                  |
+| Use Case                     | Input                                           | Why SHA-256                                             |
+| ---------------------------- | ----------------------------------------------- | ------------------------------------------------------- |
+| Refresh token storage        | Random token (high entropy)                     | Fast lookup; token already has 256 bits of entropy      |
+| Password reset token storage | Random token                                    | Same as above                                           |
+| OTP identifier               | `{utf8ByteLength(tenantId)}:{tenantId}:{email}` | Deterministic, non-reversible identifier for Redis keys |
+| Token blacklisting           | JWT `jti`                                       | Fast comparison for blacklisted tokens                  |
 
 ### Reference Implementation
 

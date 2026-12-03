@@ -465,7 +465,7 @@ Value: Numeric counter (stored as string by Redis)
 TTL:   windowSeconds (default: 900s = 15 minutes)
 ```
 
-The key is scoped by the length-prefixed `{utf8ByteLength(tenantId)}:{tenantId}:{email}` so that a lockout on tenant A does not affect the same email on tenant B (multi-tenant isolation).
+The key is scoped by the tenant, length-prefixed in UTF-8 bytes, so that a lockout on tenant A does not affect the same email on tenant B (multi-tenant isolation).
 
 ### 5.3 Recording a Failed Attempt
 
