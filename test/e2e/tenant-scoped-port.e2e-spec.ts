@@ -108,8 +108,7 @@ function compileErrors(source: string): string[] {
     noEmit: true,
     target: ts.ScriptTarget.ES2022,
     module: ts.ModuleKind.ESNext,
-    moduleResolution: ts.ModuleResolutionKind.Bundler,
-    skipLibCheck: true
+    moduleResolution: ts.ModuleResolutionKind.Bundler
   }
   const host = ts.createCompilerHost(options, true)
   const original = host.getSourceFile.bind(host)

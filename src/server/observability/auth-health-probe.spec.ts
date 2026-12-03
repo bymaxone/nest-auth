@@ -5,6 +5,7 @@
  * @layer Test
  */
 
+import { heardInChild } from '../__tests__/heard'
 import { AuthHealthProbe, PING_TIMEOUT_MS } from './auth-health-probe'
 
 /** A promise that settles when the test says so. */
@@ -22,7 +23,19 @@ function deferred<T>(): {
   return { promise, resolve, reject }
 }
 
+/**
+ * Gives a probe a handler as it is created and hands it back, so a probe left pending by an `expect` that failed before
+ * it was awaited ends handled when its timeout rejects it. What the test asserts of it is unchanged.
+ */
+function handled<T>(promise: Promise<T>): Promise<T> {
+  promise.catch(() => undefined)
+  return promise
+}
+
 describe('AuthHealthProbe', () => {
+  // A listener for `unhandledRejection` in this sandbox is never called: a process of its own counts what the same calls report.
+  const heard = heardInChild()
+
   afterEach(() => {
     jest.restoreAllMocks()
   })
@@ -71,14 +84,23 @@ describe('AuthHealthProbe', () => {
   // Expected: both continuations the probe attached to the store's promise handle a rejection, so neither
   // ending is left unhandled, and the next probe asks the store afresh and is answered.
   it.each([
-    ['answers', (late: ReturnType<typeof deferred<string>>) => late.resolve('PONG')],
-    ['fails', (late: ReturnType<typeof deferred<string>>) => late.reject(new Error('ECONNRESET'))]
-  ])('handles the store ending after the wait when it %s', async (_case, settle) => {
-    const unhandled: unknown[] = []
-    const listener = (reason: unknown): void => {
-      unhandled.push(reason)
-    }
-    process.on('unhandledRejection', listener)
+    [
+      'answers',
+      'probe:late-answer',
+      (late: ReturnType<typeof deferred<string>>) => late.resolve('PONG')
+    ],
+    [
+      'fails',
+      'probe:late-failure',
+      (late: ReturnType<typeof deferred<string>>) => late.reject(new Error('ECONNRESET'))
+    ]
+  ])('handles the store ending after the wait when it %s', async (_case, scenario, settle) => {
+    // The process of its own is asked first: a late failure left unhandled here ends after the test, where it takes the worker down.
+    expect(heard(scenario)).toEqual({
+      exit: 0,
+      unhandled: 0,
+      outcome: 'threw:The authentication store did not answer in time.|next:true'
+    })
     const late = deferred<string>()
     const attached = jest.spyOn(late.promise, 'then')
     const asked = jest
@@ -93,12 +115,10 @@ describe('AuthHealthProbe', () => {
     await expect(waiting).rejects.toThrow('did not answer in time')
     settle(late)
     await new Promise((resolve) => setImmediate(resolve))
-    process.off('unhandledRejection', listener)
 
     // The probe's own bookkeeping and the wait for the caller are awaits, never `.then` chains: the promise is never asked for
     // its `then`, and the late ending is heard.
     expect(attached).not.toHaveBeenCalled()
-    expect(unhandled).toEqual([])
     // The late ending leaves the next probe to ask the store afresh and get its answer.
     await expect(probe.ping()).resolves.toBe(true)
     expect(asked).toHaveBeenCalledTimes(2)
@@ -116,7 +136,7 @@ describe('AuthHealthProbe', () => {
       .mockResolvedValueOnce('PONG')
     const probe = new AuthHealthProbe({ ping: asked })
 
-    const group = [probe.ping(), probe.ping(), probe.ping()]
+    const group = [handled(probe.ping()), handled(probe.ping()), handled(probe.ping())]
     expect(asked).toHaveBeenCalledTimes(1)
     first.resolve('PONG')
     await expect(Promise.all(group)).resolves.toEqual([true, true, true])
@@ -163,12 +183,12 @@ describe('AuthHealthProbe', () => {
     expect(asked).toHaveBeenCalledTimes(1)
 
     now += 1
-    const recovered = probe.ping()
+    const recovered = handled(probe.ping())
     expect(asked).toHaveBeenCalledTimes(2)
     stuck.resolve('LOADING')
     // A turn of the event loop, so that everything the late answer sets off has run.
     await new Promise((resolve) => setImmediate(resolve))
-    const sharedWithFresh = probe.ping()
+    const sharedWithFresh = handled(probe.ping())
     expect(asked).toHaveBeenCalledTimes(2)
     fresh.resolve('PONG')
 

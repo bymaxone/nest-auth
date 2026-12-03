@@ -212,7 +212,7 @@ describe('mfa disable flow (E2E)', () => {
     })
 
     afterAll(async () => {
-      await fixture.app.close()
+      await fixture?.app.close()
     })
 
     // Verifies that the disable endpoint returns 204 No Content on success.

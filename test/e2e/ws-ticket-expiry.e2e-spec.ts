@@ -35,7 +35,7 @@ describe('a WebSocket ticket against its minting token (E2E)', () => {
   })
 
   afterAll(async () => {
-    await boot.app.close()
+    await boot?.app.close()
   })
 
   /** Registers a user and returns the session it opened. */

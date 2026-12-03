@@ -19,6 +19,11 @@ const config: Config = {
   // Binds every port-only `listen` of the suite to 127.0.0.1; the reasoning is in
   // `test/support/loopback-listen.ts`.
   setupFiles: ['<rootDir>/../jest.loopback-listen.ts'],
+  // Records every error code the suites put on the wire and, after the run, compares it with the
+  // codes the OpenAPI fragment declares per operation (`test/support/wire-error-check.ts`).
+  setupFilesAfterEnv: ['<rootDir>/../jest.wire-errors.setup.ts'],
+  globalSetup: '<rootDir>/../jest.wire-errors.global-setup.ts',
+  globalTeardown: '<rootDir>/../jest.wire-errors.teardown.ts',
   moduleFileExtensions: ['ts', 'js', 'json'],
   // Mirror the subpath aliases declared in tsconfig.json "paths" so e2e tests
   // and production code resolve the same module instance.

@@ -17,6 +17,7 @@
  */
 import type { DerivedObjectSchema } from './derive-request-schemas'
 import { REQUEST_SCHEMAS } from './generated/request-schemas'
+import { OPERATION_ERRORS, errorResponses } from './operation-errors'
 import { REQUEST_SCHEMAS_BY_CONTROLLER } from './request-schema-mounts'
 import type { ResolvedOptions } from '../config/resolved-options'
 import type { BymaxAuthModuleOptions } from '../interfaces/auth-module-options.interface'
@@ -109,6 +110,7 @@ export interface RegisteredControllers {
   oauth: boolean
   workspaces: boolean
   workspaceInvitations: boolean
+  accountDeletion: boolean
 }
 
 /** One OpenAPI object, copied into the document and never interpreted. */
@@ -284,9 +286,16 @@ export const OPERATIONS: Readonly<
     // Public because the holder is proving control of a mailbox, not of a session.
     'EmailChangeController.confirmChange': 'none'
   },
+  accountDeletion: {
+    'AccountDeletionController.deleteAccount': 'access'
+  },
   oauth: {
     'OAuthController.initiate': 'none',
-    'OAuthController.callback': 'none'
+    'OAuthController.callback': 'none',
+    // Issues the nonce of a sign-in that has no session yet; the provider and the optional tenant are the whole input.
+    'OAuthController.nonce': 'none',
+    // The provider's ID token in the body is the credential; the caller has no session yet.
+    'OAuthController.token': 'none'
   },
   workspaces: {
     'WorkspaceController.list': 'access',
@@ -518,10 +527,17 @@ export function buildAuthOpenApiFragment(
   for (const [controller, handlers] of Object.entries(OPERATIONS)) {
     if (!registered[controller as keyof RegisteredControllers]) continue
 
+    const errors = OPERATION_ERRORS[controller as keyof RegisteredControllers]
     for (const [handler, credential] of Object.entries(handlers)) {
       const described = describe(credential, cookieDelivery, bearerDelivery)
       const note = OPERATION_DESCRIPTIONS.get(handler)
-      operations[handler] = note === undefined ? described : { ...described, description: note }
+      // A handler with no row would describe no errors at all; refusing names it at boot instead.
+      const sources = errors[handler]
+      if (sources === undefined) throw new Error(`no OPERATION_ERRORS row for ${handler}`)
+      operations[handler] = {
+        ...(note === undefined ? described : { ...described, description: note }),
+        responses: errorResponses(sources, options.rateLimit.enabled, options.openapi.errorBodies)
+      }
     }
   }
 
@@ -677,6 +693,17 @@ function describeTwoCredentials(
   }
 }
 
+/** The controller families whose operations reference a dashboard credential. */
+const DASHBOARD_FAMILIES = [
+  'auth',
+  'passwordReset',
+  'mfa',
+  'sessions',
+  'invitations',
+  'emailChange',
+  'accountDeletion'
+] as const satisfies readonly (keyof RegisteredControllers)[]
+
 /**
  * The scheme definitions a deployment can actually satisfy.
  *
@@ -699,17 +726,12 @@ function schemesFor(
   const schemes: Record<string, FragmentObject> = {}
 
   // The dashboard schemes exist only where a dashboard operation does, so ANY deployment without
-  // one defines neither — platform-only and oauth-only alike. `oauth` is deliberately absent from
-  // this list: its operations are public and reference no credential, so mounting it alone
-  // contributes operations and zero schemes. Naming only the platform case here reads as if it
-  // were the sole one, which is how it reached the README as a narrower rule than it is.
-  const dashboardMounted =
-    registered.auth ||
-    registered.passwordReset ||
-    registered.mfa ||
-    registered.sessions ||
-    registered.invitations ||
-    registered.emailChange
+  // one defines neither — platform-only and oauth-only alike. `oauth` is deliberately absent
+  // from `DASHBOARD_FAMILIES`: its operations are public and reference no credential, so
+  // mounting it alone contributes operations and zero schemes. Naming only the platform case
+  // here reads as if it were the sole one, which is how it reached the README as a narrower
+  // rule than it is.
+  const dashboardMounted = DASHBOARD_FAMILIES.some((family) => registered[family])
 
   if (dashboardMounted && cookieDelivery) {
     schemes[AUTH_SECURITY_SCHEMES.accessCookie] = {

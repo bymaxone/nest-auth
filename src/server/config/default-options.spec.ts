@@ -64,12 +64,14 @@ const EXPECTED_DEFAULTS = {
     invitations: false,
     emailChange: false,
     workspaces: false,
-    workspaceInvitations: false
+    workspaceInvitations: false,
+    accountDeletion: false
   },
   blockedStatuses: ['BANNED', 'INACTIVE', 'SUSPENDED'],
   redisNamespace: 'auth',
   routePrefix: 'auth',
-  userStatusCacheTtlSeconds: 60
+  userStatusCacheTtlSeconds: 60,
+  openapi: { errorBodies: 'nested' }
 }
 
 describe('DEFAULT_OPTIONS', () => {

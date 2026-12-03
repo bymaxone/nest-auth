@@ -43,20 +43,19 @@ interface EmailChangeContext {
   tenantId: string
   /**
    * Digest of the password hash in force when the token was minted, or `''` when the account
-   * had none. Optional because a record written before the binding existed carries no such
-   * field — that, and only that, is what absence means here.
+   * had none. Required: a record without it escapes the binding by omission.
    */
-  passwordFingerprint?: string
+  passwordFingerprint: string
 }
 
 /**
  * Whether an unknown value is a stored address-change context.
  *
  * The fingerprint is validated here rather than trusted downstream. The wire contract makes it
- * a string — the digest, or `''` — so a number, an object or a `null` is a record nobody wrote
- * to spec, and it is refused as a whole rather than read field by field. Leaving it unchecked
- * meant a corrupted value reached `assertStillBound`, which read "not a string" as "predates
- * the binding" and skipped the check the record exists to carry.
+ * a required string — the digest, or `''` — so a record without it, or with a number, an object
+ * or a `null` under that name, is a record nobody wrote to spec, and it is refused as a whole
+ * rather than read field by field. Either one reaching `assertStillBound` would skip the check
+ * the record exists to carry.
  */
 function isEmailChangeContext(value: unknown): value is EmailChangeContext {
   if (typeof value !== 'object' || value === null) return false
@@ -66,7 +65,7 @@ function isEmailChangeContext(value: unknown): value is EmailChangeContext {
     typeof v['userId'] === 'string' &&
     typeof v['newEmail'] === 'string' &&
     typeof v['tenantId'] === 'string' &&
-    (fingerprint === undefined || typeof fingerprint === 'string')
+    typeof fingerprint === 'string'
   )
 }
 
@@ -121,7 +120,7 @@ export class EmailChangeService implements OnModuleInit {
    *   `sendEmailChangeVerification`.
    */
   onModuleInit(): void {
-    if (!this.emailProvider.sendEmailChangeVerification) {
+    if (typeof this.emailProvider.sendEmailChangeVerification !== 'function') {
       throw new Error(
         'BymaxAuthModule: controllers.emailChange is enabled but the configured email provider ' +
           'implements no sendEmailChangeVerification. The address-change flow cannot deliver ' +
@@ -306,35 +305,31 @@ export class EmailChangeService implements OnModuleInit {
   /**
    * Refuses a token whose binding no longer matches the account's password.
    *
-   * A record with no fingerprint at all predates the binding — a rolling deploy, or a sibling
-   * implementation that has not taken this change — and is accepted, exactly as the reset flow
-   * accepts one: refusing them would break every change in flight for a window this narrow.
-   * The empty string is accepted for the same reason it is written, an account that had no
-   * password when the token was minted.
-   *
-   * Absence is the only tolerated departure from the contract, and it is the only one that can
-   * reach here: anything stored under this name that is not a string fails
-   * {@link isEmailChangeContext} and the token is refused before this runs. It used to be read
-   * as "predates the binding", which turned every corrupted record into a bypass of the
-   * property this method exists to enforce.
+   * {@link requestChange} refuses an account with no password, so it never writes the empty
+   * string; one can still arrive from an older writer or another implementation, and it names an
+   * account that had no password. It is accepted while the account still has none and refused once
+   * it has one, as a token whose password changed. A record with no fingerprint, or a non-string
+   * one, cannot reach here: it fails {@link isEmailChangeContext} and the token is refused before
+   * this runs.
    *
    * @param context - The stored record.
    * @param user - The account it names.
    */
   private assertStillBound(context: EmailChangeContext, user: AuthUser): void {
     const stored = context.passwordFingerprint
-    if (stored === undefined || stored === '') return
+    if (stored === '' && user.passwordHash === null) return
 
     // An account with no password cannot match a non-empty fingerprint — and `stored` is
-    // non-empty by the guard above — so the comparison is decided before it is made. Written
-    // as its own refusal rather than as a value that could never match: a placeholder here
-    // would read as a comparison that might succeed.
+    // non-empty here, the empty one having returned above for such an account — so the
+    // comparison is decided before it is made. Written as its own refusal rather than as a
+    // value that could never match: a placeholder here would read as a comparison that might
+    // succeed.
     const current = user.passwordHash === null ? null : sha256(user.passwordHash)
     // Stryker disable next-line ConditionalExpression: the `current === null` arm cannot be observed.
-    // `stored` is a non-empty string by the guard above, so when `current` is null the second arm
-    // (`stored !== current`) is already true and refuses on its own — which is exactly the "decided
-    // before it is made" the comment above describes. It is spelled out to say why, not to change
-    // the answer
+    // `stored` is non-empty when `current` is null, the early return having taken that case, so
+    // the second arm (`stored !== current`) is already true and refuses on its own — which is
+    // exactly the "decided before it is made" the comment above describes. It is spelled out to
+    // say why, not to change the answer
     if (current === null || stored !== current) {
       logEvent(this.logger, 'AUTH_EMAIL_CHANGE_TOKEN_STALE')
       throw new AuthException(AUTH_ERROR_CODES.EMAIL_CHANGE_TOKEN_INVALID)

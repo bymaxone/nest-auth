@@ -27,6 +27,7 @@ export { trimSlashes } from './utils/trim-slashes'
 export {
   AUTH_DASHBOARD_ROUTES,
   AUTH_EMAIL_CHANGE_ROUTES,
+  AUTH_ACCOUNT_ROUTES,
   AUTH_INVITATION_ROUTES,
   AUTH_MFA_ROUTES,
   AUTH_OAUTH_ROUTES,
@@ -49,6 +50,12 @@ export type { AuthPlatformUserClient, AuthUserClient } from './types/auth-user.t
 
 export type {
   AuthResult,
+  BearerAuthResult,
+  BearerLoginResult,
+  IdTokenNonce,
+  IdTokenProvider,
+  IdTokenSignInRequest,
+  IdTokenSignInResult,
   LoginResult,
   MfaChallengeResult,
   PlatformAuthResult,

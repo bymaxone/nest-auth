@@ -34,8 +34,7 @@ const config: Config = {
     '!**/*.spec.tsx',
     '!**/*.test.ts',
     '!**/__tests__/**',
-    '!**/index.ts',
-    '!**/*.d.ts'
+    '!**/index.ts'
   ],
   // 100% across the board. The lib already meets it (verified via test:cov:all),
   // so the day-to-day `pnpm test:cov` enforces the same hard gate as the release

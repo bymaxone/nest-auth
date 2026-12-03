@@ -82,4 +82,13 @@ export interface ControllerFlags {
    * provider that implements `sendWorkspaceInvitation`; the module refuses to boot without them.
    */
   workspaceInvitations?: boolean
+
+  /**
+   * Enables `AccountDeletionController` and `AccountDeletionService`: the caller deletes their own
+   * account. **Opt-in** — `Default: false`.
+   *
+   * Requires the user repository to implement `delete`; the module refuses to boot without it.
+   * With workspaces enabled, the deletion removes the account's memberships first.
+   */
+  accountDeletion?: boolean
 }

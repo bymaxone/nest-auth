@@ -198,7 +198,7 @@ describe('refresh concurrency with grace window (E2E)', () => {
     })
 
     afterAll(async () => {
-      await app.close()
+      await app?.close()
     })
 
     // Verifies that the default grace window is 30 seconds when not overridden.

@@ -5,7 +5,7 @@
  */
 
 import { Inject, Injectable, Logger } from '@nestjs/common'
-import type { OnApplicationBootstrap } from '@nestjs/common'
+import type { OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common'
 import type { Redis } from 'ioredis'
 
 import { BYMAX_AUTH_REDIS_CLIENT } from '../bymax-auth.constants'
@@ -71,16 +71,6 @@ function addressOf(client: unknown): string | undefined {
 }
 
 /**
- * Pauses for a number of milliseconds.
- *
- * @param ms - The pause.
- * @returns A promise that resolves after it.
- */
-function pause(ms: number): Promise<void> {
-  return new IntrinsicPromise((resolve) => setTimeout(resolve, ms))
-}
-
-/**
  * Probes Redis at bootstrap and warns about a client that cannot bound its commands.
  *
  * Every authentication decision here awaits Redis and fails closed when ioredis rejects, but a
@@ -93,10 +83,36 @@ function pause(ms: number): Promise<void> {
  * connect lazily, or with the offline queue off, rejects the command that starts its connection.
  */
 @Injectable()
-export class RedisReadinessService implements OnApplicationBootstrap {
+export class RedisReadinessService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(RedisReadinessService.name)
 
+  private closed = false
+
+  /** What closing cancels: the pause, the wait for `ready` and the PING in flight. */
+  private readonly cancels = new Set<() => void>()
+
   constructor(@Inject(BYMAX_AUTH_REDIS_CLIENT) private readonly redis: Redis) {}
+
+  /** Registers what closing cancels; returns the function that withdraws it. */
+  private cancelOnClose(cancel: () => void): () => void {
+    this.cancels.add(cancel)
+    return () => {
+      this.cancels.delete(cancel)
+    }
+  }
+
+  /** Pauses between two attempts; closing ends it early. */
+  private pause(ms: number): Promise<void> {
+    return new IntrinsicPromise((resolve) => {
+      const done = (): void => {
+        clearTimeout(timer)
+        withdraw()
+        resolve()
+      }
+      const timer = setTimeout(done, ms)
+      const withdraw = this.cancelOnClose(done)
+    })
+  }
 
   /**
    * Waits for a client that is on its way to `ready`, and refuses one that has ended. A client in
@@ -120,6 +136,7 @@ export class RedisReadinessService implements OnApplicationBootstrap {
     return new IntrinsicPromise((resolve, reject) => {
       const settle = (done: () => void): void => {
         clearTimeout(timer)
+        withdraw()
         this.redis.off('ready', onReady)
         this.redis.off('end', onEnd)
         done()
@@ -140,8 +157,34 @@ export class RedisReadinessService implements OnApplicationBootstrap {
           reject(new Error('the client did not become ready'))
         })
       }, timeoutMs)
+      const withdraw = this.cancelOnClose(() => {
+        settle(() => {
+          reject(new Error())
+        })
+      })
       this.redis.once('ready', onReady)
       this.redis.once('end', onEnd)
+    })
+  }
+
+  /** Sends the PING; closing stops the wait for its answer. */
+  private ping(): Promise<void> {
+    return new IntrinsicPromise<void>((resolve, reject) => {
+      const withdraw = this.cancelOnClose(() => {
+        withdraw()
+        reject(new Error())
+      })
+      const run = async (): Promise<void> => {
+        try {
+          await awaiting(this.redis.ping())
+          resolve()
+        } catch (error: unknown) {
+          reject(error)
+        } finally {
+          withdraw()
+        }
+      }
+      void run()
     })
   }
 
@@ -155,11 +198,19 @@ export class RedisReadinessService implements OnApplicationBootstrap {
     const { value } = await awaiting(
       withDeadline(async () => {
         await this.whenReachable(timeoutMs)
-        await this.redis.ping()
+        await this.ping()
       }, timeoutMs)
     )
     // Reading the box throws the reason of a PING that failed or did not finish in time.
     void value
+  }
+
+  /** Ends the startup check, so closing leaves no timer behind. */
+  onModuleDestroy(): void {
+    this.closed = true
+    for (const cancel of [...this.cancels]) {
+      cancel()
+    }
   }
 
   /**
@@ -181,15 +232,25 @@ export class RedisReadinessService implements OnApplicationBootstrap {
     }
 
     const budgetEnd = Date.now() + STARTUP_PING_TIMEOUT_MS
-    for (;;) {
+    while (!this.closed) {
       try {
         await this.attempt(Math.max(budgetEnd - Date.now(), 1))
         return
       } catch {
-        // A closed client cannot recover, and a spent budget is the end of the attempts.
-        if (this.redis.status === 'end' || budgetEnd - Date.now() <= STARTUP_PING_RETRY_MS) break
-        await pause(STARTUP_PING_RETRY_MS)
+        // A closing application, a closed client and a spent budget are each the end of the attempts.
+        if (
+          this.closed ||
+          this.redis.status === 'end' ||
+          budgetEnd - Date.now() <= STARTUP_PING_RETRY_MS
+        )
+          break
+        await this.pause(STARTUP_PING_RETRY_MS)
       }
+    }
+    if (this.closed) {
+      throw new Error(
+        '[BymaxAuthModule] The application closed before Redis answered PING at startup.'
+      )
     }
 
     const address = addressOf(this.redis)

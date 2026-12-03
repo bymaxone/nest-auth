@@ -90,9 +90,8 @@ export function redisOutageKindOf(error: unknown): RedisOutageKind | undefined {
   if (error.name === 'CommandTimeoutDuringMaintenanceError') return 'timeout'
   if (error.name === 'ReplyError') {
     // `split` always yields a first element, so the assertion only narrows what the index lookup widens.
-    return UNAVAILABLE_REPLIES.has(error.message.split(' ', 1)[0] as string)
-      ? 'unavailable'
-      : undefined
+    const code = error.message.split(' ', 1)[0]
+    return UNAVAILABLE_REPLIES.has(code as string) ? 'unavailable' : undefined
   }
   const { code } = error as { code?: unknown }
   if (typeof code === 'string' && NETWORK_CODES.has(code)) return 'unreachable'

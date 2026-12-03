@@ -18,7 +18,177 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ## [Unreleased]
 
+### Added
+
+- From 1.8.0, a server-issued nonce for the native sign-in: `POST /oauth/:provider/nonce` (body `{ tenantId? }`)
+  answers `{ nonce, expiresIn: 600 }`. The nonce is random, stored as `oin:{sha256(nonce)}` with the
+  value `provider:tenant` in one `SET ... EX`, and spent with `GETDEL` once the token has verified, so
+  it signs in once, for the provider and tenant it was issued for; a nonce presented for another binding
+  is spent too. A Redis failure refuses the sign-in and never falls back to a client-chosen nonce. Option
+  `oauth.idTokenNonce` (`'server'`, the default, or `'client'`), throttle `oauthIdTokenNonce`, `AUTH_ROUTES.oauth.nonce`, the shared type `IdTokenNonce` and `getNonce(provider, tenantId?)`
+  on the client from `createIdTokenClient`, and the wire contract's `oin` namespace.
+- From 1.8.0, every operation the OpenAPI fragment contributes lists its client-error responses (4xx),
+  grouped by status. Each response has a `description` naming its codes, an `x-bymax-error-codes`
+  array, and, by default, an `application/json` body: the `{ error: { code, message, details } }`
+  envelope, with `code` limited to that status's codes. The throttle guard's
+  `429 auth.too_many_requests` is listed on a throttled operation only when `rateLimit.enabled`. Server errors (5xx) are not listed per
+  operation. The table is generated into `conformance/openapi-operation-errors.json`. On a full run,
+  the end-to-end suite fails on a code an operation answered without declaring it, and on a declared
+  code no suite produced.
+- From 1.8.0, `openapi.errorBodies` (`'nested' | 'none'`, default `'nested'`) chooses the body those error
+  responses declare. `'nested'` declares the envelope above. `'none'` declares no `content` key,
+  only the `description` and `x-bymax-error-codes`. Any other value is refused at startup.
+- Account deletion, opt-in with `controllers.accountDeletion: true`: `POST /account/delete` deletes
+  the caller's own account. The caller re-proves who they are (the password, or a recent sign-in for
+  an account without one); then `beforeAccountDeletion` may refuse, every workspace membership is
+  removed (`409 auth.last_owner` for the only owner of a workspace), every session is revoked with
+  the reason `account_deleted`, the library's own records of the account are dropped, and
+  `IUserRepository.delete` removes or anonymises the row. `afterAccountDeletion` is told afterwards.
+  A deletion that fails part-way completes on a retry. API keys the account created are not revoked.
+
+**Apply to a derived backend:** a status your own `@ApiResponse` already describes with a body keeps
+your description, and the codes listed here for it are dropped. If your backend registers an
+exception filter that writes a different error body, set `openapi: { errorBodies: 'none' }` and
+document that body where the filter is defined.
+
+**Apply to a derived backend:** nothing changes unless you enable the route. To enable it, implement
+`IUserRepository.delete`, which the module requires at boot when the route is on; the decision about
+the last owner of a workspace belongs inside the write of `IMembershipRepository.removeAllForUser`,
+which a real repository must make atomically.
+
+### Fixed
+
+- An application closed while the startup check of Redis is still retrying now stops that check.
+  `RedisReadinessService` implements `OnModuleDestroy`: closing the application ends the pause between
+  two attempts, the wait for a connecting client (its listeners and its timer) and a PING in flight, and
+  the check refuses with `The application closed before Redis answered PING at startup`. Before, the
+  pause could not be cancelled, so unless the client was closed the retrying kept the process alive until
+  the startup budget ran out.
+- The cookie client's refresh request now sends the configured `defaultHeaders` too, as every other request of
+  `createAuthFetch` already did. `Content-Type: application/json` is applied last, so a default cannot replace it.
+- The cookie client's refresh is now bounded by the `timeout` option.
+  Behaviour change: a refresh that does not answer, or whose error body stalls, used to hold every request
+  waiting on it for as long as the connection stayed open. It now resolves as `'unreachable'` after `timeout`
+  ms (default 30000; `0` still means no bound). Each waiting request keeps its own 401, `onRefreshFailed`
+  receives `{ ok: false, reason: 'unreachable', status: null }` once per waiter, and `onSessionExpired` does
+  not fire, since the session was not refused. The next 401 starts a new refresh. The refresh runs on a
+  signal of its own, so a consumer's `AbortSignal` is neither aborted nor affected by it.
+  With a `timeout` below 2 s, a 403 whose body arrives after the timeout is reported `unreachable`, not
+  `rejected`; the next 401 retries.
+
+### Security
+
+- The bearer fetch wrapper now sends the destination it checked. A `URL` passed as the input could be
+  changed by the caller while the wrapper waited for the token store or for a rotation, and the token was then
+  sent to the changed destination. The wrapper reads a `URL` once, as the string it checks, for the first send
+  and for the retry, so `fetch` receives that string and not the `URL` object. A `Request` input cannot change its url and is sent as given.
+
+### Behaviour change
+
+- The records keyed on a tenant and an address no longer share a preimage across different pairs. The
+  one-time-code records (and the resend cooldown keyed with them) and the dashboard login-failure
+  counter joined the two with a bare `:`, so tenant `a` with address `b:c@x` and tenant `a:b` with
+  address `c@x` named the same record. Both now prefix the tenant with its length in UTF-8 bytes, the
+  encoding the other derived keys already use: `{utf8ByteLength(tenantId)}:{tenantId}:{email}` for the
+  code record, `dashboard:{utf8ByteLength(tenantId)}:{tenantId}:{email}` for the counter. Account
+  deletion drops the codes under the same preimage. A code issued before the upgrade is refused once and
+  must be requested again (the codes are short-lived, so the effect ends with their expiry), and a login
+  failure counter starts from zero once.
+  This is **wire contract version 11**, so a backend that pins the version can tell
+  the two preimages apart.
+  **Apply to a derived backend:** derive both preimages as above, and take the new `otpRecord` and
+  `dashboard` templates and the known-answer vector from the wire contract.
+
+- The native sign-in by ID token requires, from 1.8.0, a nonce this server issued, by default, for Google as well as
+  Apple: a request without one answers `401 auth.oauth_failed` before the provider's keys are fetched.
+  **Apply to a derived backend:** have the app call `POST /oauth/:provider/nonce` and send the result
+  with the token (Apple hashes it into the token request as before), or set `oauth.idTokenNonce: 'client'`
+  to keep the nonce the app chooses. Add the `oin` namespace and the `oauthIdTokenNonce` limit to your
+  copy of the wire contract.
+
+### Fixed
+
+- A logout whose refresh record names no user or no tenant now also deletes the session's `sd:{hash}` detail
+  record. It was left behind until it expired, because only the removal that names an owner
+  deleted it. If the store refuses that delete, the logout fails and can be retried.
+
+## [1.7.0] - 2026-12-02
+
+### Added
+
+- Native sign-in with Apple and Google ID tokens: `POST /oauth/:provider/token` (under
+  `controllers.oauth`) takes the ID token a native app's provider SDK hands it and answers as a login
+  does, or with the MFA challenge. The token is verified on `node:crypto`: keys only from the
+  provider's fixed JWKS URL (timeout, size bound, bounded cache, one rate-limited refetch on an unknown
+  `kid`), `RS256` with RSA keys of 2048 bits or more, exact `iss`, `aud` from an allow-list, `exp`/`nbf`/`iat`
+  with 60 s of skew, a maximum token age, Apple's hashed nonce, and Google's `email_verified`. A
+  refused token answers `401 auth.oauth_failed`. The one exception is an Apple token whose address
+  the provider has not verified and that already belongs to an account: it would create over an
+  existing address, so it answers `409 auth.oauth_email_mismatch` (Google refuses an unverified
+  address at verification, with the `401`). A JWKS failure answers
+  `503 auth.service_unavailable`.
+- Options `oauth.google.idTokenAudiences`, `oauth.apple.audiences` and `oauth.idTokenMaxAgeSeconds`
+  (60–3600, default 600), validated at boot.
+- Throttle `oauthIdToken`, 5 requests a minute per IP, and its row in the wire contract's `rateLimits`.
+- Route constant `AUTH_ROUTES.oauth.token`, the shared types `IdTokenProvider`,
+  `IdTokenSignInRequest` and `IdTokenSignInResult`, and the client factory `createIdTokenClient` with `signInWithIdToken(provider, input)`.
+- Log events `AUTH_OAUTH_ID_TOKEN_REFUSED` and `AUTH_OAUTH_JWKS_UNAVAILABLE`.
+- `WsTicketService.redeem` takes the upgrade request as `request` in its third argument. Under
+  `enforceTenantBinding` a ticket that names a tenant is then refused with `auth.token_invalid`
+  unless the configured `tenantIdResolver` resolves the request to that tenant, with
+  `X-Forwarded-Host` read only from a peer `isTrustedProxy` approves. The refusal consumes the ticket
+  and logs `AUTH_WS_TICKET_REFUSED` with the new reason `tenant_binding`. Without `request` the
+  binding is not applied and one warning says so, unless the caller passed an expected tenant; a caller that does not pass it behaves as before.
+  `HandshakeLike`, the type of `request`, is exported.
+
+### Behaviour change
+
+- The default `NoOpAuthHooks.onOAuthLogin` keeps the account linked to a provider subject when the
+  native ID token carries no `email` claim at all (Apple after the first sign-in), and refuses a
+  token without an `email` claim and without a subject link instead of creating an account. It reads
+  the new `HookContext.oauthLogin` (`OAuthLoginContext`: `linkedBySubject`, `emailClaimed`), which the
+  library sets on every hook context of an OAuth sign-in, redirect and native. A present address that
+  differs, is empty or is unverified is refused exactly as before, and the redirect flow always
+  reports `emailClaimed: true`. Apple tokens whose `email` claim is present but empty or `null` are
+  now refused.
+- The default `NoOpAuthHooks.onOAuthLogin` never links by address: an account it is offered with
+  `context.oauthLogin.linkedBySubject` `false` is rejected.
+- A `link` over an account that already holds another provider identity (another subject, or
+  another provider) is refused with `401 auth.oauth_failed`, whatever the hook answers, and the old
+  link is kept.
+- A native sign-in never offers an account that has not verified its own address: a token with a
+  verified address answers `401 auth.oauth_failed` with no session and no cookie before the hook
+  runs, and the account is left untouched.
+
+**Apply to a derived backend:** nothing moves for a host that does not set the new options. A host
+taking native sign-ins sets the audience lists; the library keeps no replay store, so a token can be
+replayed until it reaches `idTokenMaxAgeSeconds`. **From 1.8.0 the native sign-in requires a
+server-issued nonce unless the host opts out:** plan the native app's change now, because a token
+without that nonce will then be refused.
+A host with its own `onOAuthLogin` that takes native sign-ins sees more than the new context field:
+on that route its `existingUser` can be an account found by a verified address, not by the subject.
+Read `context.oauthLogin.linkedBySubject` before answering `link`: `false` means the account was
+found by its address. One that delegates to `NoOpAuthHooks` gets the rules above.
+
 ### Changed
+
+- `WsJwtGuard` hands its handshake to `redeem` instead of binding the tenant after it, so on the
+  ticket path the binding now runs before the session is read: a ticket on another tenant's host
+  costs no revocation lookup, and its refusal also logs `AUTH_WS_TICKET_REFUSED` (reason
+  `tenant_binding`). The client still receives `auth.token_invalid`.
+
+- **Behaviour change:** a password-reset record (`pw_reset:`, `pw_vtok:`) or an email-change record
+  (`ec:`) without `passwordFingerprint`, or with a value that is not a string, is refused like an
+  unknown token: `auth.password_reset_token_invalid` or `auth.email_change_token_invalid`. An absent
+  field was read as "no binding" and accepted, and a non-string one on a reset record was too. The
+  empty string, written for a reset token minted for an account that had no password, is a value
+  like any other: accepted while the account still has no password, and refused once it has one,
+  as a token whose password changed. It used to be accepted whatever the account held.
+
+  **Apply to a derived backend:** nothing to change in code. Every release since 1.1.0 (2026-08-03)
+  writes the field on both records. A record without it exists only if a 1.0.x deploy configured a
+  reset TTL longer than the time since 1.1.0 and upgrades straight to this release. Its user gets the
+  invalid-link answer and requests a new link.
 
 - The `class-transformer` peer range is `^0.5.1`, up from `^0.5.0`. `0.5.0` does not export
   `classToPlain`, which the `ValidationPipe` of `@nestjs/common` calls: with it, validating a request
@@ -37,6 +207,15 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 needs `@types/react` 19.
 
 ### Fixed
+
+- **An email-change token with an empty `passwordFingerprint` is refused once the account has a
+  password.** The reader took the empty string as "no binding" whatever the account held, so a
+  token minted for an account with no password (by an older writer, or by another implementation)
+  survived the account's first password change. It is now accepted only while the account still has
+  no password, and refused as a stale token once it has one, as the password-reset reader already
+  does. `conformance/wire-contract.json` states the rule, so its SHA-256 pin moves with it.
+  **Apply to a derived backend:** nothing to change in code; a derived reader of the `ec:` record
+  should refuse an empty fingerprint once the account has a password.
 
 - A Redis call that `ioredis` 6.1.0 fails with `CommandTimeoutDuringMaintenanceError`, or refuses during a
   connection handoff with `enableOfflineQueue: false`, answers `503 auth.service_unavailable` instead of
@@ -6067,7 +6246,8 @@ ever installable.
 - Phase 4 password-reset tests cover: both `token` and `otp` flows, mutual exclusivity validation, `verifiedToken` exchange, resend cooldown, anti-enumeration (no error on unknown email), and session invalidation on reset
 - Phase 5 tests cover: platform login with MFA path and brute-force lockout, `JwtPlatformGuard` cross-context rejection, `PlatformRolesGuard` hierarchy enforcement, OAuth CSRF state lifecycle, `onOAuthLogin` hook resolution strategies, and invitation role-authorization + acceptance single-use enforcement
 
-[Unreleased]: https://github.com/bymaxone/nest-auth/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/bymaxone/nest-auth/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/bymaxone/nest-auth/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/bymaxone/nest-auth/compare/v1.5.24...v1.6.0
 [1.5.24]: https://github.com/bymaxone/nest-auth/compare/v1.5.23...v1.5.24
 [1.5.23]: https://github.com/bymaxone/nest-auth/compare/v1.5.22...v1.5.23

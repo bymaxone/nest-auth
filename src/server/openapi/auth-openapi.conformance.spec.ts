@@ -33,6 +33,7 @@ import { AuthOpenApiContributor } from './auth-openapi.contributor'
 import { authDocumentSecurity } from './document-security'
 import { AuthController } from '../controllers/auth.controller'
 import { EmailChangeController } from '../controllers/email-change.controller'
+import { AccountDeletionController } from '../controllers/account-deletion.controller'
 import { InvitationController } from '../controllers/invitation.controller'
 import { MfaController } from '../controllers/mfa.controller'
 import { PasswordResetController } from '../controllers/password-reset.controller'
@@ -54,6 +55,7 @@ const CONTROLLERS: Readonly<Record<string, new (...args: never[]) => object>> = 
   PlatformMfaController,
   InvitationController,
   EmailChangeController,
+  AccountDeletionController,
   OAuthController,
   WorkspaceController,
   WorkspaceInvitationController
@@ -71,14 +73,17 @@ const EVERYTHING: RegisteredControllers = {
   emailChange: true,
   oauth: true,
   workspaces: true,
-  workspaceInvitations: true
+  workspaceInvitations: true,
+  accountDeletion: true
 }
 
-/** Enough resolved options for the fragment builder, which reads three fields. */
+/** Enough resolved options for the fragment builder, which reads these fields. */
 function optionsFor(tokenDelivery: ResolvedOptions['tokenDelivery']): ResolvedOptions {
   return {
     tokenDelivery,
-    cookies: { accessTokenName: 'access_token', refreshTokenName: 'refresh_token' }
+    cookies: { accessTokenName: 'access_token', refreshTokenName: 'refresh_token' },
+    rateLimit: { enabled: true },
+    openapi: { errorBodies: 'nested' }
   } as unknown as ResolvedOptions
 }
 

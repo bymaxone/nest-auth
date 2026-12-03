@@ -30,6 +30,39 @@ export interface AuthResult {
 }
 
 /**
+ * Result the server answers with under `tokenDelivery: 'bearer'` or `'both'`: the user and BOTH
+ * tokens, in the body.
+ *
+ * What `register`, `login`, `refresh`, the MFA challenge and the OAuth token exchange return to a
+ * client that holds its own tokens, such as a native app. The browser guidance on
+ * {@link AuthResult.accessToken} does not apply to it: a native app keeps the pair in the
+ * platform keychain (the iOS Keychain or the Android Keystore, for example through
+ * `expo-secure-store`) and never in plain storage such as `AsyncStorage`, files or logs.
+ *
+ * @remarks
+ * Hand it to `persistAuthResult` from `@bymax-one/nest-auth/client` to put the pair into an
+ * `AuthTokenStore`; the bearer client does that itself for the flows it runs.
+ */
+export interface BearerAuthResult extends AuthResult {
+  /**
+   * Opaque refresh token. A credential that outlives the access token by days.
+   *
+   * @warning
+   * Present it only to the refresh and logout routes of the server that issued it, and only
+   * once: the server rotates it on every refresh and treats a second presentation outside its
+   * grace window as theft, revoking the whole login. Never log it or place it in a URL.
+   */
+  refreshToken: string
+}
+
+/**
+ * Discriminated union of the login responses under bearer delivery.
+ *
+ * Branch on `'mfaRequired' in result`, as for {@link LoginResult}.
+ */
+export type BearerLoginResult = BearerAuthResult | MfaChallengeResult
+
+/**
  * Result returned by the client after a successful platform admin login or refresh.
  *
  * @remarks
@@ -100,3 +133,39 @@ export type LoginResult = AuthResult | MfaChallengeResult
  * Discriminated union of all possible platform admin login responses.
  */
 export type PlatformLoginResult = PlatformAuthResult | MfaChallengeResult
+
+/** The providers whose ID tokens the native sign-in accepts. */
+export type IdTokenProvider = 'google' | 'apple'
+
+/**
+ * What a native client sends to `POST oauth/:provider/token`.
+ *
+ * @remarks
+ * `idToken` is a credential: never log it or persist it. The token is accepted only while it is
+ * younger than the server's maximum age (10 minutes by default), so send it as soon as the
+ * provider's SDK returns it.
+ */
+export interface IdTokenSignInRequest {
+  /** The ID token the provider's SDK returned, a compact JWS. */
+  idToken: string
+  /**
+   * The raw nonce the app generated and handed the provider's SDK. Required for Apple, whose token
+   * carries its SHA-256 (hex). For Google, checked against the token when sent.
+   */
+  nonce?: string
+  /** The display name the provider gave the app (Apple gives it on the first sign-in only). */
+  name?: string
+  /** The tenant of the sign-in, as for password login. */
+  tenantId?: string
+}
+
+/** What `POST oauth/:provider/nonce` answers: the one-time nonce of a native sign-in and its lifetime. */
+export interface IdTokenNonce {
+  /** The raw nonce: hash it as the provider's SDK requires into the provider request, send it back as `nonce`. */
+  nonce: string
+  /** Seconds the nonce stays valid. */
+  expiresIn: number
+}
+
+/** What `POST oauth/:provider/token` answers: a session, or the MFA challenge. */
+export type IdTokenSignInResult = LoginResult

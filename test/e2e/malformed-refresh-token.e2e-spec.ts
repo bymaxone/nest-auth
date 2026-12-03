@@ -54,7 +54,7 @@ describe('a present but malformed refreshToken (E2E)', () => {
   })
 
   afterAll(async () => {
-    await app.close()
+    await app?.close()
   })
 
   /** A new account with a live session, so a side effect is attributable to one request. */
@@ -223,7 +223,7 @@ describe('a junk body refreshToken in cookie delivery (E2E)', () => {
   })
 
   afterAll(async () => {
-    await app.close()
+    await app?.close()
   })
 
   // Scenario: the delivery mode reads the refresh token from the cookie, so the body field is not

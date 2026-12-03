@@ -21,13 +21,16 @@ const EVERYTHING: RegisteredControllers = {
   emailChange: true,
   oauth: true,
   workspaces: true,
-  workspaceInvitations: true
+  workspaceInvitations: true,
+  accountDeletion: true
 }
 
 function optionsFor(tokenDelivery: ResolvedOptions['tokenDelivery']): ResolvedOptions {
   return {
     tokenDelivery,
-    cookies: { accessTokenName: 'access_token', refreshTokenName: 'refresh_token' }
+    cookies: { accessTokenName: 'access_token', refreshTokenName: 'refresh_token' },
+    rateLimit: { enabled: true },
+    openapi: { errorBodies: 'nested' }
   } as unknown as ResolvedOptions
 }
 

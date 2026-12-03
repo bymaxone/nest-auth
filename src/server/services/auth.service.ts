@@ -15,6 +15,7 @@ import { SessionService } from './session.service'
 import { CREDENTIAL_PROVED, TokenManagerService } from './token-manager.service'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { logoutPendingKey, logoutPendingTtlSeconds } from '../constants/logout-pending'
+import { dashboardLockoutSubject, otpRecordSubject } from '../constants/tenant-email-subjects'
 import { hmacSha256, sha256 } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
@@ -607,23 +608,23 @@ export class AuthService {
   /**
    * Removes the session's records and index member, deleting `rt:{hash}` again, so it also ends a
    * session whose first DEL was refused. SESSION_NOT_FOUND: evicted, revoked or another account's.
-   *
-   * The tenant is REQUIRED to name the index, and it comes off the record rather than from the
-   * caller. A record without one is a pre-upgrade write: the contract lists `tenantId` among the
-   * refresh session's fields, so a live record always has it. The call is skipped for one that does
-   * not: guessing a tenant would name an index belonging to nobody while reading like a revocation.
+   * The record's tenant names the index, never the caller's; without one only `sd:{hash}` goes.
    *
    * @param userId - The owner, empty when none is known.
    * @param tenantId - The owner's tenant, absent when the record carried none.
    * @param sessionHash - The SHA-256 of the raw refresh token.
-   * @returns Whether this removal deleted the session, which it can after a refused DEL.
+   * @returns Whether the owner's index entry was removed. A refused no-owner `sd:` DEL rejects.
    */
   private async revokeSessionMetadata(
     userId: string,
     tenantId: string | undefined,
     sessionHash: string
   ): Promise<boolean> {
-    if (!this.options.sessions.enabled || !userId || tenantId === undefined) return false
+    if (!this.options.sessions.enabled) return false
+    if (!userId || tenantId === undefined) {
+      await pinned(this.redis.del(`sd:${sessionHash}`))
+      return false
+    }
     try {
       await pinned(
         removeStoredSession(this.redis, this.options.hmacKey, { userId, tenantId, sessionHash })
@@ -996,7 +997,7 @@ export class AuthService {
     // because the OTP identifier here would be derived from a different one.
     tenantId = await pinned(this.resolveTenantId(tenantId, req))
     // Canonicalized here, not merely at the door that issued the OTP: the record, its
-    // five-attempt ceiling and the resend cooldown all hang off `hmac(tenantId:email)`, so a
+    // five-attempt ceiling and the resend cooldown all hang off `hmac(len(tenantId):tenantId:email)`, so a
     // caller who varied the case of the address keyed a different record and drew a fresh
     // budget of guesses at the same six-digit code.
     email = normalizeEmail(email)
@@ -1084,7 +1085,7 @@ export class AuthService {
    * Clears an account's brute-force lockout so the next attempt is judged on its merits.
    *
    * A lockout is a denial of service the library imposes on its own users, and until now it
-   * could only be waited out: the counter is keyed by an HMAC of `{tenantId}:{email}` under
+   * could only be waited out: the counter is keyed by an HMAC of `dashboardLockoutSubject` under
    * the library's own `hmacKey`, which no consumer can derive, so a support desk facing "I
    * am locked out and I need in now" had nothing to offer. ASVS v5 §6.1.1 asks for an
    * administrative path to clear it — and the lockout is also the lever an attacker pulls to
@@ -1116,7 +1117,7 @@ export class AuthService {
    * tell anyone whether it had anything to do.
    *
    * A consumer cannot derive this themselves even with the source in hand. The counter is keyed
-   * by an HMAC of `dashboard:{tenantId}:{email}` under the library's own `hmacKey`, which is
+   * by an HMAC of `dashboardLockoutSubject` under the library's own `hmacKey`, which is
    * derived rather than supplied — and reproducing the preimage is precisely what keeping the
    * derivation in one place prevents. A third copy in a consumer repository is a third chance to
    * drift, and the failure is silent: a key that never exists reads as "not locked out" for every
@@ -1182,18 +1183,17 @@ export class AuthService {
    *
    * HMAC rather than a bare digest because an address is low-entropy: a bare SHA-256 of one is
    * reversible by dictionary, and these identifiers are the Redis key an operator can read.
-   * The preimage is pinned by `conformance/wire-contract.json` and shared byte-for-byte with
-   * rust-auth, which keys the same records in the same Redis.
+   * The preimage is `otpRecordSubject`, pinned by `conformance/wire-contract.json` and shared
+   * byte-for-byte with rust-auth, which keys the same records in the same Redis.
    *
-   * Deliberately distinct from {@link lockoutIdentifier}: that one namespaces the login
-   * keyspace with a `dashboard:` prefix, and the two must never collide.
+   * Distinct from {@link lockoutIdentifier}, whose `dashboard:` prefix keeps the keyspaces apart.
    *
    * @param tenantId - Tenant scope.
    * @param email - The canonicalized address.
    * @returns Hex HMAC-SHA-256 identifier.
    */
   private otpIdentifier(tenantId: string, email: string): string {
-    return hmacSha256(`${tenantId}:${email}`, this.options.hmacKey)
+    return hmacSha256(otpRecordSubject(tenantId, email), this.options.hmacKey)
   }
   /**
    * The brute-force counter key for a dashboard account.
@@ -1217,7 +1217,7 @@ export class AuthService {
    */
 
   private lockoutIdentifier(tenantId: string, email: string): string {
-    return hmacSha256(`dashboard:${tenantId}:${email}`, this.options.hmacKey)
+    return hmacSha256(dashboardLockoutSubject(tenantId, email), this.options.hmacKey)
   }
 
   private async resolveTenantId(dtoTenantId: string | undefined, req: Request): Promise<string> {

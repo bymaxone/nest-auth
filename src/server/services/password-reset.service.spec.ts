@@ -37,6 +37,7 @@ import { SessionService } from './session.service'
 import { sleep } from '../utils/sleep'
 import type { Request } from 'express'
 import { eventsReceived, expectEvent } from '../__tests__/log-events'
+import { storedResetRecord } from './__tests__/reset-record-fixtures'
 
 const mockSleep = sleep as jest.MockedFunction<typeof sleep>
 
@@ -1102,11 +1103,11 @@ describe('PasswordResetService', () => {
       })
 
       // Scenario: OTP send path; expected: otpService.store receives the purpose 'password_reset'
-      // and the HMAC identifier derived from `${tenantId}:${email}`. Why: pins the
+      // and the HMAC identifier derived from `${len}:${tenantId}:${email}`. Why: pins the
       // PASSWORD_RESET_PURPOSE constant (emptying it -> '') and the otpIdentifier message
-      // (`${tenantId}:${email}` -> '' would change the HMAC), both of which determine the Redis
+      // (the preimage -> '' would change the HMAC), both of which determine the Redis
       // OTP keyspace.
-      it('stores the OTP under purpose=password_reset with the tenant:email HMAC identifier', async () => {
+      it('stores the OTP under purpose=password_reset with the length-prefixed tenant:email HMAC identifier', async () => {
         // Arrange
         mockUserRepo.findByEmail.mockResolvedValue({
           id: 'u1',
@@ -1121,7 +1122,7 @@ describe('PasswordResetService', () => {
         // Assert
         const [purpose, identifier] = mockOtpService.store.mock.calls[0] as [string, string]
         expect(purpose).toBe('password_reset')
-        expect(identifier).toBe(hmacSha256(`${dto.tenantId}:${dto.email}`, HMAC_KEY))
+        expect(identifier).toBe(hmacSha256(`7:${dto.tenantId}:${dto.email}`, HMAC_KEY))
       })
 
       // Verifies that does NOT send OTP email to blocked user.
@@ -1156,11 +1157,7 @@ describe('PasswordResetService', () => {
       newPassword: 'NewPassword123!'
     }
 
-    const validContext = JSON.stringify({
-      userId: 'u1',
-      email: 'user@example.com',
-      tenantId: 'tenant1'
-    })
+    const validContext = storedResetRecord()
 
     // Verifies that throws PASSWORD_RESET_TOKEN_INVALID when proofCount > 1 (token + otp).
     it('throws PASSWORD_RESET_TOKEN_INVALID when proofCount > 1 (token + otp)', async () => {
@@ -1276,11 +1273,7 @@ describe('PasswordResetService', () => {
     // Verifies that throws PASSWORD_RESET_TOKEN_INVALID when email mismatch in stored context.
     it('throws PASSWORD_RESET_TOKEN_INVALID when email mismatch in stored context', async () => {
       // Arrange
-      const mismatchContext = JSON.stringify({
-        userId: 'u1',
-        email: 'other@example.com',
-        tenantId: 'tenant1'
-      })
+      const mismatchContext = storedResetRecord({ email: 'other@example.com' })
       mockRedis.getdel.mockResolvedValue(mismatchContext)
       const dto = { ...baseDto, token: 'mytoken' }
 
@@ -1299,11 +1292,7 @@ describe('PasswordResetService', () => {
     // Verifies that throws PASSWORD_RESET_TOKEN_INVALID when tenantId mismatch in stored context.
     it('throws PASSWORD_RESET_TOKEN_INVALID when tenantId mismatch in stored context', async () => {
       // Arrange
-      const mismatchContext = JSON.stringify({
-        userId: 'u1',
-        email: 'user@example.com',
-        tenantId: 'other-tenant'
-      })
+      const mismatchContext = storedResetRecord({ tenantId: 'other-tenant' })
       mockRedis.getdel.mockResolvedValue(mismatchContext)
       const dto = { ...baseDto, token: 'mytoken' }
 
@@ -1678,11 +1667,7 @@ describe('PasswordResetService', () => {
     // Verifies that resets password via verifiedToken path when dto.verifiedToken is present.
     it('resets password via verifiedToken path when dto.verifiedToken is present', async () => {
       // Arrange
-      const verifiedContext = JSON.stringify({
-        userId: 'u2',
-        email: 'user@example.com',
-        tenantId: 'tenant1'
-      })
+      const verifiedContext = storedResetRecord({ userId: 'u2' })
       mockRedis.getdel.mockResolvedValue(verifiedContext)
       const dto = { ...baseDto, verifiedToken: 'a'.repeat(64) }
 
@@ -1720,7 +1705,7 @@ describe('PasswordResetService', () => {
     it('throws PASSWORD_RESET_TOKEN_INVALID when verifiedToken context email does not match', async () => {
       // Arrange
       mockRedis.getdel.mockResolvedValue(
-        JSON.stringify({ userId: 'u2', email: 'other@example.com', tenantId: 'tenant1' })
+        storedResetRecord({ userId: 'u2', email: 'other@example.com' })
       )
       const dto = { ...baseDto, verifiedToken: 'c'.repeat(64) }
 
@@ -1740,7 +1725,7 @@ describe('PasswordResetService', () => {
     it('throws PASSWORD_RESET_TOKEN_INVALID when verifiedToken context tenantId does not match', async () => {
       // Arrange
       mockRedis.getdel.mockResolvedValue(
-        JSON.stringify({ userId: 'u2', email: 'user@example.com', tenantId: 'other-tenant' })
+        storedResetRecord({ userId: 'u2', tenantId: 'other-tenant' })
       )
       const dto = { ...baseDto, verifiedToken: 'd'.repeat(64) }
 
@@ -1772,11 +1757,11 @@ describe('PasswordResetService', () => {
 
       // Assert
       expect(mockOtpService.verify).toHaveBeenCalledTimes(1)
-      // Pin the OTP purpose and the tenant:email HMAC identifier passed to verify, so emptying
+      // Pin the OTP purpose and the length-prefixed tenant:email HMAC identifier passed to verify, so emptying
       // PASSWORD_RESET_PURPOSE ('' ) or the otpIdentifier message ('') is caught.
       expect(mockOtpService.verify).toHaveBeenCalledWith(
         'password_reset',
-        hmacSha256(`${baseDto.tenantId}:${baseDto.email}`, HMAC_KEY),
+        hmacSha256(`${baseDto.tenantId.length}:${baseDto.tenantId}:${baseDto.email}`, HMAC_KEY),
         '654321'
       )
       expect(mockPasswordService.hash).toHaveBeenCalledWith(baseDto.newPassword)
@@ -1950,7 +1935,7 @@ describe('PasswordResetService', () => {
   // Note: `resendOtp` only applies when method='otp'. This describe uses `otpMethodService`,
   // not the outer `service` (which uses method='token'). The outer beforeEach still runs first
   // — clearing mocks and setting defaults — then this inner beforeEach builds the OTP module.
-  // Every control on the reset path is keyed on `hmac(tenantId:email)` — the OTP record, its
+  // Every control on the reset path is keyed on `hmac(len(tenantId):tenantId:email)` — the OTP record, its
   // five-attempt ceiling, and the cooldown `initiateReset` and `resendOtp` share. Left raw, a
   // change of case was a change of key: five fresh guesses at the same code per spelling, and
   // one send per minute per spelling. All four doors canonicalize before deriving it.
@@ -2017,7 +2002,7 @@ describe('PasswordResetService', () => {
   })
 
   describe('email canonicalization', () => {
-    const canonical = (): string => hmacSha256('tenant1:user@example.com', HMAC_KEY)
+    const canonical = (): string => hmacSha256('7:tenant1:user@example.com', HMAC_KEY)
 
     it('initiateReset draws on the canonical cooldown key', async () => {
       mockRedis.setnx.mockResolvedValue(false) // already sent within the window
@@ -2170,7 +2155,7 @@ describe('PasswordResetService', () => {
 
       // Assert
       const [key, ttl] = mockRedis.setnx.mock.calls[0] as [string, number]
-      const expectedIdentifier = hmacSha256(`${dto.tenantId}:${dto.email}`, HMAC_KEY)
+      const expectedIdentifier = hmacSha256(`7:${dto.tenantId}:${dto.email}`, HMAC_KEY)
       expect(key).toBe(`resend:password_reset:${expectedIdentifier}`)
       expect(ttl).toBe(60)
     })
@@ -2514,11 +2499,7 @@ describe('PasswordResetService', () => {
       // Arrange: build service with hooks injected
       const module = await buildModule(mockEmailProvider, mockHooks)
       const hookedService = module.get(PasswordResetService)
-      const validContext = JSON.stringify({
-        userId: 'u1',
-        email: 'user@example.com',
-        tenantId: 'tenant1'
-      })
+      const validContext = storedResetRecord({ passwordFingerprint: sha256('secret') })
       mockRedis.getdel.mockResolvedValue(validContext)
       mockUserRepo.findById.mockResolvedValue(FULL_USER)
 
@@ -2548,11 +2529,7 @@ describe('PasswordResetService', () => {
       // Arrange
       const module = await buildModule(mockEmailProvider, mockHooks)
       const hookedService = module.get(PasswordResetService)
-      const validContext = JSON.stringify({
-        userId: 'u1',
-        email: 'user@example.com',
-        tenantId: 'tenant1'
-      })
+      const validContext = storedResetRecord()
       mockRedis.getdel.mockResolvedValue(validContext)
       mockUserRepo.findById.mockResolvedValue(null)
 
@@ -2577,11 +2554,7 @@ describe('PasswordResetService', () => {
       // Arrange
       const module = await buildModule(mockEmailProvider, mockHooks)
       const hookedService = module.get(PasswordResetService)
-      const validContext = JSON.stringify({
-        userId: 'u1',
-        email: 'user@example.com',
-        tenantId: 'tenant1'
-      })
+      const validContext = storedResetRecord({ passwordFingerprint: sha256('secret') })
       mockRedis.getdel.mockResolvedValue(validContext)
       mockUserRepo.findById.mockResolvedValue(FULL_USER)
       mockHooks.afterPasswordReset.mockRejectedValue(new Error('hook failure'))

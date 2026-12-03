@@ -62,7 +62,7 @@ describe('cookie flags on the credential-bearing cookies (E2E)', () => {
   })
 
   afterAll(async () => {
-    await boot.app.close()
+    await boot?.app.close()
   })
 
   // Verifies the two credential cookies carry the flags the guarantee rests on.

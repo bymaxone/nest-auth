@@ -75,8 +75,10 @@ describe('WsJwtGuard upgrade ticket', () => {
 
       await expect(guard.canActivate(context as never)).resolves.toBe(true)
       expect(mockWsTickets.redeem).toHaveBeenCalledWith('raw-ticket', undefined, {
-        requireTenant: true
+        requireTenant: true,
+        request: expect.anything()
       })
+      expect(mockWsTickets.redeem.mock.calls[0][2].request).toBe(client.handshake)
       expect(client.data['user']).toStrictEqual(snapshot)
       expect(mockVerifier.verifyAccessToken).not.toHaveBeenCalled()
     })
@@ -95,12 +97,14 @@ describe('WsJwtGuard upgrade ticket', () => {
     // Scenario: the ticket only in the raw upgrade URL, as a bare `ws` server exposes it.
     it('should read the ticket from the raw upgrade URL', async () => {
       mockWsTickets.redeem.mockResolvedValue(snapshot)
-      const { context } = ticketContext({}, '/socket?ticket=from-url')
+      const { client, context } = ticketContext({}, '/socket?ticket=from-url')
 
       await expect(guard.canActivate(context as never)).resolves.toBe(true)
       expect(mockWsTickets.redeem).toHaveBeenCalledWith('from-url', undefined, {
-        requireTenant: true
+        requireTenant: true,
+        request: expect.anything()
       })
+      expect(mockWsTickets.redeem.mock.calls[0][2].request).toBe(client.handshake)
     })
 
     // Scenario: the parameter repeated. Expected: treated as ticketless, so the request falls

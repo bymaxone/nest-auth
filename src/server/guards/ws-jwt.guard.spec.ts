@@ -15,13 +15,14 @@
  * the "not installed" test via jest.resetModules() + jest.doMock() + fresh require.
  */
 
+import { Logger } from '@nestjs/common'
 import { Reflector } from '@nestjs/core'
 import { JwtService } from '@nestjs/jwt'
 import { Test } from '@nestjs/testing'
 
 import type { ExecutionContext } from '@nestjs/common'
 
-import { BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
+import { BYMAX_AUTH_OPTIONS, GUARDED_USER_REPOSITORY } from '../bymax-auth.constants'
 import { SkipMfa } from '../decorators/skip-mfa.decorator'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
@@ -32,6 +33,7 @@ import { AuthRevocationService } from '../services/auth-revocation.service'
 import { AuthTokenVerifierService } from '../services/auth-token-verifier.service'
 import { WsTicketService } from '../services/ws-ticket.service'
 import { WsJwtGuard } from './ws-jwt.guard'
+import { expectEvent } from '../__tests__/log-events'
 
 // An `Authorization` header carrying a scheme other than Bearer. Encoded at runtime rather
 // than written as a base64 literal, which would read as a leaked credential to a scanner and
@@ -67,7 +69,13 @@ const mockJwtService = {
 
 const mockRedis = {
   get: jest.fn(),
-  getUserTokenEpoch: jest.fn()
+  getUserTokenEpoch: jest.fn(),
+  redeemWsTicket: jest.fn()
+}
+
+/** The account a redeemed ticket is checked against, for the blocks that redeem for real. */
+const mockUserRepo = {
+  findById: jest.fn()
 }
 
 /** The ticket service, so the guard's redemption path can be driven without Redis. */
@@ -594,15 +602,43 @@ describe('WsJwtGuard', () => {
       }
     }
 
-    beforeEach(() => {
+    // The ticket rows redeem through the real service, which owns the binding on that path; only
+    // its stores are doubles.
+    beforeEach(async () => {
       resolver.mockReset()
-      Object.assign(mockOptions, { enforceTenantBinding: true, tenantIdResolver: resolver })
+      Object.assign(mockOptions, {
+        enforceTenantBinding: true,
+        tenantIdResolver: resolver,
+        blockedStatuses: []
+      })
       mockJwtService.verify.mockReturnValue(VALID_PAYLOAD)
       mockRedis.get.mockResolvedValue(null)
-      mockWsTickets.redeem.mockResolvedValue(snapshot)
+      mockRedis.redeemWsTicket.mockResolvedValue(snapshot)
+      mockUserRepo.findById.mockResolvedValue({
+        id: 'user-7',
+        tenantId: 'tenant-a',
+        status: 'ACTIVE'
+      })
+
+      const module = await Test.createTestingModule({
+        providers: [
+          WsJwtGuard,
+          WsTicketService,
+          { provide: JwtService, useValue: mockJwtService },
+          { provide: AuthRedisService, useValue: mockRedis },
+          AuthRevocationService,
+          AuthTokenVerifierService,
+          { provide: AccountStatusService, useValue: mockAccountStatus },
+          { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
+          { provide: BYMAX_AUTH_OPTIONS, useValue: mockOptions }
+        ]
+      }).compile()
+      guard = module.get(WsJwtGuard)
     })
 
     afterEach(() => {
+      jest.restoreAllMocks()
+      delete (mockOptions as Record<string, unknown>)['blockedStatuses']
       delete (mockOptions as Record<string, unknown>)['enforceTenantBinding']
       delete (mockOptions as Record<string, unknown>)['tenantIdResolver']
       delete (mockOptions as Record<string, unknown>)['isTrustedProxy']
@@ -732,6 +768,24 @@ describe('WsJwtGuard', () => {
       await guard.canActivate(context as never)
 
       expect(resolver.mock.calls[0]?.[0]).toMatchObject({ hostname: 'tenant-b.example.com' })
+    })
+
+    // Scenario: a ticket of tenant-a presented on tenant-b's host. Expected: refused as an invalid
+    // token by `redeem`, with its own reason, and no line saying the binding was skipped. Why: the
+    // guard hands `redeem` the handshake, so the one binding on this path is the one that runs.
+    it("refuses a ticket on another tenant's host through redeem", async () => {
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {})
+      resolver.mockResolvedValue('tenant-b')
+      const { client, context } = boundContext('ticket')
+
+      const caught = await guard.canActivate(context as never).catch((err: unknown) => err)
+
+      expect(errorCodeOf(caught)).toBe(AUTH_ERROR_CODES.TOKEN_INVALID)
+      expect(client.data['user']).toBeUndefined()
+      expectEvent(warn, 'AUTH_WS_TICKET_REFUSED', { reason: 'tenant_binding' })
+      expect(warn.mock.calls.map((call: unknown[]) => String(call[0]))).not.toContainEqual(
+        expect.stringMatching(/no request was passed/)
+      )
     })
   })
 })

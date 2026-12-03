@@ -490,7 +490,7 @@ describe('AuthService', () => {
       // OTP is stored under the 'email_verification' purpose with the tenant/email HMAC
       // identifier and the configured TTL — kills the store('') (line 516:33), the empty
       // hmac input (line 512:35) and verifies the OTP value is the generated one.
-      const expectedIdentifier = hmacSha256(`tenant-1:${dto.email}`, HMAC_KEY)
+      const expectedIdentifier = hmacSha256(`8:tenant-1:${dto.email}`, HMAC_KEY)
       expect(mockOtpService.store).toHaveBeenCalledWith(
         'email_verification',
         expectedIdentifier,
@@ -1152,10 +1152,10 @@ describe('AuthService', () => {
     })
 
     // Scenario: brute-force identifier derivation. Expected: isLockedOut receives the HMAC of
-    // '{tenantId}:{email}'. Why: pins the hmac input template (line 185:37) so blanking it dies.
+    // 'dashboard:{len}:{tenantId}:{email}'. Why: pins the hmac input template (line 185:37) so blanking it dies.
     it('should compute the brute-force identifier from the tenant and email HMAC', async () => {
       await service.login(dto, mockReq)
-      const expectedIdentifier = hmacSha256(`dashboard:tenant-1:${dto.email}`, HMAC_KEY)
+      const expectedIdentifier = hmacSha256(`dashboard:8:tenant-1:${dto.email}`, HMAC_KEY)
       expect(mockBruteForce.isLockedOut).toHaveBeenCalledWith(expectedIdentifier)
     })
 
@@ -1188,7 +1188,7 @@ describe('AuthService', () => {
 
     it('should derive the brute-force key and lookup from the normalized email', async () => {
       await service.login({ ...dto, email: '  USER@Example.COM  ' }, mockReq)
-      const canonicalIdentifier = hmacSha256('dashboard:tenant-1:user@example.com', HMAC_KEY)
+      const canonicalIdentifier = hmacSha256('dashboard:8:tenant-1:user@example.com', HMAC_KEY)
       expect(mockBruteForce.isLockedOut).toHaveBeenCalledWith(canonicalIdentifier)
       expect(mockUserRepo.findByEmail).toHaveBeenCalledWith({
         email: 'user@example.com',
@@ -2449,7 +2449,7 @@ describe('AuthService', () => {
 
       expect(mockOtpService.verify).toHaveBeenCalledWith(
         expect.any(String),
-        hmacSha256('resolved-tenant:user@example.com', HMAC_KEY),
+        hmacSha256('15:resolved-tenant:user@example.com', HMAC_KEY),
         '123456'
       )
     })
@@ -2481,7 +2481,7 @@ describe('AuthService', () => {
         .resendVerificationEmail(undefined, 'user@example.com', mockReq)
         .catch(() => undefined)
 
-      const cooldownKey = `resend:email_verification:${hmacSha256('resolved-tenant:user@example.com', HMAC_KEY)}`
+      const cooldownKey = `resend:email_verification:${hmacSha256('15:resolved-tenant:user@example.com', HMAC_KEY)}`
       expect(mockRedis.setnx).toHaveBeenCalledWith(cooldownKey, expect.any(Number))
     })
   })
@@ -2497,9 +2497,9 @@ describe('AuthService', () => {
       const logSpy = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined)
       await service.verifyEmail('tenant-1', 'user@example.com', '123456', mockReq)
 
-      // The OTP identifier must be the exact HMAC of '{tenant}:{email}' — kills the empty
+      // The OTP identifier must be the exact HMAC of '{len}:{tenant}:{email}' — kills the empty
       // hmac input mutant (line 397:35).
-      const expectedIdentifier = hmacSha256('tenant-1:user@example.com', HMAC_KEY)
+      const expectedIdentifier = hmacSha256('8:tenant-1:user@example.com', HMAC_KEY)
       expect(mockOtpService.verify).toHaveBeenCalledWith(
         'email_verification',
         expectedIdentifier,
@@ -2619,7 +2619,7 @@ describe('AuthService', () => {
   // ---------------------------------------------------------------------------
 
   // The verification OTP, its five-attempt ceiling and the resend cooldown are all keyed on
-  // `hmac(tenantId:email)`. Left raw, a change of case was a change of key: the same six-digit
+  // `hmac(len(tenantId):tenantId:email)`. Left raw, a change of case was a change of key: the same six-digit
   // code could be guessed five times per spelling, and one send per minute became one send per
   // spelling. Both doors canonicalize the address before it reaches the identifier.
   describe('email canonicalization on the verification paths', () => {
@@ -2632,7 +2632,7 @@ describe('AuthService', () => {
 
       expect(mockOtpService.verify).toHaveBeenCalledWith(
         'email_verification',
-        hmacSha256('tenant-1:user@example.com', HMAC_KEY),
+        hmacSha256('8:tenant-1:user@example.com', HMAC_KEY),
         '123456'
       )
       expect(mockUserRepo.findByEmail).toHaveBeenCalledWith({
@@ -2646,7 +2646,7 @@ describe('AuthService', () => {
       await service.resendVerificationEmail('tenant-1', 'USER@Example.COM', mockReq)
 
       expect(mockRedis.setnx).toHaveBeenCalledWith(
-        `resend:email_verification:${hmacSha256('tenant-1:user@example.com', HMAC_KEY)}`,
+        `resend:email_verification:${hmacSha256('8:tenant-1:user@example.com', HMAC_KEY)}`,
         60
       )
     })
@@ -2664,13 +2664,13 @@ describe('AuthService', () => {
       await service.resendVerificationEmail('tenant-1', 'user@example.com', mockReq)
 
       expect(mockOtpService.generate).toHaveBeenCalled()
-      // The cooldown SET NX key must be 'resend:email_verification:' + HMAC('{tenant}:{email}').
+      // The cooldown SET NX key must be 'resend:email_verification:' + HMAC('{len}:{tenant}:{email}').
       // Kills the whole-key blanking (line 431:25) and the empty hmac input (line 431:65).
-      const expectedCooldownKey = `resend:email_verification:${hmacSha256('tenant-1:user@example.com', HMAC_KEY)}`
+      const expectedCooldownKey = `resend:email_verification:${hmacSha256('8:tenant-1:user@example.com', HMAC_KEY)}`
       expect(mockRedis.setnx).toHaveBeenCalledWith(expectedCooldownKey, 60)
       // The OTP is stored under the 'email_verification' purpose with the matching HMAC identifier
       // (kills the store('') line 516:33 and the empty hmac input line 512:35 on the resend path).
-      const expectedIdentifier = hmacSha256('tenant-1:user@example.com', HMAC_KEY)
+      const expectedIdentifier = hmacSha256('8:tenant-1:user@example.com', HMAC_KEY)
       expect(mockOtpService.store).toHaveBeenCalledWith(
         'email_verification',
         expectedIdentifier,
@@ -3032,9 +3032,9 @@ describe('AuthService', () => {
       const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
 
       // Act & Assert
-      await expect(
-        sessionEnabledService.logout('access.jwt', 'raw-refresh-token')
-      ).resolves.not.toThrow()
+      await expect(sessionEnabledService.logout('access.jwt', 'raw-refresh-token')).resolves.toBe(
+        USER.id
+      )
 
       // SESSION_NOT_FOUND must be swallowed silently — the cleanup-failed warning must NOT fire.
       // Kills the `if (errCode !== SESSION_NOT_FOUND)` -> `if (true)` ConditionalExpression
@@ -3128,7 +3128,7 @@ describe('AuthService', () => {
       // Act & Assert — refresh should not throw even if session rotation fails
       await expect(
         sessionEnabledService.refresh('old-raw-refresh', '1.2.3.4', 'TestBrowser')
-      ).resolves.not.toThrow()
+      ).resolves.toMatchObject({ accessToken: rotatedResult.accessToken })
 
       await new Promise((r) => setImmediate(r))
       expectEvent(warnSpy, 'AUTH_STORE_DEGRADED', {
@@ -3420,7 +3420,7 @@ describe('AuthService', () => {
       await service.unlockAccount('user@example.com', 'tenant-1')
 
       expect(mockBruteForce.resetFailures).toHaveBeenCalledWith(
-        hmacSha256('dashboard:tenant-1:user@example.com', HMAC_KEY)
+        hmacSha256('dashboard:8:tenant-1:user@example.com', HMAC_KEY)
       )
     })
 
@@ -3430,7 +3430,7 @@ describe('AuthService', () => {
       await service.unlockAccount('  USER@Example.com  ', 'tenant-1')
 
       expect(mockBruteForce.resetFailures).toHaveBeenCalledWith(
-        hmacSha256('dashboard:tenant-1:user@example.com', HMAC_KEY)
+        hmacSha256('dashboard:8:tenant-1:user@example.com', HMAC_KEY)
       )
     })
 
@@ -3458,7 +3458,7 @@ describe('AuthService', () => {
 
       await expect(service.isAccountLockedOut('user@example.com', 'tenant-1')).resolves.toBe(true)
       expect(mockBruteForce.isLockedOut).toHaveBeenCalledWith(
-        hmacSha256('dashboard:tenant-1:user@example.com', HMAC_KEY)
+        hmacSha256('dashboard:8:tenant-1:user@example.com', HMAC_KEY)
       )
     })
 
@@ -3482,7 +3482,7 @@ describe('AuthService', () => {
         543
       )
       expect(mockBruteForce.getRemainingLockoutSeconds).toHaveBeenCalledWith(
-        hmacSha256('dashboard:tenant-1:user@example.com', HMAC_KEY)
+        hmacSha256('dashboard:8:tenant-1:user@example.com', HMAC_KEY)
       )
     })
 
@@ -3534,7 +3534,7 @@ describe('AuthService', () => {
       await service[method]('  USER@Example.com  ', 'tenant-1')
 
       expect(spyOf()).toHaveBeenCalledWith(
-        hmacSha256('dashboard:tenant-1:user@example.com', HMAC_KEY)
+        hmacSha256('dashboard:8:tenant-1:user@example.com', HMAC_KEY)
       )
     })
 

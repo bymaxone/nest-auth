@@ -36,7 +36,7 @@ describe('encoding refusal and the rate limit (E2E)', () => {
   })
 
   afterAll(async () => {
-    await boot.app.close()
+    await boot?.app.close()
   })
 
   /** One login request, optionally declaring a gzip body, over raw HTTP. */

@@ -147,7 +147,7 @@ describe('AuthService — a refused write of the verification code', () => {
     // The write that was refused is the one for this address and this code.
     expect(mockOtpService.store).toHaveBeenLastCalledWith(
       'email_verification',
-      hmacSha256(`tenant-1:${EMAIL}`, HMAC_KEY),
+      hmacSha256(`8:tenant-1:${EMAIL}`, HMAC_KEY),
       CODE,
       600
     )
@@ -198,7 +198,7 @@ describe('AuthService — a refused write of the verification code', () => {
     expect(mockUserRepo.findByEmail).toHaveBeenCalledWith({ email: EMAIL, tenantId: 'tenant-1' })
     expect(mockOtpService.store).toHaveBeenCalledWith(
       'email_verification',
-      hmacSha256(`tenant-1:${EMAIL}`, HMAC_KEY),
+      hmacSha256(`8:tenant-1:${EMAIL}`, HMAC_KEY),
       CODE,
       600
     )
@@ -241,7 +241,7 @@ describe('AuthService — a refused write of the verification code', () => {
 
     await expect(service.resendVerificationEmail('tenant-1', EMAIL, REQUEST)).rejects.toBe(failure)
 
-    const key = `resend:email_verification:${hmacSha256(`tenant-1:${EMAIL}`, HMAC_KEY)}`
+    const key = `resend:email_verification:${hmacSha256(`8:tenant-1:${EMAIL}`, HMAC_KEY)}`
     expect(mockRedis.del).toHaveBeenCalledWith(key)
     if (fault === 'release') expect(errorLog).toHaveBeenCalledTimes(1)
   })
@@ -259,7 +259,7 @@ describe('AuthService — a refused write of the verification code', () => {
       service.resendVerificationEmail('tenant-1', EMAIL, REQUEST)
     ).resolves.toBeUndefined()
 
-    const key = `resend:email_verification:${hmacSha256(`tenant-1:${EMAIL}`, HMAC_KEY)}`
+    const key = `resend:email_verification:${hmacSha256(`8:tenant-1:${EMAIL}`, HMAC_KEY)}`
     expect(mockRedis.del).toHaveBeenCalledWith(key)
     expect(mockEmailProvider.sendEmailVerificationOtp).not.toHaveBeenCalled()
   })

@@ -46,6 +46,10 @@ async function signedInThenFailing(failure: unknown, onSessionExpired?: () => vo
 }
 
 describe('AuthProvider refresh() when the server could not confirm', () => {
+  // The provider is mounted with the loop disabled; fake timers keep a loop that started anyway from ticking unseen.
+  beforeEach(() => jest.useFakeTimers())
+  afterEach(() => jest.useRealTimers())
+
   // Scenario: a 5xx, a throttle, a network failure and an abort. Expected: the promise rejects with
   // that same error, the session stays authenticated with the same user, and no expiry is signalled.
   // Why: none of them says anything about the session, so the caller must be told it was not checked.

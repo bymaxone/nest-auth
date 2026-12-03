@@ -400,6 +400,16 @@ function buildUrl(baseUrl: string, routePrefix: string, path: string): string {
 }
 
 /**
+ * A fetch wrapper and the composer of the URLs it is called with. Not part of the public API.
+ */
+export interface AuthTransport {
+  /** The fetch wrapper every request goes through. */
+  readonly authFetch: AuthFetch
+  /** Turns a route into the whole request URL. */
+  readonly url: (path: string) => string
+}
+
+/**
  * The fetch wrapper and the URL composer a typed client works through.
  *
  * Shared by {@link createAuthClient} and `createWorkspaceClient`, so the two compose every URL, and
@@ -408,10 +418,7 @@ function buildUrl(baseUrl: string, routePrefix: string, path: string): string {
  * @param config - The client configuration.
  * @returns The refreshing fetch, and the function that turns a route into the whole request URL.
  */
-export function resolveTransport(config: AuthClientConfig): {
-  authFetch: AuthFetch
-  url: (path: string) => string
-} {
+export function resolveTransport(config: AuthClientConfig): AuthTransport {
   const baseUrl = normalizeBaseUrl(config.baseUrl)
   const routePrefix = normalizeRoutePrefix(config.routePrefix ?? 'auth')
 
@@ -451,6 +458,27 @@ export function resolveTransport(config: AuthClientConfig): {
 }
 
 /**
+ * The session an MFA challenge answered with.
+ *
+ * @param result - The challenge answer.
+ * @returns The session.
+ * @throws {AuthClientError} 502 when the answer is another challenge.
+ */
+function sessionOf(result: AuthResult | MfaChallengeResult): AuthResult {
+  if ('mfaRequired' in result) {
+    // The server should never return a fresh challenge in
+    // response to a challenge submission. Treat it as a
+    // protocol error so the caller sees an actionable failure
+    // rather than receiving a malformed `AuthResult`.
+    throw new AuthClientError(
+      'MFA challenge endpoint returned another challenge — server contract mismatch',
+      502
+    )
+  }
+  return result
+}
+
+/**
  * Build a typed {@link AuthClient} bound to a specific server.
  *
  * @example
@@ -471,93 +499,62 @@ export function resolveTransport(config: AuthClientConfig): {
  * ```
  */
 export function createAuthClient(config: AuthClientConfig): AuthClient {
-  const { authFetch, url } = resolveTransport(config)
+  return clientOver(resolveTransport(config))
+}
 
-  async function post<T>(path: string, body: unknown): Promise<T> {
-    const response = await authFetch(url(path), {
-      method: 'POST',
-      body: jsonBody(body)
-    })
-    return parseJsonOrThrow<T>(response)
-  }
-
-  async function postNoContent(path: string, body: unknown): Promise<void> {
-    const response = await authFetch(url(path), {
-      method: 'POST',
-      body: jsonBody(body)
-    })
-    await expectNoContent(response)
-  }
-
-  async function get<T>(path: string): Promise<T> {
-    const response = await authFetch(url(path), { method: 'GET' })
-    return parseJsonOrThrow<T>(response)
-  }
+/**
+ * The typed methods of an {@link AuthClient}, over any fetch wrapper and URL composer.
+ *
+ * Separate from {@link createAuthClient} so the bearer client reuses the methods without
+ * {@link resolveTransport}, which would bring the cookie wrapper into its bundle. Not part of the
+ * public API.
+ *
+ * @param transport - The fetch wrapper every request goes through, and the composer that turns a
+ *   route into the whole request URL.
+ * @returns The client.
+ */
+export function clientOver({ authFetch, url }: AuthTransport): AuthClient {
+  const send = (path: string, body: unknown): Promise<Response> =>
+    authFetch(url(path), { method: 'POST', body: jsonBody(body) })
+  const post = async <T>(path: string, body: unknown): Promise<T> =>
+    parseJsonOrThrow<T>(await send(path, body))
+  const postNoContent = async (path: string, body: unknown): Promise<void> =>
+    expectNoContent(await send(path, body))
+  const get = async <T>(path: string): Promise<T> =>
+    parseJsonOrThrow<T>(await authFetch(url(path), { method: 'GET' }))
 
   return {
-    async login(input): Promise<LoginResult> {
-      return post<LoginResult>(AUTH_DASHBOARD_ROUTES.login, input)
-    },
+    // Arrows that only hand off to an async helper: neither can throw synchronously, so each still
+    // answers with a promise, as an async method would.
+    login: (input) => post<LoginResult>(AUTH_DASHBOARD_ROUTES.login, input),
+    register: (data) => post<AuthResult>(AUTH_DASHBOARD_ROUTES.register, data),
+    logout: () => postNoContent(AUTH_DASHBOARD_ROUTES.logout, {}),
+    refresh: () => post<AuthResult>(AUTH_DASHBOARD_ROUTES.refresh, {}),
+    getMe: () => get<AuthUserClient>(AUTH_DASHBOARD_ROUTES.me),
+    forgotPassword: (email, tenantId) =>
+      postNoContent(AUTH_PASSWORD_ROUTES.forgotPassword, { email, tenantId }),
 
-    async register(data): Promise<AuthResult> {
-      return post<AuthResult>(AUTH_DASHBOARD_ROUTES.register, data)
-    },
-
-    async logout(): Promise<void> {
-      return postNoContent(AUTH_DASHBOARD_ROUTES.logout, {})
-    },
-
-    async refresh(): Promise<AuthResult> {
-      return post<AuthResult>(AUTH_DASHBOARD_ROUTES.refresh, {})
-    },
-
-    async getMe(): Promise<AuthUserClient> {
-      return get<AuthUserClient>(AUTH_DASHBOARD_ROUTES.me)
-    },
-
-    async mfaChallenge(tempToken, code): Promise<AuthResult> {
-      const result = await post<AuthResult | MfaChallengeResult>(AUTH_MFA_ROUTES.challenge, {
-        mfaTempToken: tempToken,
-        code
-      })
-      if ('mfaRequired' in result) {
-        // The server should never return a fresh challenge in
-        // response to a challenge submission. Treat it as a
-        // protocol error so the caller sees an actionable failure
-        // rather than receiving a malformed `AuthResult`.
-        throw new AuthClientError(
-          'MFA challenge endpoint returned another challenge — server contract mismatch',
-          502
-        )
-      }
-      return result
-    },
-
-    async forgotPassword(email, tenantId): Promise<void> {
-      // Spread rather than assign, so an absent tenant is an absent KEY. `JSON.stringify` already
-      // drops an `undefined` value, but a reader cannot see that from the call site — and the
-      // difference matters here: the server distinguishes "the caller named no tenant" from "the
-      // caller named one", and refuses the second under a resolver.
-      const payload: Record<string, string> = { email }
-      if (tenantId !== undefined) payload['tenantId'] = tenantId
-      return postNoContent(AUTH_PASSWORD_ROUTES.forgotPassword, payload)
-    },
+    mfaChallenge: async (tempToken, code) =>
+      sessionOf(
+        await post<AuthResult | MfaChallengeResult>(AUTH_MFA_ROUTES.challenge, {
+          mfaTempToken: tempToken,
+          code
+        })
+      ),
 
     async resetPassword(input): Promise<void> {
-      // The server requires exactly one of token/otp/verifiedToken;
-      // the typed surface enforces presence of the surrounding
-      // fields, mutual-exclusivity is checked server-side and
-      // surfaced as an AuthClientError when violated.
-      const payload: Record<string, string> = {
-        email: input.email,
-        newPassword: input.newPassword
-      }
-      // Same rule as `forgotPassword`: an absent tenant must not become a present key.
-      if (input.tenantId !== undefined) payload['tenantId'] = input.tenantId
-      if (input.token !== undefined) payload['token'] = input.token
-      if (input.otp !== undefined) payload['otp'] = input.otp
-      if (input.verifiedToken !== undefined) payload['verifiedToken'] = input.verifiedToken
-      return postNoContent(AUTH_PASSWORD_ROUTES.resetPassword, payload)
+      // The server requires exactly one of token/otp/verifiedToken; the typed surface enforces the
+      // surrounding fields, and mutual exclusivity is checked server-side and surfaced as an
+      // AuthClientError when violated.
+      const { email, newPassword, tenantId, token, otp, verifiedToken } = input
+      return postNoContent(AUTH_PASSWORD_ROUTES.resetPassword, {
+        email,
+        newPassword,
+        tenantId,
+        token,
+        otp,
+        verifiedToken
+      })
     }
   }
 }

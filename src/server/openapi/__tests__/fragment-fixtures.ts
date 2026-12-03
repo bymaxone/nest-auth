@@ -21,7 +21,8 @@ export const DEFAULTS: RegisteredControllers = {
   emailChange: false,
   oauth: false,
   workspaces: false,
-  workspaceInvitations: false
+  workspaceInvitations: false,
+  accountDeletion: false
 }
 
 /** Everything mounted. */
@@ -36,7 +37,8 @@ export const EVERYTHING: RegisteredControllers = {
   emailChange: true,
   oauth: true,
   workspaces: true,
-  workspaceInvitations: true
+  workspaceInvitations: true,
+  accountDeletion: true
 }
 
 /** The options a deployment resolves with the given delivery mode and cookie names. */

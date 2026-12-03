@@ -20,6 +20,7 @@ import { ChangePasswordDto } from '../dto/change-password.dto'
 import { ConfirmEmailChangeDto } from '../dto/confirm-email-change.dto'
 import { CreateInvitationDto } from '../dto/create-invitation.dto'
 import { CreateWorkspaceDto } from '../dto/create-workspace.dto'
+import { DeleteAccountDto } from '../dto/delete-account.dto'
 import { ForgotPasswordDto } from '../dto/forgot-password.dto'
 import { InviteToWorkspaceDto } from '../dto/invite-to-workspace.dto'
 import { LoginDto } from '../dto/login.dto'
@@ -30,6 +31,8 @@ import { MfaRegenerateRecoveryCodesDto } from '../dto/mfa-regenerate-recovery-co
 import { MfaSetupDto } from '../dto/mfa-setup.dto'
 import { MfaVerifyDto } from '../dto/mfa-verify.dto'
 import { OAuthCallbackQueryDto } from '../dto/oauth-callback-query.dto'
+import { OAuthIdTokenNonceDto } from '../dto/oauth-id-token-nonce.dto'
+import { OAuthIdTokenDto } from '../dto/oauth-id-token.dto'
 import { OAuthInitiateQueryDto } from '../dto/oauth-initiate-query.dto'
 import { PlatformLoginDto } from '../dto/platform-login.dto'
 import { PreviewWorkspaceInvitationDto } from '../dto/preview-workspace-invitation.dto'
@@ -58,6 +61,7 @@ export const REQUEST_SCHEMA_DTOS: readonly DtoClass[] = [
   ConfirmEmailChangeDto,
   CreateInvitationDto,
   CreateWorkspaceDto,
+  DeleteAccountDto,
   ForgotPasswordDto,
   InviteToWorkspaceDto,
   LoginDto,
@@ -68,6 +72,8 @@ export const REQUEST_SCHEMA_DTOS: readonly DtoClass[] = [
   MfaSetupDto,
   MfaVerifyDto,
   OAuthCallbackQueryDto,
+  OAuthIdTokenDto,
+  OAuthIdTokenNonceDto,
   OAuthInitiateQueryDto,
   PlatformLoginDto,
   PreviewWorkspaceInvitationDto,

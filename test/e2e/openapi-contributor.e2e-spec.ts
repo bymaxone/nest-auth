@@ -18,12 +18,13 @@ import { DiscoveryService, ModulesContainer, Reflector } from '@nestjs/core'
 import {
   BYMAX_AUTH_EMAIL_PROVIDER,
   BYMAX_AUTH_MEMBERSHIP_REPOSITORY,
+  BYMAX_AUTH_USER_REPOSITORY,
   BYMAX_AUTH_WORKSPACE_REPOSITORY
 } from '../../src/server/bymax-auth.constants'
 import { AUTH_CONTROLLERS } from '../../src/server/bymax-auth.module'
 import { AuthOpenApiContributor } from '../../src/server/openapi/auth-openapi.contributor'
 import { OPENAPI_CONTRIBUTOR_METADATA } from '../../src/server/openapi/auth-openapi-fragment'
-import { bootstrapTestApp, createMockEmailProvider } from './setup'
+import { bootstrapTestApp, createMockEmailProvider, createMockUserRepository } from './setup'
 import type { BootstrappedTestApp } from './setup'
 import { memoryRepositories } from './workspace-memory-repositories'
 
@@ -85,6 +86,12 @@ const repositories = memoryRepositories()
  */
 const EVERY_CONTROLLER = {
   extraModuleProviders: [
+    {
+      provide: BYMAX_AUTH_USER_REPOSITORY,
+      // `controllers.accountDeletion` refuses to boot over a repository without `delete`, and the shared
+      // mock leaves it out, so the deployments that do not mount deletion keep proving they work without it.
+      useValue: { ...createMockUserRepository(), delete: async (): Promise<void> => undefined }
+    },
     { provide: BYMAX_AUTH_WORKSPACE_REPOSITORY, useValue: repositories.workspaces },
     { provide: BYMAX_AUTH_MEMBERSHIP_REPOSITORY, useValue: repositories.memberships },
     {
@@ -107,6 +114,7 @@ const EVERY_CONTROLLER = {
     platform: true,
     invitations: true,
     emailChange: true,
+    accountDeletion: true,
     oauth: true,
     workspaces: true,
     workspaceInvitations: true
@@ -146,7 +154,7 @@ describe('OpenAPI contributor (E2E)', () => {
   let boot: BootstrappedTestApp
 
   afterEach(async () => {
-    await boot.app.close()
+    await boot?.app.close()
   })
 
   // Verifies the provider is registered and discoverable. nest-core finds contributors by
@@ -262,8 +270,11 @@ describe('OpenAPI contributor (E2E)', () => {
 
     expect(boot.options.tokenDelivery).toBe('bearer')
     expect(Object.keys(fragment.components.securitySchemes)).toEqual(['bymaxAuthAccessBearer'])
+    // The error responses are asserted in `openapi-error-responses.e2e-spec.ts`; here only their
+    // presence, so the operation still carries no key beyond security and responses.
     expect(fragment.operations['AuthController.me']).toEqual({
-      security: [{ bymaxAuthAccessBearer: [] }]
+      security: [{ bymaxAuthAccessBearer: [] }],
+      responses: expect.any(Object)
     })
   })
 })

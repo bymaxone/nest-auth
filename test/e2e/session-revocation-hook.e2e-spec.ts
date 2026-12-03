@@ -72,7 +72,7 @@ describe('onSessionsRevoked (E2E)', () => {
 
   afterEach(async () => {
     hookFailure = undefined
-    await boot.app.close()
+    await boot?.app.close()
   })
 
   const server = (): ReturnType<BootstrappedTestApp['app']['getHttpServer']> =>

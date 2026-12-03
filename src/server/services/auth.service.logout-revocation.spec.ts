@@ -220,7 +220,7 @@ describe('AuthService.logout — refused revocation writes', () => {
   })
 
   // Scenario: the session delete is refused and the metadata removal, which deletes the same key,
-  // removes nothing either. Expected: no revocation is announced. Why: this call revoked no session.
+  // does not delete the session either (it is refused, or it finds the session gone). Expected: no revocation is announced. Why: this call revoked no session.
   // The title takes a label, never the error: an error prints its stack, whose paths differ in the
   // mutation sandbox, and the run is then reported as having skipped the test.
   it.each([
@@ -448,6 +448,29 @@ describe('AuthService.logout — refused revocation writes', () => {
 
     expect(mockHooks.afterLogout).not.toHaveBeenCalled()
     expect(mockRedis.del).not.toHaveBeenCalledWith(`lp:${HASH}`)
+  })
+
+  // Scenario: a logout whose session names no owner, so no index member can be removed. Expected:
+  // the detail record `sd:{hash}` is deleted anyway, with the refresh key. Why: it is keyed by the
+  // hash the caller presented, and left behind it keeps a session the listing would still show.
+  it('should delete the session detail record when nothing names an owner', async () => {
+    ownerKnownBy(NO_OWNER, NO_OWNER)
+
+    await service.logout('access.jwt', RAW_REFRESH)
+
+    expect(mockRedis.del).toHaveBeenCalledWith(`rt:${HASH}`)
+    expect(mockRedis.del).toHaveBeenCalledWith(`sd:${HASH}`)
+  })
+
+  // Scenario: no owner is named and the store refuses the detail record delete. Expected: logout
+  // rejects with the refusal. Why: answering success would leave a record the caller believes gone.
+  it('should reject when the detail record delete is refused and nothing names an owner', async () => {
+    ownerKnownBy(NO_OWNER, NO_OWNER)
+    mockRedis.del.mockImplementation((key: string) =>
+      key === `sd:${HASH}` ? Promise.reject(STORE_REFUSED) : Promise.resolve(true)
+    )
+
+    await expect(service.logout('access.jwt', RAW_REFRESH)).rejects.toBe(STORE_REFUSED)
   })
 
   // Scenario: a logout that needed no retry. Expected: the marker is written before the removals, the
@@ -721,7 +744,7 @@ describe('AuthService.logout — a refresh token that has already rotated', () =
       const written = mockRedis.setRevocation.mock.calls.map(([key]) => key)
       expect(written).toEqual([`rv:${JTI}`, ...(ends === 1 ? [`rvs:${FAMILY}`] : [])])
       const deleted = mockRedis.del.mock.calls.map(([key]) => key)
-      expect(deleted.sort()).toEqual([`rp:${HASH}`, `rt:${HASH}`])
+      expect(deleted.sort()).toEqual([`rp:${HASH}`, `rt:${HASH}`, `sd:${HASH}`])
       expect(mockRedis.revokeFamily).not.toHaveBeenCalled()
       expect(mockHooks.afterLogout).not.toHaveBeenCalled()
     }

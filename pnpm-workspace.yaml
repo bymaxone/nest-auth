@@ -55,7 +55,13 @@ overrides:
   # it while a parent still resolves the old line. The minimatch selector stops at 10 on purpose:
   # forcing 11 onto 7 to 9 is what breaks glob 10, so a new parent that pulls those is moved off
   # them, as here.
-  'minimatch@>=10.0.0 <11.0.1': '>=11.0.1'
+  #
+  # GHSA-cf2h-pxjq-68xw (high, quadratic compile time, 11.0.0 to 11.0.6), GHSA-c859-jr93-m5j4 and
+  # GHSA-hqmv-qgp3-jx75 (medium, up to 11.0.7) raise the floor to 11.0.8. Stryker asks for ~10.2.4,
+  # so this entry is what lands it on 11. Pinned to an exact release because a resolved version must
+  # have been published for at least seven days; widen to '>=11.0.8 <12' when the newest 11.x
+  # release meets that.
+  'minimatch@>=10.0.0 <11.0.8': '11.0.9'
   'test-exclude@^7': '^8'
   # GHSA-3g3m-2fjr-6pw4 `glob` >=9.0.0 <14.0.2, fixed in 14.0.2. Reached only through test, coverage
   # and mutation tooling (testcontainers' archiver-utils and test-exclude). Both callers use only
@@ -89,8 +95,9 @@ overrides:
   'sharp@<0.35.5': '>=0.35.5'
   # GHSA-27r3-jxmh-p828 (7.5). Pulled by `express` 5. Remove once express requires >=2.4.0.
   'body-parser@2': '^2.4.0'
-  # GHSA-2gc4-cqfq-p2gv (7.5). Pulled by `socket.io`. Remove once socket.io requires >=6.6.10.
-  'engine.io@6': '^6.6.10'
+  # GHSA-2gc4-cqfq-p2gv (7.5), fixed in 6.6.10, and GHSA-v775-f652-7rv6 (high), fixed in 6.6.12.
+  # Pulled by `socket.io`. Remove once socket.io requires >=6.6.12.
+  'engine.io@6': '^6.6.12'
   # GHSA-8r5x-fm3f-whwj (9.8), GHSA-p8wg-vrv2-v86f (9.2), GHSA-xw65-4hp5-5hc7 (4.7). Pulled by `ts-jest`.
   # Remove once ts-jest requires >=4.7.10.
   'handlebars@4': '^4.7.10'
@@ -111,4 +118,9 @@ overrides:
   # GHSA-mrhx-c7xc-m3w5 (8.2). Pulled by `mutation-server-protocol` (Stryker). Remove once it requires >=4.6.6.
   'zod@4': '^4.6.6'
   'tmp@<0.2.6': '>=0.2.6'
-  'ws@<8.20.1': '>=8.20.1'
+  # GHSA-37g9-w4hg-h9qr (high) — memory exhaustion through unbounded automatic pong replies, fixed in
+  # 8.23.0. Reached only through dev dependencies (@nestjs/platform-ws, socket.io, socket.io-client).
+  # Scoped to major 8, the only ws line in the graph. Pinned to the fixed release because a resolved
+  # version must have been published for at least seven days; widen to '>=8.23.0 <9' when the newest
+  # 8.x release meets that.
+  'ws@>=8.0.0 <8.23.0': '8.23.0'

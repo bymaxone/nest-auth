@@ -139,7 +139,7 @@ describe('workspace invitation through OAuth (E2E)', () => {
     })
 
     afterAll(async () => {
-      await app.close()
+      await app?.close()
     })
 
     beforeEach(() => {
@@ -384,7 +384,7 @@ describe('workspace invitation through OAuth (E2E)', () => {
     })
 
     afterAll(async () => {
-      await b.app.close()
+      await b?.app.close()
     })
 
     beforeEach(() => {
@@ -449,7 +449,7 @@ describe('workspace invitation through OAuth (E2E)', () => {
     })
 
     afterAll(async () => {
-      await app.close()
+      await app?.close()
     })
 
     beforeEach(() => {

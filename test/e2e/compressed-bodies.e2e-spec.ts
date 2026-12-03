@@ -47,7 +47,7 @@ describe('Compressed request bodies (E2E)', () => {
   })
 
   afterAll(async () => {
-    await boot.app.close()
+    await boot?.app.close()
   })
 
   function post(

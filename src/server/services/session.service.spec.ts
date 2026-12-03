@@ -359,7 +359,7 @@ describe('SessionService', () => {
           ip: ip,
           userAgent: userAgent
         })
-      ).resolves.not.toThrow()
+      ).resolves.toBe(sha256(rawToken))
       expect(Logger.prototype.error).toHaveBeenCalled()
     })
 
@@ -463,7 +463,7 @@ describe('SessionService', () => {
           ip: ip,
           userAgent: userAgent
         })
-      ).resolves.not.toThrow()
+      ).resolves.toBe(sha256(rawToken))
 
       await flushMicrotasks()
 
@@ -499,7 +499,7 @@ describe('SessionService', () => {
           ip: ip,
           userAgent: userAgent
         })
-      ).resolves.not.toThrow()
+      ).resolves.toBe(sha256(rawToken))
 
       await flushMicrotasks()
 

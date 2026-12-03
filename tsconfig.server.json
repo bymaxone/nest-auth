@@ -1,7 +1,11 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "lib": ["ES2022"]
+    "lib": ["ES2022"],
+    "skipLibCheck": false,
+    // Without a list every installed @types package loads, and @types/react-dom does not type-check
+    // without the DOM lib. jest is listed for the src/server/**/__tests__ harnesses in this program.
+    "types": ["node", "jest"]
   },
   "include": ["src/server/**/*", "src/shared/**/*"],
   "exclude": ["node_modules", "dist", "**/*.spec.ts", "**/*.spec.tsx", "**/*.test.ts"]

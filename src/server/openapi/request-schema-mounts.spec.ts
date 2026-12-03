@@ -28,7 +28,8 @@ const FLAG_OF: Readonly<Record<string, keyof RegisteredControllers>> = {
   InvitationController: 'invitations',
   EmailChangeController: 'emailChange',
   WorkspaceController: 'workspaces',
-  WorkspaceInvitationController: 'workspaceInvitations'
+  WorkspaceInvitationController: 'workspaceInvitations',
+  AccountDeletionController: 'accountDeletion'
 }
 
 /** The DTO class names a controller's handlers take as a request body, in route-metadata order. */

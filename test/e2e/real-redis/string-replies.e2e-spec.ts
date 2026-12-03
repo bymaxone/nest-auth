@@ -66,8 +66,8 @@ describe('a client built with stringNumbers (E2E, real Redis)', () => {
   })
 
   afterAll(async () => {
-    await app.close()
-    client.disconnect()
+    await app?.close()
+    client?.disconnect()
   })
 
   // The premise of every case below: without it they would pass for the wrong reason.
@@ -144,8 +144,8 @@ describe('a client built with stringNumbers, per-IP limits (E2E, real Redis)', (
   })
 
   afterAll(async () => {
-    await app.close()
-    client.disconnect()
+    await app?.close()
+    client?.disconnect()
   })
 
   it('refuses the sixth login attempt from one address inside the window', async () => {
@@ -190,8 +190,8 @@ describe('a client built with stringNumbers, workspace invitations (E2E, real Re
   })
 
   afterAll(async () => {
-    await app.close()
-    client.disconnect()
+    await app?.close()
+    client?.disconnect()
   })
 
   it('answers a stored invitation as done', async () => {

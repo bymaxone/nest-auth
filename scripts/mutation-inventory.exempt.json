@@ -20,6 +20,14 @@
     "reason": "Runs scripts/check-function-length.mjs as a child process and imports nothing from src/, so it judges no mutant."
   },
   {
+    "file": "src/client/__tests__/clear-guard.sources.spec.ts",
+    "reason": "Scans the files under src/client as text for callers of clearTokens; it imports only node:fs and node:path and executes no source under src, so the related-test lookup never selects it."
+  },
+  {
+    "file": "src/jest-environment.sources.spec.ts",
+    "reason": "Scans the spec files as text for a test-environment docblock tag; it imports only node:fs and node:path and executes no source under src, so the related-test lookup never selects it."
+  },
+  {
     "file": "src/mutate-const-tables.spec.ts",
     "reason": "Runs scripts/mutate-const-tables.mjs as a child process against a throwaway git repository; it imports no module from src."
   },
@@ -62,6 +70,10 @@
   {
     "file": "src/server/to-have-property-path.scan.spec.ts",
     "reason": "Parses the specs as text with the TypeScript compiler; it imports only node modules and typescript and executes no source under src, so the related-test lookup is right to leave it out."
+  },
+  {
+    "file": "src/server/utils/live-builtin-reads.spec.ts",
+    "reason": "Reads the hardened files under src/server as text with node:fs and counts bare built-in calls with regular expressions; it imports only node modules and executes no source under src, so the related-test lookup is right to leave it out."
   },
   {
     "file": "src/server/utils/no-promise-statics.sources.spec.ts",

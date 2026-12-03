@@ -186,6 +186,16 @@ export const REQUEST_SCHEMAS: Readonly<Record<string, DerivedObjectSchema>> = {
       "name"
     ]
   },
+  "DeleteAccountDto": {
+    "type": "object",
+    "properties": {
+      "password": {
+        "type": "string",
+        "maxLength": 128,
+        "minLength": 1
+      }
+    }
+  },
   "ForgotPasswordDto": {
     "type": "object",
     "properties": {
@@ -392,6 +402,47 @@ export const REQUEST_SCHEMAS: Readonly<Record<string, DerivedObjectSchema>> = {
     "required": [
       "state"
     ]
+  },
+  "OAuthIdTokenDto": {
+    "type": "object",
+    "properties": {
+      "idToken": {
+        "type": "string",
+        "maxLength": 8192,
+        "minLength": 1
+      },
+      "nonce": {
+        "type": "string",
+        "maxLength": 512,
+        "minLength": 1
+      },
+      "name": {
+        "type": "string",
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+        "maxLength": 128,
+        "minLength": 1
+      },
+      "tenantId": {
+        "type": "string",
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+        "maxLength": 128,
+        "minLength": 1
+      }
+    },
+    "required": [
+      "idToken"
+    ]
+  },
+  "OAuthIdTokenNonceDto": {
+    "type": "object",
+    "properties": {
+      "tenantId": {
+        "type": "string",
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+        "maxLength": 128,
+        "minLength": 1
+      }
+    }
   },
   "OAuthInitiateQueryDto": {
     "type": "object",

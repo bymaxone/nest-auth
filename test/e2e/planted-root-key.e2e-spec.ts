@@ -31,7 +31,7 @@ describe('a key planted on Object.prototype after the module started (E2E)', () 
   })
 
   afterAll(async () => {
-    await boot.app.close()
+    await boot?.app.close()
   })
 
   // Scenario: the challenge of the second factor with a temporary token that is not a JWT, first with nothing planted and then

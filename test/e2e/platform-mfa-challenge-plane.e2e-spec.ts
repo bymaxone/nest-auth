@@ -68,7 +68,7 @@ describe('platform MFA challenge refuses a dashboard token before spending anyth
   })
 
   afterAll(async () => {
-    await app.close()
+    await app?.close()
     restoreClock()
   })
 

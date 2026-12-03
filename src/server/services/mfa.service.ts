@@ -143,6 +143,25 @@ export class MfaService {
   // setup — TOTP secret generation, idempotent key reservation, recovery codes
   // ---------------------------------------------------------------------------
 
+  /** The Redis key a pending enrolment lives under; HMAC-keyed so the keyspace holds no user ID. */
+  private setupKey(context: 'dashboard' | 'platform', userId: string, tenantId?: string): string {
+    return `mfa_setup:${hmacSha256(userSubject(context, userId, tenantId), this.options.hmacKey)}`
+  }
+
+  /**
+   * Drops a dashboard account's pending MFA enrolment, if it has one.
+   *
+   * Used when the account is deleted: the pending payload holds the account's encrypted secret and
+   * recovery codes until its TTL, and has no reason to outlive the row. Dropping a missing
+   * enrolment is not an error.
+   *
+   * @param userId - Internal ID of the account.
+   * @param tenantId - The account's tenant.
+   */
+  async discardSetup(userId: string, tenantId: string): Promise<void> {
+    await pinned(this.redis.del(this.setupKey('dashboard', userId, tenantId)))
+  }
+
   /** The setup a first request stored, read back for the account's address. */
   private storedSetup(raw: string, email: string): MfaSetupResult {
     const data = parseSetupData(raw, this.logger)
@@ -216,7 +235,7 @@ export class MfaService {
     await pinned(proof)
 
     // Key is HMAC-keyed so the Redis keyspace does not expose user IDs.
-    const setupKey = `mfa_setup:${hmacSha256(userSubject(context, userId, tenantId), this.options.hmacKey)}`
+    const setupKey = this.setupKey(context, userId, tenantId)
 
     // Fast-path idempotency check: if a setup payload already exists for this user,
     // return it without performing the expensive scrypt + AES work. This prevents a
@@ -306,7 +325,7 @@ export class MfaService {
     const user = await pinned(this.records.loadAccount(context, userId, tenantId))
     if (user.mfaEnabled) throw new AuthException(AUTH_ERROR_CODES.MFA_ALREADY_ENABLED)
 
-    const setupKey = `mfa_setup:${hmacSha256(userSubject(context, userId, tenantId), this.options.hmacKey)}`
+    const setupKey = this.setupKey(context, userId, tenantId)
     const raw = await pinned(this.redis.get(setupKey))
     if (raw === null) throw new AuthException(AUTH_ERROR_CODES.MFA_SETUP_REQUIRED)
 

@@ -45,6 +45,7 @@ import { apiKeyDigest, formatApiKey, generateApiKeySecret, parseApiKey } from '.
 import { WS_TICKET_TTL_SECONDS } from './interfaces/ws-ticket.interface'
 import { PasswordService } from './services/password.service'
 import { SESSION_END_PREFIX_SOURCES } from './__tests__/session-end-prefix-sources'
+import { dashboardLockoutSubject, otpRecordSubject } from './constants/tenant-email-subjects'
 import { WORKSPACE_PREFIX_SOURCES } from './__tests__/workspace-prefix-sources'
 import { AuthRedisService } from './redis/auth-redis.service'
 import { TokenDeliveryService } from './services/token-delivery.service'
@@ -146,7 +147,7 @@ const contract = JSON.parse(contractSource) as WireContract
  * unavailable in the Stryker sandbox, and a check that skipped itself there would pass on the
  * broken state in the place the mutation gate runs.
  */
-const CONTRACT_SHA256 = '6530e6844c35bdf17a0ee2492f69532ce78fe440628d3dc3452a914e341566f3'
+const CONTRACT_SHA256 = 'fa1c22d9700f0bb2020247b19c1eb77cffbde484dd388ee71b347917dac20e09'
 
 /** Minimal options accepted by resolveOptions; only the derivation is under test here. */
 const MINIMAL_OPTIONS = {
@@ -209,9 +210,7 @@ describe('cross-implementation conformance', () => {
      * preimage that has to agree with the contract.
      */
     const PREIMAGE_SOURCES: Record<string, string> = {
-      dashboard: 'services/auth.service.ts',
       platform: 'services/platform-auth.service.ts',
-      otpRecord: 'services/auth.service.ts',
       inviteeIndex: 'services/invitation.service.ts'
     }
 
@@ -358,11 +357,11 @@ describe('cross-implementation conformance', () => {
       otpResendCooldown: 'services/password-reset.service.ts',
       oauthState: 'oauth/oauth.service.ts',
       wsTicket: 'redis/auth-redis.service.ts',
+      idTokenNonce: 'oauth/id-token-nonce.ts',
       invitation: 'services/invitation.service.ts',
       invitationIndex: 'services/invitation.service.ts',
       recoveryCodeClaim: 'services/mfa-record.service.ts',
-      // Assembled in its own module rather than inline, because both the writer
-      // (`TokenManagerService`) and the reader (`MfaService`) have to derive it identically.
+      // Own module: the writer (`TokenManagerService`) and reader (`MfaService`) derive it alike.
       recentAuthMarker: 'constants/recent-auth.ts',
       emailChangeToken: 'services/email-change.service.ts',
       pendingMfaSetup: 'services/mfa.service.ts',

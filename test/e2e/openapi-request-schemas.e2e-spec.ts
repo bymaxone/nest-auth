@@ -79,7 +79,7 @@ describe('request schemas offered to a document builder (E2E)', () => {
   })
 
   afterAll(async () => {
-    await boot.app.close()
+    await boot?.app.close()
   })
 
   /** The names the builder registered with no property at all: the placeholders to be filled. */

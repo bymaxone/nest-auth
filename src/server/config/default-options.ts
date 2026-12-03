@@ -174,7 +174,8 @@ export const DEFAULT_OPTIONS = {
     invitations: false,
     emailChange: false,
     workspaces: false,
-    workspaceInvitations: false
+    workspaceInvitations: false,
+    accountDeletion: false
   },
 
   blockedStatuses: ['BANNED', 'INACTIVE', 'SUSPENDED'],
@@ -186,5 +187,7 @@ export const DEFAULT_OPTIONS = {
   // Security trade-off: a 60 s cache TTL means a banned/suspended user can continue
   // making authenticated requests for up to 60 s after a status change in the database.
   // Lowering this value reduces revocation latency but increases Redis read pressure.
-  userStatusCacheTtlSeconds: 60
+  userStatusCacheTtlSeconds: 60,
+
+  openapi: { errorBodies: 'nested' as const }
 } as const

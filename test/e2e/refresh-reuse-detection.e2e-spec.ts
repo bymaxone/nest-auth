@@ -84,7 +84,7 @@ describe('refresh-token reuse detection (E2E)', () => {
   })
 
   afterAll(async () => {
-    await app.close()
+    await app?.close()
   })
 
   // Verifies the theft signal itself: a token that was legitimately issued, rotated away, and

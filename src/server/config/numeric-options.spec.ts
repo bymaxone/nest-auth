@@ -150,7 +150,8 @@ const RULES: Rule[] = [
     accepts: [1, 172_800, 315_360_000],
     refusesAlso: [315_360_001, 2 ** 53]
   },
-  { path: 'userStatusCacheTtlSeconds', accepts: [1, 60, 3600], refusesAlso: [3601] }
+  { path: 'userStatusCacheTtlSeconds', accepts: [1, 60, 3600], refusesAlso: [3601] },
+  { path: 'oauth.idTokenMaxAgeSeconds', accepts: [60, 600, 3600], refusesAlso: [59, 3601] }
 ]
 
 describe('numeric options at boot', () => {

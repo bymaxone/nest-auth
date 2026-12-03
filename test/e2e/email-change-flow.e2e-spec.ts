@@ -112,7 +112,7 @@ describe('email change flow (E2E)', () => {
     })
 
     afterAll(async () => {
-      await app.close()
+      await app?.close()
     })
 
     // Verifies the request answers 204 and says nothing else. The response deliberately does not
@@ -217,7 +217,7 @@ describe('email change flow (E2E)', () => {
     })
 
     afterAll(async () => {
-      await app.close()
+      await app?.close()
     })
 
     // Verifies the request route is behind a credential. The account is taken from the verified

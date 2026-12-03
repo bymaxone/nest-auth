@@ -130,10 +130,14 @@ Functionality for platform administration:
 
 External authentication providers:
 
-| Module             | Activation                   | Responsibility        |
-| ------------------ | ---------------------------- | --------------------- |
-| **Google OAuth**   | `oauth: { google: { ... } }` | Login via Google      |
-| _Future providers_ | `oauth: { github: { ... } }` | Extensible via plugin |
+| Module                    | Activation                                | Responsibility                                           |
+| ------------------------- | ----------------------------------------- | -------------------------------------------------------- |
+| **Google OAuth**          | `oauth: { google: { ... } }`              | Login via Google (redirect flow)                         |
+| **Google native sign-in** | `oauth: { google: { idTokenAudiences } }` | Login with a Google ID token, `POST /oauth/google/token` |
+| **Apple native sign-in**  | `oauth: { apple: { audiences } }`         | Login with an Apple ID token, `POST /oauth/apple/token`  |
+
+Google and Apple are the only providers. The `OAuthProviderPlugin` interface describes the redirect
+flow of the Google plugin; the module registers no other plugin and offers no option to add one.
 
 > **Principle:** When an opt-in module is not configured, its controllers, guards, and services are **not registered** in the NestJS container. This ensures zero overhead and no unnecessary dependencies.
 
@@ -2269,7 +2273,7 @@ class OtpService {
   /**
    * Stores an OTP in Redis.
    * @param purpose Purpose of the OTP (e.g., 'password_reset', 'email_verification')
-   * @param identifier hmac_sha256(hmacKey, "{tenantId}:{email}") — scoped per tenant
+   * @param identifier hmac_sha256(hmacKey, "{utf8ByteLength(tenantId)}:{tenantId}:{email}") — scoped per tenant
    * @param code OTP code
    * @param ttlSeconds TTL in seconds
    */
@@ -2308,7 +2312,7 @@ class BruteForceService {
   /**
    * Checks whether an identifier is locked out.
    *
-   * @param identifier hmac_sha256(hmacKey, "dashboard:{tenantId}:{email}"), "platform:{email}" or the MFA subject — opaque; `:` is rejected
+   * @param identifier hmac_sha256(hmacKey, "dashboard:{utf8ByteLength(tenantId)}:{tenantId}:{email}"), "platform:{email}" or the MFA subject — opaque; `:` is rejected
    * @returns true if the number of attempts exceeded maxAttempts
    */
   isLockedOut(identifier: string): Promise<boolean>
@@ -2317,7 +2321,7 @@ class BruteForceService {
    * Records a failed attempt.
    * Increments the counter in Redis and sets TTL = windowSeconds.
    *
-   * @param identifier hmac_sha256(hmacKey, "dashboard:{tenantId}:{email}"), "platform:{email}" or the MFA subject — opaque; `:` is rejected
+   * @param identifier hmac_sha256(hmacKey, "dashboard:{utf8ByteLength(tenantId)}:{tenantId}:{email}"), "platform:{email}" or the MFA subject — opaque; `:` is rejected
    */
   recordFailure(identifier: string): Promise<void>
 
@@ -2325,7 +2329,7 @@ class BruteForceService {
    * Resets the failed-attempt counter.
    * Called after a successful login.
    *
-   * @param identifier hmac_sha256(hmacKey, "dashboard:{tenantId}:{email}"), "platform:{email}" or the MFA subject — opaque; `:` is rejected
+   * @param identifier hmac_sha256(hmacKey, "dashboard:{utf8ByteLength(tenantId)}:{tenantId}:{email}"), "platform:{email}" or the MFA subject — opaque; `:` is rejected
    */
   resetFailures(identifier: string): Promise<void>
 
@@ -2938,35 +2942,56 @@ The MFA challenge itself stays on `POST /auth/platform/mfa/challenge` (section 7
 
 The per-route throttle limits the controllers apply with `@Throttle()`:
 
-| Endpoint                              | Limit  | Window    | Description                                                                      |
-| ------------------------------------- | ------ | --------- | -------------------------------------------------------------------------------- |
-| `POST /auth/login`                    | 5 req  | 1 minute  | Protects against brute-force per IP                                              |
-| `POST /auth/register`                 | 10 req | 1 hour    | Protects against mass account creation                                           |
-| `POST /auth/refresh`                  | 10 req | 1 minute  | Limits refresh requests                                                          |
-| `POST /auth/logout`                   | 20 req | 1 minute  | Public route: bounds the cost of an unauthenticated call                         |
-| `POST /auth/ws-ticket`                | 20 req | 1 minute  | Bounds socket-upgrade ticket minting                                             |
-| `POST /auth/password/forgot-password` | 3 req  | 5 minutes | Prevents spam of reset emails                                                    |
-| `POST /auth/password/reset-password`  | 3 req  | 5 minutes | Protects the reset endpoint                                                      |
-| `POST /auth/password/change`          | 5 req  | 1 minute  | Protects the authenticated change against a stolen access token                  |
-| `POST /auth/password/verify-otp`      | 3 req  | 5 minutes | Protects OTP verification (aligned with the internal max. of 5 attempts per OTP) |
-| `POST /auth/password/resend-otp`      | 3 req  | 5 minutes | Prevents spam of password reset OTPs                                             |
-| `POST /auth/verify-email`             | 5 req  | 1 minute  | Limits email verification                                                        |
-| `POST /auth/resend-verification`      | 3 req  | 5 minutes | Prevents spam of verification emails                                             |
-| `POST /auth/mfa/setup`                | 5 req  | 1 minute  | Limits setup attempts                                                            |
-| `POST /auth/mfa/verify-enable`        | 5 req  | 1 minute  | Limits enrolment confirmation attempts                                           |
-| `POST /auth/mfa/challenge`            | 5 req  | 1 minute  | Limits MFA attempts                                                              |
-| `POST /auth/mfa/disable`              | 3 req  | 5 minutes | Protects MFA deactivation                                                        |
-| `POST /auth/platform/login`           | 5 req  | 1 minute  | Protects admin login                                                             |
-| `POST /auth/invitations`              | 10 req | 1 hour    | Limits invitation minting                                                        |
-| `POST /auth/invitations/accept`       | 5 req  | 1 minute  | Protects invitation acceptance                                                   |
-| `POST /auth/invitations/revoke`       | 10 req | 1 hour    | Matches the mint, so withdrawing costs what issuing does                         |
-| `POST /auth/email/change`             | 3 req  | 5 minutes | Sends mail to a caller-supplied address; matches the reset-email limits          |
-| `POST /auth/email/change/confirm`     | 5 req  | 1 minute  | Bounds guessing at the address-change token                                      |
-| `GET /auth/sessions`                  | 30 req | 1 minute  | Limits session listing                                                           |
-| `DELETE /auth/sessions/:id`           | 10 req | 1 minute  | Limits per-session revocation                                                    |
-| `POST /auth/sessions/revoke-all`      | 5 req  | 1 minute  | Limits bulk revocation                                                           |
-| `GET /auth/oauth/:provider`           | 10 req | 1 minute  | Limits OAuth starts                                                              |
-| `GET /auth/oauth/:provider/callback`  | 10 req | 1 minute  | Limits OAuth callbacks                                                           |
+| Endpoint                                                | Limit  | Window    | Description                                                                      |
+| ------------------------------------------------------- | ------ | --------- | -------------------------------------------------------------------------------- |
+| `POST /auth/login`                                      | 5 req  | 1 minute  | Protects against brute-force per IP                                              |
+| `POST /auth/register`                                   | 10 req | 1 hour    | Protects against mass account creation                                           |
+| `POST /auth/refresh`                                    | 10 req | 1 minute  | Limits refresh requests                                                          |
+| `POST /auth/logout`                                     | 20 req | 1 minute  | Public route: bounds the cost of an unauthenticated call                         |
+| `POST /auth/ws-ticket`                                  | 20 req | 1 minute  | Bounds socket-upgrade ticket minting                                             |
+| `POST /auth/password/forgot-password`                   | 3 req  | 5 minutes | Prevents spam of reset emails                                                    |
+| `POST /auth/password/reset-password`                    | 3 req  | 5 minutes | Protects the reset endpoint                                                      |
+| `POST /auth/password/change`                            | 5 req  | 1 minute  | Protects the authenticated change against a stolen access token                  |
+| `POST /auth/password/verify-otp`                        | 3 req  | 5 minutes | Protects OTP verification (aligned with the internal max. of 5 attempts per OTP) |
+| `POST /auth/password/resend-otp`                        | 3 req  | 5 minutes | Prevents spam of password reset OTPs                                             |
+| `POST /auth/verify-email`                               | 5 req  | 1 minute  | Limits email verification                                                        |
+| `POST /auth/resend-verification`                        | 3 req  | 5 minutes | Prevents spam of verification emails                                             |
+| `POST /auth/mfa/setup`                                  | 5 req  | 1 minute  | Limits setup attempts                                                            |
+| `POST /auth/mfa/verify-enable`                          | 5 req  | 1 minute  | Limits enrolment confirmation attempts                                           |
+| `POST /auth/mfa/challenge`                              | 5 req  | 1 minute  | Limits MFA attempts                                                              |
+| `POST /auth/mfa/disable`                                | 3 req  | 5 minutes | Protects MFA deactivation                                                        |
+| `POST /auth/platform/login`                             | 5 req  | 1 minute  | Protects admin login                                                             |
+| `POST /auth/invitations`                                | 10 req | 1 hour    | Limits invitation minting                                                        |
+| `POST /auth/invitations/accept`                         | 5 req  | 1 minute  | Protects invitation acceptance                                                   |
+| `POST /auth/invitations/revoke`                         | 10 req | 1 hour    | Matches the mint, so withdrawing costs what issuing does                         |
+| `POST /auth/email/change`                               | 3 req  | 5 minutes | Sends mail to a caller-supplied address; matches the reset-email limits          |
+| `POST /auth/email/change/confirm`                       | 5 req  | 1 minute  | Bounds guessing at the address-change token                                      |
+| `GET /auth/sessions`                                    | 30 req | 1 minute  | Limits session listing                                                           |
+| `DELETE /auth/sessions/:id`                             | 10 req | 1 minute  | Limits per-session revocation                                                    |
+| `POST /auth/sessions/revoke-all`                        | 5 req  | 1 minute  | Limits bulk revocation                                                           |
+| `GET /auth/oauth/:provider`                             | 10 req | 1 minute  | Limits OAuth starts                                                              |
+| `GET /auth/oauth/:provider/callback`                    | 10 req | 1 minute  | Limits OAuth callbacks                                                           |
+| `POST /auth/oauth/:provider/nonce`                      | 10 req | 1 minute  | Limits id-token nonce minting                                                    |
+| `POST /auth/oauth/:provider/token`                      | 5 req  | 1 minute  | Limits id-token exchanges                                                        |
+| `GET /auth/workspaces`                                  | 30 req | 1 minute  | Limits workspace listing                                                         |
+| `GET /auth/workspaces/:workspaceId/access`              | 60 req | 1 minute  | Limits access checks                                                             |
+| `POST /auth/workspaces/:workspaceId/switch`             | 20 req | 1 minute  | Limits workspace switching                                                       |
+| `GET /auth/workspaces/:workspaceId/members`             | 30 req | 1 minute  | Limits member listing                                                            |
+| `POST /auth/workspaces`                                 | 10 req | 1 hour    | Limits workspace creation                                                        |
+| `PATCH /auth/workspaces/:workspaceId`                   | 20 req | 1 minute  | Limits renames                                                                   |
+| `POST /auth/workspaces/:workspaceId/schedule-deletion`  | 5 req  | 5 minutes | Limits deletion scheduling                                                       |
+| `POST /auth/workspaces/:workspaceId/restore`            | 5 req  | 5 minutes | Limits restoring a workspace                                                     |
+| `PATCH /auth/workspaces/:workspaceId/members/:userId`   | 20 req | 1 minute  | Limits role changes                                                              |
+| `DELETE /auth/workspaces/:workspaceId/members/:userId`  | 20 req | 1 minute  | Limits member removal                                                            |
+| `POST /auth/workspaces/:workspaceId/leave`              | 10 req | 1 minute  | Limits leaving a workspace                                                       |
+| `POST /auth/workspaces/:workspaceId/transfer-ownership` | 3 req  | 5 minutes | Limits ownership transfers                                                       |
+| `POST /auth/workspaces/:workspaceId/invitations`        | 30 req | 1 hour    | Limits workspace invitation minting                                              |
+| `GET /auth/workspaces/:workspaceId/invitations`         | 30 req | 1 minute  | Limits invitation listing                                                        |
+| `POST /auth/workspaces/:workspaceId/invitations/resend` | 10 req | 5 minutes | Limits invitation re-sends                                                       |
+| `POST /auth/workspaces/:workspaceId/invitations/revoke` | 20 req | 1 minute  | Limits invitation revocation                                                     |
+| `POST /auth/workspaces/invitations/preview`             | 20 req | 1 minute  | Limits invitation previews                                                       |
+| `POST /auth/workspaces/invitations/accept`              | 10 req | 1 minute  | Limits invitation acceptance                                                     |
+| `POST /auth/workspaces/invitations/accept-signup`       | 5 req  | 1 minute  | Limits accept-with-signup                                                        |
 
 ### 16.4 Usage in controllers
 

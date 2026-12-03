@@ -127,7 +127,7 @@ describe('sessions flow (E2E)', () => {
     })
 
     afterAll(async () => {
-      await app.close()
+      await app?.close()
     })
 
     // Verifies that all three logins produced distinct access + refresh token pairs.

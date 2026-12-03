@@ -62,7 +62,7 @@ describe('access tokens of an ended session (E2E)', () => {
 
   afterEach(async () => {
     jest.restoreAllMocks()
-    await boot.app.close()
+    await boot?.app.close()
   })
 
   const server = (): ReturnType<BootstrappedTestApp['app']['getHttpServer']> =>

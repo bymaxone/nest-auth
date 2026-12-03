@@ -257,7 +257,11 @@ const CLOSED_IDENTIFIERS = new Set([
   'hook',
   'how',
   'operation',
-  'surface'
+  'surface',
+  // `IdTokenProvider` and `IdTokenRefusalReason`: the provider a verifier was built for, and why the library
+  // refused a token. Neither carries a byte of the token.
+  'via',
+  'reason'
 ])
 // The expressions that may fill an id field: the id of an account the flow already resolved, the id the host
 // authenticated, or the lineage of a refresh token. A property chain on a request, a body or an error is not on
