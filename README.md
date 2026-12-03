@@ -1942,9 +1942,7 @@ of the library works from that version; raise nest-core to 1.6.22 or later to ge
 
 Two cases remain. An abort that lands inside a single script call cannot undo that call. An abort
 after the session was written but before the response leaves a session the client was told did not
-happen: it counts toward the session limit, so a later login at the limit evicts the oldest
-session while this one lives until its refresh lifetime ends or the user revokes it. An eviction that
-has started stops before the next session it would remove.
+happen. An eviction that has started stops before the next session it would remove.
 
 ### A Process That Changes Its Own Built-ins
 

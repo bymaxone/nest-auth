@@ -100,6 +100,38 @@ describe('SessionService.createSession under a request deadline', () => {
     }
   )
 
+  // Scenario: the account is over its limit and the deadline fires inside the host's own resolver of
+  // the limit. Expected: it rejects with the host's reason and no session is deleted.
+  it('evicts no session when the deadline fires inside the limit resolver', async () => {
+    const controller = new AbortController()
+    const reason = new Error('Request deadline exceeded')
+    const resolver = jest.fn(async () => {
+      controller.abort(reason)
+      return 1
+    })
+    const module = await Test.createTestingModule({
+      providers: [
+        SessionService,
+        { provide: AuthRedisService, useValue: redis },
+        {
+          provide: BYMAX_AUTH_OPTIONS,
+          useValue: { ...options, sessions: { ...options.sessions, maxSessionsResolver: resolver } }
+        },
+        { provide: GUARDED_USER_REPOSITORY, useValue: { findById: jest.fn(async () => ({})) } },
+        { provide: BYMAX_AUTH_HOOKS, useValue: hooks }
+      ]
+    }).compile()
+    redis.smembers.mockResolvedValueOnce(['rt:a', 'rt:b', 'rt:c'])
+
+    await expect(
+      underDeadline(controller.signal, () => module.get(SessionService).createSession(params))
+    ).rejects.toBe(reason)
+
+    expect(resolver).toHaveBeenCalledTimes(1)
+    expect(redis.del).not.toHaveBeenCalled()
+    expect(redis.eval).not.toHaveBeenCalled()
+  })
+
   // Scenario: a live deadline, and none. Expected: the limit is enforced both times.
   it('enforces the limit while the deadline has not passed, and outside a request', async () => {
     await underDeadline(new AbortController().signal, () => service.createSession(params))
