@@ -221,6 +221,8 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 //     tenant of the code record and the login-failure counter.
 //     204,787 B sits 30 B above the measured 204,757 B, which also holds the account deletion's
 //     calls into the services that own the code and enrolment records it drops.
+//     204,911 B sits 30 B above the measured 204,881 B, which also holds main's changes since the
+//     last measurement (the bare-value casts and the omitted-field serialization).
 //   observability  1.31 KiB → 1.34 KiB: the metrics contributor and the readiness indicator, which read the
 //     tally, the closed sets and the probe from the server entry and so bundle none of them.
 //   shared   2.35 KiB →  3 KiB  (~28% headroom)
@@ -299,7 +301,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // `__name` or a numbered variant of it, because the surface lines alone have enough headroom to hide
 // the loss.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 204_787 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 204_911 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1.34 * 1024 },
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_186 },
   // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of
