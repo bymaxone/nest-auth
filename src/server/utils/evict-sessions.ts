@@ -7,12 +7,12 @@
 import type { Logger } from '@nestjs/common'
 
 import { describeChannelStatus } from './describe-error'
+import { throwIfRequestCut } from './request-deadline'
 import { runDetached } from './run-detached'
 import { endSignIn } from './session-access'
 import { announceSessionsRevoked } from './session-revocation'
 import { checked, pinned } from './settle'
 import { raiseFirst, settleWrites } from './settle-writes'
-import { throwIfRequestCut } from './request-deadline'
 import type { HookContext, IAuthHooks } from '../interfaces/auth-hooks.interface'
 import { logEvent } from '../observability/log-event'
 import type { AuthRedisService } from '../redis/auth-redis.service'
