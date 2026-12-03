@@ -79,7 +79,6 @@ function programOf(files: string[]): ts.Program {
       strict: true,
       target: ts.ScriptTarget.ES2022,
       module: ts.ModuleKind.CommonJS,
-      skipLibCheck: true,
       moduleResolution: ts.ModuleResolutionKind.Node10,
       experimentalDecorators: true,
       emitDecoratorMetadata: true
