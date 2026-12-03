@@ -9,6 +9,7 @@
 
 import type { ResolvedOptions } from '../config/resolved-options'
 import type { HookContext } from '../interfaces/auth-hooks.interface'
+import { heardInChild } from '../__tests__/heard'
 import { isRefusal } from '../utils/object-prototype-guard'
 import { markHandled } from '../utils/settle'
 import type { BruteForceService } from './brute-force.service'
@@ -215,25 +216,21 @@ describe('the release of a resend cooldown', () => {
 })
 
 describe('markHandled on a promise that cannot take the pinned constructor', () => {
+  // A listener for `unhandledRejection` in this sandbox is never called: a process of its own counts what the same calls report.
+  const heard = heardInChild()
+
   // Scenario: a rejected promise whose own constructor is permanent and not the language's, with a `then` that never calls back.
   // Expected: the rejection is heard, so the process is not ended by an unhandled rejection.
   // Why: the failed pin was swallowed and the rejection was then awaited bare, which resolved from the forged `then` and left no
   // handler on the original.
   it('hears the rejection instead of awaiting it bare', async () => {
-    const heard: unknown[] = []
-    const onUnhandled = (reason: unknown): void => void heard.push(reason)
     const real = Promise.reject(new Error('lost'))
     Object.defineProperty(real, 'constructor', { value: Object })
     Object.defineProperty(real, 'then', { value: () => undefined })
-    process.on('unhandledRejection', onUnhandled)
-    try {
-      markHandled(real)
-      await new Promise((resolve) => setTimeout(resolve, 20))
-    } finally {
-      process.off('unhandledRejection', onUnhandled)
-    }
+    markHandled(real)
+    await new Promise((resolve) => setTimeout(resolve, 20))
 
-    expect(heard).toEqual([])
+    expect(heard('pins:forged-then')).toEqual({ exit: 0, unhandled: 0, outcome: 'marked' })
   })
 
   // Scenario: a rejected promise whose own constructor is a permanent getter that throws. Expected: markHandled returns without

@@ -75,7 +75,7 @@ describe('a built-in replaced after the module started (E2E)', () => {
   })
 
   afterAll(async () => {
-    await boot.app.close()
+    await boot?.app.close()
   })
 
   const adminRoute = (): Promise<{ status: number; body: unknown }> =>

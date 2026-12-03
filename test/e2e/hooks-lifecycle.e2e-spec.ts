@@ -217,7 +217,7 @@ describe('IAuthHooks lifecycle (E2E)', () => {
     })
 
     afterAll(async () => {
-      await fixture.app.close()
+      await fixture?.app.close()
     })
 
     // Single register/login/logout flow that exercises every hook on the path.

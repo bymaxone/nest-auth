@@ -125,8 +125,8 @@ describe.each([
   })
 
   afterAll(async () => {
-    await app.close()
-    client.disconnect()
+    await app?.close()
+    client?.disconnect()
   })
 
   const login = (): request.Test =>
@@ -188,9 +188,9 @@ describe('a Redis outage printed by the host (E2E, real Redis)', () => {
   })
 
   afterAll(async () => {
-    await app.close()
-    client.disconnect()
-    await store.container.stop()
+    await app?.close()
+    client?.disconnect()
+    await store?.container.stop()
   })
 
   it('answers 503 and prints the family of the key, not the key or the command', async () => {

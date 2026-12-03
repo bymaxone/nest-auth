@@ -250,7 +250,7 @@ describe('oauth flow (E2E)', () => {
     })
 
     afterAll(async () => {
-      await app.close()
+      await app?.close()
     })
 
     // Verifies that GET /oauth/google issues a 302 redirect carrying a non-empty `state` query parameter.
@@ -574,7 +574,7 @@ describe('oauth flow (E2E)', () => {
     })
 
     afterAll(async () => {
-      await app.close()
+      await app?.close()
     })
 
     /**
@@ -730,7 +730,7 @@ describe('oauth flow (E2E)', () => {
       })
 
       afterAll(async () => {
-        await app.close()
+        await app?.close()
       })
 
       /**
@@ -997,7 +997,7 @@ describe('oauth flow (E2E)', () => {
       })
 
       afterAll(async () => {
-        await app.close()
+        await app?.close()
       })
 
       /**
@@ -1091,7 +1091,7 @@ describe('oauth flow (E2E)', () => {
       })
 
       afterAll(async () => {
-        await app.close()
+        await app?.close()
       })
 
       /**
@@ -1158,7 +1158,7 @@ describe('oauth flow (E2E)', () => {
       })
 
       afterAll(async () => {
-        await app.close()
+        await app?.close()
       })
 
       /**

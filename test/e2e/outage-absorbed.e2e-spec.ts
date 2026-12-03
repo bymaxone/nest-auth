@@ -45,7 +45,7 @@ describe('an outage that is absorbed on a path that otherwise answers 503 (E2E)'
 
   afterEach(async () => {
     jest.restoreAllMocks()
-    await app.close()
+    await app?.close()
   })
 
   async function register(): Promise<{ accessToken: string; refreshToken: string }> {

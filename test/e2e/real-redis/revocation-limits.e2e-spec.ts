@@ -47,8 +47,8 @@ describe('a revocation the store only partly accepts (real Redis)', () => {
   })
 
   afterAll(async () => {
-    admin.disconnect()
-    await store.container.stop()
+    admin?.disconnect()
+    await store?.container.stop()
   })
 
   beforeEach(async () => {
@@ -77,8 +77,8 @@ describe('a revocation the store only partly accepts (real Redis)', () => {
   afterEach(async () => {
     jest.restoreAllMocks()
     await admin.config('SET', 'maxmemory', '0')
-    await boot.app.close()
-    client.disconnect()
+    await boot?.app.close()
+    client?.disconnect()
   })
 
   const server = (): ReturnType<BootstrappedTestApp['app']['getHttpServer']> =>

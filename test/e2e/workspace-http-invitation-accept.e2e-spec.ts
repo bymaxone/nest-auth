@@ -63,7 +63,7 @@ describe('workspace invitation acceptance (E2E)', () => {
   })
 
   afterAll(async () => {
-    await app.close()
+    await app?.close()
   })
 
   async function signUp(verified = true): Promise<Account> {

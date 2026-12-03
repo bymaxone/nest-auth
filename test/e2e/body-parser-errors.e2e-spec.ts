@@ -28,7 +28,7 @@ describe('Body-parser failures over HTTP (E2E)', () => {
   })
 
   afterAll(async () => {
-    await boot.app.close()
+    await boot?.app.close()
   })
 
   // Verifies bodies the JSON parser rejects answer 400 `auth.validation`, with a message that

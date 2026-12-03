@@ -148,7 +148,7 @@ describe('session FIFO eviction (E2E)', () => {
     })
 
     afterAll(async () => {
-      await app.close()
+      await app?.close()
     })
 
     // Verifies that all six logins produced distinct refresh tokens so each session is identifiable.
@@ -257,7 +257,7 @@ describe('session FIFO eviction (E2E)', () => {
     })
 
     afterEach(async () => {
-      await app.close()
+      await app?.close()
     })
 
     async function login(): Promise<{ status: number; accessToken: string; refreshToken: string }> {

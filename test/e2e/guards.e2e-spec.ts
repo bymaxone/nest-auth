@@ -54,7 +54,7 @@ describe('JwtAuthGuard refusals (E2E)', () => {
   })
 
   afterAll(async () => {
-    await boot.app.close()
+    await boot?.app.close()
   })
 
   // Verifies every unusable credential collapses onto ONE code, over real HTTP.

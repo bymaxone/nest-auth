@@ -351,6 +351,8 @@ describe('AuthProvider — login', () => {
 // ---------------------------------------------------------------------------
 
 describe('AuthProvider — imperative methods', () => {
+  beforeEach(() => jest.useFakeTimers())
+  afterEach(() => jest.useRealTimers())
   // register forwards the input, commits the resulting user, and
   // lands the state in authenticated on success.
   it('sets the authenticated user on successful register', async () => {
@@ -571,13 +573,8 @@ describe('AuthProvider — imperative methods', () => {
 // ---------------------------------------------------------------------------
 
 describe('AuthProvider — revalidation loop', () => {
-  beforeEach(() => {
-    jest.useFakeTimers()
-  })
-
-  afterEach(() => {
-    jest.useRealTimers()
-  })
+  beforeEach(() => jest.useFakeTimers())
+  afterEach(() => jest.useRealTimers())
 
   // The background interval must fire at exactly the configured
   // cadence. We set a small interval (1s) so the test stays readable.
@@ -904,6 +901,8 @@ describe('AuthProvider — revalidation loop', () => {
 // ---------------------------------------------------------------------------
 
 describe('session generation', () => {
+  beforeEach(() => jest.useFakeTimers())
+  afterEach(() => jest.useRealTimers())
   // Scenario: the 5-minute tick (or a focus-triggered `refresh()`) starts `getMe()`, the user
   // clicks Log out, and the `getMe()` resolves 200 afterwards — a legitimate response, issued
   // before the server revoked anything.

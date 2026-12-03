@@ -21,6 +21,7 @@ import { AuthMetricsTally } from '../observability/auth-metrics-tally'
 import { AuthTracing } from '../observability/auth-tracing'
 import { AuthObservabilityInterceptor, ObserveAuth } from '../observability/observe-auth'
 import { copyHostRecord } from '../utils/host-read'
+import { heardInChild } from '../__tests__/heard'
 import { isRefusal } from '../utils/object-prototype-guard'
 import { checked, markHandled, pinned } from '../utils/settle'
 import { resolveOptions } from '../config/resolved-options'
@@ -37,6 +38,9 @@ const ownConstructor = Object.getOwnPropertyDescriptor(
 ) as PropertyDescriptor
 const ownThen = Promise.prototype.then
 const ownSpecies = Object.getOwnPropertyDescriptor(Promise, Symbol.species) as PropertyDescriptor
+
+// A listener for `unhandledRejection` in this sandbox is never called: a process of its own counts what the same calls report.
+const heard = heardInChild()
 
 afterEach(() => {
   Object.defineProperty(Promise.prototype, 'constructor', ownConstructor)
@@ -220,11 +224,6 @@ describe('detached work under a throwing species', () => {
   it('leaves the rejection of a detached lookup handled and typed', async () => {
     jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
     jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
-    const unhandled: unknown[] = []
-    const listener = (reason: unknown): void => {
-      unhandled.push(reason)
-    }
-    process.on('unhandledRejection', listener)
     const service = await sessionOverRejectingLookup()
 
     let outcome: unknown
@@ -242,10 +241,13 @@ describe('detached work under a throwing species', () => {
     await new Promise((resolve) => setTimeout(resolve, 50))
     // The getter is one-shot: a library that never reads the species leaves it armed, and the framework would trip on it.
     Object.defineProperty(Promise, Symbol.species, ownSpecies)
-    process.off('unhandledRejection', listener)
 
-    expect(unhandled).toEqual([])
     expect(outcome instanceof Error && !(outcome instanceof AuthException)).toBe(false)
+    expect(heard('host-caller:session-lookup')).toEqual({
+      exit: 0,
+      unhandled: 0,
+      outcome: 'created'
+    })
   })
 })
 
@@ -394,11 +396,6 @@ describe('a frozen promise whose species throws', () => {
   // Scenario: a frozen host promise that rejects later, while `Promise[Symbol.species]` throws when read. Expected: the rejection has a
   // handler, so nothing is reported as unhandled (16b.17(c)). Why: a derived promise from the language's `then` reads the species.
   it('has its rejection heard without a derived promise', async () => {
-    const unhandled: unknown[] = []
-    const listener = (reason: unknown): void => {
-      unhandled.push(reason)
-    }
-    process.on('unhandledRejection', listener)
     const species = Object.getOwnPropertyDescriptor(Promise, Symbol.species) as PropertyDescriptor
     let reject!: (error: Error) => void
     const host = Object.freeze(
@@ -420,9 +417,12 @@ describe('a frozen promise whose species throws', () => {
     }
     reject(new Error('host rejected'))
     await new Promise((resolve) => setImmediate(resolve))
-    process.off('unhandledRejection', listener)
 
-    expect(unhandled).toEqual([])
+    expect(heard('host-caller:frozen-species')).toEqual({
+      exit: 0,
+      unhandled: 0,
+      outcome: 'marked'
+    })
   })
 })
 
@@ -431,11 +431,6 @@ describe('a frozen promise while the constructor slot is a getter', () => {
   // Expected: the rejection still has a handler, so nothing is reported as unhandled. Why: a native `await` reads `constructor`
   // and would call the planted `then`, which never settles the handler.
   it('has its rejection heard without reading the planted slot', async () => {
-    const unhandled: unknown[] = []
-    const listener = (reason: unknown): void => {
-      unhandled.push(reason)
-    }
-    process.on('unhandledRejection', listener)
     const slot = Object.getOwnPropertyDescriptor(
       Promise.prototype,
       'constructor'
@@ -471,9 +466,8 @@ describe('a frozen promise while the constructor slot is a getter', () => {
       })
     }
     await new Promise((resolve) => setImmediate(resolve))
-    process.off('unhandledRejection', listener)
 
-    expect(unhandled).toEqual([])
+    expect(heard('host-caller:frozen-slot')).toEqual({ exit: 0, unhandled: 0, outcome: 'marked' })
   })
 })
 

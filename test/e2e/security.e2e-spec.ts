@@ -54,7 +54,7 @@ describe('security scenarios (E2E)', () => {
     })
 
     afterEach(async () => {
-      await app.close()
+      await app?.close()
     })
 
     // Verifies that after five wrong-password attempts the next /login returns 429 with retryAfterSeconds.
@@ -114,7 +114,7 @@ describe('security scenarios (E2E)', () => {
     })
 
     afterEach(async () => {
-      await app.close()
+      await app?.close()
     })
 
     // Verifies that GET /me with a logged-out access token returns 401.
@@ -219,7 +219,7 @@ describe('security scenarios (E2E)', () => {
     })
 
     afterEach(async () => {
-      await app.close()
+      await app?.close()
     })
 
     // Verifies that a JWT signed with the correct secret but missing `jti` is rejected with 401.
@@ -283,7 +283,7 @@ describe('security scenarios (E2E)', () => {
     })
 
     afterEach(async () => {
-      await app.close()
+      await app?.close()
     })
 
     // Verifies that a forged MFA challenge token sent to /me is rejected with 401.
@@ -369,7 +369,7 @@ describe('security scenarios (E2E)', () => {
     })
 
     afterEach(async () => {
-      await app.close()
+      await app?.close()
     })
 
     // Verifies that two consecutive resend-otp requests still return 200 but only one OTP email is sent.

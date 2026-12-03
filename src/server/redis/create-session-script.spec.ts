@@ -38,7 +38,7 @@ describe('CREATE_SESSION_LUA', () => {
     redis = new RedisMock({ port: port++ })
   })
 
-  afterEach(() => redis.disconnect())
+  afterEach(() => redis?.disconnect())
 
   // Scenario: no extras. Expected: the session, its index member and its family, each with the
   // refresh lifetime, and nothing else.

@@ -545,6 +545,40 @@ below is the measured one, not the one from when the suite was half this size.
 
 ---
 
+## Accepted runtime errors: code that runs when a module loads
+
+The mutants in this table are reported as `RuntimeError` rather than killed, all under `src/server/utils/`, and
+all on code that runs once, when its module is imported:
+
+| File                  | Mutants | What the line is                                                                                  |
+| --------------------- | ------: | ------------------------------------------------------------------------------------------------- |
+| `builtin-baseline.ts` |       1 | `BASELINED_HOLDERS`, the table of the prototypes the baseline captures, by name                   |
+| `builtin-baseline.ts` |       2 | The loop that picks the reader of symbol keys by comparing each protocol holder at load           |
+| `builtin-baseline.ts` |       1 | The loop that records each symbol-keyed function of a protocol holder                             |
+| `builtin-baseline.ts` |       2 | The loop that records the species, and the prototype's `constructor`, of each species constructor |
+| `host-read.ts`        |       2 | `base === 'nested'` in `decoyOf`, which builds the decoy of every repository contract at load     |
+| `settle.ts`           |       2 | The loop of `PinnedAll` over the keys of a prototype, run when a decorated class is defined       |
+| `settle.ts`           |       1 | The guard of that loop that skips `constructor` and every key that is not a method                |
+
+They are accepted, not disabled. The baseline captured at load is the security property: what the
+library compares against later is what these lines recorded before any host code ran. A mutant
+that breaks one of them throws on import, so the library fails closed, refusing to load rather
+than running with a wrong baseline. Because each of these modules has many importers, the throw
+surfaces as a load error of every suite that imports one, not as a failed assertion, and
+`@stryker-mutator/jest-runner` 10.1.1 reports any run with a `testExecError` as a runtime error
+(`dist/src/jest-test-runner.js`). A test cannot turn that into a kill without catching the
+import failure it exists to prove.
+
+### Known limit: the startup wait of Redis outlives a shutdown
+
+`RedisReadinessService` implements only `OnApplicationBootstrap`. Each PING attempt clears its own timer when it
+settles, but the pause between attempts (`pause`) cannot be
+cancelled, so an application closed during the startup retries, with its client left open, keeps the
+process alive until the budget runs out. A test that closes such an application waits on that timer; no mutant is involved.
+A 2.0 candidate: an `OnModuleDestroy` that clears the wait, and a `pause()` that can be cancelled.
+
+---
+
 ## How to reproduce
 
 ```bash

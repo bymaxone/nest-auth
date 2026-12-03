@@ -302,7 +302,7 @@ describe('host-mounted guards (E2E)', () => {
   })
 
   afterAll(async () => {
-    await app.close()
+    await app?.close()
   })
 
   // ---------------------------------------------------------------------------

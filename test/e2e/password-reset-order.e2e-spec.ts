@@ -36,7 +36,7 @@ describe.each(['token', 'otp'] as const)('reset-password check order, method %s'
   })
 
   afterAll(async () => {
-    await boot.app.close()
+    await boot?.app.close()
   })
 
   beforeEach(() => {
