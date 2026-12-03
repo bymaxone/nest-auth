@@ -120,7 +120,7 @@ export class EmailChangeService implements OnModuleInit {
    *   `sendEmailChangeVerification`.
    */
   onModuleInit(): void {
-    if (!this.emailProvider.sendEmailChangeVerification) {
+    if (typeof this.emailProvider.sendEmailChangeVerification !== 'function') {
       throw new Error(
         'BymaxAuthModule: controllers.emailChange is enabled but the configured email provider ' +
           'implements no sendEmailChangeVerification. The address-change flow cannot deliver ' +

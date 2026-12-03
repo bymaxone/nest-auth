@@ -103,7 +103,7 @@ export class WorkspaceInvitationService {
    * @throws When the provider implements no `sendWorkspaceInvitation`.
    */
   onModuleInit(): void {
-    if (!this.email.sendWorkspaceInvitation) {
+    if (typeof this.email.sendWorkspaceInvitation !== 'function') {
       throw new Error(
         'BymaxAuthModule: controllers.workspaceInvitations is enabled but the configured email ' +
           'provider implements no sendWorkspaceInvitation. The flow cannot deliver its token ' +
