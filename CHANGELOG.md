@@ -30,6 +30,13 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   visible to the services without changing any public signature. Some cases remain by design: an abort
   that lands inside a single script call cannot undo that call, and an abort after the session write but
   before the response leaves a session the client was told did not happen.
+- The address a provider returns is now trimmed and lowercased where it enters the OAuth flow, through
+  the redirect callback and through an ID token alike, as login, registration, password reset and email
+  change already did. Before, a repository that compares addresses exactly did not find the account a
+  sign-up had stored in lowercase when the provider answered `A@x.com`, so a second account was created,
+  and that account kept the capital letter, so a password reset never found it. The same address now
+  reaches `onOAuthLogin`, the invitation check and `createWithOAuth` in lowercase. An empty address stays
+  empty.
 
 ### Added
 
