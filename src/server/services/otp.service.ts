@@ -204,6 +204,14 @@ function maxed(): ['MAX', string] {
 }
 
 /**
+ * The Redis key one OTP record lives under. `store`, `verify` and `invalidate` all build it here,
+ * so a record can never be written under one spelling and read or dropped under another.
+ */
+function otpKey(purpose: string, identifier: string): string {
+  return `otp:${purpose}:${identifier}`
+}
+
+/**
  * Manages one-time passwords for email verification and password reset flows.
  *
  * OTPs are generated with `crypto.randomInt` (cryptographically secure) and
@@ -293,10 +301,28 @@ export class OtpService {
     await pinned(
       this.redis.eval(
         OTP_STORE_LUA,
-        [`otp:${purpose}:${identifier}`],
+        [otpKey(purpose, identifier)],
         [this.fingerprint(identifier, code), String(ttlSeconds)]
       )
     )
+  }
+
+  // ---------------------------------------------------------------------------
+  // Invalidate
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Drops a stored OTP without verifying it.
+   *
+   * Used when the account the code was issued for is going away: a code left behind would still
+   * verify once the same address registers again. Dropping a record that does not exist is not an
+   * error.
+   *
+   * @param purpose - Logical purpose matching the one used in {@link store}.
+   * @param identifier - User-scoped identifier matching the one used in {@link store}.
+   */
+  async invalidate(purpose: string, identifier: string): Promise<void> {
+    await pinned(this.redis.del(otpKey(purpose, identifier)))
   }
 
   // ---------------------------------------------------------------------------
@@ -322,7 +348,7 @@ export class OtpService {
    */
   async verify(purpose: string, identifier: string, code: string): Promise<void> {
     const start = Date.now()
-    const key = `otp:${purpose}:${identifier}`
+    const key = otpKey(purpose, identifier)
 
     // One atomic step: read, check the ceiling, bump-or-consume. The bump used to be computed
     // here in JS from a value read a round-trip earlier and written back with SET, so N

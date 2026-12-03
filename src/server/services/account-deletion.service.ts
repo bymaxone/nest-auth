@@ -10,6 +10,8 @@ import type { OnModuleInit } from '@nestjs/common'
 
 import { AccountStatusService } from './account-status.service'
 import { MembershipService } from './membership.service'
+import { MfaService } from './mfa.service'
+import { OtpService } from './otp.service'
 import { ReauthenticationService } from './reauthentication.service'
 import {
   BYMAX_AUTH_HOOKS,
@@ -18,7 +20,6 @@ import {
 } from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { otpRecordSubject } from '../constants/tenant-email-subjects'
-import { userSubject } from '../constants/user-subject'
 import { hmacSha256 } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
@@ -68,8 +69,11 @@ export class AccountDeletionService implements OnModuleInit {
     @Inject(AuthRedisService) private readonly redis: AuthRedisService,
     @Inject(ReauthenticationService) private readonly reauthentication: ReauthenticationService,
     @Inject(AccountStatusService) private readonly accountStatus: AccountStatusService,
+    @Inject(OtpService) private readonly otp: OtpService,
     @Inject(BYMAX_AUTH_HOOKS) @Optional() private readonly hooks: IAuthHooks | null,
-    @Optional() @Inject(MembershipService) private readonly memberships?: MembershipService
+    @Optional() @Inject(MembershipService) private readonly memberships?: MembershipService,
+    // Registered only when MFA is on; with it off no enrolment is ever stored, so there is none to drop.
+    @Optional() @Inject(MfaService) private readonly mfa?: MfaService
   ) {}
 
   /**
@@ -79,10 +83,12 @@ export class AccountDeletionService implements OnModuleInit {
    * the route being enabled; failing here rather than at a user's first request is what keeps a
    * deployment from answering a deletion it cannot perform.
    *
-   * @throws When the configured {@link IUserRepository} implements no `delete`.
+   * @throws When the configured {@link IUserRepository} has no callable `delete`: absent, `null`,
+   *   or any value that is not a function. A value that is merely not `undefined` would boot, and
+   *   the optional call at the deletion step would then skip the removal and report success.
    */
   onModuleInit(): void {
-    if (this.userRepo.delete === undefined) {
+    if (typeof this.userRepo.delete !== 'function') {
       throw new Error(
         'BymaxAuthModule: controllers.accountDeletion is enabled but the configured user ' +
           'repository implements no delete.'
@@ -164,12 +170,13 @@ export class AccountDeletionService implements OnModuleInit {
     const { hmacKey } = this.options
     // The codes are issued under the normalized address, whatever spelling the row stores.
     const address = hmacSha256(otpRecordSubject(tenantId, normalizeEmail(user.email)), hmacKey)
-    const subject = hmacSha256(userSubject('dashboard', user.id, tenantId), hmacKey)
     const failures = await pinned(
       settleWrites([
-        (): Promise<boolean> => this.redis.del(`mfa_setup:${subject}`),
-        (): Promise<boolean> => this.redis.del(`otp:email_verification:${address}`),
-        (): Promise<boolean> => this.redis.del(`otp:password_reset:${address}`),
+        async (): Promise<void> => {
+          await pinned(this.mfa?.discardSetup(user.id, tenantId))
+        },
+        (): Promise<void> => this.otp.invalidate('email_verification', address),
+        (): Promise<void> => this.otp.invalidate('password_reset', address),
         (): Promise<void> => this.accountStatus.invalidate({ userId: user.id, tenantId })
       ])
     )

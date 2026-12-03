@@ -12,7 +12,6 @@ import { Logger } from '@nestjs/common'
 
 import { AccountDeletionService } from './account-deletion.service'
 import { eventsReceived, expectEvent } from '../__tests__/log-events'
-import { userSubject } from '../constants/user-subject'
 import { hmacSha256 } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
@@ -47,14 +46,16 @@ const CONTEXT: HookContext = {
 }
 
 const ADDRESS = hmacSha256(`8:tenant-1:${USER.email}`, HMAC_KEY)
-const SUBJECT = hmacSha256(userSubject('dashboard', 'user-1', 'tenant-1'), HMAC_KEY)
+
+/** Steps recorded together with the arguments they were given. */
+const NAMED = new Set(['discardSetup'])
 
 /** Every step the deletion takes, recorded in the order it was taken. */
 const steps: string[] = []
 
 function step<T>(name: string, value?: T): jest.Mock {
   return jest.fn(async (...args: unknown[]) => {
-    steps.push(args.length > 0 && name === 'del' ? `del ${String(args[0])}` : name)
+    steps.push(args.length > 0 && NAMED.has(name) ? `${name} ${args.map(String).join(' ')}` : name)
     return value
   })
 }
@@ -63,6 +64,8 @@ let userRepo: { findById: jest.Mock; delete: jest.Mock | undefined }
 let redis: { invalidateUserSessions: jest.Mock; bumpUserTokenEpoch: jest.Mock; del: jest.Mock }
 let reauthentication: { assertReauthenticated: jest.Mock }
 let accountStatus: { invalidate: jest.Mock }
+let otp: { invalidate: jest.Mock }
+let mfa: { discardSetup: jest.Mock } | undefined
 let memberships: { removeAllForUser: jest.Mock } | undefined
 let hooks: IAuthHooks | null
 
@@ -73,8 +76,10 @@ function build(): AccountDeletionService {
     redis as never,
     reauthentication as never,
     accountStatus as never,
+    otp as never,
     hooks,
-    memberships as never
+    memberships as never,
+    mfa as never
   )
 }
 
@@ -111,6 +116,12 @@ describe('AccountDeletionService', () => {
     }
     reauthentication = { assertReauthenticated: step('assertReauthenticated') }
     accountStatus = { invalidate: step('invalidate') }
+    otp = {
+      invalidate: jest.fn(async (purpose: string, identifier: string) => {
+        steps.push(`invalidateOtp ${purpose} ${identifier}`)
+      })
+    }
+    mfa = { discardSetup: step('discardSetup') }
     memberships = { removeAllForUser: step('removeAllForUser', []) }
     hooks = {
       beforeAccountDeletion: jest.fn(() => {
@@ -137,6 +148,21 @@ describe('AccountDeletionService', () => {
       )
     })
 
+    // `delete` is called as `delete?.()`, so a value that is not undefined but not callable either
+    // would boot and then skip the removal silently, reporting success for a row that stayed.
+    it.each([
+      ['null', null],
+      ['a number', 1],
+      ['a string', 'delete'],
+      ['an object', {}]
+    ])('refuses to boot when delete is %s', (_label, value) => {
+      ;(userRepo as { delete: unknown }).delete = value
+
+      expect(() => build().onModuleInit()).toThrow(
+        'controllers.accountDeletion is enabled but the configured user repository implements no delete.'
+      )
+    })
+
     it('boots when the repository implements delete', () => {
       expect(() => build().onModuleInit()).not.toThrow()
     })
@@ -153,9 +179,9 @@ describe('AccountDeletionService', () => {
         'removeAllForUser',
         'invalidateUserSessions',
         'bumpUserTokenEpoch',
-        `del mfa_setup:${SUBJECT}`,
-        `del otp:email_verification:${ADDRESS}`,
-        `del otp:password_reset:${ADDRESS}`,
+        'discardSetup user-1 tenant-1',
+        `invalidateOtp email_verification ${ADDRESS}`,
+        `invalidateOtp password_reset ${ADDRESS}`,
         'invalidate',
         'delete',
         'invalidate'
@@ -169,20 +195,38 @@ describe('AccountDeletionService', () => {
 
       await build().deleteAccount(CALLER, 'right', CONTEXT)
 
-      expect(redis.del).toHaveBeenCalledWith(`otp:email_verification:${ADDRESS}`)
-      expect(redis.del).toHaveBeenCalledWith(`otp:password_reset:${ADDRESS}`)
+      expect(otp.invalidate).toHaveBeenCalledWith('email_verification', ADDRESS)
+      expect(otp.invalidate).toHaveBeenCalledWith('password_reset', ADDRESS)
+    })
+
+    // Each record belongs to the service that writes it, which alone knows its key format. A key
+    // built here would drift from the owner's the day the owner changes it, and the record would
+    // survive the deletion with nothing failing.
+    it('drops every library record through its owning service and writes no key itself', async () => {
+      await build().deleteAccount(CALLER, 'right', CONTEXT)
+
+      expect(redis.del).not.toHaveBeenCalled()
+      expect(mfa?.discardSetup).toHaveBeenCalledWith('user-1', 'tenant-1')
+      expect(otp.invalidate).toHaveBeenCalledTimes(2)
+    })
+
+    // MFA is an opt-in feature: without its service there is no enrolment to drop.
+    it('completes when MFA is not registered', async () => {
+      mfa = undefined
+
+      await expect(build().deleteAccount(CALLER, 'right', CONTEXT)).resolves.toBeUndefined()
+      expect(otp.invalidate).toHaveBeenCalledTimes(2)
+      expect(userRepo.delete).toHaveBeenCalledTimes(1)
     })
 
     // The codes are keyed by tenant and address. Two accounts whose pairs differ only in where the
     // separator falls must not reach each other's records, whatever either address contains.
     it('never reaches the one-time codes of a different tenant whose pair shares the text', async () => {
       const drop = async (tenantId: string, email: string): Promise<string[]> => {
-        redis.del.mockClear()
+        otp.invalidate.mockClear()
         userRepo.findById.mockResolvedValue({ ...USER, tenantId, email })
         await build().deleteAccount({ ...CALLER, tenantId }, 'right', { ...CONTEXT, tenantId })
-        return redis.del.mock.calls
-          .map(([key]) => String(key))
-          .filter((key) => key.startsWith('otp:'))
+        return otp.invalidate.mock.calls.map(([purpose, id]) => `${String(purpose)}:${String(id)}`)
       }
 
       const first = await drop('a', 'b:c@example.com')
@@ -379,7 +423,7 @@ describe('AccountDeletionService', () => {
       redis.invalidateUserSessions.mockRejectedValue(failure)
 
       await expect(build().deleteAccount(CALLER, 'right', CONTEXT)).rejects.toBe(failure)
-      expect(redis.del).not.toHaveBeenCalled()
+      expect(otp.invalidate).not.toHaveBeenCalled()
       expect(userRepo.delete).not.toHaveBeenCalled()
     })
 
@@ -387,10 +431,11 @@ describe('AccountDeletionService', () => {
     // so a retry can finish the job.
     it('attempts every library record, raises the first failure and keeps the row', async () => {
       const failure = new Error('del failed')
-      redis.del.mockRejectedValueOnce(failure)
+      otp.invalidate.mockRejectedValueOnce(failure)
 
       await expect(build().deleteAccount(CALLER, 'right', CONTEXT)).rejects.toBe(failure)
-      expect(redis.del).toHaveBeenCalledTimes(3)
+      expect(mfa?.discardSetup).toHaveBeenCalledTimes(1)
+      expect(otp.invalidate).toHaveBeenCalledTimes(2)
       expect(accountStatus.invalidate).toHaveBeenCalledTimes(1)
       expect(userRepo.delete).not.toHaveBeenCalled()
     })
