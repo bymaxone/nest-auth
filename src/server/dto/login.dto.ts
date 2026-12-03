@@ -26,7 +26,7 @@ export class LoginDto {
    * Redis keys, or error logs.
    *
    * Normalized to lowercase and trimmed BEFORE it reaches the service, so the
-   * brute-force lockout identifier (`hmac(len(tenantId):tenantId:email)`) is derived
+   * brute-force lockout identifier (`hmac(dashboard:len(tenantId):tenantId:email)`) is derived
    * from the same canonical value that the case-insensitive user lookup resolves.
    * Without this, an attacker defeats the lockout by rotating the e-mail letter-
    * case: each casing is a distinct lockout bucket yet resolves the same account.

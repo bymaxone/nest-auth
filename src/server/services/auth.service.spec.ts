@@ -1152,7 +1152,7 @@ describe('AuthService', () => {
     })
 
     // Scenario: brute-force identifier derivation. Expected: isLockedOut receives the HMAC of
-    // '{len}:{tenantId}:{email}'. Why: pins the hmac input template (line 185:37) so blanking it dies.
+    // 'dashboard:{len}:{tenantId}:{email}'. Why: pins the hmac input template (line 185:37) so blanking it dies.
     it('should compute the brute-force identifier from the tenant and email HMAC', async () => {
       await service.login(dto, mockReq)
       const expectedIdentifier = hmacSha256(`dashboard:8:tenant-1:${dto.email}`, HMAC_KEY)
