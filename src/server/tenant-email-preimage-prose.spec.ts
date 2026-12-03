@@ -13,7 +13,7 @@ const SELF = relative(ROOT, __filename)
 /** Trees that describe the behaviour of the current code. Planning and history files are not among them. */
 const SCANNED = ['src', 'test', 'docs/guidelines', 'docs/technical_specification.md', 'README.md']
 
-/** Every spelling the bare `tenant:email` preimage has been written in. */
+/** The spellings of the bare `tenant:email` preimage that must not describe current behaviour. */
 const BARE: readonly RegExp[] = [
   /tenant\w*\s*\+\s*['"]:['"]\s*\+\s*(?:dto\.)?email/,
   /\$\{tenant\w*(?:\.\w+)?\}:\$\{(?:dto\.)?email\}/,
@@ -36,8 +36,9 @@ function files(path: string): string[] {
 
 describe('the tenant and e-mail preimage prose', () => {
   // Scenario: every current-behaviour file is scanned for the old bare spelling. Expected: no hit.
-  // Why: both reviewers and the author each missed a different spelling of the same stale
-  // template by hand, so the rule is a test rather than something an editor has to remember.
+  // Why: a bare `tenant:email` preimage is ambiguous, and one spelling of it in a comment or a
+  // guideline is enough to teach the next editor the unsafe form. The scan keeps every current
+  // description on the length-prefixed construction instead of relying on editors to remember it.
   it('never spells the preimage without its length prefix', () => {
     // Arrange
     const hits: string[] = []
