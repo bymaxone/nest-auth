@@ -83,6 +83,29 @@ describe('evictSessions', () => {
     expect(hooks.onSessionsRevoked).toHaveBeenCalledTimes(1)
   })
 
+  // Scenario: the deadline fires while the index is read again before the second session. Expected:
+  // the pass rejects with the host's reason, the second session is not removed, and the first is
+  // still announced.
+  it('removes no further session when the deadline aborts during the read of the index', async () => {
+    const controller = new AbortController()
+    const reason = new Error('Request deadline exceeded')
+    const redis = store()
+    const hooks = { onSessionsRevoked: jest.fn(), onSessionEvicted: jest.fn() }
+    jest.mocked(redis.smembers).mockImplementationOnce(async () => {
+      controller.abort(reason)
+      return ['rt:a', 'rt:b', 'rt:c']
+    })
+
+    await expect(
+      underDeadline(controller.signal, () =>
+        evictSessions(redis, hooks, new Logger(), request, entries)
+      )
+    ).rejects.toBe(reason)
+
+    expect(redis.del).not.toHaveBeenCalledWith('rt:b')
+    expect(hooks.onSessionsRevoked).toHaveBeenCalledTimes(1)
+  })
+
   // Scenario: two sessions pushed out. Expected: each removed from every key, one hook each, and
   // one revocation event naming both.
   it('removes each session and announces the pass once', async () => {
