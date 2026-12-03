@@ -1,8 +1,12 @@
 /**
- * @fileoverview Pins the name, lifetime and SameSite of the two short-lived cookies of the OAuth flow.
+ * @fileoverview Pins the name, lifetime and SameSite of the two short-lived cookies of the OAuth
+ * flow.
  *
- * A cookie the browser sends back by name is a name both sides agree on; a lifetime or SameSite that moves changes every deployment. The table is declared `as const`, and Stryker's instrumenter skips every expression under an
- * `as` cast, so the mutation gate generates no mutants for its values; this spec is what holds them.
+ * A cookie the browser sends back by name is a name both sides agree on; a lifetime or SameSite
+ * that moves changes every deployment. The names and the SameSite values are declared `as const`,
+ * and Stryker's instrumenter skips every expression under an `as` cast, so the mutation gate
+ * generates no mutants for them; this spec is what holds them. The lifetimes are plain numbers and
+ * do have mutants; this spec states them too, so the whole table is one value.
  * It states the whole value, so a changed, dropped or added entry appears as a diff here and goes
  * through review.
  *

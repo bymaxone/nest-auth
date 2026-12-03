@@ -243,6 +243,8 @@ export function resolveOptions(given: BymaxAuthModuleOptions): ResolvedOptions {
     ...userOptionsWithoutMfa
   } = userOptions
 
+  const mfa = { ...DEFAULT_OPTIONS.mfa, ...userOptions.mfa }
+
   const resolved: ResolvedOptions = withoutInheritedKeys({
     ...userOptionsWithoutMfa,
 
@@ -342,9 +344,7 @@ export function resolveOptions(given: BymaxAuthModuleOptions): ResolvedOptions {
     ...(workspaces !== undefined && { workspaces }),
 
     ...(userOptions.mfa !== undefined && {
-      mfa: { ...DEFAULT_OPTIONS.mfa, ...userOptions.mfa } as Required<
-        NonNullable<BymaxAuthModuleOptions['mfa']>
-      >
+      mfa: mfa as Required<NonNullable<BymaxAuthModuleOptions['mfa']>>
     })
   })
 

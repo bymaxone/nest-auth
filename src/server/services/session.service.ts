@@ -622,9 +622,9 @@ export class SessionService {
           parsed !== null &&
           typeof parsed === 'object' &&
           'createdAt' in parsed &&
-          typeof (parsed as Record<string, unknown>)['createdAt'] === 'number'
+          typeof parsed.createdAt === 'number'
         ) {
-          createdAt = (parsed as Record<string, unknown>)['createdAt'] as number
+          createdAt = parsed.createdAt
         }
       }
     } catch {

@@ -117,5 +117,6 @@ export async function readTokenState(
  * this library.
  */
 function isAccessToken(decoded: DecodedToken): boolean {
-  return ACCESS_TOKEN_TYPES.includes(decoded.payload['type'] as string)
+  const type = decoded.payload['type']
+  return ACCESS_TOKEN_TYPES.includes(type as string)
 }

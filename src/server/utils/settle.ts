@@ -251,9 +251,10 @@ function named<F extends (...args: never[]) => unknown>(wrapper: F, method: F): 
 export function Pinned(): MethodDecorator {
   return (_target, _key, descriptor) => {
     const method = descriptor.value as (...args: never[]) => unknown
-    descriptor.value = named(function pinnedMethod(this: unknown, ...args: never[]): unknown {
+    const wrapper = named(function pinnedMethod(this: unknown, ...args: never[]): unknown {
       return pinned(applyFunction(method, this, args))
-    }, method) as never
+    }, method)
+    descriptor.value = wrapper as never
   }
 }
 
