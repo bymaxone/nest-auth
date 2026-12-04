@@ -6,6 +6,42 @@
 
 import { membershipKey, memoryRepositories } from './workspace-memory-repositories'
 
+/**
+ * Builds a store in which `u1` solely owns `active` and `pending` (the latter pending deletion) in
+ * tenant `t1`, and is a viewer of `other`, owned by `u2`.
+ */
+async function soleOwnerOfActiveAndPending(): Promise<ReturnType<typeof memoryRepositories>> {
+  const repositories = memoryRepositories()
+  const { workspaces, seedMember } = repositories
+  const audit = { type: 'workspace.created', actorUserId: 'u1', at: '' } as const
+  for (const workspaceId of ['active', 'pending', 'other']) {
+    const ref = { tenantId: 't1', workspaceId }
+    await workspaces.createWithOwner({
+      ...ref,
+      name: workspaceId,
+      ownerUserId: workspaceId === 'other' ? 'u2' : 'u1',
+      ownerRole: 'owner',
+      maxWorkspacesPerUser: 0,
+      audit: { ...audit, ...ref }
+    })
+  }
+  seedMember('other', 'u1', 'viewer')
+  await workspaces.updateStatus({
+    tenantId: 't1',
+    workspaceId: 'pending',
+    status: 'pending_deletion',
+    expectedStatus: 'active',
+    deletionScheduledAt: new Date(1_000),
+    audit: {
+      ...audit,
+      type: 'workspace.deletion_scheduled',
+      tenantId: 't1',
+      workspaceId: 'pending'
+    }
+  })
+  return repositories
+}
+
 describe('workspace memory repositories', () => {
   it('keeps two memberships apart when their identifiers share the delimiter character', async () => {
     // Arrange: ('a/b', 'c') and ('a', 'b/c') would collide under a '/'-joined key
@@ -65,5 +101,44 @@ describe('workspace memory repositories', () => {
     // Assert
     expect(stale).toBe('status_conflict')
     expect(current).toBe('ok')
+  })
+
+  /*
+   * Scenario: an account is the sole owner of an active workspace and of one pending deletion, and
+   *   a viewer of a third; its account removal is asked before and after the active one is shared.
+   * Expected: the first answer names only the active workspace and removes nothing; the second
+   *   removes all three memberships.
+   * Why: the e2e suites rely on this fake deciding the account-removal last-owner rule the way the
+   *   port's JSDoc states it, pending deletions excepted.
+   */
+  it('blocks an account removal only on a sole-owned workspace that is not pending deletion', async () => {
+    // Arrange
+    const { memberships, seedMember } = await soleOwnerOfActiveAndPending()
+    const removal = { tenantId: 't1', userId: 'u1', ownerRole: 'owner' }
+    const event = {
+      type: 'member.removed',
+      tenantId: 't1',
+      actorUserId: null,
+      userId: 'u1',
+      at: ''
+    } as const
+
+    // Act
+    const blocked = await memberships.removeAllForUser({ ...removal, audit: event })
+    seedMember('active', 'u3', 'owner')
+    const done = await memberships.removeAllForUser({ ...removal, audit: event })
+
+    // Assert
+    expect(blocked).toEqual({ result: 'last_owner', workspaceIds: ['active'] })
+    expect(done.result).toBe('ok')
+    const removed = done.result === 'ok' ? done.removed : []
+    expect([...removed].sort((a, b) => a.workspaceId.localeCompare(b.workspaceId))).toEqual([
+      { workspaceId: 'active', role: 'owner' },
+      { workspaceId: 'other', role: 'viewer' },
+      { workspaceId: 'pending', role: 'owner' }
+    ])
+    expect(
+      await memberships.find({ tenantId: 't1', workspaceId: 'other', userId: 'u1' })
+    ).toBeNull()
   })
 })

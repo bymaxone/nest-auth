@@ -19,6 +19,7 @@ import {
   membershipVersionKey,
   workspaceVersionKey
 } from '../constants/workspace-keys'
+import { ANY_WORKSPACE_MEMBER } from '../constants/workspace-roles'
 import type { BymaxAuthModuleOptions } from '../interfaces/auth-module-options.interface'
 import type {
   AuthMembership,
@@ -29,6 +30,9 @@ import type {
   IWorkspaceRepository
 } from '../interfaces/workspace-repository.interface'
 import type { AuthRedisService } from '../redis/auth-redis.service'
+import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
+import { WorkspaceAccessRefusal } from '../errors/workspace-access-refusal'
+import { assertWorkspaceAccess } from '../utils/workspace-access-decision'
 import { expectEvent } from '../__tests__/log-events'
 import { WorkspaceAccessService } from './workspace-access.service'
 
@@ -100,6 +104,63 @@ function fills(redis: { eval: jest.Mock }): unknown[][] {
   return redis.eval.mock.calls
     .filter(([script]) => script === FILL_MEMBERSHIP_SCRIPT)
     .map(([, keys, args]) => [keys, args])
+}
+
+/** How the membership cache behaves while a refusal is resolved. */
+type CacheMode = 'cache on' | 'cache off' | 'cache unreachable'
+
+/** Everything a refused caller or an observer of the work could compare between two causes. */
+interface RefusalTrace {
+  status: number
+  body: string
+  repositoryCalls: string[]
+  evals: unknown[][]
+  fills: unknown[][]
+}
+
+/**
+ * Resolves the access of `REF` against the given rows, turns it into the answer a route sends, and
+ * records the work it took: the repository calls in the order they were made and every Redis eval.
+ */
+async function traceRefusal(
+  mode: CacheMode,
+  workspace: AuthWorkspace | null,
+  membership: AuthMembership | null
+): Promise<RefusalTrace> {
+  const { service, redis, workspaces, memberships } = build(mode === 'cache off' ? 0 : 60)
+  if (mode === 'cache unreachable') redis.eval.mockRejectedValue(new Error('ECONNREFUSED'))
+  const repositoryCalls: string[] = []
+  workspaces.findById.mockImplementation((ref: unknown) => {
+    repositoryCalls.push(`findById ${JSON.stringify(ref)}`)
+    return Promise.resolve(workspace)
+  })
+  memberships.find.mockImplementation((ref: unknown) => {
+    repositoryCalls.push(`find ${JSON.stringify(ref)}`)
+    return Promise.resolve(membership)
+  })
+  const access = await service.resolveAccess(REF)
+  const hierarchy = { owner: ['editor'], editor: [] }
+  const refusal = catchRefusal(() =>
+    assertWorkspaceAccess(access, [ANY_WORKSPACE_MEMBER], hierarchy, false)
+  )
+  return {
+    status: refusal.getStatus(),
+    body: JSON.stringify(refusal.getResponse()),
+    repositoryCalls,
+    evals: redis.eval.mock.calls,
+    fills: fills(redis)
+  }
+}
+
+/** The refusal `decide` throws; a decision that admits the caller fails the test. */
+function catchRefusal(decide: () => unknown): WorkspaceAccessRefusal {
+  try {
+    decide()
+  } catch (error: unknown) {
+    if (error instanceof WorkspaceAccessRefusal) return error
+    throw error
+  }
+  throw new Error('the decision admitted a caller it should have refused')
 }
 
 describe('WorkspaceAccessService', () => {
@@ -347,6 +408,51 @@ describe('WorkspaceAccessService', () => {
           expect(entry.fills).toEqual([])
         }
       })
+
+      // Scenario: five causes of "no access" (the workspace is absent, it is deleted, the caller is not a
+      // member, the membership is suspended, the workspace belongs to another tenant), each resolved with the
+      // cache on, with it off (lifetime 0) and with Redis rejecting every eval. Expected: within each mode every
+      // cause answers the same status and byte-identical body, calls the repositories in the same order with the
+      // same keys, sends the same evals and writes nothing to the cache. Why: anything that differs between
+      // causes, in the answer or in the work behind it, tells a caller which cause it met.
+      it.each<[CacheMode, string[]]>([
+        ['cache on', [READ_MEMBERSHIP_SCRIPT]],
+        ['cache off', []],
+        ['cache unreachable', [READ_MEMBERSHIP_SCRIPT]]
+      ])(
+        'gives every cause of refusal the same answer and the same work, %s',
+        async (mode, scripts) => {
+          const causes: [AuthWorkspace | null, AuthMembership | null][] = [
+            [null, MEMBERSHIP],
+            [{ ...WORKSPACE, status: 'deleted' }, MEMBERSHIP],
+            [WORKSPACE, null],
+            [WORKSPACE, { ...MEMBERSHIP, status: 'suspended' }],
+            [{ ...WORKSPACE, tenantId: 't2' }, MEMBERSHIP]
+          ]
+
+          const traces = []
+          for (const [workspace, membership] of causes) {
+            traces.push(await traceRefusal(mode, workspace, membership))
+          }
+
+          for (const trace of traces) expect(trace).toEqual(traces[0])
+          expect(traces[0]?.status).toBe(
+            new WorkspaceAccessRefusal(
+              AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND,
+              'not_member'
+            ).getStatus()
+          )
+          expect(JSON.parse(traces[0]?.body ?? '')).toMatchObject({
+            error: { code: AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND }
+          })
+          expect(traces[0]?.repositoryCalls).toEqual([
+            `findById ${JSON.stringify(WORKSPACE_REF)}`,
+            `find ${JSON.stringify(REF)}`
+          ])
+          expect(traces[0]?.evals.map(([script]) => script)).toEqual(scripts)
+          expect(traces[0]?.fills).toEqual([])
+        }
+      )
     })
 
     it('answers null for a missing membership, and caches nothing', async () => {
