@@ -268,16 +268,15 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // frontend that uses no workspace, so they sit close to the measured size. `createAuthClient` imports its own
 // route groups and never the aggregate `AUTH_ROUTES`, because the aggregate keeps every route
 // family, the 16 workspace routes among them, in a frontend that uses none.
-// The `BUDGETS` lines hold the measured size plus a margin, about 30 B on the server, shared, client
-// and react lines and 187 B on the nextjs line: the client, react and nextjs entries measure 7,339,
-// 3,767 and 9,541 B against 7,367, 3,799 and 9,728 B, because each entry file holds the whole
+// The `BUDGETS` lines hold the measured size plus a margin, about 30 B on each entry line: the client, react
+// and nextjs entries measure 7,339, 3,767 and 9,541 B against 7,367, 3,799 and 9,571 B, because each entry file holds the whole
 // workspace surface (the workspace client, the provider and its hooks, the access reader and the
 // landing hint), which a frontend that imports none of it never ships. The react workspace surface
 // measures 2,568 B against its 2.54 KiB line (2,601 B), and that provider carries the load abort, the account
 // key, the unmount cleanup and the revalidation of the session before a broadcast reloads the list,
 // each of which keeps another account's or a dead provider's state from being shown. The per-subpath
 // notes above are point-in-time calibration records; the two arrays below hold the budgets.
-// The client auth surface measures 3,452 B against its 3,533 B line. It includes what keeps
+// The client auth surface measures 3,452 B against its 3,482 B line. It includes what keeps
 // the headers, body and signal of a `Request` input, labels only a string body or an absent one as
 // JSON, and returns the 401 of a stream body instead of sending it again.
 // The three react lines hold the measured brotli size plus about 30 bytes: the auth surface measures
@@ -308,7 +307,7 @@ const BUDGETS = [
   // as a whole.
   { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 7_367 },
   { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 3.71 * 1024 },
-  { name: 'nextjs  (proxy + handlers)', path: 'dist/nextjs/index.mjs', brotli: 9.5 * 1024 }
+  { name: 'nextjs  (proxy + handlers)', path: 'dist/nextjs/index.mjs', brotli: 9_571 }
 ]
 
 /**
@@ -320,7 +319,7 @@ const SURFACES = [
     name: 'client  auth surface (createAuthClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient'],
-    brotli: 3_533
+    brotli: 3_482
   },
   {
     name: 'react   auth surface (AuthProvider, useSession)',
