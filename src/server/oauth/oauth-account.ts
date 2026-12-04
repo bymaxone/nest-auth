@@ -87,10 +87,7 @@ export async function createAccount(
   profile: OAuthProfile,
   beforeCreate: (account: { email: string; name: string }) => Promise<unknown>
 ): Promise<AuthUser> {
-  // `split` always returns one element for a validated, non-empty email, so the
-  // `?? profile.email` branch is defence in depth and not expected at runtime.
-  /* istanbul ignore next -- defensive fallback: split('@')[0] is always defined for a validated email */
-  const derivedName = profile.name ?? profile.email.split('@')[0] ?? profile.email
+  const derivedName = profile.name ?? profile.email.replace(/@.*/s, '')
 
   // An account may already own this address without being linked to this OAuth identity
   // — a local registration, or a link to a different provider. `findByOAuthId` above does

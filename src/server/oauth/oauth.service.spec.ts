@@ -1135,13 +1135,13 @@ describe('OAuthService', () => {
       expect(mockPlugin.exchangeCode).not.toHaveBeenCalled()
     })
 
-    // Verifies that a stored state value of JSON null (typeof === 'object' but === null)
-    // also fails the isStoredOAuthState type guard and results in OAUTH_FAILED.
-    // This exercises the `value === null` branch in isStoredOAuthState.
+    // Verifies that a stored state of JSON null is refused with OAUTH_FAILED, not a TypeError.
     it('should throw OAUTH_FAILED when the stored state JSON parses to null', async () => {
       mockRedis.getdel.mockResolvedValue('null')
 
-      await expect(callCallback()).rejects.toThrow(AuthException)
+      await expect(callCallback()).rejects.toMatchObject({
+        response: { error: { code: AUTH_ERROR_CODES.OAUTH_FAILED } }
+      })
     })
 
     // Verifies that an invalid provider format is caught BEFORE the Redis getdel call,
