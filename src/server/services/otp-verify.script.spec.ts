@@ -97,31 +97,4 @@ describe('the verify script and the attempt counter', () => {
     expect(await redis.ttl(KEY)).toBeGreaterThan(55)
     expect(await redis.ttl(KEY)).toBeLessThanOrEqual(60)
   })
-
-  // Scenario: a server over its memory limit refuses a script at its first write that takes memory.
-  // Expected: the write that counts a wrong guess is preceded by one that takes none, on a field
-  // the record never has. Why: without it a wrong guess is refused, the counter stays where it was
-  // and the guesser is told nothing; `test/e2e/real-redis/counters-at-limit.e2e-spec.ts` runs it
-  // on a server at its limit.
-  it('removes a field the record never has before it counts a wrong guess', async () => {
-    const scripts: string[] = []
-    const spying = new OtpService(
-      {
-        eval: (script: string, keys: string[], args: string[]): Promise<unknown> => {
-          scripts.push(script)
-          return run(script, keys, args)
-        }
-      } as Partial<AuthRedisService> as AuthRedisService,
-      { hmacKey: 'k'.repeat(64) } as Partial<ResolvedOptions> as ResolvedOptions
-    )
-    await recordWith(null)
-
-    await expect(spying.verify('reset', 'who', '000000')).rejects.toThrow()
-
-    const verify = scripts.find((script) => script.includes('HINCRBY')) as string
-    expect(verify).toContain("redis.call('HDEL', KEYS[1], '-')")
-    expect(verify.indexOf("redis.call('HDEL', KEYS[1], '-')")).toBeLessThan(
-      verify.indexOf("redis.call('HINCRBY'")
-    )
-  })
 })
