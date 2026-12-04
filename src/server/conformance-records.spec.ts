@@ -407,11 +407,11 @@ describe('wire contract: sessionDetail record, platform writer', () => {
 
   /** The `psd:` write among everything the producer handed Redis, as `[key, value]`. */
   function detailWrite(): [string, unknown] {
-    const call = mockRedis.set.mock.calls.find(
-      (args: unknown[]) => typeof args[0] === 'string' && args[0].startsWith(`${PREFIX}:`)
+    const call = mockRedis.eval.mock.calls.find(
+      ([, keys]: [string, string[]]) => keys[1]?.startsWith(`${PREFIX}:`) === true
     )
     if (call === undefined) throw new Error('the producer never wrote a platform session detail')
-    return [call[0] as string, call[1]]
+    return [call[1][1] as string, call[2][0]]
   }
 
   // Scenario: a platform session is issued. Expected: a record under the contract's `psd` prefix
@@ -435,7 +435,7 @@ describe('wire contract: sessionDetail record, platform writer', () => {
     await service.issuePlatformTokens(SAFE_ADMIN, '1.2.3.4', 'Chrome')
     const stored = (firstCallArg(mockRedis.writeNewSession, 0) as { sessionJson: string })
       .sessionJson
-    mockRedis.set.mockClear()
+    mockRedis.eval.mockClear()
     mockRedis.get.mockResolvedValue(stored)
     mockRedis.rotateRefreshSession.mockResolvedValue({ kind: 'rotated', sessionJson: stored })
 

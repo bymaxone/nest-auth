@@ -34,6 +34,7 @@ const mockRedis = {
   get: jest.fn(),
   set: jest.fn(),
   del: jest.fn(),
+  eval: jest.fn().mockResolvedValue(1),
   sadd: jest.fn().mockResolvedValue(1),
   srem: jest.fn().mockResolvedValue(1),
   expire: jest.fn().mockResolvedValue(undefined),

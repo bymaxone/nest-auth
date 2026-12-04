@@ -223,4 +223,31 @@ describe('the counters of a store over its memory limit (real Redis, limiter on)
     expect(res.status).toBeGreaterThanOrEqual(500)
     expect(await admin.keys('*reset*')).toEqual([])
   })
+
+  // Scenario: a client rotated its refresh token and lost the answer, and the store is out of memory
+  // when it retries inside the grace window. Expected: the retry gets a session that works. Why: the
+  // rotation script consumes the grace pointer before the recovery script writes the session, and a
+  // recovery whose first write is refused leaves a second retry to be read as a replay of the token.
+  it.each([
+    ['dashboard', '/refresh', register],
+    ['platform', '/platform/refresh', platformLogin]
+  ] as const)('recovers a session at the limit on the %s plane', async (plane, path, signIn) => {
+    const first = await signIn()
+    const rotated = await request(server())
+      .post(path)
+      .set('Authorization', `Bearer ${first.accessToken}`)
+      .send({ refreshToken: first.refreshToken })
+    expect(rotated.status).toBe(200)
+
+    await fillMemory()
+    const retried = await request(server())
+      .post(path)
+      .set('Authorization', `Bearer ${first.accessToken}`)
+      .send({ refreshToken: first.refreshToken })
+    await freeMemory()
+
+    expect(retried.status).toBe(200)
+    const recovered = retried.body as Tokens
+    expect(await statusOf(plane === 'dashboard' ? '/me' : '/platform/me', recovered)).toBe(200)
+  })
 })

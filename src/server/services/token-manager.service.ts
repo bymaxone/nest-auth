@@ -28,11 +28,16 @@ import { logEvent } from '../observability/log-event'
 import { markingPlane, observed } from '../observability/observed-outcome'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import type { SessionExtra } from '../redis/create-session-script'
+import { ROTATE_SESSION_DETAIL_LUA } from '../redis/session-detail-script'
 import { parseJson } from '../utils/captured-builtins'
 import { jwtSignOptions } from '../utils/dependency-options'
 import { endReusedFamily } from '../utils/end-reused-family'
 import { refusedOr } from '../utils/object-prototype-guard'
-import { dashboardSessionDetail, platformSessionExtra } from '../utils/session-detail'
+import {
+  dashboardSessionDetail,
+  platformDetailRotation,
+  platformSessionExtra
+} from '../utils/session-detail'
 import { newSessionRecord, recoveredRecord, rotationRecord } from '../utils/session-records'
 import { checked, pinned, PinnedAll } from '../utils/settle'
 import { readStampedEpoch } from '../utils/stamped-epoch'
@@ -353,24 +358,18 @@ export class TokenManagerService {
   }
 
   /**
-   * Writes the per-session detail record for a platform session under `psd:{hash}`.
-   *
-   * The field set and the Unix-millisecond timestamps mirror the dashboard record
-   * exactly, so either backend sharing this Redis reads the same shape.
-   *
-   * @param tokenHash - SHA-256 of the raw refresh token; the key's `{hash}` segment.
-   * @param ip - Client IP, truncated before storage against oversized forwarded values.
-   * @param userAgent - Raw User-Agent, stored as the device description.
-   * @param ttl - Record lifetime in seconds; matches the refresh session it describes.
+   * Replaces the per-session detail record of a rotated platform session: removes `psd:{oldHash}`
+   * and writes `psd:{newHash}` in one script, the form a store over its memory limit accepts.
    */
   private async writePlatformSessionDetail(
-    tokenHash: string,
+    oldHash: string,
+    newHash: string,
     ip: string,
     userAgent: string,
     ttl: number
   ): Promise<void> {
-    const extra = platformSessionExtra(tokenHash, ip, userAgent, ttl)
-    await pinned(this.redis.set(extra.key, extra.value, extra.ttl))
+    const [keys, args] = platformDetailRotation(oldHash, newHash, ip, userAgent, ttl)
+    await pinned(this.redis.eval(ROTATE_SESSION_DETAIL_LUA, keys, args))
   }
 
   // ---------------------------------------------------------------------------
@@ -931,8 +930,7 @@ export class TokenManagerService {
     // the session the rotation was minting. What remains is the per-session DETAIL, which the
     // revocation never reaches through — a stale `psd:` costs a row in a session listing, not
     // a session that should have died.
-    await pinned(this.redis.del(`psd:${oldHash}`))
-    await this.writePlatformSessionDetail(newHash, ip, userAgent, refreshTtl)
+    await this.writePlatformSessionDetail(oldHash, newHash, ip, userAgent, refreshTtl)
 
     return checked(await this.buildPlatformRotatedResult(newSession, newRawRefresh))
   }
@@ -993,8 +991,7 @@ export class TokenManagerService {
     // (the script leaves it for its remaining window); the SET entry is what a revoke-all uses.
     const index = sessionIndexKey('platform', graceSession.userId, this.options.hmacKey, undefined)
     await pinned(this.redis.srem(index, `prp:${oldHash}`))
-    await pinned(this.redis.del(`psd:${oldHash}`))
-    await this.writePlatformSessionDetail(anotherNewHash, ip, userAgent, refreshTtl)
+    await this.writePlatformSessionDetail(oldHash, anotherNewHash, ip, userAgent, refreshTtl)
 
     return checked(await this.buildPlatformRotatedResult(anotherSession, anotherNewRefresh))
   }

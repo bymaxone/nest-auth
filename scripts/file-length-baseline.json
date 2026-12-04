@@ -27,7 +27,7 @@
     "src/server/services/session.service.ts": 858,
     "src/server/services/token-delivery.service.spec.ts": 1176,
     "src/server/services/token-manager.service.spec.ts": 2657,
-    "src/server/services/token-manager.service.ts": 1313,
+    "src/server/services/token-manager.service.ts": 1310,
     "test/e2e/oauth-flow.e2e-spec.ts": 1289
   }
 }

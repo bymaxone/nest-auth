@@ -35,6 +35,12 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   is the same script. The script that verifies a one-time code now removes a field its record never has
   before it counts a wrong guess, so a wrong code is counted at the limit instead of being refused and left
   at zero attempts.
+- A refresh token presented again inside its grace window is served when the Redis store is at its memory
+  limit. The rotation had already consumed the grace pointer, and the recovery began with a plain `SET`,
+  which a server over `maxmemory` with `noeviction` refuses, so the retry got an error and a second retry
+  was read as a replay of the token. The recovery now touches the existing session index first, which takes
+  no memory, and a platform rotation replaces its `psd:` detail record with the script the dashboard plane
+  already uses, instead of a plain `SET`.
 
 ## [1.8.0] - 2026-12-03
 

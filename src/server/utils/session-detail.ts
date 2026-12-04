@@ -119,6 +119,32 @@ export function platformSessionExtra(
 }
 
 /**
+ * The keys and arguments of `ROTATE_SESSION_DETAIL_LUA` for a rotated platform session: it removes
+ * `psd:{oldHash}` and writes `psd:{tokenHash}`. A store over its memory limit refuses a script only at
+ * its first write that takes memory, and the `DEL` takes none, where a plain `SET` is refused.
+ *
+ * @param oldHash - SHA-256 of the refresh token the rotation consumed.
+ * @param tokenHash - SHA-256 of the new raw refresh token.
+ * @param ip - Client IP address.
+ * @param userAgent - Raw User-Agent header value.
+ * @param ttl - Record lifetime in seconds; matches the refresh session it describes.
+ * @returns The `[keys, args]` pair the script takes.
+ */
+export function platformDetailRotation(
+  oldHash: string,
+  tokenHash: string,
+  ip: string,
+  userAgent: string,
+  ttl: number
+): [keys: string[], args: string[]] {
+  const extra = platformSessionExtra(tokenHash, ip, userAgent, ttl)
+  return [
+    [`psd:${oldHash}`, extra.key],
+    [extra.value, String(extra.ttl)]
+  ]
+}
+
+/**
  * Reads the family a refresh session record belongs to.
  *
  * @param raw - The `rt:{hash}` value.
