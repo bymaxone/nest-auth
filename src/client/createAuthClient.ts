@@ -330,10 +330,8 @@ const UNKNOWN_STATUS_TEXT = 'Error'
  */
 function readErrorEnvelope(value: unknown, response: Response): AuthErrorResponse | undefined {
   const candidate = (value as { error?: Record<string, unknown> | null } | null)?.error
-  // Stryker disable OptionalChaining: equivalent — `.` instead of `?.` throws only on an absent envelope, and `extractErrorBody`'s catch turns that into the same `undefined` the typeof check below returns; on a present envelope both forms read the same field. It holds because `isAuthErrorBody`, which that catch's `undefined` would otherwise fall through to, also requires a string `error`, which a body with an absent `error` cannot have
   const code = candidate?.['code']
   const message = candidate?.['message']
-  // Stryker restore OptionalChaining
   if (typeof code !== 'string' || typeof message !== 'string') return undefined
 
   // `code` being a string proves the envelope is present here
@@ -363,7 +361,6 @@ function readErrorEnvelope(value: unknown, response: Response): AuthErrorRespons
 function isAuthErrorBody(value: unknown): value is AuthErrorResponse {
   const candidate = value as Record<string, unknown> | null
   return (
-    // Stryker disable next-line OptionalChaining: equivalent — `candidate['message']` on null throws, and `extractErrorBody`'s catch turns that into the same `undefined` a `false` yields; a non-null value never reaches the mutated read differently, since the `error` and `statusCode` checks that follow still require a string and a number
     typeof candidate?.['message'] === 'string' &&
     typeof candidate['error'] === 'string' &&
     typeof candidate['statusCode'] === 'number'
