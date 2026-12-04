@@ -16,6 +16,12 @@ Strict SemVer starts when the API is declared stable, and that transition will b
 upgrading. Every breaking change carries an **Apply to a derived backend** note saying exactly
 what moves, and that note is the compatibility contract until strict SemVer begins.
 
+## [Unreleased]
+
+### Fixed
+
+- Every client built from `AuthClientConfig` (`createAuthClient`, `createWorkspaceClient` and `createIdTokenClient`) now forwards `onRefreshFailed` to the fetch wrapper it builds. The option was accepted by `AuthClientConfig` but never reached `createAuthFetch`, so the callback was never called when a refresh failed.
+
 ## [1.8.1] - 2026-12-04
 
 ### Fixed
