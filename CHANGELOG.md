@@ -16,7 +16,7 @@ Strict SemVer starts when the API is declared stable, and that transition will b
 upgrading. Every breaking change carries an **Apply to a derived backend** note saying exactly
 what moves, and that note is the compatibility contract until strict SemVer begins.
 
-## [Unreleased]
+## [1.8.0] - 2026-12-03
 
 ### Fixed
 
@@ -44,6 +44,31 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   create a duplicate account. Before upgrading, look for addresses that differ from their lowercase form
   or that collide once lowercased, and lowercase them.
 
+- Closing the application can no longer reject, and a closed `RedisReadinessService` starts nothing.
+  `onModuleDestroy` runs every cancel even when one throws, and a PING or a wait for `ready` asked for
+  after closing refuses at once instead of registering a cancel that would never run.
+- An application closed while the startup check of Redis is still retrying now stops that check.
+  `RedisReadinessService` implements `OnModuleDestroy`: closing the application ends the pause between
+  two attempts, the wait for a connecting client (its listeners and its timer) and a PING in flight, and
+  the check refuses with `The application closed before Redis answered PING at startup`. Before, the
+  pause could not be cancelled, so unless the client was closed the retrying kept the process alive until
+  the startup budget ran out.
+- The cookie client's refresh request now sends the configured `defaultHeaders` too, as every other request of
+  `createAuthFetch` already did. `Content-Type: application/json` is applied last, so a default cannot replace it.
+- The cookie client's refresh is now bounded by the `timeout` option.
+  Behaviour change: a refresh that does not answer, or whose error body stalls, used to hold every request
+  waiting on it for as long as the connection stayed open. It now resolves as `'unreachable'` after `timeout`
+  ms (default 30000; `0` still means no bound). Each waiting request keeps its own 401, `onRefreshFailed`
+  receives `{ ok: false, reason: 'unreachable', status: null }` once per waiter, and `onSessionExpired` does
+  not fire, since the session was not refused. The next 401 starts a new refresh. The refresh runs on a
+  signal of its own, so a consumer's `AbortSignal` is neither aborted nor affected by it.
+  With a `timeout` below 2 s, a 403 whose body arrives after the timeout is reported `unreachable`, not
+  `rejected`; the next 401 retries.
+
+- A logout whose refresh record names no user or no tenant now also deletes the session's `sd:{hash}` detail
+  record. It was left behind until it expired, because only the removal that names an owner
+  deleted it. If the store refuses that delete, the logout fails and can be retried.
+
 ### Added
 
 - From 1.8.0, a server-issued nonce for the native sign-in: `POST /oauth/:provider/nonce` (body `{ tenantId? }`)
@@ -70,7 +95,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   removed (`409 auth.last_owner` for the only owner of a workspace), every session is revoked with
   the reason `account_deleted`, the library's own records of the account are dropped, and
   `IUserRepository.delete` removes or anonymises the row. `afterAccountDeletion` is told afterwards.
-  A deletion that fails part-way completes on a retry. API keys the account created are not revoked.
+  A deletion that fails part-way completes on a retry.
 
 **Apply to a derived backend:** a status your own `@ApiResponse` already describes with a body keeps
 your description, and the codes listed here for it are dropped. If your backend registers an
@@ -81,29 +106,6 @@ document that body where the filter is defined.
 `IUserRepository.delete`, which the module requires at boot when the route is on; the decision about
 the last owner of a workspace belongs inside the write of `IMembershipRepository.removeAllForUser`,
 which a real repository must make atomically.
-
-### Fixed
-
-- Closing the application can no longer reject, and a closed `RedisReadinessService` starts nothing.
-  `onModuleDestroy` runs every cancel even when one throws, and a PING or a wait for `ready` asked for
-  after closing refuses at once instead of registering a cancel that would never run.
-- An application closed while the startup check of Redis is still retrying now stops that check.
-  `RedisReadinessService` implements `OnModuleDestroy`: closing the application ends the pause between
-  two attempts, the wait for a connecting client (its listeners and its timer) and a PING in flight, and
-  the check refuses with `The application closed before Redis answered PING at startup`. Before, the
-  pause could not be cancelled, so unless the client was closed the retrying kept the process alive until
-  the startup budget ran out.
-- The cookie client's refresh request now sends the configured `defaultHeaders` too, as every other request of
-  `createAuthFetch` already did. `Content-Type: application/json` is applied last, so a default cannot replace it.
-- The cookie client's refresh is now bounded by the `timeout` option.
-  Behaviour change: a refresh that does not answer, or whose error body stalls, used to hold every request
-  waiting on it for as long as the connection stayed open. It now resolves as `'unreachable'` after `timeout`
-  ms (default 30000; `0` still means no bound). Each waiting request keeps its own 401, `onRefreshFailed`
-  receives `{ ok: false, reason: 'unreachable', status: null }` once per waiter, and `onSessionExpired` does
-  not fire, since the session was not refused. The next 401 starts a new refresh. The refresh runs on a
-  signal of its own, so a consumer's `AbortSignal` is neither aborted nor affected by it.
-  With a `timeout` below 2 s, a 403 whose body arrives after the timeout is reported `unreachable`, not
-  `rejected`; the next 401 retries.
 
 ### Security
 
@@ -135,11 +137,14 @@ which a real repository must make atomically.
   to keep the nonce the app chooses. Add the `oin` namespace and the `oauthIdTokenNonce` limit to your
   copy of the wire contract.
 
-### Fixed
+### Known limits
 
-- A logout whose refresh record names no user or no tenant now also deletes the session's `sd:{hash}` detail
-  record. It was left behind until it expired, because only the removal that names an owner
-  deleted it. If the store refuses that delete, the logout fails and can be retried.
+- Account deletion does not revoke the API keys the account created. They stay valid until they are
+  revoked or expire.
+- The request-deadline protection (a request the host cut with `504` no longer writes a session or
+  evicts one) needs `@bymax-one/nest-core` 1.6.22 or later, the version that introduced the deadline
+  and its signal. The peer range stays `^1.6.15`; with an older nest-core there is no signal and no
+  protection.
 
 ## [1.7.0] - 2026-12-02
 
@@ -6275,7 +6280,8 @@ ever installable.
 - Phase 4 password-reset tests cover: both `token` and `otp` flows, mutual exclusivity validation, `verifiedToken` exchange, resend cooldown, anti-enumeration (no error on unknown email), and session invalidation on reset
 - Phase 5 tests cover: platform login with MFA path and brute-force lockout, `JwtPlatformGuard` cross-context rejection, `PlatformRolesGuard` hierarchy enforcement, OAuth CSRF state lifecycle, `onOAuthLogin` hook resolution strategies, and invitation role-authorization + acceptance single-use enforcement
 
-[Unreleased]: https://github.com/bymaxone/nest-auth/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/bymaxone/nest-auth/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/bymaxone/nest-auth/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/bymaxone/nest-auth/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/bymaxone/nest-auth/compare/v1.5.24...v1.6.0
 [1.5.24]: https://github.com/bymaxone/nest-auth/compare/v1.5.23...v1.5.24
