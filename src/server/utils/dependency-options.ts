@@ -17,7 +17,7 @@ import type { CookieOptions } from 'express'
 import { assign } from './captured-builtins'
 import { assertRootIsStandard } from './object-prototype-guard'
 
-/** The module options of `@nestjs/jwt` that pick the key or merge more options in; the library gives only `secret` and `signOptions`. */
+/** The module options of `@nestjs/jwt` that pick the key or merge more options in; the library gives only `secret`. */
 export const JWT_MODULE_SHADOWS = Object.freeze({
   secretOrPrivateKey: undefined,
   secretOrKeyProvider: undefined,
@@ -91,18 +91,14 @@ export const COOKIE_SHADOWS: Readonly<CookieOptions> = Object.freeze(
 )
 
 /**
- * The module options the library registers `@nestjs/jwt` with: the secret and the algorithm it signs under, and an own
+ * The module options the library registers `@nestjs/jwt` with: the secret, and an own
  * key for every option that would pick another key or merge more options in.
  *
  * @param secret - The resolved signing secret.
  * @returns The options for `JwtModule`.
  */
 export function jwtModuleOptions(secret: string): JwtModuleOptions {
-  return assign<JwtModuleOptions, object>(
-    // Stryker disable next-line ObjectLiteral: jsonwebtoken defaults to HS256 and every sign call names its own algorithm, so the emptied `signOptions` signs identically
-    { secret, signOptions: { algorithm: 'HS256' } },
-    JWT_MODULE_SHADOWS
-  )
+  return assign<JwtModuleOptions, object>({ secret }, JWT_MODULE_SHADOWS)
 }
 
 /**

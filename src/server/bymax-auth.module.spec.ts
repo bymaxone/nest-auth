@@ -671,12 +671,9 @@ describe('BymaxAuthModule', () => {
       })
     })
 
-    // Scenario: get JwtService from the compiled module and sign a payload. Expected: signing
-    // succeeds and the verified payload round-trips. Why: the JwtModule async factory must return
-    // `{ secret: userOptions.jwt.secret, signOptions: { algorithm: 'HS256' } }`. The ObjectLiteral
-    // mutant that returns `{}` strips the secret, so JwtService.sign would throw 'secretOrPrivateKey
-    // must have a value'. Asserting a successful sign+verify with the configured secret kills that
-    // mutant.
+    // Scenario: sign and verify through the compiled module's JwtService. Expected: the payload
+    // round-trips. Why: the factory must return `{ secret: userOptions.jwt.secret }`; the
+    // ObjectLiteral mutant that returns `{}` strips the secret and signing throws.
     it('should configure JwtModule with the consumer jwt.secret (sign/verify round-trip)', async () => {
       const module = await Test.createTestingModule({
         imports: [
@@ -934,7 +931,9 @@ describe('BymaxAuthModule', () => {
             })
           ]
         }).compile()
-      ).rejects.toThrow(/BYMAX_AUTH_PLATFORM_USER_REPOSITORY/)
+      ).rejects.toThrow(
+        '[BymaxAuthModule] controllers.platform: true requires BYMAX_AUTH_PLATFORM_USER_REPOSITORY in extraProviders. Omitting it will cause TOKEN_INVALID on all platform auth requests.'
+      )
     })
 
     // Scenario: controllers.platform: true with valid platform + mfa config but WITHOUT the platform

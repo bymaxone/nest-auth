@@ -272,12 +272,6 @@ export const SPECIES_CONSTRUCTORS = [
   'TypedArray'
 ] as const
 
-/**
- * The classes of the buffers and the byte arrays, whose prototype names the constructor that `buffer.slice()` and the methods of a
- * typed array read first; their species is inherited from `TypedArray`, which `SPECIES_CONSTRUCTORS` records.
- */
-export const BUFFER_CONSTRUCTORS = ['Buffer', 'Uint8Array'] as const
-
 /** The constructors named by `SPECIES_CONSTRUCTORS`, by name. */
 export const BASELINED_CONSTRUCTORS: Record<(typeof SPECIES_CONSTRUCTORS)[number], object> = {
   Array,

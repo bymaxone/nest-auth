@@ -19,7 +19,8 @@ import type {
   IMembershipRepository,
   MembershipPage,
   MembershipWithWorkspace,
-  RemoveAllMembershipsResult
+  RemoveAllMembershipsResult,
+  RemovedMembership
 } from '../interfaces/membership-repository.interface'
 import type {
   AuthPlatformUser,
@@ -35,7 +36,6 @@ import { guardRepository } from './host-read'
 import {
   API_KEY_REPOSITORY_CONTRACT,
   RECORD_CONTRACTS,
-  SECURITY_FIELDS,
   MEMBERSHIP_REPOSITORY_CONTRACT,
   USER_REPOSITORY_CONTRACT,
   type Contract,
@@ -187,6 +187,44 @@ describe('an answer is read for what its method promises and for nothing else', 
     )
   })
 })
+
+/**
+ * The fields of each record that decide an admission: a service reads them to allow or to deny, so each is read strictly,
+ * by kind, as required where the interface requires it, and never coerced.
+ */
+export const SECURITY_FIELDS = {
+  workspace: ['id', 'tenantId', 'status', 'deletionScheduledAt'],
+  membership: ['tenantId', 'workspaceId', 'userId', 'role', 'status'],
+  user: [
+    'id',
+    'passwordHash',
+    'role',
+    'status',
+    'tenantId',
+    'emailVerified',
+    'mfaEnabled',
+    'mfaSecret',
+    'mfaRecoveryCodes'
+  ],
+  platformUser: [
+    'id',
+    'passwordHash',
+    'role',
+    'status',
+    'mfaEnabled',
+    'mfaSecret',
+    'mfaRecoveryCodes'
+  ],
+  apiKey: ['id', 'digest', 'scopes', 'expiresAt', 'revokedAt'],
+  removedMembership: ['workspaceId', 'role']
+} as const satisfies {
+  readonly workspace: readonly (keyof AuthWorkspace)[]
+  readonly membership: readonly (keyof AuthMembership)[]
+  readonly user: readonly (keyof AuthUser)[]
+  readonly platformUser: readonly (keyof AuthPlatformUser)[]
+  readonly apiKey: readonly (keyof AuthApiKey)[]
+  readonly removedMembership: readonly (keyof RemovedMembership)[]
+}
 
 describe('the tables of contracts are checked by the compiler', () => {
   type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false

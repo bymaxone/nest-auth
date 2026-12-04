@@ -309,7 +309,7 @@ export function AuthProvider({
       case 'SET_USER':
         statusRef.current = 'authenticated'
         return
-      // Stryker disable next-line ConditionalExpression: reducer case label; the SET_LOADING and tick paths are exercised elsewhere and this case's presence does not change the dispatched-state outcome under test
+      // Stryker disable next-line ConditionalExpression: emptying this case falls through to 'unauthenticated' instead of 'loading', and the only reader of `statusRef` (the `=== 'authenticated'` test in `revalidate`) takes both the same way
       case 'SET_LOADING':
         statusRef.current = 'loading'
         return

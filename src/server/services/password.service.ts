@@ -361,6 +361,17 @@ export class PasswordService {
     ])
   }
 
+  /** The scrypt options for the configured cost, shared by every derivation that must cost what a real hash costs. */
+  private configuredCost(): ScryptOptions {
+    return {
+      ...SCRYPT_SHADOWS,
+      N: this.N,
+      r: this.r,
+      p: this.p,
+      maxmem: this.maxmem
+    }
+  }
+
   /**
    * Rejects a password that appears in a known-breach corpus.
    *
@@ -415,7 +426,6 @@ export class PasswordService {
       // and this interface exposes none. The line already carries the two facts an operator acts
       // on — the check did not answer, and the password was admitted.
       //
-      // Stryker disable next-line StringLiteral: diagnostic-only log text; the behaviour under test is that the password is ADMITTED and a line is emitted, neither of which the wording changes
       logEvent(this.logger, 'AUTH_BREACH_CHECK_UNAVAILABLE', { reason: 'threw' })
       return
     }
@@ -427,15 +437,7 @@ export class PasswordService {
   async hash(plain: string): Promise<string> {
     assertRootIsStandard()
     const salt = randomBytes(SALT_BYTES)
-    const derived = await pinned(
-      scrypt(plain, salt, SCRYPT_KEY_LEN, {
-        ...SCRYPT_SHADOWS,
-        N: this.N,
-        r: this.r,
-        p: this.p,
-        maxmem: this.maxmem
-      })
-    )
+    const derived = await pinned(scrypt(plain, salt, SCRYPT_KEY_LEN, this.configuredCost()))
     // The parameters travel WITH the hash. Without them a verify has to assume the currently
     // configured cost, which makes `password.costFactor` unchangeable: raise it and every
     // stored hash becomes unreproducible — every user locked out, irreversibly, because the
@@ -553,19 +555,9 @@ export class PasswordService {
    */
   async compareDummy(plain: string): Promise<boolean> {
     assertRootIsStandard()
-    // Stryker disable next-line ObjectLiteral: emptying the options makes scrypt fall back to its own defaults, which still derives a key and still compares unequal — so the RESULT is identical and no assertion can separate them.
-    // What the mutant actually breaks is the property this method exists for: that the decoy costs
-    // the same as a real verify, which is a timing equivalence and not a value any test can read
-    // without measuring the clock
-    const candidate = await pinned(
-      scrypt(plain, DUMMY_SALT, SCRYPT_KEY_LEN, {
-        ...SCRYPT_SHADOWS,
-        N: this.N,
-        r: this.r,
-        p: this.p,
-        maxmem: this.maxmem
-      })
-    )
+    // The same options `hash` uses, from one place: a decoy that built its own would be free to
+    // drift to another cost, and the response time would then say which accounts exist.
+    const candidate = await pinned(scrypt(plain, DUMMY_SALT, SCRYPT_KEY_LEN, this.configuredCost()))
     // Always false — the comparison is here so the branch ends the same way a real verify
     // does, not because the result carries information.
     return cryptoTimingSafeEqual(candidate, DUMMY_EXPECTED)
