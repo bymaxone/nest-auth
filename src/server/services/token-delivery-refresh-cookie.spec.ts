@@ -126,4 +126,21 @@ describe('a request without a cookie bag in both delivery', () => {
 
     expect(service.extractRefreshToken(req as unknown as Request)).toBe('body-only-token')
   })
+
+  // Scenario: the bag is absent while `Object.prototype` carries a string under the cookie name.
+  // Expected: the planted value is never read, so the body token is used.
+  it.each([undefined, null])('ignores a prototype value when the bag is %p', async (bag) => {
+    const service = await build('both')
+    const req = { cookies: bag, headers: {}, body: { refreshToken: 'body-only-token' } }
+    Object.defineProperty(Object.prototype, 'refresh_token', {
+      value: 'planted',
+      configurable: true
+    })
+
+    try {
+      expect(service.extractRefreshToken(req as unknown as Request)).toBe('body-only-token')
+    } finally {
+      Reflect.deleteProperty(Object.prototype, 'refresh_token')
+    }
+  })
 })
