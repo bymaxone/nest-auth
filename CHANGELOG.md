@@ -29,6 +29,9 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 ### Fixed
 
 - `forgot-password` and `resend-otp` now answer 503 `auth.service_unavailable`, not 500, when the account lookup fails because the host's repository reports its database as down. The cooldown store already answered 503 in that case; the lookup catch always raised `auth.internal`. The failure comes before the account is known, so the answer is the same for every address and the 200 acknowledgement for an unknown address is unchanged. The cooldown is still released and the anti-enumeration floor still held before the error is thrown. Any other lookup failure still answers 500.
+  This is **wire contract version 12**: the clause on a failure before the account is known now says the 503 also covers the account lookup.
+  **Apply to a derived backend:** answer 503 `auth.service_unavailable` when the account lookup of a reset request reports its database as down, and 500 for any other lookup failure; take the clause and the version from `conformance/wire-contract.json`.
+- A service-key request now answers 503 `auth.service_unavailable`, not 500, when the host's `IApiKeyRepository` reports its database as down while the key is looked up. The failure is logged and the denied audit row written first, as before; any other lookup failure still answers 500, and a failed audit write in `required` mode still answers 500.
 - Every client built from `AuthClientConfig` (`createAuthClient`, `createWorkspaceClient` and `createIdTokenClient`) now forwards `onRefreshFailed` to the fetch wrapper it builds. The option was accepted by `AuthClientConfig` but never reached `createAuthFetch`, so the callback was never called when a refresh failed.
 - A `disable` or `resetMfa` that Redis refused part-way no longer loses the notice and
   `afterMfaDisabled` on the retry. The sessions now end before the factor is cleared, so a call

@@ -29,7 +29,7 @@ describe('the session revocation entry in the contract', () => {
   it('writes the declared keys for the declared lifetime', () => {
     const record = contract.recordEncodings['sessionRevocation']
 
-    expect(contract.version).toBe(11)
+    expect(contract.version).toBe(12)
     expect(sessionRevocationKey('dashboard', sid)).toBe(
       `${contract.redisKeyPrefixes['dashboardSessionRevocation']}:${sid}`
     )
