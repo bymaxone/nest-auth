@@ -101,8 +101,7 @@ describe('parseSetCookieHeader', () => {
     expect(parsed.rawAttributes).toContain('Partitioned')
   })
 
-  // Double-semicolon → empty attribute segment → should be skipped.
-  // Exercises the `if (attribute.length === 0) continue` branch.
+  // Double-semicolon → empty attribute segment → sets no typed field.
   it('skips empty attribute segments (double semicolon)', () => {
     const parsed = parseSetCookieHeader('sid=abc;; Path=/')
     expect(parsed.name).toBe('sid')
@@ -133,16 +132,14 @@ describe('parseSetCookieHeader', () => {
   })
 
   // The cookie VALUE is everything after the first `=`. When the
-  // segment has NO `=` the value must be the empty string — pins the
-  // `firstEquals >= 0 ? … : ''` value branch (both the conditional and
-  // the `''` literal). A mutated branch would echo the whole token or a
-  // sentinel string into `value`.
+  // segment has NO `=` the value must be the empty string — a mutated
+  // branch would echo the whole token or a sentinel string into `value`.
   it('returns an empty value when the name/value segment has no =', () => {
     expect(parseSetCookieHeader('justatoken; Path=/').value).toBe('')
   })
 
   // A leading `=` means an empty name and a value taken from index 1.
-  // `firstEquals === 0` must still slice the value (`>= 0`, not `> 0`).
+  // An `=` at index 0 still splits the segment: nothing before it, the rest after.
   it('extracts the value when the cookie starts with = (empty name)', () => {
     const parsed = parseSetCookieHeader('=value; Path=/')
     expect(parsed.name).toBe('')
@@ -157,8 +154,7 @@ describe('parseSetCookieHeader', () => {
     expect(parseSetCookieHeader('sid =abc').name).toBe('sid')
   })
 
-  // `attributeSegments` is `segments.slice(1)` — it must EXCLUDE the
-  // name/value segment. Pins the `.slice(1)`; including index 0 would
+  // rawAttributes must EXCLUDE the name/value segment; including it would
   // leak `sid=abc` into rawAttributes and treat it as an attribute.
   it('excludes the name/value segment from rawAttributes', () => {
     const parsed = parseSetCookieHeader('sid=abc; Path=/; HttpOnly')
@@ -185,6 +181,15 @@ describe('parseSetCookieHeader', () => {
     expect(parseSetCookieHeader('sid=abc; Path= /').path).toBe('/')
   })
 
+  // A header with no `;` is all name/value: the whole input is the pair, kept
+  // to its last character, and there are no attributes.
+  it('parses a header with no attributes as the bare name/value pair', () => {
+    const parsed = parseSetCookieHeader('sid=abc')
+    expect(parsed.name).toBe('sid')
+    expect(parsed.value).toBe('abc')
+    expect(parsed.rawAttributes).toEqual([])
+  })
+
   // A raw header EXACTLY at the 8192-byte limit must still parse — the
   // guard is `length > MAX`, not `>=`. Pins the boundary so the limit
   // is inclusive of 8192.
@@ -209,18 +214,15 @@ describe('parseSetCookieHeader', () => {
 
 describe('parseSetCookieHeader — RFC 6265 token character coverage', () => {
   // The token alphabet includes unusual but valid characters:
-  // `!#$%&'*+-.^_` + backtick + `|~`. Exercising a cookie whose name
-  // uses these chars guarantees `isCookieNameChar` (used by the
-  // legacy splitter) has exercised every switch-case branch.
+  // `!#$%&'*+-.^_` + backtick + `|~`.
   it('accepts cookie names with tilde, backtick, and pipe characters', () => {
     const parsed = parseSetCookieHeader('foo~name`|=value; Path=/')
     expect(parsed.name).toBe('foo~name`|')
     expect(parsed.value).toBe('value')
   })
 
-  // The `isCookieNameChar` switch is also exercised indirectly by
-  // `getSetCookieHeaders`' legacy splitter — this drives the same
-  // branches via that path so the coverage tool sees every case hit.
+  // The legacy splitter accepts the same token characters at the start of a
+  // cookie name.
   it('splits legacy cookies with tilde/backtick/pipe characters in the name', () => {
     const { getSetCookieHeaders } = jest.requireActual(
       '../helpers/dedupeSetCookieHeaders'
@@ -232,8 +234,7 @@ describe('parseSetCookieHeader — RFC 6265 token character coverage', () => {
     expect(getSetCookieHeaders(headers)).toHaveLength(3)
   })
 
-  // A/Z uppercase cookie names in the legacy splitter — exercises
-  // the A-Z range branch inside `isCookieNameChar`.
+  // Uppercase cookie names open a new cookie in the legacy splitter.
   it('splits legacy cookies whose names use uppercase ASCII', () => {
     const { getSetCookieHeaders } = jest.requireActual(
       '../helpers/dedupeSetCookieHeaders'
@@ -245,7 +246,7 @@ describe('parseSetCookieHeader — RFC 6265 token character coverage', () => {
     expect(getSetCookieHeaders(headers)).toHaveLength(2)
   })
 
-  // Digit-first cookie name — exercises the 0-9 range branch.
+  // A digit-first cookie name opens a new cookie in the legacy splitter.
   it('splits legacy cookies whose names start with a digit', () => {
     const { getSetCookieHeaders } = jest.requireActual(
       '../helpers/dedupeSetCookieHeaders'
@@ -257,8 +258,7 @@ describe('parseSetCookieHeader — RFC 6265 token character coverage', () => {
     expect(getSetCookieHeaders(headers)).toHaveLength(2)
   })
 
-  // Comma followed by a non-token (no `=`) — exercises the
-  // `tokenLength === 0 → false` tail of the lookahead.
+  // A comma followed by a token with no `=` after it is not a separator.
   it('does not split at a comma when the lookahead has no following =', () => {
     const { getSetCookieHeaders } = jest.requireActual(
       '../helpers/dedupeSetCookieHeaders'
@@ -267,10 +267,8 @@ describe('parseSetCookieHeader — RFC 6265 token character coverage', () => {
     expect(getSetCookieHeaders(headers)).toEqual(['sid=abc, trailing'])
   })
 
-  // Comma immediately followed by a non-token character (double
-  // quote) so `isCookieNameChar` returns false on the very first
-  // lookahead iteration — this exercises the `tokenLength === 0`
-  // branch of `looksLikeCookieStart`.
+  // A comma immediately followed by a non-token character (double quote)
+  // is not a separator.
   it('does not split at a comma when the immediate following char is not a token char', () => {
     const { getSetCookieHeaders } = jest.requireActual(
       '../helpers/dedupeSetCookieHeaders'
@@ -279,22 +277,17 @@ describe('parseSetCookieHeader — RFC 6265 token character coverage', () => {
     expect(getSetCookieHeaders(headers)).toEqual(['sid=abc, "quoted"'])
   })
 
-  // Every remaining RFC 6265 token character `!#$%&'*+-.^_` — each
-  // one is a separate `switch` case in `isCookieNameChar`. Parsing
-  // a cookie whose NAME contains every such character exercises
-  // them all in one go.
+  // Every remaining RFC 6265 token character `!#$%&'*+-.^_` is accepted
+  // in a cookie name.
   it('accepts every RFC 6265 token character in a cookie name', () => {
     const parsed = parseSetCookieHeader(`!#$%&'*+-.^_=value; Path=/`)
     expect(parsed.name).toBe(`!#$%&'*+-.^_`)
     expect(parsed.value).toBe('value')
   })
 
-  // Same token characters via the legacy splitter so the
-  // `isCookieNameChar` switch is entered from the splitter path.
-  // Each cookie after the FIRST sits immediately after a comma, so
-  // the lookahead enters `isCookieNameChar` with the cookie's first
-  // character — this exercises every specific `case` branch of the
-  // switch, which is what the branch coverage report asks for.
+  // Same token characters via the legacy splitter: each cookie after the
+  // FIRST starts with one of them right after a comma, so dropping any one
+  // from the token alphabet merges that cookie into the one before it.
   it('splits legacy cookies whose names start with each RFC 6265 token character', () => {
     const { getSetCookieHeaders } = jest.requireActual(
       '../helpers/dedupeSetCookieHeaders'
@@ -459,9 +452,8 @@ describe('getSetCookieHeaders', () => {
     expect(getSetCookieHeaders(headers)).toHaveLength(1)
   })
 
-  // The split segment is trimmed (`slice(cursor, index).trim()`). With
-  // OWS before the comma the first cookie must come out trimmed
-  // (`a=1 ,` → `a=1`). Pins the `.trim()` on the comma-split push.
+  // Each split cookie is trimmed. With OWS before the comma the first
+  // cookie must come out trimmed (`a=1 ,` → `a=1`).
   it('trims surrounding whitespace from each split cookie', () => {
     const headers = { get: () => 'a=1 , b=2; Path=/' }
     const result = getSetCookieHeaders(headers)
@@ -470,44 +462,40 @@ describe('getSetCookieHeaders', () => {
     expect(result[1]).toBe('b=2; Path=/')
   })
 
-  // A whitespace-only header is NOT empty (length > 0, so it passes the
-  // early `combined.length === 0` guard) but splits to a single blank
-  // entry that the final `.filter(entry => entry.length > 0)` removes.
-  // Pins the trailing filter (and its `length > 0` predicate); without
-  // it the result would contain an empty string.
+  // A whitespace-only header splits to a single blank entry, which the
+  // splitter drops; without that the result would contain an empty string.
   it('drops a whitespace-only header to an empty array via the length filter', () => {
     const headers = { get: () => '   ' }
     expect(getSetCookieHeaders(headers)).toEqual([])
   })
 
-  // A multi-character cookie name AFTER a comma must trigger a split.
-  // The forward token scan (`index + tokenLength`) has to walk the
-  // whole name to reach the `=`; a backward scan (`index - tokenLength`)
-  // would re-read prior characters, mis-measure the token, and miss the
-  // split. Pins the `+` in the lookahead's bounds expression.
+  // A multi-character cookie name AFTER a comma must trigger a split: the
+  // whole name has to be read as the token before the `=`.
   it('splits at a comma preceding a multi-character cookie name', () => {
     const headers = { get: () => 'a=1, bb=2; Path=/' }
     expect(getSetCookieHeaders(headers)).toHaveLength(2)
   })
 
   // A comma followed immediately by `=` (no token name) must NOT split:
-  // `tokenLength === 0` short-circuits to `false` before the `=`
-  // lookahead. Pins the `if (tokenLength === 0) return false` guard;
-  // without it the `=` would be read as the cookie-start delimiter and
-  // force a spurious split.
+  // a cookie start needs at least one name character before the `=`.
   it('does not split when a comma is immediately followed by =', () => {
     const headers = { get: () => 'sid=abc,=x' }
     expect(getSetCookieHeaders(headers)).toEqual(['sid=abc,=x'])
   })
+
+  // OWS after the comma is optional: a cookie name right after the comma
+  // still opens a new cookie.
+  it('splits at a comma followed directly by a cookie name', () => {
+    const headers = { get: () => 'a=1,b=2; Path=/' }
+    expect(getSetCookieHeaders(headers)).toEqual(['a=1', 'b=2; Path=/'])
+  })
 })
 
-describe('getSetCookieHeaders — isCookieNameChar range boundaries', () => {
+describe('getSetCookieHeaders — cookie-name token range boundaries', () => {
   // Each case puts the boundary character at the START of the SECOND
-  // cookie (immediately after `, `) so the legacy splitter's lookahead
-  // enters `isCookieNameChar` with exactly that code point. Token
-  // characters force a split (length 2); non-token characters suppress
-  // it (length 1). These pin every range comparison in
-  // `isCookieNameChar`.
+  // cookie (immediately after `, `). Token characters force a split
+  // (length 2); non-token characters suppress it (length 1). These pin
+  // each end of the digit and letter ranges in the token alphabet.
 
   /** Build a header whose second cookie name starts with `firstChar`. */
   function headerWithSecondName(firstChar: string): { get: () => string } {
@@ -515,52 +503,45 @@ describe('getSetCookieHeaders — isCookieNameChar range boundaries', () => {
   }
 
   // '0' (0x30) is the lower bound of the digit range — it must be a
-  // token char. Kills `code >= 0x30` → `code > 0x30`.
+  // token char.
   it('splits when the second cookie name starts with "0" (digit lower bound)', () => {
     expect(getSetCookieHeaders(headerWithSecondName('0'))).toHaveLength(2)
   })
 
-  // '9' (0x39) is the upper bound of the digit range. Kills
-  // `code <= 0x39` → `code < 0x39`.
+  // '9' (0x39) is the upper bound of the digit range.
   it('splits when the second cookie name starts with "9" (digit upper bound)', () => {
     expect(getSetCookieHeaders(headerWithSecondName('9'))).toHaveLength(2)
   })
 
   // '/' (0x2f) sits just BELOW the digit range and is NOT a token
-  // char, so no split. Kills the `code >= 0x30 && code <= 0x39` →
-  // `true && code <= 0x39` conditional (which would wrongly accept it).
+  // char, so no split.
   it('does not split when the second cookie name starts with "/" (below digit range)', () => {
     expect(getSetCookieHeaders(headerWithSecondName('/'))).toHaveLength(1)
   })
 
-  // 'A' (0x41) is the lower bound of the uppercase range. Kills
-  // `code >= 0x41` → `code > 0x41`.
+  // 'A' (0x41) is the lower bound of the uppercase range.
   it('splits when the second cookie name starts with "A" (uppercase lower bound)', () => {
     expect(getSetCookieHeaders(headerWithSecondName('A'))).toHaveLength(2)
   })
 
-  // 'Z' (0x5a) is the upper bound of the uppercase range. Kills
-  // `code <= 0x5a` → `code < 0x5a`.
+  // 'Z' (0x5a) is the upper bound of the uppercase range.
   it('splits when the second cookie name starts with "Z" (uppercase upper bound)', () => {
     expect(getSetCookieHeaders(headerWithSecondName('Z'))).toHaveLength(2)
   })
 
   // '[' (0x5b) sits just ABOVE the uppercase range and is NOT a token
-  // char, so no split. Kills the `code >= 0x41 && code <= 0x5a` →
-  // `code >= 0x41 && true` conditional.
+  // char, so no split.
   it('does not split when the second cookie name starts with "[" (above uppercase range)', () => {
     expect(getSetCookieHeaders(headerWithSecondName('['))).toHaveLength(1)
   })
 
-  // 'z' (0x7a) is the upper bound of the lowercase range. Kills
-  // `code <= 0x7a` → `code < 0x7a`.
+  // 'z' (0x7a) is the upper bound of the lowercase range.
   it('splits when the second cookie name starts with "z" (lowercase upper bound)', () => {
     expect(getSetCookieHeaders(headerWithSecondName('z'))).toHaveLength(2)
   })
 
   // '{' (0x7b) sits just ABOVE the lowercase range and is NOT a token
-  // char, so no split. Kills the `code >= 0x61 && code <= 0x7a` →
-  // `code >= 0x61 && true` conditional.
+  // char, so no split.
   it('does not split when the second cookie name starts with "{" (above lowercase range)', () => {
     expect(getSetCookieHeaders(headerWithSecondName('{'))).toHaveLength(1)
   })

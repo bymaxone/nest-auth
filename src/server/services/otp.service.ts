@@ -134,77 +134,26 @@ return { 'PRESENT', code }
 `
 
 /**
- * Narrow the script's two-element reply.
+ * Narrow the script's two-element reply to the stored fingerprint it may be compared against.
  *
- * A reply that is not the documented shape is treated as `EXPIRED` — the same answer a
- * missing record gets, so a malformed record is indistinguishable from natural expiry and no
- * oracle is opened. Failing any other way would tell a caller that *something* is stored
- * under their identifier.
+ * Only a `PRESENT` reply whose second element is a string yields one. Every other reply — an
+ * `EXPIRED` or `MAX` tag, an unknown tag, a short array, a non-string code, something that is not
+ * an array — yields `undefined`, the one refusal they all share. The tag alone decides: a `MAX` or
+ * `EXPIRED` reply is refused even if it carries a code. Telling the shapes apart would tell a
+ * caller that *something* is stored under their identifier.
+ *
+ * A short array needs no arity check: its missing second element reads as `undefined`, which the
+ * string check refuses. An empty stored string is not refused here because the comparison in
+ * `verify` refuses it: the submitted side is always a 64-character HMAC digest, never empty.
  *
  * @param raw - Whatever `eval` returned.
- * @returns The tag and, for `PRESENT`, the stored code.
+ * @returns The stored fingerprint of a `PRESENT` record, or `undefined` for every other reply.
  */
-function parseOtpVerifyReply(raw: unknown): ['EXPIRED' | 'MAX' | 'PRESENT', string] {
-  if (!Array.isArray(raw)) return expired()
-  // Stryker disable next-line ConditionalExpression,EqualityOperator: no reply distinguishes it. A shorter array has no second element, which the string check below refuses on its own, and a one-element `['MAX']` answers the same OTP_INVALID after the same padding as an expiry.
-  // The arity is asserted because the wire contract is two elements
-  if (raw.length < 2) return expired()
-  const [tag, storedCode] = raw as [unknown, unknown]
-  // Taken before the code is inspected, because `MAX` carries an EMPTY second element by contract
-  // (the script returns `{ 'MAX', '' }`) — the emptiness check below would file it as an expiry
-  // and leave the ceiling branch in `verify` unreachable.
-  //
-  // Only the two mutators named are suppressed: `EqualityOperator` here IS killable (`!==` routes
-  // every other reply to the ceiling arm, which a correct code then fails on). The other two are
-  // not, because a MAX reply reaching the expiry arm answers the same OTP_INVALID after the same
-  // padding — the arms are separate so the ceiling is recorded as its own fact, not so the caller
-  // can tell.
-  // Stryker disable next-line ConditionalExpression,StringLiteral: MAX and EXPIRED answer alike
-  if (tag === 'MAX') return maxed()
-  // Stryker disable next-line ConditionalExpression: MAX and EXPIRED are deliberately the same answer — same code, same padding, nothing in the response separating them — so routing an unknown tag to either arm cannot be observed.
-  // They are kept distinct because the two are different facts in the log
-  if (tag !== 'PRESENT') return expired()
-  // For a PRESENT record the code is the credential, and one that is not a string, or is an empty
-  // one, is a record nobody wrote to spec — refused as expiry like every other malformed shape
-  // rather than read.
-  //
-  // Both halves matter, and for one reason: `timingSafeEqual` answers TRUE for two empty buffers.
-  // So an empty stored code compares EQUAL to an empty submitted one and the verification
-  // SUCCEEDS. This used to substitute `''` for a non-string, which manufactured exactly that
-  // record; refusing the non-string closed the manufactured case and left the stored-empty one,
-  // which is the same bug arriving by a different route. `store` only ever writes a generated
-  // code of the configured digit length, so nothing legitimate is refused here.
-  // The empty-code half is defense in depth, not an observable branch. `verify` compares the
-  // submitted fingerprint — a non-empty HMAC digest — against `storedCode`, so an empty stored code
-  // fails the length check and answers OTP_INVALID whether it is refused here or carried through as
-  // a PRESENT record. Neither dropping the check (=> false) nor swapping its literal is observable;
-  // the `typeof` refusal beside it and the `===` equality mutant both stay killable.
-  // Stryker disable next-line ConditionalExpression,StringLiteral: empty stored code is unobservable — verify answers OTP_INVALID regardless (see the comment above)
-  if (typeof storedCode !== 'string' || storedCode === '') return expired()
-  return ['PRESENT', storedCode]
-}
-
-/**
- * The refusal every malformed or absent record shares.
- *
- * Its second element is never read: `verify` throws on the `EXPIRED` tag before reaching the
- * comparison, which is why the value is a constant here rather than a decision at each site.
- */
-function expired(): ['EXPIRED', string] {
-  // Stryker disable next-line StringLiteral: unreachable as a value — every branch returning this throws before the code is compared
-  return ['EXPIRED', '']
-}
-
-/**
- * The attempt-ceiling reply.
- *
- * Its second element is never read either — `verify` throws on the `MAX` tag before the
- * comparison — which is why the script's own empty string is restated here rather than carried
- * through from the reply.
- */
-function maxed(): ['MAX', string] {
-  // Stryker disable next-line StringLiteral: unreachable as a value — the MAX arm in `verify` throws before the code is compared
-  return ['MAX', '']
+function storedFingerprintOf(raw: unknown): string | undefined {
+  if (!Array.isArray(raw)) return undefined
+  const [tag, storedCode]: unknown[] = raw
+  if (tag !== 'PRESENT' || typeof storedCode !== 'string') return undefined
+  return storedCode
 }
 
 /**
@@ -366,9 +315,10 @@ export class OtpService {
     // code, and the stored value the script returns is a fingerprint the caller re-compares.
     const fingerprint = this.fingerprint(identifier, code)
     const raw = await pinned(verifyScript(this.redis, key, fingerprint))
-    const [tag, storedCode] = parseOtpVerifyReply(raw)
+    const storedCode = storedFingerprintOf(raw)
 
-    // Every failure below answers `OTP_INVALID`, in the same time, whatever went wrong.
+    // Every failure answers `OTP_INVALID`, in the same time, whatever went wrong: a missing
+    // record, an exhausted attempt ceiling, a malformed reply and a wrong code are one branch.
     //
     // Distinguishing them defeated the anti-enumeration the flows in front of this were built
     // for. `forgot-password` deliberately answers the same whether or not the address exists —
@@ -379,33 +329,12 @@ export class OtpService {
     // record that exists can reach a ceiling.
     //
     // `OTP_EXPIRED` and `OTP_MAX_ATTEMPTS` stay in the catalog as internal, diagnostic codes —
-    // the same treatment `TOKEN_REVOKED` and `TOKEN_EXPIRED` already get, for the same reason —
-    // and the distinction is recorded in the logs rather than in the response.
-    // EXPIRED is the script's own signal, kept a distinct fact rather than a distinct answer. An
-    // expired or corrupted record carries an empty code, and the constant-time comparison below
-    // rejects that against the non-empty fingerprint with the same OTP_INVALID after the same
-    // padding — so skipping this arm (=> false) or emptying it (=> {}) reaches the identical result.
-    // Stryker disable next-line ConditionalExpression,BlockStatement: EXPIRED arm is unobservable — the comparison below answers the same OTP_INVALID (see the comment above)
-    if (tag === 'EXPIRED') {
-      // Also the corrupted-record answer: the script's `cjson.decode` throws, the eval fails,
-      // and the caller cannot distinguish corruption from natural expiry — which is the point.
-      await pinned(padTo(start))
-      throw new AuthException(AUTH_ERROR_CODES.OTP_INVALID)
-    }
-
-    // The ceiling arm answers the same OTP_INVALID as the comparison below — a maxed record carries
-    // an empty code that never matches the non-empty fingerprint — so skipping it (=> false) or
-    // emptying it (=> {}) is unobservable. The `tag !== 'MAX'` equality mutant beside it stays killable.
-    // Stryker disable next-line ConditionalExpression,BlockStatement: MAX arm is unobservable — the comparison below answers the same OTP_INVALID (see the comment above)
-    if (tag === 'MAX') {
-      await pinned(padTo(start))
-      throw new AuthException(AUTH_ERROR_CODES.OTP_INVALID)
-    }
-
+    // the same treatment `TOKEN_REVOKED` and `TOKEN_EXPIRED` already get, for the same reason.
+    //
     // The script's own comparison only decided the bump-or-consume; this is the authoritative
-    // one, constant-time over the fingerprints. Both sides are fixed-length hex HMAC digests, so
-    // the buffer sizes always match and no RangeError branch is needed ahead of the compare.
-    if (!timingSafeCompare(fingerprint, storedCode)) {
+    // one, constant-time over the fingerprints. `timingSafeCompare` answers false on a length
+    // mismatch, so a stored code of any other length, the empty one included, is refused here.
+    if (storedCode === undefined || !timingSafeCompare(fingerprint, storedCode)) {
       await pinned(padTo(start))
       throw new AuthException(AUTH_ERROR_CODES.OTP_INVALID)
     }

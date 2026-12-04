@@ -60,8 +60,7 @@ interface ChallengeScope {
  * - The spent digest is no longer in the current list.
  *
  * @param current - The record inside the lock.
- * @param existingCodes - The digests read at the start of the challenge.
- * @param recoveryIndex - Index of the spent digest in `existingCodes`.
+ * @param spentDigest - The stored digest the challenge's recovery code matched.
  * @param opened - The decrypted secret the challenge opened, and whether it opened under a retired
  *   key, in which case this write also re-encrypts it and drains the rotation for free.
  * @param mfa - The resolved MFA configuration.
@@ -69,23 +68,17 @@ interface ChallengeScope {
  */
 function spliceSpentCode(
   current: AuthUser | AuthPlatformUser,
-  existingCodes: string[],
-  recoveryIndex: number,
+  spentDigest: string,
   opened: { secret: string; stale: boolean },
   mfa: MfaConfig
 ): MfaRecordUpdate | null {
   if (!current.mfaEnabled) return null
   if (!holdsSecret(current.mfaSecret, opened.secret, mfa)) return null
-  // Stryker disable next-line ArrayDeclaration: the fallback's CONTENTS are unobservable.
-  // It stands in for "this account has no recovery codes", and the only thing done with the list is
-  // `indexOf(spentDigest)` — a digest that cannot be in a list the account does not have, so any
-  // placeholder yields the same -1 and the same early return
-  const currentCodes = current.mfaRecoveryCodes ?? []
-  // Re-locate the code in the CURRENT list: the index computed against the earlier read
-  // may name a different code, or none, after a concurrent write.
-  /* istanbul ignore next -- defensive `noUncheckedIndexedAccess` fallback, unreachable: `recoveryIndex >= 0` only after `verifyRecoveryCode` matched a code inside this very array */
-  // Stryker disable next-line StringLiteral: unreachable — the index came from a match found by iterating `existingCodes`, so the element always exists and the fallback's value can never be read
-  const spentDigest = existingCodes[recoveryIndex] ?? ''
+  const currentCodes = current.mfaRecoveryCodes
+  // A record that lists no codes, absent or cleared to `null` by a write, has none to spend.
+  if (!currentCodes) return null
+  // Re-locate the code in the CURRENT list: its position in the earlier read may name a
+  // different code, or none, after a concurrent write.
   const liveIndex = currentCodes.indexOf(spentDigest)
   if (liveIndex < 0) return null
   const updatedCodes = [...currentCodes]
@@ -183,14 +176,14 @@ export class MfaChallengeService {
     }
 
     const opened = decryptWithRotation(user.mfaSecret, mfa)
-    const { valid, recoveryIndex } = await pinned(
+    const { valid, spentDigest } = await pinned(
       this.checkCode(user, scope, opened.secret, code, mfa)
     )
     if (!valid) await pinned(this.refuseWrongCode(scope))
     await pinned(this.flowLockout.reset('challenge', context, userId, tenantId))
 
     await pinned(this.consumeOrRefuse(tempTokenJti))
-    await pinned(this.settleRecovery(user, scope, opened, recoveryIndex, mfa))
+    await pinned(this.settleRecovery(scope, opened, spentDigest, mfa))
 
     logEvent(this.logger, 'AUTH_MFA_CHALLENGE_PASSED', { plane: context, userId })
     return checked(
@@ -253,8 +246,8 @@ export class MfaChallengeService {
    * @param secretBase32 - The decrypted TOTP secret.
    * @param code - The submitted code.
    * @param mfa - The resolved MFA configuration.
-   * @returns Whether the code is valid, and the index of the matched recovery digest (`-1` for
-   *   TOTP and for a recovery code that matched nothing).
+   * @returns Whether the code is valid, and the stored recovery digest it matched (`undefined`
+   *   for TOTP and for a recovery code that matched nothing).
    */
   private async checkCode(
     user: AuthUser | AuthPlatformUser,
@@ -262,7 +255,7 @@ export class MfaChallengeService {
     secretBase32: string,
     code: string,
     mfa: MfaConfig
-  ): Promise<{ valid: boolean; recoveryIndex: number }> {
+  ): Promise<{ valid: boolean; spentDigest: string | undefined }> {
     const { userId, context, tenantId } = scope
     if (/^\d{6}$/.test(code)) {
       const valid = await pinned(
@@ -275,17 +268,18 @@ export class MfaChallengeService {
           tenantId
         )
       )
-      return checked({ valid, recoveryIndex: -1 })
+      return checked({ valid, spentDigest: undefined })
     }
-    // Stryker disable next-line ArrayDeclaration: equivalent — the fallback stands in for an account with no stored codes, and any content it could hold fails the constant-time comparison exactly as the empty array does.
-    const recoveryCodes = user.mfaRecoveryCodes ?? []
+    const recoveryCodes = user.mfaRecoveryCodes
     const recoveryIndex = await pinned(
       verifyRecoveryCode(code, recoveryCodes, this.options.hmacKey, this.options.previousHmacKeys)
     )
+    // `-1` (no match) reads as `undefined`, like every index outside the list.
+    const spentDigest = recoveryCodes?.[recoveryIndex]
     const valid =
-      recoveryIndex >= 0 &&
+      spentDigest !== undefined &&
       (await pinned(this.records.claimRecoveryCode(context, userId, code, tenantId)))
-    return checked({ valid, recoveryIndex })
+    return checked({ valid, spentDigest })
   }
 
   /**
@@ -299,36 +293,28 @@ export class MfaChallengeService {
    * has already succeeded and the retired key still opens the secret, so a failure costs the
    * migration and nothing else.
    *
-   * @param user - The account as read at the start of the challenge.
    * @param scope - The plane, account and tenant the challenge belongs to.
    * @param opened - The decrypted secret, and whether it opened under a retired key.
-   * @param recoveryIndex - Index of the spent recovery digest, or `-1` after a TOTP challenge.
+   * @param spentDigest - The stored digest the recovery code matched, or `undefined` after a TOTP
+   *   challenge.
    * @param mfa - The resolved MFA configuration.
    */
   private async settleRecovery(
-    user: AuthUser | AuthPlatformUser,
     scope: ChallengeScope,
     opened: { secret: string; stale: boolean },
-    recoveryIndex: number,
+    spentDigest: string | undefined,
     mfa: MfaConfig
   ): Promise<void> {
     const { userId, context, tenantId } = scope
-    if (recoveryIndex < 0) {
+    if (spentDigest === undefined) {
       if (opened.stale) {
         void this.records.reencryptSecret(userId, context, opened.secret, tenantId, mfa)
       }
       return
     }
-    // mfaRecoveryCodes is guaranteed non-empty here: verifyRecoveryCode only returns ≥ 0
-    // when it found a match by iterating the array, so the array cannot be empty or undefined.
-    const existingCodes =
-      user.mfaRecoveryCodes ??
-      /* istanbul ignore next -- verifyRecoveryCode returns ≥0 only after iterating a non-null array */
-      // Stryker disable next-line ArrayDeclaration: unreachable — `verifyRecoveryCode` matched only after iterating an array.
-      []
     await pinned(
       this.records.transition(context, userId, tenantId, (current) =>
-        spliceSpentCode(current, existingCodes, recoveryIndex, opened, mfa)
+        spliceSpentCode(current, spentDigest, opened, mfa)
       )
     )
   }

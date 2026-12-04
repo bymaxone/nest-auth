@@ -109,7 +109,7 @@ export class SelfOrAdminGuard implements CanActivate {
     // When the value is 64 hex-looking characters, treat it as a SHA-256 session
     // hash and require strictly lowercase format. Uppercase hex is an unexpected
     // source — reject it early to prevent silent normalization masking comparison errors.
-    if (isHexLooking(paramValue) && !STRICT_SHA256_RE.test(paramValue)) {
+    if (isUppercaseHexHash(paramValue)) {
       throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
     }
 
@@ -137,10 +137,6 @@ function capturesOnlyTokenTenant(
   )
 }
 
-/** Matches a valid SHA-256 hash — 64 strictly lowercase hex characters. */
-// Stryker disable next-line Regex: this pattern is only ever tested against a value that already passed isHexLooking() (exactly 64 chars), so the `^` and `$` anchors are redundant — on a 64-char input "all 64 are lowercase hex" is identical to "starts/ends with 64 lowercase hex"
-const STRICT_SHA256_RE = /^[a-f0-9]{64}$/
-
 /**
  * Returns the param string when it is a plain string, or `undefined` when the value is an array.
  *
@@ -160,12 +156,10 @@ function resolveParamString(param: string | string[]): string | undefined {
 }
 
 /**
- * Returns true when the value is exactly 64 characters long and every character
- * is a hex digit (upper or lower case). This is the gate condition that triggers
- * the strict-lowercase format check without misidentifying UUIDs, ULIDs, or other
- * user-ID formats that happen to be shorter or contain non-hex characters.
+ * Returns true when the value is exactly 64 hex digits and at least one of them is uppercase: the
+ * shape of a SHA-256 hash in the wrong case. A shorter or longer value, or one with any non-hex
+ * character, is not hash-shaped, so UUIDs, ULIDs and other user-ID formats never reach the gate.
  */
-function isHexLooking(value: string): boolean {
-  // Stryker disable next-line ConditionalExpression,Regex: the length check and the anchored {64} regex are mutually-redundant guards — each independently forces "exactly 64 hex chars", so mutating either one alone (dropping the length test, or removing an anchor) cannot change the result
-  return value.length === 64 && /^[a-fA-F0-9]{64}$/.test(value)
+function isUppercaseHexHash(value: string): boolean {
+  return /^[a-fA-F0-9]{64}$/.test(value) && /[A-F]/.test(value)
 }

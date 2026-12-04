@@ -79,18 +79,15 @@ export function validateApiKeys(userOptions: BymaxAuthModuleOptions): void {
  */
 function validateApiKeyPepper(pepper: string, userOptions: BymaxAuthModuleOptions): void {
   validateSecretStrength(pepper, 'apiKeys.pepper')
-  // An absent `identifierKey` is `undefined`, which a validated string pepper never equals.
-  // Stryker disable next-line ArrayDeclaration: a stand-in element in place of the empty fallback is a string no validated pepper (32+ characters of real entropy) can equal
-  const retired = userOptions.jwt.previousSecrets ?? []
-  // Stryker disable next-line ArrayDeclaration: a stand-in element in place of the empty fallback is a string no validated pepper can equal
-  const mfaRetired = userOptions.mfa?.previousEncryptionKeys ?? []
-  const mfaKeys = [userOptions.mfa?.encryptionKey, ...mfaRetired]
+  // An absent `identifierKey` or MFA key is `undefined`, which a validated string pepper never
+  // equals; an absent list of retired keys adds nothing.
   const reused = new Set<unknown>([
     userOptions.jwt.secret,
     userOptions.identifierKey,
-    ...retired,
-    ...mfaKeys
+    userOptions.mfa?.encryptionKey
   ])
+  userOptions.jwt.previousSecrets?.forEach((secret) => reused.add(secret))
+  userOptions.mfa?.previousEncryptionKeys?.forEach((key) => reused.add(key))
   if (reused.has(pepper)) {
     throw new Error(
       `[BymaxAuthModule] apiKeys.pepper must not equal jwt.secret, a retired jwt secret, ` +
