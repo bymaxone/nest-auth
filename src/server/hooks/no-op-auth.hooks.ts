@@ -16,6 +16,7 @@ import type {
 } from '../interfaces/auth-hooks.interface'
 import type { OAuthProfile } from '../interfaces/oauth-provider.interface'
 import type { SafeAuthUser } from '../interfaces/user-repository.interface'
+import { normalizeEmail } from '../utils/normalize-email'
 
 /**
  * No-operation authentication hooks implementation.
@@ -86,7 +87,7 @@ export class NoOpAuthHooks implements IAuthHooks {
       return { action: 'link' }
     }
 
-    if (existingUser.email !== profile.email) {
+    if (normalizeEmail(existingUser.email) !== normalizeEmail(profile.email)) {
       return { action: 'reject', reason: 'Email mismatch' }
     }
 

@@ -128,6 +128,21 @@ describe('NoOpAuthHooks', () => {
     })
   })
 
+  // Scenario: the stored address and the provider's differ only in case or surrounding whitespace.
+  // Expected: they are the same address, so the link is kept; a different address is still refused.
+  it.each([
+    ['a stored address with capitals', 'User@Example.com', 'user@example.com'],
+    ['an address of the provider with capitals', 'user@example.com', ' User@Example.COM ']
+  ])('keeps the link for %s', async (_name, stored, provided) => {
+    const result = await hooks.onOAuthLogin(
+      { ...PROFILE, email: provided },
+      { ...EXISTING_USER, email: stored },
+      CONTEXT
+    )
+
+    expect(result).toEqual({ action: 'link' })
+  })
+
   describe('onOAuthLogin, by how the account was found', () => {
     const NO_CLAIM = { ...PROFILE, provider: 'apple', email: '', emailVerified: false }
     const login = (linkedBySubject: boolean, emailClaimed: boolean): HookContext => ({

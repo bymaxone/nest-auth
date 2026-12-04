@@ -22,7 +22,7 @@ import type { Request, Response } from 'express'
 
 import type { IdTokenSignIn, OAuthIdTokenVerifier } from './id-token/id-token-verifier'
 import { ID_TOKEN_NONCE_TTL_SECONDS, mintNonce, requireNonce, spendNonce } from './id-token-nonce'
-import { findLinkCandidate, createAccount, linkAccount } from './oauth-account'
+import { findLinkCandidate, createAccount, linkAccount, withNormalizedEmail } from './oauth-account'
 import { vetInvitation, type PendingInvitation } from './oauth-invitation'
 import type { StoredOAuthState } from './oauth-state'
 import { consumeState } from './oauth-state-store'
@@ -389,7 +389,8 @@ export class OAuthService {
     const tenantId = await pinned(resolveTenantId(input.tenantId, req, resolver))
     const serverNonce = this.options.oauth?.idTokenNonce !== 'client'
     if (serverNonce) requireNonce(input.nonce)
-    const profile = await pinned(verifier.verifyIdToken(input))
+    const claim = await pinned(verifier.verifyIdToken(input))
+    const profile = withNormalizedEmail(claim)
     if (serverNonce) await pinned(spendNonce(this.redis, input.nonce, `${provider}:${tenantId}`))
     const linked = await pinned(
       this.userRepo.findByOAuthId({ provider, providerId: profile.providerId, tenantId })
@@ -399,7 +400,6 @@ export class OAuthService {
       (await pinned(
         findLinkCandidate({ userRepo: this.userRepo, logger: this.logger }, profile, tenantId)
       ))
-    const headers = req.headers
     return checked(
       await pinned(
         this.signInWithProfile(
@@ -408,14 +408,14 @@ export class OAuthService {
             tenantId,
             profile,
             existingAuthUser,
-            // The verifier maps only an absent `email` claim to an empty address.
+            // Only an absent `email` claim is not a claim: whitespace is one, though it normalizes empty.
             oauthLogin: {
               linkedBySubject: linked !== null,
-              emailClaimed: profile.email.length > 0
+              emailClaimed: claim.email.length > 0
             },
             ip,
             userAgent,
-            headers
+            headers: req.headers
           },
           null
         )
@@ -693,7 +693,7 @@ export class OAuthService {
           }, pluginDeadlineMs(plugin))
         )
       ).value
-      return checked(profile)
+      return checked(withNormalizedEmail(profile))
     } catch (err: unknown) {
       // Nothing the plugin wrote is published. This path holds a LIVE ACCESS TOKEN: the plugin
       // received `code`, `codeVerifier` and `accessToken`, and an HTTP client attaching its

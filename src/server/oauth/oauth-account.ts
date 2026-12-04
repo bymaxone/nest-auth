@@ -1,6 +1,7 @@
 /**
  * @fileoverview The three things a verified OAuth profile does to the user store: find the account
- * a token's address may link to, create an account, and link an identity to one.
+ * a token's address may link to, create an account, and link an identity to one; and the form of
+ * the address they all look it up by.
  *
  * Each takes what it reads and logs through, so `OAuthService` keeps the order of the flow and these
  * keep the rules of the store.
@@ -16,7 +17,21 @@ import type { OAuthProfile } from '../interfaces/oauth-provider.interface'
 import type { AuthUser, IUserRepository } from '../interfaces/user-repository.interface'
 import { logEvent } from '../observability/log-event'
 import { assertNotBlocked } from '../utils/assert-not-blocked'
+import { normalizeEmail } from '../utils/normalize-email'
 import { checked, pinned } from '../utils/settle'
+
+/**
+ * Gives a provider's profile the address form every other path of the library stores and looks
+ * up: trimmed and lowercased. A repository that compares addresses exactly would otherwise not
+ * find the account a sign-up wrote in lowercase, create a second one, and keep a stored address
+ * that a password reset never finds. An empty address stays empty.
+ *
+ * @param profile - What the plugin or the ID-token verifier returned.
+ * @returns A copy of the profile with its address normalized.
+ */
+export function withNormalizedEmail(profile: OAuthProfile): OAuthProfile {
+  return { ...profile, email: normalizeEmail(profile.email) }
+}
 
 /** What the account steps read and log through. */
 export interface OAuthAccountDeps {
