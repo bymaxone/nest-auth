@@ -90,7 +90,9 @@ export interface AuthFetchConfig {
    * Callback invoked when a refresh attempt did not produce a session, whatever the reason.
    *
    * Fires for every failure, including the one that also triggers {@link onSessionExpired} — and
-   * before it, so a consumer sees the reason first. This is what makes the answer to *why* usable
+   * before it, so a consumer sees the reason first. Concurrent requests share one refresh, but each
+   * of them that is waiting on it receives the failure: one failed refresh is reported once per
+   * waiting request, not once overall. This is what makes the answer to *why* usable
    * rather than merely internal: a rate limit deserves "retrying in a moment", a dropped
    * connection deserves "you appear to be offline", and only a refused credential deserves the
    * sign-in screen.

@@ -330,7 +330,7 @@ const UNKNOWN_STATUS_TEXT = 'Error'
  */
 function readErrorEnvelope(value: unknown, response: Response): AuthErrorResponse | undefined {
   const candidate = (value as { error?: Record<string, unknown> | null } | null)?.error
-  // Stryker disable OptionalChaining: equivalent — `.` instead of `?.` throws only on an absent envelope, and `extractErrorBody`'s catch turns that into the same `undefined` the typeof check below returns; on a present envelope both forms read the same field. It holds because `isAuthErrorBody`, which that catch's `undefined` would otherwise fall through to, also requires a string `error`, which a null body cannot have
+  // Stryker disable OptionalChaining: equivalent — `.` instead of `?.` throws only on an absent envelope, and `extractErrorBody`'s catch turns that into the same `undefined` the typeof check below returns; on a present envelope both forms read the same field. It holds because `isAuthErrorBody`, which that catch's `undefined` would otherwise fall through to, also requires a string `error`, which a body with an absent `error` cannot have
   const code = candidate?.['code']
   const message = candidate?.['message']
   // Stryker restore OptionalChaining
@@ -396,6 +396,38 @@ export interface AuthTransport {
 }
 
 /**
+ * The options this client hands to the fetch wrapper it builds.
+ *
+ * Every option is read by name: a config may be a class instance with getters, or inherit its
+ * options from a prototype, and an object rest copies neither. An option the caller left out
+ * reaches the wrapper as `undefined`, which it treats as absent. `Object.assign` carries those
+ * `undefined` values past `exactOptionalPropertyTypes`, which a literal would not.
+ *
+ * There is deliberately NO `baseUrl`: this client composes the full URL itself in `url()`, and
+ * `createAuthFetch` prepends its own `baseUrl` to any input that is not absolute, so passing it
+ * here applied the base TWICE (`/api/api/auth/*`, a 404 on every call under a same-origin base).
+ * An absolute base hid it, because the second prepend is skipped for `^https?://` inputs, which is
+ * why tests with an absolute base and a stub `authFetch` stayed green.
+ *
+ * @param config - The client configuration.
+ * @param routePrefix - The normalized route prefix.
+ * @returns The wrapper's configuration.
+ */
+function wrapperOptions(config: AuthClientConfig, routePrefix: string): AuthFetchConfig {
+  return Object.assign<AuthFetchConfig, Partial<Record<keyof AuthFetchConfig, unknown>>>(
+    { routePrefix },
+    {
+      refreshEndpoint: config.refreshEndpoint,
+      credentials: config.credentials,
+      defaultHeaders: config.defaultHeaders,
+      onSessionExpired: config.onSessionExpired,
+      onRefreshFailed: config.onRefreshFailed,
+      timeout: config.timeout
+    }
+  )
+}
+
+/**
  * The fetch wrapper and the URL composer a typed client works through.
  *
  * Shared by {@link createAuthClient} and `createWorkspaceClient`, so the two compose every URL, and
@@ -412,23 +444,8 @@ export function resolveTransport(config: AuthClientConfig): AuthTransport {
   // When the caller supplies `authFetch`, reuse it as-is so that
   // dashboard + platform clients can share a single dedup slot when
   // they share a backend.
-  const {
-    baseUrl: _baseUrl,
-    authFetch: _authFetch,
-    routePrefix: _routePrefix,
-    ...forwarded
-  } = config
   const authFetch: AuthFetch =
-    config.authFetch ??
-    createAuthFetch({
-      // Deliberately NO `baseUrl`: this client composes the full URL itself in `url()`, and
-      // `createAuthFetch` prepends its own `baseUrl` to any input that is not absolute, so passing
-      // it here applied the base TWICE (`/api/api/auth/*`, a 404 on every call under a same-origin
-      // base). An absolute base hid it, because the second prepend is skipped for `^https?://`
-      // inputs, which is why tests with an absolute base and a stub `authFetch` stayed green.
-      routePrefix,
-      ...forwarded
-    })
+    config.authFetch ?? createAuthFetch(wrapperOptions(config, routePrefix))
 
   // Every request URL is composed here, base included, and handed to the wrapper whole. A
   // caller-supplied `authFetch` may still carry its own `baseUrl` for its own callers; what it

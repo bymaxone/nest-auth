@@ -34,11 +34,19 @@ describe('useWorkspaceChannel and the handler of the latest render', () => {
 
   beforeEach(() => {
     FakeChannel.opened.length = 0
-    globalThis.BroadcastChannel = FakeChannel as unknown as typeof BroadcastChannel
+    Object.defineProperty(globalThis, 'BroadcastChannel', {
+      value: FakeChannel,
+      configurable: true,
+      writable: true
+    })
   })
 
   afterEach(() => {
-    globalThis.BroadcastChannel = original
+    Object.defineProperty(globalThis, 'BroadcastChannel', {
+      value: original,
+      configurable: true,
+      writable: true
+    })
   })
 
   // Scenario: the handler is replaced by a rerender, then a message arrives on the open channel.
