@@ -304,6 +304,69 @@ describe('verifyJwtToken — happy paths and fallbacks', () => {
     expect(decoded.role).toBeUndefined()
   })
 
+  // Scenario: a token signed with the literal key "null", checked with a `null` secret.
+  // Expected: refused. Why: a `null` that reached the crypto layer would be encoded as the four
+  // bytes of "null" and verify that token; only the missing-secret refusal stands in the way.
+  it('refuses a null secret even for a token signed with the key "null"', async () => {
+    const token = await signHs256Token(
+      { type: 'dashboard', sub: 'u', role: 'admin', exp: Math.floor(Date.now() / 1000) + ONE_HOUR },
+      'null'
+    )
+    await expect(verifyJwtToken(token, 'null')).resolves.toMatchObject({ isValid: true })
+
+    const decoded = await verifyJwtToken(token, null)
+
+    expect(decoded.isValid).toBe(false)
+    expect(decoded.signatureVerified).toBe(false)
+  })
+
+  // Scenario: a valid token verified while `subtle.importKey` is observed. Expected: the key is
+  // imported as non-extractable, for verification only. Why: the key holds the shared secret,
+  // and an extractable key would let anything holding it export the secret.
+  it('imports the secret as a non-extractable, verify-only key', async () => {
+    const token = await signHs256Token(
+      { type: 'dashboard', sub: 'u', role: 'admin', exp: Math.floor(Date.now() / 1000) + ONE_HOUR },
+      SECRET
+    )
+    const importKey = jest.spyOn(globalThis.crypto.subtle, 'importKey')
+
+    try {
+      await expect(verifyJwtToken(token, SECRET)).resolves.toMatchObject({ isValid: true })
+      expect(importKey).toHaveBeenCalledWith(
+        'raw',
+        expect.any(ArrayBuffer),
+        { name: 'HMAC', hash: 'SHA-256' },
+        false,
+        ['verify']
+      )
+    } finally {
+      importKey.mockRestore()
+    }
+  })
+
+  // Scenario: a correctly-signed token with one segment emptied at a time. Expected: refused each
+  // time. Why: an empty header or payload parses to nothing and an empty signature fails the
+  // HMAC comparison, so no empty segment is ever accepted.
+  it.each([
+    ['header', 0],
+    ['payload', 1],
+    ['signature', 2]
+  ])('refuses a signed token whose %s segment is empty', async (_label, index) => {
+    const valid = await signHs256Token(
+      { type: 'dashboard', sub: 'u', role: 'admin', exp: Math.floor(Date.now() / 1000) + ONE_HOUR },
+      SECRET
+    )
+    const emptied = valid
+      .split('.')
+      .map((segment, position) => (position === index ? '' : segment))
+      .join('.')
+
+    const decoded = await verifyJwtToken(emptied, SECRET)
+
+    expect(decoded.isValid).toBe(false)
+    expect(decoded.signatureVerified).toBe(false)
+  })
+
   // Empty secret: FAIL CLOSED. Empty HMAC keys are technically valid
   // from the Web Crypto API's perspective — they'd verify a token
   // signed with the same empty key. We refuse this misconfiguration
@@ -319,9 +382,9 @@ describe('verifyJwtToken — happy paths and fallbacks', () => {
 
   // Node's Web Crypto rejects a zero-length HMAC key outright (`DataError: Zero-length key is
   // not supported`), so a token signed with the empty secret cannot even be constructed here —
-  // which is why the refusal in the source carries a suppression rather than a test: on THIS
-  // runtime nothing can observe it. It is kept for the runtimes that do accept such a key, where
-  // an empty secret verifies anything signed with the same empty one.
+  // on THIS runtime the empty-string case of the refusal is not observable on its own. The
+  // refusal covers it for the runtimes that do accept such a key, where an empty secret verifies
+  // anything signed with the same empty one.
   it('cannot even sign with the empty secret on this runtime', async () => {
     await expect(
       signHs256Token({ type: 'dashboard', sub: 'u', role: 'admin', exp: 1 }, '')

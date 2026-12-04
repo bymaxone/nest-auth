@@ -20,11 +20,10 @@ const SEPARATOR = '_'
 /**
  * Canonical lowercase UUID: the only `keyId` shape a key may carry.
  *
- * The anchors are belt and braces: `parseApiKey` slices exactly 36 characters before testing, and
- * the pattern is exactly 36 characters long, so an unanchored match is the whole string.
+ * Unanchored on purpose: `parseApiKey` slices exactly 36 characters before testing, and the
+ * pattern is exactly 36 characters long, so any match is the whole string.
  */
-// Stryker disable next-line Regex: the input is always sliced to 36 characters, so the anchors cannot change a verdict
-const KEY_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+const KEY_ID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/
 
 /** 32 bytes in unpadded base64url is exactly 43 characters. */
 const SECRET_PATTERN = /^[A-Za-z0-9_-]{43}$/

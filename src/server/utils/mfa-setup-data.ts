@@ -40,16 +40,10 @@ export interface MfaSetupData {
  * @returns `true` when every field is present and correctly typed.
  */
 function isMfaSetupData(value: unknown): value is MfaSetupData {
-  if (value === null) return false
-  // Unobservable either way. A primitive answers `undefined` to every field read below, so the
-  // conjunction returns false without this arm, and returning true from it hands the caller a
-  // value whose fields are all `undefined` — refused a step later by the same MFA_SETUP_REQUIRED.
-  // Only `null` has to be stopped before the reads, because taking a property off it throws.
-  // Kept as a stated precondition rather than as behaviour.
-  //
-  // Stryker disable ConditionalExpression,BooleanLiteral: subsumed by the field reads below
-  if (typeof value !== 'object') return false
-  // Stryker restore ConditionalExpression,BooleanLiteral
+  // Only `undefined` (a payload that did not parse) and `null` are stopped before the field reads,
+  // because taking a property off either throws. Any other primitive answers `undefined` to every
+  // read below, which the conjunction refuses.
+  if (value === undefined || value === null) return false
   const v = value as Record<string, unknown>
   return (
     typeof v['encryptedSecret'] === 'string' &&
@@ -57,6 +51,29 @@ function isMfaSetupData(value: unknown): value is MfaSetupData {
     Array.isArray(v['hashedCodes']) &&
     v['hashedCodes'].every((code) => typeof code === 'string')
   )
+}
+
+/**
+ * Parses stored JSON, recording a payload that does not parse instead of throwing.
+ *
+ * The caller's refusal is deliberately opaque — it must learn nothing about the payload's
+ * structure — so this event is the only trace of a stored value that was downgraded or written
+ * wrong by an internal bug. Both are things an operator needs to see, and neither is visible
+ * anywhere else.
+ *
+ * @param raw - The stored JSON.
+ * @param logger - Where an unparseable payload is recorded.
+ * @param kind - Which payload this is, for the event.
+ * @returns The parsed value, or `undefined` when `raw` is not JSON, which every caller's shape
+ *   check then refuses with the same answer as any other malformed value.
+ */
+function parseRecorded(raw: string, logger: Logger, kind: 'setup' | 'recovery_codes'): unknown {
+  try {
+    return parseJson(raw)
+  } catch {
+    logEvent(logger, 'AUTH_MFA_SETUP_PAYLOAD_INVALID', { kind })
+    return undefined
+  }
 }
 
 /**
@@ -74,19 +91,7 @@ function isMfaSetupData(value: unknown): value is MfaSetupData {
  * @returns The validated record.
  */
 export function parseSetupData(raw: string, logger: Logger): MfaSetupData {
-  let parsed: unknown
-  try {
-    parsed = parseJson(raw)
-  } catch {
-    // Recorded, not just refused. The caller gets an opaque MFA_SETUP_REQUIRED — correct, since
-    // it must learn nothing about the payload's structure — which leaves this line as the only
-    // trace of an event the docstring above calls either a downgrade of the stored value or an
-    // internal bug. Both are things an operator needs to see, and neither is visible anywhere
-    // else.
-    logEvent(logger, 'AUTH_MFA_SETUP_PAYLOAD_INVALID', { kind: 'setup' })
-    // Stryker disable next-line CallExpression: equivalent — the warn above is already emitted, and with this throw gone `parsed` stays undefined, so `!isMfaSetupData(parsed)` on the next statement refuses the record with the identical MFA_SETUP_REQUIRED.
-    throw new AuthException(AUTH_ERROR_CODES.MFA_SETUP_REQUIRED)
-  }
+  const parsed = parseRecorded(raw, logger, 'setup')
   // The shape is checked, not asserted. `hashedCodes` missing would enable MFA on an
   // account with no recovery codes at all — a lockout waiting to happen that the user
   // discovers only when they lose their authenticator. `rust-auth` deserializes into a
@@ -111,17 +116,9 @@ export function parseSetupData(raw: string, logger: Logger): MfaSetupData {
  * @returns The plain recovery codes.
  */
 export function parsePlainRecoveryCodes(raw: string, logger: Logger): string[] {
-  let parsed: unknown
-  try {
-    parsed = parseJson(raw)
-  } catch {
-    // Same reasoning as `parseSetupData`, and a stronger case: AES-GCM authenticates the
-    // ciphertext, so a decrypted value that will not parse means the plaintext itself was
-    // written wrong. That is an internal bug, and it is otherwise silent.
-    logEvent(logger, 'AUTH_MFA_SETUP_PAYLOAD_INVALID', { kind: 'recovery_codes' })
-    // Stryker disable next-line CallExpression: equivalent — the warn above is already emitted, and with this throw gone `parsed` stays undefined, so the `!Array.isArray(parsed)` check on the next statement refuses it with the identical MFA_SETUP_REQUIRED.
-    throw new AuthException(AUTH_ERROR_CODES.MFA_SETUP_REQUIRED)
-  }
+  // AES-GCM authenticates the ciphertext, so a decrypted value that will not parse means the
+  // plaintext itself was written wrong: an internal bug, and otherwise silent.
+  const parsed = parseRecorded(raw, logger, 'recovery_codes')
   if (!Array.isArray(parsed) || parsed.some((code) => typeof code !== 'string')) {
     throw new AuthException(AUTH_ERROR_CODES.MFA_SETUP_REQUIRED)
   }

@@ -22,6 +22,14 @@ const WRONG_KEY = Buffer.alloc(32, 0xcd).toString('base64')
 // ---------------------------------------------------------------------------
 
 describe('aes-gcm — round-trip', () => {
+  // Verifies that a ciphertext stored by an earlier build still decrypts: the IV and tag lengths,
+  // the segment order and the base64 encoding are a persisted format, so any change to them
+  // would strand every secret already at rest.
+  it('should decrypt a stored ciphertext produced by an earlier build', () => {
+    const stored = 'CGi7UxqmOS8m4EmI:3+TXVqibuET1De92JyEG9A==:fdf8wi7xzLu8vh3iw6+dvA=='
+    expect(decrypt(stored, VALID_KEY)).toBe('JBSWY3DPEHPK3PXP')
+  })
+
   // Verifies that encrypt followed by decrypt reproduces the original TOTP-like string.
   it('should decrypt to the original plaintext (standard input)', () => {
     const plaintext = 'JBSWY3DPEHPK3PXP'
@@ -160,10 +168,13 @@ describe('aes-gcm — wrong key', () => {
 // ---------------------------------------------------------------------------
 
 describe('aes-gcm — input validation', () => {
-  // Verifies that encrypt rejects a key shorter than 32 bytes to prevent weak encryption.
+  // Verifies that encrypt rejects a key shorter than 32 bytes to prevent weak encryption, with a
+  // message naming the decoded size and how to generate a valid key: the operator's only hint.
   it('should throw on encrypt when key does not decode to 32 bytes', () => {
     const shortKey = Buffer.alloc(16).toString('base64') // 16 bytes, not 32
-    expect(() => encrypt('test', shortKey)).toThrow(/32 bytes/)
+    expect(() => encrypt('test', shortKey)).toThrow(
+      "[aes-gcm] Key must decode to exactly 32 bytes (got 16). Generate with: crypto.randomBytes(32).toString('base64')"
+    )
   })
 
   // Verifies that decrypt rejects a short key before attempting decryption.

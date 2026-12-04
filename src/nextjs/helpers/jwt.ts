@@ -156,18 +156,10 @@ export interface DecodedToken {
  */
 export function decodeJwtToken(token: string): DecodedToken {
   const parts = token.split('.')
-  if (parts.length !== 3) return emptyDecoded()
-
-  // `parts.length === 3` guarantees indices 0-2 are defined; the
-  // `?? ''` only exists to satisfy `noUncheckedIndexedAccess`.
-  /* istanbul ignore next -- defensive `noUncheckedIndexedAccess` fallback, unreachable after length check */
-  // Stryker disable next-line StringLiteral: unreachable — the length check above proves index 0 exists, so the fallback's value can never be read
-  const headerSegment = parts[0] ?? ''
-  /* istanbul ignore next -- defensive `noUncheckedIndexedAccess` fallback, unreachable after length check */
-  // Stryker disable next-line StringLiteral: unreachable — the length check above proves index 1 exists, so the fallback's value can never be read
-  const payloadSegment = parts[1] ?? ''
-  // Stryker disable next-line ConditionalExpression: empty-segment fast path; an empty payload also fails the `payload === undefined` check below, returning the same emptyDecoded()
-  if (headerSegment.length === 0 || payloadSegment.length === 0) return emptyDecoded()
+  if (!isCompactSerialization(parts)) return emptyDecoded()
+  const [headerSegment, payloadSegment] = parts
+  // An empty payload needs no check of its own: it parses to nothing and is refused below.
+  if (headerSegment.length === 0) return emptyDecoded()
 
   const header = safeJsonParse<JwtHeader>(base64UrlDecodeToString(headerSegment))
   const payload = safeJsonParse<Record<string, unknown>>(base64UrlDecodeToString(payloadSegment))
@@ -205,16 +197,14 @@ export function decodeJwtToken(token: string): DecodedToken {
  *
  * The empty string — `JWT_SECRET=""` in an environment file, the
  * ordinary way a missing secret arrives as a present one — is refused
- * by its own check rather than left to the crypto layer. WebCrypto
+ * by the same check rather than left to the crypto layer. WebCrypto
  * already rejects zero-length HMAC key material (`importKey` throws
  * `DataError`, which the catch below converts into the same
- * `emptyDecoded()`), so the check changes no outcome here. It is kept
- * because "this function refuses to verify without a secret" should be
- * readable in the function, and should not rest on an exception thrown
- * several layers down and swallowed by a broad `catch` — a `catch` that
- * a later refactor can narrow without knowing it was load-bearing.
- * No test can distinguish the two, so the mutants on it carry a
- * suppression.
+ * `emptyDecoded()`), but "this function refuses to verify without a
+ * secret" should be readable in the function, and should not rest on
+ * an exception thrown several layers down and swallowed by a broad
+ * `catch` — a `catch` that a later refactor can narrow without knowing
+ * it was load-bearing.
  *
  * **This is a routing check, not an authorization check.** It tells the edge whether a token was
  * minted with the backend's secret, is unexpired and carries the backend's issuer and audience, which
@@ -241,27 +231,12 @@ export async function verifyJwtToken(
   options?: VerifyJwtOptions
 ): Promise<DecodedToken> {
   // Fail closed on a missing or empty secret — rationale in the JSDoc.
-  if (secret === undefined || secret === null) return emptyDecoded()
-  // Stryker disable next-line ConditionalExpression: subsumed by WebCrypto's own refusal
-  if (secret.length === 0) return emptyDecoded()
+  if (!secret) return emptyDecoded()
   const parts = token.split('.')
-  if (parts.length !== 3) return emptyDecoded()
-
-  // `parts.length === 3` guarantees indices 0-2 are defined; the
-  // `?? ''` only exists to satisfy `noUncheckedIndexedAccess`.
-  /* istanbul ignore next -- defensive `noUncheckedIndexedAccess` fallback, unreachable after length check */
-  // Stryker disable next-line StringLiteral: unreachable — the length check above proves index 0 exists, so the fallback's value can never be read
-  const headerSegment = parts[0] ?? ''
-  /* istanbul ignore next -- defensive `noUncheckedIndexedAccess` fallback, unreachable after length check */
-  // Stryker disable next-line StringLiteral: unreachable — the length check above proves index 1 exists, so the fallback's value can never be read
-  const payloadSegment = parts[1] ?? ''
-  /* istanbul ignore next -- defensive `noUncheckedIndexedAccess` fallback, unreachable after length check */
-  // Stryker disable next-line StringLiteral: unreachable — the length check above proves index 2 exists, so the fallback's value can never be read
-  const signatureSegment = parts[2] ?? ''
-  // Stryker disable next-line ConditionalExpression,LogicalOperator,BlockStatement: empty-segment early return; each segment is independently re-validated downstream (header/payload undefined, signature verify rejects empty), so any single mutation here is masked
-  if (headerSegment.length === 0 || payloadSegment.length === 0 || signatureSegment.length === 0) {
-    return emptyDecoded()
-  }
+  if (!isCompactSerialization(parts)) return emptyDecoded()
+  // An empty segment needs no check of its own: an empty header or payload parses to nothing,
+  // and an empty signature fails the HMAC comparison, so each is refused below.
+  const [headerSegment, payloadSegment, signatureSegment] = parts
   const header = safeJsonParse<JwtHeader>(base64UrlDecodeToString(headerSegment))
 
   // Algorithm pinning — rejects `alg: none`, and `alg: RS256` that
@@ -387,7 +362,9 @@ async function verifyHs256Signature(
   signatureBytes: Uint8Array,
   secret: string
 ): Promise<boolean> {
-  const signingInput = asciiBytes(`${headerSegment}.${payloadSegment}`)
+  // Both segments passed the base64url alphabet before this point, so their UTF-8 encoding is
+  // the one byte per character the signer hashed.
+  const signingInput = utf8Bytes(`${headerSegment}.${payloadSegment}`)
   const secretBytes = utf8Bytes(secret)
 
   try {
@@ -395,7 +372,7 @@ async function verifyHs256Signature(
       'raw',
       toArrayBuffer(secretBytes),
       { name: 'HMAC', hash: 'SHA-256' },
-      // Stryker disable next-line BooleanLiteral: the importKey `extractable` flag does not affect verify results
+      // Not extractable: the key exists to verify, and nothing may read the secret back out of it.
       false,
       ['verify']
     )
@@ -566,67 +543,40 @@ function asString(value: unknown): string | undefined {
 
 function base64UrlDecodeToString(segment: string): string | undefined {
   const bytes = base64UrlDecodeToBytes(segment)
-  // Stryker disable next-line ConditionalExpression: `decode(undefined)` returns '' which `safeJsonParse('')` maps to undefined anyway, so the `bytes === undefined` guard is redundant
-  if (bytes === undefined) return undefined
   try {
+    // A segment that did not decode leaves `bytes` undefined, which `decode` answers with the
+    // empty string — and the empty string parses to no header or payload.
     return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
   } catch {
     return undefined
   }
 }
 
+/**
+ * True when a split token has the three segments of a JWS compact serialization, and narrows it
+ * to that shape.
+ */
+function isCompactSerialization(
+  parts: readonly string[]
+): parts is readonly [string, string, string] {
+  return parts.length === 3
+}
+
 function base64UrlDecodeToBytes(segment: string): Uint8Array | undefined {
-  // base64url → base64: `-` → `+`, `_` → `/`, then pad to a multiple
-  // of 4. Reject anything outside the base64url alphabet so we do not
-  // silently accept garbage. Hyphen is placed last in the character
-  // class (standard convention) so a future edit cannot accidentally
-  // turn it into a range operator.
+  // base64url → base64: `-` → `+`, `_` → `/`. Reject anything outside the base64url alphabet
+  // so we do not silently accept garbage. Hyphen is placed last in the character class
+  // (standard convention) so a future edit cannot accidentally turn it into a range
+  // operator. No `=` padding is added: `atob` decodes unpadded input and refuses the same
+  // lengths a padded one would.
   if (!/^[A-Za-z0-9_-]*$/.test(segment)) return undefined
-  const padded = segment.replace(/-/g, '+').replace(/_/g, '/')
-  // Stryker disable next-line ArithmeticOperator: base64url padding math; atob ignores missing '=' padding in supported runtimes, so the recomputed padding length does not change the decoded output
-  const padding = (4 - (padded.length % 4)) % 4
-  // Stryker disable next-line StringLiteral: padding string; atob ignores missing '=' padding, so repeating '' vs '=' yields the same decode
-  const base64 = padded + '='.repeat(padding)
   try {
-    // `atob` is available in the Edge Runtime and Node 18+.
-    const binary = atob(base64)
-    const out = new Uint8Array(binary.length)
-    // Stryker disable next-line EqualityOperator: loop bound off-by-one reads charCodeAt(out-of-range) → NaN, whose write is ignored, leaving the output unchanged
-    for (let i = 0; i < binary.length; i += 1) {
-      // eslint-disable-next-line security/detect-object-injection -- i is a bounded numeric loop index over a typed array we just allocated.
-      out[i] = binary.charCodeAt(i)
-    }
-    return out
+    // `atob` is available in the Edge Runtime and Node 18+. Each character it returns is
+    // one byte, so its char codes are the decoded bytes.
+    const binary = atob(segment.replace(/-/g, '+').replace(/_/g, '/'))
+    return Uint8Array.from(binary, (char) => char.charCodeAt(0))
   } catch {
     return undefined
   }
-}
-
-/**
- * Encode an ASCII-only string as raw bytes.
- *
- * Used exclusively to build the HMAC signing input
- * `<headerSegment>.<payloadSegment>`, where both segments have already
- * passed the base64url alphabet regex — so every code point is
- * guaranteed to be ≤ 0x7f. The precondition assert surfaces a mistake
- * loudly instead of silently corrupting the HMAC input via the
- * `& 0xff` mask.
- */
-function asciiBytes(input: string): Uint8Array {
-  const out = new Uint8Array(input.length)
-  // Stryker disable next-line EqualityOperator: loop bound off-by-one reads an out-of-range char → undefined; no byte is produced, output unchanged
-  for (let i = 0; i < input.length; i += 1) {
-    const code = input.charCodeAt(i)
-    /* istanbul ignore if -- only called with base64url strings whose chars are all <= 0x7f; the guard is a defensive assert against future misuse */
-    // Stryker disable next-line ConditionalExpression,EqualityOperator,BlockStatement: non-ASCII guard is unreachable: this is only called with base64url segments whose chars are all <= 0x7f
-    if (code > 0x7f) {
-      // Stryker disable next-line StringLiteral,CallExpression: unreachable — see the guard above. CallExpression covers Stryker v10 empty-expression mutator, which deletes the throw statement itself; the guard it sits behind can never be entered.
-      throw new TypeError(`asciiBytes: non-ASCII character at index ${i}`)
-    }
-    // eslint-disable-next-line security/detect-object-injection -- i is a bounded numeric loop index over a typed array we just allocated.
-    out[i] = code
-  }
-  return out
 }
 
 function utf8Bytes(input: string): Uint8Array {

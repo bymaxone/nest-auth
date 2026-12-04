@@ -175,7 +175,7 @@ describe('SelfOrAdminGuard', () => {
     // table removed: a caller could tell this rejection from every other TOKEN_INVALID by the
     // status line alone.
     it('should reject a 64-char hex param with uppercase letters (not strict lowercase SHA-256)', () => {
-      // 64 chars, hex-looking but uppercase — fails STRICT_SHA256_RE
+      // 64 hex chars, all uppercase — hash-shaped in the wrong case
       const upperHex = 'A'.repeat(64)
       const ctx = makeContext(makeUser({ sub: upperHex }), { id: upperHex })
 
@@ -191,9 +191,41 @@ describe('SelfOrAdminGuard', () => {
       }
     })
 
+    // Verifies that one uppercase digit is enough to fail the gate: a hash in mixed case is still
+    // the wrong case, refused with TOKEN_INVALID even though the owner's own id matches it.
+    it('should reject a 64-char hex param with a single uppercase letter', () => {
+      const mixedHex = 'a'.repeat(63) + 'B'
+      const ctx = makeContext(makeUser({ sub: mixedHex }), { id: mixedHex })
+
+      let thrown: unknown
+      try {
+        guard.canActivate(ctx as never)
+      } catch (e) {
+        thrown = e
+      }
+      expect(thrown).toBeInstanceOf(AuthException)
+      const body = (thrown as AuthException).getResponse() as { error: { code: string } }
+      expect(body.error.code).toBe(AUTH_ERROR_CODES.TOKEN_INVALID)
+    })
+
+    // Verifies that uppercase hex of the wrong length, or with a non-hex character on either side
+    // of 64 hex digits, is not hash-shaped: the gate leaves it alone and the owner is admitted.
+    // Each case sits one character outside the 64-digit shape, so the gate's exact length and
+    // both of its ends are pinned.
+    it.each([
+      ['63 uppercase hex digits', 'A'.repeat(63)],
+      ['65 uppercase hex digits', 'A'.repeat(65)],
+      ['a non-hex character before 64 uppercase digits', 'g' + 'A'.repeat(64)],
+      ['a non-hex character after 64 uppercase digits', 'A'.repeat(64) + 'g']
+    ])('should admit the owner on %s', (_label, value) => {
+      const ctx = makeContext(makeUser({ sub: value }), { userId: value })
+
+      expect(guard.canActivate(ctx as never)).toBe(true)
+    })
+
     // Verifies that a 64-char string that is NOT all-hex (contains non-hex chars) does NOT trigger the SHA-256 gate.
     it('should accept self-access for a 64-char string that is NOT all-hex (e.g. mixed alphanumeric)', () => {
-      // 64 chars but contains 'g' which is not a hex digit — isHexLooking returns false
+      // 64 chars but contains 'g', which is not a hex digit — not hash-shaped
       const nonHex64 = 'g' + 'a'.repeat(63)
       const ctx = makeContext(makeUser({ sub: nonHex64 }), { userId: nonHex64 })
 
@@ -202,7 +234,7 @@ describe('SelfOrAdminGuard', () => {
 
     // Verifies that a 63-char all-hex string does NOT trigger the SHA-256 gate (length must be exactly 64).
     it('should NOT trigger the SHA-256 gate for a 63-char hex string (length must be exactly 64)', () => {
-      // 63 lowercase hex chars — isHexLooking returns false because length !== 64
+      // 63 lowercase hex chars — not hash-shaped, because the length is not 64
       const hex63 = 'a'.repeat(63)
       const ctx = makeContext(makeUser({ sub: hex63 }), { userId: hex63 })
 
@@ -211,7 +243,7 @@ describe('SelfOrAdminGuard', () => {
 
     // Verifies that a valid lowercase SHA-256 hash equal to req.user.sub is accepted (self-access).
     it('should accept a valid lowercase SHA-256 session hash when it equals req.user.sub', () => {
-      // 64 strictly lowercase hex chars — passes STRICT_SHA256_RE, sub matches
+      // 64 strictly lowercase hex chars — a well-formed hash, and sub matches
       const validHash = 'a'.repeat(64)
       const ctx = makeContext(makeUser({ sub: validHash }), { id: validHash })
 

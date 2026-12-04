@@ -323,9 +323,9 @@ describe('OtpService', () => {
       }
     })
 
-    // Scenario: a PRESENT reply whose stored code is not a string. Expected: OTP_INVALID —
-    // the comparison runs against the empty string and fails, rather than crashing on
-    // `undefined.length`.
+    // Scenario: a PRESENT reply whose stored code is not a string. Expected: OTP_INVALID — the
+    // reply is refused before the comparison, rather than handing a non-string to it and
+    // crashing.
     it('should treat a non-string stored code as a mismatch', async () => {
       mockRedis.eval.mockResolvedValue(['PRESENT', 42])
 
@@ -343,12 +343,10 @@ describe('OtpService', () => {
 
     // An empty submitted code must never verify, whatever the store answered.
     //
-    // This is the case that separates "refused on the EXPIRED tag" from "fell through to the
-    // comparison and happened to refuse there", because the comparison does NOT refuse it:
-    // `crypto.timingSafeEqual` returns true for two empty buffers, so an empty code matches an
-    // empty stored one. Every reply below therefore has to be refused by its own tag, before any
-    // comparison is reached — if the tag arm stops working, these are the inputs that walk
-    // straight through it into a successful verification.
+    // `crypto.timingSafeEqual` returns true for two empty buffers, so an empty code compared
+    // against an empty stored one would pass. It never is: the submitted code is fingerprinted
+    // into a 64-character digest before the comparison, and every reply below is refused either
+    // by its shape or by that comparison.
     it.each([
       ['an expired record', ['EXPIRED', '']],
       ['an exhausted record', ['MAX', '']],

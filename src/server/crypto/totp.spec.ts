@@ -306,10 +306,14 @@ describe('generateHotp — RFC 4226 test vectors', () => {
     expect(generateHotp(rfcKeyBase32, 30)).toBe('026920')
   })
 
-  // Verifies that generateHotp throws when the decoded key is too short (< 20 bytes).
+  // Verifies that generateHotp throws when the decoded key is too short (< 20 bytes), naming
+  // the size it found and the function that mints a secret of the right size: the message is
+  // the operator's only remediation hint.
   it('should throw when the decoded secret is less than 20 bytes', () => {
     const shortKey = toBase32(Buffer.alloc(10)) // 10 bytes — below minimum
-    expect(() => generateHotp(shortKey, 0)).toThrow(/Secret too short/)
+    expect(() => generateHotp(shortKey, 0)).toThrow(
+      '[totp] Secret too short: 10 bytes (minimum 20). Generate secrets with generateTotpSecret().'
+    )
   })
 
   // Verifies that generateHotp throws for negative counter values.
@@ -409,8 +413,11 @@ describe('verifyTotp', () => {
     expect(verifyTotp(secretBase32, code, 2)).toBe(true)
   })
 
-  // Verifies that non-6-digit strings are always rejected without computing HMAC.
-  it('should reject codes that are not exactly 6 digits', () => {
+  // Verifies that non-6-digit strings are refused with `false`, never thrown: a submitted code of
+  // another length must not reach `timingSafeEqual`, which throws on a length mismatch and would
+  // surface as a server error instead of a rejected code.
+  it('should refuse, not throw on, codes that are not exactly 6 digits', () => {
+    expect(() => verifyTotp(secretBase32, '1234567')).not.toThrow()
     expect(verifyTotp(secretBase32, '12345')).toBe(false)
     expect(verifyTotp(secretBase32, '1234567')).toBe(false)
     expect(verifyTotp(secretBase32, 'abcdef')).toBe(false)

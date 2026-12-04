@@ -18,8 +18,9 @@ import type { HookContext } from '../interfaces/auth-hooks.interface'
  *
  * Two categories of headers are stripped:
  * - **Credential-bearing:** `authorization`, `cookie`, `proxy-authorization`,
- *   `www-authenticate`, `x-api-key`, `x-auth-token`, `x-csrf-token`, `x-session-id`.
- *   These leak secrets if forwarded to logs or external sinks.
+ *   `www-authenticate`, `x-session-id`. These leak secrets if forwarded to logs or
+ *   external sinks. `x-api-key`, `x-auth-token` and `x-csrf-token` carry secrets too;
+ *   their `-key`/`-token` suffix puts them under {@link SENSITIVE_HEADER_PATTERN}.
  * - **Forwarded-identity:** `x-forwarded-for`, `x-forwarded-host`, `x-real-ip`,
  *   `x-original-forwarded-for`, `cf-connecting-ip`, `true-client-ip`,
  *   `x-cluster-client-ip`. These are easily spoofed by clients when proxy trust
@@ -34,12 +35,6 @@ const BLOCKED_HEADERS = new Set([
   'cookie',
   'proxy-authorization',
   'www-authenticate',
-  // Stryker disable next-line StringLiteral: 'x-api-key' is also matched by SENSITIVE_HEADER_PATTERN (ends with -key), so removing it from the Set does not change the filter result
-  'x-api-key',
-  // Stryker disable next-line StringLiteral: 'x-auth-token' is also matched by SENSITIVE_HEADER_PATTERN (ends with -token), so removing it from the Set does not change the filter result
-  'x-auth-token',
-  // Stryker disable next-line StringLiteral: 'x-csrf-token' is also matched by SENSITIVE_HEADER_PATTERN (ends with -token), so removing it from the Set does not change the filter result
-  'x-csrf-token',
   'x-session-id',
   'x-forwarded-for',
   'x-forwarded-host',

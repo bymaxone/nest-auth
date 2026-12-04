@@ -69,6 +69,13 @@ const MAX_SET_COOKIE_LENGTH = 8192
 const MAX_SET_COOKIE_COUNT = 64
 
 /**
+ * A comma-separated piece that opens a new cookie: optional OWS (space or
+ * horizontal tab, RFC 7230), then a cookie-name token (RFC 6265 token
+ * characters: alphanumerics and `!#$%&'*+-.^_`|~`), then `=`.
+ */
+const COOKIE_START = /^[\t ]*[0-9A-Za-z!#$%&'*+\-.^_`|~]+=/
+
+/**
  * Structured representation of a parsed `Set-Cookie` header.
  *
  * Only the attributes we actually reason about are modelled. Unknown
@@ -140,18 +147,19 @@ export function parseSetCookieHeader(raw: string): ParsedSetCookie {
   if (containsHeaderSmugglingBytes(raw)) return emptyParsedCookie()
   if (raw.length > MAX_SET_COOKIE_LENGTH) return emptyParsedCookie()
 
-  const segments = raw.split(';').map((part) => part.trim())
-  // `split` always returns at least one element, so `segments[0]` is
-  // defined — the `?? ''` only exists to satisfy
-  // `noUncheckedIndexedAccess` and is never executed at runtime.
-  /* istanbul ignore next -- defensive `noUncheckedIndexedAccess` fallback */
-  // Stryker disable next-line StringLiteral: unreachable — `split` always yields at least one element, so the fallback's value can never be read
-  const nameValueSegment = segments[0] ?? ''
-  const attributeSegments = segments.slice(1)
+  // The name/value pair runs up to the first `;`; every later segment is an attribute.
+  const firstSemicolon = raw.indexOf(';')
+  const nameValueSegment = (firstSemicolon === -1 ? raw : raw.slice(0, firstSemicolon)).trim()
+  const attributeSegments =
+    firstSemicolon === -1
+      ? []
+      : raw
+          .slice(firstSemicolon + 1)
+          .split(';')
+          .map((part) => part.trim())
 
   const firstEquals = nameValueSegment.indexOf('=')
-  // Stryker disable next-line EqualityOperator: differs only at firstEquals === 0, where the name is '' under both `>= 0` and `> 0`
-  const name = firstEquals >= 0 ? nameValueSegment.slice(0, firstEquals).trim() : ''
+  const name = firstEquals === -1 ? '' : nameValueSegment.slice(0, firstEquals).trim()
   // Intentional: the cookie VALUE is NOT trimmed. RFC 6265 §5.2, item 2
   // treats everything between the first `=` and the first `;` as the
   // value verbatim.
@@ -188,9 +196,8 @@ function parseCookieAttributes(attributeSegments: readonly string[]): ParsedSetC
   let maxAge: number | undefined
   let expires: string | undefined
 
+  // An empty segment (`;;`) splits to an empty name, which matches no case below.
   for (const attribute of attributeSegments) {
-    // Stryker disable next-line ConditionalExpression: segments are pre-trimmed, so an empty attribute never occurs here; skipping it or not is unobservable
-    if (attribute.length === 0) continue
     const [attrName, attrValue] = splitAttribute(attribute)
 
     switch (attrName) {
@@ -217,10 +224,7 @@ function parseCookieAttributes(attributeSegments: readonly string[]): ParsedSetC
       case 'expires':
         expires = attrValue
         break
-      // Stryker disable next-line ConditionalExpression: the switch default is reached only for already-handled flag attributes; the branch sets no typed field, so the mutation has no observable effect
-      default:
-        // Unknown attribute — retained in the caller's rawAttributes.
-        break
+      // An unknown attribute sets no typed field; it survives in the caller's rawAttributes.
     }
   }
 
@@ -230,12 +234,12 @@ function parseCookieAttributes(attributeSegments: readonly string[]): ParsedSetC
 /**
  * Split an attribute segment into `[name, value]`. The name is
  * trimmed and lowercased; the value is trimmed. Flag attributes
- * (no `=`) produce an empty-string value.
+ * (no `=`) produce an empty-string value. The caller passes segments
+ * already trimmed, so a flag needs only the lowercasing.
  */
 function splitAttribute(attribute: string): [string, string] {
   const attrEquals = attribute.indexOf('=')
-  // Stryker disable next-line EqualityOperator,MethodExpression: attrEquals is a flag-attribute index where 0 means no '='; `< 0` vs `<= 0` and the toLowerCase placement yield the same `[name, '']` here
-  if (attrEquals < 0) return [attribute.trim().toLowerCase(), '']
+  if (attrEquals === -1) return [attribute.toLowerCase(), '']
   return [
     attribute.slice(0, attrEquals).trim().toLowerCase(),
     attribute.slice(attrEquals + 1).trim()
@@ -283,29 +287,17 @@ function parseMaxAge(value: string): number | undefined {
 export function dedupeSetCookieHeaders(cookies: readonly string[]): string[] {
   const lastIndexByKey = new Map<string, number>()
 
-  // Stryker disable next-line EqualityOperator: loop bound off-by-one reads an out-of-range index → undefined, which the existing `=== undefined` guard already handles identically
-  for (let index = 0; index < cookies.length; index += 1) {
-    // eslint-disable-next-line security/detect-object-injection -- index is a bounded numeric loop counter, not user input.
-    const raw = cookies[index]
-    /* istanbul ignore if -- `index < cookies.length` guarantees `raw` is defined; the guard only satisfies `noUncheckedIndexedAccess` */
-    if (raw === undefined) continue
+  cookies.forEach((raw, index) => {
     const parsed = parseSetCookieHeader(raw)
-    if (parsed.name.length === 0) continue
+    if (parsed.name.length === 0) return
     lastIndexByKey.set(buildDedupKey(parsed.name, parsed.domain), index)
-  }
+  })
 
-  // Emit the winning indexes in ascending order so the resulting
-  // sequence follows the original response flow as closely as
+  // Filtering the input keeps the winners in ascending index order, so the
+  // resulting sequence follows the original response flow as closely as
   // possible.
-  const winnerIndexes = Array.from(lastIndexByKey.values()).sort((a, b) => a - b)
-  const winners: string[] = []
-  for (const index of winnerIndexes) {
-    // eslint-disable-next-line security/detect-object-injection -- index originated from our own Map values, all from the same bounded loop above.
-    const raw = cookies[index]
-    /* istanbul ignore else -- index came from our own Map values gathered in the bounded loop above, so `raw` is always defined; the guard only satisfies `noUncheckedIndexedAccess` */
-    if (raw !== undefined) winners.push(raw)
-  }
-  return winners
+  const winnerIndexes = new Set(lastIndexByKey.values())
+  return cookies.filter((_, index) => winnerIndexes.has(index))
 }
 
 /**
@@ -330,8 +322,8 @@ export function getSetCookieHeaders(headers: HeadersLike): string[] {
   }
 
   const combined = headers.get('set-cookie')
-  // Stryker disable next-line ConditionalExpression: an empty `combined` still yields `[]` because the trailing `.filter(length > 0)` drops the single blank entry
-  if (combined === null || combined.length === 0) return []
+  // An empty value needs no check of its own: the splitter drops its single blank entry.
+  if (combined === null) return []
 
   return splitLegacySetCookie(combined)
 }
@@ -359,12 +351,7 @@ function containsHeaderSmugglingBytes(raw: string): boolean {
   // them here is defence-in-depth against response-splitting attacks
   // when the caller forwards the raw string to
   // `response.headers.append('set-cookie', winner)`.
-  // Stryker disable next-line EqualityOperator: loop bound off-by-one reads charCodeAt(out-of-range) → NaN, which matches neither 0x0a nor 0x0d, so the result is unchanged
-  for (let i = 0; i < raw.length; i += 1) {
-    const code = raw.charCodeAt(i)
-    if (code === 0x0a /* LF */ || code === 0x0d /* CR */) return true
-  }
-  return false
+  return raw.includes('\n') || raw.includes('\r')
 }
 
 function emptyParsedCookie(): ParsedSetCookie {
@@ -403,68 +390,13 @@ function emptyParsedCookie(): ParsedSetCookie {
 function splitLegacySetCookie(combined: string): string[] {
   if (combined.length > MAX_SET_COOKIE_LENGTH * MAX_SET_COOKIE_COUNT) return []
 
-  const result: string[] = []
-  let cursor = 0
-  // Stryker disable next-line EqualityOperator: loop bound off-by-one reads an out-of-range index → undefined, guarded identically downstream
-  for (let index = 0; index < combined.length; index += 1) {
-    if (combined.charCodeAt(index) !== 0x2c /* , */) continue
-
-    if (looksLikeCookieStart(combined, index + 1)) {
-      result.push(combined.slice(cursor, index).trim())
-      cursor = index + 1
-    }
+  // Each group collects the comma-separated pieces of one cookie; a piece that
+  // does not look like a cookie start belongs to the cookie before it.
+  const groups: string[][] = []
+  for (const piece of combined.split(',')) {
+    const current = groups.at(-1)
+    if (current === undefined || COOKIE_START.test(piece)) groups.push([piece])
+    else current.push(piece)
   }
-  result.push(combined.slice(cursor).trim())
-  return result.filter((entry) => entry.length > 0)
-}
-
-function looksLikeCookieStart(candidate: string, startIndex: number): boolean {
-  let index = startIndex
-  // OWS per RFC 7230: space (0x20) or horizontal tab (0x09). Legacy
-  // HTTP stacks typically emit `, ` but some frameworks use `\t`.
-  // Stryker disable next-line EqualityOperator: while bound off-by-one reads an out-of-range char → undefined, which fails the same downstream comparison
-  while (index < candidate.length) {
-    const code = candidate.charCodeAt(index)
-    if (code !== 0x20 && code !== 0x09) break
-    index += 1
-  }
-  let tokenLength = 0
-  while (
-    // Stryker disable next-line ConditionalExpression,EqualityOperator,ArithmeticOperator: the token is always `set()` before this scan, so index+tokenLength is always within bounds; the boundary/`true`/`-` variants are indistinguishable
-    index + tokenLength < candidate.length &&
-    isCookieNameChar(candidate.charCodeAt(index + tokenLength))
-  ) {
-    tokenLength += 1
-  }
-  if (tokenLength === 0) return false
-  return candidate.charCodeAt(index + tokenLength) === 0x3d /* = */
-}
-
-function isCookieNameChar(code: number): boolean {
-  // RFC 6265 token chars: alphanumeric plus a conservative set
-  // (!#$%&'*+-.^_`|~).
-  if (code >= 0x30 && code <= 0x39) return true // 0-9
-  /* istanbul ignore next -- range upper bound is proved by the tests covering A-Z names; fallback branch is the unreachable `else` of the combined range check */
-  if (code >= 0x41 && code <= 0x5a) return true // A-Z
-  if (code >= 0x61 && code <= 0x7a) return true // a-z
-  switch (code) {
-    case 0x21: // !
-    case 0x23: // #
-    case 0x24: // $
-    case 0x25: // %
-    case 0x26: // &
-    case 0x27: // '
-    case 0x2a: // *
-    case 0x2b: // +
-    case 0x2d: // -
-    case 0x2e: // .
-    case 0x5e: // ^
-    case 0x5f: // _
-    case 0x60: // `
-    case 0x7c: // |
-    case 0x7e: // ~
-      return true
-    default:
-      return false
-  }
+  return groups.map((group) => group.join(',').trim()).filter((entry) => entry.length > 0)
 }

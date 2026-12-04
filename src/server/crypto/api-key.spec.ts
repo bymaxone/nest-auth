@@ -78,6 +78,14 @@ describe('api-key crypto', () => {
       ['uppercase key id', vector.key.replace(vector.keyId, vector.keyId.toUpperCase())],
       ['short key id', vector.key.replace(vector.keyId, vector.keyId.slice(1))],
       ['non uuid key id', vector.key.replace(vector.keyId, 'z'.repeat(36))],
+      [
+        'key id with a bad first character',
+        vector.key.replace(vector.keyId, `g${vector.keyId.slice(1)}`)
+      ],
+      [
+        'key id with a bad last character',
+        vector.key.replace(vector.keyId, `${vector.keyId.slice(0, -1)}g`)
+      ],
       ['short secret', vector.key.slice(0, -1)],
       ['long secret', `${vector.key}A`],
       ['padded secret', `${vector.key.slice(0, -1)}=`],

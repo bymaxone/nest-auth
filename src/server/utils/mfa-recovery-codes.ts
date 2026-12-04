@@ -80,14 +80,16 @@ export function generateRecoveryCodes(
  * unused is observable in the response time.
  *
  * @param code - The submitted code.
- * @param hashedCodes - The digests stored on the account.
+ * @param hashedCodes - The digests stored on the account; `undefined` or `null` when it holds
+ *   none, which answers exactly as an empty list: the same `-1`, after the same candidate
+ *   derivations and no comparison.
  * @param hmacKey - The key in force.
  * @param previousHmacKeys - Keys retired by a rotation, which still verify.
  * @returns Index of the first matching digest, or `-1` if none match.
  */
 export async function verifyRecoveryCode(
   code: string,
-  hashedCodes: string[],
+  hashedCodes: readonly string[] | null | undefined,
   hmacKey: string,
   previousHmacKeys: readonly string[]
 ): Promise<number> {
@@ -101,19 +103,17 @@ export async function verifyRecoveryCode(
     digestRecoveryCode(code, hmacKey),
     ...previousHmacKeys.map((key) => hmacSha256(code, key))
   ]
-  const macMatches: boolean[] = []
-
-  for (const hashedCode of hashedCodes) {
-    // Every candidate is compared, never short-circuited: stopping at the first hit would
-    // make the scan's duration report how many keys were tried before the match. `reduce`
-    // visits the whole list by construction, and the comparison is the left operand of `||`
-    // so it is evaluated on every step regardless of what has already matched.
-    const hit = candidates.reduce(
-      (found, candidate) => timingSafeCompare(candidate, hashedCode) || found,
-      false
-    )
-    macMatches.push(hit)
-  }
+  // Every candidate is compared, never short-circuited: stopping at the first hit would
+  // make the scan's duration report how many keys were tried before the match. `reduce`
+  // visits the whole list by construction, and the comparison is the left operand of `||`
+  // so it is evaluated on every step regardless of what has already matched.
+  const macMatches =
+    hashedCodes?.map((hashedCode) =>
+      candidates.reduce(
+        (found, candidate) => timingSafeCompare(candidate, hashedCode) || found,
+        false
+      )
+    ) ?? []
 
   // Recording every comparison and picking the first hit afterwards, rather than tracking the
   // winner inside the loop, keeps the scan uniform: the same work happens whether the match
