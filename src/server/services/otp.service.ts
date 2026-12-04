@@ -98,7 +98,10 @@ redis.call('EXPIRE', KEYS[1], ARGV[2])
  * value counts as the ceiling. `tonumber` alone would let `nan` and negative values pass it.
  *
  * `HINCRBY` is what makes the whole decision atomic without decoding anything, and it leaves
- * the key's TTL untouched so a wrong guess cannot buy extra OTP lifetime. The counter used to
+ * the key's TTL untouched so a wrong guess cannot buy extra OTP lifetime. The `HDEL` before it
+ * names a field that never exists: it is a write that takes no memory, and a server over its memory
+ * limit refuses a script at its first write that takes some, so without it a wrong guess was not
+ * counted there. The counter used to
  * be computed here in JS from a value read a round-trip earlier and written back with SET, so
  * N concurrent wrong guesses all read `attempts: 0` and all wrote `attempts: 1` — the ceiling
  * could be exceeded arbitrarily by submitting in parallel.
@@ -124,6 +127,7 @@ end
 if code == ARGV[1] then
     redis.call('DEL', KEYS[1])
 else
+    redis.call('HDEL', KEYS[1], '-')
     redis.call('HINCRBY', KEYS[1], 'attempts', 1)
 end
 return { 'PRESENT', code }

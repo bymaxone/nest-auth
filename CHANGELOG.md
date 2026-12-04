@@ -27,6 +27,14 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - An audit event reaches the log with its user when the host logger is `@bymax-one/nest-logger`. That logger owns
   the payload key `userId` and drops it, so each event that carries `userId` now carries the same value as
   `subjectUserId`. `userId` stays for any other logger. A refusal or a failure still names no user.
+- With the Redis store at its memory limit, the per-route rate limiter no longer fails the request before its
+  handler runs. Its counter script began with `INCR`, which a server over `maxmemory` with `noeviction`
+  refuses, so a logout, a refresh, a revoke-all or a password reset failed before any revoking write ran
+  (the limiter is on by default). The counter now begins with a `PEXPIRE` on its own key, which takes no
+  memory, and keeps the lifetime the counter already has. The counter of the failures that lock a sign-in out
+  is the same script. The script that verifies a one-time code now removes a field its record never has
+  before it counts a wrong guess, so a wrong code is counted at the limit instead of being refused and left
+  at zero attempts.
 
 ## [1.8.0] - 2026-12-03
 

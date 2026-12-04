@@ -61,6 +61,9 @@ const config: Config = {
     '<rootDir>/real-redis/partial-revoke.e2e-spec.ts',
     // A revocation the server accepts only part of, over its memory limit or by ACL.
     '<rootDir>/real-redis/revocation-limits.e2e-spec.ts',
+    // The counters that run before a handler or beside a guess, over the same limit, with the
+    // per-address limiter on: a refused counter fails the request or leaves the guess free.
+    '<rootDir>/real-redis/counters-at-limit.e2e-spec.ts',
     // A client with `keyPrefix`: the names the scripts build must be the ones the client writes.
     '<rootDir>/real-redis/key-prefix.e2e-spec.ts',
     // A session-issuing request the consumer's deadline cut while its store replies slowly: a
