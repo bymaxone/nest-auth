@@ -245,7 +245,7 @@ describe('workspace read routes (E2E)', () => {
     if (type === 'string') return [type, await boot.redis.get(key)]
     if (type === 'hash') return [type, await boot.redis.hgetall(key)]
     if (type === 'set') return [type, (await boot.redis.smembers(key)).sort()]
-    if (type === 'zset') return [type, await boot.redis.zrange(key, 0, -1, 'WITHSCORES')]
+    if (type === 'zset') return [type, await boot.redis.zrange(key, 0, '-1', 'WITHSCORES')]
     if (type === 'list') return [type, await boot.redis.lrange(key, 0, -1)]
     return [type]
   }
