@@ -393,6 +393,22 @@ describe('createAuthProxy — branch coverage edge cases', () => {
     expect(destination).toMatch(/_r=1/)
   })
 
+  // -1 is the edge of the negative range: it clamps to 0 like any other negative, so the
+  // redirect carries _r=1 and not _r=0.
+  it('clamps _r=-1 to 0', async () => {
+    const { proxy } = createAuthProxy(DEFAULT_PROXY_CONFIG)
+    const request = makeMockRequest({
+      url: 'https://app.example.com/auth/login?_r=-1',
+      cookies: { has_session: '1' }
+    })
+
+    const response = await proxy(request as never)
+    const location = response.headers.get('location')
+    expect(location).not.toBeNull()
+    const destination = new URL(location ?? '', RELATIVE_BASE).searchParams.get('redirect') ?? ''
+    expect(destination).toMatch(/_r=1/)
+  })
+
   // _r value is non-numeric → treated as 0 (parseInt → NaN).
   it('treats a non-numeric _r as 0', async () => {
     const { proxy } = createAuthProxy(DEFAULT_PROXY_CONFIG)

@@ -359,7 +359,6 @@ export function AuthProvider({
 
   // Initial mount: probe the server for an existing session.
   useEffect(() => {
-    // Stryker disable next-line BooleanLiteral: `isInitial` is only read via `!isInitial && wasAuthenticated`; at this mount call site wasAuthenticated is structurally false, so true vs false is unobservable
     void revalidate(true)
     // A result still on its way when the provider unmounts is dropped, so it neither updates a dead
     // provider nor calls `onSessionExpired` after the host has gone.

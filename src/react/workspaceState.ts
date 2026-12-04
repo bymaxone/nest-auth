@@ -295,7 +295,6 @@ export function useBroadcastReload(
  */
 export function useWorkspaceChannel(onMessage: () => void): RefObject<BroadcastChannel | null> {
   const channelRef = useRef<BroadcastChannel | null>(null)
-  // Stryker disable ArrayDeclaration: `onMessage` has stable dependencies, so it is one function for the life of the provider and `[]` re-runs the effect exactly as often
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return undefined
     const channel = new BroadcastChannel(CHANNEL_NAME)
@@ -306,7 +305,6 @@ export function useWorkspaceChannel(onMessage: () => void): RefObject<BroadcastC
       channel.close()
     }
   }, [onMessage])
-  // Stryker restore ArrayDeclaration
   return channelRef
 }
 

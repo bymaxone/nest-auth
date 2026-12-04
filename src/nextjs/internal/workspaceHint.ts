@@ -60,6 +60,5 @@ export function landingPath(
   role: string
 ): string {
   const hint = dashboardHint(request, config)
-  // Stryker disable next-line StringLiteral: the fallback reaches `toSameOriginPath`, which maps a value not starting with '/' to '/' — so '' and '/' both emit `Location: /`
   return safeRelativePath(config.getDefaultDashboard(role, hint), '/')
 }
