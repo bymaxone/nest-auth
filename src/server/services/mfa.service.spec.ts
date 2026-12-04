@@ -1316,35 +1316,30 @@ describe('MfaService', () => {
       )
     })
 
-    // Verifies that challenge throws MFA_INVALID_CODE when the account lists no recovery codes,
-    // whichever way the record says so: absent, `null` as a repository may return it, or empty.
-    // Each answers a recovery-format code exactly as a wrong code — same error, same single
-    // warning, no claim of the code — and none of them crashes.
-    it.each([
-      ['undefined', undefined],
-      ['null', null],
-      ['empty', []]
-    ])('should throw MFA_INVALID_CODE when mfaRecoveryCodes is %s', async (_label, codes) => {
-      const { encrypt } = await import('../crypto/aes-gcm')
-      const { generateTotpSecret } = await import('../crypto/totp')
-      const { base32 } = generateTotpSecret()
+    // Verifies that a recovery-format code is refused unclaimed whenever no codes are listed.
+    it.each([undefined, null, []])(
+      'should throw MFA_INVALID_CODE when mfaRecoveryCodes is %p',
+      async (codes) => {
+        const { encrypt } = await import('../crypto/aes-gcm')
+        mockUserRepo.findById.mockResolvedValue({
+          ...AUTH_USER_MFA_ENABLED,
+          mfaSecret: encrypt('JBSWY3DPEHPK3PXP', VALID_ENCRYPTION_KEY),
+          mfaRecoveryCodes: codes
+        })
+        const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
 
-      mockUserRepo.findById.mockResolvedValue({
-        ...AUTH_USER_MFA_ENABLED,
-        mfaSecret: encrypt(base32, VALID_ENCRYPTION_KEY),
-        mfaRecoveryCodes: codes
-      })
-      const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
-
-      // Non-6-digit code routes through the recovery path; no list → no match → INVALID_CODE
-      await expect(
-        service.challenge('mfa.temp', 'not-a-totp-code', '1.2.3.4', 'Browser')
-      ).rejects.toThrow(AuthException)
-      expect(mockPasswordService.compare).not.toHaveBeenCalled()
-      expectEvent(warnSpy, 'AUTH_MFA_CODE_INVALID', { plane: 'dashboard', flow: 'challenge' })
-      expect(warnSpy).toHaveBeenCalledTimes(1)
-      warnSpy.mockRestore()
-    })
+        await expect(
+          service.challenge('mfa.temp', 'not-a-totp-code', '1.2.3.4', 'Browser')
+        ).rejects.toMatchObject({
+          response: { error: { code: AUTH_ERROR_CODES.MFA_INVALID_CODE } }
+        })
+        expect(mockRedis.setnx).not.toHaveBeenCalled()
+        expect(mockPasswordService.compare).not.toHaveBeenCalled()
+        expectEvent(warnSpy, 'AUTH_MFA_CODE_INVALID', { plane: 'dashboard', flow: 'challenge' })
+        expect(warnSpy).toHaveBeenCalledTimes(1)
+        warnSpy.mockRestore()
+      }
+    )
 
     // Verifies that challenge throws ACCOUNT_LOCKED when brute-force threshold is reached.
     it('should throw ACCOUNT_LOCKED when the user is locked out', async () => {
@@ -1799,37 +1794,30 @@ describe('MfaService', () => {
 
       // A record whose codes were cleared while MFA stayed on — a host whose own admin surface
       // wiped the list without flipping the flag. There is nothing to splice, so nothing is
-      // written; the alternative would restore a list this account no longer has. The list may
-      // read back as `null` or be absent, and both leave the caller the same outcome as a
-      // digest missing from a live list: the challenge still passes, with no write.
-      it.each([
-        ['null', null],
-        ['absent', undefined]
-      ])('abandons the splice when the live record lists no codes (%s)', async (_label, live) => {
-        const { encrypt } = await import('../crypto/aes-gcm')
-        const { generateTotpSecret } = await import('../crypto/totp')
-        const { base32 } = generateTotpSecret()
-        const plainRecovery = '1234-5678-9012'
-        const secret = encrypt(base32, VALID_ENCRYPTION_KEY)
-
-        mockUserRepo.findById
-          .mockResolvedValueOnce({
+      // written, and the challenge still passes whether the list reads back as `null` or absent.
+      it.each([null, undefined])(
+        'abandons the splice when the live record lists no codes (%p)',
+        async (live) => {
+          const { encrypt } = await import('../crypto/aes-gcm')
+          const plainRecovery = '1234-5678-9012'
+          const base = {
             ...AUTH_USER_MFA_ENABLED,
-            mfaSecret: secret,
-            mfaRecoveryCodes: [hmacSha256(plainRecovery, HMAC_KEY)]
-          })
-          .mockResolvedValue({
-            ...AUTH_USER_MFA_ENABLED,
-            mfaSecret: secret,
-            mfaRecoveryCodes: live
-          })
+            mfaSecret: encrypt('JBSWY3DPEHPK3PXP', VALID_ENCRYPTION_KEY)
+          }
 
-        await expect(
-          service.challenge('mfa.temp', plainRecovery, '1.2.3.4', 'Browser')
-        ).resolves.toBeDefined()
+          mockUserRepo.findById
+            .mockResolvedValueOnce({
+              ...base,
+              mfaRecoveryCodes: [hmacSha256(plainRecovery, HMAC_KEY)]
+            })
+            .mockResolvedValue({ ...base, mfaRecoveryCodes: live })
 
-        expect(mockUserRepo.updateMfa).not.toHaveBeenCalled()
-      })
+          await expect(
+            service.challenge('mfa.temp', plainRecovery, '1.2.3.4', 'Browser')
+          ).resolves.toBeDefined()
+          expect(mockUserRepo.updateMfa).not.toHaveBeenCalled()
+        }
+      )
 
       // `regenerateRecoveryCodes` derives a fresh set before it writes. If MFA was disabled in
       // that gap, writing them would re-enable the account with the pre-disable secret — so the

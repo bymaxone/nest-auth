@@ -49,10 +49,11 @@ const DURATION_UNIT_SECONDS: Record<string, number> = {
  * Strips the amount — digits, decimal point, and any space before the unit.
  *
  * Unanchored, and still only ever the leading run under the `amount > 0` guard in
- * {@link durationToSeconds}: a string with a usable amount has its numeric run at index 0, so the
- * first match is that run; one whose numeric run starts later makes `Number.parseFloat` return NaN
- * and is rejected on the amount, never on the unit. Anchoring it again is required if that guard is
- * ever relaxed.
+ * {@link durationToSeconds}: a string that passes both the unit lookup and that guard starts with
+ * its numeric run, so the first match is that run. A string whose numeric run starts later either
+ * makes `Number.parseFloat` return NaN or leaves a stray leading character in the unit (a `+` sign,
+ * for one), and is rejected on one of the two. Anchoring it again is required if that guard is ever
+ * relaxed.
  */
 const DURATION_AMOUNT_PREFIX = /[\d.\s]+/
 
