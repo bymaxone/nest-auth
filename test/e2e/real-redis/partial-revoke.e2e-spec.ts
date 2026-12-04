@@ -174,6 +174,14 @@ describe('a revocation the store refuses part-way (real Redis)', () => {
     return res.status
   }
 
+  async function revokeAll(caller: Tokens): Promise<number> {
+    const res = await request(server())
+      .post('/sessions/revoke-all')
+      .set('Authorization', `Bearer ${caller.accessToken}`)
+      .send({ refreshToken: caller.refreshToken })
+    return res.status
+  }
+
   /** Rewrites a session record as one written before families existed. */
   async function forgetFamily(tokens: Tokens): Promise<void> {
     const redis = boot.app.get(AuthRedisService)
@@ -289,6 +297,25 @@ describe('a revocation the store refuses part-way (real Redis)', () => {
 
     expect(await statusOf('/me', account)).toBe(401)
     expect(await refreshStatus('/refresh', account)).toBe(401)
+  })
+
+  // Scenario: POST /sessions/revoke-all while the store refuses the epoch, then the same call again.
+  // Expected: the first call fails; the retry answers 204 and the other device's access and refresh
+  // tokens are refused, while the caller's refresh session stays live (its access token ends with the
+  // epoch). Why: a retry that stopped at "nothing left to remove" would report the other device
+  // signed out with its access token valid.
+  it('ends the other access tokens on the retry of a revoke-all the epoch refused', async () => {
+    const account = await register()
+    const other = await login(account.email)
+
+    await refuseWrites('ep')
+    expect(await revokeAll(account)).toBeGreaterThanOrEqual(500)
+    await refuseWrites()
+    expect(await revokeAll(account)).toBe(204)
+
+    expect(await statusOf('/me', other)).toBe(401)
+    expect(await refreshStatus('/refresh', other)).toBe(401)
+    expect(await refreshStatus('/refresh', account)).toBe(200)
   })
 
   // Scenario: an account names another account's session, one with a family and one without.
