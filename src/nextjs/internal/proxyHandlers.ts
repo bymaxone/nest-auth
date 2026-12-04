@@ -11,7 +11,7 @@
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
 
-import { redirectToPathOnOrigin, withQueryParam } from './redirectToPath'
+import { redirectToPathOnOrigin, SITE_ROOT, withQueryParam } from './redirectToPath'
 import type { ProtectedRoutePattern, ResolvedAuthProxyConfig } from '../createAuthProxy'
 import {
   NO_STORE_CACHE_CONTROL,
@@ -351,8 +351,7 @@ export function redirectToLogin(
   reason?: string
 ): NextResponse {
   // The factory validates the path; a config built any other way is checked here.
-  // Stryker disable next-line StringLiteral: an empty fallback reaches `toSameOriginPath`, which answers '/' for it, so both fallbacks produce the same redirect
-  const loginPath = safeRelativePath(config.loginPath, '/')
+  const loginPath = safeRelativePath(config.loginPath, SITE_ROOT)
   // An empty `reason` produces no query parameter — `?reason=` is worse than no parameter at
   // all, because the login page reads the key's presence to decide whether to show a message
   // and would render an empty one.
