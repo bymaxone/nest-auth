@@ -116,4 +116,22 @@ describe('createAuthClient — forwarding the wrapper options', () => {
     ])
     expect(onRefreshFailed).toHaveBeenCalledTimes(1)
   })
+
+  // The route prefix reaches the wrapper too: its refresh skip list is built from it, so a 401 from
+  // a sign-in under a custom prefix is the answer to the credentials and is not retried behind a
+  // refresh. With the default list this call would be followed by a second one.
+  it('skips the refresh for a sign-in 401 under a custom route prefix', async () => {
+    const fetchMock = jest.fn(async () => new Response(null, { status: 401 }))
+    globalThis.fetch = fetchMock
+    const client = createAuthClient({
+      baseUrl: 'https://api.example.com',
+      routePrefix: 'authentication'
+    })
+
+    await client
+      .login({ email: 'a@example.com', password: 'secret', tenantId: 't1' })
+      .catch(() => undefined)
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
 })
