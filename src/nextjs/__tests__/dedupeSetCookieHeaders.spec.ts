@@ -63,6 +63,11 @@ describe('parseSetCookieHeader', () => {
     expect(parseSetCookieHeader('sid=abc; Max-Age=abc').maxAge).toBeUndefined()
   })
 
+  // Whitespace between the value and the first `;` belongs to the separator, not the value.
+  it('drops the whitespace before the first semicolon from the value', () => {
+    expect(parseSetCookieHeader('sid=abc \t; Path=/').value).toBe('abc')
+  })
+
   // CRLF rejection — the top-level header-smuggling guard.
   it('rejects inputs containing CR or LF', () => {
     expect(parseSetCookieHeader('sid=abc\r\nX-Inject: 1').name).toBe('')
