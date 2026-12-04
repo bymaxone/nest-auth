@@ -41,8 +41,8 @@ describe('verifyRecoveryCode', () => {
 
   // Scenario: a list that is absent, `null` (as a repository may return it) or empty. Expected:
   // the same `-1` after the same work — every candidate derived, nothing compared. Why: an
-  // account with no codes must answer like the empty list callers used to pass, with no early
-  // return that skips the derivations a wrong code pays for.
+  // account with no codes must answer exactly like an empty list, with no early return that
+  // skips the derivations a wrong code pays for.
   it('does the same work for an absent, null or empty list', async () => {
     const empty = await countWork('1234-5678-9012', [])
 
