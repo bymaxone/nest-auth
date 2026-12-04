@@ -43,7 +43,6 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   capital letter, because the lookup now asks for the lowercase address, and a second provider can then
   create a duplicate account. Before upgrading, look for addresses that differ from their lowercase form
   or that collide once lowercased, and lowercase them.
-
 - Closing the application can no longer reject, and a closed `RedisReadinessService` starts nothing.
   `onModuleDestroy` runs every cancel even when one throws, and a PING or a wait for `ready` asked for
   after closing refuses at once instead of registering a cancel that would never run.
@@ -64,13 +63,35 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   signal of its own, so a consumer's `AbortSignal` is neither aborted nor affected by it.
   With a `timeout` below 2 s, a 403 whose body arrives after the timeout is reported `unreachable`, not
   `rejected`; the next 401 retries.
-
+- An OAuth sign-in that links a provider to an existing account now refuses a blocked account (by default `BANNED`,
+  `INACTIVE` and `SUSPENDED`, as `blockedStatuses` lists them) before the link is written. Before,
+  `onOAuthLogin` answering `link` for such an account stored the provider identity first and refused the
+  sign-in afterwards, so the link stayed on an account the host had shut out. It now answers the code of
+  the status and `linkOAuth` is never called. This covers the redirect callback and the native ID-token
+  sign-in alike.
+- The module now refuses to boot when `controllers.emailChange` or `controllers.workspaceInvitations` is on
+  and the email provider's `sendEmailChangeVerification` or `sendWorkspaceInvitation` is present but not a
+  function. A class or factory provider is not inspected before the application is built, and the check
+  only asked whether the member existed, so such a provider passed the boot and failed inside the first request.
 - A logout whose refresh record names no user or no tenant now also deletes the session's `sd:{hash}` detail
   record. It was left behind until it expired, because only the removal that names an owner
   deleted it. If the store refuses that delete, the logout fails and can be retried.
 
 ### Added
 
+- From 1.8.0, a bearer client for native apps (React Native, Expo), exported from
+  `@bymax-one/nest-auth/client` and separate from `createAuthFetch` and `createAuthClient`, so a
+  cookie-mode app bundles none of it: `createBearerAuthClient`, `createBearerAuthFetch`, the
+  `AuthTokenStore` port with `createMemoryTokenStore`, `persistAuthResult` (which hands a session
+  obtained another way, such as an ID-token sign-in, to the store), `AuthTokenStoreTimeoutError`, and
+  the `AuthTokens`, `BearerAuthClient`, `BearerAuthClientConfig` and `BearerAuthFetchConfig` types.
+  `BearerAuthResult` and `BearerLoginResult` are exported from `@bymax-one/nest-auth/shared`, and
+  `<AuthProvider client={auth}>` from `@bymax-one/nest-auth/react` takes the client unchanged. The server
+  runs with `tokenDelivery: 'bearer'` or `'both'`. **The host provides the token store**, and it has
+  to be a secure one (the platform keychain), never plain storage. The client sends the token only to
+  `baseUrl`, to an origin and path it has checked, and sends a request that
+  carries it with `redirect: 'manual'`, which React Native's `fetch` may not honour; rotation is single-flight per store; each store call gives up after `storeTimeout`.
+  See [Native apps](README.md#-native-apps-react-native--expo) in the README.
 - From 1.8.0, a server-issued nonce for the native sign-in: `POST /oauth/:provider/nonce` (body `{ tenantId? }`)
   answers `{ nonce, expiresIn: 600 }`. The nonce is random, stored as `oin:{sha256(nonce)}` with the
   value `provider:tenant` in one `SET ... EX`, and spent with `GETDEL` once the token has verified, so
@@ -95,7 +116,9 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   removed (`409 auth.last_owner` for the only owner of a workspace), every session is revoked with
   the reason `account_deleted`, the library's own records of the account are dropped, and
   `IUserRepository.delete` removes or anonymises the row. `afterAccountDeletion` is told afterwards.
-  A deletion that fails part-way completes on a retry.
+  A deletion that fails part-way completes on a retry. `AccountDeletionService` and the types
+  `BeforeAccountDeletionResult` and `DeletedAccount` are exported from the server entry, and
+  `AUTH_ACCOUNT_ROUTES` from `@bymax-one/nest-auth/shared`.
 
 **Apply to a derived backend:** a status your own `@ApiResponse` already describes with a body keeps
 your description, and the codes listed here for it are dropped. If your backend registers an
@@ -106,13 +129,6 @@ document that body where the filter is defined.
 `IUserRepository.delete`, which the module requires at boot when the route is on; the decision about
 the last owner of a workspace belongs inside the write of `IMembershipRepository.removeAllForUser`,
 which a real repository must make atomically.
-
-### Security
-
-- The bearer fetch wrapper now sends the destination it checked. A `URL` passed as the input could be
-  changed by the caller while the wrapper waited for the token store or for a rotation, and the token was then
-  sent to the changed destination. The wrapper reads a `URL` once, as the string it checks, for the first send
-  and for the retry, so `fetch` receives that string and not the `URL` object. A `Request` input cannot change its url and is sent as given.
 
 ### Behaviour change
 
