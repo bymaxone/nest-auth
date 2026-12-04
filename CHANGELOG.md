@@ -16,7 +16,7 @@ Strict SemVer starts when the API is declared stable, and that transition will b
 upgrading. Every breaking change carries an **Apply to a derived backend** note saying exactly
 what moves, and that note is the compatibility contract until strict SemVer begins.
 
-## [Unreleased]
+## [1.8.1] - 2026-12-04
 
 ### Fixed
 
@@ -6322,7 +6322,8 @@ ever installable.
 - Phase 4 password-reset tests cover: both `token` and `otp` flows, mutual exclusivity validation, `verifiedToken` exchange, resend cooldown, anti-enumeration (no error on unknown email), and session invalidation on reset
 - Phase 5 tests cover: platform login with MFA path and brute-force lockout, `JwtPlatformGuard` cross-context rejection, `PlatformRolesGuard` hierarchy enforcement, OAuth CSRF state lifecycle, `onOAuthLogin` hook resolution strategies, and invitation role-authorization + acceptance single-use enforcement
 
-[Unreleased]: https://github.com/bymaxone/nest-auth/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/bymaxone/nest-auth/compare/v1.8.1...HEAD
+[1.8.1]: https://github.com/bymaxone/nest-auth/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/bymaxone/nest-auth/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/bymaxone/nest-auth/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/bymaxone/nest-auth/compare/v1.5.24...v1.6.0

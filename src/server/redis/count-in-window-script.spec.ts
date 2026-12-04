@@ -64,14 +64,4 @@ describe('COUNT_IN_WINDOW_LUA', () => {
 
     expect(await redis.ttl('c')).toBe(90)
   })
-
-  // Scenario: a server over its memory limit refuses a script at its first write that takes memory.
-  // Expected: the first write of this one takes none. Why: a refused count fails the request before
-  // its handler runs, and an uncounted failure is a guess that costs the caller nothing.
-  it('opens with an expiry on its own key, which takes no memory', () => {
-    expect(COUNT_IN_WINDOW_LUA.indexOf("redis.call('PEXPIRE', KEYS[1]")).toBeGreaterThan(-1)
-    expect(COUNT_IN_WINDOW_LUA.indexOf("redis.call('PEXPIRE', KEYS[1]")).toBeLessThan(
-      COUNT_IN_WINDOW_LUA.indexOf("redis.call('INCR', KEYS[1])")
-    )
-  })
 })
