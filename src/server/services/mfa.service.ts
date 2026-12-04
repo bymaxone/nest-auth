@@ -72,6 +72,9 @@ export interface MfaSetupResult {
 // MfaService
 // ---------------------------------------------------------------------------
 
+/** The resolved options of an application that configures `mfa`, the only kind that registers the service. */
+type MfaConfiguredOptions = ResolvedOptions & { readonly mfa: NonNullable<ResolvedOptions['mfa']> }
+
 /**
  * Manages TOTP-based multi-factor authentication lifecycle.
  *
@@ -127,12 +130,12 @@ export class MfaService {
    * Returns the resolved MFA configuration. `options.mfa` is always present when `MfaService` is registered.
    *
    * `options.mfa` is always present when `MfaService` is registered — the module
-   * only registers the service when `mfa` is configured. The single suppression
-   * here eliminates repetitive `!` assertions throughout the class.
+   * only registers the service when `mfa` is configured, so the getter narrows the options to
+   * `MfaConfiguredOptions` instead of asserting. The constructor keeps `ResolvedOptions` because
+   * the class is exported and a host may construct or subclass it.
    */
   private get mfaOptions(): Required<NonNullable<ResolvedOptions['mfa']>> {
-    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-    return this.options.mfa!
+    return (this.options as MfaConfiguredOptions).mfa
   }
 
   // ---------------------------------------------------------------------------

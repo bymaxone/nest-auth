@@ -76,11 +76,12 @@ describe('refresh-token reuse detection (E2E)', () => {
     const originalEval = bootstrap.redis.eval.bind(bootstrap.redis) as (
       ...args: unknown[]
     ) => Promise<unknown>
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ;(bootstrap.redis as any).eval = async (...args: unknown[]): Promise<unknown> => {
-      const result = await originalEval(...args)
-      return result === undefined ? null : result
-    }
+    Object.assign(bootstrap.redis, {
+      eval: async (...args: unknown[]): Promise<unknown> => {
+        const result = await originalEval(...args)
+        return result === undefined ? null : result
+      }
+    })
   })
 
   afterAll(async () => {
