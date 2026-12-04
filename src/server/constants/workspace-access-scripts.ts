@@ -4,6 +4,8 @@
  * @layer Constants
  */
 
+import { BUMP_EPOCH_LUA } from '../redis/revocation-scripts'
+
 /**
  * Reads both version counters and the cache entry they name, in one round trip.
  *
@@ -36,12 +38,11 @@ return { workspaceVersion, membershipVersion, entry }
  * outlives its retention window and never loses it either.
  *
  * `KEYS[1]` is the counter and `ARGV[1]` the retention in seconds.
+ *
+ * It is the script that bumps the token epoch: it opens with `EXPIRE`, so a server over its memory
+ * limit does not refuse the bump.
  */
-export const BUMP_VERSION_SCRIPT = `
-local version = redis.call('INCR', KEYS[1])
-redis.call('EXPIRE', KEYS[1], ARGV[1])
-return version
-`
+export const BUMP_VERSION_SCRIPT = BUMP_EPOCH_LUA
 
 /**
  * Writes a cache entry, only while both version counters still hold the values the reader saw, and
