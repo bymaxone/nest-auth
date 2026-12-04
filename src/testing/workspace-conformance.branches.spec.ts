@@ -208,4 +208,28 @@ describe('workspace conformance kit against unusual stores', () => {
     const race = report.results.find((r) => r.name === 'm.concurrent.co-owners-leave-keep-an-owner')
     expect(race).toMatchObject({ status: 'failed', error: 'store went away' })
   })
+
+  it('passes the every-status listing when the store lists a suspended member before the owner', async () => {
+    // Arrange: members sharing an instant may come back in either id order, so the store lists the
+    // suspended one first on every call.
+    const adapter = adapterWith((s) => ({
+      memberships: {
+        ...s.memberships,
+        listForWorkspace: async (p) => {
+          const page = await s.memberships.listForWorkspace(p)
+          const rank = (status: string): number => (status === 'suspended' ? 0 : 1)
+          return { ...page, items: [...page.items].sort((a, b) => rank(a.status) - rank(b.status)) }
+        }
+      }
+    }))
+
+    // Act
+    const report = await runWorkspacePortConformance(adapter, { requireAll: true })
+
+    // Assert
+    const listing = report.results.find(
+      (r) => r.name === 'm.listForWorkspace.includes-every-status'
+    )
+    expect(listing).toMatchObject({ status: 'passed' })
+  })
 })

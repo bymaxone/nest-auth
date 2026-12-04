@@ -176,10 +176,11 @@ async function listForWorkspaceEveryStatus(k: CaseKit): Promise<void> {
   const { ref, ownerId } = await k.workspace()
   const suspended = await k.joinSuspended(ref)
   const rows = await k.members(ref)
-  const byUser = Object.fromEntries(rows.map((m) => [m.userId, m.status]))
+  const statusOf = (userId: string): string | undefined =>
+    rows.find((m) => m.userId === userId)?.status
   expectEqual(
-    byUser,
-    { [ownerId]: 'active', [suspended]: 'suspended' },
+    [rows.length, statusOf(ownerId), statusOf(suspended)],
+    [2, 'active', 'suspended'],
     'a suspended member is listed'
   )
 }

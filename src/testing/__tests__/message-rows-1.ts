@@ -504,7 +504,7 @@ export const messageRows1: readonly MessageRow[] = [
   {
     name: 'm.listForWorkspace.includes-every-status',
     at: { call: 2, kind: 'field:items:text' },
-    message: 'a suspended member is listed: expected {"<id>":"active","<id>":"suspended"}, got {}'
+    message: 'a suspended member is listed: expected [2,"active","suspended"], got [9,null,null]'
   },
   {
     name: 'm.listForWorkspace.order-and-pages',
