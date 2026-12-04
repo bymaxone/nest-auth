@@ -280,7 +280,7 @@ describe('OAuthService — the address of the provider', () => {
   })
 
   // Scenario: an address with nothing in it, as an Apple token after the first sign-in. Expected: it stays empty
-  // and the flow refuses as before.
+  // and cannot provision an account: the flow refuses.
   it('leaves an absent address empty', async () => {
     const found = { ...profile(), email: '' }
 
