@@ -36,7 +36,13 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   sign-up had stored in lowercase when the provider answered `A@x.com`, so a second account was created,
   and that account kept the capital letter, so a password reset never found it. The same address now
   reaches `onOAuthLogin`, the invitation check and `createWithOAuth` in lowercase. An empty address stays
-  empty.
+  empty, and a claim of only whitespace is refused, not taken for an absent claim. The default
+  `onOAuthLogin` compares the stored address and the provider's through the same normalization, so an
+  account an earlier sign-in stored with a capital letter keeps signing in by its subject.
+  **Upgrade note:** a repository that compares addresses exactly no longer finds a row stored with a
+  capital letter, because the lookup now asks for the lowercase address, and a second provider can then
+  create a duplicate account. Before upgrading, look for addresses that differ from their lowercase form
+  or that collide once lowercased, and lowercase them.
 
 ### Added
 

@@ -19,6 +19,7 @@ import {
   GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
 import { sha256 } from '../crypto/secure-token'
+import { NoOpAuthHooks } from '../hooks/no-op-auth.hooks'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import type { AuthException } from '../errors/auth-exception'
 import { AuthRedisService } from '../redis/auth-redis.service'
@@ -75,7 +76,7 @@ const accepts = {
 }
 
 /** The service over the doubles. */
-async function build(): Promise<OAuthService> {
+async function build(hooksDouble: object = hooks): Promise<OAuthService> {
   const options = {
     oauth: { idTokenNonce: 'client' },
     sessions: { enabled: false },
@@ -90,7 +91,7 @@ async function build(): Promise<OAuthService> {
       { provide: OAUTH_PLUGINS, useValue: [plugin] },
       { provide: OAUTH_ID_TOKEN_VERIFIERS, useValue: [verifier] },
       { provide: GUARDED_USER_REPOSITORY, useValue: users },
-      { provide: BYMAX_AUTH_HOOKS, useValue: hooks },
+      { provide: BYMAX_AUTH_HOOKS, useValue: hooksDouble },
       { provide: AuthRedisService, useValue: redis },
       { provide: TokenManagerService, useValue: tokens },
       { provide: SessionService, useValue: { createSession: jest.fn() } },
@@ -207,6 +208,46 @@ describe('OAuthService — the address of the provider', () => {
     )
     expect(users.linkOAuth).toHaveBeenCalledTimes(1)
     expect(users.createWithOAuth).not.toHaveBeenCalled()
+  })
+
+  describe.each(ENTRIES)('through %s, with the default hooks', (_name, enter) => {
+    const STORED = { ...USER, email: 'Person@Example.com' }
+
+    // Scenario: an account an earlier sign-in stored with a capital letter, found by its subject, and the
+    // provider still answers the same address. Expected: the sign-in still succeeds, not "Email mismatch".
+    it('keeps signing in an account stored with a capital letter', async () => {
+      users.findByOAuthId.mockResolvedValue(STORED)
+
+      await expect(
+        code(enter(await build(new NoOpAuthHooks()), profile()))
+      ).resolves.toBeUndefined()
+
+      expect(tokens.issueTokens).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  // Scenario: an ID token whose email claim is only whitespace, for an account linked by its subject.
+  // Expected: the claim counts as present, so the address is compared and the sign-in is refused.
+  it('refuses an ID token whose email claim is only whitespace', async () => {
+    users.findByOAuthId.mockResolvedValue(USER)
+    const found = { ...profile(), email: '   ' }
+
+    await expect(code(ENTRIES[1]![1](await build(new NoOpAuthHooks()), found))).resolves.toBe(
+      AUTH_ERROR_CODES.OAUTH_FAILED
+    )
+
+    expect(tokens.issueTokens).not.toHaveBeenCalled()
+  })
+
+  // Scenario: an ID token with no email claim at all, for an account linked by its subject. Expected: the link
+  // is kept, as an Apple token after the first sign-in.
+  it('keeps a subject link when the ID token has no email claim', async () => {
+    users.findByOAuthId.mockResolvedValue(USER)
+    const found = { ...profile(), email: '' }
+
+    await expect(
+      code(ENTRIES[1]![1](await build(new NoOpAuthHooks()), found))
+    ).resolves.toBeUndefined()
   })
 
   // Scenario: an invitation accepted with a mixed-case address. Expected: the invitation is vetted and
