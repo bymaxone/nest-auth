@@ -87,20 +87,11 @@ export function matchesPublicRoute(pathname: string, route: string): boolean {
  * wildcards are rejected at factory time by `validateConfig`.
  */
 export function matchesRoutePattern(pathname: string, pattern: string): boolean {
-  // Stryker disable next-line ConditionalExpression: exact-match fast path; the per-segment loop below returns the same result for an exact match, so the early `true` is redundant
-  if (pattern === pathname) return true
-
   const patternSegments = pattern.split('/').filter((segment) => segment.length > 0)
   const pathSegments = pathname.split('/').filter((segment) => segment.length > 0)
 
-  for (let i = 0; i < patternSegments.length; i += 1) {
-    /* istanbul ignore next -- defensive `noUncheckedIndexedAccess` fallback, unreachable within the loop bounds */
-
-    // Stryker disable next-line StringLiteral: unreachable — `i` is bounded by the array's own length, so the fallback's value can never be read
-    const patternSegment = patternSegments[i] ?? ''
-    const isTrailingGlob =
-      // Stryker disable next-line ConditionalExpression,StringLiteral: `patternSegment === '*'` is subsumed by `patternSegment.endsWith('*')`, so dropping it or comparing against '' cannot change the match
-      i === patternSegments.length - 1 && (patternSegment === '*' || patternSegment.endsWith('*'))
+  for (const [i, patternSegment] of patternSegments.entries()) {
+    const isTrailingGlob = i === patternSegments.length - 1 && patternSegment.endsWith('*')
 
     if (isTrailingGlob) {
       // Zero-or-more remaining segments: match regardless of how
@@ -108,17 +99,14 @@ export function matchesRoutePattern(pathname: string, pattern: string): boolean 
       return true
     }
 
-    // Stryker disable next-line ConditionalExpression,EqualityOperator,BlockStatement: the final `pathSegments.length === patternSegments.length` check makes this short-path guard's boundary/removal variants behaviorally identical
     if (i >= pathSegments.length) {
       // Path shorter than pattern and no trailing glob to absorb the
-      // gap — no match.
+      // gap — no match. Returning here, rather than letting the final length check decide, is
+      // what keeps a placeholder before a later glob (`/a/:id/*` against `/a`) from matching.
       return false
     }
 
-    /* istanbul ignore next -- defensive `noUncheckedIndexedAccess` fallback, unreachable within the loop bounds */
-
-    // Stryker disable next-line StringLiteral: unreachable within the loop bounds — the length guard above returns before `i` can pass the end
-    const pathSegment = pathSegments[i] ?? ''
+    const pathSegment = pathSegments[i]
 
     if (patternSegment.startsWith(':')) {
       // Single-segment param placeholder — any non-empty segment is

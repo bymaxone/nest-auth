@@ -176,10 +176,6 @@ export function shouldSkipRefreshOnUrl(url: string, suffixes: readonly string[])
     // The origin itself is irrelevant — only the pathname is checked.
     pathname = new URL(url, 'http://_placeholder').pathname
   } catch {
-    /* istanbul ignore next -- defensive: URL with placeholder origin parses any
-       string the platform would let `fetch` accept; this catch only fires for
-       inputs that fetch itself would already have rejected. */
-    // Stryker disable next-line BooleanLiteral: unreachable — `URL` with a placeholder origin parses anything `fetch` would accept, so this catch never runs
     return false
   }
 
@@ -566,7 +562,7 @@ async function readRefreshOutcome(response: Response): Promise<RefreshOutcome> {
   // response carries a body. `/auth/refresh` carries one on success as well as on failure,
   // which put the deadlock on the happy path at every rotation and made the refresh path
   // untestable.
-  void response.body?.cancel().catch(/* istanbul ignore next */ () => undefined)
+  void response.body?.cancel().catch(() => undefined)
 
   if (ok) return { ok: true }
 
