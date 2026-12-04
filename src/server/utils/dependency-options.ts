@@ -23,7 +23,8 @@ export const JWT_MODULE_SHADOWS = Object.freeze({
   secretOrKeyProvider: undefined,
   publicKey: undefined,
   privateKey: undefined,
-  verifyOptions: undefined
+  verifyOptions: undefined,
+  signOptions: undefined
 })
 
 /** The options of `jsonwebtoken.verify` the library does not choose, each neutral: no tolerance, no age bound, no nonce, no extra claim to match. */

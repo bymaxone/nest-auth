@@ -30,6 +30,14 @@ const scrypt = promisify(nodeScrypt) as (
 ) => Promise<Buffer>
 
 /**
+ * The scrypt options for the configured cost, shared by every derivation that must cost what a real hash costs.
+ * A function of the module and not a method, so it adds nothing to the public declarations of the service.
+ */
+function configuredCost(N: number, r: number, p: number, maxmem: number): ScryptOptions {
+  return { ...SCRYPT_SHADOWS, N, r, p, maxmem }
+}
+
+/**
  * Output length of the derived key in bytes.
  * 64 bytes = 512 bits — sufficiently large to prevent key recovery by brute force.
  */
@@ -361,17 +369,6 @@ export class PasswordService {
     ])
   }
 
-  /** The scrypt options for the configured cost, shared by every derivation that must cost what a real hash costs. */
-  private configuredCost(): ScryptOptions {
-    return {
-      ...SCRYPT_SHADOWS,
-      N: this.N,
-      r: this.r,
-      p: this.p,
-      maxmem: this.maxmem
-    }
-  }
-
   /**
    * Rejects a password that appears in a known-breach corpus.
    *
@@ -437,7 +434,9 @@ export class PasswordService {
   async hash(plain: string): Promise<string> {
     assertRootIsStandard()
     const salt = randomBytes(SALT_BYTES)
-    const derived = await pinned(scrypt(plain, salt, SCRYPT_KEY_LEN, this.configuredCost()))
+    const derived = await pinned(
+      scrypt(plain, salt, SCRYPT_KEY_LEN, configuredCost(this.N, this.r, this.p, this.maxmem))
+    )
     // The parameters travel WITH the hash. Without them a verify has to assume the currently
     // configured cost, which makes `password.costFactor` unchangeable: raise it and every
     // stored hash becomes unreproducible — every user locked out, irreversibly, because the
@@ -557,7 +556,9 @@ export class PasswordService {
     assertRootIsStandard()
     // The same options `hash` uses, from one place: a decoy that built its own would be free to
     // drift to another cost, and the response time would then say which accounts exist.
-    const candidate = await pinned(scrypt(plain, DUMMY_SALT, SCRYPT_KEY_LEN, this.configuredCost()))
+    const candidate = await pinned(
+      scrypt(plain, DUMMY_SALT, SCRYPT_KEY_LEN, configuredCost(this.N, this.r, this.p, this.maxmem))
+    )
     // Always false — the comparison is here so the branch ends the same way a real verify
     // does, not because the result carries information.
     return cryptoTimingSafeEqual(candidate, DUMMY_EXPECTED)

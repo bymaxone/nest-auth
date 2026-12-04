@@ -285,9 +285,7 @@ describe('the option names the pinned dependencies read', () => {
       verify: [...verify].filter((name) => !verifyKnown.has(name)),
       // `join` and `length` are read from arrays inside the sign source, not from the options.
       sign: [...sign].filter((name) => !signKnown.has(name) && !['join', 'length'].includes(name)),
-      nest: [...nestRead].filter(
-        (name) => ![...keys(JWT_MODULE_SHADOWS), 'secret', 'signOptions'].includes(name)
-      ),
+      nest: [...nestRead].filter((name) => ![...keys(JWT_MODULE_SHADOWS), 'secret'].includes(name)),
       // `decode` belongs to the parser of cookies, which the library does not call with options.
       cookie: [...cookie].filter((name) => !cookieKnown.has(name) && name !== 'decode'),
       express: [...express].filter((name) => !cookieKnown.has(name))
