@@ -57,9 +57,8 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   `disable`.
 
 **Apply to a derived backend:** nothing changes unless a class of yours extends `MfaManagementService`
-and declares a member named `clearFactor`, which now collides with the service's private member of that
-name. The private member that was called `removeFactor` is now `clearFactor`, so a subclass that declared
-`removeFactor` no longer collides. No public member, option or default changes.
+and declares a member named `removeFactor`, which now collides with the service's private member of that
+name (formerly `clearFactor`). No public member, option or default changes.
 
 ## [1.8.1] - 2026-12-04
 
