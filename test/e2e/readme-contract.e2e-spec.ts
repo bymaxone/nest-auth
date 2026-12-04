@@ -127,7 +127,8 @@ const BARRELS: Readonly<Record<string, string>> = {
   '@bymax-one/nest-auth/client': '../../src/client/index.ts',
   '@bymax-one/nest-auth/react': '../../src/react/index.ts',
   '@bymax-one/nest-auth/nextjs': '../../src/nextjs/index.ts',
-  '@bymax-one/nest-auth/observability': '../../src/observability/index.ts'
+  '@bymax-one/nest-auth/observability': '../../src/observability/index.ts',
+  '@bymax-one/nest-auth/testing': '../../src/testing/index.ts'
 }
 
 /**

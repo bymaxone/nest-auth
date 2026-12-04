@@ -18,6 +18,14 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ## [Unreleased]
 
+### Added
+
+- A new subpath, `@bymax-one/nest-auth/testing`, runs the workspace port's rules against any adapter a host
+  writes: `runWorkspacePortConformance(adapter, { requireAll? })` and `workspacePortConformanceCases(adapter)`.
+  A skipped case is counted, and `requireAll` turns a skip into a failure. It also ships `createInMemoryWorkspaceStore()`, a reference
+  store that is **not for production**. It does not check audit rows. Additive only: nothing existing
+  changes.
+
 ### Documentation
 
 - A host that changes a platform administrator's status now reads that it must also call

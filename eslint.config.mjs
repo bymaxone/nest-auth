@@ -35,7 +35,7 @@ export default [
   // TypeScript production files
   {
     files: ['src/**/*.ts', 'src/**/*.tsx'],
-    ignores: ['**/*.spec.ts', '**/*.spec.tsx'],
+    ignores: ['**/*.spec.ts', '**/*.spec.tsx', 'src/testing/__tests__/**'],
     languageOptions: {
       parser: tsParser,
       parserOptions: {
@@ -209,7 +209,7 @@ export default [
   // exercise DOM types (Response, fetch, Headers, AbortController) under
   // test, and the no-undef rule cannot resolve them otherwise.
   {
-    files: ['**/*.spec.ts', '**/*.spec.tsx', '**/*.test.ts'],
+    files: ['**/*.spec.ts', '**/*.spec.tsx', '**/*.test.ts', 'src/testing/__tests__/**/*.ts'],
     languageOptions: {
       parser: tsParser,
       parserOptions: {

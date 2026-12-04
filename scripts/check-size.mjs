@@ -302,6 +302,9 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const BUDGETS = [
   { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 206_003 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
+  // The workspace port's conformance kit and its in-memory reference store, 30 B above the measured
+  // 11,640 B. It is a test-time subpath: a host's production bundle never imports it.
+  { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 11_670 },
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_186 },
   // The client entry is the whole barrel, compressed as shipped: 28 B above its measurement of
   // 7,339 B, which holds the bearer client and `createIdTokenClient` together. A consumer pays only
