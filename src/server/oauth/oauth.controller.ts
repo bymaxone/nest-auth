@@ -278,10 +278,9 @@ export class OAuthController {
     CookieAuthResponse | BearerAuthResponse | BothAuthResponse | OAuthMfaChallengeResult | undefined
   > {
     assertRootIsStandard()
-    // Truncated as in every auth controller: 64 chars for the IP (an IPv6 address is at most 39),
-    // 512 for the User-Agent (it is stored in the Redis session record; prevents key bloat).
-    // Stryker disable next-line MethodExpression: the resolver returns at most 45 characters, so this cap never takes effect and stays only as a second line of defence
-    const ip = resolveClientAddress(req).slice(0, 64)
+    // The resolver bounds the IP at 45 characters. The User-Agent is cut to 512 before it reaches
+    // the consumer hook context and the session code, as in the platform controller.
+    const ip = resolveClientAddress(req)
     const userAgent = String(req.headers['user-agent'] ?? '').slice(0, 512)
 
     const stateCookie = readOAuthStateCookie(req)
@@ -423,8 +422,7 @@ export class OAuthController {
     @Res({ passthrough: true }) res: Response
   ): Promise<CookieAuthResponse | BearerAuthResponse | BothAuthResponse | OAuthMfaChallengeResult> {
     assertRootIsStandard()
-    // Stryker disable next-line MethodExpression: the resolver returns at most 45 characters, so this cap never takes effect and stays only as a second line of defence
-    const ip = resolveClientAddress(req).slice(0, 64)
+    const ip = resolveClientAddress(req)
     const userAgent = String(req.headers['user-agent'] ?? '').slice(0, 512)
     const result = await pinned(
       this.oauthService.signInWithIdToken(provider, dto, req, ip, userAgent)

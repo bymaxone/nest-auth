@@ -13,16 +13,36 @@ function json(status: number, body?: unknown): Response {
   return new Response(body === undefined ? null : JSON.stringify(body), { status })
 }
 
+/** The globals a browser provides, which a native runtime does not. */
+const DOM_GLOBALS = ['window', 'document', 'localStorage', 'sessionStorage'] as const
+
 describe('bearer mode without a DOM', () => {
+  // Node 25 and later define `localStorage` and `sessionStorage` on `globalThis` themselves, so the
+  // runtime this spec describes has to be built here rather than assumed. Each global is removed
+  // before the tests and put back, descriptor and all, afterwards.
+  const removed = new Map<string, PropertyDescriptor>()
+
+  beforeAll(() => {
+    for (const name of DOM_GLOBALS) {
+      const descriptor = Object.getOwnPropertyDescriptor(globalThis, name)
+      if (descriptor === undefined) continue
+      removed.set(name, descriptor)
+      Reflect.deleteProperty(globalThis, name)
+    }
+  })
+
+  afterAll(() => {
+    for (const [name, descriptor] of removed) Object.defineProperty(globalThis, name, descriptor)
+    removed.clear()
+  })
+
   it('runs in an environment where window, document and localStorage do not exist', () => {
     /* Pins the environment itself, so the next test proves something. */
     // Arrange
     const scope = globalThis as Record<string, unknown>
 
     // Act
-    const present = ['window', 'document', 'localStorage', 'sessionStorage'].filter(
-      (name) => typeof scope[name] !== 'undefined'
-    )
+    const present = DOM_GLOBALS.filter((name) => typeof scope[name] !== 'undefined')
 
     // Assert
     expect(present).toEqual([])

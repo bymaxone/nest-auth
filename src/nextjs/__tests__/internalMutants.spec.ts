@@ -37,6 +37,7 @@ import {
   sanitizeHeaderValue,
   setOrDeleteHeader
 } from '../internal/proxyUtils'
+import { landingPath } from '../internal/workspaceHint'
 import { createAuthProxy } from '../createAuthProxy'
 import type { ResolvedAuthProxyConfig } from '../createAuthProxy'
 import { DEFAULT_PROXY_CONFIG, makeMockRequest, signHs256Token } from './_testHelpers'
@@ -188,6 +189,18 @@ describe('routeClassifier — matchesRoutePattern', () => {
   // not match.
   it('rejects a path shorter than the pattern', () => {
     expect(matchesRoutePattern('/a/b', '/a/b/c')).toBe(false)
+  })
+
+  // A path that runs out BEFORE a placeholder must not match even when a trailing glob follows
+  // the placeholder: the glob absorbs zero-or-more segments only after the placeholder has been
+  // matched against one. Without the early return, the loop would step over the placeholder and
+  // reach the glob.
+  it('rejects a path that ends before a placeholder followed by a trailing glob', () => {
+    expect(matchesRoutePattern('/tenants', '/tenants/:id/*')).toBe(false)
+  })
+
+  it('matches a placeholder followed by a trailing glob once the placeholder has a segment', () => {
+    expect(matchesRoutePattern('/tenants/abc', '/tenants/:id/*')).toBe(true)
   })
 })
 
@@ -645,5 +658,26 @@ describe('configValidation — the jwtSecret requirement', () => {
 
       expect(reasonOf(response)).toBeNull()
     })
+  })
+})
+
+describe('workspaceHint — landingPath', () => {
+  // The host's `getDefaultDashboard` is held to a same-origin path; anything else lands on `/`.
+  // Asserted on the function itself, because the proxy's Location header is the only other place
+  // the fallback shows and two different fallbacks can render the same header there.
+  it('falls back to / when the host returns an absolute URL', () => {
+    const config = { ...RESOLVED, getDefaultDashboard: () => 'https://evil.example/x' }
+
+    expect(
+      landingPath(makeMockRequest({ url: 'https://app.example.com/' }) as never, config, 'user')
+    ).toBe('/')
+  })
+
+  it('returns a same-origin path the host supplies', () => {
+    const config = { ...RESOLVED, getDefaultDashboard: () => '/home' }
+
+    expect(
+      landingPath(makeMockRequest({ url: 'https://app.example.com/' }) as never, config, 'user')
+    ).toBe('/home')
   })
 })

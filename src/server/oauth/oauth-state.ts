@@ -54,9 +54,9 @@ export interface StoredOAuthState {
 
 /** Narrows an unknown value to `StoredOAuthState` after `JSON.parse`. */
 export function isStoredOAuthState(value: unknown): value is StoredOAuthState {
-  // Stryker disable next-line ConditionalExpression: non-object JSON values also fail the `typeof parsed['tenantId'] !== 'string'` check below, so dropping the type guard yields the same false
-  if (typeof value !== 'object' || value === null) return false
-  const v = value as Record<string, unknown>
+  // `Object` wraps a primitive and gives `null` and `undefined` an empty object, so none of
+  // them carries the fields below and each is refused by the first check.
+  const v = Object(value) as Record<string, unknown>
   // Required, like `codeVerifier` and for the same reason: a record without it is corrupt or
   // forged, and accepting one would restore exactly the unbound state the field exists to
   // prevent. rust-auth types it as a plain `String`, so a record missing it fails to

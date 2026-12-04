@@ -230,8 +230,6 @@ function jsonBody(value: unknown): string {
  * {@link readErrorEnvelope}.
  */
 function extractErrorBody(text: string, response: Response): AuthErrorResponse | undefined {
-  // Stryker disable next-line ConditionalExpression: empty-body fast path is an optimization; an empty string also makes JSON.parse throw, which the surrounding try/catch turns into the same `undefined`
-  if (text.length === 0) return undefined
   try {
     const parsed: unknown = JSON.parse(text)
     const fromEnvelope = readErrorEnvelope(parsed, response)
@@ -303,7 +301,7 @@ export async function expectNoContent(response: Response): Promise<void> {
   // response carries a body. `/auth/refresh` carries one on success as well as on failure,
   // which put the deadlock on the happy path at every rotation and made the refresh path
   // untestable.
-  void response.body?.cancel().catch(/* istanbul ignore next */ () => undefined)
+  void response.body?.cancel().catch(() => undefined)
 }
 
 /**
@@ -331,16 +329,15 @@ const UNKNOWN_STATUS_TEXT = 'Error'
  * letting the caller fall through to the flat-body guard.
  */
 function readErrorEnvelope(value: unknown, response: Response): AuthErrorResponse | undefined {
-  const envelope = (value as { error?: unknown } | null)?.error
-  // Stryker disable next-line ConditionalExpression,LogicalOperator: object-type guard precedes the authoritative field checks; a non-object envelope also fails those (or the caller's catch swallows the null-deref), yielding the same `undefined`
-  if (typeof envelope !== 'object' || envelope === null) return undefined
-
-  const candidate = envelope as Record<string, unknown>
-  const code = candidate['code']
-  const message = candidate['message']
+  const candidate = (value as { error?: Record<string, unknown> | null } | null)?.error
+  // Stryker disable OptionalChaining: equivalent — `.` instead of `?.` throws only on an absent envelope, and `extractErrorBody`'s catch turns that into the same `undefined` the typeof check below returns; on a present envelope both forms read the same field. It holds because `isAuthErrorBody`, which that catch's `undefined` would otherwise fall through to, also requires a string `error`, which a body with an absent `error` cannot have
+  const code = candidate?.['code']
+  const message = candidate?.['message']
+  // Stryker restore OptionalChaining
   if (typeof code !== 'string' || typeof message !== 'string') return undefined
 
-  const details = candidate['details']
+  // `code` being a string proves the envelope is present here
+  const details = (candidate as Record<string, unknown>)['details']
   return {
     message,
     error: response.statusText.length > 0 ? response.statusText : UNKNOWN_STATUS_TEXT,
@@ -349,14 +346,9 @@ function readErrorEnvelope(value: unknown, response: Response): AuthErrorRespons
     // A non-object `details` is not something the server emits; treat
     // it as absent rather than propagating an unusable value under a
     // type that promises a record.
-    // Stryker disable ConditionalExpression: equivalent — `typeof null` is `'object'`, so dropping the null check casts `null` to the record type and yields the very `null` the other branch returns.
-    // Block form because the mutant sits two lines below a wrapped comment, where the per-line
-    // directive points at the comment's own continuation.
-    details:
-      typeof details === 'object' && details !== null ? (details as Record<string, unknown>) : null
+    details: typeof details === 'object' ? (details as Record<string, unknown> | null) : null
   }
 }
-// Stryker restore ConditionalExpression
 
 /**
  * Type-guard for the flat NestJS error body shape.
@@ -369,11 +361,10 @@ function readErrorEnvelope(value: unknown, response: Response): AuthErrorRespons
  * cannot silently rely on it.
  */
 function isAuthErrorBody(value: unknown): value is AuthErrorResponse {
-  // Stryker disable next-line ConditionalExpression,LogicalOperator: object-type guard precedes the authoritative field checks; a non-object value also fails those checks (or the catch swallows the null-deref), yielding the same `false`
-  if (typeof value !== 'object' || value === null) return false
-  const candidate = value as Record<string, unknown>
+  const candidate = value as Record<string, unknown> | null
   return (
-    typeof candidate['message'] === 'string' &&
+    // Stryker disable next-line OptionalChaining: equivalent — `candidate['message']` on null throws, and `extractErrorBody`'s catch turns that into the same `undefined` a `false` yields; a non-null value never reaches the mutated read differently, since the `error` and `statusCode` checks that follow still require a string and a number
+    typeof candidate?.['message'] === 'string' &&
     typeof candidate['error'] === 'string' &&
     typeof candidate['statusCode'] === 'number'
   )
@@ -388,12 +379,7 @@ function isAuthErrorBody(value: unknown): value is AuthErrorResponse {
  * duplicate the prefix.
  */
 function buildUrl(baseUrl: string, routePrefix: string, path: string): string {
-  /* istanbul ignore next -- forward-compat: the current public API only
-     composes relative AUTH_ROUTES values; the absolute-path branch keeps
-     buildUrl correct if a future route is mounted at a non-prefixed path. */
-  // Stryker disable next-line ConditionalExpression,MethodExpression,BlockStatement: forward-compat absolute-path branch; every route this builds is relative and none ends with '/', so startsWith('/') vs endsWith('/') vs false are indistinguishable
   if (path.startsWith('/')) {
-    // Stryker disable next-line StringLiteral: unreachable — no route this builds is absolute, so the branch never returns
     return `${baseUrl}${path}`
   }
   return routePrefix.length > 0 ? `${baseUrl}/${routePrefix}/${path}` : `${baseUrl}/${path}`
@@ -407,6 +393,38 @@ export interface AuthTransport {
   readonly authFetch: AuthFetch
   /** Turns a route into the whole request URL. */
   readonly url: (path: string) => string
+}
+
+/**
+ * The options this client hands to the fetch wrapper it builds.
+ *
+ * Every option is read by name: a config may be a class instance with getters, or inherit its
+ * options from a prototype, and an object rest copies neither. An option the caller left out
+ * reaches the wrapper as `undefined`, which it treats as absent. `Object.assign` carries those
+ * `undefined` values past `exactOptionalPropertyTypes`, which a literal would not.
+ *
+ * There is deliberately NO `baseUrl`: this client composes the full URL itself in `url()`, and
+ * `createAuthFetch` prepends its own `baseUrl` to any input that is not absolute, so passing it
+ * here applied the base TWICE (`/api/api/auth/*`, a 404 on every call under a same-origin base).
+ * An absolute base hid it, because the second prepend is skipped for `^https?://` inputs, which is
+ * why tests with an absolute base and a stub `authFetch` stayed green.
+ *
+ * @param config - The client configuration.
+ * @param routePrefix - The normalized route prefix.
+ * @returns The wrapper's configuration.
+ */
+function wrapperOptions(config: AuthClientConfig, routePrefix: string): AuthFetchConfig {
+  return Object.assign<AuthFetchConfig, Partial<Record<keyof AuthFetchConfig, unknown>>>(
+    { routePrefix },
+    {
+      refreshEndpoint: config.refreshEndpoint,
+      credentials: config.credentials,
+      defaultHeaders: config.defaultHeaders,
+      onSessionExpired: config.onSessionExpired,
+      onRefreshFailed: config.onRefreshFailed,
+      timeout: config.timeout
+    }
+  )
 }
 
 /**
@@ -427,27 +445,7 @@ export function resolveTransport(config: AuthClientConfig): AuthTransport {
   // dashboard + platform clients can share a single dedup slot when
   // they share a backend.
   const authFetch: AuthFetch =
-    config.authFetch ??
-    createAuthFetch({
-      // Deliberately NO `baseUrl`: this client composes the full URL itself in `url()`, and
-      // `createAuthFetch` prepends its own `baseUrl` to any input that is not absolute, so passing
-      // it here applied the base TWICE (`/api/api/auth/*`, a 404 on every call under a same-origin
-      // base). An absolute base hid it, because the second prepend is skipped for `^https?://`
-      // inputs, which is why tests with an absolute base and a stub `authFetch` stayed green.
-      routePrefix,
-      // Stryker disable next-line ConditionalExpression: spreading `{ key: undefined }` vs omitting the key is identical — createAuthFetch coalesces each option with `??`/falsy checks downstream
-      ...(config.refreshEndpoint !== undefined ? { refreshEndpoint: config.refreshEndpoint } : {}),
-      // Stryker disable next-line ConditionalExpression: spreading `{ key: undefined }` vs omitting the key is identical — the consumer coalesces this option downstream
-      ...(config.credentials !== undefined ? { credentials: config.credentials } : {}),
-      // Stryker disable next-line ConditionalExpression: spreading `{ key: undefined }` vs omitting the key is identical — the consumer coalesces this option downstream
-      ...(config.defaultHeaders !== undefined ? { defaultHeaders: config.defaultHeaders } : {}),
-      // Stryker disable next-line ConditionalExpression: spreading `{ key: undefined }` vs omitting the key is identical — the consumer coalesces this option downstream
-      ...(config.onSessionExpired !== undefined
-        ? { onSessionExpired: config.onSessionExpired }
-        : {}),
-      // Stryker disable next-line ConditionalExpression: spreading `{ key: undefined }` vs omitting the key is identical — the consumer coalesces this option downstream
-      ...(config.timeout !== undefined ? { timeout: config.timeout } : {})
-    })
+    config.authFetch ?? createAuthFetch(wrapperOptions(config, routePrefix))
 
   // Every request URL is composed here, base included, and handed to the wrapper whole. A
   // caller-supplied `authFetch` may still carry its own `baseUrl` for its own callers; what it

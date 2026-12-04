@@ -90,7 +90,9 @@ export interface AuthFetchConfig {
    * Callback invoked when a refresh attempt did not produce a session, whatever the reason.
    *
    * Fires for every failure, including the one that also triggers {@link onSessionExpired} — and
-   * before it, so a consumer sees the reason first. This is what makes the answer to *why* usable
+   * before it, so a consumer sees the reason first. Concurrent requests share one refresh, but each
+   * of them that is waiting on it receives the failure: one failed refresh is reported once per
+   * waiting request, not once overall. This is what makes the answer to *why* usable
    * rather than merely internal: a rate limit deserves "retrying in a moment", a dropped
    * connection deserves "you appear to be offline", and only a refused credential deserves the
    * sign-in screen.
@@ -176,10 +178,6 @@ export function shouldSkipRefreshOnUrl(url: string, suffixes: readonly string[])
     // The origin itself is irrelevant — only the pathname is checked.
     pathname = new URL(url, 'http://_placeholder').pathname
   } catch {
-    /* istanbul ignore next -- defensive: URL with placeholder origin parses any
-       string the platform would let `fetch` accept; this catch only fires for
-       inputs that fetch itself would already have rejected. */
-    // Stryker disable next-line BooleanLiteral: unreachable — `URL` with a placeholder origin parses anything `fetch` would accept, so this catch never runs
     return false
   }
 
@@ -566,7 +564,7 @@ async function readRefreshOutcome(response: Response): Promise<RefreshOutcome> {
   // response carries a body. `/auth/refresh` carries one on success as well as on failure,
   // which put the deadlock on the happy path at every rotation and made the refresh path
   // untestable.
-  void response.body?.cancel().catch(/* istanbul ignore next */ () => undefined)
+  void response.body?.cancel().catch(() => undefined)
 
   if (ok) return { ok: true }
 

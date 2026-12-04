@@ -34,8 +34,9 @@ export function readRefreshAttemptCounter(request: NextRequest, maxAllowed: numb
   const raw = request.nextUrl.searchParams.get(REFRESH_ATTEMPT_PARAM)
   if (raw === null) return 0
   const parsed = Number.parseInt(raw, 10)
-  // Stryker disable next-line EqualityOperator: differs only at parsed === 0, where both `< 0` and `<= 0` return 0
-  if (!Number.isFinite(parsed) || parsed < 0) return 0
+  // `parseInt` yields an integer, so `<= -1` is exactly "negative" — without the `-0` and `0`
+  // boundary that `< 0` would leave in play.
+  if (!Number.isFinite(parsed) || parsed <= -1) return 0
   return Math.min(parsed, maxAllowed)
 }
 
@@ -78,13 +79,8 @@ export function buildRefreshDestination(
   cleaned.delete(REFRESH_ATTEMPT_PARAM)
   cleaned.delete(REASON_PARAM)
   cleaned.set(REFRESH_ATTEMPT_PARAM, String(nextCounter))
-  const query = cleaned.toString()
-  // The `set(REFRESH_ATTEMPT_PARAM, ...)` call above guarantees the
-  // query string is non-empty, so the `: pathname` branch is
-  // unreachable — it exists only to make the ternary total.
-  /* istanbul ignore next -- `_r` is always set above, so the empty-query branch is unreachable */
-  // Stryker disable next-line ConditionalExpression,EqualityOperator: `_r` is always set() before toString(), so query.length is always > 0; the boundary/`true` variants are indistinguishable
-  return query.length > 0 ? `${pathname}?${query}` : pathname
+  // `_r` was set() above, so the query string is never empty.
+  return `${pathname}?${cleaned.toString()}`
 }
 
 /**

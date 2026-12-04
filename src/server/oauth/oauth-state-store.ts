@@ -105,9 +105,8 @@ async function readState(deps: OAuthStateDeps, state: string): Promise<StoredOAu
     // A state key that exists but does not parse is corrupted storage, not a stale or
     // forged callback — the two are indistinguishable to the caller (both answer
     // OAUTH_FAILED) and only this line tells them apart in an operator's logs.
+    // `parsedState` stays undefined, and the check below refuses it with the same error.
     logEvent(deps.logger, 'AUTH_OAUTH_STATE_REFUSED', { reason: 'unparseable' })
-    // Stryker disable next-line CallExpression: equivalent — the warn above is already emitted, and with this throw gone the unparsed state fails `isStoredOAuthState` on the next line and raises the identical OAUTH_FAILED.
-    throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
   }
 
   if (!isStoredOAuthState(parsedState)) {
