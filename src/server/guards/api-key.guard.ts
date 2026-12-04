@@ -22,6 +22,7 @@ import type {
   IAuthHooks
 } from '../interfaces/auth-hooks.interface'
 import { logEvent, logHook, logStore } from '../observability/log-event'
+import { isServiceUnavailable } from '../redis/redis-outage'
 import { ApiKeyVerifierService } from '../services/api-key-verifier.service'
 import { applyFunction, freezeObject } from '../utils/captured-builtins'
 import { resolveClientAddress } from '../utils/client-address'
@@ -86,7 +87,8 @@ export class ApiKeyGuard implements CanActivate {
       rethrowRefusal(err)
       logStore(this.logger, 'AUTH_STORE_FAILED', 'api_key_lookup', err)
       await pinned(this.audit(request, { ...base, outcome: 'denied', reason: 'store_error' }))
-      throw new AuthException(AUTH_ERROR_CODES.INTERNAL)
+      // A store that says it cannot answer is a 503 the client retries; any other fault is internal.
+      throw isServiceUnavailable(err) ? err : new AuthException(AUTH_ERROR_CODES.INTERNAL)
     }
 
     assertRootIsStandard()

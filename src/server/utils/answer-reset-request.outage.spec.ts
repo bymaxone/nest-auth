@@ -81,6 +81,39 @@ describe('answerResetRequest under a store outage', () => {
     expect(rejection.getStatus()).toBe(500)
   })
 
+  // Scenario: the cooldown is taken and the account lookup cannot answer because its store is
+  // down. Expected: the same typed 503 as the cooldown store, after the floor, with the cooldown
+  // released first. Why: the failure comes before the account is known, so it is the same for every
+  // address and tells the caller nothing about one.
+  it('answers 503 after the floor and releases the cooldown when the lookup store is down', async () => {
+    redis.setnx.mockResolvedValue(true)
+    findAccount.mockRejectedValue(UNAVAILABLE)
+    const started = Date.now()
+
+    const rejection = (await answerResetRequest(deps, request()).catch(
+      (error: unknown) => error
+    )) as AuthException
+
+    expect(rejection).toBe(UNAVAILABLE)
+    expect(Date.now() - started).toBeGreaterThanOrEqual(FLOOR_MS - 5)
+    expect(redis.del).toHaveBeenCalledWith('cooldown:k')
+    expect(issue).not.toHaveBeenCalled()
+  })
+
+  // Scenario: the account lookup fails with something that is not an outage. Expected: the 500 the
+  // contract documents for every other failure before the account is known.
+  it('answers 500 for a lookup failure that is not an outage', async () => {
+    redis.setnx.mockResolvedValue(true)
+    findAccount.mockRejectedValue(new Error('constraint violation'))
+
+    const rejection = (await answerResetRequest(deps, request()).catch(
+      (error: unknown) => error
+    )) as AuthException
+
+    expect(rejection).toBeInstanceOf(AuthException)
+    expect(rejection.getStatus()).toBe(500)
+  })
+
   // Scenario: the cooldown is taken, then the store fails while issuing the code. Expected: the
   // 200 stands (it resolves), the cooldown is released, and the answer is the one an address that
   // does not exist gets.

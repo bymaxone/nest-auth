@@ -598,15 +598,9 @@ export class SessionService {
       const raw = await pinned(this.redis.get(`sd:${oldHash}`))
       if (raw !== null) {
         const parsed: unknown = parseJson(raw)
-        if (
-          // Stryker disable next-line ConditionalExpression: defensive `parsed !== null` guard; `'createdAt' in null` would throw and the surrounding try/catch falls back to now(), the same result as the original false branch
-          parsed !== null &&
-          typeof parsed === 'object' &&
-          'createdAt' in parsed &&
-          typeof parsed.createdAt === 'number'
-        ) {
-          createdAt = parsed.createdAt
-        }
+        // `null` and a scalar read no `createdAt`, and neither is a number.
+        const stored = ((parsed ?? {}) as Record<string, unknown>)['createdAt']
+        if (typeof stored === 'number') createdAt = stored
       }
     } catch {
       // Old detail missing or unparseable — fall back to current timestamp.
@@ -776,15 +770,9 @@ export class SessionService {
     if (raw === null) return 0
     try {
       const parsed: unknown = parseJson(raw)
-      if (
-        // Stryker disable next-line ConditionalExpression: defensive `parsed !== null` guard masked by the surrounding try/catch fallback, yielding the same result
-        parsed !== null &&
-        typeof parsed === 'object' &&
-        'createdAt' in parsed &&
-        typeof (parsed as Record<string, unknown>)['createdAt'] === 'number'
-      ) {
-        return (parsed as StoredSessionDetail).createdAt
-      }
+      // `null` and a scalar read no `createdAt`, and neither is a number: the record ranks as oldest.
+      const stored = ((parsed ?? {}) as Record<string, unknown>)['createdAt']
+      if (typeof stored === 'number') return stored
     } catch {
       // Parse error — ranks as oldest, like an absent record.
     }

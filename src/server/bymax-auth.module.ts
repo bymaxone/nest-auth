@@ -403,7 +403,6 @@ export class BymaxAuthModule {
           !hasProviderToken(extraProviders, BYMAX_AUTH_PLATFORM_USER_REPOSITORY)
         ) {
           throw new Error(
-            // Stryker disable next-line StringLiteral: developer-facing startup error message text; consumers act on the thrown error, not its wording
             '[BymaxAuthModule] controllers.platform: true requires ' +
               'BYMAX_AUTH_PLATFORM_USER_REPOSITORY in extraProviders. ' +
               'Omitting it will cause TOKEN_INVALID on all platform auth requests.'

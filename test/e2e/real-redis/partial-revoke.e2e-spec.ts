@@ -431,9 +431,10 @@ describe('a revocation the store refuses part-way (real Redis)', () => {
     expect(await refreshStatus(refresh, mine)).toBe(200)
   })
 
-  // Scenario: an MFA reset that clears the factor and then cannot end the sessions, repeated once
-  // the store accepts writes. Expected: the retry ends them. Why: the retry reads an account with no
-  // factor, and answering without revoking would report a reset whose sessions are still live.
+  // Scenario: an MFA reset that cannot end the sessions, repeated once the store accepts writes.
+  // Expected: the retry ends them. Why: a reset that answers while the sessions are still live has
+  // not reset anything. This row holds whichever order the reset clears the factor and ends the
+  // sessions in, so it does not pin that order: mfa-disable-retry.e2e-spec.ts does.
   it.each(['sess', 'ep'])(
     'ends the sessions on a repeated reset when %s was refused',
     async (key) => {

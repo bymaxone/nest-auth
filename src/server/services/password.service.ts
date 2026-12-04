@@ -30,6 +30,14 @@ const scrypt = promisify(nodeScrypt) as (
 ) => Promise<Buffer>
 
 /**
+ * The scrypt options for the configured cost, shared by every derivation that must cost what a real hash costs.
+ * A function of the module and not a method, so it adds nothing to the public declarations of the service.
+ */
+function configuredCost(N: number, r: number, p: number, maxmem: number): ScryptOptions {
+  return { ...SCRYPT_SHADOWS, N, r, p, maxmem }
+}
+
+/**
  * Output length of the derived key in bytes.
  * 64 bytes = 512 bits — sufficiently large to prevent key recovery by brute force.
  */
@@ -40,6 +48,9 @@ const SCRYPT_KEY_LEN = 64
  * 16 bytes = 128 bits — provides sufficient collision resistance for a per-password salt.
  */
 const SALT_BYTES = 16
+
+/** The floor under the configured `maxmem`: 64 MiB, in bytes. */
+const MIN_MAXMEM_BYTES = 67_108_864
 
 /**
  * A fixed salt for the decoy derivation, so the "user not found" branch spends the same work
@@ -295,8 +306,7 @@ export class PasswordService {
     // prevent spurious "memory limit exceeded" errors on resource-constrained hosts.
     // The OpenSSL default of 32 MB matches the requirement exactly for N=2^15, r=8;
     // doubling provides headroom without changing attacker cost.
-    // Stryker disable next-line ArithmeticOperator: arg1 (= 2x the scrypt requirement) always dominates `Math.max`, so reducing the 64*1024*1024 floor never lowers maxmem below the requirement
-    this.maxmem = Math.max(this.N * this.r * 128 * 2, 64 * 1024 * 1024)
+    this.maxmem = Math.max(this.N * this.r * 128 * 2, MIN_MAXMEM_BYTES)
   }
 
   /**
@@ -413,7 +423,6 @@ export class PasswordService {
       // and this interface exposes none. The line already carries the two facts an operator acts
       // on — the check did not answer, and the password was admitted.
       //
-      // Stryker disable next-line StringLiteral: diagnostic-only log text; the behaviour under test is that the password is ADMITTED and a line is emitted, neither of which the wording changes
       logEvent(this.logger, 'AUTH_BREACH_CHECK_UNAVAILABLE', { reason: 'threw' })
       return
     }
@@ -426,13 +435,7 @@ export class PasswordService {
     assertRootIsStandard()
     const salt = randomBytes(SALT_BYTES)
     const derived = await pinned(
-      scrypt(plain, salt, SCRYPT_KEY_LEN, {
-        ...SCRYPT_SHADOWS,
-        N: this.N,
-        r: this.r,
-        p: this.p,
-        maxmem: this.maxmem
-      })
+      scrypt(plain, salt, SCRYPT_KEY_LEN, configuredCost(this.N, this.r, this.p, this.maxmem))
     )
     // The parameters travel WITH the hash. Without them a verify has to assume the currently
     // configured cost, which makes `password.costFactor` unchangeable: raise it and every
@@ -524,9 +527,6 @@ export class PasswordService {
         // is at or above every value the old expression could produce for a reachable input.
         // Above it, scrypt throws instead of allocating — a failed verification rather than a dead
         // host.
-        // Stryker disable next-line ArithmeticOperator: `maxmem` is a CEILING and only its being too
-        // LOW is observable (scrypt throws). Halving it leaves it above what any hash these tests
-        // verify actually needs, so the derivation and its result are identical
         maxmem: MAX_KDF_BYTES_PER_DERIVATION * 2
       })
     )
@@ -554,18 +554,10 @@ export class PasswordService {
    */
   async compareDummy(plain: string): Promise<boolean> {
     assertRootIsStandard()
-    // Stryker disable next-line ObjectLiteral: emptying the options makes scrypt fall back to its own defaults, which still derives a key and still compares unequal — so the RESULT is identical and no assertion can separate them.
-    // What the mutant actually breaks is the property this method exists for: that the decoy costs
-    // the same as a real verify, which is a timing equivalence and not a value any test can read
-    // without measuring the clock
+    // The same options `hash` uses, from one place: a decoy that built its own would be free to
+    // drift to another cost, and the response time would then say which accounts exist.
     const candidate = await pinned(
-      scrypt(plain, DUMMY_SALT, SCRYPT_KEY_LEN, {
-        ...SCRYPT_SHADOWS,
-        N: this.N,
-        r: this.r,
-        p: this.p,
-        maxmem: this.maxmem
-      })
+      scrypt(plain, DUMMY_SALT, SCRYPT_KEY_LEN, configuredCost(this.N, this.r, this.p, this.maxmem))
     )
     // Always false — the comparison is here so the branch ends the same way a real verify
     // does, not because the result carries information.

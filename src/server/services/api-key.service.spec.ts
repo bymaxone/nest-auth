@@ -258,6 +258,16 @@ describe('ApiKeyService', () => {
       expect(repo.rows.get(KEY_ID)?.expiresAt).toEqual(sooner)
     })
 
+    // An old expiry that falls exactly where the overlap ends ties: the overlap's own deadline is
+    // what the repository is handed, not the Date read from the old row.
+    it('hands the repository the overlap deadline when the old expiry ties with it', async () => {
+      const same = new Date(NOW.getTime() + 3_600_000)
+      const { service, repo } = build([makeRow({ expiresAt: same })])
+      await service.rotate(KEY_ID, { overlapSeconds: 3600 })
+      expect(repo.rows.get(KEY_ID)?.expiresAt).toEqual(same)
+      expect(repo.rows.get(KEY_ID)?.expiresAt).not.toBe(same)
+    })
+
     // An old expiry later than the overlap is shortened to the overlap.
     it('shortens an old key that expires later than the overlap', async () => {
       const later = new Date(NOW.getTime() + 10_000_000)

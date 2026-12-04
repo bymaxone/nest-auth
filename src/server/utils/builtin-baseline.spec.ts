@@ -22,7 +22,6 @@ import {
   BASELINED_STATICS,
   BASELINED_CONSTRUCTORS,
   BASELINED_REGEXP_ACCESSORS,
-  ITERATOR,
   PROTOCOL_HOLDERS,
   rebaselinePolyfills,
   replacedBuiltins,
@@ -47,13 +46,12 @@ function entries(): [string, object, PropertyKey][] {
     for (const [name, list] of Object.entries(lists))
       for (const key of list) {
         const holder = BASELINED_HOLDERS[name] as object
-        const at = key === ITERATOR ? Symbol.iterator : key
-        const descriptor = getOwn(holder, at)
+        const descriptor = getOwn(holder, key)
         if (
           descriptor !== undefined &&
           (descriptor.configurable === true || descriptor.writable === true)
         )
-          found.push([`${name}.${key}`, holder, at])
+          found.push([`${name}.${key}`, holder, key])
       }
   for (const [namespace, list] of Object.entries(BASELINED_STATICS))
     for (const name of list) found.push([`${namespace}.${name}`, world[namespace] as object, name])
@@ -369,6 +367,26 @@ describe('the protocol the language dispatches through', () => {
     expect(counted).toBe(1)
     expect(replacedBuiltins()).toBe(0)
   })
+
+  // Scenario: the iterator function of Array, String, Map and Set, replaced in turn. Expected: counted once, and none once put back.
+  // Why: the protocol loop is the only thing that records `Symbol.iterator`, because the lists name only `next`.
+  it.each(['Array.prototype', 'String.prototype', 'Map.prototype', 'Set.prototype'])(
+    'counts %s[Symbol.iterator] when it is replaced',
+    (name) => {
+      let counted = -1
+      changed(
+        BASELINED_HOLDERS[name] as object,
+        Symbol.iterator,
+        { value: () => undefined, writable: true },
+        () => {
+          counted = replacedBuiltins()
+        }
+      )
+
+      expect(counted).toBe(1)
+      expect(replacedBuiltins()).toBe(0)
+    }
+  )
 
   // Scenario: a symbol key added to each protocol holder (`String.prototype[Symbol.split]`, which every `split` with a string
   // separator consults). Expected: counted. Why: an added key replaces no recorded function, so only a comparison of the keys sees it.

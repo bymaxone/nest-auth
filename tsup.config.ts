@@ -53,6 +53,23 @@ export default defineConfig([
     treeshake: true,
     sourcemap: false
   },
+  // Testing entry — the workspace port's conformance kit and its in-memory reference store. It reads
+  // only types from the server tree and has no runtime dependency, so nothing is external to it.
+  {
+    entry: { 'testing/index': 'src/testing/index.ts' },
+    format: ['esm', 'cjs'],
+    dts: true,
+    tsconfig: 'tsconfig.build.json',
+    outDir: 'dist',
+    outExtension: ({ format }) => ({
+      js: format === 'esm' ? '.mjs' : '.cjs'
+    }),
+    target: 'node24',
+    clean: false,
+    splitting: false,
+    treeshake: true,
+    sourcemap: false
+  },
   // Shared entry — types + constants (no peer deps)
   {
     entry: { 'shared/index': 'src/shared/index.ts' },

@@ -321,16 +321,11 @@ export class EmailChangeService implements OnModuleInit {
 
     // An account with no password cannot match a non-empty fingerprint — and `stored` is
     // non-empty here, the empty one having returned above for such an account — so the
-    // comparison is decided before it is made. Written as its own refusal rather than as a
-    // value that could never match: a placeholder here would read as a comparison that might
-    // succeed.
+    // comparison is decided before it is made: `null` is never equal to a string, and that is the
+    // refusal. No placeholder stands in for the missing hash, since one would read as a
+    // comparison that might succeed.
     const current = user.passwordHash === null ? null : sha256(user.passwordHash)
-    // Stryker disable next-line ConditionalExpression: the `current === null` arm cannot be observed.
-    // `stored` is non-empty when `current` is null, the early return having taken that case, so
-    // the second arm (`stored !== current`) is already true and refuses on its own — which is
-    // exactly the "decided before it is made" the comment above describes. It is spelled out to
-    // say why, not to change the answer
-    if (current === null || stored !== current) {
+    if (stored !== current) {
       logEvent(this.logger, 'AUTH_EMAIL_CHANGE_TOKEN_STALE')
       throw new AuthException(AUTH_ERROR_CODES.EMAIL_CHANGE_TOKEN_INVALID)
     }

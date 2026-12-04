@@ -58,4 +58,29 @@ describe('PasswordService.compareDummy', () => {
     })
     expect(typeof asked[0]?.maxmem).toBe('number')
   })
+
+  // Scenario: `hash` and `compareDummy` on one service configured with a non-default N, r and p. Expected: the two derivations
+  // receive equal option objects, shadows included. Why: the decoy is only a decoy while it costs what a real hash costs, and a
+  // helper both read is what keeps the two from drifting; one that reads the cost from elsewhere fails here.
+  it('derives with the same options as a real hash', async () => {
+    const module = await Test.createTestingModule({
+      providers: [
+        PasswordService,
+        {
+          provide: BYMAX_AUTH_OPTIONS,
+          useValue: { password: { costFactor: 2048, blockSize: 3, parallelization: 3 } }
+        },
+        { provide: BYMAX_AUTH_BREACH_CHECKER, useValue: { isBreached: jest.fn() } }
+      ]
+    }).compile()
+    const service = module.get(PasswordService)
+    asked.length = 0
+
+    await service.hash('a-long-enough-password')
+    await service.compareDummy('anything')
+
+    expect(asked).toHaveLength(2)
+    expect(asked[1]).toStrictEqual(asked[0])
+    expect(asked[0]).toMatchObject({ N: 2048, r: 3, p: 3 })
+  })
 })

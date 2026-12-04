@@ -30,8 +30,12 @@ async function build(tokenDelivery: 'cookie' | 'both'): Promise<TokenDeliverySer
   return module.get(TokenDeliveryService)
 }
 
+function requestWithBag(bag: unknown, body: unknown = {}): Request {
+  return { cookies: bag, headers: {}, body } as unknown as Request
+}
+
 function requestWith(cookie: unknown, body: unknown = {}): Request {
-  return { cookies: { refresh_token: cookie }, headers: {}, body } as unknown as Request
+  return requestWithBag({ refresh_token: cookie }, body)
 }
 
 describe.each(['cookie', 'both'] as const)('the refresh cookie in %s delivery', (delivery) => {
@@ -114,5 +118,33 @@ describe('the logout token in both delivery, with the cookie discarded', () => {
         requestWith('a'.repeat(MAX_LENGTH + 1), { refreshToken: 'b'.repeat(MAX_LENGTH + 1) })
       )
     ).toThrow(AuthException)
+  })
+})
+
+describe('a request without a cookie bag in both delivery', () => {
+  // Scenario: no cookie parser ran, so the bag is `undefined` or `null`. Expected: the body token
+  // is used and nothing throws.
+  it.each([undefined, null])('falls back to the body when the bag is %p', async (bag) => {
+    const service = await build('both')
+    const req = requestWithBag(bag, { refreshToken: 'body-only-token' })
+
+    expect(service.extractRefreshToken(req)).toBe('body-only-token')
+  })
+
+  // Scenario: the bag is absent while `Object.prototype` carries a string under the cookie name.
+  // Expected: the planted value is never read, so the body token is used.
+  it.each([undefined, null])('ignores a prototype value when the bag is %p', async (bag) => {
+    const service = await build('both')
+    const req = requestWithBag(bag, { refreshToken: 'body-only-token' })
+    Object.defineProperty(Object.prototype, 'refresh_token', {
+      value: 'planted',
+      configurable: true
+    })
+
+    try {
+      expect(service.extractRefreshToken(req)).toBe('body-only-token')
+    } finally {
+      Reflect.deleteProperty(Object.prototype, 'refresh_token')
+    }
   })
 })

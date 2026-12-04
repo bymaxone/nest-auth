@@ -119,8 +119,9 @@ export class BruteForceService {
   async getRemainingLockoutSeconds(identifier: string): Promise<number> {
     this.validateIdentifier(identifier)
     const ttl = await pinned(this.redis.ttl(`${LOCKOUT_PREFIX}${identifier}`))
-    // Stryker disable next-line EqualityOperator: the ternary returns 0 at the boundary under both `> 0` and `>= 0`
-    return ttl > 0 ? ttl : 0
+    // Redis answers -1 for a key with no expiry and -2 for a missing one. Neither is a lockout window to report; whether the
+    // account is locked is `isLockedOut`'s question, answered from the counter.
+    return Math.max(ttl, 0)
   }
 
   /**

@@ -54,6 +54,20 @@ describe('the resolved oauth options', () => {
     expect(JSON.stringify(resolved.oauth)).not.toContain('secret')
     expect(resolved.oauth?.google?.clientSecret).toBe('secret')
   })
+
+  // Scenario: an `oauth` block that also carries a redirect address, which is a string rather than a provider.
+  // Expected: the address resolves to the same string. Why: only a provider's configuration is copied to withhold its
+  // secret; spreading a string into a record would turn the address into an object of its characters.
+  it('keeps a redirect address as the string the host wrote', () => {
+    const address = 'https://app.example/failed'
+    const given = withGoogle()
+    const resolved = resolveOptions({
+      ...given,
+      oauth: { ...given.oauth, errorRedirectUrl: address }
+    } as BymaxAuthModuleOptions)
+
+    expect(resolved.oauth?.errorRedirectUrl).toBe(address)
+  })
 })
 
 describe('the ID-token audiences at boot', () => {

@@ -5,9 +5,12 @@ import { Reflector } from '@nestjs/core'
 import { API_KEY_SCOPES_KEY, ApiKeyScopes } from '../decorators/api-key-scopes.decorator'
 import { formatApiKey } from '../crypto/api-key'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
+import { AuthException } from '../errors/auth-exception'
 import { eventOf } from '../__tests__/log-events'
 import type { ApiKeyAccessEvent, HookContext, IAuthHooks } from '../interfaces/auth-hooks.interface'
 import { ApiKeyVerifierService } from '../services/api-key-verifier.service'
+import { guardRepository } from '../utils/host-read'
+import { API_KEY_REPOSITORY_CONTRACT } from '../utils/repository-contracts'
 import {
   FakeClock,
   KEY_ID,
@@ -111,12 +114,16 @@ function build(
     auditMode?: 'best-effort' | 'required'
     hooks?: IAuthHooks | null
     rows?: ReturnType<typeof makeRow>[]
+    /** Reads the repository through the guard the module installs, as a running application does. */
+    guarded?: boolean
   } = {}
 ): Harness {
   const repo = new MemoryApiKeyRepository(options.rows ?? [makeRow()])
   const opts = makeOptions(options.auditMode === undefined ? {} : { auditMode: options.auditMode })
   const lastUsed = { record: jest.fn() } as never
-  const verifier = new ApiKeyVerifierService(repo, new FakeClock(), opts, lastUsed)
+  const source =
+    options.guarded === true ? guardRepository(repo, API_KEY_REPOSITORY_CONTRACT) : repo
+  const verifier = new ApiKeyVerifierService(source, new FakeClock(), opts, lastUsed)
   const events: Harness['events'] = []
   const hooks: IAuthHooks | null =
     options.hooks === undefined
@@ -274,6 +281,33 @@ describe('ApiKeyGuard', () => {
       expect(errors).toEqual([
         eventOf('AUTH_STORE_FAILED', { operation: 'api_key_lookup', detail: '<error>' })
       ])
+    })
+
+    // The host's repository says its database is down, read through the guard of a running
+    // application: a typed error the host chose to throw reaches the guard as it is. The lookup
+    // happens before the key is known to be valid, so the 503 is the same for every key; the log
+    // and the denied audit row are written before it.
+    it('answers 503 when the repository reports its database as down', async () => {
+      const { guard, repo, events, errors } = build({ guarded: true })
+      const unavailable = new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE)
+      repo.failWith = unavailable
+      const rejection = await guard
+        .canActivate(contextFor(routes.Plain, 'read', request(sentinelKey())))
+        .catch((error: unknown) => error)
+      expect(rejection).toBe(unavailable)
+      expect(events[0]?.event).toMatchObject({ outcome: 'denied', reason: 'store_error' })
+      expect(errors).toEqual([
+        eventOf('AUTH_STORE_FAILED', { operation: 'api_key_lookup', detail: '<error>' })
+      ])
+    })
+
+    // Anything else the host throws stays the 500 of every other store fault, through the guard too.
+    it('keeps the 500 for an untyped repository failure read through the guard', async () => {
+      const { guard, repo } = build({ guarded: true })
+      repo.failWith = new Error('constraint violation')
+      expect(
+        await codeOf(guard.canActivate(contextFor(routes.Plain, 'read', request(sentinelKey()))))
+      ).toBe(AUTH_ERROR_CODES.INTERNAL)
     })
   })
 

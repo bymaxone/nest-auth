@@ -212,22 +212,62 @@ describe('the flows that end every session', () => {
   // Scenario: a second factor turned on and off, on each plane. Expected: the tenant is named on
   // the dashboard plane only.
   it('names a second factor turned on and off', async () => {
-    const records = { transition: async () => undefined }
+    const records = { transition: async () => true }
     const enable = build(MfaService, {}, {}, null, redis, {}, {}, {}, {}, {}, {}, {}, {}, hooks)
     const disable = build(MfaManagementService, {}, null, redis, {}, records, {}, hooks)
 
     await enable['endSessionsForNewFactor']('u1', 't1', 'dashboard')
     await enable['endSessionsForNewFactor']('a1', undefined, 'platform')
-    await disable['clearFactor']({ userId: 'u1', tenantId: 't1', context: 'dashboard' })
-    await disable['clearFactor']({ userId: 'a1', tenantId: undefined, context: 'platform' })
+    await disable['removeFactor'](
+      { userId: 'u1', tenantId: 't1', context: 'dashboard' },
+      () => undefined
+    )
+    await disable['removeFactor'](
+      { userId: 'a1', tenantId: undefined, context: 'platform' },
+      () => undefined
+    )
 
     expect(events()).toStrictEqual([
       { userId: 'u1', plane: 'dashboard', reason: 'mfa_enabled', tenantId: 't1' },
       { userId: 'a1', plane: 'platform', reason: 'mfa_enabled' },
       { userId: 'u1', plane: 'dashboard', reason: 'mfa_disabled', tenantId: 't1' },
+      { userId: 'u1', plane: 'dashboard', reason: 'mfa_disabled', tenantId: 't1' },
+      { userId: 'a1', plane: 'platform', reason: 'mfa_disabled' },
       { userId: 'a1', plane: 'platform', reason: 'mfa_disabled' }
     ])
   })
+
+  // Scenario: a removal whose locked transition wrote, and one whose transition found the factor
+  // already cleared by another call. Expected: only the first announces, and `onSessionsRevoked`
+  // is told of each sweep, two after a write and one otherwise. Why: the announcement is what the
+  // owner is told by, so a call that did not clear the factor must not repeat it, while every
+  // revocation reaches the hook.
+  it.each([
+    ['wrote', true, 1, 2],
+    ['abandoned', false, 0, 1]
+  ] as const)(
+    'announces a removal only when the transition %s',
+    async (_label, wrote, told, sweeps) => {
+      const records = { transition: async () => wrote }
+      const disable = build(MfaManagementService, {}, null, redis, {}, records, {}, hooks)
+      const announce = jest.fn()
+
+      await disable['removeFactor'](
+        { userId: 'u1', tenantId: 't1', context: 'dashboard' },
+        announce
+      )
+
+      expect(announce).toHaveBeenCalledTimes(told)
+      expect(events()).toStrictEqual(
+        Array.from({ length: sweeps }, () => ({
+          userId: 'u1',
+          plane: 'dashboard',
+          reason: 'mfa_disabled',
+          tenantId: 't1'
+        }))
+      )
+    }
+  )
 })
 
 describe('PlatformAuthService logout', () => {

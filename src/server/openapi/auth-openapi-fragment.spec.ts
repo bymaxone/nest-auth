@@ -28,6 +28,22 @@ function withoutResponses(
   return rest
 }
 
+/** A deployment that mounts no controller; a key added to `RegisteredControllers` fails to compile here. */
+const NOTHING: RegisteredControllers = {
+  auth: false,
+  passwordReset: false,
+  mfa: false,
+  sessions: false,
+  platform: false,
+  platformMfa: false,
+  invitations: false,
+  emailChange: false,
+  oauth: false,
+  workspaces: false,
+  workspaceInvitations: false,
+  accountDeletion: false
+}
+
 /** The security requirements the pinned operations name, under cookie delivery. */
 const PUBLIC: unknown[] = []
 const ACCESS = [{ [AUTH_SECURITY_SCHEMES.accessCookie]: [] }]
@@ -121,6 +137,46 @@ describe('buildAuthOpenApiFragment', () => {
         tokenDelivery,
         dangling: referenced.filter((scheme) => !defined.includes(scheme))
       }).toEqual({ tokenDelivery, dangling: [] })
+    }
+  })
+
+  // The dashboard credentials are defined by the mounted FAMILY, one at a time. The test above
+  // only needs the document to be consistent, which a deployment that defined none of them would
+  // also satisfy for a family whose operations reference no credential; this one fixes the set
+  // itself, so a family dropped from the list leaves a protected surface without its definition.
+  describe.each([
+    'auth',
+    'passwordReset',
+    'mfa',
+    'sessions',
+    'invitations',
+    'emailChange',
+    'accountDeletion'
+  ] as const)('the %s controller as the only dashboard family', (family) => {
+    it('defines the access credential of every delivery it mounts', () => {
+      const only = { ...NOTHING, [family]: true }
+
+      const cookie = buildAuthOpenApiFragment(optionsFor('cookie'), only)
+      const bearer = buildAuthOpenApiFragment(optionsFor('bearer'), only)
+
+      expect(Object.keys(cookie.components.securitySchemes)).toContain(
+        AUTH_SECURITY_SCHEMES.accessCookie
+      )
+      expect(Object.keys(bearer.components.securitySchemes)).toContain(
+        AUTH_SECURITY_SCHEMES.accessBearer
+      )
+    })
+  })
+
+  it('defines no dashboard credential for a deployment that mounts only the public OAuth controller', () => {
+    const only = { ...NOTHING, oauth: true }
+
+    for (const tokenDelivery of ['cookie', 'bearer', 'both'] as const) {
+      const defined = Object.keys(
+        buildAuthOpenApiFragment(optionsFor(tokenDelivery), only).components.securitySchemes
+      )
+      expect(defined).not.toContain(AUTH_SECURITY_SCHEMES.accessCookie)
+      expect(defined).not.toContain(AUTH_SECURITY_SCHEMES.accessBearer)
     }
   })
 

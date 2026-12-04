@@ -90,11 +90,12 @@ function sessionIndexFor(userId: string, tenantId: string): string {
  */
 function normaliseNilEval(redis: BootstrappedTestApp['redis']): void {
   const originalEval = redis.eval.bind(redis) as (...args: unknown[]) => Promise<unknown>
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  ;(redis as any).eval = async (...args: unknown[]): Promise<unknown> => {
-    const result = await originalEval(...args)
-    return result === undefined ? null : result
-  }
+  Object.assign(redis, {
+    eval: async (...args: unknown[]): Promise<unknown> => {
+      const result = await originalEval(...args)
+      return result === undefined ? null : result
+    }
+  })
 }
 
 /**

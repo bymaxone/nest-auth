@@ -14,6 +14,9 @@ import { NextResponse } from 'next/server'
 // eslint-disable-next-line no-control-regex -- matching control characters is the point
 const FORBIDDEN_IN_PATH = /[\u0000-\u001f\u007f]/
 
+/** The app root: the one destination that is always same-origin and harmless. */
+export const SITE_ROOT = '/'
+
 /**
  * Reduces `path` to something that can only ever name a location on this origin.
  *
@@ -37,9 +40,9 @@ const FORBIDDEN_IN_PATH = /[\u0000-\u001f\u007f]/
  * @returns `path` when it can only name this origin, `/` otherwise.
  */
 function toSameOriginPath(path: string): string {
-  if (!path.startsWith('/')) return '/'
-  if (path.startsWith('//') || path.startsWith('/\\')) return '/'
-  if (FORBIDDEN_IN_PATH.test(path)) return '/'
+  if (!path.startsWith('/')) return SITE_ROOT
+  if (path.startsWith('//') || path.startsWith('/\\')) return SITE_ROOT
+  if (FORBIDDEN_IN_PATH.test(path)) return SITE_ROOT
   return path
 }
 

@@ -42,7 +42,12 @@ const SUBPATHS = {
   '.': ['AuthException', 'AuthExceptionFilter', 'WsAuthExceptionFilter', 'AUTH_ERROR_CODES'],
   './shared': ['AUTH_ERROR_CODES', 'AUTH_ACCESS_COOKIE_NAME', 'AUTH_DASHBOARD_ROUTES'],
   './client': ['createAuthClient', 'createAuthFetch', 'AuthClientError'],
-  './react': ['AuthProvider', 'useAuth', 'useSession', 'useAuthStatus']
+  './react': ['AuthProvider', 'useAuth', 'useSession', 'useAuthStatus'],
+  './testing': [
+    'runWorkspacePortConformance',
+    'workspacePortConformanceCases',
+    'createInMemoryWorkspaceStore'
+  ]
 }
 
 const probeBody = `

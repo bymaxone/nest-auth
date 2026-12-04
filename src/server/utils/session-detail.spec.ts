@@ -8,6 +8,7 @@
 
 import {
   dashboardSessionDetail,
+  parseStoredDetail,
   parseUserAgent,
   platformSessionDetail,
   platformSessionExtra
@@ -76,6 +77,17 @@ describe('session detail records', () => {
     })
     jest.restoreAllMocks()
   })
+})
+
+describe('parseStoredDetail', () => {
+  // Scenario: the stored text is valid JSON but not an object. Expected: no record, as for text
+  // that is not JSON, because none of the fields the listing shows can be read from it.
+  it.each([['null'], ['42'], ['"text"'], ['[]'], ['{"device":"x"}'], ['{']])(
+    'returns no record for %s',
+    (raw) => {
+      expect(parseStoredDetail(raw)).toBeNull()
+    }
+  )
 })
 
 describe('parseUserAgent', () => {

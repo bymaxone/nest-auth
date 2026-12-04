@@ -73,7 +73,7 @@ export class MfaManagementService {
    * pass the correct `context` value derived from the authenticated JWT `type`
    * claim so the right repository is used.
    *
-   * After disabling, all refresh sessions are atomically invalidated so that the
+   * All refresh sessions are invalidated so that the
    * next rotation produces tokens with `mfaEnabled: false` and `mfaVerified: false`,
    * clearing any stale `mfaVerified: true` claims from previously issued access tokens.
    *
@@ -105,11 +105,13 @@ export class MfaManagementService {
 
     // Stryker disable next-line StringLiteral: spendTotpAttempt compares its origin only to 'regenerateRecoveryCodes', so any other string (the empty one included) takes the same path and no test can tell them apart
     await pinned(this.spendTotpAttempt('disable', scope, user, code, mfa))
-    await pinned(this.clearFactor(scope))
-
-    logEvent(this.logger, 'AUTH_MFA_DISABLED', { plane: context, userId })
-    this.notifyDisabled('mfa_disabled_notice', user)
-    this.fireDisabledHook(scope, user, ip, userAgent)
+    await pinned(
+      this.removeFactor(scope, () => {
+        logEvent(this.logger, 'AUTH_MFA_DISABLED', { plane: context, userId })
+        this.notifyDisabled('mfa_disabled_notice', user)
+        this.fireDisabledHook(scope, user, ip, userAgent)
+      })
+    )
   }
 
   /**
@@ -167,13 +169,15 @@ export class MfaManagementService {
       return
     }
 
-    await pinned(this.clearFactor(scope))
-
-    logEvent(this.logger, 'AUTH_MFA_RESET', { plane: context })
-    this.notifyDisabled('mfa_reset_notice', user)
-    // No request context: this call does not come from one. Empty rather than invented, so a
-    // consumer logging the hook cannot mistake a placeholder for a real address.
-    this.fireDisabledHook(scope, user, '', '')
+    await pinned(
+      this.removeFactor(scope, () => {
+        logEvent(this.logger, 'AUTH_MFA_RESET', { plane: context })
+        this.notifyDisabled('mfa_reset_notice', user)
+        // No request context: this call does not come from one. Empty rather than invented, so a
+        // consumer logging the hook cannot mistake a placeholder for a real address.
+        this.fireDisabledHook(scope, user, '', '')
+      })
+    )
   }
 
   /**
@@ -320,25 +324,34 @@ export class MfaManagementService {
   }
 
   /**
-   * Clears the MFA record and revokes everything issued under it.
+   * Ends the sessions, clears the MFA record, announces the removal if this call made it, and ends
+   * whatever signed in meanwhile.
    *
    * Serialized against every other MFA transition, so a challenge that read the record a moment
    * earlier cannot splice `mfaEnabled: true` and the old secret back on top of this. Sessions are
-   * invalidated and the token epoch advances so outstanding access tokens die with the factor: an
+   * ended and the token epoch advances so outstanding access tokens die with the factor: an
    * auth-state change revokes everything issued under the previous state, in both directions, the
    * same rule the password-reset flow applies. Scoped to the caller's own identity plane.
    *
+   * The sessions end first, so a refused call leaves the factor for a repeat to remove, notice and
+   * hook included. A sign-in that completes between that sweep and the clear is issued under the
+   * factor still enabled and nothing else ends it, so the sweep runs again after the clear. The
+   * owner is told between the two, so a refusal of the second sweep cannot lose the notice. A call
+   * that finds the factor already cleared by another announces nothing.
+   *
    * @param scope - The plane, account and tenant to clear.
+   * @param announce - Tells the owner and the host; runs only for the call that cleared the factor.
    */
-  private async clearFactor(scope: AccountScope): Promise<void> {
+  private async removeFactor(scope: AccountScope, announce: () => void): Promise<void> {
     const { userId, context, tenantId } = scope
-    await pinned(
-      this.records.transition(context, userId, tenantId, () => ({
-        mfaEnabled: false,
-        mfaSecret: null,
-        mfaRecoveryCodes: null
-      }))
+    await pinned(this.endEverySession(scope))
+    const cleared = await pinned(
+      this.records.transition(context, userId, tenantId, (current) =>
+        current.mfaEnabled ? { mfaEnabled: false, mfaSecret: null, mfaRecoveryCodes: null } : null
+      )
     )
+    if (!cleared) return
+    announce()
     await pinned(this.endEverySession(scope))
   }
 

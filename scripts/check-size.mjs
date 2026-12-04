@@ -221,6 +221,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 //     205,125 B sits 30 B above the measured 205,095 B.
 //     205,691 B sits 30 B above the measured 205,661 B.
 //     205,772 B sits 30 B above the measured 205,742 B.
+//     206,003 B sits 30 B above the measured 205,973 B.
 //   observability  1.31 KiB → 1.34 KiB: the metrics contributor and the readiness indicator, which read the
 //     tally, the closed sets and the probe from the server entry and so bundle none of them.
 //   shared   2.35 KiB →  3 KiB  (~28% headroom)
@@ -299,8 +300,11 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // `__name` or a numbered variant of it, because the surface lines alone have enough headroom to hide
 // the loss.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 205_772 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 206_003 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
+  // The workspace port's conformance kit and its in-memory reference store, 30 B above the measured
+  // 11,640 B. It is a test-time subpath: a host's production bundle never imports it.
+  { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 11_670 },
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_186 },
   // The client entry is the whole barrel, compressed as shipped: 28 B above its measurement of
   // 7,339 B, which holds the bearer client and `createIdTokenClient` together. A consumer pays only

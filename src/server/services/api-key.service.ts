@@ -185,7 +185,7 @@ export class ApiKeyService {
         await pinned(this.repository.limitExpiry(old.id, retireAt))
       } else {
         const sooner =
-          // Stryker disable next-line EqualityOperator: at equal instants both arms yield a Date of the same time, so `<` and `<=` store the same expiry
+          // At equal instants the overlap deadline is what the repository is handed, not the stored Date.
           old.expiresAt !== null && old.expiresAt.getTime() < retireAt.getTime()
             ? old.expiresAt
             : retireAt

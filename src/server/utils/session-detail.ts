@@ -175,12 +175,9 @@ export interface StoredSessionDetail {
 export function parseStoredDetail(raw: string): StoredSessionDetail | null {
   try {
     const parsed: unknown = parseJson(raw)
-    const p = parsed as Record<string, unknown>
+    // `null` and a non-object read every field as `undefined`, so the field checks refuse them.
+    const p = (parsed ?? {}) as Record<string, unknown>
     if (
-      // Stryker disable next-line ConditionalExpression,LogicalOperator: `parsed === null` is subsumed by the adjacent `typeof parsed !== 'object'` clause (typeof null is 'object' but the field reads below reject it identically)
-      parsed === null ||
-      // Stryker disable next-line ConditionalExpression: equivalent — the field reads below reject a non-object identically
-      typeof parsed !== 'object' ||
       typeof p['device'] !== 'string' ||
       typeof p['ip'] !== 'string' ||
       typeof p['createdAt'] !== 'number' ||

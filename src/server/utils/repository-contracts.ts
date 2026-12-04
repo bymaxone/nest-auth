@@ -128,8 +128,8 @@ export type ErasedRepositoryContract = Readonly<Record<string, ErasedContract>>
 
 /**
  * The contract of each record, for the fields that decide (strict, unmarked) and the fields that only inform (lenient,
- * marked `~`). The strict ones are the fields a service reads to allow or deny; {@link SECURITY_FIELDS} lists them and a
- * spec asserts that none is lenient.
+ * marked `~`). The strict ones are the fields a service reads to allow or deny; a spec lists them and asserts that none
+ * is lenient.
  */
 export const RECORD_CONTRACTS = {
   workspace: {
@@ -215,44 +215,6 @@ export const RECORD_CONTRACTS = {
   readonly platformUser: Contract<AuthPlatformUser>
   readonly apiKey: Contract<AuthApiKey>
   readonly removedMembership: Contract<RemovedMembership>
-}
-
-/**
- * The fields of each record that decide an admission: a service reads them to allow or to deny, so each is read strictly,
- * by kind, as required where the interface requires it, and never coerced.
- */
-export const SECURITY_FIELDS = {
-  workspace: ['id', 'tenantId', 'status', 'deletionScheduledAt'],
-  membership: ['tenantId', 'workspaceId', 'userId', 'role', 'status'],
-  user: [
-    'id',
-    'passwordHash',
-    'role',
-    'status',
-    'tenantId',
-    'emailVerified',
-    'mfaEnabled',
-    'mfaSecret',
-    'mfaRecoveryCodes'
-  ],
-  platformUser: [
-    'id',
-    'passwordHash',
-    'role',
-    'status',
-    'mfaEnabled',
-    'mfaSecret',
-    'mfaRecoveryCodes'
-  ],
-  apiKey: ['id', 'digest', 'scopes', 'expiresAt', 'revokedAt'],
-  removedMembership: ['workspaceId', 'role']
-} as const satisfies {
-  readonly workspace: readonly (keyof AuthWorkspace)[]
-  readonly membership: readonly (keyof AuthMembership)[]
-  readonly user: readonly (keyof AuthUser)[]
-  readonly platformUser: readonly (keyof AuthPlatformUser)[]
-  readonly apiKey: readonly (keyof AuthApiKey)[]
-  readonly removedMembership: readonly (keyof RemovedMembership)[]
 }
 
 const WORKSPACE = RECORD_CONTRACTS.workspace

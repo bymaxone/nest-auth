@@ -9,6 +9,8 @@
  */
 
 declare module 'ioredis-mock' {
+  import type Redis from 'ioredis'
+
   /**
    * Constructor signature for the ioredis-mock default export.
    *
@@ -17,8 +19,7 @@ declare module 'ioredis-mock' {
    * store by connection). Returns a partial ioredis-compatible instance (not fully
    * typed — callers must cast as `unknown as Redis`).
    */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const RedisMock: new (options?: { port?: number }) => any
+  const RedisMock: new (options?: { port?: number }) => Redis
 
   export default RedisMock
 }

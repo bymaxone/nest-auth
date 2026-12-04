@@ -62,6 +62,17 @@ describe('ApiKeyLastUsedService', () => {
     expect(repo.rows.get(OTHER_ID)?.lastUsedAt).toEqual(at(2))
   })
 
+  // A second use at the very same instant leaves the Date already held in place, so the object a
+  // flush hands the repository does not change on a tie.
+  it('keeps the Date it holds when a later use is at the same instant', async () => {
+    const { service, repo } = build()
+    const first = at(4)
+    service.record(KEY_ID, first)
+    service.record(KEY_ID, new Date(first.getTime()))
+    await jest.advanceTimersByTimeAsync(60_000)
+    expect(repo.rows.get(KEY_ID)?.lastUsedAt).toBe(first)
+  })
+
   // The window length comes from configuration.
   it('honours the configured window', async () => {
     const { service, repo } = build(5)

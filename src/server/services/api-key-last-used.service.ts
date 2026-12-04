@@ -41,7 +41,7 @@ export class ApiKeyLastUsedService implements OnApplicationShutdown {
    */
   record(id: string, at: Date): void {
     const seen = this.pending.get(id)
-    // Stryker disable next-line EqualityOperator: at equal instants either Date is the same time, so which one is kept is not observable
+    // At equal instants the Date already held stays, so a tie never swaps the object a flush reads.
     if (seen === undefined || seen.getTime() < at.getTime()) this.pending.set(id, at)
     if (this.timer === null && !this.closed) {
       // Unref'd: a pending flush must never be the reason a process stays alive.

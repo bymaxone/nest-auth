@@ -38,10 +38,6 @@ import {
 } from './captured-builtins'
 import { nodeCrypto } from '../crypto/captured-crypto'
 
-/** The name under which the iterator function of a type is listed: the key is the well-known symbol. */
-// Stryker disable next-line StringLiteral: the marker is read only by `recordAll`, and every holder that names it is a protocol holder, whose symbol keys (the iterator among them) are recorded by the protocol loop, so a marker that matches nothing records the same entries
-export const ITERATOR = '@@iterator'
-
 /** The functions of the namespaces the sources call, by namespace; a source that calls another name must add it here. */
 export const BASELINED_STATICS = {
   Object: [
@@ -68,8 +64,9 @@ export const BASELINED_STATICS = {
 } as const satisfies Record<string, readonly string[]>
 
 /**
- * The functions and accessors of the prototypes that the sources call or read, by prototype. The iterator functions, which
- * `for...of`, spreads and destructuring call without naming them, are listed apart, in `BASELINED_ITERATORS`.
+ * The functions and accessors of the prototypes that the sources call or read, by prototype. The `next` of the iterators that
+ * `for...of`, spreads and destructuring step without naming it is listed apart, in `BASELINED_ITERATORS`; the functions that make
+ * the iterators are symbol-keyed and recorded by the protocol loop.
  */
 export const BASELINED_PROTOTYPES = {
   'Array.prototype': [
@@ -233,12 +230,8 @@ export const BASELINED_DEPENDENCIES = {
   'Verify.prototype': ['update', 'verify']
 } as const satisfies Record<string, readonly string[]>
 
-/** The iterator protocol the language calls without the sources naming it, by holder: the function that makes the iterator. */
+/** The `next` of each iterator the language steps without the sources naming it, by holder; the functions that make an iterator are symbol-keyed and recorded by the protocol loop. */
 export const BASELINED_ITERATORS = {
-  'Array.prototype': [ITERATOR],
-  'String.prototype': [ITERATOR],
-  'Map.prototype': [ITERATOR],
-  'Set.prototype': [ITERATOR],
   'ArrayIterator.prototype': ['next'],
   'StringIterator.prototype': ['next'],
   'MapIterator.prototype': ['next'],
@@ -278,12 +271,6 @@ export const SPECIES_CONSTRUCTORS = [
   'Set',
   'TypedArray'
 ] as const
-
-/**
- * The classes of the buffers and the byte arrays, whose prototype names the constructor that `buffer.slice()` and the methods of a
- * typed array read first; their species is inherited from `TypedArray`, which `SPECIES_CONSTRUCTORS` records.
- */
-export const BUFFER_CONSTRUCTORS = ['Buffer', 'Uint8Array'] as const
 
 /** The constructors named by `SPECIES_CONSTRUCTORS`, by name. */
 export const BASELINED_CONSTRUCTORS: Record<(typeof SPECIES_CONSTRUCTORS)[number], object> = {
@@ -387,8 +374,7 @@ const methods: Entries = { holders: [], keys: [], originals: [] }
 const accessors: Entries = { holders: [], keys: [], originals: [] }
 
 function recorded(entries: Entries, holder: object, key: PropertyKey): boolean {
-  // Stryker disable next-line EqualityOperator: a read one past the end of the list is `undefined`, which equals no holder
-  for (let index = 0; index < entries.holders.length; index += 1)
+  for (let index = 0; index !== entries.holders.length; index += 1)
     if (entries.holders[index] === holder && entries.keys[index] === key) return true
   return false
 }
@@ -411,11 +397,8 @@ function record(holder: object, key: PropertyKey): void {
 /** Records the entries of `lists`, each name read from the holder named by its key. */
 function recordAll(lists: Record<string, readonly string[]>): void {
   for (const [name, list] of Object.entries(lists))
-    // Stryker disable next-line EqualityOperator: a read one past the end of the list is `undefined`, which names no property, so `record` finds no descriptor and returns
-    for (let at = 0; at < list.length; at += 1) {
-      // Stryker disable next-line ConditionalExpression: every holder that names the iterator marker is a protocol holder, whose symbol keys the protocol loop records, so reading the marker as a name records the same entries
-      const key = list[at] === ITERATOR ? Symbol.iterator : (list[at] as string)
-      record(BASELINED_HOLDERS[name] as object, key)
+    for (let at = 0; at !== list.length; at += 1) {
+      record(BASELINED_HOLDERS[name] as object, list[at] as string)
     }
 }
 
@@ -427,8 +410,7 @@ recordAll(BASELINED_DEPENDENCIES)
 function symbolsAmongKeys(holder: object): symbol[] {
   const keys = ownKeys(holder)
   const symbols: symbol[] = []
-  // Stryker disable next-line EqualityOperator: a read one past the end of the list is `undefined`, which is not a symbol and is not kept
-  for (let at = 0; at < keys.length; at += 1) {
+  for (let at = 0; at !== keys.length; at += 1) {
     const key = keys[at]
     if (typeof key === 'symbol') symbols[symbols.length] = key
   }
@@ -458,8 +440,7 @@ for (let index = 0; index < PROTOCOL_HOLDERS.length; index += 1) {
   const holder = BASELINED_HOLDERS[PROTOCOL_HOLDERS[index] as string] as object
   const known: symbol[] = []
   const present = readSymbols(holder)
-  // Stryker disable next-line EqualityOperator: a read one past the end of the list is `undefined`, which is not a key and which `record` does not find
-  for (let at = 0; at < present.length; at += 1) {
+  for (let at = 0; at !== present.length; at += 1) {
     const key = present[at] as symbol
     known[known.length] = key
     record(holder, key)
@@ -467,8 +448,7 @@ for (let index = 0; index < PROTOCOL_HOLDERS.length; index += 1) {
   protocolHolders[protocolHolders.length] = holder
   protocolSymbols[protocolSymbols.length] = known
 }
-// Stryker disable next-line EqualityOperator: a read one past the end of the list is `undefined`, which names no property, so `record` finds no descriptor and returns
-for (let index = 0; index < BASELINED_REGEXP_ACCESSORS.length; index += 1)
+for (let index = 0; index !== BASELINED_REGEXP_ACCESSORS.length; index += 1)
   record(RegExp.prototype, BASELINED_REGEXP_ACCESSORS[index] as string)
 for (let index = 0; index < SPECIES_CONSTRUCTORS.length; index += 1) {
   // The lookup reads the `constructor` of the instance (an own key of its prototype) and only then the species of that constructor.
@@ -481,13 +461,12 @@ record(Buffer.prototype, 'constructor')
 record(Uint8Array.prototype, 'constructor')
 // `await` reads `constructor` of a promise to decide whether it is a native one (recorded above with the species of `Promise`); the statics of `Promise` are not read anywhere.
 for (const [namespace, list] of Object.entries(BASELINED_STATICS))
-  // Stryker disable next-line EqualityOperator: a read one past the end of the list is `undefined`, which names no property, so `record` finds no descriptor and returns
-  for (let at = 0; at < list.length; at += 1) record(world[namespace] as object, list[at] as string)
+  for (let at = 0; at !== list.length; at += 1)
+    record(world[namespace] as object, list[at] as string)
 
 // Stryker disable next-line ArrayDeclaration: the loop below assigns every index of the list from zero, so a seeded element is overwritten
 const globalOriginals: unknown[] = []
-// Stryker disable next-line EqualityOperator: a read one past the end of the list is `undefined`, and the global named `undefined` is `undefined` when it is stored and when it is compared, so the extra pass counts nothing
-for (let index = 0; index < BASELINED_GLOBALS.length; index += 1)
+for (let index = 0; index !== BASELINED_GLOBALS.length; index += 1)
   globalOriginals[index] = world[BASELINED_GLOBALS[index] as string]
 
 /**
@@ -496,8 +475,7 @@ for (let index = 0; index < BASELINED_GLOBALS.length; index += 1)
  */
 const thenHolders: object[] = []
 const holderNames = ownKeys(BASELINED_HOLDERS)
-// Stryker disable next-line EqualityOperator: a read one past the end of the list is `undefined`, which is not a name of the table
-for (let index = 0; index < holderNames.length; index += 1)
+for (let index = 0; index !== holderNames.length; index += 1)
   thenHolders[thenHolders.length] = BASELINED_HOLDERS[holderNames[index] as string] as object
 
 /** Counts the holders that carry an own `then`, which none of them has. */
@@ -517,8 +495,7 @@ function addedProtocolSymbols(): number {
     for (let at = 0; at < present.length; at += 1) {
       const key = present[at] as symbol
       let found = false
-      // Stryker disable next-line EqualityOperator: a read one past the end of the list is `undefined`, which is never the symbol compared
-      for (let seen = 0; seen < known.length; seen += 1)
+      for (let seen = 0; seen !== known.length; seen += 1)
         if (known[seen] === key) {
           found = true
           break
@@ -535,8 +512,7 @@ function addedProtocolSymbols(): number {
  * so a host with two copies is not refused for the copy that loaded last; a change after the boot is counted as ever.
  */
 export function rebaselinePolyfills(): void {
-  // Stryker disable next-line EqualityOperator: a read one past the end of the list is `undefined`, which is not `Reflect`, so the pass continues
-  for (let index = 0; index < methods.holders.length; index += 1) {
+  for (let index = 0; index !== methods.holders.length; index += 1) {
     if (methods.keys[index] !== 'getMetadata') continue
     const descriptor = getDescriptor(methods.holders[index] as object, 'getMetadata')
     if (descriptor !== undefined && hasOwn(descriptor, 'value'))
@@ -584,8 +560,7 @@ export function replacedBuiltins(): number {
   count += plantedThens()
   // Read by `Reflect.get` and not through a descriptor: the global object of a `vm` context answers a descriptor through a native
   // interceptor that reads the root, and a planted `get` or `value` there aborts the process.
-  // Stryker disable next-line EqualityOperator: a read one past the end of the list is `undefined`, and the global named `undefined` is `undefined` when it is stored and when it is compared, so the extra pass counts nothing
-  for (let index = 0; index < BASELINED_GLOBALS.length; index += 1)
+  for (let index = 0; index !== BASELINED_GLOBALS.length; index += 1)
     if (getKey(world, BASELINED_GLOBALS[index] as string) !== globalOriginals[index]) count += 1
   return count
 }

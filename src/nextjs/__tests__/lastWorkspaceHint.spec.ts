@@ -159,6 +159,26 @@ describe('createAuthProxy — lastWorkspaceCookie', () => {
       expect(location).toBe(`https://app.example.com/w/${WORKSPACE}`)
     })
 
+    // Scenario: a signed access token that carries no `role` claim. Expected: the callback receives an
+    // empty role rather than undefined, and the caller is still sent to the landing page.
+    it('passes an empty role when the signed token carries none', async () => {
+      const getDefaultDashboard = jest.fn(() => '/dashboard')
+      const { proxy } = createAuthProxy({ ...DEFAULT_PROXY_CONFIG, getDefaultDashboard })
+      const token = await signHs256Token(
+        { sub: 'u1', tenantId: 't1', type: 'dashboard', exp: Math.floor(Date.now() / 1000) + 600 },
+        SECRET
+      )
+      const request = requestTo('https://app.example.com/auth/login', {
+        access_token: token,
+        has_session: '1'
+      })
+
+      const response = await proxy(request)
+
+      expect(getDefaultDashboard).toHaveBeenCalledWith('', {})
+      expect(response.headers.get('location')).toBe('https://app.example.com/dashboard')
+    })
+
     it('lands on the default dashboard with an empty hint when there is no cookie', async () => {
       const { getDefaultDashboard, location } = await landing({})
 

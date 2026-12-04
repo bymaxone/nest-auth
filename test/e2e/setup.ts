@@ -541,17 +541,17 @@ export function applyTestMiddleware(app: INestApplication, withCookieParser = tr
     // the suite itself produced, and `test/` is not in the package's `files` — but a cookie
     // parser that can be made to write to a prototype is the wrong thing to keep as the
     // reference implementation in an auth library's own test setup.
-    const jar: Record<string, string> = Object.create(null) as Record<string, string>
+    const entries = new Map<string, string>()
     for (const part of header.split(';')) {
       const eq = part.indexOf('=')
       if (eq < 0) continue
       const name = part.slice(0, eq).trim()
       const value = part.slice(eq + 1).trim()
-      if (name.length > 0) {
-        // eslint-disable-next-line security/detect-object-injection
-        jar[name] = decodeURIComponent(value)
-      }
+      if (name.length > 0) entries.set(name, decodeURIComponent(value))
     }
+    // A `Map` holds every name as data, then `fromEntries` defines each as an own property, so a
+    // cookie named `__proto__` is stored and never reaches the prototype.
+    const jar: Record<string, string> = Object.setPrototypeOf(Object.fromEntries(entries), null)
     ;(req as Request & { cookies: Record<string, string> }).cookies = jar
     next()
   })

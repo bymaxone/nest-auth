@@ -18,6 +18,14 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ## [Unreleased]
 
+### Added
+
+- A new subpath, `@bymax-one/nest-auth/testing`, runs the workspace port's rules against any adapter a host
+  writes: `runWorkspacePortConformance(adapter, { requireAll? })` and `workspacePortConformanceCases(adapter)`.
+  A skipped case is counted, and `requireAll` turns a skip into a failure. It also ships `createInMemoryWorkspaceStore()`, a reference
+  store that is **not for production**. It does not check audit rows. Additive only: nothing existing
+  changes.
+
 ### Documentation
 
 - A host that changes a platform administrator's status now reads that it must also call
@@ -28,7 +36,29 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Fixed
 
+- `forgot-password` and `resend-otp` now answer 503 `auth.service_unavailable`, not 500, when the account lookup fails because the host's repository reports its database as down. The cooldown store already answered 503 in that case; the lookup catch always raised `auth.internal`. The failure comes before the account is known, so the answer is the same for every address and the 200 acknowledgement for an unknown address is unchanged. The cooldown is still released and the anti-enumeration floor still held before the error is thrown. Any other lookup failure still answers 500.
+  This is **wire contract version 12**: the clause on a failure before the account is known now says the 503 also covers the account lookup.
+  **Apply to a derived backend:** answer 503 `auth.service_unavailable` when the account lookup of a reset request reports its database as down, and 500 for any other lookup failure; take the clause and the version from `conformance/wire-contract.json`.
+- A service-key request now answers 503 `auth.service_unavailable`, not 500, when the host's `IApiKeyRepository` reports its database as down while the key is looked up. The failure is logged and the denied audit row written first, as before; any other lookup failure still answers 500, and a failed audit write in `required` mode still answers 500.
 - Every client built from `AuthClientConfig` (`createAuthClient`, `createWorkspaceClient` and `createIdTokenClient`) now forwards `onRefreshFailed` to the fetch wrapper it builds. The option was accepted by `AuthClientConfig` but never reached `createAuthFetch`, so the callback was never called when a refresh failed.
+- A `disable` or `resetMfa` that Redis refused part-way no longer loses the notice and
+  `afterMfaDisabled` on the retry. The sessions now end before the factor is cleared, so a call
+  refused before the clear leaves the factor in place, and repeating it (with a fresh code for
+  `disable`) ends the sessions, clears the factor, and sends the notice and fires the hook exactly
+  once. Before, the factor was gone after the first call: a repeated `disable` answered
+  `MFA_NOT_ENABLED`, and a repeated `resetMfa` ended the sessions without telling the owner. The
+  sessions end a second time after the clear, so a sign-in that completed between the two steps
+  does not outlive the factor, and `onSessionsRevoked` is told of both sweeps. If that second sweep
+  is the call Redis refuses, the factor is already off and the owner told: a repeated `resetMfa`
+  ends the sessions, but a repeated `disable` answers `MFA_NOT_ENABLED` and a sign-in made in
+  between survives. Two removals of one account that overlap now send one notice and fire the hook
+  once. A removal refused at the record (`MFA_STATE_CONFLICT`, or a refused write) has by then
+  already signed the user out everywhere, so over HTTP they sign in again before repeating
+  `disable`.
+
+**Apply to a derived backend:** nothing changes unless a class of yours extends `MfaManagementService`
+and declares a member named `removeFactor`, which now collides with the service's private member of that
+name (formerly `clearFactor`). No public member, option or default changes.
 
 ## [1.8.1] - 2026-12-04
 

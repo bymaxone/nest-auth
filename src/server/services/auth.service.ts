@@ -251,10 +251,7 @@ export class AuthService {
       if (!hookResult.allowed) {
         throw new AuthException(AUTH_ERROR_CODES.FORBIDDEN)
       }
-      // Stryker disable next-line ConditionalExpression: spreading a falsy `modifiedData` (`{ ...undefined }`) is a no-op, so guarding with `if (true)` produces the same assignment
-      if (hookResult.modifiedData) {
-        hookOverrides = hookResult.modifiedData
-      }
+      hookOverrides = hookResult.modifiedData ?? hookOverrides
     }
 
     // Uniqueness before hashing — but the conflict path still pays the KDF.

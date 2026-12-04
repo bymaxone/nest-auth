@@ -23,9 +23,9 @@ function isWholeSeconds(value: unknown): boolean {
  * @returns `true` when every required field is present and correctly typed.
  */
 export function isWsTicketSnapshot(value: unknown): value is WsTicketSnapshot {
-  // Stryker disable next-line ConditionalExpression,LogicalOperator: defensive shape guard masked by the field checks below — a scalar reads every field as `undefined` and fails the first `typeof`, and the only caller parses JSON inside a try/catch, so the `null` deref this would otherwise allow surfaces as the same refusal
-  if (typeof value !== 'object' || value === null) return false
-  const record = value as Record<string, unknown>
+  // No separate shape guard: a scalar reads every field as `undefined` and fails the first `typeof`,
+  // and `null` reads as an empty record, so each is refused by the field checks below.
+  const record = (value ?? {}) as Record<string, unknown>
   return (
     typeof record['sub'] === 'string' &&
     typeof record['role'] === 'string' &&

@@ -97,7 +97,7 @@ pnpm add @bymax-one/nest-auth
 
 ## 📦 Subpath Exports
 
-One package, six entry points — import only what your app needs:
+One package, seven entry points — import only what your app needs:
 
 | Subpath           | Import                               | Purpose                                                |    Dependencies    |
 | ----------------- | ------------------------------------ | ------------------------------------------------------ | :----------------: |
@@ -107,6 +107,7 @@ One package, six entry points — import only what your app needs:
 | **React**         | `@bymax-one/nest-auth/react`         | Hooks & AuthProvider                                   |      React 19      |
 | **Next.js**       | `@bymax-one/nest-auth/nextjs`        | Proxy, route handlers, JWT helpers                     |     Next.js 16     |
 | **Observability** | `@bymax-one/nest-auth/observability` | Metrics contributor and readiness indicator (optional) |   `prom-client`    |
+| **Testing**       | `@bymax-one/nest-auth/testing`       | Conformance kit for a workspace adapter (test-time)    |        None        |
 
 ```
 shared (zero deps)
@@ -1628,6 +1629,37 @@ export const getWorkspaceAccess = createWorkspaceAccessReader({ apiBase })
 writes the cookie and the value carries no authority; the layout's reader decides. The proxy strips
 an inbound `x-workspace-id` and never sets one. Path values go through `fillRoute` and `pathSegment`
 (`./shared`), which refuse an empty value, `.` and `..` and percent-encode the rest.
+
+### Test your workspace adapter
+
+A host that writes its own `IWorkspaceRepository` and `IMembershipRepository` can run the port's rules
+against them. `@bymax-one/nest-auth/testing` holds the cases, concurrent ones included, and works with
+any test runner.
+
+```ts
+import { runWorkspacePortConformance } from '@bymax-one/nest-auth/testing'
+
+const report = await runWorkspacePortConformance(
+  {
+    workspaces,
+    memberships,
+    ownerRole: 'OWNER',
+    memberRole: 'MEMBER',
+    hooks: { suspendMembership, enforcesOwnerCap: true }
+  },
+  { requireAll: true }
+)
+if (report.failed > 0) throw new Error(JSON.stringify(report.results))
+```
+
+- Every case uses fresh ids, so `reset` is optional. A case that needs a row the port cannot create
+  (a suspended membership) uses an arrange hook; without it the case is **skipped and counted**
+  (`report.skipped`). `{ requireAll: true }` turns a skip into a failure.
+- `workspacePortConformanceCases(adapter)` returns `{ name, run }` pairs, for a runner that wants one test
+  per case.
+- The kit does not check audit rows. The port still requires them in the same transaction as the write.
+- `createInMemoryWorkspaceStore()` is the reference store the kit is verified against. **It is not for
+  production**: it keeps everything in process memory.
 
 ### Hooks, account deletion and the threat model
 

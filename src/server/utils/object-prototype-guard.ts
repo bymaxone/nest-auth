@@ -96,8 +96,7 @@ function isStandardKind(name: string, descriptor: Held | undefined): boolean {
 const LOADED_SYMBOLS: symbol[] = []
 {
   const held = ownKeys(root)
-  // Stryker disable next-line EqualityOperator: a read one past the end of the list is `undefined`, and a key that is not a symbol is not kept
-  for (let index = 0; index < held.length; index += 1) {
+  for (let index = 0; index !== held.length; index += 1) {
     const key = held[index]
     if (typeof key === 'symbol') LOADED_SYMBOLS[LOADED_SYMBOLS.length] = key
   }
@@ -105,8 +104,7 @@ const LOADED_SYMBOLS: symbol[] = []
 
 /** Whether a symbol key is one the root held at load. */
 function isLoadedSymbol(key: symbol): boolean {
-  // Stryker disable next-line EqualityOperator: a read one past the end of the list is `undefined`, which is never the symbol compared
-  for (let index = 0; index < LOADED_SYMBOLS.length; index += 1)
+  for (let index = 0; index !== LOADED_SYMBOLS.length; index += 1)
     if (LOADED_SYMBOLS[index] === key) return true
   return false
 }
@@ -147,8 +145,7 @@ export function plantedOnRoot(): number {
     const key = keys[index] as string | symbol
     if (typeof key === 'symbol' ? !isLoadedSymbol(key) : differs(key, BASELINE[key])) count += 1
   }
-  // Stryker disable next-line EqualityOperator: a read one past the end of the list is `undefined`, and no entry named `undefined` was recorded at load (`BASELINE` holds none), so the condition below is false for it
-  for (let index = 0; index < STANDARD.length; index += 1) {
+  for (let index = 0; index !== STANDARD.length; index += 1) {
     const name = STANDARD[index] as string
     if (getDescriptor(root, name) === undefined && BASELINE[name] !== undefined) count += 1
   }

@@ -171,6 +171,32 @@ describe('the options that decide how a key and a clock are judged, planted on O
       )
     )
 
+  // Scenario: `signOptions` planted on Object.prototype with an expiry and a header, then a token signed through the library's
+  // module options. Expected: the module options hold their own undefined `signOptions`, and the token carries neither the
+  // expiry nor the planted header field. Why: `@nestjs/jwt` merges `this.options.signOptions` into every sign call, and a
+  // key the options object lacks resolves through the prototype.
+  it('does not merge a signOptions planted on the prototype into a signature', () => {
+    expect(Object.getOwnPropertyDescriptor(jwtModuleOptions(SECRET), 'signOptions')).toEqual(
+      expect.objectContaining({ value: undefined })
+    )
+
+    const signed = withPlanted('signOptions', { expiresIn: 5, header: { kid: 'planted' } }, () =>
+      new JwtService(jwtModuleOptions(SECRET)).sign(
+        { sub: 'user' },
+        Object.assign({} as JwtSignOptions, JWT_SIGN_SHADOWS, {
+          algorithm: 'HS256',
+          secret: SECRET
+        })
+      )
+    )
+
+    expect(service.decode(signed, { complete: true })).toEqual({
+      header: { alg: 'HS256', typ: 'JWT' },
+      payload: { sub: 'user', iat: expect.any(Number) },
+      signature: expect.any(String)
+    })
+  })
+
   // Scenario: a token that is not yet valid, and a key of another type than the algorithm asks for, verified with
   // `ignoreNotBefore` and `allowInvalidAsymmetricKeyTypes` planted as true. Expected: each is refused with the message it has
   // with nothing planted. Why: those two options turn off the check of the clock and the check of the type of the key, and
