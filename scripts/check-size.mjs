@@ -268,11 +268,11 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // frontend that uses no workspace, so they sit close to the measured size. `createAuthClient` imports its own
 // route groups and never the aggregate `AUTH_ROUTES`, because the aggregate keeps every route
 // family, the 16 workspace routes among them, in a frontend that uses none.
-// The `BUDGETS` lines hold the measured size plus a margin, about 30 B on each entry line: the client, react
-// and nextjs entries measure 7,339, 3,767 and 9,541 B against 7,367, 3,799 and 9,571 B, because each entry file holds the whole
+// Every line of `BUDGETS` and `SURFACES` holds its measured size plus 28 to 30 B. The client, react
+// and nextjs entries measure 7,339, 3,767 and 9,541 B against 7,367, 3,797 and 9,571 B, because each entry file holds the whole
 // workspace surface (the workspace client, the provider and its hooks, the access reader and the
 // landing hint), which a frontend that imports none of it never ships. The react workspace surface
-// measures 2,568 B against its 2.54 KiB line (2,601 B), and that provider carries the load abort, the account
+// measures 2,568 B against its 2,598 B line, and that provider carries the load abort, the account
 // key, the unmount cleanup and the revalidation of the session before a broadcast reloads the list,
 // each of which keeps another account's or a dead provider's state from being shown. The per-subpath
 // notes above are point-in-time calibration records; the two arrays below hold the budgets.
@@ -280,8 +280,8 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // the headers, body and signal of a `Request` input, labels only a string body or an absent one as
 // JSON, and returns the 401 of a stream body instead of sending it again.
 // The three react lines hold the measured brotli size plus about 30 bytes: the auth surface measures
-// 1,247 B against 1.25 KiB (1,280 B), the workspace surface 2,568 B against 2.54 KiB (2,601 B) and the
-// entry file 3,767 B against 3.71 KiB (3,799 B). A budget is a measured size plus headroom, so a
+// 1,247 B against 1,277 B, the workspace surface 2,568 B against 2,598 B and the
+// entry file 3,767 B against 3,797 B. A budget is a measured size plus headroom, so a
 // change that crosses it states the new measurement here.
 // The native sign-in surface (`createIdTokenClient`) measures 3,289 B, and its line holds that plus 30 B
 // (3,319 B). It is a line of its own because a web frontend never imports it: `createAuthClient` does not
@@ -299,14 +299,14 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // the loss.
 const BUDGETS = [
   { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 205_539 },
-  { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1.34 * 1024 },
+  { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_186 },
   // The client entry is the whole barrel, compressed as shipped: 28 B above its measurement of
   // 7,339 B, which holds the bearer client and `createIdTokenClient` together. A consumer pays only
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
   // as a whole.
   { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 7_367 },
-  { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 3.71 * 1024 },
+  { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 3_797 },
   { name: 'nextjs  (proxy + handlers)', path: 'dist/nextjs/index.mjs', brotli: 9_571 }
 ]
 
@@ -325,39 +325,37 @@ const SURFACES = [
     name: 'react   auth surface (AuthProvider, useSession)',
     from: 'dist/react/index.mjs',
     exports: ['AuthProvider', 'useSession'],
-    brotli: 1.25 * 1024
+    brotli: 1_277
   },
   {
     name: 'client  workspace surface (+ createWorkspaceClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient', 'createWorkspaceClient'],
-    brotli: 4.3 * 1024
+    brotli: 4_273
   },
   {
     name: 'react   workspace surface (+ WorkspaceProvider)',
     from: 'dist/react/index.mjs',
     exports: ['AuthProvider', 'useSession', 'WorkspaceProvider', 'useWorkspaces'],
-    brotli: 2.54 * 1024
+    brotli: 2_598
   },
   // The bearer lines are what a native app ships, and a cookie frontend never imports them. Each
-  // holds its measurement with headroom: the wrapper with the memory store 3,660 B (budget 3,690 B),
-  // the client with the memory store 4,726 B (4,756 B) and the compose point alone 1,597 B (1,627 B),
+  // holds its measurement with headroom: the wrapper with the memory store 3,653 B (budget 3,683 B),
+  // the client with the memory store 4,680 B (4,710 B) and the compose point alone 1,598 B (1,627 B),
   // most of it the shared error-code table that every client import carries. The client reuses the typed methods of `createAuthClient`
   // through `clientOver`, not `createAuthClient` itself, so neither bearer line carries the cookie
-  // wrapper. The `createAuthClient` line measures 3,437 B, 37 B below its budget; its 9,668 raw bytes
-  // do not change with the bearer code, and brotli sees only the identifiers the minifier picks for
-  // the whole barrel.
+  // wrapper. The `createAuthClient` line measures 3,452 B, 30 B below its budget.
   {
     name: 'client  bearer fetch (createBearerAuthFetch, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthFetch', 'createMemoryTokenStore'],
-    brotli: 3_690
+    brotli: 3_683
   },
   {
     name: 'client  bearer client (createBearerAuthClient, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthClient', 'createMemoryTokenStore'],
-    brotli: 4_756
+    brotli: 4_710
   },
   {
     name: 'client  bearer compose point (persistAuthResult)',
