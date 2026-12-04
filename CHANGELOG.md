@@ -28,6 +28,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Fixed
 
+- `forgot-password` and `resend-otp` now answer 503 `auth.service_unavailable`, not 500, when the account lookup fails because the host's repository reports its database as down. The cooldown store already answered 503 in that case; the lookup catch always raised `auth.internal`. The failure comes before the account is known, so the answer is the same for every address and the 200 acknowledgement for an unknown address is unchanged. The cooldown is still released and the anti-enumeration floor still held before the error is thrown. Any other lookup failure still answers 500.
 - Every client built from `AuthClientConfig` (`createAuthClient`, `createWorkspaceClient` and `createIdTokenClient`) now forwards `onRefreshFailed` to the fetch wrapper it builds. The option was accepted by `AuthClientConfig` but never reached `createAuthFetch`, so the callback was never called when a refresh failed.
 - A `disable` or `resetMfa` that Redis refused part-way no longer loses the notice and
   `afterMfaDisabled` on the retry. The sessions now end before the factor is cleared, so a call

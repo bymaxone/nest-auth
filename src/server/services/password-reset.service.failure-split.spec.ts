@@ -5,7 +5,8 @@
  * a failure may reach the caller only if it cannot tell the caller whether the account exists:
  *
  *   - a failure BEFORE the account is known (the cooldown store, the account lookup) answers 500
- *     `auth.internal`, because it is the same for every address;
+ *     `auth.internal`, or 503 `auth.service_unavailable` when the store says it is down, because it
+ *     is the same for every address;
  *   - a failure AFTER the account is known (issuing or storing the code) is logged and still
  *     answers 200, because it happens only for a registered address;
  *   - the resend cooldown is released when the request itself observes a failure, so a retry is not
@@ -35,6 +36,8 @@ import { eventsReceived, expectEvent } from '../__tests__/log-events'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import { AuthRedisService } from '../redis/auth-redis.service'
+import { guardRepository } from '../utils/host-read'
+import { USER_REPOSITORY_CONTRACT } from '../utils/repository-contracts'
 import { BruteForceService } from './brute-force.service'
 import { OtpService } from './otp.service'
 import { PasswordResetService } from './password-reset.service'
@@ -95,7 +98,10 @@ async function flush(): Promise<void> {
 }
 
 /** A service configured for `method`, over the shared doubles. */
-async function buildService(method: 'otp' | 'token'): Promise<PasswordResetService> {
+async function buildService(
+  method: 'otp' | 'token',
+  users: object = mockUserRepo
+): Promise<PasswordResetService> {
   const module = await Test.createTestingModule({
     providers: [
       PasswordResetService,
@@ -103,7 +109,7 @@ async function buildService(method: 'otp' | 'token'): Promise<PasswordResetServi
         provide: BYMAX_AUTH_OPTIONS,
         useValue: { ...mockOptions, passwordReset: { ...mockOptions.passwordReset, method } }
       },
-      { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
+      { provide: GUARDED_USER_REPOSITORY, useValue: users },
       { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: mockEmailProvider },
       { provide: BYMAX_AUTH_HOOKS, useValue: null },
       { provide: OtpService, useValue: mockOtpService },
@@ -188,6 +194,40 @@ describe('PasswordResetService — a password-reset request that fails', () => {
       expect(mockRedis.del).toHaveBeenCalledWith(key)
     }
   )
+
+  // Scenario: the host's repository throws `auth.service_unavailable` because its database is down,
+  // read through the guard the module installs. Expected: the 503 reaches the caller unchanged, after
+  // the floor and with the cooldown released. Why: a typed error the host chose to throw goes out as
+  // it is, and the failure is the same for every address, so a 503 tells the caller nothing about one.
+  it.each(ENTRIES)('%s answers 503 when the lookup database is down', async (entry) => {
+    const unavailable = new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE)
+    const guarded = guardRepository(
+      { findByEmail: () => Promise.reject(unavailable) } as never,
+      USER_REPOSITORY_CONTRACT
+    )
+    service = await buildService('otp', guarded)
+
+    const { elapsedMs, error } = await run(entry)
+
+    expect(error).toBe(unavailable)
+    expect(elapsedMs).toBeGreaterThanOrEqual(FLOOR_MS)
+    const [key] = mockRedis.setnx.mock.calls[0] as [string]
+    expect(mockRedis.del).toHaveBeenCalledWith(key)
+  })
+
+  // Scenario: the same guarded repository throws an untyped error. Expected: still 500. Why: only
+  // the library's own outage code is a 503; anything else the host throws stays an internal error.
+  it.each(ENTRIES)('%s answers 500 when the guarded lookup fails untyped', async (entry) => {
+    const guarded = guardRepository(
+      { findByEmail: () => Promise.reject(new Error('db down')) } as never,
+      USER_REPOSITORY_CONTRACT
+    )
+    service = await buildService('otp', guarded)
+
+    const { error } = await run(entry)
+
+    expect(codeOf(error)).toBe(AUTH_ERROR_CODES.INTERNAL)
+  })
 
   // Scenario: a cooldown that cannot be released while the lookup is failing. Expected: still the
   // 500, and the release failure is logged. Why: the original failure is the answer.
