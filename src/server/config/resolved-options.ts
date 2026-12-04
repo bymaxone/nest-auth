@@ -332,7 +332,7 @@ export function resolveOptions(given: BymaxAuthModuleOptions): ResolvedOptions {
 
     // Evaluated once at startup — not re-evaluated per request.
     //
-    // `validateClientIpSource` refuses an unset source with limiting on, so the fallback is read only when it is off.
+    // `validateClientIpSource` refuses an unset source unless limiting is off.
     rateLimit: withClientIpSource({ ...DEFAULT_OPTIONS.rateLimit, ...userOptions.rateLimit }),
 
     environment: userOptions.environment ?? 'production',
@@ -432,7 +432,7 @@ function withholdSecrets(resolved: ResolvedOptions): void {
   // provider name is ever used as a dynamic property sink.
   const oauth = Object.fromEntries(
     Object.entries(resolved.oauth).map(([provider, config]): [string, unknown] => {
-      if (typeof config !== 'object' || config === null) return [provider, config]
+      if (Object(config) !== config) return [provider, config] // a primitive or null: nothing to hide
       const copy: Record<string, unknown> = { ...(config as Record<string, unknown>) }
       withholdFromSerialization(copy, 'clientSecret')
       return [provider, copy]

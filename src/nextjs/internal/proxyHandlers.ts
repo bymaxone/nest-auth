@@ -164,8 +164,8 @@ export function handleProtectedRoute(
   }
 
   const token = tokenState.token
-  const role = token?.role ?? ''
-  const status = asString(token?.payload['status'])
+  const role = token.role ?? ''
+  const status = asString(token.payload['status'])
 
   // Status blocking. Comparison uses `toLocaleLowerCase('en-US')` so
   // Turkish/Azeri locale folding (`I` → `ı`) cannot bypass the
@@ -350,7 +350,8 @@ export function redirectToLogin(
   config: ResolvedAuthProxyConfig,
   reason?: string
 ): NextResponse {
-  // The factory validates the path, but this is the last place before a redirect is issued.
+  // The factory validates the path; a config built any other way is checked here.
+  // Stryker disable next-line StringLiteral: an empty fallback reaches `toSameOriginPath`, which answers '/' for it, so both fallbacks produce the same redirect
   const loginPath = safeRelativePath(config.loginPath, '/')
   // An empty `reason` produces no query parameter — `?reason=` is worse than no parameter at
   // all, because the login page reads the key's presence to decide whether to show a message
