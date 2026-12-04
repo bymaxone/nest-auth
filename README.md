@@ -1925,6 +1925,8 @@ This prevents **token type confusion attacks** — a class of vulnerability docu
 
 Platform admins and tenant users are fully isolated stacks — separate repositories, JWT payloads, guards, and routes. A platform admin token cannot access tenant routes, and a tenant token cannot access platform routes, regardless of role. This aligns with the architecture recommended by AWS, Logto, and WorkOS for multi-tenant SaaS platforms.
 
+**Suspending or banning a platform admin.** After `IPlatformUserRepository.updateStatus(id, status)` sets a blocked status, call `PlatformAuthService.revokeAllPlatformSessions(id)`. Without it, `POST /platform/refresh` and a new login are refused at once, but an access token already issued keeps working until it expires (`jwt.accessExpiresIn`, 15 minutes by default).
+
 The `tenantId` is always extracted from the validated JWT — never from the request body — preventing tenant spoofing at the architecture level.
 
 ### Token Revocation via Redis JTI Blacklist
