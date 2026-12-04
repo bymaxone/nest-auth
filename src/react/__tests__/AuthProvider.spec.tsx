@@ -592,16 +592,17 @@ describe('AuthProvider — revalidation loop', () => {
     expect(client.getMe).toHaveBeenCalledTimes(2)
   })
 
-  // A zero (or negative) interval must fully disable the loop so
-  // short-lived flows (sign-up wizards) do not incur any background
-  // work. We run the timer forward and assert no extra calls happen.
+  // A zero interval must start none: `setInterval` is checked before the clock moves, since a 0 ms
+  // interval would make `advanceTimersByTime` fire until the heap runs out and crash the worker.
   it('disables the interval when revalidateInterval is 0', async () => {
     const client = createMockClient()
     client.getMe.mockResolvedValue(MOCK_USER)
+    const startInterval = jest.spyOn(globalThis, 'setInterval')
     await act(async () => {
       renderContext(client, { revalidateInterval: 0 })
     })
     expect(client.getMe).toHaveBeenCalledTimes(1)
+    expect(startInterval).not.toHaveBeenCalled()
     jest.advanceTimersByTime(10_000)
     expect(client.getMe).toHaveBeenCalledTimes(1)
   })
@@ -813,19 +814,18 @@ describe('AuthProvider — revalidation loop', () => {
     })
   })
 
-  // The revalidation interval effect depends on `revalidateInterval`:
-  // toggling the prop from disabled (0) to a live cadence must rebuild
-  // the loop. This pins that dependency — if the effect's dep array were
-  // emptied, the effect would run once at mount (disabled) and never
-  // re-subscribe, so the interval would stay dead after the prop change.
+  // Toggling `revalidateInterval` from 0 to a live cadence must rebuild the loop: an emptied dep
+  // array would leave the interval dead after the change. `setInterval` is checked first, as above.
   it('starts the interval when revalidateInterval changes from 0 to a positive value', async () => {
     const client = createMockClient()
     client.getMe.mockResolvedValue(MOCK_USER)
+    const startInterval = jest.spyOn(globalThis, 'setInterval')
     let harness: { rerender: (next: HarnessProps) => void } | undefined
     await act(async () => {
       harness = renderProvider({ client, revalidateInterval: 0 })
     })
     expect(client.getMe).toHaveBeenCalledTimes(1)
+    expect(startInterval).not.toHaveBeenCalled()
     jest.advanceTimersByTime(5000)
     expect(client.getMe).toHaveBeenCalledTimes(1)
     await act(async () => {
