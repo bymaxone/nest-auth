@@ -79,8 +79,8 @@ is used.
   guard or from a `WorkspaceJobContext` that passed `assertStillAuthorized`, never from the body.
   Each piece is written as its UTF-8 length, a colon and its text (`workspaceScopedName('t1', 'w1',
 'room')` is `2:t12:w14:room`), so no text in a part can move the boundary between pieces and two
-  workspaces never share a name. It refuses C0 controls, DEL and unpaired surrogates, which several
-  storage backends reject or mangle. `decodeWorkspaceScopedName(name)` reads a name
+  workspaces never share a name. It refuses C0 controls and DEL, which several storage backends
+  reject or mangle, and unpaired surrogates, which have no UTF-8 form. `decodeWorkspaceScopedName(name)` reads a name
   back into its tenant, workspace and parts, so a listing or a cleanup job can tell which workspace
   an object belongs to without parsing it by hand.
 - **Deleting a workspace** leaves the host's own data alone: the library finalizes the workspace
