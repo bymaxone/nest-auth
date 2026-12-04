@@ -659,6 +659,23 @@ describe('configValidation — the jwtSecret requirement', () => {
       expect(reasonOf(response)).toBeNull()
     })
   })
+
+  // `redirectToLogin` re-checks the configured path rather than trusting the factory's validation,
+  // so a path that is not a same-origin pathname lands on the site root instead.
+  describe('redirectToLogin path guard', () => {
+    // Scenario: a login path that is not a same-origin pathname. Expected: the redirect goes to
+    // the site root, never to the configured value.
+    it.each(['//evil.example/login', 'https://evil.example/login', '/login\\x'])(
+      'falls back to the site root for the unsafe login path %p',
+      (loginPath) => {
+        const request = makeMockRequest({ url: 'https://app.example.com/dashboard' })
+
+        const response = redirectToLogin(request as never, { ...RESOLVED, loginPath })
+
+        expect(new URL(response.headers.get('location') ?? '').pathname).toBe('/')
+      }
+    )
+  })
 })
 
 describe('workspaceHint — landingPath', () => {

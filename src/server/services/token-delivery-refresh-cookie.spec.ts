@@ -116,3 +116,14 @@ describe('the logout token in both delivery, with the cookie discarded', () => {
     ).toThrow(AuthException)
   })
 })
+
+describe('a request without a cookie bag in both delivery', () => {
+  // Scenario: no cookie parser ran, so the bag is `undefined` or `null`. Expected: the body token
+  // is used and nothing throws.
+  it.each([undefined, null])('falls back to the body when the bag is %p', async (bag) => {
+    const service = await build('both')
+    const req = { cookies: bag, headers: {}, body: { refreshToken: 'body-only-token' } }
+
+    expect(service.extractRefreshToken(req as unknown as Request)).toBe('body-only-token')
+  })
+})

@@ -187,6 +187,13 @@ function isProductionDeployment(userOptions: BymaxAuthModuleOptions): boolean {
   return (userOptions.environment ?? 'production') === 'production'
 }
 
+/** Fills `clientIpSource`, the one `rateLimit` field with no default; `'peer'` reads no request header. */
+function withClientIpSource(
+  merged: Partial<ResolvedOptions['rateLimit']> & { enabled: boolean }
+): ResolvedOptions['rateLimit'] {
+  return { ...merged, clientIpSource: merged.clientIpSource ?? 'peer' }
+}
+
 // ---------------------------------------------------------------------------
 // resolveOptions
 // ---------------------------------------------------------------------------
@@ -325,15 +332,8 @@ export function resolveOptions(given: BymaxAuthModuleOptions): ResolvedOptions {
 
     // Evaluated once at startup — not re-evaluated per request.
     //
-    // `clientIpSource` has no default and `validateClientIpSource` refused a deployment that left it
-    // unset with limiting on. The fallback is reached only when limiting is OFF, where the value is
-    // never read; `'peer'` is the inert choice because it consults no request header at all.
-    rateLimit: {
-      ...DEFAULT_OPTIONS.rateLimit,
-      ...userOptions.rateLimit,
-      // Stryker disable next-line OptionalChaining: unreachable — `validateClientIpSource` ran, and returns only when `rateLimit` is an object
-      clientIpSource: userOptions.rateLimit?.clientIpSource ?? 'peer'
-    },
+    // `validateClientIpSource` refuses an unset source with limiting on, so the fallback is read only when it is off.
+    rateLimit: withClientIpSource({ ...DEFAULT_OPTIONS.rateLimit, ...userOptions.rateLimit }),
 
     environment: userOptions.environment ?? 'production',
     secureCookies: userOptions.secureCookies ?? isProductionDeployment(userOptions),
@@ -432,7 +432,6 @@ function withholdSecrets(resolved: ResolvedOptions): void {
   // provider name is ever used as a dynamic property sink.
   const oauth = Object.fromEntries(
     Object.entries(resolved.oauth).map(([provider, config]): [string, unknown] => {
-      // Stryker disable next-line ConditionalExpression,LogicalOperator: defensive shape guard with nothing to distinguish its arms — a non-object provider config is spread into an empty record, whose `clientSecret` descriptor is absent, so `withholdFromSerialization` returns without touching it and the entry is rebuilt unchanged either way
       if (typeof config !== 'object' || config === null) return [provider, config]
       const copy: Record<string, unknown> = { ...(config as Record<string, unknown>) }
       withholdFromSerialization(copy, 'clientSecret')

@@ -405,8 +405,8 @@ export class TokenDeliveryService {
 
   /** Reads the value of the cookie identified by `name` from the request. */
   private readCookie(req: Request, name: string): string | undefined {
-    // eslint-disable-next-line security/detect-object-injection
-    const value = (req.cookies as Record<string, unknown> | undefined)?.[name]
+    // `Object()` turns an absent or null cookie bag into an empty one, so the read has no branch.
+    const value: unknown = Reflect.get(Object(req.cookies), name)
     return typeof value === 'string' ? value : undefined
   }
 

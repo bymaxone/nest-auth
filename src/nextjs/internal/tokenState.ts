@@ -43,10 +43,21 @@ const ACCESS_TOKEN_TYPES: readonly string[] = ['dashboard', 'platform']
  *   is the conjunction; this field alone answers only "was a
  *   signature checked", which is never the whole question.
  */
-export interface TokenState {
+export type TokenState = AuthenticatedTokenState | UnauthenticatedTokenState
+
+/** A {@link TokenState} that passed every check, so `token` is always present. */
+export interface AuthenticatedTokenState {
+  readonly token: DecodedToken
+  readonly hasCookie: true
+  readonly authenticated: true
+  readonly signatureVerified: boolean
+}
+
+/** A {@link TokenState} that authenticates nobody, with or without a token. */
+export interface UnauthenticatedTokenState {
   readonly token: DecodedToken | undefined
   readonly hasCookie: boolean
-  readonly authenticated: boolean
+  readonly authenticated: false
   readonly signatureVerified: boolean
 }
 
@@ -84,17 +95,23 @@ export async function readTokenState(
     issuer: config.jwtIssuer,
     audience: config.jwtAudience
   })
-  const isSession = decoded.isValid && isAccessToken(decoded)
-
+  // `signatureVerified` is passed through, not conjoined with the verdict. The name says "a
+  // signature was checked", and folding expiry and token-type into it made the same identifier
+  // mean one thing on `DecodedToken` and a stricter thing here — the kind of collision that is
+  // only ever discovered by someone trusting the looser reading. `authenticated` is where the
+  // conjunction belongs, and it is the field every decision in this proxy actually reads.
+  if (decoded.isValid && isAccessToken(decoded)) {
+    return {
+      token: decoded,
+      hasCookie: true,
+      authenticated: true,
+      signatureVerified: decoded.signatureVerified
+    }
+  }
   return {
     token: decoded,
     hasCookie: true,
-    authenticated: isSession,
-    // Passed through, not conjoined with `isSession`. The name says "a signature was checked",
-    // and folding expiry and token-type into it made the same identifier mean one thing on
-    // `DecodedToken` and a stricter thing here — the kind of collision that is only ever
-    // discovered by someone trusting the looser reading. `authenticated` above is where the
-    // conjunction belongs, and it is the field every decision in this proxy actually reads.
+    authenticated: false,
     signatureVerified: decoded.signatureVerified
   }
 }

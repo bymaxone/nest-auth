@@ -28,7 +28,7 @@ import {
   setOrDeleteHeader
 } from './proxyUtils'
 import { matchesPublicRoute } from './routeClassifier'
-import type { TokenState } from './tokenState'
+import type { AuthenticatedTokenState, TokenState } from './tokenState'
 import { landingPath } from './workspaceHint'
 import { buildSilentRefreshPath } from '../helpers/buildSilentRefreshUrl'
 import { isBackgroundRequest } from '../helpers/isBackgroundRequest'
@@ -117,13 +117,12 @@ export function handlePublicRoute(
 function handleAuthenticatedOnPublic(
   request: NextRequest,
   pathname: string,
-  tokenState: TokenState,
+  tokenState: AuthenticatedTokenState,
   config: ResolvedAuthProxyConfig,
   sanitizedHeaders: Headers
 ): NextResponse {
-  /* istanbul ignore next -- `authenticated` implies token is defined; optional chain is defensive */
-  // Stryker disable next-line StringLiteral: unreachable — this handler only runs for an authenticated state, which implies a decoded token, so the fallback's value can never be read
-  const role = tokenState.token?.role ?? ''
+  // A signed access token need not carry a `role` claim; the landing callback then gets ''.
+  const role = tokenState.token.role ?? ''
   const reasonPresent = request.nextUrl.searchParams.has(REASON_PARAM)
   const isRedirectIfAuth = config.publicRoutesRedirectIfAuthenticated.some((route) =>
     matchesPublicRoute(pathname, route)
@@ -351,7 +350,7 @@ export function redirectToLogin(
   config: ResolvedAuthProxyConfig,
   reason?: string
 ): NextResponse {
-  // Stryker disable next-line StringLiteral: loginPath is always factory-validated to a non-empty path, so the '/' fallback is unreachable
+  // The factory validates the path, but this is the last place before a redirect is issued.
   const loginPath = safeRelativePath(config.loginPath, '/')
   // An empty `reason` produces no query parameter — `?reason=` is worse than no parameter at
   // all, because the login page reads the key's presence to decide whether to show a message
