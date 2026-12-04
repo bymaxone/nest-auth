@@ -27,6 +27,10 @@
  * before the write, so a `revoke_family` in between would have been undone by the `SADD` that
  * follows it.
  *
+ * The index's `EXPIRE` comes before the `SET`: the index exists here, so the `EXPIRE` takes no
+ * memory, and Redis refuses a script only at its first write that does. At its memory limit the
+ * grace pointer is already consumed, so a refused `SET` would leave the retry nothing to recover.
+ *
  * KEYS: `{live}:{newHash}`, `{index}:{userId}`, `{family}:{familyId}`.
  * ARGV: session JSON, refresh TTL, family id (`''` for none), live prefix, new hash.
  * Returns 1 when the session was written, 0 when the account had already been swept.
@@ -38,9 +42,9 @@ end
 if ARGV[3] ~= '' and redis.call('EXISTS', KEYS[3]) == 0 then
   return 0
 end
+redis.call('EXPIRE', KEYS[2], ARGV[2])
 redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])
 redis.call('SADD', KEYS[2], ARGV[4] .. ':' .. ARGV[5])
-redis.call('EXPIRE', KEYS[2], ARGV[2])
 if ARGV[3] ~= '' then
   redis.call('SADD', KEYS[3], ARGV[5])
   redis.call('EXPIRE', KEYS[3], ARGV[2])

@@ -16,8 +16,25 @@ import { describeChannelStatus } from '../utils/describe-error'
 export type LogFieldValue = string | number | boolean
 
 /**
- * Writes the event as an object with `event`, `message` and the fields, at the level the catalog gives it. The
- * code and the message come last, so a field of that name cannot replace them.
+ * The user an event names, repeated under `subjectUserId`. A logger that owns the key `userId` for the user
+ * acting on the request (`@bymax-one/nest-logger` does, and drops any `userId` in a payload) would otherwise
+ * leave an audit line without its user. Only an event whose catalog entry declares `userId` gets the copy, and
+ * those are success and audit events, so a refusal or a failure still names no one.
+ */
+function subjectOf(
+  event: AuthLogEvent,
+  fields: Readonly<Record<string, LogFieldValue>> | undefined
+): { subjectUserId?: LogFieldValue } {
+  const userId = fields?.userId
+  if (userId === undefined || !AUTH_LOG_EVENTS[event].fields.some((field) => field === 'userId'))
+    return {}
+  return { subjectUserId: userId }
+}
+
+/**
+ * Writes the event as an object with `event`, `message` and the fields, at the level the catalog gives it, and
+ * `subjectUserId` beside `userId` when the event names a user. The code and the message come last, so a field of
+ * that name cannot replace them.
  *
  * The message is the catalog's library text, so no caller can put a value in it. A host's logger that throws
  * synchronously has no say in the flow that logged: the throw is swallowed. A `Logger` of Nest does not return
@@ -35,7 +52,7 @@ export function logEvent(
 ): void {
   const { level, message } = AUTH_LOG_EVENTS[event]
   try {
-    logger[level]({ ...fields, event, message })
+    logger[level]({ ...fields, ...subjectOf(event, fields), event, message })
   } catch {
     // The host's logger has no say in what the flow that logged does next.
   }

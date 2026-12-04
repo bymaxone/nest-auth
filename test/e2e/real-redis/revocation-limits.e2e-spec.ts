@@ -16,11 +16,21 @@ import Redis from 'ioredis'
 import request from 'supertest'
 
 import { BYMAX_AUTH_REDIS_CLIENT } from '../../../src/server/bymax-auth.constants'
+import { resolveOptions } from '../../../src/server/config/resolved-options'
+import type {
+  AuthMembership,
+  IMembershipRepository
+} from '../../../src/server/interfaces/membership-repository.interface'
+import type {
+  AuthWorkspace,
+  IWorkspaceRepository
+} from '../../../src/server/interfaces/workspace-repository.interface'
 import { AuthRedisService } from '../../../src/server/redis/auth-redis.service'
 import { AuthService } from '../../../src/server/services/auth.service'
 import { PasswordService } from '../../../src/server/services/password.service'
 import { PlatformAuthService } from '../../../src/server/services/platform-auth.service'
-import { bootstrapTestApp, type BootstrappedTestApp } from '../setup'
+import { WorkspaceAccessService } from '../../../src/server/services/workspace-access.service'
+import { JWT_SECRET, bootstrapTestApp, type BootstrappedTestApp } from '../setup'
 import { FAMILIES } from './key-families'
 import { startRedisContainer, type StartedRedis } from './redis-container'
 
@@ -228,6 +238,61 @@ describe('a revocation the store only partly accepts (real Redis)', () => {
 
     expect(await statusOf('/me', account)).toBe(401)
     expect(await refreshStatus('/refresh', account)).toBe(401)
+  })
+
+  // Scenario: a member is removed while the store is out of memory, with the membership already
+  // cached; the counter is absent on the first removal and alive on a later one. Expected: the
+  // removal's invalidation succeeds and the next read asks the repository, which answers that the
+  // member is gone. Why: the version bump is a write that adds data, and a refused bump leaves the
+  // cached role in place until its lifetime.
+  it.each([
+    ['an absent counter', false],
+    ['a live counter', true]
+  ] as const)("ends a removed member's cached access with %s", async (_name, counterAlive) => {
+    const ref = { tenantId: TENANT, workspaceId: 'w-oom', userId: 'u-oom' }
+    let membership: AuthMembership | null = {
+      ...ref,
+      role: 'editor',
+      status: 'active',
+      invitedByUserId: null,
+      createdAt: new Date(0),
+      updatedAt: new Date(0)
+    }
+    const workspace: AuthWorkspace = {
+      id: ref.workspaceId,
+      tenantId: TENANT,
+      name: 'W',
+      status: 'active',
+      createdAt: new Date(0),
+      deletionScheduledAt: null
+    }
+    const options = resolveOptions({
+      redisNamespace: boot.options.redisNamespace as string,
+      jwt: { secret: JWT_SECRET },
+      roles: { hierarchy: { ADMIN: ['MEMBER'], MEMBER: [] } },
+      rateLimit: { clientIpSource: 'peer' },
+      workspaces: {
+        enabled: true,
+        roles: { hierarchy: { owner: ['editor'], editor: [] }, ownerRole: 'owner' }
+      }
+    })
+    const workspaces: Partial<IWorkspaceRepository> = { findById: async () => workspace }
+    const memberships: Partial<IMembershipRepository> = { find: async () => membership }
+    const service = new WorkspaceAccessService(
+      new AuthRedisService(client, options),
+      workspaces as IWorkspaceRepository,
+      memberships as IMembershipRepository,
+      options
+    )
+    if (counterAlive) await service.invalidateMembership(ref)
+    await expect(service.resolveMembership(ref)).resolves.toEqual({ ...ref, role: 'editor' })
+    membership = null
+
+    await fillMemory()
+    await expect(service.invalidateMembership(ref)).resolves.toBeUndefined()
+    await freeMemory()
+
+    await expect(service.resolveMembership(ref)).resolves.toBeNull()
   })
 
   // Scenario: the limit pushes a session out while the store refuses its access entry. Expected: the

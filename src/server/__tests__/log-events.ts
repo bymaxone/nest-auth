@@ -8,12 +8,22 @@
 import { AUTH_LOG_EVENTS } from '../observability/log-events'
 import type { AuthLogEvent } from '../observability/log-events'
 
-/** The object a logger is called with for `event`: the code, the catalog's message and exactly these fields. */
+/**
+ * The object a logger is called with for `event`: the code, the catalog's message and exactly these fields, and
+ * `subjectUserId` beside `userId` for an event that names a user.
+ */
 export function eventOf(
   event: AuthLogEvent,
   fields: Readonly<Record<string, string | number | boolean>> = {}
 ): { event: AuthLogEvent; message: string } & Record<string, unknown> {
-  return { ...fields, event, message: AUTH_LOG_EVENTS[event].message }
+  const names =
+    AUTH_LOG_EVENTS[event].fields.some((field) => field === 'userId') && 'userId' in fields
+  return {
+    ...fields,
+    ...(names ? { subjectUserId: fields.userId } : {}),
+    event,
+    message: AUTH_LOG_EVENTS[event].message
+  }
 }
 
 /** The events a logger spy received, in order, whatever their fields. */

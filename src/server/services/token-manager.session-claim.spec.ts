@@ -24,7 +24,7 @@ const redis = {
   getUserTokenEpoch: jest.fn().mockResolvedValue(0),
   writeNewSession: jest.fn().mockResolvedValue(undefined),
   rotateRefreshSession: jest.fn(),
-  writePlatformSessionDetail: jest.fn().mockResolvedValue(undefined)
+  eval: jest.fn().mockResolvedValue(1)
 }
 const options = {
   jwt: { accessExpiresIn: '15m', refreshExpiresInDays: 7, refreshGraceWindowSeconds: 30 },

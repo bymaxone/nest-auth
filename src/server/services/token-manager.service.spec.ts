@@ -9,6 +9,7 @@ import { hmacSha256 } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES, AUTH_ERROR_MESSAGES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import { AuthRedisService } from '../redis/auth-redis.service'
+import { ROTATE_SESSION_DETAIL_LUA } from '../redis/session-detail-script'
 import { TokenManagerService } from './token-manager.service'
 import { eventOf, eventsReceived, expectEvent, serialized } from '../__tests__/log-events'
 import { verifyOptions } from '../__tests__/dependency-shadows'
@@ -68,6 +69,10 @@ const mockRedis = {
   writeRecoveredSession: jest.fn().mockResolvedValue(true),
   writeNewSession: jest.fn().mockResolvedValue(undefined)
 }
+
+// The `[old, new]` keys of each detail rotation the platform plane ran.
+const detailRotations = (): string[][] =>
+  mockRedis.eval.mock.calls.filter(([s]) => s === ROTATE_SESSION_DETAIL_LUA).map(([, k]) => k)
 
 const JWT_SECRET = 'test-jwt-secret-for-hmac-that-is-at-least-32-chars-long'
 
@@ -2106,10 +2111,8 @@ describe('TokenManagerService', () => {
         refreshTtl: 7 * 86_400,
         graceTtl: 30
       })
-      // The rotated session carries its detail record along, so a listing describes the live
-      // token rather than a hash that no longer exists.
-      const keys = (mockRedis.set.mock.calls as unknown[][]).map((c) => String(c[0]))
-      expect(keys.filter((k) => k.startsWith('psd:'))).toHaveLength(1)
+      // The rotated session carries its detail record along, as one rotation of the old key.
+      expect(detailRotations()).toEqual([[`psd:${oldHash}`, `psd:${NEW_HASH}`]])
     })
 
     // Verifies the grace-window path: the primary session is gone but the pointer is still
@@ -2141,9 +2144,7 @@ describe('TokenManagerService', () => {
       )
       const keys = (mockRedis.set.mock.calls as unknown[][]).map((c) => String(c[0]))
       expect(keys.filter((k) => k.startsWith('prp:'))).toHaveLength(0)
-      // The display-metadata record is still a loose write: it authenticates nothing, so a
-      // revocation racing it costs a listing row and no access.
-      expect(keys.filter((k) => k.startsWith('psd:'))).toHaveLength(1)
+      expect(detailRotations()).toHaveLength(1)
     })
 
     // Verifies that REFRESH_TOKEN_INVALID is thrown when the token was never issued.
@@ -2258,7 +2259,7 @@ describe('TokenManagerService', () => {
         (call) => call[0] as string
       )
       expect(touched).not.toContain(`sess:${hmacSha256('dashboard:8:tenant-1:admin-1', HMAC_KEY)}`)
-      expect(mockRedis.del).toHaveBeenCalledWith(`psd:${oldHash}`)
+      expect(detailRotations().map(([oldKey]) => oldKey)).toEqual([`psd:${oldHash}`])
     })
 
     // Scenario: a zero-width grace window writes no `prp:` key, so indexing a `prp:` member for
@@ -2330,9 +2331,8 @@ describe('TokenManagerService', () => {
           refreshTtl: 7 * 86_400
         })
       )
-      // The superseded detail record is dropped by its exact key; a wrong key would leak
-      // the old record until TTL and leave a listing describing a token that no longer exists.
-      expect(mockRedis.del).toHaveBeenCalledWith(`psd:${oldHash}`)
+      // The superseded detail record is dropped by its exact key; a wrong key would leak it until TTL.
+      expect(detailRotations().map(([oldKey]) => oldKey)).toEqual([`psd:${oldHash}`])
     })
 
     // Scenario: the new platform session record must store an empty tenantId on grace-window

@@ -7,6 +7,7 @@ import { Inject, Injectable } from '@nestjs/common'
 import type { Redis } from 'ioredis'
 
 import { BYMAX_AUTH_OPTIONS, BYMAX_AUTH_REDIS_CLIENT } from '../bymax-auth.constants'
+import { COUNT_IN_WINDOW_LUA } from './count-in-window-script'
 import { CREATE_SESSION_LUA, sessionExtraArgs } from './create-session-script'
 import type { SessionExtra } from './create-session-script'
 import { integerReply } from './integer-reply'
@@ -917,20 +918,15 @@ export class AuthRedisService {
    * one request per `(windowSeconds - 1)` seconds to avoid ever crossing the
    * threshold.
    *
+   * The script opens with a `PEXPIRE`, a write that takes no memory, so a server over its memory
+   * limit still counts the hit instead of refusing it.
+   *
    * @param key - Application key (namespace prefix is applied automatically).
    * @param ttl - Window duration in seconds. Applied only on the first increment.
    * @returns The value of the counter after incrementing.
    */
   async incrWithFixedTtl(key: string, ttl: number): Promise<number> {
-    const result = await pinned(
-      this.eval(
-        `local v = redis.call('INCR', KEYS[1])
-       if v == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
-       return v`,
-        [key],
-        [String(ttl)]
-      )
-    )
+    const result = await pinned(this.eval(COUNT_IN_WINDOW_LUA, [key], [String(ttl)]))
     return integerReply(result)
   }
 

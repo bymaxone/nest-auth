@@ -16,6 +16,32 @@ Strict SemVer starts when the API is declared stable, and that transition will b
 upgrading. Every breaking change carries an **Apply to a derived backend** note saying exactly
 what moves, and that note is the compatibility contract until strict SemVer begins.
 
+## [Unreleased]
+
+### Fixed
+
+- Removing a member of a workspace ends the member's cached access when the Redis store is at its memory
+  limit. The script that bumps a version counter began with `INCR`, which a server over `maxmemory` with
+  `noeviction` refuses, so the cache entry stayed. It now begins with `EXPIRE`, as the epoch bump does. A
+  counter that never existed is created with its retention instead of being refused.
+- An audit event reaches the log with its user when the host logger is `@bymax-one/nest-logger`. That logger owns
+  the payload key `userId` and drops it, so each event that carries `userId` now carries the same value as
+  `subjectUserId`. `userId` stays for any other logger. A refusal or a failure still names no user.
+- With the Redis store at its memory limit, the per-route rate limiter no longer fails the request before its
+  handler runs. Its counter script began with `INCR`, which a server over `maxmemory` with `noeviction`
+  refuses, so a logout, a refresh, a revoke-all or a password reset failed before any revoking write ran
+  (the limiter is on by default). The counter now begins with a `PEXPIRE` on its own key, which takes no
+  memory, and keeps the lifetime the counter already has. The counter of the failures that lock a sign-in out
+  is the same script. The script that verifies a one-time code now removes a field its record never has
+  before it counts a wrong guess, so a wrong code is counted at the limit instead of being refused and left
+  at zero attempts.
+- A refresh token presented again inside its grace window is served when the Redis store is at its memory
+  limit. The rotation had already consumed the grace pointer, and the recovery began with a plain `SET`,
+  which a server over `maxmemory` with `noeviction` refuses, so the retry got an error and a second retry
+  was read as a replay of the token. The recovery now touches the existing session index first, which takes
+  no memory, and a platform rotation replaces its `psd:` detail record with the script the dashboard plane
+  already uses, instead of a plain `SET`.
+
 ## [1.8.0] - 2026-12-03
 
 ### Fixed
