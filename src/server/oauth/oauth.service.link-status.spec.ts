@@ -54,7 +54,11 @@ const userRepo = {
   findById: jest.fn()
 }
 const hooks = { onOAuthLogin: jest.fn() }
-const tokenManager = { issueTokens: jest.fn(), issueMfaTempToken: jest.fn() }
+const tokenManager = {
+  readEpoch: jest.fn().mockResolvedValue(0),
+  issueTokens: jest.fn(),
+  issueMfaTempToken: jest.fn()
+}
 const sessionService = { createSession: jest.fn() }
 const OPTIONS = {
   oauth: { idTokenNonce: 'client' },

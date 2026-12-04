@@ -22,7 +22,7 @@ const redis = {
   del: jest.fn().mockResolvedValue(1),
   set: jest.fn().mockResolvedValue(undefined),
   getUserTokenEpoch: jest.fn().mockResolvedValue(0),
-  writeNewSession: jest.fn().mockResolvedValue(undefined),
+  writeNewSession: jest.fn().mockResolvedValue(true),
   rotateRefreshSession: jest.fn(),
   eval: jest.fn().mockResolvedValue(1)
 }
@@ -97,7 +97,7 @@ describe('the session claim of minted access tokens', () => {
   // stored under, in the contract's shape, and the mark it earns is keyed by it.
   // Why: the gate reads the mark under the caller's own session; the two must name the same one.
   it('names a new dashboard session by the family it is stored under', async () => {
-    await service.issueTokens(USER, '1.2.3.4', 'Browser', { credentialProved: true })
+    await service.issueTokens(USER, '1.2.3.4', 'Browser', 0, { credentialProved: true })
 
     const familyId = (redis.writeNewSession.mock.calls[0] as [{ familyId: string }])[0].familyId
     expect(lastClaims()['sid']).toBe(familyId)
@@ -113,7 +113,7 @@ describe('the session claim of minted access tokens', () => {
   })
 
   it('names a new platform session by the family it is stored under', async () => {
-    await service.issuePlatformTokens(ADMIN, '1.2.3.4', 'Browser')
+    await service.issuePlatformTokens(ADMIN, '1.2.3.4', 'Browser', 0)
 
     const familyId = (redis.writeNewSession.mock.calls[0] as [{ familyId: string }])[0].familyId
     expect(lastClaims()['sid']).toBe(familyId)
@@ -123,9 +123,9 @@ describe('the session claim of minted access tokens', () => {
   // Scenario: two sessions issued for the same account. Expected: different ids.
   // Why: a shared id would let one session use the other's mark.
   it('gives every session its own id', async () => {
-    await service.issueTokens(USER, '1.2.3.4', 'Browser')
+    await service.issueTokens(USER, '1.2.3.4', 'Browser', 0)
     const first = lastClaims()['sid']
-    await service.issueTokens(USER, '1.2.3.4', 'Browser')
+    await service.issueTokens(USER, '1.2.3.4', 'Browser', 0)
 
     expect(lastClaims()['sid']).not.toBe(first)
   })

@@ -74,7 +74,10 @@ function build(
     null,
     hooks as never,
     passwords as never,
-    { issueTokens: jest.fn().mockResolvedValue(RESULT) } as never,
+    {
+      readEpoch: jest.fn().mockResolvedValue(0),
+      issueTokens: jest.fn().mockResolvedValue(RESULT)
+    } as never,
     bruteForce as never,
     { get: jest.fn(), set: jest.fn(), del: jest.fn() } as never,
     { verify: jest.fn().mockResolvedValue(undefined) } as never,

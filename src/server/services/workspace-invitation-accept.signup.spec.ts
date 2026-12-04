@@ -352,7 +352,8 @@ describe('WorkspaceInvitationAcceptService', () => {
         expect.objectContaining({ id: 'new' }),
         '203.0.113.7',
         'jest',
-        { credentialProved: true }
+        4,
+        { credentialProved: true, refusedWith: AUTH_ERROR_CODES.INVALID_INVITATION_TOKEN }
       )
     })
 

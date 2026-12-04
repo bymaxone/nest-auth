@@ -14,11 +14,12 @@ let port = 7300
 /** Runs the script the way `AuthRedisService.writeNewSession` calls it. */
 async function run(
   redis: InstanceType<typeof RedisMock>,
-  extras: Array<{ key: string; value: string; ttl: number }>
-): Promise<void> {
+  extras: Array<{ key: string; value: string; ttl: number }>,
+  expectedEpoch = 0
+): Promise<unknown> {
   const { keys, argv } = sessionExtraArgs(extras)
-  const allKeys = ['rt:h1', 'sess:u1', `fam:${FAMILY}`, ...keys]
-  await redis.eval(
+  const allKeys = ['rt:h1', 'sess:u1', `fam:${FAMILY}`, ...keys, 'ep:u1']
+  return redis.eval(
     CREATE_SESSION_LUA,
     allKeys.length,
     ...allKeys,
@@ -27,7 +28,8 @@ async function run(
     FAMILY,
     'rt',
     'h1',
-    ...argv
+    ...argv,
+    String(expectedEpoch)
   )
 }
 
@@ -50,6 +52,37 @@ describe('CREATE_SESSION_LUA', () => {
     expect(await redis.smembers(`fam:${FAMILY}`)).toEqual(['h1'])
     expect(await redis.ttl('rt:h1')).toBe(604800)
     expect((await redis.keys('*')).sort()).toEqual([`fam:${FAMILY}`, 'rt:h1', 'sess:u1'])
+  })
+
+  // Scenario: a revocation advanced the account's epoch past the one the sign-in read.
+  // Expected: nothing is written and the script answers 0. Why: the session would otherwise be
+  // stamped with an epoch that no later revocation will ever exceed.
+  it('writes nothing and answers 0 when the stored epoch is newer than the expected one', async () => {
+    await redis.set('ep:u1', '3')
+
+    expect(await run(redis, [{ key: 'ra:mark', value: '1', ttl: 300 }], 2)).toBe(0)
+    expect((await redis.keys('*')).sort()).toEqual(['ep:u1'])
+  })
+
+  // Scenario: the stored epoch equals, is older than, or does not exist. Expected: admitted (1).
+  it.each([
+    ['equal', '2'],
+    ['older', '1'],
+    ['absent', null]
+  ])('admits the write when the stored epoch is %s', async (_name, stored) => {
+    if (stored !== null) await redis.set('ep:u1', stored)
+
+    expect(await run(redis, [], 2)).toBe(1)
+    expect(await redis.get('rt:h1')).toBe('{"userId":"u1"}')
+  })
+
+  // Scenario: the epoch key holds something that is not a number. Expected: the script errors
+  // rather than admitting a session against an unreadable epoch.
+  it('errors when the stored epoch is not a number', async () => {
+    await redis.set('ep:u1', 'oops')
+
+    await expect(run(redis, [], 0)).rejects.toThrow(/epoch/)
+    expect(await redis.exists('rt:h1')).toBe(0)
   })
 
   // Scenario: two extras with different lifetimes. Expected: each key holds its OWN value and its

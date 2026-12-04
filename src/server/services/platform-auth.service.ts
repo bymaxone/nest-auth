@@ -127,7 +127,7 @@ export class PlatformAuthService {
       throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_LOCKED, { retryAfterSeconds })
     }
 
-    const admin = await pinned(this.platformUserRepo.findByEmail(dto.email))
+    let admin = await pinned(this.platformUserRepo.findByEmail(dto.email))
 
     // Admin-not-found path: run a dummy scrypt derivation before failing so an unknown
     // address costs the same wall-clock time as a known address with a wrong password.
@@ -154,6 +154,11 @@ export class PlatformAuthService {
       throw new AuthException(AUTH_ERROR_CODES.INVALID_CREDENTIALS)
     }
 
+    // The epoch, then the record: a removal that finished while the password was compared is in
+    // the record the checks below run on, and one that finishes later is seen by the session write.
+    const expectedEpoch = await pinned(this.tokenManager.readEpoch(admin.id, undefined, 'platform'))
+    admin = await pinned(this.reloadProved(admin, dto.password))
+
     // Only now, with the password proved, is the account's state described. A suspended,
     // inactive, or banned administrator must never authenticate — without this a revoked
     // operator keeps full platform access as long as the password is known.
@@ -163,11 +168,28 @@ export class PlatformAuthService {
 
     // MFA challenge path: issue a short-lived temp token and stop here.
     if (admin.mfaEnabled) {
-      const mfaTempToken = await pinned(this.tokenManager.issueMfaTempToken(admin.id, 'platform'))
+      const mfaTempToken = await pinned(
+        this.tokenManager.issueMfaTempToken(admin.id, 'platform', expectedEpoch)
+      )
       logEvent(this.logger, 'AUTH_LOGIN_MFA_CHALLENGED', { ...PASSWORD_LOGIN, userId: admin.id })
       return checked({ mfaRequired: true, mfaTempToken })
     }
 
+    return checked(await this.completeLogin(admin, ip, userAgent, expectedEpoch))
+  }
+
+  /**
+   * Issues the session of an administrator whose password was proved and who needs no second
+   * factor, and records the sign-in.
+   *
+   * @param expectedEpoch - The epoch read before the administrator was loaded.
+   */
+  private async completeLogin(
+    admin: AuthPlatformUser,
+    ip: string,
+    userAgent: string,
+    expectedEpoch: number
+  ): Promise<PlatformAuthResult> {
     // Destructure credential fields before issuing tokens.
     const {
       passwordHash: _passwordHash,
@@ -176,13 +198,40 @@ export class PlatformAuthService {
       ...safeAdmin
     } = admin
 
-    const result = await pinned(this.tokenManager.issuePlatformTokens(safeAdmin, ip, userAgent))
+    const result = await pinned(
+      this.tokenManager.issuePlatformTokens(safeAdmin, ip, userAgent, expectedEpoch, {
+        refusedWith: AUTH_ERROR_CODES.INVALID_CREDENTIALS
+      })
+    )
     logEvent(this.logger, 'AUTH_LOGIN_SUCCEEDED', { ...PASSWORD_LOGIN, userId: admin.id })
 
     // Fire-and-forget: neither a slow repository nor a slow hook may block the auth response.
     this.recordLogin(admin, ip, userAgent)
 
     return checked(result)
+  }
+
+  /**
+   * Loads the administrator again after the password was proved, and returns that record.
+   *
+   * A different hash is not a refusal by itself: a rehash replaces the hash and leaves the
+   * password as it was, so the password is compared against the new one.
+   *
+   * @throws {AuthException} `INVALID_CREDENTIALS` when the record is gone, or no longer holds the password.
+   */
+  private async reloadProved(
+    proved: AuthPlatformUser,
+    password: string
+  ): Promise<AuthPlatformUser> {
+    const fresh = await pinned(this.platformUserRepo.findById(proved.id))
+    if (!fresh?.passwordHash) throw new AuthException(AUTH_ERROR_CODES.INVALID_CREDENTIALS)
+    if (
+      fresh.passwordHash !== proved.passwordHash &&
+      !(await pinned(this.passwordService.compare(password, fresh.passwordHash)))
+    ) {
+      throw new AuthException(AUTH_ERROR_CODES.INVALID_CREDENTIALS)
+    }
+    return checked(fresh)
   }
 
   /**
@@ -451,7 +500,7 @@ export class PlatformAuthService {
   /**
    * Revokes all active platform sessions for the given admin.
    *
-   * Delegates to {@link AuthRedisService.invalidateUserSessions} which uses an atomic
+   * Delegates to {@link AuthRedisService.revokeSessionsAndBumpEpoch} which uses an atomic
    * Lua script to read the platform index SET, delete all session and grace-pointer
    * keys, and remove the SET itself in a single Redis round-trip. This prevents the
    * TOCTOU race that would arise from a non-atomic SMEMBERS + loop + DEL approach.

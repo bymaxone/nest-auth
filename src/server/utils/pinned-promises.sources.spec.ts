@@ -94,7 +94,6 @@ const PINNED_METHODS: Record<string, string[]> = {
   'services/mfa-challenge.service.ts': ['admitChallenge'],
   'services/token-manager.service.ts': [
     'readSeedSession',
-    'rotateFromPrimary',
     'rotateFromGrace',
     'buildRotatedResult',
     'rotatePlatformFromPrimary',

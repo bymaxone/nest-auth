@@ -45,7 +45,7 @@ const AUTH_RESULT = { user: USER, accessToken: 'a', rawRefreshToken: 'r' }
 const mockUserRepo = { findByEmail: jest.fn(), create: jest.fn() }
 const mockEmailProvider = { sendEmailVerificationOtp: jest.fn() }
 const mockPasswordService = { assertAcceptable: jest.fn(), hash: jest.fn() }
-const mockTokenManager = { issueTokens: jest.fn() }
+const mockTokenManager = { readEpoch: jest.fn().mockResolvedValue(0), issueTokens: jest.fn() }
 const mockRedis = { setnx: jest.fn(), del: jest.fn() }
 const mockOtpService = { generate: jest.fn(), store: jest.fn() }
 
@@ -81,6 +81,7 @@ describe('AuthService — a refused write of the verification code', () => {
     mockUserRepo.create.mockResolvedValue(USER)
     mockPasswordService.assertAcceptable.mockResolvedValue(undefined)
     mockPasswordService.hash.mockResolvedValue('scrypt:salt:hash')
+    mockTokenManager.readEpoch.mockResolvedValue(0)
     mockTokenManager.issueTokens.mockResolvedValue(AUTH_RESULT)
     mockEmailProvider.sendEmailVerificationOtp.mockResolvedValue(undefined)
     mockOtpService.generate.mockReturnValue(CODE)
@@ -139,6 +140,7 @@ describe('AuthService — a refused write of the verification code', () => {
         expect.objectContaining({ id: USER_ID, email: EMAIL, tenantId: 'tenant-1' }),
         '1.2.3.4',
         'TestBrowser',
+        0,
         expect.anything()
       )
     }

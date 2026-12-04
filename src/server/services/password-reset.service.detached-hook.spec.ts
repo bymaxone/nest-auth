@@ -70,7 +70,7 @@ async function build(): Promise<PasswordResetService> {
       {
         provide: AuthRedisService,
         useValue: {
-          invalidateUserSessions: jest.fn().mockResolvedValue(undefined),
+          revokeSessionsAndBumpEpoch: jest.fn().mockResolvedValue(undefined),
           bumpUserTokenEpoch: jest.fn().mockResolvedValue(undefined)
         }
       },

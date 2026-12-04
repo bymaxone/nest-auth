@@ -189,7 +189,7 @@ beforeEach(() => {
   mockRedis.get.mockResolvedValue(null)
   mockRedis.pruneExpiredGraceMembers.mockResolvedValue(0)
   mockRedis.getUserTokenEpoch.mockResolvedValue(0)
-  mockRedis.writeNewSession.mockResolvedValue(undefined)
+  mockRedis.writeNewSession.mockResolvedValue(true)
   mockRedis.writeRecoveredSession.mockResolvedValue(true)
   mockJwt.sign.mockReturnValue('signed.jwt.token')
   mockUserRepo.findById.mockResolvedValue(ACCOUNT)
@@ -246,7 +246,7 @@ describe('wire contract: refreshSession record', () => {
       plane: 'dashboard',
       keyspace: 'dashboardRefreshSession',
       mint: (svc: TokenManagerService, mfa: boolean) =>
-        svc.issueTokens(ACCOUNT, '1.2.3.4', 'Chrome', mfa ? { mfaVerified: true } : undefined)
+        svc.issueTokens(ACCOUNT, '1.2.3.4', 'Chrome', 0, mfa ? { mfaVerified: true } : undefined)
     },
     {
       plane: 'platform',
@@ -256,6 +256,7 @@ describe('wire contract: refreshSession record', () => {
           SAFE_ADMIN,
           '1.2.3.4',
           'Chrome',
+          0,
           mfa ? { mfaVerified: true } : undefined
         )
     }
@@ -302,13 +303,13 @@ describe('wire contract: refreshSession record across rotation', () => {
     {
       plane: 'dashboard',
       mint: (svc: TokenManagerService) =>
-        svc.issueTokens(ACCOUNT, '1.2.3.4', 'Chrome', { mfaVerified: true }),
+        svc.issueTokens(ACCOUNT, '1.2.3.4', 'Chrome', 0, { mfaVerified: true }),
       rotate: (svc: TokenManagerService) => svc.reissueTokens('old-refresh', '1.2.3.4', 'Chrome')
     },
     {
       plane: 'platform',
       mint: (svc: TokenManagerService) =>
-        svc.issuePlatformTokens(SAFE_ADMIN, '1.2.3.4', 'Chrome', { mfaVerified: true }),
+        svc.issuePlatformTokens(SAFE_ADMIN, '1.2.3.4', 'Chrome', 0, { mfaVerified: true }),
       rotate: (svc: TokenManagerService) =>
         svc.reissuePlatformTokens('old-refresh', '1.2.3.4', 'Chrome')
     }
@@ -368,7 +369,7 @@ describe('wire contract: sessionDetail record', () => {
   it('issueTokens stores exactly the declared fields under the declared prefix', async () => {
     const service = await build(TokenManagerService)
 
-    await service.issueTokens(ACCOUNT, '1.2.3.4', 'Mozilla/5.0 Chrome/123.0')
+    await service.issueTokens(ACCOUNT, '1.2.3.4', 'Mozilla/5.0 Chrome/123.0', 0)
 
     const extras = (firstCallArg(mockRedis.writeNewSession, 0) as { extras: ExtraRecord[] }).extras
     const record = extras.find(({ key }) =>
@@ -420,7 +421,7 @@ describe('wire contract: sessionDetail record, platform writer', () => {
   it('issuePlatformTokens stores exactly the declared fields under the declared prefix', async () => {
     const service = await build(TokenManagerService)
 
-    await service.issuePlatformTokens(SAFE_ADMIN, '1.2.3.4', 'Chrome')
+    await service.issuePlatformTokens(SAFE_ADMIN, '1.2.3.4', 'Chrome', 0)
 
     const extras = (firstCallArg(mockRedis.writeNewSession, 0) as { extras: ExtraRecord[] }).extras
     expect(extras[0]?.key).toMatch(new RegExp(`^${PREFIX}:[0-9a-f]{64}$`))
@@ -432,7 +433,7 @@ describe('wire contract: sessionDetail record, platform writer', () => {
   // on a rotated session.
   it('reissuePlatformTokens stores exactly the declared fields under the declared prefix', async () => {
     const service = await build(TokenManagerService)
-    await service.issuePlatformTokens(SAFE_ADMIN, '1.2.3.4', 'Chrome')
+    await service.issuePlatformTokens(SAFE_ADMIN, '1.2.3.4', 'Chrome', 0)
     const stored = (firstCallArg(mockRedis.writeNewSession, 0) as { sessionJson: string })
       .sessionJson
     mockRedis.eval.mockClear()

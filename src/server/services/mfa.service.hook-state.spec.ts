@@ -86,11 +86,15 @@ const mockRedis = {
   expire: jest.fn(),
   setIfAbsent: jest.fn(),
   eval: jest.fn(),
-  invalidateUserSessions: jest.fn(),
-  bumpUserTokenEpoch: jest.fn()
+  bumpUserTokenEpoch: jest.fn(),
+  revokeSessionsAndBumpEpoch: jest.fn().mockResolvedValue(undefined)
 }
 
-const mockTokenManager = { issueTokens: jest.fn(), issuePlatformTokens: jest.fn() }
+const mockTokenManager = {
+  readEpoch: jest.fn().mockResolvedValue(0),
+  issueTokens: jest.fn(),
+  issuePlatformTokens: jest.fn()
+}
 const mockBruteForce = {
   isLockedOut: jest.fn(),
   recordFailure: jest.fn(),
@@ -162,7 +166,7 @@ describe('MfaService — the account handed to the MFA hooks', () => {
     mockRedis.srem.mockResolvedValue(1)
     mockRedis.expire.mockResolvedValue(undefined)
     mockRedis.setIfAbsent.mockResolvedValue(true)
-    mockRedis.invalidateUserSessions.mockResolvedValue(undefined)
+    mockRedis.revokeSessionsAndBumpEpoch.mockResolvedValue(undefined)
     mockRedis.bumpUserTokenEpoch.mockResolvedValue(undefined)
     mockUserRepo.updateMfa.mockResolvedValue(undefined)
     mockPlatformUserRepo.updateMfa.mockResolvedValue(undefined)

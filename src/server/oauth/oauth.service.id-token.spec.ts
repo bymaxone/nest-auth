@@ -55,7 +55,11 @@ const userRepo = {
   findById: jest.fn()
 }
 const hooks = { onOAuthLogin: jest.fn() }
-const tokenManager = { issueTokens: jest.fn(), issueMfaTempToken: jest.fn() }
+const tokenManager = {
+  readEpoch: jest.fn().mockResolvedValue(0),
+  issueTokens: jest.fn(),
+  issueMfaTempToken: jest.fn()
+}
 const sessionService = { createSession: jest.fn() }
 // The nonce is the app's own here: the server-issued nonce has its own spec.
 const OPTIONS = {
@@ -118,6 +122,7 @@ describe('OAuthService.signInWithIdToken', () => {
 
   beforeEach(async () => {
     jest.resetAllMocks()
+    tokenManager.readEpoch.mockResolvedValue(0)
     jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined)
     jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
     jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
@@ -264,7 +269,12 @@ describe('OAuthService.signInWithIdToken', () => {
         mfaRequired: true,
         mfaTempToken: 'mfa-temp'
       })
-      expect(tokenManager.issueMfaTempToken).toHaveBeenCalledWith('user-1', 'dashboard', 'tenant-1')
+      expect(tokenManager.issueMfaTempToken).toHaveBeenCalledWith(
+        'user-1',
+        'dashboard',
+        0,
+        'tenant-1'
+      )
       expect(tokenManager.issueTokens).not.toHaveBeenCalled()
     })
 

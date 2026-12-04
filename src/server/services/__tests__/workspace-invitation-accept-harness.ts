@@ -141,7 +141,7 @@ export interface Harness {
   access: { invalidateMembership: jest.Mock }
   events: { emit: jest.Mock }
   passwords: { assertAcceptable: jest.Mock; hash: jest.Mock }
-  tokens: { issueTokens: jest.Mock }
+  tokens: { readEpoch: jest.Mock; issueTokens: jest.Mock }
   sessions: { createSession: jest.Mock }
   hooks: { afterInvitationAccepted?: jest.Mock; beforeWorkspaceCreate?: jest.Mock }
 }
@@ -185,6 +185,7 @@ function stubCollaborators(): Pick<
       hash: jest.fn().mockResolvedValue('hash')
     },
     tokens: {
+      readEpoch: jest.fn().mockResolvedValue(4),
       issueTokens: jest
         .fn()
         .mockResolvedValue({ user: { id: 'new' }, accessToken: 'a', rawRefreshToken: 'r' })

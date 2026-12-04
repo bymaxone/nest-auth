@@ -26,7 +26,8 @@ const mockRedis = {
   eval: jest.fn<Promise<unknown>, [string, string[], string[]]>(),
   pruneExpiredGraceMembers: jest.fn<Promise<number>, [string, string]>().mockResolvedValue(0),
   pruneDeadMembers: jest.fn<Promise<number>, [string, string[]]>().mockResolvedValue(0),
-  bumpUserTokenEpoch: jest.fn()
+  bumpUserTokenEpoch: jest.fn(),
+  revokeSessionsAndBumpEpoch: jest.fn()
 }
 
 const mockOptions = {
@@ -147,7 +148,7 @@ describe('SessionService.resolveLiveSession', () => {
     const other = 'c'.repeat(64)
     mockRedis.smembers.mockResolvedValue([`rp:${presented}`, `rt:${successor}`, `rt:${other}`])
     mockRedis.get.mockResolvedValue(`${successor}:{}`)
-    mockRedis.eval.mockResolvedValue(1)
+    mockRedis.revokeSessionsAndBumpEpoch.mockResolvedValue({ epoch: 1, revoked: [other] })
 
     await service.revokeAllExceptCurrent({
       userId,
@@ -155,7 +156,12 @@ describe('SessionService.resolveLiveSession', () => {
       currentSessionHash: presented
     })
 
-    expect(mockRedis.eval).toHaveBeenCalledTimes(1)
-    expect(mockRedis.eval.mock.calls[0]?.[2]).toEqual([`rt:${other}`])
+    expect(mockRedis.revokeSessionsAndBumpEpoch).toHaveBeenCalledTimes(1)
+    expect(mockRedis.revokeSessionsAndBumpEpoch).toHaveBeenCalledWith(
+      userId,
+      'tenant-1',
+      'dashboard',
+      successor
+    )
   })
 })

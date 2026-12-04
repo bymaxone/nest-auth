@@ -175,7 +175,9 @@ describe('logout when the store refuses a revocation write (E2E)', () => {
 
       refusal.current = null
       const user = [...boot.repo.users.values()][0]
-      await app.get(AuthRedisService).invalidateUserSessions(user!.id, user!.tenantId, 'dashboard')
+      await app
+        .get(AuthRedisService)
+        .revokeSessionsAndBumpEpoch(user!.id, user!.tenantId, 'dashboard')
 
       expect(await store.keys('*rt:*')).toEqual([])
     })
@@ -298,7 +300,7 @@ describe('logout when the store refuses a revocation write (E2E)', () => {
       refusal.current = null
       await app
         .get(AuthRedisService)
-        .invalidateUserSessions('platform-admin-1', undefined, 'platform')
+        .revokeSessionsAndBumpEpoch('platform-admin-1', undefined, 'platform')
 
       expect(await store.keys('*prt:*')).toEqual([])
     })

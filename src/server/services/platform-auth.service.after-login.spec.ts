@@ -31,13 +31,16 @@ const DTO = { email: ADMIN.email, password: 'SecureAdminPass123' }
 
 /** The service for an admin with or without a second factor, over the given hooks. */
 function build(hooks: IAuthHooks | null, mfaEnabled = false): PlatformAuthService {
+  const admin = { ...ADMIN, mfaEnabled }
   return new PlatformAuthService(
     {
-      findByEmail: jest.fn().mockResolvedValue({ ...ADMIN, mfaEnabled }),
+      findByEmail: jest.fn().mockResolvedValue(admin),
+      findById: jest.fn().mockResolvedValue(admin),
       updateLastLogin: jest.fn().mockResolvedValue(undefined)
     } as never,
     { compare: jest.fn().mockResolvedValue(true) } as never,
     {
+      readEpoch: jest.fn().mockResolvedValue(0),
       issuePlatformTokens: jest.fn().mockResolvedValue({ accessToken: 'a' }),
       issueMfaTempToken: jest.fn().mockResolvedValue('temp')
     } as never,

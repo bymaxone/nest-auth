@@ -20,6 +20,7 @@ import { verifyOptions } from '../__tests__/dependency-shadows'
 
 const FIXED_JWT = 'signed.jwt.token'
 const FIXED_UUID = '00000000-0000-0000-0000-000000000001'
+const STAMP = { jti: FIXED_UUID, epoch: 0 }
 
 /** Local sha256 helper mirroring the production crypto util — node:crypto.createHash is the real impl. */
 function sha256(input: string): string {
@@ -61,13 +62,13 @@ const mockRedis = {
   getUserTokenEpoch: jest.fn().mockResolvedValue(0),
   bumpUserTokenEpoch: jest.fn().mockResolvedValue(1),
   revokeFamily: jest.fn().mockResolvedValue({ sessionHashes: [], ownerId: 'user-1' }),
-  invalidateUserSessions: jest.fn().mockResolvedValue(undefined),
+  revokeSessionsAndBumpEpoch: jest.fn().mockResolvedValue(undefined),
   revokeAllUserTokens: jest.fn().mockResolvedValue(undefined),
   readSessionOwner: jest.fn().mockResolvedValue({ userId: 'user-1', tenantId: 'tenant-1' }),
   // The grace arm writes its recovered session through one atomic script; the default is the
   // ordinary "the account still has an index, the write landed".
   writeRecoveredSession: jest.fn().mockResolvedValue(true),
-  writeNewSession: jest.fn().mockResolvedValue(undefined)
+  writeNewSession: jest.fn().mockResolvedValue(true)
 }
 
 // The `[old, new]` keys of each detail rotation the platform plane ran.
@@ -203,15 +204,15 @@ describe('TokenManagerService', () => {
       const extrasOf = (): Array<{ key: string; value: string; ttl: number }> =>
         (mockRedis.writeNewSession.mock.calls.at(-1) as [{ extras: [] }])[0].extras
 
-      await service.issueTokens(SAFE_USER, '1.2.3.4', 'TestBrowser', { credentialProved: true })
+      await service.issueTokens(SAFE_USER, '1.2.3.4', 'TestBrowser', 0, { credentialProved: true })
 
       const marker = extrasOf().find(({ key }) => key.startsWith('ra:'))
       // Presence is the whole meaning; the value carries nothing, and it counts as recent for 5 min.
       expect(marker).toMatchObject({ value: '1', ttl: 300 })
       // The keyspace is shared and readable — the account id is never in it in the clear.
       expect(marker?.key).not.toContain(SAFE_USER.id)
-      await service.issueTokens(SAFE_USER, '1.2.3.4', 'TestBrowser')
-      await service.issueTokens(SAFE_USER, '1.2.3.4', 'TestBrowser', { credentialProved: false })
+      await service.issueTokens(SAFE_USER, '1.2.3.4', 'TestBrowser', 0)
+      await service.issueTokens(SAFE_USER, '1.2.3.4', 'TestBrowser', 0, { credentialProved: false })
       expect(mockRedis.writeNewSession.mock.calls.slice(1).flatMap(([p]) => p.extras)).toEqual([])
     })
 
@@ -219,7 +220,7 @@ describe('TokenManagerService', () => {
     it('should store refresh session in Redis with correct TTL', async () => {
       mockRedis.set.mockResolvedValue(undefined)
 
-      const result = await service.issueTokens(SAFE_USER, '1.2.3.4', 'TestBrowser')
+      const result = await service.issueTokens(SAFE_USER, '1.2.3.4', 'TestBrowser', 0)
 
       expect(mockRedis.writeNewSession).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -241,7 +242,7 @@ describe('TokenManagerService', () => {
     it('mints a 256-bit refresh token rendered as 64 hex characters', async () => {
       mockRedis.set.mockResolvedValue(undefined)
 
-      const result = await service.issueTokens(SAFE_USER, '1.2.3.4', 'Chrome')
+      const result = await service.issueTokens(SAFE_USER, '1.2.3.4', 'Chrome', 0)
 
       expect(result.rawRefreshToken).toMatch(/^[0-9a-f]{64}$/)
     })
@@ -250,7 +251,7 @@ describe('TokenManagerService', () => {
     it('should store a JSON session with correct fields', async () => {
       mockRedis.set.mockResolvedValue(undefined)
 
-      await service.issueTokens(SAFE_USER, '127.0.0.1', 'Chrome')
+      await service.issueTokens(SAFE_USER, '127.0.0.1', 'Chrome', 0)
 
       const written = mockRedis.writeNewSession.mock.calls[0]?.[0] as { sessionJson: string }
       const session = JSON.parse(written.sessionJson) as Record<string, unknown>
@@ -274,7 +275,7 @@ describe('TokenManagerService', () => {
     it('writes the session, its index member and its family in one atomic step', async () => {
       mockRedis.set.mockResolvedValue(undefined)
 
-      await service.issueTokens(SAFE_USER, '1.2.3.4', 'Chrome')
+      await service.issueTokens(SAFE_USER, '1.2.3.4', 'Chrome', 0)
 
       expect(mockRedis.writeNewSession).toHaveBeenCalledTimes(1)
       expect(mockRedis.writeNewSession).toHaveBeenCalledWith(
@@ -299,7 +300,7 @@ describe('TokenManagerService', () => {
     it('opens a refresh-token family and indexes the session under it', async () => {
       mockRedis.set.mockResolvedValue(undefined)
 
-      await service.issueTokens(SAFE_USER, '1.2.3.4', 'Chrome')
+      await service.issueTokens(SAFE_USER, '1.2.3.4', 'Chrome', 0)
 
       const written = mockRedis.writeNewSession.mock.calls[0]?.[0] as {
         sessionJson: string
@@ -317,7 +318,7 @@ describe('TokenManagerService', () => {
     it('issues a dashboard access token with mfaVerified:false when no override is given', async () => {
       mockRedis.set.mockResolvedValue(undefined)
 
-      await service.issueTokens(SAFE_USER, '1.2.3.4', 'Chrome')
+      await service.issueTokens(SAFE_USER, '1.2.3.4', 'Chrome', 0)
 
       const signCall = mockJwtService.sign.mock.calls[0] as [Record<string, unknown>]
       expect(signCall[0]).toMatchObject({ mfaVerified: false })
@@ -333,7 +334,7 @@ describe('TokenManagerService', () => {
     it('should use type:platform in the access token payload', async () => {
       mockRedis.set.mockResolvedValue(undefined)
 
-      const result = await service.issuePlatformTokens(SAFE_ADMIN, '1.2.3.4', 'Firefox')
+      const result = await service.issuePlatformTokens(SAFE_ADMIN, '1.2.3.4', 'Firefox', 0)
 
       expect(mockJwtService.sign).toHaveBeenCalledWith(
         expect.objectContaining({ type: 'platform', sub: 'admin-1' }),
@@ -347,7 +348,7 @@ describe('TokenManagerService', () => {
     it('should store the session under prt: prefix', async () => {
       mockRedis.set.mockResolvedValue(undefined)
 
-      await service.issuePlatformTokens(SAFE_ADMIN, '1.2.3.4', 'Firefox')
+      await service.issuePlatformTokens(SAFE_ADMIN, '1.2.3.4', 'Firefox', 0)
 
       expect(mockRedis.writeNewSession).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -371,7 +372,7 @@ describe('TokenManagerService', () => {
     it('leaves index membership and its TTL to the atomic session write', async () => {
       mockRedis.set.mockResolvedValue(undefined)
 
-      await service.issuePlatformTokens(SAFE_ADMIN, '1.2.3.4', 'Firefox')
+      await service.issuePlatformTokens(SAFE_ADMIN, '1.2.3.4', 'Firefox', 0)
 
       expect(mockRedis.writeNewSession).toHaveBeenCalledTimes(1)
       expect(mockRedis.writeNewSession).toHaveBeenCalledWith(
@@ -392,7 +393,7 @@ describe('TokenManagerService', () => {
     it('opens a platform refresh-token family and indexes the session under it', async () => {
       mockRedis.set.mockResolvedValue(undefined)
 
-      await service.issuePlatformTokens(SAFE_ADMIN, '1.2.3.4', 'Firefox')
+      await service.issuePlatformTokens(SAFE_ADMIN, '1.2.3.4', 'Firefox', 0)
 
       const written = mockRedis.writeNewSession.mock.calls[0]?.[0] as { sessionJson: string }
       const session = JSON.parse(written.sessionJson) as Record<string, unknown>
@@ -409,7 +410,7 @@ describe('TokenManagerService', () => {
     it('never indexes a platform session in the dashboard sess: SET', async () => {
       mockRedis.set.mockResolvedValue(undefined)
 
-      await service.issuePlatformTokens(SAFE_ADMIN, '1.2.3.4', 'Firefox')
+      await service.issuePlatformTokens(SAFE_ADMIN, '1.2.3.4', 'Firefox', 0)
 
       const indexedKeys = mockRedis.sadd.mock.calls.map((call) => call[0] as string)
       expect(indexedKeys).not.toContain(
@@ -422,7 +423,7 @@ describe('TokenManagerService', () => {
     // Unix-millisecond timestamps. Why: the sibling Rust backend reads psd: when listing
     // platform sessions; without this write it would find nothing for a nest-created session.
     it('writes the psd: detail record with epoch-millisecond timestamps', async () => {
-      await service.issuePlatformTokens(SAFE_ADMIN, '1.2.3.4', 'Firefox')
+      await service.issuePlatformTokens(SAFE_ADMIN, '1.2.3.4', 'Firefox', 0)
 
       const extras = (mockRedis.writeNewSession.mock.calls[0] as [{ extras: ExtraRecord[] }])[0]
         .extras
@@ -438,7 +439,7 @@ describe('TokenManagerService', () => {
     // could push arbitrarily large values into a Redis value on every login — the record is
     // written per session and never validated downstream, so the cap is the only limit.
     it('truncates the device and IP before they reach the psd: record', async () => {
-      await service.issuePlatformTokens(SAFE_ADMIN, '1'.repeat(500), 'A'.repeat(500))
+      await service.issuePlatformTokens(SAFE_ADMIN, '1'.repeat(500), 'A'.repeat(500), 0)
 
       const extras = (mockRedis.writeNewSession.mock.calls[0] as [{ extras: ExtraRecord[] }])[0]
         .extras
@@ -453,7 +454,7 @@ describe('TokenManagerService', () => {
     it('stores an empty tenantId in the platform session record', async () => {
       mockRedis.set.mockResolvedValue(undefined)
 
-      await service.issuePlatformTokens(SAFE_ADMIN, '1.2.3.4', 'Firefox')
+      await service.issuePlatformTokens(SAFE_ADMIN, '1.2.3.4', 'Firefox', 0)
 
       const written = mockRedis.writeNewSession.mock.calls[0]?.[0] as { sessionJson: string }
       const session = JSON.parse(written.sessionJson) as Record<string, unknown>
@@ -466,7 +467,7 @@ describe('TokenManagerService', () => {
     it('issues a platform access token with mfaVerified:false when no override is given', async () => {
       mockRedis.set.mockResolvedValue(undefined)
 
-      await service.issuePlatformTokens(SAFE_ADMIN, '1.2.3.4', 'Firefox')
+      await service.issuePlatformTokens(SAFE_ADMIN, '1.2.3.4', 'Firefox', 0)
 
       const signCall = mockJwtService.sign.mock.calls[0] as [Record<string, unknown>]
       expect(signCall[0]).toMatchObject({ mfaVerified: false })
@@ -752,7 +753,7 @@ describe('TokenManagerService', () => {
     })
 
     // Verifies that primary rotation tracks the grace pointer in sess:{userId} so
-    // invalidateUserSessions can delete it — without that member, a token rotated away moments
+    // revokeSessionsAndBumpEpoch can delete it — without that member, a token rotated away moments
     // before "log out everywhere" would still recover a session for the whole grace window.
     it('leaves the session index to the rotation script on primary rotation', async () => {
       armLiveRotation()
@@ -1060,7 +1061,7 @@ describe('TokenManagerService', () => {
       )
 
       expect(mockRedis.revokeFamily).toHaveBeenCalledTimes(1)
-      expect(mockRedis.invalidateUserSessions).not.toHaveBeenCalled()
+      expect(mockRedis.revokeSessionsAndBumpEpoch).not.toHaveBeenCalled()
       expect(mockRedis.revokeAllUserTokens).not.toHaveBeenCalled()
     })
 
@@ -1545,7 +1546,7 @@ describe('TokenManagerService', () => {
       mockRedis.set.mockResolvedValue(undefined)
       mockRedis.del.mockResolvedValue(undefined)
 
-      const token = await service.issueMfaTempToken('user-1', 'dashboard', 'tenant-1')
+      const token = await service.issueMfaTempToken('user-1', 'dashboard', 0, 'tenant-1')
 
       // The dashboard token carries the tenant as the camelCase `tenantId` wire claim (verbatim,
       // since @nestjs/jwt signs the payload keys as-is) so the challenge resolves it tenant-scoped.
@@ -1567,7 +1568,7 @@ describe('TokenManagerService', () => {
       mockRedis.set.mockResolvedValue(undefined)
       mockRedis.del.mockResolvedValue(undefined)
 
-      await service.issueMfaTempToken('admin-1', 'platform')
+      await service.issueMfaTempToken('admin-1', 'platform', 0)
 
       expect(mockJwtService.sign).toHaveBeenCalledWith(
         expect.objectContaining({ context: 'platform', sub: 'admin-1' }),
@@ -1587,7 +1588,7 @@ describe('TokenManagerService', () => {
       mockRedis.set.mockResolvedValue(undefined)
       mockRedis.del.mockResolvedValue(undefined)
 
-      await service.issueMfaTempToken('user-1', 'dashboard', 'tenant-1')
+      await service.issueMfaTempToken('user-1', 'dashboard', 0, 'tenant-1')
 
       const challengeCounter = `lf:${createHmac('sha256', HMAC_KEY)
         .update('challenge:user-1', 'utf8')
@@ -1626,7 +1627,7 @@ describe('TokenManagerService', () => {
         userId: 'user-1',
         context: 'dashboard',
         tenantId: 'tenant-1',
-        jti: FIXED_UUID
+        ...STAMP
       })
     })
 
@@ -1737,9 +1738,9 @@ describe('TokenManagerService', () => {
       mockRedis.get.mockResolvedValue('admin-1')
       mockRedis.getUserTokenEpoch.mockResolvedValue(0)
 
-      const result = await service.verifyMfaTempToken(FIXED_JWT)
+      const got = await service.verifyMfaTempToken(FIXED_JWT)
 
-      expect(result).toStrictEqual({ userId: 'admin-1', context: 'platform', jti: FIXED_UUID })
+      expect(got).toStrictEqual({ userId: 'admin-1', context: 'platform', ...STAMP })
     })
 
     // The challenge token is half a credential, held by a caller who has already proved the
@@ -1788,13 +1789,12 @@ describe('TokenManagerService', () => {
         exp: 9999999999
       })
       mockRedis.get.mockResolvedValue('user-1')
-      mockRedis.getUserTokenEpoch.mockResolvedValue(0)
 
       await expect(service.verifyMfaTempToken(FIXED_JWT)).resolves.toEqual({
         userId: 'user-1',
         context: 'dashboard',
         tenantId: 'tenant-1',
-        jti: FIXED_UUID
+        ...STAMP
       })
     })
 
@@ -1957,7 +1957,6 @@ describe('TokenManagerService', () => {
     // dashboard plane closed this and the platform plane was left with the identical hole.
     it('re-signs the token with the role and MFA flag the admin holds now', async () => {
       mockJwtService.sign.mockReturnValue('restamped.platform.jwt')
-      mockRedis.getUserTokenEpoch.mockResolvedValue(4)
 
       const token = await service.reissuePlatformAccessWithAuthority(
         {
@@ -1967,6 +1966,7 @@ describe('TokenManagerService', () => {
           type: 'platform',
           mfaEnabled: false,
           mfaVerified: true,
+          epoch: 4,
           iat: 0,
           exp: 9999999999
         },
@@ -1975,8 +1975,8 @@ describe('TokenManagerService', () => {
       )
 
       expect(token).toBe('restamped.platform.jwt')
-      // The epoch is read from the PLATFORM counter — the two planes are separate generations.
-      expect(mockRedis.getUserTokenEpoch).toHaveBeenCalledWith('admin-1', undefined, 'platform')
+      // Keeps the session's own epoch: a fresh read would carry a revoked session forward.
+      expect(mockRedis.getUserTokenEpoch).not.toHaveBeenCalled()
       expect(mockJwtService.sign).toHaveBeenCalledWith(
         expect.objectContaining({
           sub: 'admin-1',
@@ -2537,7 +2537,7 @@ describe('TokenManagerService', () => {
 
     // Absent by default, so an existing deployment mints exactly the tokens it did before.
     it('stamps neither when the deployment configured neither', async () => {
-      await service.issueTokens(SAFE_USER, '1.2.3.4', 'Browser')
+      await service.issueTokens(SAFE_USER, '1.2.3.4', 'Browser', 0)
 
       const [, signOptions] = mockJwtService.sign.mock.calls[0] as [
         unknown,
@@ -2556,7 +2556,7 @@ describe('TokenManagerService', () => {
     it('stamps both on the access token when configured', async () => {
       const bound = await bindingService({ issuer: 'bymax', audience: 'dashboard' })
 
-      await bound.issueTokens(SAFE_USER, '1.2.3.4', 'Browser')
+      await bound.issueTokens(SAFE_USER, '1.2.3.4', 'Browser', 0)
 
       const [, signOptions] = mockJwtService.sign.mock.calls[0] as [
         unknown,
@@ -2571,7 +2571,7 @@ describe('TokenManagerService', () => {
       const bound = await bindingService({ issuer: 'bymax', audience: 'dashboard' })
       mockRedis.set.mockResolvedValue(undefined)
 
-      await bound.issueMfaTempToken('user-1', 'dashboard', 'tenant-1')
+      await bound.issueMfaTempToken('user-1', 'dashboard', 0, 'tenant-1')
 
       const [, signOptions] = mockJwtService.sign.mock.calls.at(-1) as [
         unknown,

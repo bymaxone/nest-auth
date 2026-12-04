@@ -8,7 +8,7 @@
 import type { Logger } from '@nestjs/common'
 
 import { runDetached } from './run-detached'
-import { pinned } from './settle'
+import { checked, pinned } from './settle'
 import { settleWrites } from './settle-writes'
 import type { IAuthHooks, SessionsRevokedEvent } from '../interfaces/auth-hooks.interface'
 import type { AuthRedisService } from '../redis/auth-redis.service'
@@ -40,11 +40,12 @@ export function announceSessionsRevoked(
 }
 
 /**
- * Deletes every refresh session of an account, advances its token epoch and announces it.
+ * Advances an account's token epoch, deletes every refresh session of it and announces it.
  *
- * The epoch is advanced even when the deletion is refused: it ends the access tokens already
- * issued. The announcement is made once the sessions are deleted, whether or not the epoch write
- * succeeds; a refused deletion announces nothing. Either refusal reaches the caller.
+ * Both happen in one script. If it is refused, the plain epoch advance is still tried, because it
+ * ends the access tokens already issued, and so is the removal of the sessions without the epoch,
+ * because a store that never lets the epoch be written would otherwise leave every refresh token
+ * alive. Each runs whatever the other did; nothing is announced, and the refusal reaches the caller.
  *
  * @param redis - The store.
  * @param hooks - The host's hooks, if any.
@@ -52,22 +53,56 @@ export function announceSessionsRevoked(
  * @param revocation - The account, its plane and why its sessions are ending.
  */
 export async function revokeEverySession(
-  redis: Pick<AuthRedisService, 'invalidateUserSessions' | 'bumpUserTokenEpoch'>,
+  redis: Pick<AuthRedisService, 'revokeSessionsAndBumpEpoch' | 'bumpUserTokenEpoch'>,
   hooks: IAuthHooks | null,
   logger: Logger,
   revocation: Omit<SessionsRevokedEvent, 'sessionIds'>
 ): Promise<void> {
   const { userId, tenantId, plane } = revocation
-  const bump = (): Promise<number> => redis.bumpUserTokenEpoch(userId, tenantId, plane)
   try {
-    await pinned(redis.invalidateUserSessions(userId, tenantId, plane))
+    await pinned(redis.revokeSessionsAndBumpEpoch(userId, tenantId, plane))
   } catch (refused: unknown) {
-    await pinned(settleWrites([bump]))
+    await pinned(
+      settleWrites([
+        (): Promise<unknown> => redis.bumpUserTokenEpoch(userId, tenantId, plane),
+        (): Promise<unknown> =>
+          redis.revokeSessionsAndBumpEpoch(userId, tenantId, plane, undefined, false)
+      ])
+    )
     throw refused
   }
+  announceSessionsRevoked(hooks, logger, revocation)
+}
+
+/**
+ * Runs the revoke script that spares one session and, if the store refuses it, still tries the epoch
+ * advance and the removal without the epoch, each whatever the other did, so a store that never lets
+ * the epoch be written still ends the other devices' refresh tokens. The refusal is raised.
+ *
+ * @param redis - The store.
+ * @param userId - The account.
+ * @param tenantId - The tenant of the dashboard account.
+ * @param keptHash - The hash of the session to spare.
+ * @returns The script's answer: the epoch and the sessions removed, or `null` when the kept session is not indexed.
+ */
+export async function revokeSparingOne(
+  redis: Pick<AuthRedisService, 'revokeSessionsAndBumpEpoch' | 'bumpUserTokenEpoch'>,
+  userId: string,
+  tenantId: string,
+  keptHash: string
+): Promise<{ epoch: number; revoked: string[] } | null> {
   try {
-    await pinned(bump())
-  } finally {
-    announceSessionsRevoked(hooks, logger, revocation)
+    return checked(
+      await pinned(redis.revokeSessionsAndBumpEpoch(userId, tenantId, 'dashboard', keptHash))
+    )
+  } catch (refused: unknown) {
+    await pinned(
+      settleWrites([
+        (): Promise<unknown> => redis.bumpUserTokenEpoch(userId, tenantId, 'dashboard'),
+        (): Promise<unknown> =>
+          redis.revokeSessionsAndBumpEpoch(userId, tenantId, 'dashboard', keptHash, false)
+      ])
+    )
+    throw refused
   }
 }

@@ -429,7 +429,7 @@ if (scenario === 'late-dashboard' || scenario === 'late-platform') {
   settle(
     challenge['checkCode'](
       {} as never,
-      { userId: 'u', context: 'dashboard', tenantId: 't1' },
+      { userId: 'u', context: 'dashboard', tenantId: 't1', epoch: 0 },
       'SECRET',
       '123456',
       { totpWindow: 1 } as never

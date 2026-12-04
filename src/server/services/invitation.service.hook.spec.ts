@@ -35,6 +35,11 @@ const OPTIONS = {
 const answersOne = (): Promise<number> => Promise.resolve(1)
 
 /** The service with a hook that fails the way `fail` says, and the account it creates. */
+const tokenManager = (): object => ({
+  readEpoch: jest.fn().mockResolvedValue(0),
+  issueTokens: jest.fn().mockResolvedValue(RESULT)
+})
+
 async function serviceWith(
   afterInvitationAccepted: (() => unknown) | null
 ): Promise<InvitationService> {
@@ -74,7 +79,7 @@ async function serviceWith(
       { provide: SessionService, useValue: { createSession: jest.fn() } },
       {
         provide: TokenManagerService,
-        useValue: { issueTokens: jest.fn().mockResolvedValue(RESULT) }
+        useValue: tokenManager()
       },
       {
         provide: AuthRedisService,

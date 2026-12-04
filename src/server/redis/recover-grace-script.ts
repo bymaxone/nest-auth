@@ -17,7 +17,7 @@
  * An attacker holding a stolen token gets one grace-eligible token per rotation, so they can
  * keep a continuous stream of these in flight for exactly as long as the victim's reset takes.
  *
- * The witness is the per-user session index. `sweepSessionIndex` deletes the set once it has
+ * The witness is the per-user session index. The revoke-all script deletes the set once it has
  * removed every member, so its absence is precisely "a revoke-all has run"; the successor the
  * grace pointer named is itself indexed, so a legitimate recovery always finds the set present.
  * Checking it and writing in one script makes the two serialize: either the sweep runs first

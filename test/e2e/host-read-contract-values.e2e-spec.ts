@@ -234,8 +234,18 @@ describe('values a host serves for the fields of a contract (E2E)', () => {
       }
     }
     const byEmail = booted.repo.findByEmail.bind(booted.repo)
+    const byId = booted.repo.findById.bind(booted.repo)
+    let realId = ''
     booted.repo.findByEmail = async (...args: Parameters<typeof byEmail>) => {
       const user = await byEmail(...args)
+      realId = user?.id ?? realId
+      return user === null
+        ? user
+        : { ...user, id: 42 as never, createdAt: new DayjsLike() as never }
+    }
+    // The reload reads by the id the host served, so the host serves the same shape from both reads.
+    booted.repo.findById = async (ref: Parameters<typeof byId>[0]) => {
+      const user = await byId({ ...ref, id: realId })
       return user === null
         ? user
         : { ...user, id: 42 as never, createdAt: new DayjsLike() as never }
@@ -268,8 +278,15 @@ describe('values a host serves for the fields of a contract (E2E)', () => {
     }
     const id = kind === 'a Map' ? new Map() : new HexId()
     const byEmail = booted.repo.findByEmail.bind(booted.repo)
+    const byId = booted.repo.findById.bind(booted.repo)
+    let realId = ''
     booted.repo.findByEmail = async (...args: Parameters<typeof byEmail>) => {
       const user = await byEmail(...args)
+      realId = user?.id ?? realId
+      return user === null ? user : { ...user, id: id as never }
+    }
+    booted.repo.findById = async (ref: Parameters<typeof byId>[0]) => {
+      const user = await byId({ ...ref, id: realId })
       return user === null ? user : { ...user, id: id as never }
     }
 

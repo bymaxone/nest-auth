@@ -40,6 +40,33 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   This is **wire contract version 12**: the clause on a failure before the account is known now says the 503 also covers the account lookup.
   **Apply to a derived backend:** answer 503 `auth.service_unavailable` when the account lookup of a reset request reports its database as down, and 500 for any other lookup failure; take the clause and the version from `conformance/wire-contract.json`.
 - A service-key request now answers 503 `auth.service_unavailable`, not 500, when the host's `IApiKeyRepository` reports its database as down while the key is looked up. The failure is logged and the denied audit row written first, as before; any other lookup failure still answers 500, and a failed audit write in `required` mode still answers 500.
+- Every sign-in now reads the token epoch before it loads the record its checks run on, and writes
+  its session under the epoch it read; the write is refused when the stored epoch
+  has moved past it. A password login reads the epoch after the password is proved and loads the
+  account again with `findById`, comparing the password with the current hash when a rehash
+  replaced it, so a rehash still signs in. The MFA temp token carries the epoch it was issued
+  under and the challenge uses it. A refused sign-in answers with a code its route already declares
+  and is not counted as a failed attempt. Revoke-all, a password change and "sign out other
+  devices" update the sessions and the epoch in one script. If the store cannot write the epoch,
+  the sessions are still removed and the caller gets the error. Public signatures are unchanged
+  apart from the extra epoch argument of the internal `issueTokens`, `issuePlatformTokens` and
+  `issueMfaTempToken`; `issueTokensForUserId` keeps its signature. The server bundle grows for the epoch read and the single revoke script,
+  which sit on every sign-in path.
+
+  **Apply to a derived backend:** check your `findById`. A password login now calls it after the
+  password is proved, and it must return the same record `findByEmail` returns: the current
+  `passwordHash` included, read from the primary store and not from a lagging replica or a cache.
+  A result that is `null`, belongs to another tenant, or has no `passwordHash` (`undefined`, `null`
+  or an empty string) is refused with `invalid_credentials` and is not counted as a failed attempt,
+  so a `findById` that leaves the hash out cannot sign anyone in. The same holds for a test that
+  stubs `findById`. Nothing else changes in your calls: the declarations that differ belong to
+  `TokenManagerService` and `AuthRedisService`, which the server entry does not export, and to
+  private members of the services it does export; `AuthService.issueTokensForUserId`,
+  `SessionService.revokeAllExceptCurrent` and every controller keep their signatures. A sign-in
+  that a reset or a revocation overtook is refused with a code its route already declares, and
+  `onSessionsRevoked` for a password change lists every other session that existed when the change
+  ran, including one a sign-in stored while it was running.
+
 - Every client built from `AuthClientConfig` (`createAuthClient`, `createWorkspaceClient` and `createIdTokenClient`) now forwards `onRefreshFailed` to the fetch wrapper it builds. The option was accepted by `AuthClientConfig` but never reached `createAuthFetch`, so the callback was never called when a refresh failed.
 - A `disable` or `resetMfa` that Redis refused part-way no longer loses the notice and
   `afterMfaDisabled` on the retry. The sessions now end before the factor is cleared, so a call

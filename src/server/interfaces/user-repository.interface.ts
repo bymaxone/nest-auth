@@ -307,6 +307,12 @@ export interface IUserRepository {
    * A deployment that genuinely wants a cross-tenant read owns the repository and can write that
    * query itself; it does not need this port to leave the door open for it.
    *
+   * A password login calls this after the password is proved and signs in on what it returns, so it
+   * must return the same record {@link findByEmail} does: the current `passwordHash` included,
+   * read from the primary store and not from a replica that lags or a cache. A result that is
+   * `null`, belongs to another tenant, or has no `passwordHash` (`undefined`, `null` or an empty
+   * string) is refused with `invalid_credentials` and is not counted as a failed attempt.
+   *
    * @returns The matching user record, or null if not found.
    */
   findById(params: TenantScopedUserRef): Promise<AuthUser | null>

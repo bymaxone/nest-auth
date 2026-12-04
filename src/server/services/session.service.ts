@@ -24,7 +24,6 @@ import { logEvent, logHook, logStore } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { ROTATE_SESSION_DETAIL_LUA } from '../redis/session-detail-script'
 import { parseJson, stringifyJson } from '../utils/captured-builtins'
-import { deleteGracePointers } from '../utils/delete-grace-pointers'
 import { describeChannelStatus } from '../utils/describe-error'
 import { evictSessions } from '../utils/evict-sessions'
 import { hostEntityOf } from '../utils/host-read'
@@ -33,13 +32,12 @@ import {
   assertSessionHash,
   assertTenant,
   endStoredSession,
-  removeStoredSession,
   SESSION_HASH_RE
 } from '../utils/remove-session'
 import { throwIfRequestCut } from '../utils/request-deadline'
 import { runDetached } from '../utils/run-detached'
 import { parseUserAgent, type StoredSessionDetail } from '../utils/session-detail'
-import { announceSessionsRevoked } from '../utils/session-revocation'
+import { announceSessionsRevoked, revokeSparingOne } from '../utils/session-revocation'
 import { allOf, awaiting, checked, detached, pinned, PinnedAll } from '../utils/settle'
 import { raiseFirst } from '../utils/settle-writes'
 
@@ -49,6 +47,9 @@ import { raiseFirst } from '../utils/settle-writes'
 
 /** Maximum stored IP length — IPv6 max is 45 characters. Truncated before Redis storage. */
 const MAX_IP_LENGTH = 45
+
+/** How many times the sweep that spares one session resolves it again after it was rotated away. */
+const KEPT_SESSION_ATTEMPTS = 3
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -324,7 +325,7 @@ export class SessionService {
     // The credential is the `rt:` key; a live `rt:` with no `sd:` still opens the account. So
     // `pruneDeadMembers` re-checks each candidate against `EXISTS` and removes only the ones
     // that name nothing, because a member dropped while its `rt:` lives is invisible to
-    // `invalidateUserSessions` — the session would then survive "sign out everywhere" and keep
+    // `revokeSessionsAndBumpEpoch` — the session would then survive "sign out everywhere" and keep
     // rotating, and merely opening this listing would be what orphaned it.
     this.pruneDeadPointers(userId, tenantId, staleKeys)
 
@@ -418,11 +419,15 @@ export class SessionService {
   /**
    * Revokes all sessions for a user except the caller's current session.
    *
-   * Reads all `rt:`-prefixed members from `sess:{userId}` and removes each session whose hash
-   * differs from `currentSessionHash`, then reports them in one `onSessionsRevoked` event.
-   * The current session is always preserved, and it has to exist: a hash
-   * that names no live session of this user is refused before anything is revoked, since keeping
-   * nothing would revoke every session the account has, the caller's own included.
+   * Ends every session of the account but the one `currentSessionHash` names, and advances the
+   * token epoch, in ONE script: whatever is in the session index at that moment is removed, so a
+   * session written or rotated while the caller was deciding is neither missed nor skipped. The
+   * removed sessions are reported in one `onSessionsRevoked` event, as the script answered them.
+   * The current session is always preserved, and it has to exist: a hash that names no live
+   * session of this user is refused before anything is revoked, since keeping nothing would
+   * revoke every session the account has, the caller's own included. When the kept session
+   * rotates away between the lookup and the script, the script writes nothing and the lookup is
+   * made again, a bounded number of times, which follows it to its successor.
    *
    * The user's token epoch is advanced as part of this, which is what makes the revocation
    * take effect *now* rather than whenever each device's access token happens to expire.
@@ -455,58 +460,18 @@ export class SessionService {
     assertTenant(tenantId)
     assertSessionHash(currentSessionHash, 'currentSessionHash')
 
-    const members = await pinned(this.redis.smembers(this.indexKey(userId, tenantId)))
-    const keptHash = await pinned(this.resolveLiveMember(members, currentSessionHash))
-    const revoked: string[] = []
-    let completed = false
-    try {
-      await pinned(this.removeOthers({ userId, tenantId }, members, keptHash, revoked))
-      await pinned(deleteGracePointers(this.redis, this.indexKey(userId, tenantId), members))
-      // Last, and only once every refresh session is gone: a bump before the loop would be
-      // undone by nothing, but a bump after it means a failure above leaves the epoch untouched
-      // rather than logging the user out of a device the loop never got to revoke.
-      await pinned(this.redis.bumpUserTokenEpoch(userId, tenantId, 'dashboard'))
-      completed = true
-    } finally {
-      // A failure part-way still announces what is already deleted.
-      if (completed || revoked.length > 0) {
-        this.announce({ userId, tenantId, reason, sessionIds: revoked })
+    // The kept session can rotate between resolving it and the script, which then sees it gone and
+    // writes nothing; resolving again follows it to its successor.
+    for (let attempt = 0; attempt < KEPT_SESSION_ATTEMPTS; attempt++) {
+      const members = await pinned(this.redis.smembers(this.indexKey(userId, tenantId)))
+      const keptHash = await pinned(this.resolveLiveMember(members, currentSessionHash))
+      const done = await pinned(revokeSparingOne(this.redis, userId, tenantId, keptHash))
+      if (done !== null) {
+        this.announce({ userId, tenantId, reason, sessionIds: done.revoked })
+        return
       }
     }
-  }
-
-  /** Removes every session in `members` but the kept one, recording each one it removed. */
-  private async removeOthers(
-    { userId, tenantId }: { userId: string; tenantId: string },
-    members: string[],
-    keptHash: string,
-    revoked: string[]
-  ): Promise<void> {
-    for (const member of members.filter((m) => m.startsWith('rt:'))) {
-      const hash = member.slice(3)
-
-      if (timingSafeCompare(hash, keptHash)) continue
-
-      try {
-        await pinned(
-          removeStoredSession(this.redis, this.options.hmacKey, {
-            userId,
-            tenantId,
-            sessionHash: hash
-          })
-        )
-        revoked.push(hash)
-      } catch (err: unknown) {
-        // SESSION_NOT_FOUND is expected when a concurrent logout already removed
-        // this session between our SMEMBERS read and the Lua revocation. Any
-        // other error (Redis failure, unexpected exception) is re-thrown.
-        if (err instanceof AuthException) {
-          const body = err.getResponse() as { error?: { code?: string } }
-          if (body.error?.code === AUTH_ERROR_CODES.SESSION_NOT_FOUND) continue
-        }
-        throw err
-      }
-    }
+    throw new AuthException(AUTH_ERROR_CODES.SESSION_NOT_FOUND)
   }
 
   /**

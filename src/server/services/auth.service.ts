@@ -40,11 +40,13 @@ import { AuthRedisService } from '../redis/auth-redis.service'
 import { logoutNotice } from '../utils/announce-logout'
 import { assertNotBlocked } from '../utils/assert-not-blocked'
 import { resolveClientAddress } from '../utils/client-address'
-import { describeChannelStatus } from '../utils/describe-error'
+import { heldCredential } from '../utils/held-credential'
+import { LoginFailureReporter } from '../utils/login-failure'
 import { readLogoutOwner } from '../utils/logout-owner'
 import { toSafeUser } from '../utils/mfa-safe-user'
 import { normalizeEmail } from '../utils/normalize-email'
 import { settleLogoutWrites, settlePendingLogout } from '../utils/pending-logout'
+import { readEpochThenLoad } from '../utils/read-epoch-then-load'
 import { removeStoredSession } from '../utils/remove-session'
 import { resolveTenantId } from '../utils/resolve-tenant-id'
 import { runDetached } from '../utils/run-detached'
@@ -54,6 +56,7 @@ import { revokeEverySession } from '../utils/session-revocation'
 import { detached, checked, pinned, PinnedAll } from '../utils/settle'
 import { raiseFirst } from '../utils/settle-writes'
 import { sleep } from '../utils/sleep'
+import { readStampedEpoch } from '../utils/stamped-epoch'
 import { tenantScoped } from '../utils/tenant-scoped'
 
 /** Minimum response time in ms for anti-enumeration endpoints. */
@@ -93,6 +96,7 @@ export interface RevokeAllSessionsParams {
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name)
+  private readonly failures: LoginFailureReporter
 
   /**
    * Drops an account's cached status facts after a change this service just committed.
@@ -143,7 +147,9 @@ export class AuthService {
     @Inject(OtpService) private readonly otpService: OtpService,
     @Inject(SessionService) private readonly sessionService: SessionService,
     @Inject(AccountStatusService) private readonly accountStatus: AccountStatusService
-  ) {}
+  ) {
+    this.failures = new LoginFailureReporter(bruteForce, hooks, options, this.logger)
+  }
 
   /**
    * Re-derive a proven password at the current parameters and store it.
@@ -299,7 +305,7 @@ export class AuthService {
     }
 
     const safeUser = toSafeUser(newUser)
-    const result = await pinned(this.openSession(safeUser, ip, userAgent, CREDENTIAL_PROVED))
+    const result = await pinned(this.openNewAccount(safeUser, ip, userAgent))
 
     logEvent(this.logger, 'AUTH_USER_REGISTERED', { userId: newUser.id, tenantId, via: 'password' })
 
@@ -356,7 +362,7 @@ export class AuthService {
       const remainingSeconds = await pinned(
         this.bruteForce.getRemainingLockoutSeconds(bfIdentifier)
       )
-      this.emitLoginFailed({ email: dto.email, tenantId, reason: 'locked_out' }, context)
+      this.failures.emit({ email: dto.email, tenantId, reason: 'locked_out' }, context)
       throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_LOCKED, {
         retryAfterSeconds: remainingSeconds
       })
@@ -366,6 +372,118 @@ export class AuthService {
       await pinned(this.hooks.beforeLogin(dto.email, tenantId, context))
     }
 
+    const found = await pinned(this.findKnown(dto, tenantId, bfIdentifier, context))
+
+    // The password is proved FIRST, before the status and verification gates below.
+    //
+    // Those gates used to run here, ahead of the KDF, to spare the CPU of hashing against an
+    // account that could never sign in. The saving was real and the cost was worse: a blocked
+    // or unverified account answered with its own status code, in a millisecond, without
+    // touching the failure counter — so anyone could enumerate addresses AND read their
+    // moderation state at whatever rate the per-IP limiter allowed, and never trip a lockout.
+    // The CPU it saved is bounded by that same limiter; the disclosure it bought was bounded
+    // by nothing.
+    //
+    // Proving the password first costs one derivation on a blocked account and buys the
+    // property that matters: every answer an attacker can reach is the same answer.
+    const passwordMatch = await pinned(
+      this.passwordService.compare(dto.password, found.passwordHash)
+    )
+    if (!passwordMatch) {
+      logEvent(this.logger, 'AUTH_LOGIN_INVALID_CREDENTIALS', { plane: 'dashboard' })
+      await pinned(
+        this.failures.record(
+          bfIdentifier,
+          { email: dto.email, tenantId, userId: found.id },
+          context
+        )
+      )
+      throw new AuthException(AUTH_ERROR_CODES.INVALID_CREDENTIALS)
+    }
+
+    // Read the epoch, then the record, and judge the record: a reset that finished while the
+    // password was being compared is in it, and one that finishes later is seen by the session write.
+    const { epoch: expectedEpoch, account } = await pinned(
+      readEpochThenLoad(this.tokenManager, this.userRepo, found)
+    )
+    const user = await pinned(heldCredential(this.passwordService, account, found, dto.password))
+
+    // Only now, with the password proved, may the account's own state be described. The
+    // holder of the credential is not the attacker this hides from, and telling them "your
+    // address is unverified" is the whole point of the flow.
+    try {
+      this.assertUserNotBlocked(user)
+    } catch (err: unknown) {
+      this.failures.emit(
+        { email: dto.email, tenantId, userId: user.id, reason: 'account_blocked' },
+        context
+      )
+      throw err
+    }
+
+    if (this.options.emailVerification.required && !user.emailVerified) {
+      this.failures.emit(
+        { email: dto.email, tenantId, userId: user.id, reason: 'email_not_verified' },
+        context
+      )
+      throw new AuthException(AUTH_ERROR_CODES.EMAIL_NOT_VERIFIED)
+    }
+
+    // Reset brute-force counter on success.
+    await pinned(this.bruteForce.resetFailures(bfIdentifier))
+
+    // Transparent upgrade: the password has just been proven, so a hash written under weaker
+    // parameters can be re-derived at the current cost and stored, without the user doing
+    // anything. This is what makes
+    // `password.costFactor` raisable at all: without it the only way to move to stronger
+    // parameters would be to invalidate every stored hash. Fire-and-forget, so a slow or
+    // failing write never delays or breaks a login that has already succeeded.
+    if (this.passwordService.needsRehash(user.passwordHash)) {
+      void this.rehashPassword(user.id, user.tenantId, dto.password, user.passwordHash)
+    }
+
+    // MFA challenge path.
+    if (user.mfaEnabled) {
+      // Bind the tenant into the challenge token so the challenge resolves this account
+      // tenant-scoped rather than by `sub` alone.
+      const mfaTempToken = await pinned(
+        this.tokenManager.issueMfaTempToken(user.id, 'dashboard', expectedEpoch, user.tenantId)
+      )
+      this.logLogin('AUTH_LOGIN_MFA_CHALLENGED', user.id, tenantId)
+      return checked({ mfaRequired: true, mfaTempToken })
+    }
+
+    const safeUser = toSafeUser(user)
+    const result = await pinned(
+      this.openSession(safeUser, ip, userAgent, expectedEpoch, {
+        ...CREDENTIAL_PROVED,
+        refusedWith: AUTH_ERROR_CODES.INVALID_CREDENTIALS
+      })
+    )
+
+    this.logLogin('AUTH_LOGIN_SUCCEEDED', safeUser.id, tenantId)
+
+    // Non-blocking side effects.
+    this.touchLastLogin(user.id, tenantId)
+    if (this.hooks?.afterLogin) {
+      const afterLogin = this.hooks.afterLogin.bind(this.hooks)
+      runDetached(this.logger, () => afterLogin(safeUser, context), 'afterLogin')
+    }
+
+    return checked(result)
+  }
+
+  /**
+   * Looks the account up by address and refuses an unknown one the way a wrong password is refused.
+   *
+   * @returns The account, with the hash the password is compared against.
+   */
+  private async findKnown(
+    dto: { email: string; password: string },
+    tenantId: string,
+    bfIdentifier: string,
+    context: HookContext
+  ): Promise<AuthUser & { passwordHash: string }> {
     const user = await pinned(this.userRepo.findByEmail({ email: dto.email, tenantId }))
 
     // User-not-found path: run a dummy scrypt derivation before failing so that an
@@ -396,97 +514,25 @@ export class AuthService {
       this.warnedTenantMismatch = true
       logEvent(this.logger, 'AUTH_TENANT_SCOPE_VIOLATED')
     }
-    if (!user || !user.passwordHash || tenantMismatch) {
+    if (!user?.passwordHash || tenantMismatch) {
       await pinned(this.passwordService.compareDummy(dto.password))
-      await pinned(this.recordLoginFailure(bfIdentifier, { email: dto.email, tenantId }, context))
+      await pinned(this.failures.record(bfIdentifier, { email: dto.email, tenantId }, context))
       throw new AuthException(AUTH_ERROR_CODES.INVALID_CREDENTIALS)
     }
+    return checked({ ...user, passwordHash: user.passwordHash })
+  }
 
-    // The password is proved FIRST, before the status and verification gates below.
-    //
-    // Those gates used to run here, ahead of the KDF, to spare the CPU of hashing against an
-    // account that could never sign in. The saving was real and the cost was worse: a blocked
-    // or unverified account answered with its own status code, in a millisecond, without
-    // touching the failure counter — so anyone could enumerate addresses AND read their
-    // moderation state at whatever rate the per-IP limiter allowed, and never trip a lockout.
-    // The CPU it saved is bounded by that same limiter; the disclosure it bought was bounded
-    // by nothing.
-    //
-    // Proving the password first costs one derivation on a blocked account and buys the
-    // property that matters: every answer an attacker can reach is the same answer.
-    const passwordMatch = await pinned(
-      this.passwordService.compare(dto.password, user.passwordHash)
+  /** Opens the first session of a new account, reading its epoch at issue; a refusal answers `auth.forbidden`, which `POST /register` declares. */
+  private async openNewAccount(
+    safeUser: SafeAuthUser,
+    ip: string,
+    userAgent: string
+  ): Promise<AuthResult> {
+    const epoch = await pinned(
+      this.tokenManager.readEpoch(safeUser.id, safeUser.tenantId, 'dashboard')
     )
-    if (!passwordMatch) {
-      logEvent(this.logger, 'AUTH_LOGIN_INVALID_CREDENTIALS', { plane: 'dashboard' })
-      await pinned(
-        this.recordLoginFailure(
-          bfIdentifier,
-          { email: dto.email, tenantId, userId: user.id },
-          context
-        )
-      )
-      throw new AuthException(AUTH_ERROR_CODES.INVALID_CREDENTIALS)
-    }
-
-    // Only now, with the password proved, may the account's own state be described. The
-    // holder of the credential is not the attacker this hides from, and telling them "your
-    // address is unverified" is the whole point of the flow.
-    try {
-      this.assertUserNotBlocked(user)
-    } catch (err: unknown) {
-      this.emitLoginFailed(
-        { email: dto.email, tenantId, userId: user.id, reason: 'account_blocked' },
-        context
-      )
-      throw err
-    }
-
-    if (this.options.emailVerification.required && !user.emailVerified) {
-      this.emitLoginFailed(
-        { email: dto.email, tenantId, userId: user.id, reason: 'email_not_verified' },
-        context
-      )
-      throw new AuthException(AUTH_ERROR_CODES.EMAIL_NOT_VERIFIED)
-    }
-
-    // Reset brute-force counter on success.
-    await pinned(this.bruteForce.resetFailures(bfIdentifier))
-
-    // Transparent upgrade: the password has just been proven, so a hash written under weaker
-    // parameters can be re-derived at the current cost and stored, without the user doing
-    // anything. This is what makes
-    // `password.costFactor` raisable at all: without it the only way to move to stronger
-    // parameters would be to invalidate every stored hash. Fire-and-forget, so a slow or
-    // failing write never delays or breaks a login that has already succeeded.
-    if (this.passwordService.needsRehash(user.passwordHash)) {
-      void this.rehashPassword(user.id, user.tenantId, dto.password, user.passwordHash)
-    }
-
-    // MFA challenge path.
-    if (user.mfaEnabled) {
-      // Bind the tenant into the challenge token so the challenge resolves this account
-      // tenant-scoped rather than by `sub` alone.
-      const mfaTempToken = await pinned(
-        this.tokenManager.issueMfaTempToken(user.id, 'dashboard', user.tenantId)
-      )
-      this.logLogin('AUTH_LOGIN_MFA_CHALLENGED', user.id, tenantId)
-      return checked({ mfaRequired: true, mfaTempToken })
-    }
-
-    const safeUser = toSafeUser(user)
-    const result = await pinned(this.openSession(safeUser, ip, userAgent, CREDENTIAL_PROVED))
-
-    this.logLogin('AUTH_LOGIN_SUCCEEDED', safeUser.id, tenantId)
-
-    // Non-blocking side effects.
-    this.touchLastLogin(user.id, tenantId)
-    if (this.hooks?.afterLogin) {
-      const afterLogin = this.hooks.afterLogin.bind(this.hooks)
-      runDetached(this.logger, () => afterLogin(safeUser, context), 'afterLogin')
-    }
-
-    return checked(result)
+    const options = { ...CREDENTIAL_PROVED, refusedWith: AUTH_ERROR_CODES.FORBIDDEN }
+    return checked(await this.openSession(safeUser, ip, userAgent, epoch, options))
   }
 
   /** Issues the tokens of a signed-in user and, when sessions are enabled, records the session that holds them. */
@@ -494,12 +540,13 @@ export class AuthService {
     safeUser: SafeAuthUser,
     ip: string,
     userAgent: string,
-    proof?: Parameters<TokenManagerService['issueTokens']>[3]
+    expectedEpoch: number,
+    proof?: Parameters<TokenManagerService['issueTokens']>[4]
   ): Promise<AuthResult> {
     const issuing =
       proof === undefined
-        ? this.tokenManager.issueTokens(safeUser, ip, userAgent)
-        : this.tokenManager.issueTokens(safeUser, ip, userAgent, proof)
+        ? this.tokenManager.issueTokens(safeUser, ip, userAgent, expectedEpoch)
+        : this.tokenManager.issueTokens(safeUser, ip, userAgent, expectedEpoch, proof)
     const result = await pinned(issuing)
     if (this.options.sessions.enabled) {
       await pinned(
@@ -765,7 +812,7 @@ export class AuthService {
         // Carried across from the token the rotation just produced: a second factor already
         // cleared on this session stays cleared, and re-stamping must not demand it again.
         mfaVerified: rotated.mfaVerified,
-        epoch: await pinned(this.redis.getUserTokenEpoch(user.id, user.tenantId, 'dashboard'))
+        epoch: readStampedEpoch(rotated)
       })
     }
 
@@ -918,6 +965,8 @@ export class AuthService {
     ip: string,
     userAgent: string
   ): Promise<AuthResult> {
+    // Read before the account, so a revocation that finishes in between is seen by the session write.
+    const expectedEpoch = await pinned(this.tokenManager.readEpoch(userId, tenantId, 'dashboard'))
     const user = await pinned(this.userRepo.findById({ id: userId, tenantId }))
     if (!user) {
       throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
@@ -937,7 +986,7 @@ export class AuthService {
     }
 
     const safeUser = toSafeUser(user)
-    const result = await pinned(this.openSession(safeUser, ip, userAgent))
+    const result = await pinned(this.openSession(safeUser, ip, userAgent, expectedEpoch))
 
     logEvent(this.logger, 'AUTH_TOKENS_ISSUED', { userId: user.id, tenantId: user.tenantId })
 
@@ -1247,83 +1296,6 @@ export class AuthService {
     if (opts.email !== undefined) ctx.email = opts.email
     if (opts.tenantId !== undefined) ctx.tenantId = opts.tenantId
     return ctx
-  }
-
-  /**
-   * Records a failed credential attempt against the brute-force counter, and emits the failure
-   * hooks the moment they are due — including {@link IAuthHooks.onLockout} on the attempt that
-   * crosses the threshold.
-   *
-   * The lockout signal has to be emitted here rather than on the *next* attempt: an attacker
-   * who trips the lock and walks away would otherwise never produce the event, and the account
-   * would sit locked with nothing having announced it.
-   */
-  private async recordLoginFailure(
-    bfIdentifier: string,
-    who: { email: string; tenantId: string; userId?: string },
-    context: HookContext
-  ): Promise<void> {
-    await pinned(this.bruteForce.recordFailure(bfIdentifier))
-    this.emitLoginFailed({ ...who, reason: 'invalid_credentials' }, context)
-
-    await pinned(this.fireLockoutIfCrossed(bfIdentifier, who, context))
-  }
-
-  /**
-   * Fires {@link IAuthHooks.onLockout} when the failure just recorded closed the window.
-   *
-   * The two reads here exist only to feed the hook, so a store that cannot answer them must cost
-   * the event and nothing else: the caller still receives the refusal it would have had. The
-   * pre-check and `recordFailure` are the opposite — counting is security state — and stay
-   * fail-closed.
-   *
-   * An unreadable flag leaves the lock unknown, so the hook is skipped. An unreadable TTL after
-   * the flag read `true` leaves it confirmed: the event is still owed, and the counter's own
-   * lifetime, `windowSeconds`, is a truthful upper bound where `0` would read as "not locked".
-   */
-  private async fireLockoutIfCrossed(
-    bfIdentifier: string,
-    who: { email: string; tenantId: string; userId?: string },
-    context: HookContext
-  ): Promise<void> {
-    if (!this.hooks?.onLockout) return
-
-    let locked = false
-    let retryAfterSeconds = this.options.bruteForce.windowSeconds
-    try {
-      locked = await pinned(this.bruteForce.isLockedOut(bfIdentifier))
-      if (locked)
-        retryAfterSeconds = await pinned(this.bruteForce.getRemainingLockoutSeconds(bfIdentifier))
-    } catch (err: unknown) {
-      // The library's own description of the failure: a store error's message can carry the host or the key.
-      logEvent(this.logger, 'AUTH_LOCKOUT_STATE_UNREADABLE', { detail: describeChannelStatus(err) })
-    }
-    if (!locked) return
-
-    this.fireAndForget(
-      () => this.hooks?.onLockout?.({ ...who, retryAfterSeconds }, context),
-      'onLockout'
-    )
-  }
-
-  /** Emits {@link IAuthHooks.onLoginFailed}, fire-and-forget. */
-  private emitLoginFailed(
-    details: Parameters<NonNullable<IAuthHooks['onLoginFailed']>>[0],
-    context: HookContext
-  ): void {
-    this.fireAndForget(() => this.hooks?.onLoginFailed?.(details, context), 'onLoginFailed')
-  }
-
-  /**
-   * Runs a hook without awaiting it and without letting it change the caller's outcome.
-   *
-   * Every hook on this interface is advisory: a consumer's SIEM being down must not turn a
-   * refused login into a different refusal, nor a successful one into a failure.
-   */
-  private fireAndForget(run: () => Promise<void> | void, hook: keyof IAuthHooks): void {
-    detached(run, (how) => {
-      logEvent(this.logger, 'AUTH_HOOK_FAILED', { hook, how })
-    })
   }
 
   /** Records the time of a login without making the login wait for it; a failure is logged, never raised. */

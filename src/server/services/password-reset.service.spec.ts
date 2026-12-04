@@ -128,9 +128,10 @@ const mockRedis = {
   del: jest.fn(),
   getdel: jest.fn(),
   setnx: jest.fn(),
-  invalidateUserSessions: jest.fn(),
+  revokeSessionsAndBumpEpoch: jest.fn(),
   bumpUserTokenEpoch: jest.fn()
 }
+const revoke = mockRedis.revokeSessionsAndBumpEpoch
 
 // ---------------------------------------------------------------------------
 // Module factory
@@ -190,7 +191,7 @@ describe('PasswordResetService', () => {
     mockRedis.del.mockResolvedValue(undefined)
     mockRedis.getdel.mockResolvedValue(null)
     mockRedis.setnx.mockResolvedValue(true)
-    mockRedis.invalidateUserSessions.mockResolvedValue(undefined)
+    mockRedis.revokeSessionsAndBumpEpoch.mockResolvedValue(undefined)
     mockRedis.bumpUserTokenEpoch.mockResolvedValue(1)
     mockSleep.mockResolvedValue(undefined)
 
@@ -327,7 +328,7 @@ describe('PasswordResetService', () => {
         currentSessionHash: sha256('raw-refresh'),
         reason: 'password_changed'
       })
-      expect(mockRedis.invalidateUserSessions).not.toHaveBeenCalled()
+      expect(revoke).not.toHaveBeenCalled()
     })
 
     // Scenario: the caller's token has rotated. Expected: the session it now stands for is kept.
@@ -375,7 +376,7 @@ describe('PasswordResetService', () => {
       })
       expect(mockUserRepo.updatePassword).not.toHaveBeenCalled()
       expect(mockSessionService.revokeAllExceptCurrent).not.toHaveBeenCalled()
-      expect(mockRedis.invalidateUserSessions).not.toHaveBeenCalled()
+      expect(revoke).not.toHaveBeenCalled()
     })
 
     // The credential comes first: a wrong password is answered as one, so the session check is
@@ -414,8 +415,7 @@ describe('PasswordResetService', () => {
       ).resolves.toBeUndefined()
 
       expect(mockUserRepo.updatePassword).toHaveBeenCalled()
-      expect(mockRedis.invalidateUserSessions).toHaveBeenCalledWith('u1', 'tenant-1', 'dashboard')
-      expect(mockRedis.bumpUserTokenEpoch).toHaveBeenCalledWith('u1', 'tenant-1', 'dashboard')
+      expect(revoke).toHaveBeenCalledWith('u1', 'tenant-1', 'dashboard')
       expect(mockEmailProvider.sendPasswordChangedNotification).toHaveBeenCalled()
     })
 
@@ -427,7 +427,7 @@ describe('PasswordResetService', () => {
       await expect(service.changePassword('u1', 'tenant-1', dto, 'raw-refresh')).rejects.toThrow(
         'redis down'
       )
-      expect(mockRedis.invalidateUserSessions).not.toHaveBeenCalled()
+      expect(revoke).not.toHaveBeenCalled()
     })
 
     // Without the caller's refresh token there is no session to spare, and the safe reading is
@@ -437,8 +437,7 @@ describe('PasswordResetService', () => {
       await service.changePassword('u1', 'tenant-1', dto, undefined)
 
       expect(mockSessionService.revokeAllExceptCurrent).not.toHaveBeenCalled()
-      expect(mockRedis.invalidateUserSessions).toHaveBeenCalledWith('u1', 'tenant-1', 'dashboard')
-      expect(mockRedis.bumpUserTokenEpoch).toHaveBeenCalledWith('u1', 'tenant-1', 'dashboard')
+      expect(revoke).toHaveBeenCalledWith('u1', 'tenant-1', 'dashboard')
     })
 
     // An EMPTY token is "cannot be identified" too, not a token. Treated as one it would spare the
@@ -449,8 +448,7 @@ describe('PasswordResetService', () => {
       await service.changePassword('u1', 'tenant-1', dto, '')
 
       expect(mockSessionService.revokeAllExceptCurrent).not.toHaveBeenCalled()
-      expect(mockRedis.invalidateUserSessions).toHaveBeenCalledWith('u1', 'tenant-1', 'dashboard')
-      expect(mockRedis.bumpUserTokenEpoch).toHaveBeenCalledWith('u1', 'tenant-1', 'dashboard')
+      expect(revoke).toHaveBeenCalledWith('u1', 'tenant-1', 'dashboard')
     })
 
     // The re-proof budget is keyed to this account, this flow AND this tenant. Dropping the
@@ -1378,8 +1376,7 @@ describe('PasswordResetService', () => {
       // Full revocation: refresh sessions are deleted AND the user's token epoch is advanced,
       // so already-issued stateless access tokens are rejected immediately rather than staying
       // valid until their exp.
-      expect(mockRedis.invalidateUserSessions).toHaveBeenCalledWith('u1', 'tenant1', 'dashboard')
-      expect(mockRedis.bumpUserTokenEpoch).toHaveBeenCalledWith('u1', 'tenant1', 'dashboard')
+      expect(revoke).toHaveBeenCalledWith('u1', 'tenant1', 'dashboard')
     })
 
     // Scenario: token flow; expected: getdel is called with a `pw_reset:<sha256>` key, never an
@@ -1676,8 +1673,7 @@ describe('PasswordResetService', () => {
 
       // Assert
       expect(mockPasswordService.hash).toHaveBeenCalledWith(baseDto.newPassword)
-      expect(mockRedis.invalidateUserSessions).toHaveBeenCalledWith('u2', 'tenant1', 'dashboard')
-      expect(mockRedis.bumpUserTokenEpoch).toHaveBeenCalledWith('u2', 'tenant1', 'dashboard')
+      expect(revoke).toHaveBeenCalledWith('u2', 'tenant1', 'dashboard')
       // Pin the verifiedToken Redis key template — emptying it (`getdel('')`) reads the wrong key.
       const [key] = mockRedis.getdel.mock.calls[0] as [string]
       expect(key).toMatch(/^pw_vtok:[0-9a-f]{64}$/)
@@ -1765,8 +1761,7 @@ describe('PasswordResetService', () => {
         '654321'
       )
       expect(mockPasswordService.hash).toHaveBeenCalledWith(baseDto.newPassword)
-      expect(mockRedis.invalidateUserSessions).toHaveBeenCalledWith('u3', 'tenant1', 'dashboard')
-      expect(mockRedis.bumpUserTokenEpoch).toHaveBeenCalledWith('u3', 'tenant1', 'dashboard')
+      expect(revoke).toHaveBeenCalledWith('u3', 'tenant1', 'dashboard')
     })
 
     // Verifies that throws PASSWORD_RESET_TOKEN_INVALID when no proof field is present (otp method).

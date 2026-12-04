@@ -143,12 +143,13 @@ const mockRedis = {
   expire: jest.fn(),
   setIfAbsent: jest.fn(),
   eval: jest.fn(),
-  invalidateUserSessions: jest.fn(),
-  bumpUserTokenEpoch: jest.fn()
+  bumpUserTokenEpoch: jest.fn(),
+  revokeSessionsAndBumpEpoch: jest.fn().mockResolvedValue(undefined)
 }
 const mockTokenManager = {
   verifyMfaTempToken: jest.fn(),
   consumeMfaTempToken: jest.fn(),
+  readEpoch: jest.fn().mockResolvedValue(0),
   issueTokens: jest.fn()
 }
 const mockBruteForce = {
@@ -229,7 +230,7 @@ describe('MfaService — re-encryption against a concurrent MFA transition', () 
       locks.delete(key)
       return 1
     })
-    mockRedis.invalidateUserSessions.mockResolvedValue(undefined)
+    mockRedis.revokeSessionsAndBumpEpoch.mockResolvedValue(undefined)
     mockRedis.bumpUserTokenEpoch.mockResolvedValue(undefined)
     mockTokenManager.verifyMfaTempToken.mockResolvedValue({
       userId: 'user-1',

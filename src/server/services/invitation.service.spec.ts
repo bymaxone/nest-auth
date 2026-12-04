@@ -144,9 +144,7 @@ const mockPasswordService = {
   assertLongEnough: jest.fn()
 }
 
-const mockTokenManager = {
-  issueTokens: jest.fn()
-}
+const mockTokenManager = { readEpoch: jest.fn().mockResolvedValue(8), issueTokens: jest.fn() }
 
 const mockSessionService = {
   createSession: jest.fn()
@@ -487,7 +485,7 @@ describe('InvitationService', () => {
 
       expect(result).toBe(AUTH_RESULT)
       expect(mockUserRepo.create).toHaveBeenCalledTimes(1)
-      expect(mockTokenManager.issueTokens).toHaveBeenCalledTimes(1)
+      expect(mockTokenManager.issueTokens.mock.calls.map((c) => c[3])).toStrictEqual([8])
       expect(mockHooks.afterInvitationAccepted).toHaveBeenCalledTimes(1)
       // The FIELD NAME, not just that the screen ran: it is what a policy failure names in its
       // `details`, so the argument exists to point the invitee at the input they sent. Accepting
