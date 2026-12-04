@@ -80,6 +80,7 @@ describe('the log event catalog', () => {
       'record',
       'surface',
       'userId',
+      'subjectUserId',
       'tenantId',
       'actorUserId'
     ]
@@ -95,7 +96,7 @@ describe('the log event catalog', () => {
     const { level, fields } = AUTH_LOG_EVENTS[code]
 
     for (const field of fields) {
-      if (/^(userId|tenantId|actorUserId)$/.test(field)) expect(level).toBe('log')
+      if (/^(userId|subjectUserId|tenantId|actorUserId)$/.test(field)) expect(level).toBe('log')
       expect(field).not.toMatch(/email|address|provider|token|otp|secret|password/i)
     }
   })

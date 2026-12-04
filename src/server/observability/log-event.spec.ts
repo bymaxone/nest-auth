@@ -49,6 +49,23 @@ describe('logEvent', () => {
     }
   )
 
+  // Scenario: an event that declares `userId`, and one that does not. Expected: the first reaches the host with the
+  // same value under `subjectUserId`, the second with no such field even when a caller passes `userId`. Why: a
+  // logger that owns `userId` drops it, and a refusal must name no one.
+  it('repeats userId as subjectUserId only for an event that declares it', () => {
+    const host = hostLogger()
+    Logger.overrideLogger(host)
+
+    logEvent(new Logger('Unit'), 'AUTH_ACCOUNT_DELETED', { userId: 'u-1', tenantId: 't-1' })
+    logEvent(new Logger('Unit'), 'AUTH_LOGIN_LOCKED', { plane: 'dashboard', userId: 'u-1' })
+    logEvent(new Logger('Unit'), 'AUTH_ACCOUNT_DELETED', { tenantId: 't-1' })
+
+    const [deleted, locked, anonymous] = host.received.map(([, args]) => args[0])
+    expect(deleted).toMatchObject({ userId: 'u-1', subjectUserId: 'u-1', tenantId: 't-1' })
+    expect(locked).not.toHaveProperty('subjectUserId')
+    expect(anonymous).not.toHaveProperty('subjectUserId')
+  })
+
   // Scenario: a field named like the code or the message. Expected: the event keeps the catalog's code and
   // text. Why: the message is library text, and no caller may put a value in it.
   it('does not let a field replace the code or the message', () => {

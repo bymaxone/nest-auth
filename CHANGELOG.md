@@ -16,6 +16,18 @@ Strict SemVer starts when the API is declared stable, and that transition will b
 upgrading. Every breaking change carries an **Apply to a derived backend** note saying exactly
 what moves, and that note is the compatibility contract until strict SemVer begins.
 
+## [Unreleased]
+
+### Fixed
+
+- Removing a member of a workspace ends the member's cached access when the Redis store is at its memory
+  limit. The script that bumps a version counter began with `INCR`, which a server over `maxmemory` with
+  `noeviction` refuses, so the cache entry stayed. It now begins with `EXPIRE`, as the epoch bump does. A
+  counter that never existed is created with its retention instead of being refused.
+- An audit event reaches the log with its user when the host logger is `@bymax-one/nest-logger`. That logger owns
+  the payload key `userId` and drops it, so each event that carries `userId` now carries the same value as
+  `subjectUserId`. `userId` stays for any other logger. A refusal or a failure still names no user.
+
 ## [1.8.0] - 2026-12-03
 
 ### Fixed
