@@ -330,7 +330,7 @@ const UNKNOWN_STATUS_TEXT = 'Error'
  */
 function readErrorEnvelope(value: unknown, response: Response): AuthErrorResponse | undefined {
   const candidate = (value as { error?: Record<string, unknown> | null } | null)?.error
-  // Stryker disable OptionalChaining: equivalent — `.` instead of `?.` throws only on an absent envelope, and `extractErrorBody`'s catch turns that into the same `undefined` the typeof check below returns; on a present envelope both forms read the same field
+  // Stryker disable OptionalChaining: equivalent — `.` instead of `?.` throws only on an absent envelope, and `extractErrorBody`'s catch turns that into the same `undefined` the typeof check below returns; on a present envelope both forms read the same field. It holds because `isAuthErrorBody`, which that catch's `undefined` would otherwise fall through to, also requires a string `error`, which a null body cannot have
   const code = candidate?.['code']
   const message = candidate?.['message']
   // Stryker restore OptionalChaining
@@ -363,7 +363,7 @@ function readErrorEnvelope(value: unknown, response: Response): AuthErrorRespons
 function isAuthErrorBody(value: unknown): value is AuthErrorResponse {
   const candidate = value as Record<string, unknown> | null
   return (
-    // Stryker disable next-line OptionalChaining: equivalent — `candidate['message']` on null throws, and `extractErrorBody`'s catch turns that into the same `undefined` a `false` yields
+    // Stryker disable next-line OptionalChaining: equivalent — `candidate['message']` on null throws, and `extractErrorBody`'s catch turns that into the same `undefined` a `false` yields; a non-null value never reaches the mutated read differently, since the `error` and `statusCode` checks that follow still require a string and a number
     typeof candidate?.['message'] === 'string' &&
     typeof candidate['error'] === 'string' &&
     typeof candidate['statusCode'] === 'number'
@@ -412,6 +412,12 @@ export function resolveTransport(config: AuthClientConfig): AuthTransport {
   // When the caller supplies `authFetch`, reuse it as-is so that
   // dashboard + platform clients can share a single dedup slot when
   // they share a backend.
+  const {
+    baseUrl: _baseUrl,
+    authFetch: _authFetch,
+    routePrefix: _routePrefix,
+    ...forwarded
+  } = config
   const authFetch: AuthFetch =
     config.authFetch ??
     createAuthFetch({
@@ -421,18 +427,7 @@ export function resolveTransport(config: AuthClientConfig): AuthTransport {
       // base). An absolute base hid it, because the second prepend is skipped for `^https?://`
       // inputs, which is why tests with an absolute base and a stub `authFetch` stayed green.
       routePrefix,
-      // Stryker disable next-line ConditionalExpression: spreading `{ key: undefined }` vs omitting the key is identical — createAuthFetch coalesces each option with `??`/falsy checks downstream
-      ...(config.refreshEndpoint !== undefined ? { refreshEndpoint: config.refreshEndpoint } : {}),
-      // Stryker disable next-line ConditionalExpression: spreading `{ key: undefined }` vs omitting the key is identical — the consumer coalesces this option downstream
-      ...(config.credentials !== undefined ? { credentials: config.credentials } : {}),
-      // Stryker disable next-line ConditionalExpression: spreading `{ key: undefined }` vs omitting the key is identical — the consumer coalesces this option downstream
-      ...(config.defaultHeaders !== undefined ? { defaultHeaders: config.defaultHeaders } : {}),
-      // Stryker disable next-line ConditionalExpression: spreading `{ key: undefined }` vs omitting the key is identical — the consumer coalesces this option downstream
-      ...(config.onSessionExpired !== undefined
-        ? { onSessionExpired: config.onSessionExpired }
-        : {}),
-      // Stryker disable next-line ConditionalExpression: spreading `{ key: undefined }` vs omitting the key is identical — the consumer coalesces this option downstream
-      ...(config.timeout !== undefined ? { timeout: config.timeout } : {})
+      ...forwarded
     })
 
   // Every request URL is composed here, base included, and handed to the wrapper whole. A

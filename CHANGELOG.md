@@ -26,6 +26,10 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   default). The `updateStatus` documentation, the README and the technical specification say so. No code
   changes.
 
+### Fixed
+
+- Every client built from `AuthClientConfig` (`createAuthClient`, `createWorkspaceClient` and `createIdTokenClient`) now forwards `onRefreshFailed` to the fetch wrapper it builds. The option was accepted by `AuthClientConfig` but never reached `createAuthFetch`, so the callback was never called when a refresh failed.
+
 ## [1.8.1] - 2026-12-04
 
 ### Fixed
