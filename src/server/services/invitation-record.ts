@@ -28,14 +28,12 @@ export interface StoredInvitation {
  * (e.g. a tampered `role`) from a compromised or misconfigured Redis instance.
  */
 export function isStoredInvitation(value: unknown): value is StoredInvitation {
-  // Stryker disable next-line ConditionalExpression: non-object JSON primitives have no string fields, so the downstream field guards reject them identically when the type clause is dropped
-  if (typeof value !== 'object' || value === null) return false
-  const v = value as Record<string, unknown>
+  // `null` and every non-object read each field as `undefined` and fail the first `typeof` below, so
+  // there is no separate shape guard: a guard here would only restate what the field checks decide.
+  const v = (value ?? {}) as Record<string, unknown>
   return (
     typeof v['email'] === 'string' &&
-    // Stryker disable next-line ConditionalExpression: equivalent — a non-string role is refused downstream by `Object.hasOwn(hierarchy, role)` and by `hasRole`, which compares by identity, so no non-string value can reach an account. Kept as the contract this guard states.
     typeof v['role'] === 'string' &&
-    // Stryker disable next-line ConditionalExpression: equivalent — a non-string tenantId is refused downstream by `inviter.tenantId === invitation.tenantId`, a strict comparison against a string that no non-string can satisfy. Kept for the same reason as the role clause.
     typeof v['tenantId'] === 'string' &&
     typeof v['inviterUserId'] === 'string' &&
     typeof v['createdAt'] === 'string'

@@ -599,9 +599,9 @@ export class SessionService {
       if (raw !== null) {
         const parsed: unknown = parseJson(raw)
         if (
-          // Stryker disable next-line ConditionalExpression: defensive `parsed !== null` guard; `'createdAt' in null` would throw and the surrounding try/catch falls back to now(), the same result as the original false branch
-          parsed !== null &&
           typeof parsed === 'object' &&
+          // Stryker disable next-line ConditionalExpression: equivalent — `'createdAt' in null` throws into the catch below, which falls back to now(), the answer refusing it here gives
+          parsed !== null &&
           'createdAt' in parsed &&
           typeof parsed.createdAt === 'number'
         ) {
@@ -777,9 +777,9 @@ export class SessionService {
     try {
       const parsed: unknown = parseJson(raw)
       if (
-        // Stryker disable next-line ConditionalExpression: defensive `parsed !== null` guard masked by the surrounding try/catch fallback, yielding the same result
-        parsed !== null &&
         typeof parsed === 'object' &&
+        // Stryker disable next-line ConditionalExpression: equivalent — `'createdAt' in null` throws into the catch below, which ranks the record as oldest, the answer refusing it here gives
+        parsed !== null &&
         'createdAt' in parsed &&
         typeof (parsed as Record<string, unknown>)['createdAt'] === 'number'
       ) {

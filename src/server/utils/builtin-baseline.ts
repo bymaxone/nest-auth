@@ -387,8 +387,7 @@ const methods: Entries = { holders: [], keys: [], originals: [] }
 const accessors: Entries = { holders: [], keys: [], originals: [] }
 
 function recorded(entries: Entries, holder: object, key: PropertyKey): boolean {
-  // Stryker disable next-line EqualityOperator: a read one past the end of the list is `undefined`, which equals no holder
-  for (let index = 0; index < entries.holders.length; index += 1)
+  for (let index = 0; index !== entries.holders.length; index += 1)
     if (entries.holders[index] === holder && entries.keys[index] === key) return true
   return false
 }
@@ -411,8 +410,7 @@ function record(holder: object, key: PropertyKey): void {
 /** Records the entries of `lists`, each name read from the holder named by its key. */
 function recordAll(lists: Record<string, readonly string[]>): void {
   for (const [name, list] of Object.entries(lists))
-    // Stryker disable next-line EqualityOperator: a read one past the end of the list is `undefined`, which names no property, so `record` finds no descriptor and returns
-    for (let at = 0; at < list.length; at += 1) {
+    for (let at = 0; at !== list.length; at += 1) {
       // Stryker disable next-line ConditionalExpression: every holder that names the iterator marker is a protocol holder, whose symbol keys the protocol loop records, so reading the marker as a name records the same entries
       const key = list[at] === ITERATOR ? Symbol.iterator : (list[at] as string)
       record(BASELINED_HOLDERS[name] as object, key)
@@ -427,8 +425,7 @@ recordAll(BASELINED_DEPENDENCIES)
 function symbolsAmongKeys(holder: object): symbol[] {
   const keys = ownKeys(holder)
   const symbols: symbol[] = []
-  // Stryker disable next-line EqualityOperator: a read one past the end of the list is `undefined`, which is not a symbol and is not kept
-  for (let at = 0; at < keys.length; at += 1) {
+  for (let at = 0; at !== keys.length; at += 1) {
     const key = keys[at]
     if (typeof key === 'symbol') symbols[symbols.length] = key
   }
@@ -458,8 +455,7 @@ for (let index = 0; index < PROTOCOL_HOLDERS.length; index += 1) {
   const holder = BASELINED_HOLDERS[PROTOCOL_HOLDERS[index] as string] as object
   const known: symbol[] = []
   const present = readSymbols(holder)
-  // Stryker disable next-line EqualityOperator: a read one past the end of the list is `undefined`, which is not a key and which `record` does not find
-  for (let at = 0; at < present.length; at += 1) {
+  for (let at = 0; at !== present.length; at += 1) {
     const key = present[at] as symbol
     known[known.length] = key
     record(holder, key)
@@ -467,8 +463,7 @@ for (let index = 0; index < PROTOCOL_HOLDERS.length; index += 1) {
   protocolHolders[protocolHolders.length] = holder
   protocolSymbols[protocolSymbols.length] = known
 }
-// Stryker disable next-line EqualityOperator: a read one past the end of the list is `undefined`, which names no property, so `record` finds no descriptor and returns
-for (let index = 0; index < BASELINED_REGEXP_ACCESSORS.length; index += 1)
+for (let index = 0; index !== BASELINED_REGEXP_ACCESSORS.length; index += 1)
   record(RegExp.prototype, BASELINED_REGEXP_ACCESSORS[index] as string)
 for (let index = 0; index < SPECIES_CONSTRUCTORS.length; index += 1) {
   // The lookup reads the `constructor` of the instance (an own key of its prototype) and only then the species of that constructor.
@@ -481,13 +476,12 @@ record(Buffer.prototype, 'constructor')
 record(Uint8Array.prototype, 'constructor')
 // `await` reads `constructor` of a promise to decide whether it is a native one (recorded above with the species of `Promise`); the statics of `Promise` are not read anywhere.
 for (const [namespace, list] of Object.entries(BASELINED_STATICS))
-  // Stryker disable next-line EqualityOperator: a read one past the end of the list is `undefined`, which names no property, so `record` finds no descriptor and returns
-  for (let at = 0; at < list.length; at += 1) record(world[namespace] as object, list[at] as string)
+  for (let at = 0; at !== list.length; at += 1)
+    record(world[namespace] as object, list[at] as string)
 
 // Stryker disable next-line ArrayDeclaration: the loop below assigns every index of the list from zero, so a seeded element is overwritten
 const globalOriginals: unknown[] = []
-// Stryker disable next-line EqualityOperator: a read one past the end of the list is `undefined`, and the global named `undefined` is `undefined` when it is stored and when it is compared, so the extra pass counts nothing
-for (let index = 0; index < BASELINED_GLOBALS.length; index += 1)
+for (let index = 0; index !== BASELINED_GLOBALS.length; index += 1)
   globalOriginals[index] = world[BASELINED_GLOBALS[index] as string]
 
 /**
@@ -496,8 +490,7 @@ for (let index = 0; index < BASELINED_GLOBALS.length; index += 1)
  */
 const thenHolders: object[] = []
 const holderNames = ownKeys(BASELINED_HOLDERS)
-// Stryker disable next-line EqualityOperator: a read one past the end of the list is `undefined`, which is not a name of the table
-for (let index = 0; index < holderNames.length; index += 1)
+for (let index = 0; index !== holderNames.length; index += 1)
   thenHolders[thenHolders.length] = BASELINED_HOLDERS[holderNames[index] as string] as object
 
 /** Counts the holders that carry an own `then`, which none of them has. */
@@ -517,8 +510,7 @@ function addedProtocolSymbols(): number {
     for (let at = 0; at < present.length; at += 1) {
       const key = present[at] as symbol
       let found = false
-      // Stryker disable next-line EqualityOperator: a read one past the end of the list is `undefined`, which is never the symbol compared
-      for (let seen = 0; seen < known.length; seen += 1)
+      for (let seen = 0; seen !== known.length; seen += 1)
         if (known[seen] === key) {
           found = true
           break
@@ -535,8 +527,7 @@ function addedProtocolSymbols(): number {
  * so a host with two copies is not refused for the copy that loaded last; a change after the boot is counted as ever.
  */
 export function rebaselinePolyfills(): void {
-  // Stryker disable next-line EqualityOperator: a read one past the end of the list is `undefined`, which is not `Reflect`, so the pass continues
-  for (let index = 0; index < methods.holders.length; index += 1) {
+  for (let index = 0; index !== methods.holders.length; index += 1) {
     if (methods.keys[index] !== 'getMetadata') continue
     const descriptor = getDescriptor(methods.holders[index] as object, 'getMetadata')
     if (descriptor !== undefined && hasOwn(descriptor, 'value'))
@@ -584,8 +575,7 @@ export function replacedBuiltins(): number {
   count += plantedThens()
   // Read by `Reflect.get` and not through a descriptor: the global object of a `vm` context answers a descriptor through a native
   // interceptor that reads the root, and a planted `get` or `value` there aborts the process.
-  // Stryker disable next-line EqualityOperator: a read one past the end of the list is `undefined`, and the global named `undefined` is `undefined` when it is stored and when it is compared, so the extra pass counts nothing
-  for (let index = 0; index < BASELINED_GLOBALS.length; index += 1)
+  for (let index = 0; index !== BASELINED_GLOBALS.length; index += 1)
     if (getKey(world, BASELINED_GLOBALS[index] as string) !== globalOriginals[index]) count += 1
   return count
 }

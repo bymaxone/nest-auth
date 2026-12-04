@@ -135,11 +135,8 @@ function applyValidator(
     case 'maxLength':
       if (typeof first === 'number') schema.maxLength = first
       break
-    // Stryker disable next-line ConditionalExpression: equivalent. Removing this arm lets
-    // `minLength` fall through to `isLength`, which additionally assigns `maxLength` from
-    // `constraints[1]` — and a `@MinLength()` decorator records exactly one constraint, so that
-    // second assignment is rejected by its own `typeof` guard. Both paths produce the identical
-    // schema; no input distinguishes them.
+    // Its own arm: falling through to `isLength` would also assign `maxLength` from
+    // `constraints[1]`, which a `@MinLength()` decorator never records.
     case 'minLength':
       if (typeof first === 'number') schema.minLength = first
       break

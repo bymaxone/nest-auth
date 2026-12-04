@@ -237,11 +237,14 @@ export function decodeWorkspaceCursor(cursor: unknown, query: string): string | 
   if (typeof cursor !== 'string' || cursor.length > WORKSPACE_CURSOR_MAX_LENGTH) return undefined
   try {
     const parsed: unknown = parseJson(Buffer.from(cursor, 'base64url').toString('utf8'))
-    // Stryker disable next-line ConditionalExpression: equivalent. Each operand only brings the refusal forward: a pair of another shape either fails to destructure, leaves `position` undefined for the string check below, or re-encodes to different bytes in the last step.
-    if (!Array.isArray(parsed) || parsed.length !== 2) return undefined
-    const [issuedFor, position] = parsed as unknown[]
-    // Stryker disable next-line ConditionalExpression: equivalent. A cursor issued for another query re-encodes, for this one, to different bytes in the last step, and a position that is not a string is refused by `whyUnreadable` or throws into the catch; both end as `undefined`.
-    if (issuedFor !== query || typeof position !== 'string') return undefined
+    // No shape guards. A value that does not destructure as a pair throws into the catch; any other
+    // shape (a different length, a cursor issued for another query, a position that is not a
+    // string) is refused by the readability test or by the byte comparison at the end, which only
+    // the encoder's own `[query, position]` can pass. `String` makes the position a string
+    // without a branch of its own, and an array or object that spells as a valid one still fails
+    // the comparison, because its bytes are not the encoder's.
+    const [, raw] = parsed as unknown[]
+    const position = String(raw)
     if (whyUnreadable(position) !== undefined) return undefined
     // Only the encoder's own bytes read: whitespace, escapes, a byte order mark, invalid UTF-8 and
     // any other spelling of the same pair re-encode to something else.

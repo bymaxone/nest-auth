@@ -51,6 +51,13 @@ describe('deriveRequestSchema', () => {
     expect(schema.properties['tenantId']).toBeDefined()
   })
 
+  // `minLength` reads only its first constraint; a second one is not a maximum.
+  it('does not read a maxLength from a minLength validator', () => {
+    const schema = deriveRequestSchema(class {}, reader(validator('code', 'minLength', 3, 9)))
+
+    expect(schema.properties['code']).toEqual({ type: 'string', minLength: 3 })
+  })
+
   // Verifies the schema describes the CONJUNCTION the validators enforce. Stacked decorators
   // validate conjunctively, so `@Length(6, 6)` ∧ `@IsNotEmpty()` accepts exactly length-6
   // strings; `minLength: 6` is the only correct description of that, not a stricter option

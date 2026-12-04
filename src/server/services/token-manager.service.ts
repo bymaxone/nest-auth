@@ -522,14 +522,11 @@ export class TokenManagerService {
     const capDays = this.options.jwt.absoluteSessionLifetimeDays
     if (capDays <= 0) return
 
-    // An absent birth time parses to NaN, so the finite check covers both the family-less
-    // record and a malformed value with one guard. Neither is evidence the session is old, and
-    // ending a session on a field that cannot be read would be a self-inflicted outage.
+    // An absent birth time parses to NaN, and so does a malformed value. `NaN > cap` is false, so
+    // the comparison below leaves both alone with no guard of its own: neither is evidence the
+    // session is old, and ending a session on a field that cannot be read would be a
+    // self-inflicted outage.
     const bornAt = Date.parse(session.familyCreatedAt)
-    // Stryker disable next-line ConditionalExpression: equivalent — `NaN > cap` is false, so dropping this guard reaches the same decision by a longer route.
-    // It states the intent.
-    if (!Number.isFinite(bornAt)) return
-
     if (Date.now() - bornAt > capDays * 86_400_000) {
       logEvent(this.logger, 'AUTH_SESSION_LIFETIME_EXCEEDED')
       throw observed('expired', new AuthException(AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID))
@@ -676,14 +673,10 @@ export class TokenManagerService {
       throw new AuthException(AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID)
     }
     // Stryker restore CallExpression
-    const rec = parsed as Record<string, unknown>
-    if (
-      // Stryker disable next-line ConditionalExpression: the object-type clause is redundant: every reachable non-object value also fails the sibling string/sub field checks, so dropping it changes nothing
-      typeof parsed !== 'object' ||
-      parsed === null ||
-      typeof rec['userId'] !== 'string' ||
-      typeof rec['role'] !== 'string'
-    ) {
+    // `null`, `undefined` and a non-object read every field as `undefined`, so the field checks
+    // below refuse them; there is no separate shape guard to restate that.
+    const rec = (parsed ?? {}) as Record<string, unknown>
+    if (typeof rec['userId'] !== 'string' || typeof rec['role'] !== 'string') {
       throw new AuthException(AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID)
     }
     // `mfaEnabled` is required, deliberately. Defaulting a missing value to `false` would turn

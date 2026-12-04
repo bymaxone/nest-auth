@@ -51,6 +51,10 @@ const SALT_BYTES = 16
  * verify and the timing oracle it exists to close would reopen. Deriving under the CONFIGURED
  * parameters is what keeps the two paths equal.
  */
+/** The floor under the configured `maxmem`, in bytes. */
+// Stryker disable next-line ArithmeticOperator: equivalent — the other argument of `Math.max` (twice the scrypt requirement, never below 256 bytes) already exceeds any value this product becomes under `/`, so lowering the floor never lowers `maxmem` below the requirement.
+const MIN_MAXMEM_BYTES = 64 * 1024 * 1024
+
 // Stryker disable next-line StringLiteral: the decoy salt's VALUE is meaningless — the branch exists to spend one derivation at the configured cost, and any salt (including an empty one) costs the same and still compares unequal
 const DUMMY_SALT = Buffer.from('d6732149f98b3938274691d8c2f3ee63', 'hex')
 
@@ -295,8 +299,7 @@ export class PasswordService {
     // prevent spurious "memory limit exceeded" errors on resource-constrained hosts.
     // The OpenSSL default of 32 MB matches the requirement exactly for N=2^15, r=8;
     // doubling provides headroom without changing attacker cost.
-    // Stryker disable next-line ArithmeticOperator: arg1 (= 2x the scrypt requirement) always dominates `Math.max`, so reducing the 64*1024*1024 floor never lowers maxmem below the requirement
-    this.maxmem = Math.max(this.N * this.r * 128 * 2, 64 * 1024 * 1024)
+    this.maxmem = Math.max(this.N * this.r * 128 * 2, MIN_MAXMEM_BYTES)
   }
 
   /**
@@ -524,9 +527,6 @@ export class PasswordService {
         // is at or above every value the old expression could produce for a reachable input.
         // Above it, scrypt throws instead of allocating — a failed verification rather than a dead
         // host.
-        // Stryker disable next-line ArithmeticOperator: `maxmem` is a CEILING and only its being too
-        // LOW is observable (scrypt throws). Halving it leaves it above what any hash these tests
-        // verify actually needs, so the derivation and its result are identical
         maxmem: MAX_KDF_BYTES_PER_DERIVATION * 2
       })
     )
