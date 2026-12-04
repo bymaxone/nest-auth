@@ -29,6 +29,20 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 ### Fixed
 
 - Every client built from `AuthClientConfig` (`createAuthClient`, `createWorkspaceClient` and `createIdTokenClient`) now forwards `onRefreshFailed` to the fetch wrapper it builds. The option was accepted by `AuthClientConfig` but never reached `createAuthFetch`, so the callback was never called when a refresh failed.
+- A `disable` or `resetMfa` that Redis refused part-way no longer loses the notice and
+  `afterMfaDisabled` on the retry. The sessions now end before the factor is cleared, so a call
+  refused before the clear leaves the factor in place, and repeating it (with a fresh code for
+  `disable`) ends the sessions, clears the factor, and sends the notice and fires the hook exactly
+  once. Before, the factor was gone after the first call: a repeated `disable` answered
+  `MFA_NOT_ENABLED`, and a repeated `resetMfa` ended the sessions without telling the owner. The
+  sessions end a second time after the clear, so a sign-in that completed between the two steps
+  does not outlive the factor, and `onSessionsRevoked` is told of both sweeps. If that second sweep
+  is the call Redis refuses, the factor is already off and the owner told: a repeated `resetMfa`
+  ends the sessions, but a repeated `disable` answers `MFA_NOT_ENABLED` and a sign-in made in
+  between survives. Two removals of one account that overlap now send one notice and fire the hook
+  once. A removal refused at the record (`MFA_STATE_CONFLICT`, or a refused write) has by then
+  already signed the user out everywhere, so over HTTP they sign in again before repeating
+  `disable`.
 
 ## [1.8.1] - 2026-12-04
 

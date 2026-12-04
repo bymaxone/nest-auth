@@ -59,6 +59,8 @@ const config: Config = {
     '<rootDir>/real-redis/redis-outage.e2e-spec.ts',
     // A revocation the server refuses by ACL: only a real server refuses a key a script declares.
     '<rootDir>/real-redis/partial-revoke.e2e-spec.ts',
+    // A second-factor removal the server refuses part-way, then repeated: told about exactly once.
+    '<rootDir>/real-redis/mfa-disable-retry.e2e-spec.ts',
     // A revocation the server accepts only part of, over its memory limit or by ACL.
     '<rootDir>/real-redis/revocation-limits.e2e-spec.ts',
     // The counters that run before a handler or beside a guess, over the same limit, with the

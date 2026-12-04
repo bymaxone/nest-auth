@@ -2677,8 +2677,8 @@ describe('MfaService', () => {
     })
 
     // Scenario: the account has no second factor. Expected: no error, no write to the record, no
-    // notification, and the sessions ended all the same. Why: a repeat of a reset that cleared the
-    // factor and could not end the sessions reads no factor, and must not report them as ended.
+    // notification, and the sessions ended all the same. Why: a reset aimed at an account whose
+    // factor is already gone still ends its sessions, and must not report a removal it did not make.
     it('only ends the sessions of an account with no second factor', async () => {
       mockUserRepo.findById.mockResolvedValue({ ...AUTH_USER_MFA_DISABLED, mfaEnabled: false })
       const logSpy = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined)

@@ -132,6 +132,17 @@ describe('onSessionsRevoked (E2E)', () => {
     return events[0] as SessionsRevokedEvent
   }
 
+  /**
+   * The one event an MFA removal tells for each of its two sweeps: the sessions end before the factor
+   * is cleared and again after, so a sign-in made in between is revoked and reported too.
+   */
+  async function removalEvents(): Promise<SessionsRevokedEvent> {
+    await settled()
+    expect(events).toHaveLength(2)
+    expect(events[1]).toEqual(events[0])
+    return events[0] as SessionsRevokedEvent
+  }
+
   describe('dashboard', () => {
     beforeEach(() => start())
 
@@ -492,7 +503,7 @@ describe('onSessionsRevoked (E2E)', () => {
         .send({ code: codeAt(secret, -1) })
         .expect(204)
 
-      expect(await onlyEvent()).toEqual({
+      expect(await removalEvents()).toEqual({
         userId: account.userId,
         tenantId: TENANT,
         plane: 'dashboard',
@@ -658,14 +669,21 @@ describe('onSessionsRevoked (E2E)', () => {
             tenantId: TENANT,
             currentSessionHash: hashOf(a.refreshToken)
           })
-      ],
-      ['MfaService.resetMfa', (a) => resetEnrolled(a)]
+      ]
     ])('%s fires exactly once', async (_name, revoke) => {
       const account = await register()
 
       await revoke(account)
 
       await onlyEvent()
+    })
+
+    it('MfaService.resetMfa fires once for each of its two sweeps', async () => {
+      const account = await register()
+
+      await resetEnrolled(account)
+
+      await removalEvents()
     })
 
     const target = (a: Account): { userId: string; tenantId: string; sessionHash: string } => ({
