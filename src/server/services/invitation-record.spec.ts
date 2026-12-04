@@ -1,3 +1,9 @@
+/**
+ * @fileoverview A value read back from Redis is accepted as an invitation only when every field has its type.
+ *
+ * @layer Test
+ */
+
 import { isStoredInvitation } from './invitation-record'
 
 const valid = {

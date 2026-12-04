@@ -41,6 +41,9 @@ const SCRYPT_KEY_LEN = 64
  */
 const SALT_BYTES = 16
 
+/** The floor under the configured `maxmem`: 64 MiB, in bytes. */
+const MIN_MAXMEM_BYTES = 67_108_864
+
 /**
  * A fixed salt for the decoy derivation, so the "user not found" branch spends the same work
  * as a real verify without needing a stored hash to read parameters from.
@@ -51,10 +54,6 @@ const SALT_BYTES = 16
  * verify and the timing oracle it exists to close would reopen. Deriving under the CONFIGURED
  * parameters is what keeps the two paths equal.
  */
-/** The floor under the configured `maxmem`, in bytes. */
-// Stryker disable next-line ArithmeticOperator: equivalent — the other argument of `Math.max` (twice the scrypt requirement, never below 256 bytes) already exceeds any value this product becomes under `/`, so lowering the floor never lowers `maxmem` below the requirement.
-const MIN_MAXMEM_BYTES = 64 * 1024 * 1024
-
 // Stryker disable next-line StringLiteral: the decoy salt's VALUE is meaningless — the branch exists to spend one derivation at the configured cost, and any salt (including an empty one) costs the same and still compares unequal
 const DUMMY_SALT = Buffer.from('d6732149f98b3938274691d8c2f3ee63', 'hex')
 

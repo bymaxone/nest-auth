@@ -15,10 +15,6 @@ import {
 } from './builtin-baseline'
 
 const ITERATORS = {
-  'Array.prototype': ['@@iterator'],
-  'String.prototype': ['@@iterator'],
-  'Map.prototype': ['@@iterator'],
-  'Set.prototype': ['@@iterator'],
   'ArrayIterator.prototype': ['next'],
   'StringIterator.prototype': ['next'],
   'MapIterator.prototype': ['next'],

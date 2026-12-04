@@ -38,10 +38,6 @@ import {
 } from './captured-builtins'
 import { nodeCrypto } from '../crypto/captured-crypto'
 
-/** The name under which the iterator function of a type is listed: the key is the well-known symbol. */
-// Stryker disable next-line StringLiteral: the marker is read only by `recordAll`, and every holder that names it is a protocol holder, whose symbol keys (the iterator among them) are recorded by the protocol loop, so a marker that matches nothing records the same entries
-export const ITERATOR = '@@iterator'
-
 /** The functions of the namespaces the sources call, by namespace; a source that calls another name must add it here. */
 export const BASELINED_STATICS = {
   Object: [
@@ -68,8 +64,9 @@ export const BASELINED_STATICS = {
 } as const satisfies Record<string, readonly string[]>
 
 /**
- * The functions and accessors of the prototypes that the sources call or read, by prototype. The iterator functions, which
- * `for...of`, spreads and destructuring call without naming them, are listed apart, in `BASELINED_ITERATORS`.
+ * The functions and accessors of the prototypes that the sources call or read, by prototype. The `next` of the iterators that
+ * `for...of`, spreads and destructuring step without naming it is listed apart, in `BASELINED_ITERATORS`; the functions that make
+ * the iterators are symbol-keyed and recorded by the protocol loop.
  */
 export const BASELINED_PROTOTYPES = {
   'Array.prototype': [
@@ -233,12 +230,8 @@ export const BASELINED_DEPENDENCIES = {
   'Verify.prototype': ['update', 'verify']
 } as const satisfies Record<string, readonly string[]>
 
-/** The iterator protocol the language calls without the sources naming it, by holder: the function that makes the iterator. */
+/** The `next` of each iterator the language steps without the sources naming it, by holder; the functions that make an iterator are symbol-keyed and recorded by the protocol loop. */
 export const BASELINED_ITERATORS = {
-  'Array.prototype': [ITERATOR],
-  'String.prototype': [ITERATOR],
-  'Map.prototype': [ITERATOR],
-  'Set.prototype': [ITERATOR],
   'ArrayIterator.prototype': ['next'],
   'StringIterator.prototype': ['next'],
   'MapIterator.prototype': ['next'],
@@ -411,9 +404,7 @@ function record(holder: object, key: PropertyKey): void {
 function recordAll(lists: Record<string, readonly string[]>): void {
   for (const [name, list] of Object.entries(lists))
     for (let at = 0; at !== list.length; at += 1) {
-      // Stryker disable next-line ConditionalExpression: every holder that names the iterator marker is a protocol holder, whose symbol keys the protocol loop records, so reading the marker as a name records the same entries
-      const key = list[at] === ITERATOR ? Symbol.iterator : (list[at] as string)
-      record(BASELINED_HOLDERS[name] as object, key)
+      record(BASELINED_HOLDERS[name] as object, list[at] as string)
     }
 }
 
