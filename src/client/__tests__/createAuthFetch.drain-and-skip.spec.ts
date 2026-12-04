@@ -25,11 +25,11 @@ describe('createAuthFetch — the refresh response drain rejects', () => {
       Object.defineProperty(refreshResponse, 'body', {
         value: { cancel: () => Promise.reject(new Error('cancel failed')) }
       })
-      const spy = jest.fn()
+      const spy = jest.fn<Promise<Response>, [RequestInfo | URL, RequestInit?]>()
       spy.mockResolvedValueOnce(new Response('', { status: 401 })) // original
       spy.mockResolvedValueOnce(refreshResponse) // refresh — its drain rejects
       spy.mockResolvedValueOnce(new Response('{}', { status: 200 })) // retry
-      globalThis.fetch = spy as unknown as typeof fetch
+      globalThis.fetch = spy
 
       const res = await createAuthFetch()('/api/users')
 

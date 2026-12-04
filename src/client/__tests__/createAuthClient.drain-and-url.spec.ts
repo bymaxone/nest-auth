@@ -19,7 +19,7 @@ describe('createAuthClient — draining a body whose cancel rejects', () => {
       Object.defineProperty(response, 'body', {
         value: { cancel: () => Promise.reject(new Error('cancel failed')) }
       })
-      const authFetch = jest.fn(async () => response) as unknown as AuthFetch
+      const authFetch: AuthFetch = jest.fn(async () => response)
       const client = createAuthClient({ baseUrl: 'https://api.example.com', authFetch })
 
       await expect(client.logout()).resolves.toBeUndefined()
@@ -36,13 +36,13 @@ describe('createAuthClient — an error envelope with no details key', () => {
   // key: the type promises a record-or-null, and a consumer testing `=== null` must be able to
   // rely on it. Pins the absent-key case apart from the explicit-null one.
   it('reads the envelope as details null', async () => {
-    const authFetch = jest.fn(
+    const authFetch: AuthFetch = jest.fn(
       async () =>
         new Response(
           JSON.stringify({ error: { code: 'auth.invalid_credentials', message: 'Invalid' } }),
           { status: 401, headers: { 'Content-Type': 'application/json' } }
         )
-    ) as unknown as AuthFetch
+    )
     const client = createAuthClient({ baseUrl: 'https://api.example.com', authFetch })
 
     let caught: unknown
