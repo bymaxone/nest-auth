@@ -278,8 +278,8 @@ export class OAuthController {
     CookieAuthResponse | BearerAuthResponse | BothAuthResponse | OAuthMfaChallengeResult | undefined
   > {
     assertRootIsStandard()
-    // The resolver bounds the IP at 45 characters. The User-Agent is cut to 512, as in every auth
-    // controller: it is stored in the Redis session record and an unbounded one would bloat the key.
+    // The resolver bounds the IP at 45 characters. The User-Agent is cut to 512 before it reaches
+    // the consumer hook context and the session code, as in the platform controller.
     const ip = resolveClientAddress(req)
     const userAgent = String(req.headers['user-agent'] ?? '').slice(0, 512)
 
