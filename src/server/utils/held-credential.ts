@@ -1,5 +1,7 @@
 /**
  * @fileoverview The check a password login runs on the record it reloaded after the password was proved.
+ *
+ * @layer Utility
  */
 
 import { checked, pinned } from './settle'

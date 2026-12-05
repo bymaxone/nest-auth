@@ -1,6 +1,8 @@
 /**
  * @fileoverview What a refused password login owes: the brute-force count, and the hooks that
  * announce the failure and the lockout it may have caused.
+ *
+ * @layer Utility
  */
 
 import type { Logger } from '@nestjs/common'

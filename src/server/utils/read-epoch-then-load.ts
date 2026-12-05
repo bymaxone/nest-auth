@@ -1,5 +1,7 @@
 /**
  * @fileoverview The order a sign-in reads an account in: the token epoch first, the record second.
+ *
+ * @layer Utility
  */
 
 import { checked, pinned } from './settle'

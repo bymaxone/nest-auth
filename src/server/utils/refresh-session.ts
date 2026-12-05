@@ -1,5 +1,7 @@
 /**
  * @fileoverview The session record stored under each refresh token, and how it is read and built.
+ *
+ * @layer Utility
  */
 
 import type { Logger } from '@nestjs/common'
