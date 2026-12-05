@@ -92,7 +92,7 @@ const mockRedis = {
   expire: jest.fn(),
   setIfAbsent: jest.fn(),
   eval: jest.fn(),
-  invalidateUserSessions: jest.fn(),
+  revokeSessionsAndBumpEpoch: jest.fn(),
   bumpUserTokenEpoch: jest.fn()
 }
 
@@ -155,7 +155,7 @@ describe('MfaService — challenge completion side effects', () => {
     mockRedis.srem.mockResolvedValue(1)
     mockRedis.expire.mockResolvedValue(undefined)
     mockRedis.setIfAbsent.mockResolvedValue(true)
-    mockRedis.invalidateUserSessions.mockResolvedValue(undefined)
+    mockRedis.revokeSessionsAndBumpEpoch.mockResolvedValue(undefined)
     mockTokenManager.consumeMfaTempToken.mockResolvedValue(true)
     mockTokenManager.verifyMfaTempToken.mockResolvedValue({
       userId: 'user-1',

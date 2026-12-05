@@ -75,7 +75,11 @@ const mockUserRepo = {
 
 const mockHooks = { onOAuthLogin: jest.fn(), afterLogin: jest.fn() }
 const mockRedis = { set: jest.fn(), getdel: jest.fn() }
-const mockTokenManager = { issueTokens: jest.fn(), issueMfaTempToken: jest.fn() }
+const mockTokenManager = {
+  readEpoch: jest.fn().mockResolvedValue(0),
+  issueTokens: jest.fn(),
+  issueMfaTempToken: jest.fn()
+}
 const mockSessionService = { createSession: jest.fn() }
 
 const MOCK_OPTIONS = {

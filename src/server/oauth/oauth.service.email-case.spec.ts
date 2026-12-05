@@ -67,7 +67,11 @@ const users = {
 }
 const hooks = { onOAuthLogin: jest.fn(), afterLogin: jest.fn() }
 const redis = { set: jest.fn(), getdel: jest.fn() }
-const tokens = { issueTokens: jest.fn(), issueMfaTempToken: jest.fn() }
+const tokens = {
+  readEpoch: jest.fn().mockResolvedValue(0),
+  issueTokens: jest.fn(),
+  issueMfaTempToken: jest.fn()
+}
 const accepts = {
   prepareOAuth: jest.fn(),
   judgeNewAccount: jest.fn(),

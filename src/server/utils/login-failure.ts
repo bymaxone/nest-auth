@@ -1,0 +1,102 @@
+/**
+ * @fileoverview What a refused password login owes: the brute-force count, and the hooks that
+ * announce the failure and the lockout it may have caused.
+ *
+ * @layer Utility
+ */
+
+import type { Logger } from '@nestjs/common'
+
+import { describeChannelStatus } from './describe-error'
+import { detached, pinned } from './settle'
+import type { ResolvedOptions } from '../config/resolved-options'
+import type { HookContext, IAuthHooks } from '../interfaces/auth-hooks.interface'
+import { logEvent } from '../observability/log-event'
+import type { BruteForceService } from '../services/brute-force.service'
+
+/** Counts refused password logins and announces them through the host's hooks. */
+export class LoginFailureReporter {
+  constructor(
+    private readonly bruteForce: BruteForceService,
+    private readonly hooks: IAuthHooks | null,
+    private readonly options: Pick<ResolvedOptions, 'bruteForce'>,
+    private readonly logger: Logger
+  ) {}
+
+  /**
+   * Records a failed credential attempt against the brute-force counter, and emits the failure
+   * hooks the moment they are due — including {@link IAuthHooks.onLockout} on the attempt that
+   * crosses the threshold.
+   *
+   * The lockout signal has to be emitted here rather than on the *next* attempt: an attacker
+   * who trips the lock and walks away would otherwise never produce the event, and the account
+   * would sit locked with nothing having announced it.
+   */
+  async record(
+    bfIdentifier: string,
+    who: { email: string; tenantId: string; userId?: string },
+    context: HookContext
+  ): Promise<void> {
+    await pinned(this.bruteForce.recordFailure(bfIdentifier))
+    this.emit({ ...who, reason: 'invalid_credentials' }, context)
+
+    await pinned(this.fireLockoutIfCrossed(bfIdentifier, who, context))
+  }
+
+  /**
+   * Fires {@link IAuthHooks.onLockout} when the failure just recorded closed the window.
+   *
+   * The two reads here exist only to feed the hook, so a store that cannot answer them must cost
+   * the event and nothing else: the caller still receives the refusal it would have had. The
+   * pre-check and `recordFailure` are the opposite — counting is security state — and stay
+   * fail-closed.
+   *
+   * An unreadable flag leaves the lock unknown, so the hook is skipped. An unreadable TTL after
+   * the flag read `true` leaves it confirmed: the event is still owed, and the counter's own
+   * lifetime, `windowSeconds`, is a truthful upper bound where `0` would read as "not locked".
+   */
+  private async fireLockoutIfCrossed(
+    bfIdentifier: string,
+    who: { email: string; tenantId: string; userId?: string },
+    context: HookContext
+  ): Promise<void> {
+    if (!this.hooks?.onLockout) return
+
+    let locked = false
+    let retryAfterSeconds = this.options.bruteForce.windowSeconds
+    try {
+      locked = await pinned(this.bruteForce.isLockedOut(bfIdentifier))
+      if (locked)
+        retryAfterSeconds = await pinned(this.bruteForce.getRemainingLockoutSeconds(bfIdentifier))
+    } catch (err: unknown) {
+      // The library's own description of the failure: a store error's message can carry the host or the key.
+      logEvent(this.logger, 'AUTH_LOCKOUT_STATE_UNREADABLE', { detail: describeChannelStatus(err) })
+    }
+    if (!locked) return
+
+    this.fireAndForget(
+      () => this.hooks?.onLockout?.({ ...who, retryAfterSeconds }, context),
+      'onLockout'
+    )
+  }
+
+  /** Emits {@link IAuthHooks.onLoginFailed}, fire-and-forget. */
+  emit(
+    details: Parameters<NonNullable<IAuthHooks['onLoginFailed']>>[0],
+    context: HookContext
+  ): void {
+    this.fireAndForget(() => this.hooks?.onLoginFailed?.(details, context), 'onLoginFailed')
+  }
+
+  /**
+   * Runs a hook without awaiting it and without letting it change the caller's outcome.
+   *
+   * Every hook on this interface is advisory: a consumer's SIEM being down must not turn a
+   * refused login into a different refusal, nor a successful one into a failure.
+   */
+  private fireAndForget(run: () => Promise<void> | void, hook: keyof IAuthHooks): void {
+    detached(run, (how) => {
+      logEvent(this.logger, 'AUTH_HOOK_FAILED', { hook, how })
+    })
+  }
+}

@@ -87,7 +87,7 @@ const mockRedis = {
   expire: jest.fn(),
   setIfAbsent: jest.fn(),
   eval: jest.fn(),
-  invalidateUserSessions: jest.fn(),
+  revokeSessionsAndBumpEpoch: jest.fn(),
   bumpUserTokenEpoch: jest.fn()
 }
 const mockTokenManager = {

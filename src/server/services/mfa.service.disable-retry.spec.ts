@@ -90,11 +90,15 @@ const mockRedis = {
   expire: jest.fn(),
   setIfAbsent: jest.fn(),
   eval: jest.fn(),
-  invalidateUserSessions: jest.fn(),
+  revokeSessionsAndBumpEpoch: jest.fn(),
   bumpUserTokenEpoch: jest.fn()
 }
 
-const mockTokenManager = { issueTokens: jest.fn(), issuePlatformTokens: jest.fn() }
+const mockTokenManager = {
+  readEpoch: jest.fn().mockResolvedValue(0),
+  issueTokens: jest.fn(),
+  issuePlatformTokens: jest.fn()
+}
 const mockBruteForce = {
   isLockedOut: jest.fn(),
   recordFailure: jest.fn(),
@@ -166,8 +170,7 @@ async function settleDetached(): Promise<void> {
 
 /** The store refusals a removal can meet after the factor has been read, one per row. */
 const FAILURES = [
-  ['the session deletion', () => mockRedis.invalidateUserSessions],
-  ['the token-epoch bump', () => mockRedis.bumpUserTokenEpoch],
+  ['the session deletion', () => mockRedis.revokeSessionsAndBumpEpoch],
   ['the record write', (plane: Plane) => planeInputs(plane).repo.updateMfa]
 ] as const
 
@@ -189,8 +192,9 @@ describe('MfaService — a removal retried after a store failure', () => {
     mockRedis.expire.mockResolvedValue(undefined)
     mockRedis.setIfAbsent.mockResolvedValue(true)
     mockRedis.eval.mockResolvedValue(1)
-    mockRedis.invalidateUserSessions.mockResolvedValue(undefined)
+    mockRedis.revokeSessionsAndBumpEpoch.mockResolvedValue(1)
     mockRedis.bumpUserTokenEpoch.mockResolvedValue(1)
+    mockTokenManager.readEpoch.mockResolvedValue(0)
     mockBruteForce.isLockedOut.mockResolvedValue(false)
     mockBruteForce.recordFailure.mockResolvedValue(undefined)
     mockBruteForce.resetFailures.mockResolvedValue(undefined)
@@ -237,10 +241,8 @@ describe('MfaService — a removal retried after a store failure', () => {
     expect(record['mfaRecoveryCodes']).toBeNull()
     expect(mockEmailProvider.sendMfaDisabledNotification).toHaveBeenCalledTimes(1)
     expect(mockHooks.afterMfaDisabled).toHaveBeenCalledTimes(1)
-    // The successful attempt ended the sessions and advanced the epoch; the last call of each is
-    // the one that went through.
-    expect(mockRedis.invalidateUserSessions).toHaveBeenCalled()
-    expect(mockRedis.bumpUserTokenEpoch).toHaveBeenCalled()
+    // The successful attempt ended the sessions and advanced the epoch in one script.
+    expect(mockRedis.revokeSessionsAndBumpEpoch).toHaveBeenCalled()
   }
 
   /** What a failed attempt must leave behind: the factor intact, the owner not yet told. */
@@ -323,11 +325,10 @@ describe('MfaService — a removal retried after a store failure', () => {
         let epoch = 0
         const liveSessions = new Set<string>()
         const liveTokenEpochs: number[] = []
-        mockRedis.invalidateUserSessions.mockImplementation(() => {
+        mockRedis.revokeSessionsAndBumpEpoch.mockImplementation(() => {
           liveSessions.clear()
-          return Promise.resolve()
+          return Promise.resolve(++epoch)
         })
-        mockRedis.bumpUserTokenEpoch.mockImplementation(() => Promise.resolve(++epoch))
         const write = repo.updateMfa.getMockImplementation() as (
           ...args: unknown[]
         ) => Promise<void>
@@ -374,8 +375,8 @@ describe('MfaService — a removal retried after a store failure', () => {
         async (which) => {
           const { code, encryptedSecret } = totpFixture()
           const record = storedAccount(plane, encryptedSecret)
-          mockRedis.invalidateUserSessions
-            .mockResolvedValueOnce(undefined)
+          mockRedis.revokeSessionsAndBumpEpoch
+            .mockResolvedValueOnce(1)
             .mockRejectedValueOnce(new Error('store unavailable'))
           const [, call] = removals(code)[which] as readonly [string, () => Promise<void>]
 
@@ -405,7 +406,7 @@ describe('MfaService — a removal retried after a store failure', () => {
           response: { error: { code: AUTH_ERROR_CODES.MFA_STATE_CONFLICT } }
         })
         await expectNothingAnnounced(record)
-        expect(mockRedis.invalidateUserSessions).toHaveBeenCalledTimes(1)
+        expect(mockRedis.revokeSessionsAndBumpEpoch).toHaveBeenCalledTimes(1)
 
         mockRedis.setIfAbsent.mockResolvedValue(true)
         await call()
@@ -433,10 +434,8 @@ describe('MfaService — a removal retried after a store failure', () => {
 
     await call(code)
 
-    const [ended] = mockRedis.invalidateUserSessions.mock.invocationCallOrder
-    const [bumped] = mockRedis.bumpUserTokenEpoch.mock.invocationCallOrder
+    const [ended] = mockRedis.revokeSessionsAndBumpEpoch.mock.invocationCallOrder
     const [cleared] = mockUserRepo.updateMfa.mock.invocationCallOrder
     expect(ended).toBeLessThan(cleared as number)
-    expect(bumped).toBeLessThan(cleared as number)
   })
 })

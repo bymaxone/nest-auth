@@ -44,6 +44,8 @@ interface ChallengeScope {
   userId: string
   context: 'dashboard' | 'platform'
   tenantId: string | undefined
+  /** The epoch the temp token was stamped with, read before the account at sign-in. */
+  epoch: number
 }
 
 /**
@@ -144,9 +146,10 @@ export class MfaChallengeService {
       userId,
       context,
       tenantId,
+      epoch,
       jti: tempTokenJti
     } = await pinned(this.tokenManager.verifyMfaTempToken(mfaTempToken))
-    const scope: ChallengeScope = { userId, context, tenantId }
+    const scope: ChallengeScope = { userId, context, tenantId, epoch }
 
     // The token verified, so its plane is known: every way the rest of the challenge can end carries it.
     return checked(
@@ -167,9 +170,11 @@ export class MfaChallengeService {
     userAgent: string,
     mfa: MfaConfig
   ): Promise<AuthResult | PlatformAuthResult> {
-    const { userId, context, tenantId } = scope
+    const { userId, context, tenantId, epoch: expectedEpoch } = scope
     await pinned(this.assertNotLocked(scope))
 
+    // The epoch is the one the temp token was stamped with, taken before the account was read at
+    // sign-in: a removal or reset that finished since must be seen by the session write.
     const user = await pinned(this.records.loadAccount(context, userId, tenantId))
     if (!user.mfaEnabled || !user.mfaSecret) {
       throw new AuthException(AUTH_ERROR_CODES.MFA_NOT_ENABLED)
@@ -189,8 +194,14 @@ export class MfaChallengeService {
     return checked(
       await pinned(
         context === 'dashboard'
-          ? this.issueDashboardSession(user as AuthUser, userId, ip, userAgent)
-          : this.issuePlatformSession(user as AuthPlatformUser, userId, ip, userAgent)
+          ? this.issueDashboardSession(user as AuthUser, userId, ip, userAgent, expectedEpoch)
+          : this.issuePlatformSession(
+              user as AuthPlatformUser,
+              userId,
+              ip,
+              userAgent,
+              expectedEpoch
+            )
       )
     )
   }
@@ -326,19 +337,22 @@ export class MfaChallengeService {
    * @param userId - The account id from the temp token, for the hook context.
    * @param ip - Client IP address for session audit.
    * @param userAgent - User-Agent header for session description.
+   * @param expectedEpoch - The epoch read before the account was read.
    * @returns The dashboard auth result.
    */
   private async issueDashboardSession(
     user: AuthUser,
     userId: string,
     ip: string,
-    userAgent: string
+    userAgent: string,
+    expectedEpoch: number
   ): Promise<AuthResult> {
     const safeUser = toSafeUser(user)
     const result = await pinned(
-      this.tokenManager.issueTokens(safeUser, ip, userAgent, {
+      this.tokenManager.issueTokens(safeUser, ip, userAgent, expectedEpoch, {
         mfaVerified: true,
-        credentialProved: true
+        credentialProved: true,
+        refusedWith: AUTH_ERROR_CODES.MFA_TEMP_TOKEN_INVALID
       })
     )
 
@@ -385,18 +399,24 @@ export class MfaChallengeService {
    * @param userId - The account id from the temp token, for the hook context.
    * @param ip - Client IP address for session audit.
    * @param userAgent - User-Agent header for session description.
+   * @param expectedEpoch - The epoch read before the account was read.
    * @returns The platform auth result.
    */
   private async issuePlatformSession(
     platformUser: AuthPlatformUser,
     userId: string,
     ip: string,
-    userAgent: string
+    userAgent: string,
+    expectedEpoch: number
   ): Promise<PlatformAuthResult> {
     const result = await pinned(
-      this.tokenManager.issuePlatformTokens(toSafePlatformUser(platformUser), ip, userAgent, {
-        mfaVerified: true
-      })
+      this.tokenManager.issuePlatformTokens(
+        toSafePlatformUser(platformUser),
+        ip,
+        userAgent,
+        expectedEpoch,
+        { mfaVerified: true, refusedWith: AUTH_ERROR_CODES.MFA_TEMP_TOKEN_INVALID }
+      )
     )
 
     runDetached(

@@ -63,6 +63,9 @@ const config: Config = {
     '<rootDir>/real-redis/mfa-disable-retry.e2e-spec.ts',
     // A revocation the server accepts only part of, over its memory limit or by ACL.
     '<rootDir>/real-redis/revocation-limits.e2e-spec.ts',
+    // The script that ends every session but one: its reply on a large account, and what it
+    // leaves when the session to keep is not indexed.
+    '<rootDir>/real-redis/revoke-except-current.e2e-spec.ts',
     // The counters that run before a handler or beside a guess, over the same limit, with the
     // per-address limiter on: a refused counter fails the request or leaves the guess free.
     '<rootDir>/real-redis/counters-at-limit.e2e-spec.ts',

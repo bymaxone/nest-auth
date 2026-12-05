@@ -111,9 +111,10 @@ const mockRedis = {
   expire: jest.fn(),
   setIfAbsent: jest.fn(),
   eval: jest.fn(),
-  invalidateUserSessions: jest.fn(),
+  revokeSessionsAndBumpEpoch: jest.fn(),
   bumpUserTokenEpoch: jest.fn()
 }
+const revoked = mockRedis.revokeSessionsAndBumpEpoch
 
 const mockTokenManager = {
   verifyMfaTempToken: jest.fn(),
@@ -234,7 +235,7 @@ describe('MfaService', () => {
     mockRedis.srem.mockResolvedValue(1)
     mockRedis.expire.mockResolvedValue(undefined)
     mockRedis.setIfAbsent.mockResolvedValue(true)
-    mockRedis.invalidateUserSessions.mockResolvedValue(undefined)
+    revoked.mockResolvedValue(undefined)
     mockUserRepo.findById.mockResolvedValue(AUTH_USER_MFA_DISABLED)
     mockUserRepo.updateMfa.mockResolvedValue(undefined)
     mockBruteForce.isLockedOut.mockResolvedValue(false)
@@ -992,7 +993,7 @@ describe('MfaService', () => {
       warnSpy.mockRestore()
     })
 
-    // Verifies that verifyAndEnable calls userRepo.updateMfa and invalidateUserSessions on success.
+    // Verifies that verifyAndEnable calls userRepo.updateMfa and revokeSessionsAndBumpEpoch on success.
     it('should update MFA in the DB and invalidate sessions on a valid code', async () => {
       const { encrypt } = await import('../crypto/aes-gcm')
       const { generateTotpSecret, generateHotp } = await import('../crypto/totp')
@@ -1024,11 +1025,7 @@ describe('MfaService', () => {
         tenantId: 'tenant-1',
         data: expect.objectContaining({ mfaEnabled: true })
       })
-      expect(mockRedis.invalidateUserSessions).toHaveBeenCalledWith(
-        'user-1',
-        'tenant-1',
-        'dashboard'
-      )
+      expect(revoked).toHaveBeenCalledWith('user-1', 'tenant-1', 'dashboard')
       // The setup key (read + getdel) must be 'mfa_setup:' + HMAC(tenant-scoped subject).
       expect(mockRedis.get).toHaveBeenCalledWith(
         `mfa_setup:${hmacSha256('dashboard:8:tenant-1:user-1', HMAC_KEY)}`
@@ -1080,7 +1077,7 @@ describe('MfaService', () => {
       ).rejects.toThrow(AuthException)
 
       expect(mockUserRepo.updateMfa).not.toHaveBeenCalled()
-      expect(mockRedis.invalidateUserSessions).not.toHaveBeenCalled()
+      expect(revoked).not.toHaveBeenCalled()
       // Pin the concurrent-consumption event.
       expectEvent(warnSpy, 'AUTH_MFA_SETUP_KEY_CONSUMED', {}, ['user-1'])
       warnSpy.mockRestore()
@@ -1284,7 +1281,8 @@ describe('MfaService', () => {
         userId: 'user-1',
         context: 'dashboard',
         tenantId: 'tenant-1',
-        jti: 'jti-test-1'
+        jti: 'jti-test-1',
+        epoch: 6
       })
       mockTokenManager.issueTokens.mockResolvedValue(MOCK_AUTH_RESULT)
     })
@@ -1543,7 +1541,8 @@ describe('MfaService', () => {
         expect.any(Object),
         '1.2.3.4',
         'Browser',
-        { mfaVerified: true, credentialProved: true }
+        6,
+        expect.objectContaining({ mfaVerified: true, credentialProved: true })
       )
       expect(result).toBe(MOCK_AUTH_RESULT)
       // A TOTP success must NOT touch the recovery-code list: usedRecoveryIndex stays -1, so the
@@ -2505,7 +2504,8 @@ describe('MfaService', () => {
       mockTokenManager.verifyMfaTempToken.mockResolvedValue({
         userId: 'admin-1',
         context: 'platform',
-        jti: 'jti-test-platform-1'
+        jti: 'jti-test-platform-1',
+        epoch: 6
       })
       mockPlatformUserRepo.findById.mockResolvedValue({
         ...SAFE_ADMIN,
@@ -2524,7 +2524,8 @@ describe('MfaService', () => {
         expect.any(Object),
         '1.2.3.4',
         'Browser',
-        { mfaVerified: true }
+        6,
+        expect.objectContaining({ mfaVerified: true })
       )
       expect(result).toBe(PLATFORM_AUTH_RESULT)
       // The platform afterLogin hook must be invoked (kills the platform BlockStatement emptying
@@ -2685,9 +2686,9 @@ describe('MfaService', () => {
       await expect(service.resetMfa('user-1', 'dashboard', 'tenant-1')).resolves.toBeUndefined()
 
       expect(mockUserRepo.updateMfa).not.toHaveBeenCalled()
-      const ended = mockRedis.invalidateUserSessions.mock.calls
+      const ended = revoked.mock.calls
       expect(ended).toStrictEqual([['user-1', 'tenant-1', 'dashboard']])
-      expect(mockRedis.bumpUserTokenEpoch).toHaveBeenCalledWith('user-1', 'tenant-1', 'dashboard')
+      expect(mockRedis.bumpUserTokenEpoch).not.toHaveBeenCalled()
       expect(mockEmailProvider.sendMfaDisabledNotification).not.toHaveBeenCalled()
       // The event is the only record this call happened at all — the return value is the same
       // `undefined` a real reset produces, so without it an operator cannot tell a
@@ -2784,12 +2785,8 @@ describe('MfaService', () => {
           mfaRecoveryCodes: null
         }
       })
-      expect(mockRedis.invalidateUserSessions).toHaveBeenCalledWith(
-        'user-1',
-        'tenant-1',
-        'dashboard'
-      )
-      expect(mockRedis.bumpUserTokenEpoch).toHaveBeenCalledWith('user-1', 'tenant-1', 'dashboard')
+      expect(revoked).toHaveBeenCalledWith('user-1', 'tenant-1', 'dashboard')
+      expect(mockRedis.bumpUserTokenEpoch).not.toHaveBeenCalled()
       expect(mockEmailProvider.sendMfaDisabledNotification).toHaveBeenCalledWith(
         'tenant-1',
         AUTH_USER_MFA_ENABLED.email
@@ -2831,12 +2828,8 @@ describe('MfaService', () => {
         mfaSecret: null,
         mfaRecoveryCodes: null
       })
-      expect(mockRedis.invalidateUserSessions).toHaveBeenCalledWith(
-        'admin-1',
-        undefined,
-        'platform'
-      )
-      expect(mockRedis.bumpUserTokenEpoch).toHaveBeenCalledWith('admin-1', undefined, 'platform')
+      expect(revoked).toHaveBeenCalledWith('admin-1', undefined, 'platform')
+      expect(mockRedis.bumpUserTokenEpoch).not.toHaveBeenCalled()
       // The counterpart of the dashboard assertion above: a platform admin has no tenant, and
       // the projection says so with `''` rather than leaving the field absent. The dashboard
       // projection would leave it `undefined` here, so this is what pins which one ran.
@@ -2865,11 +2858,7 @@ describe('MfaService', () => {
 
       await expect(service.resetMfa('user-1', 'dashboard', 'tenant-1')).resolves.toBeUndefined()
 
-      expect(mockRedis.invalidateUserSessions).toHaveBeenCalledWith(
-        'user-1',
-        'tenant-1',
-        'dashboard'
-      )
+      expect(revoked).toHaveBeenCalledWith('user-1', 'tenant-1', 'dashboard')
     })
 
     // A consumer that registers no `afterMfaDisabled` at all: the guard must short-circuit
@@ -3027,11 +3016,7 @@ describe('MfaService', () => {
           mfaRecoveryCodes: null
         }
       })
-      expect(mockRedis.invalidateUserSessions).toHaveBeenCalledWith(
-        'user-1',
-        'tenant-1',
-        'dashboard'
-      )
+      expect(revoked).toHaveBeenCalledWith('user-1', 'tenant-1', 'dashboard')
       // The disable brute-force identifier is the flow plus the tenant-scoped subject.
       expect(mockBruteForce.isLockedOut).toHaveBeenCalledWith(
         hmacSha256('disable:dashboard:8:tenant-1:user-1', HMAC_KEY)
@@ -3241,12 +3226,8 @@ describe('MfaService', () => {
       // Revocation is scoped to the PLATFORM plane, sessions and epoch alike: the two id
       // spaces come from different repositories and may collide, so the dashboard variants
       // here would log out — and un-revoke — the wrong account.
-      expect(mockRedis.invalidateUserSessions).toHaveBeenCalledWith(
-        'admin-1',
-        undefined,
-        'platform'
-      )
-      expect(mockRedis.bumpUserTokenEpoch).toHaveBeenCalledWith('admin-1', undefined, 'platform')
+      expect(revoked).toHaveBeenCalledWith('admin-1', undefined, 'platform')
+      expect(mockRedis.bumpUserTokenEpoch).not.toHaveBeenCalled()
       // A platform admin carries no tenant, so the email port is handed the 'platform' plane
       // sentinel as the notification's attribution — never an empty string.
       expect(mockEmailProvider.sendMfaDisabledNotification).toHaveBeenCalledWith(
@@ -3447,12 +3428,8 @@ describe('MfaService', () => {
       await service.verifyAndEnable('admin-1', validCode, '1.2.3.4', 'Browser', 'platform')
 
       // Revocation scoped to the platform plane — see the disable counterpart for why.
-      expect(mockRedis.invalidateUserSessions).toHaveBeenCalledWith(
-        'admin-1',
-        undefined,
-        'platform'
-      )
-      expect(mockRedis.bumpUserTokenEpoch).toHaveBeenCalledWith('admin-1', undefined, 'platform')
+      expect(revoked).toHaveBeenCalledWith('admin-1', undefined, 'platform')
+      expect(mockRedis.bumpUserTokenEpoch).not.toHaveBeenCalled()
 
       expect(mockPlatformUserRepo.updateMfa).toHaveBeenCalledWith(
         'admin-1',

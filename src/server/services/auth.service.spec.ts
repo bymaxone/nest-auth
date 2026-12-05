@@ -43,12 +43,11 @@ const mockSleep = sleep as jest.MockedFunction<typeof sleep>
 const expectHook = (spy: jest.SpyInstance, hook: string, how: string, absent: string[] = []) =>
   expectEvent(spy, 'AUTH_HOOK_FAILED', { hook, how }, absent)
 
-/** The arguments `issueTokens` receives from a caller that presented a credential. */
-const provedArgs = (user: unknown, ip: string, userAgent: string): unknown[] => [
-  user,
-  ip,
-  userAgent,
-  { credentialProved: true }
+const LOGIN = AUTH_ERROR_CODES.INVALID_CREDENTIALS
+/** The arguments `issueTokens` receives from a caller that presented a credential; `register` refuses with `auth.forbidden`. */
+const provedArgs = (user: unknown, ip: string, ua: string, code?: string): unknown[] => [
+  ...[user, ip, ua, 0],
+  { credentialProved: true, refusedWith: code ?? AUTH_ERROR_CODES.FORBIDDEN }
 ]
 
 // ---------------------------------------------------------------------------
@@ -118,7 +117,8 @@ const mockTokenManager = {
   issueMfaTempToken: jest.fn(),
   reissueTokens: jest.fn(),
   verifyIgnoringExpiry: jest.fn(),
-  issueAccess: jest.fn()
+  issueAccess: jest.fn(),
+  readEpoch: jest.fn()
 }
 
 const mockBruteForce = {
@@ -135,9 +135,7 @@ const mockRedis = {
   del: jest.fn(),
   setnx: jest.fn(),
   readSessionOwner: jest.fn(),
-  invalidateUserSessions: jest.fn(),
-  bumpUserTokenEpoch: jest.fn(),
-  getUserTokenEpoch: jest.fn()
+  revokeSessionsAndBumpEpoch: jest.fn()
 }
 
 const mockOtpService = {
@@ -227,6 +225,8 @@ describe('AuthService', () => {
     mockRedis.readSessionOwner.mockResolvedValue({ userId: USER.id, tenantId: USER.tenantId })
     mockUserRepo.findById.mockResolvedValue({ ...USER })
     mockTokenManager.verifyIgnoringExpiry.mockReturnValue(USER)
+    mockTokenManager.readEpoch.mockResolvedValue(0)
+    mockUserRepo.findById.mockImplementation(() => mockUserRepo.findByEmail())
 
     const module = await Test.createTestingModule({
       providers: [
@@ -1139,7 +1139,7 @@ describe('AuthService', () => {
       const logSpy = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined)
       await service.login(dto, mockReq)
       expect(mockTokenManager.issueTokens).toHaveBeenCalledWith(
-        ...provedArgs(expect.objectContaining({ id: USER.id }), '1.2.3.4', 'TestBrowser')
+        ...provedArgs(expect.objectContaining({ id: USER.id }), '1.2.3.4', 'TestBrowser', LOGIN)
       )
       expectEvent(logSpy, 'AUTH_LOGIN_SUCCEEDED', {
         plane: 'dashboard',
@@ -1423,7 +1423,7 @@ describe('AuthService', () => {
       // ip and user-agent absent -> both coalesce to '' -> forwarded to issueTokens. Pins the
       // `?? ''` fallbacks (lines 179:26 ip and 180:59 user-agent) so a non-empty replacement dies.
       expect(mockTokenManager.issueTokens).toHaveBeenCalledWith(
-        ...provedArgs(expect.objectContaining({ id: USER.id }), '', '')
+        ...provedArgs(expect.objectContaining({ id: USER.id }), '', '', LOGIN)
       )
     })
 
@@ -1849,8 +1849,7 @@ describe('AuthService', () => {
         )
         // The compensation is total: the session just minted goes with all the others, and the
         // epoch bump kills the access token that was issued a line earlier.
-        expect(mockRedis.invalidateUserSessions).toHaveBeenCalledWith('u1', 't1', 'dashboard')
-        expect(mockRedis.bumpUserTokenEpoch).toHaveBeenCalledWith('u1', 't1', 'dashboard')
+        expect(mockRedis.revokeSessionsAndBumpEpoch).toHaveBeenCalledWith('u1', 't1', 'dashboard')
       }
     )
 
@@ -1885,8 +1884,7 @@ describe('AuthService', () => {
       // Refused, but NOT compensated. An unproven address is an unfinished onboarding, not a
       // denied account: revoking everything would also kill the access token the consumer is
       // using to render the "check your inbox" screen.
-      expect(mockRedis.invalidateUserSessions).not.toHaveBeenCalled()
-      expect(mockRedis.bumpUserTokenEpoch).not.toHaveBeenCalled()
+      expect(mockRedis.revokeSessionsAndBumpEpoch).not.toHaveBeenCalled()
     })
 
     // …and a PROVEN address rotates normally under the same configuration, so the gate is the
@@ -1973,10 +1971,10 @@ describe('AuthService', () => {
         role: 'admin',
         tenantId: 't1',
         mfaEnabled: false,
-        mfaVerified: false
+        mfaVerified: false,
+        epoch: 3
       })
       mockTokenManager.issueAccess.mockReturnValue('restamped.access')
-      mockRedis.getUserTokenEpoch.mockResolvedValue(3)
 
       const result = await service.refresh('old-refresh', '1.2.3.4', 'Browser')
 
@@ -2032,7 +2030,6 @@ describe('AuthService', () => {
       })
       mockTokenManager.verifyIgnoringExpiry.mockReturnValue({ mfaVerified: true })
       mockTokenManager.issueAccess.mockReturnValue('restamped.access')
-      mockRedis.getUserTokenEpoch.mockResolvedValue(0)
 
       await service.refresh('old-refresh', '1.2.3.4', 'Browser')
 
@@ -2054,7 +2051,7 @@ describe('AuthService', () => {
       await expect(service.refresh('old-refresh', '1.2.3.4', 'Browser')).rejects.toThrow(
         AuthException
       )
-      expect(mockRedis.invalidateUserSessions).toHaveBeenCalledWith('u1', 't1', 'dashboard')
+      expect(mockRedis.revokeSessionsAndBumpEpoch).toHaveBeenCalledWith('u1', 't1', 'dashboard')
     })
   })
 
@@ -2107,7 +2104,8 @@ describe('AuthService', () => {
       expect(mockTokenManager.issueTokens).toHaveBeenCalledWith(
         expect.objectContaining({ id: 'user-1' }),
         '1.2.3.4',
-        'Browser'
+        'Browser',
+        0
       )
     })
 
@@ -3348,7 +3346,9 @@ describe('AuthService', () => {
       mockPasswordService.needsRehash.mockReturnValue(true)
       mockPasswordService.hash.mockResolvedValue('scrypt:131072:8:1:aa:bb')
       // The reset landed first: the row no longer holds the hash that was verified.
-      mockUserRepo.findById.mockResolvedValue({ ...USER, passwordHash: 'scrypt:1:1:1:zz:zz' })
+      mockUserRepo.findById
+        .mockResolvedValueOnce({ ...USER })
+        .mockResolvedValue({ ...USER, passwordHash: 'scrypt:1:1:1:zz:zz' })
       const logSpy = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined)
 
       await service.login(dto, mockReq)
@@ -3368,7 +3368,7 @@ describe('AuthService', () => {
     it('should not write when the account is gone by the time the upgrade lands', async () => {
       mockPasswordService.needsRehash.mockReturnValue(true)
       mockPasswordService.hash.mockResolvedValue('scrypt:131072:8:1:aa:bb')
-      mockUserRepo.findById.mockResolvedValue(null)
+      mockUserRepo.findById.mockResolvedValueOnce({ ...USER }).mockResolvedValue(null)
 
       await service.login(dto, mockReq)
       await new Promise((resolve) => setImmediate(resolve))
@@ -3577,8 +3577,7 @@ describe('AuthService', () => {
         }
       })
 
-      expect(mockRedis.invalidateUserSessions).not.toHaveBeenCalled()
-      expect(mockRedis.bumpUserTokenEpoch).not.toHaveBeenCalled()
+      expect(mockRedis.revokeSessionsAndBumpEpoch).not.toHaveBeenCalled()
     })
 
     // The ordinary path still reaches both channels: the session index AND the token epoch, so a
@@ -3586,12 +3585,11 @@ describe('AuthService', () => {
     it('sweeps the index and bumps the epoch for a real tenant', async () => {
       await service.revokeAllSessions({ userId: 'user-1', tenantId: 'tenant-1' })
 
-      expect(mockRedis.invalidateUserSessions).toHaveBeenCalledWith(
+      expect(mockRedis.revokeSessionsAndBumpEpoch).toHaveBeenCalledWith(
         'user-1',
         'tenant-1',
         'dashboard'
       )
-      expect(mockRedis.bumpUserTokenEpoch).toHaveBeenCalledWith('user-1', 'tenant-1', 'dashboard')
     })
   })
 })

@@ -99,6 +99,7 @@ const mockRedis = {
 }
 
 const mockTokenManager = {
+  readEpoch: jest.fn().mockResolvedValue(0),
   issueTokens: jest.fn(),
   issueMfaTempToken: jest.fn()
 }

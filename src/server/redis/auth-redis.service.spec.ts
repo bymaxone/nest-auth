@@ -13,6 +13,8 @@ import type { Redis } from 'ioredis'
 
 import { BYMAX_AUTH_OPTIONS, BYMAX_AUTH_REDIS_CLIENT } from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
+import { TOKEN_EPOCH_RETENTION_SECONDS } from '../constants/token-epoch'
+import { tokenEpochKey } from '../constants/user-keys'
 import { hmacSha256 } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthRedisService } from './auth-redis.service'
@@ -503,7 +505,7 @@ describe('AuthRedisService', () => {
     // Why: every caller reaches its candidate list by way of the `sd:` detail record, and a
     // missing detail record does not mean a missing session. A live `rt:` with no `sd:` still
     // opens the account, so removing that member from `sess:{userId}` hides a working session
-    // from `invalidateUserSessions` — it then survives "sign out everywhere" and keeps rotating.
+    // from `revokeSessionsAndBumpEpoch` — it then survives "sign out everywhere" and keeps rotating.
     it('drops a candidate only when its own key is gone', async () => {
       mockRedis.eval.mockResolvedValue(1)
 
@@ -975,22 +977,29 @@ describe('AuthRedisService', () => {
   })
 
   // ---------------------------------------------------------------------------
-  // invalidateUserSessions
+  // revokeSessionsAndBumpEpoch
   // ---------------------------------------------------------------------------
 
-  describe('invalidateUserSessions', () => {
-    // Verifies that invalidateUserSessions calls eval with the sess:{userId} key and namespace as ARGV.
+  describe('revokeSessionsAndBumpEpoch', () => {
+    const TTL = String(TOKEN_EPOCH_RETENTION_SECONDS)
+
+    // Verifies that the call evals the sess:{userId} index and the epoch key, with the namespace
+    // and the dashboard member prefixes as ARGV, and nothing to keep. The exact list also shows a
+    // dashboard revoke never carries the platform prt:/prp: prefixes, which a same-id admin owns.
     it('should sweep sess:{userId} with the dashboard member prefixes', async () => {
-      mockRedis.eval.mockResolvedValue(null)
-      await service.invalidateUserSessions('user-1', 'tenant-1', 'dashboard')
+      mockRedis.eval.mockResolvedValue([1])
+      await service.revokeSessionsAndBumpEpoch('user-1', 'tenant-1', 'dashboard')
       expect(mockRedis.eval).toHaveBeenCalledWith(
         expect.stringContaining('SMEMBERS'),
-        1,
+        2,
         prefixed(`sess:${hmacSha256('dashboard:8:tenant-1:user-1', HMAC_KEY)}`),
+        prefixed(tokenEpochKey('dashboard', 'user-1', HMAC_KEY, 'tenant-1')),
         NAMESPACE,
         'rt:',
         'rp:',
-        'sd:'
+        'sd:',
+        TTL,
+        ''
       )
     })
 
@@ -1000,33 +1009,23 @@ describe('AuthRedisService', () => {
     // second pass over the dashboard index — would log the unrelated user out. `rust-auth`
     // sweeps the one index too; a second pass here would also break that parity.
     it('should sweep only the platform index, with platform-only prefixes', async () => {
-      mockRedis.eval.mockResolvedValue(null)
+      mockRedis.eval.mockResolvedValue([1])
 
-      await service.invalidateUserSessions('admin-1', undefined, 'platform')
+      await service.revokeSessionsAndBumpEpoch('admin-1', undefined, 'platform')
 
       expect(mockRedis.eval).toHaveBeenCalledTimes(1)
       expect(mockRedis.eval).toHaveBeenCalledWith(
         expect.stringContaining('SMEMBERS'),
-        1,
+        2,
         prefixed(`psess:${hmacSha256('platform:admin-1', HMAC_KEY)}`),
+        prefixed(tokenEpochKey('platform', 'admin-1', HMAC_KEY, undefined)),
         NAMESPACE,
         'prt:',
         'prp:',
-        'psd:'
+        'psd:',
+        TTL,
+        ''
       )
-    })
-
-    // Scenario: the dashboard sweep must not touch platform members. Expected: no eval
-    // carries the prt:/prp: prefixes. Why: this is the other half of the collision fix —
-    // revoking a dashboard user must leave a same-id admin's sessions alone.
-    it('should never pass platform prefixes on a dashboard revoke', async () => {
-      mockRedis.eval.mockResolvedValue(null)
-
-      await service.invalidateUserSessions('shared-id', 'tenant-1', 'dashboard')
-
-      const prefixArgs = mockRedis.eval.mock.calls.flatMap((call) => call.slice(3) as string[])
-      expect(prefixArgs).not.toContain('prt:')
-      expect(prefixArgs).not.toContain('prp:')
     })
   })
 

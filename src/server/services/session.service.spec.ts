@@ -81,6 +81,7 @@ const mockRedis = {
   pruneExpiredGraceMembers: jest.fn<Promise<number>, [string, string]>().mockResolvedValue(0),
   pruneDeadMembers: jest.fn<Promise<number>, [string, string[]]>().mockResolvedValue(0),
   bumpUserTokenEpoch: jest.fn(),
+  revokeSessionsAndBumpEpoch: jest.fn(),
   readSessionOwner: jest.fn().mockResolvedValue({}),
   sismember: jest.fn().mockResolvedValue(true)
 }
@@ -1298,7 +1299,7 @@ describe('SessionService', () => {
     // Scenario: the detail record is gone, so the member looks stale. Expected: it is offered to
     // the guarded prune, never SREM'd outright. Why: a missing `sd:` is a fact about the detail
     // record, not about the session — the `rt:` key may well be alive, and dropping the member
-    // while it is would hide a working session from `invalidateUserSessions`. Only
+    // while it is would hide a working session from `revokeSessionsAndBumpEpoch`. Only
     // `pruneDeadMembers` may decide, because only it checks the key.
     it('offers a member with no detail record to the guarded prune, and never SREMs it', async () => {
       const staleHash = sha256('srem-trigger-token')
@@ -1895,12 +1896,13 @@ describe('SessionService', () => {
       expect(getErrorCode(thrown)).toBe(AUTH_ERROR_CODES.VALIDATION)
     })
 
-    // Scenario: the index holds the caller's own live session beside a grace pointer.
-    // Expected: only the pointer is deleted. Why: this loop exists to kill grace pointers, and
-    // the members it walks are the whole index — `rt:` entries included. Without the prefix
-    // filter it deletes the CURRENT session's refresh key, so "sign out my other devices"
-    // signs out the device that asked, which is the one thing the method promises not to do.
-    it('deletes the grace pointers and leaves the current session alone', async () => {
+    const index = `sess:${hmacSha256(`dashboard:8:tenant-1:${userId}`, HMAC_KEY)}`
+
+    // Scenario: the index holds the caller's session, another session and a grace pointer.
+    // Expected: one script call that names the caller's session as the one to keep, and nothing
+    // is removed from this side. Why: the removals and the epoch advance have to be one step, or a
+    // sign-in or a refresh that lands between them survives.
+    it('hands the whole sweep to one script call that keeps the caller session', async () => {
       const currentHash = sha256('rae-keeps-current')
       const otherHash = sha256('rae-other-session')
       mockRedis.smembers.mockResolvedValue([
@@ -1908,268 +1910,123 @@ describe('SessionService', () => {
         `rt:${otherHash}`,
         `rp:${otherHash}`
       ])
-      mockUserRepo.findById.mockResolvedValue({ id: userId })
-      // Set explicitly: another case in this file leaves `srem` rejecting, and a shared mock
-      // that carries a rejection across tests turns an unrelated assertion into a failure.
-      mockRedis.srem.mockResolvedValue(1)
-      mockRedis.del.mockResolvedValue(undefined)
+      mockRedis.revokeSessionsAndBumpEpoch.mockResolvedValue({ epoch: 1, revoked: [otherHash] })
 
       await service.revokeAllExceptCurrent({
-        userId: userId,
+        userId,
         tenantId: 'tenant-1',
         currentSessionHash: currentHash
       })
 
-      const deleted = mockRedis.del.mock.calls.map((args) => args[0])
-      expect(deleted).toContain(`rp:${otherHash}`)
-      expect(deleted).not.toContain(`rt:${currentHash}`)
-      // …and the member is dropped from the index too, or a revoke-all still has it to walk.
-      expect(mockRedis.srem).toHaveBeenCalledWith(
-        `sess:${hmacSha256(`dashboard:8:tenant-1:${userId}`, HMAC_KEY)}`,
-        `rp:${otherHash}`
+      expect(mockRedis.smembers).toHaveBeenCalledWith(index)
+      expect(mockRedis.revokeSessionsAndBumpEpoch).toHaveBeenCalledTimes(1)
+      expect(mockRedis.revokeSessionsAndBumpEpoch).toHaveBeenCalledWith(
+        userId,
+        'tenant-1',
+        'dashboard',
+        currentHash
       )
-      expect(mockRedis.srem).not.toHaveBeenCalledWith(
-        `sess:${hmacSha256(`dashboard:8:tenant-1:${userId}`, HMAC_KEY)}`,
-        `rt:${currentHash}`
-      )
-    })
-
-    // Scenario: revokeAllExceptCurrent reads the per-user SET via the exact `sess:{userId}` key.
-    // Expected: smembers called with `sess:user-revoke-all`. Why: kills the StringLiteral mutant on
-    // line 428 (`smembers(\`sess:${userId}\`)` → `smembers('')`).
-    it('reads the session SET using the sess:{userId} key', async () => {
-      const currentHash = sha256('rae-smembers-key')
-      mockRedis.smembers.mockResolvedValue([`rt:${currentHash}`])
-
-      await service.revokeAllExceptCurrent({
-        userId: userId,
-        tenantId: 'tenant-1',
-        currentSessionHash: currentHash
-      })
-
-      expect(mockRedis.smembers).toHaveBeenCalledWith(
-        `sess:${hmacSha256(`dashboard:8:tenant-1:${userId}`, HMAC_KEY)}`
-      )
-    })
-
-    // Verifies that revokes all sessions except the current one.
-    it('revokes all sessions except the current one', async () => {
-      const currentHash = sha256('current-session')
-      const otherHash1 = sha256('other-1')
-      const otherHash2 = sha256('other-2')
-      mockRedis.smembers.mockResolvedValue([
-        `rt:${currentHash}`,
-        `rt:${otherHash1}`,
-        `rt:${otherHash2}`
-      ])
-      mockRedis.eval.mockResolvedValue(1)
-
-      await service.revokeAllExceptCurrent({
-        userId: userId,
-        tenantId: 'tenant-1',
-        currentSessionHash: currentHash
-      })
-
-      const evalCalls = mockRedis.eval.mock.calls
-      const revokedHashes = evalCalls.map((c) => {
-        const keys = c[1] as string[]
-        return (keys[1] ?? '').replace(/^rt:/, '')
-      })
-      expect(revokedHashes).toContain(otherHash1)
-      expect(revokedHashes).toContain(otherHash2)
-      expect(revokedHashes).not.toContain(currentHash)
-    })
-
-    // Verifies that skips the current session using timing-safe comparison.
-    it('skips the current session using timing-safe comparison', async () => {
-      const currentHash = sha256('timing-safe-current')
-      mockRedis.smembers.mockResolvedValue([`rt:${currentHash}`])
-
-      await service.revokeAllExceptCurrent({
-        userId: userId,
-        tenantId: 'tenant-1',
-        currentSessionHash: currentHash
-      })
-
-      // eval should NOT have been called (current session skipped)
+      expect(mockRedis.del).not.toHaveBeenCalled()
+      expect(mockRedis.srem).not.toHaveBeenCalled()
       expect(mockRedis.eval).not.toHaveBeenCalled()
+      expect(mockRedis.bumpUserTokenEpoch).not.toHaveBeenCalled()
     })
 
-    // Verifies that swallows SESSION_NOT_FOUND errors for individual sessions (concurrent revocation).
-    it('swallows SESSION_NOT_FOUND errors for individual sessions (concurrent revocation)', async () => {
-      const currentHash = sha256('current-swallow')
-      const otherHash = sha256('already-gone')
-      mockRedis.smembers.mockResolvedValue([`rt:${currentHash}`, `rt:${otherHash}`])
-      // Lua returns 0 for otherHash → revokeSession throws SESSION_NOT_FOUND
-      mockRedis.eval.mockResolvedValue(0)
+    // Scenario: the kept session rotated between the read of the index and the script, so the
+    // script found it gone and wrote nothing. Expected: the session is resolved again and the
+    // script runs against its successor. Why: refusing here would sign out a caller whose session
+    // is alive under a new hash.
+    it('resolves the kept session again when the script finds it gone', async () => {
+      const currentHash = sha256('rae-rotated-away')
+      const successor = sha256('rae-successor')
+      mockRedis.smembers
+        .mockResolvedValueOnce([`rt:${currentHash}`])
+        .mockResolvedValueOnce([`rp:${currentHash}`, `rt:${successor}`])
+      mockRedis.get.mockResolvedValue(`${successor}:{}`)
+      mockRedis.revokeSessionsAndBumpEpoch
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ epoch: 2, revoked: [] })
+
+      await service.revokeAllExceptCurrent({
+        userId,
+        tenantId: 'tenant-1',
+        currentSessionHash: currentHash
+      })
+
+      expect(mockRedis.revokeSessionsAndBumpEpoch.mock.calls.map((call) => call[3])).toStrictEqual([
+        currentHash,
+        successor
+      ])
+    })
+
+    // Scenario: the script keeps answering that the session is gone. Expected: SESSION_NOT_FOUND
+    // after a bounded number of reads, with nothing announced. Why: the loop must end.
+    it('answers SESSION_NOT_FOUND when the kept session never stays indexed', async () => {
+      const currentHash = sha256('rae-never-stays')
+      mockRedis.smembers.mockResolvedValue([`rt:${currentHash}`])
+      mockRedis.revokeSessionsAndBumpEpoch.mockResolvedValue(null)
 
       await expect(
         service.revokeAllExceptCurrent({
-          userId: userId,
+          userId,
           tenantId: 'tenant-1',
           currentSessionHash: currentHash
         })
-      ).resolves.toBeUndefined()
+      ).rejects.toMatchObject({
+        response: { error: { code: AUTH_ERROR_CODES.SESSION_NOT_FOUND } }
+      })
+      expect(mockRedis.revokeSessionsAndBumpEpoch).toHaveBeenCalledTimes(3)
     })
 
-    // Verifies that re-throws non-SESSION_NOT_FOUND errors.
-    it('re-throws non-SESSION_NOT_FOUND errors', async () => {
+    // Scenario: the script fails. Expected: the error reaches the caller unchanged.
+    it('re-throws what the script throws', async () => {
       const currentHash = sha256('current-rethrow')
-      const otherHash = sha256('redis-fail')
-      mockRedis.smembers.mockResolvedValue([`rt:${currentHash}`, `rt:${otherHash}`])
-      mockRedis.eval.mockRejectedValue(new Error('Unexpected Redis failure'))
+      mockRedis.smembers.mockResolvedValue([`rt:${currentHash}`])
+      mockRedis.revokeSessionsAndBumpEpoch.mockRejectedValue(new Error('Unexpected Redis failure'))
 
       await expect(
         service.revokeAllExceptCurrent({
-          userId: userId,
+          userId,
           tenantId: 'tenant-1',
           currentSessionHash: currentHash
         })
       ).rejects.toThrow('Unexpected Redis failure')
     })
 
-    // Verifies that re-throws AuthException with a code other than SESSION_NOT_FOUND.
-    it('re-throws AuthException with a code other than SESSION_NOT_FOUND', async () => {
-      const currentHash = sha256('current-other-auth-err')
-      const otherHash = sha256('other-auth-err')
-      mockRedis.smembers.mockResolvedValue([`rt:${currentHash}`, `rt:${otherHash}`])
-
-      // The store's removal throws an AuthException carrying another code.
-      mockRedis.eval.mockRejectedValue(new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID))
-
-      await expect(
-        service.revokeAllExceptCurrent({
-          userId: userId,
-          tenantId: 'tenant-1',
-          currentSessionHash: currentHash
-        })
-      ).rejects.toBeInstanceOf(AuthException)
-    })
-
     // With no live session there is none to keep, so the call is refused rather than answering
-    // success having revoked nothing, and nothing changes: no revocation, no epoch bump.
+    // success having revoked nothing, and nothing changes: the script is never reached.
     it('refuses an empty session list, since the current session is not live', async () => {
-      const currentHash = sha256('current-empty')
       mockRedis.smembers.mockResolvedValue([])
 
       await expect(
         service.revokeAllExceptCurrent({
-          userId: userId,
+          userId,
           tenantId: 'tenant-1',
-          currentSessionHash: currentHash
+          currentSessionHash: sha256('current-empty')
         })
       ).rejects.toMatchObject({
         response: { error: { code: AUTH_ERROR_CODES.SESSION_NOT_FOUND } }
       })
-      expect(mockRedis.eval).not.toHaveBeenCalled()
-      expect(mockRedis.bumpUserTokenEpoch).not.toHaveBeenCalled()
+      expect(mockRedis.revokeSessionsAndBumpEpoch).not.toHaveBeenCalled()
     })
 
     // Scenario: a well-formed hash that is not among the user's sessions, while other sessions
-    // exist. Expected: refused before ANY of them is revoked, since keeping nothing would end every
+    // exist. Expected: refused before the script runs, since keeping nothing would end every
     // session the account has, the caller's included.
     it('refuses a hash that names no live session and revokes none of the others', async () => {
       mockRedis.smembers.mockResolvedValue([`rt:${'b'.repeat(64)}`, `rt:${'c'.repeat(64)}`])
 
       await expect(
         service.revokeAllExceptCurrent({
-          userId: userId,
+          userId,
           tenantId: 'tenant-1',
           currentSessionHash: 'a'.repeat(64)
         })
       ).rejects.toMatchObject({
         response: { error: { code: AUTH_ERROR_CODES.SESSION_NOT_FOUND } }
       })
-      expect(mockRedis.eval).not.toHaveBeenCalled()
+      expect(mockRedis.revokeSessionsAndBumpEpoch).not.toHaveBeenCalled()
       expect(mockRedis.del).not.toHaveBeenCalled()
-      expect(mockRedis.bumpUserTokenEpoch).not.toHaveBeenCalled()
-    })
-
-    // `rp:` members are not refresh sessions, so the revocation loop must not try to revoke
-    // them through the Lua path — but they must not survive either.
-    //
-    // A grace pointer names a successor session that a predecessor token may still recover.
-    // For every session this call revokes that is harmless, since the grace branch requires the
-    // successor's `rt:` key and it is gone. The gap is the session deliberately KEPT: its
-    // predecessor's pointer names a hash that is still alive, so whoever holds that predecessor
-    // token could take the grace branch and mint a brand-new full-lifetime session for the rest
-    // of the window — after the user asked to sign out their other devices. The epoch bump does
-    // not close it: a recovered session signs its access token from the current epoch.
-    it('deletes every rp: grace pointer instead of merely skipping it', async () => {
-      const currentHash = sha256('current-rp-filter')
-      const rpHash = sha256('grace-pointer')
-      mockRedis.smembers.mockResolvedValue([`rt:${currentHash}`, `rp:${rpHash}`])
-      mockRedis.del.mockResolvedValue(undefined)
-      mockRedis.srem.mockResolvedValue(1)
-
-      await service.revokeAllExceptCurrent({
-        userId: userId,
-        tenantId: 'tenant-1',
-        currentSessionHash: currentHash
-      })
-
-      // Not routed through the session-revocation Lua — it is not a session.
-      expect(mockRedis.eval).not.toHaveBeenCalled()
-      // …but the key is gone, and so is its entry in the per-user index.
-      expect(mockRedis.del).toHaveBeenCalledWith(`rp:${rpHash}`)
-      expect(mockRedis.srem).toHaveBeenCalledWith(
-        `sess:${hmacSha256(`dashboard:8:tenant-1:${userId}`, HMAC_KEY)}`,
-        `rp:${rpHash}`
-      )
-    })
-
-    // Verifies that silently skips sessions that fail the ownership check (BOLA resistance via Lua).
-    it('silently skips sessions that fail the ownership check (BOLA resistance via Lua)', async () => {
-      const currentHash = sha256('attacker-current')
-      const victimHash = sha256('victim-session')
-      mockRedis.smembers.mockResolvedValue([`rt:${currentHash}`, `rt:${victimHash}`])
-      // Lua returns 0 — victim session is not in sess:attacker SET
-      mockRedis.eval.mockResolvedValue(0)
-
-      // Should resolve (not throw) because SESSION_NOT_FOUND is swallowed
-      await expect(
-        service.revokeAllExceptCurrent({
-          userId: 'attacker',
-          tenantId: 'tenant-1',
-          currentSessionHash: currentHash
-        })
-      ).resolves.toBeUndefined()
-    })
-
-    // Scenario: the user signs out their other devices. Expected: the token epoch advances.
-    // Why: deleting a refresh session stops that device ROTATING, but its already-issued access
-    // token is stateless and keeps verifying for the rest of its lifetime — up to
-    // `jwt.accessExpiresIn` of continued access on a device the user just revoked. Someone who
-    // clicks this because they think a device is compromised means now.
-    it('should advance the token epoch so the revocation is immediate', async () => {
-      mockRedis.smembers.mockResolvedValue([`rt:${'a'.repeat(64)}`, `rt:${'b'.repeat(64)}`])
-      mockRedis.eval.mockResolvedValue(1)
-
-      await service.revokeAllExceptCurrent({
-        userId: userId,
-        tenantId: 'tenant-1',
-        currentSessionHash: 'a'.repeat(64)
-      })
-
-      expect(mockRedis.bumpUserTokenEpoch).toHaveBeenCalledWith(userId, 'tenant-1', 'dashboard')
-    })
-
-    // Scenario: a revocation in the loop fails with something other than SESSION_NOT_FOUND.
-    // Expected: the error propagates and the epoch is NOT advanced. Why: bumping would sign the
-    // caller out of a device the loop never managed to revoke — the worst of both outcomes, and
-    // it would report success by leaving no trace of the failure.
-    it('should not advance the epoch when a revocation fails', async () => {
-      mockRedis.smembers.mockResolvedValue([`rt:${'a'.repeat(64)}`, `rt:${'b'.repeat(64)}`])
-      mockRedis.eval.mockRejectedValue(new Error('redis down'))
-
-      await expect(
-        service.revokeAllExceptCurrent({
-          userId: userId,
-          tenantId: 'tenant-1',
-          currentSessionHash: 'a'.repeat(64)
-        })
-      ).rejects.toThrow('redis down')
-      expect(mockRedis.bumpUserTokenEpoch).not.toHaveBeenCalled()
     })
   })
 
@@ -2517,7 +2374,7 @@ describe('SessionService', () => {
     //
     // It is a growth defect with an amplifier attached: every reader is linear in the set's
     // size. `listSessions` ships the whole thing, `revokeAllExceptCurrent` issues two
-    // sequential round trips per grace member, and `invalidateUserSessions` iterates it inside
+    // sequential round trips per grace member, and `revokeSessionsAndBumpEpoch` iterates it inside
     // a Lua script that blocks the single-threaded store. One stolen refresh token rotated at
     // the route limit adds ~14k members a day, with no ceiling.
     it('prunes dead grace members before enforcing the session limit', async () => {

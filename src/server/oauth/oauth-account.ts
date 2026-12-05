@@ -182,3 +182,30 @@ export async function linkAccount(
   }
   return checked(linked)
 }
+
+/**
+ * Refuses an account that may not sign in: a blocked status, or an unverified address where the
+ * deployment requires one.
+ *
+ * Every credential flow of the library runs the status gate, so a BANNED or SUSPENDED account
+ * holding a linked provider identity cannot sign back in; it runs before the MFA branch so a
+ * blocked account cannot even obtain a temp token. The verification gate is on the same footing as
+ * password login: an OAuth identity does not substitute for a verified address, and the `create`
+ * branch records what the provider asserted rather than promoting it by signing in.
+ *
+ * @param authUser - The account the flow resolved to.
+ * @param options - The deployment's blocked statuses and verification requirement.
+ * @throws `AuthException` for a blocked status or an unverified address.
+ */
+export function assertMaySignIn(
+  authUser: AuthUser,
+  options: {
+    readonly blockedStatuses: readonly string[]
+    readonly emailVerification: { readonly required: boolean }
+  }
+): void {
+  assertNotBlocked(authUser.status, options.blockedStatuses)
+  if (options.emailVerification.required && !authUser.emailVerified) {
+    throw new AuthException(AUTH_ERROR_CODES.EMAIL_NOT_VERIFIED)
+  }
+}

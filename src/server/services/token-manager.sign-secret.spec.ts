@@ -26,7 +26,7 @@ const mockRedis = {
   set: jest.fn().mockResolvedValue(undefined),
   del: jest.fn(),
   getUserTokenEpoch: jest.fn().mockResolvedValue(0),
-  writeNewSession: jest.fn().mockResolvedValue(undefined)
+  writeNewSession: jest.fn().mockResolvedValue(true)
 }
 const mockOptions = {
   jwt: {
@@ -90,10 +90,10 @@ describe('the secret every token is signed with', () => {
   // the secret the options resolved to, and the algorithm. Why: a secret that the second call of the host's factory
   // answered (a weak one, after a strong one passed the check) must never be the one that signs.
   it('names the secret the options resolved to in every sign call', async () => {
-    await service.issueTokens(USER, '1.2.3.4', 'Browser')
-    await service.issuePlatformTokens(ADMIN, '1.2.3.4', 'Browser')
-    await service.issueMfaTempToken('user-1', 'dashboard', 'tenant-1')
-    await service.issueMfaTempToken('admin-1', 'platform')
+    await service.issueTokens(USER, '1.2.3.4', 'Browser', 0)
+    await service.issuePlatformTokens(ADMIN, '1.2.3.4', 'Browser', 0)
+    await service.issueMfaTempToken('user-1', 'dashboard', 0, 'tenant-1')
+    await service.issueMfaTempToken('admin-1', 'platform', 0)
 
     const options = mockJwtService.sign.mock.calls.map((call) => call[1])
     expect(options).toHaveLength(4)

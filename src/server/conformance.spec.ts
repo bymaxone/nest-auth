@@ -750,12 +750,11 @@ describe('cross-implementation conformance', () => {
     ])(
       'indexes a new %s session under its prefixed member',
       async (kind, prefix, index, family) => {
-        const redis = { eval: jest.fn() }
+        const redis = { eval: jest.fn().mockResolvedValue(1) }
         const service = new AuthRedisService(
           redis as unknown as Redis,
           { redisNamespace: 'auth', hmacKey: 'test-hmac-key' } as unknown as ResolvedOptions
         )
-
         await service.writeNewSession({
           kind: kind as 'dashboard' | 'platform',
           tenantId: kind === 'platform' ? undefined : 'tenant-1',
@@ -763,7 +762,8 @@ describe('cross-implementation conformance', () => {
           sessionJson: '{}',
           familyId: 'fam-1',
           userId: 'u1',
-          refreshTtl: 60
+          refreshTtl: 60,
+          expectedEpoch: 0
         })
 
         const call = redis.eval.mock.calls[0] as unknown[]
@@ -837,10 +837,10 @@ describe('cross-implementation conformance', () => {
       expect(contract.rotationSemantics['graceRequiresLiveFamily']).toContain('refused')
       expect(contract.rotationSemantics['reuseReaction']).toContain('revoke the whole family')
 
-      const source = readFileSync(join(__dirname, 'redis/auth-redis.service.ts'), 'utf8')
+      const read = (f: string): string => readFileSync(join(__dirname, 'redis', f), 'utf8')
       // The pointer is consumed on use, and a recovery is refused once its lineage is gone.
-      expect(source).toContain("redis.call('DEL', KEYS[3])")
-      expect(source).toContain('familyIsAlive')
+      expect(read('rotate-script.ts')).toContain("redis.call('DEL', KEYS[3])")
+      expect(read('auth-redis.service.ts')).toContain('familyIsAlive')
     })
   })
 

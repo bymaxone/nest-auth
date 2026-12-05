@@ -42,7 +42,7 @@ const mockRedis = {
   getUserTokenEpoch: jest.fn().mockResolvedValue(0),
   readSessionOwner: jest.fn().mockResolvedValue({ userId: 'user-1', tenantId: 'tenant-1' }),
   writeRecoveredSession: jest.fn().mockResolvedValue(true),
-  writeNewSession: jest.fn().mockResolvedValue(undefined)
+  writeNewSession: jest.fn().mockResolvedValue(true)
 }
 
 const mockOptions = {
@@ -154,10 +154,13 @@ describe('the second factor across refresh rotation', () => {
     // Scenario: a login completed through the MFA challenge. Expected: the record says so. Why: that
     // record is the only thing a later rotation can read the factor from.
     it.each([
-      ['dashboard', () => service.issueTokens(USER, '1.2.3.4', 'Browser', { mfaVerified: true })],
+      [
+        'dashboard',
+        () => service.issueTokens(USER, '1.2.3.4', 'Browser', 0, { mfaVerified: true })
+      ],
       [
         'platform',
-        () => service.issuePlatformTokens(ADMIN, '1.2.3.4', 'Browser', { mfaVerified: true })
+        () => service.issuePlatformTokens(ADMIN, '1.2.3.4', 'Browser', 0, { mfaVerified: true })
       ]
     ])('stores mfaVerified on a %s session opened through the challenge', async (_plane, issue) => {
       await issue()
@@ -168,8 +171,8 @@ describe('the second factor across refresh rotation', () => {
     // Scenario: a session opened without the challenge. Expected: the key is absent, not `false`.
     // Why: the record stays byte-identical to what rust-auth reads for a session without the factor.
     it.each([
-      ['dashboard', () => service.issueTokens(USER, '1.2.3.4', 'Browser')],
-      ['platform', () => service.issuePlatformTokens(ADMIN, '1.2.3.4', 'Browser')]
+      ['dashboard', () => service.issueTokens(USER, '1.2.3.4', 'Browser', 0)],
+      ['platform', () => service.issuePlatformTokens(ADMIN, '1.2.3.4', 'Browser', 0)]
     ])(
       'omits mfaVerified from a %s session opened without the challenge',
       async (_plane, issue) => {

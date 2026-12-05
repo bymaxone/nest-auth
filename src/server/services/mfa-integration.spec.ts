@@ -136,13 +136,14 @@ const mockRedis = {
   expire: jest.fn(),
   setIfAbsent: jest.fn(),
   eval: jest.fn(),
-  invalidateUserSessions: jest.fn(),
+  revokeSessionsAndBumpEpoch: jest.fn(),
   bumpUserTokenEpoch: jest.fn()
 }
 
 const mockTokenManager = {
   verifyMfaTempToken: jest.fn(),
   consumeMfaTempToken: jest.fn(),
+  readEpoch: jest.fn().mockResolvedValue(0),
   issueTokens: jest.fn(),
   issuePlatformTokens: jest.fn()
 }
@@ -181,7 +182,7 @@ function primeDefaultMocks(): void {
   mockRedis.srem.mockResolvedValue(1)
   mockRedis.expire.mockResolvedValue(undefined)
   mockRedis.setIfAbsent.mockResolvedValue(true)
-  mockRedis.invalidateUserSessions.mockResolvedValue(undefined)
+  mockRedis.revokeSessionsAndBumpEpoch.mockResolvedValue(undefined)
   mockRedis.bumpUserTokenEpoch.mockResolvedValue(1)
   mockUserRepo.findById.mockResolvedValue(DASHBOARD_USER)
   mockUserRepo.updateMfa.mockResolvedValue(undefined)
@@ -613,7 +614,7 @@ describe('MFA — integration smoke tests', () => {
   // 9. verifyAndEnable invalidates all existing sessions
   // ---------------------------------------------------------------------------
 
-  // Validates that after enabling MFA, invalidateUserSessions is called so that
+  // Validates that after enabling MFA, revokeSessionsAndBumpEpoch is called so that
   // existing refresh tokens are revoked — forcing re-authentication through the MFA
   // challenge endpoint.
   it('9. verifyAndEnable invalidates all sessions after enabling MFA', async () => {
@@ -637,8 +638,12 @@ describe('MFA — integration smoke tests', () => {
       'tenant-1'
     )
 
-    expect(mockRedis.invalidateUserSessions).toHaveBeenCalledWith('user-1', 'tenant-1', 'dashboard')
-    expect(mockRedis.invalidateUserSessions).toHaveBeenCalledTimes(1)
+    expect(mockRedis.revokeSessionsAndBumpEpoch).toHaveBeenCalledWith(
+      'user-1',
+      'tenant-1',
+      'dashboard'
+    )
+    expect(mockRedis.revokeSessionsAndBumpEpoch).toHaveBeenCalledTimes(1)
   })
 
   // ---------------------------------------------------------------------------

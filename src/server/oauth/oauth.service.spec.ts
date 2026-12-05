@@ -135,10 +135,9 @@ const mockRedis = {
 }
 
 const mockTokenManager = {
+  readEpoch: jest.fn(),
   issueTokens: jest.fn(),
-  // Used by the OAuth + MFA branch. Tests that do not exercise that branch
-  // simply leave this mock unconfigured — the existing handleCallback paths
-  // for non-MFA users never call it.
+  // Only the OAuth + MFA branch calls this; other tests leave it unconfigured.
   issueMfaTempToken: jest.fn()
 }
 
@@ -226,6 +225,7 @@ describe('OAuthService', () => {
 
   beforeEach(async () => {
     jest.resetAllMocks()
+    mockTokenManager.readEpoch.mockResolvedValue(0)
     jest.spyOn(Logger.prototype, 'error').mockImplementation(() => {})
     // No email collision unless a test arranges one — `create` is the common arrangement here,
     // and every one of those cases assumes the address is free.
@@ -805,7 +805,8 @@ describe('OAuthService', () => {
         expect.not.objectContaining({ passwordHash: expect.anything() }),
         '1.2.3.4',
         'TestBrowser/1.0',
-        { credentialProved: true }
+        0,
+        expect.objectContaining({ credentialProved: true })
       )
       expect(result).toBe(AUTH_RESULT)
     })
@@ -1475,11 +1476,8 @@ describe('OAuthService', () => {
       // No session is created either — that happens after the MFA challenge.
       expect(mockSessionService.createSession).not.toHaveBeenCalled()
       // The temp token issuer is called with the user id and 'dashboard' context.
-      expect(mockTokenManager.issueMfaTempToken).toHaveBeenCalledWith(
-        mfaEnabledUser.id,
-        'dashboard',
-        mfaEnabledUser.tenantId
-      )
+      const { id, tenantId } = mfaEnabledUser
+      expect(mockTokenManager.issueMfaTempToken).toHaveBeenCalledWith(id, 'dashboard', 0, tenantId)
     })
 
     /**

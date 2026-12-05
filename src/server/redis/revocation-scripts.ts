@@ -34,6 +34,59 @@ return v
 `
 
 /**
+ * Advances a token epoch and ends the sessions in an account's index, in one script.
+ *
+ * The epoch moves first, so a session write that read the epoch before this script ran is refused
+ * by `CREATE_SESSION_LUA` or is swept here, and nothing in between survives both.
+ *
+ * With a session to keep, the script first checks that it is still in the index and, if it is not,
+ * answers `{0}` having written nothing, so the caller can resolve the live session again. The kept
+ * session is the only live one left; every grace pointer goes, as it does for the sweep of all.
+ *
+ * ```text
+ * KEYS[1] = the session index   KEYS[2] = the token epoch (optional)
+ * ARGV[1] = key namespace   ARGV[2] = live prefix   ARGV[3] = grace prefix
+ * ARGV[4] = detail prefix   ARGV[5] = epoch lifetime, in seconds
+ * ARGV[6] = the index member to keep (optional)
+ * reply   = {epoch, the removed live members joined by ','}, or {0} when the member to keep is not
+ *           indexed. The epoch is -1 when KEYS[2] is absent, and the script then only removes
+ *           sessions: it is what the caller runs after the epoch write was refused. One
+ *           string, not one value per member: Lua refuses to unpack a long list into a reply,
+ *           and it would do so after the sessions were removed.
+ * ```
+ */
+export const REVOKE_SESSIONS_AND_BUMP_LUA = `
+local keep = ARGV[6]
+if keep and keep ~= '' and redis.call('SISMEMBER', KEYS[1], keep) == 0 then
+  return {0}
+end
+local v = -1
+if KEYS[2] then
+  redis.call('EXPIRE', KEYS[2], ARGV[5])
+  v = redis.call('INCR', KEYS[2])
+  redis.call('EXPIRE', KEYS[2], ARGV[5])
+end
+local members = redis.call('SMEMBERS', KEYS[1])
+local ns, live, grace, detail = ARGV[1], ARGV[2], ARGV[3], ARGV[4]
+local removed = {}
+for _, member in ipairs(members) do
+  local isLive = string.sub(member, 1, string.len(live)) == live
+  if member ~= keep and (isLive or string.sub(member, 1, string.len(grace)) == grace) then
+    redis.call('DEL', ns .. ':' .. member)
+    if isLive then
+      redis.call('DEL', ns .. ':' .. detail .. string.sub(member, string.len(live) + 1))
+      removed[#removed + 1] = member
+    end
+    redis.call('SREM', KEYS[1], member)
+  end
+end
+if redis.call('SCARD', KEYS[1]) == 0 then
+  redis.call('DEL', KEYS[1])
+end
+return {v, table.concat(removed, ',')}
+`
+
+/**
  * Revokes every live session in a refresh-token family in one transaction.
  *
  * Change it together with rust-auth's `crates/bymax-auth-redis/src/lua/revoke_family.lua`.

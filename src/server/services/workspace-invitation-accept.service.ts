@@ -262,10 +262,14 @@ export class WorkspaceInvitationAcceptService {
       this.judgeNewAccount(loaded, { email, name: dto.name }, requested)
     )
     const created = await pinned(this.createAccount(dto, email, tenantId))
+    // Read as soon as the account exists, before the membership work, so anything that removes
+    // or signs out this account from here on is seen by the session write. Nothing could have
+    // done so earlier: the id was minted by the call above.
+    const epoch = await pinned(this.tokens.readEpoch(created.id, created.tenantId, 'dashboard'))
     const context: HookContext = { ...requested, userId: created.id }
     const accepted = await pinned(this.finish(loaded, created, context, hostAsked))
     return checked({
-      result: await pinned(this.signIn(toSafeUser(created), request, context)),
+      result: await pinned(this.signIn(toSafeUser(created), request, context, epoch)),
       accepted
     })
   }
@@ -550,10 +554,14 @@ export class WorkspaceInvitationAcceptService {
   private async signIn(
     user: SafeAuthUser,
     request: SignupRequest,
-    context: HookContext
+    context: HookContext,
+    epoch: number
   ): Promise<AuthResult> {
     const result = await pinned(
-      this.tokens.issueTokens(user, request.ip, request.userAgent, CREDENTIAL_PROVED)
+      this.tokens.issueTokens(user, request.ip, request.userAgent, epoch, {
+        ...CREDENTIAL_PROVED,
+        refusedWith: AUTH_ERROR_CODES.INVALID_INVITATION_TOKEN
+      })
     )
     if (this.options.sessions.enabled) {
       await pinned(

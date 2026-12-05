@@ -465,7 +465,7 @@ export class PasswordResetService {
    *   password cannot issue new sessions.
    *
    * The reverse order (invalidate sessions first) is more dangerous: if
-   * `updatePassword` fails after `invalidateUserSessions`, the old password
+   * `updatePassword` fails after `revokeSessionsAndBumpEpoch`, the old password
    * remains valid and the attacker can still authenticate with it.
    *
    * Cross-store atomicity between the DB and Redis is inherently unavailable.

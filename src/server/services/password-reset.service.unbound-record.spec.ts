@@ -55,7 +55,7 @@ const mockEmailProvider = { sendPasswordChangedNotification: jest.fn() }
 const mockPasswordService = { hash: jest.fn(), assertAcceptable: jest.fn() }
 const mockRedis = {
   getdel: jest.fn(),
-  invalidateUserSessions: jest.fn(),
+  revokeSessionsAndBumpEpoch: jest.fn(),
   bumpUserTokenEpoch: jest.fn()
 }
 
@@ -116,7 +116,7 @@ describe('PasswordResetService — a stored reset record without a password bind
     mockEmailProvider.sendPasswordChangedNotification.mockResolvedValue(undefined)
     mockPasswordService.hash.mockResolvedValue('$hashed$')
     mockPasswordService.assertAcceptable.mockResolvedValue(undefined)
-    mockRedis.invalidateUserSessions.mockResolvedValue(undefined)
+    mockRedis.revokeSessionsAndBumpEpoch.mockResolvedValue(undefined)
     mockRedis.bumpUserTokenEpoch.mockResolvedValue(1)
   })
 

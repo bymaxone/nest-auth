@@ -21,7 +21,7 @@ const account = { userId: 'u1', tenantId: 't1' }
 const onSessionsRevoked = jest.fn<void, [SessionsRevokedEvent]>()
 const hooks = { onSessionsRevoked }
 const redis = {
-  invalidateUserSessions: jest.fn(),
+  revokeSessionsAndBumpEpoch: jest.fn(),
   bumpUserTokenEpoch: jest.fn(),
   eval: jest.fn(),
   smembers: jest.fn(),
@@ -89,6 +89,8 @@ describe('SessionService', () => {
 
   // Scenario: every other session revoked, with and without a reason given.
   it('announces the others under the reason given', async () => {
+    redis.revokeSessionsAndBumpEpoch.mockResolvedValue({ epoch: 1, revoked: [other] })
+
     await sessions().revokeAllExceptCurrent({ ...account, currentSessionHash: kept })
     await sessions().revokeAllExceptCurrent({
       ...account,
@@ -105,26 +107,17 @@ describe('SessionService', () => {
   // Scenario: there is no other session. Expected: still announced. Why: the epoch advanced.
   it('announces a sweep that found no other session', async () => {
     redis.smembers.mockResolvedValue([`rt:${kept}`])
+    redis.revokeSessionsAndBumpEpoch.mockResolvedValue({ epoch: 1, revoked: [] })
 
     await sessions().revokeAllExceptCurrent({ ...account, currentSessionHash: kept })
 
     expect(events()).toEqual([revoked('other_sessions_revoked', [])])
   })
 
-  // Scenario: the sweep fails after deleting one session. Expected: that one is announced.
-  it('announces what a failed sweep had already deleted', async () => {
-    redis.bumpUserTokenEpoch.mockRejectedValue(new Error('refused'))
-
-    await expect(
-      sessions().revokeAllExceptCurrent({ ...account, currentSessionHash: kept })
-    ).rejects.toThrow('refused')
-
-    expect(events()).toEqual([revoked('other_sessions_revoked', [other])])
-  })
-
-  // Scenario: the sweep fails having deleted nothing. Expected: no event.
-  it('announces nothing when a failed sweep deleted nothing', async () => {
-    redis.eval.mockRejectedValue(new Error('refused'))
+  // Scenario: the script fails. Expected: no event. Why: it writes all or nothing, so there is no
+  // partial sweep to announce.
+  it('announces nothing when the sweep fails', async () => {
+    redis.revokeSessionsAndBumpEpoch.mockRejectedValue(new Error('refused'))
 
     await expect(
       sessions().revokeAllExceptCurrent({ ...account, currentSessionHash: kept })

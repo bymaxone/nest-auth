@@ -10,6 +10,7 @@ import { sessionIndexKey } from '../constants/user-keys'
 import { randomUUID } from '../crypto/captured-crypto'
 import { generateSecureToken, sha256 } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
+import type { AuthErrorCode } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
 import type {
@@ -29,10 +30,11 @@ import { markingPlane, observed } from '../observability/observed-outcome'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import type { SessionExtra } from '../redis/create-session-script'
 import { ROTATE_SESSION_DETAIL_LUA } from '../redis/session-detail-script'
-import { parseJson } from '../utils/captured-builtins'
 import { jwtSignOptions } from '../utils/dependency-options'
 import { endReusedFamily } from '../utils/end-reused-family'
 import { refusedOr } from '../utils/object-prototype-guard'
+import type { RefreshSession } from '../utils/refresh-session'
+import { buildRefreshSession, parseRefreshSession } from '../utils/refresh-session'
 import {
   dashboardSessionDetail,
   platformDetailRotation,
@@ -45,65 +47,6 @@ import { signerOf, verifyWithRotation } from '../utils/verify-with-rotation'
 
 /** TTL in seconds for MFA temp tokens (5 minutes). */
 const MFA_TEMP_TOKEN_TTL_SECONDS = 300
-
-/**
- * Session record stored in Redis for each active refresh token.
- */
-interface RefreshSession {
-  userId: string
-  /** Empty string for platform admin sessions (platform admins have no tenant). */
-  tenantId: string
-  role: string
-  device: string
-  ip: string
-  createdAt: string
-  /**
-   * The refresh-token **family** (login lineage) this session belongs to.
-   *
-   * Minted at login and inherited unchanged by every rotation, so all descendants of one
-   * login share it. It is the unit of reuse-detection revocation: replaying an
-   * already-consumed refresh token past its grace window revokes the whole family, not the
-   * user's other legitimate devices.
-   *
-   * Empty only on the placeholder a replayed token produces, which is never stored. Such a
-   * record is never a reuse-revocation target, and the field is omitted from the wire when
-   * empty so the stored bytes match what rust-auth writes.
-   */
-  familyId: string
-  /**
-   * When the **family** was born — the moment of the login this session descends from, as an
-   * ISO-8601 string.
-   *
-   * Distinct from `createdAt`, which is this session's own creation and is reset on every
-   * rotation. Carried unchanged through the lineage so the absolute-lifetime cap has something
-   * to measure: without it, a client rotating every fifteen minutes renews its lifetime
-   * forever and a session established once never has to be established again.
-   *
-   * Absent on a record written before the field existed; such a session is simply not capped.
-   */
-  familyCreatedAt: string
-  /**
-   * Whether MFA is enabled on the account at the time the session was created.
-   *
-   * Persisted so that `buildRotatedResult` can propagate the correct value into
-   * rotated access tokens. Without this, `mfaEnabled` would be reset to `false`
-   * on every rotation, silently disabling `MfaRequiredGuard` for MFA-enabled users
-   * after their first token refresh.
-   *
-   * Persisted so the session that was established WITH its second factor keeps it across rotation.
-   */
-  mfaEnabled: boolean
-  /**
-   * Whether this session was established by completing the MFA challenge.
-   *
-   * Written only when `true` and read back as `false` when absent, so a record without the field,
-   * or a session opened without the challenge, rotates without the factor. Rotation copies
-   * it forward: the lineage was authenticated with the second factor once, and `MfaRequiredGuard`
-   * must not demand it again every time the access token ages out. Enabling or disabling MFA ends
-   * every session, so a surviving session is one whose factor has not changed.
-   */
-  mfaVerified?: boolean
-}
 
 /** The `overrides` of a caller that presented a credential in this request. */
 export const CREDENTIAL_PROVED = { credentialProved: true } as const
@@ -215,19 +158,23 @@ export class TokenManagerService {
    * @param user - Safe user object (credential fields excluded).
    * @param ip - Client IP address (for session audit).
    * @param userAgent - User-Agent header value (for session description).
+   * @param expectedEpoch - The account's token epoch, read BEFORE the account was read (see
+   *   {@link TokenManagerService.readEpoch}). The token is stamped with it, and the session is
+   *   refused if a revocation has moved the stored epoch past it since.
    * @param overrides - Optional JWT claim overrides: `{ mfaVerified: true }` after an MFA challenge;
-   *   `credentialProved` (default `false`) is what lets the recent-authentication mark be written.
+   *   `credentialProved` (default `false`) is what lets the recent-authentication mark be written;
+   *   `refusedWith` is the code the route already declares for a sign-in that a revocation
+   *   overtook (default `TOKEN_INVALID`).
    * @returns Full auth result containing access token, raw refresh token, and user.
+   * @throws {@link AuthException} `refusedWith` when a revocation finished since `expectedEpoch` was read.
    */
   async issueTokens(
     user: SafeAuthUser,
     ip: string,
     userAgent: string,
-    overrides?: { mfaVerified?: boolean; credentialProved?: boolean }
+    expectedEpoch: number,
+    overrides?: { mfaVerified?: boolean; credentialProved?: boolean; refusedWith?: AuthErrorCode }
   ): Promise<AuthResult> {
-    // Stamp the user's current token epoch so a later bump (a password reset) invalidates this
-    // token at verification, without the server having to enumerate outstanding tokens.
-    const epoch = await pinned(this.redis.getUserTokenEpoch(user.id, user.tenantId, 'dashboard'))
     // A fresh login opens a new refresh-token family; every rotation inherits this id, so the
     // whole lineage can be revoked together the moment one of its tokens is replayed. The token
     // names it as its session.
@@ -241,12 +188,12 @@ export class TokenManagerService {
       status: user.status,
       mfaEnabled: user.mfaEnabled,
       mfaVerified: overrides?.mfaVerified ?? false,
-      epoch
+      epoch: expectedEpoch
     })
 
     const rawRefreshToken = generateSecureToken()
     const tokenHash = sha256(rawRefreshToken)
-    const session = this.buildSession(
+    const session = buildRefreshSession(
       user.id,
       user.tenantId,
       user.role,
@@ -259,16 +206,83 @@ export class TokenManagerService {
     )
     const ttl = this.options.jwt.refreshExpiresInDays * 86_400
 
-    // One atomic step: the session, its index and family, the mark and the detail are written by
-    // one script, ordered so a failure leaves no live session behind. rust-auth writes the same
-    // records in one `MULTI/EXEC`; see `CREATE_SESSION_LUA`.
     const proved = overrides?.credentialProved === true
     const extras = this.dashboardExtras(user, familyId, tokenHash, ttl, ip, userAgent, proved)
     await pinned(
-      this.redis.writeNewSession(newSessionRecord('dashboard', session, tokenHash, ttl, extras))
+      this.admitted(
+        this.redis.writeNewSession(
+          newSessionRecord('dashboard', session, tokenHash, ttl, extras, expectedEpoch)
+        ),
+        overrides?.refusedWith
+      )
     )
 
     return checked({ user, accessToken, rawRefreshToken })
+  }
+
+  /**
+   * Writes the session recovered from a grace pointer and returns the epoch its token carries.
+   *
+   * The epoch is read before the write. When the account was swept while the recovery was in
+   * flight the write is refused, and the grace pointer is already consumed, so there is nothing
+   * left to retry against — which is the right end state: the revocation the sweep performed is
+   * what the caller must now obey.
+   *
+   * @throws {@link AuthException} `REFRESH_TOKEN_INVALID` when the write is refused.
+   */
+  private async admitRecovery(
+    record: Parameters<AuthRedisService['writeRecoveredSession']>[0],
+    session: RefreshSession,
+    plane: 'dashboard' | 'platform'
+  ): Promise<number> {
+    const epoch = await pinned(this.epochOf(session, plane))
+    if (!(await pinned(this.redis.writeRecoveredSession(record)))) {
+      throw new AuthException(AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID)
+    }
+    return epoch
+  }
+
+  /**
+   * Reads the epoch of the account a stored session names.
+   *
+   * @param session - The record the rotation is about to replace.
+   * @param plane - The identity plane of the session.
+   */
+  private async epochOf(session: RefreshSession, plane: 'dashboard' | 'platform'): Promise<number> {
+    return await pinned(
+      this.readEpoch(session.userId, plane === 'platform' ? undefined : session.tenantId, plane)
+    )
+  }
+
+  /**
+   * Reads the epoch a sign-in must pass to `issueTokens` or `issuePlatformTokens`. Call it BEFORE
+   * the account is read, so a revocation that finishes in between is seen by the session write.
+   *
+   * @param userId - The account id.
+   * @param tenantId - The tenant of a dashboard account; `undefined` on the platform plane.
+   * @param plane - The identity plane.
+   * @returns The stored epoch, `0` when none is stored.
+   */
+  readEpoch(
+    userId: string,
+    tenantId: string | undefined,
+    plane: 'dashboard' | 'platform'
+  ): Promise<number> {
+    return this.redis.getUserTokenEpoch(userId, tenantId, plane)
+  }
+
+  /**
+   * Refuses a sign-in whose session write found a revocation that finished while it was in flight.
+   *
+   * The write is one atomic step: the session, its index and family, the mark and the detail are
+   * written by one script, ordered so a failure leaves no live session behind. rust-auth writes
+   * the same records in one `MULTI/EXEC`; see `CREATE_SESSION_LUA`.
+   */
+  private async admitted(
+    write: Promise<boolean>,
+    refusedWith: AuthErrorCode = AUTH_ERROR_CODES.TOKEN_INVALID
+  ): Promise<void> {
+    if (!(await pinned(write))) throw new AuthException(refusedWith)
   }
 
   /**
@@ -308,17 +322,20 @@ export class TokenManagerService {
    * @param admin - Safe platform admin object (credential fields excluded).
    * @param ip - Client IP address.
    * @param userAgent - User-Agent header value.
+   * @param expectedEpoch - The admin's token epoch, read BEFORE the account was read; see
+   *   {@link TokenManagerService.issueTokens}.
    * @param overrides - Optional JWT claim overrides. Use `{ mfaVerified: true }` when
-   *   issuing tokens after a successful MFA challenge.
+   *   issuing tokens after a successful MFA challenge; `refusedWith` as on {@link TokenManagerService.issueTokens}.
    * @returns Platform auth result.
+   * @throws {@link AuthException} `refusedWith` when a revocation finished since `expectedEpoch` was read.
    */
   async issuePlatformTokens(
     admin: SafeAuthPlatformUser,
     ip: string,
     userAgent: string,
-    overrides?: { mfaVerified?: boolean }
+    expectedEpoch: number,
+    overrides?: { mfaVerified?: boolean; refusedWith?: AuthErrorCode }
   ): Promise<PlatformAuthResult> {
-    const epoch = await pinned(this.redis.getUserTokenEpoch(admin.id, undefined, 'platform'))
     // A fresh platform login opens its own refresh-token family, indexed under `pfam:`.
     const familyId = randomUUID()
     const accessToken = this.issuePlatformAccess({
@@ -328,11 +345,11 @@ export class TokenManagerService {
       type: 'platform',
       mfaEnabled: admin.mfaEnabled,
       mfaVerified: overrides?.mfaVerified ?? false,
-      epoch
+      epoch: expectedEpoch
     })
     const rawRefreshToken = generateSecureToken()
     const tokenHash = sha256(rawRefreshToken)
-    const session = this.buildSession(
+    const session = buildRefreshSession(
       admin.id,
       '',
       admin.role,
@@ -351,7 +368,12 @@ export class TokenManagerService {
     // same id.
     const extras = [platformSessionExtra(tokenHash, ip, userAgent, ttl)]
     await pinned(
-      this.redis.writeNewSession(newSessionRecord('platform', session, tokenHash, ttl, extras))
+      this.admitted(
+        this.redis.writeNewSession(
+          newSessionRecord('platform', session, tokenHash, ttl, extras, expectedEpoch)
+        ),
+        overrides?.refusedWith
+      )
     )
 
     return checked({ admin, accessToken, rawRefreshToken })
@@ -419,10 +441,10 @@ export class TokenManagerService {
     const refreshTtl = this.options.jwt.refreshExpiresInDays * 86_400
     const graceTtl = this.options.jwt.refreshGraceWindowSeconds
 
-    const seed = await this.readSeedSession(`rt:${oldHash}`, ip, userAgent)
+    const { seed, epoch } = await this.readSeedSession('dashboard', `rt:${oldHash}`, ip, userAgent)
     this.assertWithinAbsoluteLifetime(seed)
     this.assertRotatableTenant(seed)
-    const newSession = this.buildSession(
+    const newSession = buildRefreshSession(
       seed.userId,
       seed.tenantId,
       seed.role,
@@ -441,7 +463,7 @@ export class TokenManagerService {
     const outcome = await pinned(this.redis.rotateRefreshSession(record))
 
     if (outcome.kind === 'rotated') {
-      return checked(await this.rotateFromPrimary(newSession, newRawRefresh))
+      return checked(await this.buildRotatedResult(newSession, newRawRefresh, epoch))
     }
     if (outcome.kind === 'grace') {
       return checked(await this.rotateFromGrace(outcome.sessionJson, ip, userAgent, refreshTtl))
@@ -541,41 +563,30 @@ export class TokenManagerService {
    * key is already gone the rotation can only end in grace/reuse/invalid, none of which store
    * the record being built here, so an empty placeholder is returned rather than failing early.
    *
+   * @param plane - The identity plane of the presented token.
    * @param sessionKey - The `rt:`/`prt:` key of the presented token.
    * @param ip - Client IP, carried into the placeholder so its every field is the real one.
    * @param userAgent - User-Agent, carried into the placeholder for the same reason.
-   * @returns The parsed live record, or an empty-identity placeholder when the key is gone.
+   * @returns The parsed live record with the account's epoch read before the rotation, or an
+   *   empty-identity placeholder (epoch `0`) when the key is gone.
    */
   private async readSeedSession(
+    plane: 'dashboard' | 'platform',
     sessionKey: string,
     ip: string,
     userAgent: string
-  ): Promise<RefreshSession> {
+  ): Promise<{ seed: RefreshSession; epoch: number }> {
     const json = await pinned(this.redis.get(sessionKey))
     if (json === null) {
       // Empty identity, MFA left enforcing, and no family — a placeholder must never be able
       // to plant family bookkeeping or mint a token that clears the MFA gate.
-      return checked(this.buildSession('', '', '', ip, userAgent, false, ''))
+      const seed = buildRefreshSession('', '', '', ip, userAgent, false, '')
+      return checked({ seed: checked(seed), epoch: 0 })
     }
-    return checked(this.parseSession(json))
-  }
-
-  /**
-   * Handles the primary rotation path: the presented token was live and is now consumed.
-   *
-   * The rotation script wrote `rt:{new}`, the grace pointer, the family bookkeeping **and**
-   * the per-user session index. The index moved inside the script because doing it here left
-   * a window between the consume and the SADD in which "log out everywhere" could sweep the
-   * index without seeing the session this rotation had just minted — leaving it alive, and
-   * rotating, after a revocation the user was told had happened.
-   *
-   * What is left here is issuing the token pair.
-   */
-  private async rotateFromPrimary(
-    newSession: RefreshSession,
-    newRawRefresh: string
-  ): Promise<RotatedTokenResult> {
-    return checked(await this.buildRotatedResult(newSession, newRawRefresh))
+    const seed = parseRefreshSession(json, this.logger)
+    // Read BEFORE the rotation script, which stays as rust-auth has it: a sweep that lands after
+    // this read leaves the access token below the stored epoch, whatever the script does.
+    return checked({ seed: checked(seed), epoch: await pinned(this.epochOf(seed, plane)) })
   }
 
   /**
@@ -601,7 +612,7 @@ export class TokenManagerService {
     userAgent: string,
     refreshTtl: number
   ): Promise<RotatedTokenResult> {
-    const graceSession = this.parseSession(graceSessionJson)
+    const graceSession = parseRefreshSession(graceSessionJson, this.logger)
     // The cap is measured again here, against the RECOVERED record. The check at the top of
     // `reissueTokens` ran against the seed — and on this path the seed is the placeholder
     // `readSeedSession` returns when the live key is already gone, whose `familyCreatedAt` is
@@ -616,7 +627,7 @@ export class TokenManagerService {
     this.assertRotatableTenant(graceSession)
     const anotherNewRefresh = generateSecureToken()
     const anotherNewHash = sha256(anotherNewRefresh)
-    const anotherSession = this.buildSession(
+    const anotherSession = buildRefreshSession(
       graceSession.userId,
       graceSession.tenantId,
       graceSession.role,
@@ -641,123 +652,8 @@ export class TokenManagerService {
       anotherSession,
       refreshTtl
     )
-    const written = await pinned(this.redis.writeRecoveredSession(record))
-    if (!written) {
-      // The account was swept while this recovery was in flight. The grace pointer is already
-      // consumed, so there is nothing left to retry against — which is the right end state:
-      // the revocation the sweep performed is what the caller must now obey.
-      throw new AuthException(AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID)
-    }
-    return checked(await this.buildRotatedResult(anotherSession, anotherNewRefresh))
-  }
-
-  /**
-   * Parses and validates a Redis session JSON string.
-   *
-   * Guards against malformed JSON (e.g. from a key collision with another process)
-   * and against missing required fields that would produce JWTs with `undefined` claims.
-   *
-   * @throws {@link AuthException} with `REFRESH_TOKEN_INVALID` if the JSON is invalid
-   *   or missing required `userId` / `role` fields.
-   */
-  private parseSession(json: string): RefreshSession {
-    let parsed: unknown
-    try {
-      parsed = parseJson(json)
-    } catch {
-      logEvent(this.logger, 'AUTH_RECORD_INVALID', { record: 'session_json' })
-      // Stryker disable CallExpression: equivalent — the warn above has already been emitted, and with this throw deleted `parsed` stays undefined, so the shape check immediately below refuses the record with the identical AuthException and code.
-      // No test can separate the two: same log line, same error, same ordering. Verified by
-      // deleting it and running the suite. Block form because the reason wraps, and a wrapped
-      // `next-line` binds to its own continuation rather than to the statement.
-      throw new AuthException(AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID)
-    }
-    // Stryker restore CallExpression
-    // `null`, `undefined` and a non-object read every field as `undefined`, so the field checks
-    // below refuse them; there is no separate shape guard to restate that.
-    const rec = (parsed ?? {}) as Record<string, unknown>
-    if (typeof rec['userId'] !== 'string' || typeof rec['role'] !== 'string') {
-      throw new AuthException(AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID)
-    }
-    // `mfaEnabled` is required, deliberately. Defaulting a missing value to `false` would turn
-    // a truncated or corrupt record into a silent second-factor bypass: the gate refuses only a
-    // token whose claims say `mfaEnabled && !mfaVerified`, so an absent field reads as "no
-    // second factor here" and the rotated token clears every MFA-gated route. Refusing the
-    // record costs the holder a login; defaulting it costs the account.
-    if (typeof rec['mfaEnabled'] !== 'boolean') {
-      throw new AuthException(AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID)
-    }
-    return this.withOptionalFields(parsed as RefreshSession, rec, rec['mfaEnabled'])
-  }
-
-  /**
-   * Completes a validated session record with its optional fields, each read strictly.
-   *
-   * @param parsed - The stored record, already shape-checked by {@link parseSession}.
-   * @param rec - The same record as untyped keys, for the strict reads.
-   * @param mfaEnabled - The validated required flag.
-   * @returns The record with `familyId`, `familyCreatedAt` and `mfaVerified` normalized.
-   */
-  private withOptionalFields(
-    parsed: RefreshSession,
-    rec: Record<string, unknown>,
-    mfaEnabled: boolean
-  ): RefreshSession {
-    // The family, by contrast, is genuinely optional: the placeholder record a replay produces
-    // carries none, and the contract omits the key rather than writing an empty string. Absent
-    // reads as "no family", which skips the family bookkeeping — a real state, not a missing
-    // one.
-    const familyId = typeof rec['familyId'] === 'string' ? rec['familyId'] : ''
-    // Same for the birth time: no family means no cap to measure from, and the session still
-    // ages out under the refresh lifetime like any other.
-    const familyCreatedAt = typeof rec['familyCreatedAt'] === 'string' ? rec['familyCreatedAt'] : ''
-    // Read back strictly: only the literal `true` counts, so a corrupt value can never read as verified.
-    const { mfaVerified: _stored, ...record } = parsed
-    return {
-      ...record,
-      mfaEnabled,
-      familyId,
-      familyCreatedAt,
-      ...(rec['mfaVerified'] === true ? { mfaVerified: true } : {})
-    }
-  }
-
-  /**
-   * Constructs a session record from identity fields and request metadata.
-   *
-   * @param userId - Internal user ID for whom the session is being created.
-   * @param tenantId - Tenant ID scoping the session. Empty string for platform admin sessions.
-   * @param role - Role claim to persist in the session record.
-   * @param ip - Client IP address for session audit metadata.
-   * @param device - Human-readable device description (parsed from User-Agent).
-   * @param mfaEnabled - Whether MFA is enabled on the account at session creation time.
-   * @param familyId - Login lineage this session belongs to; `''` when it belongs to none.
-   * @param familyCreatedAt - Birth of the lineage, carried unchanged through every rotation.
-   * @param mfaVerified - Whether the session was established by completing the MFA challenge.
-   */
-  private buildSession(
-    userId: string,
-    tenantId: string,
-    role: string,
-    ip: string,
-    device: string,
-    mfaEnabled: boolean,
-    familyId: string,
-    familyCreatedAt: string = new Date().toISOString(),
-    mfaVerified = false
-  ): RefreshSession {
-    return {
-      userId,
-      tenantId,
-      role,
-      device,
-      ip,
-      createdAt: new Date().toISOString(),
-      mfaEnabled,
-      familyId,
-      familyCreatedAt,
-      ...(mfaVerified ? { mfaVerified: true } : {})
-    }
+    const epoch = await pinned(this.admitRecovery(record, graceSession, 'dashboard'))
+    return checked(await this.buildRotatedResult(anotherSession, anotherNewRefresh, epoch))
   }
 
   /**
@@ -791,15 +687,13 @@ export class TokenManagerService {
    */
   private async buildRotatedResult(
     session: RefreshSession,
-    rawRefreshToken: string
+    rawRefreshToken: string,
+    epoch: number
   ): Promise<RotatedTokenResult> {
     // mfaEnabled and mfaVerified are propagated from the stored session, so MfaRequiredGuard
     // keeps enforcing MFA after rotation and keeps admitting a session that completed it.
-    // The epoch is re-read at rotation time, so a reset that lands mid-session is picked up
+    // The epoch was read before the rotation, so a reset that lands mid-session is picked up
     // by the very next rotation rather than being carried over from the old token.
-    const epoch = await pinned(
-      this.redis.getUserTokenEpoch(session.userId, session.tenantId, 'dashboard')
-    )
     const accessToken = this.issueAccess({
       sid: sessionId(session.familyId),
       sub: session.userId,
@@ -844,9 +738,9 @@ export class TokenManagerService {
     const newHash = sha256(newRawRefresh)
     const refreshTtl = this.options.jwt.refreshExpiresInDays * 86_400
     const graceTtl = this.options.jwt.refreshGraceWindowSeconds
-    const seed = await this.readSeedSession(`prt:${oldHash}`, ip, userAgent)
+    const { seed, epoch } = await this.readSeedSession('platform', `prt:${oldHash}`, ip, userAgent)
     this.assertWithinAbsoluteLifetime(seed)
-    const newSession = this.buildSession(
+    const newSession = buildRefreshSession(
       seed.userId,
       '',
       seed.role,
@@ -872,7 +766,7 @@ export class TokenManagerService {
           ip,
           userAgent,
           newRawRefresh,
-          refreshTtl
+          { refreshTtl, epoch }
         )
       )
     }
@@ -916,8 +810,9 @@ export class TokenManagerService {
     ip: string,
     userAgent: string,
     newRawRefresh: string,
-    refreshTtl: number
+    ttl: { refreshTtl: number; epoch: number }
   ): Promise<RotatedTokenResult> {
+    const { refreshTtl, epoch } = ttl
     // The `psess:` index moved inside the rotation script, on this plane as on the other:
     // maintaining it out here left a window in which a concurrent revoke-all could sweep past
     // the session the rotation was minting. What remains is the per-session DETAIL, which the
@@ -925,7 +820,7 @@ export class TokenManagerService {
     // a session that should have died.
     await this.writePlatformSessionDetail(oldHash, newHash, ip, userAgent, refreshTtl)
 
-    return checked(await this.buildPlatformRotatedResult(newSession, newRawRefresh))
+    return checked(await this.buildPlatformRotatedResult(newSession, newRawRefresh, epoch))
   }
 
   /**
@@ -944,7 +839,7 @@ export class TokenManagerService {
     userAgent: string,
     refreshTtl: number
   ): Promise<RotatedTokenResult> {
-    const graceSession = this.parseSession(graceSessionJson)
+    const graceSession = parseRefreshSession(graceSessionJson, this.logger)
     // The same re-check the dashboard twin makes, for the same reason: the pre-script check
     // ran against the seed, and on this path the seed is the placeholder `readSeedSession`
     // returns when the live key is already gone — its `familyCreatedAt` is `now`, so the cap
@@ -955,7 +850,7 @@ export class TokenManagerService {
     this.assertWithinAbsoluteLifetime(graceSession)
     const anotherNewRefresh = generateSecureToken()
     const anotherNewHash = sha256(anotherNewRefresh)
-    const anotherSession = this.buildSession(
+    const anotherSession = buildRefreshSession(
       graceSession.userId,
       '',
       graceSession.role,
@@ -976,17 +871,14 @@ export class TokenManagerService {
       anotherSession,
       refreshTtl
     )
-    const written = await pinned(this.redis.writeRecoveredSession(record))
-    if (!written) {
-      throw new AuthException(AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID)
-    }
+    const epoch = await pinned(this.admitRecovery(record, graceSession, 'platform'))
     // Remove the consumed grace pointer from the per-user SET — the key itself is still live
     // (the script leaves it for its remaining window); the SET entry is what a revoke-all uses.
     const index = sessionIndexKey('platform', graceSession.userId, this.options.hmacKey, undefined)
     await pinned(this.redis.srem(index, `prp:${oldHash}`))
     await this.writePlatformSessionDetail(oldHash, anotherNewHash, ip, userAgent, refreshTtl)
 
-    return checked(await this.buildPlatformRotatedResult(anotherSession, anotherNewRefresh))
+    return checked(await this.buildPlatformRotatedResult(anotherSession, anotherNewRefresh, epoch))
   }
 
   /**
@@ -997,9 +889,9 @@ export class TokenManagerService {
    */
   private async buildPlatformRotatedResult(
     session: RefreshSession,
-    rawRefreshToken: string
+    rawRefreshToken: string,
+    epoch: number
   ): Promise<RotatedTokenResult> {
-    const epoch = await pinned(this.redis.getUserTokenEpoch(session.userId, undefined, 'platform'))
     const accessToken = this.issuePlatformAccess({
       sid: sessionId(session.familyId),
       sub: session.userId,
@@ -1030,8 +922,8 @@ export class TokenManagerService {
    * plane was left with the identical hole.
    *
    * Everything the rotated token already established is kept, including `mfaVerified`: a second
-   * factor already cleared on this session must not be silently demanded again. A fresh `jti`,
-   * window and epoch are issued — the token this replaces was never handed out.
+   * factor already cleared on this session must not be silently demanded again. A fresh `jti`
+   * and window are issued, with the epoch the rotated token carries — the token this replaces was never handed out.
    *
    * @param claims - The claims of the token rotation just produced.
    * @param role - The administrator's current role.
@@ -1050,7 +942,7 @@ export class TokenManagerService {
       type: 'platform',
       mfaEnabled,
       mfaVerified: claims.mfaVerified,
-      epoch: await pinned(this.redis.getUserTokenEpoch(claims.sub, undefined, 'platform'))
+      epoch: readStampedEpoch(claims)
     })
   }
 
@@ -1111,6 +1003,9 @@ export class TokenManagerService {
    *
    * @param userId - The user (or admin) pending MFA completion.
    * @param context - Authentication context: `'dashboard'` or `'platform'`.
+   * @param expectedEpoch - The epoch the sign-in read before it read the account (see
+   *   {@link TokenManagerService.readEpoch}). It is stamped into the token as it is, so a reset
+   *   that finished after the password check leaves the token older than the stored epoch.
    * @param tenantId - The tenant the account belongs to, on the dashboard plane only. Stamped
    *   into the token so the challenge resolves the account tenant-scoped rather than by `sub`
    *   alone. Omitted on the platform plane, which has no tenant.
@@ -1119,6 +1014,7 @@ export class TokenManagerService {
   async issueMfaTempToken(
     userId: string,
     context: 'dashboard' | 'platform',
+    expectedEpoch: number,
     tenantId?: string
   ): Promise<string> {
     const jti = randomUUID()
@@ -1132,7 +1028,7 @@ export class TokenManagerService {
       ...(tenantId !== undefined ? { tenantId } : {}),
       // Stamped so the challenge token dies with the rest of the account's credentials. See
       // the claim's own documentation for what it was surviving.
-      epoch: await pinned(this.redis.getUserTokenEpoch(userId, tenantId, context))
+      epoch: expectedEpoch
     }
 
     const token = this.jwtService.sign(
@@ -1183,7 +1079,7 @@ export class TokenManagerService {
    * privilege escalation.
    *
    * @param token - The MFA temp JWT issued by {@link issueMfaTempToken}.
-   * @returns The `userId`, `context`, and `jti` from the token. Pass the
+   * @returns The `userId`, `context`, `jti` and stamped `epoch` of the token. Pass the
    *   `jti` to {@link consumeMfaTempToken} after TOTP validation succeeds.
    * @throws {@link AuthException} with `MFA_TEMP_TOKEN_INVALID` for every way the token can be
    *   unusable — a bad signature, an expired one, a shape no secret accepts, or a missing Redis
@@ -1194,6 +1090,7 @@ export class TokenManagerService {
     context: 'dashboard' | 'platform'
     jti: string
     tenantId?: string
+    epoch: number
   }> {
     // The verifier's own error is wrapped, except the library's refusal: a malformed token, from the body or from the
     // cookie an OAuth callback plants, answers 401 `MFA_TEMP_TOKEN_INVALID`, not a 500, and `MfaController` clears the
@@ -1216,6 +1113,7 @@ export class TokenManagerService {
             userId: payload.sub,
             context: payload.context,
             jti: payload.jti,
+            epoch: readStampedEpoch(payload),
             // Absent on a platform token, which has no tenant. A dashboard token without one was
             // refused above, so a dashboard result always carries it.
             ...(payload.tenantId !== undefined ? { tenantId: payload.tenantId } : {})

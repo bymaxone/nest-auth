@@ -35,6 +35,7 @@ function tenantOf(plane: Plane, tenantId: string): string | undefined {
  * @param tokenHash - SHA-256 of the raw refresh token.
  * @param ttl - Lifetime of the session in seconds.
  * @param extras - Records written in the same step.
+ * @param expectedEpoch - The epoch read before the account was read.
  * @returns The bundle `writeNewSession` takes.
  */
 export function newSessionRecord(
@@ -42,7 +43,8 @@ export function newSessionRecord(
   session: Lineage,
   tokenHash: string,
   ttl: number,
-  extras: readonly SessionExtra[]
+  extras: readonly SessionExtra[],
+  expectedEpoch: number
 ): {
   kind: Plane
   tenantId: string | undefined
@@ -52,6 +54,7 @@ export function newSessionRecord(
   userId: string
   refreshTtl: number
   extras: readonly SessionExtra[]
+  expectedEpoch: number
 } {
   return {
     kind: plane,
@@ -61,7 +64,8 @@ export function newSessionRecord(
     familyId: session.familyId,
     userId: session.userId,
     refreshTtl: ttl,
-    extras
+    extras,
+    expectedEpoch
   }
 }
 

@@ -61,7 +61,7 @@ function step<T>(name: string, value?: T): jest.Mock {
 }
 
 let userRepo: { findById: jest.Mock; delete: jest.Mock | undefined }
-let redis: { invalidateUserSessions: jest.Mock; bumpUserTokenEpoch: jest.Mock; del: jest.Mock }
+let redis: { revokeSessionsAndBumpEpoch: jest.Mock; bumpUserTokenEpoch: jest.Mock; del: jest.Mock }
 let reauthentication: { assertReauthenticated: jest.Mock }
 let accountStatus: { invalidate: jest.Mock }
 let otp: { invalidate: jest.Mock }
@@ -110,7 +110,7 @@ describe('AccountDeletionService', () => {
       delete: step('delete')
     }
     redis = {
-      invalidateUserSessions: step('invalidateUserSessions'),
+      revokeSessionsAndBumpEpoch: step('revokeSessionsAndBumpEpoch'),
       bumpUserTokenEpoch: step('bumpUserTokenEpoch', 1),
       del: step('del', true)
     }
@@ -177,8 +177,7 @@ describe('AccountDeletionService', () => {
         'assertReauthenticated',
         'beforeAccountDeletion',
         'removeAllForUser',
-        'invalidateUserSessions',
-        'bumpUserTokenEpoch',
+        'revokeSessionsAndBumpEpoch',
         'discardSetup user-1 tenant-1',
         `invalidateOtp email_verification ${ADDRESS}`,
         `invalidateOtp password_reset ${ADDRESS}`,
@@ -274,8 +273,11 @@ describe('AccountDeletionService', () => {
         'user-1',
         CONTEXT
       )
-      expect(redis.invalidateUserSessions).toHaveBeenCalledWith('user-1', 'tenant-1', 'dashboard')
-      expect(redis.bumpUserTokenEpoch).toHaveBeenCalledWith('user-1', 'tenant-1', 'dashboard')
+      expect(redis.revokeSessionsAndBumpEpoch).toHaveBeenCalledWith(
+        'user-1',
+        'tenant-1',
+        'dashboard'
+      )
       expect(accountStatus.invalidate).toHaveBeenCalledWith({
         userId: 'user-1',
         tenantId: 'tenant-1'
@@ -413,14 +415,14 @@ describe('AccountDeletionService', () => {
       memberships?.removeAllForUser.mockRejectedValue(refusal)
 
       await expect(build().deleteAccount(CALLER, 'right', CONTEXT)).rejects.toBe(refusal)
-      expect(redis.invalidateUserSessions).not.toHaveBeenCalled()
+      expect(redis.revokeSessionsAndBumpEpoch).not.toHaveBeenCalled()
       expect(userRepo.delete).not.toHaveBeenCalled()
     })
 
     // The row is never removed while a session of it may still be live.
     it('keeps the row when the sessions cannot be revoked', async () => {
       const failure = new Error('redis down')
-      redis.invalidateUserSessions.mockRejectedValue(failure)
+      redis.revokeSessionsAndBumpEpoch.mockRejectedValue(failure)
 
       await expect(build().deleteAccount(CALLER, 'right', CONTEXT)).rejects.toBe(failure)
       expect(otp.invalidate).not.toHaveBeenCalled()

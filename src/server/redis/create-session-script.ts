@@ -18,7 +18,7 @@ export interface SessionExtra {
  * Held equivalent to rust-auth's `create_session_inner`, which does the same work in a
  * `MULTI/EXEC` transaction. The records must be written in one step, for two reasons:
  *
- * - A live session that no index names escapes `invalidateUserSessions`, run by a password reset,
+ * - A live session that no index names escapes `revokeSessionsAndBumpEpoch`, run by a password reset,
  *   a ban, or an MFA enable, which walks only the index. Such a session survives a revocation the
  *   user was told had happened, and the next `SADD` rebuilds the index around it. It keeps
  *   rotating, and `buildRotatedResult` re-reads the CURRENT epoch, so its next refresh mints a
@@ -33,9 +33,18 @@ export interface SessionExtra {
  * ARGV[1] = session JSON   ARGV[2] = refresh TTL
  * ARGV[3] = family id, or '' for a session belonging to no lineage
  * ARGV[4] = live prefix   ARGV[5] = token hash
- * KEYS[4..] = the records of the session itself, each with its OWN lifetime
+ * KEYS[4..#KEYS-1] = the records of the session itself, each with its OWN lifetime
+ * KEYS[#KEYS] = the account's token-epoch key
  * ARGV[6 + 2i] = value   ARGV[7 + 2i] = its TTL, for the extra whose key is KEYS[4 + i]
+ * ARGV[#ARGV] = the epoch the caller read BEFORE it read the account
  * ```
+ *
+ * **The epoch check.** A sign-in reads the account, then writes the session. A password reset,
+ * a factor removal or a "sign out everywhere" that completes between the two ends every session
+ * that exists then, bumps the epoch, and leaves the one about to be written untouched, stamped
+ * with the epoch read AFTER the bump. The caller therefore reads the epoch first and passes it
+ * here; a stored epoch above it means a revocation finished while the sign-in was in flight, and
+ * the script writes nothing and answers `0`.
  *
  * The extras are the recent-authentication mark and the session detail. They belong in the same
  * step as the refresh record, because a write that can fail after the session exists leaves a live
@@ -46,6 +55,17 @@ export interface SessionExtra {
  * recent for a few minutes, not for as long as the refresh token.
  */
 export const CREATE_SESSION_LUA = `
+-- Refuse before the first write. Redis does not undo what a script wrote, so the check comes first.
+local stored = redis.call('GET', KEYS[#KEYS])
+if stored then
+  local epoch = tonumber(stored)
+  if epoch == nil then
+    error('token epoch is not a number')
+  end
+  if epoch > tonumber(ARGV[#ARGV]) then
+    return 0
+  end
+end
 -- The commands that can fail on a key of the wrong type come FIRST: Redis does not undo the
 -- writes a script made before one of its commands fails, so an error here must leave no refresh
 -- record behind. The index and the family are the only keys this script adds to a set.
@@ -59,7 +79,7 @@ if ARGV[3] ~= '' then
 end
 redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])
 -- The records of the session itself, each with its own lifetime.
-for i = 4, #KEYS do
+for i = 4, #KEYS - 1 do
   redis.call('SET', KEYS[i], ARGV[2 * i - 2], 'EX', ARGV[2 * i - 1])
 end
 return 1

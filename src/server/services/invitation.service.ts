@@ -18,7 +18,11 @@ import { AuthException } from '../errors/auth-exception'
 import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
 import type { AuthResult } from '../interfaces/auth-result.interface'
 import type { IEmailProvider } from '../interfaces/email-provider.interface'
-import type { IUserRepository } from '../interfaces/user-repository.interface'
+import type {
+  AuthUser,
+  IUserRepository,
+  SafeAuthUser
+} from '../interfaces/user-repository.interface'
 import { logEvent } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { publishInvitation } from '../redis/publish-invitation.script'
@@ -652,24 +656,7 @@ export class InvitationService {
         emailVerified: true
       })
     )
-
-    // Strip credential fields before token issuance — prevents passwordHash / mfaSecret
-    // from flowing into the AuthResult.user field that is serialized in the response.
-    // Matches the pattern used in auth.service.ts and oauth.service.ts.
-    const { passwordHash: _ph, mfaSecret: _ms, mfaRecoveryCodes: _mrc, ...safeUser } = authUser
-
-    const result = await pinned(
-      this.tokenManager.issueTokens(safeUser, ip, userAgent, CREDENTIAL_PROVED)
-    )
-
-    // Create a tracked session if session management is enabled.
-    // Omitting this would leave the invitation-created account invisible in
-    // GET /sessions and unrevokable via DELETE /sessions/:id.
-    if (this.options.sessions.enabled) {
-      const { rawRefreshToken } = result
-      const tracked = { userId: safeUser.id, tenantId: safeUser.tenantId, rawRefreshToken }
-      await pinned(this.sessionService.createSession({ ...tracked, ip, userAgent }))
-    }
+    const { safeUser, result } = await pinned(this.openAccepted(authUser, ip, userAgent))
     logEvent(this.logger, 'AUTH_INVITATION_ACCEPTED', {
       userId: authUser.id,
       tenantId: authUser.tenantId
@@ -690,5 +677,44 @@ export class InvitationService {
     )
 
     return checked(result)
+  }
+
+  /**
+   * Issues the tokens of an account the invitation just created and, when session management is
+   * enabled, records the session that holds them.
+   *
+   * The epoch is read as soon as the account exists, so anything that removes or signs out the
+   * account from here on is seen by the session write. Nothing could have done so earlier: the id
+   * was minted by the create call.
+   *
+   * @param authUser - The account just created.
+   * @returns The account without its credential fields, and the auth result.
+   * @throws `AuthException` with `INVALID_INVITATION_TOKEN` when the account was removed meanwhile.
+   */
+  private async openAccepted(
+    authUser: AuthUser,
+    ip: string,
+    userAgent: string
+  ): Promise<{ safeUser: SafeAuthUser; result: AuthResult }> {
+    const epoch = await pinned(
+      this.tokenManager.readEpoch(authUser.id, authUser.tenantId, 'dashboard')
+    )
+    // Strip credential fields before token issuance — prevents passwordHash / mfaSecret
+    // from flowing into the AuthResult.user field that is serialized in the response.
+    const { passwordHash: _ph, mfaSecret: _ms, mfaRecoveryCodes: _mrc, ...safeUser } = authUser
+    const result = await pinned(
+      this.tokenManager.issueTokens(safeUser, ip, userAgent, epoch, {
+        ...CREDENTIAL_PROVED,
+        refusedWith: AUTH_ERROR_CODES.INVALID_INVITATION_TOKEN
+      })
+    )
+    // Omitting the session would leave the account invisible in GET /sessions and unrevokable
+    // via DELETE /sessions/:id.
+    if (this.options.sessions.enabled) {
+      const { rawRefreshToken } = result
+      const tracked = { userId: safeUser.id, tenantId: safeUser.tenantId, rawRefreshToken }
+      await pinned(this.sessionService.createSession({ ...tracked, ip, userAgent }))
+    }
+    return checked({ safeUser, result })
   }
 }

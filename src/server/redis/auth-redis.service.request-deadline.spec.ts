@@ -18,7 +18,8 @@ const NEW_SESSION = {
   sessionJson: '{"userId":"u1"}',
   familyId: 'f1',
   userId: 'u1',
-  refreshTtl: 604800
+  refreshTtl: 604800,
+  expectedEpoch: 0
 }
 const ROTATION = {
   kind: 'dashboard' as const,

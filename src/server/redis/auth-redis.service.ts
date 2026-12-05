@@ -14,7 +14,13 @@ import { integerReply } from './integer-reply'
 import { RECOVER_GRACE_LUA } from './recover-grace-script'
 import { mappingOutages } from './redis-outage'
 import type { RefreshRotationOutcome, RefreshRotationParams } from './refresh-rotation'
-import { BUMP_EPOCH_LUA, REVOKE_FAMILY_LUA, SET_REVOCATION_LUA } from './revocation-scripts'
+import {
+  BUMP_EPOCH_LUA,
+  REVOKE_FAMILY_LUA,
+  REVOKE_SESSIONS_AND_BUMP_LUA,
+  SET_REVOCATION_LUA
+} from './revocation-scripts'
+import { ROTATE_LUA } from './rotate-script'
 import { readFamily, removedSessions, sessionOwner } from './session-records'
 import type { RevokedFamily, SessionOwner } from './session-records'
 import { storedNamespace } from './stored-namespace'
@@ -76,108 +82,6 @@ function prefixesFor(
 ): (typeof REFRESH_PREFIXES)['dashboard' | 'platform'] {
   return kind === 'platform' ? REFRESH_PREFIXES.platform : REFRESH_PREFIXES.dashboard
 }
-
-/**
- * Atomic refresh-token rotation with a grace window and reuse detection.
- *
- * Held byte-identical to rust-auth's `crates/bymax-auth-redis/src/lua/refresh_rotate.lua`
- * so a session written by either backend rotates identically under the other.
- *
- * ```text
- * KEYS[1] = rt:{sha256(old)}   KEYS[2] = rt:{sha256(new)}   KEYS[3] = rp:{sha256(old)}
- * KEYS[4] = cf:{sha256(old)}   KEYS[5] = fam:{family}     KEYS[6] = sess:{userId}
- * ARGV[1] = new session JSON   ARGV[2] = refresh TTL (s)    ARGV[3] = grace TTL (s; 0 skips)
- * ARGV[4] = family id ('' = no family, skip family work)
- * ARGV[5] = sha256(old)        ARGV[6] = sha256(new)
- * ARGV[7] = the live-session key prefix, namespace included, for the successor probe
- * ARGV[8] = the live-session member prefix for the session index ('rt' / 'prt')
- * ARGV[9] = the grace-pointer member prefix for the session index ('rp' / 'prp')
- * ```
- *
- * The grace pointer stores `{successorHash}:{session JSON}` — the hash of the session the
- * rotation produced, then a colon, then the record itself (split on the FIRST colon). Recovery is gated on that
- * successor still being live, because a grace pointer exists for exactly one purpose: to
- * cover the retry where the old token was consumed but the client never received the new one.
- * Once the successor is gone — revoked from the session list, or swept by "log out everywhere"
- * — there is nothing left to recover *to*, and honouring the pointer would hand back a fresh
- * full-lifetime session built from the record the user just revoked. Held byte-identical by
- * rust-auth, which can serve the same deployment.
- *
- * The script deliberately never decodes a stored record: every JSON value it touches is
- * returned to the caller and parsed there, by a real parser rather than Lua's `cjson`.
- */
-const ROTATE_LUA = `
-local old = redis.call('GET', KEYS[1])
-if old then
-  redis.call('SET', KEYS[2], ARGV[1], 'EX', ARGV[2])
-  -- A zero grace window means no grace recovery: skip the pointer rather than issue an
-  -- \`EX 0\` SET, which Redis rejects.
-  if tonumber(ARGV[3]) > 0 then
-    redis.call('SET', KEYS[3], ARGV[6] .. ':' .. ARGV[1], 'EX', ARGV[3])
-  end
-  -- Plant the consumed-family marker (it outlives the much shorter grace window) and move the
-  -- family membership onto the new hash, so a post-grace replay is detected as a reuse and the
-  -- whole lineage stays revocable. A session with no family skips this bookkeeping.
-  if ARGV[4] ~= '' then
-    redis.call('SET', KEYS[4], ARGV[4], 'EX', ARGV[2])
-    redis.call('SREM', KEYS[5], ARGV[5])
-    redis.call('SADD', KEYS[5], ARGV[6])
-    redis.call('EXPIRE', KEYS[5], ARGV[2])
-  end
-  -- Session-index bookkeeping, INSIDE the script rather than after it. Left to the caller, it
-  -- opened a window between the consume and the SADD in which "log out everywhere" could sweep
-  -- the index: the sweep would not see the session this rotation had just minted, and that
-  -- session would survive a revocation the user was told had happened — and go on rotating,
-  -- re-stamping a fresh access token under every later epoch. An attacker holding a stolen
-  -- token and refreshing in a loop can aim for that window, and the moment they would aim for
-  -- it is precisely the password reset trying to evict them. Inside the script the two
-  -- serialize: either the sweep sees the new member and revokes it, or the rotation runs after
-  -- the sweep and finds no live key to rotate.
-  --
-  -- The grace pointer is indexed too, or a token rotated away moments before the sweep could
-  -- still recover a session for the whole grace window.
-  --
-  -- KEYS[6] is touched only here, on the live path — which the caller can only reach when its
-  -- own pre-read of KEYS[1] succeeded, so the key is always the real owner's index.
-  redis.call('SREM', KEYS[6], ARGV[8] .. ':' .. ARGV[5])
-  redis.call('SADD', KEYS[6], ARGV[8] .. ':' .. ARGV[6])
-  if tonumber(ARGV[3]) > 0 then
-    redis.call('SADD', KEYS[6], ARGV[9] .. ':' .. ARGV[5])
-  end
-  redis.call('EXPIRE', KEYS[6], ARGV[2])
-  redis.call('DEL', KEYS[1])
-  return old
-end
-local grace = redis.call('GET', KEYS[3])
-if grace then
-  -- The window is single-shot: consume the pointer so one captured token cannot mint a fresh
-  -- session on every request for the whole window. It exists to cover the one retry where the
-  -- old token was consumed but the client never received the new one.
-  redis.call('DEL', KEYS[3])
-  -- \`{successorHash}:{json}\`. Recovery only makes sense while the session the rotation
-  -- produced is still live: once it has been revoked, the retry this window exists for has
-  -- nothing to land on, and recovering would rebuild a full-lifetime session out of the very
-  -- record the user just revoked. Falling through here reaches the reuse check below, which
-  -- is the correct reading of a consumed token presented after its successor died.
-  -- Split on the FIRST colon rather than a fixed width: the hash is hex and the record is
-  -- JSON, so neither can contain one before the separator, and a fixed width would silently
-  -- mis-split any hash that is not exactly sha256-hex.
-  local sep = string.find(grace, ':', 1, true)
-  if sep then
-    local successor = string.sub(grace, 1, sep - 1)
-    if redis.call('EXISTS', ARGV[7] .. ':' .. successor) == 1 then
-      return 'GRACE:' .. string.sub(grace, sep + 1)
-    end
-  end
-end
--- Post-grace reuse: the consumed-family marker outlives the grace pointer, so its presence
--- here means this token was validly issued and already rotated — a replay of a consumed token.
-local family = redis.call('GET', KEYS[4])
-if family then
-  return 'REUSED:' .. family
-end
-return false
-`
 
 /**
  * Internal Redis service for @bymax-one/nest-auth.
@@ -491,7 +395,11 @@ export class AuthRedisService {
    *
    * See {@link CREATE_SESSION_LUA} for the two windows the loose form left open.
    *
-   * @param params - The session to store and the keys it belongs under.
+   * @param params - The session to store and the keys it belongs under, and the epoch the
+   *   caller read before it read the account.
+   * @returns `true` when the session was written; `false` when the account's epoch had moved past
+   *   `expectedEpoch`, which means a revocation finished while the sign-in was in flight. Nothing
+   *   was written, and the caller must refuse the sign-in.
    */
   async writeNewSession(params: {
     kind: 'dashboard' | 'platform'
@@ -504,11 +412,13 @@ export class AuthRedisService {
     refreshTtl: number
     /** Records written in the same step, each with its own TTL; see {@link CREATE_SESSION_LUA}. */
     extras?: readonly SessionExtra[]
-  }): Promise<void> {
+    /** The epoch read BEFORE the account was read; see {@link CREATE_SESSION_LUA}. */
+    expectedEpoch: number
+  }): Promise<boolean> {
     throwIfRequestCut()
     const p = prefixesFor(params.kind)
     const extra = sessionExtraArgs(params.extras ?? [])
-    await pinned(
+    const written = await pinned(
       this.eval(
         CREATE_SESSION_LUA,
         [
@@ -517,7 +427,8 @@ export class AuthRedisService {
           // Always passed, even with no family: a Lua script's key list is fixed at the call
           // site, and the script skips the key rather than the caller skipping the argument.
           `${p.family}:${params.familyId}`,
-          ...extra.keys
+          ...extra.keys,
+          tokenEpochKey(params.kind, params.userId, this.#hmacKey, params.tenantId)
         ],
         [
           params.sessionJson,
@@ -525,10 +436,12 @@ export class AuthRedisService {
           params.familyId,
           p.live,
           params.tokenHash,
-          ...extra.argv
+          ...extra.argv,
+          String(params.expectedEpoch)
         ]
       )
     )
+    return integerReply(written) === 1
   }
 
   /**
@@ -603,7 +516,7 @@ export class AuthRedisService {
    *
    * Called on reuse detection: the whole lineage descending from the compromised login is
    * deleted, forcing each holder to re-authenticate. This is deliberately narrower than
-   * {@link invalidateUserSessions} — the OWASP-recommended behaviour is to kill the stolen
+   * {@link revokeSessionsAndBumpEpoch} — the OWASP-recommended behaviour is to kill the stolen
    * token's chain, not to log the user's other legitimate devices out.
    *
    * Idempotent: an empty, unknown, or already-cleared family is a no-op.
@@ -743,8 +656,8 @@ export class AuthRedisService {
    * never aged out while the account was in use.
    *
    * That is not merely untidy. Every reader of the index is linear in its size:
-   * `listSessions` ships the whole set over the wire, `revokeAllExceptCurrent` issues two
-   * sequential round trips per grace member, and `invalidateUserSessions` iterates it inside a
+   * `listSessions` ships the whole set over the wire, `revokeAllExceptCurrent` runs
+   * one script over it, and `revokeSessionsAndBumpEpoch` iterates it inside a
    * Lua script, which blocks the whole single-threaded store. An attacker holding one stolen
    * refresh token and rotating at the route limit adds ~14k members a day to their own index,
    * with no ceiling; a merely active user accrues thousands a year.
@@ -794,7 +707,7 @@ export class AuthRedisService {
    * the session. The credential is the `rt:{hash}` key, and only its absence means the member
    * names nothing: a live `rt:` with no `sd:` is a session that still opens the account.
    *
-   * Removing such a member is not a tidy-up, it is a revocation bypass. `invalidateUserSessions`
+   * Removing such a member is not a tidy-up, it is a revocation bypass. `revokeSessionsAndBumpEpoch`
    * revokes what the index names, so a member dropped while its `rt:` key lives produces a
    * session that survives "sign out everywhere" and keeps rotating, while the user is told every
    * device was signed out — and the un-indexing is triggered by the user's own session listing.
@@ -832,81 +745,51 @@ export class AuthRedisService {
   }
 
   /**
-   * Atomically deletes every refresh session belonging to one identity plane.
+   * Advances the user's token epoch and deletes the refresh sessions of the account, in one
+   * script, so no sign-in can fall between the two.
    *
-   * The set members are full key suffixes — `rt:{hash}`/`rp:{hash}` on the dashboard plane,
-   * `prt:{hash}`/`prp:{hash}` on the platform plane — so a member names the key to delete
-   * outright. Grace pointers are members too, which is what lets a revoke-all also kill a
-   * refresh token that was rotated away but is still inside its grace window.
+   * Each plane sweeps only its own index, so an admin and a user who share an id never revoke each
+   * other, and the dashboard index is scoped to the tenant. Grace pointers go too, which ends a
+   * refresh token rotated away but still inside its grace window.
    *
-   * Only members carrying one of the two supplied prefixes are touched. That filter is the
-   * point: a dashboard user id and a platform admin id come from different repositories and
-   * may legitimately collide, and an unfiltered sweep would let revoking one plane log the
-   * other out. Members that do not match are left in place, and the SET itself is deleted
-   * only once it is empty.
-   *
-   * The whole sweep is one Lua transaction, closing the race where a concurrent login adds a
-   * session between the SMEMBERS read and the delete.
-   *
-   * @param setKey - The un-namespaced index key (`sess:{id}` or `psess:{id}`).
-   * @param livePrefix - Member prefix for live sessions (`rt:` or `prt:`).
-   * @param gracePrefix - Member prefix for rotation grace pointers (`rp:` or `prp:`).
-   * @param detailPrefix - Key prefix for the per-session detail record (`sd:` or `psd:`).
-   */
-  private async sweepSessionIndex(
-    setKey: string,
-    livePrefix: string,
-    gracePrefix: string,
-    detailPrefix: string
-  ): Promise<void> {
-    await pinned(
-      this.eval(
-        `local members = redis.call('SMEMBERS', KEYS[1])
-       local ns, live, grace, detail = ARGV[1], ARGV[2], ARGV[3], ARGV[4]
-       for _, member in ipairs(members) do
-         local isLive = string.sub(member, 1, string.len(live)) == live
-         if isLive or string.sub(member, 1, string.len(grace)) == grace then
-           redis.call('DEL', ns .. ':' .. member)
-           if isLive then
-             redis.call('DEL', ns .. ':' .. detail .. string.sub(member, string.len(live) + 1))
-           end
-           redis.call('SREM', KEYS[1], member)
-         end
-       end
-       if redis.call('SCARD', KEYS[1]) == 0 then
-         redis.call('DEL', KEYS[1])
-       end`,
-        [setKey],
-        [this.stored, livePrefix, gracePrefix, detailPrefix]
-      )
-    )
-  }
-
-  /**
-   * Atomically deletes all refresh sessions for a user on the given identity plane.
-   *
-   * Each plane sweeps only its own index — `sess:` for dashboard, `psess:` for platform — so
-   * an admin and a user who happen to share an id never revoke each other's sessions. The
-   * dashboard index is scoped to the tenant as well, because that plane's ids are only unique
-   * within one: without it a sweep aimed at `t1/u1` also emptied `t2/u1`.
-   *
-   * @param userId - Internal user or admin ID whose sessions will be invalidated.
+   * @param userId - Internal user or admin ID whose sessions end.
    * @param tenantId - The tenant the dashboard account belongs to; ignored on the platform plane.
-   * @param kind - Which identity plane to revoke. **Required** — the default was removed because
-   *   a positional plane beside a positional tenant is a transposition nobody notices.
+   * @param kind - Which identity plane to revoke.
+   * @param keepHash - A live session to spare; `null` and no write when the index lacks it.
+   * @param advanceEpoch - `false` ends the sessions only, for the retry after the epoch was refused.
+   * @returns The epoch and the hashes removed, or `null` when `keepHash` is not indexed.
    */
-  async invalidateUserSessions(
+  async revokeSessionsAndBumpEpoch(
     userId: string,
     tenantId: string | undefined,
-    kind: 'dashboard' | 'platform'
-  ): Promise<void> {
-    const key = sessionIndexKey(kind, userId, this.#hmacKey, tenantId)
-    if (kind === 'platform') {
-      await pinned(this.sweepSessionIndex(key, 'prt:', 'prp:', 'psd:'))
-      return
-    }
-
-    await pinned(this.sweepSessionIndex(key, 'rt:', 'rp:', 'sd:'))
+    kind: 'dashboard' | 'platform',
+    keepHash?: string,
+    advanceEpoch = true
+  ): Promise<{ epoch: number; revoked: string[] } | null> {
+    const [live, grace, detail] =
+      kind === 'platform' ? ['prt:', 'prp:', 'psd:'] : ['rt:', 'rp:', 'sd:']
+    const result = await pinned(
+      this.eval(
+        REVOKE_SESSIONS_AND_BUMP_LUA,
+        [
+          sessionIndexKey(kind, userId, this.#hmacKey, tenantId),
+          ...(advanceEpoch ? [tokenEpochKey(kind, userId, this.#hmacKey, tenantId)] : [])
+        ],
+        [
+          this.stored,
+          live,
+          grace,
+          detail,
+          String(TOKEN_EPOCH_RETENTION_SECONDS),
+          keepHash === undefined ? '' : `${live}${keepHash}`
+        ]
+      )
+    )
+    const [head, joined] = Array.isArray(result) ? (result as unknown[]) : [result]
+    const epoch = integerReply(head)
+    if (epoch === 0) return null
+    const members = typeof joined === 'string' && joined !== '' ? joined.split(',') : []
+    return checked({ epoch, revoked: members.map((m) => m.slice(live.length)) })
   }
 
   /**

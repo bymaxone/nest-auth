@@ -62,6 +62,7 @@ const mockRedis = {
   getUserTokenEpoch: jest.fn()
 }
 const mockTokenManager = {
+  readEpoch: jest.fn().mockResolvedValue(0),
   issueTokens: jest.fn(),
   reissueTokens: jest.fn(),
   verifyIgnoringExpiry: jest.fn()

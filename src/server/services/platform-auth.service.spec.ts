@@ -117,6 +117,7 @@ const mockPasswordService = {
 }
 
 const mockTokenManager = {
+  readEpoch: jest.fn(),
   issuePlatformTokens: jest.fn(),
   issueMfaTempToken: jest.fn(),
   reissuePlatformTokens: jest.fn(),
@@ -136,9 +137,10 @@ const mockRedis = {
   del: jest.fn(),
   srem: jest.fn(),
   readSessionOwner: jest.fn(),
-  invalidateUserSessions: jest.fn(),
+  revokeSessionsAndBumpEpoch: jest.fn(),
   bumpUserTokenEpoch: jest.fn()
 }
+const revoke = mockRedis.revokeSessionsAndBumpEpoch
 
 const mockOptions = {
   jwt: { secret: JWT_SECRET },
@@ -247,6 +249,12 @@ describe('PlatformAuthService', () => {
       mockBruteForce.resetFailures.mockResolvedValue(undefined)
       mockBruteForce.getRemainingLockoutSeconds.mockResolvedValue(120)
       mockPlatformUserRepo.findByEmail.mockResolvedValue(PLATFORM_ADMIN)
+      // The reload after the password is proved answers with whatever the lookup found.
+      mockPlatformUserRepo.findById.mockImplementation(async () => {
+        const looked = mockPlatformUserRepo.findByEmail.mock.results.at(-1)
+        return looked?.value
+      })
+      mockTokenManager.readEpoch.mockResolvedValue(0)
       mockPasswordService.compare.mockResolvedValue(true)
       mockPasswordService.compareDummy.mockResolvedValue(false)
       mockTokenManager.issuePlatformTokens.mockResolvedValue(PLATFORM_AUTH_RESULT)
@@ -486,7 +494,8 @@ describe('PlatformAuthService', () => {
       expect(result).toEqual({ mfaRequired: true, mfaTempToken: 'mfa.temp.token' })
       expect(mockTokenManager.issueMfaTempToken).toHaveBeenCalledWith(
         PLATFORM_ADMIN_MFA.id,
-        'platform'
+        'platform',
+        0
       )
       // Tokens should NOT be issued on the MFA path.
       expect(mockTokenManager.issuePlatformTokens).not.toHaveBeenCalled()
@@ -885,12 +894,7 @@ describe('PlatformAuthService', () => {
         await expect(service.refresh('old-refresh', ip, userAgent)).rejects.toThrow(AuthException)
         // Compensated, not merely refused: the rotation already minted a live pair, and
         // leaving it would hand back the access this gate exists to end.
-        expect(mockRedis.invalidateUserSessions).toHaveBeenCalledWith(
-          'admin-1',
-          undefined,
-          'platform'
-        )
-        expect(mockRedis.bumpUserTokenEpoch).toHaveBeenCalledWith('admin-1', undefined, 'platform')
+        expect(revoke).toHaveBeenCalledWith('admin-1', undefined, 'platform')
       }
     )
 
@@ -904,11 +908,7 @@ describe('PlatformAuthService', () => {
       mockPlatformUserRepo.findById.mockResolvedValue(null)
 
       await expect(service.refresh('old-refresh', ip, userAgent)).rejects.toThrow(AuthException)
-      expect(mockRedis.invalidateUserSessions).toHaveBeenCalledWith(
-        'admin-1',
-        undefined,
-        'platform'
-      )
+      expect(revoke).toHaveBeenCalledWith('admin-1', undefined, 'platform')
     })
 
     // Verifies that errors thrown by reissuePlatformTokens propagate without wrapping —
@@ -973,39 +973,34 @@ describe('PlatformAuthService', () => {
 
   describe('revokeAllPlatformSessions', () => {
     // Verifies that revokeAllPlatformSessions delegates entirely to the atomic Lua helper
-    // invalidateUserSessions — no SMEMBERS+loop which would have a TOCTOU race.
-    it('should delegate to redis.invalidateUserSessions with the userId', async () => {
-      mockRedis.invalidateUserSessions.mockResolvedValue(undefined)
+    // revokeSessionsAndBumpEpoch — no SMEMBERS+loop which would have a TOCTOU race.
+    it('should delegate to redis.revokeSessionsAndBumpEpoch with the userId', async () => {
+      mockRedis.revokeSessionsAndBumpEpoch.mockResolvedValue(undefined)
       await service.revokeAllPlatformSessions('admin-1')
-      expect(mockRedis.invalidateUserSessions).toHaveBeenCalledWith(
-        'admin-1',
-        undefined,
-        'platform'
-      )
+      expect(revoke).toHaveBeenCalledWith('admin-1', undefined, 'platform')
     })
 
-    // Scenario: the same call, watching the token epoch. Expected: bumped, on the PLATFORM
-    // plane, after the sweep. Why: "log out everywhere" that leaves every outstanding access
-    // token working to expiry is not what those words promise — the epoch is the only thing
-    // that reaches stateless tokens. Bumped last so a failed sweep leaves the operation
-    // visibly incomplete instead of reading as done while the sessions live on.
-    it('should bump the platform token epoch after the sweep', async () => {
-      mockRedis.invalidateUserSessions.mockResolvedValue(undefined)
+    // Scenario: the same call, watching the token epoch. Expected: one script ends the sessions and
+    // advances the PLATFORM epoch together. Why: "log out everywhere" that leaves every outstanding
+    // access token working to expiry is not what those words promise, and a sign-in that fell
+    // between a sweep and a later advance would outlive both.
+    it('should end the sessions and advance the platform token epoch in one script', async () => {
+      mockRedis.revokeSessionsAndBumpEpoch.mockResolvedValue(1)
+
+      await service.revokeAllPlatformSessions('admin-1')
+
+      expect(revoke).toHaveBeenCalledWith('admin-1', undefined, 'platform')
+      expect(mockRedis.bumpUserTokenEpoch).not.toHaveBeenCalled()
+    })
+
+    // Verifies that a refused script reaches the caller, and that the plain epoch advance is still
+    // tried, because it ends the access tokens already issued.
+    it('should propagate a refused script and still try the plain epoch advance', async () => {
+      mockRedis.revokeSessionsAndBumpEpoch.mockRejectedValue(new Error('Redis timeout'))
       mockRedis.bumpUserTokenEpoch.mockResolvedValue(1)
 
-      await service.revokeAllPlatformSessions('admin-1')
-
-      expect(mockRedis.bumpUserTokenEpoch).toHaveBeenCalledWith('admin-1', undefined, 'platform')
-      const sweepOrder = mockRedis.invalidateUserSessions.mock.invocationCallOrder[0] as number
-      const bumpOrder = mockRedis.bumpUserTokenEpoch.mock.invocationCallOrder[0] as number
-      expect(sweepOrder).toBeLessThan(bumpOrder)
-    })
-
-    // Verifies that errors from invalidateUserSessions propagate so the caller can handle
-    // them — and that the epoch is then NOT bumped, keeping the failure visible.
-    it('should propagate errors from redis.invalidateUserSessions and still bump the epoch', async () => {
-      mockRedis.invalidateUserSessions.mockRejectedValue(new Error('Redis timeout'))
       await expect(service.revokeAllPlatformSessions('admin-1')).rejects.toThrow('Redis timeout')
+
       expect(mockRedis.bumpUserTokenEpoch).toHaveBeenCalledWith('admin-1', undefined, 'platform')
     })
   })

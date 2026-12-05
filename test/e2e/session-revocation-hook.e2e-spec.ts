@@ -384,19 +384,22 @@ describe('onSessionsRevoked (E2E)', () => {
         .expect(401)
     })
 
-    // The sessions are already deleted when the epoch write is refused, so the event is due even
-    // though the caller is told the operation failed.
-    it('still fires when the sessions are deleted and the epoch write is then refused', async () => {
+    // The sweep and the epoch advance are one script, so a refusal leaves nothing half done to
+    // announce. The plain advance is still tried, so a caller who is told it failed is not left with
+    // an epoch that never moved.
+    it('announces nothing and still tries the plain epoch advance when the script is refused', async () => {
       const account = await register()
-      jest
-        .spyOn(boot.app.get(AuthRedisService), 'bumpUserTokenEpoch')
-        .mockRejectedValue(new Error('READONLY'))
+      const redis = boot.app.get(AuthRedisService)
+      jest.spyOn(redis, 'revokeSessionsAndBumpEpoch').mockRejectedValue(new Error('READONLY'))
+      const advance = jest.spyOn(redis, 'bumpUserTokenEpoch')
 
       await expect(
         boot.app.get(AuthService).revokeAllSessions({ userId: account.userId, tenantId: TENANT })
       ).rejects.toThrow('READONLY')
 
-      expect(await onlyEvent()).toMatchObject({ reason: 'all_sessions_revoked' })
+      await settled()
+      expect(advance).toHaveBeenCalledWith(account.userId, TENANT, 'dashboard')
+      expect(events).toHaveLength(0)
     })
 
     // The logout's first delete is refused and its metadata removal, which deletes the same key,
@@ -423,7 +426,7 @@ describe('onSessionsRevoked (E2E)', () => {
     it('does not fire when the store refuses the deletion itself', async () => {
       const account = await register()
       jest
-        .spyOn(boot.app.get(AuthRedisService), 'invalidateUserSessions')
+        .spyOn(boot.app.get(AuthRedisService), 'revokeSessionsAndBumpEpoch')
         .mockRejectedValue(new Error('READONLY'))
 
       await expect(
@@ -621,9 +624,8 @@ describe('onSessionsRevoked (E2E)', () => {
         .sort()
 
     it('are the ones these rows know about', () => {
-      // `removeOthers` and the `resetWith*` methods are private steps of a listed method.
+      // The `resetWith*` methods are private steps of a listed method.
       expect(revoking(SessionService)).toEqual([
-        'removeOthers',
         'revokeAllExceptCurrent',
         'revokeOtherSession',
         'revokeSession'

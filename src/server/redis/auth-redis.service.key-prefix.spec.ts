@@ -93,7 +93,7 @@ describe('AuthRedisService over a client with keyPrefix', () => {
     ],
     [
       'the revocation of all sessions',
-      (service: AuthRedisService) => service.invalidateUserSessions('u1', 't1', 'dashboard')
+      (service: AuthRedisService) => service.revokeSessionsAndBumpEpoch('u1', 't1', 'dashboard')
     ]
   ])('gives %s the stored namespace', async (_name, run) => {
     const { service, calls } = await recording({ keyPrefix: 'host:' })

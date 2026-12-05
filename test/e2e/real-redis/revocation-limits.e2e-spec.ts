@@ -77,7 +77,7 @@ describe('a revocation the store only partly accepts (real Redis)', () => {
     boot = await bootstrapTestApp(
       { platform: { enabled: true }, sessions: { enabled: true, defaultMaxSessions: 2 } },
       {
-        controllers: { auth: true, platform: true },
+        controllers: { auth: true, platform: true, passwordReset: true },
         mutateBuilder: (builder) =>
           builder.overrideProvider(BYMAX_AUTH_REDIS_CLIENT).useValue(client)
       }
@@ -360,6 +360,29 @@ describe('a revocation the store only partly accepts (real Redis)', () => {
 
     expect(await statusOf('/me', account)).toBe(200)
     expect(await refreshStatus('/refresh', account)).toBe(401)
+  })
+
+  // Scenario: a password change ends the other devices while the store refuses the epoch. Expected:
+  // the change fails, the other device's refresh answers 401 and the caller's session still works.
+  // Why: a store that never accepts the epoch must not leave a stolen refresh token alive.
+  it('ends the other devices of a password change when the ACL refuses the epoch', async () => {
+    const caller = await register()
+    const other = await login(caller.email)
+
+    await refuseWrites('ep')
+    const changed = await request(server())
+      .post('/password/change')
+      .set('Authorization', `Bearer ${caller.accessToken}`)
+      .send({
+        currentPassword: PASSWORD,
+        newPassword: `${PASSWORD}-new`,
+        refreshToken: caller.refreshToken
+      })
+    await refuseWrites()
+
+    expect(changed.status).toBeGreaterThanOrEqual(500)
+    expect(await refreshStatus('/refresh', other)).toBe(401)
+    expect(await refreshStatus('/refresh', caller)).toBe(200)
   })
 
   /** Two sessions of one sign-in, and the logout of the first. */
