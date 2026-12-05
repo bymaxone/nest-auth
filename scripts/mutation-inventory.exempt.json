@@ -88,6 +88,10 @@
     "reason": "Scans the files under src/server as text with the TypeScript parser; it imports only node modules and `typescript` and executes no source under src, so the related-test lookup never selects it."
   },
   {
+    "file": "src/server/utils/session-issuers.sources.spec.ts",
+    "reason": "Parses the server sources as text with the TypeScript compiler API to check every session issuer and its epoch argument; it imports only node:fs, node:path and typescript and executes no source under src, so the related-test lookup never selects it."
+  },
+  {
     "file": "src/shared/__tests__/_scaling.spec.ts",
     "reason": "Tests the scaling helper the linear-time specs share, which is test tooling under __tests__ and not shipped source; it imports only that helper, so no mutant of src exists for the run to judge."
   },
