@@ -715,7 +715,7 @@ If criterion 6 cannot be met (e.g., mutation score plateaus at 88%), **stop and 
 - **Line coverage:** still 100% across all metrics (1980 tests, unit + e2e).
 - **Per hot-path:** crypto 100%, guards 100%, services 99.45%, oauth 99.12%, nextjs 98.49%, client 97.47%. (`react` dir 93.65% — see below.)
 - **`thresholds.break`** raised `80 → 95` to lock the floor.
-- **92 documented equivalent-mutant disables** (`// Stryker disable next-line <Mutator>: <reason>`), every one carrying a reason.
+- **Documented equivalent-mutant disables** in `src/` (`// Stryker disable next-line <Mutator>: <reason>` and `disable`/`restore` ranges) each carry a reason; `scripts/check-mutation-directives.mjs` holds the reason requirement.
 - **10 documented equivalents remain reported as "survived"** — a Stryker limitation: `disable next-line` does not attach when the comment is the _trailing_ comment of a block body (before `}, [dep])` in a `useEffect`/`useCallback`, before `} catch {`, or between `if (` and a multi-line condition's operands). They are: 4 `ArrayDeclaration` dep-array mutants in `react/AuthProvider.tsx` (stable refs), 5 `BlockStatement` `catch {}` mutants (createAuthFetch, oauth.service, invitation.service, password-reset.service, session.service), and 1 `ConditionalExpression` in a multi-line `if` (session.service). All carry inline reasons; suppressing them would require region `disable`/`restore` pairs that risk also masking legitimately-killed sibling mutants, so they were left as documented equivalents. This is why `react` reads 93.65% rather than ~100%.
 
 ## 16. Execution Checklist (for the agent picking this up)
