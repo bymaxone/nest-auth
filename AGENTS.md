@@ -313,6 +313,7 @@ warning are repeated here:
 - **React** — hooks only; memoize the context value; `AbortController` on unmount.
 - **Next.js 16** — `cookies()` is async, `params`/`searchParams` are Promises, and the proxy
   runs on the **Node.js runtime, not Edge**. `proxy.ts` is the file middleware was renamed to.
+- **`./testing`** is a public test-only subpath; no package dependencies.
 - **`./shared` and `./client`** carry zero dependencies, and must keep carrying zero.
   `./client` is the one subpath with no guidelines file: `createAuthClient(config)` returns typed
   methods for every endpoint, and `createAuthFetch(config)` wraps `fetch` with 401 interception and
