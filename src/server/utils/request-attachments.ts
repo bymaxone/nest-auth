@@ -24,7 +24,7 @@ interface Attachment<T> {
   /**
    * Whether the call holds something that cannot be taken at its word, so a guard that lets an
    * anonymous caller through must refuse it instead: outside HTTP and WebSocket, a value no guard
-   * of this library recorded, or no object to record on at all.
+   * of this library recorded, or, except on a message transport, no object to record on at all.
    */
   unconfirmed(context: ExecutionContext): boolean
 }
@@ -49,7 +49,11 @@ function attachment<T>(property: (request: unknown) => T | undefined): Attachmen
     unconfirmed(context: ExecutionContext): boolean {
       if (isServerOwned(context)) return false
       const request = context.switchToHttp().getRequest<unknown>()
-      if (typeof request !== 'object' || request === null) return true
+      // A message that is not an object carries no identity, so it is anonymous. Elsewhere, no
+      // object leaves nothing to tell an anonymous caller from an authenticated one.
+      if (typeof request !== 'object' || request === null) {
+        return context.getType<string>() !== 'rpc'
+      }
       return !recorded.has(request) && Boolean(property(request))
     }
   }

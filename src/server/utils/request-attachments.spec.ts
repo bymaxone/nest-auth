@@ -55,7 +55,11 @@ describe.each(cases)('the attached %s', (property, attached) => {
     ['rpc', {}, false],
     ['graphql', undefined, true],
     ['graphql', null, true],
-    ['rpc', 'text', true]
+    ['rpc', 'text', false],
+    ['rpc', 42, false],
+    ['rpc', undefined, false],
+    ['rpc', null, false],
+    ['custom', 'text', true]
   ])('under %s with %j reports unconfirmed: %s', (type, request, expected) => {
     expect(attached.unconfirmed(contextOf(type, request as object))).toBe(expected)
   })

@@ -215,7 +215,7 @@ describe('guards and parameter decorators on a message transport', () => {
     await app.close()
   })
 
-  const send = (pattern: string, data: object): Promise<unknown> =>
+  const send = (pattern: string, data: unknown): Promise<unknown> =>
     firstValueFrom(client.send(pattern, data).pipe(timeout(5000))).catch(
       (refusal: unknown) => refusal
     )
@@ -282,6 +282,13 @@ describe('guards and parameter decorators on a message transport', () => {
   it.each(['status', 'mfa'])('%s refuses only an unconfirmed identity', async (pattern) => {
     await expect(send(pattern, { user: claimed })).resolves.toEqual({ code: 'auth.token_invalid' })
     await expect(send(pattern, { id: 'x' })).resolves.toEqual({ seen: null })
+  })
+
+  /** A message that is not an object carries no identity, so it is an anonymous one. */
+  it.each(['status', 'mfa'])('%s lets a message that is not an object through', async (pattern) => {
+    for (const data of ['order-42', '', 42, false]) {
+      await expect(send(pattern, data)).resolves.toEqual({ seen: null })
+    }
   })
 
   /** `@Public()` skips authentication, so the message stays unauthenticated for what follows. */
