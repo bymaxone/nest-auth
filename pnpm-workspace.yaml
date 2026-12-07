@@ -57,11 +57,11 @@ overrides:
   # them, as here.
   #
   # GHSA-cf2h-pxjq-68xw (high, quadratic compile time, 11.0.0 to 11.0.6), GHSA-c859-jr93-m5j4 and
-  # GHSA-hqmv-qgp3-jx75 (medium, up to 11.0.7) raise the floor to 11.0.8. Stryker asks for ~10.2.4,
-  # so this entry is what lands it on 11. Pinned to an exact release because a resolved version must
-  # have been published for at least seven days; widen to '>=11.0.8 <12' when the newest 11.x
-  # release meets that.
-  'minimatch@>=10.0.0 <11.0.8': '11.0.9'
+  # GHSA-hqmv-qgp3-jx75 (medium, up to 11.0.7), then GHSA-3924-r96c-gp9w (low, 11.0.6 to 11.0.9),
+  # raise the floor to 11.0.10. Stryker asks for ~10.2.4, so this entry is what lands it on 11.
+  # Pinned to an exact release because a resolved version must have been published for at least
+  # seven days; widen to '>=11.0.10 <12' when the newest 11.x release meets that.
+  'minimatch@>=10.0.0 <11.0.10': '11.0.10'
   'test-exclude@^7': '^8'
   # GHSA-3g3m-2fjr-6pw4 `glob` >=9.0.0 <14.0.2, fixed in 14.0.2. Reached only through test, coverage
   # and mutation tooling (testcontainers' archiver-utils and test-exclude). Both callers use only
