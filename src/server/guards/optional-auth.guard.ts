@@ -4,6 +4,7 @@ import type { Request } from 'express'
 
 import { JwtAuthGuard } from './jwt-auth.guard'
 import type { DashboardJwtPayload } from '../interfaces/jwt-payload.interface'
+import { attachedUser } from '../utils/request-attachments'
 import { PinnedMethods, pinned } from '../utils/settle'
 
 /**
@@ -40,7 +41,7 @@ export class OptionalAuthGuard extends JwtAuthGuard {
 
     // No token: allow the request through as an anonymous user.
     if (!token) {
-      request.user = null
+      request.user = attachedUser.remember(request, null)
       return true
     }
 

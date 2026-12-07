@@ -78,6 +78,7 @@ function contextOf(
   return Object.assign({} as ExecutionContext, {
     getHandler: () => Controller.prototype.handler,
     getClass: () => Controller,
+    getType: () => 'http',
     switchToHttp: () => ({ getRequest: () => ({ user, params }) })
   })
 }

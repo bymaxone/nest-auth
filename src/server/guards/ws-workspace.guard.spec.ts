@@ -85,6 +85,7 @@ function contextFor(
   return Object.assign({} as ExecutionContext, {
     getHandler: () => gateways.Gateway.prototype[handler],
     getClass: () => gateways.Gateway,
+    getType: () => 'ws',
     switchToWs: () => ({ getClient: () => client, getData: () => message })
   })
 }
@@ -359,6 +360,25 @@ describe('WsWorkspaceGuard', () => {
     expect(stranger).toBe(nonOwner)
     expect(owner).toBe(AUTH_ERROR_CODES.WORKSPACE_PENDING_DELETION)
   })
+
+  // Under any other context type the client position is not the server's socket.
+  it.each(['http', 'rpc', 'graphql'])(
+    'refuses a %s context before it reads a client',
+    async (type) => {
+      const access = jest.fn()
+      const switchToWs = jest.fn()
+      const context = Object.assign(contextFor('edit', { data: {} }, { workspaceId: 'w1' }), {
+        getType: () => type,
+        switchToWs
+      })
+
+      await expect(code(build(access).canActivate(context))).resolves.toBe(
+        AUTH_ERROR_CODES.TOKEN_INVALID
+      )
+      expect(switchToWs).not.toHaveBeenCalled()
+      expect(access).not.toHaveBeenCalled()
+    }
+  )
 
   it('refuses to be built without workspaces', () => {
     const plain = resolveOptions({

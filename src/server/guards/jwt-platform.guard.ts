@@ -15,6 +15,7 @@ import { TokenDeliveryService } from '../services/token-delivery.service'
 import { verifyWithRotation } from '../utils/verify-with-rotation'
 import { assertValidJti, assertValidSub } from './utils/assert-token-type'
 import { assertRootIsStandard, refusedOr } from '../utils/object-prototype-guard'
+import { attachedUser } from '../utils/request-attachments'
 import { pinned, PinnedMethods } from '../utils/settle'
 
 /**
@@ -105,7 +106,7 @@ export class JwtPlatformGuard implements CanActivate {
       throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
     }
 
-    request.user = payload
+    request.user = attachedUser.remember(request, payload)
     return true
   }
 }

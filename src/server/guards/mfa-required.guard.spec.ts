@@ -26,6 +26,7 @@ const BASE_PAYLOAD = {
 function makeContext(user: Record<string, unknown> | undefined): {
   getHandler: () => jest.Mock
   getClass: () => jest.Mock
+  getType: () => 'http'
   switchToHttp: () => { getRequest: () => Record<string, unknown> }
 } {
   // getHandler/getClass return distinct, defined, stable sentinels. Jest's
@@ -39,6 +40,7 @@ function makeContext(user: Record<string, unknown> | undefined): {
   return {
     getHandler: jest.fn(() => handlerRef),
     getClass: jest.fn(() => classRef),
+    getType: () => 'http',
     switchToHttp: () => ({ getRequest: () => ({ user }) })
   }
 }

@@ -123,6 +123,7 @@ function contextOf(controller: new () => object, method: string): ExecutionConte
   const context: Partial<ExecutionContext> = {
     getHandler: () => handler,
     getClass: () => controller as never,
+    getType: <TContext>() => 'http' as TContext,
     switchToHttp: () => http
   }
   return context as ExecutionContext

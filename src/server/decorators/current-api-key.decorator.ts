@@ -8,6 +8,7 @@ import { createParamDecorator } from '@nestjs/common'
 import type { ExecutionContext } from '@nestjs/common'
 
 import type { ApiKeyPrincipal } from '../interfaces/api-key-repository.interface'
+import { attachedApiKey } from '../utils/request-attachments'
 
 /**
  * Injects the {@link ApiKeyPrincipal} `ApiKeyGuard` attached to the request.
@@ -22,6 +23,5 @@ import type { ApiKeyPrincipal } from '../interfaces/api-key-repository.interface
  * ```
  */
 export const CurrentApiKey = createParamDecorator(
-  (_data: unknown, ctx: ExecutionContext): ApiKeyPrincipal | undefined =>
-    ctx.switchToHttp().getRequest<{ apiKey?: ApiKeyPrincipal }>().apiKey
+  (_data: unknown, ctx: ExecutionContext): ApiKeyPrincipal | undefined => attachedApiKey.of(ctx)
 )

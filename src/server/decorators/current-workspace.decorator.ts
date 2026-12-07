@@ -8,6 +8,8 @@
 import { createParamDecorator } from '@nestjs/common'
 import type { ExecutionContext } from '@nestjs/common'
 
+import { attachedWorkspace } from '../utils/request-attachments'
+
 /** The access `WorkspaceGuard` resolved for a request. */
 export interface CurrentWorkspaceContext {
   /** The tenant, taken from the verified token. */
@@ -34,7 +36,7 @@ export interface WorkspaceRequest {
  */
 export const CurrentWorkspace = createParamDecorator(
   (_data: unknown, context: ExecutionContext): CurrentWorkspaceContext => {
-    const { workspace } = context.switchToHttp().getRequest<WorkspaceRequest>()
+    const workspace = attachedWorkspace.of(context)
     if (workspace === undefined) {
       throw new Error('@CurrentWorkspace() needs WorkspaceGuard on the route.')
     }

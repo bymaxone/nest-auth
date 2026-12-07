@@ -1,7 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common'
 import type { CanActivate, ExecutionContext } from '@nestjs/common'
 import { Reflector } from '@nestjs/core'
-import type { Request } from 'express'
 
 import { BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
@@ -10,6 +9,7 @@ import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { PlatformJwtPayload } from '../interfaces/jwt-payload.interface'
 import { assertRootIsStandard } from '../utils/object-prototype-guard'
+import { attachedUser } from '../utils/request-attachments'
 import { hasRole } from '../utils/roles.util'
 
 /**
@@ -60,8 +60,7 @@ export class PlatformRolesGuard implements CanActivate {
     // No role metadata → all authenticated platform admins may proceed.
     if (!requiredRoles || requiredRoles.length === 0) return true
 
-    const request = context.switchToHttp().getRequest<Request & { user?: PlatformJwtPayload }>()
-    const user = request.user
+    const user = attachedUser.of(context) as PlatformJwtPayload | null | undefined
 
     // Ensure the request was authenticated by JwtPlatformGuard before role evaluation.
     // A missing user or non-platform token type means authentication failed, not authorization.

@@ -2283,6 +2283,12 @@ Services cover what a guard or a route cannot, each documented in
 > [!NOTE]
 > Three additional guards — `SelfOrAdminGuard` (ownership checks), `OptionalAuthGuard` (routes that behave differently for anonymous vs authenticated users), and `WsJwtGuard` (JWT authentication on WebSocket gateways) — are exported from the public `@bymax-one/nest-auth` barrel. Use them exactly like the core guards above. `SelfOrAdminGuard` also holds a route that captures the tenant (`:tenantId`, `:tenant_id` or `:tenant`) to the token's tenant: a capture that differs from `req.user.tenantId`, disagrees with another capture, or is empty is refused with `403` before the self-or-admin decision, so neither a matching id nor the `admin` role reaches into another tenant. A wildcard capture arrives as an array and is refused, and the id (`:userId` or `:id`) must be one non-empty path segment, so an empty value or a decoded `%2F` is refused too. Only those three capture names are read: a route that names the tenant `{org}` or captures none is decided by identity and role alone, and your handler must bind the tenant itself. If a capture name is used at two nesting levels Express keeps the inner value, and a parent router mounted without `mergeParams` does not expose its captures to the inner route, so the guard does not see them.
 
+> [!NOTE]
+> Over HTTP and WebSocket these guards and the parameter decorators read the request or socket. Under
+> any other context type, such as a microservice message handler, they read only what a guard of this
+> library established for that call: list `JwtAuthGuard`, `JwtPlatformGuard` or `OptionalAuthGuard`
+> first. A `user` set by other code is not read there.
+
 ### One error envelope
 
 Every failure the module raises answers with the same body, so a client parses `error.code` and

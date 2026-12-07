@@ -25,6 +25,7 @@ function makeContext(user: { sub: string; tenantId?: string } | undefined) {
   // tenant-scoped exactly as it is in production.
   const withTenant = user === undefined ? undefined : { tenantId: 'tenant-1', ...user }
   return {
+    getType: () => 'http',
     switchToHttp: () => ({
       getRequest: () => ({ user: withTenant })
     })

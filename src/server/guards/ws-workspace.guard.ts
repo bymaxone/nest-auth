@@ -75,6 +75,10 @@ export class WsWorkspaceGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const accepted = declaredWorkspaceRoles(this.reflector, context, this.group.permissions)
+    // On a message transport the client position holds what the sender wrote, `data.user` included.
+    if (context.getType<string>() !== 'ws') {
+      throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
+    }
     const ws = context.switchToWs()
     const client = ws.getClient<WsWorkspaceClient>()
     const user = client.data.user

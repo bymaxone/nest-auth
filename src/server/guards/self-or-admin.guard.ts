@@ -8,6 +8,7 @@ import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { DashboardJwtPayload } from '../interfaces/jwt-payload.interface'
 import { assertRootIsStandard } from '../utils/object-prototype-guard'
+import { attachedUser } from '../utils/request-attachments'
 import { hasRole } from '../utils/roles.util'
 
 /**
@@ -71,16 +72,16 @@ export class SelfOrAdminGuard implements CanActivate {
 
   canActivate(context: ExecutionContext): boolean {
     assertRootIsStandard()
-    const request = context.switchToHttp().getRequest<Request & { user?: DashboardJwtPayload }>()
-
+    const request = context.switchToHttp().getRequest<Request>()
+    const user = attachedUser.of(context) as DashboardJwtPayload | null | undefined
     // Defensive — JwtAuthGuard should always run before this guard.
-    if (request.user == null) {
+    if (user == null) {
       throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
     }
 
     // The tenant comes before the id: a request for another tenant never reaches the decision
     // below, and what it is refused for does not depend on the rest of the route.
-    if (!capturesOnlyTokenTenant(request.params, request.user.tenantId)) {
+    if (!capturesOnlyTokenTenant(request.params, user.tenantId)) {
       throw new AuthException(AUTH_ERROR_CODES.INSUFFICIENT_ROLE)
     }
 
@@ -113,9 +114,9 @@ export class SelfOrAdminGuard implements CanActivate {
       throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
     }
 
-    if (request.user.sub === paramValue) return true
+    if (user.sub === paramValue) return true
 
-    if (hasRole(request.user.role, 'admin', this.options.roles.hierarchy)) return true
+    if (hasRole(user.role, 'admin', this.options.roles.hierarchy)) return true
 
     throw new AuthException(AUTH_ERROR_CODES.INSUFFICIENT_ROLE)
   }

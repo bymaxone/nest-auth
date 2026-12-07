@@ -62,6 +62,7 @@ function httpContext(): ExecutionContext {
   const context: Partial<ExecutionContext> = {
     getHandler: () => Handlers.prototype.edit,
     getClass: (() => Handlers) as ExecutionContext['getClass'],
+    getType: <TContext>() => 'http' as TContext,
     switchToHttp: () =>
       ({ getRequest: () => request }) as ReturnType<ExecutionContext['switchToHttp']>
   }
@@ -73,6 +74,7 @@ function wsContext(): ExecutionContext {
   const context: Partial<ExecutionContext> = {
     getHandler: () => Handlers.prototype.edit,
     getClass: (() => Handlers) as ExecutionContext['getClass'],
+    getType: <TContext>() => 'ws' as TContext,
     switchToWs: () =>
       ({ getClient: () => client, getData: () => ({ workspaceId: 'w1' }) }) as ReturnType<
         ExecutionContext['switchToWs']
