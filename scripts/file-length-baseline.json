@@ -13,7 +13,7 @@
     "src/server/oauth/oauth.controller.spec.ts": 1078,
     "src/server/oauth/oauth.service.spec.ts": 1532,
     "src/server/providers/default-auth-email.provider.spec.ts": 1201,
-    "src/server/redis/auth-redis.service.spec.ts": 1355,
+    "src/server/redis/auth-redis.service.spec.ts": 1302,
     "src/server/redis/auth-redis.service.ts": 979,
     "src/server/services/auth.service.spec.ts": 3595,
     "src/server/services/auth.service.ts": 1377,
@@ -27,7 +27,7 @@
     "src/server/services/session.service.ts": 811,
     "src/server/services/token-delivery.service.spec.ts": 1176,
     "src/server/services/token-manager.service.spec.ts": 2657,
-    "src/server/services/token-manager.service.ts": 1201,
+    "src/server/services/token-manager.service.ts": 1185,
     "test/e2e/oauth-flow.e2e-spec.ts": 1289
   }
 }

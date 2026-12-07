@@ -22,7 +22,7 @@
     "A case that needs an ill-formed string states it as UTF-16 code units beside its `case`, for",
     "example `unpairedSurrogateCodeUnits: [55296]`, and each library's test builds the string itself."
   ],
-  "version": 12,
+  "version": 13,
   "hmacKeyDerivation": {
     "$comment": [
       "The identifier-hashing key both sides derive from the identifier secret, and one",
@@ -620,7 +620,7 @@
   "graceRecoveryWrite": {
     "$comment": [
       "The session a grace recovery produces is written in ONE atomic step, gated on the",
-      "per-user session index still existing.",
+      "account's token epoch and on the per-user session index still existing.",
       "The rotation script moved the session-index bookkeeping inside itself precisely to close",
       "the window in which 'log out everywhere' could miss a session a rotation had just",
       "minted. The GRACE arm was left outside it: the script returned the recovered record and",
@@ -630,17 +630,20 @@
       "happened, and its access token, signed afterwards, carried the POST-bump epoch and",
       "verified. An attacker holding a stolen token gets one grace-eligible token per rotation,",
       "so they can keep a continuous stream of these in flight for as long as the reset takes.",
-      "The witness is the per-user session index: the revoke-all transaction deletes that set",
-      "once it has removed every member, so its absence is exactly 'a revoke-all has run', and",
-      "the successor the grace pointer named is itself indexed, so a legitimate recovery always",
-      "finds it present. The family index is re-checked in the same step, because the engine's",
+      "The token epoch is read BEFORE the rotation script consumes the grace pointer, from the",
+      "account the pointer names. The write is refused when the stored epoch is above that value,",
+      "and fails when it is not a number. The access token of a recovery carries the value read.",
+      "The session index is checked too: the revoke-all transaction deletes that set once it has",
+      "removed every member, and the successor the grace pointer named is itself indexed, so a",
+      "legitimate recovery always finds it present. The family index is re-checked in the same",
+      "step, because the engine's",
       "own EXISTS ran before the write and a revoke-family in between would be undone by it.",
       "A refused write must surface as auth.refresh_token_invalid: the grace pointer is already",
       "consumed, so there is nothing to retry against, and the revocation is what the caller",
-      "must obey. Both implementations must gate on the same witness, or one of them keeps the",
-      "window the other closed."
+      "must obey. Both implementations must gate on the same witnesses."
     ],
-    "gate": "EXISTS {sessionIndex}, and EXISTS {familyIndex}:{familyId} when the record names a family",
+    "gate": "{tokenEpoch} absent or not above the epoch read before the rotation, EXISTS {sessionIndex}, and EXISTS {familyIndex}:{familyId} when the record names a family",
+    "witnesses": ["tokenEpoch", "sessionIndex", "familyIndex"],
     "writes": [
       "refreshSession",
       "sessionIndex",

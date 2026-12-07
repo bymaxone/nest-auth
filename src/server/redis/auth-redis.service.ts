@@ -12,6 +12,7 @@ import { CREATE_SESSION_LUA, sessionExtraArgs } from './create-session-script'
 import type { SessionExtra } from './create-session-script'
 import { integerReply } from './integer-reply'
 import { RECOVER_GRACE_LUA } from './recover-grace-script'
+import type { RecoveredSessionWrite } from './recover-grace-script'
 import { mappingOutages } from './redis-outage'
 import type { RefreshRotationOutcome, RefreshRotationParams } from './refresh-rotation'
 import {
@@ -451,20 +452,11 @@ export class AuthRedisService {
    * See {@link RECOVER_GRACE_LUA} for what this closes and the witness it uses.
    *
    * @param params - The same bundle a rotation takes, minus the pointer fields the grace arm
-   *   has already consumed.
-   * @returns `true` when the session was written; `false` when a revoke-all or a family
-   *   revocation had already run, in which case the caller must refuse the rotation.
+   *   has already consumed, plus the token epoch read before the rotation script ran.
+   * @returns `true` when the session was written; `false` when a revocation had already run,
+   *   in which case the caller must refuse the rotation.
    */
-  async writeRecoveredSession(params: {
-    kind: 'dashboard' | 'platform'
-    /** The tenant the session belongs to; part of the index key on the dashboard plane. */
-    tenantId: string | undefined
-    newHash: string
-    newSessionJson: string
-    familyId: string
-    userId: string
-    refreshTtl: number
-  }): Promise<boolean> {
+  async writeRecoveredSession(params: RecoveredSessionWrite): Promise<boolean> {
     throwIfRequestCut()
     const p = prefixesFor(params.kind)
     const written = await pinned(
@@ -473,9 +465,17 @@ export class AuthRedisService {
         [
           `${p.live}:${params.newHash}`,
           sessionIndexKey(params.kind, params.userId, this.#hmacKey, params.tenantId),
-          `${p.family}:${params.familyId}`
+          `${p.family}:${params.familyId}`,
+          tokenEpochKey(params.kind, params.userId, this.#hmacKey, params.tenantId)
         ],
-        [params.newSessionJson, String(params.refreshTtl), params.familyId, p.live, params.newHash]
+        [
+          params.newSessionJson,
+          String(params.refreshTtl),
+          params.familyId,
+          p.live,
+          params.newHash,
+          String(params.expectedEpoch)
+        ]
       )
     )
     return integerReply(written) === 1

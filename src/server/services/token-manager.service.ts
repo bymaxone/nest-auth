@@ -32,6 +32,7 @@ import type { SessionExtra } from '../redis/create-session-script'
 import { ROTATE_SESSION_DETAIL_LUA } from '../redis/session-detail-script'
 import { jwtSignOptions } from '../utils/dependency-options'
 import { endReusedFamily } from '../utils/end-reused-family'
+import { admitRecovery, readGraceEpoch } from '../utils/grace-recovery'
 import { refusedOr } from '../utils/object-prototype-guard'
 import type { RefreshSession } from '../utils/refresh-session'
 import { buildRefreshSession, parseRefreshSession } from '../utils/refresh-session'
@@ -218,28 +219,6 @@ export class TokenManagerService {
     )
 
     return checked({ user, accessToken, rawRefreshToken })
-  }
-
-  /**
-   * Writes the session recovered from a grace pointer and returns the epoch its token carries.
-   *
-   * The epoch is read before the write. When the account was swept while the recovery was in
-   * flight the write is refused, and the grace pointer is already consumed, so there is nothing
-   * left to retry against — which is the right end state: the revocation the sweep performed is
-   * what the caller must now obey.
-   *
-   * @throws {@link AuthException} `REFRESH_TOKEN_INVALID` when the write is refused.
-   */
-  private async admitRecovery(
-    record: Parameters<AuthRedisService['writeRecoveredSession']>[0],
-    session: RefreshSession,
-    plane: 'dashboard' | 'platform'
-  ): Promise<number> {
-    const epoch = await pinned(this.epochOf(session, plane))
-    if (!(await pinned(this.redis.writeRecoveredSession(record)))) {
-      throw new AuthException(AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID)
-    }
-    return epoch
   }
 
   /**
@@ -437,11 +416,9 @@ export class TokenManagerService {
     const oldHash = sha256(oldRefresh)
     const newRawRefresh = generateSecureToken()
     const newHash = sha256(newRawRefresh)
-
     const refreshTtl = this.options.jwt.refreshExpiresInDays * 86_400
     const graceTtl = this.options.jwt.refreshGraceWindowSeconds
-
-    const { seed, epoch } = await this.readSeedSession('dashboard', `rt:${oldHash}`, ip, userAgent)
+    const { seed, epoch } = await this.readSeedSession('dashboard', oldHash, ip, userAgent)
     this.assertWithinAbsoluteLifetime(seed)
     this.assertRotatableTenant(seed)
     const newSession = buildRefreshSession(
@@ -466,7 +443,9 @@ export class TokenManagerService {
       return checked(await this.buildRotatedResult(newSession, newRawRefresh, epoch))
     }
     if (outcome.kind === 'grace') {
-      return checked(await this.rotateFromGrace(outcome.sessionJson, ip, userAgent, refreshTtl))
+      return checked(
+        await this.rotateFromGrace(outcome.sessionJson, ip, userAgent, { refreshTtl, epoch })
+      )
     }
     if (outcome.kind === 'reused') {
       // The strongest compromise signal the library produces: a token that was already exchanged has
@@ -564,24 +543,29 @@ export class TokenManagerService {
    * the record being built here, so an empty placeholder is returned rather than failing early.
    *
    * @param plane - The identity plane of the presented token.
-   * @param sessionKey - The `rt:`/`prt:` key of the presented token.
+   * @param oldHash - SHA-256 of the presented token.
    * @param ip - Client IP, carried into the placeholder so its every field is the real one.
    * @param userAgent - User-Agent, carried into the placeholder for the same reason.
-   * @returns The parsed live record with the account's epoch read before the rotation, or an
-   *   empty-identity placeholder (epoch `0`) when the key is gone.
+   * @returns The parsed live record, or an empty-identity placeholder when the key is gone, with
+   *   the account's epoch read before the rotation.
    */
   private async readSeedSession(
     plane: 'dashboard' | 'platform',
-    sessionKey: string,
+    oldHash: string,
     ip: string,
     userAgent: string
   ): Promise<{ seed: RefreshSession; epoch: number }> {
-    const json = await pinned(this.redis.get(sessionKey))
+    const live = plane === 'platform' ? 'prt' : 'rt'
+    const json = await pinned(this.redis.get(`${live}:${oldHash}`))
     if (json === null) {
       // Empty identity, MFA left enforcing, and no family — a placeholder must never be able
       // to plant family bookkeeping or mint a token that clears the MFA gate.
       const seed = buildRefreshSession('', '', '', ip, userAgent, false, '')
-      return checked({ seed: checked(seed), epoch: 0 })
+      const token = { plane, oldHash }
+      const epoch = await pinned(
+        readGraceEpoch(this.redis, token, this.logger, (held) => this.epochOf(held, plane))
+      )
+      return checked({ seed: checked(seed), epoch })
     }
     const seed = parseRefreshSession(json, this.logger)
     // Read BEFORE the rotation script, which stays as rust-auth has it: a sweep that lands after
@@ -610,7 +594,7 @@ export class TokenManagerService {
     graceSessionJson: string,
     ip: string,
     userAgent: string,
-    refreshTtl: number
+    { refreshTtl, epoch }: { refreshTtl: number; epoch: number }
   ): Promise<RotatedTokenResult> {
     const graceSession = parseRefreshSession(graceSessionJson, this.logger)
     // The cap is measured again here, against the RECOVERED record. The check at the top of
@@ -652,7 +636,7 @@ export class TokenManagerService {
       anotherSession,
       refreshTtl
     )
-    const epoch = await pinned(this.admitRecovery(record, graceSession, 'dashboard'))
+    await pinned(admitRecovery(this.redis, { ...record, expectedEpoch: epoch }))
     return checked(await this.buildRotatedResult(anotherSession, anotherNewRefresh, epoch))
   }
 
@@ -738,8 +722,9 @@ export class TokenManagerService {
     const newHash = sha256(newRawRefresh)
     const refreshTtl = this.options.jwt.refreshExpiresInDays * 86_400
     const graceTtl = this.options.jwt.refreshGraceWindowSeconds
-    const { seed, epoch } = await this.readSeedSession('platform', `prt:${oldHash}`, ip, userAgent)
+    const { seed, epoch } = await this.readSeedSession('platform', oldHash, ip, userAgent)
     this.assertWithinAbsoluteLifetime(seed)
+    const lifetime = { refreshTtl, epoch }
     const newSession = buildRefreshSession(
       seed.userId,
       '',
@@ -756,7 +741,6 @@ export class TokenManagerService {
       graceTtl
     ])
     const outcome = await pinned(this.redis.rotateRefreshSession(record))
-
     if (outcome.kind === 'rotated') {
       return checked(
         await this.rotatePlatformFromPrimary(
@@ -766,13 +750,13 @@ export class TokenManagerService {
           ip,
           userAgent,
           newRawRefresh,
-          { refreshTtl, epoch }
+          lifetime
         )
       )
     }
     if (outcome.kind === 'grace') {
       return checked(
-        await this.rotatePlatformFromGrace(outcome.sessionJson, oldHash, ip, userAgent, refreshTtl)
+        await this.rotatePlatformFromGrace(outcome.sessionJson, oldHash, ip, userAgent, lifetime)
       )
     }
     if (outcome.kind === 'reused') {
@@ -837,7 +821,7 @@ export class TokenManagerService {
     oldHash: string,
     ip: string,
     userAgent: string,
-    refreshTtl: number
+    { refreshTtl, epoch }: { refreshTtl: number; epoch: number }
   ): Promise<RotatedTokenResult> {
     const graceSession = parseRefreshSession(graceSessionJson, this.logger)
     // The same re-check the dashboard twin makes, for the same reason: the pre-script check
@@ -871,7 +855,7 @@ export class TokenManagerService {
       anotherSession,
       refreshTtl
     )
-    const epoch = await pinned(this.admitRecovery(record, graceSession, 'platform'))
+    await pinned(admitRecovery(this.redis, { ...record, expectedEpoch: epoch }))
     // Remove the consumed grace pointer from the per-user SET — the key itself is still live
     // (the script leaves it for its remaining window); the SET entry is what a revoke-all uses.
     const index = sessionIndexKey('platform', graceSession.userId, this.options.hmacKey, undefined)

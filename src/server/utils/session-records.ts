@@ -107,7 +107,7 @@ export function rotationRecord(
  * @param newHash - SHA-256 of the new refresh token.
  * @param next - The session to store under the new hash.
  * @param refreshTtl - Lifetime of the new session in seconds.
- * @returns The bundle `writeRecoveredSession` takes.
+ * @returns The bundle `writeRecoveredSession` takes, without the epoch the caller adds.
  */
 export function recoveredRecord(
   plane: Plane,

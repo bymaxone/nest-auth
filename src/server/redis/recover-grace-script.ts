@@ -4,8 +4,23 @@
  * @layer Redis
  */
 
+/** What `AuthRedisService.writeRecoveredSession` takes. */
+export interface RecoveredSessionWrite {
+  kind: 'dashboard' | 'platform'
+  /** The tenant the session belongs to; part of the index key on the dashboard plane. */
+  tenantId: string | undefined
+  newHash: string
+  newSessionJson: string
+  familyId: string
+  userId: string
+  refreshTtl: number
+  /** The account's token epoch, read before the rotation script consumed the grace pointer. */
+  expectedEpoch: number
+}
+
 /**
- * Writes the session a grace recovery produces — but only if the account still has one.
+ * Writes the session a grace recovery produces — but only if the account still has one and no
+ * revocation has advanced its token epoch since the rotation began.
  *
  * The rotation script moved the session-index bookkeeping inside itself precisely to close the
  * window in which "log out everywhere" could miss a session a rotation had just minted. The
@@ -17,11 +32,11 @@
  * An attacker holding a stolen token gets one grace-eligible token per rotation, so they can
  * keep a continuous stream of these in flight for exactly as long as the victim's reset takes.
  *
- * The witness is the per-user session index. The revoke-all script deletes the set once it has
- * removed every member, so its absence is precisely "a revoke-all has run"; the successor the
- * grace pointer named is itself indexed, so a legitimate recovery always finds the set present.
- * Checking it and writing in one script makes the two serialize: either the sweep runs first
- * and the recovery is refused, or the recovery runs first and the sweep sees the session.
+ * The witness is the account's token epoch. The caller reads it BEFORE the rotation script
+ * consumes the grace pointer, so a stored epoch above the one passed here means the epoch was
+ * advanced while the recovery was in flight. The session index is checked too: it is
+ * absent once every session is gone. Checking and writing in one script makes the two serialize: either the sweep runs first and the recovery is refused, or the recovery runs
+ * first and the sweep sees the session.
  *
  * The family index is re-checked here for the same reason — the caller's own `EXISTS` ran
  * before the write, so a `revoke_family` in between would have been undone by the `SADD` that
@@ -31,11 +46,21 @@
  * memory, and Redis refuses a script only at its first write that does. At its memory limit the
  * grace pointer is already consumed, so a refused `SET` would leave the retry nothing to recover.
  *
- * KEYS: `{live}:{newHash}`, `{index}:{userId}`, `{family}:{familyId}`.
- * ARGV: session JSON, refresh TTL, family id (`''` for none), live prefix, new hash.
+ * KEYS: `{live}:{newHash}`, `{index}:{userId}`, `{family}:{familyId}`, the token-epoch key.
+ * ARGV: session JSON, refresh TTL, family id (`''` for none), live prefix, new hash, the epoch.
  * Returns 1 when the session was written, 0 when the account had already been swept.
  */
 export const RECOVER_GRACE_LUA = `
+local stored = redis.call('GET', KEYS[4])
+if stored then
+  local epoch = tonumber(stored)
+  if epoch == nil then
+    error('token epoch is not a number')
+  end
+  if epoch > tonumber(ARGV[6]) then
+    return 0
+  end
+end
 if redis.call('EXISTS', KEYS[2]) == 0 then
   return 0
 end

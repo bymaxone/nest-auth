@@ -18,6 +18,20 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ## [Unreleased]
 
+### Fixed
+
+- Grace recovery is hardened against concurrent revocation of the account's sessions, on both identity
+  planes. No API, configuration or Redis key changes.
+  This is **wire contract version 13**: `graceRecoveryWrite` names the token epoch among the witnesses
+  of the write.
+
+### Changed
+
+- The server entry's Brotli size budget is 206,780 B, 30 B above the measured 206,750 B, which holds the
+  epoch gate of grace recovery.
+- The development tooling resolves `minimatch` 11.0.10 (GHSA-3924-r96c-gp9w). Nothing a consumer installs
+  changes.
+
 ## [1.8.2] - 2026-12-04
 
 ### Added

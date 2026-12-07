@@ -94,7 +94,8 @@ const callers: [string, (s: AuthRedisService) => Promise<unknown>][] = [
         familyId: 'f1',
         newHash: 'new',
         newSessionJson: '{}',
-        refreshTtl: 60
+        refreshTtl: 60,
+        expectedEpoch: 0
       })
   ],
   ['pruneExpiredGraceMembers', (s) => s.pruneExpiredGraceMembers('set', 'rp:')],
