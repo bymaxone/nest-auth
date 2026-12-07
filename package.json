@@ -216,7 +216,7 @@
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.2",
-    "@bymax-one/nest-core": "1.6.26",
+    "@bymax-one/nest-core": "1.7.3",
     "@commitlint/cli": "^21.2.1",
     "@commitlint/config-conventional": "^21.2.0",
     "@eslint/js": "^9.39.4",
@@ -259,7 +259,7 @@
     "globals": "^17.6.0",
     "husky": "^9.1.7",
     "ioredis": "^6.0.0",
-    "ioredis-mock": "^8.13.1",
+    "ioredis-mock": "^9.0.0",
     "jest": "^30.4.2",
     "jest-environment-jsdom": "^30.4.1",
     "jest-environment-node": "^30.4.1",
