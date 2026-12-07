@@ -24,7 +24,7 @@ import type {
 import { logEvent, logHook, logStore } from '../observability/log-event'
 import { isServiceUnavailable } from '../redis/redis-outage'
 import { ApiKeyVerifierService } from '../services/api-key-verifier.service'
-import { applyFunction, freezeObject } from '../utils/captured-builtins'
+import { applyFunction, freezeObject, hasOwn } from '../utils/captured-builtins'
 import { resolveClientAddress } from '../utils/client-address'
 import { assertRootIsStandard, rethrowRefusal } from '../utils/object-prototype-guard'
 import { attachedApiKey } from '../utils/request-attachments'
@@ -92,7 +92,7 @@ export class ApiKeyGuard implements CanActivate {
 
     let verdict: Awaited<ReturnType<ApiKeyVerifierService['verify']>>
     try {
-      verdict = await pinned(this.verifier.verify(request.headers[this.options.apiKeys.header]))
+      verdict = await pinned(this.verifier.verify(this.presentedKey(request)))
     } catch (err: unknown) {
       rethrowRefusal(err)
       logStore(this.logger, 'AUTH_STORE_FAILED', 'api_key_lookup', err)
@@ -206,6 +206,12 @@ export class ApiKeyGuard implements CanActivate {
     }
     runDetached(this.logger, run, 'onApiKeyRequest')
     return true
+  }
+
+  /** What the request sent under the configured header; a name it only inherits is not a header. */
+  private presentedKey(request: ApiKeyRequest): unknown {
+    const { header } = this.options.apiKeys
+    return hasOwn(request.headers, header) ? Reflect.get(request.headers, header) : undefined
   }
 
   private hookContext(request: ApiKeyRequest): HookContext {

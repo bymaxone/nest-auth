@@ -31,6 +31,13 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   own guard (`JwtAuthGuard`, `JwtPlatformGuard`, `OptionalAuthGuard` or `ApiKeyGuard`), listed
   before the guard that decides. Do not pass identity in `data.user`.
 
+### Fixed
+
+- A `jwt.accessExpiresIn` whose unit is a name every object inherits (`15constructor`) is
+  refused at startup, like any other unreadable time span.
+- With `apiKeys.header` set to `constructor`, a request without that header is audited as `missing`
+  instead of `malformed`. It was refused either way.
+
 ## [1.8.3] - 2026-12-07
 
 ### Fixed
