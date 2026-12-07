@@ -39,8 +39,8 @@ jobs:
       # Typecheck and unit tests with each peer named here at the lowest version its range
       # declares. `react` has its own job below, `peer-floor-react`.
       peer-floor: >-
-        @bymax-one/nest-core @opentelemetry/api class-transformer class-validator express ioredis
-        next prom-client server-only
+        @bymax-one/nest-core @nestjs/microservices @opentelemetry/api class-transformer
+        class-validator express ioredis next prom-client server-only
 
   # Library-specific verification: full build, output integrity across every
   # subpath, and the brotli bundle-size budget.

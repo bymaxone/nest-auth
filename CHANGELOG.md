@@ -38,8 +38,12 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   initialization failed with a `TypeError`.
 - `AuthExceptionFilter` no longer fails with a `TypeError` outside HTTP. In a GraphQL resolver an
   `HttpException` is thrown on unchanged and anything else is logged and replaced with
-  `auth.internal`. On a message transport the caller now gets the reply it would get without the
-  filter. Before, it got none: over TCP the call timed out.
+  `auth.internal`. On a message transport the exception goes to the transport's own default filter,
+  so the caller gets the reply, and the server writes the log, it would with no filter registered.
+  That log is Nest's and holds the error as thrown. Before, the caller got no reply: over TCP the
+  call timed out.
+- `@nestjs/microservices` (`^11.1.18`) is a new optional peer dependency. `AuthExceptionFilter`
+  loads it only for a message-transport call, to reach that default filter.
 - A `jwt.accessExpiresIn` whose unit is a name every object inherits (`15constructor`) is
   refused at startup, like any other unreadable time span.
 - With `apiKeys.header` set to `constructor`, a request without that header is audited as `missing`

@@ -3109,9 +3109,10 @@ The package **has no direct dependencies** (`"dependencies": {}`), so it adds no
 
 ### 18.3 Optional Peer Dependencies
 
-| Package              | Version   | When needed                                               |
-| -------------------- | --------- | --------------------------------------------------------- |
-| `@nestjs/websockets` | `^11.0.0` | Only if you use `WsJwtGuard` for WebSocket authentication |
+| Package                 | Version    | When needed                                                        |
+| ----------------------- | ---------- | ------------------------------------------------------------------ |
+| `@nestjs/websockets`    | `^11.0.0`  | Only if you use `WsJwtGuard` for WebSocket authentication          |
+| `@nestjs/microservices` | `^11.1.18` | Only if `AuthExceptionFilter` is registered on a message transport |
 
 ### 18.4 Peer Dependencies by Subpath
 
@@ -3196,6 +3197,7 @@ The package **has no direct dependencies** (`"dependencies": {}`), so it adds no
     "@nestjs/jwt": "^11.0.0",
     "@nestjs/throttler": "^6.0.0",
     "@nestjs/websockets": "^11.0.0",
+    "@nestjs/microservices": "^11.1.18",
     "@types/express": "^5.0.0",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.2 || ^0.15.0",
@@ -3212,6 +3214,7 @@ The package **has no direct dependencies** (`"dependencies": {}`), so it adds no
     "@nestjs/jwt": { "optional": true },
     "@nestjs/throttler": { "optional": true },
     "@nestjs/websockets": { "optional": true },
+    "@nestjs/microservices": { "optional": true },
     "@types/express": { "optional": true },
     "class-transformer": { "optional": true },
     "class-validator": { "optional": true },

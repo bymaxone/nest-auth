@@ -6,7 +6,7 @@
 import { BadRequestException, Catch, HttpException, HttpStatus, Logger } from '@nestjs/common'
 import type { ArgumentsHost, ContextType, ExceptionFilter } from '@nestjs/common'
 import type { Request, Response } from 'express'
-import { throwError } from 'rxjs'
+import { from, mergeMap, throwError } from 'rxjs'
 import type { Observable } from 'rxjs'
 
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
@@ -106,19 +106,8 @@ function isPreRoutingBadRequest(exception: HttpException, req: Request): boolean
   return exception instanceof BadRequestException && req.route === undefined
 }
 
-/**
- * Whether `exception` is an `RpcException` or extends it, told by its prototype chain: `@nestjs/microservices` is not
- * a dependency of this library. A `getError` method alone is not enough, since its result is sent to the caller.
- */
-function isRpcException(exception: unknown): exception is Error & { getError: () => unknown } {
-  if (!(exception instanceof Error)) return false
-  let prototype: object | null = Object.getPrototypeOf(exception) as object | null
-  while (prototype !== null) {
-    if (prototype.constructor.name === 'RpcException') return true
-    prototype = Object.getPrototypeOf(prototype) as object | null
-  }
-  return false
-}
+/** How a message transport's exception is answered. */
+type RpcAnswer = (exception: unknown, host: ArgumentsHost) => Observable<never>
 
 /** Writes the library envelope with no per-field details. */
 function writeError(
@@ -181,6 +170,7 @@ function writeError(
 @Catch()
 export class AuthExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(AuthExceptionFilter.name)
+  private rpcDefault?: Promise<RpcAnswer>
 
   /**
    * Writes `exception` to the response in the library envelope.
@@ -193,7 +183,7 @@ export class AuthExceptionFilter implements ExceptionFilter {
    */
   catch(exception: unknown, host: ArgumentsHost): void | Observable<never> {
     const context = host.getType<ContextType | 'graphql'>()
-    if (context !== 'http') return this.answerOffHttp(exception, context)
+    if (context !== 'http') return this.answerOffHttp(exception, host, context)
 
     const http = host.switchToHttp()
     const res = http.getResponse<Response>()
@@ -268,8 +258,12 @@ export class AuthExceptionFilter implements ExceptionFilter {
   }
 
   /** A message transport is answered with a returned stream; the other surfaces render a thrown value. */
-  private answerOffHttp(exception: unknown, surface: 'ws' | 'graphql' | 'rpc'): Observable<never> {
-    return surface === 'rpc' ? this.answerRpc(exception) : this.rethrow(exception, surface)
+  private answerOffHttp(
+    exception: unknown,
+    host: ArgumentsHost,
+    surface: 'ws' | 'graphql' | 'rpc'
+  ): Observable<never> {
+    return surface === 'rpc' ? this.answerRpc(exception, host) : this.rethrow(exception, surface)
   }
 
   /**
@@ -285,20 +279,22 @@ export class AuthExceptionFilter implements ExceptionFilter {
   }
 
   /**
-   * Answers a message transport with what it sends when no filter is registered: the error of an `RpcException`, and
-   * a generic fault for anything else. A transport takes its reply from the returned stream, so throwing would leave
-   * the caller waiting.
-   *
-   * @param exception - Whatever was thrown.
-   * @returns A stream that fails with the reply.
+   * Hands the exception to the transport's own default filter, so the caller is answered, and the failure logged, as
+   * with no filter registered. If `@nestjs/microservices` cannot be loaded the caller gets a generic fault.
    */
-  private answerRpc(exception: unknown): Observable<never> {
-    const own = isRpcException(exception) ? exception.getError() : exception
-    const published = isRpcException(exception) && !(own instanceof Error)
-    if (!published && !(own instanceof HttpException)) logUnhandled(this.logger, 'rpc', own)
-    const fault = { status: 'error', message: 'Internal server error' }
-    if (!published) return throwError(() => fault)
-    const reply = typeof own === 'object' && own !== null ? own : { status: 'error', message: own }
-    return throwError(() => reply)
+  private answerRpc(exception: unknown, host: ArgumentsHost): Observable<never> {
+    this.rpcDefault ??= this.loadRpcDefault()
+    return from(this.rpcDefault).pipe(mergeMap((answer) => answer(exception, host)))
+  }
+
+  private async loadRpcDefault(): Promise<RpcAnswer> {
+    try {
+      const { BaseRpcExceptionFilter } = await import('@nestjs/microservices')
+      const nest = new BaseRpcExceptionFilter()
+      return (exception, host) => nest.catch(exception, host) as Observable<never>
+    } catch (error) {
+      logUnhandled(this.logger, 'rpc', error)
+      return () => throwError(() => ({ status: 'error', message: 'Internal server error' }))
+    }
   }
 }

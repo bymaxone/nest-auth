@@ -16,7 +16,8 @@ import {
   Logger
 } from '@nestjs/common'
 import type { ArgumentsHost } from '@nestjs/common'
-import { firstValueFrom } from 'rxjs'
+import { BaseRpcExceptionFilter } from '@nestjs/microservices'
+import { firstValueFrom, throwError } from 'rxjs'
 import type { Observable } from 'rxjs'
 
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
@@ -435,68 +436,61 @@ describe('AuthExceptionFilter', () => {
   // A message transport replies with what the returned stream fails with.
   describe('in a rpc context', () => {
     const host = asHost({ getType: () => 'rpc' })
-    const fault = { status: 'error', message: 'Internal server error' }
 
-    class RpcException extends Error {
-      constructor(private readonly error: unknown) {
-        super('rpc')
-      }
-      getError(): unknown {
-        return this.error
-      }
-    }
-    class DerivedRpcException extends RpcException {}
+    afterEach(() => {
+      jest.dontMock('@nestjs/microservices')
+      jest.resetModules()
+    })
 
     /** What the stream `catch` returned for `exception` fails with. */
-    async function replyTo(exception: unknown): Promise<unknown> {
-      const stream = filter.catch(exception, host) as Observable<never>
+    async function replyTo(subject: AuthExceptionFilter, exception: unknown): Promise<unknown> {
+      const stream = subject.catch(exception, host) as Observable<never>
       return firstValueFrom(stream).catch((error: unknown) => error)
     }
 
-    it.each([
-      ['text', new RpcException('busy'), { status: 'error', message: 'busy' }],
-      ['an object', new RpcException({ code: 'app.busy' }), { code: 'app.busy' }],
-      ['nothing', new RpcException(null), { status: 'error', message: null }],
-      [
-        'text, from a subclass',
-        new DerivedRpcException('busy'),
-        { status: 'error', message: 'busy' }
-      ]
-    ])('publishes the error an RpcException carries: %s', async (_name, exception, reply) => {
-      const log = jest.spyOn(Logger.prototype, 'error').mockImplementation()
+    it("answers with what the transport's default filter returns for the exception", async () => {
+      const exception = new Error('x')
+      const nest = jest
+        .spyOn(BaseRpcExceptionFilter.prototype, 'catch')
+        .mockReturnValue(throwError(() => 'the default reply'))
 
-      expect(await replyTo(exception)).toEqual(reply)
-      expect(log).not.toHaveBeenCalled()
+      expect(await replyTo(filter, exception)).toBe('the default reply')
+      expect(nest).toHaveBeenCalledWith(exception, host)
     })
 
-    it.each([new AuthException(AUTH_ERROR_CODES.FORBIDDEN), new BadRequestException('no')])(
-      'answers an HttpException with the generic fault, and logs nothing: %s',
-      async (exception) => {
-        const log = jest.spyOn(Logger.prototype, 'error').mockImplementation()
+    it('builds the default filter once for a filter instance', async () => {
+      const built = jest.fn()
+      jest.resetModules()
+      jest.doMock('@nestjs/microservices', () => ({
+        BaseRpcExceptionFilter: class {
+          constructor() {
+            built()
+          }
+          catch = (exception: unknown): Observable<never> => throwError(() => exception)
+        }
+      }))
+      const subject = new AuthExceptionFilter()
 
-        expect(await replyTo(exception)).toEqual(fault)
-        expect(log).not.toHaveBeenCalled()
-      }
-    )
+      expect(await replyTo(subject, 'first')).toBe('first')
+      expect(await replyTo(subject, 'second')).toBe('second')
+      expect(built).toHaveBeenCalledTimes(1)
+    })
 
-    it.each([
-      ['an error', new Error('db.internal')],
-      ['an RpcException wrapping an error', new RpcException(new Error('db.internal'))],
-      [
-        'an error that only has getError',
-        Object.assign(new Error('x'), { getError: () => 'db.internal' })
-      ],
-      ['an object that is no Error', { getError: () => 'db.internal' }],
-      ['an error with no prototype chain', Object.setPrototypeOf(new Error('x'), null) as unknown],
-      ['null', null]
-    ])('answers %s with the generic fault, and logs it', async (_name, exception) => {
+    it('answers a generic fault, and logs once, when the package cannot be loaded', async () => {
       const log = jest.spyOn(Logger.prototype, 'error').mockImplementation()
+      jest.resetModules()
+      jest.doMock('@nestjs/microservices', () => {
+        throw new Error("Cannot find module '@nestjs/microservices' at db.internal")
+      })
+      const subject = new AuthExceptionFilter()
+      const fault = { status: 'error', message: 'Internal server error' }
 
-      expect(await replyTo(exception)).toEqual(fault)
-      expect(log).toHaveBeenCalledWith(
-        expect.objectContaining({ event: 'AUTH_UNHANDLED_EXCEPTION', surface: 'rpc' })
-      )
-      expect(JSON.stringify(log.mock.calls)).not.toContain('db.internal')
+      expect(await replyTo(subject, new Error('db.internal'))).toEqual(fault)
+      expect(await replyTo(subject, new Error('db.internal'))).toEqual(fault)
+      expect(log).toHaveBeenCalledTimes(1)
+      expectEvent(log, 'AUTH_UNHANDLED_EXCEPTION', { surface: 'rpc', detail: '<error>' }, [
+        'db.internal'
+      ])
     })
   })
 })

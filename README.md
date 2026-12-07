@@ -2319,7 +2319,7 @@ as it was thrown, and replaces anything else with an `AuthException` carrying `a
 the thrown message reaches no client. GraphQL renders what it is given: the envelope is not part of
 the GraphQL error, and a `formatError` of yours can read it from the original error.
 
-On a message transport the filter replies with what the transport sends without it. On a WebSocket
+On a message transport the filter hands the exception to the transport's own default filter, from the optional peer `@nestjs/microservices`. On a WebSocket
 gateway use `WsAuthExceptionFilter` instead.
 
 > **Do not register it on a `@bymax-one/nest-core` application.** The two filters are mutually

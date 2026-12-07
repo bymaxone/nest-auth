@@ -141,6 +141,7 @@
     "@nestjs/common": "^11.0.16",
     "@nestjs/core": "^11.1.18",
     "@nestjs/jwt": "^11.0.0",
+    "@nestjs/microservices": "^11.1.18",
     "@nestjs/throttler": "^6.0.0",
     "@nestjs/websockets": "^11.0.0",
     "@types/express": "^5.0.0",
@@ -166,6 +167,9 @@
       "optional": true
     },
     "@nestjs/jwt": {
+      "optional": true
+    },
+    "@nestjs/microservices": {
       "optional": true
     },
     "@nestjs/throttler": {
@@ -269,6 +273,7 @@
     "jest-environment-jsdom": "^30.4.1",
     "jest-environment-node": "^30.4.1",
     "lint-staged": "^17.2.0",
+    "microservices-floor": "npm:@nestjs/microservices@11.1.18",
     "next": "^16.4.5",
     "prettier": "^3.8.3",
     "prom-client": "^15.1.3",
