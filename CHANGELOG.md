@@ -18,6 +18,8 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ## [Unreleased]
 
+## [1.8.4] - 2026-12-07
+
 ### Changed
 
 - **BREAKING: outside HTTP and WebSocket, the guards and parameter decorators read only the identity
@@ -30,6 +32,8 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   WebSocket (a microservice message handler, for example). Authenticate the call with the library's
   own guard (`JwtAuthGuard`, `JwtPlatformGuard`, `OptionalAuthGuard` or `ApiKeyGuard`), listed
   before the guard that decides. Do not pass identity in `data.user`.
+
+- The server entry's Brotli size budget is 207,704 B, 30 B above the measured 207,674 B.
 
 ### Fixed
 
@@ -6448,7 +6452,8 @@ ever installable.
 - Phase 4 password-reset tests cover: both `token` and `otp` flows, mutual exclusivity validation, `verifiedToken` exchange, resend cooldown, anti-enumeration (no error on unknown email), and session invalidation on reset
 - Phase 5 tests cover: platform login with MFA path and brute-force lockout, `JwtPlatformGuard` cross-context rejection, `PlatformRolesGuard` hierarchy enforcement, OAuth CSRF state lifecycle, `onOAuthLogin` hook resolution strategies, and invitation role-authorization + acceptance single-use enforcement
 
-[Unreleased]: https://github.com/bymaxone/nest-auth/compare/v1.8.3...HEAD
+[Unreleased]: https://github.com/bymaxone/nest-auth/compare/v1.8.4...HEAD
+[1.8.4]: https://github.com/bymaxone/nest-auth/compare/v1.8.3...v1.8.4
 [1.8.3]: https://github.com/bymaxone/nest-auth/compare/v1.8.2...v1.8.3
 [1.8.2]: https://github.com/bymaxone/nest-auth/compare/v1.8.1...v1.8.2
 [1.8.1]: https://github.com/bymaxone/nest-auth/compare/v1.8.0...v1.8.1
