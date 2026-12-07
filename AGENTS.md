@@ -315,7 +315,7 @@ warning are repeated here:
   runs on the **Node.js runtime, not Edge**. `proxy.ts` is the file middleware was renamed to.
 - **`./testing`** is a public test-only subpath; no package dependencies.
 - **`./shared` and `./client`** carry zero dependencies, and must keep carrying zero.
-  `./client` is the one subpath with no guidelines file: `createAuthClient(config)` returns typed
+  `./client`: `createAuthClient(config)` returns typed
   methods for every endpoint, and `createAuthFetch(config)` wraps `fetch` with 401 interception and
   single-flight refresh.
 
