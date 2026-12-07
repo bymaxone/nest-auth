@@ -378,6 +378,28 @@ describe('ApiKeyGuard', () => {
       ])
     })
 
+    // `constructor` is a legal header name and also a member every object inherits: a request that
+    // sends no such header carries no key.
+    it('reports a key as missing when the configured header is only inherited', async () => {
+      const opts = makeOptions({ header: 'constructor' })
+      const verifier = new ApiKeyVerifierService(
+        new MemoryApiKeyRepository([makeRow()]),
+        new FakeClock(),
+        opts,
+        { record: jest.fn() } as never
+      )
+      const reasons: unknown[] = []
+      const guard = new ApiKeyGuard(new Reflector(), verifier, opts, {
+        onApiKeyRequest: (event) => {
+          reasons.push(event.reason)
+        }
+      })
+
+      await codeOf(guard.canActivate(contextFor(routes.Plain, 'read', request(undefined))))
+
+      expect(reasons).toEqual(['missing'])
+    })
+
     // The event names the label, the route pattern, the method, the scopes and the address.
     it('carries label, route, method, scopes and address', async () => {
       const { guard, events } = build()

@@ -10,40 +10,44 @@
  * The vocabulary is `ms`'s, because `@nestjs/jwt` hands the value straight to that parser. It is
  * reproduced rather than depended on: the library ships zero direct dependencies, and the epoch
  * bound below needs the value as a number before any token is ever signed.
+ *
+ * A `Map`, so a unit such as `constructor` is not found through a prototype.
  */
-const DURATION_UNIT_SECONDS: Record<string, number> = {
-  ms: 0.001,
-  msec: 0.001,
-  msecs: 0.001,
-  millisecond: 0.001,
-  milliseconds: 0.001,
-  s: 1,
-  sec: 1,
-  secs: 1,
-  second: 1,
-  seconds: 1,
-  m: 60,
-  min: 60,
-  mins: 60,
-  minute: 60,
-  minutes: 60,
-  h: 3_600,
-  hr: 3_600,
-  hrs: 3_600,
-  hour: 3_600,
-  hours: 3_600,
-  d: 86_400,
-  day: 86_400,
-  days: 86_400,
-  w: 604_800,
-  week: 604_800,
-  weeks: 604_800,
-  y: 31_557_600,
-  yr: 31_557_600,
-  yrs: 31_557_600,
-  year: 31_557_600,
-  years: 31_557_600
-}
+const DURATION_UNIT_SECONDS: ReadonlyMap<string, number> = new Map(
+  Object.entries({
+    ms: 0.001,
+    msec: 0.001,
+    msecs: 0.001,
+    millisecond: 0.001,
+    milliseconds: 0.001,
+    s: 1,
+    sec: 1,
+    secs: 1,
+    second: 1,
+    seconds: 1,
+    m: 60,
+    min: 60,
+    mins: 60,
+    minute: 60,
+    minutes: 60,
+    h: 3_600,
+    hr: 3_600,
+    hrs: 3_600,
+    hour: 3_600,
+    hours: 3_600,
+    d: 86_400,
+    day: 86_400,
+    days: 86_400,
+    w: 604_800,
+    week: 604_800,
+    weeks: 604_800,
+    y: 31_557_600,
+    yr: 31_557_600,
+    yrs: 31_557_600,
+    year: 31_557_600,
+    years: 31_557_600
+  })
+)
 
 /**
  * Strips the amount — digits, decimal point, and any space before the unit.
@@ -76,7 +80,7 @@ const DURATION_AMOUNT_PREFIX = /[\d.\s]+/
 export function durationToSeconds(value: string): number | undefined {
   const trimmed = value.trim()
   const unit = trimmed.replace(DURATION_AMOUNT_PREFIX, '').toLowerCase()
-  const seconds = DURATION_UNIT_SECONDS[unit]
+  const seconds = DURATION_UNIT_SECONDS.get(unit)
   const amount = Number.parseFloat(trimmed)
 
   // A non-positive lifetime is rejected here rather than compared against the bound below: it is

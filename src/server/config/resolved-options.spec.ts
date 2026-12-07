@@ -2388,22 +2388,30 @@ describe('resolveOptions — jwt.accessExpiresIn validation', () => {
   // message. Why: a bare number is ambiguous (`ms` reads it as milliseconds, a reader means
   // seconds), an unknown unit leaves the bound unverifiable, and a zero or negative lifetime
   // mints a token that is expired on arrival — all configuration errors that would otherwise
-  // surface at the first token issued.
-  it.each(['900', '', 'soon', '15 fortnights', '15 m s', 'm15', '0m', '-5m'])(
-    'should throw on the unreadable time span %p',
-    (accessExpiresIn) => {
-      const options: BymaxAuthModuleOptions = {
-        ...MINIMAL_OPTIONS,
-        jwt: { secret: VALID_SECRET, accessExpiresIn }
-      }
-      expect(() => resolveOptions(options)).toThrow(
-        /accessExpiresIn must be a time span such as '15m', '1h' or '900s'/
-      )
-      expect(() => resolveOptions(options)).toThrow(
-        /A value the signer cannot read would fail at the first token issued, and leaves the token-epoch retention bound unverifiable at startup\./
-      )
+  // surface at the first token issued. The last two units name members every object inherits.
+  it.each([
+    '900',
+    '',
+    'soon',
+    '15 fortnights',
+    '15 m s',
+    'm15',
+    '0m',
+    '-5m',
+    '15constructor',
+    '15__proto__'
+  ])('should throw on the unreadable time span %p', (accessExpiresIn) => {
+    const options: BymaxAuthModuleOptions = {
+      ...MINIMAL_OPTIONS,
+      jwt: { secret: VALID_SECRET, accessExpiresIn }
     }
-  )
+    expect(() => resolveOptions(options)).toThrow(
+      /accessExpiresIn must be a time span such as '15m', '1h' or '900s'/
+    )
+    expect(() => resolveOptions(options)).toThrow(
+      /A value the signer cannot read would fail at the first token issued, and leaves the token-epoch retention bound unverifiable at startup\./
+    )
+  })
 
   // Scenario: surrounding whitespace and mixed case, which a hand-written config picks up easily.
   // Expected: both are normalised rather than rejected.
