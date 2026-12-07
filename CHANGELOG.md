@@ -18,12 +18,18 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ## [Unreleased]
 
+## [1.8.3] - 2026-12-07
+
 ### Fixed
 
 - Grace recovery is hardened against concurrent revocation of the account's sessions, on both identity
-  planes. No API, configuration or Redis key changes.
+  planes. No exported name, configuration or Redis key changes.
   This is **wire contract version 13**: `graceRecoveryWrite` names the token epoch among the witnesses
   of the write.
+
+  **Apply to a derived backend:** nothing changes in a host application. A second implementation of
+  the contract takes `graceRecoveryWrite` and the version from `conformance/wire-contract.json`. In the
+  built declarations, `writeRecoveredSession` of the internal Redis service takes `expectedEpoch`.
 
 ### Changed
 
@@ -6409,7 +6415,8 @@ ever installable.
 - Phase 4 password-reset tests cover: both `token` and `otp` flows, mutual exclusivity validation, `verifiedToken` exchange, resend cooldown, anti-enumeration (no error on unknown email), and session invalidation on reset
 - Phase 5 tests cover: platform login with MFA path and brute-force lockout, `JwtPlatformGuard` cross-context rejection, `PlatformRolesGuard` hierarchy enforcement, OAuth CSRF state lifecycle, `onOAuthLogin` hook resolution strategies, and invitation role-authorization + acceptance single-use enforcement
 
-[Unreleased]: https://github.com/bymaxone/nest-auth/compare/v1.8.2...HEAD
+[Unreleased]: https://github.com/bymaxone/nest-auth/compare/v1.8.3...HEAD
+[1.8.3]: https://github.com/bymaxone/nest-auth/compare/v1.8.2...v1.8.3
 [1.8.2]: https://github.com/bymaxone/nest-auth/compare/v1.8.1...v1.8.2
 [1.8.1]: https://github.com/bymaxone/nest-auth/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/bymaxone/nest-auth/compare/v1.7.0...v1.8.0

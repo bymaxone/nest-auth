@@ -2,6 +2,8 @@
 /**
  * @fileoverview The script that writes a recovered session, run for real against the in-memory
  * Redis.
+ *
+ * @layer Test
  */
 
 import RedisMock from 'ioredis-mock'
