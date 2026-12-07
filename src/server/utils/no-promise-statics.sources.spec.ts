@@ -128,6 +128,13 @@ interface Exemption {
  */
 const EXEMPT_METHODS: Exemption[] = [
   {
+    file: 'server/filters/auth-exception.filter.ts',
+    site: 'loadRpcDefault: .catch',
+    count: 1,
+    reason:
+      'The `catch` of Nest own message-transport filter, a name its `ExceptionFilter` contract fixes: it answers an Observable.'
+  },
+  {
     file: 'server/redis/redis-outage.ts',
     site: 'isThenable: .then',
     count: 1,
@@ -323,6 +330,19 @@ describe('the statics of Promise in the sources of the server', () => {
     ["p['then'](a)", ['<module>: .then']]
   ])('finds the method in %s', (text, expected) => {
     expect(methodsRead(text)).toEqual(expected)
+  })
+
+  // Scenario: a real promise chain written beside the one call argued in the filter. Expected: a second read at the same site,
+  // above the count of the entry. Why: the entry excuses that call, never the function or the file.
+  it('excuses the one call of Nest own filter and nothing beside it', () => {
+    const text = readFileSync(join(SRC_ROOT, 'server/filters/auth-exception.filter.ts'), 'utf8')
+    const call = 'nest.catch(exception, host)'
+    expect(text.split(call)).toHaveLength(2)
+    expect(methodsRead(text)).toEqual(['loadRpcDefault: .catch'])
+
+    const beside = text.replace(call, `(work.catch(ignore), ${call})`)
+
+    expect(methodsRead(beside)).toEqual(['loadRpcDefault: .catch', 'loadRpcDefault: .catch'])
   })
 
   // Scenario: every source of the server. Expected: the calls of these methods are exactly the ones argued above.

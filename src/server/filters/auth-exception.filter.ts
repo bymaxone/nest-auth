@@ -12,6 +12,7 @@ import type { Observable } from 'rxjs'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import { logUnhandled } from '../observability/log-event'
+import { pinned } from '../utils/settle'
 
 /** The body shape every auth error serializes to. */
 interface AuthErrorEnvelope {
@@ -109,6 +110,11 @@ function isPreRoutingBadRequest(exception: HttpException, req: Request): boolean
 /** How a message transport's exception is answered. */
 type RpcAnswer = (exception: unknown, host: ArgumentsHost) => Observable<never>
 
+/** The answer as the loader hands it over. */
+interface LoadedRpcAnswer {
+  readonly answer: RpcAnswer
+}
+
 /** Writes the library envelope with no per-field details. */
 function writeError(
   res: Response,
@@ -170,7 +176,7 @@ function writeError(
 @Catch()
 export class AuthExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(AuthExceptionFilter.name)
-  private rpcDefault?: Promise<RpcAnswer>
+  private rpcDefault?: Promise<LoadedRpcAnswer>
 
   /**
    * Writes `exception` to the response in the library envelope.
@@ -283,18 +289,24 @@ export class AuthExceptionFilter implements ExceptionFilter {
    * with no filter registered. If `@nestjs/microservices` cannot be loaded the caller gets a generic fault.
    */
   private answerRpc(exception: unknown, host: ArgumentsHost): Observable<never> {
-    this.rpcDefault ??= this.loadRpcDefault()
-    return from(this.rpcDefault).pipe(mergeMap((answer) => answer(exception, host)))
+    this.rpcDefault ??= pinned(this.loadRpcDefault())
+    return from(this.rpcDefault).pipe(mergeMap((loaded) => loaded.answer(exception, host)))
   }
 
-  private async loadRpcDefault(): Promise<RpcAnswer> {
+  /** Answers in a box with no prototype, so resolving the promise asks no `then` of anything a host can write to. */
+  private async loadRpcDefault(): Promise<LoadedRpcAnswer> {
+    let answer: RpcAnswer
     try {
-      const { BaseRpcExceptionFilter } = await import('@nestjs/microservices')
+      const { BaseRpcExceptionFilter } = await pinned(import('@nestjs/microservices'))
       const nest = new BaseRpcExceptionFilter()
-      return (exception, host) => nest.catch(exception, host) as Observable<never>
+      answer = (exception, host): Observable<never> =>
+        nest.catch(exception, host) as Observable<never>
     } catch (error) {
       logUnhandled(this.logger, 'rpc', error)
-      return () => throwError(() => ({ status: 'error', message: 'Internal server error' }))
+      answer = (): Observable<never> =>
+        throwError(() => ({ status: 'error', message: 'Internal server error' }))
     }
+    const loaded = { __proto__: null, answer }
+    return loaded
   }
 }
