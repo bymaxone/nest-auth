@@ -1888,7 +1888,7 @@ A Nest `Logger` calls the host logger and discards what it returns, so a host lo
 | `AUTH_BREACH_CHECK_UNAVAILABLE`       | warn  | the breach check did not answer and the password was admitted                           | The breach checker does not answer (reason: unavailable, unreachable, threw)                                                                                                                                                                 | `reason`                             |
 | `AUTH_API_KEY_REFUSED`                | error | api key: refused                                                                        | An API-key route is refused for a configuration the host must fix (reason: unscoped_route, audit_hook_missing)                                                                                                                               | `reason`                             |
 | `AUTH_TENANT_SCOPE_VIOLATED`          | warn  | login: the repository returned an account outside the requested tenant                  | The user repository returns an account of another tenant, so findByEmail does not scope by its tenant argument                                                                                                                               | none                                 |
-| `AUTH_UNHANDLED_EXCEPTION`            | error | unhandled exception                                                                     | An exception reaches the library's filter (surface: http, ws)                                                                                                                                                                                | `surface`, `detail`                  |
+| `AUTH_UNHANDLED_EXCEPTION`            | error | unhandled exception                                                                     | An exception reaches the library's filter (surface: http, ws, graphql, rpc)                                                                                                                                                                  | `surface`, `detail`                  |
 
 #### Discriminators
 
@@ -2313,6 +2313,11 @@ app.useGlobalFilters(new AuthExceptionFilter())
 It passes an `AuthException` through untouched, keeps the status any other `HttpException`
 chose, and answers an unhandled throw with `auth.internal` and a generic message — never the
 thrown one.
+
+A GraphQL resolver has no HTTP response to write to. There the filter throws an `HttpException`
+as it was thrown, and replaces anything else with an `AuthException` carrying `auth.internal`, so
+the thrown message reaches no client. GraphQL renders what it is given: the envelope is not part of
+the GraphQL error, and a `formatError` of yours can read it from the original error.
 
 > **Do not register it on a `@bymax-one/nest-core` application.** The two filters are mutually
 > exclusive and this one wins: `useGlobalFilters` binds ahead of an `APP_FILTER` provider, and

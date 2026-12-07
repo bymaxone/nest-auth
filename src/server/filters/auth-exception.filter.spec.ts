@@ -35,6 +35,7 @@ function makeHost(req: { route?: unknown } = { route: {} }): {
   const json = jest.fn()
   const status = jest.fn().mockReturnValue({ json })
   const host = {
+    getType: () => 'http',
     switchToHttp: () => ({ getResponse: () => ({ status }), getRequest: () => req })
   } as unknown as ArgumentsHost
   return { host, status, json }
@@ -373,6 +374,55 @@ describe('AuthExceptionFilter', () => {
 
         expect(status).toHaveBeenCalledWith(500)
       })
+    })
+  })
+  // A GraphQL resolver or a message handler has no HTTP response: the filter hands the transport something to render
+  // instead of writing.
+  describe.each(['graphql', 'rpc'])('in a %s context', (type) => {
+    const host = {
+      getType: () => type,
+      switchToHttp: () => {
+        throw new Error('there is no HTTP response to reach')
+      }
+    } as unknown as ArgumentsHost
+
+    /** What `catch` threw for `exception`. */
+    function thrownFor(exception: unknown): unknown {
+      try {
+        filter.catch(exception, host)
+      } catch (error) {
+        return error
+      }
+      throw new Error('the filter threw nothing')
+    }
+
+    it.each([new AuthException(AUTH_ERROR_CODES.FORBIDDEN), new BadRequestException('no')])(
+      'throws an HttpException as it is, and logs nothing: %s',
+      (exception) => {
+        const log = jest.spyOn(Logger.prototype, 'error').mockImplementation()
+
+        expect(thrownFor(exception)).toBe(exception)
+        expect(log).not.toHaveBeenCalled()
+      }
+    )
+
+    it('logs anything else under the context and throws auth.internal in its place', () => {
+      const log = jest.spyOn(Logger.prototype, 'error').mockImplementation()
+
+      const thrown = thrownFor(new Error('connection refused at db.internal'))
+
+      expect(thrown).toBeInstanceOf(AuthException)
+      expect((thrown as AuthException).getResponse()).toEqual({
+        error: {
+          code: AUTH_ERROR_CODES.INTERNAL,
+          message: 'Internal server error',
+          details: null
+        }
+      })
+      expect((thrown as AuthException).cause).toBeUndefined()
+      expectEvent(log, 'AUTH_UNHANDLED_EXCEPTION', { surface: type, detail: '<error>' }, [
+        'db.internal'
+      ])
     })
   })
 })

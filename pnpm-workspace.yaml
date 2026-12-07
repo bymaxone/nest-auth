@@ -4,6 +4,8 @@
 # this map. Without an entry, `pnpm install` exits with ERR_PNPM_IGNORED_BUILDS
 # rather than warning.
 allowBuilds:
+  # A version banner postinstall, pulled in by the dev-only @apollo/server; nothing here needs it.
+  '@apollo/protobufjs': false
   # Reached only in watch mode: the native binding serves jest-haste-map's file watcher, and
   # nothing in CI runs watch mode — `test:watch` is a developer convenience no workflow calls.
   #
@@ -124,3 +126,6 @@ overrides:
   # version must have been published for at least seven days; widen to '>=8.23.0 <9' when the newest
   # 8.x release meets that.
   'ws@>=8.0.0 <8.23.0': '8.23.0'
+  # GHSA-7mx3-vvmw-hjmv and GHSA-c4qx-w738-7hr3: @nestjs/graphql (dev only) pins @graphql-tools/utils
+  # 12.0.0 exactly. Remove once it asks for 12.0.2 or later.
+  '@graphql-tools/utils@12': '^12.0.2'
