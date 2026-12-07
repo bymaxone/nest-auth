@@ -20,6 +20,7 @@ import {
   assertValidTenantId
 } from './utils/assert-token-type'
 import { assertRootIsStandard, refusedOr } from '../utils/object-prototype-guard'
+import { attachedUser } from '../utils/request-attachments'
 import { pinned, PinnedMethods } from '../utils/settle'
 
 /**
@@ -122,7 +123,7 @@ export class JwtAuthGuard implements CanActivate {
       }
     }
 
-    request.user = payload
+    request.user = attachedUser.remember(request, payload)
     return true
   }
 }

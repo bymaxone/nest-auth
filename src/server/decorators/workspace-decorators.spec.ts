@@ -59,7 +59,7 @@ describe('CurrentWorkspace', () => {
       { factory: (data: unknown, ctx: unknown) => CurrentWorkspaceContext }
     >
     const [entry] = Object.values(args)
-    const context = { switchToHttp: () => ({ getRequest: () => request }) }
+    const context = { getType: () => 'http', switchToHttp: () => ({ getRequest: () => request }) }
     return (entry as NonNullable<typeof entry>).factory(undefined, context)
   }
 

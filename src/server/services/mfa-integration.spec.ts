@@ -694,6 +694,7 @@ describe('MFA — integration smoke tests', () => {
     const mockContext = {
       getHandler: () => ({}),
       getClass: () => ({}),
+      getType: () => 'http',
       switchToHttp: () => ({
         getRequest: () => ({ user: payload })
       })

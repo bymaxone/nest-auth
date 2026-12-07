@@ -50,6 +50,7 @@ const MOCK_PAYLOAD: DashboardJwtPayload = {
 
 function mockCtx(user: DashboardJwtPayload | undefined): ExecutionContext {
   return {
+    getType: () => 'http',
     switchToHttp: () => ({
       getRequest: () => ({ user })
     })

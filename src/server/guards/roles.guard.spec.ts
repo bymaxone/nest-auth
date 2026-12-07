@@ -17,6 +17,7 @@ function makeContext(
 ): {
   getHandler: () => jest.Mock
   getClass: () => jest.Mock
+  getType: () => 'http'
   switchToHttp: () => { getRequest: () => Record<string, unknown> }
 } {
   // getHandler/getClass return distinct, defined, stable sentinels so that
@@ -27,6 +28,7 @@ function makeContext(
   return {
     getHandler: jest.fn(() => handlerRef),
     getClass: jest.fn(() => classRef),
+    getType: () => 'http',
     switchToHttp: () => ({
       getRequest: () => ({
         user: userRole ? { role: userRole } : undefined

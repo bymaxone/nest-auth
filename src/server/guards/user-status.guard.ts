@@ -1,10 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common'
 import type { CanActivate, ExecutionContext } from '@nestjs/common'
-import type { Request } from 'express'
 
+import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
+import { AuthException } from '../errors/auth-exception'
 import type { DashboardJwtPayload } from '../interfaces/jwt-payload.interface'
 import { AccountStatusService } from '../services/account-status.service'
 import { assertRootIsStandard } from '../utils/object-prototype-guard'
+import { attachedUser } from '../utils/request-attachments'
 import { pinned, PinnedMethods } from '../utils/settle'
 
 /**
@@ -27,7 +29,8 @@ import { pinned, PinnedMethods } from '../utils/settle'
  * - `PENDING`   → `PENDING_APPROVAL` (403)
  *
  * Routes without an authenticated user (`request.user` absent) are passed
- * through — this guard is designed to be composed after {@link JwtAuthGuard}.
+ * through — this guard is designed to be composed after {@link JwtAuthGuard}. Outside HTTP and
+ * WebSocket, a call whose identity cannot be confirmed is refused instead.
  *
  * @example
  * ```typescript
@@ -53,11 +56,13 @@ export class UserStatusGuard implements CanActivate {
    *   `TOKEN_INVALID` when the account no longer exists.
    */
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const request = context.switchToHttp().getRequest<Request & { user?: DashboardJwtPayload }>()
-    const user = request.user
+    const user = attachedUser.of(context) as DashboardJwtPayload | null | undefined
 
     // Public routes (no user populated) pass through.
-    if (!user) return true
+    if (!user) {
+      if (attachedUser.unconfirmed(context)) throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
+      return true
+    }
 
     await pinned(
       this.accountStatus.assertDashboardAccountUsable({

@@ -21,7 +21,10 @@ function factory(): (data: unknown, ctx: ExecutionContext) => unknown {
 }
 
 function contextWith(request: object): ExecutionContext {
-  return { switchToHttp: () => ({ getRequest: () => request }) } as unknown as ExecutionContext
+  return {
+    getType: () => 'http',
+    switchToHttp: () => ({ getRequest: () => request })
+  } as unknown as ExecutionContext
 }
 
 describe('CurrentApiKey decorator', () => {

@@ -27,9 +27,19 @@ import { ApiKeyVerifierService } from '../services/api-key-verifier.service'
 import { applyFunction, freezeObject } from '../utils/captured-builtins'
 import { resolveClientAddress } from '../utils/client-address'
 import { assertRootIsStandard, rethrowRefusal } from '../utils/object-prototype-guard'
+import { attachedApiKey } from '../utils/request-attachments'
 import { runDetached } from '../utils/run-detached'
 import { sanitizeHeaders } from '../utils/sanitize-headers'
 import { pinned, PinnedMethods } from '../utils/settle'
+
+/** The frozen copy of a verified key that a handler is allowed to see. */
+function principalOf(key: ApiKeyPrincipal): ApiKeyPrincipal {
+  return freezeObject({
+    id: key.id,
+    label: key.label,
+    scopes: freezeObject([...key.scopes])
+  })
+}
 
 /** A request after this guard admitted it. */
 type ApiKeyRequest = Request & { apiKey?: ApiKeyPrincipal }
@@ -108,11 +118,7 @@ export class ApiKeyGuard implements CanActivate {
     // `required` audit mode: a request whose audit row could not be written is not admitted.
     if (!delivered) throw new AuthException(AUTH_ERROR_CODES.INTERNAL)
 
-    request.apiKey = freezeObject({
-      id: key.id,
-      label: key.label,
-      scopes: freezeObject([...key.scopes])
-    })
+    request.apiKey = attachedApiKey.remember(request, principalOf(key))
     return true
   }
 

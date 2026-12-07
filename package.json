@@ -223,6 +223,7 @@
     "@nestjs/common": "^11.1.20",
     "@nestjs/core": "^11.1.20",
     "@nestjs/jwt": "^11.0.2",
+    "@nestjs/microservices": "^11.2.12",
     "@nestjs/platform-express": "^11.1.20",
     "@nestjs/platform-socket.io": "^11.1.29",
     "@nestjs/platform-ws": "^11.1.29",

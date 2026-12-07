@@ -25,6 +25,7 @@ function makeContext(user: { sub: string; tenantId?: string } | undefined) {
   // tenant-scoped exactly as it is in production.
   const withTenant = user === undefined ? undefined : { tenantId: 'tenant-1', ...user }
   return {
+    getType: () => 'http',
     switchToHttp: () => ({
       getRequest: () => ({ user: withTenant })
     })
@@ -46,6 +47,19 @@ describe('UserStatusGuard', () => {
   // all — asking would cost a Redis read for a route that has no account to ask about.
   it('passes through a request with no authenticated user, without delegating', async () => {
     await expect(guard.canActivate(makeContext(undefined) as never)).resolves.toBe(true)
+    expect(mockAccountStatus.assertDashboardAccountUsable).not.toHaveBeenCalled()
+  })
+
+  // On a message transport a `user` no library guard recorded cannot be checked, so it is refused
+  // with the library's code, and the gate is not asked about an account nobody authenticated.
+  it('refuses a user it cannot confirm outside HTTP and WebSocket', async () => {
+    const context = { ...makeContext({ sub: 'user-1' }), getType: () => 'rpc' }
+
+    const refusal = await guard.canActivate(context as never).catch((error: unknown) => error)
+
+    expect((refusal as AuthException).getResponse()).toMatchObject({
+      error: { code: AUTH_ERROR_CODES.TOKEN_INVALID }
+    })
     expect(mockAccountStatus.assertDashboardAccountUsable).not.toHaveBeenCalled()
   })
 

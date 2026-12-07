@@ -54,6 +54,7 @@ function makeContext(
 ): {
   getHandler: () => jest.Mock
   getClass: () => jest.Mock
+  getType: () => 'http'
   switchToHttp: () => { getRequest: () => Record<string, unknown> }
 } {
   const user =
@@ -71,6 +72,7 @@ function makeContext(
   return {
     getHandler: jest.fn(() => handlerRef),
     getClass: jest.fn(() => classRef),
+    getType: () => 'http',
     switchToHttp: () => ({
       getRequest: () => ({ user })
     })

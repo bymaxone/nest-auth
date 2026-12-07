@@ -157,6 +157,7 @@ describe('a reply that spells no integer', () => {
       const context: ExecutionContext = Object.assign(Object.create(null), {
         getHandler: () => function login(): void {},
         getClass: () => class AuthController {},
+        getType: () => 'http',
         switchToHttp: () => ({
           getRequest: () => ({ socket: { remoteAddress: '198.51.100.9' } }),
           getResponse: () => ({ setHeader: jest.fn() })

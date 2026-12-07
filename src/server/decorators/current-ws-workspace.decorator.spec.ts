@@ -25,7 +25,7 @@ function factoryOf(): (data: unknown, context: unknown) => unknown {
 
 /** A WS execution context whose message is `message`. */
 function contextOf(message: unknown): unknown {
-  return { switchToWs: () => ({ getData: () => message }) }
+  return { getType: () => 'ws', switchToWs: () => ({ getData: () => message }) }
 }
 
 describe('@CurrentWsWorkspace()', () => {

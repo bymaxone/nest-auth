@@ -55,6 +55,7 @@ function context(): ExecutionContext {
   return Object.assign({} as ExecutionContext, {
     getHandler: () => gateways.Gateway.prototype.edit,
     getClass: () => gateways.Gateway,
+    getType: () => 'ws',
     switchToWs: () => ({ getClient: () => client, getData: () => ({ workspaceId: 'w1' }) })
   })
 }

@@ -1,13 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common'
 import type { CanActivate, ExecutionContext } from '@nestjs/common'
 import { Reflector } from '@nestjs/core'
-import type { Request } from 'express'
 
 import { SKIP_MFA_KEY } from '../decorators/skip-mfa.decorator'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
-import type { DashboardJwtPayload, PlatformJwtPayload } from '../interfaces/jwt-payload.interface'
 import { assertRootIsStandard } from '../utils/object-prototype-guard'
+import { attachedUser } from '../utils/request-attachments'
 
 /**
  * Enforces MFA verification on protected routes.
@@ -33,7 +32,8 @@ import { assertRootIsStandard } from '../utils/object-prototype-guard'
  * ```
  *
  * Unauthenticated requests (`request.user` absent) pass through — `JwtAuthGuard`
- * handles authentication enforcement.
+ * handles authentication enforcement. Outside HTTP and WebSocket, a call whose identity cannot be
+ * confirmed is refused instead.
  *
  * @example
  * ```typescript
@@ -65,13 +65,13 @@ export class MfaRequiredGuard implements CanActivate {
 
     if (skipMfa) return true
 
-    const request = context
-      .switchToHttp()
-      .getRequest<Request & { user?: DashboardJwtPayload | PlatformJwtPayload }>()
-    const user = request.user
+    const user = attachedUser.of(context)
 
     // Unauthenticated requests pass through — JwtAuthGuard handles those.
-    if (!user) return true
+    if (!user) {
+      if (attachedUser.unconfirmed(context)) throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
+      return true
+    }
 
     // Runtime type guard: reject tokens that are missing mfaEnabled entirely.
     // This prevents silent pass-through when the guard is used in a non-standard

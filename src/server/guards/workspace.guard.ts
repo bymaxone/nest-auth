@@ -16,16 +16,16 @@ import type { ResolvedWorkspaceOptions } from '../config/workspace-options'
 import type { WorkspaceRequest } from '../decorators/current-workspace.decorator'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
-import type { DashboardJwtPayload } from '../interfaces/jwt-payload.interface'
 import { WorkspaceAccessService } from '../services/workspace-access.service'
 import { WorkspaceDeniedEventsService } from '../services/workspace-denied-events.service'
 import { admitsPendingWorkspace, declaredWorkspaceRoles } from '../utils/declared-workspace-roles'
 import { assertRootIsStandard } from '../utils/object-prototype-guard'
+import { attachedUser, attachedWorkspace } from '../utils/request-attachments'
 import { resolveRequestWorkspace } from '../utils/resolve-request-workspace'
 import { pinned, PinnedMethods } from '../utils/settle'
 import { assertWorkspaceAccess } from '../utils/workspace-access-decision'
 
-type GuardedRequest = Request & WorkspaceRequest & { user?: DashboardJwtPayload }
+type GuardedRequest = Request & WorkspaceRequest
 
 /**
  * Authorizes a request in the workspace it names.
@@ -77,7 +77,7 @@ export class WorkspaceGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const accepted = declaredWorkspaceRoles(this.reflector, context, this.group.permissions)
     const request = context.switchToHttp().getRequest<GuardedRequest>()
-    const user = request.user
+    const user = attachedUser.of(context)
     if (user?.type !== 'dashboard' || !hasText(user.sub) || !hasText(user.tenantId)) {
       throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
     }
@@ -102,7 +102,7 @@ export class WorkspaceGuard implements CanActivate {
         )
     )
 
-    request.workspace = { ...member }
+    request.workspace = attachedWorkspace.remember(request, { ...member })
     return true
   }
 }

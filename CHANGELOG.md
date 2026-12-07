@@ -18,6 +18,19 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ## [Unreleased]
 
+### Changed
+
+- **BREAKING: outside HTTP and WebSocket, the guards and parameter decorators read only the identity
+  a guard of this library established for that call.** Over HTTP and WebSocket nothing changes.
+  Under any other context type a `user`, `workspace` or `apiKey` set by anything else is not read,
+  `UserStatusGuard` and `MfaRequiredGuard` answer `auth.token_invalid` for a `user` they cannot
+  confirm, and `WsWorkspaceGuard` refuses a context that is not a WebSocket one.
+
+  **Apply to a derived backend:** only if you use these guards or decorators outside HTTP and
+  WebSocket (a microservice message handler, for example). Authenticate the call with the library's
+  own guard (`JwtAuthGuard`, `JwtPlatformGuard`, `OptionalAuthGuard` or `ApiKeyGuard`), listed
+  before the guard that decides. Do not pass identity in `data.user`.
+
 ## [1.8.3] - 2026-12-07
 
 ### Fixed
