@@ -19,9 +19,8 @@
  * keep a continuous stream of these in flight for exactly as long as the victim's reset takes.
  *
  * The witness is the account's token epoch. The caller reads it BEFORE the rotation script
- * consumes the grace pointer, and every script that ends an account's sessions advances it, so a
- * stored epoch above the one passed here means a revocation finished while the recovery was in
- * flight. The session index is checked too: it is absent once every session is gone, which also
+ * consumes the grace pointer, so a stored epoch above the one passed here means an account-wide
+ * revocation finished while the recovery was in flight. The session index is checked too: it is absent once every session is gone, which also
  * covers a sweep that could not advance the epoch. Checking and writing in one script makes the
  * two serialize: either the sweep runs first and the recovery is refused, or the recovery runs
  * first and the sweep sees the session.
