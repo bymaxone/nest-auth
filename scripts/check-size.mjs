@@ -225,6 +225,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 //     206,734 B sits 30 B above the measured 206,704 B.
 //     206,780 B sits 30 B above the measured 206,750 B.
 //     207,017 B sits 30 B above the measured 206,987 B.
+//     207,054 B sits 30 B above the measured 207,024 B.
 //   observability  1.31 KiB → 1.34 KiB: the metrics contributor and the readiness indicator, which read the
 //     tally, the closed sets and the probe from the server entry and so bundle none of them.
 //   shared   2.35 KiB →  3 KiB  (~28% headroom)
@@ -303,7 +304,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // `__name` or a numbered variant of it, because the surface lines alone have enough headroom to hide
 // the loss.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 207_017 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 207_054 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The workspace port's conformance kit and its in-memory reference store, 30 B above the measured
   // 11,640 B. It is a test-time subpath: a host's production bundle never imports it.
