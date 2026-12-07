@@ -631,8 +631,8 @@
       "verified. An attacker holding a stolen token gets one grace-eligible token per rotation,",
       "so they can keep a continuous stream of these in flight for as long as the reset takes.",
       "The token epoch is read BEFORE the rotation script consumes the grace pointer, from the",
-      "account the pointer names. The write is refused when the stored epoch is above that value",
-      "or is not a number, and the access token of a recovery carries the value that was read.",
+      "account the pointer names. The write is refused when the stored epoch is above that value,",
+      "and fails when it is not a number. The access token of a recovery carries the value read.",
       "The session index is checked too: the revoke-all transaction deletes that set once it has",
       "removed every member, and the successor the grace pointer named is itself indexed, so a",
       "legitimate recovery always finds it present. The family index is re-checked in the same",
@@ -640,7 +640,7 @@
       "own EXISTS ran before the write and a revoke-family in between would be undone by it.",
       "A refused write must surface as auth.refresh_token_invalid: the grace pointer is already",
       "consumed, so there is nothing to retry against, and the revocation is what the caller",
-      "must obey. Both implementations gate on the same witnesses."
+      "must obey. Both implementations must gate on the same witnesses."
     ],
     "gate": "{tokenEpoch} absent or not above the epoch read before the rotation, EXISTS {sessionIndex}, and EXISTS {familyIndex}:{familyId} when the record names a family",
     "witnesses": ["tokenEpoch", "sessionIndex", "familyIndex"],

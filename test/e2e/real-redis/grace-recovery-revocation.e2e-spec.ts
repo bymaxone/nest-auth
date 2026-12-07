@@ -2,8 +2,8 @@
  * @fileoverview A refresh that runs while the account's sessions are being ended, against a REAL
  * Redis.
  *
- * Every script runs on the server; only the moment the revocation lands is forced, by running it
- * from inside a spied store or repository call.
+ * Every script runs on the server. What a case forces is the moment the revocation lands and, in
+ * the re-sign cases, the account's role, from inside a spied store or repository call.
  *
  * @layer Test
  */

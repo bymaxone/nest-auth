@@ -223,9 +223,9 @@ export class TokenManagerService {
   /**
    * Writes the session recovered from a grace pointer.
    *
-   * When a revocation finished while the recovery was in flight the write is refused, and the
-   * grace pointer is already consumed, so there is nothing left to retry against — which is the
-   * right end state: the revocation is what the caller must now obey.
+   * When the account's sessions were revoked while the recovery was in flight the write is
+   * refused, and the grace pointer is already consumed, so there is nothing left to retry against —
+   * which is the right end state: the revocation is what the caller must now obey.
    *
    * @throws {@link AuthException} `REFRESH_TOKEN_INVALID` when the write is refused.
    */
@@ -587,7 +587,7 @@ export class TokenManagerService {
 
   /**
    * Reads the epoch of the account a grace pointer names, before the rotation script consumes it.
-   * A revocation either removes the pointer first or advances the epoch above this value.
+   * An account-wide revocation either removes the pointer first or advances the epoch above it.
    *
    * @param plane - The identity plane of the presented token.
    * @param oldHash - SHA-256 of the presented token.
