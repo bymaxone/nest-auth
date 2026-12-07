@@ -33,9 +33,9 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Fixed
 
-- A `jwt.accessExpiresIn` whose unit is a name every object inherits (`15constructor`) is now
+- A `jwt.accessExpiresIn` whose unit is a name every object inherits (`15constructor`) is
   refused at startup, like any other unreadable time span.
-- With `apiKeys.header` set to such a name, a request without that header is audited as `missing`
+- With `apiKeys.header` set to `constructor`, a request without that header is audited as `missing`
   instead of `malformed`. It was refused either way.
 
 ## [1.8.3] - 2026-12-07
