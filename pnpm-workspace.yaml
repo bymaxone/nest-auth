@@ -122,7 +122,7 @@ overrides:
   'tmp@<0.2.6': '>=0.2.6'
   # GHSA-37g9-w4hg-h9qr (high) — memory exhaustion through unbounded automatic pong replies, fixed in
   # 8.23.0. Reached only through dev dependencies (@nestjs/graphql, @nestjs/platform-ws, socket.io, socket.io-client).
-  # Scoped to major 8, the only ws line in the graph. Pinned to the fixed release because a resolved
+  # Scoped to major 8. Pinned to the fixed release because a resolved
   # version must have been published for at least seven days; widen to '>=8.23.0 <9' when the newest
   # 8.x release meets that.
   'ws@>=8.0.0 <8.23.0': '8.23.0'
