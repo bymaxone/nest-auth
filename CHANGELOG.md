@@ -42,8 +42,10 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   so the caller gets the reply, and the server writes the log, it would with no filter registered.
   That log is Nest's and holds the error as thrown. Before, the caller got no reply: over TCP the
   call timed out.
-- `@nestjs/microservices` (`^11.1.18`) is a new optional peer dependency. `AuthExceptionFilter`
-  loads it only for a message-transport call, to reach that default filter.
+- `@nestjs/microservices` (`^11.2.5`) is a new optional peer dependency. `AuthExceptionFilter`
+  loads it only for a message-transport call, to reach that default filter. The range starts at
+  11.2.5 because earlier releases carry GHSA-hpwf-8g29-85qm, GHSA-m8vh-jmq9-5rjg or
+  GHSA-96h4-vgxj-gvm2.
 - A `jwt.accessExpiresIn` whose unit is a name every object inherits (`15constructor`) is
   refused at startup, like any other unreadable time span.
 - With `apiKeys.header` set to `constructor`, a request without that header is audited as `missing`
