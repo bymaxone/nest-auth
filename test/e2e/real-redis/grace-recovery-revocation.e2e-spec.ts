@@ -1,9 +1,9 @@
 /**
- * @fileoverview A grace recovery that runs while the account's sessions are being ended, against a
- * REAL Redis.
+ * @fileoverview A refresh that runs while the account's sessions are being ended, against a REAL
+ * Redis.
  *
  * Every script runs on the server; only the moment the revocation lands is forced, by running it
- * from inside a spied store call. Each case asserts that the recovery is refused.
+ * from inside a spied store or repository call.
  *
  * @layer Test
  */
@@ -52,7 +52,7 @@ async function seedAdmin(boot: BootstrappedTestApp): Promise<void> {
   })
 }
 
-describe.each(PLANES)('grace recovery during a revocation, $kind plane (real Redis)', (plane) => {
+describe.each(PLANES)('refresh during a revocation, $kind plane (real Redis)', (plane) => {
   let store: StartedRedis
   let client: Redis
   let boot: BootstrappedTestApp
@@ -173,5 +173,54 @@ describe.each(PLANES)('grace recovery during a revocation, $kind plane (real Red
   it('refuses after all sessions end and the account signs in again mid-recovery', async () => {
     afterConsume(endAllThenSignIn)
     expect(await recovery()).toEqual({ recovered: 401 })
+  })
+
+  /** Gives the account another role on its next read, running `revoke` just before that read. */
+  function duringAccountRead(revoke: () => Promise<unknown>): void {
+    if (plane.kind === 'platform') {
+      const read = boot.platformRepo.findById.bind(boot.platformRepo)
+      jest.spyOn(boot.platformRepo, 'findById').mockImplementationOnce(async (id) => {
+        await revoke()
+        const admin = await read(id)
+        return admin && { ...admin, role: 'SUPPORT' }
+      })
+      return
+    }
+    const read = boot.repo.findById.bind(boot.repo)
+    jest.spyOn(boot.repo, 'findById').mockImplementationOnce(async (query) => {
+      await revoke()
+      const user = await read(query)
+      return user && { ...user, role: 'viewer' }
+    })
+  }
+
+  /** What a refresh that re-signs its access token hands out: the status of using each token. */
+  async function resigned(
+    token: string,
+    revoke: () => Promise<unknown>
+  ): Promise<Record<string, number>> {
+    duringAccountRead(revoke)
+    const response = await refresh(token)
+    expect(response.status).toBe(200)
+    const me = await http()
+      .get(`${plane.prefix}/me`)
+      .set('Authorization', `Bearer ${response.body.accessToken as string}`)
+    const again = await refresh(response.body.refreshToken as string)
+    return { me: me.status, again: again.status }
+  }
+
+  it.each(['live', 'grace'])(
+    'accepts a re-signed %s token when nothing is revoked',
+    async (arm) => {
+      const token = arm === 'live' ? kept : rotatedAway
+      expect(await resigned(token, () => Promise.resolve())).toEqual({ me: 200, again: 200 })
+    }
+  )
+
+  it.each(['live', 'grace'])('rejects a %s token re-signed after a revoke-all', async (arm) => {
+    const revoke = (): Promise<unknown> =>
+      redis.revokeSessionsAndBumpEpoch(accountId, plane.tenantId, plane.kind)
+    const token = arm === 'live' ? kept : rotatedAway
+    expect(await resigned(token, revoke)).toEqual({ me: 401, again: 401 })
   })
 })

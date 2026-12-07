@@ -22,6 +22,8 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 - Grace recovery is hardened against concurrent revocation of the account's sessions, on both identity
   planes. No API, configuration or Redis key changes.
+  This is **wire contract version 13**: `graceRecoveryWrite` names the token epoch among the witnesses
+  of the write.
 
 ## [1.8.2] - 2026-12-04
 

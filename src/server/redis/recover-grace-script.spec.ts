@@ -6,6 +6,8 @@
 
 import RedisMock from 'ioredis-mock'
 
+import contract from '../../../conformance/wire-contract.json'
+
 import { RECOVER_GRACE_LUA } from './recover-grace-script'
 
 let port = 7600
@@ -70,6 +72,26 @@ describe('RECOVER_GRACE_LUA', () => {
 
     expect(await run(redis)).toBe(0)
     expect(await redis.exists('rt:new')).toBe(0)
+  })
+
+  // Scenario: each witness the shared wire contract declares is broken on its own. Expected: the
+  // script refuses every one, and the contract declares no witness this table cannot break.
+  it('refuses when any witness the wire contract declares says so', async () => {
+    const breakers: Record<string, () => Promise<unknown>> = {
+      tokenEpoch: () => redis.set('ep:u1', '1'),
+      sessionIndex: () => redis.del('sess:u1'),
+      familyIndex: () => redis.del('fam:f1')
+    }
+    expect([...contract.graceRecoveryWrite.witnesses].sort()).toEqual(Object.keys(breakers).sort())
+
+    for (const witness of contract.graceRecoveryWrite.witnesses) {
+      await redis.flushall()
+      await redis.sadd('sess:u1', 'rt:successor')
+      await redis.sadd('fam:f1', 'successor')
+      await breakers[witness]?.()
+
+      expect([witness, await run(redis)]).toEqual([witness, 0])
+    }
   })
 
   it('writes a session with no family without creating a family set', async () => {
