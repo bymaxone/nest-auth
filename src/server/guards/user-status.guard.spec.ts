@@ -50,6 +50,19 @@ describe('UserStatusGuard', () => {
     expect(mockAccountStatus.assertDashboardAccountUsable).not.toHaveBeenCalled()
   })
 
+  // On a message transport a `user` no library guard recorded cannot be checked, so it is refused
+  // with the library's code, and the gate is not asked about an account nobody authenticated.
+  it('refuses a user it cannot confirm outside HTTP and WebSocket', async () => {
+    const context = { ...makeContext({ sub: 'user-1' }), getType: () => 'rpc' }
+
+    const refusal = await guard.canActivate(context as never).catch((error: unknown) => error)
+
+    expect((refusal as AuthException).getResponse()).toMatchObject({
+      error: { code: AUTH_ERROR_CODES.TOKEN_INVALID }
+    })
+    expect(mockAccountStatus.assertDashboardAccountUsable).not.toHaveBeenCalled()
+  })
+
   // The account the guard names must carry BOTH claims. A repository id is unique only within a
   // tenant, so delegating a bare id would let the gate answer for a colliding id elsewhere.
   it('delegates the JWT subject and tenant, and allows the request when the gate resolves', async () => {

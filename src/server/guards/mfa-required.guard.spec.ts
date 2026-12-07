@@ -84,6 +84,24 @@ describe('MfaRequiredGuard', () => {
 
   describe('unauthenticated requests', () => {
     // Verifies that requests without request.user (not yet authenticated) pass through.
+    // On a message transport a `user` no library guard recorded cannot be checked, so it is refused
+    // with the library's code instead of passing as anonymous.
+    it('should refuse a user it cannot confirm outside HTTP and WebSocket', () => {
+      jest.spyOn(reflector, 'getAllAndOverride').mockReturnValue(false)
+      const context = { ...makeContext({ ...BASE_PAYLOAD }), getType: () => 'rpc' }
+
+      let refusal: unknown
+      try {
+        guard.canActivate(context as never)
+      } catch (error) {
+        refusal = error
+      }
+
+      expect((refusal as AuthException).getResponse()).toMatchObject({
+        error: { code: AUTH_ERROR_CODES.TOKEN_INVALID }
+      })
+    })
+
     // JwtAuthGuard handles authentication enforcement — MfaRequiredGuard only enforces MFA.
     it('should return true when request.user is undefined', () => {
       jest.spyOn(reflector, 'getAllAndOverride').mockReturnValue(false)
