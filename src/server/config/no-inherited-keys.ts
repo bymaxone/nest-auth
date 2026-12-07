@@ -11,6 +11,8 @@
  * @layer Config
  */
 
+import { defineKey } from '../utils/captured-builtins'
+
 /** How deep the groups of the options go: the options, a group, a sub-group and a map inside it. */
 const MAX_DEPTH = 4
 
@@ -38,4 +40,25 @@ export function withoutInheritedKeys<T>(value: T, depth = 0): T {
     Object.defineProperty(copy, key, descriptor)
   }
   return copy as T
+}
+
+/**
+ * Gives an object with no prototype the one property the framework reads from every provider instance.
+ *
+ * Nest's explorers (the GraphQL scalars explorer among them) look at `instance.constructor` while the application
+ * initializes and fail on an instance that has none. The property is own, hidden from key walks and serialization, and
+ * fixed. Apply it to the object the container receives: a spread or `Object.assign` copy does not carry it.
+ *
+ * @param value - The object handed to the container. It is changed, not copied.
+ * @returns The same object.
+ */
+export function withHiddenConstructor<T extends object>(value: T): T {
+  // `__proto__: null` is syntax, so the descriptor itself reads nothing from `Object.prototype`.
+  return defineKey(value, 'constructor', {
+    __proto__: null,
+    value: Object,
+    writable: false,
+    enumerable: false,
+    configurable: false
+  } as PropertyDescriptor)
 }

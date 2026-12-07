@@ -57,6 +57,7 @@ describe('cross-implementation conformance: transport errors', () => {
       }
     }
     const host = {
+      getType: () => 'http',
       switchToHttp: () => ({ getResponse: () => res, getRequest: () => ({}) })
     } as unknown as ArgumentsHost
     new AuthExceptionFilter().catch(exception, host)

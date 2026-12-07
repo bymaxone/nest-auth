@@ -16,7 +16,8 @@
  *   entry at zero is removed, so a fixed file cannot quietly regress later.
  *
  * With `--base <ref>` the baseline is also compared with the one at that revision, because the
- * baseline in a change is the change's own file and could otherwise admit the site it adds.
+ * baseline in a change is the change's own file and could otherwise admit the site it adds. A
+ * revision without the file counts as an empty baseline.
  *
  * The check reads the syntax tree, so a string or a comment that mentions the pattern is not a
  * site, and a double assertion split over lines, wrapped in parentheses, written in angle brackets or
@@ -75,12 +76,99 @@ function isAssertion(node) {
   return ts.isAsExpression(node) || ts.isTypeAssertionExpression(node)
 }
 
-/** The kinds a value is asserted to first so that the second assertion can name any type. */
-const LAUNDERING_TYPES = new Set([
-  ts.SyntaxKind.UnknownKeyword,
-  ts.SyntaxKind.AnyKeyword,
-  ts.SyntaxKind.NeverKeyword
-])
+/** The value of a bigint literal, whatever its radix or separators (`0x10n`, `1_0n`), so `0x10n` and `16n` compare equal. */
+function bigintValue(literal) {
+  return BigInt(literal.text.replace(/n$/, '').replaceAll('_', ''))
+}
+
+/**
+ * The primitive a member names and, for a literal, its value: `string` and `number` are domains of their own,
+ * `'a'` is a literal of the string domain, `1` of the number domain. Anything else (an object type, a template
+ * literal, a union, `null`, `undefined`) is `null`: `null` and `undefined` only reduce under `strictNullChecks`,
+ * which this check cannot see, so they are left alone rather than risk a false site.
+ */
+function primitiveOf(node) {
+  const type = unwrapType(node)
+  switch (type.kind) {
+    case ts.SyntaxKind.StringKeyword:
+      return { domain: 'string', value: null }
+    case ts.SyntaxKind.NumberKeyword:
+      return { domain: 'number', value: null }
+    case ts.SyntaxKind.BooleanKeyword:
+      return { domain: 'boolean', value: null }
+    case ts.SyntaxKind.BigIntKeyword:
+      return { domain: 'bigint', value: null }
+    case ts.SyntaxKind.SymbolKeyword:
+      return { domain: 'symbol', value: null }
+  }
+  if (!ts.isLiteralTypeNode(type)) return null
+  const { literal } = type
+  if (ts.isStringLiteral(literal) || ts.isNoSubstitutionTemplateLiteral(literal)) {
+    return { domain: 'string', value: literal.text }
+  }
+  if (ts.isNumericLiteral(literal)) return { domain: 'number', value: String(Number(literal.text)) }
+  if (ts.isBigIntLiteral(literal)) return { domain: 'bigint', value: String(bigintValue(literal)) }
+  if (literal.kind === ts.SyntaxKind.TrueKeyword) return { domain: 'boolean', value: 'true' }
+  if (literal.kind === ts.SyntaxKind.FalseKeyword) return { domain: 'boolean', value: 'false' }
+  if (ts.isPrefixUnaryExpression(literal) && literal.operator === ts.SyntaxKind.MinusToken) {
+    if (ts.isNumericLiteral(literal.operand)) {
+      return { domain: 'number', value: String(-Number(literal.operand.text)) }
+    }
+    if (ts.isBigIntLiteral(literal.operand))
+      return { domain: 'bigint', value: String(-bigintValue(literal.operand)) }
+  }
+  return null
+}
+
+/** Whether two members of an intersection name disjoint primitives, so that the intersection is `never`. */
+function hasDisjointValues(members) {
+  const seen = members.map(primitiveOf).filter((p) => p !== null)
+  return seen.some((a, i) =>
+    seen
+      .slice(i + 1)
+      .some(
+        (b) =>
+          a.domain !== b.domain || (a.value !== null && b.value !== null && a.value !== b.value)
+      )
+  )
+}
+
+/**
+ * What a type collapses to, `any`, `unknown`, `never` or `other`, and the members it brings to an intersection
+ * around it. A union is `any` or `unknown` as soon as one member is (`any` first), `never` only when every member
+ * is, and otherwise `other`. An intersection is `never` as soon as one member is or two members name disjoint
+ * primitives (`string & number`, `'a' & 'b'`), then `any` as soon as one member is, and `unknown` only when every
+ * member is, since `unknown` changes nothing in it. TypeScript flattens a nested intersection into the outer one,
+ * except one that is already `any`, which it resolves before the outer one sees its parts. Both answers come from
+ * one visit of each node, so the cost does not multiply with the depth.
+ */
+function reduce(node) {
+  const type = unwrapType(node)
+  const alone = (result) => ({ result, members: [type] })
+  if (type.kind === ts.SyntaxKind.AnyKeyword) return alone('any')
+  if (type.kind === ts.SyntaxKind.UnknownKeyword) return alone('unknown')
+  if (type.kind === ts.SyntaxKind.NeverKeyword) return alone('never')
+  if (ts.isUnionTypeNode(type)) {
+    const parts = type.types.map((member) => reduce(member).result)
+    if (parts.includes('any')) return alone('any')
+    if (parts.includes('unknown')) return alone('unknown')
+    return alone(parts.every((p) => p === 'never') ? 'never' : 'other')
+  }
+  if (!ts.isIntersectionTypeNode(type)) return alone('other')
+  const parts = type.types.map(reduce)
+  const members = parts.flatMap((part, i) =>
+    part.result === 'any' ? [type.types[i]] : part.members
+  )
+  const has = (result) => parts.some((part) => part.result === result)
+  if (has('never') || hasDisjointValues(members)) return { result: 'never', members }
+  if (has('any')) return { result: 'any', members }
+  return { result: parts.every((p) => p.result === 'unknown') ? 'unknown' : 'other', members }
+}
+
+/** Whether a type lets the next assertion name any type: it collapses to `any`, `unknown` or `never`. */
+function launders(node) {
+  return reduce(node).result !== 'other'
+}
 
 /** Number of double assertions through `unknown`, `any` or `never` (`x as unknown as T` and its other spellings) in a source text. */
 function siteCount(path, text) {
@@ -90,7 +178,7 @@ function siteCount(path, text) {
   const visit = (node) => {
     if (isAssertion(node)) {
       const inner = unwrap(node.expression)
-      if (isAssertion(inner) && LAUNDERING_TYPES.has(unwrapType(inner.type).kind)) {
+      if (isAssertion(inner) && launders(inner.type)) {
         count += 1
       }
     }
@@ -133,7 +221,7 @@ function parseBaseline(text, path) {
   return table
 }
 
-/** The baseline table at a git revision, or `null` when that revision has no baseline file. */
+/** The baseline table at a git revision, empty when that revision has no baseline file. */
 function baselineAt(root, ref, path) {
   try {
     execFileSync('git', ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], {
@@ -143,11 +231,12 @@ function baselineAt(root, ref, path) {
   } catch {
     throw new Error(`${ref}: not a revision in this repository`)
   }
-  const spec = `${ref}:${relative(root, path).split('\\').join('/')}`
+  // `./` reads the path from `root`; without it git reads it from the top of the repository.
+  const spec = `${ref}:./${relative(root, path).split('\\').join('/')}`
   try {
     execFileSync('git', ['cat-file', '-e', spec], { cwd: root, stdio: 'ignore' })
   } catch {
-    return null
+    return new Map()
   }
   return parseBaseline(execFileSync('git', ['show', spec], { cwd: root, encoding: 'utf8' }), spec)
 }

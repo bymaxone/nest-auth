@@ -4,12 +4,14 @@
  * @layer Filter
  */
 import { BadRequestException, Catch, HttpException, HttpStatus, Logger } from '@nestjs/common'
-import type { ArgumentsHost, ExceptionFilter } from '@nestjs/common'
+import type { ArgumentsHost, ContextType, ExceptionFilter } from '@nestjs/common'
 import type { Request, Response } from 'express'
+import { Observable, throwError } from 'rxjs'
 
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import { logUnhandled } from '../observability/log-event'
+import { pinned } from '../utils/settle'
 
 /** The body shape every auth error serializes to. */
 interface AuthErrorEnvelope {
@@ -104,6 +106,28 @@ function isPreRoutingBadRequest(exception: HttpException, req: Request): boolean
   return exception instanceof BadRequestException && req.route === undefined
 }
 
+/** How a message transport's exception is answered. */
+type RpcAnswer = (exception: unknown, host: ArgumentsHost) => Observable<never>
+
+/** Nest's own words for a fault. */
+function rpcFault(): Observable<never> {
+  return throwError(() => ({ status: 'error', message: 'Internal server error' }))
+}
+
+interface LoadedRpcAnswer {
+  readonly answer: RpcAnswer
+}
+
+/** Writes the library envelope with no per-field details. */
+function writeError(
+  res: Response,
+  status: number,
+  code: 'VALIDATION' | 'INTERNAL',
+  message: string
+): void {
+  res.status(status).json({ error: { code: AUTH_ERROR_CODES[code], message, details: null } })
+}
+
 /**
  * Gives every failure the same `{ error: { code, message, details } }` body.
  *
@@ -121,8 +145,12 @@ function isPreRoutingBadRequest(exception: HttpException, req: Request): boolean
  *
  * Requests the HTTP layer refused before any route ran — a malformed body, an oversized one, an
  * unsupported charset or content-encoding — answer `auth.validation` with a fixed message and the
- * status the transport reported, never the parser's text. Express only: the filter writes through
- * Express's `Response` and reads `req.route`, so its behaviour on another adapter is not defined.
+ * status the transport reported, never the parser's text. Over HTTP, Express only: the filter writes
+ * through Express's `Response` and reads `req.route`, so its behaviour on another adapter is not defined.
+ *
+ * Outside HTTP there is no response to write to. A GraphQL resolver gets an `HttpException` thrown on as it was,
+ * and anything else logged and replaced by `auth.internal`, so that its message reaches no client. A message
+ * transport is answered as it is without this filter. A WebSocket gateway uses `WsAuthExceptionFilter`.
  *
  * **Do not register this alongside `@bymax-one/nest-core`'s envelope filter.** They are mutually
  * exclusive in practice and this one wins: `useGlobalFilters` binds ahead of an `APP_FILTER`
@@ -151,14 +179,21 @@ function isPreRoutingBadRequest(exception: HttpException, req: Request): boolean
 @Catch()
 export class AuthExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(AuthExceptionFilter.name)
+  private rpcDefault?: Promise<LoadedRpcAnswer>
 
   /**
    * Writes `exception` to the response in the library envelope.
    *
    * @param exception - Whatever was thrown.
    * @param host - The arguments host, used to reach the HTTP response.
+   * @returns On a message transport, the error stream the caller is answered with; nothing otherwise.
+   * @throws {HttpException} In any other context that is not HTTP: the exception itself when it is an
+   *   `HttpException`, `auth.internal` otherwise.
    */
-  catch(exception: unknown, host: ArgumentsHost): void {
+  catch(exception: unknown, host: ArgumentsHost): void | Observable<never> {
+    const context = host.getType<ContextType | 'graphql'>()
+    if (context !== 'http') return this.answerOffHttp(exception, host, context)
+
     const http = host.switchToHttp()
     const res = http.getResponse<Response>()
 
@@ -185,21 +220,13 @@ export class AuthExceptionFilter implements ExceptionFilter {
       // A request refused before it reached any route: the generic answer, not the parser's text,
       // which can quote the start of the body.
       if (isPreRoutingBadRequest(exception, http.getRequest<Request>())) {
-        res.status(HttpStatus.BAD_REQUEST).json({
-          error: {
-            code: AUTH_ERROR_CODES.VALIDATION,
-            message: MALFORMED_REQUEST_MESSAGE,
-            details: null
-          }
-        })
+        writeError(res, HttpStatus.BAD_REQUEST, 'VALIDATION', MALFORMED_REQUEST_MESSAGE)
         return
       }
       // Anything else the surrounding application threw: keep its status, which the
       // application chose deliberately, and re-shape only the body.
       const message = typeof body === 'string' ? body : exception.message
-      res.status(exception.getStatus()).json({
-        error: { code: AUTH_ERROR_CODES.INTERNAL, message, details: null }
-      })
+      writeError(res, exception.getStatus(), 'INTERNAL', message)
       return
     }
 
@@ -208,24 +235,12 @@ export class AuthExceptionFilter implements ExceptionFilter {
     // answered as the 500 below.
     const refusedStatus = bodyParserStatus(exception)
     if (refusedStatus !== undefined) {
-      res.status(refusedStatus).json({
-        error: {
-          code: AUTH_ERROR_CODES.VALIDATION,
-          message: bodyParserMessage(refusedStatus),
-          details: null
-        }
-      })
+      writeError(res, refusedStatus, 'VALIDATION', bodyParserMessage(refusedStatus))
       return
     }
 
     if (isUntypedParserRefusal(exception) && http.getRequest<Request>().route === undefined) {
-      res.status(HttpStatus.BAD_REQUEST).json({
-        error: {
-          code: AUTH_ERROR_CODES.VALIDATION,
-          message: MALFORMED_REQUEST_MESSAGE,
-          details: null
-        }
-      })
+      writeError(res, HttpStatus.BAD_REQUEST, 'VALIDATION', MALFORMED_REQUEST_MESSAGE)
       return
     }
 
@@ -246,14 +261,65 @@ export class AuthExceptionFilter implements ExceptionFilter {
     // a relay error quoting a live OTP. An empty list did not make the line safe; it only removed
     // the one defence that was being attempted.
     logUnhandled(this.logger, 'http', exception)
-    res.status(HttpStatus.INTERNAL_SERVER_ERROR).json({
-      error: {
-        code: AUTH_ERROR_CODES.INTERNAL,
-        // The generic message, never the thrown one: this is the one path where a stack
-        // detail or a connection string would otherwise reach a response body.
-        message: 'Internal server error',
-        details: null
-      }
+    // The generic message, never the thrown one: this is the one path where a stack detail or a
+    // connection string would otherwise reach a response body.
+    writeError(res, HttpStatus.INTERNAL_SERVER_ERROR, 'INTERNAL', 'Internal server error')
+  }
+
+  /** A message transport is answered with a returned stream; the other surfaces render a thrown value. */
+  private answerOffHttp(
+    exception: unknown,
+    host: ArgumentsHost,
+    surface: 'ws' | 'graphql' | 'rpc'
+  ): Observable<never> {
+    return surface === 'rpc' ? this.answerRpc(exception, host) : this.rethrow(exception, surface)
+  }
+
+  /**
+   * Throws on a surface with no reply to build: GraphQL renders the thrown value, and a gateway has its own filter.
+   *
+   * @param exception - Whatever was thrown.
+   * @param surface - The kind of context it was thrown in, as the log line names it.
+   */
+  private rethrow(exception: unknown, surface: 'ws' | 'graphql'): never {
+    if (exception instanceof HttpException) throw exception
+    logUnhandled(this.logger, surface, exception)
+    throw new AuthException(AUTH_ERROR_CODES.INTERNAL)
+  }
+
+  /**
+   * Hands the exception to the transport's own default filter, so the caller is answered, and the failure logged, as
+   * with no filter registered. If that filter cannot be loaded, or throws, the caller gets a generic fault.
+   */
+  private answerRpc(exception: unknown, host: ArgumentsHost): Observable<never> {
+    const loading = (this.rpcDefault ??= pinned(this.loadRpcDefault()))
+    // Not `from(promise)`: rxjs calls the live `then` of what it is given.
+    return new Observable((subscriber) => {
+      void (async (): Promise<void> => {
+        try {
+          const loaded = await pinned(loading)
+          loaded.answer(exception, host).subscribe(subscriber)
+        } catch (error) {
+          logUnhandled(this.logger, 'rpc', error)
+          rpcFault().subscribe(subscriber)
+        }
+      })()
     })
+  }
+
+  /** Boxed with no prototype: resolving the promise asks no `then` of it. */
+  private async loadRpcDefault(): Promise<LoadedRpcAnswer> {
+    let answer: RpcAnswer
+    try {
+      const { BaseRpcExceptionFilter } = await pinned(import('@nestjs/microservices'))
+      const nest = new BaseRpcExceptionFilter()
+      answer = (exception, host): Observable<never> =>
+        nest.catch(exception, host) as Observable<never>
+    } catch (error) {
+      logUnhandled(this.logger, 'rpc', error)
+      answer = rpcFault
+    }
+    const loaded = { __proto__: null, answer }
+    return loaded
   }
 }

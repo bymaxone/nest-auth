@@ -51,6 +51,8 @@ updates:
       # `engines.node` moves, which is a support-matrix decision. (PR #147.)
       - dependency-name: '@types/node'
         update-types: [version-update:semver-major]
+      # peer floor under an alias: moves with peerDependencies, by hand
+      - dependency-name: microservices-floor
 
   # The workflow actions themselves (checkout, setup-node, pnpm, etc.).
   - package-ecosystem: github-actions

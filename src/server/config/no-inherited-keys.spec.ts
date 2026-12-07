@@ -7,7 +7,7 @@
 
 import { runInNewContext } from 'node:vm'
 
-import { withoutInheritedKeys } from './no-inherited-keys'
+import { withHiddenConstructor, withoutInheritedKeys } from './no-inherited-keys'
 
 describe('withoutInheritedKeys', () => {
   // Scenario: a plain object holding a group, a list, a function and a class instance. Expected: the objects that are
@@ -67,5 +67,30 @@ describe('withoutInheritedKeys', () => {
     expect(withoutInheritedKeys(null)).toBeNull()
     expect(withoutInheritedKeys(undefined)).toBeUndefined()
     expect(withoutInheritedKeys({ unset: undefined })).toHaveProperty('unset', undefined)
+  })
+})
+
+describe('withHiddenConstructor', () => {
+  // Scenario: an object with no prototype, as it is, and one whose data already spells the key. Expected: the same
+  // object, with an own `constructor` that no key walk or serialization shows and nothing can change. Why: the framework
+  // reads it from every provider instance, and it must add nothing a reader of the options can see.
+  it.each([
+    ['without the key', {}],
+    ['already spelling it', { constructor: 'from the host' }]
+  ])('defines the property on an object %s', (_name, extra) => {
+    const options = withoutInheritedKeys({ routePrefix: 'auth', ...extra })
+
+    const given = withHiddenConstructor(options)
+
+    expect(given).toBe(options)
+    expect(Object.getPrototypeOf(given)).toBeNull()
+    expect(Object.getOwnPropertyDescriptor(given, 'constructor')).toEqual({
+      value: Object,
+      writable: false,
+      enumerable: false,
+      configurable: false
+    })
+    expect(Object.keys(given)).toEqual(['routePrefix'])
+    expect(JSON.stringify(given)).toBe('{"routePrefix":"auth"}')
   })
 })

@@ -138,7 +138,7 @@ export function logDelivery(
 /** Writes that an exception reached a filter of the library, on which surface, with the description of it. */
 export function logUnhandled(
   logger: Pick<LoggerService, 'log' | 'warn' | 'error'>,
-  surface: 'http' | 'ws',
+  surface: 'http' | 'ws' | 'graphql' | 'rpc',
   err: unknown
 ): void {
   logEvent(logger, 'AUTH_UNHANDLED_EXCEPTION', { surface, detail: describeChannelStatus(err) })

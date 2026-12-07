@@ -50,6 +50,15 @@ const UNPINNED_PUBLIC: Record<string, string> = {
     'onModuleInit runs at startup, before any request: Nest awaits it and it decides no request'
 }
 
+/**
+ * The calls that are spelled like a chain and are not one, by file, exactly as `chains` reports them. An entry that no longer
+ * matches fails the scan of its file, so the list cannot go stale.
+ */
+const NOT_A_CHAIN: Record<string, string[]> = {
+  // `ExceptionFilter.catch` of Nest's own message-transport filter: it answers an Observable and is not a method of a promise.
+  'filters/auth-exception.filter.ts': ['.catch() chain on nest']
+}
+
 /** The `.then`, `.catch` and `.finally` calls of a source. */
 function chains(text: string): string[] {
   const found: string[] = []
@@ -360,7 +369,23 @@ describe('the promises of a decision path carry the language constructor', () =>
   // chain itself throw, and the failure of the work it was meant to swallow is left unhandled. Detached work is an `async` function
   // with a `try` around a pinned `await` (`detached` in `utils/settle`).
   it.each(DECISION_FILES)('%s keeps no chain on a promise', (file) => {
-    expect(chains(readFileSync(join(SERVER, file), 'utf8'))).toEqual([])
+    expect(chains(readFileSync(join(SERVER, file), 'utf8'))).toEqual(NOT_A_CHAIN[file] ?? [])
+  })
+
+  // Scenario: the one call excused in the filter, then a real promise chain written beside it, then a second call of the same
+  // name. Expected: only the call as it stands matches the entry. Why: the entry excuses that call, never the file.
+  it('excuses the one call of Nest own filter and nothing beside it', () => {
+    const file = 'filters/auth-exception.filter.ts'
+    const text = readFileSync(join(SERVER, file), 'utf8')
+    const call = 'nest.catch(exception, host)'
+    expect(text.split(call)).toHaveLength(2)
+
+    const beside = chains(text.replace(call, `(work.catch(ignore), ${call})`))
+    expect(beside).toEqual(['.catch() chain on work', '.catch() chain on nest'])
+    expect(beside).not.toEqual(NOT_A_CHAIN[file])
+
+    const twice = chains(text.replace(call, `(nest.catch(ignore), ${call})`))
+    expect(twice).not.toEqual(NOT_A_CHAIN[file])
   })
 
   // Scenario: an exemption or a detached chain that names a file that is gone or has nothing to exempt. Expected: reported, so the

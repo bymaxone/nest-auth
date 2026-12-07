@@ -25,6 +25,7 @@ import {
   BYMAX_AUTH_USER_REPOSITORY,
   BYMAX_AUTH_WORKSPACE_REPOSITORY
 } from './bymax-auth.constants'
+import { withHiddenConstructor } from './config/no-inherited-keys'
 import { validateRegistrationShapes } from './config/provider-shape'
 import { resolveOptions, type ResolvedOptions } from './config/resolved-options'
 import { assertInvitationControllers, assertWorkspaceProviders } from './config/workspace-options'
@@ -466,7 +467,7 @@ export class BymaxAuthModule {
           )
         }
 
-        return resolved
+        return withHiddenConstructor(resolved)
       },
       inject: options.inject ?? []
     }
