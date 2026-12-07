@@ -316,7 +316,7 @@ warning are repeated here:
 - **`./testing`** is a public test-only subpath; no package dependencies.
 - **`./shared` and `./client`** carry zero dependencies, and must keep carrying zero.
   `./client`: `createAuthClient(config)` returns typed
-  methods for every endpoint, and `createAuthFetch(config)` wraps `fetch` with 401 interception and
+  methods, and `createAuthFetch(config)` wraps `fetch` with 401 interception and
   single-flight refresh.
 
 ---

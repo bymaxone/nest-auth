@@ -60,7 +60,7 @@
 | `./shared`        | Types + constants                                                     | None                                                                                                          |
 | `./client`        | Fetch-based auth client                                               | None                                                                                                          |
 | `./react`         | Hooks + AuthProvider                                                  | react ^19                                                                                                     |
-| `./nextjs`        | Proxy factory + route handlers                                        | next ^16, react ^19, server-only                                                                              |
+| `./nextjs`        | Proxy factory + route handlers                                        | next, react ^19, server-only                                                                                  |
 | `./observability` | Metrics contributor + readiness indicator                             | server entry, `@nestjs/common`, prom-client                                                                   |
 | `./testing`       | Workspace port conformance kit + in-memory store (not for production) | None                                                                                                          |
 
