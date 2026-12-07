@@ -73,7 +73,10 @@ const config: Config = {
     '<rootDir>/real-redis/key-prefix.e2e-spec.ts',
     // A session-issuing request the consumer's deadline cut while its store replies slowly: a
     // proxy in front of the real server holds every reply.
-    '<rootDir>/real-redis/deadline-cut.e2e-spec.ts'
+    '<rootDir>/real-redis/deadline-cut.e2e-spec.ts',
+    // A grace recovery while the account's sessions are ended: the order of the scripts and the
+    // epoch the write compares.
+    '<rootDir>/real-redis/grace-recovery-revocation.e2e-spec.ts'
   ],
   testPathIgnorePatterns: ['/node_modules/'],
   // The container, the Docker client and one ioredis connection per bootstrap leave handles

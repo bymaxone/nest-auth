@@ -387,27 +387,30 @@ describe('AuthRedisService', () => {
       newSessionJson: '{"userId":"u1","tenantId":"tenant-1"}',
       familyId: 'fam-1',
       userId: 'u1',
-      refreshTtl: 604_800
+      refreshTtl: 604_800,
+      expectedEpoch: 7
     }
 
-    // The gate the whole script exists for: the per-user session index is the witness that a
-    // revoke-all has not already swept the account, and the write and the check are one step.
-    it('passes the three keys the script gates and writes on', async () => {
+    // The gate the whole script exists for: the token epoch and the session index witness that no
+    // revocation has run since the rotation began, and the write and the check are one step.
+    it('passes the four keys the script gates and writes on', async () => {
       mockRedis.eval.mockResolvedValue(1)
 
       await expect(service.writeRecoveredSession(RECOVERED)).resolves.toBe(true)
 
       expect(mockRedis.eval).toHaveBeenCalledWith(
         expect.stringContaining("redis.call('EXISTS', KEYS[2])"),
-        3,
+        4,
         prefixed('rt:new-hash'),
         prefixed(`sess:${hmacSha256('dashboard:8:tenant-1:u1', HMAC_KEY)}`),
         prefixed('fam:fam-1'),
+        prefixed(`ep:${hmacSha256('dashboard:8:tenant-1:u1', HMAC_KEY)}`),
         '{"userId":"u1","tenantId":"tenant-1"}',
         '604800',
         'fam-1',
         'rt',
-        'new-hash'
+        'new-hash',
+        '7'
       )
     })
 

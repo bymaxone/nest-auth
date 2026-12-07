@@ -39,7 +39,8 @@ const RECOVERY = {
   newSessionJson: '{}',
   familyId: 'f1',
   userId: 'u1',
-  refreshTtl: 60
+  refreshTtl: 60,
+  expectedEpoch: 0
 }
 
 const WRITES = [

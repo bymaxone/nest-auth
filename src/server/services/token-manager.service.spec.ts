@@ -1116,6 +1116,59 @@ describe('TokenManagerService', () => {
       })
     })
 
+    // The epoch the recovered session is written under and stamped with is the one read before the
+    // rotation script, from the record the grace pointer holds.
+    it('recovers under the epoch read from the grace pointer before the rotation script', async () => {
+      const order: string[] = []
+      mockRedis.get.mockImplementation(async (key: string) =>
+        key === `rp:${sha256('old-refresh')}` ? `${NEW_HASH}:${OLD_SESSION}` : null
+      )
+      mockRedis.getUserTokenEpoch.mockImplementation(async () => {
+        order.push('epoch')
+        return 4
+      })
+      mockRedis.rotateRefreshSession.mockImplementation(async () => {
+        order.push('rotate')
+        return { kind: 'grace', sessionJson: OLD_SESSION }
+      })
+
+      await service.reissueTokens('old-refresh', '1.2.3.4', 'Browser')
+
+      expect(order).toEqual(['epoch', 'rotate'])
+      expect(mockRedis.getUserTokenEpoch).toHaveBeenCalledWith('user-1', 'tenant-1', 'dashboard')
+      expect(mockRedis.writeRecoveredSession).toHaveBeenCalledWith(
+        expect.objectContaining({ expectedEpoch: 4 })
+      )
+      expect(mockJwtService.sign.mock.calls[0]?.[0]).toMatchObject({ epoch: 4 })
+    })
+
+    // A pointer that holds no session record is refused before the rotation script, like a stored
+    // session that does not parse.
+    it('refuses a grace pointer that holds no session record', async () => {
+      mockRedis.get.mockImplementation(async (key: string) =>
+        key.startsWith('rp:') ? `${NEW_HASH}:not-json` : null
+      )
+
+      await expect(
+        service.reissueTokens('old-refresh', '1.2.3.4', 'Browser')
+      ).rejects.toMatchObject({
+        response: { error: { code: AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID } }
+      })
+      expect(mockRedis.rotateRefreshSession).not.toHaveBeenCalled()
+    })
+
+    // With neither a stored session nor a pointer there is no account to read an epoch for.
+    it('passes epoch 0 and reads no epoch when there is no grace pointer', async () => {
+      armGraceRotation()
+
+      await service.reissueTokens('old-refresh', '1.2.3.4', 'Browser')
+
+      expect(mockRedis.getUserTokenEpoch).not.toHaveBeenCalled()
+      expect(mockRedis.writeRecoveredSession).toHaveBeenCalledWith(
+        expect.objectContaining({ expectedEpoch: 0 })
+      )
+    })
+
     it('updates the sess:{userId} SET with exact key and TTL on grace-window rotation', async () => {
       armGraceRotation()
 
@@ -2070,6 +2123,32 @@ describe('TokenManagerService', () => {
       mockRedis.rotateRefreshSession.mockResolvedValue({ kind: 'grace', sessionJson })
       mockRedis.set.mockResolvedValue(undefined)
     }
+
+    // The epoch the recovered session is written under and stamped with is the one read before the
+    // rotation script, from the record the grace pointer holds.
+    it('recovers under the epoch read from the grace pointer before the rotation script', async () => {
+      const order: string[] = []
+      mockRedis.get.mockImplementation(async (key: string) =>
+        key === `prp:${sha256('old-refresh')}` ? `${NEW_HASH}:${OLD_PLATFORM_SESSION}` : null
+      )
+      mockRedis.getUserTokenEpoch.mockImplementation(async () => {
+        order.push('epoch')
+        return 4
+      })
+      mockRedis.rotateRefreshSession.mockImplementation(async () => {
+        order.push('rotate')
+        return { kind: 'grace', sessionJson: OLD_PLATFORM_SESSION }
+      })
+
+      await service.reissuePlatformTokens('old-refresh', '1.2.3.4', 'Browser')
+
+      expect(order).toEqual(['epoch', 'rotate'])
+      expect(mockRedis.getUserTokenEpoch).toHaveBeenCalledWith('admin-1', undefined, 'platform')
+      expect(mockRedis.writeRecoveredSession).toHaveBeenCalledWith(
+        expect.objectContaining({ expectedEpoch: 4 })
+      )
+      expect(mockJwtService.sign.mock.calls[0]?.[0]).toMatchObject({ epoch: 4 })
+    })
 
     // Verifies the primary rotation path: the old prt: session was live, a new session is
     // issued, and a RotatedTokenResult is returned with the expected fields.
