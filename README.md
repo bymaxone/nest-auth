@@ -2319,6 +2319,10 @@ as it was thrown, and replaces anything else with an `AuthException` carrying `a
 the thrown message reaches no client. GraphQL renders what it is given: the envelope is not part of
 the GraphQL error, and a `formatError` of yours can read it from the original error.
 
+On a message transport the filter replies with what the transport sends without it: the error of an
+`RpcException`, and a generic fault for anything else. On a WebSocket gateway use
+`WsAuthExceptionFilter` instead.
+
 > **Do not register it on a `@bymax-one/nest-core` application.** The two filters are mutually
 > exclusive and this one wins: `useGlobalFilters` binds ahead of an `APP_FILTER` provider, and
 > `@Catch()` with no argument catches everything, so nest-core's envelope filter never runs.

@@ -16,6 +16,8 @@ import {
   Logger
 } from '@nestjs/common'
 import type { ArgumentsHost } from '@nestjs/common'
+import { firstValueFrom } from 'rxjs'
+import type { Observable } from 'rxjs'
 
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
@@ -26,6 +28,11 @@ import { AuthExceptionFilter } from './auth-exception.filter'
 // Test doubles
 // ---------------------------------------------------------------------------
 
+/** The part of an arguments host the filter reaches, as the filter's parameter type. */
+function asHost(double: object): ArgumentsHost {
+  return double as unknown as ArgumentsHost
+}
+
 /** A response double that records the status and body the filter wrote. */
 function makeHost(req: { route?: unknown } = { route: {} }): {
   host: ArgumentsHost
@@ -34,10 +41,10 @@ function makeHost(req: { route?: unknown } = { route: {} }): {
 } {
   const json = jest.fn()
   const status = jest.fn().mockReturnValue({ json })
-  const host = {
+  const host = asHost({
     getType: () => 'http',
     switchToHttp: () => ({ getResponse: () => ({ status }), getRequest: () => req })
-  } as unknown as ArgumentsHost
+  })
   return { host, status, json }
 }
 
@@ -378,13 +385,13 @@ describe('AuthExceptionFilter', () => {
   })
   // A GraphQL resolver or a message handler has no HTTP response: the filter hands the transport something to render
   // instead of writing.
-  describe.each(['graphql', 'rpc'])('in a %s context', (type) => {
-    const host = {
+  describe.each(['graphql', 'ws'])('in a %s context', (type) => {
+    const host = asHost({
       getType: () => type,
       switchToHttp: () => {
         throw new Error('there is no HTTP response to reach')
       }
-    } as unknown as ArgumentsHost
+    })
 
     /** What `catch` threw for `exception`. */
     function thrownFor(exception: unknown): unknown {
@@ -423,6 +430,73 @@ describe('AuthExceptionFilter', () => {
       expectEvent(log, 'AUTH_UNHANDLED_EXCEPTION', { surface: type, detail: '<error>' }, [
         'db.internal'
       ])
+    })
+  })
+  // A message transport replies with what the returned stream fails with.
+  describe('in a rpc context', () => {
+    const host = asHost({ getType: () => 'rpc' })
+    const fault = { status: 'error', message: 'Internal server error' }
+
+    class RpcException extends Error {
+      constructor(private readonly error: unknown) {
+        super('rpc')
+      }
+      getError(): unknown {
+        return this.error
+      }
+    }
+    class DerivedRpcException extends RpcException {}
+
+    /** What the stream `catch` returned for `exception` fails with. */
+    async function replyTo(exception: unknown): Promise<unknown> {
+      const stream = filter.catch(exception, host) as Observable<never>
+      return firstValueFrom(stream).catch((error: unknown) => error)
+    }
+
+    it.each([
+      ['text', new RpcException('busy'), { status: 'error', message: 'busy' }],
+      ['an object', new RpcException({ code: 'app.busy' }), { code: 'app.busy' }],
+      ['nothing', new RpcException(null), { status: 'error', message: null }],
+      [
+        'text, from a subclass',
+        new DerivedRpcException('busy'),
+        { status: 'error', message: 'busy' }
+      ]
+    ])('publishes the error an RpcException carries: %s', async (_name, exception, reply) => {
+      const log = jest.spyOn(Logger.prototype, 'error').mockImplementation()
+
+      expect(await replyTo(exception)).toEqual(reply)
+      expect(log).not.toHaveBeenCalled()
+    })
+
+    it.each([new AuthException(AUTH_ERROR_CODES.FORBIDDEN), new BadRequestException('no')])(
+      'answers an HttpException with the generic fault, and logs nothing: %s',
+      async (exception) => {
+        const log = jest.spyOn(Logger.prototype, 'error').mockImplementation()
+
+        expect(await replyTo(exception)).toEqual(fault)
+        expect(log).not.toHaveBeenCalled()
+      }
+    )
+
+    it.each([
+      ['an error', new Error('db.internal')],
+      ['an RpcException wrapping an error', new RpcException(new Error('db.internal'))],
+      [
+        'an error that only has getError',
+        Object.assign(new Error('x'), { getError: () => 'db.internal' })
+      ],
+      ['an object that is no Error', { getError: () => 'db.internal' }],
+      ['an error with no prototype chain', Object.setPrototypeOf(new Error('x'), null) as unknown],
+      ['null', null]
+    ])('answers %s with the generic fault, and logs it', async (_name, exception) => {
+      const log = jest.spyOn(Logger.prototype, 'error').mockImplementation()
+
+      expect(await replyTo(exception)).toEqual(fault)
+      expect(log).toHaveBeenCalledWith(
+        expect.objectContaining({ event: 'AUTH_UNHANDLED_EXCEPTION', surface: 'rpc' })
+      )
+      expect(JSON.stringify(log.mock.calls)).not.toContain('db.internal')
     })
   })
 })

@@ -36,9 +36,10 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - A code-first GraphQL application that imports `BymaxAuthModule` starts again. Since 1.5.15 the
   resolved options had no `constructor`, which the GraphQL module reads from every provider, and
   initialization failed with a `TypeError`.
-- `AuthExceptionFilter` no longer fails with a `TypeError` on an error thrown in a GraphQL resolver
-  or another context that is not HTTP: an `HttpException` is thrown on unchanged and anything else
-  is logged and replaced with `auth.internal`.
+- `AuthExceptionFilter` no longer fails with a `TypeError` outside HTTP. In a GraphQL resolver an
+  `HttpException` is thrown on unchanged and anything else is logged and replaced with
+  `auth.internal`. On a message transport the caller now gets the reply it would get without the
+  filter, where it got none.
 - A `jwt.accessExpiresIn` whose unit is a name every object inherits (`15constructor`) is
   refused at startup, like any other unreadable time span.
 - With `apiKeys.header` set to `constructor`, a request without that header is audited as `missing`

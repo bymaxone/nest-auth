@@ -6,6 +6,8 @@
 import { BadRequestException, Catch, HttpException, HttpStatus, Logger } from '@nestjs/common'
 import type { ArgumentsHost, ContextType, ExceptionFilter } from '@nestjs/common'
 import type { Request, Response } from 'express'
+import { throwError } from 'rxjs'
+import type { Observable } from 'rxjs'
 
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
@@ -104,6 +106,20 @@ function isPreRoutingBadRequest(exception: HttpException, req: Request): boolean
   return exception instanceof BadRequestException && req.route === undefined
 }
 
+/**
+ * Whether `exception` is an `RpcException` or extends it, told by its prototype chain: `@nestjs/microservices` is not
+ * a dependency of this library. A `getError` method alone is not enough, since its result is sent to the caller.
+ */
+function isRpcException(exception: unknown): exception is Error & { getError: () => unknown } {
+  if (!(exception instanceof Error)) return false
+  let prototype: object | null = Object.getPrototypeOf(exception) as object | null
+  while (prototype !== null) {
+    if (prototype.constructor.name === 'RpcException') return true
+    prototype = Object.getPrototypeOf(prototype) as object | null
+  }
+  return false
+}
+
 /** Writes the library envelope with no per-field details. */
 function writeError(
   res: Response,
@@ -134,9 +150,9 @@ function writeError(
  * status the transport reported, never the parser's text. Over HTTP, Express only: the filter writes
  * through Express's `Response` and reads `req.route`, so its behaviour on another adapter is not defined.
  *
- * A context that is not HTTP — a GraphQL resolver, above all — has no response to write to, so the filter
- * throws for the transport to render: an `HttpException` as it was thrown, and anything else logged and
- * replaced by `auth.internal`, so that its message reaches no client.
+ * Outside HTTP there is no response to write to. A GraphQL resolver gets an `HttpException` thrown on as it was,
+ * and anything else logged and replaced by `auth.internal`, so that its message reaches no client. A message
+ * transport is answered as it is without this filter. A WebSocket gateway uses `WsAuthExceptionFilter`.
  *
  * **Do not register this alongside `@bymax-one/nest-core`'s envelope filter.** They are mutually
  * exclusive in practice and this one wins: `useGlobalFilters` binds ahead of an `APP_FILTER`
@@ -171,12 +187,13 @@ export class AuthExceptionFilter implements ExceptionFilter {
    *
    * @param exception - Whatever was thrown.
    * @param host - The arguments host, used to reach the HTTP response.
-   * @throws {HttpException} In a context that is not HTTP: the exception itself when it is an `HttpException`,
-   *   `auth.internal` otherwise.
+   * @returns On a message transport, the error stream the caller is answered with; nothing otherwise.
+   * @throws {HttpException} In any other context that is not HTTP: the exception itself when it is an
+   *   `HttpException`, `auth.internal` otherwise.
    */
-  catch(exception: unknown, host: ArgumentsHost): void {
+  catch(exception: unknown, host: ArgumentsHost): void | Observable<never> {
     const context = host.getType<ContextType | 'graphql'>()
-    if (context !== 'http') this.rethrow(exception, context)
+    if (context !== 'http') return this.answerOffHttp(exception, context)
 
     const http = host.switchToHttp()
     const res = http.getResponse<Response>()
@@ -250,15 +267,38 @@ export class AuthExceptionFilter implements ExceptionFilter {
     writeError(res, HttpStatus.INTERNAL_SERVER_ERROR, 'INTERNAL', 'Internal server error')
   }
 
+  /** A message transport is answered with a returned stream; the other surfaces render a thrown value. */
+  private answerOffHttp(exception: unknown, surface: 'ws' | 'graphql' | 'rpc'): Observable<never> {
+    return surface === 'rpc' ? this.answerRpc(exception) : this.rethrow(exception, surface)
+  }
+
   /**
-   * Throws what a transport with no HTTP response renders.
+   * Throws on a surface with no reply to build: GraphQL renders the thrown value, and a gateway has its own filter.
    *
    * @param exception - Whatever was thrown.
    * @param surface - The kind of context it was thrown in, as the log line names it.
    */
-  private rethrow(exception: unknown, surface: 'ws' | 'rpc' | 'graphql'): never {
+  private rethrow(exception: unknown, surface: 'ws' | 'graphql'): never {
     if (exception instanceof HttpException) throw exception
     logUnhandled(this.logger, surface, exception)
     throw new AuthException(AUTH_ERROR_CODES.INTERNAL)
+  }
+
+  /**
+   * Answers a message transport with what it sends when no filter is registered: the error of an `RpcException`, and
+   * a generic fault for anything else. A transport takes its reply from the returned stream, so throwing would leave
+   * the caller waiting.
+   *
+   * @param exception - Whatever was thrown.
+   * @returns A stream that fails with the reply.
+   */
+  private answerRpc(exception: unknown): Observable<never> {
+    const own = isRpcException(exception) ? exception.getError() : exception
+    const published = isRpcException(exception) && !(own instanceof Error)
+    if (!published && !(own instanceof HttpException)) logUnhandled(this.logger, 'rpc', own)
+    const fault = { status: 'error', message: 'Internal server error' }
+    if (!published) return throwError(() => fault)
+    const reply = typeof own === 'object' && own !== null ? own : { status: 'error', message: own }
+    return throwError(() => reply)
   }
 }
