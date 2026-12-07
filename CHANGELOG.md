@@ -39,7 +39,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - `AuthExceptionFilter` no longer fails with a `TypeError` outside HTTP. In a GraphQL resolver an
   `HttpException` is thrown on unchanged and anything else is logged and replaced with
   `auth.internal`. On a message transport the caller now gets the reply it would get without the
-  filter, where it got none.
+  filter. Before, it got none: over TCP the call timed out.
 - A `jwt.accessExpiresIn` whose unit is a name every object inherits (`15constructor`) is
   refused at startup, like any other unreadable time span.
 - With `apiKeys.header` set to `constructor`, a request without that header is audited as `missing`
