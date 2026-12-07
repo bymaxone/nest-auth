@@ -4,6 +4,8 @@
  * Two things only a real `GraphQLModule` can show. Its scalars explorer reads the `constructor` of every provider
  * instance while the application initializes, so an options object with no prototype stops the boot. And a global
  * exception filter also runs for resolvers, where there is no HTTP response to write to.
+ *
+ * @layer Test
  */
 
 import { BadRequestException, type INestApplication, Module } from '@nestjs/common'

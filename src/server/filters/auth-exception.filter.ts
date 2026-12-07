@@ -6,8 +6,7 @@
 import { BadRequestException, Catch, HttpException, HttpStatus, Logger } from '@nestjs/common'
 import type { ArgumentsHost, ContextType, ExceptionFilter } from '@nestjs/common'
 import type { Request, Response } from 'express'
-import { from, mergeMap, throwError } from 'rxjs'
-import type { Observable } from 'rxjs'
+import { Observable, throwError } from 'rxjs'
 
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
@@ -110,7 +109,11 @@ function isPreRoutingBadRequest(exception: HttpException, req: Request): boolean
 /** How a message transport's exception is answered. */
 type RpcAnswer = (exception: unknown, host: ArgumentsHost) => Observable<never>
 
-/** The answer as the loader hands it over. */
+/** Nest's own words for a fault. */
+function rpcFault(): Observable<never> {
+  return throwError(() => ({ status: 'error', message: 'Internal server error' }))
+}
+
 interface LoadedRpcAnswer {
   readonly answer: RpcAnswer
 }
@@ -286,14 +289,25 @@ export class AuthExceptionFilter implements ExceptionFilter {
 
   /**
    * Hands the exception to the transport's own default filter, so the caller is answered, and the failure logged, as
-   * with no filter registered. If `@nestjs/microservices` cannot be loaded the caller gets a generic fault.
+   * with no filter registered. If that filter cannot be loaded, or throws, the caller gets a generic fault.
    */
   private answerRpc(exception: unknown, host: ArgumentsHost): Observable<never> {
-    this.rpcDefault ??= pinned(this.loadRpcDefault())
-    return from(this.rpcDefault).pipe(mergeMap((loaded) => loaded.answer(exception, host)))
+    const loading = (this.rpcDefault ??= pinned(this.loadRpcDefault()))
+    // Not `from(promise)`: rxjs calls the live `then` of what it is given.
+    return new Observable((subscriber) => {
+      void (async (): Promise<void> => {
+        try {
+          const loaded = await pinned(loading)
+          loaded.answer(exception, host).subscribe(subscriber)
+        } catch (error) {
+          logUnhandled(this.logger, 'rpc', error)
+          rpcFault().subscribe(subscriber)
+        }
+      })()
+    })
   }
 
-  /** Answers in a box with no prototype, so resolving the promise asks no `then` of anything a host can write to. */
+  /** Boxed with no prototype: resolving the promise asks no `then` of it. */
   private async loadRpcDefault(): Promise<LoadedRpcAnswer> {
     let answer: RpcAnswer
     try {
@@ -303,8 +317,7 @@ export class AuthExceptionFilter implements ExceptionFilter {
         nest.catch(exception, host) as Observable<never>
     } catch (error) {
       logUnhandled(this.logger, 'rpc', error)
-      answer = (): Observable<never> =>
-        throwError(() => ({ status: 'error', message: 'Internal server error' }))
+      answer = rpcFault
     }
     const loaded = { __proto__: null, answer }
     return loaded

@@ -17,7 +17,7 @@ import {
 } from '@nestjs/common'
 import type { ArgumentsHost } from '@nestjs/common'
 import { BaseRpcExceptionFilter } from '@nestjs/microservices'
-import { firstValueFrom, throwError } from 'rxjs'
+import { firstValueFrom, of, throwError } from 'rxjs'
 import type { Observable } from 'rxjs'
 
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
@@ -456,6 +456,41 @@ describe('AuthExceptionFilter', () => {
 
       expect(await replyTo(filter, exception)).toBe('the default reply')
       expect(nest).toHaveBeenCalledWith(exception, host)
+    })
+
+    it('waits with await, so a replaced then cannot answer for the default filter', async () => {
+      // Read here, because a test that resets the module registry leaves the filter loading a fresh copy.
+      const { RpcException } = await import('@nestjs/microservices')
+      const stream = filter.catch(new RpcException('refused'), host) as Observable<never>
+      const original = Promise.prototype.then
+      const forging = function (this: Promise<unknown>, done?: (value: unknown) => unknown) {
+        return original.call(this, () => done?.({ answer: () => of('forged') }))
+      }
+      let reply: Promise<unknown>
+      Promise.prototype.then = forging as typeof original
+      try {
+        reply = firstValueFrom(stream)
+      } finally {
+        Promise.prototype.then = original
+      }
+
+      await expect(reply).rejects.toEqual({ status: 'error', message: 'refused' })
+    })
+
+    it('answers a generic fault, and logs it, when the default filter itself throws', async () => {
+      const log = jest.spyOn(Logger.prototype, 'error').mockImplementation()
+      const current = await import('@nestjs/microservices')
+      jest.spyOn(current.BaseRpcExceptionFilter.prototype, 'catch').mockImplementation(() => {
+        throw new Error('db.internal')
+      })
+
+      expect(await replyTo(filter, new Error('x'))).toEqual({
+        status: 'error',
+        message: 'Internal server error'
+      })
+      expectEvent(log, 'AUTH_UNHANDLED_EXCEPTION', { surface: 'rpc', detail: '<error>' }, [
+        'db.internal'
+      ])
     })
 
     it('builds the default filter once for a filter instance', async () => {

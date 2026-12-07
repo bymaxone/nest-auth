@@ -2,6 +2,8 @@
  * @fileoverview The message-transport cases on the lowest `@nestjs/microservices` the peer range allows.
  *
  * Its default exception filter does not answer every exception as later releases do.
+ *
+ * @layer Test
  */
 
 import { describeFilterOnTcp } from '../support/filter-on-tcp'

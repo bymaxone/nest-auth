@@ -3,6 +3,8 @@
  *
  * A message transport takes its reply from what the filter returns, so only a real one shows whether a caller gets
  * an answer at all. The yardstick is the same application without the filter.
+ *
+ * @layer Test
  */
 
 import { BadRequestException, Controller, type INestMicroservice, Module } from '@nestjs/common'
