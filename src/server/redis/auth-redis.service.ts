@@ -12,6 +12,7 @@ import { CREATE_SESSION_LUA, sessionExtraArgs } from './create-session-script'
 import type { SessionExtra } from './create-session-script'
 import { integerReply } from './integer-reply'
 import { RECOVER_GRACE_LUA } from './recover-grace-script'
+import type { RecoveredSessionWrite } from './recover-grace-script'
 import { mappingOutages } from './redis-outage'
 import type { RefreshRotationOutcome, RefreshRotationParams } from './refresh-rotation'
 import {
@@ -455,18 +456,7 @@ export class AuthRedisService {
    * @returns `true` when the session was written; `false` when a revocation had already run,
    *   in which case the caller must refuse the rotation.
    */
-  async writeRecoveredSession(params: {
-    kind: 'dashboard' | 'platform'
-    /** The tenant the session belongs to; part of the index key on the dashboard plane. */
-    tenantId: string | undefined
-    newHash: string
-    newSessionJson: string
-    familyId: string
-    userId: string
-    refreshTtl: number
-    /** The account's token epoch, read before the rotation script consumed the grace pointer. */
-    expectedEpoch: number
-  }): Promise<boolean> {
+  async writeRecoveredSession(params: RecoveredSessionWrite): Promise<boolean> {
     throwIfRequestCut()
     const p = prefixesFor(params.kind)
     const written = await pinned(

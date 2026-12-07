@@ -32,6 +32,7 @@ import type { SessionExtra } from '../redis/create-session-script'
 import { ROTATE_SESSION_DETAIL_LUA } from '../redis/session-detail-script'
 import { jwtSignOptions } from '../utils/dependency-options'
 import { endReusedFamily } from '../utils/end-reused-family'
+import { admitRecovery, readGraceEpoch } from '../utils/grace-recovery'
 import { refusedOr } from '../utils/object-prototype-guard'
 import type { RefreshSession } from '../utils/refresh-session'
 import { buildRefreshSession, parseRefreshSession } from '../utils/refresh-session'
@@ -218,23 +219,6 @@ export class TokenManagerService {
     )
 
     return checked({ user, accessToken, rawRefreshToken })
-  }
-
-  /**
-   * Writes the session recovered from a grace pointer.
-   *
-   * When the account's sessions were revoked while the recovery was in flight the write is
-   * refused, and the grace pointer is already consumed, so there is nothing left to retry against —
-   * which is the right end state: the revocation is what the caller must now obey.
-   *
-   * @throws {@link AuthException} `REFRESH_TOKEN_INVALID` when the write is refused.
-   */
-  private async admitRecovery(
-    record: Parameters<AuthRedisService['writeRecoveredSession']>[0]
-  ): Promise<void> {
-    if (!(await pinned(this.redis.writeRecoveredSession(record)))) {
-      throw new AuthException(AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID)
-    }
   }
 
   /**
@@ -577,30 +561,16 @@ export class TokenManagerService {
       // Empty identity, MFA left enforcing, and no family — a placeholder must never be able
       // to plant family bookkeeping or mint a token that clears the MFA gate.
       const seed = buildRefreshSession('', '', '', ip, userAgent, false, '')
-      return checked({ seed: checked(seed), epoch: await pinned(this.graceEpoch(plane, oldHash)) })
+      const token = { plane, oldHash }
+      const epoch = await pinned(
+        readGraceEpoch(this.redis, token, this.logger, (held) => this.epochOf(held, plane))
+      )
+      return checked({ seed: checked(seed), epoch })
     }
     const seed = parseRefreshSession(json, this.logger)
     // Read BEFORE the rotation script, which stays as rust-auth has it: a sweep that lands after
     // this read leaves the access token below the stored epoch, whatever the script does.
     return checked({ seed: checked(seed), epoch: await pinned(this.epochOf(seed, plane)) })
-  }
-
-  /**
-   * Reads the epoch of the account a grace pointer names, before the rotation script consumes it.
-   * An account-wide revocation either removes the pointer first or advances the epoch above it.
-   *
-   * @param plane - The identity plane of the presented token.
-   * @param oldHash - SHA-256 of the presented token.
-   * @returns The stored epoch; `0`, which any advanced epoch refuses, when there is no pointer.
-   * @throws {@link AuthException} `REFRESH_TOKEN_INVALID` when the pointer holds no session record.
-   */
-  private async graceEpoch(plane: 'dashboard' | 'platform', oldHash: string): Promise<number> {
-    const pointer = plane === 'platform' ? 'prp' : 'rp'
-    const held = await pinned(this.redis.get(`${pointer}:${oldHash}`))
-    if (held === null) return 0
-    // `{successorHash}:{json}`, as the rotation script writes it.
-    const session = parseRefreshSession(held.slice(held.indexOf(':') + 1), this.logger)
-    return checked(await pinned(this.epochOf(session, plane)))
   }
 
   /**
@@ -666,7 +636,7 @@ export class TokenManagerService {
       anotherSession,
       refreshTtl
     )
-    await pinned(this.admitRecovery({ ...record, expectedEpoch: epoch }))
+    await pinned(admitRecovery(this.redis, { ...record, expectedEpoch: epoch }))
     return checked(await this.buildRotatedResult(anotherSession, anotherNewRefresh, epoch))
   }
 
@@ -885,7 +855,7 @@ export class TokenManagerService {
       anotherSession,
       refreshTtl
     )
-    await pinned(this.admitRecovery({ ...record, expectedEpoch: epoch }))
+    await pinned(admitRecovery(this.redis, { ...record, expectedEpoch: epoch }))
     // Remove the consumed grace pointer from the per-user SET — the key itself is still live
     // (the script leaves it for its remaining window); the SET entry is what a revoke-all uses.
     const index = sessionIndexKey('platform', graceSession.userId, this.options.hmacKey, undefined)

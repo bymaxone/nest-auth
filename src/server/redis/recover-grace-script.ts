@@ -4,6 +4,20 @@
  * @layer Redis
  */
 
+/** What `AuthRedisService.writeRecoveredSession` takes. */
+export interface RecoveredSessionWrite {
+  kind: 'dashboard' | 'platform'
+  /** The tenant the session belongs to; part of the index key on the dashboard plane. */
+  tenantId: string | undefined
+  newHash: string
+  newSessionJson: string
+  familyId: string
+  userId: string
+  refreshTtl: number
+  /** The account's token epoch, read before the rotation script consumed the grace pointer. */
+  expectedEpoch: number
+}
+
 /**
  * Writes the session a grace recovery produces — but only if the account still has one and no
  * revocation has advanced its token epoch since the rotation began.

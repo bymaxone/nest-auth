@@ -27,7 +27,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Changed
 
-- The server entry's Brotli size budget is 206,805 B, 30 B above the measured 206,775 B, which holds the
+- The server entry's Brotli size budget is 206,780 B, 30 B above the measured 206,750 B, which holds the
   epoch gate of grace recovery.
 - The development tooling resolves `minimatch` 11.0.10 (GHSA-3924-r96c-gp9w). Nothing a consumer installs
   changes.
