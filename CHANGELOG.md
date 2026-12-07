@@ -25,6 +25,13 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   This is **wire contract version 13**: `graceRecoveryWrite` names the token epoch among the witnesses
   of the write.
 
+### Changed
+
+- The server entry's Brotli size budget is 206,805 B, 30 B above the measured 206,775 B, which holds the
+  epoch gate of grace recovery.
+- The development tooling resolves `minimatch` 11.0.10 (GHSA-3924-r96c-gp9w). Nothing a consumer installs
+  changes.
+
 ## [1.8.2] - 2026-12-04
 
 ### Added
