@@ -115,7 +115,7 @@ describe('assertWorkspaceAccess', () => {
         'auth.insufficient_workspace_role',
         'insufficient_role'
       ]
-    ])('refuses %s with the code %s and the reason %s', (_name, access, code, reason) => {
+    ])('refuses %s with its code and reason', (_name, access, code, reason) => {
       const refusalOf = refusedWith(access)
 
       expect(refusalOf.refusalCode).toBe(code)

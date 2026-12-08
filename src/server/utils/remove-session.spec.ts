@@ -215,9 +215,9 @@ describe('endStoredSession', () => {
   // Scenario: a malformed hash or a blank tenant. Expected: refused before any key is read, by this
   // function and by the plain removal logout calls.
   it.each([
-    { ...session, sessionHash: 'x' },
-    { ...session, tenantId: '' }
-  ])('refuses %o before reaching the store', async (target) => {
+    { name: 'a malformed hash', target: { ...session, sessionHash: 'x' } },
+    { name: 'a blank tenant', target: { ...session, tenantId: '' } }
+  ])('refuses $name before reaching the store', async ({ target }) => {
     const read = jest.spyOn(redis, 'readSessionOwner')
     const script = jest.spyOn(redis, 'eval')
     const refusal = { response: { error: { code: 'auth.validation' } } }
