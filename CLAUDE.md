@@ -48,21 +48,23 @@
 - Co-located tests (`*.spec.ts`). AAA pattern. Mock external deps — never real Redis/email in unit tests.
 - **100% statements / branches / functions / lines** enforced by `jest.coverage.config.ts` (`pnpm test:cov:all`) as a global threshold. Not a target — a pre-publish gate. Mutation testing (Stryker `break: 100`) is the deeper gate against weak tests, and the suite currently holds **100%**: no survivors, nothing uncovered. Keep it there — a new survivor is either a missing test or an equivalent that must carry its reason.
 
-**8. Build** — tsup builds 5 subpaths → ESM (.mjs) + CJS (.cjs) + .d.ts. `sideEffects: false`. Peer deps always external.
+**8. Build** — tsup builds each subpath → ESM (.mjs) + CJS (.cjs) + .d.ts. `sideEffects: false`. Peer deps always external.
 
 ---
 
 ## Subpaths
 
-| Subpath      | Purpose                                       | Peer Deps                                                                                                                              |
-| ------------ | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `.` (server) | NestJS module — guards, services, controllers | NestJS 11 (`common`, `core`, `jwt`, `throttler`, `websockets`), ioredis, class-validator, class-transformer, express, reflect-metadata |
-| `./shared`   | Types + constants                             | None                                                                                                                                   |
-| `./client`   | Fetch-based auth client                       | None                                                                                                                                   |
-| `./react`    | Hooks + AuthProvider                          | react ^19                                                                                                                              |
-| `./nextjs`   | Proxy factory + route handlers                | next ^16, react ^19                                                                                                                    |
+| Subpath           | Purpose                                                               | Peer Deps                                                                                                     |
+| ----------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `.` (server)      | NestJS module — guards, services, controllers                         | `@nestjs/*`, ioredis, class-validator, class-transformer, express, reflect-metadata, rxjs, @opentelemetry/api |
+| `./shared`        | Types + constants                                                     | None                                                                                                          |
+| `./client`        | Fetch-based auth client                                               | None                                                                                                          |
+| `./react`         | Hooks + AuthProvider                                                  | react ^19                                                                                                     |
+| `./nextjs`        | Proxy factory + route handlers                                        | next, react ^19, server-only                                                                                  |
+| `./observability` | Metrics contributor + readiness indicator                             | server entry, `@nestjs/common`, prom-client                                                                   |
+| `./testing`       | Workspace port conformance kit + in-memory store (not for production) | None                                                                                                          |
 
-Graph: `shared` → `client` → `react` → `nextjs` (each depends on previous + shared). `server` is independent.
+Graph: `shared` → `client` → `react`; `shared` → `nextjs`. `server` is independent. `observability` imports `server`; `testing` takes only types from it.
 
 ---
 
