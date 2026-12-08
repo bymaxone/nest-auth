@@ -126,13 +126,13 @@ describe('AuthObservabilityInterceptor — logins', () => {
   // Scenario: an end that is not one of the counted outcomes (an unverified address, a plain error).
   // Expected: nothing is counted and the error passes through.
   it.each([
-    [refused(AUTH_ERROR_CODES.EMAIL_NOT_VERIFIED)],
-    [new Error('boom')],
-    ['a thrown string'],
-    [oddlyShaped({})],
-    [oddlyShaped({ error: {} })],
-    [oddlyShaped({ error: { code: 7 } })]
-  ])('counts nothing for %p', async (failure) => {
+    { name: 'an unverified address', failure: refused(AUTH_ERROR_CODES.EMAIL_NOT_VERIFIED) },
+    { name: 'a plain error', failure: new Error('boom') },
+    { name: 'a thrown string', failure: 'a thrown string' },
+    { name: 'a body with no error', failure: oddlyShaped({}) },
+    { name: 'an error with no code', failure: oddlyShaped({ error: {} }) },
+    { name: 'a code that is not a string', failure: oddlyShaped({ error: { code: 7 } }) }
+  ])('counts nothing for $name', async ({ failure }) => {
     const { interceptor, tally } = build()
 
     await expect(throwing(interceptor, handlerFor('login', 'dashboard'), failure)).rejects.toBe(

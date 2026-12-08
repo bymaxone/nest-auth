@@ -20,15 +20,15 @@ describe('describeReceived', () => {
 
   // Scenario: anything that is not a number. Expected: its type, and never its content.
   it.each([
-    ['hunter2', 'a string'],
-    [true, 'a boolean'],
-    [{ secret: 'x' }, 'an object'],
-    [['x'], 'an array'],
-    [null, 'null'],
-    [undefined, 'undefined'],
-    [() => 'x', 'a function'],
-    [10n, 'a bigint']
-  ])('names the type of %s', (value, text) => {
+    ['a string', 'hunter2'],
+    ['a boolean', true],
+    ['an object', { secret: 'x' }],
+    ['an array', ['x']],
+    ['null', null],
+    ['undefined', undefined],
+    ['a function', () => 'x'],
+    ['a bigint', 10n]
+  ])('describes the value as %s', (text, value) => {
     expect(describeReceived(value)).toBe(text)
   })
 })

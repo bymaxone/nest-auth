@@ -129,10 +129,10 @@ describe('the built-ins the library baselines', () => {
 
   // Scenario: a recorded function deleted. Expected: counted. Why: a missing built-in is not the runtime's own either.
   it.each([
-    ['Array.prototype', Array.prototype, 'some'],
-    ['Set.prototype', Set.prototype, 'has'],
-    ['Object', Object, 'keys']
-  ] as const)('counts %s.%s when it is deleted', (_name, holder, key) => {
+    ['Array.prototype', 'some', Array.prototype],
+    ['Set.prototype', 'has', Set.prototype],
+    ['Object', 'keys', Object]
+  ] as const)('counts %s.%s when it is deleted', (_name, key, holder) => {
     const held = getOwn(holder, key) as PropertyDescriptor
     let counted = -1
     Reflect.deleteProperty(holder, key)
@@ -187,13 +187,13 @@ describe('the built-ins the library baselines', () => {
   // Scenario: functions that neither the sources nor the JWT libraries call (a method a polyfill adds or patches, an HTML string
   // method) replaced. Expected: none counted. Why: a built-in nothing calls must never make a healthy process refuse.
   it.each([
-    ['Array.prototype', Array.prototype, 'copyWithin'],
-    ['String.prototype', String.prototype, 'anchor'],
-    ['Map.prototype', Map.prototype, 'clear'],
-    ['Object', Object, 'getOwnPropertyNames']
+    ['Array.prototype', 'copyWithin', Array.prototype],
+    ['String.prototype', 'anchor', String.prototype],
+    ['Map.prototype', 'clear', Map.prototype],
+    ['Object', 'getOwnPropertyNames', Object]
   ] as const)(
     'counts nothing when %s.%s, which no source calls, is replaced',
-    (_name, holder, key) => {
+    (_name, key, holder) => {
       let counted = -1
       changed(holder, key, { value: () => undefined, writable: true }, () => {
         counted = replacedBuiltins()

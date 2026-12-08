@@ -404,15 +404,16 @@ describe('AuthExceptionFilter', () => {
       throw new Error('the filter threw nothing')
     }
 
-    it.each([new AuthException(AUTH_ERROR_CODES.FORBIDDEN), new BadRequestException('no')])(
-      'throws an HttpException as it is, and logs nothing: %s',
-      (exception) => {
-        const log = jest.spyOn(Logger.prototype, 'error').mockImplementation()
+    // Named rows: a title that prints an exception carries its stack, which differs between runs.
+    it.each([
+      { name: 'AuthException', exception: new AuthException(AUTH_ERROR_CODES.FORBIDDEN) },
+      { name: 'BadRequestException', exception: new BadRequestException('no') }
+    ])('throws an HttpException as it is, and logs nothing: $name', ({ exception }) => {
+      const log = jest.spyOn(Logger.prototype, 'error').mockImplementation()
 
-        expect(thrownFor(exception)).toBe(exception)
-        expect(log).not.toHaveBeenCalled()
-      }
-    )
+      expect(thrownFor(exception)).toBe(exception)
+      expect(log).not.toHaveBeenCalled()
+    })
 
     it('logs anything else under the context and throws auth.internal in its place', () => {
       const log = jest.spyOn(Logger.prototype, 'error').mockImplementation()

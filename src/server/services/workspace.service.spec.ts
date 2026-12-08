@@ -153,7 +153,11 @@ describe('WorkspaceService', () => {
     })
 
     describe('allowCreate', () => {
-      it.each([false, async () => false, () => false])('refuses with %p', async (allowCreate) => {
+      it.each([
+        { name: 'false', allowCreate: false },
+        { name: 'an async function', allowCreate: async () => false },
+        { name: 'a function', allowCreate: () => false }
+      ])('refuses when allowCreate is $name', async ({ allowCreate }) => {
         const { service, workspaces } = build({ allowCreate })
 
         await expect(code(service.create(USER, { name: 'A' }, CONTEXT))).resolves.toBe(

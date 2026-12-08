@@ -47,7 +47,7 @@ describe('observed routes', () => {
   // Scenario: each route the library's metrics and spans describe. Expected: its handler carries the
   // operation and the plane, and the interceptor is attached to it.
   it.each(OBSERVED_ROUTES)(
-    '%s is observed as %s %s',
+    '%s is marked with its operation and plane',
     (_route, controller, method, operation, plane) => {
       const handler: unknown = Reflect.get(controller.prototype as object, method)
 

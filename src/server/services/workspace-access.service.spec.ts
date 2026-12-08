@@ -310,7 +310,7 @@ describe('WorkspaceAccessService', () => {
         ['the owner of a deleted workspace', { ...WORKSPACE, status: 'deleted' }, OWNER, 'denied'],
         ['a member of a missing workspace', null, MEMBERSHIP, 'denied'],
         ['a caller with no membership', WORKSPACE, null, 'denied']
-      ])('answers %s with %s', async (_name, workspace, row, kind) => {
+      ])('answers %s', async (_name, workspace, row, kind) => {
         const { service, workspaces, memberships } = build()
         workspaces.findById.mockResolvedValue(workspace)
         memberships.find.mockResolvedValue(row)

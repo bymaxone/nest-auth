@@ -78,10 +78,10 @@ describe('the helpers that hash, compare or derive from a secret', () => {
   it.each(
     HELPERS.flatMap(([helper, call]) =>
       (['Hash', 'Hmac'] as const).flatMap((kind) =>
-        (['update', 'digest'] as const).map((method) => [helper, call, kind, method] as const)
+        (['update', 'digest'] as const).map((method) => [helper, kind, method, call] as const)
       )
     )
-  )('%s is refused while %s.prototype.%s is replaced', async (_helper, call, kind, method) => {
+  )('%s is refused while %s.prototype.%s is replaced', async (_helper, kind, method, call) => {
     const prototype = (nodeCrypto[kind] as { prototype: object }).prototype
     const held = getOwn(prototype, method) as PropertyDescriptor
     define(prototype, method, {

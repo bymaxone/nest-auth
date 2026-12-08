@@ -142,7 +142,7 @@ describe('workspace calls of the typed client', () => {
         'w1/invitations',
         { email: 'a@b.c', role: 'viewer' }
       ]
-    ])('%s sends %s %s', async (_name, call, method, path, body) => {
+    ])('%s sends the request of its route', async (_name, call, method, path, body) => {
       const { client, sent } = build()
 
       await expect(call(client)).resolves.toBeUndefined()
