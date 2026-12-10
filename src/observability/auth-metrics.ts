@@ -1,7 +1,7 @@
 /**
  * @fileoverview Publishes what the authentication flows counted to the application's metrics registry.
  *
- * An optional subpath: it names `prom-client`, which an application that publishes no metrics never
+ * An optional subpath: it names `@prometheus-io/client`, which an application that publishes no metrics never
  * installs, so nothing outside `src/observability` may import it. The counts are kept by `AuthMetricsTally`
  * in the server entry, in plain numbers; this class only reads them.
  *
@@ -13,8 +13,8 @@
  */
 
 import { Inject, Injectable, SetMetadata } from '@nestjs/common'
-import { Counter } from 'prom-client'
-import type { Registry } from 'prom-client'
+import { Counter } from '@prometheus-io/client'
+import type { Registry } from '@prometheus-io/client'
 
 import {
   AUTH_PLANES,

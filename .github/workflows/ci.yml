@@ -42,7 +42,7 @@ jobs:
       peer-floor: >-
         @bymax-one/nest-core @nestjs/common @nestjs/core @nestjs/jwt @nestjs/microservices
         @nestjs/throttler @nestjs/websockets @opentelemetry/api class-transformer class-validator
-        express ioredis next prom-client server-only
+        express ioredis next @prometheus-io/client server-only
 
   # Library-specific verification: full build, output integrity across every
   # subpath, and the brotli bundle-size budget.

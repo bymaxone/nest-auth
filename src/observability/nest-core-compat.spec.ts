@@ -10,7 +10,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { Registry } from 'prom-client'
+import { Registry } from '@prometheus-io/client'
 
 import { AuthHealthProbe, AuthMetricsTally } from '@bymax-one/nest-auth'
 import { AuthRedisHealthIndicator, HEALTH_INDICATOR_METADATA } from './auth-health'
