@@ -48,3 +48,5 @@ jobs:
       # A unit test the mutation run did not execute fails the job. The specs that execute no source
       # are listed with their reasons in scripts/mutation-inventory.exempt.json.
       inventory: enforce
+      # NestJS 12 is ESM-only, so Jest needs this to load the suite the inventory lists.
+      inventory-node-options: --experimental-vm-modules
