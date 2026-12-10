@@ -24,8 +24,9 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 - **BREAKING: Node.js 26 is the minimum.** `engines.node` is `>=26.0.0`, and CI runs Node 26 only.
 - **BREAKING: NestJS 12.** `@nestjs/common`, `@nestjs/core`, `@nestjs/microservices` and
-  `@nestjs/websockets` are peers at `^12.6.0`, and `@nestjs/jwt` at `^12.0.0`. NestJS 11 is no longer
-  accepted.
+  `@nestjs/websockets` are peers at `^12.6.0`, `@nestjs/jwt` at `^12.0.1` (12.0.0 does not load as
+  an ES module) and `@nestjs/throttler` at `^6.6.0` (earlier releases do not accept NestJS 12).
+  NestJS 11 is no longer accepted.
 - **BREAKING: the package ships ES modules only.** There is no CommonJS build and no `.cjs` or
   `.d.cts` file. Each subpath is exported under `types` and `default`, so `import` works, and so does
   `require()` through Node's own loading of ES modules.
