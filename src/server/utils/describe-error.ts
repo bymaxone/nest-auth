@@ -327,9 +327,11 @@ export function describeChannelStatus(error: unknown): string {
 }
 
 /**
- * The error to throw in place of a failed send whose message held a credential.
+ * The redaction boundary for a failed send of a credential: every such failure leaves a service
+ * through here.
  *
- * It carries no `cause`: the original error is where the credential is.
+ * What the channel threw carries the credential it was asked to send, in its message, in its own
+ * properties or in its cause, so the error thrown in its place deliberately has no `cause`.
  *
  * @param error - Whatever the channel threw.
  * @returns An error whose message is `describeChannelStatus(error)`.
