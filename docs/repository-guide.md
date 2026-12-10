@@ -65,8 +65,6 @@ pnpm build        # tsup
 pnpm release      # npm publish --provenance --access public
 ```
 
-Post-build checks: every export resolves, the ES modules load through `import` and `require`, .d.ts present, no bundled peer deps.
-
 Public declaration gate: `pnpm check:api` (run after `pnpm build`) compares the built declaration
 files with the previous published version, ignoring comments, and always prints what
 differs. A difference passes only when the CHANGELOG section of the version being released carries
