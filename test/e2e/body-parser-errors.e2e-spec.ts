@@ -7,24 +7,45 @@
  * parser's text, and wraps every other client error of the parser in an `HttpException` whose
  * cause is the `http-errors` object with its `type`. Each case here drives a real HTTP request through the booted app, because
  * a unit test would have to invent exactly the objects whose shape is in question.
+ *
+ * Every refusal is driven under both places a host can mount the parser: Nest's own, which runs
+ * before routing, and a `MiddlewareConsumer`, which runs on a matched route.
  */
 
-import { BadRequestException } from '@nestjs/common'
+import { BadRequestException, Module } from '@nestjs/common'
+import type { MiddlewareConsumer, NestModule } from '@nestjs/common'
+import { json, urlencoded } from 'express'
 import request from 'supertest'
 
 import { BYMAX_AUTH_USER_REPOSITORY } from '../../src/server/bymax-auth.constants'
 import { bootstrapTestApp, createMockUserRepository } from './setup'
-import type { BootstrappedTestApp } from './setup'
+import type { BootstrappedTestApp, ExtraBootstrapOptions } from './setup'
 
 const MALFORMED = {
   error: { code: 'auth.validation', message: 'Malformed request', details: null }
 }
 
-describe('Body-parser failures over HTTP (E2E)', () => {
+/** A host that mounts the parsers itself, so they run on a route that already matched. */
+@Module({})
+class ParsersAsMiddleware implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    consumer.apply(json(), urlencoded({ extended: true })).forRoutes('{*path}')
+  }
+}
+
+const PLACEMENTS: [string, ExtraBootstrapOptions][] = [
+  ["Nest's own parser", {}],
+  [
+    'a parser mounted by a MiddlewareConsumer',
+    { applicationOptions: { bodyParser: false }, hostImports: [ParsersAsMiddleware] }
+  ]
+]
+
+describe.each(PLACEMENTS)('Body-parser failures over HTTP with %s (E2E)', (_placement, extra) => {
   let boot: BootstrappedTestApp
 
   beforeAll(async () => {
-    boot = await bootstrapTestApp({})
+    boot = await bootstrapTestApp({}, extra)
   })
 
   afterAll(async () => {

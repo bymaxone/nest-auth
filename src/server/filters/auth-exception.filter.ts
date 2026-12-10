@@ -3,6 +3,8 @@
  *
  * @layer Filter
  */
+import { STATUS_CODES } from 'node:http'
+
 import { BadRequestException, Catch, HttpException, HttpStatus, Logger } from '@nestjs/common'
 import type { ArgumentsHost, ContextType, ExceptionFilter } from '@nestjs/common'
 import type { Request, Response } from 'express'
@@ -86,19 +88,33 @@ function isUntypedParserRefusal(exception: unknown): boolean {
 }
 
 /**
- * The error inside Nest's own wrapper, or `undefined` when `exception` is not that wrapper.
+ * The error inside the wrapper Nest's Express adapter builds, or `undefined` when `exception` is not one.
  *
- * Nest's Express adapter hands a filter a client error the body parser raised as
- * `new HttpException(error.message, error.status, { cause: error })`. Only that exact shape is
- * opened: the class itself, an `Error` as the cause, the same status and the same message. An
- * exception an application built with a cause of its own differs in one of them and keeps its answer.
+ * What the parser or a middleware hands to `next` reaches a filter as a `BadRequestException` for a
+ * `SyntaxError`, and as an `HttpException` for a client error in the `http-errors` shape, each with
+ * the original as its cause. Only those exact shapes are opened, with the same status and message, so
+ * an exception an application built with a cause of its own keeps its answer.
  */
 function wrappedByNest(exception: HttpException): Error | undefined {
   const { cause } = exception
-  if (exception.constructor !== HttpException || !(cause instanceof Error)) return undefined
-  const { status } = cause as { status?: unknown }
-  const same = status === exception.getStatus() && cause.message === exception.getResponse()
-  return same ? cause : undefined
+  if (!(cause instanceof Error)) return undefined
+  const status = exception.getStatus()
+  if ((cause as { status?: unknown }).status !== status) return undefined
+  // Held apart: compared in place, the compiler narrows `exception` by it, and the two classes share one shape.
+  const made: unknown = exception.constructor
+  if (made === BadRequestException) {
+    const parsed = exception.message === cause.message && bodyParserStatus(cause) !== undefined
+    return parsed ? cause : undefined
+  }
+  return made === HttpException && isWrappedHttpError(exception, cause, status) ? cause : undefined
+}
+
+/** Whether `exception` is what the adapter builds from `cause`, a client error in the `http-errors` shape. */
+function isWrappedHttpError(exception: HttpException, cause: Error, status: number): boolean {
+  const { statusCode, expose } = cause as { statusCode?: unknown; expose?: unknown }
+  if (statusCode !== status || typeof expose !== 'boolean' || status >= 500) return false
+  const unexposed = STATUS_CODES[status] ?? 'Internal server error'
+  return exception.getResponse() === (expose ? cause.message : unexposed)
 }
 
 /** The status of a request the body parser refused, typed or not, or `undefined` when `error` is not one. */
@@ -233,33 +249,35 @@ export class AuthExceptionFilter implements ExceptionFilter {
       return
     }
 
+    // What was raised, taken out of the adapter's wrapper: a middleware's error is judged as it was thrown.
+    const wrapped = exception instanceof HttpException ? wrappedByNest(exception) : undefined
+    const raised = wrapped ?? exception
     // The body parser's own refusals (oversized body, unreadable charset or encoding, a stream that
     // does not decompress): a client error, answered with fixed text and never the parser's own.
-    const raised = exception instanceof HttpException ? wrappedByNest(exception) : exception
     const refused = refusalStatus(raised, http.getRequest<Request>())
     if (refused !== undefined) {
       writeError(res, refused, 'VALIDATION', bodyParserMessage(refused))
       return
     }
 
-    if (exception instanceof HttpException) {
-      const body = exception.getResponse()
+    if (raised instanceof HttpException) {
+      const body = raised.getResponse()
       // A pipe or guard that already answers in the envelope (the module's validation pipe
       // does) keeps its own body.
       if (isAuthEnvelope(body)) {
-        res.status(exception.getStatus()).json(body)
+        res.status(raised.getStatus()).json(body)
         return
       }
       // A request refused before it reached any route: the generic answer, not the parser's text,
       // which can quote the start of the body.
-      if (isPreRoutingBadRequest(exception, http.getRequest<Request>())) {
+      if (isPreRoutingBadRequest(raised, http.getRequest<Request>())) {
         writeError(res, HttpStatus.BAD_REQUEST, 'VALIDATION', MALFORMED_REQUEST_MESSAGE)
         return
       }
       // Anything else the surrounding application threw: keep its status, which the
       // application chose deliberately, and re-shape only the body.
-      const message = typeof body === 'string' ? body : exception.message
-      writeError(res, exception.getStatus(), 'INTERNAL', message)
+      const message = typeof body === 'string' ? body : raised.message
+      writeError(res, raised.getStatus(), 'INTERNAL', message)
       return
     }
 
@@ -279,7 +297,7 @@ export class AuthExceptionFilter implements ExceptionFilter {
     // anything the surrounding application threw — including, under `onDeliveryError: 'rethrow'`,
     // a relay error quoting a live OTP. An empty list did not make the line safe; it only removed
     // the one defence that was being attempted.
-    logUnhandled(this.logger, 'http', exception)
+    logUnhandled(this.logger, 'http', raised)
     // The generic message, never the thrown one: this is the one path where a stack detail or a
     // connection string would otherwise reach a response body.
     writeError(res, HttpStatus.INTERNAL_SERVER_ERROR, 'INTERNAL', 'Internal server error')

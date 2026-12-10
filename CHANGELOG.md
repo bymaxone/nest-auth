@@ -34,9 +34,6 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   which is deprecated on npm. Metric names, help texts, labels and the exposition are unchanged.
 - `CurrentUser` is declared with `ParameterDecoratorOptions` among its argument types, which comes from
   `createParamDecorator` in NestJS 12.
-- With `AuthExceptionFilter` registered, a 4xx error from the host's own middleware that carries the
-  `http-errors` fields and is not a body parser refusal keeps its status and message, with the code
-  `auth.internal`. NestJS 12 hands it to the filter as an `HttpException`; before, it was answered 500. Body parser refusals are answered as before.
 
   **Apply to a derived backend:** run Node 26, move the application to NestJS 12, and install
   `ioredis` 6.1.1 or later and, if you use it, `class-validator` 0.15. A CommonJS build that loads the
@@ -44,6 +41,12 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   without `--experimental-vm-modules`, for example) needs that support. If you use `./observability`,
   replace `prom-client` with `@prometheus-io/client` in the application, so that the registry the
   contributor receives and the collectors it registers come from the same package.
+
+### Fixed
+
+- With `AuthExceptionFilter` registered and the body parser mounted by a `MiddlewareConsumer`, a body
+  that is not valid JSON is answered `auth.validation` with a fixed message. It was answered with the
+  parser's own text, which quotes the start of the request body.
 
 ## [1.8.4] - 2026-12-07
 

@@ -448,9 +448,24 @@ describe('AuthExceptionFilter', () => {
           413,
           'parser text'
         ],
+        ['a cause with no `expose`', wrapped(refusal({ expose: undefined })), 413, 'parser text'],
         [
-          'a cause the parser did not raise',
-          wrapped(refusal({ type: 'something.else' })),
+          'a cause whose statusCode differs',
+          wrapped(refusal({ statusCode: 400 })),
+          413,
+          'parser text'
+        ],
+        [
+          'a server status',
+          new HttpException('parser text', 500, {
+            cause: refusal({ status: 500, statusCode: 500 })
+          }),
+          500,
+          'parser text'
+        ],
+        [
+          'an unexposed cause and its own text',
+          wrapped(refusal({ expose: false })),
           413,
           'parser text'
         ],
@@ -462,6 +477,73 @@ describe('AuthExceptionFilter', () => {
 
         expect(status).toHaveBeenCalledWith(code)
         expect(writtenEnvelope(json)).toEqual({ code: 'auth.internal', message, details: null })
+      })
+
+      // Verifies a client error a host middleware raised, which is not a parser refusal, is an
+      // internal failure with the generic message, as a filter given the bare error answers it.
+      it.each([
+        ['exposed', 404, { expose: true }, 'parser text'],
+        ['unexposed', 404, { expose: false }, 'Not Found'],
+        ['unexposed with an unnamed status', 499, { expose: false }, 'Internal server error']
+      ])('answers an %s middleware error as internal', (_name, code, fields, text) => {
+        const { host, status, json } = makeHost()
+        jest.spyOn(Logger.prototype, 'error').mockImplementation()
+        const cause = refusal({ type: undefined, status: code, statusCode: code, ...fields })
+
+        filter.catch(new HttpException(text, code, { cause }), host)
+
+        expect(status).toHaveBeenCalledWith(500)
+        expect(writtenEnvelope(json)).toEqual({
+          code: 'auth.internal',
+          message: 'Internal server error',
+          details: null
+        })
+      })
+
+      /** A `SyntaxError` as the JSON parser raises it. */
+      const syntax = (fields: Record<string, unknown> = {}): Error =>
+        Object.assign(new SyntaxError('quotes secret-marker'), {
+          type: 'entity.parse.failed',
+          status: 400,
+          ...fields
+        })
+
+      // Verifies a parse failure on a matched route, where the parser runs as a middleware, answers
+      // the fixed message and repeats none of the body.
+      it('answers a wrapped parse failure on a matched route', () => {
+        const { host, status, json } = makeHost()
+        const cause = syntax()
+
+        filter.catch(new BadRequestException(cause.message, { cause }), host)
+
+        expect(status).toHaveBeenCalledWith(400)
+        expect(json).toHaveBeenCalledWith(MALFORMED)
+      })
+
+      class HostBadRequest extends BadRequestException {}
+
+      // Verifies a BadRequestException an application built with a cause keeps its own message.
+      it.each([
+        ['another message', new BadRequestException('mine', { cause: syntax() })],
+        ['a subclass', new HostBadRequest('mine', { cause: syntax({ message: 'mine' }) })],
+        [
+          'a cause the parser did not raise',
+          new BadRequestException('mine', { cause: syntax({ type: undefined, message: 'mine' }) })
+        ],
+        [
+          'a cause with another status',
+          new BadRequestException('mine', { cause: syntax({ status: 413, message: 'mine' }) })
+        ]
+      ])('leaves a BadRequestException with %s to the application', (_name, thrown) => {
+        const { host, json } = makeHost()
+
+        filter.catch(thrown, host)
+
+        expect(writtenEnvelope(json)).toEqual({
+          code: 'auth.internal',
+          message: 'mine',
+          details: null
+        })
       })
     })
   })

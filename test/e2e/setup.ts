@@ -13,7 +13,7 @@
 
 import { randomUUID } from 'node:crypto'
 
-import type { INestApplication } from '@nestjs/common'
+import type { INestApplication, NestApplicationOptions } from '@nestjs/common'
 import type { Provider, Type } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 import type { TestingModuleBuilder } from '@nestjs/testing'
@@ -605,6 +605,10 @@ export interface ExtraBootstrapOptions {
    * by a consumer at all, and nothing inside the library would ever notice.
    */
   hostControllers?: Type<unknown>[]
+  /** Modules the host imports beside `BymaxAuthModule`. */
+  hostImports?: Type<unknown>[]
+  /** Options of `createNestApplication`, such as a host that mounts its own body parser. */
+  applicationOptions?: NestApplicationOptions
   /** Providers the host declares beside {@link ExtraBootstrapOptions.hostControllers}. */
   hostProviders?: Provider[]
   /** Optional callback to mutate the `TestingModuleBuilder` before compile (e.g. for `.overrideProvider()`). */
@@ -697,7 +701,8 @@ export async function bootstrapTestApp(
           { provide: BYMAX_AUTH_REDIS_CLIENT, useValue: redis },
           ...(extra.extraModuleProviders ?? [])
         ]
-      })
+      }),
+      ...(extra.hostImports ?? [])
     ]
   })
   if (extra.mutateBuilder) {
@@ -713,7 +718,7 @@ export async function bootstrapTestApp(
     })
     .compile()
 
-  const app = moduleRef.createNestApplication()
+  const app = moduleRef.createNestApplication(extra.applicationOptions ?? {})
   applyTestMiddleware(app, extra.withoutCookieParser !== true)
   extra.beforeInit?.(app)
   await (extra.listen === false ? app.init() : initAndListen(app))
