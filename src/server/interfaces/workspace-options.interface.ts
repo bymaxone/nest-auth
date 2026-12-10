@@ -5,9 +5,9 @@
  * @layer Interface
  */
 
+import type { ANY_WORKSPACE_MEMBER } from '../constants/workspace-roles'
 import type { TenantResolverRequest } from './auth-module-options.interface'
 import type { SafeAuthUser } from './user-repository.interface'
-import type { ANY_WORKSPACE_MEMBER } from '../constants/workspace-roles'
 
 /**
  * Who may create an account on their own.

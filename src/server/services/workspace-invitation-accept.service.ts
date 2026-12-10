@@ -7,13 +7,6 @@
 
 import { Inject, Injectable, Logger } from '@nestjs/common'
 
-import { MembershipService } from './membership.service'
-import { PasswordService } from './password.service'
-import { SessionService } from './session.service'
-import { CREDENTIAL_PROVED, TokenManagerService } from './token-manager.service'
-import { WorkspaceAccessService } from './workspace-access.service'
-import { WorkspaceEventsService } from './workspace-events.service'
-import { WorkspaceInvitationStore } from './workspace-invitation.store'
 import {
   BYMAX_AUTH_HOOKS,
   GUARDED_MEMBERSHIP_REPOSITORY,
@@ -52,6 +45,13 @@ import { runDetached } from '../utils/run-detached'
 import { sanitizeHeaders } from '../utils/sanitize-headers'
 import { checked, pinned, PinnedAll } from '../utils/settle'
 import { reportAfter } from '../utils/settle-writes'
+import { MembershipService } from './membership.service'
+import { PasswordService } from './password.service'
+import { SessionService } from './session.service'
+import { CREDENTIAL_PROVED, TokenManagerService } from './token-manager.service'
+import { WorkspaceAccessService } from './workspace-access.service'
+import { WorkspaceEventsService } from './workspace-events.service'
+import { WorkspaceInvitationStore } from './workspace-invitation.store'
 
 /** What a signed-in acceptance answers: where the caller now belongs, and as what. */
 export interface AcceptedInvitation {

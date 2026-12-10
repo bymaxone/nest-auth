@@ -6,9 +6,9 @@
 
 import type { Request } from 'express'
 
+import type { HookContext } from '../interfaces/auth-hooks.interface'
 import { resolveClientAddress } from './client-address'
 import { sanitizeHeaders } from './sanitize-headers'
-import type { HookContext } from '../interfaces/auth-hooks.interface'
 
 /**
  * Builds the context for an event a dashboard caller caused.

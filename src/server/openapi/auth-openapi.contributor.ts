@@ -16,10 +16,10 @@
  */
 import { Inject, Injectable, SetMetadata } from '@nestjs/common'
 
-import { buildAuthOpenApiFragment, OPENAPI_CONTRIBUTOR_METADATA } from './auth-openapi-fragment'
-import type { AuthOpenApiFragment, RegisteredControllers } from './auth-openapi-fragment'
 import { BYMAX_AUTH_OPTIONS, BYMAX_AUTH_REGISTERED_CONTROLLERS } from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
+import { buildAuthOpenApiFragment, OPENAPI_CONTRIBUTOR_METADATA } from './auth-openapi-fragment'
+import type { AuthOpenApiFragment, RegisteredControllers } from './auth-openapi-fragment'
 
 /**
  * Describes this library's routes in the consumer's OpenAPI document.

@@ -6,9 +6,9 @@
 
 import type { Logger } from '@nestjs/common'
 
-import { detached } from './settle'
 import { logHook } from '../observability/log-event'
 import type { HookStep } from '../observability/log-event'
+import { detached } from './settle'
 
 /**
  * Starts `run` and returns at once. A rejection and a synchronous throw are both caught and written as an event.

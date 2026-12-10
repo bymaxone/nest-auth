@@ -13,10 +13,6 @@ import {
   GUARDED_PLATFORM_USER_REPOSITORY,
   GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
-import { MfaFlowLockoutService } from './mfa-flow-lockout.service'
-import { MfaRecordService, type MfaRecordUpdate } from './mfa-record.service'
-import { SessionService } from './session.service'
-import { TokenManagerService } from './token-manager.service'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
@@ -35,6 +31,10 @@ import { platformUserAsSafeUser, toSafePlatformUser, toSafeUser } from '../utils
 import { decryptWithRotation, encryptMfaSecret, holdsSecret } from '../utils/mfa-secret-cipher'
 import { runDetached } from '../utils/run-detached'
 import { checked, pinned, PinnedAll } from '../utils/settle'
+import { MfaFlowLockoutService } from './mfa-flow-lockout.service'
+import { MfaRecordService, type MfaRecordUpdate } from './mfa-record.service'
+import { SessionService } from './session.service'
+import { TokenManagerService } from './token-manager.service'
 
 /** The resolved MFA configuration group, present whenever the MFA services are registered. */
 export type MfaConfig = Required<NonNullable<ResolvedOptions['mfa']>>

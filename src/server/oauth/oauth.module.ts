@@ -33,16 +33,16 @@ import {
   BYMAX_AUTH_USER_REPOSITORY,
   GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
+import type { ResolvedOptions } from '../config/resolved-options'
+import type { OAuthProviderPlugin } from '../interfaces/oauth-provider.interface'
+import { guardedViewProvider } from '../utils/host-read'
+import { USER_REPOSITORY_CONTRACT } from '../utils/repository-contracts'
 import { GoogleOAuthPlugin } from './google/google-oauth.plugin'
 import { buildIdTokenVerifiers } from './id-token/id-token-verifier'
 import type { OAuthIdTokenVerifier } from './id-token/id-token-verifier'
 import { OAUTH_ID_TOKEN_VERIFIERS, OAUTH_PLUGINS } from './oauth.constants'
 import { OAuthController } from './oauth.controller'
 import { OAuthService } from './oauth.service'
-import type { ResolvedOptions } from '../config/resolved-options'
-import type { OAuthProviderPlugin } from '../interfaces/oauth-provider.interface'
-import { guardedViewProvider } from '../utils/host-read'
-import { USER_REPOSITORY_CONTRACT } from '../utils/repository-contracts'
 
 // ---------------------------------------------------------------------------
 // Internal helpers

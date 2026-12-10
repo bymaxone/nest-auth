@@ -13,9 +13,6 @@ import {
   BYMAX_AUTH_OPTIONS,
   GUARDED_PLATFORM_USER_REPOSITORY
 } from '../bymax-auth.constants'
-import type { MfaConfig } from './mfa-challenge.service'
-import { MfaFlowLockoutService } from './mfa-flow-lockout.service'
-import { MfaRecordService } from './mfa-record.service'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
@@ -37,6 +34,9 @@ import { decryptMfaSecret } from '../utils/mfa-secret-cipher'
 import { runDetached } from '../utils/run-detached'
 import { revokeEverySession } from '../utils/session-revocation'
 import { checked, pinned, PinnedAll } from '../utils/settle'
+import type { MfaConfig } from './mfa-challenge.service'
+import { MfaFlowLockoutService } from './mfa-flow-lockout.service'
+import { MfaRecordService } from './mfa-record.service'
 
 /** The plane, account and tenant an MFA change applies to. */
 interface AccountScope {

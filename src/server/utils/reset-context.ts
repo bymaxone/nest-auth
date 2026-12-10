@@ -6,10 +6,10 @@
 
 import type { Logger } from '@nestjs/common'
 
-import { parseJson } from './captured-builtins'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import { logEvent } from '../observability/log-event'
+import { parseJson } from './captured-builtins'
 
 /** Stored context for a password-reset token or verifiedToken. */
 export interface ResetContext {

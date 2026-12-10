@@ -10,7 +10,6 @@
  *
  * @layer OpenAPI
  */
-import type { DtoClass } from './derive-request-schemas'
 import { AcceptInvitationDto } from '../dto/accept-invitation.dto'
 import { AcceptWorkspaceInvitationSignupDto } from '../dto/accept-workspace-invitation-signup.dto'
 import { AcceptWorkspaceInvitationDto } from '../dto/accept-workspace-invitation.dto'
@@ -49,6 +48,7 @@ import { VerifyEmailDto } from '../dto/verify-email.dto'
 import { VerifyOtpDto } from '../dto/verify-otp.dto'
 import { WorkspaceInvitationEmailDto } from '../dto/workspace-invitation-email.dto'
 import { WorkspacePageQueryDto } from '../dto/workspace-page-query.dto'
+import type { DtoClass } from './derive-request-schemas'
 
 /** Every DTO whose request body the library documents. */
 export const REQUEST_SCHEMA_DTOS: readonly DtoClass[] = [

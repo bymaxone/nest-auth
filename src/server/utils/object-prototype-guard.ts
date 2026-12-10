@@ -15,6 +15,13 @@
  * @layer Utility
  */
 
+import {
+  AUTH_ERROR_CODES,
+  AUTH_ERROR_MESSAGES,
+  AUTH_ERROR_STATUS
+} from '../errors/auth-error-codes'
+import type { AuthErrorCode } from '../errors/auth-error-codes'
+import { AuthException } from '../errors/auth-exception'
 import { rebaselinePolyfills, replacedBuiltins } from './builtin-baseline'
 import {
   ErrorOf,
@@ -27,13 +34,6 @@ import {
   prototypeOf,
   ownKeys
 } from './captured-builtins'
-import {
-  AUTH_ERROR_CODES,
-  AUTH_ERROR_MESSAGES,
-  AUTH_ERROR_STATUS
-} from '../errors/auth-error-codes'
-import type { AuthErrorCode } from '../errors/auth-error-codes'
-import { AuthException } from '../errors/auth-exception'
 
 /** What the runtime defines on `Object.prototype`. */
 const STANDARD = [

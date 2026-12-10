@@ -7,9 +7,6 @@
 
 import { Inject, Injectable } from '@nestjs/common'
 
-import { MembershipService } from './membership.service'
-import { WorkspaceEventsService } from './workspace-events.service'
-import { WorkspaceInvitationStore } from './workspace-invitation.store'
 import {
   BYMAX_AUTH_EMAIL_PROVIDER,
   GUARDED_MEMBERSHIP_REPOSITORY,
@@ -52,6 +49,9 @@ import { awaiting, checked, pinned, PinnedAll, started } from '../utils/settle'
 import { pageInvitations } from '../utils/workspace-invitation-page'
 import type { InvitationPage } from '../utils/workspace-invitation-page'
 import { normalizeWorkspaceName } from '../utils/workspace-name'
+import { MembershipService } from './membership.service'
+import { WorkspaceEventsService } from './workspace-events.service'
+import { WorkspaceInvitationStore } from './workspace-invitation.store'
 
 /** How often a revoke reads an address again when its invitation is replaced under it. */
 const REVOKE_ATTEMPTS = 3

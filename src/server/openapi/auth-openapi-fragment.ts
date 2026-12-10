@@ -15,12 +15,12 @@
  *
  * @layer OpenAPI
  */
+import type { ResolvedOptions } from '../config/resolved-options'
+import type { BymaxAuthModuleOptions } from '../interfaces/auth-module-options.interface'
 import type { DerivedObjectSchema } from './derive-request-schemas'
 import { REQUEST_SCHEMAS } from './generated/request-schemas'
 import { OPERATION_ERRORS, errorResponses } from './operation-errors'
 import { REQUEST_SCHEMAS_BY_CONTROLLER } from './request-schema-mounts'
-import type { ResolvedOptions } from '../config/resolved-options'
-import type { BymaxAuthModuleOptions } from '../interfaces/auth-module-options.interface'
 
 /**
  * The contract revision this library writes fragments against.

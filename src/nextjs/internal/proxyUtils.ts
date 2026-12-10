@@ -9,13 +9,13 @@
 import type { NextRequest } from 'next/server'
 
 import type { ResolvedAuthProxyConfig } from '../createAuthProxy'
+import { isSafeSameOriginPath } from '../helpers/routeHandlerUtils'
 import {
   IDENTITY_HEADERS_BASELINE,
   REASON_EXPIRED,
   REASON_PARAM,
   REFRESH_ATTEMPT_PARAM
 } from './constants'
-import { isSafeSameOriginPath } from '../helpers/routeHandlerUtils'
 
 /**
  * Read the `_r` counter query param off a request URL and clamp it

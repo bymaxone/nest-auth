@@ -6,15 +6,15 @@
 
 import type { Logger } from '@nestjs/common'
 
-import { runDetached } from './run-detached'
-import { createEmptyHookContext } from './sanitize-headers'
-import { announceSessionsRevoked } from './session-revocation'
-import { pinned } from './settle'
 import type {
   HookContext,
   IAuthHooks,
   SessionsRevokedEvent
 } from '../interfaces/auth-hooks.interface'
+import { runDetached } from './run-detached'
+import { createEmptyHookContext } from './sanitize-headers'
+import { announceSessionsRevoked } from './session-revocation'
+import { pinned } from './settle'
 
 /** The session a logout ended. */
 export interface EndedSession {

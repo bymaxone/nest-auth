@@ -6,8 +6,6 @@ import {
   BYMAX_AUTH_OPTIONS,
   GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
-import { BruteForceService } from './brute-force.service'
-import { PasswordService } from './password.service'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { reproofCounterId } from '../constants/reproof-counter'
 import { generateSecureToken, sha256 } from '../crypto/secure-token'
@@ -24,6 +22,8 @@ import { parseJson, stringifyJson } from '../utils/captured-builtins'
 import { describeChannelStatus } from '../utils/describe-error'
 import { normalizeEmail } from '../utils/normalize-email'
 import { pinned, PinnedAll } from '../utils/settle'
+import { BruteForceService } from './brute-force.service'
+import { PasswordService } from './password.service'
 
 /** Bytes of entropy in an address-change token before hex encoding (256-bit, 64 hex chars). */
 const EMAIL_CHANGE_TOKEN_BYTES = 32

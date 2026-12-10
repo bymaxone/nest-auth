@@ -7,9 +7,9 @@
  * @layer Utility
  */
 
-import { serializeSession } from './serialize-session'
 import type { SessionExtra } from '../redis/create-session-script'
 import type { RefreshRotationParams } from '../redis/refresh-rotation'
+import { serializeSession } from './serialize-session'
 
 /** The identity plane a session belongs to. */
 type Plane = 'dashboard' | 'platform'

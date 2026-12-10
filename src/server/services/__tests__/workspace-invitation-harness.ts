@@ -10,7 +10,6 @@
 import type { Redis } from 'ioredis'
 import RedisMock from 'ioredis-mock'
 
-import { WORKSPACE_REF, workspaceOptions, workspaceRow } from './workspace-service-harness'
 import type { AuthException } from '../../errors/auth-exception'
 import type { WorkspaceActor } from '../../interfaces/acting-member.interface'
 import type { IEmailProvider, WorkspaceInviteData } from '../../interfaces/email-provider.interface'
@@ -25,6 +24,7 @@ import { MembershipService } from '../membership.service'
 import type { WorkspaceEventsService } from '../workspace-events.service'
 import { WorkspaceInvitationService } from '../workspace-invitation.service'
 import { WorkspaceInvitationStore } from '../workspace-invitation.store'
+import { WORKSPACE_REF, workspaceOptions, workspaceRow } from './workspace-service-harness'
 
 /** The instant `Date.now` is held at, so timestamps and lifetimes are exact. */
 export const NOW = Date.parse('2026-01-10T12:00:00.000Z')

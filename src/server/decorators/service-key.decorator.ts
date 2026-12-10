@@ -6,9 +6,9 @@
 
 import { SetMetadata, UseGuards, applyDecorators } from '@nestjs/common'
 
+import { ApiKeyGuard } from '../guards/api-key.guard'
 import { ApiKeyScopes } from './api-key-scopes.decorator'
 import { IS_PUBLIC_KEY } from './public.decorator'
-import { ApiKeyGuard } from '../guards/api-key.guard'
 
 /**
  * Makes a route reachable by a machine caller holding a service key with the given scopes.

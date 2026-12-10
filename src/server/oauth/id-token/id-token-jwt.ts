@@ -13,9 +13,9 @@
 
 import type { KeyObject } from 'node:crypto'
 
-import type { JwkEntry } from './jwks-client'
 import { createPublicKey, verify } from '../../crypto/captured-crypto'
 import { bufferFrom, parseJson } from '../../utils/captured-builtins'
+import type { JwkEntry } from './jwks-client'
 
 /** The clock skew tolerated on `exp`, `nbf` and `iat`, in seconds. */
 export const ID_TOKEN_CLOCK_SKEW_SECONDS = 60

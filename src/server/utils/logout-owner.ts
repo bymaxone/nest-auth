@@ -4,11 +4,11 @@
  * @layer Utility
  */
 
-import { checked, pinned } from './settle'
 import { logoutPendingKey } from '../constants/logout-pending'
 import { sessionId } from '../constants/session-id'
 import type { AuthRedisService } from '../redis/auth-redis.service'
 import { readFamily, type SessionOwner } from '../redis/session-records'
+import { checked, pinned } from './settle'
 
 /** The reads that name an owner. */
 type OwnerStore = Pick<AuthRedisService, 'get' | 'readSessionOwner' | 'smembers'>

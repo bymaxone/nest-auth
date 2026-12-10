@@ -12,8 +12,8 @@
  */
 
 import type { AuthProxyConfig, ResolvedAuthProxyConfig } from '../createAuthProxy'
-import { DEFAULT_MAX_REFRESH_ATTEMPTS } from './constants'
 import { assertSafeCookieName, isSafeSameOriginPath } from '../helpers/routeHandlerUtils'
+import { DEFAULT_MAX_REFRESH_ATTEMPTS } from './constants'
 
 /**
  * Throw when the caller's configuration contains a shape we reject:
