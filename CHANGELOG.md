@@ -29,14 +29,14 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - **BREAKING: the package ships ES modules only.** There is no CommonJS build and no `.cjs` or
   `.d.cts` file. Each subpath is exported under `types` and `default`, so `import` works, and so does
   `require()` through Node's own loading of ES modules.
-- **BREAKING: other peer floors.** `ioredis` is `^6.1.1` and `class-validator` is `^0.15.0`.
+- **BREAKING: other peer floors.** `ioredis` is `^6.1.1` and `class-validator` is `^0.15.1`.
 - **BREAKING: `./observability` takes `@prometheus-io/client` `^0.16.1`** in place of `prom-client`,
   which is deprecated on npm. Metric names, help texts, labels and the exposition are unchanged.
 - `CurrentUser` is declared with `ParameterDecoratorOptions` among its argument types, which comes from
   `createParamDecorator` in NestJS 12.
 
   **Apply to a derived backend:** run Node 26, move the application to NestJS 12, and install
-  `ioredis` 6.1.1 or later and, if you use it, `class-validator` 0.15. A CommonJS build that loads the
+  `ioredis` 6.1.1 or later and, if you use it, `class-validator` 0.15.1. A CommonJS build that loads the
   package with `require()` keeps working on Node 26; a tool that cannot load ES modules (a Jest setup
   without `--experimental-vm-modules`, for example) needs that support. If you use `./observability`,
   replace `prom-client` with `@prometheus-io/client` in the application, so that the registry the
