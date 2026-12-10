@@ -73,10 +73,10 @@ If anything in this snapshot is below 100%, **do not start Stryker**. Fix the ga
 | Topic                | Reality                                                                                                            | Implication for Stryker                                                                                                                                                                                                                                        |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Package type         | Public npm lib, NOT an app                                                                                         | Stryker goes in `devDependencies` only. Never in `dependencies` / `peerDependencies`.                                                                                                                                                                          |
-| Package manager      | `pnpm@11.20.0`                                                                                                     | Use `pnpm add -D`, set `"packageManager": "pnpm"` in stryker config.                                                                                                                                                                                           |
-| Node version         | `>=24.0.0`                                                                                                         | Stryker 10 requires Node `>=22`; our floor is higher. Do not raise it to satisfy Babel 8's `>=24.11.0` — that is a devDependency constraint and `engines.node` is a promise to consumers.                                                                      |
+| Package manager      | pnpm (`packageManager`)                                                                                            | Use `pnpm add -D`, set `"packageManager": "pnpm"` in stryker config.                                                                                                                                                                                           |
+| Node version         | `engines.node`                                                                                                     | Stryker 10 requires Node `>=22`; our floor is higher.                                                                                                                                                                                                          |
 | Module system        | `"type": "module"` (ESM)                                                                                           | Confirmed compatible with Stryker 8 + `@stryker-mutator/jest-runner`.                                                                                                                                                                                          |
-| Test runner          | Jest 29 + ts-jest                                                                                                  | Use `@stryker-mutator/jest-runner` with `projectType: "custom"` pointing at `jest.config.ts`.                                                                                                                                                                  |
+| Test runner          | Jest + ts-jest                                                                                                     | Use `@stryker-mutator/jest-runner` with `projectType: "custom"` pointing at `jest.config.ts`.                                                                                                                                                                  |
 | TS strictness        | `strict + exactOptionalPropertyTypes + noUncheckedIndexedAccess + noImplicitOverride + noFallthroughCasesInSwitch` | `disableTypeChecks: "src/**/*.{ts,tsx}"` is **mandatory** — Stryker injects mutated code that intentionally violates types.                                                                                                                                    |
 | Build system         | tsup, 5 entries (server/shared/client/react/nextjs)                                                                | Stryker only runs the **test** suite — `tsup` is irrelevant to mutation testing. Never call `tsup` from Stryker config.                                                                                                                                        |
 | Subpath aliases      | `@bymax-one/nest-auth{,/shared,/client,/react,/nextjs}` mapped via Jest `moduleNameMapper`                         | Stryker copies the entire project to `.stryker-tmp` and re-runs Jest — aliases work because `jest.config.ts` carries them. **Do not** duplicate the mapping in `stryker.config.json`.                                                                          |
@@ -100,7 +100,7 @@ pnpm add -D \
   @stryker-mutator/typescript-checker@^10
 ```
 
-> **Installed version:** `10.0.0` (current stable major; Node `>=22` engine, satisfied by our `>=24`). Stryker releases all three packages in lockstep with **exact** peer deps (`jest-runner`/`typescript-checker` require `@stryker-mutator/core` at the same patch), so always install/upgrade the three together.
+> **Installed version:** see `package.json` (Node `>=22` engine, satisfied by our floor). Stryker releases all three packages in lockstep with **exact** peer deps (`jest-runner`/`typescript-checker` require `@stryker-mutator/core` at the same patch), so always install/upgrade the three together.
 >
 > **Supply-chain guard note:** the policy is that a package whose **latest** published version is
 > < 7 days old does not get installed. Replicate the check before installing —
@@ -265,7 +265,7 @@ The original plan assumed defaults that did not hold for this ESM + pnpm + ts-je
 
 3. **The four React specs' `@jest-environment jsdom` docblocks** were changed to `@jest-environment @stryker-mutator/jest-runner/jest-env/jsdom`. The wrapper is transparent when Stryker is not running (verified: the 40 React tests still pass under plain `pnpm test`). Without this, those specs report no coverage to Stryker and the dry-run aborts.
 
-4. **Node 24 is required at run time.** The project's `engines.node` is `>=24`, and the dev machine's default shell may sit on an older nvm version. Run Stryker under Node 24 (e.g. prepend `$HOME/.nvm/versions/node/v24.x.x/bin` to `PATH`, or `nvm use 24`). Stryker core itself only needs `>=20`, but matching the project runtime avoids surprises.
+4. **Node 26 is required at run time.** The project's `engines.node` is `>=26`, and the dev machine's default shell may sit on an older nvm version. Run Stryker under Node 26 (e.g. prepend `$HOME/.nvm/versions/node/v26.x.x/bin` to `PATH`, or `nvm use 26`). Stryker core itself needs less, but matching the project runtime avoids surprises.
 
 5. **Supply-chain guard:** `pnpm add` is wrapped by `_pkg_age_guard` in `~/.zshrc` (blocks packages whose latest version is < 7 days old). It is not loaded in non-interactive shells. Verify package age manually (`npm view <pkg> time --json`) before installing; all three Stryker packages were 39 days old at install.
 
@@ -275,7 +275,7 @@ For per-file verification during §8, scope the run to production files only —
 concurrency rather than raising it:
 
 ```bash
-export PATH="$HOME/.nvm/versions/node/v24.14.1/bin:$PATH"   # Node 24
+export PATH="$HOME/.nvm/versions/node/v26.x.x/bin:$PATH"   # Node 26
 LOG=/tmp/mutation-scoped.log
 NODE_OPTIONS=--max-old-space-size=3072 nohup ./node_modules/.bin/stryker run \
   --mutate "src/path/to/file.ts" \
@@ -308,7 +308,7 @@ plain integer, one that adds one, and it counts the mutant as killed when the te
 ```bash
 pnpm mutate:tables                                  # every file; see the cost below
 node scripts/mutate-const-tables.mjs --only src/server/constants/throttle-configs.ts -- \
-  pnpm exec jest --config jest.mutants.config.ts --findRelatedTests {file} --coverage=false --silent --bail=1
+  node --experimental-vm-modules node_modules/jest/bin/jest.js --config jest.mutants.config.ts --findRelatedTests {file} --coverage=false --silent --bail=1
 ```
 
 - **It rewrites tracked source files in place** and restores them after every mutant and on

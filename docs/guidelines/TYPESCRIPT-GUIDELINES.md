@@ -1,7 +1,7 @@
 # TypeScript Guidelines — @bymax-one/nest-auth
 
 > **Audience:** AI agents and developers working on this codebase.
-> **Stack:** TypeScript 5.8+, strict mode, ES2022, experimental decorators, CommonJS output
+> **Stack:** TypeScript (versions in `package.json`), strict mode, ES2022, experimental decorators, ESM output
 > **Rule:** Follow these guidelines for all TypeScript code in this project.
 
 ---
@@ -53,8 +53,8 @@ This project uses the strictest possible TypeScript configuration. Every flag be
 
     // --- Module and target ---
     "target": "ES2022",
-    "module": "CommonJS",
-    "moduleResolution": "node",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
     "esModuleInterop": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
@@ -71,7 +71,6 @@ This project uses the strictest possible TypeScript configuration. Every flag be
     // --- Path and output ---
     "outDir": "./dist",
     "rootDir": "./src",
-    "baseUrl": ".",
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true
   }
@@ -1037,52 +1036,43 @@ Each subpath export must have a corresponding `types` entry in `package.json` th
 {
   "exports": {
     ".": {
-      "types": "./dist/server/index.d.ts", // MUST come first
-      "import": "./dist/server/index.mjs",
-      "require": "./dist/server/index.cjs"
+      "types": "./dist/server/index.d.ts",
+      "default": "./dist/server/index.mjs"
     },
     "./shared": {
       "types": "./dist/shared/index.d.ts",
-      "import": "./dist/shared/index.mjs",
-      "require": "./dist/shared/index.cjs"
+      "default": "./dist/shared/index.mjs"
     },
     "./client": {
       "types": "./dist/client/index.d.ts",
-      "import": "./dist/client/index.mjs",
-      "require": "./dist/client/index.cjs"
+      "default": "./dist/client/index.mjs"
     },
     "./react": {
       "types": "./dist/react/index.d.ts",
-      "import": "./dist/react/index.mjs",
-      "require": "./dist/react/index.cjs"
+      "default": "./dist/react/index.mjs"
     },
     "./nextjs": {
       "types": "./dist/nextjs/index.d.ts",
-      "import": "./dist/nextjs/index.mjs",
-      "require": "./dist/nextjs/index.cjs"
-    }
+      "default": "./dist/nextjs/index.mjs"
+    },
+    "./observability": {
+      "types": "./dist/observability/index.d.ts",
+      "default": "./dist/observability/index.mjs"
+    },
+    "./testing": {
+      "types": "./dist/testing/index.d.ts",
+      "default": "./dist/testing/index.mjs"
+    },
+    "./package.json": "./package.json"
   }
 }
 ```
 
 **Rule:** The `"types"` condition must always be the **first** entry in each export block. TypeScript resolves conditions in order and stops at the first match.
 
-### 8.4 `typesVersions` Fallback
+### 8.4 No `typesVersions`
 
-For older TypeScript versions and tools that do not support `exports`, provide a `typesVersions` fallback.
-
-```jsonc
-{
-  "typesVersions": {
-    "*": {
-      "shared": ["./dist/shared/index.d.ts"],
-      "client": ["./dist/client/index.d.ts"],
-      "react": ["./dist/react/index.d.ts"],
-      "nextjs": ["./dist/nextjs/index.d.ts"]
-    }
-  }
-}
-```
+`package.json` carries no `typesVersions`: types resolve through the `types` condition of the `exports` map.
 
 ### 8.5 Declaration File Best Practices
 
@@ -1098,7 +1088,7 @@ export default defineConfig([
       'react/index': 'src/react/index.ts',
       'nextjs/index': 'src/nextjs/index.ts'
     },
-    format: ['cjs', 'esm'],
+    format: ['esm'],
     dts: true, // Generate .d.ts files
     sourcemap: true,
     clean: true,
@@ -1131,7 +1121,7 @@ export { AUTH_ERROR_CODES } from './constants/error-codes.constants'
 
 ### 9.1 NestJS Decorator Context
 
-This project uses experimental decorators (`experimentalDecorators: true`) as required by NestJS 11. The TC39 Stage 3 decorators are not yet supported by NestJS.
+This project uses experimental decorators (`experimentalDecorators: true`) as required by NestJS. The TC39 Stage 3 decorators are not yet supported by NestJS.
 
 ### 9.2 Custom Parameter Decorators
 

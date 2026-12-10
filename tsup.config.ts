@@ -1,7 +1,7 @@
 import { defineConfig } from 'tsup'
 
-// Only the server entry is built with decorator metadata, which Nest's dependency injection reads.
-// The other four have no decorators, and building them with `emitDecoratorMetadata` makes tsup's
+// Decorator metadata is what Nest's dependency injection reads. The browser-facing entries have no
+// decorators, and building them with `emitDecoratorMetadata` makes tsup's
 // swc plugin switch `keepNames` on: every function is then followed by a top-level `__name(...)`
 // call, which a consumer's bundler must keep, so nothing in the entry can be tree-shaken. They use
 // `tsconfig.build.web.json` for that reason.

@@ -72,8 +72,8 @@ In a multi-tenant SaaS architecture, each application in the Bymax ecosystem nee
 | Registry  | public npm (`@bymax-one/nest-auth`)                          |
 | Cost      | Zero — open source package                                   |
 | License   | MIT                                                          |
-| Runtime   | Node.js 24+                                                  |
-| Framework | NestJS 11+ (server), Next.js 16+ (nextjs), React 19+ (react) |
+| Runtime   | Node.js 26+                                                  |
+| Framework | NestJS 12+ (server), Next.js 16+ (nextjs), React 19+ (react) |
 | Subpaths  | `.` (server), `./shared`, `./client`, `./react`, `./nextjs`  |
 
 ### 1.5 Design principles
@@ -378,66 +378,36 @@ server    client (depends on shared)
 
 The package uses the `exports` field of `package.json` to expose multiple entry points with automatic tree-shaking:
 
-| Subpath      | Entry point            | Description                                 | Dependencies        |
-| ------------ | ---------------------- | ------------------------------------------- | ------------------- |
-| `.` (server) | `dist/server/index.js` | NestJS module, guards, decorators, services | NestJS, ioredis     |
-| `./shared`   | `dist/shared/index.js` | Types, constants, error codes               | Zero                |
-| `./client`   | `dist/client/index.js` | Fetch-based auth client                     | Zero (native fetch) |
-| `./react`    | `dist/react/index.js`  | React hooks and AuthProvider                | react ^19           |
-| `./nextjs`   | `dist/nextjs/index.js` | Proxy factory, route handlers, JWT helpers  | next ^16, react ^19 |
+| Subpath      | Entry point             | Description                                 | Dependencies        |
+| ------------ | ----------------------- | ------------------------------------------- | ------------------- |
+| `.` (server) | `dist/server/index.mjs` | NestJS module, guards, decorators, services | NestJS, ioredis     |
+| `./shared`   | `dist/shared/index.mjs` | Types, constants, error codes               | Zero                |
+| `./client`   | `dist/client/index.mjs` | Fetch-based auth client                     | Zero (native fetch) |
+| `./react`    | `dist/react/index.mjs`  | React hooks and AuthProvider                | react ^19           |
+| `./nextjs`   | `dist/nextjs/index.mjs` | Proxy factory, route handlers, JWT helpers  | next ^16, react ^19 |
 
 ```json
 {
   "exports": {
     ".": {
-      "import": {
-        "types": "./dist/server/index.d.ts",
-        "default": "./dist/server/index.mjs"
-      },
-      "require": {
-        "types": "./dist/server/index.d.cts",
-        "default": "./dist/server/index.cjs"
-      }
+      "types": "./dist/server/index.d.ts",
+      "default": "./dist/server/index.mjs"
     },
     "./shared": {
-      "import": {
-        "types": "./dist/shared/index.d.ts",
-        "default": "./dist/shared/index.mjs"
-      },
-      "require": {
-        "types": "./dist/shared/index.d.cts",
-        "default": "./dist/shared/index.cjs"
-      }
+      "types": "./dist/shared/index.d.ts",
+      "default": "./dist/shared/index.mjs"
     },
     "./client": {
-      "import": {
-        "types": "./dist/client/index.d.ts",
-        "default": "./dist/client/index.mjs"
-      },
-      "require": {
-        "types": "./dist/client/index.d.cts",
-        "default": "./dist/client/index.cjs"
-      }
+      "types": "./dist/client/index.d.ts",
+      "default": "./dist/client/index.mjs"
     },
     "./react": {
-      "import": {
-        "types": "./dist/react/index.d.ts",
-        "default": "./dist/react/index.mjs"
-      },
-      "require": {
-        "types": "./dist/react/index.d.cts",
-        "default": "./dist/react/index.cjs"
-      }
+      "types": "./dist/react/index.d.ts",
+      "default": "./dist/react/index.mjs"
     },
     "./nextjs": {
-      "import": {
-        "types": "./dist/nextjs/index.d.ts",
-        "default": "./dist/nextjs/index.mjs"
-      },
-      "require": {
-        "types": "./dist/nextjs/index.d.cts",
-        "default": "./dist/nextjs/index.cjs"
-      }
+      "types": "./dist/nextjs/index.d.ts",
+      "default": "./dist/nextjs/index.mjs"
     }
   }
 }
@@ -3089,122 +3059,91 @@ The `@bymax-one/nest-auth` was designed with clear boundaries. The following ite
 
 These dependencies must be installed in the host application that uses the server subpath. The package does not include them — it expects them to already exist.
 
-| Package             | Version                | Reason                                                                                         |
-| ------------------- | ---------------------- | ---------------------------------------------------------------------------------------------- |
-| `@nestjs/common`    | `^11.0.16`             | Framework core — decorators, exceptions, providers                                             |
-| `@nestjs/core`      | `^11.1.18`             | Framework core — module system, DI container                                                   |
-| `@nestjs/jwt`       | `^11.0.0`              | Issuance and verification of JWTs                                                              |
-| `@nestjs/throttler` | `^6.0.0`               | Optional: `@Throttle` decorators (the primary limit is the library's own `AuthRateLimitGuard`) |
-| `class-transformer` | `^0.5.1`               | DTO transformation                                                                             |
-| `class-validator`   | `^0.14.2 \|\| ^0.15.0` | DTO validation                                                                                 |
-| `ioredis`           | `^6.0.0`               | Redis client                                                                                   |
-| `reflect-metadata`  | `^0.2.0`               | Metadata reflection for decorators                                                             |
-| `express`           | `^5.0.0`               | HTTP types and runtime used by the controllers and guards                                      |
-| `@types/express`    | `^5.0.0`               | Express types                                                                                  |
-| `server-only`       | `^0.0.1`               | Guards server-only code from client bundles                                                    |
+| Package             | Version   | Reason                                                                                         |
+| ------------------- | --------- | ---------------------------------------------------------------------------------------------- |
+| `@nestjs/common`    | `^12.6.0` | Framework core — decorators, exceptions, providers                                             |
+| `@nestjs/core`      | `^12.6.0` | Framework core — module system, DI container                                                   |
+| `@nestjs/jwt`       | `^12.0.0` | Issuance and verification of JWTs                                                              |
+| `@nestjs/throttler` | `^6.0.0`  | Optional: `@Throttle` decorators (the primary limit is the library's own `AuthRateLimitGuard`) |
+| `class-transformer` | `^0.5.1`  | DTO transformation                                                                             |
+| `class-validator`   | `^0.15.1` | DTO validation                                                                                 |
+| `ioredis`           | `^6.1.1`  | Redis client                                                                                   |
+| `reflect-metadata`  | `^0.2.0`  | Metadata reflection for decorators                                                             |
+| `express`           | `^5.0.0`  | HTTP types and runtime used by the controllers and guards                                      |
+| `@types/express`    | `^5.0.0`  | Express types                                                                                  |
+| `server-only`       | `^0.0.1`  | Guards server-only code from client bundles                                                    |
 
 ### 18.2 Dependencies
 
-The package **has no direct dependencies** (`"dependencies": {}`), so it adds no supply-chain risk through its own runtime dependencies, and all cryptography features (scrypt, TOTP, AES-256-GCM) and OAuth use Node.js 24+ native `node:crypto` and `fetch` — keeping the security-critical paths free of third-party packages. The functionality the package builds on (NestJS, ioredis, class-validator, etc.) is declared as **peer dependencies** and provided by the host application.
+The package **has no direct dependencies** (`"dependencies": {}`), so it adds no supply-chain risk through its own runtime dependencies, and all cryptography features (scrypt, TOTP, AES-256-GCM) and OAuth use Node.js native `node:crypto` and `fetch` — keeping the security-critical paths free of third-party packages. The functionality the package builds on (NestJS, ioredis, class-validator, etc.) is declared as **peer dependencies** and provided by the host application.
 
 ### 18.3 Optional Peer Dependencies
 
 | Package                 | Version   | When needed                                                        |
 | ----------------------- | --------- | ------------------------------------------------------------------ |
-| `@nestjs/websockets`    | `^11.0.0` | Only if you use `WsJwtGuard` for WebSocket authentication          |
-| `@nestjs/microservices` | `^11.2.5` | Only if `AuthExceptionFilter` is registered on a message transport |
+| `@nestjs/websockets`    | `^12.6.0` | Only if you use `WsJwtGuard` for WebSocket authentication          |
+| `@nestjs/microservices` | `^12.6.0` | Only if `AuthExceptionFilter` is registered on a message transport |
 
 ### 18.4 Peer Dependencies by Subpath
 
-| Subpath      | Peer Dependencies                                                                                                                                                                                                                                                |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `.` (server) | `@nestjs/common ^11`, `@nestjs/core ^11`, `@nestjs/jwt ^11`, `@nestjs/throttler ^6` (optional), `ioredis ^6`, `class-transformer ^0.5.1`, `class-validator ^0.14.2 \|\| ^0.15`, `reflect-metadata ^0.2`, `express ^5`, `@types/express ^5`, `server-only ^0.0.1` |
-| `./shared`   | None                                                                                                                                                                                                                                                             |
-| `./client`   | None                                                                                                                                                                                                                                                             |
-| `./react`    | `react ^19`                                                                                                                                                                                                                                                      |
-| `./nextjs`   | `next ^16`, `react ^19`                                                                                                                                                                                                                                          |
+| Subpath      | Peer Dependencies                                                                                                                                                                                                                                     |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.` (server) | `@nestjs/common ^12`, `@nestjs/core ^12`, `@nestjs/jwt ^12`, `@nestjs/throttler ^6` (optional), `ioredis ^6`, `class-transformer ^0.5.1`, `class-validator ^0.15.1`, `reflect-metadata ^0.2`, `express ^5`, `@types/express ^5`, `server-only ^0.0.1` |
+| `./shared`   | None                                                                                                                                                                                                                                                  |
+| `./client`   | None                                                                                                                                                                                                                                                  |
+| `./react`    | `react ^19`                                                                                                                                                                                                                                           |
+| `./nextjs`   | `next ^16`, `react ^19`                                                                                                                                                                                                                               |
 
 ### 18.5 Example `package.json`
 
 ```json
 {
   "name": "@bymax-one/nest-auth",
-  "version": "1.4.5",
   "description": "Full-stack authentication package for the Bymax SaaS ecosystem",
   "files": ["dist"],
   "exports": {
     ".": {
-      "import": {
-        "types": "./dist/server/index.d.ts",
-        "default": "./dist/server/index.mjs"
-      },
-      "require": {
-        "types": "./dist/server/index.d.cts",
-        "default": "./dist/server/index.cjs"
-      }
+      "types": "./dist/server/index.d.ts",
+      "default": "./dist/server/index.mjs"
     },
     "./shared": {
-      "import": {
-        "types": "./dist/shared/index.d.ts",
-        "default": "./dist/shared/index.mjs"
-      },
-      "require": {
-        "types": "./dist/shared/index.d.cts",
-        "default": "./dist/shared/index.cjs"
-      }
+      "types": "./dist/shared/index.d.ts",
+      "default": "./dist/shared/index.mjs"
     },
     "./client": {
-      "import": {
-        "types": "./dist/client/index.d.ts",
-        "default": "./dist/client/index.mjs"
-      },
-      "require": {
-        "types": "./dist/client/index.d.cts",
-        "default": "./dist/client/index.cjs"
-      }
+      "types": "./dist/client/index.d.ts",
+      "default": "./dist/client/index.mjs"
     },
     "./react": {
-      "import": {
-        "types": "./dist/react/index.d.ts",
-        "default": "./dist/react/index.mjs"
-      },
-      "require": {
-        "types": "./dist/react/index.d.cts",
-        "default": "./dist/react/index.cjs"
-      }
+      "types": "./dist/react/index.d.ts",
+      "default": "./dist/react/index.mjs"
     },
     "./nextjs": {
-      "import": {
-        "types": "./dist/nextjs/index.d.ts",
-        "default": "./dist/nextjs/index.mjs"
-      },
-      "require": {
-        "types": "./dist/nextjs/index.d.cts",
-        "default": "./dist/nextjs/index.cjs"
-      }
+      "types": "./dist/nextjs/index.d.ts",
+      "default": "./dist/nextjs/index.mjs"
     }
   },
   "scripts": {
     "build": "tsup",
     "lint": "eslint src",
-    "test": "jest",
-    "test:cov": "jest --coverage",
+    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
+    "test:cov": "node --experimental-vm-modules node_modules/jest/bin/jest.js --coverage",
     "prepublishOnly": "pnpm build"
   },
   "peerDependencies": {
-    "@nestjs/common": "^11.0.16",
-    "@nestjs/core": "^11.1.18",
-    "@nestjs/jwt": "^11.0.0",
+    "@nestjs/common": "^12.6.0",
+    "@nestjs/core": "^12.6.0",
+    "@nestjs/jwt": "^12.0.0",
     "@nestjs/throttler": "^6.0.0",
-    "@nestjs/websockets": "^11.0.0",
-    "@nestjs/microservices": "^11.2.5",
+    "@nestjs/websockets": "^12.6.0",
+    "@nestjs/microservices": "^12.6.0",
     "@types/express": "^5.0.0",
     "class-transformer": "^0.5.1",
-    "class-validator": "^0.14.2 || ^0.15.0",
+    "class-validator": "^0.15.1",
     "express": "^5.0.0",
-    "ioredis": "^6.0.0",
+    "ioredis": "^6.1.1",
     "react": "^19.0.0",
-    "next": "^16.4.1",
+    "next": "^16.4.5",
     "reflect-metadata": "^0.2.0",
     "server-only": "^0.0.1"
   },
@@ -3226,11 +3165,12 @@ The package **has no direct dependencies** (`"dependencies": {}`), so it adds no
     "next": { "optional": true }
   },
   "devDependencies": {
-    "@nestjs/testing": "^11.0.0",
-    "jest": "^29.0.0",
-    "ts-jest": "^29.0.0",
-    "tsup": "^8.0.0",
-    "typescript": "^5.5.0"
+    "@nestjs/testing": "^12.6.3",
+    "@typescript/native": "npm:typescript@^7.0.2",
+    "jest": "^30.5.2",
+    "ts-jest": "^29.4.15",
+    "tsup": "^9.0.0",
+    "typescript": "npm:@typescript/typescript6@^6.0.2"
   },
   "keywords": [
     "nestjs",
