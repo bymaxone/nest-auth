@@ -38,9 +38,10 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   **Apply to a derived backend:** run Node 26, move the application to NestJS 12, and install
   `ioredis` 6.1.1 or later and, if you use it, `class-validator` 0.15.1. A CommonJS build that loads the
   package with `require()` keeps working on Node 26; a tool that cannot load ES modules (a Jest setup
-  without `--experimental-vm-modules`, for example) needs that support. A TypeScript build needs
-  `moduleResolution` `nodenext` or `bundler`, or `module` `node20`: `node10` no longer resolves the
-  package (TS2307), and `module` `node16` or `node18` refuses it from a CommonJS file (TS1479).
+  without `--experimental-vm-modules`, for example) needs that support. In TypeScript,
+  `moduleResolution` `node10` no longer resolves the package (TS2307), and a CommonJS file under
+  `module` `node16` or `node18` is refused (TS1479): use `nodenext`, `node20` or `moduleResolution`
+  `bundler`.
 
 ### Fixed
 

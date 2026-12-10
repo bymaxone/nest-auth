@@ -141,8 +141,8 @@ yarn add @bymax-one/nest-auth
 ```
 
 > [!IMPORTANT]
-> The package ships ES modules only. A TypeScript application needs `moduleResolution` `nodenext` or
-> `bundler`, or `module` `node20`.
+> The package ships ES modules only. A TypeScript project cannot use `moduleResolution` `node10`, and
+> a CommonJS one needs `moduleResolution` `bundler`, or `module` `nodenext` or `node20`.
 
 > [!IMPORTANT]
 > You must also install the required **peer dependencies** for the subpaths you use:
