@@ -9,7 +9,7 @@
  * for every workspace id; anything else is treated as absent and the default dashboard is used.
  */
 
-import type { NextRequest } from 'next/server'
+import type { NextRequest } from 'next/server.js'
 
 import type { ResolvedAuthProxyConfig } from '../createAuthProxy'
 import { safeRelativePath } from './proxyUtils'

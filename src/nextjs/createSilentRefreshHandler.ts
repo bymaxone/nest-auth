@@ -56,7 +56,7 @@
  * Headers API.
  */
 
-import type { NextRequest, NextResponse } from 'next/server'
+import type { NextRequest, NextResponse } from 'next/server.js'
 
 import { AUTH_PROXY_ROUTES } from '@bymax-one/nest-auth/shared'
 

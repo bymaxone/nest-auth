@@ -47,6 +47,9 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - With `AuthExceptionFilter` registered and the body parser mounted by a `MiddlewareConsumer`, a body
   that is not valid JSON is answered `auth.validation` with a fixed message. It was answered with the
   parser's own text, which quotes the start of the request body.
+- `./nextjs` loads with `import` in plain Node, under the `react-server` condition `server-only` asks
+  for. It imports `next/server.js` and `next/headers.js` with their extension, which Node needs because
+  `next` has no `exports` map. Inside a Next.js build nothing changes.
 
 ## [1.8.4] - 2026-12-07
 

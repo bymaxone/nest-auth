@@ -8,8 +8,8 @@
  * by {@link buildSanitizedRequestHeaders}.
  */
 
-import { NextResponse } from 'next/server'
-import type { NextRequest } from 'next/server'
+import { NextResponse } from 'next/server.js'
+import type { NextRequest } from 'next/server.js'
 
 import type { ProtectedRoutePattern, ResolvedAuthProxyConfig } from '../createAuthProxy'
 import { buildSilentRefreshPath } from '../helpers/buildSilentRefreshUrl'

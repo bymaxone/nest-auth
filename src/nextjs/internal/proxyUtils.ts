@@ -6,7 +6,7 @@
  * sanitisation, JWT claim coercion, and CR/LF stripping.
  */
 
-import type { NextRequest } from 'next/server'
+import type { NextRequest } from 'next/server.js'
 
 import type { ResolvedAuthProxyConfig } from '../createAuthProxy'
 import { isSafeSameOriginPath } from '../helpers/routeHandlerUtils'

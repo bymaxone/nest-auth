@@ -49,7 +49,7 @@
  * Edge-Runtime-safe.
  */
 
-import type { NextRequest } from 'next/server'
+import type { NextRequest } from 'next/server.js'
 
 import { AUTH_DASHBOARD_ROUTES, AUTH_PROXY_ROUTES } from '@bymax-one/nest-auth/shared'
 
