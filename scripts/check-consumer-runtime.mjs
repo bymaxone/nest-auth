@@ -26,7 +26,7 @@ const consumerDir = join(rootDir, '.consumer-runtime-check')
 /**
  * Subpath → the values a consumer must find on it.
  *
- * `./observability` is absent: it reads `@prometheus-io/client`, an optional peer this clean
+ * `./observability` is absent: it reads `prom-client`, an optional peer this clean
  * consumer does not install. The dogfood smoke test loads it where the peer is present.
  */
 const SUBPATHS = {

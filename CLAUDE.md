@@ -61,7 +61,7 @@
 | `./client`        | Fetch-based auth client                                               | None                                                                                                          |
 | `./react`         | Hooks + AuthProvider                                                  | react ^19                                                                                                     |
 | `./nextjs`        | Proxy factory + route handlers                                        | next, react ^19, server-only                                                                                  |
-| `./observability` | Metrics contributor + readiness indicator                             | server entry, `@nestjs/common`, @prometheus-io/client                                                         |
+| `./observability` | Metrics contributor + readiness indicator                             | server entry, `@nestjs/common`, prom-client                                                                   |
 | `./testing`       | Workspace port conformance kit + in-memory store (not for production) | None                                                                                                          |
 
 Graph: `shared` → `client` → `react`; `shared` → `nextjs`. `server` is independent. `observability` imports `server`; `testing` takes only types from it.

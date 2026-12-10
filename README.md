@@ -100,15 +100,15 @@ pnpm add @bymax-one/nest-auth
 
 One package, seven entry points — import only what your app needs:
 
-| Subpath           | Import                               | Purpose                                                |      Dependencies       |
-| ----------------- | ------------------------------------ | ------------------------------------------------------ | :---------------------: |
-| **Server**        | `@bymax-one/nest-auth`               | NestJS module, guards, decorators, services            |   NestJS 12, ioredis    |
-| **Shared**        | `@bymax-one/nest-auth/shared`        | Types, constants, error codes                          |          None           |
-| **Client**        | `@bymax-one/nest-auth/client`        | Fetch-based auth client                                |          None           |
-| **React**         | `@bymax-one/nest-auth/react`         | Hooks & AuthProvider                                   |        React 19         |
-| **Next.js**       | `@bymax-one/nest-auth/nextjs`        | Proxy, route handlers, JWT helpers                     |       Next.js 16        |
-| **Observability** | `@bymax-one/nest-auth/observability` | Metrics contributor and readiness indicator (optional) | `@prometheus-io/client` |
-| **Testing**       | `@bymax-one/nest-auth/testing`       | Conformance kit for a workspace adapter (test-time)    |          None           |
+| Subpath           | Import                               | Purpose                                                |    Dependencies    |
+| ----------------- | ------------------------------------ | ------------------------------------------------------ | :----------------: |
+| **Server**        | `@bymax-one/nest-auth`               | NestJS module, guards, decorators, services            | NestJS 12, ioredis |
+| **Shared**        | `@bymax-one/nest-auth/shared`        | Types, constants, error codes                          |        None        |
+| **Client**        | `@bymax-one/nest-auth/client`        | Fetch-based auth client                                |        None        |
+| **React**         | `@bymax-one/nest-auth/react`         | Hooks & AuthProvider                                   |      React 19      |
+| **Next.js**       | `@bymax-one/nest-auth/nextjs`        | Proxy, route handlers, JWT helpers                     |     Next.js 16     |
+| **Observability** | `@bymax-one/nest-auth/observability` | Metrics contributor and readiness indicator (optional) |   `prom-client`    |
+| **Testing**       | `@bymax-one/nest-auth/testing`       | Conformance kit for a workspace adapter (test-time)    |        None        |
 
 ```
 shared (zero deps)
@@ -1774,7 +1774,7 @@ The tenant resolves as in password login: `tenantIdResolver` when you set one, t
 
 ## 📊 Observability
 
-The flows count what they do whether or not anything publishes it: the module registers `AuthMetricsTally`, a few integer counts keyed by closed sets, and the optional `@bymax-one/nest-auth/observability` subpath reads them. It needs `@prometheus-io/client` and a metrics registry that discovers contributors by the `bymax-one:metrics-contributor` metadata key (`@bymax-one/nest-core` >= 1.6.15 does); the package itself imports no other Bymax library.
+The flows count what they do whether or not anything publishes it: the module registers `AuthMetricsTally`, a few integer counts keyed by closed sets, and the optional `@bymax-one/nest-auth/observability` subpath reads them. It needs `prom-client` and a metrics registry that discovers contributors by the `bymax-one:metrics-contributor` metadata key (`@bymax-one/nest-core` >= 1.6.15 does); the package itself imports no other Bymax library.
 
 ```ts
 import { AuthMetrics, AuthRedisHealthIndicator } from '@bymax-one/nest-auth/observability'
