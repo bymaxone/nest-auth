@@ -136,12 +136,11 @@ function bodyParserMessage(status: number): string {
 /**
  * Whether `exception` is a 400 raised before any route matched.
  *
- * Nest rewrites the `SyntaxError` a malformed JSON body raises, and the `URIError` an undecodable
- * path raises, into a plain `BadRequestException` carrying the original message and nothing
- * else — so by the time it reaches a filter it cannot be told from one an application threw.
- * What does tell them apart is when it happened: Express sets `req.route` when it matches a
- * route, and the body parser and the path decoding both run before that, whereas anything thrown
- * by a handler, guard, pipe or service runs after it.
+ * Nest rewrites the `URIError` an undecodable path raises into a `BadRequestException` carrying the
+ * original message, which `wrappedByNest` does not open. What tells it from one an application
+ * threw is when it happened: Express sets `req.route` when it matches a route, and the body parser
+ * and the path decoding both run before that, whereas anything thrown by a handler, guard, pipe or
+ * service runs after it.
  */
 function isPreRoutingBadRequest(exception: HttpException, req: Request): boolean {
   return exception instanceof BadRequestException && req.route === undefined

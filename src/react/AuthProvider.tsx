@@ -49,10 +49,9 @@ const HTTP_STATUS_MIN = 100
  * a server answer, so no decision below acts on it. There is no upper bound: every decision below
  * treats a status of 500 or more as unconfirmed, so a bound there could not change one.
  *
- * It is recognized by name, not by `instanceof`: a client and a provider loaded as different
- * module formats of the package (the ESM and the CJS build) hold different copies of the class, and
- * `instanceof` is false across them. Every decision that reads a status goes through here, so none
- * of them depends on which copy raised the error.
+ * It is recognized by name, not by `instanceof`: an application that holds two copies of the package
+ * holds two copies of the class, and `instanceof` is false across them. Every decision that reads a
+ * status goes through here, so none of them depends on which copy raised the error.
  */
 function clientErrorStatus(error: unknown): number | undefined {
   if (typeof error !== 'object' || error === null) return undefined
