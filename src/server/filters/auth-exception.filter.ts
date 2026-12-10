@@ -52,8 +52,8 @@ const MALFORMED_REQUEST_MESSAGE = 'Malformed request'
  * The status of a request the body parser refused, or `undefined` when `exception` is not one.
  *
  * Matches on `type` plus a 4xx `status`, taken from the error itself. A parse failure of the
- * JSON itself does not reach this function in this shape: Nest rewrites a `SyntaxError` into a
- * `BadRequestException` first, which {@link isPreRoutingBadRequest} handles.
+ * JSON reaches a filter as a `BadRequestException`, and is seen here once {@link wrappedByNest}
+ * has opened it.
  */
 function bodyParserStatus(exception: unknown): number | undefined {
   if (typeof exception !== 'object' || exception === null) return undefined
@@ -93,7 +93,8 @@ function isUntypedParserRefusal(exception: unknown): boolean {
  * What the parser or a middleware hands to `next` reaches a filter as a `BadRequestException` for a
  * `SyntaxError`, and as an `HttpException` for a client error in the `http-errors` shape, each with
  * the original as its cause. Only those exact shapes are opened, with the same status and message, so
- * an exception an application built with a cause of its own keeps its answer.
+ * an exception an application built with a cause of its own keeps its answer. One built in exactly
+ * this shape from an `http-errors` object cannot be told apart, and is answered as an internal error.
  */
 function wrappedByNest(exception: HttpException): Error | undefined {
   const { cause } = exception

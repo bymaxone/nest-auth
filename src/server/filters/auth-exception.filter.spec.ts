@@ -500,6 +500,18 @@ describe('AuthExceptionFilter', () => {
         })
       })
 
+      // Verifies the known limit: application code that rebuilds the adapter's exact wrapper around an
+      // `http-errors` client error is answered as internal, since the two cannot be told apart.
+      it('answers an exception rebuilt in the shape of the wrapper as internal', () => {
+        const { host, status } = makeHost()
+        jest.spyOn(Logger.prototype, 'error').mockImplementation()
+        const upstream = refusal({ type: undefined, status: 409, statusCode: 409 })
+
+        filter.catch(new HttpException(upstream.message, 409, { cause: upstream }), host)
+
+        expect(status).toHaveBeenCalledWith(500)
+      })
+
       /** A `SyntaxError` as the JSON parser raises it. */
       const syntax = (fields: Record<string, unknown> = {}): Error =>
         Object.assign(new SyntaxError('quotes secret-marker'), {
