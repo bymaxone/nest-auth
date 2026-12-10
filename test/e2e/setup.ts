@@ -681,7 +681,6 @@ export async function bootstrapTestApp(
   }
 
   const options: BymaxAuthModuleOptions = { ...baseOptions, ...overrides }
-
   let builder = Test.createTestingModule({
     controllers: extra.hostControllers ?? [],
     providers: extra.hostProviders ?? [],
