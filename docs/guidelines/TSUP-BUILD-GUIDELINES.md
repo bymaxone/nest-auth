@@ -189,15 +189,15 @@ tsup supports passing an array of configuration objects to `defineConfig`. Each 
 
 This package exposes these subpath entry points, each targeting a distinct runtime or consumer:
 
-| Subpath           | Entry Source                 | Target   | Description                                            |
-| ----------------- | ---------------------------- | -------- | ------------------------------------------------------ |
-| `.` (root)        | `src/server/index.ts`        | `node26` | NestJS guards, decorators, modules                     |
-| `./observability` | `src/observability/index.ts` | `node26` | Metrics contributor and readiness indicator            |
-| `./testing`       | `src/testing/index.ts`       | `node26` | Workspace port conformance kit and in-memory store     |
-| `./shared`        | `src/shared/index.ts`        | `node26` | DTOs, types, constants shared across server and client |
-| `./client`        | `src/client/index.ts`        | `es2022` | Framework-agnostic browser auth client                 |
-| `./react`         | `src/react/index.ts`         | `es2022` | React hooks and AuthProvider (JSX)                     |
-| `./nextjs`        | `src/nextjs/index.ts`        | `es2022` | Next.js middleware, server actions, RSC utilities      |
+| Subpath           | Entry Source                 | Target   | Description                                        |
+| ----------------- | ---------------------------- | -------- | -------------------------------------------------- |
+| `.` (root)        | `src/server/index.ts`        | `node26` | NestJS guards, decorators, modules                 |
+| `./observability` | `src/observability/index.ts` | `node26` | Metrics contributor and readiness indicator        |
+| `./testing`       | `src/testing/index.ts`       | `node26` | Workspace port conformance kit and in-memory store |
+| `./shared`        | `src/shared/index.ts`        | `node26` | Types, constants shared across server and client   |
+| `./client`        | `src/client/index.ts`        | `es2022` | Framework-agnostic browser auth client             |
+| `./react`         | `src/react/index.ts`         | `es2022` | React hooks and AuthProvider (JSX)                 |
+| `./nextjs`        | `src/nextjs/index.ts`        | `es2022` | Next.js middleware, route handlers, RSC utilities  |
 
 ### 2.2 Separate Build Passes per Entry
 
