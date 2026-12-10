@@ -11,8 +11,8 @@ reporting process described in [SECURITY.md](./SECURITY.md).
 
 ## Prerequisites
 
-- Node.js >= 24
-- pnpm 11.20.0 (`corepack enable`)
+- Node.js >= 26
+- pnpm 12.28.0 (`corepack enable`)
 
 ## Getting started
 
@@ -45,7 +45,7 @@ All of the following must pass:
 - **Lint** — ESLint (zero `any`, import order, security rules)
 - **Format** — `prettier --check .`; `pnpm format` fixes it
 - **Coverage** — 100% statements / branches / functions / lines
-- **Build** — tsup produces ESM + CJS + `.d.ts` for every subpath
+- **Build** — tsup produces ESM + `.d.ts` for every subpath
 - **Size** — every subpath stays within the budget in `scripts/check-size.mjs`
 
 Mutation testing (Stryker, `break: 100`) is not part of the per-PR checks, and no

@@ -18,6 +18,30 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-09
+
+### Changed
+
+- **BREAKING: Node.js 26 is the minimum.** `engines.node` is `>=26.0.0`, and CI runs Node 26 only.
+- **BREAKING: NestJS 12.** `@nestjs/common`, `@nestjs/core`, `@nestjs/microservices` and
+  `@nestjs/websockets` are peers at `^12.6.0`, and `@nestjs/jwt` at `^12.0.0`. NestJS 11 is no longer
+  accepted.
+- **BREAKING: the package ships ES modules only.** There is no CommonJS build and no `.cjs` or
+  `.d.cts` file. Each subpath is exported under `types` and `default`, so `import` works, and so does
+  `require()` through Node's own loading of ES modules.
+- **BREAKING: other peer floors.** `ioredis` is `^6.1.1` and `class-validator` is `^0.15.0`.
+- **BREAKING: `./observability` takes `@prometheus-io/client` `^0.16.1`** in place of `prom-client`,
+  which is deprecated on npm. Metric names, help texts, labels and the exposition are unchanged.
+- `CurrentUser` is declared with `ParameterDecoratorOptions` among its argument types, which comes from
+  `createParamDecorator` in NestJS 12.
+
+  **Apply to a derived backend:** run Node 26, move the application to NestJS 12, and install
+  `ioredis` 6.1.1 or later and, if you use it, `class-validator` 0.15. A CommonJS build that loads the
+  package with `require()` keeps working on Node 26; a tool that cannot load ES modules (a Jest setup
+  without `--experimental-vm-modules`, for example) needs that support. If you use `./observability`,
+  replace `prom-client` with `@prometheus-io/client` in the application, so that the registry the
+  contributor receives and the collectors it registers come from the same package.
+
 ## [1.8.4] - 2026-12-07
 
 ### Changed
@@ -6452,7 +6476,8 @@ ever installable.
 - Phase 4 password-reset tests cover: both `token` and `otp` flows, mutual exclusivity validation, `verifiedToken` exchange, resend cooldown, anti-enumeration (no error on unknown email), and session invalidation on reset
 - Phase 5 tests cover: platform login with MFA path and brute-force lockout, `JwtPlatformGuard` cross-context rejection, `PlatformRolesGuard` hierarchy enforcement, OAuth CSRF state lifecycle, `onOAuthLogin` hook resolution strategies, and invitation role-authorization + acceptance single-use enforcement
 
-[Unreleased]: https://github.com/bymaxone/nest-auth/compare/v1.8.4...HEAD
+[Unreleased]: https://github.com/bymaxone/nest-auth/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/bymaxone/nest-auth/compare/v1.8.4...v1.9.0
 [1.8.4]: https://github.com/bymaxone/nest-auth/compare/v1.8.3...v1.8.4
 [1.8.3]: https://github.com/bymaxone/nest-auth/compare/v1.8.2...v1.8.3
 [1.8.2]: https://github.com/bymaxone/nest-auth/compare/v1.8.1...v1.8.2

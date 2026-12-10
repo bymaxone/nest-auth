@@ -65,7 +65,7 @@ pnpm build        # tsup
 pnpm release      # npm publish --provenance --access public
 ```
 
-Post-build checks: all 5 exports resolve, CJS + ESM work, .d.ts present, no bundled peer deps.
+Post-build checks: every export resolves, the ES modules load through `import` and `require`, .d.ts present, no bundled peer deps.
 
 Public declaration gate: `pnpm check:api` (run after `pnpm build`) compares the built `.d.ts` and
 `.d.cts` files with the previous published version, ignoring comments, and always prints what

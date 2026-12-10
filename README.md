@@ -19,7 +19,7 @@
   <a href="https://www.bestpractices.dev/projects/17673"><img src="https://www.bestpractices.dev/projects/17673/badge" alt="OpenSSF Best Practices" /></a>
   <a href="https://github.com/bymaxone/nest-auth/blob/main/LICENSE"><img src="https://img.shields.io/github/license/bymaxone/nest-auth?style=flat-square&colorA=000000&colorB=000000" alt="license" /></a>
   <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-strict-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" /></a>
-  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-24%2B-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node.js" /></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-26%2B-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node.js" /></a>
 </p>
 
 <p align="center">
@@ -100,15 +100,15 @@ pnpm add @bymax-one/nest-auth
 
 One package, seven entry points — import only what your app needs:
 
-| Subpath           | Import                               | Purpose                                                |    Dependencies    |
-| ----------------- | ------------------------------------ | ------------------------------------------------------ | :----------------: |
-| **Server**        | `@bymax-one/nest-auth`               | NestJS module, guards, decorators, services            | NestJS 11, ioredis |
-| **Shared**        | `@bymax-one/nest-auth/shared`        | Types, constants, error codes                          |        None        |
-| **Client**        | `@bymax-one/nest-auth/client`        | Fetch-based auth client                                |        None        |
-| **React**         | `@bymax-one/nest-auth/react`         | Hooks & AuthProvider                                   |      React 19      |
-| **Next.js**       | `@bymax-one/nest-auth/nextjs`        | Proxy, route handlers, JWT helpers                     |     Next.js 16     |
-| **Observability** | `@bymax-one/nest-auth/observability` | Metrics contributor and readiness indicator (optional) |   `prom-client`    |
-| **Testing**       | `@bymax-one/nest-auth/testing`       | Conformance kit for a workspace adapter (test-time)    |        None        |
+| Subpath           | Import                               | Purpose                                                |      Dependencies       |
+| ----------------- | ------------------------------------ | ------------------------------------------------------ | :---------------------: |
+| **Server**        | `@bymax-one/nest-auth`               | NestJS module, guards, decorators, services            |   NestJS 12, ioredis    |
+| **Shared**        | `@bymax-one/nest-auth/shared`        | Types, constants, error codes                          |          None           |
+| **Client**        | `@bymax-one/nest-auth/client`        | Fetch-based auth client                                |          None           |
+| **React**         | `@bymax-one/nest-auth/react`         | Hooks & AuthProvider                                   |        React 19         |
+| **Next.js**       | `@bymax-one/nest-auth/nextjs`        | Proxy, route handlers, JWT helpers                     |       Next.js 16        |
+| **Observability** | `@bymax-one/nest-auth/observability` | Metrics contributor and readiness indicator (optional) | `@prometheus-io/client` |
+| **Testing**       | `@bymax-one/nest-auth/testing`       | Conformance kit for a workspace adapter (test-time)    |          None           |
 
 ```
 shared (zero deps)
@@ -1026,7 +1026,7 @@ behaviour for origins that already exist. It is required as soon as `cookies.sam
 is set, and refused otherwise — that posture is the only one where the browser sends the session
 cookie cross-site, and it is the only one where the origin check has anything to authorize.
 
-> **Known limit.** The type declarations of `ioredis` 6.1.0 import `redis-errors`, which ships no types, so a project that
+> **Known limit.** The type declarations of `ioredis` 6.1.1 import `redis-errors`, which ships no types, so a project that
 > compiles them with [`skipLibCheck`](https://www.typescriptlang.org/tsconfig/#skipLibCheck) off and `noImplicitAny` on
 > reports `TS7016` inside `ioredis`. Add the types with `npm i -D @types/redis-errors`, or set `skipLibCheck` to `true`.
 
@@ -1774,7 +1774,7 @@ The tenant resolves as in password login: `tenantIdResolver` when you set one, t
 
 ## 📊 Observability
 
-The flows count what they do whether or not anything publishes it: the module registers `AuthMetricsTally`, a few integer counts keyed by closed sets, and the optional `@bymax-one/nest-auth/observability` subpath reads them. It needs `prom-client` and a metrics registry that discovers contributors by the `bymax-one:metrics-contributor` metadata key (`@bymax-one/nest-core` >= 1.6.15 does); the package itself imports no other Bymax library.
+The flows count what they do whether or not anything publishes it: the module registers `AuthMetricsTally`, a few integer counts keyed by closed sets, and the optional `@bymax-one/nest-auth/observability` subpath reads them. It needs `@prometheus-io/client` and a metrics registry that discovers contributors by the `bymax-one:metrics-contributor` metadata key (`@bymax-one/nest-core` >= 1.6.15 does); the package itself imports no other Bymax library.
 
 ```ts
 import { AuthMetrics, AuthRedisHealthIndicator } from '@bymax-one/nest-auth/observability'
@@ -1931,7 +1931,7 @@ The package runs **inside** your NestJS application as a dynamic module — not 
 | **🔌 Interface-Driven**    | Define contracts, inject implementations — works with Prisma, TypeORM, Drizzle, or any SQL ORM                                               |
 | **🔒 Secure by Default**   | scrypt hashing, HttpOnly cookies, JWT blacklisting, brute-force protection — all enabled out of the box                                      |
 | **🪶 Zero Runtime Deps**   | `"dependencies": {}` — adds no runtime deps of its own; crypto is native `node:crypto`. Required peers (NestJS, ioredis…) come from your app |
-| **🌳 Tree-Shakeable**      | `sideEffects: false`, subpath exports, ESM + CJS dual output                                                                                 |
+| **🌳 Tree-Shakeable**      | `sideEffects: false`, subpath exports, ESM-only output                                                                                       |
 | **⚡ Conditional Loading** | Unconfigured features don't register — no wasted memory or startup time                                                                      |
 
 ---
@@ -2049,11 +2049,11 @@ it is the one guarantee cookie delivery exists for and the one no server-side te
 ## 🧱 Tech Stack
 
 <p>
-  <img src="https://img.shields.io/badge/NestJS-11-E0234E?style=flat-square&logo=nestjs&logoColor=white" alt="NestJS" />
+  <img src="https://img.shields.io/badge/NestJS-12-E0234E?style=flat-square&logo=nestjs&logoColor=white" alt="NestJS" />
   <img src="https://img.shields.io/badge/TypeScript-strict-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
   <img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black" alt="React" />
   <img src="https://img.shields.io/badge/Next.js-16-000000?style=flat-square&logo=next.js&logoColor=white" alt="Next.js" />
-  <img src="https://img.shields.io/badge/Node.js-24%2B-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node.js" />
+  <img src="https://img.shields.io/badge/Node.js-26%2B-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node.js" />
   <img src="https://img.shields.io/badge/Redis-7%2B-DC382D?style=flat-square&logo=redis&logoColor=white" alt="Redis" />
   <img src="https://img.shields.io/badge/Jest-30-C21325?style=flat-square&logo=jest&logoColor=white" alt="Jest" />
 </p>
