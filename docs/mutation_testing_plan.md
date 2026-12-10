@@ -140,6 +140,8 @@ Create the file **`stryker.config.json`** at the repo root. Use exactly this con
 
   // --- Test runner ---
   "testRunner": "jest",
+  // Nest 12 ships ES modules only, and Jest loads them only with this Node flag.
+  "testRunnerNodeArgs": ["--experimental-vm-modules"],
   "coverageAnalysis": "perTest",
   // `jest.stryker.config.ts`, NOT `jest.config.ts`. Stryker loads it through native ESM
   // `import()` in a child process, so its own relative imports must carry an explicit extension
