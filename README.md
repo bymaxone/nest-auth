@@ -170,7 +170,7 @@ pnpm add next react server-only
 > with no runtime behaviour, and Next.js's own documentation prescribes it for exactly this.
 
 > [!IMPORTANT]
-> Requires `@nestjs/throttler >= 6.6.0` for `AUTH_THROTTLE_CONFIGS` decorators to be honored.
+> Requires `@nestjs/throttler >= 6.7.1` for `AUTH_THROTTLE_CONFIGS` decorators to be honored.
 
 ### 2. Implement the Repository Interface
 

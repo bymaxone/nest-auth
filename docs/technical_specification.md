@@ -3064,7 +3064,7 @@ These dependencies must be installed in the host application that uses the serve
 | `@nestjs/common`    | `^12.6.0` | Framework core — decorators, exceptions, providers                                             |
 | `@nestjs/core`      | `^12.6.0` | Framework core — module system, DI container                                                   |
 | `@nestjs/jwt`       | `^12.0.1` | Issuance and verification of JWTs                                                              |
-| `@nestjs/throttler` | `^6.6.0`  | Optional: `@Throttle` decorators (the primary limit is the library's own `AuthRateLimitGuard`) |
+| `@nestjs/throttler` | `^6.7.1`  | Optional: `@Throttle` decorators (the primary limit is the library's own `AuthRateLimitGuard`) |
 | `class-transformer` | `^0.5.1`  | DTO transformation                                                                             |
 | `class-validator`   | `^0.15.1` | DTO validation                                                                                 |
 | `ioredis`           | `^6.1.1`  | Redis client                                                                                   |
@@ -3133,7 +3133,7 @@ The package **has no direct dependencies** (`"dependencies": {}`), so it adds no
     "@nestjs/common": "^12.6.0",
     "@nestjs/core": "^12.6.0",
     "@nestjs/jwt": "^12.0.1",
-    "@nestjs/throttler": "^6.6.0",
+    "@nestjs/throttler": "^6.7.1",
     "@nestjs/websockets": "^12.6.0",
     "@nestjs/microservices": "^12.6.0",
     "@types/express": "^5.0.0",
