@@ -34,6 +34,9 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   which is deprecated on npm. Metric names, help texts, labels and the exposition are unchanged.
 - `CurrentUser` is declared with `ParameterDecoratorOptions` among its argument types, which comes from
   `createParamDecorator` in NestJS 12.
+- With `AuthExceptionFilter` registered, a 4xx error from the host's own middleware that carries the
+  `http-errors` fields and is not a body parser refusal keeps its status and message, with the code
+  `auth.internal`. NestJS 12 hands it to the filter as an `HttpException`; before, it was answered 500. Body parser refusals are answered as before.
 
   **Apply to a derived backend:** run Node 26, move the application to NestJS 12, and install
   `ioredis` 6.1.1 or later and, if you use it, `class-validator` 0.15. A CommonJS build that loads the
