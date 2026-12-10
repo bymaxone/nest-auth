@@ -6,7 +6,7 @@
  */
 
 import type { ExecutionContext } from '@nestjs/common'
-import type { HttpArgumentsHost } from '@nestjs/common/interfaces'
+import type { HttpArgumentsHost } from '@nestjs/common'
 import { Reflector } from '@nestjs/core'
 
 import { resolveOptions } from '../config/resolved-options'

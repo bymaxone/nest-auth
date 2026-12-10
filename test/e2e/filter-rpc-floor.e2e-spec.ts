@@ -1,7 +1,7 @@
 /**
  * @fileoverview The message-transport cases on the lowest `@nestjs/microservices` the peer range allows.
  *
- * Its default exception filter does not answer every exception as later releases do.
+ * The same cases as the suite on the installed release, so a difference at the floor fails here.
  *
  * @layer Test
  */

@@ -27,7 +27,7 @@ import { releaseIndex } from '../redis/release-index.script'
 import { withdrawInvitation } from '../redis/withdraw-invitation.script'
 import { assertNotBlocked } from '../utils/assert-not-blocked'
 import { hasOwn, parseJson, stringifyJson } from '../utils/captured-builtins'
-import { describeChannelStatus } from '../utils/describe-error'
+import { redactedChannelError } from '../utils/describe-error'
 import { normalizeEmail } from '../utils/normalize-email'
 import { assertRootIsStandard } from '../utils/object-prototype-guard'
 import { hasRole } from '../utils/roles.util'
@@ -215,7 +215,7 @@ export class InvitationService {
         })
       )
     } catch (err: unknown) {
-      throw new Error(describeChannelStatus(err))
+      throw redactedChannelError(err)
     }
     logEvent(this.logger, 'AUTH_INVITATION_CREATED', { tenantId, actorUserId: inviterUserId })
   }

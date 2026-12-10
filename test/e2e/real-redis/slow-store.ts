@@ -69,7 +69,7 @@ export class SlowStore {
       this.lastCommandAt = Date.now()
       upstream.write(chunk)
     })
-    upstream.on('data', (chunk) => this.reply(client, chunk))
+    upstream.on('data', (chunk: Buffer) => this.reply(client, chunk))
     const end = (): void => {
       client.destroy()
       upstream.destroy()

@@ -248,9 +248,6 @@ export default [
     }
   },
 
-  // Held off until the next commit fixes their sites.
-  { rules: { 'no-useless-assignment': 'off', 'preserve-caught-error': 'off' } },
-
   // Prettier disables conflicting formatting rules (must be last)
   prettierConfig
 ]

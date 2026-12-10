@@ -134,7 +134,7 @@ describe('the built-ins the library baselines', () => {
     ['Object', 'keys', Object]
   ] as const)('counts %s.%s when it is deleted', (_name, key, holder) => {
     const held = getOwn(holder, key) as PropertyDescriptor
-    let counted = -1
+    let counted: number
     Reflect.deleteProperty(holder, key)
     try {
       counted = replacedBuiltins()
@@ -172,7 +172,7 @@ describe('the built-ins the library baselines', () => {
   // put back. Why: the sources name these bindings, so a replaced one is what a call reaches.
   it.each(BASELINED_GLOBALS)('counts the global %s when it names another value', (name) => {
     const held = world[name]
-    let counted = -1
+    let counted: number
     world[name] = (): undefined => undefined
     try {
       counted = replacedBuiltins()
@@ -251,7 +251,7 @@ describe('the built-ins the library baselines', () => {
       'out.restored = baseline.replacedBuiltins()',
       'process.stdout.write(JSON.stringify(out))'
     ].join('\n')
-    let result = ''
+    let result: string
     try {
       result = execFileSync(process.execPath, ['-e', script], {
         encoding: 'utf8',
@@ -394,7 +394,7 @@ describe('the protocol the language dispatches through', () => {
     const holder = BASELINED_HOLDERS[name] as object
     const added = Symbol('added')
     define(holder, added, { value: () => undefined, configurable: true })
-    let counted = -1
+    let counted: number
     try {
       counted = replacedBuiltins()
     } finally {
@@ -501,7 +501,7 @@ describe('the constructor a promise names', () => {
     ['Array.prototype', Array.prototype],
     ['Function.prototype', Function.prototype]
   ])('counts a then planted on %s', (_name, holder) => {
-    let counted = -1
+    let counted: number
     Object.defineProperty(holder, 'then', { value: () => undefined, configurable: true })
     try {
       counted = replacedBuiltins()

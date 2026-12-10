@@ -19,7 +19,7 @@ import { logEvent, logDelivery } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { assertNotBlocked } from '../utils/assert-not-blocked'
 import { parseJson, stringifyJson } from '../utils/captured-builtins'
-import { describeChannelStatus } from '../utils/describe-error'
+import { redactedChannelError } from '../utils/describe-error'
 import { normalizeEmail } from '../utils/normalize-email'
 import { pinned, PinnedAll } from '../utils/settle'
 import { BruteForceService } from './brute-force.service'
@@ -209,7 +209,7 @@ export class EmailChangeService implements OnModuleInit {
         this.emailProvider.sendEmailChangeVerification?.(user.tenantId, newEmail, rawToken)
       )
     } catch (err: unknown) {
-      throw new Error(describeChannelStatus(err))
+      throw redactedChannelError(err)
     }
     logEvent(this.logger, 'AUTH_EMAIL_CHANGE_REQUESTED', { userId })
   }

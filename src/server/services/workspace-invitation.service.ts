@@ -42,7 +42,7 @@ import type {
   WorkspaceRef
 } from '../interfaces/workspace-repository.interface'
 import { AuthRedisService } from '../redis/auth-redis.service'
-import { describeChannelStatus } from '../utils/describe-error'
+import { redactedChannelError } from '../utils/describe-error'
 import { maskEmail } from '../utils/mask-email'
 import { normalizeEmail } from '../utils/normalize-email'
 import { awaiting, checked, pinned, PinnedAll, started } from '../utils/settle'
@@ -514,7 +514,7 @@ export class WorkspaceInvitationService {
         })
       )
     } catch (err: unknown) {
-      throw new Error(describeChannelStatus(err))
+      throw redactedChannelError(err)
     }
   }
 
