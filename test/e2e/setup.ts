@@ -13,8 +13,7 @@
 
 import { randomUUID } from 'node:crypto'
 
-import type { INestApplication, NestApplicationOptions } from '@nestjs/common'
-import type { Provider, Type } from '@nestjs/common'
+import type { INestApplication, NestApplicationOptions, Provider, Type } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 import type { TestingModuleBuilder } from '@nestjs/testing'
 import type { NextFunction, Request, Response } from 'express'
