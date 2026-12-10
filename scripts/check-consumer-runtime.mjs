@@ -3,8 +3,8 @@
  * Consumer load gate (zero external dependencies).
  *
  * Every other gate reads the source or the type declarations. This one packs the
- * tarball, lays it out the way npm would, and loads every subpath from it — in
- * ESM and in CommonJS — asserting the values each one is supposed to export are
+ * tarball, lays it out the way npm would, and loads every subpath from it — with
+ * `import` and with `require` — asserting the values each one is supposed to export are
  * really there.
  *
  * `attw` proves the declarations *resolve*; it never runs the JavaScript. A
@@ -29,9 +29,7 @@ const consumerDir = join(rootDir, '.consumer-runtime-check')
  * `./nextjs` is deliberately absent. It exists to be imported from Next.js
  * middleware and route handlers, and it reaches `next/server`, which Next ships
  * without an `exports` map — so a bare ESM specifier cannot resolve it outside a
- * bundler. Loading it under CommonJS gets further and then trips Next's own
- * guard: "This module cannot be imported from a Client Component module." Both
- * are Next's design, not this package's, and neither says anything about whether
+ * bundler. That is Next's design, not this package's, and says nothing about whether
  * the subpath is built correctly. `attw` still checks that its declarations
  * resolve, which is the part a gate here could meaningfully assert.
  *
@@ -78,17 +76,17 @@ const SUBPATHS = ${JSON.stringify(SUBPATHS)}
 const loaded = { ${Object.keys(SUBPATHS)
   .map((s, i) => `'${s}': m${i}`)
   .join(', ')} }
-const FORMAT = 'ESM'
+const FORMAT = 'import'
 ${probeBody}`
 
-const cjsProbe = `${Object.keys(SUBPATHS)
+const requireProbe = `${Object.keys(SUBPATHS)
   .map((s, i) => `const m${i} = require('${specifier(s)}')`)
   .join('\n')}
 const SUBPATHS = ${JSON.stringify(SUBPATHS)}
 const loaded = { ${Object.keys(SUBPATHS)
   .map((s, i) => `'${s}': m${i}`)
   .join(', ')} }
-const FORMAT = 'CJS'
+const FORMAT = 'require'
 ${probeBody}`
 
 function run(command, args, options = {}) {
@@ -147,7 +145,7 @@ try {
     `${JSON.stringify({ name: 'consumer-runtime-check', private: true, version: '0.0.0', type: 'module' }, null, 2)}\n`
   )
   writeFileSync(join(consumerDir, 'probe.mjs'), esmProbe)
-  writeFileSync(join(consumerDir, 'probe.cjs'), cjsProbe)
+  writeFileSync(join(consumerDir, 'probe.cjs'), requireProbe)
 
   for (const probe of ['probe.mjs', 'probe.cjs']) {
     try {
@@ -172,4 +170,4 @@ if (failed) {
   process.exit(1)
 }
 
-console.log('✓ Every subpath loads in ESM and CommonJS.')
+console.log('✓ Every subpath loads with import and with require.')

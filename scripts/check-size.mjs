@@ -482,15 +482,13 @@ const BROWSER_ENTRIES = ['shared', 'client', 'react', 'nextjs']
 function treeShakingProblems() {
   const problems = []
   for (const entry of BROWSER_ENTRIES) {
-    for (const extension of ['mjs', 'cjs']) {
-      const file = `dist/${entry}/index.${extension}`
-      const wrappers = (readFileSync(resolve(ROOT, file), 'utf8').match(/\b__name\d*\(/g) ?? [])
-        .length
-      if (wrappers > 0) {
-        problems.push(
-          `${file} holds ${wrappers} top-level __name( call(s), which a bundler must keep: build it with tsconfig.build.web.json`
-        )
-      }
+    const file = `dist/${entry}/index.mjs`
+    const wrappers = (readFileSync(resolve(ROOT, file), 'utf8').match(/\b__name\d*\(/g) ?? [])
+      .length
+    if (wrappers > 0) {
+      problems.push(
+        `${file} holds ${wrappers} top-level __name( call(s), which a bundler must keep: build it with tsconfig.build.web.json`
+      )
     }
   }
   return problems

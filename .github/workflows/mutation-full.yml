@@ -38,6 +38,7 @@ jobs:
       # split the 16,200 CPU-seconds of Stryker work of a cold run, so no runner holds the whole
       # run. The count and the concurrency are passed here and not written into
       # stryker.config.json, which local runs share.
+      node-version: '26'
       shards: 6
       concurrency: 2
       # The ceiling of one shard. Nothing blocks on this job, so a wide ceiling costs only the

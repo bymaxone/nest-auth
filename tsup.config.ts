@@ -10,13 +10,11 @@ export default defineConfig([
   // Server entry (main) — Node.js only
   {
     entry: { 'server/index': 'src/server/index.ts' },
-    format: ['esm', 'cjs'],
+    format: ['esm'],
     dts: true,
     tsconfig: 'tsconfig.build.json',
     outDir: 'dist',
-    outExtension: ({ format }) => ({
-      js: format === 'esm' ? '.mjs' : '.cjs'
-    }),
+    outExtension: () => ({ js: '.mjs' }),
     external: [
       /^@nestjs\//,
       'reflect-metadata',
@@ -28,7 +26,7 @@ export default defineConfig([
       // Loaded with a dynamic import at start-up, and optional: the server bundle must never inline it.
       '@opentelemetry/api'
     ],
-    target: 'node24',
+    target: 'node26',
     clean: false,
     splitting: false,
     treeshake: true,
@@ -39,15 +37,13 @@ export default defineConfig([
   // would inject a different instance from the one the flows count into.
   {
     entry: { 'observability/index': 'src/observability/index.ts' },
-    format: ['esm', 'cjs'],
+    format: ['esm'],
     dts: true,
     tsconfig: 'tsconfig.build.json',
     outDir: 'dist',
-    outExtension: ({ format }) => ({
-      js: format === 'esm' ? '.mjs' : '.cjs'
-    }),
+    outExtension: () => ({ js: '.mjs' }),
     external: [/^@nestjs\//, 'reflect-metadata', '@bymax-one/nest-auth', 'prom-client'],
-    target: 'node24',
+    target: 'node26',
     clean: false,
     splitting: false,
     treeshake: true,
@@ -57,14 +53,12 @@ export default defineConfig([
   // only types from the server tree and has no runtime dependency, so nothing is external to it.
   {
     entry: { 'testing/index': 'src/testing/index.ts' },
-    format: ['esm', 'cjs'],
+    format: ['esm'],
     dts: true,
     tsconfig: 'tsconfig.build.json',
     outDir: 'dist',
-    outExtension: ({ format }) => ({
-      js: format === 'esm' ? '.mjs' : '.cjs'
-    }),
-    target: 'node24',
+    outExtension: () => ({ js: '.mjs' }),
+    target: 'node26',
     clean: false,
     splitting: false,
     treeshake: true,
@@ -73,15 +67,13 @@ export default defineConfig([
   // Shared entry — types + constants (no peer deps)
   {
     entry: { 'shared/index': 'src/shared/index.ts' },
-    format: ['esm', 'cjs'],
+    format: ['esm'],
     dts: true,
     tsconfig: 'tsconfig.build.web.json',
     outDir: 'dist',
-    outExtension: ({ format }) => ({
-      js: format === 'esm' ? '.mjs' : '.cjs'
-    }),
+    outExtension: () => ({ js: '.mjs' }),
     external: ['class-transformer', 'class-validator'],
-    target: 'node24',
+    target: 'node26',
     clean: false,
     splitting: false,
     treeshake: true,
@@ -90,13 +82,11 @@ export default defineConfig([
   // Client entry — fetch-based auth client (depends on shared)
   {
     entry: { 'client/index': 'src/client/index.ts' },
-    format: ['esm', 'cjs'],
+    format: ['esm'],
     dts: true,
     tsconfig: 'tsconfig.build.web.json',
     outDir: 'dist',
-    outExtension: ({ format }) => ({
-      js: format === 'esm' ? '.mjs' : '.cjs'
-    }),
+    outExtension: () => ({ js: '.mjs' }),
     external: ['@bymax-one/nest-auth/shared'],
     target: 'es2022',
     clean: false,
@@ -107,13 +97,11 @@ export default defineConfig([
   // React entry — hooks + AuthProvider (depends on client + shared)
   {
     entry: { 'react/index': 'src/react/index.ts' },
-    format: ['esm', 'cjs'],
+    format: ['esm'],
     dts: true,
     tsconfig: 'tsconfig.build.web.json',
     outDir: 'dist',
-    outExtension: ({ format }) => ({
-      js: format === 'esm' ? '.mjs' : '.cjs'
-    }),
+    outExtension: () => ({ js: '.mjs' }),
     external: ['react', 'react-dom', '@bymax-one/nest-auth/shared', '@bymax-one/nest-auth/client'],
     target: 'es2022',
     clean: false,
@@ -127,13 +115,11 @@ export default defineConfig([
   // Next.js entry — proxy factory + route handlers (depends on react + client + shared)
   {
     entry: { 'nextjs/index': 'src/nextjs/index.ts' },
-    format: ['esm', 'cjs'],
+    format: ['esm'],
     dts: true,
     tsconfig: 'tsconfig.build.web.json',
     outDir: 'dist',
-    outExtension: ({ format }) => ({
-      js: format === 'esm' ? '.mjs' : '.cjs'
-    }),
+    outExtension: () => ({ js: '.mjs' }),
     external: [
       'react',
       'react-dom',

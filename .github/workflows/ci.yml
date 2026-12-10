@@ -27,6 +27,7 @@ jobs:
   ci:
     uses: bymaxone/.github/.github/workflows/node-lib-ci.yml@v1
     with:
+      node-version: '26'
       run-format-check: true # runs `pnpm format:check` (prettier --check .) as a hard gate
       run-build: false # build + integrity + size verified in the `verify` job below
       unit-command: pnpm test:cov:all
@@ -39,8 +40,9 @@ jobs:
       # Typecheck and unit tests with each peer named here at the lowest version its range
       # declares. `react` has its own job below, `peer-floor-react`.
       peer-floor: >-
-        @bymax-one/nest-core @nestjs/microservices @opentelemetry/api class-transformer
-        class-validator express ioredis next prom-client server-only
+        @bymax-one/nest-core @nestjs/common @nestjs/core @nestjs/jwt @nestjs/microservices
+        @nestjs/throttler @nestjs/websockets @opentelemetry/api class-transformer class-validator
+        express ioredis next prom-client server-only
 
   # Library-specific verification: full build, output integrity across every
   # subpath, and the brotli bundle-size budget.
@@ -57,24 +59,26 @@ jobs:
         with:
           fetch-depth: 0
       - uses: bymaxone/.github/.github/actions/setup-node-pnpm@v1
+        with:
+          node-version: '26'
       - name: Build all subpaths
         run: pnpm build
       - name: Verify build output integrity
         run: |
           for subpath in server shared client react nextjs; do
-            for ext in mjs cjs d.ts d.cts; do
+            for ext in mjs d.ts; do
               if [ ! -f "dist/$subpath/index.$ext" ]; then
                 echo "Missing dist/$subpath/index.$ext"
                 exit 1
               fi
             done
           done
-          echo "All 5 subpaths produced ESM + CJS + .d.ts + .d.cts"
+          echo "All 5 subpaths produced ESM + .d.ts"
       - name: Bundle size budget
         run: pnpm size
-      - name: Type resolution across module systems
+      - name: Type resolution of the ESM entries
         run: pnpm check:exports
-      - name: Load every subpath from the tarball (ESM + CJS)
+      - name: Load every subpath from the tarball (import + require)
         run: pnpm check:runtime
       - name: Documentation matches the built package
         run: pnpm check:published
@@ -136,6 +140,8 @@ jobs:
           # in the repository's git configuration for them to read.
           persist-credentials: false
       - uses: bymaxone/.github/.github/actions/setup-node-pnpm@v1
+        with:
+          node-version: '26'
       - name: End-to-end tests against a real Redis
         run: pnpm test:e2e:redis
 
@@ -153,6 +159,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: bymaxone/.github/.github/actions/setup-node-pnpm@v1
+        with:
+          node-version: '26'
       - name: Install react, react-dom and their types at the floor of the react range
         env:
           REACT_FLOOR: 19.0.0
