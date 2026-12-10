@@ -4,8 +4,8 @@
  *
  * The parser runs before routing and before any handler, so these failures never touch the
  * library's own code: Nest turns a `SyntaxError` into a `BadRequestException` carrying the
- * parser's text, and hands every other parser failure to the filter as a raw `http-errors`
- * object with a `type`. Each case here drives a real HTTP request through the booted app, because
+ * parser's text, and wraps every other client error of the parser in an `HttpException` whose
+ * cause is the `http-errors` object with its `type`. Each case here drives a real HTTP request through the booted app, because
  * a unit test would have to invent exactly the objects whose shape is in question.
  */
 

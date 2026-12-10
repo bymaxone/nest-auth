@@ -85,6 +85,30 @@ function isUntypedParserRefusal(exception: unknown): boolean {
   )
 }
 
+/**
+ * The error inside Nest's own wrapper, or `undefined` when `exception` is not that wrapper.
+ *
+ * Nest's Express adapter hands a filter a client error the body parser raised as
+ * `new HttpException(error.message, error.status, { cause: error })`. Only that exact shape is
+ * opened: the class itself, an `Error` as the cause, the same status and the same message. An
+ * exception an application built with a cause of its own differs in one of them and keeps its answer.
+ */
+function wrappedByNest(exception: HttpException): Error | undefined {
+  const { cause } = exception
+  if (exception.constructor !== HttpException || !(cause instanceof Error)) return undefined
+  const { status } = cause as { status?: unknown }
+  const same = status === exception.getStatus() && cause.message === exception.getResponse()
+  return same ? cause : undefined
+}
+
+/** The status of a request the body parser refused, typed or not, or `undefined` when `error` is not one. */
+function refusalStatus(error: unknown, req: Request): number | undefined {
+  const typed = bodyParserStatus(error)
+  if (typed !== undefined) return typed
+  const untyped = isUntypedParserRefusal(error) && req.route === undefined
+  return untyped ? HttpStatus.BAD_REQUEST : undefined
+}
+
 /** The fixed message for a body-parser refusal, by status. Never the parser's own text. */
 function bodyParserMessage(status: number): string {
   if (status === HttpStatus.PAYLOAD_TOO_LARGE) return 'Request entity too large'
@@ -209,6 +233,15 @@ export class AuthExceptionFilter implements ExceptionFilter {
       return
     }
 
+    // The body parser's own refusals (oversized body, unreadable charset or encoding, a stream that
+    // does not decompress): a client error, answered with fixed text and never the parser's own.
+    const raised = exception instanceof HttpException ? wrappedByNest(exception) : exception
+    const refused = refusalStatus(raised, http.getRequest<Request>())
+    if (refused !== undefined) {
+      writeError(res, refused, 'VALIDATION', bodyParserMessage(refused))
+      return
+    }
+
     if (exception instanceof HttpException) {
       const body = exception.getResponse()
       // A pipe or guard that already answers in the envelope (the module's validation pipe
@@ -227,20 +260,6 @@ export class AuthExceptionFilter implements ExceptionFilter {
       // application chose deliberately, and re-shape only the body.
       const message = typeof body === 'string' ? body : exception.message
       writeError(res, exception.getStatus(), 'INTERNAL', message)
-      return
-    }
-
-    // The body parser's own refusals (oversized body, unreadable charset or encoding) arrive as
-    // raw `http-errors` objects, not as `HttpException`s: a client error that would otherwise be
-    // answered as the 500 below.
-    const refusedStatus = bodyParserStatus(exception)
-    if (refusedStatus !== undefined) {
-      writeError(res, refusedStatus, 'VALIDATION', bodyParserMessage(refusedStatus))
-      return
-    }
-
-    if (isUntypedParserRefusal(exception) && http.getRequest<Request>().route === undefined) {
-      writeError(res, HttpStatus.BAD_REQUEST, 'VALIDATION', MALFORMED_REQUEST_MESSAGE)
       return
     }
 

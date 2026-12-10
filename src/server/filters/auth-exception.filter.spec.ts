@@ -383,6 +383,87 @@ describe('AuthExceptionFilter', () => {
         expect(status).toHaveBeenCalledWith(500)
       })
     })
+
+    describe("a parser refusal inside the adapter's wrapper", () => {
+      /** A refusal as the parser raises it, before Nest's Express adapter wraps it. */
+      const refusal = (fields: Record<string, unknown> = {}): Error =>
+        Object.assign(new Error('parser text'), {
+          type: 'entity.too.large',
+          status: 413,
+          statusCode: 413,
+          expose: true,
+          ...fields
+        })
+
+      /** The wrapper the adapter builds for a client error. */
+      const wrapped = (cause: Error): HttpException =>
+        new HttpException(cause.message, 413, { cause })
+
+      // Verifies the wrapped refusal answers as the bare one does, without the parser's text.
+      it('answers a wrapped typed refusal with the fixed validation envelope', () => {
+        const { host, status, json } = makeHost()
+
+        filter.catch(wrapped(refusal()), host)
+
+        expect(status).toHaveBeenCalledWith(413)
+        expect(json).toHaveBeenCalledWith({
+          error: { code: 'auth.validation', message: 'Request entity too large', details: null }
+        })
+      })
+
+      // Verifies a wrapped 400 with no `type` is opened only when no route matched.
+      it('answers a wrapped untyped refusal before routing', () => {
+        const { host, status, json } = makeHost({})
+        const cause = refusal({ type: undefined, status: 400, statusCode: 400 })
+
+        filter.catch(new HttpException(cause.message, 400, { cause }), host)
+
+        expect(status).toHaveBeenCalledWith(400)
+        expect(json).toHaveBeenCalledWith(MALFORMED)
+      })
+
+      class HostException extends HttpException {}
+
+      // Verifies an exception an application built with a cause keeps its own status and message:
+      // each case differs from the adapter's wrapper in one property.
+      it.each([
+        ['another message', new HttpException('mine', 413, { cause: refusal() }), 413, 'mine'],
+        [
+          'another status',
+          new HttpException('parser text', 422, { cause: refusal() }),
+          422,
+          'parser text'
+        ],
+        [
+          'a subclass',
+          new HostException('parser text', 413, { cause: refusal() }),
+          413,
+          'parser text'
+        ],
+        [
+          'a cause that is not an Error',
+          new HttpException('parser text', 413, {
+            cause: { type: 'entity.too.large', status: 413, message: 'parser text' }
+          }),
+          413,
+          'parser text'
+        ],
+        [
+          'a cause the parser did not raise',
+          wrapped(refusal({ type: 'something.else' })),
+          413,
+          'parser text'
+        ],
+        ['no cause', new HttpException('parser text', 413), 413, 'parser text']
+      ])('leaves an HttpException with %s to the application', (_name, thrown, code, message) => {
+        const { host, status, json } = makeHost()
+
+        filter.catch(thrown, host)
+
+        expect(status).toHaveBeenCalledWith(code)
+        expect(writtenEnvelope(json)).toEqual({ code: 'auth.internal', message, details: null })
+      })
+    })
   })
   // A GraphQL resolver or a message handler has no HTTP response: the filter hands the transport something to render
   // instead of writing.
