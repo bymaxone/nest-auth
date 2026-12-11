@@ -605,7 +605,7 @@ export interface ExtraBootstrapOptions {
    */
   hostControllers?: Type<unknown>[]
   /** Modules the host imports beside `BymaxAuthModule`. */
-  hostImports?: Type<unknown>[]
+  hostImports?: NonNullable<Parameters<typeof Test.createTestingModule>[0]['imports']>
   /** Options of `createNestApplication`, such as a host that mounts its own body parser. */
   applicationOptions?: NestApplicationOptions
   /** Providers the host declares beside {@link ExtraBootstrapOptions.hostControllers}. */

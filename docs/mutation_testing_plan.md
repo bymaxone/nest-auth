@@ -209,9 +209,9 @@ Create the file **`stryker.config.json`** at the repo root. Use exactly this con
   // shows headroom.
   "concurrency": 4,
 
-  // Recycle each test-runner process after 20 mutants. Jest workers accumulate module state
-  // across runs, and a fresh process is cheaper than the flake a leaked one eventually produces.
-  "maxTestRunnerReuse": 20,
+  // Recycle each test-runner process after 2 mutants. Under `--experimental-vm-modules` Jest keeps
+  // the heap of each run, and a runner busy collecting garbage overruns the mutant's time limit.
+  "maxTestRunnerReuse": 2,
 
   // NestJS module compilation in `beforeEach` is slow on cold start.
   // 5 s (Stryker default) produces false-positive Timeouts. 30 s is safe.
@@ -261,7 +261,7 @@ The original plan assumed defaults that did not hold for this ESM + pnpm + ts-je
 
 1. **`"plugins": ["@stryker-mutator/jest-runner", "@stryker-mutator/typescript-checker"]`** — pnpm's symlinked `node_modules` defeats Stryker's default plugin auto-discovery glob (`@stryker-mutator/*`). Without an explicit `plugins` array the run fails with `Cannot find Checker plugin "typescript"` and `Unknown stryker config option "jest"`. Declare plugins explicitly.
 
-2. **Dedicated `jest.stryker.config.ts`** (referenced via `jest.configFile`) instead of the base `jest.config.ts`. `coverageAnalysis: "perTest"` requires Stryker's instrumented test environments. The Stryker config spreads the base config and overrides `testEnvironment` to `@stryker-mutator/jest-runner/jest-env/node`; the base config stays on plain `'node'` so `pnpm test` never depends on the mutation toolchain.
+2. **Dedicated `jest.stryker.config.ts`** (referenced via `jest.configFile`) instead of the base `jest.config.ts`. `coverageAnalysis: "perTest"` requires Stryker's instrumented test environments. The Stryker config spreads the base config, overrides `testEnvironment` to `@stryker-mutator/jest-runner/jest-env/node` and turns Watchman off; the base config stays on plain `'node'` so `pnpm test` never depends on the mutation toolchain.
 
 3. **The four React specs' `@jest-environment jsdom` docblocks** were changed to `@jest-environment @stryker-mutator/jest-runner/jest-env/jsdom`. The wrapper is transparent when Stryker is not running (verified: the 40 React tests still pass under plain `pnpm test`). Without this, those specs report no coverage to Stryker and the dry-run aborts.
 
@@ -288,8 +288,8 @@ NODE_OPTIONS=--max-old-space-size=3072 nohup ./node_modules/.bin/stryker run \
 generated, not what each worker loads: every test-runner still boots the full ts-jest module graph
 and the whole unit suite under `coverageAnalysis: perTest`, so the peak stays
 `concurrency × full-graph footprint`. Two files can yield ~1000 mutants and exhaust a 36 GB machine
-at the default concurrency. This is the same accounting behind `maxTestRunnerReuse: 20` (see commit
-`150a147`, which bounded memory after ~8 runners died of OOM mid-run). Read the mutant count the
+at the default concurrency. This is why the runners are recycled (`maxTestRunnerReuse`; commit
+`150a147` introduced the bound after ~8 runners died of OOM mid-run). Read the mutant count the
 Instrumenter prints — that, not the file count, is the size of the job.
 
 Run it detached (`nohup … & disown`) so it survives the shell or agent session that launched it, and

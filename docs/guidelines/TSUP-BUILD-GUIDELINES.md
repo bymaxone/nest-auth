@@ -65,7 +65,7 @@ export default defineConfig([
     tsconfig: 'tsconfig.build.json',
     outDir: 'dist',
     outExtension: () => ({ js: '.mjs' }),
-    external: [/^@nestjs\//, 'reflect-metadata', '@bymax-one/nest-auth', 'prom-client'],
+    external: [/^@nestjs\//, 'reflect-metadata', '@bymax-one/nest-auth', '@prometheus-io/client'],
     target: 'node26',
     clean: false,
     splitting: false,

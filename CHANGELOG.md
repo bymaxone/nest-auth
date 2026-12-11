@@ -18,7 +18,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ## [Unreleased]
 
-## [1.9.0] - 2026-12-09
+## [1.9.0] - 2026-12-11
 
 ### Changed
 
@@ -31,17 +31,23 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - **BREAKING: the package ships ES modules only.** There is no CommonJS build and no `.cjs` or
   `.d.cts` file. Each subpath is exported under `types` and `default`, so `import` works, and so does
   `require()` through Node's own loading of ES modules.
-- **BREAKING: other peer floors.** `ioredis` is `^6.1.1` and `class-validator` is `^0.15.1`.
+- **BREAKING: other peer floors.** `ioredis` is `^6.1.1`, `class-validator` is `^0.15.1`,
+  `@opentelemetry/api` is `^1.10.0` and `@bymax-one/nest-core` is `^1.8.0`.
+- **BREAKING: `./observability` takes `@prometheus-io/client` `^0.16.1`** in place of `prom-client`,
+  which is deprecated on npm. Metric names, help texts, labels and the exposition are unchanged.
 - `CurrentUser` is declared with `ParameterDecoratorOptions` among its argument types, which comes from
   `createParamDecorator` in NestJS 12.
 
   **Apply to a derived backend:** run Node 26, move the application to NestJS 12, and install
-  `ioredis` 6.1.1 or later and, if you use it, `class-validator` 0.15.1. A CommonJS build that loads the
+  `ioredis` 6.1.1 or later and, for each of these you use, `class-validator` 0.15.1,
+  `@opentelemetry/api` 1.10.0 and `@bymax-one/nest-core` 1.8.0. A CommonJS build that loads the
   package with `require()` keeps working on Node 26; a tool that cannot load ES modules (a Jest setup
   without `--experimental-vm-modules`, for example) needs that support. In TypeScript,
   `moduleResolution` `node10` no longer resolves the package (TS2307), and a CommonJS file under
-  `module` `node16` or `node18` is refused (TS1479): use `nodenext`, `node20` or `moduleResolution`
-  `bundler`.
+  `module` `node16` or `node18` is refused (TS1479): use `nodenext` (TypeScript 5.8 or later),
+  `node20` (5.9 or later) or `moduleResolution` `bundler`. If you use `./observability`, replace
+  `prom-client` with `@prometheus-io/client` in the application, so that the registry the contributor
+  receives and the collectors it registers come from the same package.
 
 ### Fixed
 

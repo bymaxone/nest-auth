@@ -24,7 +24,10 @@ import base from './jest.config.ts'
  */
 const config: Config = {
   ...base,
-  testEnvironment: '@stryker-mutator/jest-runner/jest-env/node'
+  testEnvironment: '@stryker-mutator/jest-runner/jest-env/node',
+  // A Watchman stall delays a test run past the mutant's time limit, which records a mutant a test
+  // would kill as a Timeout. CI has no Watchman.
+  watchman: false
 }
 
 export default config
