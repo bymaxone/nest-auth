@@ -6,10 +6,10 @@
 
 import type { JwtService } from '@nestjs/jwt'
 
+import type { ResolvedOptions } from '../config/resolved-options'
 import { hasOwn } from './captured-builtins'
 import { JWT_VERIFY_SHADOWS } from './dependency-options'
 import { assertRootIsStandard } from './object-prototype-guard'
-import type { ResolvedOptions } from '../config/resolved-options'
 
 /** The resolved secret and the algorithm, named in every sign call: the signer service's own secret came from a second call of the host's factory. */
 export function signerOf(options: ResolvedOptions): { secret: string; algorithm: string } {

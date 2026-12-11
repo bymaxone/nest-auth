@@ -4,9 +4,9 @@
  * @layer Utility
  */
 
-import { checked, pinned } from './settle'
 import type { AuthUser, IUserRepository } from '../interfaces/user-repository.interface'
 import type { TokenManagerService } from '../services/token-manager.service'
+import { checked, pinned } from './settle'
 
 /**
  * Reads the account's token epoch and then its record.

@@ -6,12 +6,12 @@
 
 import type { Logger } from '@nestjs/common'
 
-import type { SessionInfo } from './session.service'
 import { timingSafeCompare } from '../crypto/secure-token'
 import { logStore } from '../observability/log-event'
 import type { AuthRedisService } from '../redis/auth-redis.service'
 import { parseStoredDetail, storedFamilyId } from '../utils/session-detail'
 import { checked, pinned } from '../utils/settle'
+import type { SessionInfo } from './session.service'
 
 /**
  * What reading one index member came to.

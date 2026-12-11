@@ -8,10 +8,6 @@ import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 import { JwtService } from '@nestjs/jwt'
 
 import { BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
-import { AccountStatusService } from './account-status.service'
-import { AuthRevocationService } from './auth-revocation.service'
-import { WorkspaceAccessService } from './workspace-access.service'
-import { WorkspaceDeniedEventsService } from './workspace-denied-events.service'
 import type { ResolvedOptions } from '../config/resolved-options'
 import type { CurrentWorkspaceContext } from '../decorators/current-workspace.decorator'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
@@ -31,6 +27,10 @@ import { assertWorkspaceId } from '../utils/resolve-request-workspace'
 import { checked, pinned, PinnedAll } from '../utils/settle'
 import { verifyWithRotation } from '../utils/verify-with-rotation'
 import { assertWorkspaceAccess } from '../utils/workspace-access-decision'
+import { AccountStatusService } from './account-status.service'
+import { AuthRevocationService } from './auth-revocation.service'
+import { WorkspaceAccessService } from './workspace-access.service'
+import { WorkspaceDeniedEventsService } from './workspace-denied-events.service'
 
 /**
  * Which identity plane a caller expects a token to belong to.

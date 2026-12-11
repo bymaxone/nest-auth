@@ -6,15 +6,15 @@
 
 import type { Logger } from '@nestjs/common'
 
+import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
+import { logEvent } from '../observability/log-event'
+import type { AuthRedisService } from '../redis/auth-redis.service'
 import { runDetached } from './run-detached'
 import { createEmptyHookContext } from './sanitize-headers'
 import { revokeSessionAccess } from './session-access'
 import { announceSessionsRevoked } from './session-revocation'
 import { pinned } from './settle'
 import { raiseFirst, settleWrites } from './settle-writes'
-import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
-import { logEvent } from '../observability/log-event'
-import type { AuthRedisService } from '../redis/auth-redis.service'
 
 /** The family a replayed token belongs to, and who presented the token. */
 export interface ReusedFamily {

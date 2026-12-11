@@ -10,6 +10,12 @@
 
 import { Logger } from '@nestjs/common'
 
+import { sha256, timingSafeCompare } from '../../crypto/secure-token'
+import { AUTH_ERROR_CODES } from '../../errors/auth-error-codes'
+import { AuthException } from '../../errors/auth-exception'
+import type { OAuthProfile } from '../../interfaces/oauth-provider.interface'
+import { logEvent } from '../../observability/log-event'
+import { PinnedAll, checked, pinned } from '../../utils/settle'
 import {
   IdTokenRefusal,
   checkClaims,
@@ -21,12 +27,6 @@ import {
 import type { ClaimPolicy, IdTokenProvider } from './id-token-jwt'
 import { JwksClient } from './jwks-client'
 import type { JwksClientLimits } from './jwks-client'
-import { sha256, timingSafeCompare } from '../../crypto/secure-token'
-import { AUTH_ERROR_CODES } from '../../errors/auth-error-codes'
-import { AuthException } from '../../errors/auth-exception'
-import type { OAuthProfile } from '../../interfaces/oauth-provider.interface'
-import { logEvent } from '../../observability/log-event'
-import { PinnedAll, checked, pinned } from '../../utils/settle'
 
 /** The default oldest token accepted, by `iat`, in seconds. */
 export const DEFAULT_ID_TOKEN_MAX_AGE_SECONDS = 600

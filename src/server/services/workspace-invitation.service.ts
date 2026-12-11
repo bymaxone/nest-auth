@@ -7,9 +7,6 @@
 
 import { Inject, Injectable } from '@nestjs/common'
 
-import { MembershipService } from './membership.service'
-import { WorkspaceEventsService } from './workspace-events.service'
-import { WorkspaceInvitationStore } from './workspace-invitation.store'
 import {
   BYMAX_AUTH_EMAIL_PROVIDER,
   GUARDED_MEMBERSHIP_REPOSITORY,
@@ -45,13 +42,16 @@ import type {
   WorkspaceRef
 } from '../interfaces/workspace-repository.interface'
 import { AuthRedisService } from '../redis/auth-redis.service'
-import { describeChannelStatus } from '../utils/describe-error'
+import { redactedChannelError } from '../utils/describe-error'
 import { maskEmail } from '../utils/mask-email'
 import { normalizeEmail } from '../utils/normalize-email'
 import { awaiting, checked, pinned, PinnedAll, started } from '../utils/settle'
 import { pageInvitations } from '../utils/workspace-invitation-page'
 import type { InvitationPage } from '../utils/workspace-invitation-page'
 import { normalizeWorkspaceName } from '../utils/workspace-name'
+import { MembershipService } from './membership.service'
+import { WorkspaceEventsService } from './workspace-events.service'
+import { WorkspaceInvitationStore } from './workspace-invitation.store'
 
 /** How often a revoke reads an address again when its invitation is replaced under it. */
 const REVOKE_ATTEMPTS = 3
@@ -514,7 +514,7 @@ export class WorkspaceInvitationService {
         })
       )
     } catch (err: unknown) {
-      throw new Error(describeChannelStatus(err))
+      throw redactedChannelError(err)
     }
   }
 

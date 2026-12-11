@@ -11,7 +11,6 @@ import {
   GUARDED_API_KEY_REPOSITORY,
   BYMAX_AUTH_OPTIONS
 } from '../bymax-auth.constants'
-import type { ApiKeyClock } from './api-key-clock'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { apiKeyDigest, formatApiKey, generateApiKeySecret } from '../crypto/api-key'
 import { randomUUID } from '../crypto/captured-crypto'
@@ -24,6 +23,7 @@ import type {
 } from '../interfaces/api-key-repository.interface'
 import { exceedsCodePoints } from '../utils/code-points'
 import { checked, pinned, PinnedAll } from '../utils/settle'
+import type { ApiKeyClock } from './api-key-clock'
 
 /** Longest label accepted, in characters. A label names a machine caller, it is not a payload. */
 export const API_KEY_MAX_LABEL_LENGTH = 128

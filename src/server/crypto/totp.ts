@@ -1,6 +1,6 @@
-import { createHmac, randomBytes, timingSafeEqual } from './captured-crypto'
 import { bufferFrom, stringifyJson } from '../utils/captured-builtins'
 import { assertRootIsStandard } from '../utils/object-prototype-guard'
+import { createHmac, randomBytes, timingSafeEqual } from './captured-crypto'
 
 /**
  * TOTP (Time-based One-Time Password) implementation per RFC 6238 / HOTP per RFC 4226.

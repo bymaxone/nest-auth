@@ -1,8 +1,8 @@
 import type { Config } from 'jest'
 
 // Explicit `.ts` extension is required: Stryker loads this config in a child
-// process via native ESM `import()`, and Node's ESM resolver (type-stripping,
-// Node 24+) does not guess extensions — an extensionless './jest.config' throws
+// process via native ESM `import()`, and Node's ESM resolver (type-stripping)
+// does not guess extensions — an extensionless './jest.config' throws
 // ERR_MODULE_NOT_FOUND in the sandbox.
 import base from './jest.config.ts'
 
@@ -24,7 +24,10 @@ import base from './jest.config.ts'
  */
 const config: Config = {
   ...base,
-  testEnvironment: '@stryker-mutator/jest-runner/jest-env/node'
+  testEnvironment: '@stryker-mutator/jest-runner/jest-env/node',
+  // A Watchman stall delays a test run past the mutant's time limit, which records a mutant a test
+  // would kill as a Timeout. CI has no Watchman.
+  watchman: false
 }
 
 export default config

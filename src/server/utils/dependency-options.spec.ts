@@ -271,6 +271,26 @@ describe('signing with a key planted on Object.prototype', () => {
     expect((refusal as { getStatus(): number }).getStatus()).toBe(500)
   })
 
+  // Scenario: each key option `@nestjs/jwt` reads ahead of or beside the secret, planted, then the options of a signature
+  // built. Expected: the library's refusal and no options. Why: `@nestjs/jwt` 12 takes a `privateKey` of the call before the
+  // module's secret, so a planted one would otherwise be a candidate for the key a token is signed with.
+  it.each(['privateKey', 'publicKey', 'secretOrPrivateKey', 'secretOrKeyProvider'])(
+    'refuses to build the options while %s is planted',
+    (name) => {
+      const build = (): unknown => {
+        try {
+          return jwtSignOptions({ expiresIn: '10m', secret: SECRET })
+        } catch (error) {
+          return (error as { getStatus(): number }).getStatus()
+        }
+      }
+
+      const planted = withPlanted(name, SECRET, build)
+
+      expect(planted).toBe(500)
+    }
+  )
+
   // Scenario: a payload object handed to the signature while `mutatePayload` is planted as true. Expected: the object the caller
   // handed in is left as it was, with no `iat` or `exp` written into it. Why: the option makes `jsonwebtoken` write the
   // claims into the caller's own object, so a planted one would change an object the backend still holds.

@@ -23,14 +23,14 @@
 
 import type { Logger } from '@nestjs/common'
 
-import { isRefusal } from './object-prototype-guard'
-import { checked, pinned } from './settle'
-import { sleep } from './sleep'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import { logStore } from '../observability/log-event'
 import type { AuthRedisService } from '../redis/auth-redis.service'
 import { isServiceUnavailable } from '../redis/redis-outage'
+import { isRefusal } from './object-prototype-guard'
+import { checked, pinned } from './settle'
+import { sleep } from './sleep'
 
 /** What {@link answerResetRequest} needs from the service that calls it. */
 export interface ResetRequestDeps {

@@ -20,9 +20,9 @@
  * questions the README poses in prose: which guard protects your routes, and how does this
  * deployment deliver tokens.
  */
-import { AUTH_SECURITY_SCHEMES, deliversBearer, deliversCookie } from './auth-openapi-fragment'
 import { DEFAULT_OPTIONS } from '../config/default-options'
 import type { BymaxAuthModuleOptions } from '../interfaces/auth-module-options.interface'
+import { AUTH_SECURITY_SCHEMES, deliversBearer, deliversCookie } from './auth-openapi-fragment'
 
 /**
  * Which of this library's guards protects the consumer's own routes.

@@ -22,6 +22,7 @@
 
 import { types } from 'node:util'
 
+import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import {
   IntrinsicPromise,
   applyFunction,
@@ -35,7 +36,6 @@ import {
   ownKeys
 } from './captured-builtins'
 import { assertNoThenOnChain, assertRootIsStandard, refusedOr } from './object-prototype-guard'
-import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 
 /** The language's own constructor, so neither a replaced global nor a library bound to it before load chooses what the deadline builds. */
 const CapturedPromise = IntrinsicPromise

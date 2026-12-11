@@ -4,9 +4,9 @@
  * @layer Redis
  */
 
+import { pinned } from '../utils/settle'
 import type { AuthRedisService } from './auth-redis.service'
 import { integerReply } from './integer-reply'
-import { pinned } from '../utils/settle'
 
 /** Deletes the index in `KEYS[1]` only while it still holds `ARGV[1]`, the value the caller read. */
 export const RELEASE_INDEX_SCRIPT = `

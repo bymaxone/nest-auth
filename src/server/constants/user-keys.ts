@@ -20,8 +20,8 @@
  *
  * @layer Constants
  */
-import { userSubject } from './user-subject'
 import { hmacSha256 } from '../crypto/secure-token'
+import { userSubject } from './user-subject'
 
 /**
  * The Redis key holding the set of live sessions for one account on one plane.

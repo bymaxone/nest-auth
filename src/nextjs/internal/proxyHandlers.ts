@@ -8,11 +8,13 @@
  * by {@link buildSanitizedRequestHeaders}.
  */
 
-import { NextResponse } from 'next/server'
-import type { NextRequest } from 'next/server'
+import { NextResponse } from 'next/server.js'
+import type { NextRequest } from 'next/server.js'
 
-import { redirectToPathOnOrigin, SITE_ROOT, withQueryParam } from './redirectToPath'
 import type { ProtectedRoutePattern, ResolvedAuthProxyConfig } from '../createAuthProxy'
+import { buildSilentRefreshPath } from '../helpers/buildSilentRefreshUrl'
+import { isBackgroundRequest } from '../helpers/isBackgroundRequest'
+import type { DecodedToken } from '../helpers/jwt'
 import {
   NO_STORE_CACHE_CONTROL,
   REASON_EXPIRED,
@@ -27,12 +29,10 @@ import {
   safeRelativePath,
   setOrDeleteHeader
 } from './proxyUtils'
+import { redirectToPathOnOrigin, SITE_ROOT, withQueryParam } from './redirectToPath'
 import { matchesPublicRoute } from './routeClassifier'
 import type { AuthenticatedTokenState, TokenState } from './tokenState'
 import { landingPath } from './workspaceHint'
-import { buildSilentRefreshPath } from '../helpers/buildSilentRefreshUrl'
-import { isBackgroundRequest } from '../helpers/isBackgroundRequest'
-import type { DecodedToken } from '../helpers/jwt'
 
 /**
  * Handle a request that fell through the classifier as a public

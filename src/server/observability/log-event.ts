@@ -6,11 +6,11 @@
 
 import type { LoggerService } from '@nestjs/common'
 
-import { AUTH_LOG_EVENTS } from './log-events'
-import type { AuthLogEvent } from './log-events'
 import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
 import type { AuthEmailKind } from '../providers/default-auth-email.provider'
 import { describeChannelStatus } from '../utils/describe-error'
+import { AUTH_LOG_EVENTS } from './log-events'
+import type { AuthLogEvent } from './log-events'
 
 /** A field value: a closed string, a number or a flag; never an object a host or a store built. */
 export type LogFieldValue = string | number | boolean

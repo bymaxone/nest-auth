@@ -14,12 +14,12 @@
 
 import type { Provider } from '@nestjs/common'
 
-import { describeReceived } from './describe-received'
-import { readControllerFlags } from './enum-boolean-options'
 import { BYMAX_AUTH_EMAIL_PROVIDER, BYMAX_AUTH_HOOKS } from '../bymax-auth.constants'
 import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
 import type { ControllerFlags } from '../interfaces/controller-flags.interface'
 import type { IEmailProvider } from '../interfaces/email-provider.interface'
+import { describeReceived } from './describe-received'
+import { readControllerFlags } from './enum-boolean-options'
 
 /** The email methods the library calls with no guard, so a provider without one fails on that message. */
 export const REQUIRED_EMAIL_METHODS: readonly string[] = [

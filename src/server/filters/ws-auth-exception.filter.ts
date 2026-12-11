@@ -28,8 +28,7 @@ interface EmittingClient {
  * It also extends `EventEmitter`, which is the trap: `emit('exception', …)` on one of these
  * succeeds, dispatches a LOCAL event and sends nothing to the peer. Measured in the adapter —
  * it delivers with `client.send(JSON.stringify(response))` behind a `readyState` check — so a
- * filter that only emits is silently inert on this transport. Nest's own `BaseWsExceptionFilter`
- * emits unconditionally and has the same characteristic; this one does not, because
+ * filter that only emits is silently inert on this transport. This one sends, because
  * {@link WsJwtGuard} supports both transports and a filter that covers one of them is worse than
  * no filter at all: the guard refuses, the client is told nothing, and the deployment looks
  * configured.

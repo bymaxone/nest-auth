@@ -383,6 +383,181 @@ describe('AuthExceptionFilter', () => {
         expect(status).toHaveBeenCalledWith(500)
       })
     })
+
+    describe("a parser refusal inside the adapter's wrapper", () => {
+      /** A refusal as the parser raises it, before Nest's Express adapter wraps it. */
+      const refusal = (fields: Record<string, unknown> = {}): Error =>
+        Object.assign(new Error('parser text'), {
+          type: 'entity.too.large',
+          status: 413,
+          statusCode: 413,
+          expose: true,
+          ...fields
+        })
+
+      /** The wrapper the adapter builds for a client error. */
+      const wrapped = (cause: Error): HttpException =>
+        new HttpException(cause.message, 413, { cause })
+
+      // Verifies the wrapped refusal answers as the bare one does, without the parser's text.
+      it('answers a wrapped typed refusal with the fixed validation envelope', () => {
+        const { host, status, json } = makeHost()
+
+        filter.catch(wrapped(refusal()), host)
+
+        expect(status).toHaveBeenCalledWith(413)
+        expect(json).toHaveBeenCalledWith({
+          error: { code: 'auth.validation', message: 'Request entity too large', details: null }
+        })
+      })
+
+      // Verifies a wrapped 400 with no `type` is opened only when no route matched.
+      it('answers a wrapped untyped refusal before routing', () => {
+        const { host, status, json } = makeHost({})
+        const cause = refusal({ type: undefined, status: 400, statusCode: 400 })
+
+        filter.catch(new HttpException(cause.message, 400, { cause }), host)
+
+        expect(status).toHaveBeenCalledWith(400)
+        expect(json).toHaveBeenCalledWith(MALFORMED)
+      })
+
+      class HostException extends HttpException {}
+
+      // Verifies an exception an application built with a cause keeps its own status and message:
+      // each case differs from the adapter's wrapper in one property.
+      it.each([
+        ['another message', new HttpException('mine', 413, { cause: refusal() }), 413, 'mine'],
+        [
+          'another status',
+          new HttpException('parser text', 422, { cause: refusal() }),
+          422,
+          'parser text'
+        ],
+        [
+          'a subclass',
+          new HostException('parser text', 413, { cause: refusal() }),
+          413,
+          'parser text'
+        ],
+        [
+          'a cause that is not an Error',
+          new HttpException('parser text', 413, {
+            cause: { type: 'entity.too.large', status: 413, message: 'parser text' }
+          }),
+          413,
+          'parser text'
+        ],
+        ['a cause with no `expose`', wrapped(refusal({ expose: undefined })), 413, 'parser text'],
+        [
+          'a cause whose statusCode differs',
+          wrapped(refusal({ statusCode: 400 })),
+          413,
+          'parser text'
+        ],
+        [
+          'a server status',
+          new HttpException('parser text', 500, {
+            cause: refusal({ status: 500, statusCode: 500 })
+          }),
+          500,
+          'parser text'
+        ],
+        [
+          'an unexposed cause and its own text',
+          wrapped(refusal({ expose: false })),
+          413,
+          'parser text'
+        ],
+        ['no cause', new HttpException('parser text', 413), 413, 'parser text']
+      ])('leaves an HttpException with %s to the application', (_name, thrown, code, message) => {
+        const { host, status, json } = makeHost()
+
+        filter.catch(thrown, host)
+
+        expect(status).toHaveBeenCalledWith(code)
+        expect(writtenEnvelope(json)).toEqual({ code: 'auth.internal', message, details: null })
+      })
+
+      // Verifies a client error a host middleware raised, which is not a parser refusal, is an
+      // internal failure with the generic message, as a filter given the bare error answers it.
+      it.each([
+        ['exposed', 404, { expose: true }, 'parser text'],
+        ['unexposed', 404, { expose: false }, 'Not Found'],
+        ['unexposed with an unnamed status', 499, { expose: false }, 'Internal server error']
+      ])('answers an %s middleware error as internal', (_name, code, fields, text) => {
+        const { host, status, json } = makeHost()
+        jest.spyOn(Logger.prototype, 'error').mockImplementation()
+        const cause = refusal({ type: undefined, status: code, statusCode: code, ...fields })
+
+        filter.catch(new HttpException(text, code, { cause }), host)
+
+        expect(status).toHaveBeenCalledWith(500)
+        expect(writtenEnvelope(json)).toEqual({
+          code: 'auth.internal',
+          message: 'Internal server error',
+          details: null
+        })
+      })
+
+      // Verifies the known limit: application code that rebuilds the adapter's exact wrapper around an
+      // `http-errors` client error is answered as internal, since the two cannot be told apart.
+      it('answers an exception rebuilt in the shape of the wrapper as internal', () => {
+        const { host, status } = makeHost()
+        jest.spyOn(Logger.prototype, 'error').mockImplementation()
+        const upstream = refusal({ type: undefined, status: 409, statusCode: 409 })
+
+        filter.catch(new HttpException(upstream.message, 409, { cause: upstream }), host)
+
+        expect(status).toHaveBeenCalledWith(500)
+      })
+
+      /** A `SyntaxError` as the JSON parser raises it. */
+      const syntax = (fields: Record<string, unknown> = {}): Error =>
+        Object.assign(new SyntaxError('quotes secret-marker'), {
+          type: 'entity.parse.failed',
+          status: 400,
+          ...fields
+        })
+
+      // Verifies a parse failure on a matched route, where the parser runs as a middleware, answers
+      // the fixed message and repeats none of the body.
+      it('answers a wrapped parse failure on a matched route', () => {
+        const { host, status, json } = makeHost()
+        const cause = syntax()
+
+        filter.catch(new BadRequestException(cause.message, { cause }), host)
+
+        expect(status).toHaveBeenCalledWith(400)
+        expect(json).toHaveBeenCalledWith(MALFORMED)
+      })
+
+      class HostBadRequest extends BadRequestException {}
+
+      // Verifies a BadRequestException an application built with a cause keeps its own message.
+      it.each([
+        ['another message', new BadRequestException('mine', { cause: syntax() })],
+        ['a subclass', new HostBadRequest('mine', { cause: syntax({ message: 'mine' }) })],
+        [
+          'a cause the parser did not raise',
+          new BadRequestException('mine', { cause: syntax({ type: undefined, message: 'mine' }) })
+        ],
+        [
+          'a cause with another status',
+          new BadRequestException('mine', { cause: syntax({ status: 413, message: 'mine' }) })
+        ]
+      ])('leaves a BadRequestException with %s to the application', (_name, thrown) => {
+        const { host, json } = makeHost()
+
+        filter.catch(thrown, host)
+
+        expect(writtenEnvelope(json)).toEqual({
+          code: 'auth.internal',
+          message: 'mine',
+          details: null
+        })
+      })
+    })
   })
   // A GraphQL resolver or a message handler has no HTTP response: the filter hands the transport something to render
   // instead of writing.

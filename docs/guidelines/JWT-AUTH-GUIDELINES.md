@@ -1,7 +1,7 @@
 # JWT Authentication Guidelines — @bymax-one/nest-auth
 
 > **Audience:** AI agents and developers working on this codebase.
-> **Stack:** @nestjs/jwt ^11, Node.js crypto, ioredis
+> **Stack:** @nestjs/jwt, Node.js crypto, ioredis
 > **Rule:** Follow these guidelines for all JWT-related code in this project.
 
 ---
@@ -85,7 +85,7 @@ This approach keeps key management simple (one secret) while maintaining strict 
 
 ### 2.1 @nestjs/jwt JwtService
 
-All JWT operations go through the `JwtService` provided by `@nestjs/jwt ^11`. The package registers `JwtModule` internally — consuming applications do not register it themselves.
+All JWT operations go through the `JwtService` provided by `@nestjs/jwt`. The package registers `JwtModule` internally — consuming applications do not register it themselves.
 
 ```typescript
 import { JwtService } from '@nestjs/jwt';

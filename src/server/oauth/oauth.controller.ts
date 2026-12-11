@@ -37,7 +37,6 @@ import {
 import { Throttle } from '@nestjs/throttler'
 import type { Request, Response } from 'express'
 
-import { OAuthService } from './oauth.service'
 import { BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { MFA_TEMP_COOKIE_MAX_AGE_SECONDS, MFA_TEMP_COOKIE_NAME } from '../constants/mfa-temp-cookie'
@@ -74,6 +73,7 @@ import { resolveClientAddress } from '../utils/client-address'
 import { cookieOptions } from '../utils/dependency-options'
 import { assertRootIsStandard } from '../utils/object-prototype-guard'
 import { checked, Pinned, pinned } from '../utils/settle'
+import { OAuthService } from './oauth.service'
 
 // ---------------------------------------------------------------------------
 // Internal helpers

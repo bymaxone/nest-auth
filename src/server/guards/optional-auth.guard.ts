@@ -2,10 +2,10 @@ import { Injectable } from '@nestjs/common'
 import type { ExecutionContext } from '@nestjs/common'
 import type { Request } from 'express'
 
-import { JwtAuthGuard } from './jwt-auth.guard'
 import type { DashboardJwtPayload } from '../interfaces/jwt-payload.interface'
 import { attachedUser } from '../utils/request-attachments'
 import { PinnedMethods, pinned } from '../utils/settle'
+import { JwtAuthGuard } from './jwt-auth.guard'
 
 /**
  * Authentication guard that allows unauthenticated access while still

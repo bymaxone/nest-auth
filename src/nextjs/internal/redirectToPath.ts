@@ -4,7 +4,7 @@
  * @layer nextjs-internal
  */
 
-import { NextResponse } from 'next/server'
+import { NextResponse } from 'next/server.js'
 
 /**
  * Characters that must never reach a header value. A raw CR or LF splits the response and lets

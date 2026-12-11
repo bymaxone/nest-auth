@@ -8,7 +8,6 @@
 
 import { setTimeout as sleep } from 'node:timers/promises'
 
-import type { WorkspacePortAdapter, WorkspacePortHooks } from './workspace-conformance.types'
 import type { ActingMember } from '../server/interfaces/acting-member.interface'
 import type {
   AccountRemovalAudit,
@@ -22,6 +21,7 @@ import type {
   WorkspaceRef,
   WorkspaceStatus
 } from '../server/interfaces/workspace-repository.interface'
+import type { WorkspacePortAdapter, WorkspacePortHooks } from './workspace-conformance.types'
 
 /** The name every arranged workspace is created with. */
 export const WORKSPACE_NAME = 'Conformance'

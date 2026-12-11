@@ -9,8 +9,8 @@
  * @layer Provider
  */
 
-import type { AuthEmailCatalogue } from './default-auth-email.provider'
 import type { WorkspaceInviteData } from '../interfaces/email-provider.interface'
+import type { AuthEmailCatalogue } from './default-auth-email.provider'
 
 /** How long a verification or reset code stays valid, stated in the message that carries it. */
 const CODE_VALIDITY_TEXT = 'It expires shortly, so use it soon.'

@@ -29,7 +29,12 @@ const BASE = {
   rateLimit: { clientIpSource: 'peer' as const }
 }
 const ENABLED = { ...BASE, apiKeys: { enabled: true, pepper: PEPPER, scopes: ['read', 'admin'] } }
-const REDIS = { provide: BYMAX_AUTH_REDIS_CLIENT, useValue: { get: jest.fn(), set: jest.fn() } }
+// `ping` is there so the client passes the readiness check: Nest runs that hook before the scope
+// audit, and without it the application stops on the client instead of on what a case is testing.
+const REDIS = {
+  provide: BYMAX_AUTH_REDIS_CLIENT,
+  useValue: { get: jest.fn(), set: jest.fn(), ping: jest.fn().mockResolvedValue('PONG') }
+}
 const USERS = { provide: BYMAX_AUTH_USER_REPOSITORY, useValue: {} }
 const KEYS = { provide: BYMAX_AUTH_API_KEY_REPOSITORY, useValue: new MemoryApiKeyRepository() }
 

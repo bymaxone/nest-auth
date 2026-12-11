@@ -20,7 +20,7 @@ applyTo: 'src/**/*.ts'
 - `consistent-type-imports: error` — type-only imports must use `import type { ... }`.
 - `explicit-function-return-type: error` — explicit return type on all functions.
 - `explicit-module-boundary-types: error` — explicit types on all exported parameters.
-- `import/no-cycle: error` — circular imports are forbidden.
+- `import-x/no-cycle: error` — circular imports are forbidden.
 - `no-restricted-imports: error` — bare `crypto`, `bcrypt`, `argon2`, `uuid`, `nanoid`, `crypto-js` are banned (see crypto section).
 - `security/detect-possible-timing-attacks: error` — flags non-constant-time secret comparison.
 
@@ -49,7 +49,7 @@ applyTo: 'src/**/*.ts'
 
 ## Import ordering
 
-`node:*` → external → internal → parent/sibling → index. Alphabetical within each group (enforced by `import/order`).
+`node:*` → external → internal → parent/sibling → index. Alphabetical within each group (enforced by `import-x/order`).
 
 ## Security and secrets in logs
 

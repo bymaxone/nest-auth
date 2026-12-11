@@ -303,11 +303,12 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // `treeShakingProblems()` below fails the run if any of them holds such a call, under the name
 // `__name` or a numbered variant of it, because the surface lines alone have enough headroom to hide
 // the loss.
-// The server entry measures 207,674 B against its 207,704 B line. It includes the hidden `constructor` a
-// code-first GraphQL application reads on the options, and the filter's GraphQL and message-transport
-// branches, the latter delegating to Nest's own filter.
+// The server entry measures 207,839 B against its 207,869 B line. It includes the hidden `constructor` a
+// code-first GraphQL application reads on the options, the filter's GraphQL and message-transport
+// branches, the latter delegating to Nest's own filter, and the adaptations to NestJS 12, among them
+// opening the wrapper its Express adapter puts around what a body parser or a middleware raises.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 207_704 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 207_869 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The workspace port's conformance kit and its in-memory reference store, 30 B above the measured
   // 11,640 B. It is a test-time subpath: a host's production bundle never imports it.
@@ -482,15 +483,13 @@ const BROWSER_ENTRIES = ['shared', 'client', 'react', 'nextjs']
 function treeShakingProblems() {
   const problems = []
   for (const entry of BROWSER_ENTRIES) {
-    for (const extension of ['mjs', 'cjs']) {
-      const file = `dist/${entry}/index.${extension}`
-      const wrappers = (readFileSync(resolve(ROOT, file), 'utf8').match(/\b__name\d*\(/g) ?? [])
-        .length
-      if (wrappers > 0) {
-        problems.push(
-          `${file} holds ${wrappers} top-level __name( call(s), which a bundler must keep: build it with tsconfig.build.web.json`
-        )
-      }
+    const file = `dist/${entry}/index.mjs`
+    const wrappers = (readFileSync(resolve(ROOT, file), 'utf8').match(/\b__name\d*\(/g) ?? [])
+      .length
+    if (wrappers > 0) {
+      problems.push(
+        `${file} holds ${wrappers} top-level __name( call(s), which a bundler must keep: build it with tsconfig.build.web.json`
+      )
     }
   }
   return problems

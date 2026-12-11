@@ -5,8 +5,8 @@
  * @layer Config
  */
 
-import { assertArray, assertKnownChildren, assertObject } from './shape-checks'
 import type { BymaxAuthModuleOptions } from '../interfaces/auth-module-options.interface'
+import { assertArray, assertKnownChildren, assertObject } from './shape-checks'
 
 /**
  * Requires the hierarchy of the platform when the platform is enabled, and requires it to be an object that names at least

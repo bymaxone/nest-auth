@@ -1,9 +1,9 @@
 import type { Request } from 'express'
 
-import { pinned } from './settle'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { TenantResolverRequest } from '../interfaces/auth-module-options.interface'
+import { pinned } from './settle'
 
 /**
  * Resolves the tenant a request belongs to, preferring the configured resolver over the value

@@ -3,6 +3,8 @@
  *
  * @layer Filter
  */
+import { STATUS_CODES } from 'node:http'
+
 import { BadRequestException, Catch, HttpException, HttpStatus, Logger } from '@nestjs/common'
 import type { ArgumentsHost, ContextType, ExceptionFilter } from '@nestjs/common'
 import type { Request, Response } from 'express'
@@ -50,8 +52,8 @@ const MALFORMED_REQUEST_MESSAGE = 'Malformed request'
  * The status of a request the body parser refused, or `undefined` when `exception` is not one.
  *
  * Matches on `type` plus a 4xx `status`, taken from the error itself. A parse failure of the
- * JSON itself does not reach this function in this shape: Nest rewrites a `SyntaxError` into a
- * `BadRequestException` first, which {@link isPreRoutingBadRequest} handles.
+ * JSON reaches a filter as a `BadRequestException`, and is seen here once {@link wrappedByNest}
+ * has opened it.
  */
 function bodyParserStatus(exception: unknown): number | undefined {
   if (typeof exception !== 'object' || exception === null) return undefined
@@ -85,6 +87,45 @@ function isUntypedParserRefusal(exception: unknown): boolean {
   )
 }
 
+/**
+ * The error inside the wrapper Nest's Express adapter builds, or `undefined` when `exception` is not one.
+ *
+ * What the parser or a middleware hands to `next` reaches a filter as a `BadRequestException` for a
+ * `SyntaxError`, and as an `HttpException` for a client error in the `http-errors` shape, each with
+ * the original as its cause. Only those exact shapes are opened, with the same status and message, so
+ * an exception an application built with a cause of its own keeps its answer. One built in exactly
+ * this shape from an `http-errors` object cannot be told apart, and is answered as an internal error.
+ */
+function wrappedByNest(exception: HttpException): Error | undefined {
+  const { cause } = exception
+  if (!(cause instanceof Error)) return undefined
+  const status = exception.getStatus()
+  if ((cause as { status?: unknown }).status !== status) return undefined
+  // Held apart: compared in place, the compiler narrows `exception` by it, and the two classes share one shape.
+  const made: unknown = exception.constructor
+  if (made === BadRequestException) {
+    const parsed = exception.message === cause.message && bodyParserStatus(cause) !== undefined
+    return parsed ? cause : undefined
+  }
+  return made === HttpException && isWrappedHttpError(exception, cause, status) ? cause : undefined
+}
+
+/** Whether `exception` is what the adapter builds from `cause`, a client error in the `http-errors` shape. */
+function isWrappedHttpError(exception: HttpException, cause: Error, status: number): boolean {
+  const { statusCode, expose } = cause as { statusCode?: unknown; expose?: unknown }
+  if (statusCode !== status || typeof expose !== 'boolean' || status >= 500) return false
+  const unexposed = STATUS_CODES[status] ?? 'Internal server error'
+  return exception.getResponse() === (expose ? cause.message : unexposed)
+}
+
+/** The status of a request the body parser refused, typed or not, or `undefined` when `error` is not one. */
+function refusalStatus(error: unknown, req: Request): number | undefined {
+  const typed = bodyParserStatus(error)
+  if (typed !== undefined) return typed
+  const untyped = isUntypedParserRefusal(error) && req.route === undefined
+  return untyped ? HttpStatus.BAD_REQUEST : undefined
+}
+
 /** The fixed message for a body-parser refusal, by status. Never the parser's own text. */
 function bodyParserMessage(status: number): string {
   if (status === HttpStatus.PAYLOAD_TOO_LARGE) return 'Request entity too large'
@@ -95,12 +136,11 @@ function bodyParserMessage(status: number): string {
 /**
  * Whether `exception` is a 400 raised before any route matched.
  *
- * Nest rewrites the `SyntaxError` a malformed JSON body raises, and the `URIError` an undecodable
- * path raises, into a plain `BadRequestException` carrying the original message and nothing
- * else — so by the time it reaches a filter it cannot be told from one an application threw.
- * What does tell them apart is when it happened: Express sets `req.route` when it matches a
- * route, and the body parser and the path decoding both run before that, whereas anything thrown
- * by a handler, guard, pipe or service runs after it.
+ * Nest rewrites the `URIError` an undecodable path raises into a `BadRequestException` carrying the
+ * original message, which `wrappedByNest` does not open. What tells it from one an application
+ * threw is when it happened: Express sets `req.route` when it matches a route, and the body parser
+ * and the path decoding both run before that, whereas anything thrown by a handler, guard, pipe or
+ * service runs after it.
  */
 function isPreRoutingBadRequest(exception: HttpException, req: Request): boolean {
   return exception instanceof BadRequestException && req.route === undefined
@@ -209,38 +249,35 @@ export class AuthExceptionFilter implements ExceptionFilter {
       return
     }
 
-    if (exception instanceof HttpException) {
-      const body = exception.getResponse()
+    // What was raised, taken out of the adapter's wrapper: a middleware's error is judged as it was thrown.
+    const wrapped = exception instanceof HttpException ? wrappedByNest(exception) : undefined
+    const raised = wrapped ?? exception
+    // The body parser's own refusals (oversized body, unreadable charset or encoding, a stream that
+    // does not decompress): a client error, answered with fixed text and never the parser's own.
+    const refused = refusalStatus(raised, http.getRequest<Request>())
+    if (refused !== undefined) {
+      writeError(res, refused, 'VALIDATION', bodyParserMessage(refused))
+      return
+    }
+
+    if (raised instanceof HttpException) {
+      const body = raised.getResponse()
       // A pipe or guard that already answers in the envelope (the module's validation pipe
       // does) keeps its own body.
       if (isAuthEnvelope(body)) {
-        res.status(exception.getStatus()).json(body)
+        res.status(raised.getStatus()).json(body)
         return
       }
       // A request refused before it reached any route: the generic answer, not the parser's text,
       // which can quote the start of the body.
-      if (isPreRoutingBadRequest(exception, http.getRequest<Request>())) {
+      if (isPreRoutingBadRequest(raised, http.getRequest<Request>())) {
         writeError(res, HttpStatus.BAD_REQUEST, 'VALIDATION', MALFORMED_REQUEST_MESSAGE)
         return
       }
       // Anything else the surrounding application threw: keep its status, which the
       // application chose deliberately, and re-shape only the body.
-      const message = typeof body === 'string' ? body : exception.message
-      writeError(res, exception.getStatus(), 'INTERNAL', message)
-      return
-    }
-
-    // The body parser's own refusals (oversized body, unreadable charset or encoding) arrive as
-    // raw `http-errors` objects, not as `HttpException`s: a client error that would otherwise be
-    // answered as the 500 below.
-    const refusedStatus = bodyParserStatus(exception)
-    if (refusedStatus !== undefined) {
-      writeError(res, refusedStatus, 'VALIDATION', bodyParserMessage(refusedStatus))
-      return
-    }
-
-    if (isUntypedParserRefusal(exception) && http.getRequest<Request>().route === undefined) {
-      writeError(res, HttpStatus.BAD_REQUEST, 'VALIDATION', MALFORMED_REQUEST_MESSAGE)
+      const message = typeof body === 'string' ? body : raised.message
+      writeError(res, raised.getStatus(), 'INTERNAL', message)
       return
     }
 
@@ -260,7 +297,7 @@ export class AuthExceptionFilter implements ExceptionFilter {
     // anything the surrounding application threw — including, under `onDeliveryError: 'rethrow'`,
     // a relay error quoting a live OTP. An empty list did not make the line safe; it only removed
     // the one defence that was being attempted.
-    logUnhandled(this.logger, 'http', exception)
+    logUnhandled(this.logger, 'http', raised)
     // The generic message, never the thrown one: this is the one path where a stack detail or a
     // connection string would otherwise reach a response body.
     writeError(res, HttpStatus.INTERNAL_SERVER_ERROR, 'INTERNAL', 'Internal server error')

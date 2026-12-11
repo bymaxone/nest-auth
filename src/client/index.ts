@@ -4,7 +4,7 @@
  * Fetch-based authentication client with cookie-aware refresh, single-
  * flight dedup, and a typed wrapper for every standard auth flow.
  * Zero runtime dependencies beyond the global `fetch` and the shared
- * subpath — runs in browser, edge, and Node 24+ identically.
+ * subpath — runs in browser, edge, and Node identically.
  */
 
 // ---------------------------------------------------------------------------

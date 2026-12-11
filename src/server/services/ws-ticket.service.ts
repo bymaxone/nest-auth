@@ -30,12 +30,12 @@ import { WS_TICKET_TTL_SECONDS } from '../interfaces/ws-ticket.interface'
 import { logEvent } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { readStampedEpoch } from '../utils'
-import { AccountStatusService } from './account-status.service'
-import { AuthRevocationService } from './auth-revocation.service'
 import { assertNotBlocked } from '../utils/assert-not-blocked'
 import { assertTenantBinding, tenantBindingEnforced } from '../utils/assert-tenant-binding'
 import type { HandshakeLike } from '../utils/handshake-request'
 import { checked, pinned, PinnedAll } from '../utils/settle'
+import { AccountStatusService } from './account-status.service'
+import { AuthRevocationService } from './auth-revocation.service'
 
 /**
  * Seconds a ticket is kept short of the access token's expiry, to cover the time between reading

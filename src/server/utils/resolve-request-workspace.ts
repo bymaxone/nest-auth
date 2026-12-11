@@ -4,11 +4,11 @@
  * @layer Utility
  */
 
-import { exceedsCodePoints } from './code-points'
 import { NO_CONTROL_CHARACTERS } from '../dto/no-control-characters'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { TenantResolverRequest } from '../interfaces/auth-module-options.interface'
+import { exceedsCodePoints } from './code-points'
 
 /**
  * The longest workspace id, in code points: the bound every request path applies, an emoji counting

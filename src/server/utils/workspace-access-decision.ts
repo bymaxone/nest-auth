@@ -6,12 +6,12 @@
  * @layer Utility
  */
 
-import { hasRole } from './roles.util'
 import { ANY_WORKSPACE_MEMBER } from '../constants/workspace-roles'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { WorkspaceAccessRefusal } from '../errors/workspace-access-refusal'
 import type { WorkspaceRoleList } from '../interfaces/workspace-options.interface'
 import type { ResolvedWorkspaceMember, WorkspaceAccess } from '../services/workspace-access.service'
+import { hasRole } from './roles.util'
 
 /** Whether `role` satisfies at least one of the accepted roles. */
 export function acceptsWorkspaceRole(

@@ -7,13 +7,6 @@ import {
   GUARDED_PLATFORM_USER_REPOSITORY,
   GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
-import { MfaChallengeService } from './mfa-challenge.service'
-import { MfaFlowLockoutService } from './mfa-flow-lockout.service'
-import { MfaManagementService } from './mfa-management.service'
-import { MfaRecordService } from './mfa-record.service'
-import { ReauthenticationService } from './reauthentication.service'
-import { SessionService } from './session.service'
-import { TokenManagerService } from './token-manager.service'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { userSubject } from '../constants/user-subject'
 import { encrypt } from '../crypto/aes-gcm'
@@ -38,6 +31,13 @@ import { parsePlainRecoveryCodes, parseSetupData, type MfaSetupData } from '../u
 import { runDetached } from '../utils/run-detached'
 import { revokeEverySession } from '../utils/session-revocation'
 import { checked, pinned, PinnedAll } from '../utils/settle'
+import { MfaChallengeService } from './mfa-challenge.service'
+import { MfaFlowLockoutService } from './mfa-flow-lockout.service'
+import { MfaManagementService } from './mfa-management.service'
+import { MfaRecordService } from './mfa-record.service'
+import { ReauthenticationService } from './reauthentication.service'
+import { SessionService } from './session.service'
+import { TokenManagerService } from './token-manager.service'
 
 // ---------------------------------------------------------------------------
 // Constants

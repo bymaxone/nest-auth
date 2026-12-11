@@ -12,6 +12,9 @@ import { AuthException } from '../errors/auth-exception'
 import type { DashboardJwtPayload } from '../interfaces/jwt-payload.interface'
 import { AuthRevocationService } from '../services/auth-revocation.service'
 import { TokenDeliveryService } from '../services/token-delivery.service'
+import { assertRootIsStandard, refusedOr } from '../utils/object-prototype-guard'
+import { attachedUser } from '../utils/request-attachments'
+import { pinned, PinnedMethods } from '../utils/settle'
 import { verifyWithRotation } from '../utils/verify-with-rotation'
 import {
   assertTokenType,
@@ -19,9 +22,6 @@ import {
   assertValidSub,
   assertValidTenantId
 } from './utils/assert-token-type'
-import { assertRootIsStandard, refusedOr } from '../utils/object-prototype-guard'
-import { attachedUser } from '../utils/request-attachments'
-import { pinned, PinnedMethods } from '../utils/settle'
 
 /**
  * Primary authentication guard for dashboard (tenant) routes.

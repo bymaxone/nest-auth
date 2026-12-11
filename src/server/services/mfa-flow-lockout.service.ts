@@ -8,12 +8,12 @@
 
 import { Inject, Injectable } from '@nestjs/common'
 
-import { BruteForceService } from './brute-force.service'
 import { BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { userSubject } from '../constants/user-subject'
 import { hmacSha256 } from '../crypto/secure-token'
 import { pinned, PinnedAll } from '../utils/settle'
+import { BruteForceService } from './brute-force.service'
 
 /** The flows that keep a failure counter of their own. */
 export type MfaFlow = 'challenge' | 'disable' | 'reauth'

@@ -5,11 +5,11 @@
  * @layer Utility
  */
 
-import { rethrowRefusal } from './object-prototype-guard'
 import { decrypt, encrypt } from '../crypto/aes-gcm'
 import { timingSafeCompare } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
+import { rethrowRefusal } from './object-prototype-guard'
 
 /** The keys the secret cipher works with: the one in force and those a rotation retired. */
 export interface MfaSecretKeys {

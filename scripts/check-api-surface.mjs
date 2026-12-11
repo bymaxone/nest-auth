@@ -5,7 +5,7 @@
  *
  * "Nothing in index.ts changed" is a claim read by eye, and it is the claim that lets a new
  * public method ship unannounced. This script makes it a measurement: it compares the
- * declaration files under `dist/` (`.d.ts` and `.d.cts`) with the same files of the previous
+ * declaration files under `dist/` with the same files of the previous
  * published version, after both are normalized, and always prints what differs.
  *
  * The version number carries no compatibility information in this family: a release of any

@@ -12,7 +12,6 @@
 
 import { Logger } from '@nestjs/common'
 
-import type { IdTokenProvider } from './id-token-jwt'
 import { AUTH_ERROR_CODES } from '../../errors/auth-error-codes'
 import { AuthException } from '../../errors/auth-exception'
 import { logEvent } from '../../observability/log-event'
@@ -28,6 +27,7 @@ import {
   withDeadline
 } from '../../utils/settle'
 import type { Settled } from '../../utils/settle'
+import type { IdTokenProvider } from './id-token-jwt'
 
 /** One entry of a JWKS document, as the provider published it; its fields are checked when a token names it. */
 export type JwkEntry = Readonly<Record<string, unknown>>

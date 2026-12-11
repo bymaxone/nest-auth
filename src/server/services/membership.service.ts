@@ -8,8 +8,6 @@
 import { Inject, Injectable } from '@nestjs/common'
 
 import { GUARDED_MEMBERSHIP_REPOSITORY, BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
-import { WorkspaceAccessService } from './workspace-access.service'
-import { WorkspaceEventsService } from './workspace-events.service'
 import type { ResolvedOptions } from '../config/resolved-options'
 import type { ResolvedWorkspaceOptions } from '../config/workspace-options'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
@@ -31,6 +29,8 @@ import { assertRootIsStandard } from '../utils/object-prototype-guard'
 import { hasRole } from '../utils/roles.util'
 import { checked, pinned, PinnedAll } from '../utils/settle'
 import { reportAfter } from '../utils/settle-writes'
+import { WorkspaceAccessService } from './workspace-access.service'
+import { WorkspaceEventsService } from './workspace-events.service'
 
 /** The most rows one page may hold. */
 export const MAX_PAGE_SIZE = 100

@@ -6,10 +6,6 @@ import {
   BYMAX_AUTH_OPTIONS,
   GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
-import { isStoredInvitation, type StoredInvitation } from './invitation-record'
-import { PasswordService } from './password.service'
-import { SessionService } from './session.service'
-import { CREDENTIAL_PROVED, TokenManagerService } from './token-manager.service'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { generateSecureToken, hmacSha256, sha256 } from '../crypto/secure-token'
 import type { AcceptInvitationDto } from '../dto/accept-invitation.dto'
@@ -31,13 +27,17 @@ import { releaseIndex } from '../redis/release-index.script'
 import { withdrawInvitation } from '../redis/withdraw-invitation.script'
 import { assertNotBlocked } from '../utils/assert-not-blocked'
 import { hasOwn, parseJson, stringifyJson } from '../utils/captured-builtins'
-import { describeChannelStatus } from '../utils/describe-error'
+import { redactedChannelError } from '../utils/describe-error'
 import { normalizeEmail } from '../utils/normalize-email'
 import { assertRootIsStandard } from '../utils/object-prototype-guard'
 import { hasRole } from '../utils/roles.util'
 import { runDetached } from '../utils/run-detached'
 import { sanitizeHeaders } from '../utils/sanitize-headers'
 import { checked, pinned, PinnedAll } from '../utils/settle'
+import { isStoredInvitation, type StoredInvitation } from './invitation-record'
+import { PasswordService } from './password.service'
+import { SessionService } from './session.service'
+import { CREDENTIAL_PROVED, TokenManagerService } from './token-manager.service'
 
 /**
  * How many times a supersede re-derives its approval before giving up.
@@ -215,7 +215,7 @@ export class InvitationService {
         })
       )
     } catch (err: unknown) {
-      throw new Error(describeChannelStatus(err))
+      throw redactedChannelError(err)
     }
     logEvent(this.logger, 'AUTH_INVITATION_CREATED', { tenantId, actorUserId: inviterUserId })
   }

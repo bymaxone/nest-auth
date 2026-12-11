@@ -4,10 +4,10 @@
  * @layer Utility
  */
 
-import { exceedsCodePoints } from './code-points'
 import { NO_CONTROL_CHARACTERS } from '../dto/no-control-characters'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
+import { exceedsCodePoints } from './code-points'
 
 /** Longest workspace name accepted, in characters. */
 export const MAX_WORKSPACE_NAME_LENGTH = 120

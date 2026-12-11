@@ -325,3 +325,17 @@ export function describeChannelStatus(error: unknown): string {
   // Stryker disable next-line ArrayDeclaration: under 'drop' the line holds only this module's words and a `typeof`, none of which contains the mutant's entry
   return describe(error, [], 'drop')
 }
+
+/**
+ * The redaction boundary for a failed send of a credential: every such failure leaves a service
+ * through here.
+ *
+ * What the channel threw carries the credential it was asked to send, in its message, in its own
+ * properties or in its cause, so the error thrown in its place deliberately has no `cause`.
+ *
+ * @param error - Whatever the channel threw.
+ * @returns An error whose message is `describeChannelStatus(error)`.
+ */
+export function redactedChannelError(error: unknown): Error {
+  return new Error(describeChannelStatus(error))
+}
