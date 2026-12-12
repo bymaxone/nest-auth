@@ -35,10 +35,9 @@ jobs:
     with:
       # Twelve shards of two workers each. A worker measured up to about 5.5 GiB locally and the
       # hosted runner has 16 GB, so two workers and their parent are what one runner holds. In six
-      # shards, with a runner reused for 20 mutants, a cold run took up to 322 minutes in one shard;
-      # the ES-module suite with a runner reused for 2 has not been timed on a hosted runner. The
-      # count and the concurrency are passed here and not written into stryker.config.json, which
-      # local runs share.
+      # shards, with a runner reused for 20 mutants, a cold run took up to 322 minutes in one shard.
+      # The count and the concurrency are passed here and not written into stryker.config.json,
+      # which local runs share.
       node-version: '26'
       shards: 12
       concurrency: 2
