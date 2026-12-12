@@ -450,6 +450,12 @@ describe('AuthExceptionFilter', () => {
         ],
         ['a cause with no `expose`', wrapped(refusal({ expose: undefined })), 413, 'parser text'],
         [
+          'a cause with no `expose` and the status text',
+          new HttpException('Payload Too Large', 413, { cause: refusal({ expose: undefined }) }),
+          413,
+          'Payload Too Large'
+        ],
+        [
           'a cause whose statusCode differs',
           wrapped(refusal({ statusCode: 400 })),
           413,
