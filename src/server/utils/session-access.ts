@@ -9,12 +9,12 @@
  * @layer Utility
  */
 
-import { rethrowRefusal } from './object-prototype-guard'
-import { pinned } from './settle'
-import { settleWrites } from './settle-writes'
 import { durationToSeconds } from '../config/duration'
 import { sessionId } from '../constants/session-id'
 import type { AuthRedisService } from '../redis/auth-redis.service'
+import { rethrowRefusal } from './object-prototype-guard'
+import { pinned } from './settle'
+import { settleWrites } from './settle-writes'
 
 /** Seconds an entry outlives the access-token lifetime, for the clocks of two hosts. */
 const CLOCK_MARGIN_SECONDS = 60

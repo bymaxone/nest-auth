@@ -8,8 +8,8 @@
  * @layer Constants
  */
 
-import { workspaceSubject } from './workspace-keys'
 import { hmacSha256, sha256 } from '../crypto/secure-token'
+import { workspaceSubject } from './workspace-keys'
 
 /**
  * Prefixes one identifier with its length in UTF-8 bytes, so two different tuples never share a

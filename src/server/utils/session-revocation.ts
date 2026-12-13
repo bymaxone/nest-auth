@@ -7,11 +7,11 @@
 
 import type { Logger } from '@nestjs/common'
 
+import type { IAuthHooks, SessionsRevokedEvent } from '../interfaces/auth-hooks.interface'
+import type { AuthRedisService } from '../redis/auth-redis.service'
 import { runDetached } from './run-detached'
 import { checked, pinned } from './settle'
 import { settleWrites } from './settle-writes'
-import type { IAuthHooks, SessionsRevokedEvent } from '../interfaces/auth-hooks.interface'
-import type { AuthRedisService } from '../redis/auth-redis.service'
 
 /**
  * Tells the host that sessions were revoked, through `onSessionsRevoked`, without awaiting it.

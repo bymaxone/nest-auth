@@ -9,8 +9,8 @@
  * @layer Constants
  */
 
-import { TOKEN_EPOCH_RETENTION_SECONDS } from './token-epoch'
 import { hmacSha256 } from '../crypto/secure-token'
+import { TOKEN_EPOCH_RETENTION_SECONDS } from './token-epoch'
 
 /**
  * How long a workspace or membership version counter stays readable, in seconds (30 days).

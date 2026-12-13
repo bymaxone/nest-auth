@@ -5,11 +5,11 @@
  * @layer Config
  */
 
+import type { BymaxAuthModuleOptions } from '../interfaces/auth-module-options.interface'
 import { validateEnumAndBooleanOptions } from './enum-boolean-options'
 import { validateNumericOptions } from './numeric-options'
 import { validateTextOptions } from './text-options'
 import { dropUnset } from './unset-options'
-import type { BymaxAuthModuleOptions } from '../interfaces/auth-module-options.interface'
 
 /**
  * Reads the options with unset keys dropped and refuses an option of the wrong type, before any

@@ -5,7 +5,6 @@
  * @layer Test
  */
 
-import { WORKSPACE_REF, workspaceOptions } from './workspace-service-harness'
 import type { AuthException } from '../../errors/auth-exception'
 import type { WorkspaceActor } from '../../interfaces/acting-member.interface'
 import type {
@@ -15,6 +14,7 @@ import type {
 import { MembershipService } from '../membership.service'
 import type { WorkspaceAccessService } from '../workspace-access.service'
 import type { WorkspaceEventsService } from '../workspace-events.service'
+import { WORKSPACE_REF, workspaceOptions } from './workspace-service-harness'
 
 /** The refusal text for an owner role kept after a hand-over. */
 export const DEMOTE_MESSAGE = 'demoteSelfTo must be a workspace role other than the owner role'

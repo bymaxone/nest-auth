@@ -4,8 +4,8 @@
  * @layer Constant
  */
 
-import { userSubject } from './user-subject'
 import { hmacSha256 } from '../crypto/secure-token'
+import { userSubject } from './user-subject'
 
 /** The flows that ask for the current password again and count their failures. */
 export type ReproofFlow = 'change-password' | 'email-change'

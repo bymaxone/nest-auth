@@ -4,9 +4,9 @@
  * @layer Redis
  */
 
+import { pinned } from '../utils/settle'
 import type { AuthRedisService } from './auth-redis.service'
 import { integerReply } from './integer-reply'
-import { pinned } from '../utils/settle'
 
 /**
  * Deletes the record in `KEYS[2]` and the index in `KEYS[1]` only while the index still holds

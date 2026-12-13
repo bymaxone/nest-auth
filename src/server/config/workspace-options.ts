@@ -5,8 +5,6 @@
  * @layer Config
  */
 
-import type { ResolvedOptions } from './resolved-options'
-import { assertArray } from './shape-checks'
 import { ANY_WORKSPACE_MEMBER } from '../constants/workspace-roles'
 import type { BymaxAuthModuleOptions } from '../interfaces/auth-module-options.interface'
 import type {
@@ -15,6 +13,8 @@ import type {
   WorkspaceRoleList
 } from '../interfaces/workspace-options.interface'
 import { WORKSPACE_OWNER_ROLE_MAX_LENGTH, isWorkspaceOwnerRole } from '../utils/workspace-cursor'
+import type { ResolvedOptions } from './resolved-options'
+import { assertArray } from './shape-checks'
 
 /** Longest an invitation may stay valid: 30 days, in seconds. */
 export const WORKSPACE_INVITATION_MAX_TTL_SECONDS = 2_592_000

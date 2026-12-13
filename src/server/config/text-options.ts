@@ -10,9 +10,9 @@
  * @layer Config
  */
 
+import type { BymaxAuthModuleOptions } from '../interfaces/auth-module-options.interface'
 import { describeReceived } from './describe-received'
 import { assertObject } from './shape-checks'
-import type { BymaxAuthModuleOptions } from '../interfaces/auth-module-options.interface'
 
 /** The dotted path of every option that is text. */
 export const TEXT_OPTIONS: readonly string[] = [

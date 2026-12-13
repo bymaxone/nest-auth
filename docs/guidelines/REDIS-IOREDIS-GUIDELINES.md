@@ -1,7 +1,7 @@
 # Redis & ioredis Guidelines — @bymax-one/nest-auth
 
 > **Audience:** AI agents and developers working on this codebase.
-> **Stack:** ioredis ^6.x, Redis 7+, NestJS 11
+> **Stack:** ioredis ^6.x, Redis 7+, NestJS
 > **Rule:** Follow these guidelines for all Redis operations in this project.
 
 ---

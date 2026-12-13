@@ -6,7 +6,6 @@
  */
 
 import type { ExecutionContext } from '@nestjs/common'
-import type { HttpArgumentsHost } from '@nestjs/common/interfaces'
 import { Reflector } from '@nestjs/core'
 
 import { resolveOptions } from '../config/resolved-options'
@@ -147,7 +146,7 @@ function contextOf(
   request: Record<string, unknown>
 ): ExecutionContext {
   const handler = (controller.prototype as Record<string, () => void>)[method] as () => void
-  const http: HttpArgumentsHost = {
+  const http: ReturnType<ExecutionContext['switchToHttp']> = {
     getRequest: <T>() => request as T,
     getResponse: <T>() => undefined as T,
     getNext: <T>() => undefined as T

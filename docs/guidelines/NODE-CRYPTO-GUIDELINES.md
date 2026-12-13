@@ -1,7 +1,7 @@
 # Node.js Crypto Guidelines — @bymax-one/nest-auth
 
 > **Audience:** AI agents and developers working on this codebase.
-> **Stack:** Node.js 24+ `node:crypto`, zero external crypto dependencies
+> **Stack:** Node.js `node:crypto`, zero external crypto dependencies
 > **Rule:** Follow these guidelines for all cryptographic operations in this project.
 
 ---

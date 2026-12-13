@@ -3,9 +3,9 @@
  * Dogfood smoke test — validates the published package shape before tagging.
  *
  * What this script validates:
- *   1. Build artifacts exist for all 5 subpaths (ESM, CJS, .d.ts, .d.cts)
+ *   1. Build artifacts exist for all 7 subpaths (ESM, .d.ts)
  *   2. ESM imports resolve all expected named exports per subpath
- *   3. CJS require resolves all expected named exports per subpath
+ *   3. require() of the same files resolves the same names
  *   4. Tarball contents (the listing of `PACKAGE_TARBALL`, or `npm pack --dry-run` without it)
  *      contain only dist/ + meta files
  *   5. Minimal consumer: pnpm install of the tarball (`PACKAGE_TARBALL`) or a file: link to the
@@ -51,7 +51,7 @@ let consumerDir
 const SUBPATHS = ['server', 'shared', 'client', 'react', 'nextjs', 'observability', 'testing']
 
 const EXPECTED_DIST_FILES = SUBPATHS.flatMap((s) =>
-  ['mjs', 'cjs', 'd.ts', 'd.cts'].map((ext) => `dist/${s}/index.${ext}`)
+  ['mjs', 'd.ts'].map((ext) => `dist/${s}/index.${ext}`)
 )
 
 // Representative concrete (non-type) exports to verify per subpath.
@@ -113,7 +113,7 @@ function section(title) {
 
 // ── 1. Build artifact presence ───────────────────────────────────────────────
 
-section('1. Build artifacts (6 subpaths × 4 files = 24)')
+section('1. Build artifacts (7 subpaths × 2 files = 14)')
 for (const f of EXPECTED_DIST_FILES) {
   const abs = resolve(packageRoot, f)
   if (!existsSync(abs)) {
@@ -123,7 +123,7 @@ for (const f of EXPECTED_DIST_FILES) {
   pass(f)
 }
 
-// ── 2 & 3. ESM + CJS exports per subpath ────────────────────────────────────
+// ── 2 & 3. import and require() per subpath ─────────────────────────────────
 
 const { createRequire } = await import('node:module')
 const req = createRequire(import.meta.url)
@@ -156,10 +156,10 @@ for (const subpath of SUBPATHS) {
     }
   }
 
-  section(`3. CJS exports — ${subpath}`)
-  let cjsMod
+  section(`3. require() of the ES module — ${subpath}`)
+  let requiredMod
   try {
-    cjsMod = req(resolve(packageRoot, `dist/${subpath}/index.cjs`))
+    requiredMod = req(resolve(packageRoot, `dist/${subpath}/index.mjs`))
   } catch (err) {
     if (PEER_OPTIONAL_SUBPATHS.has(subpath)) {
       console.log(
@@ -167,14 +167,14 @@ for (const subpath of SUBPATHS) {
       )
       continue
     }
-    fail(`CJS require failed [${subpath}]: ${String(err.message)}`)
+    fail(`require() failed [${subpath}]: ${String(err.message)}`)
     continue
   }
   for (const name of EXPECTED_EXPORTS[subpath]) {
-    if (name in cjsMod) {
-      pass(`cjs export ${name}`)
+    if (name in requiredMod) {
+      pass(`require export ${name}`)
     } else {
-      fail(`Missing CJS export [${subpath}]: ${name}`)
+      fail(`Missing export under require() [${subpath}]: ${name}`)
     }
   }
 }

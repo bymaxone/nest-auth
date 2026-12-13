@@ -1,6 +1,6 @@
 # nest-auth — Repository Instructions
 
-`@bymax-one/nest-auth` is a public npm library providing full-stack authentication and authorization for NestJS 11+, React 19, and Next.js 16 — JWT, MFA (TOTP), OAuth 2.0, sessions, brute-force protection, and multi-tenant SaaS isolation. Runtime: Node 24+. Package manager: pnpm. **Security-critical code uses `node:crypto` only — zero third-party crypto.**
+`@bymax-one/nest-auth` is a public npm library providing full-stack authentication and authorization for NestJS 12+, React 19, and Next.js 16 — JWT, MFA (TOTP), OAuth 2.0, sessions, brute-force protection, and multi-tenant SaaS isolation. Runtime: Node 26+. Package manager: pnpm. **Security-critical code uses `node:crypto` only — zero third-party crypto.**
 
 ## Commands
 
@@ -12,7 +12,7 @@ pnpm test             # Jest unit tests
 pnpm test:e2e         # Jest E2E tests (real NestJS bootstrap)
 pnpm test:cov:all     # all tests with coverage — 100% gate (pre-publish enforced)
 pnpm mutation         # Stryker mutation tests (incremental) — break: 100; use pnpm mutation:full for a verdict
-pnpm build            # clean + tsup → dist/ (ESM + CJS + .d.ts for all 5 subpaths)
+pnpm build            # clean + tsup → dist/ (ESM only: .mjs + .d.ts for every subpath)
 pnpm size             # zero-dep brotli bundle-size gate
 ```
 

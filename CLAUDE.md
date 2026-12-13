@@ -1,8 +1,8 @@
 # @bymax-one/nest-auth — AI Agent Quick Reference
 
 > **Type:** npm public library (NOT an application)
-> **Package:** `@bymax-one/nest-auth` — full-stack auth for NestJS 11, React 19, Next.js 16
-> **Runtime:** Node.js 24+ | All crypto via `node:crypto` — zero direct dependencies (functionality via peer deps)
+> **Package:** `@bymax-one/nest-auth` — full-stack auth for NestJS 12, React 19, Next.js 16
+> **Runtime:** Node.js 26+ | All crypto via `node:crypto` — zero direct dependencies (functionality via peer deps)
 
 ---
 
@@ -48,7 +48,7 @@
 - Co-located tests (`*.spec.ts`). AAA pattern. Mock external deps — never real Redis/email in unit tests.
 - **100% statements / branches / functions / lines** enforced by `jest.coverage.config.ts` (`pnpm test:cov:all`) as a global threshold. Not a target — a pre-publish gate. Mutation testing (Stryker `break: 100`) is the deeper gate against weak tests, and the suite currently holds **100%**: no survivors, nothing uncovered. Keep it there — a new survivor is either a missing test or an equivalent that must carry its reason.
 
-**8. Build** — tsup builds each subpath → ESM (.mjs) + CJS (.cjs) + .d.ts. `sideEffects: false`. Peer deps always external.
+**8. Build** — tsup builds each subpath → ESM only (.mjs + .d.ts). `sideEffects: false`. Peer deps always external.
 
 ---
 
@@ -61,7 +61,7 @@
 | `./client`        | Fetch-based auth client                                               | None                                                                                                          |
 | `./react`         | Hooks + AuthProvider                                                  | react ^19                                                                                                     |
 | `./nextjs`        | Proxy factory + route handlers                                        | next, react ^19, server-only                                                                                  |
-| `./observability` | Metrics contributor + readiness indicator                             | server entry, `@nestjs/common`, prom-client                                                                   |
+| `./observability` | Metrics contributor + readiness indicator                             | server entry, `@nestjs/common`, @prometheus-io/client                                                         |
 | `./testing`       | Workspace port conformance kit + in-memory store (not for production) | None                                                                                                          |
 
 Graph: `shared` → `client` → `react`; `shared` → `nextjs`. `server` is independent. `observability` imports `server`; `testing` takes only types from it.
@@ -88,7 +88,7 @@ or path can spell another function's key.
 ### Mutation testing (before tagging a release)
 
 Line coverage is 100%, but mutation testing is the real gate against weak tests.
-Run under Node 24:
+Run under Node 26:
 
 ```bash
 pnpm mutation             # incremental: reuses reports/stryker-incremental.json, minutes not an hour
@@ -146,7 +146,7 @@ then 8 consecutive clean. Any batch of 5 proves nothing, and a batch of 15 taken
 which is how `main` was measured — is not comparable to a branch measured across a different hour.
 Comparing batches from different times is how three wrong causes each looked established.
 
-**Config invariants (Node 24 + pnpm — do not regress).** Both re-verified on Stryker **10.0.0**,
+**Config invariants (Node 26 + pnpm — do not regress).** Both re-verified on Stryker **10.0.0**,
 by breaking them rather than by reading the changelog.
 
 Stryker loads `jest.stryker.config.ts` via native ESM `import()` in a child process, so relative
@@ -168,7 +168,7 @@ After touching Stryker/Jest config or bumping either major, run `pnpm mutation:d
 the sandbox still boots before the full run.
 
 **What the v9 → v10 upgrade actually changed.** One breaking change (Node 20 dropped, 22+ required;
-this project already requires 24). The config surface did not move — the shipped JSON schema
+this project already required 24 then). The config surface did not move — the shipped JSON schema
 carries the same 53 options in both majors, `cleanTempDir: "always"` included. What moved is the
 mutant population: v10 adds one mutator, `empty-expression-mutator`, which **reports itself as
 `CallExpression`** — that is the name to grep for in a report. It deletes call expressions
@@ -177,12 +177,9 @@ library, `throw new SomeError(...)` in a guard clause. A test that asserts a rej
 pinning which error will not kill that mutant. The population grew about 4% here
 (`auth.service.ts`: 387 → 403 mutants).
 
-**Do not raise `engines.node` to satisfy a devDependency.** Stryker v10 pulls Babel 8, and 145
-`@babel/*` packages in the tree declare `engines.node: "^22.18.0 || >=24.11.0"`. That is a
-contributor-side constraint and it is a warning, not an error (`engine-strict` is not enabled).
-`engines.node` in `package.json` is a promise to CONSUMERS, who never install Stryker or Babel —
-raising it to `>=24.11.0` would lock out consumers on Node 24.0–24.10 for a package they do not
-receive.
+**Do not raise `engines.node` to satisfy a devDependency.** `engines.node` in `package.json` is a
+promise to CONSUMERS, who never install the development tools; a stricter range that only a
+devDependency declares is a contributor-side warning.
 
 Equivalent mutants are documented inline with `// Stryker disable next-line <Mutator>: <reason>`
 — acceptable **only** for genuinely equivalent mutants (no test can kill them), each carrying a

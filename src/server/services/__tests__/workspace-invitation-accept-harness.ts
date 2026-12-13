@@ -10,15 +10,6 @@
 import type { Redis } from 'ioredis'
 import RedisMock from 'ioredis-mock'
 
-import { MembershipService } from '../membership.service'
-import type { PasswordService } from '../password.service'
-import type { SessionService } from '../session.service'
-import type { TokenManagerService } from '../token-manager.service'
-import type { WorkspaceAccessService } from '../workspace-access.service'
-import type { WorkspaceEventsService } from '../workspace-events.service'
-import { WorkspaceInvitationAcceptService } from '../workspace-invitation-accept.service'
-import { WorkspaceInvitationStore } from '../workspace-invitation.store'
-import { WORKSPACE_REF, workspaceOptions, workspaceRow } from './workspace-service-harness'
 import { invitationKey } from '../../constants/workspace-invitation-keys'
 import type { AuthException } from '../../errors/auth-exception'
 import type { IAuthHooks } from '../../interfaces/auth-hooks.interface'
@@ -33,6 +24,15 @@ import type {
 } from '../../interfaces/workspace-invitation.interface'
 import type { IWorkspaceRepository } from '../../interfaces/workspace-repository.interface'
 import { AuthRedisService } from '../../redis/auth-redis.service'
+import { MembershipService } from '../membership.service'
+import type { PasswordService } from '../password.service'
+import type { SessionService } from '../session.service'
+import type { TokenManagerService } from '../token-manager.service'
+import type { WorkspaceAccessService } from '../workspace-access.service'
+import type { WorkspaceEventsService } from '../workspace-events.service'
+import { WorkspaceInvitationAcceptService } from '../workspace-invitation-accept.service'
+import { WorkspaceInvitationStore } from '../workspace-invitation.store'
+import { WORKSPACE_REF, workspaceOptions, workspaceRow } from './workspace-service-harness'
 
 /** The instant the clock is fixed at, so timestamps and lifetimes are exact. */
 export const NOW = Date.parse('2026-01-10T12:00:00.000Z')

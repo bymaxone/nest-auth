@@ -7,10 +7,6 @@ import {
   BYMAX_AUTH_OPTIONS,
   GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
-import { BruteForceService } from './brute-force.service'
-import { OtpService } from './otp.service'
-import { PasswordService } from './password.service'
-import { SessionService } from './session.service'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { reproofCounterId } from '../constants/reproof-counter'
 import { otpRecordSubject } from '../constants/tenant-email-subjects'
@@ -41,6 +37,10 @@ import { createEmptyHookContext } from '../utils/sanitize-headers'
 import { revokeEverySession } from '../utils/session-revocation'
 import { checked, pinned, PinnedAll } from '../utils/settle'
 import { tenantScoped } from '../utils/tenant-scoped'
+import { BruteForceService } from './brute-force.service'
+import { OtpService } from './otp.service'
+import { PasswordService } from './password.service'
+import { SessionService } from './session.service'
 
 // ---------------------------------------------------------------------------
 // Module-level constants

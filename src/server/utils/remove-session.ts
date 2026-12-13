@@ -7,8 +7,6 @@
  * @layer Util
  */
 
-import { sessionRevocationKey, sessionRevocationTtlSeconds } from './session-access'
-import { pinned } from './settle'
 import { sessionId } from '../constants/session-id'
 import { sessionIndexKey } from '../constants/user-keys'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
@@ -16,6 +14,8 @@ import { AuthException } from '../errors/auth-exception'
 import type { AuthRedisService } from '../redis/auth-redis.service'
 import { integerReply } from '../redis/integer-reply'
 import { removedSessions } from '../redis/session-records'
+import { sessionRevocationKey, sessionRevocationTtlSeconds } from './session-access'
+import { pinned } from './settle'
 
 /** Regex for a valid SHA-256 hex session hash (64 lowercase hex characters). */
 export const SESSION_HASH_RE = /^[a-f0-9]{64}$/

@@ -10,7 +10,7 @@
 
 import 'server-only'
 
-import { cookies } from 'next/headers'
+import { cookies } from 'next/headers.js'
 import { cache } from 'react'
 
 import {

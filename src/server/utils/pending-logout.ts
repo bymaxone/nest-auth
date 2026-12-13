@@ -14,14 +14,14 @@
 
 import type { Logger } from '@nestjs/common'
 
-import { stringifyJson } from './captured-builtins'
-import { checked, pinned } from './settle'
-import { settleWrites } from './settle-writes'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import { logStore } from '../observability/log-event'
 import type { AuthRedisService } from '../redis/auth-redis.service'
 import { isServiceUnavailable } from '../redis/redis-outage'
+import { stringifyJson } from './captured-builtins'
+import { checked, pinned } from './settle'
+import { settleWrites } from './settle-writes'
 
 /** The account a logout belongs to, as the marker records it. */
 export interface PendingLogoutOwner {

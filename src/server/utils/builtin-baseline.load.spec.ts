@@ -30,7 +30,7 @@ describe('the baseline loaded over a runtime that differs from the usual one', (
   it('loads with a listed built-in missing', () => {
     const held = getOwn(Set.prototype, 'has') as PropertyDescriptor
     remove(Set.prototype, 'has')
-    let counted = -1
+    let counted: number
     try {
       counted = loadFresh().replacedBuiltins()
     } finally {
@@ -77,7 +77,7 @@ describe('the baseline loaded over a runtime that differs from the usual one', (
     })
     const held = getOwn(Map.prototype, 'size') as PropertyDescriptor
     define(Map.prototype, 'size', { ...held, get: () => 7 })
-    let counted = -1
+    let counted: number
     try {
       counted = (loaded as Baseline).replacedBuiltins()
     } finally {
@@ -115,8 +115,8 @@ describe('the baseline loaded over a runtime that differs from the usual one', (
       define(Object, 'getOwnPropertySymbols', held)
     }
     const before = loaded.replacedBuiltins()
-    let afterAdded = -1
-    let afterReplaced = -1
+    let afterAdded: number
+    let afterReplaced: number
     try {
       define(RegExp.prototype, added, { value: (): void => {}, configurable: true })
       afterAdded = loaded.replacedBuiltins()
@@ -232,7 +232,7 @@ describe('the baseline loaded over a runtime that differs from the usual one', (
       define(Reflect, 'ownKeys', held)
     }
     const before = loaded.replacedBuiltins()
-    let after = -1
+    let after: number
     try {
       define(RegExp.prototype, added, { value: (): void => {}, configurable: true })
       after = loaded.replacedBuiltins()

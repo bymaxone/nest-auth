@@ -25,6 +25,7 @@ import {
   workspaceOptions,
   workspaceRow
 } from './__tests__/workspace-service-harness'
+import { expectNothingQuotes, relayRejection } from '../__tests__/relay-rejection'
 import { MembershipService } from './membership.service'
 import type { WorkspaceEventsService } from './workspace-events.service'
 import { WorkspaceInvitationService } from './workspace-invitation.service'
@@ -361,13 +362,17 @@ describe('WorkspaceInvitationService', () => {
 
     it('re-throws a delivery failure without the text that failed, which can quote the token', async () => {
       const h = build()
-      h.email.sendWorkspaceInvitation.mockRejectedValue(new Error('relay said: token deadbeef'))
+      h.email.sendWorkspaceInvitation.mockImplementation(
+        (_t: string, _e: string, data: { inviteToken: string }) =>
+          Promise.reject(relayRejection(`token ${data.inviteToken}`))
+      )
 
       const failure = await h.service
         .invite(WORKSPACE_REF, OWNER, 'a@example.com', 'viewer', CONTEXT)
         .catch((e: Error) => e)
 
-      expect((failure as Error).message).not.toContain('deadbeef')
+      expectNothingQuotes(failure, sent(h).data.inviteToken)
+      expect((failure as Error).message).toBe('<error> <- <error>')
       expect(h.events.emit).not.toHaveBeenCalled()
     })
   })

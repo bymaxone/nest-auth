@@ -5,11 +5,11 @@
  * @layer Testing
  */
 
+import type { MembershipPage } from '../server/interfaces/membership-repository.interface'
+import type { WorkspaceRef } from '../server/interfaces/workspace-repository.interface'
 import { audit, cur, expectEqual, freshId, moveTo, ownedIn, type CaseKit } from './case-kit'
 import { expectCursorsRestart, expectTiedRowsPage, readAllPages } from './membership-cases'
 import type { KitCase } from './workspace-cases'
-import type { MembershipPage } from '../server/interfaces/membership-repository.interface'
-import type { WorkspaceRef } from '../server/interfaces/workspace-repository.interface'
 
 /** The parameters of a `transferOwnership` call. */
 export function transfer(

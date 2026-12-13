@@ -7,8 +7,6 @@
 
 import { Inject, Injectable, Logger } from '@nestjs/common'
 
-import { MfaFlowLockoutService, type MfaFlowPlane } from './mfa-flow-lockout.service'
-import { PasswordService } from './password.service'
 import { BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { recentAuthKey } from '../constants/recent-auth'
@@ -19,6 +17,8 @@ import { logEvent } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { MFA_LOG_CONTEXT } from '../utils/mfa-log-context'
 import { pinned, PinnedAll } from '../utils/settle'
+import { MfaFlowLockoutService, type MfaFlowPlane } from './mfa-flow-lockout.service'
+import { PasswordService } from './password.service'
 
 /** Re-authentication for the callers that change a credential or a membership. */
 @PinnedAll()

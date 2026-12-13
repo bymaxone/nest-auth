@@ -1,5 +1,5 @@
 /**
- * @fileoverview The subpath meets the published `@bymax-one/nest-core` 1.6.15 contracts without importing it:
+ * @fileoverview The subpath meets the published `@bymax-one/nest-core` 1.8.0 contracts without importing it:
  * the metadata keys the module discovers by, and the shapes of the contributor and the indicator, are
  * compared with the package's own declarations; the collectors register on a real registry and scrape with
  * closed labels.
@@ -10,7 +10,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { Registry } from 'prom-client'
+import { Registry } from '@prometheus-io/client'
 
 import { AuthHealthProbe, AuthMetricsTally } from '@bymax-one/nest-auth'
 import { AuthRedisHealthIndicator, HEALTH_INDICATOR_METADATA } from './auth-health'

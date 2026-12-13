@@ -4,10 +4,10 @@
  * @layer Config
  */
 
-import { DEFAULT_OPTIONS } from './default-options'
-import { validateSecretStrength } from './secret-strength'
 import { LIBRARY_READ_HEADERS } from '../constants/request-headers'
 import type { BymaxAuthModuleOptions } from '../interfaces/auth-module-options.interface'
+import { DEFAULT_OPTIONS } from './default-options'
+import { validateSecretStrength } from './secret-strength'
 
 /** Letters, digits and `: . _ -`; bounded so a scope is a name and never a payload. */
 const API_KEY_SCOPE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9:._-]{0,63}$/

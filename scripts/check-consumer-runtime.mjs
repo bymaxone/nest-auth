@@ -3,8 +3,8 @@
  * Consumer load gate (zero external dependencies).
  *
  * Every other gate reads the source or the type declarations. This one packs the
- * tarball, lays it out the way npm would, and loads every subpath from it — in
- * ESM and in CommonJS — asserting the values each one is supposed to export are
+ * tarball, lays it out the way npm would, and loads every subpath from it — with
+ * `import` and with `require` — asserting the values each one is supposed to export are
  * really there.
  *
  * `attw` proves the declarations *resolve*; it never runs the JavaScript. A
@@ -26,16 +26,7 @@ const consumerDir = join(rootDir, '.consumer-runtime-check')
 /**
  * Subpath → the values a consumer must find on it.
  *
- * `./nextjs` is deliberately absent. It exists to be imported from Next.js
- * middleware and route handlers, and it reaches `next/server`, which Next ships
- * without an `exports` map — so a bare ESM specifier cannot resolve it outside a
- * bundler. Loading it under CommonJS gets further and then trips Next's own
- * guard: "This module cannot be imported from a Client Component module." Both
- * are Next's design, not this package's, and neither says anything about whether
- * the subpath is built correctly. `attw` still checks that its declarations
- * resolve, which is the part a gate here could meaningfully assert.
- *
- * `./observability` is absent for a different reason: it reads `prom-client`, an optional peer this clean
+ * `./observability` is absent: it reads `@prometheus-io/client`, an optional peer this clean
  * consumer does not install. The dogfood smoke test loads it where the peer is present.
  */
 const SUBPATHS = {
@@ -48,6 +39,16 @@ const SUBPATHS = {
     'workspacePortConformanceCases',
     'createInMemoryWorkspaceStore'
   ]
+}
+
+/**
+ * The subpaths only a server loads, probed under the `react-server` condition `server-only` asks for.
+ *
+ * `next` ships no `exports` map, so this also proves the built file names `next/server.js` and
+ * `next/headers.js` with their extension: without it Node cannot resolve either.
+ */
+const SERVER_SUBPATHS = {
+  './nextjs': ['createAuthProxy', 'createLogoutHandler', 'createWorkspaceAccessReader']
 }
 
 const probeBody = `
@@ -71,25 +72,27 @@ console.log('  ✓ ' + FORMAT + ': ' + Object.keys(SUBPATHS).length + ' subpath(
 
 const specifier = (subpath) => (subpath === '.' ? packageName : packageName + subpath.slice(1))
 
-const esmProbe = `${Object.keys(SUBPATHS)
-  .map((s, i) => `import * as m${i} from '${specifier(s)}'`)
-  .join('\n')}
-const SUBPATHS = ${JSON.stringify(SUBPATHS)}
-const loaded = { ${Object.keys(SUBPATHS)
-  .map((s, i) => `'${s}': m${i}`)
-  .join(', ')} }
-const FORMAT = 'ESM'
+/** A program that loads every one of `subpaths` in one format and checks what each exports. */
+const probeFor = (subpaths, format) => {
+  const names = Object.keys(subpaths)
+  const load = (s, i) =>
+    format === 'import'
+      ? `import * as m${i} from '${specifier(s)}'`
+      : `const m${i} = require('${specifier(s)}')`
+  return `${names.map(load).join('\n')}
+const SUBPATHS = ${JSON.stringify(subpaths)}
+const loaded = { ${names.map((s, i) => `'${s}': m${i}`).join(', ')} }
+const FORMAT = '${format}'
 ${probeBody}`
+}
 
-const cjsProbe = `${Object.keys(SUBPATHS)
-  .map((s, i) => `const m${i} = require('${specifier(s)}')`)
-  .join('\n')}
-const SUBPATHS = ${JSON.stringify(SUBPATHS)}
-const loaded = { ${Object.keys(SUBPATHS)
-  .map((s, i) => `'${s}': m${i}`)
-  .join(', ')} }
-const FORMAT = 'CJS'
-${probeBody}`
+/** Each probe file, its program, and the flags `node` runs it with. */
+const PROBES = [
+  ['probe.mjs', probeFor(SUBPATHS, 'import'), []],
+  ['probe.cjs', probeFor(SUBPATHS, 'require'), []],
+  ['server.mjs', probeFor(SERVER_SUBPATHS, 'import'), ['--conditions=react-server']],
+  ['server.cjs', probeFor(SERVER_SUBPATHS, 'require'), ['--conditions=react-server']]
+]
 
 function run(command, args, options = {}) {
   return execFileSync(command, args, { encoding: 'utf8', stdio: 'pipe', ...options })
@@ -146,12 +149,10 @@ try {
     join(consumerDir, 'package.json'),
     `${JSON.stringify({ name: 'consumer-runtime-check', private: true, version: '0.0.0', type: 'module' }, null, 2)}\n`
   )
-  writeFileSync(join(consumerDir, 'probe.mjs'), esmProbe)
-  writeFileSync(join(consumerDir, 'probe.cjs'), cjsProbe)
-
-  for (const probe of ['probe.mjs', 'probe.cjs']) {
+  for (const [probe, program, flags] of PROBES) {
+    writeFileSync(join(consumerDir, probe), program)
     try {
-      process.stdout.write(run('node', [probe], { cwd: consumerDir, stdio: 'pipe' }))
+      process.stdout.write(run('node', [...flags, probe], { cwd: consumerDir, stdio: 'pipe' }))
     } catch (error) {
       process.stdout.write(error.stdout ?? '')
       process.stderr.write(error.stderr ?? '')
@@ -172,4 +173,4 @@ if (failed) {
   process.exit(1)
 }
 
-console.log('✓ Every subpath loads in ESM and CommonJS.')
+console.log('✓ Every subpath loads with import and with require.')

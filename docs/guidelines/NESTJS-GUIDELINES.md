@@ -1,7 +1,7 @@
-# NestJS 11 Guidelines — @bymax-one/nest-auth
+# NestJS Guidelines — @bymax-one/nest-auth
 
 > **Audience:** AI agents and developers working on this codebase.
-> **Stack:** NestJS 11, TypeScript 5.8+, Node.js 24+
+> **Stack:** NestJS, TypeScript, Node.js (versions in `package.json`)
 > **Package type:** Public npm library (`@bymax-one/nest-auth`) — NOT an application.
 > **Rule:** Follow these guidelines for all NestJS code in this project.
 
@@ -29,7 +29,7 @@ This package is a **dynamic NestJS module**. It is not an application — it is 
 
 ### 1.1 Core Concepts
 
-A dynamic module is a module whose providers, controllers, and exports are determined at runtime based on configuration supplied by the consuming application. NestJS 11 provides the `ConfigurableModuleBuilder` utility, but this project uses the **manual pattern** for maximum control over conditional registration.
+A dynamic module is a module whose providers, controllers, and exports are determined at runtime based on configuration supplied by the consuming application. NestJS provides the `ConfigurableModuleBuilder` utility, but this project uses the **manual pattern** for maximum control over conditional registration.
 
 ### 1.2 The `registerAsync` Pattern
 

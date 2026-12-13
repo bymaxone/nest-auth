@@ -5,7 +5,6 @@
  * @layer OAuth
  */
 
-import type { StoredOAuthState } from './oauth-state'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { HookContext } from '../interfaces/auth-hooks.interface'
@@ -17,6 +16,7 @@ import type {
 } from '../services/workspace-invitation-accept.service'
 import { toSafeUser } from '../utils/mfa-safe-user'
 import { checked, pinned } from '../utils/settle'
+import type { StoredOAuthState } from './oauth-state'
 
 /** A vetted invitation, waiting for the account its flow signs in. */
 export interface PendingInvitation {

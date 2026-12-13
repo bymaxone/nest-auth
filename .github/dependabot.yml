@@ -36,19 +36,19 @@ updates:
         update-types: [version-update:semver-major]
       - dependency-name: next
         update-types: [version-update:semver-major]
-      # TypeScript 6 and ESLint 10 are known to break the lint/typecheck gate and
-      # are intentionally held back until revisited.
+      # A TypeScript or ESLint major changes what the lint and typecheck gates accept,
+      # so it moves by hand.
       - dependency-name: typescript
         update-types: [version-update:semver-major]
       - dependency-name: eslint
         update-types: [version-update:semver-major]
       # `@types/node` majors track Node majors, so this one is not a tooling bump: it
       # sets the runtime the source is type-checked against. `engines.node` is
-      # `>=24.0.0` and the release workflow builds on 24.x, so the types must stay on
-      # 24 — a library has to compile against the MINIMUM runtime it promises, not the
-      # newest one published. On `^26`, `tsc` would accept an API added in Node 25 or
-      # 26 while the package still advertises support for 24. It moves when
-      # `engines.node` moves, which is a support-matrix decision. (PR #147.)
+      # `>=26.0.0` and the release workflow builds on 26.x, so the types must stay on
+      # 26 — a library has to compile against the MINIMUM runtime it promises, not the
+      # newest one published. A newer major would let `tsc` accept an API the minimum
+      # runtime does not have. It moves when `engines.node` moves, which is a
+      # support-matrix decision. (PR #147.)
       - dependency-name: '@types/node'
         update-types: [version-update:semver-major]
       # peer floor under an alias: moves with peerDependencies, by hand

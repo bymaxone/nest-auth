@@ -5,9 +5,6 @@ import {
   BYMAX_AUTH_OPTIONS,
   GUARDED_PLATFORM_USER_REPOSITORY
 } from '../bymax-auth.constants'
-import { BruteForceService } from './brute-force.service'
-import { PasswordService } from './password.service'
-import { TokenManagerService } from './token-manager.service'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { logoutPendingKey, logoutPendingTtlSeconds } from '../constants/logout-pending'
 import { sessionIndexKey } from '../constants/user-keys'
@@ -44,6 +41,9 @@ import { logoutAccessWrites, type EndedSessionAccess } from '../utils/session-ac
 import { revokeEverySession } from '../utils/session-revocation'
 import { checked, pinned, PinnedAll } from '../utils/settle'
 import { raiseFirst, settleAfter } from '../utils/settle-writes'
+import { BruteForceService } from './brute-force.service'
+import { PasswordService } from './password.service'
+import { TokenManagerService } from './token-manager.service'
 
 /** What the two login events of the platform plane have in common. */
 const PASSWORD_LOGIN = { plane: 'platform', via: 'password' } as const

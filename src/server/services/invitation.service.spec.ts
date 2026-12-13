@@ -26,6 +26,7 @@ import {
   GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
 import { expectEvent } from '../__tests__/log-events'
+import { expectNothingQuotes, relayRejection } from '../__tests__/relay-rejection'
 import { hmacSha256, sha256 } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
@@ -237,7 +238,7 @@ describe('InvitationService', () => {
     it('does not let a quoted invitation token escape in the error it propagates', async () => {
       mockEmailProvider.sendInvitation.mockImplementation(
         (_t: string, _e: string, invite: { inviteToken: string }) =>
-          Promise.reject(new Error(`550 rejected: "Join with ${invite.inviteToken}."`))
+          Promise.reject(relayRejection(`Join with ${invite.inviteToken}.`))
       )
 
       const thrown = (await service
@@ -247,14 +248,13 @@ describe('InvitationService', () => {
         .inviteToken
 
       expect(sent).toMatch(/^[0-9a-f]{64}$/)
-      expect(thrown.message).not.toContain(sent)
+      expectNothingQuotes(thrown, sent)
       // On a credential path nothing the relay wrote reaches the message at all. Asserted as a
-      // VALUE rather than as two absences: `new Error('')` would satisfy "does not contain the
-      // token" and "does not contain 550" while destroying the diagnosis the comment claims to
-      // protect. The absences stay because they name what the fixture actually put in the error.
+      // VALUE: `new Error('')` would satisfy every absence while destroying the diagnosis. The
+      // absences stay because they name what the fixture actually put in the error.
       expect(thrown.message).not.toContain('Join with')
       expect(thrown.message).not.toContain('550')
-      expect(thrown.message).toBe('<error>')
+      expect(thrown.message).toBe('<error> <- <error>')
     })
 
     // Verifies the happy path: a valid admin inviting a member stores the token and sends the email.

@@ -2,7 +2,7 @@
  * @fileoverview Rate limiting configurations for @bymax-one/nest-auth endpoints.
  *
  * Exported as named throttler configurations compatible with the
- * `@Throttle()` decorator from `@nestjs/throttler` >= 6.0.0.
+ * `@Throttle()` decorator from `@nestjs/throttler`.
  *
  * @remarks
  * A route that declares an entry with `@AuthRateLimit` is limited by `AuthRateLimitGuard` over

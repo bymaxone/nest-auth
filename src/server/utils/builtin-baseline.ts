@@ -27,6 +27,7 @@
 import { Reflector } from '@nestjs/core'
 import { JwtService } from '@nestjs/jwt'
 
+import { nodeCrypto } from '../crypto/captured-crypto'
 import {
   IntrinsicPromise,
   getDescriptor,
@@ -36,7 +37,6 @@ import {
   ownSymbols,
   prototypeOf
 } from './captured-builtins'
-import { nodeCrypto } from '../crypto/captured-crypto'
 
 /** The functions of the namespaces the sources call, by namespace; a source that calls another name must add it here. */
 export const BASELINED_STATICS = {

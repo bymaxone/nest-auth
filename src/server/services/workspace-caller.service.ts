@@ -7,7 +7,6 @@
 
 import { Inject, Injectable } from '@nestjs/common'
 
-import { ReauthenticationService } from './reauthentication.service'
 import { GUARDED_USER_REPOSITORY } from '../bymax-auth.constants'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
@@ -19,6 +18,7 @@ import type {
 } from '../interfaces/user-repository.interface'
 import { toSafeUser } from '../utils/mfa-safe-user'
 import { checked, pinned, PinnedAll } from '../utils/settle'
+import { ReauthenticationService } from './reauthentication.service'
 
 /** Loads the account behind a verified dashboard token, and re-proves it before a destructive change. */
 @PinnedAll()

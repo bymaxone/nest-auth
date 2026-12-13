@@ -6,12 +6,12 @@
 
 import type { Logger } from '@nestjs/common'
 
-import { describeChannelStatus } from './describe-error'
-import { pinned } from './settle'
 import type { IEmailProvider } from '../interfaces/email-provider.interface'
 import type { AuthPlatformUser } from '../interfaces/platform-user-repository.interface'
 import type { AuthUser } from '../interfaces/user-repository.interface'
 import { logEvent } from '../observability/log-event'
+import { describeChannelStatus } from './describe-error'
+import { pinned } from './settle'
 
 /**
  * The tenant a platform-plane MFA notice is attributed to. A platform admin is cross-tenant and

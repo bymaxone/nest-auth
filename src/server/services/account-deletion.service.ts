@@ -8,11 +8,6 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 import type { OnModuleInit } from '@nestjs/common'
 
-import { AccountStatusService } from './account-status.service'
-import { MembershipService } from './membership.service'
-import { MfaService } from './mfa.service'
-import { OtpService } from './otp.service'
-import { ReauthenticationService } from './reauthentication.service'
 import {
   BYMAX_AUTH_HOOKS,
   BYMAX_AUTH_OPTIONS,
@@ -34,6 +29,11 @@ import { runDetached } from '../utils/run-detached'
 import { revokeEverySession } from '../utils/session-revocation'
 import { pinned, PinnedAll } from '../utils/settle'
 import { raiseFirst, settleWrites } from '../utils/settle-writes'
+import { AccountStatusService } from './account-status.service'
+import { MembershipService } from './membership.service'
+import { MfaService } from './mfa.service'
+import { OtpService } from './otp.service'
+import { ReauthenticationService } from './reauthentication.service'
 
 /** The caller, from the verified access token: never from the body. */
 export type AccountDeletionCaller = Pick<DashboardJwtPayload, 'sub' | 'tenantId' | 'sid'>

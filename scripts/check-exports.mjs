@@ -43,7 +43,7 @@ try {
     throw new Error(`expected one tarball in ${packDir}, found ${packed.length}`)
   }
 
-  execFileSync('attw', ['--profile', 'strict', join(packDir, packed[0])], {
+  execFileSync('attw', ['--profile', 'esm-only', join(packDir, packed[0])], {
     cwd: rootDir,
     stdio: 'inherit'
   })

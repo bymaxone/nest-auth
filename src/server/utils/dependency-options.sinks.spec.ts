@@ -7,7 +7,7 @@
  */
 
 import { scryptSync } from 'node:crypto'
-import { readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 
@@ -228,8 +228,12 @@ function namesRead(source: string, pattern: RegExp): Set<string> {
 /** Reads the source of a file of a dependency, resolved from the package that depends on it. */
 function dependencySource(name: string, from: string, file: string): string {
   const start = createRequire(join(process.cwd(), 'package.json')).resolve(from)
-  const root = createRequire(start).resolve(`${name}/package.json`)
-  return readFileSync(join(root, '..', file), 'utf8')
+  // The directory is looked up, not resolved: `@nestjs/jwt` 12 does not export its `package.json`.
+  const root = (createRequire(start).resolve.paths(name) ?? [])
+    .map((modules) => join(modules, name))
+    .find((directory) => existsSync(join(directory, 'package.json')))
+  if (root === undefined) throw new Error(`${name} was not found from ${from}`)
+  return readFileSync(join(root, file), 'utf8')
 }
 
 describe('the option names the pinned dependencies read', () => {

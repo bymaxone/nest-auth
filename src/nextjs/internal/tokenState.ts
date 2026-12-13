@@ -7,7 +7,7 @@
  * conditional crypto decisions.
  */
 
-import type { NextRequest } from 'next/server'
+import type { NextRequest } from 'next/server.js'
 
 import type { ResolvedAuthProxyConfig } from '../createAuthProxy'
 import { verifyJwtToken, type DecodedToken } from '../helpers/jwt'

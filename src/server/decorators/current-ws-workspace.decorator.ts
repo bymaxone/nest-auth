@@ -7,8 +7,8 @@
 import { createParamDecorator } from '@nestjs/common'
 import type { ExecutionContext } from '@nestjs/common'
 
-import type { CurrentWorkspaceContext } from './current-workspace.decorator'
 import { workspaceOfMessage } from '../utils/ws-message-workspace'
+import type { CurrentWorkspaceContext } from './current-workspace.decorator'
 
 /**
  * Injects the workspace `WsWorkspaceGuard` admitted THIS message to.

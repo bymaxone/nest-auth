@@ -11,8 +11,6 @@ import {
   GUARDED_API_KEY_REPOSITORY,
   BYMAX_AUTH_OPTIONS
 } from '../bymax-auth.constants'
-import type { ApiKeyClock } from './api-key-clock'
-import { ApiKeyLastUsedService } from './api-key-last-used.service'
 import type { ResolvedOptions } from '../config/resolved-options'
 import {
   API_KEY_DUMMY_DIGEST,
@@ -26,6 +24,8 @@ import type { AuthApiKey, IApiKeyRepository } from '../interfaces/api-key-reposi
 import type { ApiKeyDenyReason } from '../interfaces/auth-hooks.interface'
 import { assertRootIsStandard } from '../utils/object-prototype-guard'
 import { checked, pinned, PinnedAll } from '../utils/settle'
+import type { ApiKeyClock } from './api-key-clock'
+import { ApiKeyLastUsedService } from './api-key-last-used.service'
 
 /** Why a key was not accepted. */
 export type ApiKeyRejection = Extract<

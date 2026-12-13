@@ -5,8 +5,8 @@
  * @layer Constants
  */
 
-import { userSubject } from './user-subject'
 import { hmacSha256 } from '../crypto/secure-token'
+import { userSubject } from './user-subject'
 
 /**
  * How long a completed authentication counts as recent, in seconds.

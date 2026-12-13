@@ -4,12 +4,12 @@
  * @layer Utility
  */
 
-import { handshakeRequest } from './handshake-request'
-import type { HandshakeLike } from './handshake-request'
-import { pinned } from './settle'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
+import { handshakeRequest } from './handshake-request'
+import type { HandshakeLike } from './handshake-request'
+import { pinned } from './settle'
 
 /**
  * Whether `enforceTenantBinding` is in force: exactly `true`, with a resolver to compare against.

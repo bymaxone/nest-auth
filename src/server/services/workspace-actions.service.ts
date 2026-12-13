@@ -7,15 +7,15 @@
 
 import { Inject, Injectable } from '@nestjs/common'
 
-import { MembershipService } from './membership.service'
-import { WorkspaceCallerService } from './workspace-caller.service'
-import { WorkspaceService } from './workspace.service'
 import type { WorkspaceActor } from '../interfaces/acting-member.interface'
 import type { HookContext } from '../interfaces/auth-hooks.interface'
 import type { DashboardJwtPayload } from '../interfaces/jwt-payload.interface'
 import type { AuthMembership } from '../interfaces/membership-repository.interface'
 import type { AuthWorkspace, WorkspaceRef } from '../interfaces/workspace-repository.interface'
 import { checked, pinned, PinnedAll } from '../utils/settle'
+import { MembershipService } from './membership.service'
+import { WorkspaceCallerService } from './workspace-caller.service'
+import { WorkspaceService } from './workspace.service'
 
 /** The verified token of the caller: who they are and the tenant they belong to. */
 type Caller = Pick<DashboardJwtPayload, 'sub' | 'tenantId' | 'sid'>

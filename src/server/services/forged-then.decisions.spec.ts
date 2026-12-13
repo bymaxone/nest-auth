@@ -36,6 +36,10 @@ describe('a decision made while a host forges what a promise answers', () => {
     const bundle = buildSync({
       entryPoints: [join(__dirname, '__tests__', 'forged-then.harness.ts')],
       bundle: true,
+      // Evaluated before the harness's imports: the controller there starts a load this finishes.
+      inject: [join(__dirname, '__tests__', 'forged-then.preload.ts')],
+      // The package is marked free of side effects, which would drop a file that only has one.
+      ignoreAnnotations: true,
       platform: 'node',
       format: 'cjs',
       packages: 'external',

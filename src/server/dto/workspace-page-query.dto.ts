@@ -6,8 +6,8 @@
 
 import { IsNotEmpty, IsOptional, IsString, Matches, MaxLength } from 'class-validator'
 
-import { NO_CONTROL_CHARACTERS } from './no-control-characters'
 import { WORKSPACE_CURSOR_MAX_LENGTH } from '../utils/workspace-cursor'
+import { NO_CONTROL_CHARACTERS } from './no-control-characters'
 
 /**
  * Query parameters of the two paginated workspace lists (`GET /workspaces` and

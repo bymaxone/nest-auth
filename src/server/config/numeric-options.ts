@@ -12,10 +12,10 @@
  * @layer Config
  */
 
-import { DEFAULT_OPTIONS } from './default-options'
-import { describeReceived } from './describe-received'
 import { MAX_VERIFY_WINDOW } from '../crypto/totp'
 import type { BymaxAuthModuleOptions } from '../interfaces/auth-module-options.interface'
+import { DEFAULT_OPTIONS } from './default-options'
+import { describeReceived } from './describe-received'
 
 /**
  * The longest `userStatusCacheTtlSeconds` the module accepts, in seconds (one hour).

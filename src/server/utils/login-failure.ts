@@ -7,12 +7,12 @@
 
 import type { Logger } from '@nestjs/common'
 
-import { describeChannelStatus } from './describe-error'
-import { detached, pinned } from './settle'
 import type { ResolvedOptions } from '../config/resolved-options'
 import type { HookContext, IAuthHooks } from '../interfaces/auth-hooks.interface'
 import { logEvent } from '../observability/log-event'
 import type { BruteForceService } from '../services/brute-force.service'
+import { describeChannelStatus } from './describe-error'
+import { detached, pinned } from './settle'
 
 /** Counts refused password logins and announces them through the host's hooks. */
 export class LoginFailureReporter {

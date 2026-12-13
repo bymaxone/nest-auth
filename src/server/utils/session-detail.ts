@@ -9,9 +9,9 @@
  * @layer Utils
  */
 
-import { parseJson, stringifyJson } from './captured-builtins'
 import { sessionId } from '../constants/session-id'
 import type { SessionExtra } from '../redis/create-session-script'
+import { parseJson, stringifyJson } from './captured-builtins'
 
 /** The longest IP, and on the platform plane the longest device text, kept in a detail record. */
 export const MAX_SESSION_FIELD_LENGTH = 45

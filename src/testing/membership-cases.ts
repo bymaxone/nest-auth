@@ -5,9 +5,9 @@
  * @layer Testing
  */
 
+import type { MembershipPage } from '../server/interfaces/membership-repository.interface'
 import { audit, cur, expectEqual, freshId, ownedIn, type CaseKit } from './case-kit'
 import type { KitCase } from './workspace-cases'
-import type { MembershipPage } from '../server/interfaces/membership-repository.interface'
 
 /** Two cursors that were never issued for the list they are used on, besides a foreign one. */
 export const GARBAGE_CURSORS = ['not-a-cursor', Buffer.from('{}').toString('base64url')]

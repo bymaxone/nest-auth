@@ -8,6 +8,14 @@
  * @layer Config
  */
 
+import { TOKEN_EPOCH_RETENTION_SECONDS } from '../constants/token-epoch'
+import { createHash } from '../crypto/captured-crypto'
+import type {
+  BymaxAuthModuleOptions,
+  ClientIpSource
+} from '../interfaces/auth-module-options.interface'
+import type { RegistrationMode } from '../interfaces/workspace-options.interface'
+import { hasOwn } from '../utils/captured-builtins'
 import { resolveApiKeys, validateApiKeys } from './api-key-options'
 import { DEFAULT_OPTIONS } from './default-options'
 import { describeReceived } from './describe-received'
@@ -24,14 +32,6 @@ import {
   resolveWorkspaceOptions,
   type ResolvedWorkspaceOptions
 } from './workspace-options'
-import { TOKEN_EPOCH_RETENTION_SECONDS } from '../constants/token-epoch'
-import { createHash } from '../crypto/captured-crypto'
-import type {
-  BymaxAuthModuleOptions,
-  ClientIpSource
-} from '../interfaces/auth-module-options.interface'
-import type { RegistrationMode } from '../interfaces/workspace-options.interface'
-import { hasOwn } from '../utils/captured-builtins'
 
 /**
  * Domain-separation label for the HMAC key derivation. Changing this value is

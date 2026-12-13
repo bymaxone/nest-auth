@@ -27,6 +27,8 @@ import {
   BYMAX_AUTH_USER_REPOSITORY,
   BYMAX_AUTH_WORKSPACE_REPOSITORY
 } from '../bymax-auth.constants'
+import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
+import { AuthException } from '../errors/auth-exception'
 import {
   applyFunction,
   createObject,
@@ -48,8 +50,6 @@ import {
   type ErasedRepositoryContract
 } from './repository-contracts'
 import { checked, pinned } from './settle'
-import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
-import { AuthException } from '../errors/auth-exception'
 
 /** The most elements of an array and the most keys of an object a copy follows; a host that answers more is refused. */
 const MAX_BREADTH = 100_000

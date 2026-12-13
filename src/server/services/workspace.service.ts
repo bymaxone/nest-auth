@@ -13,9 +13,6 @@ import {
   BYMAX_AUTH_OPTIONS,
   GUARDED_WORKSPACE_REPOSITORY
 } from '../bymax-auth.constants'
-import { WorkspaceAccessService } from './workspace-access.service'
-import type { ResolvedWorkspaceMember } from './workspace-access.service'
-import { WorkspaceEventsService } from './workspace-events.service'
 import type { ResolvedOptions } from '../config/resolved-options'
 import type { ResolvedWorkspaceOptions } from '../config/workspace-options'
 import { randomUUID } from '../crypto/captured-crypto'
@@ -34,6 +31,9 @@ import type {
 import { checked, pinned, PinnedAll } from '../utils/settle'
 import { reportAfter } from '../utils/settle-writes'
 import { normalizeWorkspaceName } from '../utils/workspace-name'
+import { WorkspaceAccessService } from './workspace-access.service'
+import type { ResolvedWorkspaceMember } from './workspace-access.service'
+import { WorkspaceEventsService } from './workspace-events.service'
 
 const DAY_MS = 86_400_000
 

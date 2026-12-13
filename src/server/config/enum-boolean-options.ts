@@ -12,10 +12,10 @@
  * @layer Config
  */
 
-import { describeReceived } from './describe-received'
-import { assertObject } from './shape-checks'
 import type { BymaxAuthModuleOptions } from '../interfaces/auth-module-options.interface'
 import type { ControllerFlags } from '../interfaces/controller-flags.interface'
+import { describeReceived } from './describe-received'
+import { assertObject } from './shape-checks'
 
 /** The dotted path of every option that is exactly `true` or `false`. */
 export const BOOLEAN_OPTIONS: readonly string[] = [

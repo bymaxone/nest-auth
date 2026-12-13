@@ -9,7 +9,6 @@
 
 import type { Logger } from '@nestjs/common'
 
-import { isStoredOAuthState, type StoredOAuthState } from './oauth-state'
 import { sha256, timingSafeCompare } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
@@ -17,6 +16,7 @@ import { logEvent } from '../observability/log-event'
 import type { AuthRedisService } from '../redis/auth-redis.service'
 import { parseJson } from '../utils/captured-builtins'
 import { checked, pinned } from '../utils/settle'
+import { isStoredOAuthState, type StoredOAuthState } from './oauth-state'
 
 /** What the state steps read and log through. */
 export interface OAuthStateDeps {

@@ -5,11 +5,10 @@
 /**
  * `AuthProvider` — recognizing the client error when it comes from another copy of its class.
  *
- * The package ships an ESM and a CJS build, and an application that loads the client through one
- * and the provider through the other holds two copies of `AuthClientError`, so `instanceof` is
- * false between them. The provider decides by the error's name and numeric status, so a session
- * the server has ended is still reported as expired. Kept apart from `AuthProvider.spec.tsx`
- * because that file is over the size limit.
+ * An application that holds two copies of the package holds two copies of `AuthClientError`, so
+ * `instanceof` is false between them. The provider decides by the error's name and numeric status,
+ * so a session the server has ended is still reported as expired. Kept apart from
+ * `AuthProvider.spec.tsx` because that file is over the size limit.
  */
 
 import { act, renderHook } from '@testing-library/react'

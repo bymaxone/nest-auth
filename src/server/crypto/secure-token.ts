@@ -5,14 +5,14 @@
  * @layer Crypto
  */
 
+import { bufferFrom } from '../utils/captured-builtins'
+import { assertRootIsStandard } from '../utils/object-prototype-guard'
 import {
   createHash,
   createHmac,
   randomBytes,
   timingSafeEqual as cryptoTimingSafeEqual
 } from './captured-crypto'
-import { bufferFrom } from '../utils/captured-builtins'
-import { assertRootIsStandard } from '../utils/object-prototype-guard'
 
 /**
  * Generates a cryptographically secure random token as a hex string.

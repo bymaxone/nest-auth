@@ -4,9 +4,9 @@
  * @layer Redis
  */
 
+import { pinned } from '../utils/settle'
 import type { AuthRedisService } from './auth-redis.service'
 import { integerReply } from './integer-reply'
-import { pinned } from '../utils/settle'
 
 /**
  * Only while the index in `KEYS[1]` still holds `ARGV[1]`, the hash the caller judged (empty for no

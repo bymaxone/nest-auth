@@ -4,10 +4,10 @@
  * @layer Utility
  */
 
-import { assertRootIsStandard } from './object-prototype-guard'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import type { AuthErrorCode } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
+import { assertRootIsStandard } from './object-prototype-guard'
 
 /**
  * Maps a canonical (lowercased) blocked status to the error code that names it, so the

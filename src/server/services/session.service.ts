@@ -5,7 +5,6 @@ import {
   BYMAX_AUTH_OPTIONS,
   GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
-import { readListedSession } from './session-listing'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { sessionId } from '../constants/session-id'
 import { sessionIndexKey } from '../constants/user-keys'
@@ -40,6 +39,7 @@ import { parseUserAgent, type StoredSessionDetail } from '../utils/session-detai
 import { announceSessionsRevoked, revokeSparingOne } from '../utils/session-revocation'
 import { allOf, awaiting, checked, detached, pinned, PinnedAll } from '../utils/settle'
 import { raiseFirst } from '../utils/settle-writes'
+import { readListedSession } from './session-listing'
 
 // ---------------------------------------------------------------------------
 // Module-level constants

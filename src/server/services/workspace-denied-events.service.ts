@@ -7,7 +7,6 @@
 
 import { Inject, Injectable, Logger } from '@nestjs/common'
 
-import { WorkspaceEventsService } from './workspace-events.service'
 import { BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { userSubject } from '../constants/user-subject'
@@ -18,6 +17,7 @@ import { AuthRedisService } from '../redis/auth-redis.service'
 import { integerReply } from '../redis/integer-reply'
 import { runDetached } from '../utils/run-detached'
 import { pinned, PinnedAll } from '../utils/settle'
+import { WorkspaceEventsService } from './workspace-events.service'
 
 /** How long a suppressed count is kept: it must outlive any window, which is capped at one hour. */
 const SUPPRESSED_COUNT_TTL_SECONDS = 86_400

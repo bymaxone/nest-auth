@@ -4,11 +4,11 @@
  * @layer Utility
  */
 
-import { checked, pinned } from './settle'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { AuthUser } from '../interfaces/user-repository.interface'
 import type { PasswordService } from '../services/password.service'
+import { checked, pinned } from './settle'
 
 /**
  * Confirms the record loaded after the password was proved still holds that credential.

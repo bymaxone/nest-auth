@@ -17,10 +17,10 @@
  */
 import { STATUS_CODES } from 'node:http'
 
-import type { RegisteredControllers } from './auth-openapi-fragment'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { AUTH_ERROR_STATUS } from '../errors/auth-error-codes'
 import type { AuthErrorCode } from '../errors/auth-error-codes'
+import type { RegisteredControllers } from './auth-openapi-fragment'
 
 /** The OpenAPI extension holding the `error.code` values a response can carry. */
 export const ERROR_CODES_EXTENSION = 'x-bymax-error-codes'

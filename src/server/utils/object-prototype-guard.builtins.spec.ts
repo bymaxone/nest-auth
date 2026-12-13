@@ -147,7 +147,7 @@ describe('the guard with a global binding replaced after it loaded', () => {
   it.each(GLOBALS)('still refuses a planted key with the global %s replaced', (name) => {
     const holder = globalThis as Record<string, unknown>
     const held = getOwn(globalThis, name) as PropertyDescriptor
-    let counted = -1
+    let counted: number
     let refusal: unknown
     define(globalThis, name, { value: undefined, configurable: true, writable: true })
     define(rootObject, 'sessions', {

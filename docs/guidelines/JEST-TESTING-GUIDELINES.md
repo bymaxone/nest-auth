@@ -271,21 +271,21 @@ This avoids the need for multiple Jest config files. The `node` environment is t
 
 The project uses `ts-jest` 29 with the following considerations:
 
-- **CommonJS transform.** Although `package.json` declares `"type": "module"`, the suite runs the CommonJS transform: `jest.config.ts` uses `preset: 'ts-jest'` with no `useESM`, and `tsconfig.jest.json` extends `tsconfig.json` with `"module": "CommonJS"` and `"moduleResolution": "node"`.
-- `NODE_OPTIONS=--experimental-vm-modules` is not set; the `test` and `test:cov` scripts are plain `jest` and `jest --coverage`.
+- **CommonJS transform.** Although `package.json` declares `"type": "module"`, the suite runs the CommonJS transform: `jest.config.ts` uses `preset: 'ts-jest'` with no `useESM`, and `tsconfig.jest.json` extends `tsconfig.json` with `"module": "CommonJS"` and `"moduleResolution": "Bundler"`.
+- The `test` scripts run Jest as `node --experimental-vm-modules node_modules/jest/bin/jest.js`, because NestJS 12 ships ES modules only.
 - `moduleNameMapper` maps the package subpath specifiers to `src/`, so tests import `@bymax-one/nest-auth/...` exactly as consumers do.
 
 ### 2.4 Running Tests
 
-| Command                                    | Purpose                                                       |
-| ------------------------------------------ | ------------------------------------------------------------- |
-| `pnpm test`                                | Run all tests once                                            |
-| `pnpm test:cov`                            | Run all tests with coverage report                            |
-| `pnpm test:watch`                          | Run tests in watch mode (development)                         |
-| `npx jest path/to/file.spec.ts`            | Run a single test file                                        |
-| `npx jest --testNamePattern="should hash"` | Run tests matching a pattern                                  |
-| `pnpm mutation`                            | Stryker incremental (reuses reports/stryker-incremental.json) |
-| `pnpm mutation:full`                       | Cold run; the only one that measures the truth                |
+| Command                                     | Purpose                                                       |
+| ------------------------------------------- | ------------------------------------------------------------- |
+| `pnpm test`                                 | Run all tests once                                            |
+| `pnpm test:cov`                             | Run all tests with coverage report                            |
+| `pnpm test:watch`                           | Run tests in watch mode (development)                         |
+| `pnpm test path/to/file.spec.ts`            | Run a single test file                                        |
+| `pnpm test --testNamePattern="should hash"` | Run tests matching a pattern                                  |
+| `pnpm mutation`                             | Stryker incremental (reuses reports/stryker-incremental.json) |
+| `pnpm mutation:full`                        | Cold run; the only one that measures the truth                |
 
 ---
 

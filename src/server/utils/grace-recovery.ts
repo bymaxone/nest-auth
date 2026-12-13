@@ -7,13 +7,13 @@
 
 import type { Logger } from '@nestjs/common'
 
-import { parseRefreshSession } from './refresh-session'
-import type { RefreshSession } from './refresh-session'
-import { checked, pinned } from './settle'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { AuthRedisService } from '../redis/auth-redis.service'
 import type { RecoveredSessionWrite } from '../redis/recover-grace-script'
+import { parseRefreshSession } from './refresh-session'
+import type { RefreshSession } from './refresh-session'
+import { checked, pinned } from './settle'
 
 /**
  * Writes the session recovered from a grace pointer.

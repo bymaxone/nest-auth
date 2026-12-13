@@ -39,7 +39,6 @@
  */
 import { Logger } from '@nestjs/common'
 
-import { DEFAULT_MESSAGES } from './default-auth-email.messages'
 import { dropUnsetKeys } from '../config/unset-options'
 import type {
   IEmailProvider,
@@ -49,6 +48,7 @@ import type {
 } from '../interfaces/email-provider.interface'
 import { logDelivery } from '../observability/log-event'
 import { pinned } from '../utils/settle'
+import { DEFAULT_MESSAGES } from './default-auth-email.messages'
 
 /**
  * The delivery channel {@link DefaultAuthEmailProvider} sends through.

@@ -1,7 +1,7 @@
 # class-validator & class-transformer Guidelines — @bymax-one/nest-auth
 
 > **Audience:** AI agents and developers working on this codebase.
-> **Stack:** class-validator ^0.14+, class-transformer ^0.5, NestJS 11
+> **Stack:** class-validator, class-transformer, NestJS (versions in `package.json`)
 > **Rule:** Follow these guidelines for all DTO validation in this project.
 
 ---

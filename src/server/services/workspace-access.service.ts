@@ -12,7 +12,6 @@ import {
   BYMAX_AUTH_OPTIONS,
   GUARDED_WORKSPACE_REPOSITORY
 } from '../bymax-auth.constants'
-import { AccountStatusService } from './account-status.service'
 import type { ResolvedOptions } from '../config/resolved-options'
 import type { ResolvedWorkspaceOptions } from '../config/workspace-options'
 import {
@@ -49,6 +48,7 @@ import { assertRootIsStandard } from '../utils/object-prototype-guard'
 import { assertWorkspaceId } from '../utils/resolve-request-workspace'
 import { awaiting, checked, pinned, PinnedAll, started } from '../utils/settle'
 import { assertWorkspaceAccess } from '../utils/workspace-access-decision'
+import { AccountStatusService } from './account-status.service'
 
 /** An active member of an active workspace, as the access check resolves it. */
 export interface ResolvedWorkspaceMember extends MembershipRef {

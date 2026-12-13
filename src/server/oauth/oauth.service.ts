@@ -20,20 +20,6 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 import type { Request, Response } from 'express'
 
-import type { IdTokenSignIn, OAuthIdTokenVerifier } from './id-token/id-token-verifier'
-import { ID_TOKEN_NONCE_TTL_SECONDS, mintNonce, requireNonce, spendNonce } from './id-token-nonce'
-import {
-  assertMaySignIn,
-  findLinkCandidate,
-  createAccount,
-  linkAccount,
-  withNormalizedEmail
-} from './oauth-account'
-import { vetInvitation, type PendingInvitation } from './oauth-invitation'
-import type { StoredOAuthState } from './oauth-state'
-import { consumeState } from './oauth-state-store'
-import { OAUTH_ID_TOKEN_VERIFIERS, OAUTH_PLUGINS } from './oauth.constants'
-import { pluginDeadlineMs, withDeadline } from './plugin-deadline'
 import {
   BYMAX_AUTH_HOOKS,
   BYMAX_AUTH_OPTIONS,
@@ -75,6 +61,20 @@ import { resolveTenantId } from '../utils/resolve-tenant-id'
 import { runDetached } from '../utils/run-detached'
 import { sanitizeHeaders } from '../utils/sanitize-headers'
 import { awaiting, checked, pinned, PinnedAll } from '../utils/settle'
+import type { IdTokenSignIn, OAuthIdTokenVerifier } from './id-token/id-token-verifier'
+import { ID_TOKEN_NONCE_TTL_SECONDS, mintNonce, requireNonce, spendNonce } from './id-token-nonce'
+import {
+  assertMaySignIn,
+  findLinkCandidate,
+  createAccount,
+  linkAccount,
+  withNormalizedEmail
+} from './oauth-account'
+import { vetInvitation, type PendingInvitation } from './oauth-invitation'
+import type { StoredOAuthState } from './oauth-state'
+import { consumeState } from './oauth-state-store'
+import { OAUTH_ID_TOKEN_VERIFIERS, OAUTH_PLUGINS } from './oauth.constants'
+import { pluginDeadlineMs, withDeadline } from './plugin-deadline'
 
 /** TTL for the OAuth CSRF state value stored in Redis (10 minutes). */
 const OAUTH_STATE_TTL_SECONDS = 600

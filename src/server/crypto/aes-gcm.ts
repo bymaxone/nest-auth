@@ -1,5 +1,5 @@
-import { createCipheriv, createDecipheriv, randomBytes } from './captured-crypto'
 import { assertRootIsStandard } from '../utils/object-prototype-guard'
+import { createCipheriv, createDecipheriv, randomBytes } from './captured-crypto'
 
 /**
  * AES-256-GCM authenticated encryption and decryption.

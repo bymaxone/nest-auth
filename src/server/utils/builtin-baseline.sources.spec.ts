@@ -157,6 +157,11 @@ const EXEMPT_READS: Record<string, string> = {
   'Error.captureStackTrace': 'gives an error its stack, decides nothing'
 }
 
+/** The directory of `@nestjs/jwt`, found from its entry: its `exports` do not name its `package.json`. */
+function jwtDirectory(): string {
+  return dirname(dirname(createRequire(__filename).resolve('@nestjs/jwt')))
+}
+
 /** The directories of the installed packages the verification and the signature are made through, resolved from `@nestjs/jwt`. */
 function chainPackages(): string[] {
   const found = new Set<string>()
@@ -174,7 +179,7 @@ function chainPackages(): string[] {
       visit(dirname(resolved))
     }
   }
-  const jwt = dirname(createRequire(__filename).resolve('@nestjs/jwt/package.json'))
+  const jwt = jwtDirectory()
   const manifest = JSON.parse(readFileSync(join(jwt, 'package.json'), 'utf8')) as {
     dependencies?: Record<string, string>
   }
@@ -205,11 +210,7 @@ function usage(): Usage {
   }
   for (const directory of chainPackages())
     for (const path of jsFiles(directory)) scan(readFileSync(path, 'utf8'), path, found)
-  const jwtService = join(
-    dirname(createRequire(__filename).resolve('@nestjs/jwt')),
-    'dist',
-    'jwt.service.js'
-  )
+  const jwtService = join(jwtDirectory(), 'dist', 'jwt.service.js')
   scan(readFileSync(jwtService, 'utf8'), jwtService, found)
   for (const access of Object.keys(EXEMPT_READS)) found.members.delete(access)
   return found

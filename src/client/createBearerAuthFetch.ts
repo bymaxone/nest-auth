@@ -24,6 +24,7 @@ import {
   type BearerAuthResult
 } from '@bymax-one/nest-auth/shared'
 
+import { isTimerDelay, MAX_TIMER_DELAY_MS } from '../shared/utils/timer-delay'
 import {
   attachTimeout,
   isExpiredSessionResponse,
@@ -47,7 +48,6 @@ import {
   sessionOf,
   writeCountOf
 } from './tokenStore'
-import { isTimerDelay, MAX_TIMER_DELAY_MS } from '../shared/utils/timer-delay'
 
 /** Configuration of {@link createBearerAuthFetch}. */
 export interface BearerAuthFetchConfig {

@@ -160,7 +160,7 @@ describe('the root object of the runtime', () => {
     (_what, key, change) => {
       const held = Object.getOwnPropertyDescriptor(Object.prototype, key) as PropertyDescriptor
       let late: { plantedOnRoot: () => number } | undefined
-      let whileChanged = 0
+      let whileChanged: number
       try {
         Reflect.deleteProperty(Object.prototype, key)
         const changed = change(held)
@@ -193,8 +193,8 @@ describe('a runtime started with --disable-proto=delete', () => {
       '__proto__'
     ) as PropertyDescriptor
     let late: { plantedOnRoot: () => number } | undefined
-    let hardened = -1
-    let later = -1
+    let hardened: number
+    let later: number
     try {
       Reflect.deleteProperty(Object.prototype, '__proto__')
       jest.isolateModules(() => {

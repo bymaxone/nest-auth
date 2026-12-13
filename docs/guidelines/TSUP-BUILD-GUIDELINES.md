@@ -1,7 +1,7 @@
 # tsup Build Guidelines — @bymax-one/nest-auth
 
 > **Audience:** AI agents and developers working on this codebase.
-> **Stack:** tsup ^8.x, TypeScript 5.8+, ESM + CJS dual output
+> **Stack:** tsup, TypeScript, ESM-only output (versions in `package.json`)
 > **Rule:** Follow these guidelines for all build configuration in this project.
 
 ---
@@ -10,7 +10,7 @@
 
 1. [tsup Configuration](#1-tsup-configuration)
 2. [Multi-Entry Point Setup](#2-multi-entry-point-setup)
-3. [Dual Format Output](#3-dual-format-output)
+3. [ESM Output](#3-esm-output)
 4. [TypeScript Declarations](#4-typescript-declarations)
 5. [External Dependencies](#5-external-dependencies)
 6. [JSX Handling](#6-jsx-handling)
@@ -36,22 +36,52 @@ export default defineConfig([
   // Server entry (main)
   {
     entry: { 'server/index': 'src/server/index.ts' },
-    format: ['esm', 'cjs'],
+    format: ['esm'],
     dts: true,
+    tsconfig: 'tsconfig.build.json',
     outDir: 'dist',
-    outExtension: ({ format }) => ({
-      js: format === 'esm' ? '.mjs' : '.cjs'
-    }),
+    outExtension: () => ({ js: '.mjs' }),
     external: [
       /^@nestjs\//,
       'reflect-metadata',
       'class-transformer',
       'class-validator',
       'ioredis',
-      'express'
+      'express',
+      'rxjs',
+      '@opentelemetry/api'
     ],
-    target: 'node24',
-    clean: false, // dist/ is cleaned by `pnpm clean` in the build script
+    target: 'node26',
+    clean: false,
+    splitting: false,
+    treeshake: true,
+    sourcemap: false
+  },
+  // Observability entry
+  {
+    entry: { 'observability/index': 'src/observability/index.ts' },
+    format: ['esm'],
+    dts: true,
+    tsconfig: 'tsconfig.build.json',
+    outDir: 'dist',
+    outExtension: () => ({ js: '.mjs' }),
+    external: [/^@nestjs\//, 'reflect-metadata', '@bymax-one/nest-auth', '@prometheus-io/client'],
+    target: 'node26',
+    clean: false,
+    splitting: false,
+    treeshake: true,
+    sourcemap: false
+  },
+  // Testing entry
+  {
+    entry: { 'testing/index': 'src/testing/index.ts' },
+    format: ['esm'],
+    dts: true,
+    tsconfig: 'tsconfig.build.json',
+    outDir: 'dist',
+    outExtension: () => ({ js: '.mjs' }),
+    target: 'node26',
+    clean: false,
     splitting: false,
     treeshake: true,
     sourcemap: false
@@ -59,14 +89,13 @@ export default defineConfig([
   // Shared entry
   {
     entry: { 'shared/index': 'src/shared/index.ts' },
-    format: ['esm', 'cjs'],
+    format: ['esm'],
     dts: true,
+    tsconfig: 'tsconfig.build.web.json',
     outDir: 'dist',
-    outExtension: ({ format }) => ({
-      js: format === 'esm' ? '.mjs' : '.cjs'
-    }),
+    outExtension: () => ({ js: '.mjs' }),
     external: ['class-transformer', 'class-validator'],
-    target: 'node24',
+    target: 'node26',
     clean: false,
     splitting: false,
     treeshake: true,
@@ -75,12 +104,11 @@ export default defineConfig([
   // Client entry
   {
     entry: { 'client/index': 'src/client/index.ts' },
-    format: ['esm', 'cjs'],
+    format: ['esm'],
     dts: true,
+    tsconfig: 'tsconfig.build.web.json',
     outDir: 'dist',
-    outExtension: ({ format }) => ({
-      js: format === 'esm' ? '.mjs' : '.cjs'
-    }),
+    outExtension: () => ({ js: '.mjs' }),
     external: ['@bymax-one/nest-auth/shared'],
     target: 'es2022',
     clean: false,
@@ -91,12 +119,11 @@ export default defineConfig([
   // React entry (has JSX)
   {
     entry: { 'react/index': 'src/react/index.ts' },
-    format: ['esm', 'cjs'],
+    format: ['esm'],
     dts: true,
+    tsconfig: 'tsconfig.build.web.json',
     outDir: 'dist',
-    outExtension: ({ format }) => ({
-      js: format === 'esm' ? '.mjs' : '.cjs'
-    }),
+    outExtension: () => ({ js: '.mjs' }),
     external: ['react', 'react-dom', '@bymax-one/nest-auth/shared', '@bymax-one/nest-auth/client'],
     target: 'es2022',
     clean: false,
@@ -110,12 +137,11 @@ export default defineConfig([
   // Next.js entry
   {
     entry: { 'nextjs/index': 'src/nextjs/index.ts' },
-    format: ['esm', 'cjs'],
+    format: ['esm'],
     dts: true,
+    tsconfig: 'tsconfig.build.web.json',
     outDir: 'dist',
-    outExtension: ({ format }) => ({
-      js: format === 'esm' ? '.mjs' : '.cjs'
-    }),
+    outExtension: () => ({ js: '.mjs' }),
     external: [
       'react',
       'react-dom',
@@ -141,11 +167,11 @@ export default defineConfig([
 
 | Field          | Value                    | Purpose                                                                              |
 | -------------- | ------------------------ | ------------------------------------------------------------------------------------ |
-| `format`       | `['esm', 'cjs']`         | Dual-format output for maximum compatibility                                         |
+| `format`       | `['esm']`                | ES modules only                                                                      |
 | `dts`          | `true`                   | Generate `.d.ts` declaration files                                                   |
 | `outDir`       | `'dist'`                 | All output goes to `dist/`                                                           |
-| `outExtension` | `.mjs` / `.cjs`          | Explicit extensions avoid ambiguity                                                  |
-| `target`       | `'node24'` or `'es2022'` | Match the runtime environment of each entry                                          |
+| `outExtension` | `.mjs`                   | The extension the `exports` map points at                                            |
+| `target`       | `'node26'` or `'es2022'` | Match the runtime environment of each entry                                          |
 | `clean`        | `false` on all           | `dist/` is wiped by `pnpm clean && tsup` (the `build` script), never between entries |
 | `splitting`    | `false`                  | Not needed for library builds (see section 2.4)                                      |
 | `treeshake`    | `true`                   | Remove dead code from output bundles                                                 |
@@ -159,17 +185,19 @@ tsup supports passing an array of configuration objects to `defineConfig`. Each 
 
 ## 2. Multi-Entry Point Setup
 
-### 2.1 The Five Entry Points
+### 2.1 The Entry Points
 
-This package exposes five subpath entry points, each targeting a distinct runtime or consumer:
+This package exposes these subpath entry points, each targeting a distinct runtime or consumer:
 
-| Subpath    | Entry Source          | Target   | Description                                            |
-| ---------- | --------------------- | -------- | ------------------------------------------------------ |
-| `.` (root) | `src/server/index.ts` | `node24` | NestJS guards, decorators, modules                     |
-| `./shared` | `src/shared/index.ts` | `node24` | DTOs, types, constants shared across server and client |
-| `./client` | `src/client/index.ts` | `es2022` | Framework-agnostic browser auth client                 |
-| `./react`  | `src/react/index.ts`  | `es2022` | React hooks and AuthProvider (JSX)                     |
-| `./nextjs` | `src/nextjs/index.ts` | `es2022` | Next.js middleware, server actions, RSC utilities      |
+| Subpath           | Entry Source                 | Target   | Description                                        |
+| ----------------- | ---------------------------- | -------- | -------------------------------------------------- |
+| `.` (root)        | `src/server/index.ts`        | `node26` | NestJS guards, decorators, modules                 |
+| `./observability` | `src/observability/index.ts` | `node26` | Metrics contributor and readiness indicator        |
+| `./testing`       | `src/testing/index.ts`       | `node26` | Workspace port conformance kit and in-memory store |
+| `./shared`        | `src/shared/index.ts`        | `node26` | Types, constants shared across server and client   |
+| `./client`        | `src/client/index.ts`        | `es2022` | Framework-agnostic browser auth client             |
+| `./react`         | `src/react/index.ts`         | `es2022` | React hooks and AuthProvider (JSX)                 |
+| `./nextjs`        | `src/nextjs/index.ts`        | `es2022` | Next.js middleware, route handlers, RSC utilities  |
 
 ### 2.2 Separate Build Passes per Entry
 
@@ -177,7 +205,7 @@ Each entry point is configured as a separate object in the `defineConfig` array.
 
 1. **Different externals.** The server entry externalizes `@nestjs/*` and `ioredis`, while the React entry externalizes `react` and `react-dom`. Combining them into a single entry array with shared externals would either bundle things that should be external or externalize things that should be bundled.
 
-2. **Different targets.** Server code targets `node24` (allowing Node.js-specific syntax), while client/react/nextjs code targets `es2022` (browser-compatible baseline).
+2. **Different targets.** Server code targets `node26` (allowing Node.js-specific syntax), while client/react/nextjs code targets `es2022` (browser-compatible baseline).
 
 3. **JSX transform.** Only the `react` and `nextjs` entries need the JSX automatic transform via `esbuildOptions`.
 
@@ -186,7 +214,7 @@ Each entry point is configured as a separate object in the `defineConfig` array.
 Use the `{ 'subpath/index': 'src/subpath/index.ts' }` object syntax for `entry` rather than the array syntax. This gives explicit control over the output file path:
 
 ```ts
-// CORRECT - produces dist/server/index.mjs and dist/server/index.cjs
+// CORRECT - produces dist/server/index.mjs
 entry: { 'server/index': 'src/server/index.ts' }
 
 // WRONG - produces dist/index.mjs at the root, losing directory structure
@@ -212,67 +240,36 @@ The code in `src/shared/` can be imported by server, client, react and nextjs. I
 
 ---
 
-## 3. Dual Format Output
+## 3. ESM Output
 
-### 3.1 ESM (.mjs) and CJS (.cjs)
+### 3.1 ESM (.mjs) Only
 
-This package outputs both ESM and CJS for every entry point:
+This package outputs ES modules for every entry point in `tsup.config.ts`:
 
 ```
 dist/
-  server/
+  <subpath>/
     index.mjs     # ESM
-    index.cjs     # CJS
     index.d.ts    # Declarations
-  shared/
-    index.mjs
-    index.cjs
-    index.d.ts
-    index.d.cts
-  client/
-    index.mjs
-    index.cjs
-    index.d.ts
-    index.d.cts
-  react/
-    index.mjs
-    index.cjs
-    index.d.ts
-    index.d.cts
-  nextjs/
-    index.mjs
-    index.cjs
-    index.d.ts
-    index.d.cts
 ```
 
-### 3.2 Why Both Formats
+### 3.2 Consumers That Use `require()`
 
-- **ESM** is the standard for modern Node.js (v16+), Next.js, Vite, and all modern bundlers.
-- **CJS** is still required by legacy tooling, Jest (when not using `--experimental-vm-modules`), older Next.js configurations, and some NestJS setups that use `require()`.
-
-Publishing both ensures this library works in all consumer environments without additional configuration.
+There is no CommonJS build. `require()` of the package still works on Node 26, which loads ES modules through `require` (require(esm)). A tool that cannot load ES modules needs that support (Jest, for example, needs `--experimental-vm-modules`).
 
 ### 3.3 Explicit File Extensions via `outExtension`
 
-The `outExtension` callback is mandatory because this package has `"type": "module"` in `package.json`. Without explicit extensions:
-
-- tsup would output `.js` files, which Node.js would interpret as ESM (because of `"type": "module"`).
-- CJS output in `.js` files under `"type": "module"` causes `ERR_REQUIRE_ESM` errors.
-
-The `.mjs` / `.cjs` extensions are unambiguous regardless of the `type` field:
+The `exports` map points at `index.mjs`, so every entry sets the extension explicitly:
 
 ```ts
-outExtension: ({ format }) => ({
-  js: format === 'esm' ? '.mjs' : '.cjs',
-}),
+outExtension: () => ({ js: '.mjs' }),
 ```
 
-### 3.4 CJS Interop Considerations
+### 3.4 `require()` Interop Considerations
 
-tsup handles CJS interop automatically. However, keep these rules in mind when writing source code:
+Keep these rules in mind when writing source code:
 
-1. **Always use named exports.** Default exports in CJS require consumers to use `.default`, which is a common source of bugs.
+1. **Always use named exports.** A default export reaches a `require()` consumer as `.default`, which is a common source of bugs.
 
    ```ts
    // CORRECT
@@ -283,19 +280,14 @@ tsup handles CJS interop automatically. However, keep these rules in mind when w
    export default class AuthModule { ... }
    ```
 
-2. **No top-level `await`.** CJS does not support top-level `await`. If any entry point source uses it, the CJS build will fail at runtime.
-
-3. **No `import.meta.url` in shared code.** This is ESM-only. If needed, isolate it behind a runtime check or limit it to ESM-only entry points.
+2. **No top-level `await`.** `require()` cannot load an ES module that uses it and throws `ERR_REQUIRE_ASYNC_MODULE`.
 
 ### 3.5 The `"type": "module"` Interaction
 
 Since `package.json` declares `"type": "module"`:
 
 - All `.js` files in the package are treated as ESM by Node.js.
-- The `.cjs` extension overrides this, telling Node.js to treat those files as CommonJS.
 - The `.mjs` extension explicitly marks files as ESM (redundant with `"type": "module"` but clear and portable).
-
-This is why `.mjs` / `.cjs` extensions are non-negotiable for this project.
 
 ---
 
@@ -303,7 +295,7 @@ This is why `.mjs` / `.cjs` extensions are non-negotiable for this project.
 
 ### 4.1 Enabling Declarations
 
-Set `dts: true` on every build configuration object. tsup bundles the declarations itself to generate the declaration files per entry point (`index.d.ts` for ESM and `index.d.cts` for CJS).
+Set `dts: true` on every build configuration object. tsup bundles the declarations itself to generate one declaration file (`index.d.ts`) per entry point.
 
 ```ts
 {
@@ -318,15 +310,10 @@ Set `dts: true` on every build configuration object. tsup bundles the declaratio
 Each entry produces its declaration files alongside its JavaScript outputs:
 
 ```
-dist/server/index.d.ts    # Types for .mjs consumers
-dist/server/index.d.cts   # Types for .cjs consumers
-dist/shared/index.d.ts / index.d.cts
-dist/client/index.d.ts / index.d.cts
-dist/react/index.d.ts / index.d.cts
-dist/nextjs/index.d.ts / index.d.cts
+dist/<subpath>/index.d.ts    # Types for dist/<subpath>/index.mjs
 ```
 
-tsup generates `index.d.ts` (ESM) and `index.d.cts` (CJS) per entry; the `exports` map points to each one inside the `import` and `require` conditions (see section 7).
+tsup generates one `index.d.ts` per entry; the `exports` map points to it with the `types` condition (see section 7).
 
 ### 4.3 Declaration-Only Builds
 
@@ -351,7 +338,7 @@ This is not part of the normal build but is useful for diagnosing type rollup pr
 
 ### 4.5 `tsconfig.json` Requirements for DTS
 
-tsup uses your project's `tsconfig.json` for type-checking during DTS generation. Ensure these compiler options are set:
+Each entry names its `tsconfig` for DTS generation (`tsconfig.build.json` or `tsconfig.build.web.json`), and both extend `tsconfig.json`. Ensure these compiler options are set:
 
 ```jsonc
 {
@@ -364,8 +351,8 @@ tsup uses your project's `tsconfig.json` for type-checking during DTS generation
     "module": "ESNext", // Source is ESM
     "target": "ES2022", // Base target; tsup overrides per entry
     "jsx": "react-jsx", // For .tsx files (react/nextjs entries)
-    "esModuleInterop": true, // CJS interop
-    "skipLibCheck": true, // Faster builds; peer deps may conflict
+    "esModuleInterop": true, // Interop with CommonJS dependencies
+    "skipLibCheck": true, // tsconfig.build.json sets it to false
     "isolatedModules": true // Required for esbuild compatibility
   }
 }
@@ -405,7 +392,7 @@ This is cleaner than enumerating every `@nestjs/*` subpath and automatically cov
 
 ### 5.4 Node.js Built-in Externals
 
-tsup automatically externalizes Node.js built-in modules (e.g., `crypto`, `path`, `fs`). You do NOT need to list them. However, if you import using the `node:` protocol prefix (e.g., `import { createHash } from 'node:crypto'`), tsup handles this correctly in v8.x.
+tsup automatically externalizes Node.js built-in modules (e.g., `crypto`, `path`, `fs`). You do NOT need to list them. However, if you import using the `node:` protocol prefix (e.g., `import { createHash } from 'node:crypto'`), tsup handles this correctly.
 
 Do not add `node:*` entries to the `external` array --- tsup does this for you.
 
@@ -424,7 +411,7 @@ If the build output is unexpectedly large (check with `du -sh dist/`), a missing
 After building, inspect the output to confirm externals are not bundled:
 
 ```bash
-# Should see require("@nestjs/common") or import from "@nestjs/common"
+# Should see an import from "@nestjs/common"
 grep -r "@nestjs/common" dist/server/index.mjs
 
 # Should NOT see the actual NestJS source code inlined
@@ -499,54 +486,32 @@ The `"exports"` field in `package.json` is the primary mechanism for subpath res
 {
   "exports": {
     ".": {
-      "import": {
-        "types": "./dist/server/index.d.ts",
-        "default": "./dist/server/index.mjs"
-      },
-      "require": {
-        "types": "./dist/server/index.d.cts",
-        "default": "./dist/server/index.cjs"
-      }
+      "types": "./dist/server/index.d.ts",
+      "default": "./dist/server/index.mjs"
     },
     "./shared": {
-      "import": {
-        "types": "./dist/shared/index.d.ts",
-        "default": "./dist/shared/index.mjs"
-      },
-      "require": {
-        "types": "./dist/shared/index.d.cts",
-        "default": "./dist/shared/index.cjs"
-      }
+      "types": "./dist/shared/index.d.ts",
+      "default": "./dist/shared/index.mjs"
     },
     "./client": {
-      "import": {
-        "types": "./dist/client/index.d.ts",
-        "default": "./dist/client/index.mjs"
-      },
-      "require": {
-        "types": "./dist/client/index.d.cts",
-        "default": "./dist/client/index.cjs"
-      }
+      "types": "./dist/client/index.d.ts",
+      "default": "./dist/client/index.mjs"
     },
     "./react": {
-      "import": {
-        "types": "./dist/react/index.d.ts",
-        "default": "./dist/react/index.mjs"
-      },
-      "require": {
-        "types": "./dist/react/index.d.cts",
-        "default": "./dist/react/index.cjs"
-      }
+      "types": "./dist/react/index.d.ts",
+      "default": "./dist/react/index.mjs"
     },
     "./nextjs": {
-      "import": {
-        "types": "./dist/nextjs/index.d.ts",
-        "default": "./dist/nextjs/index.mjs"
-      },
-      "require": {
-        "types": "./dist/nextjs/index.d.cts",
-        "default": "./dist/nextjs/index.cjs"
-      }
+      "types": "./dist/nextjs/index.d.ts",
+      "default": "./dist/nextjs/index.mjs"
+    },
+    "./observability": {
+      "types": "./dist/observability/index.d.ts",
+      "default": "./dist/observability/index.mjs"
+    },
+    "./testing": {
+      "types": "./dist/testing/index.d.ts",
+      "default": "./dist/testing/index.mjs"
     },
     "./package.json": "./package.json"
   }
@@ -557,49 +522,24 @@ The `"exports"` field in `package.json` is the primary mechanism for subpath res
 
 The order of conditions within each export is significant. Node.js and bundlers evaluate conditions top-to-bottom and use the first match:
 
-1. **`"types"` must come first inside each condition** (`import`/`require`): `"import": { "types": "...d.ts", "default": "...mjs" }`, `"require": { "types": "...d.cts", "default": "...cjs" }`. If `"default"` comes first, TypeScript may not find the declarations.
-2. **`"import"` before `"require"`.** ESM consumers match `"import"`; CJS consumers match `"require"`.
+1. **`"types"` must come first**: `{ "types": "...d.ts", "default": "...mjs" }`. If `"default"` comes first, TypeScript may not find the declarations.
+2. **No `"import"` or `"require"` condition.** `"default"` serves both `import` and `require()`.
 
 ```json
 // CORRECT order
-{
-  "import": { "types": "./dist/server/index.d.ts", "default": "./dist/server/index.mjs" },
-  "require": { "types": "./dist/server/index.d.cts", "default": "./dist/server/index.cjs" }
-}
+{ "types": "./dist/server/index.d.ts", "default": "./dist/server/index.mjs" }
 
 // WRONG order - TypeScript cannot resolve types
-{
-  "import": { "default": "./dist/server/index.mjs", "types": "./dist/server/index.d.ts" },
-  "require": { "default": "./dist/server/index.cjs", "types": "./dist/server/index.d.cts" }
-}
+{ "default": "./dist/server/index.mjs", "types": "./dist/server/index.d.ts" }
 ```
 
-### 7.3 `typesVersions` Fallback
+### 7.3 No `typesVersions`
 
-The `"typesVersions"` field is a fallback for older TypeScript versions (< 4.7) that do not support the `"types"` condition in `"exports"`:
-
-```json
-{
-  "typesVersions": {
-    "*": {
-      "shared": ["./dist/shared/index.d.ts"],
-      "client": ["./dist/client/index.d.ts"],
-      "react": ["./dist/react/index.d.ts"],
-      "nextjs": ["./dist/nextjs/index.d.ts"]
-    }
-  }
-}
-```
-
-Notes:
-
-- The root entry (`.`) does not need a `typesVersions` entry because it is resolved via the top-level `"types"` field (if present) or the `"exports"` map.
-- The `"*"` key means "all TypeScript versions." This is the standard pattern.
-- This field is only for TypeScript IDE resolution. It does not affect runtime module resolution.
+`package.json` carries no `typesVersions`: types resolve through the `types` condition of the `exports` map.
 
 ### 7.4 Do NOT Add a Top-Level `"main"` or `"module"` Field
 
-With a properly configured `"exports"` map, the legacy `"main"` and `"module"` fields are unnecessary and can cause confusion. Bundlers and Node.js versions that support `"exports"` ignore `"main"` entirely. Only add `"main"` if you need to support Node.js < 12.7, which is not a target for this package (minimum Node.js 24).
+With a properly configured `"exports"` map, the legacy `"main"` and `"module"` fields are unnecessary and can cause confusion. Bundlers and Node.js versions that support `"exports"` ignore `"main"` entirely. Only add `"main"` if you need to support Node.js < 12.7, which is not a target for this package (see `engines.node`).
 
 ### 7.5 The `"files"` Field
 
@@ -702,38 +642,16 @@ If the entire subpath is included, check for:
 
 ### 9.1 Post-Build Directory Structure Check
 
-After running `pnpm build`, verify the output matches this exact structure:
+After running `pnpm build`, verify the output matches this exact structure, with one directory per entry in `tsup.config.ts`:
 
 ```
 dist/
-  server/
+  <subpath>/
     index.mjs
-    index.cjs
     index.d.ts
-    index.d.cts
-  shared/
-    index.mjs
-    index.cjs
-    index.d.ts
-    index.d.cts
-  client/
-    index.mjs
-    index.cjs
-    index.d.ts
-    index.d.cts
-  react/
-    index.mjs
-    index.cjs
-    index.d.ts
-    index.d.cts
-  nextjs/
-    index.mjs
-    index.cjs
-    index.d.ts
-    index.d.cts
 ```
 
-Every subpath must have exactly four files: `.mjs`, `.cjs`, `.d.ts` and `.d.cts`. Missing files indicate a build configuration error.
+Every subpath must have exactly two files: `.mjs` and `.d.ts`. Missing files indicate a build configuration error.
 
 ### 9.2 Verifying ESM Output
 
@@ -746,15 +664,11 @@ head -20 dist/server/index.mjs
 node --input-type=module -e "import('@bymax-one/nest-auth').then(m => console.log(Object.keys(m)))"
 ```
 
-### 9.3 Verifying CJS Output
+### 9.3 Verifying `require()` of the ESM Output
 
 ```bash
-# Check that CJS files use require/module.exports
-head -20 dist/server/index.cjs
-# Should contain: require('...') or exports.X = ... or module.exports
-
-# Verify it can be required
-node -e "console.log(Object.keys(require('./dist/server/index.cjs')))"
+# Node 26 loads the ES module through require()
+node -e "console.log(Object.keys(require('./dist/server/index.mjs')))"
 ```
 
 ### 9.4 Verifying Declarations
@@ -787,7 +701,7 @@ Or use the `publint` tool for comprehensive validation:
 
 ```bash
 npx publint        # Validates package.json exports, types, and build output
-npx attw --pack .  # Validates TypeScript declaration resolution (arethetypeswrong)
+npx attw --pack . --profile esm-only  # Validates TypeScript declaration resolution (arethetypeswrong)
 ```
 
 ### 9.6 Pre-Publish Validation Script
@@ -796,7 +710,7 @@ The project's `prepublishOnly` script runs the full validation pipeline:
 
 ```json
 {
-  "prepublishOnly": "pnpm clean && pnpm typecheck && pnpm lint && pnpm test:cov:all && pnpm build && pnpm size && pnpm check:exports && pnpm check:published && pnpm check:runtime"
+  "prepublishOnly": "pnpm clean && pnpm typecheck && pnpm lint && pnpm check:mutants && pnpm test:cov:all && pnpm build && pnpm size && pnpm check:exports && pnpm check:published && pnpm check:runtime"
 }
 ```
 
@@ -804,7 +718,7 @@ This ensures the types compile, coverage passes, the build works, and the built 
 
 ```json
 {
-  "verify:package": "npx publint && npx @arethetypeswrong/cli --pack ."
+  "verify:package": "npx publint && npx @arethetypeswrong/cli --pack . --profile esm-only"
 }
 ```
 
@@ -813,8 +727,8 @@ This ensures the types compile, coverage passes, the build works, and the built 
 Monitor the output size to catch accidental bundling of externals:
 
 ```bash
-du -sh dist/server/index.mjs dist/server/index.cjs
-du -sh dist/react/index.mjs dist/react/index.cjs
+du -sh dist/server/index.mjs
+du -sh dist/react/index.mjs
 ```
 
 Expected sizes for a library like this:
@@ -843,17 +757,17 @@ export default defineConfig({
     'src/react/index.ts',
     'src/nextjs/index.ts'
   ],
-  format: ['esm', 'cjs'],
+  format: ['esm'],
   external: [/^@nestjs\//, 'react', 'react-dom', 'next']
 })
 ```
 
-**Why it is wrong:** All entries share the same `external` list and `target`. Server code gets `react` externalized (unnecessary), and React code gets `@nestjs/*` externalized (unnecessary). The `target` must be a compromise between `node24` and `es2022`.
+**Why it is wrong:** All entries share the same `external` list and `target`. Server code gets `react` externalized (unnecessary), and React code gets `@nestjs/*` externalized (unnecessary). The `target` must be a compromise between `node26` and `es2022`.
 
 ```ts
 // CORRECT - separate config per entry (see section 1.1)
 export default defineConfig([
-  { entry: { 'server/index': 'src/server/index.ts' }, target: 'node24', external: [/^@nestjs\//], ... },
+  { entry: { 'server/index': 'src/server/index.ts' }, target: 'node26', external: [/^@nestjs\//], ... },
   { entry: { 'react/index': 'src/react/index.ts' }, target: 'es2022', external: ['react'], ... },
   // ...
 ]);
@@ -862,14 +776,14 @@ export default defineConfig([
 ### 10.2 Missing `outExtension`
 
 ```ts
-// WRONG - outputs .js for both formats
+// WRONG - outputs index.js
 export default defineConfig({
-  format: ['esm', 'cjs']
+  format: ['esm']
   // No outExtension
 })
 ```
 
-**Why it is wrong:** With `"type": "module"`, the CJS `.js` files are treated as ESM by Node.js, causing runtime errors. Always use explicit `.mjs` / `.cjs` extensions.
+**Why it is wrong:** The `exports` map points at `index.mjs`, so a build that writes `index.js` leaves every subpath unresolvable. Always set `outExtension` to `.mjs`.
 
 ### 10.3 Using `splitting: true` for Library Builds
 
@@ -877,11 +791,11 @@ export default defineConfig({
 // WRONG for a library
 export default defineConfig({
   splitting: true,
-  format: ['esm', 'cjs']
+  format: ['esm']
 })
 ```
 
-**Why it is wrong:** Splitting creates shared chunks (e.g., `chunk-XXXX.mjs`) that break the expected `dist/<subpath>/index.mjs` structure. Consumers cannot import chunks directly, and it complicates the exports map. Additionally, splitting only works with ESM format --- enabling it alongside CJS causes a build error.
+**Why it is wrong:** Splitting creates shared chunks (e.g., `chunk-XXXX.mjs`) that break the expected `dist/<subpath>/index.mjs` structure. Consumers cannot import chunks directly, and it complicates the exports map.
 
 ### 10.4 Bundling Peer Dependencies
 
@@ -929,17 +843,16 @@ export default defineConfig([
 
 **Why it is wrong:** `resolve: true` tells tsup to inline type declarations from external packages. This breaks TypeScript's type compatibility checking --- the consumer's `@nestjs/common` types would be a different copy from the inlined ones, causing type mismatches.
 
-### 10.7 Outputting to Nested `dist/esm/` and `dist/cjs/` Directories
+### 10.7 Outputting to a Nested `dist/esm/` Directory
 
 ```ts
-// WRONG - separate directories for formats
+// WRONG - a directory per format
 export default defineConfig([
   { format: ['esm'], outDir: 'dist/esm', ... },
-  { format: ['cjs'], outDir: 'dist/cjs', ... },
 ]);
 ```
 
-**Why it is wrong:** This doubles the directory structure and complicates the exports map. With explicit `.mjs` / `.cjs` extensions, both formats can coexist in the same directory without conflict.
+**Why it is wrong:** The `exports` map points at `dist/<subpath>/index.mjs`. Keep `outDir: 'dist'`.
 
 ### 10.8 Forgetting `"types"` First in Exports Conditions
 
@@ -947,8 +860,8 @@ export default defineConfig([
 {
   "exports": {
     ".": {
-      "import": { "default": "./dist/server/index.mjs", "types": "./dist/server/index.d.ts" },
-      "require": { "default": "./dist/server/index.cjs", "types": "./dist/server/index.d.cts" }
+      "default": "./dist/server/index.mjs",
+      "types": "./dist/server/index.d.ts"
     }
   }
 }
@@ -965,14 +878,14 @@ Use this checklist when modifying the build configuration or adding a new entry 
 ### Build Configuration (`tsup.config.ts`)
 
 - [ ] Each entry point has its own configuration object in the `defineConfig` array
-- [ ] `format` is `['esm', 'cjs']` for every entry
+- [ ] `format` is `['esm']` for every entry
 - [ ] `dts` is `true` for every entry
 - [ ] `outDir` is `'dist'` for every entry
-- [ ] `outExtension` maps ESM to `.mjs` and CJS to `.cjs`
+- [ ] `outExtension` maps the output to `.mjs`
 - [ ] `clean: false` on every entry; `dist/` is cleaned by `pnpm clean` in the `build` script
 - [ ] `splitting` is `false` for every entry
 - [ ] `treeshake` is `true` for every entry
-- [ ] Server/shared entries use `target: 'node24'`
+- [ ] Server/observability/testing/shared entries use `target: 'node26'`
 - [ ] Client/react/nextjs entries use `target: 'es2022'`
 - [ ] React and Next.js entries have `esbuildOptions` with `jsx: 'automatic'`
 
@@ -989,31 +902,28 @@ Use this checklist when modifying the build configuration or adding a new entry 
 
 - [ ] `"type": "module"` is set
 - [ ] `"sideEffects": false` is set
-- [ ] `"exports"` map has all five subpaths (`.`, `./shared`, `./client`, `./react`, `./nextjs`)
-- [ ] Each export has `"import"` then `"require"`, and inside each `"types"` comes FIRST, then `"default"`
-- [ ] `"typesVersions"` includes entries for `shared`, `client`, `react`, `nextjs`
+- [ ] `"exports"` map has every subpath built by `tsup.config.ts`
+- [ ] Each export has `"types"` FIRST, then `"default"`
 - [ ] `"files"` includes `"dist"` and does NOT include `"src"`
 
 ### Post-Build Verification
 
-- [ ] `dist/` contains 5 subdirectories, each with `.mjs`, `.cjs`, `.d.ts` and `.d.cts`
+- [ ] `dist/` contains one subdirectory per entry, each with `.mjs` and `.d.ts`
 - [ ] ESM files contain `import`/`export` statements
-- [ ] CJS files contain `require`/`exports` statements
 - [ ] `.d.ts` files contain `export declare` statements
 - [ ] No peer dependency source code is inlined in the output
 - [ ] `npx publint` passes with no errors
-- [ ] `npx @arethetypeswrong/cli --pack .` shows no resolution issues
+- [ ] `npx @arethetypeswrong/cli --pack . --profile esm-only` shows no resolution issues
 
 ### Adding a New Entry Point
 
-When adding a sixth (or later) subpath entry:
+When adding another subpath entry:
 
 1. Create `src/<name>/index.ts` with public API re-exports
 2. Add a new configuration object to the `defineConfig` array in `tsup.config.ts`
 3. Set the correct `target` and `external` for the new entry's runtime
 4. Set `clean: false` (`dist/` is cleaned by `pnpm clean` in the `build` script)
 5. Add the JSX `esbuildOptions` if the entry contains `.tsx` files
-6. Add the subpath to `"exports"` in `package.json` with `types`/`import`/`require`
-7. Add the subpath to `"typesVersions"` in `package.json`
-8. Run `pnpm build` and verify the output structure
-9. Run `npx publint` and `npx @arethetypeswrong/cli --pack .` to validate
+6. Add the subpath to `"exports"` in `package.json` with `types`/`default`
+7. Run `pnpm build` and verify the output structure
+8. Run `npx publint` and `npx @arethetypeswrong/cli --pack . --profile esm-only` to validate

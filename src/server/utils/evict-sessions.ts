@@ -6,6 +6,9 @@
 
 import type { Logger } from '@nestjs/common'
 
+import type { HookContext, IAuthHooks } from '../interfaces/auth-hooks.interface'
+import { logEvent } from '../observability/log-event'
+import type { AuthRedisService } from '../redis/auth-redis.service'
 import { describeChannelStatus } from './describe-error'
 import { throwIfRequestCut } from './request-deadline'
 import { runDetached } from './run-detached'
@@ -13,9 +16,6 @@ import { endSignIn } from './session-access'
 import { announceSessionsRevoked } from './session-revocation'
 import { checked, pinned } from './settle'
 import { raiseFirst, settleWrites } from './settle-writes'
-import type { HookContext, IAuthHooks } from '../interfaces/auth-hooks.interface'
-import { logEvent } from '../observability/log-event'
-import type { AuthRedisService } from '../redis/auth-redis.service'
 
 /** The store operations an eviction needs. */
 export type EvictionStore = Pick<
