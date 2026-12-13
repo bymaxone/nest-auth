@@ -547,22 +547,20 @@ below is the measured one, not the one from when the suite was half this size.
 
 ## Accepted runtime errors
 
-The cold full run on the tree of `4893dc7d` (1.9.0) reports 120 mutants as `RuntimeError`: neither killed
-nor survived, so they are outside the score. All of them are listed below, in two classes:
+The `RuntimeError` mutants of the cold full run on `4893dc7d` (1.9.0), neither killed nor survived
+and so outside the score, are listed below by class:
 
-- **recurring** (118): also `RuntimeError` in the cold full run on `82e7a345` (CI run 48005481064),
+- **recurring**: also `RuntimeError` in the cold full run on `82e7a345` (CI run 48005481064),
   matched by file, mutator, source line, original and replacement. Recurring says the verdict is not new,
   not that each one was proven detectable.
-- **hand-proved** (2): `Timeout` on `82e7a345`. Each was applied by hand to
-  `server/utils/builtin-baseline.ts:443` and failed 376 of the 420 tests of the `builtin-baseline` specs.
+- **hand-proved**: `Timeout` on `82e7a345`. Each, applied by hand, failed the `builtin-baseline` specs.
 
-7 of the 120 are a test runner that crashed twice, which proves nothing about the mutant either way.
+A `runner crashed` entry is a runner that crashed twice, which proves nothing about the mutant.
 
 `@stryker-mutator/jest-runner` 10.1.1 reports any run with a `testExecError` as a runtime error
 (`dist/src/jest-test-runner.js`). Much of this code runs when its module is imported. In
 `builtin-baseline.ts` that is the security property: what the library compares against later is what
-was recorded before any host code ran, and a mutant that breaks it throws on import, so the library
-refuses to load and the throw surfaces as a load error of every suite that imports it.
+was recorded before any host code ran.
 
 | Location (`src/`)                                | Mutator               | Reported as          | Class       |
 | ------------------------------------------------ | --------------------- | -------------------- | ----------- |
