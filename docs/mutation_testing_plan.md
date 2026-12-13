@@ -141,7 +141,12 @@ Create the file **`stryker.config.json`** at the repo root. Use exactly this con
   // --- Test runner ---
   "testRunner": "jest",
   // Nest 12 ships ES modules only, and Jest loads them only with this Node flag.
-  "testRunnerNodeArgs": ["--experimental-vm-modules"],
+  // The heap limit: with Node's default, the first sharded full run restarted its test runners on
+  // out-of-memory, most often on `src/server/utils/builtin-baseline.ts`, whose mutants are
+  // mostly static and run against many tests.
+  "testRunnerNodeArgs": ["--experimental-vm-modules", "--max-old-space-size=6144"],
+  // The dry run of that hosted run took close to 4 minutes, near the 5-minute default.
+  "dryRunTimeoutMinutes": 15,
   "coverageAnalysis": "perTest",
   // `jest.stryker.config.ts`, NOT `jest.config.ts`. Stryker loads it through native ESM
   // `import()` in a child process, so its own relative imports must carry an explicit extension
@@ -253,7 +258,6 @@ Create the file **`stryker.config.json`** at the repo root. Use exactly this con
 | `mutator.excludedMutations` | (none initially) | We want to see the full picture in the baseline. Excluded only in Phase 4 with documented reasons.               |
 | `dryRunOnly`                | `false`          | We want real results, not just dry runs.                                                                         |
 | `dashboard.*`               | (omitted)        | Requires deciding on public sharing — see §11.                                                                   |
-| `dryRunTimeoutMinutes`      | (default 5)      | Baseline measurement; if dry run exceeds 5 min we have a deeper problem to debug.                                |
 
 ### 5.2 Setup corrections discovered during execution (REQUIRED)
 
