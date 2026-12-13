@@ -141,11 +141,11 @@ Create the file **`stryker.config.json`** at the repo root. Use exactly this con
   // --- Test runner ---
   "testRunner": "jest",
   // Nest 12 ships ES modules only, and Jest loads them only with this Node flag.
-  // The heap limit: with Node's default, the first sharded full run restarted its test runners on
-  // out-of-memory, most often on `src/server/utils/builtin-baseline.ts`, whose mutants are
-  // mostly static and run against many tests.
+  // The heap limit: with Node's default, the first sharded full run on NestJS 12 restarted its test
+  // runners on out-of-memory, most often on `src/server/utils/builtin-baseline.ts`, whose mutants
+  // are mostly static and run against many tests.
   "testRunnerNodeArgs": ["--experimental-vm-modules", "--max-old-space-size=6144"],
-  // The dry run of that hosted run took close to 4 minutes, near the 5-minute default.
+  // In that run, the dry run of some shards passed the 5-minute default and timed out.
   "dryRunTimeoutMinutes": 15,
   "coverageAnalysis": "perTest",
   // `jest.stryker.config.ts`, NOT `jest.config.ts`. Stryker loads it through native ESM
