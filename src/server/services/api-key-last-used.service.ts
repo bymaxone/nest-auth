@@ -86,7 +86,7 @@ export class ApiKeyLastUsedService implements OnApplicationShutdown {
   /**
    * Writes what is left and waits for the writes already started, for
    * {@link SHUTDOWN_FLUSH_TIMEOUT_MS} at most. Timestamps the store has not taken by then, or
-   * refuses again, are lost and logged.
+   * refuses again, may be lost, and that is logged.
    */
   async onApplicationShutdown(): Promise<void> {
     this.closed = true
