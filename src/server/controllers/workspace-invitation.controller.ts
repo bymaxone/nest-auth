@@ -20,7 +20,6 @@ import {
   UseInterceptors,
   UsePipes
 } from '@nestjs/common'
-import { Throttle } from '@nestjs/throttler'
 import type { Request, Response } from 'express'
 
 import { AUTH_THROTTLE_CONFIGS } from '../constants/throttle-configs'
@@ -29,6 +28,7 @@ import { CurrentUser } from '../decorators/current-user.decorator'
 import { CurrentWorkspace } from '../decorators/current-workspace.decorator'
 import type { CurrentWorkspaceContext } from '../decorators/current-workspace.decorator'
 import { Public } from '../decorators/public.decorator'
+import { Throttle } from '../decorators/throttle.decorator'
 import { WorkspacePermission } from '../decorators/workspace-permission.decorator'
 import { AcceptWorkspaceInvitationSignupDto } from '../dto/accept-workspace-invitation-signup.dto'
 import { AcceptWorkspaceInvitationDto } from '../dto/accept-workspace-invitation.dto'

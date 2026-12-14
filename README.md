@@ -176,6 +176,9 @@ pnpm add next react server-only
 
 > [!IMPORTANT]
 > Requires `@nestjs/throttler >= 6.7.1` for `AUTH_THROTTLE_CONFIGS` decorators to be honored.
+>
+> The guard and its storage come from the host's `@nestjs/throttler`; without it, no limits apply
+> from these decorators. The library does not load the package, so the server entry starts without it.
 
 ### 2. Implement the Repository Interface
 

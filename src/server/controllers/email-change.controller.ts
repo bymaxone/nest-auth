@@ -9,12 +9,12 @@ import {
   UseInterceptors,
   UsePipes
 } from '@nestjs/common'
-import { Throttle } from '@nestjs/throttler'
 
 import { AUTH_THROTTLE_CONFIGS } from '../constants/throttle-configs'
 import { AuthRateLimit } from '../decorators/auth-rate-limit.decorator'
 import { CurrentUser } from '../decorators/current-user.decorator'
 import { Public } from '../decorators/public.decorator'
+import { Throttle } from '../decorators/throttle.decorator'
 import { ChangeEmailDto } from '../dto/change-email.dto'
 import { ConfirmEmailChangeDto } from '../dto/confirm-email-change.dto'
 import { AuthRateLimitGuard } from '../guards/auth-rate-limit.guard'

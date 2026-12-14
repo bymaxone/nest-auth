@@ -10,7 +10,6 @@ import {
   UseInterceptors,
   Req
 } from '@nestjs/common'
-import { Throttle } from '@nestjs/throttler'
 import type { Request } from 'express'
 
 import { AUTH_THROTTLE_CONFIGS } from '../constants/throttle-configs'
@@ -18,6 +17,7 @@ import { AuthRateLimit } from '../decorators/auth-rate-limit.decorator'
 import { Authenticated } from '../decorators/authenticated.decorator'
 import { CurrentUser } from '../decorators/current-user.decorator'
 import { Public } from '../decorators/public.decorator'
+import { Throttle } from '../decorators/throttle.decorator'
 import { ChangePasswordDto } from '../dto/change-password.dto'
 import { ForgotPasswordDto } from '../dto/forgot-password.dto'
 import { ResendOtpDto } from '../dto/resend-otp.dto'
