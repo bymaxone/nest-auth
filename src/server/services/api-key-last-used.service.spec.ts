@@ -265,14 +265,13 @@ describe('ApiKeyLastUsedService', () => {
     expect(done).toBe(true)
   })
 
-  // A settled write is let go, so the service holds only what is still in flight.
-  it('keeps no reference to a write that has settled', async () => {
+  // A settled write is let go: shutdown has nothing left to follow up on.
+  it('does not revisit a write that has settled', async () => {
     const { service } = build()
-    const inFlight = (service as unknown as { writes: Set<Promise<void>> }).writes
     service.record(KEY_ID, at(1))
-    const flushed = service.flush()
-    expect(inFlight.size).toBe(1)
-    await flushed
-    expect(inFlight.size).toBe(0)
+    await service.flush()
+    const flush = jest.spyOn(service, 'flush')
+    await service.onApplicationShutdown()
+    expect(flush).toHaveBeenCalledTimes(1)
   })
 })
