@@ -33,18 +33,20 @@ jobs:
   full:
     uses: bymaxone/.github/.github/workflows/mutation-full.yml@v1
     with:
-      # Twelve shards of two workers each. A worker measured up to about 5.5 GiB locally and the
-      # hosted runner has 16 GB, so two workers and their parent are what one runner holds. In six
-      # shards, with a runner reused for 20 mutants, a cold run took up to 322 minutes in one shard.
+      # Twenty shards of two workers each, the planner's maximum. In cold run 49183819249, on twelve,
+      # `src/server/config/resolved-options.ts` alone took 350 minutes, another shard 348 and a third
+      # was cancelled at 355 minutes. The processes of one shard peaked at about 15 GiB on the 16 GB
+      # hosted runner, so the concurrency stays at two.
       # The count and the concurrency are passed here and not written into stryker.config.json,
       # which local runs share.
       node-version: '26'
-      shards: 12
+      shards: 20
       concurrency: 2
       # The ceiling of one shard. Nothing blocks on this job, so a wide ceiling costs only the
       # minutes it uses, while a tight one costs the whole run and leaves the week without a
-      # measured baseline. It stays under GitHub's 6 hour job limit.
-      timeout-minutes: 355
+      # measured baseline. It is one minute under GitHub's 6 hour job limit: a file the planner does
+      # not split is one shard however many there are, and the longest measured 350 minutes.
+      timeout-minutes: 359
       # A unit test the mutation run did not execute fails the job. The specs that execute no source
       # are listed with their reasons in scripts/mutation-inventory.exempt.json.
       inventory: enforce
