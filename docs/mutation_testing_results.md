@@ -545,29 +545,145 @@ below is the measured one, not the one from when the suite was half this size.
 
 ---
 
-## Accepted runtime errors: code that runs when a module loads
+## Accepted runtime errors
 
-The mutants in this table are reported as `RuntimeError` rather than killed, all under `src/server/utils/`, and
-all on code that runs once, when its module is imported:
+The `RuntimeError` mutants of the cold full run on `4893dc7d` (1.9.0), neither killed nor survived
+and so outside the score, are listed below by class:
 
-| File                  | Mutants | What the line is                                                                                  |
-| --------------------- | ------: | ------------------------------------------------------------------------------------------------- |
-| `builtin-baseline.ts` |       1 | `BASELINED_HOLDERS`, the table of the prototypes the baseline captures, by name                   |
-| `builtin-baseline.ts` |       2 | The loop that picks the reader of symbol keys by comparing each protocol holder at load           |
-| `builtin-baseline.ts` |       1 | The loop that records each symbol-keyed function of a protocol holder                             |
-| `builtin-baseline.ts` |       2 | The loop that records the species, and the prototype's `constructor`, of each species constructor |
-| `host-read.ts`        |       2 | `base === 'nested'` in `decoyOf`, which builds the decoy of every repository contract at load     |
-| `settle.ts`           |       2 | The loop of `PinnedAll` over the keys of a prototype, run when a decorated class is defined       |
-| `settle.ts`           |       1 | The guard of that loop that skips `constructor` and every key that is not a method                |
+- **recurring**: also `RuntimeError` in the cold full run on `82e7a345` (CI run 48005481064),
+  matched by file, mutator, source line, original and replacement. Recurring says the verdict is not new,
+  not that each one was proven detectable.
+- **hand-proved**: `Timeout` on `82e7a345`. Each, applied by hand, failed the `builtin-baseline` specs.
 
-They are accepted, not disabled. The baseline captured at load is the security property: what the
-library compares against later is what these lines recorded before any host code ran. A mutant
-that breaks one of them throws on import, so the library fails closed, refusing to load rather
-than running with a wrong baseline. Because each of these modules has many importers, the throw
-surfaces as a load error of every suite that imports one, not as a failed assertion, and
+A `runner crashed` entry is a runner that crashed twice, which proves nothing about the mutant.
+
 `@stryker-mutator/jest-runner` 10.1.1 reports any run with a `testExecError` as a runtime error
-(`dist/src/jest-test-runner.js`). A test cannot turn that into a kill without catching the
-import failure it exists to prove.
+(`dist/src/jest-test-runner.js`). Much of this code runs when its module is imported. In
+`builtin-baseline.ts` that is the security property: what the library compares against later is what
+was recorded before any host code ran.
+
+| Location (`src/`)                                | Mutator               | Reported as          | Class       |
+| ------------------------------------------------ | --------------------- | -------------------- | ----------- |
+| `react/AuthProvider.tsx:215:9`                   | ConditionalExpression | runner crashed       | recurring   |
+| `react/AuthProvider.tsx:215:9`                   | EqualityOperator      | runner crashed       | recurring   |
+| `react/AuthProvider.tsx:215:9`                   | EqualityOperator      | runner crashed       | recurring   |
+| `react/AuthProvider.tsx:215:22`                  | BlockStatement        | runner crashed       | recurring   |
+| `server/config/enum-boolean-options.ts:52:74`    | ObjectLiteral         | error outside a test | recurring   |
+| `server/crypto/secure-token.ts:77:21`            | StringLiteral         | error outside a test | recurring   |
+| `server/crypto/secure-token.ts:139:21`           | StringLiteral         | error outside a test | recurring   |
+| `server/redis/redis-readiness.service.ts:132:9`  | BooleanLiteral        | runner crashed       | recurring   |
+| `server/redis/redis-readiness.service.ts:132:9`  | ConditionalExpression | runner crashed       | recurring   |
+| `server/redis/redis-readiness.service.ts:132:46` | BlockStatement        | error outside a test | recurring   |
+| `server/utils/builtin-baseline.ts:335:58`        | ObjectLiteral         | error outside a test | recurring   |
+| `server/utils/builtin-baseline.ts:373:47`        | ArrayDeclaration      | error outside a test | recurring   |
+| `server/utils/builtin-baseline.ts:373:62`        | ArrayDeclaration      | error outside a test | recurring   |
+| `server/utils/builtin-baseline.ts:374:49`        | ArrayDeclaration      | error outside a test | recurring   |
+| `server/utils/builtin-baseline.ts:374:64`        | ArrayDeclaration      | error outside a test | recurring   |
+| `server/utils/builtin-baseline.ts:426:21`        | EqualityOperator      | error outside a test | recurring   |
+| `server/utils/builtin-baseline.ts:426:54`        | AssignmentOperator    | error outside a test | recurring   |
+| `server/utils/builtin-baseline.ts:439:21`        | EqualityOperator      | error outside a test | recurring   |
+| `server/utils/builtin-baseline.ts:443:20`        | ConditionalExpression | error outside a test | recurring   |
+| `server/utils/builtin-baseline.ts:443:20`        | EqualityOperator      | error outside a test | hand-proved |
+| `server/utils/builtin-baseline.ts:443:52`        | BlockStatement        | error outside a test | hand-proved |
+| `server/utils/builtin-baseline.ts:453:21`        | EqualityOperator      | error outside a test | recurring   |
+| `server/utils/builtin-baseline.ts:453:58`        | AssignmentOperator    | error outside a test | recurring   |
+| `server/utils/builtin-baseline.ts:469:21`        | ConditionalExpression | error outside a test | recurring   |
+| `server/utils/builtin-baseline.ts:484:23`        | EqualityOperator      | error outside a test | recurring   |
+| `server/utils/builtin-baseline.ts:484:51`        | AssignmentOperator    | error outside a test | recurring   |
+| `server/utils/builtin-baseline.ts:485:9`         | ConditionalExpression | error outside a test | recurring   |
+| `server/utils/builtin-baseline.ts:492:23`        | EqualityOperator      | error outside a test | recurring   |
+| `server/utils/builtin-baseline.ts:492:55`        | AssignmentOperator    | error outside a test | recurring   |
+| `server/utils/builtin-baseline.ts:495:22`        | EqualityOperator      | error outside a test | recurring   |
+| `server/utils/builtin-baseline.ts:498:26`        | ConditionalExpression | error outside a test | recurring   |
+| `server/utils/builtin-baseline.ts:498:26`        | EqualityOperator      | error outside a test | recurring   |
+| `server/utils/builtin-baseline.ts:499:13`        | ConditionalExpression | error outside a test | recurring   |
+| `server/utils/builtin-baseline.ts:499:13`        | EqualityOperator      | error outside a test | recurring   |
+| `server/utils/builtin-baseline.ts:499:34`        | BlockStatement        | error outside a test | recurring   |
+| `server/utils/builtin-baseline.ts:500:19`        | BooleanLiteral        | error outside a test | recurring   |
+| `server/utils/builtin-baseline.ts:503:11`        | BooleanLiteral        | error outside a test | recurring   |
+| `server/utils/builtin-baseline.ts:503:11`        | ConditionalExpression | error outside a test | recurring   |
+| `server/utils/builtin-baseline.ts:535:23`        | EqualityOperator      | error outside a test | recurring   |
+| `server/utils/builtin-baseline.ts:535:55`        | AssignmentOperator    | error outside a test | recurring   |
+| `server/utils/builtin-baseline.ts:541:7`         | ConditionalExpression | error outside a test | recurring   |
+| `server/utils/builtin-baseline.ts:542:7`         | BooleanLiteral        | error outside a test | recurring   |
+| `server/utils/builtin-baseline.ts:542:27`        | StringLiteral         | error outside a test | recurring   |
+| `server/utils/builtin-baseline.ts:543:7`         | EqualityOperator      | error outside a test | recurring   |
+| `server/utils/builtin-baseline.ts:547:23`        | EqualityOperator      | error outside a test | recurring   |
+| `server/utils/builtin-baseline.ts:547:57`        | AssignmentOperator    | error outside a test | recurring   |
+| `server/utils/builtin-baseline.ts:553:7`         | ConditionalExpression | error outside a test | recurring   |
+| `server/utils/builtin-baseline.ts:554:7`         | BooleanLiteral        | error outside a test | recurring   |
+| `server/utils/builtin-baseline.ts:554:27`        | StringLiteral         | error outside a test | recurring   |
+| `server/utils/builtin-baseline.ts:555:7`         | EqualityOperator      | error outside a test | recurring   |
+| `server/utils/builtin-baseline.ts:564:9`         | ConditionalExpression | error outside a test | recurring   |
+| `server/utils/builtin-baseline.ts:564:9`         | EqualityOperator      | error outside a test | recurring   |
+| `server/utils/captured-builtins.ts:31:84`        | StringLiteral         | error outside a test | recurring   |
+| `server/utils/captured-builtins.ts:35:38`        | BooleanLiteral        | error outside a test | recurring   |
+| `server/utils/captured-builtins.ts:35:63`        | StringLiteral         | error outside a test | recurring   |
+| `server/utils/captured-builtins.ts:46:5`         | ConditionalExpression | error outside a test | recurring   |
+| `server/utils/captured-builtins.ts:46:5`         | EqualityOperator      | error outside a test | recurring   |
+| `server/utils/host-read.ts:451:9`                | ConditionalExpression | error outside a test | recurring   |
+| `server/utils/host-read.ts:451:9`                | EqualityOperator      | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:69:35`   | StringLiteral         | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:69:57`   | StringLiteral         | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:70:33`   | StringLiteral         | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:70:53`   | StringLiteral         | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:71:33`   | StringLiteral         | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:71:53`   | StringLiteral         | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:72:21`   | ConditionalExpression | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:72:21`   | LogicalOperator       | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:72:57`   | ConditionalExpression | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:72:57`   | EqualityOperator      | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:72:86`   | BooleanLiteral        | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:78:21`   | ConditionalExpression | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:78:21`   | EqualityOperator      | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:86:10`   | EqualityOperator      | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:86:19`   | StringLiteral         | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:87:7`    | ConditionalExpression | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:87:7`    | EqualityOperator      | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:87:47`   | EqualityOperator      | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:88:7`    | ConditionalExpression | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:88:7`    | EqualityOperator      | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:97:1`    | BlockStatement        | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:99:23`   | EqualityOperator      | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:99:58`   | BlockStatement        | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:107:23`  | ConditionalExpression | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:107:23`  | EqualityOperator      | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:108:9`   | ConditionalExpression | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:108:9`   | EqualityOperator      | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:108:47`  | BooleanLiteral        | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:113:23`  | BooleanLiteral        | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:114:21`  | EqualityOperator      | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:116:7`   | BooleanLiteral        | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:116:7`   | ConditionalExpression | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:128:5`   | ConditionalExpression | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:128:5`   | EqualityOperator      | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:128:25`  | StringLiteral         | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:128:47`  | StringLiteral         | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:129:5`   | EqualityOperator      | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:129:25`  | StringLiteral         | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:129:45`  | StringLiteral         | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:130:5`   | EqualityOperator      | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:130:25`  | StringLiteral         | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:130:45`  | StringLiteral         | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:131:5`   | EqualityOperator      | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:131:6`   | ConditionalExpression | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:131:6`   | EqualityOperator      | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:131:35`  | BooleanLiteral        | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:144:23`  | EqualityOperator      | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:146:9`   | ConditionalExpression | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:146:35`  | BooleanLiteral        | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:150:9`   | ConditionalExpression | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:150:9`   | ConditionalExpression | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:150:9`   | EqualityOperator      | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:150:9`   | LogicalOperator       | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:163:7`   | ConditionalExpression | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:163:7`   | EqualityOperator      | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:163:7`   | EqualityOperator      | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:163:22`  | EqualityOperator      | error outside a test | recurring   |
+| `server/utils/object-prototype-guard.ts:163:22`  | EqualityOperator      | error outside a test | recurring   |
+| `server/utils/settle.ts:296:25`                  | EqualityOperator      | error outside a test | recurring   |
+| `server/utils/settle.ts:296:46`                  | AssignmentOperator    | error outside a test | recurring   |
+| `server/utils/settle.ts:299:11`                  | ConditionalExpression | runner crashed       | recurring   |
 
 ---
 
