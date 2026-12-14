@@ -63,6 +63,17 @@ function isAccess(value: unknown): value is WorkspaceAccessClient {
 }
 
 /**
+ * The request's own cookies as a `Cookie` header. Read pair by pair: in a route handler the store's
+ * `toString()` prints `Set-Cookie` form, which adds `Path=/` pairs.
+ */
+function requestCookieHeader(store: Awaited<ReturnType<typeof cookies>>): string {
+  return store
+    .getAll()
+    .map(({ name, value }) => `${name}=${encodeURIComponent(value)}`)
+    .join('; ')
+}
+
+/**
  * Builds the reader a layout awaits, memoized per request.
  *
  * Create it once at module scope and import it where it is needed:
@@ -95,7 +106,7 @@ export function createWorkspaceAccessReader(
     const url = `${base}/${fillRoute(AUTH_ROUTES.workspaces.access, { workspaceId })}`
     const response = await send(url, {
       method: 'GET',
-      headers: { accept: 'application/json', cookie: (await cookies()).toString() },
+      headers: { accept: 'application/json', cookie: requestCookieHeader(await cookies()) },
       cache: 'no-store',
       signal: AbortSignal.timeout(config.timeoutMs ?? DEFAULT_TIMEOUT_MS)
     })

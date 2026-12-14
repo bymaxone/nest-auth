@@ -703,6 +703,11 @@ loop protection, RBAC, status blocking, and background-request
 detection; the route handlers bridge the browser to your NestJS
 backend.
 
+> [!IMPORTANT]
+> `./nextjs` must be bundled by Next, which is the default. Do not list `@bymax-one/nest-auth` in
+> `serverExternalPackages`: Node then loads the subpath itself and `next build` fails, on a
+> `next/*` import or on `server-only`, which throws outside Next's server layers.
+
 ```typescript
 // proxy.ts — Next.js 16 Edge middleware
 import { createAuthProxy } from '@bymax-one/nest-auth/nextjs'

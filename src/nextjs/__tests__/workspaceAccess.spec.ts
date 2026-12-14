@@ -6,7 +6,10 @@
 import { AuthClientError } from '@bymax-one/nest-auth/shared'
 
 import { cookies } from 'next/headers'
-import { RequestCookiesAdapter } from 'next/dist/server/web/spec-extension/adapters/request-cookies'
+import {
+  MutableRequestCookiesAdapter,
+  RequestCookiesAdapter
+} from 'next/dist/server/web/spec-extension/adapters/request-cookies'
 import { RequestCookies } from 'next/dist/compiled/@edge-runtime/cookies'
 
 import { expectLinearScaling } from '../../shared/__tests__/_scaling'
@@ -69,6 +72,22 @@ describe('createWorkspaceAccessReader', () => {
       headers: { accept: 'application/json', cookie: 'access_token=abc; has_session=1' }
     })
     expect(init?.signal).toBeInstanceOf(AbortSignal)
+  })
+
+  /* A route handler's store prints `Set-Cookie` form, so its text is not a request header. Both stores
+     must give the API the same pairs, with each value encoded again. */
+  it.each([
+    ['a server component', (jar: RequestCookies) => RequestCookiesAdapter.seal(jar)],
+    ['a route handler', (jar: RequestCookies) => MutableRequestCookiesAdapter.wrap(jar)]
+  ])('forwards only the request pairs from %s', async (_context, store) => {
+    const { read, send } = build()
+    const jar = new RequestCookies(new Headers({ cookie: 'who=alice; note=a%20b%3Bc' }))
+    jest.mocked(cookies).mockResolvedValue(store(jar) as Awaited<ReturnType<typeof cookies>>)
+
+    await read('w1')
+
+    const [, init] = send.mock.calls[0] ?? []
+    expect(init?.headers).toMatchObject({ cookie: 'who=alice; note=a%20b%3Bc' })
   })
 
   it.each([
