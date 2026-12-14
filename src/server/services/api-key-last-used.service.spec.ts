@@ -222,4 +222,57 @@ describe('ApiKeyLastUsedService', () => {
     await shutdown
     expect(repo.rows.get(OTHER_ID)?.lastUsedAt).toEqual(at(2))
   })
+
+  // A hung earlier write does not keep a later failed one from being tried again at shutdown.
+  it('retries a failed in-flight write while an earlier one is still hung', async () => {
+    const { service, repo } = build()
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+    let fail: (reason: Error) => void = () => undefined
+    jest
+      .spyOn(repo, 'touchLastUsed')
+      .mockImplementationOnce(() => new Promise<void>(() => undefined))
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((_resolve, reject) => {
+            fail = reject
+          })
+      )
+    service.record(KEY_ID, at(1))
+    await jest.advanceTimersByTimeAsync(60_000)
+    service.record(OTHER_ID, at(2))
+    await jest.advanceTimersByTimeAsync(60_000)
+    const shutdown = service.onApplicationShutdown()
+    fail(new Error('db down'))
+    await jest.advanceTimersByTimeAsync(5_000)
+    await shutdown
+    expect(repo.rows.get(OTHER_ID)?.lastUsedAt).toEqual(at(2))
+  })
+
+  // One write the store never answers does not leave every later flush pending behind it.
+  it('resolves a later flush while an earlier write is still hung', async () => {
+    const { service, repo } = build()
+    jest
+      .spyOn(repo, 'touchLastUsed')
+      .mockImplementationOnce(() => new Promise<void>(() => undefined))
+    service.record(KEY_ID, at(1))
+    void service.flush()
+    service.record(OTHER_ID, at(2))
+    let done = false
+    void service.flush().then(() => {
+      done = true
+    })
+    await jest.advanceTimersByTimeAsync(0)
+    expect(done).toBe(true)
+  })
+
+  // A settled write is let go, so the service holds only what is still in flight.
+  it('keeps no reference to a write that has settled', async () => {
+    const { service } = build()
+    const inFlight = (service as unknown as { writes: Set<Promise<void>> }).writes
+    service.record(KEY_ID, at(1))
+    const flushed = service.flush()
+    expect(inFlight.size).toBe(1)
+    await flushed
+    expect(inFlight.size).toBe(0)
+  })
 })
