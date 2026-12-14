@@ -708,8 +708,8 @@ backend.
 
 > [!IMPORTANT]
 > `./nextjs` must be bundled by Next, which is the default. Do not list `@bymax-one/nest-auth` in
-> `serverExternalPackages`: Node then loads the subpath itself and `next build` fails, on a
-> `next/*` import or on `server-only`, which throws outside Next's server layers.
+> `serverExternalPackages`: Node then loads the subpath itself and `next build` fails on
+> `server-only`, which throws outside Next's server layers.
 
 ```typescript
 // proxy.ts — Next.js 16 Edge middleware
