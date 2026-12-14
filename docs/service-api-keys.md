@@ -125,6 +125,10 @@ written to your repository in one batch. With **N instances** a key is written u
 per window instead of once, and a crash loses at most one window of `lastUsedAt`. The field is
 advisory: authorization never reads it.
 
+With shutdown hooks enabled, closing the application writes what is left and waits for writes
+already started, for five seconds at most. What the store has not taken by then is dropped and
+logged as `AUTH_STORE_DEGRADED`.
+
 ## Who did it
 
 `issue`, `revoke` and `rotate` emit no hook of their own — they run inside

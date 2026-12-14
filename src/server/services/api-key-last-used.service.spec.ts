@@ -146,4 +146,80 @@ describe('ApiKeyLastUsedService', () => {
     await expect(service.onApplicationShutdown()).resolves.toBeUndefined()
     expect(repo.calls).toEqual([])
   })
+
+  // A store that never answers cannot hold the shutdown past its deadline, and the loss is logged.
+  it('stops waiting for a write that never settles after five seconds', async () => {
+    const { service, repo } = build()
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+    jest.spyOn(repo, 'touchLastUsed').mockReturnValue(new Promise<void>(() => undefined))
+    service.record(KEY_ID, at(1))
+    let done = false
+    const shutdown = service.onApplicationShutdown().then(() => {
+      done = true
+    })
+    await jest.advanceTimersByTimeAsync(4_999)
+    expect(done).toBe(false)
+    await jest.advanceTimersByTimeAsync(1)
+    await shutdown
+    expectEvent(warn, 'AUTH_STORE_DEGRADED', {
+      operation: 'api_key_last_used_flush',
+      detail: '<error>'
+    })
+  })
+
+  // A write the timer started is waited for, even with nothing left in memory.
+  it('waits at shutdown for a write already in flight', async () => {
+    const { service, repo } = build()
+    const release: Array<() => void> = []
+    jest
+      .spyOn(repo, 'touchLastUsed')
+      .mockImplementation(() => new Promise<void>((resolve) => release.push(resolve)))
+    service.record(KEY_ID, at(1))
+    await jest.advanceTimersByTimeAsync(60_000)
+    let done = false
+    const shutdown = service.onApplicationShutdown().then(() => {
+      done = true
+    })
+    await jest.advanceTimersByTimeAsync(1_000)
+    expect(done).toBe(false)
+    release[0]?.()
+    await shutdown
+    expect(done).toBe(true)
+  })
+
+  // An in-flight write that fails puts its entries back, and shutdown writes them once more.
+  it('writes again what an in-flight write failed to write', async () => {
+    const { service, repo } = build()
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+    let fail: (reason: Error) => void = () => undefined
+    const touch = jest.spyOn(repo, 'touchLastUsed').mockImplementationOnce(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          fail = reject
+        })
+    )
+    service.record(KEY_ID, at(1))
+    await jest.advanceTimersByTimeAsync(60_000)
+    const shutdown = service.onApplicationShutdown()
+    fail(new Error('db down'))
+    await shutdown
+    expect(touch).toHaveBeenCalledTimes(2)
+    expect(repo.rows.get(KEY_ID)?.lastUsedAt).toEqual(at(1))
+  })
+
+  // A hung earlier write does not keep the entries still in memory from being written.
+  it('writes what is pending while an earlier write is still hung', async () => {
+    const { service, repo } = build()
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+    jest
+      .spyOn(repo, 'touchLastUsed')
+      .mockImplementationOnce(() => new Promise<void>(() => undefined))
+    service.record(KEY_ID, at(1))
+    await jest.advanceTimersByTimeAsync(60_000)
+    service.record(OTHER_ID, at(2))
+    const shutdown = service.onApplicationShutdown()
+    await jest.advanceTimersByTimeAsync(5_000)
+    await shutdown
+    expect(repo.rows.get(OTHER_ID)?.lastUsedAt).toEqual(at(2))
+  })
 })

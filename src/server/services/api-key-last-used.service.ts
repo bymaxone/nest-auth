@@ -11,6 +11,10 @@ import { GUARDED_API_KEY_REPOSITORY, BYMAX_AUTH_OPTIONS } from '../bymax-auth.co
 import type { ResolvedOptions } from '../config/resolved-options'
 import type { IApiKeyRepository } from '../interfaces/api-key-repository.interface'
 import { logStore } from '../observability/log-event'
+import { withDeadline } from '../utils/settle'
+
+/** How long a shutdown waits for the last writes before it goes on without them. */
+const SHUTDOWN_FLUSH_TIMEOUT_MS = 5000
 
 /**
  * Remembers the latest use of each key in memory and writes them to the store in one batch per
@@ -27,6 +31,8 @@ export class ApiKeyLastUsedService implements OnApplicationShutdown {
   private pending = new Map<string, Date>()
   private timer: NodeJS.Timeout | null = null
   private closed = false
+  /** Settles once every write started so far has settled. */
+  private writes: Promise<void> | undefined
 
   constructor(
     @Inject(GUARDED_API_KEY_REPOSITORY) private readonly repository: IApiKeyRepository,
@@ -62,19 +68,42 @@ export class ApiKeyLastUsedService implements OnApplicationShutdown {
     if (this.pending.size === 0) return
     const batch = this.pending
     this.pending = new Map()
+    this.writes = this.write(batch, this.writes)
+    await this.writes
+  }
+
+  /** Writes `batch`, and settles only after the writes that were started before it. */
+  private async write(batch: Map<string, Date>, earlier: Promise<void> | undefined): Promise<void> {
     try {
       await this.repository.touchLastUsed([...batch].map(([id, at]) => ({ id, at })))
     } catch (err: unknown) {
       logStore(this.logger, 'AUTH_STORE_DEGRADED', 'api_key_last_used_flush', err)
       for (const [id, at] of batch) this.record(id, at)
     }
+    await earlier
   }
 
-  /** Flushes what is left so a clean shutdown loses nothing. */
+  /**
+   * Writes what is left and waits for the writes already started, for
+   * {@link SHUTDOWN_FLUSH_TIMEOUT_MS} at most. Timestamps the store has not taken by then, or
+   * refuses again, are lost and logged.
+   */
   async onApplicationShutdown(): Promise<void> {
     this.closed = true
     if (this.timer !== null) clearTimeout(this.timer)
     this.timer = null
+    const drained = await withDeadline(() => this.drain(), SHUTDOWN_FLUSH_TIMEOUT_MS)
+    try {
+      return drained.value
+    } catch (err: unknown) {
+      logStore(this.logger, 'AUTH_STORE_DEGRADED', 'api_key_last_used_flush', err)
+    }
+  }
+
+  private async drain(): Promise<void> {
+    await this.flush()
+    await this.writes
+    // What a failed write put back gets one more attempt.
     await this.flush()
   }
 }
