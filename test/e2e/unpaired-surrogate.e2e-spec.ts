@@ -2,8 +2,8 @@
  * End-to-end answer to an identifier holding an unpaired surrogate.
  *
  * A lone surrogate has no UTF-8 form, so a hash or a Redis key built from it equals the one built
- * from U+FFFD, and `isEmail` throws a `URIError` on it. Before the request pipe refused it, every
- * address and tenant that carried one was either a key shared with another identifier or a 500.
+ * from U+FFFD, and `isEmail` throws a `URIError` on it. An address or tenant that carries one must
+ * therefore get a validation response: never a key shared with another identifier, never a 500.
  * These specs drive the real HTTP stack and assert the answer for each family of route.
  */
 

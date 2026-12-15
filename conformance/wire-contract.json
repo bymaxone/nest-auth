@@ -1518,7 +1518,7 @@
       "status": 200,
       "fields": {
         "expiresInSeconds": "JSON number; the configured lifetime of a code or link of that flow, not the time an issued one has left",
-        "resendAvailableInSeconds": "JSON number, 0 to 60; the seconds left on the address's resend cooldown, 0 when its key is absent or has no expiry"
+        "resendAvailableInSeconds": "JSON number, 0 to 60. On the routes above it is always the nominal 60, whether or not a cooldown is running and whether or not the address has an account. On a 201's `emailVerification` and from `CodeDeliveryService.describe` it is the seconds left on the address's resend cooldown, 0 when its key is absent or has no expiry"
       },
       "resendCooldownSeconds": 60,
       "register": "A 201 carries the same object as `emailVerification` when the deployment requires a verified address, and no such member otherwise. The sign-up claims the resend cooldown once its code is stored and sent.",
