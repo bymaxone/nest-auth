@@ -20,7 +20,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Added
 
-- `./shared` exports the bodies of four account routes as types: `SessionClient` (an entry of
+- `./shared` exports the bodies of account routes as types: `SessionClient` (an entry of
   `GET /sessions`; `sessionHash`, the full 64 hex characters, is the key a revoke takes, and `id`
   is for display), `MfaSetupClient`, `WsTicketClient` and `VerifiedResetToken`. Types only; no
   runtime or wire change.
