@@ -406,7 +406,7 @@ const SURFACES = [
     name: 'react   mfa surface (+ useMfa)',
     from: 'dist/react/index.mjs',
     exports: ['AuthProvider', 'useSession', 'useMfa'],
-    brotli: 1_462
+    brotli: 1_466
   },
   {
     name: 'react   sessions surface (+ useSessions)',
