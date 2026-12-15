@@ -16,6 +16,7 @@
  */
 
 import { BadRequestException, HttpException, HttpStatus } from '@nestjs/common'
+import type { NextFunction, Request, Response } from 'express'
 import request from 'supertest'
 
 import { BYMAX_AUTH_USER_REPOSITORY } from '../../src/server/bymax-auth.constants'
@@ -171,6 +172,71 @@ describe('AuthExceptionFilter over HTTP (E2E)', () => {
           ]
         }
       })
+    } finally {
+      await boot.app.close()
+    }
+  })
+
+  // Verifies a client error a host middleware hands to `next` keeps the status it chose, with the
+  // library's envelope and a fixed message: a CSRF 403 and an authentication 401 are the cases a
+  // deployment meets, and the middleware's own text and fields reach no response.
+  it.each([
+    [403, 'Forbidden'],
+    [401, 'Unauthorized']
+  ])('keeps the %i of a middleware client error, with a fixed message', async (code, text) => {
+    const raised = Object.assign(new Error(`csrf token ${SECRET_DETAIL}`), {
+      status: code,
+      statusCode: code,
+      expose: true,
+      headers: { 'x-marker': SECRET_DETAIL }
+    })
+    const boot = await bootstrapTestApp(
+      {},
+      {
+        beforeInit: (app) =>
+          app.use((_req: Request, _res: Response, next: NextFunction): void => next(raised))
+      }
+    )
+
+    try {
+      const res = await request(boot.app.getHttpServer())
+        .post('/login')
+        .send({ email: 'a@example.com', password: 'ProbePass123!-xyz', tenantId: 'tenant-1' })
+
+      expect(res.status).toBe(code)
+      expect(res.body).toEqual({ error: { code: 'auth.internal', message: text, details: null } })
+      expect(JSON.stringify(res.body)).not.toContain('hunter2')
+      expect(JSON.stringify(res.headers)).not.toContain('hunter2')
+    } finally {
+      await boot.app.close()
+    }
+  })
+
+  // Verifies an error a middleware raised with a server status, or one that is not in the
+  // `http-errors` shape, is still answered 500 and leaks nothing.
+  it.each([
+    ['a server status', { status: 503, statusCode: 503, expose: false }],
+    ['no http-errors fields', {}]
+  ])('still answers 500 for %s', async (_name, fields) => {
+    const raised = Object.assign(new Error(`upstream ${SECRET_DETAIL}`), fields)
+    const boot = await bootstrapTestApp(
+      {},
+      {
+        beforeInit: (app) =>
+          app.use((_req: Request, _res: Response, next: NextFunction): void => next(raised))
+      }
+    )
+
+    try {
+      const res = await request(boot.app.getHttpServer())
+        .post('/login')
+        .send({ email: 'a@example.com', password: 'ProbePass123!-xyz', tenantId: 'tenant-1' })
+
+      expect(res.status).toBe(500)
+      expect(res.body).toEqual({
+        error: { code: 'auth.internal', message: 'Internal server error', details: null }
+      })
+      expect(JSON.stringify(res.body)).not.toContain('hunter2')
     } finally {
       await boot.app.close()
     }
