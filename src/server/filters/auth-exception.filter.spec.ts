@@ -300,6 +300,7 @@ describe('AuthExceptionFilter', () => {
         host
       )
 
+      expect(status).toHaveBeenCalledTimes(1)
       expect(status).toHaveBeenCalledWith(code)
     })
 
@@ -405,6 +406,7 @@ describe('AuthExceptionFilter', () => {
 
         filter.catch(wrapped(refusal()), host)
 
+        expect(status).toHaveBeenCalledTimes(1)
         expect(status).toHaveBeenCalledWith(413)
         expect(json).toHaveBeenCalledWith({
           error: { code: 'auth.validation', message: 'Request entity too large', details: null }
@@ -485,16 +487,37 @@ describe('AuthExceptionFilter', () => {
         expect(writtenEnvelope(json)).toEqual({ code: 'auth.internal', message, details: null })
       })
 
-      // Verifies a client error a host middleware raised, which is not a parser refusal, is an
-      // internal failure with the generic message, as a filter given the bare error answers it.
+      // Verifies a client error a host middleware raised, which is not a parser refusal, keeps its
+      // status and is answered with the status's fixed text when the error is exposed, and is an
+      // internal failure with the generic message when it is not.
       it.each([
-        ['exposed', 404, { expose: true }, 'parser text'],
-        ['unexposed', 404, { expose: false }, 'Not Found'],
-        ['unexposed with an unnamed status', 499, { expose: false }, 'Internal server error']
-      ])('answers an %s middleware error as internal', (_name, code, fields, text) => {
+        ['an exposed 400', 400, 'Bad Request'],
+        ['an exposed 403', 403, 'Forbidden'],
+        ['an exposed 401', 401, 'Unauthorized'],
+        ['an exposed 404', 404, 'Not Found'],
+        ['an exposed unnamed status', 499, 'Request refused']
+      ])('keeps the status of %s middleware error, with a fixed message', (_name, code, text) => {
+        const { host, status, json } = makeHost()
+        const cause = refusal({ type: undefined, status: code, statusCode: code })
+
+        filter.catch(new HttpException('parser text', code, { cause }), host)
+
+        expect(status).toHaveBeenCalledTimes(1)
+        expect(status).toHaveBeenCalledWith(code)
+        expect(writtenEnvelope(json)).toEqual({
+          code: 'auth.internal',
+          message: text,
+          details: null
+        })
+      })
+
+      it.each([
+        ['unexposed', 404, 'Not Found'],
+        ['unexposed with an unnamed status', 499, 'Internal server error']
+      ])('answers an %s middleware error as internal', (_name, code, text) => {
         const { host, status, json } = makeHost()
         jest.spyOn(Logger.prototype, 'error').mockImplementation()
-        const cause = refusal({ type: undefined, status: code, statusCode: code, ...fields })
+        const cause = refusal({ type: undefined, status: code, statusCode: code, expose: false })
 
         filter.catch(new HttpException(text, code, { cause }), host)
 
@@ -506,16 +529,43 @@ describe('AuthExceptionFilter', () => {
         })
       })
 
-      // Verifies the known limit: application code that rebuilds the adapter's exact wrapper around an
-      // `http-errors` client error is answered as internal, since the two cannot be told apart.
-      it('answers an exception rebuilt in the shape of the wrapper as internal', () => {
-        const { host, status } = makeHost()
+      // Verifies a status that is no client error, one an `http-errors` object can carry and Express
+      // would not send as a status, is answered as an internal failure and never reaches the response.
+      it.each([
+        ['zero', 0],
+        ['a success', 200],
+        ['a redirect', 302],
+        ['a fractional status', 403.5]
+      ])('answers an exposed middleware error with %s status as internal', (_name, code) => {
+        const { host, status, json } = makeHost()
         jest.spyOn(Logger.prototype, 'error').mockImplementation()
+        const cause = refusal({ type: undefined, status: code, statusCode: code })
+
+        filter.catch(new HttpException('parser text', code, { cause }), host)
+
+        expect(status).toHaveBeenCalledTimes(1)
+        expect(status).toHaveBeenCalledWith(500)
+        expect(writtenEnvelope(json)).toEqual({
+          code: 'auth.internal',
+          message: 'Internal server error',
+          details: null
+        })
+      })
+
+      // Verifies the known limit: application code that rebuilds the adapter's exact wrapper around an
+      // `http-errors` client error is answered as the middleware's would be, with the status's fixed text.
+      it('answers an exception rebuilt in the shape of the wrapper with the fixed text', () => {
+        const { host, status, json } = makeHost()
         const upstream = refusal({ type: undefined, status: 409, statusCode: 409 })
 
         filter.catch(new HttpException(upstream.message, 409, { cause: upstream }), host)
 
-        expect(status).toHaveBeenCalledWith(500)
+        expect(status).toHaveBeenCalledWith(409)
+        expect(writtenEnvelope(json)).toEqual({
+          code: 'auth.internal',
+          message: 'Conflict',
+          details: null
+        })
       })
 
       /** A `SyntaxError` as the JSON parser raises it. */
