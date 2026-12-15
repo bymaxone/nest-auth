@@ -32,12 +32,10 @@ import { UserStatusGuard } from '../guards/user-status.guard'
 import { NoStoreInterceptor } from '../interceptors/no-store.interceptor'
 import { RequestDeadlineInterceptor } from '../interceptors/request-deadline.interceptor'
 import type { DashboardJwtPayload } from '../interfaces/jwt-payload.interface'
+import type { VerifiedOtp } from '../interfaces/verified-otp.interface'
 import { ObserveAuth } from '../observability/observe-auth'
 import { createAuthValidationPipe } from '../pipes/auth-validation.pipe'
-import {
-  PasswordResetService,
-  VERIFIED_TOKEN_TTL_SECONDS
-} from '../services/password-reset.service'
+import { PasswordResetService } from '../services/password-reset.service'
 import { TokenDeliveryService } from '../services/token-delivery.service'
 import { Pinned, pinned } from '../utils/settle'
 
@@ -198,12 +196,8 @@ export class PasswordResetController {
   @HttpCode(HttpStatus.OK)
   @Post('verify-otp')
   @Pinned()
-  async verifyOtp(
-    @Body() dto: VerifyOtpDto,
-    @Req() req: Request
-  ): Promise<{ verifiedToken: string; expiresInSeconds: number }> {
-    const verifiedToken = await pinned(this.passwordResetService.verifyOtp(dto, req))
-    return { verifiedToken, expiresInSeconds: VERIFIED_TOKEN_TTL_SECONDS }
+  async verifyOtp(@Body() dto: VerifyOtpDto, @Req() req: Request): Promise<VerifiedOtp> {
+    return await pinned(this.passwordResetService.verifyOtp(dto, req))
   }
 
   // ---------------------------------------------------------------------------

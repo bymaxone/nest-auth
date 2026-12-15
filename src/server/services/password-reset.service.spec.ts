@@ -1877,9 +1877,9 @@ describe('PasswordResetService', () => {
       const result = await service.verifyOtp(dto, mockReq)
 
       // Assert
-      expect(typeof result).toBe('string')
-      expect(result).toHaveLength(64)
-      expect(result).toMatch(/^[0-9a-f]{64}$/)
+      expect(Object.keys(result)).toEqual(['verifiedToken', 'expiresInSeconds'])
+      expect(result.verifiedToken).toMatch(/^[0-9a-f]{64}$/)
+      expect(result.expiresInSeconds).toBe(300)
     })
 
     // Verifies that stores the verifiedToken in Redis with correct key prefix and 300s TTL.

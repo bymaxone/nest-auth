@@ -295,7 +295,10 @@ describe('PasswordResetController', () => {
 
     // Verifies that verifyOtp delegates to passwordResetService.verifyOtp with the DTO unchanged.
     it('should delegate to passwordResetService.verifyOtp with the dto', async () => {
-      mockPasswordResetService.verifyOtp.mockResolvedValue('a'.repeat(64))
+      mockPasswordResetService.verifyOtp.mockResolvedValue({
+        verifiedToken: 'a'.repeat(64),
+        expiresInSeconds: 300
+      })
 
       await controller.verifyOtp(dto, mockReq)
 
@@ -303,14 +306,14 @@ describe('PasswordResetController', () => {
       expect(mockPasswordResetService.verifyOtp).toHaveBeenCalledTimes(1)
     })
 
-    // Verifies that the raw token from the service is answered with its own lifetime and nothing else.
-    it('should return the verifiedToken with its lifetime', async () => {
-      const rawToken = 'c'.repeat(64)
-      mockPasswordResetService.verifyOtp.mockResolvedValue(rawToken)
+    // Verifies that the answer is what the service composed, returned as it is.
+    it('should return what the service composed', async () => {
+      const composed = { verifiedToken: 'c'.repeat(64), expiresInSeconds: 123 }
+      mockPasswordResetService.verifyOtp.mockResolvedValue(composed)
 
       const result = await controller.verifyOtp(dto, mockReq)
 
-      expect(result).toStrictEqual({ verifiedToken: rawToken, expiresInSeconds: 300 })
+      expect(result).toBe(composed)
     })
 
     // Verifies that OTP_INVALID thrown by the service propagates to the caller unchanged.

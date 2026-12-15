@@ -23,6 +23,7 @@ import { AuthException } from '../errors/auth-exception'
 import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
 import type { IEmailProvider } from '../interfaces/email-provider.interface'
 import type { AuthUser, IUserRepository } from '../interfaces/user-repository.interface'
+import type { VerifiedOtp } from '../interfaces/verified-otp.interface'
 import { logEvent, logDelivery } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { answerResetRequest } from '../utils/answer-reset-request'
@@ -240,17 +241,16 @@ export class PasswordResetService {
    * `pw_vtok:{sha256(token)}` with a {@link VERIFIED_TOKEN_TTL_SECONDS} TTL.
    * It can be submitted via `dto.verifiedToken` in `resetPassword` within 5 minutes.
    *
-   * The OTP is consumed on success (single-use). Timing normalization is applied
-   * by {@link OtpService.verify} — all failure paths take at least 100 ms.
-   *
+   * The OTP is consumed on success (single-use). Timing normalization is applied by
+   * {@link OtpService.verify} — all failure paths take at least 100 ms.
    * @param dto - Validated DTO with `email`, `tenantId`, and `otp`.
-   * @returns The raw `verifiedToken` string (64-char hex) to forward to the client.
+   * @returns The raw `verifiedToken` (64-char hex) to forward to the client, and its lifetime in seconds.
    * @throws {@link AuthException} `OTP_INVALID` for every OTP failure — a wrong code, a
    *   record that is not in Redis, and an exhausted attempt ceiling are indistinguishable.
    * @throws {@link AuthException} `PASSWORD_RESET_TOKEN_INVALID` when the user is not
    *   found after OTP verification (prevents issuing tokens for non-existent accounts).
    */
-  async verifyOtp(dto: VerifyOtpDto, req: Request): Promise<string> {
+  async verifyOtp(dto: VerifyOtpDto, req: Request): Promise<VerifiedOtp> {
     // The configured resolver is authoritative, exactly as it is for login and register: a
     // deployment that derives the tenant from the request has stated that the body's value is
     // not to be trusted. Without this a caller on one tenant could drive reset mail at accounts
@@ -272,7 +272,7 @@ export class PasswordResetService {
       throw new AuthException(AUTH_ERROR_CODES.PASSWORD_RESET_TOKEN_INVALID)
     }
 
-    const rawVerifiedToken = generateSecureToken()
+    const verifiedToken = generateSecureToken()
     const context: ResetContext = {
       userId: user.id,
       email: dto.email,
@@ -281,13 +281,13 @@ export class PasswordResetService {
     }
     await pinned(
       this.redis.set(
-        `pw_vtok:${sha256(rawVerifiedToken)}`,
+        `pw_vtok:${sha256(verifiedToken)}`,
         stringifyJson(context),
         VERIFIED_TOKEN_TTL_SECONDS
       )
     )
 
-    return rawVerifiedToken
+    return checked({ verifiedToken, expiresInSeconds: VERIFIED_TOKEN_TTL_SECONDS })
   }
 
   /**
