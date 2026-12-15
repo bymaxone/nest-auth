@@ -8,11 +8,14 @@
  * addresses: none registered, registered and unverified, verified, locked by failed logins, and
  * blocked by status, on an address of its own per route, because the routes share one cooldown key
  * per address. Every answer, the first and the one given while the cooldown runs, carries the same
- * status and the same body bytes: the cooldown is told as its nominal length, and the remaining time
- * is enforced without being reported.
+ * status, the same headers and the same body bytes: the cooldown is told as its nominal length, and
+ * the remaining time is enforced without being reported. Registration starts the verification
+ * cooldown of every address it registers, so the cooldowns are cleared once the addresses are
+ * arranged: the first ask then takes the path that sends, and the second the path that waits.
  */
 
 import type { INestApplication } from '@nestjs/common'
+import type { Redis } from 'ioredis'
 import request from 'supertest'
 
 import { bootstrapTestApp } from './setup'
@@ -35,11 +38,16 @@ function addressOf(route: string, name: Case): string {
 interface Answer {
   status: number
   text: string
+  headers: Record<string, unknown>
 }
+
+/** Headers that differ per request whatever the account, and so cannot tell addresses apart. */
+const VOLATILE_HEADERS = new Set(['date', 'x-request-id', 'x-correlation-id', 'request-id'])
 
 describe('the code routes answer every address alike (E2E)', () => {
   let app: INestApplication
   let repo: MockUserRepository
+  let redis: Redis
 
   /** Rewrites the stored account of an address, as the host's own back office would. */
   function amend(email: string, change: { emailVerified?: boolean; status?: string }): void {
@@ -76,6 +84,15 @@ describe('the code routes answer every address alike (E2E)', () => {
     expect(refused.status).toBe(429)
   }
 
+  /** Removes every resend cooldown, which registration started for the addresses it registered. */
+  async function clearCooldowns(): Promise<void> {
+    const prefix = redis.options.keyPrefix ?? ''
+    const keys = await redis.keys('*resend:*')
+    expect(keys.length).toBeGreaterThan(0)
+    await redis.del(...keys.map((key) => key.slice(prefix.length)))
+    expect(await redis.keys('*resend:*')).toEqual([])
+  }
+
   beforeAll(async () => {
     const bootstrap = await bootstrapTestApp({
       tokenDelivery: 'bearer',
@@ -84,7 +101,9 @@ describe('the code routes answer every address alike (E2E)', () => {
     })
     app = bootstrap.app
     repo = bootstrap.repo
+    redis = bootstrap.redis
     for (const route of ROUTES) await arrange(route)
+    await clearCooldowns()
   })
 
   afterAll(async () => {
@@ -95,21 +114,25 @@ describe('the code routes answer every address alike (E2E)', () => {
     const res = await request(app.getHttpServer())
       .post(`/${route}`)
       .send({ email, tenantId: TENANT })
-    return { status: res.status, text: res.text }
+    const headers = Object.fromEntries(
+      Object.entries(res.headers).filter(([name]) => !VOLATILE_HEADERS.has(name))
+    )
+    return { status: res.status, text: res.text, headers }
   }
 
   // Scenario: each address is asked about, then asked about again while its cooldown runs.
-  // Expected: all ten answers on a route carry one status and one body, the nominal timing, so the
-  // time left on a cooldown that registration or an earlier ask started never tells an address apart.
+  // Expected: all ten answers on a route carry one status, one set of headers and one body, the
+  // nominal timing, so neither the send path nor the time left on a cooldown tells an address apart.
   it.each(ROUTES)('%s answers the five addresses with one status and one body', async (route) => {
     const answers: Answer[] = []
     for (const name of CASES) answers.push(await ask(route, addressOf(route, name)))
     for (const name of CASES) answers.push(await ask(route, addressOf(route, name)))
 
-    expect(answers[0]).toEqual({
+    expect(answers[0]).toMatchObject({
       status: 200,
       text: JSON.stringify({ expiresInSeconds: 600, resendAvailableInSeconds: 60 })
     })
+    expect(Object.keys(answers[0]?.headers ?? {})).toContain('content-type')
     for (const answer of answers) expect(answer).toEqual(answers[0])
   })
 })
