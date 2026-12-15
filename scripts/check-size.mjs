@@ -322,7 +322,7 @@ const BUDGETS = [
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
   // as a whole.
   { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 7_367 },
-  { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 3_797 },
+  { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 4_238 },
   { name: 'nextjs  (proxy + handlers)', path: 'dist/nextjs/index.mjs', brotli: 9_571 }
 ]
 
@@ -336,7 +336,7 @@ const SURFACES = [
     name: 'client  auth surface (createAuthClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient'],
-    brotli: 3_541
+    brotli: 3_848
   },
   {
     name: 'react   auth surface (AuthProvider, useSession)',
@@ -349,7 +349,7 @@ const SURFACES = [
     name: 'client  workspace surface (+ createWorkspaceClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient', 'createWorkspaceClient'],
-    brotli: 4_335
+    brotli: 4_518
   },
   {
     name: 'react   workspace surface (+ WorkspaceProvider)',
@@ -373,7 +373,7 @@ const SURFACES = [
     name: 'client  bearer client (createBearerAuthClient, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthClient', 'createMemoryTokenStore'],
-    brotli: 4_795
+    brotli: 5_106
   },
   {
     name: 'client  bearer compose point (persistAuthResult)',
@@ -387,6 +387,32 @@ const SURFACES = [
     from: 'dist/client/index.mjs',
     exports: ['createIdTokenClient'],
     brotli: 3_401
+  },
+  // The MFA and sessions clients are separate factories on purpose: a frontend with no MFA screen or
+  // no session list imports neither. Each line holds its measurement with 30 B of headroom.
+  {
+    name: 'client  mfa surface (createMfaClient)',
+    from: 'dist/client/index.mjs',
+    exports: ['createMfaClient'],
+    brotli: 3_281
+  },
+  {
+    name: 'client  sessions surface (createSessionsClient)',
+    from: 'dist/client/index.mjs',
+    exports: ['createSessionsClient'],
+    brotli: 3_362
+  },
+  {
+    name: 'react   mfa surface (+ useMfa)',
+    from: 'dist/react/index.mjs',
+    exports: ['AuthProvider', 'useSession', 'useMfa'],
+    brotli: 1_462
+  },
+  {
+    name: 'react   sessions surface (+ useSessions)',
+    from: 'dist/react/index.mjs',
+    exports: ['AuthProvider', 'useSession', 'useSessions'],
+    brotli: 1_455
   }
 ]
 

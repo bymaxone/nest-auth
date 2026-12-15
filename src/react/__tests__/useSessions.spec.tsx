@@ -1,0 +1,158 @@
+/**
+ * @jest-environment @stryker-mutator/jest-runner/jest-env/jsdom
+ */
+
+/**
+ * Tests for `useSessions()` through the real `AuthProvider`: the load when signed in, the reload
+ * after each revocation, the failure status and what is sent to revoke.
+ */
+
+import { act, renderHook } from '@testing-library/react'
+import { type ReactNode } from 'react'
+
+import type { SessionClient, SessionsClient } from '@bymax-one/nest-auth/client'
+
+import { AuthProvider } from '../AuthProvider'
+import { useSessions } from '../useSessions'
+
+import { createMockClient, MOCK_USER, type MockAuthClient } from './_testHelpers'
+
+const HASH = 'ab12cd34'.repeat(8)
+const ONE: SessionClient = {
+  id: HASH.slice(0, 8),
+  sessionHash: HASH,
+  device: 'Chrome',
+  ip: '1.2.3.4',
+  isCurrent: false,
+  createdAt: 1,
+  lastActivityAt: 2
+}
+
+function sessionsClient(): jest.Mocked<SessionsClient> {
+  return {
+    list: jest.fn().mockResolvedValue([ONE]),
+    revoke: jest.fn().mockResolvedValue(undefined),
+    revokeOthers: jest.fn().mockResolvedValue(undefined)
+  }
+}
+
+async function mount(client: MockAuthClient, sessions: SessionsClient) {
+  const wrapper = ({ children }: { children: ReactNode }): ReactNode => (
+    <AuthProvider client={client}>{children}</AuthProvider>
+  )
+  const hook = renderHook(() => useSessions(sessions), { wrapper })
+  await act(async () => {
+    await Promise.resolve()
+  })
+  return hook
+}
+
+describe('useSessions', () => {
+  it('throws outside an AuthProvider', () => {
+    jest.spyOn(console, 'error').mockImplementation(() => undefined)
+    expect(() => renderHook(() => useSessions(sessionsClient()))).toThrow(
+      /within an <AuthProvider>/
+    )
+  })
+
+  it('loads the list once signed in', async () => {
+    const client = createMockClient()
+    client.getMe.mockResolvedValue(MOCK_USER)
+    const sessions = sessionsClient()
+    const { result } = await mount(client, sessions)
+    expect(result.current.sessions).toEqual([ONE])
+    expect(result.current.status).toBe('ready')
+    expect(sessions.list).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not call the server while signed out', async () => {
+    const client = createMockClient()
+    client.getMe.mockRejectedValue(new Error('no session'))
+    const sessions = sessionsClient()
+    const { result } = await mount(client, sessions)
+    expect(sessions.list).not.toHaveBeenCalled()
+    expect(result.current.sessions).toEqual([])
+  })
+
+  it('reports an error status when the load fails, and recovers on refresh', async () => {
+    const client = createMockClient()
+    client.getMe.mockResolvedValue(MOCK_USER)
+    const sessions = sessionsClient()
+    sessions.list.mockRejectedValueOnce(new Error('down'))
+    const { result } = await mount(client, sessions)
+    expect(result.current.status).toBe('error')
+    await act(async () => {
+      await result.current.refresh()
+    })
+    expect(result.current.status).toBe('ready')
+    expect(result.current.sessions).toEqual([ONE])
+  })
+
+  it('revokes by the listed sessionHash, then reloads', async () => {
+    const client = createMockClient()
+    client.getMe.mockResolvedValue(MOCK_USER)
+    const sessions = sessionsClient()
+    const { result } = await mount(client, sessions)
+    sessions.list.mockResolvedValueOnce([])
+    await act(async () => {
+      await result.current.revoke(result.current.sessions[0]?.sessionHash ?? '')
+    })
+    expect(sessions.revoke).toHaveBeenCalledWith(HASH)
+    expect(sessions.list).toHaveBeenCalledTimes(2)
+    expect(result.current.sessions).toEqual([])
+  })
+
+  it('does not reload when a revocation is refused', async () => {
+    const client = createMockClient()
+    client.getMe.mockResolvedValue(MOCK_USER)
+    const sessions = sessionsClient()
+    const { result } = await mount(client, sessions)
+    sessions.revoke.mockRejectedValueOnce(new Error('nope'))
+    await act(async () => {
+      await expect(result.current.revoke(HASH)).rejects.toThrow('nope')
+    })
+    expect(sessions.list).toHaveBeenCalledTimes(1)
+  })
+
+  it('revokes the others with the refresh token given, then reloads', async () => {
+    const client = createMockClient()
+    client.getMe.mockResolvedValue(MOCK_USER)
+    const sessions = sessionsClient()
+    const { result } = await mount(client, sessions)
+    await act(async () => {
+      await result.current.revokeOthers('rt')
+    })
+    expect(sessions.revokeOthers).toHaveBeenCalledWith('rt')
+    expect(sessions.list).toHaveBeenCalledTimes(2)
+  })
+
+  it('ignores a load that lands after unmount', async () => {
+    const client = createMockClient()
+    client.getMe.mockResolvedValue(MOCK_USER)
+    const sessions = sessionsClient()
+    let land: (v: SessionClient[]) => void = () => undefined
+    sessions.list.mockReturnValueOnce(new Promise((r) => (land = r)))
+    const { unmount, result } = await mount(client, sessions)
+    unmount()
+    await act(async () => {
+      land([ONE])
+      await Promise.resolve()
+    })
+    expect(result.current.sessions).toEqual([])
+  })
+
+  it('ignores a failure that lands after unmount', async () => {
+    const client = createMockClient()
+    client.getMe.mockResolvedValue(MOCK_USER)
+    const sessions = sessionsClient()
+    let fail: (e: Error) => void = () => undefined
+    sessions.list.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)))
+    const { unmount, result } = await mount(client, sessions)
+    unmount()
+    await act(async () => {
+      fail(new Error('late'))
+      await Promise.resolve()
+    })
+    expect(result.current.status).toBe('loading')
+  })
+})

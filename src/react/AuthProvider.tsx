@@ -470,13 +470,9 @@ export function AuthProvider({
   }, [revalidate])
   // Stryker restore ArrayDeclaration
 
-  // Empty dep arrays below are intentional: both callbacks access the
-  // client via `clientRef.current` (evaluated lazily at call time, not
-  // captured) and no other reactive value is closed over. Adding
-  // `clientRef` to the array would be a no-op — refs have stable
-  // identity — but would also mislead readers into expecting a
-  // reactive dependency. If either callback is ever extended to read
-  // state or props, the dep array MUST be revisited.
+  // Empty dep arrays below are intentional: both callbacks read the client through
+  // `clientRef.current` at call time and close over nothing else. A ref in the array would be a
+  // no-op that misleads; if a callback ever reads state or props, revisit the array.
   const forgotPassword = useCallback<AuthContextValue['forgotPassword']>(
     async (email, tenantId) => {
       // Passed through as-is for the reason `login` spells out: `createAuthClient` already
@@ -507,7 +503,8 @@ export function AuthProvider({
       logout,
       refresh,
       forgotPassword,
-      resetPassword
+      resetPassword,
+      endSession: clearSession
     }),
     [
       state.user,
@@ -518,7 +515,8 @@ export function AuthProvider({
       logout,
       refresh,
       forgotPassword,
-      resetPassword
+      resetPassword,
+      clearSession
     ]
   )
 

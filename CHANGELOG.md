@@ -18,6 +18,17 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ## [Unreleased]
 
+### Added
+
+- `@bymax-one/nest-auth/client`: `createMfaClient` (`setup`, `verifyEnable`, `disable`,
+  `regenerateRecoveryCodes`) and `createSessionsClient` (`list`, `revoke(sessionHash)`,
+  `revokeOthers`), each a separate factory so an application that does not use one ships none of it.
+  `createAuthClient` and `createBearerAuthClient` gain `verifyEmail`, `changePassword`,
+  `verifyResetOtp`, `getWsTicket` and `oauthUrl`.
+- `@bymax-one/nest-auth/react`: `useMfa` and `useSessions`. `useMfa` clears the session after
+  `verifyEnable` and `disable`, because the server ends every session on both. `AuthContextValue`
+  gains `endSession`, which `useSession` does not expose.
+
 ### Fixed
 
 - `AuthClientError` keeps `code`, `message` and `details` when the application answers with the

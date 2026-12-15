@@ -24,6 +24,7 @@ import {
 
 import { parseErrorBody } from '../shared/utils/error-body'
 import { type AuthFetch, type AuthFetchConfig, createAuthFetch } from './createAuthFetch'
+import { dashboardCalls, type DashboardCalls } from './dashboardCalls'
 
 /**
  * Configuration accepted by {@link createAuthClient}.
@@ -137,7 +138,7 @@ export type ResetPasswordInput =
 /**
  * Public method surface of the typed auth client.
  */
-export interface AuthClient {
+export interface AuthClient extends DashboardCalls {
   /**
    * Submit credentials and receive either a full {@link AuthResult}
    * or an {@link MfaChallengeResult} when the account requires MFA.
@@ -435,6 +436,7 @@ export function clientOver({ authFetch, url }: AuthTransport): AuthClient {
     parseJsonOrThrow<T>(await authFetch(url(path), { method: 'GET' }))
 
   return {
+    ...dashboardCalls({ post, postNoContent, url }),
     // Arrows that only hand off to an async helper: neither can throw synchronously, so each still
     // answers with a promise, as an async method would.
     login: (input) => post<LoginResult>(AUTH_DASHBOARD_ROUTES.login, input),

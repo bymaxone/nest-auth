@@ -2481,11 +2481,31 @@ Everything the server entry exports that the sections above do not describe. The
 
 ### React Hooks
 
-| Hook              | Returns                                                                                                  |
-| ----------------- | -------------------------------------------------------------------------------------------------------- |
-| `useSession()`    | `{ user, status, isLoading, refresh(), lastValidation }` — current session state and revalidation helper |
-| `useAuth()`       | `{ login(), logout(), register(), forgotPassword(), resetPassword() }` — auth actions                    |
-| `useAuthStatus()` | `{ isAuthenticated, isLoading }` — derived state                                                         |
+| Hook                  | Returns                                                                                                                                                                                                                                                                                                                                                                     |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `useSession()`        | `{ user, status, isLoading, refresh(), lastValidation }` — current session state and revalidation helper                                                                                                                                                                                                                                                                    |
+| `useAuth()`           | `{ login(), logout(), register(), forgotPassword(), resetPassword() }` — auth actions                                                                                                                                                                                                                                                                                       |
+| `useAuthStatus()`     | `{ isAuthenticated, isLoading }` — derived state                                                                                                                                                                                                                                                                                                                            |
+| `useMfa(client)`      | `{ isEnabled, status, setup(), verifyEnable(), disable(), regenerateRecoveryCodes() }` — the account's second factor; `client` is `createMfaClient()`. `verifyEnable` and `disable` end every session on the server, so they clear the local one and `status` becomes `unauthenticated`. The secret and recovery codes are returned to your component and held nowhere else |
+| `useSessions(client)` | `{ sessions, status, refresh(), revoke(sessionHash), revokeOthers() }` — the live sessions; `client` is `createSessionsClient()`                                                                                                                                                                                                                                            |
+
+### Account clients
+
+Separate factories, so a frontend that does not use one ships none of it. Each takes the same
+configuration as `createAuthClient` (pass the same `authFetch` to share one refresh).
+
+| Factory                  | Calls                                                                                          |
+| ------------------------ | ---------------------------------------------------------------------------------------------- |
+| `createMfaClient()`      | `setup({ password? })`, `verifyEnable(code)`, `disable(code)`, `regenerateRecoveryCodes(code)` |
+| `createSessionsClient()` | `list()`, `revoke(sessionHash)`, `revokeOthers(refreshToken?)`                                 |
+
+`createAuthClient()` also has `verifyEmail()`, `changePassword()`, `verifyResetOtp()`, `getWsTicket()`
+and `oauthUrl(provider, { tenantId?, workspaceInvitation? })`, which builds the URL that starts an
+OAuth sign-in and makes no request.
+
+`revoke` takes the **`sessionHash`** of a listed session: the 64-character hex handle. The 8-character
+`id` is for display and is refused. The hash is not a credential; it cannot be turned back into the
+refresh token.
 
 ### Next.js Factories
 

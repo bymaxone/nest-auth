@@ -33,6 +33,23 @@ export type {
   ResetPasswordInput
 } from './createAuthClient'
 
+export { createMfaClient } from './createMfaClient'
+export type { MfaClient } from './createMfaClient'
+
+export { createSessionsClient } from './createSessionsClient'
+export type { SessionsClient } from './createSessionsClient'
+
+export type {
+  ChangePasswordInput,
+  MfaSetupClient,
+  OAuthUrlOptions,
+  SessionClient,
+  VerifiedResetToken,
+  VerifyEmailInput,
+  VerifyResetOtpInput,
+  WsTicketClient
+} from './clientTypes'
+
 export { createWorkspaceClient } from './createWorkspaceClient'
 export type {
   AcceptInvitationSignupInput,
