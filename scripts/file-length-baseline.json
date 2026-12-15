@@ -1,7 +1,7 @@
 {
   "generated": ["src/server/openapi/generated/"],
   "files": {
-    "src/client/__tests__/createAuthClient.spec.ts": 1487,
+    "src/client/__tests__/createAuthClient.spec.ts": 1483,
     "src/client/__tests__/createAuthFetch.spec.ts": 1282,
     "src/nextjs/__tests__/routeHandlers.spec.ts": 1189,
     "src/react/__tests__/AuthProvider.spec.tsx": 1120,
