@@ -360,6 +360,8 @@ const SURFACES = [
   // most of it the shared error-code table that every client import carries. The client reuses the typed methods of `createAuthClient`
   // through `clientOver`, not `createAuthClient` itself, so neither bearer line carries the cookie
   // wrapper. The `createAuthClient` line measures 3,452 B, 30 B below its budget.
+  // The shared error reader, which also reads the flat envelope, then took the client with the
+  // memory store to 4,730 B (budget 4,760 B).
   {
     name: 'client  bearer fetch (createBearerAuthFetch, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
@@ -370,7 +372,7 @@ const SURFACES = [
     name: 'client  bearer client (createBearerAuthClient, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthClient', 'createMemoryTokenStore'],
-    brotli: 4_710
+    brotli: 4_760
   },
   {
     name: 'client  bearer compose point (persistAuthResult)',
@@ -378,11 +380,12 @@ const SURFACES = [
     exports: ['persistAuthResult'],
     brotli: 1_627
   },
+  // 3,320 B with the shared error reader, which also reads the flat envelope (budget 3,350 B).
   {
     name: 'client  native sign-in surface (createIdTokenClient)',
     from: 'dist/client/index.mjs',
     exports: ['createIdTokenClient'],
-    brotli: 3_319
+    brotli: 3_350
   }
 ]
 

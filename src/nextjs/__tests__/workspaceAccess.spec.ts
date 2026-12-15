@@ -226,6 +226,28 @@ describe('createWorkspaceAccessReader', () => {
     }
   )
 
+  // A host branches on the code, so the failed read carries what the API answered.
+  it.each([
+    ['the nested envelope', { error: { code: 'auth.account_banned', message: 'Banned' } }],
+    ['the flat envelope', { statusCode: 403, code: 'auth.account_banned', message: 'Banned' }]
+  ])('carries the code of %s on the error it throws', async (_shape, body) => {
+    const { read } = build(() => reply(429, body))
+
+    await expect(read('w1')).rejects.toMatchObject({
+      code: 'auth.account_banned',
+      message: 'Workspace access read failed with status 429'
+    })
+  })
+
+  // A body that never arrives, or is no envelope, leaves the failure with its status alone.
+  it('throws without a code when the failed answer has no readable body', async () => {
+    const failed = reply(500, 'down')
+    jest.spyOn(failed, 'text').mockRejectedValue(new TypeError('terminated'))
+    const { read } = build(() => failed)
+
+    await expect(read('w1')).rejects.toMatchObject({ status: 500, body: undefined })
+  })
+
   it.each([401, 429, 500, 502])('throws an AuthClientError for a %i', async (status) => {
     const { read } = build(() => reply(status, { error: { code: 'x' } }))
 

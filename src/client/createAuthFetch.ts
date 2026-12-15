@@ -24,6 +24,7 @@ import {
   buildAuthRefreshSkipSuffixes
 } from '@bymax-one/nest-auth/shared'
 
+import { readErrorCodeFrom } from '../shared/utils/error-body'
 import { isTimerDelay, MAX_TIMER_DELAY_MS } from '../shared/utils/timer-delay'
 
 /**
@@ -265,12 +266,7 @@ export async function readErrorCode(response: Response): Promise<string | undefi
 
   clearTimeout(timer)
 
-  if (typeof body !== 'object' || body === null) return undefined
-
-  const envelope = body as { code?: unknown; error?: { code?: unknown } }
-  const code = envelope.error?.code ?? envelope.code
-
-  return typeof code === 'string' ? code : undefined
+  return readErrorCodeFrom(body)
 }
 
 /**

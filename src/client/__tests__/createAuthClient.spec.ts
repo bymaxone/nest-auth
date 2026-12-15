@@ -91,7 +91,7 @@ function jsonResponse(status: number, body: unknown): Response {
 
 /**
  * Build a non-JSON Response — exercises the parse-failure branch in
- * `extractErrorBody`.
+ * `parseErrorBody`.
  */
 function textResponse(status: number, body: string): Response {
   return new Response(body, { status, headers: { 'Content-Type': 'text/html' } })
@@ -978,7 +978,7 @@ describe('createAuthClient — response parsing edge cases', () => {
     })
   })
 
-  // Covers the `text.length === 0` short-circuit in `extractErrorBody`.
+  // Covers the `text.length === 0` short-circuit in `parseErrorBody`.
   // A non-ok response with no body (some upstreams strip the body on
   // 5xx) must still throw AuthClientError, just without a parsed body.
   it('throws AuthClientError with undefined body when an error response has no body', async () => {
@@ -997,7 +997,7 @@ describe('createAuthClient — response parsing edge cases', () => {
     }
   })
 
-  // Covers the non-object branch of `isAuthErrorBody`. A server (or
+  // Covers the non-object branch of `isNestBody`. A server (or
   // a misbehaving proxy) that returns a primitive JSON value as the
   // error body — `null`, a number, a string — must NOT crash the
   // type guard. The thrown error has no `body` payload in this case.
@@ -1023,7 +1023,7 @@ describe('createAuthClient — response parsing edge cases', () => {
     }
   })
 
-  // Covers the `null` early-return inside `isAuthErrorBody` —
+  // Covers the `null` early-return inside `isNestBody` —
   // `typeof null === 'object'` so the guard's first check would
   // otherwise pass. The branch protects against `JSON.parse('null')`
   // producing a value that fails property reads.
@@ -1044,7 +1044,7 @@ describe('createAuthClient — response parsing edge cases', () => {
     })
   })
 
-  // `isAuthErrorBody` requires `message` to be a STRING. An object
+  // `isNestBody` requires `message` to be a STRING. An object
   // that has the right keys but a non-string `message` is NOT the
   // canonical envelope, so no parsed body must be attached and the
   // message falls back to the generic status text. Pins the `message`
@@ -1070,7 +1070,7 @@ describe('createAuthClient — response parsing edge cases', () => {
     }
   })
 
-  // `isAuthErrorBody` requires `error` to be a STRING. Pins the
+  // `isNestBody` requires `error` to be a STRING. Pins the
   // `error` typeof clause independently of the other two so a mutant
   // that drops or loosens just this conjunct is caught.
   it('rejects an error body whose error field is not a string', async () => {
@@ -1090,7 +1090,7 @@ describe('createAuthClient — response parsing edge cases', () => {
     }
   })
 
-  // `isAuthErrorBody` requires `statusCode` to be a NUMBER. Pins the
+  // `isNestBody` requires `statusCode` to be a NUMBER. Pins the
   // `statusCode` typeof clause independently so a mutant that drops or
   // loosens just this conjunct is caught.
   it('rejects an error body whose statusCode field is not a number', async () => {

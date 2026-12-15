@@ -14,7 +14,6 @@ import {
   AUTH_DASHBOARD_ROUTES,
   AUTH_MFA_ROUTES,
   AUTH_PASSWORD_ROUTES,
-  type AuthErrorResponse,
   trimSlashes,
   AuthClientError,
   type AuthUserClient,
@@ -23,6 +22,7 @@ import {
   type AuthResult
 } from '@bymax-one/nest-auth/shared'
 
+import { parseErrorBody } from '../shared/utils/error-body'
 import { type AuthFetch, type AuthFetchConfig, createAuthFetch } from './createAuthFetch'
 
 /**
@@ -220,33 +220,12 @@ function jsonBody(value: unknown): string {
 }
 
 /**
- * Best-effort `AuthErrorResponse` extraction from a raw response body
- * string. Returns `undefined` when the text is empty, not JSON, or
- * does not match either recognized error shape. Centralized so the
- * happy and no-content paths produce identical error envelopes.
- *
- * The `response` is needed because the server's own error envelope
- * carries no status information in the body — see
- * {@link readErrorEnvelope}.
- */
-function extractErrorBody(text: string, response: Response): AuthErrorResponse | undefined {
-  try {
-    const parsed: unknown = JSON.parse(text)
-    const fromEnvelope = readErrorEnvelope(parsed, response)
-    if (fromEnvelope !== undefined) return fromEnvelope
-    return isAuthErrorBody(parsed) ? parsed : undefined
-  } catch {
-    return undefined
-  }
-}
-
-/**
  * Throw the canonical {@link AuthClientError} for a non-OK response,
  * carrying the parsed error body when present. Caller is responsible
  * for branching on `response.ok` first.
  */
 function throwAuthError(response: Response, text: string): never {
-  const body = extractErrorBody(text, response)
+  const body = parseErrorBody(text, response)
   const message = body?.message ?? `Request failed with status ${response.status}`
   throw new AuthClientError(message, response.status, body)
 }
@@ -302,69 +281,6 @@ export async function expectNoContent(response: Response): Promise<void> {
   // which put the deadlock on the happy path at every rotation and made the refresh path
   // untestable.
   void response.body?.cancel().catch(() => undefined)
-}
-
-/**
- * Fallback for `AuthErrorResponse.error` when the transport supplies
- * no reason phrase — HTTP/2 and HTTP/3 never send one, so an empty
- * `statusText` is the norm on modern deployments rather than an
- * anomaly.
- */
-const UNKNOWN_STATUS_TEXT = 'Error'
-
-/**
- * Lift the @bymax-one/nest-auth error envelope into the flat
- * {@link AuthErrorResponse} view exposed to consumers.
- *
- * The server's `AuthException` serializes to
- * `{ error: { code, message, details } }` — `details` being `null`
- * when the thrower supplied none. That body carries no status
- * information of its own, so `error` and `statusCode` are filled from
- * the HTTP response, keeping the consumer-facing shape identical to
- * the one produced by a flat NestJS exception body.
- *
- * Returns `undefined` for anything that is not that envelope (a
- * primitive, a flat NestJS body, an HTML error page already rejected
- * upstream by `JSON.parse`, or an envelope missing `code`/`message`),
- * letting the caller fall through to the flat-body guard.
- */
-function readErrorEnvelope(value: unknown, response: Response): AuthErrorResponse | undefined {
-  const candidate = (value as { error?: Record<string, unknown> | null } | null)?.error
-  const code = candidate?.['code']
-  const message = candidate?.['message']
-  if (typeof code !== 'string' || typeof message !== 'string') return undefined
-
-  // `code` being a string proves the envelope is present here
-  const details = (candidate as Record<string, unknown>)['details']
-  return {
-    message,
-    error: response.statusText.length > 0 ? response.statusText : UNKNOWN_STATUS_TEXT,
-    statusCode: response.status,
-    code,
-    // A non-object `details` is not something the server emits; treat
-    // it as absent rather than propagating an unusable value under a
-    // type that promises a record.
-    details: typeof details === 'object' ? (details as Record<string, unknown> | null) : null
-  }
-}
-
-/**
- * Type-guard for the flat NestJS error body shape.
- *
- * Conservative — checks for the three structural fields that a
- * built-in `HttpException` guarantees (a `ValidationPipe` 400, or any
- * non-auth exception thrown by the consumer's app). The library's own
- * errors do NOT take this path; they are handled by
- * {@link readErrorEnvelope}. The `code` field is optional so callers
- * cannot silently rely on it.
- */
-function isAuthErrorBody(value: unknown): value is AuthErrorResponse {
-  const candidate = value as Record<string, unknown> | null
-  return (
-    typeof candidate?.['message'] === 'string' &&
-    typeof candidate['error'] === 'string' &&
-    typeof candidate['statusCode'] === 'number'
-  )
 }
 
 /**
