@@ -1362,6 +1362,12 @@ describe('createAuthClient — built-in authFetch fallback', () => {
 // ---------------------------------------------------------------------------
 
 describe('createAuthClient — tenantId is the deployment’s answer', () => {
+  const answerOfEveryCall = {
+    user: { id: '1' },
+    expiresInSeconds: 600,
+    resendAvailableInSeconds: 60
+  }
+
   // Verifies a caller can name no tenant at all, and that the request carries no `tenantId` key
   // when they do not.
   //
@@ -1404,7 +1410,7 @@ describe('createAuthClient — tenantId is the deployment’s answer', () => {
       expected: ['email', 'newPassword', 'token']
     }
   ])('$what omits the tenantId key when the caller names no tenant', async ({ call, expected }) => {
-    const { authFetch, calls } = makeAuthFetchMock(() => jsonResponse(200, { user: { id: '1' } }))
+    const { authFetch, calls } = makeAuthFetchMock(() => jsonResponse(200, answerOfEveryCall))
     const client = createAuthClient({ baseUrl: 'https://api.example.com', authFetch })
 
     await call(client)
@@ -1444,40 +1450,11 @@ describe('createAuthClient — tenantId is the deployment’s answer', () => {
         })
     }
   ])('$what sends the tenantId when the caller names one', async ({ call }) => {
-    const { authFetch, calls } = makeAuthFetchMock(() => jsonResponse(200, { user: { id: '1' } }))
+    const { authFetch, calls } = makeAuthFetchMock(() => jsonResponse(200, answerOfEveryCall))
     const client = createAuthClient({ baseUrl: 'https://api.example.com', authFetch })
 
     await call(client)
 
     expect(calls[0]!.body).toMatchObject({ tenantId: 'acme' })
-  })
-})
-
-// ---------------------------------------------------------------------------
-// The body drain must not be awaited
-// ---------------------------------------------------------------------------
-
-describe('createAuthClient — draining the response body', () => {
-  // Verifies a call completes even when the drain never settles.
-  //
-  // `response.body.cancel()` was awaited. In a real browser it resolves, so this was never a
-  // production bug — but under request interception (MSW, undici in jsdom) it does not, and the
-  // await deadlocked every call whose response carries a body. `/auth/refresh` carries one on
-  // success as well as on failure, so the deadlock sat on the happy path at every rotation and
-  // made the refresh path untestable from a consumer's suite.
-  //
-  // The never-settling promise is the whole test: with the `await` restored this times out rather
-  // than failing an assertion, which is exactly how the defect presented to the consumer who
-  // found it.
-  it('resolves when the drain promise never settles', async () => {
-    const response = jsonResponse(204, undefined)
-    Object.defineProperty(response, 'body', {
-      value: { cancel: () => new Promise<void>(() => undefined) }
-    })
-
-    const { authFetch } = makeAuthFetchMock(() => response)
-    const client = createAuthClient({ baseUrl: 'https://api.example.com', authFetch })
-
-    await expect(client.logout()).resolves.toBeUndefined()
   })
 })

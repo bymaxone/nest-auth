@@ -326,8 +326,8 @@ const BUDGETS = [
   // 7,339 B, which holds the bearer client and `createIdTokenClient` together. A consumer pays only
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
   // as a whole.
-  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 7_367 },
-  { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 3_797 },
+  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 7_621 },
+  { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 4_655 },
   { name: 'nextjs  (proxy + handlers)', path: 'dist/nextjs/index.mjs', brotli: 9_571 }
 ]
 
@@ -336,31 +336,31 @@ const BUDGETS = [
  * bundled and minified, then brotli-compressed. `react` stays external, as it is a peer dependency.
  */
 const SURFACES = [
-  // 30 B above the measured 3,511 B.
+  // 30 B above the measured 4,021 B.
   {
     name: 'client  auth surface (createAuthClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient'],
-    brotli: 3_541
+    brotli: 4_051
   },
   {
     name: 'react   auth surface (AuthProvider, useSession)',
     from: 'dist/react/index.mjs',
     exports: ['AuthProvider', 'useSession'],
-    brotli: 1_277
+    brotli: 1_341
   },
-  // 30 B above the measured 4,341 B.
+  // 30 B above the measured 4,667 B.
   {
     name: 'client  workspace surface (+ createWorkspaceClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient', 'createWorkspaceClient'],
-    brotli: 4_371
+    brotli: 4_697
   },
   {
     name: 'react   workspace surface (+ WorkspaceProvider)',
     from: 'dist/react/index.mjs',
     exports: ['AuthProvider', 'useSession', 'WorkspaceProvider', 'useWorkspaces'],
-    brotli: 2_598
+    brotli: 2_639
   },
   // The bearer lines are what a native app ships, and a cookie frontend never imports them. Each
   // holds its measurement with headroom: the wrapper with the memory store 3,667 B (budget 3,683 B),
@@ -378,7 +378,7 @@ const SURFACES = [
     name: 'client  bearer client (createBearerAuthClient, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthClient', 'createMemoryTokenStore'],
-    brotli: 4_795
+    brotli: 5_270
   },
   {
     name: 'client  bearer compose point (persistAuthResult)',
@@ -392,6 +392,32 @@ const SURFACES = [
     from: 'dist/client/index.mjs',
     exports: ['createIdTokenClient'],
     brotli: 3_401
+  },
+  // The MFA and sessions clients are separate factories on purpose: a frontend with no MFA screen or
+  // no session list imports neither. Each line holds its measurement with 30 B of headroom.
+  {
+    name: 'client  mfa surface (createMfaClient)',
+    from: 'dist/client/index.mjs',
+    exports: ['createMfaClient'],
+    brotli: 3_281
+  },
+  {
+    name: 'client  sessions surface (createSessionsClient)',
+    from: 'dist/client/index.mjs',
+    exports: ['createSessionsClient'],
+    brotli: 3_464
+  },
+  {
+    name: 'react   mfa surface (+ useMfa)',
+    from: 'dist/react/index.mjs',
+    exports: ['AuthProvider', 'useSession', 'useMfa'],
+    brotli: 1_658
+  },
+  {
+    name: 'react   sessions surface (+ useSessions)',
+    from: 'dist/react/index.mjs',
+    exports: ['AuthProvider', 'useSession', 'useSessions'],
+    brotli: 1_701
   }
 ]
 

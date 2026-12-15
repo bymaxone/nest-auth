@@ -13,7 +13,15 @@
  * coordinates state and React plumbing.
  */
 
-import React, { useCallback, useEffect, useMemo, useReducer, useRef, type ReactNode } from 'react'
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  type ReactNode,
+  type RefObject
+} from 'react'
 
 import type { AuthClient, RegisterInput, ResetPasswordInput } from '@bymax-one/nest-auth/client'
 import type { AuthUserClient, LoginResult } from '@bymax-one/nest-auth/shared'
@@ -86,6 +94,60 @@ function signalSessionExpired(callback: (() => void) | undefined): void {
   } catch (callbackError) {
     console.warn('[nest-auth] onSessionExpired callback threw:', callbackError)
   }
+}
+
+/**
+ * Notes the session generation now and returns the function that clears the local session, which
+ * does so only while the generation is unchanged.
+ *
+ * @param generationRef - The provider's session generation, moved by every deliberate transition.
+ * @param clearSession - Drops the local session.
+ */
+function endSessionIfUnchanged(
+  generationRef: RefObject<object>,
+  clearSession: () => void
+): () => void {
+  const generation = generationRef.current
+  return () => {
+    if (generationRef.current === generation) clearSession()
+  }
+}
+
+/**
+ * Ends the session on the server, then locally, unless another session took its place meanwhile.
+ *
+ * @param client - The client to log out through.
+ * @param generationRef - The provider's session generation, moved by every deliberate transition.
+ * @param clearSession - Drops the local session.
+ */
+async function logoutOnce(
+  client: AuthClient,
+  generationRef: RefObject<object>,
+  clearSession: () => void
+): Promise<void> {
+  // Rule, by what `client.logout()` did:
+  //   - resolved: the session is revoked, so the local state clears;
+  //   - rejected with an `AuthClientError` whose status is below 500 and not 429: the server
+  //     gave a final answer (the session is gone or was never valid, and the proxy has cleared
+  //     the cookies), so the local state clears and the rejection propagates;
+  //   - rejected with a 5xx (502 included), a 429 (the route's throttle, answered before
+  //     anything is revoked) or with anything that is not an `AuthClientError` (a network
+  //     failure, an abort): the server never confirmed the logout and the session
+  //     may be alive, so the state stays authenticated and the rejection propagates for
+  //     the caller to offer a retry. Showing signed-out there would be false on a shared
+  //     machine, where the next person finds a live session.
+  // A login or a register that lands while this call is in flight moves the generation: the
+  // session this logout ended is then not the one the provider holds, and clearing would sign
+  // the new one out locally while the server still honours it.
+  const generation = generationRef.current
+  try {
+    await client.logout()
+  } catch (error) {
+    if (!isFinalAnswer(error)) throw error
+    if (generationRef.current === generation) clearSession()
+    throw error
+  }
+  if (generationRef.current === generation) clearSession()
 }
 
 /**
@@ -443,40 +505,19 @@ export function AuthProvider({
     syncedDispatch({ type: 'CLEAR_SESSION' })
   }, [syncedDispatch])
 
-  const logout = useCallback<AuthContextValue['logout']>(async () => {
-    // Rule, by what `client.logout()` did:
-    //   - resolved: the session is revoked, so the local state clears;
-    //   - rejected with an `AuthClientError` whose status is below 500 and not 429: the server
-    //     gave a final answer (the session is gone or was never valid, and the proxy has cleared
-    //     the cookies), so the local state clears and the rejection propagates;
-    //   - rejected with a 5xx (502 included), a 429 (the route's throttle, answered before
-    //     anything is revoked) or with anything that is not an `AuthClientError` (a network
-    //     failure, an abort): the server never confirmed the logout and the session
-    //     may be alive, so the state stays authenticated and the rejection propagates for
-    //     the caller to offer a retry. Showing signed-out there would be false on a shared
-    //     machine, where the next person finds a live session.
-    try {
-      await clientRef.current.logout()
-    } catch (error) {
-      if (!isFinalAnswer(error)) throw error
-      clearSession()
-      throw error
-    }
-    clearSession()
-  }, [clearSession])
+  const logout = useCallback<AuthContextValue['logout']>(
+    () => logoutOnce(clientRef.current, sessionGenerationRef, clearSession),
+    [clearSession]
+  )
 
   const refresh = useCallback<AuthContextValue['refresh']>(async () => {
     await revalidate(false, true)
   }, [revalidate])
   // Stryker restore ArrayDeclaration
 
-  // Empty dep arrays below are intentional: both callbacks access the
-  // client via `clientRef.current` (evaluated lazily at call time, not
-  // captured) and no other reactive value is closed over. Adding
-  // `clientRef` to the array would be a no-op — refs have stable
-  // identity — but would also mislead readers into expecting a
-  // reactive dependency. If either callback is ever extended to read
-  // state or props, the dep array MUST be revisited.
+  // Empty dep arrays below are intentional: both callbacks read the client through
+  // `clientRef.current` at call time and close over nothing else. A ref in the array would be a
+  // no-op that misleads; if a callback ever reads state or props, revisit the array.
   const forgotPassword = useCallback<AuthContextValue['forgotPassword']>(
     async (email, tenantId) => {
       // Passed through as-is for the reason `login` spells out: `createAuthClient` already
@@ -507,7 +548,8 @@ export function AuthProvider({
       logout,
       refresh,
       forgotPassword,
-      resetPassword
+      resetPassword,
+      beginEndSession: (): (() => void) => endSessionIfUnchanged(sessionGenerationRef, clearSession)
     }),
     [
       state.user,
@@ -518,7 +560,8 @@ export function AuthProvider({
       logout,
       refresh,
       forgotPassword,
-      resetPassword
+      resetPassword,
+      clearSession
     ]
   )
 

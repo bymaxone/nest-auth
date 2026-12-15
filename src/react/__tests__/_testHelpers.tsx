@@ -96,6 +96,11 @@ export function createMockClient(): MockAuthClient {
     forgotPassword: jest.fn(),
     resendResetOtp: jest.fn(),
     resendVerification: jest.fn(),
-    resetPassword: jest.fn()
+    resetPassword: jest.fn(),
+    verifyEmail: jest.fn(),
+    changePassword: jest.fn(),
+    verifyResetOtp: jest.fn(),
+    getWsTicket: jest.fn(),
+    oauthUrl: jest.fn()
   }
 }
