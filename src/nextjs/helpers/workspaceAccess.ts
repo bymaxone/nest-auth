@@ -21,6 +21,7 @@ import {
   AuthClientError
 } from '@bymax-one/nest-auth/shared'
 
+import { parseErrorBody } from '../../shared/utils/error-body'
 import { assertValidApiBase } from './buildRefreshUrl'
 
 /** What {@link createWorkspaceAccessReader} needs to reach the API. */
@@ -112,9 +113,16 @@ export function createWorkspaceAccessReader(
     })
     if (NOT_USABLE.has(response.status)) return null
     if (!response.ok) {
+      let details: ReturnType<typeof parseErrorBody>
+      try {
+        details = parseErrorBody(await response.text(), response)
+      } catch {
+        // A body that cannot be read leaves the error with its status alone.
+      }
       throw new AuthClientError(
         `Workspace access read failed with status ${response.status}`,
-        response.status
+        response.status,
+        details
       )
     }
     // A try around the await, not a `.catch` chain: a chain asks the promise for `then` and builds another through its species.

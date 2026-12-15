@@ -20,6 +20,16 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Fixed
 
+- `AuthClientError` keeps `code`, `message` and `details` when the application answers with the
+  flat error envelope of `@bymax-one/nest-core`, `{ statusCode, code, message, … }`; it now also
+  carries `correlationId`. The `AuthClientError` thrown by the Next.js workspace reader now has the
+  body of the failed answer. **BREAKING:** in the types, `AuthErrorResponse.details` can also be a
+  list, and it is read-only.
+
+  **Apply to a derived backend:** nothing on the server. In TypeScript client code, test for a key
+  (`details && 'retryAfterSeconds' in details`) before you read it, and copy `details` before you
+  write to it.
+
 - A shutdown no longer waits without limit for the API key `lastUsedAt` flush: it gives the store
   five seconds, then logs `AUTH_STORE_DEGRADED` and goes on. It also waits for a write the timer
   had already started, and tries once more what that write failed to save.

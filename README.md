@@ -2313,6 +2313,16 @@ That includes malformed requests: the controllers mount `createAuthValidationPip
 answers `auth.validation` with the offending fields under `error.details` as
 `[{ "field": "email", "message": "…" }]` rather than the framework's own shape.
 
+The client also reads the flat envelope an application on `@bymax-one/nest-core` answers with:
+
+```json
+{ "statusCode": 401, "code": "auth.invalid_credentials", "message": "…", "details": [] }
+```
+
+Either way `AuthClientError` carries `code`, and `body` holds the same view of the answer, with
+`statusCode` and `error` taken from the HTTP response. `correlationId` is set when the body has one.
+The Next.js workspace reader attaches both to the error it throws.
+
 Failures the module did **not** raise are the application's to answer, so nothing is imposed on
 them by default. Register the optional filter to bring them into the same envelope:
 

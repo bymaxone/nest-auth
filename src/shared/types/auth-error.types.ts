@@ -22,14 +22,17 @@ export type AuthResponseCode = AuthErrorCode | (string & {})
  * @bymax-one/nest-auth server.
  *
  * @remarks
- * Two wire shapes reach a client and both are normalized into this one type:
+ * Three wire shapes reach a client and are normalized into this one type:
  *
  * 1. The library's own envelope, emitted by `AuthException`:
  *    `{ error: { code, message, details } }`. The client lifts `code`,
  *    `message`, and `details` out of the envelope and fills `error` /
  *    `statusCode` from the HTTP response itself, since the envelope does
  *    not repeat them in the body.
- * 2. A flat NestJS exception body (`{ message, error, statusCode }`), as
+ * 2. The flat envelope of an application on `@bymax-one/nest-core`:
+ *    `{ statusCode, code, message, details, correlationId, … }`. `error` and `statusCode` are
+ *    filled from the HTTP response, as for the envelope above.
+ * 3. A flat NestJS exception body (`{ message, error, statusCode }`), as
  *    produced by a `ValidationPipe` 400 or any built-in `HttpException`
  *    thrown outside the auth flow. Those pass through unchanged.
  *
@@ -68,10 +71,22 @@ export interface AuthErrorResponse {
    * Structured payload attached by the server under `error.details`
    * (e.g. `{ retryAfterSeconds: 300 }` on a lockout).
    *
-   * `null` when the server sent the envelope without details, and absent
-   * entirely for flat NestJS bodies, which have no equivalent field.
+   * A list where the server sends one, as the validation issues of the flat envelope. `null`
+   * when an envelope has no details, and absent for a NestJS body that has none.
    */
-  details?: Record<string, unknown> | null
+  details?: Readonly<Record<string, unknown>> | readonly unknown[] | null
+
+  /** Request correlation id, which the flat envelope carries. */
+  correlationId?: string
+
+  /** Trace id, which the flat envelope may carry. */
+  traceId?: string
+
+  /** Time of the failure, which the flat envelope carries. */
+  timestamp?: string
+
+  /** Path of the request, which the flat envelope carries. */
+  path?: string
 }
 
 /**
@@ -93,7 +108,10 @@ export class AuthClientError extends Error {
    */
   readonly code: AuthResponseCode | undefined
 
-  /** The full parsed error body, if the response carried JSON. */
+  /** The correlation id of the failed request, when the body carried one. */
+  readonly correlationId: string | undefined
+
+  /** The parsed error body, if the response carried one of the shapes above. */
   readonly body: AuthErrorResponse | undefined
 
   constructor(message: string, status: number, body?: AuthErrorResponse) {
@@ -101,6 +119,7 @@ export class AuthClientError extends Error {
     this.name = 'AuthClientError'
     this.status = status
     this.code = body?.code
+    this.correlationId = body?.correlationId
     this.body = body
   }
 
@@ -117,12 +136,14 @@ export class AuthClientError extends Error {
     message: string
     status: number
     code: AuthResponseCode | undefined
+    correlationId: string | undefined
   } {
     return {
       name: this.name,
       message: this.message,
       status: this.status,
-      code: this.code
+      code: this.code,
+      correlationId: this.correlationId
     }
   }
 }

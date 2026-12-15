@@ -1,0 +1,60 @@
+{
+  "$comment": [
+    "Error bodies the client reads, with the response they arrive on and what AuthClientError exposes.",
+    "`nested` is the library's own envelope, `flat` the one an application on @bymax-one/nest-core",
+    "answers, `nest` a NestJS exception body."
+  ],
+  "cases": [
+    {
+      "case": "nested",
+      "status": 429,
+      "statusText": "Too Many Requests",
+      "body": {
+        "error": {
+          "code": "auth.account_locked",
+          "message": "Locked",
+          "details": { "retryAfterSeconds": 300 }
+        }
+      },
+      "expected": {
+        "code": "auth.account_locked",
+        "message": "Locked",
+        "details": { "retryAfterSeconds": 300 }
+      }
+    },
+    {
+      "case": "flat",
+      "status": 401,
+      "statusText": "Unauthorized",
+      "body": {
+        "statusCode": 401,
+        "code": "auth.invalid_credentials",
+        "message": "Invalid email or password",
+        "timestamp": "2026-01-01T00:00:00.000Z",
+        "path": "/auth/login",
+        "correlationId": "c-1",
+        "details": [{ "field": "email", "message": "email must be an email" }]
+      },
+      "expected": {
+        "code": "auth.invalid_credentials",
+        "message": "Invalid email or password",
+        "details": [{ "field": "email", "message": "email must be an email" }],
+        "correlationId": "c-1"
+      }
+    },
+    {
+      "case": "nest",
+      "status": 400,
+      "statusText": "Bad Request",
+      "body": { "statusCode": 400, "message": "Malformed", "error": "Bad Request" },
+      "expected": { "message": "Malformed" }
+    },
+    {
+      "case": "garbage",
+      "status": 502,
+      "statusText": "Bad Gateway",
+      "body": "<html>Bad Gateway</html>",
+      "expected": { "message": "Request failed with status 502" }
+    }
+  ]
+}
