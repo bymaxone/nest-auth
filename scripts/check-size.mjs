@@ -303,10 +303,10 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // `treeShakingProblems()` below fails the run if any of them holds such a call, under the name
 // `__name` or a numbered variant of it, because the surface lines alone have enough headroom to hide
 // the loss.
-// The server entry measures 209,671 B against its 209,787 B line. The last growth, from 209,310 B, is
-// the refusal of an unpaired surrogate: the request pipe's bounded walk, the helper and the three
-// funnels beside it. Before that, from 208,034 B, came the code delivery answers: `CodeDeliveryService`,
-// the resend cooldown and the response schemas of the routes that mail a code. It includes the hidden `constructor` a
+// The server entry measures 209,773 B against its 209,787 B line. It includes the refusal of an unpaired
+// surrogate (the request pipe's bounded walk, the helper and the three funnels beside it), the code
+// delivery answers (`CodeDeliveryService`, the resend cooldown and the response schemas of the routes
+// that mail a code) and the hidden `constructor` a
 // code-first GraphQL application reads on the options, the filter's GraphQL and message-transport
 // branches, the latter delegating to Nest's own filter, and the adaptations to NestJS 12, among them
 // opening the wrapper its Express adapter puts around what a body parser or a middleware raises. It also carries the bounded shutdown flush of API

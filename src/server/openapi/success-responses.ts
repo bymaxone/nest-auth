@@ -4,6 +4,8 @@
  * Their handlers return interfaces, which a document built from the controllers cannot read, so
  * the fragment states them. Each schema names the members it knows and closes nothing: a
  * registration also carries the account and its tokens.
+ *
+ * @layer OpenAPI
  */
 
 const SECONDS = { type: 'integer', minimum: 0 }

@@ -1,3 +1,10 @@
+/**
+ * @fileoverview The contract every route that mails a short-lived code answers with, shared by the
+ * server, the client and a host that reads it.
+ *
+ * @layer Types
+ */
+
 /** The two flows that mail a short-lived code and hold a resend cooldown. */
 export type CodeDeliveryFlow = 'email_verification' | 'password_reset'
 

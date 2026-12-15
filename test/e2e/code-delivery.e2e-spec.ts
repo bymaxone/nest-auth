@@ -6,7 +6,7 @@
 import type { INestApplication } from '@nestjs/common'
 import request, { type Response } from 'supertest'
 
-import { bootstrapTestApp, type MockUserRepository } from './setup'
+import { bootstrapTestApp, type MockEmailProvider, type MockUserRepository } from './setup'
 
 const TENANT = 'tenant-1'
 const PASSWORD = 'CodeSecret123!-xyz'
@@ -26,6 +26,7 @@ const ROUTES = ['password/forgot-password', 'password/resend-otp', 'resend-verif
 describe('the code-issuing routes (E2E)', () => {
   let app: INestApplication
   let repo: MockUserRepository
+  let sentEmails: MockEmailProvider['sentEmails']
 
   const post = (route: string, body: object): Promise<Response> =>
     request(app.getHttpServer()).post(`/${route}`).send(body)
@@ -41,6 +42,7 @@ describe('the code-issuing routes (E2E)', () => {
     })
     app = bootstrap.app
     repo = bootstrap.repo
+    sentEmails = bootstrap.email.sentEmails
   })
 
   afterAll(async () => {
@@ -58,11 +60,16 @@ describe('the code-issuing routes (E2E)', () => {
       resendAvailableInSeconds: 60
     })
 
+    const mailedTo = (): number =>
+      sentEmails.filter((mail) => mail.to === 'first@example.com').length
+    expect(mailedTo()).toBe(1)
+
     const resent = await post('resend-verification', {
       email: 'first@example.com',
       tenantId: TENANT
     })
 
+    expect(mailedTo()).toBe(1)
     expect(resent.status).toBe(200)
     expect(resent.body.expiresInSeconds).toBe(500)
     expect(resent.body.resendAvailableInSeconds).toBeGreaterThan(0)
