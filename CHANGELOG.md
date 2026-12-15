@@ -61,9 +61,9 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 - An identifier that feeds a hash or a Redis key is refused when it holds a lone surrogate. UTF-8
   has no form for one, so it was keyed as U+FFFD and two identifiers shared a key: the tenant and
-  the user id in a token (`auth.token_invalid`), the tenant a request or `tenantIdResolver` names,
-  the tenant and address given to `CodeDeliveryService.describe`, and the workspace id of a route or
-  a message (`auth.validation`).
+  the user id in a token (`auth.token_invalid`); and, as `auth.validation`, the tenant a request or
+  `tenantIdResolver` names, the tenant and address given to `CodeDeliveryService.describe`, and the
+  workspace id of a route or a message.
 
 ### Fixed
 
