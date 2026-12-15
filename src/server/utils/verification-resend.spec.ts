@@ -47,15 +47,18 @@ describe('answerVerificationResend', () => {
     expect(sleep).toHaveBeenCalledWith(200)
   })
 
-  // A running cooldown sends nothing and answers what is left of it, after the same floor.
-  it('answers the time left without sending while a cooldown runs', async () => {
+  // A running cooldown sends nothing and answers the nominal cooldown, never what is left of it,
+  // after the same floor: the time left would tell an address that registered a moment ago from one
+  // that did not.
+  it('answers the nominal cooldown without sending while a cooldown runs', async () => {
     redis.setnx.mockResolvedValue(false)
 
     await expect(resend()).resolves.toStrictEqual({
       expiresInSeconds: 600,
-      resendAvailableInSeconds: 42
+      resendAvailableInSeconds: 60
     })
 
+    expect(redis.ttl).not.toHaveBeenCalled()
     expect(send).not.toHaveBeenCalled()
     expect(sleep).toHaveBeenCalledWith(200)
   })

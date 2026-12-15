@@ -92,7 +92,7 @@ export class PasswordResetController {
    * decided in one place, `answerResetRequest` (utils/answer-reset-request.ts).
    *
    * @param dto - Validated DTO with `email` and `tenantId`.
-   * @returns The configured lifetime and the resend cooldown left.
+   * @returns The configured lifetime and the nominal resend cooldown.
    */
   @Throttle(AUTH_THROTTLE_CONFIGS.forgotPassword)
   @AuthRateLimit(AUTH_THROTTLE_CONFIGS.forgotPassword)

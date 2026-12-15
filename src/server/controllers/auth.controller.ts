@@ -291,7 +291,7 @@ export class AuthController {
   /**
    * Resends an email verification OTP with an atomic cooldown.
    *
-   * Answers 200 with the lifetime of a code and the cooldown left, the same whether or not the
+   * Answers 200 with the lifetime of a code and the nominal cooldown, the same whether or not the
    * email exists: the response never reveals it.
    *
    * @param dto - Payload: tenantId and email.

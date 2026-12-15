@@ -21,7 +21,7 @@ const CODE_DELIVERY = {
       ...SECONDS,
       maximum: 60,
       description:
-        'Seconds until the address may ask again. It does not say that a message was sent.'
+        'The cooldown between two requests for a code, in seconds, never the time left. It does not say that a message was sent.'
     }
   }
 }

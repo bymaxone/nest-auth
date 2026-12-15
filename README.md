@@ -2101,7 +2101,7 @@ What a screen that waits for a code needs comes from the server:
 ```typescript
 interface CodeDelivery {
   expiresInSeconds: number // configured lifetime of a code or link
-  resendAvailableInSeconds: number // 0 to 60
+  resendAvailableInSeconds: number // the nominal cooldown, 60
 }
 ```
 
@@ -2113,7 +2113,8 @@ interface CodeDelivery {
 | `POST /password/resend-otp`      | `200` with it (always the OTP lifetime: this route mails an OTP)            |
 | `POST /password/verify-otp`      | `200` with `{ verifiedToken, expiresInSeconds }`                            |
 
-The numbers are the same for an address with an account and one without, in the same cooldown state.
+The numbers are the same for every address and every ask: `resendAvailableInSeconds` is the nominal
+cooldown, and the time left on a running one is enforced without being reported.
 `expiresInSeconds` is the configured lifetime, not the time an issued code has left, and no
 number says that a message was sent. A backend that runs a flow from its own code reads a flow's
 values with `CodeDeliveryService.describe('email_verification' | 'password_reset', { tenantId, email })`.
@@ -2454,8 +2455,7 @@ import { AUTH_ERROR_CODES, AUTH_ERROR_STATUS } from '@bymax-one/nest-auth/shared
 > cooldown is the first thing every request consults, and a failure of the account lookup releases it so
 > the retry is not refused. A failure after the account is known (storing the
 > code, or the mail provider failing after the response has left) is logged, the `200` stands and the
-> cooldown is kept, because it happens only for a registered address: releasing it would tell a caller
-> which addresses have an account. A `findByEmail`
+> cooldown is kept, so a registered address is throttled as an unknown one is. A `findByEmail`
 > that takes longer than the cooldown and then fails releases the cooldown by key, and
 > by then that key may belong to a later request, whose cooldown is removed early: keep
 > `findByEmail` well under the cooldown. A mail provider that fails late never touches the

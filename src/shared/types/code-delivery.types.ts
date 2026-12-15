@@ -9,6 +9,10 @@ export type CodeDeliveryFlow = 'email_verification' | 'password_reset'
 export interface CodeDelivery {
   /** Lifetime, in seconds, of a code or token issued now. Identical for every address. */
   readonly expiresInSeconds: number
-  /** Seconds until this address may request another code; `0` when no cooldown is running. */
+  /**
+   * The cooldown between two requests for a code, in seconds. The same in every answer of
+   * `resend-verification`, `forgot-password` and `resend-otp`: the time left on a running cooldown
+   * is enforced and not reported.
+   */
   readonly resendAvailableInSeconds: number
 }

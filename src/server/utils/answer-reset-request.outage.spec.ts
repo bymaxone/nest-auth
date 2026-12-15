@@ -135,35 +135,22 @@ describe('answerResetRequest under a store outage', () => {
     expect(redis.del).not.toHaveBeenCalled()
   })
 
-  // Scenario: a cooldown is already running. Expected: the time left on it, never below zero nor
-  // above the cooldown, and no account lookup.
-  it.each([
-    [41, 41],
-    [0, 0],
-    [-1, 0],
-    [-2, 0],
-    [3600, 60]
-  ])('answers a running cooldown whose TTL reads %i with %i', async (ttl, expected) => {
-    redis.setnx.mockResolvedValue(false)
-    redis.ttl.mockResolvedValue(ttl)
+  // Scenario: a cooldown is already running, whatever time it has left. Expected: the nominal
+  // cooldown, no read of the time left and no account lookup. Why: the time left differs for an
+  // address that was asked about a moment ago, and would tell it from one that was not.
+  it.each([41, 0, -1, -2, 3600])(
+    'answers the nominal cooldown for a running cooldown whose TTL reads %i',
+    async (ttl) => {
+      redis.setnx.mockResolvedValue(false)
+      redis.ttl.mockResolvedValue(ttl)
 
-    await expect(answerResetRequest(deps, request())).resolves.toStrictEqual({
-      expiresInSeconds: 600,
-      resendAvailableInSeconds: expected
-    })
+      await expect(answerResetRequest(deps, request())).resolves.toStrictEqual({
+        expiresInSeconds: 600,
+        resendAvailableInSeconds: 60
+      })
 
-    expect(redis.ttl).toHaveBeenCalledWith('cooldown:k')
-    expect(findAccount).not.toHaveBeenCalled()
-  })
-
-  // Scenario: the cooldown is running and its time cannot be read. Expected: the typed 503 and no
-  // partial answer, before any account lookup.
-  it('answers 503 when the running cooldown cannot be read', async () => {
-    redis.setnx.mockResolvedValue(false)
-    redis.ttl.mockRejectedValue(UNAVAILABLE)
-
-    await expect(answerResetRequest(deps, request())).rejects.toBe(UNAVAILABLE)
-
-    expect(findAccount).not.toHaveBeenCalled()
-  })
+      expect(redis.ttl).not.toHaveBeenCalled()
+      expect(findAccount).not.toHaveBeenCalled()
+    }
+  )
 })

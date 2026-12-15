@@ -14,8 +14,8 @@
  *   registered address, so it is logged and the 200 acknowledgement stands;
  * - the cooldown this call took is released when the request answers an error for it (a failed
  *   lookup, or the runtime's refusal), so the retry a 500 invites is not refused for the rest of the
- *   window. A failure to issue or store the code keeps it: the response reports the cooldown left, so
- *   releasing it for registered addresses only would tell them apart. A send that fails after the
+ *   window. A failure to issue or store the code keeps it, so a registered address and an unknown one
+ *   are throttled alike. A send that fails after the
  *   response has left is detached and never releases it either.
  *
  * @layer Utility
@@ -30,13 +30,12 @@ import { logStore } from '../observability/log-event'
 import type { AuthRedisService } from '../redis/auth-redis.service'
 import { isServiceUnavailable } from '../redis/redis-outage'
 import { isRefusal } from './object-prototype-guard'
-import { readResendAvailable } from './resend-cooldown'
 import { checked, pinned } from './settle'
 import { sleep } from './sleep'
 
 /** What {@link answerResetRequest} needs from the service that calls it. */
 export interface ResetRequestDeps {
-  readonly redis: Pick<AuthRedisService, 'setnx' | 'del' | 'ttl'>
+  readonly redis: Pick<AuthRedisService, 'setnx' | 'del'>
   readonly logger: Logger
 }
 
@@ -62,7 +61,7 @@ export interface ResetRequest {
  * Runs one reset request and waits out the floor on every exit.
  *
  * @returns The same two numbers for an address with an account and one without: the configured
- *   lifetime, and the cooldown left after this request.
+ *   lifetime, and the nominal cooldown, whether or not one was already running.
  *
  * @throws {@link AuthException} `SERVICE_UNAVAILABLE` when the cooldown store or the account lookup
  *   cannot answer, `INTERNAL` when either fails otherwise.
@@ -83,13 +82,14 @@ export async function answerResetRequest(
     }
   }
 
-  const { claimed, resendAvailableInSeconds } = await pinned(
-    claimCooldown(deps, request, holdFloor)
-  )
+  const claimed = await pinned(claimCooldown(deps, request, holdFloor))
   // Silent success on a cooldown hit, with the same floor as every other exit, so the throttle
   // does not itself answer whether the account exists.
   const delivery = (): CodeDelivery =>
-    checked({ expiresInSeconds: request.expiresInSeconds, resendAvailableInSeconds })
+    checked({
+      expiresInSeconds: request.expiresInSeconds,
+      resendAvailableInSeconds: request.cooldownSeconds
+    })
   if (!claimed) {
     await pinned(holdFloor())
     return checked(delivery())
@@ -116,20 +116,16 @@ export async function answerResetRequest(
 }
 
 /**
- * Claims the cooldown of the address, or reads what is left of the one already running. A store that cannot answer ends the
+ * Claims the cooldown of the address; `false` when one is already running. A store that cannot answer ends the
  * request, after the floor.
  */
 async function claimCooldown(
   { redis, logger }: ResetRequestDeps,
   { cooldownKey, cooldownSeconds }: ResetRequest,
   holdFloor: () => Promise<void>
-): Promise<{ claimed: boolean; resendAvailableInSeconds: number }> {
+): Promise<boolean> {
   try {
-    const claimed = await pinned(redis.setnx(cooldownKey, cooldownSeconds))
-    const resendAvailableInSeconds = claimed
-      ? cooldownSeconds
-      : await pinned(readResendAvailable(redis, cooldownKey))
-    return checked({ claimed, resendAvailableInSeconds })
+    return checked(await pinned(redis.setnx(cooldownKey, cooldownSeconds)))
   } catch (err: unknown) {
     logStore(logger, 'AUTH_STORE_FAILED', 'reset_cooldown_store', err)
     await pinned(holdFloor())

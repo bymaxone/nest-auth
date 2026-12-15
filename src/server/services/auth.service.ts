@@ -1093,7 +1093,7 @@ export class AuthService {
    *
    * @param tenantId - Tenant scope.
    * @param email - The email address to re-send to (not validated — always succeeds).
-   * @returns The configured code lifetime and the cooldown left, the same for every address.
+   * @returns The configured code lifetime and the nominal cooldown, the same for every address.
    */
   async resendVerificationEmail(
     tenantId: string | undefined,

@@ -24,7 +24,10 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   `CodeDelivery { expiresInSeconds, resendAvailableInSeconds }`: `POST /register` (201, as
   `emailVerification`, when a verified address is required), `POST /password/forgot-password`,
   `POST /password/resend-otp` and `POST /resend-verification`. `POST /password/verify-otp` adds
-  `expiresInSeconds`. The values are the same for an address with an account and one without.
+  `expiresInSeconds`. The values are the same for an address with an account and one without. The cooldown told is the
+  nominal one, `60`, in every answer of `resend-verification`, `forgot-password` and `resend-otp`;
+  the server enforces the time left on a running one silently, so the answer never tells an address
+  that registered a moment ago from one that did not.
 - `CodeDeliveryService.describe(flow, { tenantId, email })`, and `CodeDelivery`,
   `CodeDeliveryFlow`, `RegisterResult` and `AUTH_CODE_RESEND_COOLDOWN_SECONDS` in `./shared`.
 - `resendResetOtp` and `resendVerification` on the client.
@@ -36,9 +39,9 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   rejects a `2xx` with no body.
 - A registration that requires a verified address starts the resend cooldown with its first code, so
   a resend asked for at once is throttled.
-- When a code or token cannot be issued for an account that was found, the resend cooldown is kept:
-  releasing it would have made `resendAvailableInSeconds` differ by whether the address has an
-  account. A failure that is the same for every address still releases it.
+- When a code or token cannot be issued for an account that was found, the resend cooldown is kept,
+  so that address is throttled as an unknown one is. A failure that is the same for every address
+  still releases it.
 
   **Apply to a derived backend:** accept `200` with a body from `resend-verification`, and expect no
   second code within the cooldown after a registration.

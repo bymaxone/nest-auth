@@ -124,8 +124,8 @@ const mockSessionService = {
 
 const tokenDelivery = { expiresInSeconds: 3600, resendAvailableInSeconds: 60 }
 const otpDelivery = { expiresInSeconds: 300, resendAvailableInSeconds: 60 }
-const tokenRunning = { expiresInSeconds: 3600, resendAvailableInSeconds: 42 }
-const otpRunning = { expiresInSeconds: 300, resendAvailableInSeconds: 42 }
+const tokenRunning = { expiresInSeconds: 3600, resendAvailableInSeconds: 60 }
+const otpRunning = { expiresInSeconds: 300, resendAvailableInSeconds: 60 }
 
 const mockRedis = {
   set: jest.fn(),
