@@ -66,8 +66,8 @@ max-age=300`, an `ETag`, `304` to a matching `If-None-Match`, 60 requests a minu
   cookie settings, trusted origins, rate-limit and lockout numbers, lifetimes of sessions and
   access tokens, the API-key header and prefix, OAuth client ids and callback URLs, tenant
   resolution, the platform role hierarchy, and every secret.
-- Apply to a derived backend: `conformance/wire-contract.json` is at version 15 with the
-  `capabilities` body and `rateLimits.capabilities: "60/60"`.
+- Apply to a derived backend: `conformance/wire-contract.json` carries the `capabilities` body
+  and `rateLimits.capabilities: "60/60"`.
 
 ### Changed
 
