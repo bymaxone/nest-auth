@@ -43,6 +43,27 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   **Apply to a derived backend:** accept `200` with a body from `resend-verification`, and expect no
   second code within the cooldown after a registration.
 
+  **Upgrade the server before the client.** An older server answers a code route without the new
+  fields, so `forgotPassword` and `resendResetOtp` resolve with `expiresInSeconds` and
+  `resendAvailableInSeconds` undefined, though the type says number, and `resendVerification`
+  rejects the old `204`.
+
+- **BREAKING: a lone UTF-16 surrogate is refused in a request.** The request pipe every auth
+  controller mounts answers `auth.validation` (400) for a string, or a property name, that holds
+  one, in the body, the query or a route parameter. That is every string, a password or a display
+  name included. It also refuses a body or query nested more than 32 levels. An address with one
+  used to end as a `500`, because `isEmail` throws on it.
+
+  **Apply to a derived backend:** nothing changes for a well-formed value. A client that sent a
+  lone surrogate now gets a 400.
+
+### Security
+
+- An identifier that feeds a hash or a Redis key is refused when it holds a lone surrogate. UTF-8
+  has no form for one, so it was keyed as U+FFFD and two identifiers shared a key: the tenant and
+  the user id in a token (`auth.token_invalid`), the tenant a request or `tenantIdResolver` names,
+  and the workspace id of a route or a message (`auth.validation`).
+
 ### Fixed
 
 - `AuthClientError` keeps `code`, `message` and `details` when the application answers with the
