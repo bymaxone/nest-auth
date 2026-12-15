@@ -31,6 +31,23 @@ export interface UseMfaResult {
   regenerateRecoveryCodes: (code: string) => Promise<{ recoveryCodes: string[] }>
 }
 
+/** Counts the calls in flight, so overlapping calls keep `pending` true until the last one settles. */
+function usePending(): {
+  pending: number
+  track: <T>(call: () => Promise<T>) => Promise<T>
+} {
+  const [pending, setPending] = useState(0)
+  const track = useCallback(async <T>(call: () => Promise<T>): Promise<T> => {
+    setPending((n) => n + 1)
+    try {
+      return await call()
+    } finally {
+      setPending((n) => n - 1)
+    }
+  }, [])
+  return { pending, track }
+}
+
 /**
  * Manages the second factor of the signed-in account.
  *
@@ -44,16 +61,7 @@ export function useMfa(client: MfaClient): UseMfaResult {
     throw new Error('useMfa must be called within an <AuthProvider>.')
   }
   const { endSession, user } = ctx
-  const [pending, setPending] = useState(0)
-
-  const track = useCallback(async <T>(call: () => Promise<T>): Promise<T> => {
-    setPending((n) => n + 1)
-    try {
-      return await call()
-    } finally {
-      setPending((n) => n - 1)
-    }
-  }, [])
+  const { pending, track } = usePending()
 
   const setup = useCallback<UseMfaResult['setup']>(
     (input) => track(() => client.setup(input)),
