@@ -143,6 +143,25 @@ describe('useSessions', () => {
     expect(result.current.sessions).toEqual([])
   })
 
+  it('does not reload when a revocation finishes after unmount', async () => {
+    const client = createMockClient()
+    client.getMe.mockResolvedValue(MOCK_USER)
+    const sessions = sessionsClient()
+    let finish: () => void = () => undefined
+    sessions.revoke.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)))
+    const { result, unmount } = await mount(client, sessions)
+    let pending: Promise<void> = Promise.resolve()
+    act(() => {
+      pending = result.current.revoke(HASH)
+    })
+    unmount()
+    await act(async () => {
+      finish()
+      await pending
+    })
+    expect(sessions.list).toHaveBeenCalledTimes(1)
+  })
+
   it('ignores a failure that lands after unmount', async () => {
     const client = createMockClient()
     client.getMe.mockResolvedValue(MOCK_USER)
