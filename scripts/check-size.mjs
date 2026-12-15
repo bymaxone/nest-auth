@@ -313,8 +313,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // key last-used times, which waits for the writes already started and gives up after five seconds,
 // and the library's own `Throttle`, which keeps the optional throttler peer out of the entry.
 // It also answers an exposed client error a middleware passed to `next` with the status the middleware
-// chose and that status's own text (`answerClientRefusal` in the filter), which took the entry from
-// 209,831 B to 209,927 B.
+// chose and that status's own text (`answerClientRefusal` in the filter).
 const BUDGETS = [
   { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 209_957 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
