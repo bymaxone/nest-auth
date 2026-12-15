@@ -1559,7 +1559,7 @@
         "routePrefix"
       ],
       "etag": "lowercase hex SHA-256 of the compact JSON text of every member above except `etag`, in that order",
-      "enabled": "A feature reports `enabled: true` only when the controller that serves it is mounted, never from its option alone.",
+      "enabled": "A feature reports `enabled: true` only when the controller that serves it is mounted, never from its option alone. `apiKeys` has no controller and follows `apiKeys.enabled`, which the module requires to agree with the API-key repository provider.",
       "withheld": "Cookie names and domains, trusted origins, rate-limit windows, lockout thresholds, session and access-token lifetimes, the API-key header and prefix, OAuth client ids and callback URLs, tenant resolution, the platform role hierarchy, and every secret. The value is the same for every caller."
     },
     "passwordResetRequest": {
