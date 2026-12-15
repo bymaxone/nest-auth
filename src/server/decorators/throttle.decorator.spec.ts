@@ -11,6 +11,8 @@ import 'reflect-metadata'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 
+import { Throttle } from './throttle.decorator'
+
 const SERVER_DIR = join(__dirname, '..')
 
 /** Every source file of the server subpath, specs and test helpers left out. */
@@ -72,6 +74,37 @@ describe('Throttle', () => {
 
     expect(Object.keys(theirs).length).toBeGreaterThan(50)
     expect(own).toStrictEqual(theirs)
+  })
+
+  // Scenario: a throttler with every option set, which no route of the library uses. Expected: the
+  // same keys and values from both decorators. Why: the route comparison leaves those three unset.
+  it('writes every option of a named throttler as the throttler decorator does', () => {
+    const { Throttle: theirs } =
+      jest.requireActual<typeof import('@nestjs/throttler')>('@nestjs/throttler')
+    const route = {
+      short: {
+        limit: 1,
+        ttl: 2,
+        blockDuration: 3,
+        getTracker: (): string => 'tracker',
+        generateKey: (): string => 'key'
+      }
+    }
+    const written = (
+      decorate: (options: typeof route) => ClassDecorator
+    ): Record<string, unknown> => {
+      class Probe {}
+      decorate(route)(Probe)
+      return Object.fromEntries(
+        (Reflect.getMetadataKeys(Probe) as string[]).map((key) => [
+          key,
+          Reflect.getMetadata(key, Probe) as unknown
+        ])
+      )
+    }
+
+    expect(Object.keys(written(theirs))).toHaveLength(5)
+    expect(written(Throttle)).toStrictEqual(written(theirs))
   })
 
   // Scenario: the server sources. Expected: none imports `@nestjs/throttler`. Why: it is an optional
