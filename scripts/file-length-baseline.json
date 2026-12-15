@@ -1,4 +1,5 @@
 {
+  "generated": ["src/server/openapi/generated/"],
   "files": {
     "src/client/__tests__/createAuthClient.spec.ts": 1487,
     "src/client/__tests__/createAuthFetch.spec.ts": 1282,

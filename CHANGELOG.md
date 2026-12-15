@@ -18,6 +18,12 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ## [Unreleased]
 
+### Fixed
+
+- A shutdown no longer waits without limit for the API key `lastUsedAt` flush: it gives the store
+  five seconds, then logs `AUTH_STORE_DEGRADED` and goes on. It also waits for a write the timer
+  had already started, and tries once more what that write failed to save.
+
 ## [1.9.0] - 2026-12-11
 
 ### Changed
