@@ -2504,7 +2504,7 @@ and `oauthUrl(provider, { tenantId?, workspaceInvitation? })`, which builds the 
 OAuth sign-in and makes no request.
 
 `revoke` takes the **`sessionHash`** of a listed session: the 64-character hex handle. The 8-character
-`id` is for display and is refused. The hash is not a credential; it cannot be turned back into the
+`id` is for display: it rejects with a `TypeError` before any request. The hash is not a credential; it cannot be turned back into the
 refresh token.
 
 ### Next.js Factories

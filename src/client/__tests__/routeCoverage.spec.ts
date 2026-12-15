@@ -29,7 +29,9 @@ import { createSessionsClient } from '../createSessionsClient'
 import { createWorkspaceClient } from '../createWorkspaceClient'
 
 const BASE = 'https://api.example.test'
-const PLACEHOLDER = 'PARAM'
+// Every parameter of every call gets this value. It is shaped like a session hash because
+// `revoke` refuses anything else, and no other call minds.
+const PLACEHOLDER = 'ab'.repeat(32)
 
 /** Routes with no client method, each with the reason. */
 const EXEMPT: Readonly<Record<string, string>> = {

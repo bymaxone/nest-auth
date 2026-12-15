@@ -14,6 +14,7 @@ import type { SessionClient, SessionsClient } from '@bymax-one/nest-auth/client'
 
 import { AuthProvider } from '../AuthProvider'
 import { useAuth } from '../useAuth'
+import { useSession } from '../useSession'
 import { useSessions } from '../useSessions'
 
 import { createMockClient, MOCK_AUTH_RESULT, MOCK_USER, type MockAuthClient } from './_testHelpers'
@@ -200,6 +201,70 @@ describe('useSessions', () => {
         await result.current.auth.login('b@example.test', 'pw')
       })
       expect(result.current.list.sessions).toEqual([OTHER])
+    })
+
+    it('never renders the previous account list on the first render after the switch', async () => {
+      const client = createMockClient()
+      client.getMe.mockResolvedValue(MOCK_USER)
+      client.login.mockResolvedValue({
+        ...MOCK_AUTH_RESULT,
+        user: { ...MOCK_USER, id: 'user-uuid-2' }
+      })
+      const sessions = sessionsClient()
+      const seen: Array<{ id: string | null; list: SessionClient[]; status: string }> = []
+      const wrapper = ({ children }: { children: ReactNode }): ReactNode => (
+        <AuthProvider client={client}>{children}</AuthProvider>
+      )
+      const { result } = renderHook(
+        () => {
+          const list = useSessions(sessions)
+          const auth = useAuth()
+          const { user } = useSession()
+          seen.push({ id: user?.id ?? null, list: list.sessions, status: list.status })
+          return { auth }
+        },
+        { wrapper }
+      )
+      await act(async () => {
+        await Promise.resolve()
+      })
+      sessions.list.mockResolvedValue([OTHER])
+      await act(async () => {
+        await result.current.auth.login('b@example.test', 'pw')
+      })
+      const second = seen.filter((r) => r.id === 'user-uuid-2')
+      expect(second.length).toBeGreaterThan(0)
+      expect(second.every((r) => !r.list.includes(ONE))).toBe(true)
+      expect(second[0]).toEqual({ id: 'user-uuid-2', list: [], status: 'loading' })
+    })
+
+    it('never renders the list once the account has signed out', async () => {
+      const client = createMockClient()
+      client.getMe.mockResolvedValue(MOCK_USER)
+      client.logout.mockResolvedValue(undefined)
+      const sessions = sessionsClient()
+      const seen: Array<{ id: string | null; list: SessionClient[] }> = []
+      const wrapper = ({ children }: { children: ReactNode }): ReactNode => (
+        <AuthProvider client={client}>{children}</AuthProvider>
+      )
+      const { result } = renderHook(
+        () => {
+          const list = useSessions(sessions)
+          const auth = useAuth()
+          const { user } = useSession()
+          seen.push({ id: user?.id ?? null, list: list.sessions })
+          return { auth }
+        },
+        { wrapper }
+      )
+      await act(async () => {
+        await Promise.resolve()
+      })
+      await act(async () => {
+        await result.current.auth.logout()
+      })
+      const signedOut = seen.filter((r) => r.id === null)
+      expect(signedOut.every((r) => r.list.length === 0)).toBe(true)
     })
 
     it('ignores a list that lands after the account changed', async () => {

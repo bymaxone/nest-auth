@@ -22,8 +22,9 @@ export interface SessionsClient {
   /**
    * Ends one other session. Resolves with nothing (204).
    *
-   * @param sessionHash - The 64-character `sessionHash` of a listed session. Not its `id`, which is
-   *   the display prefix and is refused. The hash is a handle, not a credential: it cannot be turned
+   * @param sessionHash - The 64-character lowercase-hex `sessionHash` of a listed session. Not its
+   *   `id`, which is the display prefix: anything else rejects with a `TypeError` before a request
+   *   is sent. The hash is a handle, not a credential: it cannot be turned
    *   back into the refresh token.
    */
   revoke(sessionHash: string): Promise<void>
@@ -35,6 +36,9 @@ export interface SessionsClient {
    */
   revokeOthers(refreshToken?: string): Promise<void>
 }
+
+/** The shape the server accepts for a session handle: 64 lowercase hex characters. */
+const SESSION_HASH = /^[0-9a-f]{64}$/
 
 /**
  * Creates the typed sessions client.
@@ -52,12 +56,16 @@ export function createSessionsClient(config: AuthClientConfig): SessionsClient {
       parseJsonOrThrow<SessionClient[]>(
         await authFetch(url(AUTH_SESSION_ROUTES.list), { method: 'GET' })
       ),
-    revoke: async (sessionHash) =>
-      expectNoContent(
+    revoke: async (sessionHash): Promise<void> => {
+      if (!SESSION_HASH.test(sessionHash)) {
+        throw new TypeError('revoke takes the full 64-character sessionHash, not the display id.')
+      }
+      return expectNoContent(
         await authFetch(url(fillRoute(AUTH_SESSION_ROUTES.revokeOne, { id: sessionHash })), {
           method: 'DELETE'
         })
-      ),
+      )
+    },
     revokeOthers: async (refreshToken) =>
       expectNoContent(
         await authFetch(url(AUTH_SESSION_ROUTES.revokeAll), {

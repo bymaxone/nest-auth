@@ -58,11 +58,19 @@ describe('createSessionsClient', () => {
     ])
   })
 
-  it('refuses a hash that is not one path segment', async () => {
+  it.each([
+    ['the 8-character display id', HASH.slice(0, 8)],
+    ['a path separator', 'a/b'],
+    ['a dot segment', '..'],
+    ['uppercase hex', HASH.toUpperCase()],
+    ['one character too many', `${HASH}0`],
+    ['one character too few', HASH.slice(1)],
+    ['a trailing newline', `${HASH}\n`],
+    ['an empty string', '']
+  ])('refuses %s before any request is sent', async (_name, value) => {
     const { client, sent } = build()
-    await expect(client.revoke('a/b')).resolves.toBeUndefined()
-    expect(sent[0]?.url).toBe(`${BASE}/auth/sessions/a%2Fb`)
-    await expect(client.revoke('..')).rejects.toBeInstanceOf(TypeError)
+    await expect(client.revoke(value)).rejects.toBeInstanceOf(TypeError)
+    expect(sent).toEqual([])
   })
 
   it('revokes the others over POST, with no body field in cookie mode', async () => {

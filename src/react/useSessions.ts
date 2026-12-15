@@ -30,20 +30,17 @@ export interface UseSessionsResult {
 }
 
 /**
- * Lists and ends the account's sessions.
- *
- * @param client - The client from `createSessionsClient`, built once outside the component.
- * @returns The sessions and the calls.
- * @throws {Error} When called outside an `<AuthProvider>`.
+ * The list for one account: loads it when the account is signed in and drops it when the account
+ * changes. The render that follows a change still holds the previous account's state until the
+ * effect resets it, so that state is never returned: `owner` says whose it is.
  */
-export function useSessions(client: SessionsClient): UseSessionsResult {
-  const ctx = useContext(AuthContext)
-  if (ctx === null) {
-    throw new Error('useSessions must be called within an <AuthProvider>.')
-  }
-  const accountId = ctx.user?.id ?? null
+function useAccountSessions(
+  client: SessionsClient,
+  accountId: string | null
+): Pick<UseSessionsResult, 'sessions' | 'status' | 'refresh'> {
   const [sessions, setSessions] = useState<SessionClient[]>([])
   const [status, setStatus] = useState<UseSessionsResult['status']>('loading')
+  const [owner, setOwner] = useState(accountId)
   const epoch = useRef(0)
 
   const refresh = useCallback(async (): Promise<void> => {
@@ -60,6 +57,7 @@ export function useSessions(client: SessionsClient): UseSessionsResult {
   }, [client])
 
   useEffect((): (() => void) => {
+    setOwner(accountId)
     setSessions([])
     setStatus('loading')
     if (accountId !== null) void refresh()
@@ -67,6 +65,24 @@ export function useSessions(client: SessionsClient): UseSessionsResult {
       epoch.current += 1
     }
   }, [accountId, refresh])
+
+  const current = owner === accountId
+  return { sessions: current ? sessions : [], status: current ? status : 'loading', refresh }
+}
+
+/**
+ * Lists and ends the account's sessions.
+ *
+ * @param client - The client from `createSessionsClient`, built once outside the component.
+ * @returns The sessions and the calls.
+ * @throws {Error} When called outside an `<AuthProvider>`.
+ */
+export function useSessions(client: SessionsClient): UseSessionsResult {
+  const ctx = useContext(AuthContext)
+  if (ctx === null) {
+    throw new Error('useSessions must be called within an <AuthProvider>.')
+  }
+  const { sessions, status, refresh } = useAccountSessions(client, ctx.user?.id ?? null)
 
   const revoke = useCallback<UseSessionsResult['revoke']>(
     async (sessionHash) => {

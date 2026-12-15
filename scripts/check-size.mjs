@@ -321,8 +321,8 @@ const BUDGETS = [
   // 7,339 B, which holds the bearer client and `createIdTokenClient` together. A consumer pays only
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
   // as a whole.
-  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 7_367 },
-  { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 4_238 },
+  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 7_399 },
+  { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 4_326 },
   { name: 'nextjs  (proxy + handlers)', path: 'dist/nextjs/index.mjs', brotli: 9_571 }
 ]
 
@@ -400,19 +400,19 @@ const SURFACES = [
     name: 'client  sessions surface (createSessionsClient)',
     from: 'dist/client/index.mjs',
     exports: ['createSessionsClient'],
-    brotli: 3_362
+    brotli: 3_432
   },
   {
     name: 'react   mfa surface (+ useMfa)',
     from: 'dist/react/index.mjs',
     exports: ['AuthProvider', 'useSession', 'useMfa'],
-    brotli: 1_466
+    brotli: 1_495
   },
   {
     name: 'react   sessions surface (+ useSessions)',
     from: 'dist/react/index.mjs',
     exports: ['AuthProvider', 'useSession', 'useSessions'],
-    brotli: 1_455
+    brotli: 1_512
   }
 ]
 
