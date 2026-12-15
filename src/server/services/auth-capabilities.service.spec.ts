@@ -337,8 +337,10 @@ describe('AuthCapabilitiesService', () => {
   })
 
   describe('the OAuth providers', () => {
-    const withOAuth = (oauth: Record<string, unknown>): ResolvedOptions =>
-      ({ ...optionsOf(), oauth }) as unknown as ResolvedOptions
+    const withOAuth = (oauth: Record<string, unknown>): ResolvedOptions => ({
+      ...optionsOf(),
+      oauth: oauth as NonNullable<ResolvedOptions['oauth']>
+    })
 
     it('lists nothing when the controller is not mounted', () => {
       const options = withOAuth({

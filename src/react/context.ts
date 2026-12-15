@@ -156,6 +156,15 @@ export interface AuthContextValue {
    * long-lived sessions (dashboards, admin tools).
    */
   lastValidation: Date | null
+
+  /**
+   * Starts ending the local session after a change that made the server end every session of the
+   * account (turning MFA on or off), and returns the function that finishes it. That function drops
+   * the session without a server call, and only if no sign-in, sign-up or sign-out happened since
+   * `beginEndSession` was called: a session that took its place is not the one the server ended.
+   * Not part of `useSession`.
+   */
+  beginEndSession: () => () => void
 }
 
 /**

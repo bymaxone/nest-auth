@@ -13,22 +13,49 @@ import { IS_PUBLIC_KEY } from '../decorators/public.decorator'
 import { AuthRateLimitGuard } from '../guards/auth-rate-limit.guard'
 import { RequestEncodingGuard } from '../guards/request-encoding.guard'
 import { NoStoreInterceptor } from '../interceptors/no-store.interceptor'
-import type { AuthCapabilitiesService } from '../services/auth-capabilities.service'
+import { resolveOptions } from '../config/resolved-options'
+import { AuthCapabilitiesService } from '../services/auth-capabilities.service'
 import { CapabilitiesController } from './capabilities.controller'
 
-const VALUE = { etag: 'abc123', schemaVersion: 1 } as unknown as AuthCapabilities
-const TAG = '"abc123"'
+const SERVICE = new AuthCapabilitiesService(
+  resolveOptions({
+    jwt: { secret: 'xY9!kL2@mN5#pQ8$rS1%tU4^vW7&zA0B' },
+    roles: { hierarchy: { ADMIN: ['MEMBER'], MEMBER: [] } },
+    rateLimit: { clientIpSource: 'peer' }
+  }),
+  {
+    auth: true,
+    passwordReset: false,
+    mfa: false,
+    sessions: false,
+    platform: false,
+    platformMfa: false,
+    invitations: false,
+    emailChange: false,
+    oauth: false,
+    workspaces: false,
+    workspaceInvitations: false,
+    accountDeletion: false,
+    capabilities: true
+  }
+)
+const VALUE = SERVICE.describeCapabilities()
+const TAG = `"${VALUE.etag}"`
 
 function build(): {
-  describe: (header?: string) => { result: AuthCapabilities | undefined; res: Response }
+  describe: (header?: string) => {
+    result: AuthCapabilities | undefined
+    res: jest.Mocked<Pick<Response, 'setHeader' | 'status'>>
+  }
 } {
-  const controller = new CapabilitiesController({
-    describeCapabilities: () => VALUE
-  } as unknown as AuthCapabilitiesService)
+  const controller = new CapabilitiesController(SERVICE)
   return {
     describe: (header) => {
       const req = { headers: header === undefined ? {} : { 'if-none-match': header } } as Request
-      const res = { setHeader: jest.fn(), status: jest.fn() } as unknown as Response
+      const res: jest.Mocked<Pick<Response, 'setHeader' | 'status'>> = {
+        setHeader: jest.fn(),
+        status: jest.fn()
+      }
       return { result: controller.describe(req, res), res }
     }
   }

@@ -20,6 +20,26 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Added
 
+- `@bymax-one/nest-auth/client`: `createMfaClient` (`setup`, `verifyEnable`, `disable`,
+  `regenerateRecoveryCodes`) and `createSessionsClient` (`list`, `revoke(sessionHash)`,
+  `revokeOthers`), each a separate factory so an application that does not use one ships none of it.
+  `createAuthClient` and `createBearerAuthClient` gain `verifyEmail`, `changePassword`,
+  `verifyResetOtp`, `getWsTicket` and `oauthUrl`.
+- `@bymax-one/nest-auth/react`: `useMfa` and `useSessions`. `useMfa` clears the session after
+  `verifyEnable` and `disable`, because the server ends every session on both, and only while no
+  sign-in, sign-up or sign-out has replaced the session that asked. It aborts `setup` and
+  `regenerateRecoveryCodes` in flight when the component unmounts or the client changes, and
+  `MfaClient.setup` and `regenerateRecoveryCodes` take an optional `{ signal }`.
+  `AuthContextValue` gains `beginEndSession`, which `useSession` does not expose.
+  `useSessions` never returns the list of another account, the same user id in another tenant
+  included, aborts the load in flight when the account changes, a newer load starts or the
+  component unmounts, and `revoke` rejects with a `TypeError`, before any request, anything but a
+  `sessionHash`. `SessionsClient.list` takes an optional `{ signal }`.
+  `useSessions` reports `idle` while nobody is signed in, instead of `loading`.
+- `@bymax-one/nest-auth/client`: `register`, `forgotPassword`, `resendResetOtp` and
+  `resendVerification` reject with an `AuthClientError` (502) when a code delivery they receive
+  does not carry `expiresInSeconds` and `resendAvailableInSeconds` as finite numbers of at least
+  zero, instead of handing a screen a countdown that is not a number.
 - `./shared` exports the bodies of account routes as types: `SessionClient` (an entry of
   `GET /sessions`; `sessionHash`, the full 64 hex characters, is the key a revoke takes, and `id`
   is for display), `MfaSetupClient`, `WsTicketClient` and `VerifiedResetToken`. Types only; no
@@ -84,6 +104,8 @@ max-age=300`, an `ETag`, `304` to a matching `If-None-Match`, 60 requests a minu
 
 ### Fixed
 
+- `AuthProvider`: a `logout()` that settles after another account signed in no longer clears the
+  local session of that account.
 - `AuthExceptionFilter` keeps the status of a client error a middleware passes to `next`, such as a
   CSRF 403 or an authentication 401, instead of answering 500. The body is the library envelope
   with the status's own text, or `Request refused` for a status with no name; the middleware's

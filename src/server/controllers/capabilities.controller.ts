@@ -56,7 +56,7 @@ export class CapabilitiesController {
    * Answers the capabilities, or `304` with no body when the caller already holds them.
    *
    * @param req - Incoming request, for `If-None-Match`.
-   * @param res - Response, for the cache headers and the status.
+   * @param res - The response; only its header setter and status are used.
    * @returns The capabilities, or nothing for a `304`.
    */
   @Public()
@@ -65,7 +65,7 @@ export class CapabilitiesController {
   @Get('capabilities')
   describe(
     @Req() req: Request,
-    @Res({ passthrough: true }) res: Response
+    @Res({ passthrough: true }) res: Pick<Response, 'setHeader' | 'status'>
   ): AuthCapabilities | undefined {
     const value = this.capabilities.describeCapabilities()
     const etag = `"${value.etag}"`

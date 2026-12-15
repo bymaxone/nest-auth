@@ -30,6 +30,12 @@ export type { UseAuthResult } from './useAuth'
 export { useAuthStatus } from './useAuthStatus'
 export type { UseAuthStatusResult } from './useAuthStatus'
 
+export { useMfa } from './useMfa'
+export type { UseMfaResult } from './useMfa'
+
+export { useSessions } from './useSessions'
+export type { UseSessionsResult } from './useSessions'
+
 export { WorkspaceProvider } from './WorkspaceProvider'
 export type { WorkspaceProviderClient, WorkspaceProviderProps } from './WorkspaceProvider'
 
