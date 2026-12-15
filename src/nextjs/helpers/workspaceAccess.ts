@@ -113,17 +113,16 @@ export function createWorkspaceAccessReader(
     })
     if (NOT_USABLE.has(response.status)) return null
     if (!response.ok) {
-      // A body that cannot be read leaves the error with its status alone.
-      let text = ''
+      let details: ReturnType<typeof parseErrorBody>
       try {
-        text = await response.text()
+        details = parseErrorBody(await response.text(), response)
       } catch {
-        // `text` stays empty, which is no envelope.
+        // A body that cannot be read leaves the error with its status alone.
       }
       throw new AuthClientError(
         `Workspace access read failed with status ${response.status}`,
         response.status,
-        parseErrorBody(text, response)
+        details
       )
     }
     // A try around the await, not a `.catch` chain: a chain asks the promise for `then` and builds another through its species.
