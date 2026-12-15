@@ -41,7 +41,7 @@ export function useSessions(client: SessionsClient): UseSessionsResult {
   if (ctx === null) {
     throw new Error('useSessions must be called within an <AuthProvider>.')
   }
-  const accountId = ctx.status === 'authenticated' ? (ctx.user?.id ?? null) : null
+  const accountId = ctx.user?.id ?? null
   const [sessions, setSessions] = useState<SessionClient[]>([])
   const [status, setStatus] = useState<UseSessionsResult['status']>('loading')
   const epoch = useRef(0)
