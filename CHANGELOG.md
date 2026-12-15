@@ -55,6 +55,14 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - `CodeDeliveryService.describe(flow, { tenantId, email })`, and `CodeDelivery`,
   `CodeDeliveryFlow`, `RegisterResult` and `AUTH_CODE_RESEND_COOLDOWN_SECONDS` in `./shared`.
 - `resendResetOtp` and `resendVerification` on the client.
+- `@bymax-one/nest-auth/client`: `getMe` takes an optional `{ signal }`, and `@bymax-one/nest-auth/client`
+  re-exports `SessionClient`, `MfaSetupClient`, `WsTicketClient` and `VerifiedResetToken`, the same
+  types `./shared` declares, so one name has one definition.
+- `@bymax-one/nest-auth/react`: `AuthProvider` aborts the revalidation request in flight when it
+  unmounts or a newer one starts, and an aborted request neither sets an error nor signals
+  `onSessionExpired`. A revalidation that answers for another account, the same user id in another
+  tenant included, ends the follow-ups begun for the previous one: a `useMfa` `verifyEnable` or
+  `disable` already in flight no longer clears the new account's session.
 
 ### Changed
 

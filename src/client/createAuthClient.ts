@@ -167,8 +167,12 @@ export interface AuthClient extends DashboardCalls {
    */
   refresh(): Promise<AuthResult>
 
-  /** Fetch the currently authenticated user. */
-  getMe(): Promise<AuthUserClient>
+  /**
+   * Fetch the currently authenticated user.
+   *
+   * @param init - An aborted `signal` cancels the request.
+   */
+  getMe(init?: { signal?: AbortSignal }): Promise<AuthUserClient>
 
   /**
    * Complete an MFA challenge by submitting the temp token returned
@@ -397,7 +401,7 @@ function isSeconds(value: unknown): value is number {
  * that is not a number.
  *
  * @param value - The parsed answer, or the `emailVerification` of a registration.
- * @returns The same value, typed.
+ * @returns A new object holding the two numbers, so a field the server added is not carried on.
  * @throws {AuthClientError} 502 when either number is missing, not a number, or negative.
  */
 function codeDeliveryOf(value: unknown): CodeDelivery {
@@ -509,8 +513,8 @@ export function clientOver({ authFetch, url }: AuthTransport): AuthClient {
     parseJsonOrThrow<T>(await send(path, body))
   const postNoContent = async (path: string, body: unknown): Promise<void> =>
     expectNoContent(await send(path, body))
-  const get = async <T>(path: string): Promise<T> =>
-    parseJsonOrThrow<T>(await authFetch(url(path), { method: 'GET' }))
+  const get = async <T>(path: string, signal?: AbortSignal): Promise<T> =>
+    parseJsonOrThrow<T>(await authFetch(url(path), { method: 'GET', signal: signal ?? null }))
 
   return {
     ...dashboardCalls({ post, postNoContent, url }),
@@ -521,7 +525,7 @@ export function clientOver({ authFetch, url }: AuthTransport): AuthClient {
       registeredOf(await post<RegisterResult>(AUTH_DASHBOARD_ROUTES.register, data)),
     logout: () => postNoContent(AUTH_DASHBOARD_ROUTES.logout, {}),
     refresh: () => post<AuthResult>(AUTH_DASHBOARD_ROUTES.refresh, {}),
-    getMe: () => get<AuthUserClient>(AUTH_DASHBOARD_ROUTES.me),
+    getMe: (init) => get<AuthUserClient>(AUTH_DASHBOARD_ROUTES.me, init?.signal),
     ...codeDeliveryCalls(post),
 
     mfaChallenge: async (tempToken, code) =>

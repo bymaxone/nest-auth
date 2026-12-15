@@ -64,7 +64,7 @@ function useAccountSessions(
   const refresh = useCallback(async (): Promise<void> => {
     const isLive = (): boolean =>
       live.current.client === client && live.current.accountId === accountId
-    if (!isLive()) return
+    if (accountId === null || !isLive()) return
     controllerRef.current?.abort()
     const controller = new AbortController()
     controllerRef.current = controller
@@ -84,7 +84,7 @@ function useAccountSessions(
     setOwner(accountId)
     setSessions([])
     setStatus(waiting(accountId))
-    if (accountId !== null) void refresh()
+    void refresh()
     return (): void => {
       live.current = NO_OWNER
       controllerRef.current?.abort()

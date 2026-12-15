@@ -26,7 +26,9 @@ import React, {
 import type { AuthClient, RegisterInput, ResetPasswordInput } from '@bymax-one/nest-auth/client'
 import type { AuthUserClient, LoginResult } from '@bymax-one/nest-auth/shared'
 
+import { accountKey } from './accountKey'
 import { AuthContext, type AuthContextValue, type AuthStatus } from './context'
+import { useRevalidationRequest } from './useRevalidationRequest'
 
 /**
  * Default revalidation cadence — 5 minutes.
@@ -255,6 +257,35 @@ function isSessionExpiredError(error: unknown): boolean {
   return clientErrorStatus(error) === 401
 }
 
+/** What {@link settleFailure} reads and writes of the provider. */
+interface FailureContext {
+  rethrow: boolean
+  statusRef: RefObject<AuthStatus>
+  onSessionExpiredRef: RefObject<(() => void) | undefined>
+  syncedDispatch: (action: AuthAction) => void
+}
+
+/**
+ * Applies a revalidation that failed and was not superseded: an answer that the session is gone
+ * clears it (and signals an expiry over an authenticated session),
+ * a failure the server did not decide leaves an authenticated session as it was, and anything else
+ * is an error.
+ *
+ * @param error - What the request threw.
+ * @param ctx - The provider's refs and dispatch.
+ * @throws The error itself, when `ctx.rethrow` is set and the session is left as it was.
+ */
+function settleFailure(error: unknown, ctx: FailureContext): void {
+  const wasAuthenticated = ctx.statusRef.current === 'authenticated'
+  if (isSessionExpiredError(error)) {
+    if (wasAuthenticated) signalSessionExpired(ctx.onSessionExpiredRef.current)
+    ctx.syncedDispatch({ type: 'CLEAR_SESSION' })
+    return
+  }
+  if (!wasAuthenticated || isFinalAnswer(error)) ctx.syncedDispatch({ type: 'SET_ERROR' })
+  else if (ctx.rethrow) throw error
+}
+
 /**
  * Runs the background revalidation on a period.
  *
@@ -265,10 +296,7 @@ function isSessionExpiredError(error: unknown): boolean {
  * @param revalidate - The check to run on each tick.
  * @param interval - The period in milliseconds, `0` for none.
  */
-function useRevalidationLoop(
-  revalidate: (isInitial: boolean) => Promise<void>,
-  interval: number
-): void {
+function useRevalidationLoop(revalidate: () => Promise<void>, interval: number): void {
   const inRange = interval >= 0 && interval <= 2_147_483_647
   const period = inRange
     ? Math.max(interval, interval > 0 ? MIN_REVALIDATE_INTERVAL_MS : 0)
@@ -278,7 +306,7 @@ function useRevalidationLoop(
       return undefined
     }
     const handle = setInterval(() => {
-      void revalidate(false)
+      void revalidate()
     }, period)
     return (): void => {
       clearInterval(handle)
@@ -346,6 +374,8 @@ export function AuthProvider({
   // The window is one round trip, and the five-minute interval tick and any focus-triggered
   // `refresh()` both open it without the user doing anything unusual.
   const sessionGenerationRef = useRef<object>({})
+  const accountKeyRef = useRef<string | null>(null) // the account shown, per `accountKey`
+  const revalidationRequest = useRevalidationRequest()
 
   useEffect(() => {
     onSessionExpiredRef.current = onSessionExpired
@@ -369,6 +399,7 @@ export function AuthProvider({
     switch (action.type) {
       case 'SET_USER':
         statusRef.current = 'authenticated'
+        accountKeyRef.current = accountKey(action.payload.user)
         return
       // Stryker disable next-line ConditionalExpression: emptying this case falls through to 'unauthenticated' instead of 'loading', and the only reader of `statusRef` (the `=== 'authenticated'` test in `revalidate`) takes both the same way
       case 'SET_LOADING':
@@ -377,6 +408,7 @@ export function AuthProvider({
       case 'CLEAR_SESSION':
       case 'SET_ERROR':
         statusRef.current = 'unauthenticated'
+        accountKeyRef.current = null
         return
     }
   }, [])
@@ -384,49 +416,44 @@ export function AuthProvider({
   /**
    * Revalidate the session by calling `getMe()` on the active client.
    *
-   * The caller controls whether this counts as an initial fetch
-   * (where a 401 means "not signed in") or a revalidation
-   * (where a 401 after a prior `authenticated` status means
-   * "session expired" and should fire `onSessionExpired`).
+   * A 401 over an `authenticated` status means "session expired" and fires `onSessionExpired`;
+   * a 401 before any session was shown means "not signed in". The mount probe cannot answer over
+   * an `authenticated` status: any revalidation that signs the user in first aborts it.
    *
    * A failure the server did not decide (a 5xx, a 429, a network failure, an abort) over an
    * authenticated session leaves the state as it was, and is thrown only when `rethrow` is set.
    */
   const revalidate = useCallback(
-    async (isInitial: boolean, rethrow = false): Promise<void> => {
+    async (rethrow = false): Promise<void> => {
       // Captured before the request; compared after it. A deliberate transition that lands in
       // between makes this result stale, and a stale result must not be applied in either
       // direction — not the user on success, and not `onSessionExpired` on a 401 for a
       // session the caller already ended.
       const generation = sessionGenerationRef.current
+      const controller = revalidationRequest.begin()
       try {
-        const user = await clientRef.current.getMe()
-        if (sessionGenerationRef.current !== generation) return
+        const user = await clientRef.current.getMe({ signal: controller.signal })
+        if (sessionGenerationRef.current !== generation || controller.signal.aborted) return
+        if (accountKey(user) !== accountKeyRef.current) sessionGenerationRef.current = {}
         syncedDispatch({ type: 'SET_USER', payload: { user, timestamp: new Date() } })
       } catch (error) {
-        if (sessionGenerationRef.current !== generation) return
-        const wasAuthenticated = statusRef.current === 'authenticated'
-        if (isSessionExpiredError(error)) {
-          if (!isInitial && wasAuthenticated) signalSessionExpired(onSessionExpiredRef.current)
-          syncedDispatch({ type: 'CLEAR_SESSION' })
-          return
-        }
-        if (!wasAuthenticated || isFinalAnswer(error)) syncedDispatch({ type: 'SET_ERROR' })
-        else if (rethrow) throw error
+        if (sessionGenerationRef.current !== generation || controller.signal.aborted) return
+        settleFailure(error, { rethrow, statusRef, onSessionExpiredRef, syncedDispatch })
       }
     },
-    [syncedDispatch]
+    [syncedDispatch, revalidationRequest]
   )
 
   // Initial mount: probe the server for an existing session.
   useEffect(() => {
-    void revalidate(true)
+    void revalidate()
     // A result still on its way when the provider unmounts is dropped, so it neither updates a dead
     // provider nor calls `onSessionExpired` after the host has gone.
     return (): void => {
       sessionGenerationRef.current = {}
+      revalidationRequest.abort()
     }
-  }, [revalidate])
+  }, [revalidate, revalidationRequest])
 
   useRevalidationLoop(revalidate, revalidateInterval)
 
@@ -511,7 +538,7 @@ export function AuthProvider({
   )
 
   const refresh = useCallback<AuthContextValue['refresh']>(async () => {
-    await revalidate(false, true)
+    await revalidate(true)
   }, [revalidate])
   // Stryker restore ArrayDeclaration
 

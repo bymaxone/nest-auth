@@ -1,57 +1,9 @@
 /**
- * Response and input shapes of the client calls beyond sign-in: sessions, MFA management and the
- * smaller dashboard flows.
+ * Input shapes of the client calls beyond sign-in: the smaller dashboard flows. The response bodies
+ * of sessions, MFA management and those flows are declared in `./shared`.
  *
- * Layer: client. These mirror what the server answers and are asserted, not validated, like every
- * other body this client reads.
+ * Layer: client.
  */
-
-/** A live session as the server lists it. */
-export interface SessionClient {
-  /** The first 8 characters of `sessionHash`. A display value: it revokes nothing. */
-  id: string
-  /**
-   * The 64-character hex SHA-256 of the session's refresh token: the handle `revoke` takes.
-   *
-   * It is not a credential. A hash cannot be turned back into the refresh token, and no route
-   * accepts it as one.
-   */
-  sessionHash: string
-  /** A readable device description, such as `Chrome on macOS`. */
-  device: string
-  /** The address the session was established from. */
-  ip: string
-  /** Whether this is the session that made the request. */
-  isCurrent: boolean
-  /** When the session was created, in Unix milliseconds. */
-  createdAt: number
-  /** The last activity on the session, in Unix milliseconds. */
-  lastActivityAt: number
-}
-
-/** What starting TOTP enrollment returns. Show it once and keep it out of storage. */
-export interface MfaSetupClient {
-  /** The Base32 secret, for manual entry in an authenticator app. */
-  secret: string
-  /** The `otpauth://` URI a QR code is drawn from. */
-  qrCodeUri: string
-  /** The recovery codes, in plain text. */
-  recoveryCodes: string[]
-}
-
-/** The ticket a WebSocket upgrade presents. */
-export interface WsTicketClient {
-  /** The single-use ticket. */
-  ticket: string
-  /** Its lifetime in seconds. */
-  expiresIn: number
-}
-
-/** What verifying a reset code returns: the proof `resetPassword` takes as `verifiedToken`. */
-export interface VerifiedResetToken {
-  /** The proof that the code was right. */
-  verifiedToken: string
-}
 
 /** The input of {@link AuthClient.verifyEmail}. */
 export interface VerifyEmailInput {

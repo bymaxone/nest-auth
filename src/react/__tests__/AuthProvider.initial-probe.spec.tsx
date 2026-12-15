@@ -23,10 +23,11 @@ import { createMockClient, MOCK_USER } from './_testHelpers'
 describe('AuthProvider mount probe answering late', () => {
   // Scenario: the mount probe is still pending, `refresh()` succeeds (status becomes
   // authenticated, and a revalidation does not move the session generation), then the probe
-  // answers 401. Expected: the session is cleared by that answer, and `onSessionExpired` is NOT
-  // called. Why: the probe is an initial fetch, where a 401 means "not signed in"; only a
-  // revalidation over an authenticated session is an expiry.
-  it('does not signal an expiry when the probe answers 401 after a refresh signed the user in', async () => {
+  // answers 401. Expected: `onSessionExpired` is NOT called, and the session the refresh signed in
+  // stays. Why: the refresh aborted the probe when it started, so the probe's answer belongs to a
+  // request nobody waits for; and the probe is an initial fetch, where a 401 means "not signed in",
+  // never an expiry.
+  it('does not signal an expiry, nor drop the session, when the probe answers 401 after a refresh signed the user in', async () => {
     const client = createMockClient()
     let rejectProbe!: (reason: unknown) => void
     client.getMe.mockReturnValueOnce(
@@ -54,6 +55,6 @@ describe('AuthProvider mount probe answering late', () => {
     })
 
     expect(onSessionExpired).not.toHaveBeenCalled()
-    expect(result.current.status).toBe('unauthenticated')
+    expect(result.current.status).toBe('authenticated')
   })
 })
