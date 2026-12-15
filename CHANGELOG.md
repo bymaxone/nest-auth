@@ -60,9 +60,8 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 ### Security
 
 - An identifier that feeds a hash or a Redis key is refused when it holds a lone surrogate. UTF-8
-  has no form for one, so it was keyed as U+FFFD and two identifiers shared a key: the tenant and
-  the user id in a token. A token is refused with `auth.token_invalid`, and any other such
-  identifier with `auth.validation`.
+  has no form for one, so it was keyed as U+FFFD and two identifiers shared a key. A token claim
+  is refused with `auth.token_invalid`, any other identifier with `auth.validation`.
 
 ### Fixed
 
