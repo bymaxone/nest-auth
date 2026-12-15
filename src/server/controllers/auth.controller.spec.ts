@@ -71,6 +71,7 @@ const mockAuthService = {
 
 const mockTokenDelivery = {
   deliverAuthResponse: jest.fn(),
+  deliverRegistrationResponse: jest.fn(),
   deliverRefreshResponse: jest.fn(),
   extractAccessToken: jest.fn(),
   extractRefreshToken: jest.fn(),
@@ -138,26 +139,26 @@ describe('AuthController', () => {
       tenantId: 'tenant-1'
     }
 
-    // Verifies that register delegates to authService and delivers the auth result as a response.
-    it('should call authService.register and deliver auth response', async () => {
+    // Verifies that register delegates to authService and delivers the result as a registration response.
+    it('should call authService.register and deliver the registration response', async () => {
       mockAuthService.register.mockResolvedValue(AUTH_RESULT)
-      mockTokenDelivery.deliverAuthResponse.mockReturnValue({ user: SAFE_USER })
+      mockTokenDelivery.deliverRegistrationResponse.mockReturnValue({ user: SAFE_USER })
 
       await controller.register(dto as never, mockReq, mockRes)
 
       expect(mockAuthService.register).toHaveBeenCalledWith(dto, mockReq)
-      expect(mockTokenDelivery.deliverAuthResponse).toHaveBeenCalledWith(
+      expect(mockTokenDelivery.deliverRegistrationResponse).toHaveBeenCalledWith(
         mockRes,
         AUTH_RESULT,
         mockReq
       )
     })
 
-    // Verifies that the controller returns exactly what deliverAuthResponse returns.
-    it('should return the result of deliverAuthResponse', async () => {
+    // Verifies that the controller returns exactly what deliverRegistrationResponse returns.
+    it('should return the result of deliverRegistrationResponse', async () => {
       const expected = { user: SAFE_USER }
       mockAuthService.register.mockResolvedValue(AUTH_RESULT)
-      mockTokenDelivery.deliverAuthResponse.mockReturnValue(expected)
+      mockTokenDelivery.deliverRegistrationResponse.mockReturnValue(expected)
 
       const result = await controller.register(dto as never, mockReq, mockRes)
       expect(result).toBe(expected)

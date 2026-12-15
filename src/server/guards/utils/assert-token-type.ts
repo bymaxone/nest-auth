@@ -5,6 +5,7 @@
  */
 import { AUTH_ERROR_CODES } from '../../errors/auth-error-codes'
 import { AuthException } from '../../errors/auth-exception'
+import { hasUnpairedSurrogate } from '../../utils/unpaired-surrogate'
 
 /**
  * RFC 4122 UUID v4 pattern.
@@ -80,10 +81,16 @@ const MAX_SUBJECT_LENGTH = 256
  *
  * @param sub - The raw value of the `sub` claim from the decoded payload.
  * @throws {@link AuthException} with `TOKEN_INVALID` (HTTP 401) when the
- *   value is not a string, is empty, or exceeds {@link MAX_SUBJECT_LENGTH}.
+ *   value is not a string, is empty, exceeds {@link MAX_SUBJECT_LENGTH} or holds an unpaired
+ *   surrogate, which has no UTF-8 form and would share a key with U+FFFD.
  */
 export function assertValidSub(sub: unknown): asserts sub is string {
-  if (typeof sub !== 'string' || sub.length === 0 || sub.length > MAX_SUBJECT_LENGTH) {
+  if (
+    typeof sub !== 'string' ||
+    sub.length === 0 ||
+    sub.length > MAX_SUBJECT_LENGTH ||
+    hasUnpairedSurrogate(sub)
+  ) {
     throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
   }
 }
@@ -101,13 +108,14 @@ export function assertValidSub(sub: unknown): asserts sub is string {
  *
  * @param tenantId - The raw value of the `tenantId` claim from the decoded payload.
  * @throws {@link AuthException} with `TOKEN_INVALID` (HTTP 401) when the value is not a
- *   string, is empty, or exceeds {@link MAX_SUBJECT_LENGTH}.
+ *   string, is empty, exceeds {@link MAX_SUBJECT_LENGTH} or holds an unpaired surrogate.
  */
 export function assertValidTenantId(tenantId: unknown): asserts tenantId is string {
   if (
     typeof tenantId !== 'string' ||
     tenantId.length === 0 ||
-    tenantId.length > MAX_SUBJECT_LENGTH
+    tenantId.length > MAX_SUBJECT_LENGTH ||
+    hasUnpairedSurrogate(tenantId)
   ) {
     throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
   }

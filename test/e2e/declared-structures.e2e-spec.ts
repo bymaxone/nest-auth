@@ -381,7 +381,8 @@ describe.each(indistinguishables)('declared anti-enumeration — %s', (_name, en
   let app: INestApplication
 
   beforeAll(async () => {
-    ;({ app } = await bootstrapTestApp(entry.deployment))
+    const bootstrap = await bootstrapTestApp(entry.deployment)
+    app = bootstrap.app
 
     await post(app, '/register', {
       email: entry.registeredBody['email'],
@@ -389,6 +390,8 @@ describe.each(indistinguishables)('declared anti-enumeration — %s', (_name, en
       name: 'Probe',
       tenantId: entry.registeredBody['tenantId']
     })
+    // The sign-up starts the address's resend cooldown; both addresses are probed with none.
+    await bootstrap.redis.flushall()
   })
 
   afterAll(async () => {

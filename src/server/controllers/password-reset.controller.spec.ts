@@ -117,13 +117,14 @@ describe('PasswordResetController', () => {
 
     // Verifies that forgotPassword delegates to passwordResetService.initiateReset with the DTO unchanged.
     it('should delegate to passwordResetService.initiateReset with the dto', async () => {
-      mockPasswordResetService.initiateReset.mockResolvedValue(undefined)
+      const delivery = { expiresInSeconds: 600, resendAvailableInSeconds: 60 }
+      mockPasswordResetService.initiateReset.mockResolvedValue(delivery)
 
       const result = await controller.forgotPassword(dto, mockReq)
 
       expect(mockPasswordResetService.initiateReset).toHaveBeenCalledWith(dto, mockReq)
       expect(mockPasswordResetService.initiateReset).toHaveBeenCalledTimes(1)
-      expect(result).toEqual({})
+      expect(result).toBe(delivery)
     })
   })
 
@@ -294,7 +295,10 @@ describe('PasswordResetController', () => {
 
     // Verifies that verifyOtp delegates to passwordResetService.verifyOtp with the DTO unchanged.
     it('should delegate to passwordResetService.verifyOtp with the dto', async () => {
-      mockPasswordResetService.verifyOtp.mockResolvedValue('a'.repeat(64))
+      mockPasswordResetService.verifyOtp.mockResolvedValue({
+        verifiedToken: 'a'.repeat(64),
+        expiresInSeconds: 300
+      })
 
       await controller.verifyOtp(dto, mockReq)
 
@@ -302,15 +306,14 @@ describe('PasswordResetController', () => {
       expect(mockPasswordResetService.verifyOtp).toHaveBeenCalledTimes(1)
     })
 
-    // Verifies that the raw token from the service is wrapped in { verifiedToken } with no extra keys.
-    it('should return the verifiedToken wrapped in an object', async () => {
-      const rawToken = 'c'.repeat(64)
-      mockPasswordResetService.verifyOtp.mockResolvedValue(rawToken)
+    // Verifies that the answer is what the service composed, returned as it is.
+    it('should return what the service composed', async () => {
+      const composed = { verifiedToken: 'c'.repeat(64), expiresInSeconds: 123 }
+      mockPasswordResetService.verifyOtp.mockResolvedValue(composed)
 
       const result = await controller.verifyOtp(dto, mockReq)
 
-      expect(result).toEqual({ verifiedToken: rawToken })
-      expect(Object.keys(result)).toEqual(['verifiedToken'])
+      expect(result).toBe(composed)
     })
 
     // Verifies that OTP_INVALID thrown by the service propagates to the caller unchanged.
@@ -371,13 +374,14 @@ describe('PasswordResetController', () => {
 
     // Verifies that resendOtp delegates to passwordResetService.resendOtp with the DTO unchanged.
     it('should delegate to passwordResetService.resendOtp with the dto', async () => {
-      mockPasswordResetService.resendOtp.mockResolvedValue(undefined)
+      const delivery = { expiresInSeconds: 600, resendAvailableInSeconds: 60 }
+      mockPasswordResetService.resendOtp.mockResolvedValue(delivery)
 
       const result = await controller.resendOtp(dto, mockReq)
 
       expect(mockPasswordResetService.resendOtp).toHaveBeenCalledWith(dto, mockReq)
       expect(mockPasswordResetService.resendOtp).toHaveBeenCalledTimes(1)
-      expect(result).toEqual({})
+      expect(result).toBe(delivery)
     })
   })
 })

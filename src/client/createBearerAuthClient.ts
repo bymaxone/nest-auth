@@ -12,6 +12,7 @@ import {
   AUTH_DASHBOARD_ROUTES,
   AuthClientError,
   type BearerAuthResult,
+  type RegisterResult,
   type BearerLoginResult
 } from '@bymax-one/nest-auth/shared'
 
@@ -45,7 +46,9 @@ export interface BearerAuthClient extends AuthClient {
   login(input: Parameters<AuthClient['login']>[0]): Promise<BearerLoginResult>
 
   /** As {@link AuthClient.register}; the pair is written to the store before this resolves. */
-  register(data: Parameters<AuthClient['register']>[0]): Promise<BearerAuthResult>
+  register(
+    data: Parameters<AuthClient['register']>[0]
+  ): Promise<BearerAuthResult & Pick<RegisterResult, 'emailVerification'>>
 
   /**
    * Presents the stored refresh token and writes the rotated pair to the store.

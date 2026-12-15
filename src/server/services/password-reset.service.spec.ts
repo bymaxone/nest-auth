@@ -122,12 +122,18 @@ const mockSessionService = {
   revokeAllExceptCurrent: jest.fn()
 }
 
+const tokenDelivery = { expiresInSeconds: 3600, resendAvailableInSeconds: 60 }
+const otpDelivery = { expiresInSeconds: 300, resendAvailableInSeconds: 60 }
+const tokenRunning = { expiresInSeconds: 3600, resendAvailableInSeconds: 60 }
+const otpRunning = { expiresInSeconds: 300, resendAvailableInSeconds: 60 }
+
 const mockRedis = {
   set: jest.fn(),
   get: jest.fn(),
   del: jest.fn(),
   getdel: jest.fn(),
   setnx: jest.fn(),
+  ttl: jest.fn().mockResolvedValue(42),
   revokeSessionsAndBumpEpoch: jest.fn(),
   bumpUserTokenEpoch: jest.fn()
 }
@@ -688,7 +694,7 @@ describe('PasswordResetService', () => {
         tenantId: 'tenant1'
       })
 
-      await expect(service.initiateReset(dto, mockReq)).resolves.toBeUndefined()
+      await expect(service.initiateReset(dto, mockReq)).resolves.toStrictEqual(tokenRunning)
 
       expect(mockUserRepo.findByEmail).not.toHaveBeenCalled()
       expect(mockEmailProvider.sendPasswordResetOtp).not.toHaveBeenCalled()
@@ -723,7 +729,7 @@ describe('PasswordResetService', () => {
 
     // Both entry points must draw on ONE budget: a per-endpoint cooldown lets a caller
     // alternate between them and halve the effective wait.
-    it('uses the same cooldown key as resendOtp', async () => {
+    it('shares the cooldown key with resendOtp, which reports its OTP lifetime', async () => {
       mockUserRepo.findByEmail.mockResolvedValue({
         id: 'u1',
         status: 'active',
@@ -734,7 +740,7 @@ describe('PasswordResetService', () => {
       const initiateKey = (mockRedis.setnx.mock.calls[0] as [string, number])[0]
 
       mockRedis.setnx.mockClear()
-      await service.resendOtp(dto, mockReq)
+      await expect(service.resendOtp(dto, mockReq)).resolves.toStrictEqual(otpDelivery)
       const resendKey = (mockRedis.setnx.mock.calls[0] as [string, number])[0]
 
       expect(initiateKey).toBe(resendKey)
@@ -745,8 +751,7 @@ describe('PasswordResetService', () => {
       // Arrange
       mockUserRepo.findByEmail.mockResolvedValue(null)
 
-      // Act & Assert
-      await expect(service.initiateReset(dto, mockReq)).resolves.toBeUndefined()
+      await expect(service.initiateReset(dto, mockReq)).resolves.toStrictEqual(tokenDelivery)
     })
 
     // Verifies that does NOT throw when user is blocked (anti-enumeration).
@@ -758,8 +763,7 @@ describe('PasswordResetService', () => {
         tenantId: 'tenant1'
       })
 
-      // Act & Assert
-      await expect(service.initiateReset(dto, mockReq)).resolves.toBeUndefined()
+      await expect(service.initiateReset(dto, mockReq)).resolves.toStrictEqual(tokenDelivery)
     })
 
     // The token variant of the same property, and the anti-enumeration argument applies here too:
@@ -779,7 +783,7 @@ describe('PasswordResetService', () => {
         })
       )
 
-      await expect(service.initiateReset(dto, mockReq)).resolves.toBeUndefined()
+      await expect(service.initiateReset(dto, mockReq)).resolves.toStrictEqual(tokenDelivery)
 
       expect(mockEmailProvider.sendPasswordResetToken).toHaveBeenCalled()
 
@@ -796,8 +800,7 @@ describe('PasswordResetService', () => {
         tenantId: 'tenant1'
       })
 
-      // Act & Assert
-      await expect(service.initiateReset(dto, mockReq)).resolves.toBeUndefined()
+      await expect(service.initiateReset(dto, mockReq)).resolves.toStrictEqual(tokenDelivery)
     })
 
     // Verifies that does NOT throw even when email provider throws.
@@ -818,8 +821,7 @@ describe('PasswordResetService', () => {
         })
         mockEmailProvider.sendPasswordResetToken.mockRejectedValue(new Error('SMTP error'))
 
-        // Act & Assert
-        await expect(service.initiateReset(dto, mockReq)).resolves.toBeUndefined()
+        await expect(service.initiateReset(dto, mockReq)).resolves.toStrictEqual(tokenDelivery)
         await flushMicrotasks()
 
         // Rollback: the pw_reset:{hash} key written before the email send must be
@@ -843,7 +845,7 @@ describe('PasswordResetService', () => {
         mockEmailProvider.sendPasswordResetToken.mockRejectedValue(new Error('SMTP error'))
         mockRedis.del.mockRejectedValueOnce(new Error('Redis down'))
 
-        await expect(service.initiateReset(dto, mockReq)).resolves.toBeUndefined()
+        await expect(service.initiateReset(dto, mockReq)).resolves.toStrictEqual(tokenDelivery)
         await flushMicrotasks()
 
         // Both errors must be logged: the original email failure AND the rollback failure.
@@ -1875,9 +1877,9 @@ describe('PasswordResetService', () => {
       const result = await service.verifyOtp(dto, mockReq)
 
       // Assert
-      expect(typeof result).toBe('string')
-      expect(result).toHaveLength(64)
-      expect(result).toMatch(/^[0-9a-f]{64}$/)
+      expect(Object.keys(result)).toEqual(['verifiedToken', 'expiresInSeconds'])
+      expect(result.verifiedToken).toMatch(/^[0-9a-f]{64}$/)
+      expect(result.expiresInSeconds).toBe(300)
     })
 
     // Verifies that stores the verifiedToken in Redis with correct key prefix and 300s TTL.
@@ -2071,8 +2073,7 @@ describe('PasswordResetService', () => {
       mockRedis.setnx.mockResolvedValue(true)
       mockUserRepo.findByEmail.mockResolvedValue(null)
 
-      // Act & Assert
-      await expect(otpMethodService.resendOtp(dto, mockReq)).resolves.toBeUndefined()
+      await expect(otpMethodService.resendOtp(dto, mockReq)).resolves.toStrictEqual(otpDelivery)
     })
 
     // Verifies that does NOT throw when user is blocked.
@@ -2085,8 +2086,7 @@ describe('PasswordResetService', () => {
         tenantId: 'tenant1'
       })
 
-      // Act & Assert
-      await expect(otpMethodService.resendOtp(dto, mockReq)).resolves.toBeUndefined()
+      await expect(otpMethodService.resendOtp(dto, mockReq)).resolves.toStrictEqual(otpDelivery)
     })
 
     // Verifies that does NOT throw when cooldown is active (setnx returns false).
@@ -2095,7 +2095,7 @@ describe('PasswordResetService', () => {
       mockRedis.setnx.mockResolvedValue(false)
 
       // Act & Assert
-      await expect(otpMethodService.resendOtp(dto, mockReq)).resolves.toBeUndefined()
+      await expect(otpMethodService.resendOtp(dto, mockReq)).resolves.toStrictEqual(otpRunning)
     })
 
     // Verifies that does NOT send OTP when cooldown is active.
@@ -2429,7 +2429,7 @@ describe('PasswordResetService', () => {
         })
       )
 
-      await expect(otpMethodService.resendOtp(dto, mockReq)).resolves.toBeUndefined()
+      await expect(otpMethodService.resendOtp(dto, mockReq)).resolves.toStrictEqual(otpDelivery)
 
       expect(mockEmailProvider.sendPasswordResetOtp).toHaveBeenCalled()
 

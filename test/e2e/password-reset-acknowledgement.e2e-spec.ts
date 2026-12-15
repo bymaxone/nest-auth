@@ -2,8 +2,8 @@
  * End-to-end check of the body the two password-reset request routes acknowledge with.
  *
  * `POST /password/forgot-password` and `POST /password/resend-otp` answer 200 whether or not the
- * account exists. The wire contract pins the body they send as well: an empty JSON object, the
- * same for a known and an unknown account, so a body that differed by outcome cannot become the
+ * account exists. The wire contract pins the members of the body they send: the same two numbers
+ * for a known and an unknown account, so a body that differed by outcome cannot become the
  * enumeration oracle the status closes.
  */
 
@@ -18,7 +18,7 @@ import { bootstrapTestApp } from './setup'
 interface Acknowledgement {
   routes: string[]
   status: number
-  body: unknown
+  body: Record<string, unknown>
 }
 
 const contract = JSON.parse(
@@ -69,8 +69,8 @@ describe('password-reset request routes acknowledge with the contract body (E2E)
         .send({ email: 'nobody@example.com', tenantId: TENANT })
 
       expect(known.status).toBe(acknowledgement.status)
-      expect(known.body).toEqual(acknowledgement.body)
-      expect(known.text).toBe(JSON.stringify(acknowledgement.body))
+      expect(Object.keys(known.body)).toEqual(Object.keys(acknowledgement.body))
+      expect(known.body).toEqual({ expiresInSeconds: 600, resendAvailableInSeconds: 60 })
       expect(unknown.status).toBe(known.status)
       expect(unknown.text).toBe(known.text)
     }

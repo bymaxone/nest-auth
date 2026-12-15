@@ -9,6 +9,7 @@ import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { TenantResolverRequest } from '../interfaces/auth-module-options.interface'
 import { exceedsCodePoints } from './code-points'
+import { hasUnpairedSurrogate } from './unpaired-surrogate'
 
 /**
  * The longest workspace id, in code points: the bound every request path applies, an emoji counting
@@ -40,7 +41,7 @@ function invalidWorkspaceId(message: string): never {
  * route gives. A host that takes the id from a client calls it before using the id.
  *
  * The rule is the one the cursor codec holds an id to (1 to {@link WORKSPACE_ID_MAX_LENGTH} code points
- * with no control character) except that it does not refuse an unpaired surrogate.
+ * with no control character, and no unpaired surrogate).
  *
  * @param value - What a source returned.
  * @returns The id.
@@ -53,7 +54,8 @@ export function assertWorkspaceId(value: unknown): string {
     typeof value !== 'string' ||
     value.trim() === '' ||
     exceedsCodePoints(value, WORKSPACE_ID_MAX_LENGTH) ||
-    !NO_CONTROL_CHARACTERS.test(value)
+    !NO_CONTROL_CHARACTERS.test(value) ||
+    hasUnpairedSurrogate(value)
   ) {
     return invalidWorkspaceId(WORKSPACE_ID_RULE)
   }

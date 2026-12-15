@@ -1,6 +1,8 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 import type { Request } from 'express'
 
+import type { RegisterResult } from '../../shared/types/auth-result.types'
+import type { CodeDelivery } from '../../shared/types/code-delivery.types'
 import {
   BYMAX_AUTH_EMAIL_PROVIDER,
   BYMAX_AUTH_HOOKS,
@@ -42,6 +44,7 @@ import { normalizeEmail } from '../utils/normalize-email'
 import { settleLogoutWrites, settlePendingLogout } from '../utils/pending-logout'
 import { readEpochThenLoad } from '../utils/read-epoch-then-load'
 import { removeStoredSession } from '../utils/remove-session'
+import { claimFirstCodeCooldown, resendCooldownKey } from '../utils/resend-cooldown'
 import { resolveTenantId } from '../utils/resolve-tenant-id'
 import { runDetached } from '../utils/run-detached'
 import { createEmptyHookContext, sanitizeHeaders } from '../utils/sanitize-headers'
@@ -49,12 +52,12 @@ import { logoutAccessWrites, type EndedSessionAccess } from '../utils/session-ac
 import { revokeEverySession } from '../utils/session-revocation'
 import { detached, checked, pinned, PinnedAll } from '../utils/settle'
 import { raiseFirst } from '../utils/settle-writes'
-import { sleep } from '../utils/sleep'
 import { readStampedEpoch } from '../utils/stamped-epoch'
 import { tenantScoped } from '../utils/tenant-scoped'
+import { answerVerificationResend } from '../utils/verification-resend'
 import { AccountStatusService } from './account-status.service'
 import { BruteForceService } from './brute-force.service'
-import { OtpService, releasingCooldownOnFailure, storeVerificationCode } from './otp.service'
+import { OtpService, storeVerificationCode } from './otp.service'
 import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
 import { CREDENTIAL_PROVED, TokenManagerService } from './token-manager.service'
@@ -222,7 +225,7 @@ export class AuthService {
   async register(
     dto: { email: string; password: string; name: string; tenantId?: string },
     req: Request
-  ): Promise<AuthResult> {
+  ): Promise<AuthResult & Pick<RegisterResult, 'emailVerification'>> {
     // An invitation-only deployment creates accounts only through an invitation, so the password
     // sign-up refuses before it resolves a tenant, runs a hook or touches the repository.
     if (this.options.registration === 'invitation-only') {
@@ -299,10 +302,7 @@ export class AuthService {
       })
     )
 
-    // Send email verification OTP if required.
-    if (this.options.emailVerification.required) {
-      await pinned(this.sendVerificationOtp(tenantId, dto.email))
-    }
+    const emailVerification = await pinned(this.sendFirstCode(tenantId, dto.email))
 
     const safeUser = toSafeUser(newUser)
     const result = await pinned(this.openNewAccount(safeUser, ip, userAgent))
@@ -315,7 +315,17 @@ export class AuthService {
       runDetached(this.logger, () => afterRegister(safeUser, context), 'afterRegister')
     }
 
-    return checked(result)
+    return checked(emailVerification === undefined ? result : { ...result, emailVerification })
+  }
+
+  /** Sends the code a new account needs and starts the address's resend cooldown; nothing when none is required. */
+  private async sendFirstCode(tenantId: string, email: string): Promise<CodeDelivery | undefined> {
+    if (!this.options.emailVerification.required) return undefined
+    const sent = await pinned(this.sendVerificationOtp(tenantId, email))
+    const cooldownKey = resendCooldownKey('email_verification', this.otpIdentifier(tenantId, email))
+    const { otpTtlSeconds: expiresInSeconds } = this.options.emailVerification
+    const request = { cooldownKey, expiresInSeconds, sent }
+    return checked(await pinned(claimFirstCodeCooldown(this.redis, this.logger, request)))
   }
 
   // ---------------------------------------------------------------------------
@@ -1079,48 +1089,38 @@ export class AuthService {
   }
 
   /**
-   * Resends an email verification OTP with an atomic cooldown.
-   *
-   * A `SET NX EX 60` guard prevents duplicate sends within 60 seconds, even
-   * under concurrent requests. The response is always the same to prevent
-   * email enumeration (timing normalization applied).
+   * Resends an email verification OTP, once per cooldown, with the same answer for every address.
    *
    * @param tenantId - Tenant scope.
    * @param email - The email address to re-send to (not validated — always succeeds).
+   * @returns The configured code lifetime and the nominal cooldown, the same for every address.
    */
   async resendVerificationEmail(
     tenantId: string | undefined,
     email: string,
     req: Request
-  ): Promise<void> {
+  ): Promise<CodeDelivery> {
     // See `verifyEmail`: the resolver decides the tenant whenever one is configured.
     tenantId = await pinned(this.resolveTenantId(tenantId, req))
     // See `verifyEmail`: raw, a change of case is a change of cooldown key, and the one-send-
     // per-minute limit that key exists to enforce becomes one send per spelling.
     email = normalizeEmail(email)
-    const start = Date.now()
-    const cooldownKey = `resend:email_verification:${this.otpIdentifier(tenantId, email)}`
-
-    // Atomic NX: only one send allowed per 60 seconds. SET NX EX is atomic — no TOCTOU race.
-    const wasSet = await pinned(this.redis.setnx(cooldownKey, 60))
-    if (!wasSet) {
-      await pinned(sleep(Math.max(0, ANTI_ENUM_MIN_MS - (Date.now() - start))))
-      return // Already sent recently — silently succeed.
-    }
-
-    await pinned(
-      releasingCooldownOnFailure(this.redis, this.logger, cooldownKey, async () => {
-        const user = tenantScoped(
-          await pinned(this.userRepo.findByEmail({ email, tenantId })),
-          tenantId
-        )
-        return await pinned(
-          user && !user.emailVerified ? this.sendVerificationOtp(tenantId, email) : undefined
-        )
-      })
+    return checked(
+      await pinned(
+        answerVerificationResend(this.redis, this.logger, {
+          cooldownKey: resendCooldownKey('email_verification', this.otpIdentifier(tenantId, email)),
+          expiresInSeconds: this.options.emailVerification.otpTtlSeconds,
+          floorMs: ANTI_ENUM_MIN_MS,
+          start: Date.now(),
+          send: async () => {
+            const found = await pinned(this.userRepo.findByEmail({ email, tenantId }))
+            const user = tenantScoped(found, tenantId)
+            const unverified = user && !user.emailVerified
+            return await pinned(unverified ? this.sendVerificationOtp(tenantId, email) : undefined)
+          }
+        })
+      )
     )
-
-    await pinned(sleep(Math.max(0, ANTI_ENUM_MIN_MS - (Date.now() - start))))
   }
 
   // ---------------------------------------------------------------------------

@@ -13,15 +13,16 @@ import { pinned, PinnedAll } from '../utils/settle'
 import { sleep } from '../utils/sleep'
 
 /**
- * Gives the cooldown back when the work of a resend request fails, by throwing or by answering `false` (nothing was issued);
- * a failed release is logged, never raised. A send that fails after the response left does not release it: a delete by key
- * from there could remove the cooldown of a later request.
+ * Gives the cooldown back when the work of a resend request throws, which the caller then answers as an error; a failed
+ * release is logged, never raised. Work that only answers that nothing was issued keeps the cooldown for every address, because
+ * releasing it for some would tell them apart from the rest. A send that fails after the response left does
+ * not release it either: a delete by key from there could remove the cooldown of a later request.
  */
 export async function releasingCooldownOnFailure(
   redis: Pick<AuthRedisService, 'del'>,
   logger: LoggerService,
   cooldownKey: string,
-  work: () => Promise<boolean | undefined>
+  work: () => Promise<unknown>
 ): Promise<void> {
   const release = async (): Promise<void> => {
     try {
@@ -31,7 +32,7 @@ export async function releasingCooldownOnFailure(
     }
   }
   try {
-    if ((await pinned(work())) === false) await pinned(release())
+    await pinned(work())
   } catch (error: unknown) {
     await pinned(release())
     throw error

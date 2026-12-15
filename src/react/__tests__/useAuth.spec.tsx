@@ -118,7 +118,7 @@ describe('useAuth — inside an AuthProvider', () => {
   it('forgotPassword delegates to client.forgotPassword', async () => {
     const client = createMockClient()
     client.getMe.mockRejectedValue(new AuthClientError('unauthorized', 401))
-    client.forgotPassword.mockResolvedValue(undefined)
+    client.forgotPassword.mockResolvedValue({ expiresInSeconds: 600, resendAvailableInSeconds: 60 })
     const { result } = renderHook(() => useAuth(), { wrapper: wrap(client) })
     await act(async () => {
       await Promise.resolve()

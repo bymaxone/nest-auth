@@ -21,6 +21,8 @@ export {
 export { AUTH_ERROR_CODES, AUTH_ERROR_STATUS } from './constants/error-codes'
 export type { AuthErrorCode } from './constants/error-codes'
 
+export { AUTH_CODE_RESEND_COOLDOWN_SECONDS } from './constants/code-delivery'
+
 export { fillRoute, pathSegment } from './utils/fill-route'
 export { trimSlashes } from './utils/trim-slashes'
 
@@ -48,8 +50,11 @@ export {
 
 export type { AuthPlatformUserClient, AuthUserClient } from './types/auth-user.types'
 
+export type { CodeDelivery, CodeDeliveryFlow } from './types/code-delivery.types'
+
 export type {
   AuthResult,
+  RegisterResult,
   BearerAuthResult,
   BearerLoginResult,
   IdTokenNonce,

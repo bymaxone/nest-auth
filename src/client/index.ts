@@ -75,5 +75,7 @@ export type {
   AuthErrorCode,
   AuthErrorResponse,
   BearerAuthResult,
+  CodeDelivery,
+  RegisterResult,
   BearerLoginResult
 } from '@bymax-one/nest-auth/shared'

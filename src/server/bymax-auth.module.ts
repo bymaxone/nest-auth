@@ -75,6 +75,7 @@ import { AuthRevocationService } from './services/auth-revocation.service'
 import { AuthTokenVerifierService } from './services/auth-token-verifier.service'
 import { AuthService } from './services/auth.service'
 import { BruteForceService } from './services/brute-force.service'
+import { CodeDeliveryService } from './services/code-delivery.service'
 import { EmailChangeService } from './services/email-change.service'
 import { InvitationService } from './services/invitation.service'
 import { MembershipService } from './services/membership.service'
@@ -182,6 +183,9 @@ export const AUTH_CONTROLLERS: readonly Type<object>[] = [
   WorkspaceInvitationController,
   AccountDeletionController
 ]
+
+/** The services a host calls from its own routes, registered and exported whatever is enabled. */
+const FLOW_SERVICES: Provider[] = [AuthService, CodeDeliveryService]
 
 /**
  * What `workspaces.enabled` registers and exports. A host mounts the guard and calls the services
@@ -645,7 +649,7 @@ export class BymaxAuthModule {
         // it unconditionally avoids an injection error when sessions.enabled: true is set
         // but controllers.sessions: false (session tracking active, session UI disabled).
         SessionService,
-        AuthService,
+        ...FLOW_SERVICES,
         // Guards — registered as providers so they can be applied via @UseGuards().
         JwtAuthGuard,
         RequestEncodingGuard,
@@ -679,8 +683,8 @@ export class BymaxAuthModule {
       exports: [
         // Export resolved options so host-app modules can inspect configuration.
         BYMAX_AUTH_OPTIONS,
-        // Export core service for host-app controllers that extend auth flows.
-        AuthService,
+        // Export core services for host-app controllers that extend auth flows.
+        ...FLOW_SERVICES,
         // Export guards so host-app modules can apply them without reimporting.
         JwtAuthGuard,
         RequestEncodingGuard,

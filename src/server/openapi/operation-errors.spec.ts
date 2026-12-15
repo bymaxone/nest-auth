@@ -34,6 +34,14 @@ function response(description: string, codes: AuthErrorCode[]): Record<string, u
   }
 }
 
+/** The responses of an operation that refuse; success bodies are pinned in their own spec. */
+const errorsOf = (operation: object | undefined): Record<string, object> =>
+  Object.fromEntries(
+    Object.entries((operation as { responses: Record<string, object> }).responses).filter(
+      ([status]) => Number(status) >= 400
+    )
+  )
+
 describe('envelopeSchema', () => {
   // Scenario: the codes of one status. Expected: the `{ error: { code, message, details } }` body
   // the exception filter writes, `code` limited to those codes. Why: a generated client reads the
@@ -162,7 +170,7 @@ describe('buildAuthOpenApiFragment — error responses', () => {
 
     expect(rows).toHaveLength(Object.keys(operations).length)
     for (const [handler, row] of rows) {
-      expect(operations[handler]?.['responses']).toEqual(errorResponses(row, true, 'nested'))
+      expect(errorsOf(operations[handler])).toEqual(errorResponses(row, true, 'nested'))
     }
   })
 
@@ -183,7 +191,7 @@ describe('buildAuthOpenApiFragment — error responses', () => {
     const options = { ...withRateLimit(true), openapi: { errorBodies: 'none' as const } }
     const responses = Object.values(
       buildAuthOpenApiFragment(options, EVERYTHING).operations
-    ).flatMap((operation) => Object.values(operation['responses'] as Record<string, object>))
+    ).flatMap((operation) => Object.values(errorsOf(operation)))
 
     expect(responses.length).toBeGreaterThan(0)
     for (const response of responses) {
