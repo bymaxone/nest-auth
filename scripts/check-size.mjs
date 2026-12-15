@@ -288,7 +288,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // The three react lines hold the measured brotli size plus about 30 bytes: the auth surface measures
 // 1,509 B against 1,539 B, the workspace surface 2,783 B against 2,813 B and the
 // entry file 4,788 B against 4,818 B. The provider owns the abort of its revalidation request and
-// the identity a revalidation answers for, which is most of what the auth surface gained. A budget is a measured size plus headroom, so a
+// the identity a revalidation answers for. A budget is a measured size plus headroom, so a
 // change that crosses it states the new measurement here.
 // The native sign-in surface (`createIdTokenClient`) measures 3,289 B, and its line holds that plus 30 B
 // (3,319 B). It is a line of its own because a web frontend never imports it: `createAuthClient` does not
