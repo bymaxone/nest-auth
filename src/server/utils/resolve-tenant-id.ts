@@ -4,20 +4,7 @@ import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { TenantResolverRequest } from '../interfaces/auth-module-options.interface'
 import { pinned } from './settle'
-import { hasUnpairedSurrogate } from './unpaired-surrogate'
-
-/**
- * Refuses a tenant that holds an unpaired surrogate, which has no UTF-8 form: the HMACs and Redis keys
- * built from it would give it the key of U+FFFD.
- */
-function wellFormedTenant(tenantId: string): string {
-  if (hasUnpairedSurrogate(tenantId)) {
-    throw new AuthException(AUTH_ERROR_CODES.VALIDATION, [
-      { field: 'tenantId', message: 'tenantId must not contain an unpaired surrogate' }
-    ])
-  }
-  return tenantId
-}
+import { assertWellFormed } from './unpaired-surrogate'
 
 /**
  * Resolves the tenant a request belongs to, preferring the configured resolver over the value
@@ -86,7 +73,7 @@ export async function resolveTenantId(
       ])
     }
 
-    return wellFormedTenant(await pinned(resolver(req)))
+    return assertWellFormed('tenantId', await pinned(resolver(req)))
   }
   if (dtoTenantId === undefined || dtoTenantId === null) {
     throw new AuthException(AUTH_ERROR_CODES.VALIDATION, [
@@ -96,5 +83,5 @@ export async function resolveTenantId(
       }
     ])
   }
-  return wellFormedTenant(dtoTenantId)
+  return assertWellFormed('tenantId', dtoTenantId)
 }

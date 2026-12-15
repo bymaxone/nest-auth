@@ -303,7 +303,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // `treeShakingProblems()` below fails the run if any of them holds such a call, under the name
 // `__name` or a numbered variant of it, because the surface lines alone have enough headroom to hide
 // the loss.
-// The server entry measures 209,757 B against its 209,787 B line. The last growth, from 209,310 B, is
+// The server entry measures 209,671 B against its 209,787 B line. The last growth, from 209,310 B, is
 // the refusal of an unpaired surrogate: the request pipe's bounded walk, the helper and the three
 // funnels beside it. Before that, from 208,034 B, came the code delivery answers: `CodeDeliveryService`,
 // the resend cooldown and the response schemas of the routes that mail a code. It includes the hidden `constructor` a

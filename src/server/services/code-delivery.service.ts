@@ -12,13 +12,11 @@ import { BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { otpRecordSubject } from '../constants/tenant-email-subjects'
 import { hmacSha256 } from '../crypto/secure-token'
-import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
-import { AuthException } from '../errors/auth-exception'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { normalizeEmail } from '../utils/normalize-email'
 import { readResendAvailable, resendCooldownKey } from '../utils/resend-cooldown'
 import { checked, pinned, PinnedAll } from '../utils/settle'
-import { hasUnpairedSurrogate } from '../utils/unpaired-surrogate'
+import { assertWellFormed } from '../utils/unpaired-surrogate'
 
 /**
  * Describes the code delivery of an address without issuing anything.
@@ -47,13 +45,8 @@ export class CodeDeliveryService {
     flow: CodeDeliveryFlow,
     ref: { tenantId: string; email: string }
   ): Promise<CodeDelivery> {
-    for (const field of ['tenantId', 'email'] as const) {
-      if (hasUnpairedSurrogate(ref[field])) {
-        throw new AuthException(AUTH_ERROR_CODES.VALIDATION, [
-          { field, message: `${field} must not contain an unpaired surrogate` }
-        ])
-      }
-    }
+    assertWellFormed('tenantId', ref.tenantId)
+    assertWellFormed('email', ref.email)
     const identifier = hmacSha256(
       otpRecordSubject(ref.tenantId, normalizeEmail(ref.email)),
       this.options.hmacKey
