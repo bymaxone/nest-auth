@@ -2449,14 +2449,14 @@ import { AUTH_ERROR_CODES, AUTH_ERROR_STATUS } from '@bymax-one/nest-auth/shared
 
 > **When a password-reset request fails.** A failure that is the same for every address answers
 > after the same timing floor as every other exit: `503` (`auth.service_unavailable`) when the
-> resend-cooldown store cannot answer, `500` (`auth.internal`) for any other failure of it and for
-> your repository's `findByEmail` throwing. The answer is the same for every address because the
+> resend-cooldown store or your repository's `findByEmail` says it cannot answer, `500`
+> (`auth.internal`) for any other failure of either. The answer is the same for every address because the
 > cooldown is the first thing every request consults, and a failure of the account lookup releases it so
 > the retry is not refused. A failure after the account is known (storing the
 > code, or the mail provider failing after the response has left) is logged, the `200` stands and the
 > cooldown is kept, because it happens only for a registered address: releasing it would tell a caller
-> which addresses have an account. Known limits are left as they are. A `findByEmail`
-> that takes longer than the cooldown (60 seconds) and then fails releases the cooldown by key, and
+> which addresses have an account. A `findByEmail`
+> that takes longer than the cooldown and then fails releases the cooldown by key, and
 > by then that key may belong to a later request, whose cooldown is removed early: keep
 > `findByEmail` well under the cooldown. A mail provider that fails late never touches the
 > cooldown, so the address stays throttled for the rest of its window.
