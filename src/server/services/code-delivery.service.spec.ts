@@ -8,6 +8,8 @@ import { Test } from '@nestjs/testing'
 import { CodeDeliveryService } from './code-delivery.service'
 import { BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
 import { hmacSha256 } from '../crypto/secure-token'
+import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
+import { AuthException } from '../errors/auth-exception'
 import { AuthRedisService } from '../redis/auth-redis.service'
 
 const HMAC_KEY = 'k'.repeat(64)
@@ -78,5 +80,34 @@ describe('CodeDeliveryService.describe', () => {
     await expect(
       service.describe('password_reset', { tenantId: 'tenant-1', email: 'user@example.com' })
     ).rejects.toBe(failure)
+  })
+
+  // Scenario: a lone surrogate in the tenant or the address, which hashes as U+FFFD and so would read
+  // another identifier's cooldown. Expected: a validation refusal and no Redis read; U+FFFD itself,
+  // which is well formed, is read.
+  it.each([
+    ['tenantId', { tenantId: 't\uD800', email: 'user@example.com' }],
+    ['tenantId', { tenantId: 't\uDC00', email: 'user@example.com' }],
+    ['email', { tenantId: 'tenant-1', email: 'user\uD800@example.com' }],
+    ['email', { tenantId: 'tenant-1', email: 'user\uDC00@example.com' }]
+  ] as const)('refuses a lone surrogate in the %s', async (field, ref) => {
+    const service = await serviceFor('otp')
+
+    const refused = await service.describe('password_reset', ref).catch((error: unknown) => error)
+
+    expect(refused).toBeInstanceOf(AuthException)
+    expect((refused as AuthException).getResponse()).toMatchObject({
+      error: { code: AUTH_ERROR_CODES.VALIDATION, details: [{ field }] }
+    })
+    expect(redis.ttl).not.toHaveBeenCalled()
+  })
+
+  it('reads the cooldown of an identifier holding U+FFFD', async () => {
+    redis.ttl.mockResolvedValue(7)
+    const service = await serviceFor('otp')
+
+    await expect(
+      service.describe('password_reset', { tenantId: 't\uFFFD', email: 'user@example.com' })
+    ).resolves.toMatchObject({ resendAvailableInSeconds: 7 })
   })
 })
