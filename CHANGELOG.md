@@ -35,6 +35,55 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   included, aborts the load in flight when the account changes, a newer load starts or the
   component unmounts, and `revoke` rejects with a `TypeError`, before any request, anything but a
   `sessionHash`. `SessionsClient.list` takes an optional `{ signal }`.
+  `useSessions` reports `idle` while nobody is signed in, instead of `loading`.
+- `@bymax-one/nest-auth/client`: `register`, `forgotPassword`, `resendResetOtp` and
+  `resendVerification` reject with an `AuthClientError` (502) when a code delivery they receive
+  does not carry `expiresInSeconds` and `resendAvailableInSeconds` as finite numbers of at least
+  zero, instead of handing a screen a countdown that is not a number.
+- The routes that mail a code say how long it lasts and when another may be asked for, as
+  `CodeDelivery { expiresInSeconds, resendAvailableInSeconds }`: `POST /register` (201, as
+  `emailVerification`, when a verified address is required), `POST /password/forgot-password`,
+  `POST /password/resend-otp` and `POST /resend-verification`. `POST /password/verify-otp` adds
+  `expiresInSeconds`. The values are the same for an address with an account and one without. The
+  cooldown told is the nominal one in every answer of `resend-verification`, `forgot-password` and
+  `resend-otp`; the server enforces the time left on a running one silently, so the answer never
+  tells an address that registered a moment ago from one that did not.
+- `CodeDeliveryService.describe(flow, { tenantId, email })`, and `CodeDelivery`,
+  `CodeDeliveryFlow`, `RegisterResult` and `AUTH_CODE_RESEND_COOLDOWN_SECONDS` in `./shared`.
+- `resendResetOtp` and `resendVerification` on the client.
+
+### Changed
+
+- **BREAKING: `POST /resend-verification` answers `200` with a body** instead of `204`.
+- **BREAKING: the client's `forgotPassword` resolves a `CodeDelivery`** instead of `void`, and
+  rejects a `2xx` with no body.
+- A registration that requires a verified address starts the resend cooldown with its first code, so
+  a resend asked for at once is throttled.
+- In `forgot-password` and `resend-otp`, when a code or token cannot be issued for an account that
+  was found, the resend cooldown is kept, so that address is throttled as an unknown one is. A
+  failure that is the same for every address still releases it.
+
+  **Apply to a derived backend:** accept `200` with a body from `resend-verification`, and expect no
+  second code within the cooldown after a registration.
+
+  **Upgrade the server before the client.** An older server answers a code route without the new
+  fields, so `forgotPassword` and `resendResetOtp` resolve with `expiresInSeconds` and
+  `resendAvailableInSeconds` undefined, though the type says number, and `resendVerification`
+  rejects the old `204`.
+
+- **BREAKING: a lone UTF-16 surrogate is refused in a request.** The request pipe every auth
+  controller mounts answers `auth.validation` (400) for a string, or a property name, that holds
+  one, in the body, the query or a route parameter. That is every string, a password or a display
+  name included. It also refuses a body or query nested more than 32 levels. An address with one
+  used to end as a `500`, because `isEmail` throws on it.
+
+  **Apply to a derived backend:** nothing changes for a well-formed value. A client that sent a
+  lone surrogate now gets a 400.
+
+### Security
+
+- An identifier that feeds a hash or a Redis key is refused when it holds a lone surrogate. UTF-8
+  has no form for one, so it was keyed as U+FFFD and two identifiers shared a key.
 
 ### Fixed
 

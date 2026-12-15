@@ -77,6 +77,7 @@ export type StoreOperation =
   | 'mfa_lock_release'
   | 'mfa_reencryption'
   | 'new_session_user_lookup'
+  | 'register_resend_cooldown'
   | 'rehash_on_verify'
   | 'resend_cooldown_release'
   | 'reset_account_lookup'

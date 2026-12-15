@@ -134,6 +134,7 @@ const mockRedis = {
   setRevocation: jest.fn(),
   del: jest.fn(),
   setnx: jest.fn(),
+  ttl: jest.fn().mockResolvedValue(42),
   readSessionOwner: jest.fn(),
   revokeSessionsAndBumpEpoch: jest.fn()
 }
@@ -523,7 +524,6 @@ describe('AuthService', () => {
 
       const svc = noEmailModule.get(AuthService)
       const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
-
       await svc.register(
         {
           email: 'new@example.com',
@@ -536,6 +536,7 @@ describe('AuthService', () => {
 
       expectEvent(warnSpy, 'AUTH_PROVIDER_MISSING', { flow: 'email_verification_otp' })
       expect(mockOtpService.generate).not.toHaveBeenCalled()
+      expect(mockRedis.setnx.mock.calls[0]?.[0]).toMatch(/^resend:email_verification:/) // no provider: no retry owed
       warnSpy.mockRestore()
     })
 
@@ -2688,13 +2689,10 @@ describe('AuthService', () => {
     // Verifies that when the cooldown is active (setnx=false) the endpoint silently succeeds without sending.
     it('should silently succeed when cooldown is active (anti-enumeration)', async () => {
       mockRedis.setnx.mockResolvedValue(false) // key already existed — cooldown active
-
       await service.resendVerificationEmail('tenant-1', 'user@example.com', mockReq)
 
       expect(mockOtpService.generate).not.toHaveBeenCalled()
-      // The early `return` inside `if (!wasSet)` must short-circuit BEFORE the user lookup —
-      // kills the BlockStatement mutant (line 435) that empties the block and would fall through
-      // to findByEmail and a potential send.
+      // A held cooldown stops before the user lookup, so nothing can be sent for it.
       expect(mockUserRepo.findByEmail).not.toHaveBeenCalled()
     })
 
@@ -2851,7 +2849,7 @@ describe('AuthService', () => {
 
       await expect(
         service.resendVerificationEmail('tenant-1', 'user@example.com', mockReq)
-      ).resolves.toBeUndefined()
+      ).resolves.toStrictEqual({ expiresInSeconds: 600, resendAvailableInSeconds: 60 })
 
       expect(mockEmailProvider.sendEmailVerificationOtp).toHaveBeenCalled()
 

@@ -19,7 +19,9 @@ import {
   type AuthUserClient,
   type LoginResult,
   type MfaChallengeResult,
-  type AuthResult
+  type AuthResult,
+  type CodeDelivery,
+  type RegisterResult
 } from '@bymax-one/nest-auth/shared'
 
 import { parseErrorBody } from '../shared/utils/error-body'
@@ -153,7 +155,7 @@ export interface AuthClient extends DashboardCalls {
    * success or require email verification before login is permitted,
    * depending on `emailVerification.required`.
    */
-  register(data: RegisterInput): Promise<AuthResult>
+  register(data: RegisterInput): Promise<RegisterResult>
 
   /** Revoke the current session and clear the auth cookies server-side. */
   logout(): Promise<void>
@@ -184,7 +186,18 @@ export interface AuthClient extends DashboardCalls {
    * positional parameter rather than moving into an object so the widening breaks no caller:
    * it is last, so every existing two-argument call still compiles.
    */
-  forgotPassword(email: string, tenantId?: string): Promise<void>
+  forgotPassword(email: string, tenantId?: string): Promise<CodeDelivery>
+
+  /**
+   * Ask for another password-reset code. Answers the same for every address, registered or not.
+   */
+  resendResetOtp(email: string, tenantId?: string): Promise<CodeDelivery>
+
+  /**
+   * Ask for another e-mail verification code. Answers the same for every address, registered or
+   * not.
+   */
+  resendVerification(email: string, tenantId?: string): Promise<CodeDelivery>
 
   /**
    * Submit a new password using one of the three reset flows:
@@ -266,7 +279,7 @@ export async function parseJsonOrThrow<T>(response: Response): Promise<T> {
 /**
  * Treat any 2xx response as success and discard its body. Used by
  * endpoints whose answer carries nothing the caller needs (logout,
- * forgot-password, reset-password) — saves callers the boilerplate of
+ * reset-password) — saves callers the boilerplate of
  * awaiting the body just to discard it.
  */
 export async function expectNoContent(response: Response): Promise<void> {
@@ -370,6 +383,73 @@ export function resolveTransport(config: AuthClientConfig): AuthTransport {
 }
 
 /**
+ * Whether a value is a number the countdown of a screen can use: finite and not negative.
+ *
+ * @param value - Any parsed JSON value.
+ * @returns `true` for a finite number of at least zero.
+ */
+function isSeconds(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+}
+
+/**
+ * Check that a server answer is a {@link CodeDelivery}, so a screen never counts down from a value
+ * that is not a number.
+ *
+ * @param value - The parsed answer, or the `emailVerification` of a registration.
+ * @returns The same value, typed.
+ * @throws {AuthClientError} 502 when either number is missing, not a number, or negative.
+ */
+function codeDeliveryOf(value: unknown): CodeDelivery {
+  const fields = value as Partial<Record<keyof CodeDelivery, unknown>> | null
+  if (
+    typeof fields !== 'object' ||
+    fields === null ||
+    !isSeconds(fields.expiresInSeconds) ||
+    !isSeconds(fields.resendAvailableInSeconds)
+  ) {
+    throw new AuthClientError(
+      'The answer is not a code delivery (expiresInSeconds and resendAvailableInSeconds must be ' +
+        'finite numbers of at least zero) — server contract mismatch',
+      502
+    )
+  }
+  return fields as unknown as CodeDelivery
+}
+
+/**
+ * The session a registration answered with, once its code delivery, when present, is checked.
+ *
+ * @param result - The parsed answer of `register`.
+ * @returns The same answer.
+ * @throws {AuthClientError} 502 when `emailVerification` is present and is not a code delivery.
+ */
+function registeredOf(result: RegisterResult): RegisterResult {
+  if (result.emailVerification !== undefined) codeDeliveryOf(result.emailVerification)
+  return result
+}
+
+/**
+ * The three calls that mail a code, each checked to answer a {@link CodeDelivery}.
+ *
+ * @param post - The JSON `POST` of the client.
+ * @returns `forgotPassword`, `resendResetOtp` and `resendVerification`.
+ */
+function codeDeliveryCalls(
+  post: <T>(path: string, body: unknown) => Promise<T>
+): Pick<AuthClient, 'forgotPassword' | 'resendResetOtp' | 'resendVerification'> {
+  const delivered = async (path: string, email: string, tenantId?: string): Promise<CodeDelivery> =>
+    codeDeliveryOf(await post<unknown>(path, { email, tenantId }))
+  return {
+    forgotPassword: (email, tenantId) =>
+      delivered(AUTH_PASSWORD_ROUTES.forgotPassword, email, tenantId),
+    resendResetOtp: (email, tenantId) => delivered(AUTH_PASSWORD_ROUTES.resendOtp, email, tenantId),
+    resendVerification: (email, tenantId) =>
+      delivered(AUTH_DASHBOARD_ROUTES.resendVerification, email, tenantId)
+  }
+}
+
+/**
  * The session an MFA challenge answered with.
  *
  * @param result - The challenge answer.
@@ -440,12 +520,12 @@ export function clientOver({ authFetch, url }: AuthTransport): AuthClient {
     // Arrows that only hand off to an async helper: neither can throw synchronously, so each still
     // answers with a promise, as an async method would.
     login: (input) => post<LoginResult>(AUTH_DASHBOARD_ROUTES.login, input),
-    register: (data) => post<AuthResult>(AUTH_DASHBOARD_ROUTES.register, data),
+    register: async (data) =>
+      registeredOf(await post<RegisterResult>(AUTH_DASHBOARD_ROUTES.register, data)),
     logout: () => postNoContent(AUTH_DASHBOARD_ROUTES.logout, {}),
     refresh: () => post<AuthResult>(AUTH_DASHBOARD_ROUTES.refresh, {}),
     getMe: () => get<AuthUserClient>(AUTH_DASHBOARD_ROUTES.me),
-    forgotPassword: (email, tenantId) =>
-      postNoContent(AUTH_PASSWORD_ROUTES.forgotPassword, { email, tenantId }),
+    ...codeDeliveryCalls(post),
 
     mfaChallenge: async (tempToken, code) =>
       sessionOf(

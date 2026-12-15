@@ -35,9 +35,6 @@ const PLACEHOLDER = 'ab'.repeat(32)
 
 /** Routes with no client method, each with the reason. */
 const EXEMPT: Readonly<Record<string, string>> = {
-  [AUTH_DASHBOARD_ROUTES.resendVerification]:
-    'added with the resend calls of the verification flow',
-  [AUTH_PASSWORD_ROUTES.resendOtp]: 'added with the resend calls of the reset flow',
   [AUTH_OAUTH_ROUTES.callback]: 'the provider redirects the browser here; no script calls it',
   ...Object.fromEntries(
     [

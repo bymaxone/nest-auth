@@ -1,4 +1,5 @@
 import type { AuthPlatformUserClient, AuthUserClient } from './auth-user.types'
+import type { CodeDelivery } from './code-delivery.types'
 
 /**
  * Result returned by the client after a successful login or token refresh.
@@ -27,6 +28,12 @@ export interface AuthResult {
    * the token's remaining TTL. Never place it in a URL or log output.
    */
   accessToken: string
+}
+
+/** What `register` answers: the session, and the code delivery when the address must be verified. */
+export interface RegisterResult extends AuthResult {
+  /** Present only when the server runs with `emailVerification.required`. */
+  emailVerification?: CodeDelivery
 }
 
 /**

@@ -4,6 +4,7 @@ import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { TenantResolverRequest } from '../interfaces/auth-module-options.interface'
 import { pinned } from './settle'
+import { assertWellFormed } from './unpaired-surrogate'
 
 /**
  * Resolves the tenant a request belongs to, preferring the configured resolver over the value
@@ -72,7 +73,7 @@ export async function resolveTenantId(
       ])
     }
 
-    return await pinned(resolver(req))
+    return assertWellFormed('tenantId', await pinned(resolver(req)))
   }
   if (dtoTenantId === undefined || dtoTenantId === null) {
     throw new AuthException(AUTH_ERROR_CODES.VALIDATION, [
@@ -82,5 +83,5 @@ export async function resolveTenantId(
       }
     ])
   }
-  return dtoTenantId
+  return assertWellFormed('tenantId', dtoTenantId)
 }

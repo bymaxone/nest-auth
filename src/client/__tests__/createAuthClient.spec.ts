@@ -343,31 +343,91 @@ describe('createAuthClient — mfaChallenge', () => {
 // createAuthClient — password reset flows
 // ---------------------------------------------------------------------------
 
-describe('createAuthClient — forgotPassword', () => {
-  // B10: tenantId is required by the server DTO; the client surface
-  // makes it required so a missing value cannot reach the wire.
-  it('posts email + tenantId to /auth/password/forgot-password', async () => {
-    const { authFetch, calls } = makeAuthFetchMock(() => jsonResponse(204, undefined))
+describe('createAuthClient — the code-issuing methods', () => {
+  const delivery = { expiresInSeconds: 600, resendAvailableInSeconds: 60 }
+
+  // B10: the server DTO requires tenantId, so the client surface does too.
+  it.each([
+    ['forgotPassword', '/auth/password/forgot-password'],
+    ['resendResetOtp', '/auth/password/resend-otp'],
+    ['resendVerification', '/auth/resend-verification']
+  ] as const)('%s posts email + tenantId and answers what the server sent', async (name, path) => {
+    const { authFetch, calls } = makeAuthFetchMock(() => jsonResponse(200, delivery))
     const client = createAuthClient({ baseUrl: 'https://api.example.com', authFetch })
 
-    await client.forgotPassword('user@example.com', 'tenant-1')
+    await expect(client[name]('user@example.com', 'tenant-1')).resolves.toStrictEqual(delivery)
 
-    expect(calls[0]?.url).toBe('https://api.example.com/auth/password/forgot-password')
-    expect(calls[0]?.method).toBe('POST')
-    expect(calls[0]?.body).toEqual({ email: 'user@example.com', tenantId: 'tenant-1' })
+    const body = { email: 'user@example.com', tenantId: 'tenant-1' }
+    expect(calls[0]).toMatchObject({ url: `https://api.example.com${path}`, method: 'POST', body })
   })
 
-  // `forgotPassword` must resolve for any successful response, including an empty JSON object, an
-  // empty 200 and a 204, because the client discards the body of a 2xx.
-  it.each([
-    ['an empty JSON object', () => jsonResponse(200, {})],
-    ['no body', () => new Response(null, { status: 200 })],
-    ['a 204', () => jsonResponse(204, undefined)]
-  ])('resolves when the server acknowledges with %s', async (_what, respond) => {
-    const { authFetch } = makeAuthFetchMock(respond)
+  it.each([200, 204])('rejects a %i acknowledgement with no body', async (status) => {
+    const { authFetch } = makeAuthFetchMock(() => new Response(null, { status }))
     const client = createAuthClient({ baseUrl: 'https://api.example.com', authFetch })
 
-    await expect(client.forgotPassword('user@example.com', 'tenant-1')).resolves.toBeUndefined()
+    await expect(client.forgotPassword('user@example.com', 'tenant-1')).rejects.toThrow(
+      AuthClientError
+    )
+  })
+})
+
+describe('createAuthClient — a code delivery the server answered with a wrong shape', () => {
+  const good = { expiresInSeconds: 600, resendAvailableInSeconds: 60 }
+  const shapes: ReadonlyArray<readonly [string, unknown]> = [
+    ['no fields', {}],
+    ['no resend cooldown', { expiresInSeconds: 600 }],
+    ['no lifetime', { resendAvailableInSeconds: 60 }],
+    ['a string lifetime', { ...good, expiresInSeconds: '600' }],
+    ['a null cooldown', { ...good, resendAvailableInSeconds: null }],
+    ['a negative lifetime', { ...good, expiresInSeconds: -1 }],
+    ['a negative cooldown', { ...good, resendAvailableInSeconds: -1 }],
+    ['a JSON null', null],
+    ['an array', [600, 60]]
+  ]
+  const calls = [
+    ['forgotPassword', (c: ReturnType<typeof createAuthClient>) => c.forgotPassword('a@b.c', 't1')],
+    ['resendResetOtp', (c: ReturnType<typeof createAuthClient>) => c.resendResetOtp('a@b.c', 't1')],
+    [
+      'resendVerification',
+      (c: ReturnType<typeof createAuthClient>) => c.resendVerification('a@b.c', 't1')
+    ],
+    [
+      'register (emailVerification)',
+      (c: ReturnType<typeof createAuthClient>) =>
+        c.register({ email: 'a@b.c', password: '__test_only_pw_long__', name: 'A', tenantId: 't1' })
+    ]
+  ] as const
+
+  describe.each(calls)('%s', (name, call) => {
+    it.each(shapes)('rejects %s with an AuthClientError', async (_shape, delivery) => {
+      const isRegister = name.startsWith('register')
+      const body = isRegister
+        ? { user: {}, accessToken: '', emailVerification: delivery }
+        : delivery
+      const { authFetch } = makeAuthFetchMock(() => jsonResponse(isRegister ? 201 : 200, body))
+      const client = createAuthClient({ baseUrl: 'https://api.example.com', authFetch })
+
+      await expect(call(client)).rejects.toThrow(AuthClientError)
+    })
+
+    it('accepts zero for both numbers', async () => {
+      const zero = { expiresInSeconds: 0, resendAvailableInSeconds: 0 }
+      const isRegister = name.startsWith('register')
+      const body = isRegister ? { user: {}, accessToken: '', emailVerification: zero } : zero
+      const { authFetch } = makeAuthFetchMock(() => jsonResponse(isRegister ? 201 : 200, body))
+      const client = createAuthClient({ baseUrl: 'https://api.example.com', authFetch })
+
+      await expect(call(client)).resolves.toBeDefined()
+    })
+  })
+
+  it('accepts a registration with no emailVerification', async () => {
+    const { authFetch } = makeAuthFetchMock(() => jsonResponse(201, { user: {}, accessToken: '' }))
+    const client = createAuthClient({ baseUrl: 'https://api.example.com', authFetch })
+
+    await expect(
+      client.register({ email: 'a@b.c', password: '__test_only_pw_long__', name: 'A' })
+    ).resolves.toStrictEqual({ user: {}, accessToken: '' })
   })
 })
 
@@ -1404,7 +1464,9 @@ describe('createAuthClient — tenantId is the deployment’s answer', () => {
       expected: ['email', 'newPassword', 'token']
     }
   ])('$what omits the tenantId key when the caller names no tenant', async ({ call, expected }) => {
-    const { authFetch, calls } = makeAuthFetchMock(() => jsonResponse(200, { user: { id: '1' } }))
+    const { authFetch, calls } = makeAuthFetchMock(() =>
+      jsonResponse(200, { user: { id: '1' }, expiresInSeconds: 600, resendAvailableInSeconds: 60 })
+    )
     const client = createAuthClient({ baseUrl: 'https://api.example.com', authFetch })
 
     await call(client)
@@ -1444,7 +1506,9 @@ describe('createAuthClient — tenantId is the deployment’s answer', () => {
         })
     }
   ])('$what sends the tenantId when the caller names one', async ({ call }) => {
-    const { authFetch, calls } = makeAuthFetchMock(() => jsonResponse(200, { user: { id: '1' } }))
+    const { authFetch, calls } = makeAuthFetchMock(() =>
+      jsonResponse(200, { user: { id: '1' }, expiresInSeconds: 600, resendAvailableInSeconds: 60 })
+    )
     const client = createAuthClient({ baseUrl: 'https://api.example.com', authFetch })
 
     await call(client)

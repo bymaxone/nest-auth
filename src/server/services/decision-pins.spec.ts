@@ -201,12 +201,15 @@ describe('the release of a resend cooldown', () => {
     const del = forged(Promise.reject(new Error('redis down')), () => undefined)
     const logger = { log: jest.fn(), warn: jest.fn(), error: jest.fn() }
 
-    await releasingCooldownOnFailure(
-      { del: jest.fn().mockReturnValue(del.promise) },
-      logger,
-      'cooldown:key',
-      () => Promise.resolve(false)
-    )
+    const failure = new Error('lookup failed')
+    await expect(
+      releasingCooldownOnFailure(
+        { del: jest.fn().mockReturnValue(del.promise) },
+        logger,
+        'cooldown:key',
+        () => Promise.reject(failure)
+      )
+    ).rejects.toBe(failure)
 
     expect(
       logger.log.mock.calls.length + logger.warn.mock.calls.length + logger.error.mock.calls.length

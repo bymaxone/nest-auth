@@ -22,7 +22,7 @@ beforeAll(() => {
 const FLOOR_MS = 120
 
 describe('answerResetRequest under a store outage', () => {
-  const redis = { setnx: jest.fn(), del: jest.fn() }
+  const redis = { setnx: jest.fn(), del: jest.fn(), ttl: jest.fn() }
   const logger = new Logger('answer-reset-request-test')
   const deps = { redis, logger }
   const findAccount = jest.fn()
@@ -33,6 +33,7 @@ describe('answerResetRequest under a store outage', () => {
     return {
       cooldownKey: 'cooldown:k',
       cooldownSeconds: 60,
+      expiresInSeconds: 600,
       floorMs: FLOOR_MS,
       start: Date.now(),
       findAccount,
@@ -115,14 +116,41 @@ describe('answerResetRequest under a store outage', () => {
   })
 
   // Scenario: the cooldown is taken, then the store fails while issuing the code. Expected: the
-  // 200 stands (it resolves), the cooldown is released, and the answer is the one an address that
-  // does not exist gets.
-  it('keeps the 200 when the store fails after the account is known', async () => {
+  // 200 stands, the cooldown is kept, and the answer is the one an address that does not exist
+  // gets. Why: a release that only a registered address triggers would make its next request
+  // report a fresh cooldown.
+  it.each([
+    ['an address that exists', { id: 'user-1', status: 'ACTIVE' }],
+    ['an address that does not', null]
+  ])('keeps the cooldown and answers alike for %s after a store failure', async (_label, found) => {
     redis.setnx.mockResolvedValue(true)
+    findAccount.mockResolvedValue(found)
     issue.mockRejectedValue(UNAVAILABLE)
 
-    await expect(answerResetRequest(deps, request())).resolves.toBeUndefined()
+    await expect(answerResetRequest(deps, request())).resolves.toStrictEqual({
+      expiresInSeconds: 600,
+      resendAvailableInSeconds: 60
+    })
 
-    expect(redis.del).toHaveBeenCalledWith('cooldown:k')
+    expect(redis.del).not.toHaveBeenCalled()
   })
+
+  // Scenario: a cooldown is already running, whatever time it has left. Expected: the nominal
+  // cooldown, no read of the time left and no account lookup. Why: the time left differs for an
+  // address that was asked about a moment ago, and would tell it from one that was not.
+  it.each([41, 0, -1, -2, 3600])(
+    'answers the nominal cooldown for a running cooldown whose TTL reads %i',
+    async (ttl) => {
+      redis.setnx.mockResolvedValue(false)
+      redis.ttl.mockResolvedValue(ttl)
+
+      await expect(answerResetRequest(deps, request())).resolves.toStrictEqual({
+        expiresInSeconds: 600,
+        resendAvailableInSeconds: 60
+      })
+
+      expect(redis.ttl).not.toHaveBeenCalled()
+      expect(findAccount).not.toHaveBeenCalled()
+    }
+  )
 })

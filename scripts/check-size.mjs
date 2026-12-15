@@ -303,26 +303,29 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // `treeShakingProblems()` below fails the run if any of them holds such a call, under the name
 // `__name` or a numbered variant of it, because the surface lines alone have enough headroom to hide
 // the loss.
-// The server entry measures 208,144 B against its 208,174 B line. It includes the hidden `constructor` a
+// The server entry measures 209,831 B against its 209,861 B line. It includes the refusal of an unpaired
+// surrogate (the request pipe's bounded walk, the helper and the three funnels beside it), the code
+// delivery answers (`CodeDeliveryService`, the resend cooldown and the response schemas of the routes
+// that mail a code) and the hidden `constructor` a
 // code-first GraphQL application reads on the options, the filter's GraphQL and message-transport
 // branches, the latter delegating to Nest's own filter, and the adaptations to NestJS 12, among them
 // opening the wrapper its Express adapter puts around what a body parser or a middleware raises. It also carries the bounded shutdown flush of API
 // key last-used times, which waits for the writes already started and gives up after five seconds,
 // and the library's own `Throttle`, which keeps the optional throttler peer out of the entry.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 208_174 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 209_861 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The workspace port's conformance kit and its in-memory reference store, 30 B above the measured
   // 11,640 B. It is a test-time subpath: a host's production bundle never imports it.
   { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 11_670 },
-  // 30 B above the measured 5,221 B.
-  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_251 },
+  // 30 B above the measured 5,261 B.
+  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_291 },
   // The client entry is the whole barrel, compressed as shipped: 28 B above its measurement of
   // 7,339 B, which holds the bearer client and `createIdTokenClient` together. A consumer pays only
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
   // as a whole.
-  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 7_399 },
-  { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 4_641 },
+  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 7_628 },
+  { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 4_655 },
   { name: 'nextjs  (proxy + handlers)', path: 'dist/nextjs/index.mjs', brotli: 9_571 }
 ]
 
@@ -331,25 +334,25 @@ const BUDGETS = [
  * bundled and minified, then brotli-compressed. `react` stays external, as it is a peer dependency.
  */
 const SURFACES = [
-  // 30 B above the measured 3,511 B.
+  // 30 B above the measured 3,985 B.
   {
     name: 'client  auth surface (createAuthClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient'],
-    brotli: 3_848
+    brotli: 4_015
   },
   {
     name: 'react   auth surface (AuthProvider, useSession)',
     from: 'dist/react/index.mjs',
     exports: ['AuthProvider', 'useSession'],
-    brotli: 1_316
+    brotli: 1_341
   },
-  // 30 B above the measured 4,305 B.
+  // 30 B above the measured 4,667 B.
   {
     name: 'client  workspace surface (+ createWorkspaceClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient', 'createWorkspaceClient'],
-    brotli: 4_518
+    brotli: 4_697
   },
   {
     name: 'react   workspace surface (+ WorkspaceProvider)',
@@ -373,7 +376,7 @@ const SURFACES = [
     name: 'client  bearer client (createBearerAuthClient, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthClient', 'createMemoryTokenStore'],
-    brotli: 5_106
+    brotli: 5_281
   },
   {
     name: 'client  bearer compose point (persistAuthResult)',
@@ -412,7 +415,7 @@ const SURFACES = [
     name: 'react   sessions surface (+ useSessions)',
     from: 'dist/react/index.mjs',
     exports: ['AuthProvider', 'useSession', 'useSessions'],
-    brotli: 1_680
+    brotli: 1_701
   }
 ]
 

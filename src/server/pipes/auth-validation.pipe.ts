@@ -12,6 +12,7 @@ import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import { exceedsCodePoints } from '../utils/code-points'
 import { checked, pinned } from '../utils/settle'
+import { hasUnpairedSurrogate } from '../utils/unpaired-surrogate'
 
 /** One rejected request field, as it serializes under `error.details`. */
 export interface AuthFieldError {
@@ -39,6 +40,55 @@ function isNameable(property: string): boolean {
     !exceedsCodePoints(property, MAX_REPORTED_KEY_CODE_POINTS) &&
     NO_CONTROL_CHARACTERS.test(property)
   )
+}
+
+/** How many levels of objects and arrays a request value may nest before it is refused. */
+export const MAX_REQUEST_NESTING = 32
+
+/**
+ * Finds the first string in a request value, or the first property name, that holds an unpaired
+ * surrogate, and refuses a value nested deeper than {@link MAX_REQUEST_NESTING}.
+ *
+ * An unpaired surrogate has no UTF-8 form, so a hash or a Redis key built from it equals that of
+ * U+FFFD, and `isEmail` throws on it: the request would otherwise end as a 500. The depth cap bounds
+ * the walk, which a parsed body with thousands of levels would turn into a stack overflow, and it
+ * ends a cycle. A property name is never repeated in the answer: a name that cannot be shown names
+ * the field `body`, as an unknown property does.
+ *
+ * @param value - A body, a query, or one route parameter.
+ * @param path - The dotted path to `value`, `''` at the root, or `undefined` once a name on it
+ *   cannot be shown.
+ * @param depth - How many objects and arrays enclose `value`.
+ * @returns The first problem found, or `undefined` for a clean value.
+ */
+function findIllFormed(
+  value: unknown,
+  path: string | undefined,
+  depth: number
+): AuthFieldError | undefined {
+  const field = path === undefined || path === '' ? 'body' : path
+  if (typeof value === 'string') {
+    return hasUnpairedSurrogate(value)
+      ? { field, message: 'must not contain an unpaired surrogate' }
+      : undefined
+  }
+  if (typeof value !== 'object' || value === null) return undefined
+  if (depth >= MAX_REQUEST_NESTING) {
+    return { field, message: `must not nest more than ${MAX_REQUEST_NESTING} levels deep` }
+  }
+  for (const [key, child] of Object.entries(value)) {
+    if (hasUnpairedSurrogate(key)) {
+      return { field: 'body', message: 'a property name must not contain an unpaired surrogate' }
+    }
+    const shown = path !== undefined && isNameable(key)
+    const found = findIllFormed(
+      child,
+      shown ? (path === '' ? key : `${path}.${key}`) : undefined,
+      depth + 1
+    )
+    if (found !== undefined) return found
+  }
+  return undefined
 }
 
 /**
@@ -95,6 +145,11 @@ function flattenValidationErrors(
  */
 class AuthValidationPipe extends ValidationPipe {
   override async transform(value: unknown, metadata: ArgumentMetadata): Promise<unknown> {
+    if (metadata.type === 'body' || metadata.type === 'query' || metadata.type === 'param') {
+      const refused = findIllFormed(value, metadata.data ?? '', 0)
+      if (refused !== undefined) throw new AuthException(AUTH_ERROR_CODES.VALIDATION, [refused])
+    }
+
     const validated: unknown = await pinned(super.transform(value, metadata))
 
     const missing = validated === undefined || validated === null

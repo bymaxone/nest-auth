@@ -206,7 +206,9 @@ describe('OpenAPI error responses (E2E)', () => {
   it('every contributed status lists its codes and the envelope body', () => {
     const fragment = boot.app.get(AuthOpenApiContributor).contributeOpenApi()
     const statuses = Object.values(fragment.operations).flatMap((operation) =>
-      Object.values((operation['responses'] ?? {}) as Record<string, Record<string, unknown>>)
+      Object.entries((operation['responses'] ?? {}) as Record<string, Record<string, unknown>>)
+        .filter(([status]) => Number(status) >= 400)
+        .map(([, response]) => response)
     )
 
     expect(statuses.length).toBeGreaterThan(0)
@@ -309,7 +311,9 @@ describe('OpenAPI error responses with openapi.errorBodies none (E2E)', () => {
   it('every contributed status lists its codes and declares no body', () => {
     const fragment = boot.app.get(AuthOpenApiContributor).contributeOpenApi()
     const statuses = Object.values(fragment.operations).flatMap((operation) =>
-      Object.values((operation['responses'] ?? {}) as Record<string, Record<string, unknown>>)
+      Object.entries((operation['responses'] ?? {}) as Record<string, Record<string, unknown>>)
+        .filter(([status]) => Number(status) >= 400)
+        .map(([, response]) => response)
     )
 
     expect(statuses.length).toBeGreaterThan(0)

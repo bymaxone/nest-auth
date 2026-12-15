@@ -76,6 +76,13 @@ describe('useSessions', () => {
     expect(result.current.sessions).toEqual([])
   })
 
+  it('reports idle, not loading, while signed out', async () => {
+    const client = createMockClient()
+    client.getMe.mockRejectedValue(new Error('no session'))
+    const { result } = await mount(client, sessionsClient())
+    expect(result.current.status).toBe('idle')
+  })
+
   it('reports an error status when the load fails, and recovers on refresh', async () => {
     const client = createMockClient()
     client.getMe.mockResolvedValue(MOCK_USER)
@@ -252,7 +259,7 @@ describe('useSessions', () => {
         await result.current.auth.logout()
       })
       expect(result.current.list.sessions).toEqual([])
-      expect(result.current.list.status).toBe('loading')
+      expect(result.current.list.status).toBe('idle')
     })
 
     it('loads the list again for a different account signed in directly', async () => {

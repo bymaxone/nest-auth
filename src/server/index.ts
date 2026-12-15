@@ -352,6 +352,7 @@ export { AccountDeletionService } from './services/account-deletion.service'
 // keyed by an HMAC of `dashboardLockoutSubject` under the library's own `hmacKey` — a key no
 // consumer can derive, which made the lockout unclearable from outside until v1.0.12.
 export { BruteForceService } from './services/brute-force.service'
+export { CodeDeliveryService } from './services/code-delivery.service'
 // NOTE: MfaService is only registered in the NestJS container when
 // controllers.mfa: true OR controllers.platform: true. Importing it here for
 // use in a host-app module without those flags set will cause an injection error —
@@ -455,7 +456,8 @@ export type {
   BearerAuthResponse,
   BothAuthResponse,
   CookieAuthResponse,
-  PlatformBearerAuthResponse
+  PlatformBearerAuthResponse,
+  RegistrationResponse
 } from './services/token-delivery.service'
 // NOTE: OAuthService is only registered in the NestJS container when
 // controllers.oauth: true. Importing it here for use in a host-app module without

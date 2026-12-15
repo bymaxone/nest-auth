@@ -1,6 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common'
 import type { CookieOptions, Request, Response } from 'express'
 
+import type { RegisterResult } from '../../shared/types/auth-result.types'
+import type { CodeDelivery } from '../../shared/types/code-delivery.types'
 import { BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
@@ -35,6 +37,14 @@ export interface BearerAuthResponse {
  * Auth response for both mode — tokens in body AND cookies.
  */
 export interface BothAuthResponse extends BearerAuthResponse {}
+
+/**
+ * The answer of a registration: the auth response of the configured mode, with the delivery of
+ * the first verification code when the server requires a verified address.
+ */
+export type RegistrationResponse = (CookieAuthResponse | BearerAuthResponse | BothAuthResponse) & {
+  readonly emailVerification?: CodeDelivery
+}
 
 /**
  * Auth response for platform administrator sessions.
@@ -112,6 +122,25 @@ export class TokenDeliveryService {
     }
 
     return { user }
+  }
+
+  /**
+   * Delivers the answer of a registration: {@link deliverAuthResponse}, plus the code delivery of
+   * the first verification code when the result carries one.
+   *
+   * @param res - Express response object (passthrough mode — do not call `res.json()`).
+   * @param authResult - Tokens and user of the new account.
+   * @param req - Incoming request (used to resolve cookie domain when `resolveDomains` is configured).
+   * @returns The response body to be returned by the controller.
+   */
+  deliverRegistrationResponse(
+    res: Response,
+    authResult: AuthResult & Pick<RegisterResult, 'emailVerification'>,
+    req?: Request
+  ): RegistrationResponse {
+    const body = this.deliverAuthResponse(res, authResult, req)
+    const { emailVerification } = authResult
+    return emailVerification === undefined ? body : { ...body, emailVerification }
   }
 
   /**

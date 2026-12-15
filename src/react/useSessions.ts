@@ -16,8 +16,8 @@ import { AuthContext } from './context'
 export interface UseSessionsResult {
   /** The listed sessions; empty until the first load lands. */
   sessions: SessionClient[]
-  /** `loading` during a load, `error` when the last load failed, else `ready`. */
-  status: 'loading' | 'ready' | 'error'
+  /** `idle` while signed out, `loading` during a load, `error` when the last load failed, else `ready`. */
+  status: 'idle' | 'loading' | 'ready' | 'error'
   /** Reloads the list. A failure sets `status` to `error` and does not throw. */
   refresh: () => Promise<void>
   /** Ends one other session by its `sessionHash`, then reloads. Rejects when the call fails. */
@@ -38,6 +38,11 @@ interface Owner {
 
 const NO_OWNER: Owner = { client: null, accountId: null }
 
+/** The status of an account that has not loaded: `idle` when nobody is signed in. */
+function waiting(accountId: string | null): UseSessionsResult['status'] {
+  return accountId === null ? 'idle' : 'loading'
+}
+
 /**
  * The list for one account: loads it when the account is signed in and drops it when the account
  * changes. The render that follows a change still holds the previous account's state until the
@@ -51,7 +56,7 @@ function useAccountSessions(
   accountId: string | null
 ): Pick<UseSessionsResult, 'sessions' | 'status' | 'refresh'> {
   const [sessions, setSessions] = useState<SessionClient[]>([])
-  const [status, setStatus] = useState<UseSessionsResult['status']>('loading')
+  const [status, setStatus] = useState<UseSessionsResult['status']>(waiting(accountId))
   const [owner, setOwner] = useState(accountId)
   const live = useRef<Owner>(NO_OWNER)
   const controllerRef = useRef<AbortController | null>(null)
@@ -78,7 +83,7 @@ function useAccountSessions(
     live.current = { client, accountId }
     setOwner(accountId)
     setSessions([])
-    setStatus('loading')
+    setStatus(waiting(accountId))
     if (accountId !== null) void refresh()
     return (): void => {
       live.current = NO_OWNER
@@ -88,7 +93,11 @@ function useAccountSessions(
   }, [client, accountId, refresh])
 
   const current = owner === accountId
-  return { sessions: current ? sessions : [], status: current ? status : 'loading', refresh }
+  return {
+    sessions: current ? sessions : [],
+    status: current ? status : waiting(accountId),
+    refresh
+  }
 }
 
 /**
