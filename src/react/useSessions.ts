@@ -41,30 +41,32 @@ export function useSessions(client: SessionsClient): UseSessionsResult {
   if (ctx === null) {
     throw new Error('useSessions must be called within an <AuthProvider>.')
   }
-  const signedIn = ctx.status === 'authenticated'
+  const accountId = ctx.status === 'authenticated' ? (ctx.user?.id ?? null) : null
   const [sessions, setSessions] = useState<SessionClient[]>([])
   const [status, setStatus] = useState<UseSessionsResult['status']>('loading')
-  const mounted = useRef(true)
+  const epoch = useRef(0)
 
   const refresh = useCallback(async (): Promise<void> => {
+    const mine = epoch.current
     setStatus('loading')
     try {
       const list = await client.list()
-      if (!mounted.current) return
+      if (mine !== epoch.current) return
       setSessions(list)
       setStatus('ready')
     } catch {
-      if (mounted.current) setStatus('error')
+      if (mine === epoch.current) setStatus('error')
     }
   }, [client])
 
   useEffect((): (() => void) => {
-    mounted.current = true
-    if (signedIn) void refresh()
+    setSessions([])
+    setStatus('loading')
+    if (accountId !== null) void refresh()
     return (): void => {
-      mounted.current = false
+      epoch.current += 1
     }
-  }, [signedIn, refresh])
+  }, [accountId, refresh])
 
   const revoke = useCallback<UseSessionsResult['revoke']>(
     async (sessionHash) => {

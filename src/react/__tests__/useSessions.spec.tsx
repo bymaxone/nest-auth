@@ -13,9 +13,10 @@ import { type ReactNode } from 'react'
 import type { SessionClient, SessionsClient } from '@bymax-one/nest-auth/client'
 
 import { AuthProvider } from '../AuthProvider'
+import { useAuth } from '../useAuth'
 import { useSessions } from '../useSessions'
 
-import { createMockClient, MOCK_USER, type MockAuthClient } from './_testHelpers'
+import { createMockClient, MOCK_AUTH_RESULT, MOCK_USER, type MockAuthClient } from './_testHelpers'
 
 const HASH = 'ab12cd34'.repeat(8)
 const ONE: SessionClient = {
@@ -154,5 +155,69 @@ describe('useSessions', () => {
       await Promise.resolve()
     })
     expect(result.current.status).toBe('loading')
+  })
+
+  describe('when the signed-in account changes', () => {
+    const OTHER: SessionClient = { ...ONE, id: 'ffffffff', sessionHash: 'ff'.repeat(32) }
+
+    async function mountBoth(client: MockAuthClient, sessions: SessionsClient) {
+      const wrapper = ({ children }: { children: ReactNode }): ReactNode => (
+        <AuthProvider client={client}>{children}</AuthProvider>
+      )
+      const hook = renderHook(() => ({ list: useSessions(sessions), auth: useAuth() }), {
+        wrapper
+      })
+      await act(async () => {
+        await Promise.resolve()
+      })
+      return hook
+    }
+
+    it('drops the previous account list on sign-out', async () => {
+      const client = createMockClient()
+      client.getMe.mockResolvedValue(MOCK_USER)
+      client.logout.mockResolvedValue(undefined)
+      const { result } = await mountBoth(client, sessionsClient())
+      expect(result.current.list.sessions).toEqual([ONE])
+      await act(async () => {
+        await result.current.auth.logout()
+      })
+      expect(result.current.list.sessions).toEqual([])
+      expect(result.current.list.status).toBe('loading')
+    })
+
+    it('loads the list again for a different account signed in directly', async () => {
+      const client = createMockClient()
+      client.getMe.mockResolvedValue(MOCK_USER)
+      const sessions = sessionsClient()
+      const { result } = await mountBoth(client, sessions)
+      sessions.list.mockResolvedValue([OTHER])
+      client.login.mockResolvedValue({
+        ...MOCK_AUTH_RESULT,
+        user: { ...MOCK_USER, id: 'user-uuid-2' }
+      })
+      await act(async () => {
+        await result.current.auth.login('b@example.test', 'pw')
+      })
+      expect(result.current.list.sessions).toEqual([OTHER])
+    })
+
+    it('ignores a list that lands after the account changed', async () => {
+      const client = createMockClient()
+      client.getMe.mockResolvedValue(MOCK_USER)
+      client.logout.mockResolvedValue(undefined)
+      const sessions = sessionsClient()
+      let land: (v: SessionClient[]) => void = () => undefined
+      sessions.list.mockReturnValueOnce(new Promise((r) => (land = r)))
+      const { result } = await mountBoth(client, sessions)
+      await act(async () => {
+        await result.current.auth.logout()
+      })
+      await act(async () => {
+        land([ONE])
+        await Promise.resolve()
+      })
+      expect(result.current.list.sessions).toEqual([])
+    })
   })
 })
