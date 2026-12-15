@@ -473,6 +473,7 @@ describe('AuthCapabilitiesService', () => {
       ['a list of stale tags', '"a", "b"'],
       ['the tag without its quotes', value.etag],
       ['a lowercase weak marker', `w/${tag}`],
+      ['a weak marker inside the quotes', `"W/${value.etag}"`],
       ['an empty header', '']
     ])('answers the value to %s', (_name, header) => {
       const { result, res } = respond(header)
