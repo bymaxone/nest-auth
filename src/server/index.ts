@@ -456,7 +456,8 @@ export type {
   BearerAuthResponse,
   BothAuthResponse,
   CookieAuthResponse,
-  PlatformBearerAuthResponse
+  PlatformBearerAuthResponse,
+  RegistrationResponse
 } from './services/token-delivery.service'
 // NOTE: OAuthService is only registered in the NestJS container when
 // controllers.oauth: true. Importing it here for use in a host-app module without

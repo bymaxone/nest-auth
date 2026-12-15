@@ -41,7 +41,8 @@ import { AuthService } from '../services/auth.service'
 import type {
   BearerAuthResponse,
   BothAuthResponse,
-  CookieAuthResponse
+  CookieAuthResponse,
+  RegistrationResponse
 } from '../services/token-delivery.service'
 import { TokenDeliveryService } from '../services/token-delivery.service'
 import { WsTicketService } from '../services/ws-ticket.service'
@@ -103,15 +104,9 @@ export class AuthController {
     @Body() dto: RegisterDto,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response
-  ): Promise<
-    (CookieAuthResponse | BearerAuthResponse | BothAuthResponse) & {
-      readonly emailVerification?: CodeDelivery
-    }
-  > {
+  ): Promise<RegistrationResponse> {
     const result = await pinned(this.authService.register(dto, req))
-    const body = this.tokenDelivery.deliverAuthResponse(res, result, req)
-    const { emailVerification } = result
-    return checked(emailVerification === undefined ? body : { ...body, emailVerification })
+    return checked(this.tokenDelivery.deliverRegistrationResponse(res, result, req))
   }
 
   /**
