@@ -146,4 +146,40 @@ describe('client error envelopes', () => {
       correlationId: 'c'
     })
   })
+
+  // The id comes from the response body and reaches a log line, so only a short plain token is kept.
+  it.each([
+    ['a 10 KB value', 'a'.repeat(10_240)],
+    ['a value of 129 characters', 'a'.repeat(129)],
+    ['a value with a newline', 'req-1\nINJECTED'],
+    ['a value that ends in a newline', 'req-1\n'],
+    ['a value with a space', 'req 1'],
+    ['an empty value', '']
+  ])('drops a correlation id that is %s', async (_name, correlationId) => {
+    const error = await thrownFor({ statusCode: 500, code: 'x', message: 'm', correlationId })
+
+    expect(error.correlationId).toBeUndefined()
+    expect(JSON.parse(JSON.stringify(error))).not.toHaveProperty('correlationId', correlationId)
+  })
+
+  it.each(['a'.repeat(128), 'req_1.2:3-A'])(
+    'keeps the correlation id %s',
+    async (correlationId) => {
+      const error = await thrownFor({ statusCode: 500, code: 'x', message: 'm', correlationId })
+
+      expect(error.correlationId).toBe(correlationId)
+    }
+  )
+
+  // A NestJS body is passed through as it is, so its id is bounded where the error reads it.
+  it('drops an unbounded correlation id of a NestJS body', async () => {
+    const error = await thrownFor({
+      statusCode: 500,
+      error: 'Internal Server Error',
+      message: 'm',
+      correlationId: 'a'.repeat(10_240)
+    })
+
+    expect(error.correlationId).toBeUndefined()
+  })
 })

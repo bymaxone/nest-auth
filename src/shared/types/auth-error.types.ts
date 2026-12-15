@@ -119,7 +119,9 @@ export class AuthClientError extends Error {
     this.name = 'AuthClientError'
     this.status = status
     this.code = body?.code
-    this.correlationId = body?.correlationId
+    const id = body?.correlationId
+    // A short run of plain token characters, so an id from the response cannot split a log line.
+    this.correlationId = typeof id === 'string' && /^[\w.:-]{1,128}$/.test(id) ? id : undefined
     this.body = body
   }
 

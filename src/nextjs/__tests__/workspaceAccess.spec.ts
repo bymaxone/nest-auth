@@ -239,7 +239,7 @@ describe('createWorkspaceAccessReader', () => {
     })
   })
 
-  // A body that never arrives, or is no envelope, leaves the failure with its status alone.
+  // A body that never arrives leaves the failure with its status alone.
   it('throws without a code when the failed answer has no readable body', async () => {
     const failed = reply(500, 'down')
     jest.spyOn(failed, 'text').mockRejectedValue(new TypeError('terminated'))

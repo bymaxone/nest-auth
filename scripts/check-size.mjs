@@ -315,7 +315,8 @@ const BUDGETS = [
   // The workspace port's conformance kit and its in-memory reference store, 30 B above the measured
   // 11,640 B. It is a test-time subpath: a host's production bundle never imports it.
   { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 11_670 },
-  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_186 },
+  // 30 B above the measured 5,221 B.
+  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_251 },
   // The client entry is the whole barrel, compressed as shipped: 28 B above its measurement of
   // 7,339 B, which holds the bearer client and `createIdTokenClient` together. A consumer pays only
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
@@ -330,11 +331,12 @@ const BUDGETS = [
  * bundled and minified, then brotli-compressed. `react` stays external, as it is a peer dependency.
  */
 const SURFACES = [
+  // 30 B above the measured 3,511 B.
   {
     name: 'client  auth surface (createAuthClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient'],
-    brotli: 3_482
+    brotli: 3_541
   },
   {
     name: 'react   auth surface (AuthProvider, useSession)',
@@ -342,11 +344,12 @@ const SURFACES = [
     exports: ['AuthProvider', 'useSession'],
     brotli: 1_277
   },
+  // 30 B above the measured 4,305 B.
   {
     name: 'client  workspace surface (+ createWorkspaceClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient', 'createWorkspaceClient'],
-    brotli: 4_273
+    brotli: 4_335
   },
   {
     name: 'react   workspace surface (+ WorkspaceProvider)',
@@ -356,10 +359,10 @@ const SURFACES = [
   },
   // The bearer lines are what a native app ships, and a cookie frontend never imports them. Each
   // holds its measurement with headroom: the wrapper with the memory store 3,667 B (budget 3,683 B),
-  // the client with the memory store 4,730 B (4,760 B) and the compose point alone 1,598 B (1,627 B),
+  // the client with the memory store 4,765 B (4,795 B) and the compose point alone 1,598 B (1,627 B),
   // most of it the shared error-code table that every client import carries. The client reuses the typed methods of `createAuthClient`
   // through `clientOver`, not `createAuthClient` itself, so neither bearer line carries the cookie
-  // wrapper. The `createAuthClient` line measures 3,459 B (budget 3,482 B).
+  // wrapper. The `createAuthClient` line measures 3,511 B (budget 3,541 B).
   {
     name: 'client  bearer fetch (createBearerAuthFetch, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
@@ -370,7 +373,7 @@ const SURFACES = [
     name: 'client  bearer client (createBearerAuthClient, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthClient', 'createMemoryTokenStore'],
-    brotli: 4_760
+    brotli: 4_795
   },
   {
     name: 'client  bearer compose point (persistAuthResult)',
@@ -378,12 +381,12 @@ const SURFACES = [
     exports: ['persistAuthResult'],
     brotli: 1_627
   },
-  // 3,320 B (budget 3,350 B), which includes the shared error reader that reads the flat envelope.
+  // 3,371 B (budget 3,401 B), which includes the shared error reader that reads the flat envelope.
   {
     name: 'client  native sign-in surface (createIdTokenClient)',
     from: 'dist/client/index.mjs',
     exports: ['createIdTokenClient'],
-    brotli: 3_350
+    brotli: 3_401
   }
 ]
 
