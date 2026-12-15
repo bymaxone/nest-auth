@@ -30,6 +30,9 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   (`details && 'retryAfterSeconds' in details`) before you read it, and copy `details` before you
   write to it.
 
+- `AuthClientError.correlationId` is kept only when it is at most 128 characters of
+  `A-Z a-z 0-9 . _ : -`. The id comes from the response body and reaches `toJSON` and the
+  application's logs; a longer or other value, such as one with a line break, is now `undefined`.
 - A shutdown no longer waits without limit for the API key `lastUsedAt` flush: it gives the store
   five seconds, then logs `AUTH_STORE_DEGRADED` and goes on. It also waits for a write the timer
   had already started, and tries once more what that write failed to save.
