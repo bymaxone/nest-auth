@@ -997,10 +997,8 @@ describe('createAuthClient — response parsing edge cases', () => {
     }
   })
 
-  // Covers the non-object branch of `isNestBody`. A server (or
-  // a misbehaving proxy) that returns a primitive JSON value as the
-  // error body — `null`, a number, a string — must NOT crash the
-  // type guard. The thrown error has no `body` payload in this case.
+  // A primitive JSON value as the error body — from a misbehaving proxy, say —
+  // must NOT crash `readErrorBody`, and the thrown error has no `body`.
   it('treats a non-object JSON error body as no body', async () => {
     const { authFetch } = makeAuthFetchMock(
       () =>
@@ -1023,10 +1021,8 @@ describe('createAuthClient — response parsing edge cases', () => {
     }
   })
 
-  // Covers the `null` early-return inside `isNestBody` —
-  // `typeof null === 'object'` so the guard's first check would
-  // otherwise pass. The branch protects against `JSON.parse('null')`
-  // producing a value that fails property reads.
+  // `JSON.parse('null')` gives a value whose properties cannot be read: the
+  // reader must take it as no body.
   it('treats a JSON null body as no body', async () => {
     const { authFetch } = makeAuthFetchMock(
       () =>
@@ -1044,7 +1040,7 @@ describe('createAuthClient — response parsing edge cases', () => {
     })
   })
 
-  // `isNestBody` requires `message` to be a STRING. An object
+  // `readErrorBody` requires `message` to be a STRING. An object
   // that has the right keys but a non-string `message` is NOT the
   // canonical envelope, so no parsed body must be attached and the
   // message falls back to the generic status text. Pins the `message`
@@ -1070,7 +1066,7 @@ describe('createAuthClient — response parsing edge cases', () => {
     }
   })
 
-  // `isNestBody` requires `error` to be a STRING. Pins the
+  // `readErrorBody` requires `error` to be a STRING. Pins the
   // `error` typeof clause independently of the other two so a mutant
   // that drops or loosens just this conjunct is caught.
   it('rejects an error body whose error field is not a string', async () => {
@@ -1090,7 +1086,7 @@ describe('createAuthClient — response parsing edge cases', () => {
     }
   })
 
-  // `isNestBody` requires `statusCode` to be a NUMBER. Pins the
+  // `readErrorBody` requires `statusCode` to be a NUMBER. Pins the
   // `statusCode` typeof clause independently so a mutant that drops or
   // loosens just this conjunct is caught.
   it('rejects an error body whose statusCode field is not a number', async () => {

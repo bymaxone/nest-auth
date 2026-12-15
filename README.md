@@ -2316,7 +2316,7 @@ answers `auth.validation` with the offending fields under `error.details` as
 The client also reads the flat envelope an application on `@bymax-one/nest-core` answers with:
 
 ```json
-{ "statusCode": 409, "code": "auth.invalid_credentials", "message": "…", "details": [] }
+{ "statusCode": 401, "code": "auth.invalid_credentials", "message": "…", "details": [] }
 ```
 
 Either way `AuthClientError` carries `code`, and `body` holds the same view of the answer, with
