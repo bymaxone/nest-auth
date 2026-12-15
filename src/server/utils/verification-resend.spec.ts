@@ -1,4 +1,4 @@
-import type { Logger } from '@nestjs/common'
+import { Logger } from '@nestjs/common'
 
 import { answerVerificationResend } from './verification-resend'
 import { sleep } from './sleep'
@@ -6,7 +6,7 @@ import { sleep } from './sleep'
 jest.mock('./sleep', () => ({ sleep: jest.fn().mockResolvedValue(undefined) }))
 
 const redis = { setnx: jest.fn(), del: jest.fn(), ttl: jest.fn() }
-const logger = { error: jest.fn(), warn: jest.fn(), log: jest.fn() } as unknown as Logger
+const logger = new Logger()
 const send = jest.fn()
 
 /** Runs one resend that began 100 ms ago under a 300 ms floor. */
