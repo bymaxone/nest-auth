@@ -139,10 +139,9 @@ describe('AuthCapabilitiesService', () => {
       }
     }
     const { members, nestedMembers } = contract.responseBodies.capabilities
-    const value = describeOf(optionsOf(), { auth: true, passwordReset: true }) as unknown as Record<
-      string,
-      unknown
-    >
+    const value: Record<string, unknown> = {
+      ...describeOf(optionsOf(), { auth: true, passwordReset: true })
+    }
 
     expect(Object.keys(value)).toEqual(members)
     for (const [member, keys] of Object.entries(nestedMembers)) {
