@@ -2503,9 +2503,9 @@ configuration as `createAuthClient` (pass the same `authFetch` to share one refr
 and `oauthUrl(provider, { tenantId?, workspaceInvitation? })`, which builds the URL that starts an
 OAuth sign-in and makes no request.
 
-`revoke` takes the **`sessionHash`** of a listed session: the 64-character hex handle. The 8-character
-`id` is for display: it rejects with a `TypeError` before any request. The hash is not a credential; it cannot be turned back into the
-refresh token.
+`revoke` takes the **`sessionHash`** of a listed session: the 64-character lowercase-hex handle. The
+`id` is for display; passing it, or anything else that is not a `sessionHash`, rejects with a `TypeError`
+before any request. The hash is not a credential; it cannot be turned back into the refresh token.
 
 ### Next.js Factories
 
