@@ -303,6 +303,68 @@ describe('useSessions', () => {
       expect(second.at(-1)?.list).toEqual([OTHER])
     })
 
+    it.each([
+      ['revoke', (list: ReturnType<typeof useSessions>) => list.revoke(HASH)],
+      ['revokeOthers', (list: ReturnType<typeof useSessions>) => list.revokeOthers()]
+    ])(
+      'does not reload for the previous account when its %s finishes after a switch',
+      async (name, call) => {
+        const client = createMockClient()
+        client.getMe.mockResolvedValue(MOCK_USER)
+        client.login.mockResolvedValue({
+          ...MOCK_AUTH_RESULT,
+          user: { ...MOCK_USER, tenantId: 'tenant-2' }
+        })
+        const sessions = sessionsClient()
+        let finish: () => void = () => undefined
+        const gate = new Promise<void>((resolve) => (finish = resolve))
+        if (name === 'revoke') sessions.revoke.mockReturnValueOnce(gate)
+        else sessions.revokeOthers.mockReturnValueOnce(gate)
+        const { result } = await mountBoth(client, sessions)
+        let pending: Promise<void> = Promise.resolve()
+        act(() => {
+          pending = call(result.current.list)
+        })
+        sessions.list.mockResolvedValue([OTHER])
+        await act(async () => {
+          await result.current.auth.login('b@example.test', 'pw')
+        })
+        expect(result.current.list.sessions).toEqual([OTHER])
+        sessions.list.mockResolvedValue([ONE])
+        await act(async () => {
+          finish()
+          await pending
+        })
+        expect(sessions.list).toHaveBeenCalledTimes(2)
+        expect(result.current.list.sessions).toEqual([OTHER])
+        expect(result.current.list.status).toBe('ready')
+      }
+    )
+
+    it('ignores a failure that lands after the account changed', async () => {
+      const client = createMockClient()
+      client.getMe.mockResolvedValue(MOCK_USER)
+      client.login.mockResolvedValue({
+        ...MOCK_AUTH_RESULT,
+        user: { ...MOCK_USER, tenantId: 'tenant-2' }
+      })
+      const sessions = sessionsClient()
+      let fail: (e: Error) => void = () => undefined
+      sessions.list.mockReturnValueOnce(new Promise((_resolve, reject) => (fail = reject)))
+      const { result } = await mountBoth(client, sessions)
+      sessions.list.mockResolvedValue([OTHER])
+      await act(async () => {
+        await result.current.auth.login('b@example.test', 'pw')
+      })
+      expect(result.current.list.status).toBe('ready')
+      await act(async () => {
+        fail(new Error('late'))
+        await Promise.resolve()
+      })
+      expect(result.current.list.status).toBe('ready')
+      expect(result.current.list.sessions).toEqual([OTHER])
+    })
+
     it('ignores a list that lands after the account changed', async () => {
       const client = createMockClient()
       client.getMe.mockResolvedValue(MOCK_USER)
@@ -319,6 +381,68 @@ describe('useSessions', () => {
         await Promise.resolve()
       })
       expect(result.current.list.sessions).toEqual([])
+    })
+  })
+
+  describe('when the sessions client changes', () => {
+    function mountSwappable(first: SessionsClient) {
+      const client = createMockClient()
+      client.getMe.mockResolvedValue(MOCK_USER)
+      const wrapper = ({ children }: { children: ReactNode }): ReactNode => (
+        <AuthProvider client={client}>{children}</AuthProvider>
+      )
+      return renderHook(({ sessions }) => useSessions(sessions), {
+        wrapper,
+        initialProps: { sessions: first }
+      })
+    }
+
+    it('loads and revokes through the new client', async () => {
+      const first = sessionsClient()
+      const second = sessionsClient()
+      const hook = mountSwappable(first)
+      await act(async () => {
+        await Promise.resolve()
+      })
+      hook.rerender({ sessions: second })
+      await act(async () => {
+        await Promise.resolve()
+      })
+      expect(second.list).toHaveBeenCalledTimes(1)
+      await act(async () => {
+        await hook.result.current.revoke(HASH)
+        await hook.result.current.revokeOthers()
+      })
+      expect(second.revoke).toHaveBeenCalledWith(HASH)
+      expect(second.revokeOthers).toHaveBeenCalledTimes(1)
+      expect(first.revoke).not.toHaveBeenCalled()
+      expect(first.revokeOthers).not.toHaveBeenCalled()
+    })
+
+    it('does not reload through the old client when a revocation of its finishes late', async () => {
+      const first = sessionsClient()
+      let finish: () => void = () => undefined
+      first.revoke.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)))
+      const hook = mountSwappable(first)
+      await act(async () => {
+        await Promise.resolve()
+      })
+      let pending: Promise<void> = Promise.resolve()
+      act(() => {
+        pending = hook.result.current.revoke(HASH)
+      })
+      const second = sessionsClient()
+      second.list.mockResolvedValue([])
+      hook.rerender({ sessions: second })
+      await act(async () => {
+        await Promise.resolve()
+      })
+      await act(async () => {
+        finish()
+        await pending
+      })
+      expect(first.list).toHaveBeenCalledTimes(1)
+      expect(hook.result.current.sessions).toEqual([])
     })
   })
 })

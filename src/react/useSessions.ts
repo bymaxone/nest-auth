@@ -38,10 +38,21 @@ function accountKey(user: AuthUserClient | null): string | null {
   return user === null ? null : JSON.stringify([user.id, user.tenantId])
 }
 
+/** Which account and client the live hook state belongs to; nothing once the hook unmounts. */
+interface Owner {
+  client: SessionsClient | null
+  accountId: string | null
+}
+
+const NO_OWNER: Owner = { client: null, accountId: null }
+
 /**
  * The list for one account: loads it when the account is signed in and drops it when the account
  * changes. The render that follows a change still holds the previous account's state until the
  * effect resets it, so that state is never returned: `owner` says whose it is.
+ *
+ * Each `refresh` is bound to the account and client it was created for, so a call made under a
+ * previous account that finishes later neither requests a list nor applies one.
  */
 function useAccountSessions(
   client: SessionsClient,
@@ -50,30 +61,33 @@ function useAccountSessions(
   const [sessions, setSessions] = useState<SessionClient[]>([])
   const [status, setStatus] = useState<UseSessionsResult['status']>('loading')
   const [owner, setOwner] = useState(accountId)
-  const epoch = useRef(0)
+  const live = useRef<Owner>(NO_OWNER)
 
   const refresh = useCallback(async (): Promise<void> => {
-    const mine = epoch.current
+    const isLive = (): boolean =>
+      live.current.client === client && live.current.accountId === accountId
+    if (!isLive()) return
     setStatus('loading')
     try {
       const list = await client.list()
-      if (mine !== epoch.current) return
+      if (!isLive()) return
       setSessions(list)
       setStatus('ready')
     } catch {
-      if (mine === epoch.current) setStatus('error')
+      if (isLive()) setStatus('error')
     }
-  }, [client])
+  }, [client, accountId])
 
   useEffect((): (() => void) => {
+    live.current = { client, accountId }
     setOwner(accountId)
     setSessions([])
     setStatus('loading')
     if (accountId !== null) void refresh()
     return (): void => {
-      epoch.current += 1
+      live.current = NO_OWNER
     }
-  }, [accountId, refresh])
+  }, [client, accountId, refresh])
 
   const current = owner === accountId
   return { sessions: current ? sessions : [], status: current ? status : 'loading', refresh }

@@ -69,7 +69,9 @@ describe('createSessionsClient', () => {
     ['an empty string', '']
   ])('refuses %s before any request is sent', async (_name, value) => {
     const { client, sent } = build()
-    await expect(client.revoke(value)).rejects.toBeInstanceOf(TypeError)
+    await expect(client.revoke(value)).rejects.toThrow(
+      new TypeError('revoke takes the full 64-character sessionHash, not the display id.')
+    )
     expect(sent).toEqual([])
   })
 

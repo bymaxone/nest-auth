@@ -146,4 +146,39 @@ describe('useMfa', () => {
     })
     expect(result.current.mfa.status).toBe('idle')
   })
+
+  describe('when the MFA client changes', () => {
+    it('calls the new client for every method', async () => {
+      const client = createMockClient()
+      client.getMe.mockResolvedValue(MOCK_USER)
+      const first = mfaClient()
+      const second = mfaClient()
+      const wrapper = ({ children }: { children: ReactNode }): ReactNode => (
+        <AuthProvider client={client}>{children}</AuthProvider>
+      )
+      const hook = renderHook(({ mfa }) => useMfa(mfa), { wrapper, initialProps: { mfa: first } })
+      await act(async () => {
+        await Promise.resolve()
+      })
+      hook.rerender({ mfa: second })
+      await act(async () => {
+        await hook.result.current.setup({ password: 'pw' })
+        await hook.result.current.regenerateRecoveryCodes('111111')
+      })
+      expect(second.setup).toHaveBeenCalledTimes(1)
+      expect(second.regenerateRecoveryCodes).toHaveBeenCalledWith('111111')
+      await act(async () => {
+        await hook.result.current.verifyEnable('222222')
+      })
+      expect(second.verifyEnable).toHaveBeenCalledWith('222222')
+      await act(async () => {
+        await hook.result.current.disable('333333')
+      })
+      expect(second.disable).toHaveBeenCalledWith('333333')
+      expect(first.setup).not.toHaveBeenCalled()
+      expect(first.regenerateRecoveryCodes).not.toHaveBeenCalled()
+      expect(first.verifyEnable).not.toHaveBeenCalled()
+      expect(first.disable).not.toHaveBeenCalled()
+    })
+  })
 })

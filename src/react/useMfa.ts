@@ -37,14 +37,14 @@ function usePending(): {
   track: <T>(call: () => Promise<T>) => Promise<T>
 } {
   const [pending, setPending] = useState(0)
-  const track = useCallback(async <T>(call: () => Promise<T>): Promise<T> => {
+  const [track] = useState(() => async <T>(call: () => Promise<T>): Promise<T> => {
     setPending((n) => n + 1)
     try {
       return await call()
     } finally {
       setPending((n) => n - 1)
     }
-  }, [])
+  })
   return { pending, track }
 }
 
