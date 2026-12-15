@@ -41,6 +41,24 @@ function describeWorkspaces(
   }
 }
 
+/** The block of {@link AuthCapabilities} that describes the password-reset flow. */
+function describePasswordReset(
+  options: ResolvedOptions,
+  mounted: RegisteredControllers
+): AuthCapabilities['passwordReset'] {
+  const { method } = options.passwordReset
+  return {
+    enabled: mounted.passwordReset,
+    method,
+    otpLength: method === 'otp' ? options.passwordReset.otpLength : null,
+    ttlSeconds:
+      method === 'otp'
+        ? options.passwordReset.otpTtlSeconds
+        : options.passwordReset.tokenTtlSeconds,
+    resendCooldownSeconds: AUTH_CODE_RESEND_COOLDOWN_SECONDS
+  }
+}
+
 /** The block of {@link AuthCapabilities} that describes the social sign-in flows. */
 function describeOAuth(
   options: ResolvedOptions,
@@ -84,7 +102,6 @@ export class AuthCapabilitiesService {
     @Inject(BYMAX_AUTH_OPTIONS) options: ResolvedOptions,
     @Inject(BYMAX_AUTH_REGISTERED_CONTROLLERS) mounted: RegisteredControllers
   ) {
-    const method = options.passwordReset.method
     const body = {
       schemaVersion: 1 as const,
       tokenDelivery: options.tokenDelivery,
@@ -96,16 +113,7 @@ export class AuthCapabilitiesService {
         resendCooldownSeconds: AUTH_CODE_RESEND_COOLDOWN_SECONDS
       },
       password: { minLength: options.password.minLength, maxLength: 128 as const },
-      passwordReset: {
-        enabled: mounted.passwordReset,
-        method,
-        otpLength: method === 'otp' ? options.passwordReset.otpLength : null,
-        ttlSeconds:
-          method === 'otp'
-            ? options.passwordReset.otpTtlSeconds
-            : options.passwordReset.tokenTtlSeconds,
-        resendCooldownSeconds: AUTH_CODE_RESEND_COOLDOWN_SECONDS
-      },
+      passwordReset: describePasswordReset(options, mounted),
       // The change route lives on the password-reset controller, so one switch mounts both.
       passwordChange: { enabled: mounted.passwordReset },
       mfa: {
