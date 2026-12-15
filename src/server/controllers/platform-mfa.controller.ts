@@ -10,13 +10,13 @@ import {
   UsePipes,
   UseInterceptors
 } from '@nestjs/common'
-import { Throttle } from '@nestjs/throttler'
 import type { Request } from 'express'
 
 import { AUTH_THROTTLE_CONFIGS } from '../constants/throttle-configs'
 import { AuthRateLimit } from '../decorators/auth-rate-limit.decorator'
 import { CurrentUser } from '../decorators/current-user.decorator'
 import { RequestEncoding } from '../decorators/request-encoding.decorator'
+import { Throttle } from '../decorators/throttle.decorator'
 import { MfaDisableDto } from '../dto/mfa-disable.dto'
 import { MfaRegenerateRecoveryCodesDto } from '../dto/mfa-regenerate-recovery-codes.dto'
 import { MfaSetupDto } from '../dto/mfa-setup.dto'

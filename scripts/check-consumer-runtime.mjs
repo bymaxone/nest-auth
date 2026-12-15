@@ -11,6 +11,9 @@
  * broken `exports` map, a bundler misconfiguration, or an entry that ships an
  * empty module all pass a type check and fail here.
  *
+ * The server entry is loaded a second time with `@nestjs/throttler` unresolvable, as in an
+ * application that did not install that optional peer.
+ *
  * Usage: `node scripts/check-consumer-runtime.mjs` (run after `pnpm build`).
  */
 import { execFileSync } from 'node:child_process'
@@ -51,6 +54,20 @@ const SERVER_SUBPATHS = {
   './nextjs': ['createAuthProxy', 'createLogoutHandler', 'createWorkspaceAccessReader']
 }
 
+/** A preload that makes the optional `@nestjs/throttler` peer unresolvable, as if not installed. */
+const WITHOUT_THROTTLER = `
+import { registerHooks } from 'node:module'
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (/^@nestjs\\/throttler(\\/|$)/.test(specifier)) {
+      throw Object.assign(new Error('Cannot find package ' + specifier), { code: 'ERR_MODULE_NOT_FOUND' })
+    }
+    return nextResolve(specifier, context)
+  }
+})
+`
+const ABSENT_FLAGS = ['--import', './without-throttler.mjs']
+
 const probeBody = `
 const failures = []
 for (const [subpath, names] of Object.entries(SUBPATHS)) {
@@ -90,6 +107,8 @@ ${probeBody}`
 const PROBES = [
   ['probe.mjs', probeFor(SUBPATHS, 'import'), []],
   ['probe.cjs', probeFor(SUBPATHS, 'require'), []],
+  ['absent.mjs', probeFor({ '.': SUBPATHS['.'] }, 'import'), ABSENT_FLAGS],
+  ['absent.cjs', probeFor({ '.': SUBPATHS['.'] }, 'require'), ABSENT_FLAGS],
   ['server.mjs', probeFor(SERVER_SUBPATHS, 'import'), ['--conditions=react-server']],
   ['server.cjs', probeFor(SERVER_SUBPATHS, 'require'), ['--conditions=react-server']]
 ]
@@ -149,6 +168,7 @@ try {
     join(consumerDir, 'package.json'),
     `${JSON.stringify({ name: 'consumer-runtime-check', private: true, version: '0.0.0', type: 'module' }, null, 2)}\n`
   )
+  writeFileSync(join(consumerDir, 'without-throttler.mjs'), WITHOUT_THROTTLER)
   for (const [probe, program, flags] of PROBES) {
     writeFileSync(join(consumerDir, probe), program)
     try {

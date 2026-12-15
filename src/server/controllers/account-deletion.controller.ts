@@ -17,12 +17,12 @@ import {
   UseInterceptors,
   UsePipes
 } from '@nestjs/common'
-import { Throttle } from '@nestjs/throttler'
 import type { Request, Response } from 'express'
 
 import { AUTH_THROTTLE_CONFIGS } from '../constants/throttle-configs'
 import { AuthRateLimit } from '../decorators/auth-rate-limit.decorator'
 import { CurrentUser } from '../decorators/current-user.decorator'
+import { Throttle } from '../decorators/throttle.decorator'
 import { DeleteAccountDto } from '../dto/delete-account.dto'
 import { AuthRateLimitGuard } from '../guards/auth-rate-limit.guard'
 import { JwtAuthGuard } from '../guards/jwt-auth.guard'

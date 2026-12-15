@@ -11,13 +11,13 @@ import {
   UsePipes,
   UseInterceptors
 } from '@nestjs/common'
-import { Throttle } from '@nestjs/throttler'
 import type { Request, Response } from 'express'
 
 import { AUTH_THROTTLE_CONFIGS } from '../constants/throttle-configs'
 import { AuthRateLimit } from '../decorators/auth-rate-limit.decorator'
 import { CurrentUser } from '../decorators/current-user.decorator'
 import { Public } from '../decorators/public.decorator'
+import { Throttle } from '../decorators/throttle.decorator'
 import { AcceptInvitationDto } from '../dto/accept-invitation.dto'
 import { CreateInvitationDto } from '../dto/create-invitation.dto'
 import { RevokeInvitationDto } from '../dto/revoke-invitation.dto'

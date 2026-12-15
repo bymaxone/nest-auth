@@ -23,6 +23,10 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - A shutdown no longer waits without limit for the API key `lastUsedAt` flush: it gives the store
   five seconds, then logs `AUTH_STORE_DEGRADED` and goes on. It also waits for a write the timer
   had already started, and tries once more what that write failed to save.
+- `./nextjs`: `createWorkspaceAccessReader` sends the request's own cookies from a route handler too.
+  It forwarded the cookie store's text, which in a route handler carries extra `Path=/` pairs.
+- The server entry loads without `@nestjs/throttler`, the optional peer it declares. The route
+  limits are written as the metadata the host's `ThrottlerGuard` reads.
 
 ## [1.9.0] - 2026-12-11
 

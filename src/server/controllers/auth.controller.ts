@@ -12,7 +12,6 @@ import {
   UsePipes,
   UseInterceptors
 } from '@nestjs/common'
-import { Throttle } from '@nestjs/throttler'
 import type { Request, Response } from 'express'
 
 import { AUTH_THROTTLE_CONFIGS } from '../constants/throttle-configs'
@@ -20,6 +19,7 @@ import { AuthRateLimit } from '../decorators/auth-rate-limit.decorator'
 import { CurrentUser } from '../decorators/current-user.decorator'
 import { Public } from '../decorators/public.decorator'
 import { RequestEncoding } from '../decorators/request-encoding.decorator'
+import { Throttle } from '../decorators/throttle.decorator'
 import { LoginDto } from '../dto/login.dto'
 import { RegisterDto } from '../dto/register.dto'
 import { ResendVerificationDto } from '../dto/resend-verification.dto'

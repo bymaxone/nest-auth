@@ -176,6 +176,9 @@ pnpm add next react server-only
 
 > [!IMPORTANT]
 > Requires `@nestjs/throttler >= 6.7.1` for `AUTH_THROTTLE_CONFIGS` decorators to be honored.
+>
+> The guard and its storage come from the host's `@nestjs/throttler`; without it, no limits apply
+> from these decorators. The library does not load the package, so the server entry starts without it.
 
 ### 2. Implement the Repository Interface
 
@@ -702,6 +705,11 @@ three `/api/auth/*` route handlers. The proxy handles anti-redirect-
 loop protection, RBAC, status blocking, and background-request
 detection; the route handlers bridge the browser to your NestJS
 backend.
+
+> [!IMPORTANT]
+> `./nextjs` must be bundled by Next, which is the default. Do not list `@bymax-one/nest-auth` in
+> `serverExternalPackages`: Node then loads the subpath itself and `next build` fails on
+> `server-only`, which throws outside Next's server layers.
 
 ```typescript
 // proxy.ts — Next.js 16 Edge middleware
