@@ -8,6 +8,7 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 
 import type { SessionClient, SessionsClient } from '@bymax-one/nest-auth/client'
+import type { AuthUserClient } from '@bymax-one/nest-auth/shared'
 
 import { AuthContext } from './context'
 
@@ -27,6 +28,14 @@ export interface UseSessionsResult {
    * @param refreshToken - Under bearer delivery only: the current session's refresh token.
    */
   revokeOthers: (refreshToken?: string) => Promise<void>
+}
+
+/**
+ * The identity a list belongs to: the user id and its tenant, encoded so neither can move the
+ * boundary between them. The same id in another tenant is another account.
+ */
+function accountKey(user: AuthUserClient | null): string | null {
+  return user === null ? null : JSON.stringify([user.id, user.tenantId])
 }
 
 /**
@@ -82,7 +91,7 @@ export function useSessions(client: SessionsClient): UseSessionsResult {
   if (ctx === null) {
     throw new Error('useSessions must be called within an <AuthProvider>.')
   }
-  const { sessions, status, refresh } = useAccountSessions(client, ctx.user?.id ?? null)
+  const { sessions, status, refresh } = useAccountSessions(client, accountKey(ctx.user))
 
   const revoke = useCallback<UseSessionsResult['revoke']>(
     async (sessionHash) => {

@@ -267,6 +267,42 @@ describe('useSessions', () => {
       expect(signedOut.every((r) => r.list.length === 0)).toBe(true)
     })
 
+    it('treats the same user id in another tenant as another account', async () => {
+      const client = createMockClient()
+      client.getMe.mockResolvedValue(MOCK_USER)
+      client.login.mockResolvedValue({
+        ...MOCK_AUTH_RESULT,
+        user: { ...MOCK_USER, tenantId: 'tenant-2' }
+      })
+      const sessions = sessionsClient()
+      const seen: Array<{ tenantId: string | null; list: SessionClient[] }> = []
+      const wrapper = ({ children }: { children: ReactNode }): ReactNode => (
+        <AuthProvider client={client}>{children}</AuthProvider>
+      )
+      const { result } = renderHook(
+        () => {
+          const list = useSessions(sessions)
+          const auth = useAuth()
+          const { user } = useSession()
+          seen.push({ tenantId: user?.tenantId ?? null, list: list.sessions })
+          return { auth }
+        },
+        { wrapper }
+      )
+      await act(async () => {
+        await Promise.resolve()
+      })
+      expect(sessions.list).toHaveBeenCalledTimes(1)
+      sessions.list.mockResolvedValue([OTHER])
+      await act(async () => {
+        await result.current.auth.login('b@example.test', 'pw')
+      })
+      expect(sessions.list).toHaveBeenCalledTimes(2)
+      const second = seen.filter((r) => r.tenantId === 'tenant-2')
+      expect(second[0]?.list).toEqual([])
+      expect(second.at(-1)?.list).toEqual([OTHER])
+    })
+
     it('ignores a list that lands after the account changed', async () => {
       const client = createMockClient()
       client.getMe.mockResolvedValue(MOCK_USER)
