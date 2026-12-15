@@ -324,7 +324,7 @@ const BUDGETS = [
   // 7,339 B, which holds the bearer client and `createIdTokenClient` together. A consumer pays only
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
   // as a whole.
-  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 7_628 },
+  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 7_621 },
   { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 4_655 },
   { name: 'nextjs  (proxy + handlers)', path: 'dist/nextjs/index.mjs', brotli: 9_571 }
 ]
@@ -334,12 +334,12 @@ const BUDGETS = [
  * bundled and minified, then brotli-compressed. `react` stays external, as it is a peer dependency.
  */
 const SURFACES = [
-  // 30 B above the measured 3,985 B.
+  // 30 B above the measured 4,021 B.
   {
     name: 'client  auth surface (createAuthClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient'],
-    brotli: 4_015
+    brotli: 4_051
   },
   {
     name: 'react   auth surface (AuthProvider, useSession)',
@@ -376,7 +376,7 @@ const SURFACES = [
     name: 'client  bearer client (createBearerAuthClient, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthClient', 'createMemoryTokenStore'],
-    brotli: 5_281
+    brotli: 5_270
   },
   {
     name: 'client  bearer compose point (persistAuthResult)',

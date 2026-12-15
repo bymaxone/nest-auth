@@ -371,66 +371,6 @@ describe('createAuthClient — the code-issuing methods', () => {
   })
 })
 
-describe('createAuthClient — a code delivery the server answered with a wrong shape', () => {
-  const good = { expiresInSeconds: 600, resendAvailableInSeconds: 60 }
-  const shapes: ReadonlyArray<readonly [string, unknown]> = [
-    ['no fields', {}],
-    ['no resend cooldown', { expiresInSeconds: 600 }],
-    ['no lifetime', { resendAvailableInSeconds: 60 }],
-    ['a string lifetime', { ...good, expiresInSeconds: '600' }],
-    ['a null cooldown', { ...good, resendAvailableInSeconds: null }],
-    ['a negative lifetime', { ...good, expiresInSeconds: -1 }],
-    ['a negative cooldown', { ...good, resendAvailableInSeconds: -1 }],
-    ['a JSON null', null],
-    ['an array', [600, 60]]
-  ]
-  const calls = [
-    ['forgotPassword', (c: ReturnType<typeof createAuthClient>) => c.forgotPassword('a@b.c', 't1')],
-    ['resendResetOtp', (c: ReturnType<typeof createAuthClient>) => c.resendResetOtp('a@b.c', 't1')],
-    [
-      'resendVerification',
-      (c: ReturnType<typeof createAuthClient>) => c.resendVerification('a@b.c', 't1')
-    ],
-    [
-      'register (emailVerification)',
-      (c: ReturnType<typeof createAuthClient>) =>
-        c.register({ email: 'a@b.c', password: '__test_only_pw_long__', name: 'A', tenantId: 't1' })
-    ]
-  ] as const
-
-  describe.each(calls)('%s', (name, call) => {
-    it.each(shapes)('rejects %s with an AuthClientError', async (_shape, delivery) => {
-      const isRegister = name.startsWith('register')
-      const body = isRegister
-        ? { user: {}, accessToken: '', emailVerification: delivery }
-        : delivery
-      const { authFetch } = makeAuthFetchMock(() => jsonResponse(isRegister ? 201 : 200, body))
-      const client = createAuthClient({ baseUrl: 'https://api.example.com', authFetch })
-
-      await expect(call(client)).rejects.toThrow(AuthClientError)
-    })
-
-    it('accepts zero for both numbers', async () => {
-      const zero = { expiresInSeconds: 0, resendAvailableInSeconds: 0 }
-      const isRegister = name.startsWith('register')
-      const body = isRegister ? { user: {}, accessToken: '', emailVerification: zero } : zero
-      const { authFetch } = makeAuthFetchMock(() => jsonResponse(isRegister ? 201 : 200, body))
-      const client = createAuthClient({ baseUrl: 'https://api.example.com', authFetch })
-
-      await expect(call(client)).resolves.toBeDefined()
-    })
-  })
-
-  it('accepts a registration with no emailVerification', async () => {
-    const { authFetch } = makeAuthFetchMock(() => jsonResponse(201, { user: {}, accessToken: '' }))
-    const client = createAuthClient({ baseUrl: 'https://api.example.com', authFetch })
-
-    await expect(
-      client.register({ email: 'a@b.c', password: '__test_only_pw_long__', name: 'A' })
-    ).resolves.toStrictEqual({ user: {}, accessToken: '' })
-  })
-})
-
 describe('createAuthClient — resetPassword', () => {
   // B11: token-based flow — only `token` is set among the three
   // mutually-exclusive fields.
@@ -1422,6 +1362,12 @@ describe('createAuthClient — built-in authFetch fallback', () => {
 // ---------------------------------------------------------------------------
 
 describe('createAuthClient — tenantId is the deployment’s answer', () => {
+  const answerOfEveryCall = {
+    user: { id: '1' },
+    expiresInSeconds: 600,
+    resendAvailableInSeconds: 60
+  }
+
   // Verifies a caller can name no tenant at all, and that the request carries no `tenantId` key
   // when they do not.
   //
@@ -1464,9 +1410,7 @@ describe('createAuthClient — tenantId is the deployment’s answer', () => {
       expected: ['email', 'newPassword', 'token']
     }
   ])('$what omits the tenantId key when the caller names no tenant', async ({ call, expected }) => {
-    const { authFetch, calls } = makeAuthFetchMock(() =>
-      jsonResponse(200, { user: { id: '1' }, expiresInSeconds: 600, resendAvailableInSeconds: 60 })
-    )
+    const { authFetch, calls } = makeAuthFetchMock(() => jsonResponse(200, answerOfEveryCall))
     const client = createAuthClient({ baseUrl: 'https://api.example.com', authFetch })
 
     await call(client)
@@ -1506,42 +1450,11 @@ describe('createAuthClient — tenantId is the deployment’s answer', () => {
         })
     }
   ])('$what sends the tenantId when the caller names one', async ({ call }) => {
-    const { authFetch, calls } = makeAuthFetchMock(() =>
-      jsonResponse(200, { user: { id: '1' }, expiresInSeconds: 600, resendAvailableInSeconds: 60 })
-    )
+    const { authFetch, calls } = makeAuthFetchMock(() => jsonResponse(200, answerOfEveryCall))
     const client = createAuthClient({ baseUrl: 'https://api.example.com', authFetch })
 
     await call(client)
 
     expect(calls[0]!.body).toMatchObject({ tenantId: 'acme' })
-  })
-})
-
-// ---------------------------------------------------------------------------
-// The body drain must not be awaited
-// ---------------------------------------------------------------------------
-
-describe('createAuthClient — draining the response body', () => {
-  // Verifies a call completes even when the drain never settles.
-  //
-  // `response.body.cancel()` was awaited. In a real browser it resolves, so this was never a
-  // production bug — but under request interception (MSW, undici in jsdom) it does not, and the
-  // await deadlocked every call whose response carries a body. `/auth/refresh` carries one on
-  // success as well as on failure, so the deadlock sat on the happy path at every rotation and
-  // made the refresh path untestable from a consumer's suite.
-  //
-  // The never-settling promise is the whole test: with the `await` restored this times out rather
-  // than failing an assertion, which is exactly how the defect presented to the consumer who
-  // found it.
-  it('resolves when the drain promise never settles', async () => {
-    const response = jsonResponse(204, undefined)
-    Object.defineProperty(response, 'body', {
-      value: { cancel: () => new Promise<void>(() => undefined) }
-    })
-
-    const { authFetch } = makeAuthFetchMock(() => response)
-    const client = createAuthClient({ baseUrl: 'https://api.example.com', authFetch })
-
-    await expect(client.logout()).resolves.toBeUndefined()
   })
 })

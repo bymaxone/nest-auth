@@ -401,20 +401,17 @@ function isSeconds(value: unknown): value is number {
  * @throws {AuthClientError} 502 when either number is missing, not a number, or negative.
  */
 function codeDeliveryOf(value: unknown): CodeDelivery {
-  const fields = value as Partial<Record<keyof CodeDelivery, unknown>> | null
-  if (
-    typeof fields !== 'object' ||
-    fields === null ||
-    !isSeconds(fields.expiresInSeconds) ||
-    !isSeconds(fields.resendAvailableInSeconds)
-  ) {
+  const { expiresInSeconds, resendAvailableInSeconds } = (value ?? {}) as Partial<
+    Record<keyof CodeDelivery, unknown>
+  >
+  if (!isSeconds(expiresInSeconds) || !isSeconds(resendAvailableInSeconds)) {
     throw new AuthClientError(
       'The answer is not a code delivery (expiresInSeconds and resendAvailableInSeconds must be ' +
         'finite numbers of at least zero) — server contract mismatch',
       502
     )
   }
-  return fields as unknown as CodeDelivery
+  return { expiresInSeconds, resendAvailableInSeconds }
 }
 
 /**
