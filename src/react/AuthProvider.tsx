@@ -97,6 +97,23 @@ function signalSessionExpired(callback: (() => void) | undefined): void {
 }
 
 /**
+ * Notes the session generation now and returns the function that clears the local session, which
+ * does so only while the generation is unchanged.
+ *
+ * @param generationRef - The provider's session generation, moved by every deliberate transition.
+ * @param clearSession - Drops the local session.
+ */
+function endSessionIfUnchanged(
+  generationRef: RefObject<object>,
+  clearSession: () => void
+): () => void {
+  const generation = generationRef.current
+  return () => {
+    if (generationRef.current === generation) clearSession()
+  }
+}
+
+/**
  * Ends the session on the server, then locally, unless another session took its place meanwhile.
  *
  * @param client - The client to log out through.
@@ -532,7 +549,7 @@ export function AuthProvider({
       refresh,
       forgotPassword,
       resetPassword,
-      endSession: clearSession
+      beginEndSession: (): (() => void) => endSessionIfUnchanged(sessionGenerationRef, clearSession)
     }),
     [
       state.user,

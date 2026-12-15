@@ -158,10 +158,13 @@ export interface AuthContextValue {
   lastValidation: Date | null
 
   /**
-   * Drops the local session without a server call, for a change after which the server has already
-   * ended every session of the account (turning MFA on or off). Not part of `useSession`.
+   * Starts ending the local session after a change that made the server end every session of the
+   * account (turning MFA on or off), and returns the function that finishes it. That function drops
+   * the session without a server call, and only if no sign-in, sign-up or sign-out happened since
+   * `beginEndSession` was called: a session that took its place is not the one the server ended.
+   * Not part of `useSession`.
    */
-  endSession: () => void
+  beginEndSession: () => () => void
 }
 
 /**

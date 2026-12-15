@@ -9,9 +9,7 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 
 import type { MfaClient, MfaSetupClient } from '@bymax-one/nest-auth/client'
-import type { AuthUserClient } from '@bymax-one/nest-auth/shared'
 
-import { accountKey } from './accountKey'
 import { AuthContext } from './context'
 
 /** What {@link useMfa} returns. */
@@ -51,20 +49,29 @@ function usePending(): {
 }
 
 /**
- * Starts a guard for one call: `begin()` notes the signed-in account, and the function it returns
- * says whether that account is still the signed-in one.
+ * Returns a runner for the calls whose result the caller shows: it hands each call a signal, and
+ * every call still in flight is aborted when the component unmounts or the client changes.
  */
-function useAccountGuard(user: AuthUserClient | null): () => () => boolean {
-  const account = accountKey(user)
-  const accountRef = useRef(account)
-  useEffect(() => {
-    accountRef.current = account
-  }, [account])
-  const [begin] = useState(() => (): (() => boolean) => {
-    const origin = accountRef.current
-    return () => accountRef.current === origin
+function useAbortable(
+  client: MfaClient
+): <T>(call: (signal: AbortSignal) => Promise<T>) => Promise<T> {
+  const controllers = useRef(new Set<AbortController>())
+  useEffect((): (() => void) => {
+    return (): void => {
+      for (const controller of controllers.current) controller.abort()
+      controllers.current.clear()
+    }
+  }, [client])
+  const [run] = useState(() => async <T>(call: (signal: AbortSignal) => Promise<T>): Promise<T> => {
+    const controller = new AbortController()
+    controllers.current.add(controller)
+    try {
+      return await call(controller.signal)
+    } finally {
+      controllers.current.delete(controller)
+    }
   })
-  return begin
+  return run
 }
 
 /**
@@ -79,39 +86,39 @@ export function useMfa(client: MfaClient): UseMfaResult {
   if (ctx === null) {
     throw new Error('useMfa must be called within an <AuthProvider>.')
   }
-  const { endSession, user } = ctx
+  const { beginEndSession, user } = ctx
   const { pending, track } = usePending()
-  const begin = useAccountGuard(user)
+  const abortable = useAbortable(client)
 
   const setup = useCallback<UseMfaResult['setup']>(
-    (input) => track(() => client.setup(input)),
-    [client, track]
+    (input) => track(() => abortable((signal) => client.setup(input, { signal }))),
+    [client, track, abortable]
   )
   const verifyEnable = useCallback<UseMfaResult['verifyEnable']>(
     (code) =>
       track(async () => {
-        const sameAccount = begin()
+        const end = beginEndSession()
         await client.verifyEnable(code)
-        // The server ended the sessions of the account that asked; a different account signed in
-        // meanwhile keeps its own.
-        if (sameAccount()) endSession()
+        // The server ended the sessions of the account that asked; a session that took its place
+        // meanwhile keeps itself. Not aborted on unmount: this follow-up must run after a success.
+        end()
       }),
-    [client, track, begin, endSession]
+    [client, track, beginEndSession]
   )
   const disable = useCallback<UseMfaResult['disable']>(
     (code) =>
       track(async () => {
-        const sameAccount = begin()
+        const end = beginEndSession()
         await client.disable(code)
-        // The server ended the sessions of the account that asked; a different account signed in
-        // meanwhile keeps its own.
-        if (sameAccount()) endSession()
+        // The server ended the sessions of the account that asked; a session that took its place
+        // meanwhile keeps itself. Not aborted on unmount: this follow-up must run after a success.
+        end()
       }),
-    [client, track, begin, endSession]
+    [client, track, beginEndSession]
   )
   const regenerateRecoveryCodes = useCallback<UseMfaResult['regenerateRecoveryCodes']>(
-    (code) => track(() => client.regenerateRecoveryCodes(code)),
-    [client, track]
+    (code) => track(() => abortable((signal) => client.regenerateRecoveryCodes(code, { signal }))),
+    [client, track, abortable]
   )
 
   return {

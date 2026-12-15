@@ -27,6 +27,34 @@ const json = (status: number, body: unknown) => (): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
 describe('createMfaClient', () => {
+  it.each([
+    [
+      'setup',
+      (c: ReturnType<typeof createMfaClient>, signal?: AbortSignal) =>
+        c.setup({}, signal ? { signal } : undefined)
+    ],
+    [
+      'regenerateRecoveryCodes',
+      (c: ReturnType<typeof createMfaClient>, signal?: AbortSignal) =>
+        c.regenerateRecoveryCodes('123456', signal ? { signal } : undefined)
+    ]
+  ])(
+    'hands the signal of the caller to %s, and sends none when there is none',
+    async (_name, call) => {
+      const seen: (AbortSignal | null | undefined)[] = []
+      const authFetch = jest.fn<ReturnType<AuthFetch>, Parameters<AuthFetch>>((_input, init) => {
+        seen.push(init?.signal)
+        return Promise.resolve(json(200, { recoveryCodes: [] })())
+      })
+      const client = createMfaClient({ baseUrl: BASE, authFetch })
+      const controller = new AbortController()
+      await call(client, controller.signal)
+      await call(client)
+      expect(seen[0]).toBe(controller.signal)
+      expect(seen[1]).toBeNull()
+    }
+  )
+
   const setupResult = { secret: 'S', qrCodeUri: 'otpauth://x', recoveryCodes: ['a', 'b'] }
 
   it('starts enrollment with no body field when no password is given', async () => {

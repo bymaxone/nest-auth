@@ -34,7 +34,7 @@ export type {
 } from './createAuthClient'
 
 export { createMfaClient } from './createMfaClient'
-export type { MfaClient } from './createMfaClient'
+export type { MfaClient, MfaRequestInit } from './createMfaClient'
 
 export { createSessionsClient } from './createSessionsClient'
 export type { SessionsClient, SessionsRequestInit } from './createSessionsClient'

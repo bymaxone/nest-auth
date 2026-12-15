@@ -15,6 +15,12 @@ import {
   resolveTransport
 } from './createAuthClient'
 
+/** Options of a read-like MFA call. */
+export interface MfaRequestInit {
+  /** Aborting it cancels the request. */
+  signal?: AbortSignal
+}
+
 /** The MFA management calls of the typed client. */
 export interface MfaClient {
   /**
@@ -23,8 +29,9 @@ export interface MfaClient {
    * Show them once: nothing returns them again, and they belong in no storage.
    *
    * @param input - `password`, for a deployment that re-asks it before enrollment.
+   * @param init - An aborted `signal` cancels the request.
    */
-  setup(input?: { password?: string }): Promise<MfaSetupClient>
+  setup(input?: { password?: string }, init?: MfaRequestInit): Promise<MfaSetupClient>
   /**
    * Finishes enrollment with the first valid 6-digit code. Resolves with nothing (204).
    *
@@ -37,8 +44,12 @@ export interface MfaClient {
    * The server ends every session of the account, this one too.
    */
   disable(code: string): Promise<void>
-  /** Replaces the recovery codes, proven with a fresh 6-digit code, and returns the new ones. */
-  regenerateRecoveryCodes(code: string): Promise<{ recoveryCodes: string[] }>
+  /**
+   * Replaces the recovery codes, proven with a fresh 6-digit code, and returns the new ones.
+   *
+   * @param init - An aborted `signal` cancels the request.
+   */
+  regenerateRecoveryCodes(code: string, init?: MfaRequestInit): Promise<{ recoveryCodes: string[] }>
 }
 
 /**
@@ -52,19 +63,23 @@ export interface MfaClient {
  */
 export function createMfaClient(config: AuthClientConfig): MfaClient {
   const { authFetch, url } = resolveTransport(config)
-  const send = (path: string, body: unknown): Promise<Response> =>
-    authFetch(url(path), { method: 'POST', body: JSON.stringify(body) })
+  const send = (path: string, body: unknown, init?: MfaRequestInit): Promise<Response> =>
+    authFetch(url(path), {
+      method: 'POST',
+      body: JSON.stringify(body),
+      signal: init?.signal ?? null
+    })
   return {
-    setup: async (input) =>
+    setup: async (input, init) =>
       parseJsonOrThrow<MfaSetupClient>(
-        await send(AUTH_MFA_ROUTES.setup, { password: input?.password })
+        await send(AUTH_MFA_ROUTES.setup, { password: input?.password }, init)
       ),
     verifyEnable: async (code) =>
       expectNoContent(await send(AUTH_MFA_ROUTES.verifyEnable, { code })),
     disable: async (code) => expectNoContent(await send(AUTH_MFA_ROUTES.disable, { code })),
-    regenerateRecoveryCodes: async (code) =>
+    regenerateRecoveryCodes: async (code, init) =>
       parseJsonOrThrow<{ recoveryCodes: string[] }>(
-        await send(AUTH_MFA_ROUTES.recoveryCodes, { code })
+        await send(AUTH_MFA_ROUTES.recoveryCodes, { code }, init)
       )
   }
 }

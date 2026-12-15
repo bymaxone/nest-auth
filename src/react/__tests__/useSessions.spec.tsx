@@ -175,6 +175,23 @@ describe('useSessions', () => {
     expect(result.current.sessions).toEqual([ONE])
   })
 
+  it('drops the list of an older load that finishes after a newer refresh started', async () => {
+    const client = createMockClient()
+    client.getMe.mockResolvedValue(MOCK_USER)
+    const sessions = sessionsClient()
+    let finishOld: (list: SessionClient[]) => void = () => undefined
+    sessions.list.mockReturnValueOnce(new Promise((resolve) => (finishOld = resolve)))
+    const { result } = await mount(client, sessions)
+    await act(async () => {
+      await result.current.refresh()
+    })
+    await act(async () => {
+      finishOld([{ ...ONE, device: 'stale' }])
+      await Promise.resolve()
+    })
+    expect(result.current.sessions).toEqual([ONE])
+  })
+
   it('does not reload when a revocation finishes after unmount', async () => {
     const client = createMockClient()
     client.getMe.mockResolvedValue(MOCK_USER)

@@ -74,7 +74,7 @@ describe('useMfa', () => {
       got = await result.current.mfa.setup({ password: 'pw' })
     })
     expect(got).toEqual(SETUP)
-    expect(mfa.setup).toHaveBeenCalledWith({ password: 'pw' })
+    expect(mfa.setup).toHaveBeenCalledWith({ password: 'pw' }, { signal: expect.anything() })
     const held = JSON.stringify(result.current.mfa) + JSON.stringify(result.current.session)
     expect(held).not.toContain('SECRET')
     expect(held).not.toContain('rc-1')
@@ -149,16 +149,27 @@ describe('useMfa', () => {
     expect(result.current.mfa.status).toBe('idle')
   })
 
-  describe('when another account signs in while a call is in flight', () => {
-    it.each(['verifyEnable', 'disable'] as const)(
-      'keeps the new account signed in when the previous account %s finishes',
-      async (method) => {
+  describe('when another session replaces the signed-in one while a call is in flight', () => {
+    const OTHER_TENANT = { ...MOCK_AUTH_RESULT, user: { ...MOCK_USER, tenantId: 'tenant-2' } }
+    const OTHER_USER = { ...MOCK_AUTH_RESULT, user: { ...MOCK_USER, id: 'user-uuid-2' } }
+    const scenarios = [
+      ['another account signs in', OTHER_USER, false, 'user-uuid-2'],
+      ['the same user signs in to another tenant', OTHER_TENANT, false, MOCK_USER.id],
+      ['the same account signs out and in again', MOCK_AUTH_RESULT, true, MOCK_USER.id]
+    ] as const
+    const cases = scenarios.flatMap(([label, result, logsOut, id]) =>
+      (['verifyEnable', 'disable'] as const).map(
+        (method) => [label, method, result, logsOut, id] as const
+      )
+    )
+
+    it.each(cases)(
+      'keeps the new session when %s and the previous %s finishes',
+      async (_label, method, result, logsOut, id) => {
         const client = createMockClient()
         client.getMe.mockResolvedValue(MOCK_USER)
-        client.login.mockResolvedValue({
-          ...MOCK_AUTH_RESULT,
-          user: { ...MOCK_USER, id: 'user-uuid-2' }
-        })
+        client.login.mockResolvedValue(result)
+        client.logout.mockResolvedValue(undefined)
         const mfa = mfaClient()
         let finish: () => void = () => undefined
         mfa[method].mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)))
@@ -167,9 +178,7 @@ describe('useMfa', () => {
         )
         const hook = renderHook(
           () => ({ mfa: useMfa(mfa), auth: useAuth(), session: useSession() }),
-          {
-            wrapper
-          }
+          { wrapper }
         )
         await act(async () => {
           await Promise.resolve()
@@ -179,6 +188,7 @@ describe('useMfa', () => {
           pending = hook.result.current.mfa[method]('123456')
         })
         await act(async () => {
+          if (logsOut) await hook.result.current.auth.logout()
           await hook.result.current.auth.login('b@example.test', 'pw')
         })
         await act(async () => {
@@ -186,7 +196,84 @@ describe('useMfa', () => {
           await pending
         })
         expect(hook.result.current.session.status).toBe('authenticated')
-        expect(hook.result.current.session.user?.id).toBe('user-uuid-2')
+        expect(hook.result.current.session.user?.id).toBe(id)
+        expect(hook.result.current.session.user?.tenantId).toBe(result.user.tenantId)
+      }
+    )
+  })
+
+  describe('when the component unmounts or the client changes with a call in flight', () => {
+    const readCalls = [
+      [
+        'setup',
+        (mfa: MfaClient) => mfa.setup as jest.Mock,
+        (m: ReturnType<typeof useMfa>) => m.setup()
+      ],
+      [
+        'regenerateRecoveryCodes',
+        (mfa: MfaClient) => mfa.regenerateRecoveryCodes as jest.Mock,
+        (m: ReturnType<typeof useMfa>) => m.regenerateRecoveryCodes('123456')
+      ]
+    ] as const
+
+    it.each(readCalls)('aborts %s on unmount, and not before', async (_name, spy, call) => {
+      const { result, unmount, mfa } = await signedIn()
+      spy(mfa).mockReturnValueOnce(new Promise(() => undefined))
+      act(() => {
+        void call(result.current.mfa)
+      })
+      const init = spy(mfa).mock.calls[0]?.at(-1) as { signal: AbortSignal }
+      expect(init.signal.aborted).toBe(false)
+      unmount()
+      expect(init.signal.aborted).toBe(true)
+    })
+
+    it.each(readCalls)('aborts %s when the client changes', async (_name, spy, call) => {
+      const client = createMockClient()
+      client.getMe.mockResolvedValue(MOCK_USER)
+      const first = mfaClient()
+      const wrapper = ({ children }: { children: ReactNode }): ReactNode => (
+        <AuthProvider client={client}>{children}</AuthProvider>
+      )
+      const hook = renderHook(({ mfa }) => useMfa(mfa), { wrapper, initialProps: { mfa: first } })
+      await act(async () => {
+        await Promise.resolve()
+      })
+      spy(first).mockReturnValueOnce(new Promise(() => undefined))
+      act(() => {
+        void call(hook.result.current)
+      })
+      const init = spy(first).mock.calls[0]?.at(-1) as { signal: AbortSignal }
+      hook.rerender({ mfa: mfaClient() })
+      expect(init.signal.aborted).toBe(true)
+    })
+
+    it.each(readCalls)('does not abort a finished %s call on unmount', async (_name, spy, call) => {
+      const { result, unmount, mfa } = await signedIn()
+      await act(async () => {
+        await call(result.current.mfa)
+      })
+      const init = spy(mfa).mock.calls[0]?.at(-1) as { signal: AbortSignal }
+      unmount()
+      expect(init.signal.aborted).toBe(false)
+    })
+
+    it.each(['verifyEnable', 'disable'] as const)(
+      'does not abort %s on unmount, and the session still ends after it succeeds',
+      async (method) => {
+        const { result, unmount, mfa } = await signedIn()
+        let finish: () => void = () => undefined
+        mfa[method].mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)))
+        let pending: Promise<void> = Promise.resolve()
+        act(() => {
+          pending = result.current.mfa[method]('123456')
+        })
+        unmount()
+        await act(async () => {
+          finish()
+          await pending
+        })
+        expect(mfa[method]).toHaveBeenCalledWith('123456')
       }
     )
   })
@@ -210,7 +297,9 @@ describe('useMfa', () => {
         await hook.result.current.regenerateRecoveryCodes('111111')
       })
       expect(second.setup).toHaveBeenCalledTimes(1)
-      expect(second.regenerateRecoveryCodes).toHaveBeenCalledWith('111111')
+      expect(second.regenerateRecoveryCodes).toHaveBeenCalledWith('111111', {
+        signal: expect.anything()
+      })
       await act(async () => {
         await hook.result.current.verifyEnable('222222')
       })

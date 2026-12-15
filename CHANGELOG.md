@@ -26,9 +26,11 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   `createAuthClient` and `createBearerAuthClient` gain `verifyEmail`, `changePassword`,
   `verifyResetOtp`, `getWsTicket` and `oauthUrl`.
 - `@bymax-one/nest-auth/react`: `useMfa` and `useSessions`. `useMfa` clears the session after
-  `verifyEnable` and `disable`, because the server ends every session on both, and only while the
-  account that asked is still the signed-in one. `AuthContextValue` gains `endSession`, which
-  `useSession` does not expose.
+  `verifyEnable` and `disable`, because the server ends every session on both, and only while no
+  sign-in, sign-up or sign-out has replaced the session that asked. It aborts `setup` and
+  `regenerateRecoveryCodes` in flight when the component unmounts or the client changes, and
+  `MfaClient.setup` and `regenerateRecoveryCodes` take an optional `{ signal }`.
+  `AuthContextValue` gains `beginEndSession`, which `useSession` does not expose.
   `useSessions` never returns the list of another account, the same user id in another tenant
   included, aborts the load in flight when the account changes, a newer load starts or the
   component unmounts, and `revoke` rejects with a `TypeError`, before any request, anything but a
