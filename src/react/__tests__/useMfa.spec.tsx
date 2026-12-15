@@ -17,7 +17,9 @@ import { AuthProvider } from '../AuthProvider'
 import { useMfa } from '../useMfa'
 import { useSession } from '../useSession'
 
-import { createMockClient, MOCK_USER, type MockAuthClient } from './_testHelpers'
+import { useAuth } from '../useAuth'
+
+import { createMockClient, MOCK_AUTH_RESULT, MOCK_USER, type MockAuthClient } from './_testHelpers'
 
 const SETUP = {
   secret: 'SECRET-VALUE',
@@ -145,6 +147,48 @@ describe('useMfa', () => {
       await pending
     })
     expect(result.current.mfa.status).toBe('idle')
+  })
+
+  describe('when another account signs in while a call is in flight', () => {
+    it.each(['verifyEnable', 'disable'] as const)(
+      'keeps the new account signed in when the previous account %s finishes',
+      async (method) => {
+        const client = createMockClient()
+        client.getMe.mockResolvedValue(MOCK_USER)
+        client.login.mockResolvedValue({
+          ...MOCK_AUTH_RESULT,
+          user: { ...MOCK_USER, id: 'user-uuid-2' }
+        })
+        const mfa = mfaClient()
+        let finish: () => void = () => undefined
+        mfa[method].mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)))
+        const wrapper = ({ children }: { children: ReactNode }): ReactNode => (
+          <AuthProvider client={client}>{children}</AuthProvider>
+        )
+        const hook = renderHook(
+          () => ({ mfa: useMfa(mfa), auth: useAuth(), session: useSession() }),
+          {
+            wrapper
+          }
+        )
+        await act(async () => {
+          await Promise.resolve()
+        })
+        let pending: Promise<void> = Promise.resolve()
+        act(() => {
+          pending = hook.result.current.mfa[method]('123456')
+        })
+        await act(async () => {
+          await hook.result.current.auth.login('b@example.test', 'pw')
+        })
+        await act(async () => {
+          finish()
+          await pending
+        })
+        expect(hook.result.current.session.status).toBe('authenticated')
+        expect(hook.result.current.session.user?.id).toBe('user-uuid-2')
+      }
+    )
   })
 
   describe('when the MFA client changes', () => {

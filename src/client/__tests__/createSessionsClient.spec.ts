@@ -31,6 +31,20 @@ const json = (status: number, body: unknown) => (): Response =>
 const HASH = 'ab12cd34'.repeat(8)
 
 describe('createSessionsClient', () => {
+  it('hands the signal of the caller to the request, and sends none when there is none', async () => {
+    const seen: (AbortSignal | null | undefined)[] = []
+    const authFetch = jest.fn<ReturnType<AuthFetch>, Parameters<AuthFetch>>((_input, init) => {
+      seen.push(init?.signal)
+      return Promise.resolve(json(200, [])())
+    })
+    const client = createSessionsClient({ baseUrl: BASE, authFetch })
+    const controller = new AbortController()
+    await client.list({ signal: controller.signal })
+    await client.list()
+    expect(seen[0]).toBe(controller.signal)
+    expect(seen[1]).toBeNull()
+  })
+
   it('lists the sessions with all seven wire fields', async () => {
     const list = [
       {

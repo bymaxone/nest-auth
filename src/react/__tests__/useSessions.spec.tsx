@@ -143,6 +143,38 @@ describe('useSessions', () => {
     expect(result.current.sessions).toEqual([])
   })
 
+  it('aborts the load in flight when unmounted', async () => {
+    const client = createMockClient()
+    client.getMe.mockResolvedValue(MOCK_USER)
+    const sessions = sessionsClient()
+    sessions.list.mockReturnValueOnce(new Promise(() => undefined))
+    const { unmount } = await mount(client, sessions)
+    const signal = sessions.list.mock.calls[0]?.[0]?.signal
+    expect(signal?.aborted).toBe(false)
+    unmount()
+    expect(signal?.aborted).toBe(true)
+  })
+
+  it('aborts the previous load when a refresh starts and keeps the status of the new one', async () => {
+    const client = createMockClient()
+    client.getMe.mockResolvedValue(MOCK_USER)
+    const sessions = sessionsClient()
+    let reject: (e: Error) => void = () => undefined
+    sessions.list.mockReturnValueOnce(new Promise((_resolve, rej) => (reject = rej)))
+    const { result } = await mount(client, sessions)
+    const first = sessions.list.mock.calls[0]?.[0]?.signal
+    await act(async () => {
+      await result.current.refresh()
+    })
+    expect(first?.aborted).toBe(true)
+    await act(async () => {
+      reject(new Error('aborted'))
+      await Promise.resolve()
+    })
+    expect(result.current.status).toBe('ready')
+    expect(result.current.sessions).toEqual([ONE])
+  })
+
   it('does not reload when a revocation finishes after unmount', async () => {
     const client = createMockClient()
     client.getMe.mockResolvedValue(MOCK_USER)
@@ -359,6 +391,25 @@ describe('useSessions', () => {
         expect(result.current.list.status).toBe('ready')
       }
     )
+
+    it('aborts the load in flight when the account changes', async () => {
+      const client = createMockClient()
+      client.getMe.mockResolvedValue(MOCK_USER)
+      client.login.mockResolvedValue({
+        ...MOCK_AUTH_RESULT,
+        user: { ...MOCK_USER, tenantId: 'tenant-2' }
+      })
+      const sessions = sessionsClient()
+      sessions.list.mockReturnValueOnce(new Promise(() => undefined))
+      const { result } = await mountBoth(client, sessions)
+      const first = sessions.list.mock.calls[0]?.[0]?.signal
+      expect(first?.aborted).toBe(false)
+      await act(async () => {
+        await result.current.auth.login('b@example.test', 'pw')
+      })
+      expect(first?.aborted).toBe(true)
+      expect(sessions.list.mock.calls[1]?.[0]?.signal?.aborted).toBe(false)
+    })
 
     it('ignores a failure that lands after the account changed', async () => {
       const client = createMockClient()

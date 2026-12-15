@@ -6,10 +6,12 @@
  * never reach context, storage or a log from here.
  */
 
-import { useCallback, useContext, useState } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 
 import type { MfaClient, MfaSetupClient } from '@bymax-one/nest-auth/client'
+import type { AuthUserClient } from '@bymax-one/nest-auth/shared'
 
+import { accountKey } from './accountKey'
 import { AuthContext } from './context'
 
 /** What {@link useMfa} returns. */
@@ -49,6 +51,23 @@ function usePending(): {
 }
 
 /**
+ * Starts a guard for one call: `begin()` notes the signed-in account, and the function it returns
+ * says whether that account is still the signed-in one.
+ */
+function useAccountGuard(user: AuthUserClient | null): () => () => boolean {
+  const account = accountKey(user)
+  const accountRef = useRef(account)
+  useEffect(() => {
+    accountRef.current = account
+  }, [account])
+  const [begin] = useState(() => (): (() => boolean) => {
+    const origin = accountRef.current
+    return () => accountRef.current === origin
+  })
+  return begin
+}
+
+/**
  * Manages the second factor of the signed-in account.
  *
  * @param client - The client from `createMfaClient`, built once outside the component.
@@ -62,6 +81,7 @@ export function useMfa(client: MfaClient): UseMfaResult {
   }
   const { endSession, user } = ctx
   const { pending, track } = usePending()
+  const begin = useAccountGuard(user)
 
   const setup = useCallback<UseMfaResult['setup']>(
     (input) => track(() => client.setup(input)),
@@ -70,18 +90,24 @@ export function useMfa(client: MfaClient): UseMfaResult {
   const verifyEnable = useCallback<UseMfaResult['verifyEnable']>(
     (code) =>
       track(async () => {
+        const sameAccount = begin()
         await client.verifyEnable(code)
-        endSession()
+        // The server ended the sessions of the account that asked; a different account signed in
+        // meanwhile keeps its own.
+        if (sameAccount()) endSession()
       }),
-    [client, track, endSession]
+    [client, track, begin, endSession]
   )
   const disable = useCallback<UseMfaResult['disable']>(
     (code) =>
       track(async () => {
+        const sameAccount = begin()
         await client.disable(code)
-        endSession()
+        // The server ended the sessions of the account that asked; a different account signed in
+        // meanwhile keeps its own.
+        if (sameAccount()) endSession()
       }),
-    [client, track, endSession]
+    [client, track, begin, endSession]
   )
   const regenerateRecoveryCodes = useCallback<UseMfaResult['regenerateRecoveryCodes']>(
     (code) => track(() => client.regenerateRecoveryCodes(code)),

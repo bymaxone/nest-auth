@@ -322,7 +322,7 @@ const BUDGETS = [
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
   // as a whole.
   { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 7_399 },
-  { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 4_398 },
+  { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 4_534 },
   { name: 'nextjs  (proxy + handlers)', path: 'dist/nextjs/index.mjs', brotli: 9_571 }
 ]
 
@@ -400,19 +400,19 @@ const SURFACES = [
     name: 'client  sessions surface (createSessionsClient)',
     from: 'dist/client/index.mjs',
     exports: ['createSessionsClient'],
-    brotli: 3_432
+    brotli: 3_464
   },
   {
     name: 'react   mfa surface (+ useMfa)',
     from: 'dist/react/index.mjs',
     exports: ['AuthProvider', 'useSession', 'useMfa'],
-    brotli: 1_497
+    brotli: 1_575
   },
   {
     name: 'react   sessions surface (+ useSessions)',
     from: 'dist/react/index.mjs',
     exports: ['AuthProvider', 'useSession', 'useSessions'],
-    brotli: 1_568
+    brotli: 1_626
   }
 ]
 

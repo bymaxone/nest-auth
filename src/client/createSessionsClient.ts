@@ -15,10 +15,20 @@ import {
   resolveTransport
 } from './createAuthClient'
 
+/** What a read can be given besides its parameters. */
+export interface SessionsRequestInit {
+  /** Aborts the request when it aborts. */
+  signal?: AbortSignal
+}
+
 /** The session calls of the typed client. */
 export interface SessionsClient {
-  /** Lists every live session of the account, the current one flagged `isCurrent`. */
-  list(): Promise<SessionClient[]>
+  /**
+   * Lists every live session of the account, the current one flagged `isCurrent`.
+   *
+   * @param init - An aborted `signal` cancels the request.
+   */
+  list(init?: SessionsRequestInit): Promise<SessionClient[]>
   /**
    * Ends one other session. Resolves with nothing (204).
    *
@@ -52,9 +62,12 @@ const SESSION_HASH = /^[0-9a-f]{64}$/
 export function createSessionsClient(config: AuthClientConfig): SessionsClient {
   const { authFetch, url } = resolveTransport(config)
   return {
-    list: async () =>
+    list: async (init) =>
       parseJsonOrThrow<SessionClient[]>(
-        await authFetch(url(AUTH_SESSION_ROUTES.list), { method: 'GET' })
+        await authFetch(url(AUTH_SESSION_ROUTES.list), {
+          method: 'GET',
+          signal: init?.signal ?? null
+        })
       ),
     revoke: async (sessionHash): Promise<void> => {
       if (!SESSION_HASH.test(sessionHash)) {

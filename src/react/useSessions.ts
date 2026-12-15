@@ -8,8 +8,8 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 
 import type { SessionClient, SessionsClient } from '@bymax-one/nest-auth/client'
-import type { AuthUserClient } from '@bymax-one/nest-auth/shared'
 
+import { accountKey } from './accountKey'
 import { AuthContext } from './context'
 
 /** What {@link useSessions} returns. */
@@ -28,14 +28,6 @@ export interface UseSessionsResult {
    * @param refreshToken - Under bearer delivery only: the current session's refresh token.
    */
   revokeOthers: (refreshToken?: string) => Promise<void>
-}
-
-/**
- * The identity a list belongs to: the user id and its tenant, encoded so neither can move the
- * boundary between them. The same id in another tenant is another account.
- */
-function accountKey(user: AuthUserClient | null): string | null {
-  return user === null ? null : JSON.stringify([user.id, user.tenantId])
 }
 
 /** Which account and client the live hook state belongs to; nothing once the hook unmounts. */
@@ -62,19 +54,23 @@ function useAccountSessions(
   const [status, setStatus] = useState<UseSessionsResult['status']>('loading')
   const [owner, setOwner] = useState(accountId)
   const live = useRef<Owner>(NO_OWNER)
+  const controllerRef = useRef<AbortController | null>(null)
 
   const refresh = useCallback(async (): Promise<void> => {
     const isLive = (): boolean =>
       live.current.client === client && live.current.accountId === accountId
     if (!isLive()) return
+    controllerRef.current?.abort()
+    const controller = new AbortController()
+    controllerRef.current = controller
     setStatus('loading')
     try {
-      const list = await client.list()
-      if (!isLive()) return
+      const list = await client.list({ signal: controller.signal })
+      if (!isLive() || controller.signal.aborted) return
       setSessions(list)
       setStatus('ready')
     } catch {
-      if (isLive()) setStatus('error')
+      if (isLive() && !controller.signal.aborted) setStatus('error')
     }
   }, [client, accountId])
 
@@ -86,6 +82,8 @@ function useAccountSessions(
     if (accountId !== null) void refresh()
     return (): void => {
       live.current = NO_OWNER
+      controllerRef.current?.abort()
+      controllerRef.current = null
     }
   }, [client, accountId, refresh])
 
