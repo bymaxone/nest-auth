@@ -36,6 +36,8 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Fixed
 
+- `AuthProvider`: a `logout()` that settles after another account signed in no longer clears the
+  local session of that account.
 - `AuthClientError` keeps `code`, `message` and `details` when the application answers with the
   flat error envelope of `@bymax-one/nest-core`, `{ statusCode, code, message, … }`; it now also
   carries `correlationId`. The `AuthClientError` thrown by the Next.js workspace reader now has the
