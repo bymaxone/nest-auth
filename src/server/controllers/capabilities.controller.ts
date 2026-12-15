@@ -17,26 +17,6 @@ import { RequestEncodingGuard } from '../guards/request-encoding.guard'
 import { RequestDeadlineInterceptor } from '../interceptors/request-deadline.interceptor'
 import { AuthCapabilitiesService } from '../services/auth-capabilities.service'
 
-/** How long a shared cache may keep the answer, in seconds. */
-const CAPABILITIES_MAX_AGE_SECONDS = 300
-
-/**
- * Whether an `If-None-Match` header names the current entity tag.
- *
- * The comparison is the weak one RFC 9110 section 13.1.2 prescribes for a conditional `GET`: a
- * `W/` prefix is ignored, and `*` matches any current representation.
- *
- * @param header - The raw header value, when the request carried one.
- * @param etag - The quoted entity tag of the current value.
- */
-function matchesEntityTag(header: string | undefined, etag: string): boolean {
-  if (header === undefined) return false
-  return header.split(',').some((candidate) => {
-    const tag = candidate.trim().replace(/^W\//, '')
-    return tag === '*' || tag === etag
-  })
-}
-
 /**
  * `GET capabilities` (`controllers.capabilities: true`).
  *
@@ -67,14 +47,6 @@ export class CapabilitiesController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Pick<Response, 'setHeader' | 'status'>
   ): AuthCapabilities | undefined {
-    const value = this.capabilities.describeCapabilities()
-    const etag = `"${value.etag}"`
-    res.setHeader('Cache-Control', `public, max-age=${CAPABILITIES_MAX_AGE_SECONDS}`)
-    res.setHeader('ETag', etag)
-    if (matchesEntityTag(req.headers['if-none-match'], etag)) {
-      res.status(304)
-      return undefined
-    }
-    return value
+    return this.capabilities.respond(req.headers['if-none-match'], res)
   }
 }

@@ -6,6 +6,7 @@
  */
 
 import { Inject, Injectable } from '@nestjs/common'
+import type { Response } from 'express'
 
 import { AUTH_CODE_RESEND_COOLDOWN_SECONDS } from '../../shared/constants/code-delivery'
 import type { AuthCapabilities } from '../../shared/types/capabilities.types'
@@ -118,6 +119,26 @@ function deepFreeze<T>(value: T): T {
   return value
 }
 
+/** How long a shared cache may keep the answer, in seconds. */
+const CAPABILITIES_MAX_AGE_SECONDS = 300
+
+/**
+ * Whether an `If-None-Match` header names the current entity tag.
+ *
+ * The comparison is the weak one RFC 9110 section 13.1.2 prescribes for a conditional `GET`: a
+ * `W/` prefix is ignored, and `*` matches any current representation.
+ *
+ * @param header - The raw header value, when the request carried one.
+ * @param etag - The quoted entity tag of the current value.
+ */
+function matchesEntityTag(header: string | undefined, etag: string): boolean {
+  if (header === undefined) return false
+  return header.split(',').some((candidate) => {
+    const tag = candidate.trim().replace(/^W\//, '')
+    return tag === '*' || tag === etag
+  })
+}
+
 /**
  * Describes the server's configuration for a client that has to decide which screens to draw.
  *
@@ -172,6 +193,28 @@ export class AuthCapabilitiesService {
    * @returns The same frozen value on every call.
    */
   describeCapabilities(): AuthCapabilities {
+    return this.capabilities
+  }
+
+  /**
+   * Answers a `GET capabilities`: the value with its cache headers, or `304` with no body when the
+   * caller already holds it.
+   *
+   * @param ifNoneMatch - The raw `If-None-Match` request header, when the request carried one.
+   * @param res - The response; only its header setter and status are used.
+   * @returns The capabilities, or nothing for a `304`.
+   */
+  respond(
+    ifNoneMatch: string | undefined,
+    res: Pick<Response, 'setHeader' | 'status'>
+  ): AuthCapabilities | undefined {
+    const etag = `"${this.capabilities.etag}"`
+    res.setHeader('Cache-Control', `public, max-age=${CAPABILITIES_MAX_AGE_SECONDS}`)
+    res.setHeader('ETag', etag)
+    if (matchesEntityTag(ifNoneMatch, etag)) {
+      res.status(304)
+      return undefined
+    }
     return this.capabilities
   }
 }

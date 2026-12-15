@@ -10,6 +10,8 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+import type { Response } from 'express'
+
 import { AUTH_CODE_RESEND_COOLDOWN_SECONDS } from '../../shared/constants/code-delivery'
 import type { BymaxAuthModuleOptions } from '../interfaces/auth-module-options.interface'
 import { resolveOptions } from '../config/resolved-options'
@@ -423,6 +425,60 @@ describe('AuthCapabilitiesService', () => {
       expect(
         describeOf(withOAuth({ google: GOOGLE }), { oauth: true }).oauth.idTokenProviders
       ).toEqual([])
+    })
+  })
+
+  describe('the conditional answer', () => {
+    const service = new AuthCapabilitiesService(optionsOf(), { ...NOTHING, auth: true })
+    const value = service.describeCapabilities()
+    const tag = `"${value.etag}"`
+
+    function respond(header?: string): {
+      result: ReturnType<AuthCapabilitiesService['respond']>
+      res: jest.Mocked<Pick<Response, 'setHeader' | 'status'>>
+    } {
+      const res: jest.Mocked<Pick<Response, 'setHeader' | 'status'>> = {
+        setHeader: jest.fn(),
+        status: jest.fn()
+      }
+      return { result: service.respond(header, res), res }
+    }
+
+    it('answers the value with its cache headers when the request is not conditional', () => {
+      const { result, res } = respond()
+
+      expect(result).toBe(value)
+      expect(res.setHeader).toHaveBeenCalledWith('Cache-Control', 'public, max-age=300')
+      expect(res.setHeader).toHaveBeenCalledWith('ETag', tag)
+      expect(res.status).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['the strong tag', tag],
+      ['the weak tag', `W/${tag}`],
+      ['a list holding it', `"x",${tag}`],
+      ['a list holding its weak form, with spaces', `"x" ,  W/${tag}`],
+      ['the wildcard', '*']
+    ])('answers 304 with no body to %s, and still sends the headers', (_name, header) => {
+      const { result, res } = respond(header)
+
+      expect(result).toBeUndefined()
+      expect(res.status).toHaveBeenCalledWith(304)
+      expect(res.setHeader).toHaveBeenCalledWith('ETag', tag)
+      expect(res.setHeader).toHaveBeenCalledWith('Cache-Control', 'public, max-age=300')
+    })
+
+    it.each([
+      ['a stale tag', '"stale"'],
+      ['a list of stale tags', '"a", "b"'],
+      ['the tag without its quotes', value.etag],
+      ['a lowercase weak marker', `w/${tag}`],
+      ['an empty header', '']
+    ])('answers the value to %s', (_name, header) => {
+      const { result, res } = respond(header)
+
+      expect(result).toBe(value)
+      expect(res.status).not.toHaveBeenCalled()
     })
   })
 })
