@@ -356,12 +356,10 @@ const SURFACES = [
   },
   // The bearer lines are what a native app ships, and a cookie frontend never imports them. Each
   // holds its measurement with headroom: the wrapper with the memory store 3,667 B (budget 3,683 B),
-  // the client with the memory store 4,680 B (4,710 B) and the compose point alone 1,598 B (1,627 B),
+  // the client with the memory store 4,730 B (4,760 B) and the compose point alone 1,598 B (1,627 B),
   // most of it the shared error-code table that every client import carries. The client reuses the typed methods of `createAuthClient`
   // through `clientOver`, not `createAuthClient` itself, so neither bearer line carries the cookie
   // wrapper. The `createAuthClient` line measures 3,459 B (budget 3,482 B).
-  // The shared error reader, which also reads the flat envelope, then took the client with the
-  // memory store to 4,730 B (budget 4,760 B).
   {
     name: 'client  bearer fetch (createBearerAuthFetch, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
@@ -380,7 +378,7 @@ const SURFACES = [
     exports: ['persistAuthResult'],
     brotli: 1_627
   },
-  // 3,320 B with the shared error reader, which also reads the flat envelope (budget 3,350 B).
+  // 3,320 B (budget 3,350 B), which includes the shared error reader that reads the flat envelope.
   {
     name: 'client  native sign-in surface (createIdTokenClient)',
     from: 'dist/client/index.mjs',
