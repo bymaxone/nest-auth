@@ -316,11 +316,10 @@ export class PasswordResetService {
     // fire-and-forget (void). The timing floor in `answerResetRequest` is correct only because
     // the email send is NOT awaited here. If this is changed to `await`, the email RTT is added
     // to the synchronous path, creating a timing difference between "user found" and "user not found" responses.
-    return checked(
-      await pinned(
-        this.answerResetRequest(dto.email, tenantId, start, () => this.sendOtp(dto.email, tenantId))
-      )
-    )
+    // This route mails an OTP whichever method is configured, so it reports that lifetime.
+    const send = (): Promise<void> => this.sendOtp(dto.email, tenantId)
+    const ttl = this.options.passwordReset.otpTtlSeconds
+    return checked(await pinned(this.answerResetRequest(dto.email, tenantId, start, send, ttl)))
   }
 
   // ---------------------------------------------------------------------------
@@ -332,14 +331,15 @@ export class PasswordResetService {
     email: string,
     tenantId: string,
     start: number,
-    issue: (userId: string) => Promise<void>
+    issue: (userId: string) => Promise<void>,
+    expiresInSeconds = codeLifetimeSeconds(PASSWORD_RESET_PURPOSE, this.options)
   ): Promise<CodeDelivery> {
     return answerResetRequest(
       { redis: this.redis, logger: this.logger },
       {
         cooldownKey: resendCooldownKey(PASSWORD_RESET_PURPOSE, this.otpIdentifier(tenantId, email)),
         cooldownSeconds: AUTH_CODE_RESEND_COOLDOWN_SECONDS,
-        expiresInSeconds: codeLifetimeSeconds(PASSWORD_RESET_PURPOSE, this.options),
+        expiresInSeconds,
         floorMs: ANTI_ENUM_MIN_MS,
         start,
         findAccount: async () =>

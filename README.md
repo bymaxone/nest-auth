@@ -2096,7 +2096,7 @@ pnpm mutation      # Stryker mutation testing
 
 #### What the routes that mail a code answer
 
-A screen that waits for a code needs two numbers, and both come from the server:
+What a screen that waits for a code needs comes from the server:
 
 ```typescript
 interface CodeDelivery {
@@ -2110,11 +2110,11 @@ interface CodeDelivery {
 | `POST /register`                 | `201`; `emailVerification` carries it when a verified address is required   |
 | `POST /resend-verification`      | `200` with it                                                               |
 | `POST /password/forgot-password` | `200` with it (the token lifetime when `passwordReset.method` is `'token'`) |
-| `POST /password/resend-otp`      | `200` with it                                                               |
+| `POST /password/resend-otp`      | `200` with it (always the OTP lifetime: this route mails an OTP)            |
 | `POST /password/verify-otp`      | `200` with `{ verifiedToken, expiresInSeconds }`                            |
 
 The numbers are the same for an address with an account and one without, in the same cooldown state.
-`expiresInSeconds` is the configured lifetime, not the time an issued code has left, and neither
+`expiresInSeconds` is the configured lifetime, not the time an issued code has left, and no
 number says that a message was sent. A backend that runs a flow from its own code reads the same
 values with `CodeDeliveryService.describe('email_verification' | 'password_reset', { tenantId, email })`.
 `createAuthClient` returns them from `register`, `forgotPassword`, `resendResetOtp` and
@@ -2434,7 +2434,7 @@ import { AUTH_ERROR_CODES, AUTH_ERROR_STATUS } from '@bymax-one/nest-auth/shared
 > **Anti-enumeration reads through the status too.** `POST /password/forgot-password` and
 > `POST /password/resend-otp` and `POST /resend-verification` answer `200`, and `POST /verify-email`
 > answers `204`, **whether or not the address exists**.
-> A `200` there, with its two numbers, does not mean an email was sent, and treating it as confirmation re-introduces
+> A `200` there does not mean an email was sent, and treating it as confirmation re-introduces
 > the account enumeration the endpoints exist to prevent. `POST /password/verify-otp` answers `200`
 > only for a correct code; for the same reason the OTP failures
 > collapse: a wrong code, a record that expired, and an exhausted attempt ceiling are one code
@@ -2443,7 +2443,7 @@ import { AUTH_ERROR_CODES, AUTH_ERROR_STATUS } from '@bymax-one/nest-auth/shared
 
 > **A verification code that cannot be stored.** `POST /register` stores the code after the account is created, and
 > `POST /resend-verification` stores it before it sends. When the store refuses the write, both answer as
-> they do when it succeeds, except that a registration reports `resendAvailableInSeconds: 0`, no email is sent (it would carry a code nothing holds), and one error line records
+> they do when it succeeds, except that a registration starts no resend cooldown, no email is sent (it would carry a code nothing holds), and one error line records
 > `[AUTH_OTP_STORE_FAILED] email_verification` and only the shape of the failure, never the address, the user id or text the store wrote. The user
 > asks for a new code through `POST /resend-verification`.
 
@@ -2455,7 +2455,7 @@ import { AUTH_ERROR_CODES, AUTH_ERROR_STATUS } from '@bymax-one/nest-auth/shared
 > the retry is not refused. A failure after the account is known (storing the
 > code, or the mail provider failing after the response has left) is logged, the `200` stands and the
 > cooldown is kept, because it happens only for a registered address: releasing it would tell a caller
-> which addresses have an account. Two limits are left as they are. A `findByEmail`
+> which addresses have an account. Known limits are left as they are. A `findByEmail`
 > that takes longer than the cooldown (60 seconds) and then fails releases the cooldown by key, and
 > by then that key may belong to a later request, whose cooldown is removed early: keep
 > `findByEmail` well under the cooldown. A mail provider that fails late never touches the

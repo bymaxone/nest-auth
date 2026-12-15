@@ -729,7 +729,7 @@ describe('PasswordResetService', () => {
 
     // Both entry points must draw on ONE budget: a per-endpoint cooldown lets a caller
     // alternate between them and halve the effective wait.
-    it('uses the same cooldown key as resendOtp', async () => {
+    it('shares the cooldown key with resendOtp, which reports its OTP lifetime', async () => {
       mockUserRepo.findByEmail.mockResolvedValue({
         id: 'u1',
         status: 'active',
@@ -740,7 +740,7 @@ describe('PasswordResetService', () => {
       const initiateKey = (mockRedis.setnx.mock.calls[0] as [string, number])[0]
 
       mockRedis.setnx.mockClear()
-      await service.resendOtp(dto, mockReq)
+      await expect(service.resendOtp(dto, mockReq)).resolves.toStrictEqual(otpDelivery)
       const resendKey = (mockRedis.setnx.mock.calls[0] as [string, number])[0]
 
       expect(initiateKey).toBe(resendKey)
