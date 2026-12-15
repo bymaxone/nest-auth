@@ -14,6 +14,7 @@ import {
 } from '@nestjs/common'
 import type { Request, Response } from 'express'
 
+import type { CodeDelivery } from '../../shared/types/code-delivery.types'
 import { AUTH_THROTTLE_CONFIGS } from '../constants/throttle-configs'
 import { AuthRateLimit } from '../decorators/auth-rate-limit.decorator'
 import { CurrentUser } from '../decorators/current-user.decorator'
@@ -45,7 +46,7 @@ import type {
 import { TokenDeliveryService } from '../services/token-delivery.service'
 import { WsTicketService } from '../services/ws-ticket.service'
 import { resolveClientAddress } from '../utils/client-address'
-import { Pinned, pinned } from '../utils/settle'
+import { checked, Pinned, pinned } from '../utils/settle'
 
 /**
  * Narrows `AuthResult | MfaChallengeResult` to `MfaChallengeResult` using the
@@ -102,9 +103,15 @@ export class AuthController {
     @Body() dto: RegisterDto,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response
-  ): Promise<CookieAuthResponse | BearerAuthResponse | BothAuthResponse> {
+  ): Promise<
+    (CookieAuthResponse | BearerAuthResponse | BothAuthResponse) & {
+      readonly emailVerification?: CodeDelivery
+    }
+  > {
     const result = await pinned(this.authService.register(dto, req))
-    return this.tokenDelivery.deliverAuthResponse(res, result, req)
+    const body = this.tokenDelivery.deliverAuthResponse(res, result, req)
+    const { emailVerification } = result
+    return checked(emailVerification === undefined ? body : { ...body, emailVerification })
   }
 
   /**
@@ -284,17 +291,22 @@ export class AuthController {
   /**
    * Resends an email verification OTP with an atomic cooldown.
    *
-   * Always returns 204 — the response never reveals whether the email exists.
+   * Answers 200 with the lifetime of a code and the cooldown left, the same whether or not the
+   * email exists: the response never reveals it.
    *
    * @param dto - Payload: tenantId and email.
+   * @returns The code delivery of the address.
    */
   @Public()
   @Throttle(AUTH_THROTTLE_CONFIGS.resendVerification)
   @AuthRateLimit(AUTH_THROTTLE_CONFIGS.resendVerification)
-  @HttpCode(HttpStatus.NO_CONTENT)
+  @HttpCode(HttpStatus.OK)
   @Post('resend-verification')
   @Pinned()
-  async resendVerification(@Body() dto: ResendVerificationDto, @Req() req: Request): Promise<void> {
-    await pinned(this.authService.resendVerificationEmail(dto.tenantId, dto.email, req))
+  async resendVerification(
+    @Body() dto: ResendVerificationDto,
+    @Req() req: Request
+  ): Promise<CodeDelivery> {
+    return await pinned(this.authService.resendVerificationEmail(dto.tenantId, dto.email, req))
   }
 }

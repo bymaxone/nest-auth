@@ -46,7 +46,7 @@ const mockUserRepo = { findByEmail: jest.fn(), create: jest.fn() }
 const mockEmailProvider = { sendEmailVerificationOtp: jest.fn() }
 const mockPasswordService = { assertAcceptable: jest.fn(), hash: jest.fn() }
 const mockTokenManager = { readEpoch: jest.fn().mockResolvedValue(0), issueTokens: jest.fn() }
-const mockRedis = { setnx: jest.fn(), del: jest.fn() }
+const mockRedis = { setnx: jest.fn(), ttl: jest.fn(), del: jest.fn() }
 const mockOtpService = { generate: jest.fn(), store: jest.fn() }
 
 const mockOptions = {
@@ -112,16 +112,25 @@ describe('AuthService — a refused write of the verification code', () => {
   })
 
   // Scenario: registration where the account is created and the store then refuses the code. Expected:
-  // the same result as a registration whose write succeeds, the account created, and the tokens issued.
-  // Why: the caller must not be able to tell a stored code from a refused one, and the account exists.
-  it('answers a registration as it does when the write succeeds', async () => {
+  // the same account and tokens as a registration whose write succeeds, and no cooldown reported.
+  // Why: the account exists, and with no code stored the next one may be asked for at once.
+  it('answers a registration with the same account and tokens, and no cooldown', async () => {
+    mockRedis.ttl.mockResolvedValue(-2)
     mockOtpService.store.mockResolvedValue(undefined)
     const stored = await service.register(DTO, REQUEST)
+    mockRedis.setnx.mockClear()
     mockOtpService.store.mockRejectedValue(STORE_REFUSED)
     const refused = await service.register(DTO, REQUEST)
 
-    expect(refused).toBe(stored)
-    expect(refused).toBe(AUTH_RESULT)
+    expect(stored).toStrictEqual({
+      ...AUTH_RESULT,
+      emailVerification: { expiresInSeconds: 600, resendAvailableInSeconds: 60 }
+    })
+    expect(refused).toStrictEqual({
+      ...AUTH_RESULT,
+      emailVerification: { expiresInSeconds: 600, resendAvailableInSeconds: 0 }
+    })
+    expect(mockRedis.setnx).not.toHaveBeenCalled()
     // Each registration creates this account in this tenant and issues tokens for the created user,
     // with the caller's address and agent, so the refused write changes none of it.
     for (const call of [1, 2]) {
@@ -194,7 +203,7 @@ describe('AuthService — a refused write of the verification code', () => {
 
     await expect(
       service.resendVerificationEmail('tenant-1', EMAIL, REQUEST)
-    ).resolves.toBeUndefined()
+    ).resolves.toStrictEqual({ expiresInSeconds: 600, resendAvailableInSeconds: 60 })
     await flush()
 
     expect(mockUserRepo.findByEmail).toHaveBeenCalledWith({ email: EMAIL, tenantId: 'tenant-1' })
@@ -248,27 +257,27 @@ describe('AuthService — a refused write of the verification code', () => {
     if (fault === 'release') expect(errorLog).toHaveBeenCalledTimes(1)
   })
 
-  // Scenario: the cooldown is claimed, the account is found and the store refuses the write of the code. Expected: the
-  // request still answers as it does on success, and the cooldown it took is released. Why: no code was issued, so the
-  // retry the failure invites must not be refused for the rest of the minute; the store being down is the one failure on
-  // this path that the response has not left yet.
-  it('releases the cooldown it took when the code could not be stored', async () => {
-    mockRedis.del.mockResolvedValue(1)
-    mockUserRepo.findByEmail.mockResolvedValue({ ...USER, emailVerified: false })
+  // Scenario: the cooldown is claimed and the store refuses the write of the code, for an address with an unverified account
+  // and for one with no account. Expected: the same answer and the cooldown kept in both. Why: the answer reports the cooldown
+  // left, so releasing it only where a code was to be stored would tell a registered address from an unknown one.
+  it.each([
+    ['an unverified account', { ...USER, emailVerified: false }],
+    ['an address without an account', null]
+  ] as const)('keeps the cooldown and answers alike for %s', async (_name, found) => {
+    mockUserRepo.findByEmail.mockResolvedValue(found)
     mockOtpService.store.mockRejectedValue(STORE_REFUSED)
 
     await expect(
       service.resendVerificationEmail('tenant-1', EMAIL, REQUEST)
-    ).resolves.toBeUndefined()
+    ).resolves.toStrictEqual({ expiresInSeconds: 600, resendAvailableInSeconds: 60 })
 
-    const key = `resend:email_verification:${hmacSha256(`8:tenant-1:${EMAIL}`, HMAC_KEY)}`
-    expect(mockRedis.del).toHaveBeenCalledWith(key)
+    expect(mockRedis.del).not.toHaveBeenCalled()
     expect(mockEmailProvider.sendEmailVerificationOtp).not.toHaveBeenCalled()
   })
 
   // Scenario: the cooldown is claimed for an address that has no account, and for an account that is already verified.
-  // Expected: nothing is sent and the cooldown is kept in both. Why: only a request that was to issue a code and could not
-  // gives the cooldown back, so the throttle never tells an address that has an account from one that has not.
+  // Expected: nothing is sent and the cooldown is kept in both. Why: the answer reports the cooldown left, so the throttle
+  // must not tell an address that has an account from one that has not.
   it.each([
     ['an address without an account', null],
     ['an account that is already verified', { ...USER, emailVerified: true }]
@@ -285,6 +294,7 @@ describe('AuthService — a refused write of the verification code', () => {
   // released in either. Why: it is the throttle; only a request that took it and failed gives it back.
   it('keeps the cooldown after a send and after a hit', async () => {
     mockRedis.setnx.mockResolvedValueOnce(true).mockResolvedValueOnce(false)
+    mockRedis.ttl.mockResolvedValue(42)
     mockUserRepo.findByEmail.mockResolvedValue({ ...USER, emailVerified: false })
     mockOtpService.store.mockResolvedValue(undefined)
 

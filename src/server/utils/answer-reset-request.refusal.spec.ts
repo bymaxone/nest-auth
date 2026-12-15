@@ -44,6 +44,7 @@ describe('answerResetRequest and a refusal of the library', () => {
       answerResetRequest({ redis, logger } as never, {
         cooldownKey: 'cooldown:k',
         cooldownSeconds: 60,
+        expiresInSeconds: 600,
         floorMs: 0,
         start: Date.now(),
         findAccount: async () => ({ id: 'user-1', status: 'ACTIVE' }),

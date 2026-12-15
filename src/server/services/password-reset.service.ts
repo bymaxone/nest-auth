@@ -1,6 +1,8 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 import type { Request } from 'express'
 
+import { AUTH_CODE_RESEND_COOLDOWN_SECONDS } from '../../shared/constants/code-delivery'
+import type { CodeDelivery } from '../../shared/types/code-delivery.types'
 import {
   BYMAX_AUTH_EMAIL_PROVIDER,
   BYMAX_AUTH_HOOKS,
@@ -29,6 +31,7 @@ import { classifyResetProof } from '../utils/classify-reset-proof'
 import { describeChannelStatus } from '../utils/describe-error'
 import { toSafeUser } from '../utils/mfa-safe-user'
 import { normalizeEmail } from '../utils/normalize-email'
+import { resendCooldownKey } from '../utils/resend-cooldown'
 import { parseResetContext } from '../utils/reset-context'
 import type { ResetContext } from '../utils/reset-context'
 import { resolveTenantId } from '../utils/resolve-tenant-id'
@@ -38,6 +41,7 @@ import { revokeEverySession } from '../utils/session-revocation'
 import { checked, pinned, PinnedAll } from '../utils/settle'
 import { tenantScoped } from '../utils/tenant-scoped'
 import { BruteForceService } from './brute-force.service'
+import { codeLifetimeSeconds } from './code-delivery.service'
 import { OtpService } from './otp.service'
 import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
@@ -53,24 +57,13 @@ const ANTI_ENUM_MIN_MS = 300
  * TTL in seconds for the `verifiedToken` issued after OTP verification.
  * 5 minutes is enough to complete the password reset form.
  */
-const VERIFIED_TOKEN_TTL_SECONDS = 300
+export const VERIFIED_TOKEN_TTL_SECONDS = 300
 
 /**
  * OTP purpose string used as the namespace segment in Redis keys.
  * Matches the format `otp:password_reset:{identifier}` inside OtpService.
  */
 const PASSWORD_RESET_PURPOSE = 'password_reset'
-
-/**
- * Seconds one account must wait between reset sends, shared by `initiateReset` and
- * `resendOtp`.
- *
- * It is not only about mail volume. Every issuance rewrites the OTP record with `attempts: 0`,
- * so an entry point that can be called freely converts the 5-attempt ceiling into 5 attempts
- * *per call*, and a six-digit code stops being a secret. Both doors therefore draw on one
- * budget under one key.
- */
-const RESEND_COOLDOWN_SECONDS = 60
 
 // ---------------------------------------------------------------------------
 // Private types
@@ -154,7 +147,7 @@ export class PasswordResetService {
    *
    * @param dto - Validated DTO containing `email` and `tenantId`.
    */
-  async initiateReset(dto: ForgotPasswordDto, req: Request): Promise<void> {
+  async initiateReset(dto: ForgotPasswordDto, req: Request): Promise<CodeDelivery> {
     // The configured resolver is authoritative, exactly as it is for login and register: a
     // deployment that derives the tenant from the request has stated that the body's value is
     // not to be trusted. Without this a caller on one tenant could drive reset mail at accounts
@@ -171,11 +164,13 @@ export class PasswordResetService {
     const start = Date.now()
 
     const { method } = this.options.passwordReset
-    await pinned(
-      this.answerResetRequest(dto.email, tenantId, start, (userId) =>
-        method === 'otp'
-          ? this.sendOtp(dto.email, tenantId)
-          : this.sendToken(dto.email, tenantId, userId)
+    return checked(
+      await pinned(
+        this.answerResetRequest(dto.email, tenantId, start, (userId) =>
+          method === 'otp'
+            ? this.sendOtp(dto.email, tenantId)
+            : this.sendToken(dto.email, tenantId, userId)
+        )
       )
     )
   }
@@ -307,7 +302,7 @@ export class PasswordResetService {
    *
    * @param dto - Validated DTO with `email` and `tenantId`.
    */
-  async resendOtp(dto: ResendOtpDto, req: Request): Promise<void> {
+  async resendOtp(dto: ResendOtpDto, req: Request): Promise<CodeDelivery> {
     // The configured resolver is authoritative, exactly as it is for login and register: a
     // deployment that derives the tenant from the request has stated that the body's value is
     // not to be trusted. Without this a caller on one tenant could drive reset mail at accounts
@@ -321,8 +316,10 @@ export class PasswordResetService {
     // fire-and-forget (void). The timing floor in `answerResetRequest` is correct only because
     // the email send is NOT awaited here. If this is changed to `await`, the email RTT is added
     // to the synchronous path, creating a timing difference between "user found" and "user not found" responses.
-    await pinned(
-      this.answerResetRequest(dto.email, tenantId, start, () => this.sendOtp(dto.email, tenantId))
+    return checked(
+      await pinned(
+        this.answerResetRequest(dto.email, tenantId, start, () => this.sendOtp(dto.email, tenantId))
+      )
     )
   }
 
@@ -336,12 +333,13 @@ export class PasswordResetService {
     tenantId: string,
     start: number,
     issue: (userId: string) => Promise<void>
-  ): Promise<void> {
+  ): Promise<CodeDelivery> {
     return answerResetRequest(
       { redis: this.redis, logger: this.logger },
       {
-        cooldownKey: `resend:${PASSWORD_RESET_PURPOSE}:${this.otpIdentifier(tenantId, email)}`,
-        cooldownSeconds: RESEND_COOLDOWN_SECONDS,
+        cooldownKey: resendCooldownKey(PASSWORD_RESET_PURPOSE, this.otpIdentifier(tenantId, email)),
+        cooldownSeconds: AUTH_CODE_RESEND_COOLDOWN_SECONDS,
+        expiresInSeconds: codeLifetimeSeconds(PASSWORD_RESET_PURPOSE, this.options),
         floorMs: ANTI_ENUM_MIN_MS,
         start,
         findAccount: async () =>

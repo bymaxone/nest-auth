@@ -76,7 +76,13 @@ const mockOptions = {
 const mockUserRepo = { findByEmail: jest.fn(), findById: jest.fn() }
 const mockEmailProvider = { sendPasswordResetOtp: jest.fn(), sendPasswordResetToken: jest.fn() }
 const mockOtpService = { generate: jest.fn(), store: jest.fn(), verify: jest.fn() }
-const mockRedis = { setnx: jest.fn(), del: jest.fn(), set: jest.fn(), get: jest.fn() }
+const mockRedis = {
+  setnx: jest.fn(),
+  ttl: jest.fn(),
+  del: jest.fn(),
+  set: jest.fn(),
+  get: jest.fn()
+}
 
 const mockReq = { ip: '1.2.3.4', headers: { 'user-agent': 'TestBrowser' } } as unknown as Request
 
@@ -250,10 +256,11 @@ describe('PasswordResetService — a password-reset request that fails', () => {
   })
 
   // Scenario: the account exists and storing the code fails. Expected: the 200 acknowledgement
-  // after the floor, the failure logged and the cooldown released. Why: this failure happens only
-  // for a registered address, so a 5xx here would answer the enumeration question.
+  // after the floor, the failure logged and the cooldown kept. Why: this failure happens only
+  // for a registered address, so a 5xx here, or a release the next request would report as a
+  // fresh cooldown, would answer the enumeration question.
   it.each(ENTRIES)(
-    '%s acknowledges, logs and releases the cooldown when storing the code fails',
+    '%s acknowledges, logs and keeps the cooldown when storing the code fails',
     async (entry) => {
       mockUserRepo.findByEmail.mockResolvedValue(REGISTERED)
       mockOtpService.store.mockRejectedValue(new Error('redis write failed'))
@@ -263,15 +270,13 @@ describe('PasswordResetService — a password-reset request that fails', () => {
       expect(error).toBeUndefined()
       expect(elapsedMs).toBeGreaterThanOrEqual(FLOOR_MS)
       expectEvent(errorSpy, 'AUTH_STORE_FAILED', { operation: 'reset_issue', detail: '<error>' })
-      const [key] = mockRedis.setnx.mock.calls[0] as [string]
-      expect(mockRedis.del).toHaveBeenCalledWith(key)
+      expect(mockRedis.del).not.toHaveBeenCalled()
     }
   )
 
   // Scenario: a cooldown hit. Expected: the 200 acknowledgement after the same floor, with no
-  // lookup and no release. Why: releasing the cooldown for registered accounts means a retry runs
-  // in full while an unregistered address keeps hitting the cooldown, so a cooldown hit must not
-  // answer faster than a full run.
+  // lookup and no release. Why: a hit does no work, so without the floor it would answer faster
+  // than a full run.
   it.each(ENTRIES)('%s takes the floor on a cooldown hit', async (entry) => {
     mockRedis.setnx.mockResolvedValue(false)
 

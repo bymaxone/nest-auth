@@ -517,7 +517,7 @@ describe('AuthProvider — imperative methods', () => {
   it('forgotPassword forwards no tenant when the caller omits it', async () => {
     const client = createMockClient()
     client.getMe.mockRejectedValue(new AuthClientError('unauthorized', 401))
-    client.forgotPassword.mockResolvedValue(undefined)
+    client.forgotPassword.mockResolvedValue({ expiresInSeconds: 600, resendAvailableInSeconds: 60 })
     const { result } = renderContext(client)
     await act(async () => {
       await Promise.resolve()
@@ -532,7 +532,7 @@ describe('AuthProvider — imperative methods', () => {
   it('forgotPassword forwards an explicit tenantId', async () => {
     const client = createMockClient()
     client.getMe.mockRejectedValue(new AuthClientError('unauthorized', 401))
-    client.forgotPassword.mockResolvedValue(undefined)
+    client.forgotPassword.mockResolvedValue({ expiresInSeconds: 600, resendAvailableInSeconds: 60 })
     const { result } = renderContext(client)
     await act(async () => {
       await Promise.resolve()

@@ -21,6 +21,7 @@ import type { DerivedObjectSchema } from './derive-request-schemas'
 import { REQUEST_SCHEMAS } from './generated/request-schemas'
 import { OPERATION_ERRORS, errorResponses } from './operation-errors'
 import { REQUEST_SCHEMAS_BY_CONTROLLER } from './request-schema-mounts'
+import { SUCCESS_RESPONSES } from './success-responses'
 
 /**
  * The contract revision this library writes fragments against.
@@ -536,7 +537,10 @@ export function buildAuthOpenApiFragment(
       if (sources === undefined) throw new Error(`no OPERATION_ERRORS row for ${handler}`)
       operations[handler] = {
         ...(note === undefined ? described : { ...described, description: note }),
-        responses: errorResponses(sources, options.rateLimit.enabled, options.openapi.errorBodies)
+        responses: {
+          ...SUCCESS_RESPONSES.get(handler),
+          ...errorResponses(sources, options.rateLimit.enabled, options.openapi.errorBodies)
+        }
       }
     }
   }

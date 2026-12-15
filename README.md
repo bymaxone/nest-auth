@@ -1908,7 +1908,7 @@ A Nest `Logger` calls the host logger and discards what it returns, so a host lo
 The fields that name a step come from sets the library owns, typed in the code and listed here; none is ever text a host or a store wrote.
 
 - **`hook`** of `AUTH_HOOK_FAILED`: `beforeRegister`, `afterRegister`, `beforeLogin`, `afterLogin`, `afterLogout`, `afterPlatformLogout`, `onLoginFailed`, `onLockout`, `onRefreshTokenReuseDetected`, `afterMfaEnabled`, `afterMfaDisabled`, `afterMfaRecoveryCodesRegenerated`, `onNewSession`, `afterEmailVerified`, `afterPasswordReset`, `onOAuthLogin`, `afterInvitationAccepted`, `onSessionEvicted`, `onSessionsRevoked`, `onApiKeyRequest`, `beforeWorkspaceCreate`, `onWorkspaceEvent`, `beforeAccountDeletion`, `afterAccountDeletion`, `updateLastLogin`, `accessDenied`, `maxSessionsResolver`.
-- **`operation`** of `AUTH_STORE_FAILED` and `AUTH_STORE_DEGRADED`: `account_status_cache_write`, `api_key_last_used_flush`, `api_key_lookup`, `cache_invalidation`, `dead_member_prune`, `grace_pointer_prune`, `logout_marker_clear`, `logout_owner_keep`, `mfa_lock_release`, `mfa_reencryption`, `new_session_user_lookup`, `redis` (a failed call of the Redis store that is not an outage; written `redis:<family>`, such as `redis:rl`, `redis:lf` or `redis:ep`, when the first key the command names has a family), `rehash_on_verify`, `resend_cooldown_release`, `reset_account_lookup`, `reset_cooldown_release`, `reset_cooldown_store`, `reset_issue`, `session_cleanup`, `session_detail_read`, `session_detail_rotation`, `session_record_read`, `workspace_cache_read`, `workspace_cache_write`.
+- **`operation`** of `AUTH_STORE_FAILED` and `AUTH_STORE_DEGRADED`: `account_status_cache_write`, `api_key_last_used_flush`, `api_key_lookup`, `cache_invalidation`, `dead_member_prune`, `grace_pointer_prune`, `logout_marker_clear`, `logout_owner_keep`, `mfa_lock_release`, `mfa_reencryption`, `new_session_user_lookup`, `redis` (a failed call of the Redis store that is not an outage; written `redis:<family>`, such as `redis:rl`, `redis:lf` or `redis:ep`, when the first key the command names has a family), `register_resend_cooldown`, `rehash_on_verify`, `resend_cooldown_release`, `reset_account_lookup`, `reset_cooldown_release`, `reset_cooldown_store`, `reset_issue`, `session_cleanup`, `session_detail_read`, `session_detail_rotation`, `session_record_read`, `workspace_cache_read`, `workspace_cache_write`.
 - **`kind`** of `AUTH_DELIVERY_FAILED`: `passwordResetToken`, `passwordResetOtp`, `emailVerificationOtp`, `passwordChanged`, `emailChangeVerification`, `emailChanged`, `mfaEnabled`, `mfaDisabled`, `newSessionAlert`, `invitation`, `workspaceInvitation`, `email_verification_otp`, `password_changed_notice`, `password_reset_token`, `password_reset_otp`, `mfa_enabled_notice`, `mfa_disabled_notice`, `mfa_reset_notice`, `email_change_notice`.
 
 ---
@@ -2093,6 +2093,32 @@ pnpm mutation      # Stryker mutation testing
 ## 📖 API Reference
 
 ### HTTP Endpoints
+
+#### What the routes that mail a code answer
+
+A screen that waits for a code needs two numbers, and both come from the server:
+
+```typescript
+interface CodeDelivery {
+  expiresInSeconds: number // configured lifetime of a code or link
+  resendAvailableInSeconds: number // 0 to 60
+}
+```
+
+| Route                            | Answer                                                                      |
+| -------------------------------- | --------------------------------------------------------------------------- |
+| `POST /register`                 | `201`; `emailVerification` carries it when a verified address is required   |
+| `POST /resend-verification`      | `200` with it                                                               |
+| `POST /password/forgot-password` | `200` with it (the token lifetime when `passwordReset.method` is `'token'`) |
+| `POST /password/resend-otp`      | `200` with it                                                               |
+| `POST /password/verify-otp`      | `200` with `{ verifiedToken, expiresInSeconds }`                            |
+
+The numbers are the same for an address with an account and one without, in the same cooldown state.
+`expiresInSeconds` is the configured lifetime, not the time an issued code has left, and neither
+number says that a message was sent. A backend that runs a flow from its own code reads the same
+values with `CodeDeliveryService.describe('email_verification' | 'password_reset', { tenantId, email })`.
+`createAuthClient` returns them from `register`, `forgotPassword`, `resendResetOtp` and
+`resendVerification`. `AUTH_CODE_RESEND_COOLDOWN_SECONDS` is exported from `./shared`.
 
 Conditionally registered controllers (mfa, sessions, platform, invitations, oauth, password-reset) only mount their endpoints when the corresponding feature is enabled in `BymaxAuthModule.registerAsync()`.
 
@@ -2406,9 +2432,9 @@ import { AUTH_ERROR_CODES, AUTH_ERROR_STATUS } from '@bymax-one/nest-auth/shared
 > an invented code, for a subtler reason.
 
 > **Anti-enumeration reads through the status too.** `POST /password/forgot-password` and
-> `POST /password/resend-otp` answer `200`, and `POST /verify-email` and
-> `POST /resend-verification` answer `204`, **whether or not the address exists**.
-> A `200` there does not mean an email was sent, and treating it as confirmation re-introduces
+> `POST /password/resend-otp` and `POST /resend-verification` answer `200`, and `POST /verify-email`
+> answers `204`, **whether or not the address exists**.
+> A `200` there, with its two numbers, does not mean an email was sent, and treating it as confirmation re-introduces
 > the account enumeration the endpoints exist to prevent. `POST /password/verify-otp` answers `200`
 > only for a correct code; for the same reason the OTP failures
 > collapse: a wrong code, a record that expired, and an exhausted attempt ceiling are one code
@@ -2416,8 +2442,8 @@ import { AUTH_ERROR_CODES, AUTH_ERROR_STATUS } from '@bymax-one/nest-auth/shared
 > registered, since only a record that exists can reach one.
 
 > **A verification code that cannot be stored.** `POST /register` stores the code after the account is created, and
-> `POST /resend-verification` stores it before it sends. When the store refuses the write, both answer exactly as
-> they do when it succeeds, no email is sent (it would carry a code nothing holds), and one error line records
+> `POST /resend-verification` stores it before it sends. When the store refuses the write, both answer as
+> they do when it succeeds, except that a registration reports `resendAvailableInSeconds: 0`, no email is sent (it would carry a code nothing holds), and one error line records
 > `[AUTH_OTP_STORE_FAILED] email_verification` and only the shape of the failure, never the address, the user id or text the store wrote. The user
 > asks for a new code through `POST /resend-verification`.
 
@@ -2425,10 +2451,11 @@ import { AUTH_ERROR_CODES, AUTH_ERROR_STATUS } from '@bymax-one/nest-auth/shared
 > after the same timing floor as every other exit: `503` (`auth.service_unavailable`) when the
 > resend-cooldown store cannot answer, `500` (`auth.internal`) for any other failure of it and for
 > your repository's `findByEmail` throwing. The answer is the same for every address because the
-> cooldown is the first thing every request consults, and a later failure releases the cooldown so
+> cooldown is the first thing every request consults, and a failure of the account lookup releases it so
 > the retry is not refused. A failure after the account is known (storing the
-> code, or the mail provider failing after the response has left) is logged and the `200` stands,
-> because it happens only for a registered address. Two limits are left as they are. A `findByEmail`
+> code, or the mail provider failing after the response has left) is logged, the `200` stands and the
+> cooldown is kept, because it happens only for a registered address: releasing it would tell a caller
+> which addresses have an account. Two limits are left as they are. A `findByEmail`
 > that takes longer than the cooldown (60 seconds) and then fails releases the cooldown by key, and
 > by then that key may belong to a later request, whose cooldown is removed early: keep
 > `findByEmail` well under the cooldown. A mail provider that fails late never touches the
@@ -2471,7 +2498,7 @@ Everything the server entry exports that the sections above do not describe. The
 | Guards and pipe                       | `AuthFieldError`, `AuthRateLimitGuard`, `RequestEncodingGuard`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | The rate-limit and request-encoding guards and the shape of a field error the validation pipe returns.                                                                            |
 | Decorator keys and types              | `ALLOW_PENDING_WORKSPACE_KEY`, `AuthRateLimit`, `AuthRateLimitWindow`, `Authenticated`, `CurrentWorkspaceContext`, `IS_PUBLIC_KEY`, `PLATFORM_ROLES_KEY`, `ROLES_KEY`, `RequestEncoding`, `RequestEncodingPolicy`, `SKIP_MFA_KEY`, `WORKSPACE_PERMISSION_KEY`, `WORKSPACE_ROLES_KEY`, `WorkspaceAction`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Decorators not described above, the metadata keys behind the decorators and the types of their arguments.                                                                         |
 | Request DTOs                          | `AcceptInvitationDto`, `ChangePasswordDto`, `CreateInvitationDto`, `ForgotPasswordDto`, `LoginDto`, `MfaChallengeDto`, `MfaDisableDto`, `MfaRegenerateRecoveryCodesDto`, `MfaVerifyDto`, `PlatformLoginDto`, `RegisterDto`, `ResendOtpDto`, `ResendVerificationDto`, `ResetPasswordDto`, `VerifyEmailDto`, `VerifyOtpDto`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | The validated request bodies of the routes.                                                                                                                                       |
-| Services                              | `AuthService`, `BruteForceService`, `EmailChangeService`, `InvitationService`, `MembershipService`, `MfaService`, `OtpService`, `PasswordResetService`, `PlatformAuthService`, `ReauthenticationService`, `SessionService`, `TokenDeliveryService`, `WorkspaceActionsService`, `WorkspaceCallerService`, `WorkspaceInvitationService`, `WorkspaceService`, `WsTicketService`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | The services a host can inject to run a flow from its own code.                                                                                                                   |
+| Services                              | `AuthService`, `BruteForceService`, `CodeDeliveryService`, `EmailChangeService`, `InvitationService`, `MembershipService`, `MfaService`, `OtpService`, `PasswordResetService`, `PlatformAuthService`, `ReauthenticationService`, `SessionService`, `TokenDeliveryService`, `WorkspaceActionsService`, `WorkspaceCallerService`, `WorkspaceInvitationService`, `WorkspaceService`, `WsTicketService`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | The services a host can inject to run a flow from its own code.                                                                                                                   |
 | Service parameter and response types  | `BearerAuthResponse`, `BothAuthResponse`, `CookieAuthResponse`, `CreateSessionParams`, `ListSessionsParams`, `LiveSessionParams`, `PlatformBearerAuthResponse`, `RevokeAllExceptCurrentParams`, `RevokeAllSessionsParams`, `RevokeSessionParams`, `SessionInfo`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | The parameters of the session service and the token-delivery responses.                                                                                                           |
 | Metrics outcomes                      | `AUTH_PLANES`, `LOGIN_OUTCOMES`, `LoginOutcome`, `MFA_OUTCOMES`, `MfaOutcome`, `REFRESH_OUTCOMES`, `RefreshOutcome`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | The closed sets of outcomes the login, MFA and refresh counters count, and the planes.                                                                                            |
 | WebSocket tickets                     | `HandshakeLike`, `WS_TICKET_TTL_SECONDS`, `WsTicketSnapshot`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | The lifetime of a ticket and the snapshot a ticket stands for.                                                                                                                    |

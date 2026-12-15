@@ -12,6 +12,7 @@ import {
 } from '@nestjs/common'
 import type { Request } from 'express'
 
+import type { CodeDelivery } from '../../shared/types/code-delivery.types'
 import { AUTH_THROTTLE_CONFIGS } from '../constants/throttle-configs'
 import { AuthRateLimit } from '../decorators/auth-rate-limit.decorator'
 import { Authenticated } from '../decorators/authenticated.decorator'
@@ -33,7 +34,10 @@ import { RequestDeadlineInterceptor } from '../interceptors/request-deadline.int
 import type { DashboardJwtPayload } from '../interfaces/jwt-payload.interface'
 import { ObserveAuth } from '../observability/observe-auth'
 import { createAuthValidationPipe } from '../pipes/auth-validation.pipe'
-import { PasswordResetService } from '../services/password-reset.service'
+import {
+  PasswordResetService,
+  VERIFIED_TOKEN_TTL_SECONDS
+} from '../services/password-reset.service'
 import { TokenDeliveryService } from '../services/token-delivery.service'
 import { Pinned, pinned } from '../utils/settle'
 
@@ -54,8 +58,8 @@ import { Pinned, pinned } from '../utils/settle'
  * - `POST /password/change`          — **authenticated**: rotates the password by proving the
  *   current one, which is the flow ASVS v5 §6.2.2 and §6.2.3 require at Level 1
  *
- * The four recovery endpoints return `200 OK` (or `204 No Content` for no-body responses) to
- * prevent response-code differences from leaking user-existence information.
+ * The two routes that mail a code answer `200 OK` with the same two numbers for every address, so
+ * neither the status nor the body says whether an account exists.
  * Anti-enumeration timing normalization is applied inside {@link PasswordResetService}.
  *
  * Route prefix (`/password`) is relative — the consuming application applies a global
@@ -82,12 +86,13 @@ export class PasswordResetController {
    * Initiates a password reset for the given email address.
    *
    * Sends a reset token or OTP to the user's email if the account exists and
-   * is eligible. Answers `200 OK` with an empty JSON object whether or not the account exists
-   * (anti-enumeration; the body is pinned by the wire contract). What a failure answers is
+   * is eligible. Answers `200 OK` with the same {@link CodeDelivery} whether or not the account
+   * exists (anti-enumeration; the body is pinned by the wire contract), so the numbers never mean
+   * that a message was sent. What a failure answers is
    * decided in one place, `answerResetRequest` (utils/answer-reset-request.ts).
    *
    * @param dto - Validated DTO with `email` and `tenantId`.
-   * @returns An empty object.
+   * @returns The configured lifetime and the resend cooldown left.
    */
   @Throttle(AUTH_THROTTLE_CONFIGS.forgotPassword)
   @AuthRateLimit(AUTH_THROTTLE_CONFIGS.forgotPassword)
@@ -95,12 +100,8 @@ export class PasswordResetController {
   @ObserveAuth('password_reset', 'dashboard')
   @Post('forgot-password')
   @Pinned()
-  async forgotPassword(
-    @Body() dto: ForgotPasswordDto,
-    @Req() req: Request
-  ): Promise<Record<string, never>> {
-    await pinned(this.passwordResetService.initiateReset(dto, req))
-    return {}
+  async forgotPassword(@Body() dto: ForgotPasswordDto, @Req() req: Request): Promise<CodeDelivery> {
+    return await pinned(this.passwordResetService.initiateReset(dto, req))
   }
 
   // ---------------------------------------------------------------------------
@@ -187,7 +188,7 @@ export class PasswordResetController {
    * The OTP is consumed on success (single-use).
    *
    * @param dto - Validated DTO with `email`, `tenantId`, and `otp`.
-   * @returns Object containing the `verifiedToken` to pass to `reset-password`.
+   * @returns The `verifiedToken` to pass to `reset-password`, and its lifetime in seconds.
    * @throws {@link AuthException} `OTP_INVALID` for every failure — a wrong code, a record
    *   that is not in Redis, and an exhausted attempt ceiling are indistinguishable.
    * @throws {@link AuthException} `OTP_INVALID` when the OTP does not match.
@@ -200,9 +201,9 @@ export class PasswordResetController {
   async verifyOtp(
     @Body() dto: VerifyOtpDto,
     @Req() req: Request
-  ): Promise<{ verifiedToken: string }> {
+  ): Promise<{ verifiedToken: string; expiresInSeconds: number }> {
     const verifiedToken = await pinned(this.passwordResetService.verifyOtp(dto, req))
-    return { verifiedToken }
+    return { verifiedToken, expiresInSeconds: VERIFIED_TOKEN_TTL_SECONDS }
   }
 
   // ---------------------------------------------------------------------------
@@ -213,20 +214,19 @@ export class PasswordResetController {
    * Re-sends the password-reset OTP for the given email address.
    *
    * Subject to a 60-second atomic cooldown per `(tenantId, email)` pair.
-   * Answers `200 OK` with an empty JSON object whether or not the account exists
+   * Answers `200 OK` with the code delivery of the address whether or not the account exists
    * (anti-enumeration; the body is pinned by the wire contract). What a failure answers is
    * decided in one place, `answerResetRequest` (utils/answer-reset-request.ts).
    *
    * @param dto - Validated DTO with `email` and `tenantId`.
-   * @returns An empty object.
+   * @returns The code delivery of the address.
    */
   @Throttle(AUTH_THROTTLE_CONFIGS.resendPasswordOtp)
   @AuthRateLimit(AUTH_THROTTLE_CONFIGS.resendPasswordOtp)
   @HttpCode(HttpStatus.OK)
   @Post('resend-otp')
   @Pinned()
-  async resendOtp(@Body() dto: ResendOtpDto, @Req() req: Request): Promise<Record<string, never>> {
-    await pinned(this.passwordResetService.resendOtp(dto, req))
-    return {}
+  async resendOtp(@Body() dto: ResendOtpDto, @Req() req: Request): Promise<CodeDelivery> {
+    return await pinned(this.passwordResetService.resendOtp(dto, req))
   }
 }

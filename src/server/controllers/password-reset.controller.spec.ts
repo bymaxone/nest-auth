@@ -117,13 +117,14 @@ describe('PasswordResetController', () => {
 
     // Verifies that forgotPassword delegates to passwordResetService.initiateReset with the DTO unchanged.
     it('should delegate to passwordResetService.initiateReset with the dto', async () => {
-      mockPasswordResetService.initiateReset.mockResolvedValue(undefined)
+      const delivery = { expiresInSeconds: 600, resendAvailableInSeconds: 60 }
+      mockPasswordResetService.initiateReset.mockResolvedValue(delivery)
 
       const result = await controller.forgotPassword(dto, mockReq)
 
       expect(mockPasswordResetService.initiateReset).toHaveBeenCalledWith(dto, mockReq)
       expect(mockPasswordResetService.initiateReset).toHaveBeenCalledTimes(1)
-      expect(result).toEqual({})
+      expect(result).toBe(delivery)
     })
   })
 
@@ -302,15 +303,14 @@ describe('PasswordResetController', () => {
       expect(mockPasswordResetService.verifyOtp).toHaveBeenCalledTimes(1)
     })
 
-    // Verifies that the raw token from the service is wrapped in { verifiedToken } with no extra keys.
-    it('should return the verifiedToken wrapped in an object', async () => {
+    // Verifies that the raw token from the service is answered with its own lifetime and nothing else.
+    it('should return the verifiedToken with its lifetime', async () => {
       const rawToken = 'c'.repeat(64)
       mockPasswordResetService.verifyOtp.mockResolvedValue(rawToken)
 
       const result = await controller.verifyOtp(dto, mockReq)
 
-      expect(result).toEqual({ verifiedToken: rawToken })
-      expect(Object.keys(result)).toEqual(['verifiedToken'])
+      expect(result).toStrictEqual({ verifiedToken: rawToken, expiresInSeconds: 300 })
     })
 
     // Verifies that OTP_INVALID thrown by the service propagates to the caller unchanged.
@@ -371,13 +371,14 @@ describe('PasswordResetController', () => {
 
     // Verifies that resendOtp delegates to passwordResetService.resendOtp with the DTO unchanged.
     it('should delegate to passwordResetService.resendOtp with the dto', async () => {
-      mockPasswordResetService.resendOtp.mockResolvedValue(undefined)
+      const delivery = { expiresInSeconds: 600, resendAvailableInSeconds: 60 }
+      mockPasswordResetService.resendOtp.mockResolvedValue(delivery)
 
       const result = await controller.resendOtp(dto, mockReq)
 
       expect(mockPasswordResetService.resendOtp).toHaveBeenCalledWith(dto, mockReq)
       expect(mockPasswordResetService.resendOtp).toHaveBeenCalledTimes(1)
-      expect(result).toEqual({})
+      expect(result).toBe(delivery)
     })
   })
 })

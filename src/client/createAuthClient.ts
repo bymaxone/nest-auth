@@ -19,7 +19,9 @@ import {
   type AuthUserClient,
   type LoginResult,
   type MfaChallengeResult,
-  type AuthResult
+  type AuthResult,
+  type CodeDelivery,
+  type RegisterResult
 } from '@bymax-one/nest-auth/shared'
 
 import { parseErrorBody } from '../shared/utils/error-body'
@@ -152,7 +154,7 @@ export interface AuthClient {
    * success or require email verification before login is permitted,
    * depending on `emailVerification.required`.
    */
-  register(data: RegisterInput): Promise<AuthResult>
+  register(data: RegisterInput): Promise<RegisterResult>
 
   /** Revoke the current session and clear the auth cookies server-side. */
   logout(): Promise<void>
@@ -183,7 +185,18 @@ export interface AuthClient {
    * positional parameter rather than moving into an object so the widening breaks no caller:
    * it is last, so every existing two-argument call still compiles.
    */
-  forgotPassword(email: string, tenantId?: string): Promise<void>
+  forgotPassword(email: string, tenantId?: string): Promise<CodeDelivery>
+
+  /**
+   * Ask for another password-reset code. Answers the same for every address, registered or not.
+   */
+  resendResetOtp(email: string, tenantId?: string): Promise<CodeDelivery>
+
+  /**
+   * Ask for another e-mail verification code. Answers the same for every address, registered or
+   * not.
+   */
+  resendVerification(email: string, tenantId?: string): Promise<CodeDelivery>
 
   /**
    * Submit a new password using one of the three reset flows:
@@ -265,7 +278,7 @@ export async function parseJsonOrThrow<T>(response: Response): Promise<T> {
 /**
  * Treat any 2xx response as success and discard its body. Used by
  * endpoints whose answer carries nothing the caller needs (logout,
- * forgot-password, reset-password) — saves callers the boilerplate of
+ * reset-password) — saves callers the boilerplate of
  * awaiting the body just to discard it.
  */
 export async function expectNoContent(response: Response): Promise<void> {
@@ -438,12 +451,16 @@ export function clientOver({ authFetch, url }: AuthTransport): AuthClient {
     // Arrows that only hand off to an async helper: neither can throw synchronously, so each still
     // answers with a promise, as an async method would.
     login: (input) => post<LoginResult>(AUTH_DASHBOARD_ROUTES.login, input),
-    register: (data) => post<AuthResult>(AUTH_DASHBOARD_ROUTES.register, data),
+    register: (data) => post<RegisterResult>(AUTH_DASHBOARD_ROUTES.register, data),
     logout: () => postNoContent(AUTH_DASHBOARD_ROUTES.logout, {}),
     refresh: () => post<AuthResult>(AUTH_DASHBOARD_ROUTES.refresh, {}),
     getMe: () => get<AuthUserClient>(AUTH_DASHBOARD_ROUTES.me),
     forgotPassword: (email, tenantId) =>
-      postNoContent(AUTH_PASSWORD_ROUTES.forgotPassword, { email, tenantId }),
+      post<CodeDelivery>(AUTH_PASSWORD_ROUTES.forgotPassword, { email, tenantId }),
+    resendResetOtp: (email, tenantId) =>
+      post<CodeDelivery>(AUTH_PASSWORD_ROUTES.resendOtp, { email, tenantId }),
+    resendVerification: (email, tenantId) =>
+      post<CodeDelivery>(AUTH_DASHBOARD_ROUTES.resendVerification, { email, tenantId }),
 
     mfaChallenge: async (tempToken, code) =>
       sessionOf(

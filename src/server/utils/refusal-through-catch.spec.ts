@@ -99,13 +99,15 @@ describe('the cipher of the TOTP secret while the runtime is not standard', () =
 })
 
 describe('the answer to a reset request while the runtime is not standard', () => {
-  const redis = (): Pick<AuthRedisService, 'setnx' | 'del'> => ({
+  const redis = (): Pick<AuthRedisService, 'setnx' | 'del' | 'ttl'> => ({
     setnx: jest.fn().mockResolvedValue(true),
-    del: jest.fn().mockResolvedValue(undefined)
+    del: jest.fn().mockResolvedValue(undefined),
+    ttl: jest.fn().mockResolvedValue(-2)
   })
   const request = (issue: () => Promise<void>): Parameters<typeof answerResetRequest>[1] => ({
     cooldownKey: 'k',
     cooldownSeconds: 60,
+    expiresInSeconds: 600,
     floorMs: 0,
     start: Date.now(),
     findAccount: async () => ({ id: 'u', status: 'ACTIVE' }),
@@ -137,7 +139,8 @@ describe('the answer to a reset request while the runtime is not standard', () =
     expect(Date.now() - began).toBeGreaterThanOrEqual(50)
   })
 
-  // Scenario: issuing fails the ordinary way. Expected: the request completes and the cooldown is released. Why: the control.
+  // Scenario: issuing fails the ordinary way. Expected: the request completes and the cooldown is kept. Why: the control, and a
+  // release only a registered address triggers would show in the next request's cooldown.
   it('still completes when issuing fails the ordinary way', async () => {
     const deps = { redis: redis(), logger: new Logger('t') }
     jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
@@ -149,7 +152,7 @@ describe('the answer to a reset request while the runtime is not standard', () =
           throw new Error('store down')
         })
       )
-    ).resolves.toBeUndefined()
-    expect(deps.redis.del).toHaveBeenCalled()
+    ).resolves.toStrictEqual({ expiresInSeconds: 600, resendAvailableInSeconds: 60 })
+    expect(deps.redis.del).not.toHaveBeenCalled()
   })
 })

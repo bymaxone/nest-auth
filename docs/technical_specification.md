@@ -1625,7 +1625,11 @@ class AuthService {
    * Generates a new OTP and stores it in Redis.
    * Sends it via IEmailProvider.sendEmailVerificationOtp().
    */
-  resendVerificationEmail(tenantId: string | undefined, email: string, req: Request): Promise<void>
+  resendVerificationEmail(
+    tenantId: string | undefined,
+    email: string,
+    req: Request
+  ): Promise<CodeDelivery>
 }
 ```
 
@@ -3886,12 +3890,14 @@ interface AuthClientConfig {
 ```typescript
 interface AuthClient {
   login(input: LoginInput): Promise<LoginResult> // { email, password, tenantId? }
-  register(data: RegisterInput): Promise<AuthResult>
+  register(data: RegisterInput): Promise<RegisterResult>
   logout(): Promise<void>
   refresh(): Promise<AuthResult>
   getMe(): Promise<AuthUserClient>
   mfaChallenge(tempToken: string, code: string): Promise<AuthResult>
-  forgotPassword(email: string, tenantId?: string): Promise<void>
+  forgotPassword(email: string, tenantId?: string): Promise<CodeDelivery>
+  resendResetOtp(email: string, tenantId?: string): Promise<CodeDelivery>
+  resendVerification(email: string, tenantId?: string): Promise<CodeDelivery>
   // { email, tenantId?, newPassword } plus exactly one of token | otp | verifiedToken
   resetPassword(input: ResetPasswordInput): Promise<void>
   // No `fetch` member: use createAuthFetch() for generic calls, or pass `authFetch` when creating the client

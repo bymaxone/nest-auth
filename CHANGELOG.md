@@ -18,6 +18,31 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ## [Unreleased]
 
+### Added
+
+- The routes that mail a code say how long it lasts and when another may be asked for, as
+  `CodeDelivery { expiresInSeconds, resendAvailableInSeconds }`: `POST /register` (201, as
+  `emailVerification`, when a verified address is required), `POST /password/forgot-password`,
+  `POST /password/resend-otp` and `POST /resend-verification`. `POST /password/verify-otp` adds
+  `expiresInSeconds`. The values are the same for an address with an account and one without.
+- `CodeDeliveryService.describe(flow, { tenantId, email })`, and `CodeDelivery`,
+  `CodeDeliveryFlow`, `RegisterResult` and `AUTH_CODE_RESEND_COOLDOWN_SECONDS` in `./shared`.
+- `resendResetOtp` and `resendVerification` on the client.
+
+### Changed
+
+- **BREAKING: `POST /resend-verification` answers `200` with a body** instead of `204`.
+- **BREAKING: the client's `forgotPassword` resolves a `CodeDelivery`** instead of `void`, and
+  rejects a `2xx` with no body.
+- A registration that requires a verified address starts the resend cooldown with its first code, so
+  a resend asked for at once is throttled.
+- When a code or token cannot be issued for an account that was found, the resend cooldown is kept:
+  releasing it would have made `resendAvailableInSeconds` differ by whether the address has an
+  account. A failure that is the same for every address still releases it.
+
+  **Apply to a derived backend:** accept `200` with a body from `resend-verification`, and expect no
+  second code within the cooldown after a registration.
+
 ### Fixed
 
 - `AuthClientError` keeps `code`, `message` and `details` when the application answers with the

@@ -494,7 +494,7 @@
         "tenantId": "probe-tenant"
       },
       "expect": {
-        "status": 204
+        "status": 200
       },
       "deployment": {
         "emailVerification": {

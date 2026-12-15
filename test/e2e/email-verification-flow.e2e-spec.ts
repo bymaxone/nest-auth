@@ -8,9 +8,9 @@
  *      returns 204.
  *   3. /verify-email with the wrong OTP returns OTP_INVALID.
  *   4. /resend-verification dispatches a fresh OTP that successfully verifies.
- *   5. /resend-verification for an already-verified email is a 204 no-op
+ *   5. /resend-verification for an already-verified email is a 200 no-op
  *      (anti-enumeration — no error is leaked).
- *   6. /resend-verification for an unknown email also returns 204
+ *   6. /resend-verification for an unknown email also returns 200
  *      (anti-enumeration).
  */
 
@@ -110,6 +110,7 @@ async function awaitDispatchedOtp(
 interface VerificationFixture {
   app: INestApplication
   email: CapturingMockEmailProvider
+  redis: ReturnType<typeof createMockRedis>
 }
 
 /**
@@ -162,7 +163,7 @@ async function bootstrapWithVerification(): Promise<VerificationFixture> {
   const app = moduleRef.createNestApplication()
   applyTestMiddleware(app)
   await initAndListen(app)
-  return { app, email }
+  return { app, email, redis }
 }
 
 // ---------------------------------------------------------------------------
@@ -292,12 +293,14 @@ describe('email verification flow (E2E)', () => {
       // Cleared before the resend, so the wait below is for a DISPATCH rather than for a different
       // draw. Two dispatches can legitimately produce the same six digits, and asking for a
       // different value would hang once in a million runs against a correct implementation.
+      // The sign-up started the address's resend cooldown; it is ended here, as time would.
+      await fixture.redis.flushall()
       fixture.email.otps.delete(email)
 
       const resend = await request(fixture.app.getHttpServer())
         .post('/resend-verification')
         .send({ email, tenantId: 'tenant-1' })
-      expect([200, 204]).toContain(resend.status)
+      expect(resend.status).toBe(200)
 
       const secondOtp = await awaitDispatchedOtp(fixture.email, email)
       expect(secondOtp).toMatch(/^\d{6}$/)
@@ -308,7 +311,7 @@ describe('email verification flow (E2E)', () => {
       expect(res.status).toBe(204)
     })
 
-    // Verifies that the resend endpoint returns 200/204 for an unknown
+    // Verifies that the resend endpoint returns 200 for an unknown
     // email — anti-enumeration. Implementation should never reveal whether
     // the email exists.
     it('should return success for an unknown email without dispatching an OTP', async () => {
@@ -319,13 +322,13 @@ describe('email verification flow (E2E)', () => {
         .post('/resend-verification')
         .send({ email: ghost, tenantId: 'tenant-1' })
 
-      expect([200, 204]).toContain(res.status)
+      expect(res.status).toBe(200)
       // No OTP should be dispatched for an email that does not exist.
       expect(fixture.email.otps.has(ghost)).toBe(false)
       expect(fixture.email.otps.size).toBe(before)
     })
 
-    // Verifies that the resend endpoint is a 200/204 no-op for an
+    // Verifies that the resend endpoint is a 200 no-op for an
     // already-verified account — anti-enumeration. The lib must not raise
     // an "already verified" error that would distinguish the two states.
     it('should return success for an already-verified email without re-dispatching an OTP', async () => {
@@ -347,7 +350,7 @@ describe('email verification flow (E2E)', () => {
         .post('/resend-verification')
         .send({ email, tenantId: 'tenant-1' })
 
-      expect([200, 204]).toContain(res.status)
+      expect(res.status).toBe(200)
       // No new OTP must be dispatched for an already-verified account.
       expect(fixture.email.otps.has(email)).toBe(false)
     })
