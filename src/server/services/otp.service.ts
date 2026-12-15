@@ -15,7 +15,7 @@ import { sleep } from '../utils/sleep'
 /**
  * Gives the cooldown back when the work of a resend request throws, which the caller then answers as an error; a failed
  * release is logged, never raised. Work that only answers that nothing was issued keeps the cooldown: that happens to a
- * registered address alone, and the response reports the cooldown left. A send that fails after the response left does
+ * registered address alone, so releasing it would tell a registered address from an unknown one. A send that fails after the response left does
  * not release it either: a delete by key from there could remove the cooldown of a later request.
  */
 export async function releasingCooldownOnFailure(
