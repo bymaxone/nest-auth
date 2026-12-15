@@ -303,7 +303,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // `treeShakingProblems()` below fails the run if any of them holds such a call, under the name
 // `__name` or a numbered variant of it, because the surface lines alone have enough headroom to hide
 // the loss.
-// The server entry measures 209,831 B against its 209,861 B line. It includes the refusal of an unpaired
+// The server entry measures 209,927 B against its 209,957 B line. It includes the refusal of an unpaired
 // surrogate (the request pipe's bounded walk, the helper and the three funnels beside it), the code
 // delivery answers (`CodeDeliveryService`, the resend cooldown and the response schemas of the routes
 // that mail a code) and the hidden `constructor` a
@@ -312,8 +312,10 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // opening the wrapper its Express adapter puts around what a body parser or a middleware raises. It also carries the bounded shutdown flush of API
 // key last-used times, which waits for the writes already started and gives up after five seconds,
 // and the library's own `Throttle`, which keeps the optional throttler peer out of the entry.
+// It also answers an exposed client error a middleware passed to `next` with the status the middleware
+// chose and that status's own text (`answerClientRefusal` in the filter).
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 209_861 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 209_957 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The workspace port's conformance kit and its in-memory reference store, 30 B above the measured
   // 11,640 B. It is a test-time subpath: a host's production bundle never imports it.

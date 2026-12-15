@@ -94,7 +94,7 @@ function isUntypedParserRefusal(exception: unknown): boolean {
  * `SyntaxError`, and as an `HttpException` for a client error in the `http-errors` shape, each with
  * the original as its cause. Only those exact shapes are opened, with the same status and message, so
  * an exception an application built with a cause of its own keeps its answer. One built in exactly
- * this shape from an `http-errors` object cannot be told apart, and is answered as an internal error.
+ * this shape from an `http-errors` object cannot be told apart, and is answered as that object would be.
  */
 function wrappedByNest(exception: HttpException): Error | undefined {
   const { cause } = exception
@@ -131,6 +131,37 @@ function bodyParserMessage(status: number): string {
   if (status === HttpStatus.PAYLOAD_TOO_LARGE) return 'Request entity too large'
   if (status === HttpStatus.UNSUPPORTED_MEDIA_TYPE) return 'Unsupported media type'
   return MALFORMED_REQUEST_MESSAGE
+}
+
+/**
+ * Answers a client error raised before the application's own code, and says whether it did.
+ *
+ * Two kinds, both with fixed text and never the raiser's own, which can quote the request: the body
+ * parser's refusals (oversized body, unreadable charset or encoding, a stream that does not
+ * decompress), and an exposed client error a middleware passed to `next`, which keeps the status it chose.
+ *
+ * @param res - The response to write.
+ * @param req - The request that failed.
+ * @param exception - What the filter caught.
+ * @param wrapped - The error {@link wrappedByNest} opened from `exception`, if any.
+ */
+function answerClientRefusal(
+  res: Response,
+  req: Request,
+  exception: unknown,
+  wrapped: Error | undefined
+): boolean {
+  const refused = refusalStatus(wrapped ?? exception, req)
+  if (refused !== undefined) {
+    writeError(res, refused, 'VALIDATION', bodyParserMessage(refused))
+    return true
+  }
+  if (wrapped === undefined || (wrapped as { expose?: unknown }).expose !== true) return false
+  const kept = (exception as HttpException).getStatus()
+  // An `http-errors` object can carry any number: only a client error's status is one to answer with.
+  if (!Number.isInteger(kept) || kept < 400) return false
+  writeError(res, kept, 'INTERNAL', STATUS_CODES[kept] ?? 'Request refused')
+  return true
 }
 
 /**
@@ -252,13 +283,7 @@ export class AuthExceptionFilter implements ExceptionFilter {
     // What was raised, taken out of the adapter's wrapper: a middleware's error is judged as it was thrown.
     const wrapped = exception instanceof HttpException ? wrappedByNest(exception) : undefined
     const raised = wrapped ?? exception
-    // The body parser's own refusals (oversized body, unreadable charset or encoding, a stream that
-    // does not decompress): a client error, answered with fixed text and never the parser's own.
-    const refused = refusalStatus(raised, http.getRequest<Request>())
-    if (refused !== undefined) {
-      writeError(res, refused, 'VALIDATION', bodyParserMessage(refused))
-      return
-    }
+    if (answerClientRefusal(res, http.getRequest<Request>(), exception, wrapped)) return
 
     if (raised instanceof HttpException) {
       const body = raised.getResponse()
