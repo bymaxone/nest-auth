@@ -2115,7 +2115,7 @@ interface CodeDelivery {
 
 The numbers are the same for an address with an account and one without, in the same cooldown state.
 `expiresInSeconds` is the configured lifetime, not the time an issued code has left, and no
-number says that a message was sent. A backend that runs a flow from its own code reads the same
+number says that a message was sent. A backend that runs a flow from its own code reads a flow's
 values with `CodeDeliveryService.describe('email_verification' | 'password_reset', { tenantId, email })`.
 `createAuthClient` returns them from `register`, `forgotPassword`, `resendResetOtp` and
 `resendVerification`. `AUTH_CODE_RESEND_COOLDOWN_SECONDS` is exported from `./shared`.
@@ -2432,8 +2432,8 @@ import { AUTH_ERROR_CODES, AUTH_ERROR_STATUS } from '@bymax-one/nest-auth/shared
 > an invented code, for a subtler reason.
 
 > **Anti-enumeration reads through the status too.** `POST /password/forgot-password` and
-> `POST /password/resend-otp` and `POST /resend-verification` answer `200`, and `POST /verify-email`
-> answers `204`, **whether or not the address exists**.
+> `POST /password/resend-otp` and `POST /resend-verification` answer `200`,
+> **whether or not the address exists**.
 > A `200` there does not mean an email was sent, and treating it as confirmation re-introduces
 > the account enumeration the endpoints exist to prevent. `POST /password/verify-otp` answers `200`
 > only for a correct code; for the same reason the OTP failures
