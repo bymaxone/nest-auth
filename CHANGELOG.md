@@ -20,6 +20,10 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Added
 
+- `./shared` exports the bodies of account routes as types: `SessionClient` (an entry of
+  `GET /sessions`; `sessionHash`, the full 64 hex characters, is the key a revoke takes, and `id`
+  is for display), `MfaSetupClient`, `WsTicketClient` and `VerifiedResetToken`. Types only; no
+  runtime or wire change.
 - The routes that mail a code say how long it lasts and when another may be asked for, as
   `CodeDelivery { expiresInSeconds, resendAvailableInSeconds }`: `POST /register` (201, as
   `emailVerification`, when a verified address is required), `POST /password/forgot-password`,

@@ -48,7 +48,11 @@ import type {
   PlatformAuthResult,
   PlatformJwtPayload,
   PlatformLoginResult,
-  TokenDeliveryMode
+  MfaSetupClient,
+  SessionClient,
+  TokenDeliveryMode,
+  VerifiedResetToken,
+  WsTicketClient
 } from '../index'
 
 // ---------------------------------------------------------------------------
@@ -289,7 +293,11 @@ function _typeSmoke(
   anyPayload: AuthJwtPayload,
   contextKind: AuthContextKind,
   cookieNames: AuthCookieNames,
-  tokenDelivery: TokenDeliveryMode
+  tokenDelivery: TokenDeliveryMode,
+  session: SessionClient,
+  mfaSetup: MfaSetupClient,
+  wsTicket: WsTicketClient,
+  verifiedReset: VerifiedResetToken
 ): void {
   void user
   void platformUser
@@ -306,6 +314,10 @@ function _typeSmoke(
   void contextKind
   void cookieNames
   void tokenDelivery
+  void session
+  void mfaSetup
+  void wsTicket
+  void verifiedReset
 }
 
 /**
