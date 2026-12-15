@@ -216,6 +216,10 @@ describe('AuthExceptionFilter over HTTP (E2E)', () => {
   // `http-errors` shape, is still answered 500 and leaks nothing.
   it.each([
     ['a server status', { status: 503, statusCode: 503, expose: false }],
+    ['a success status', { status: 200, statusCode: 200, expose: true }],
+    ['a redirect status', { status: 302, statusCode: 302, expose: true }],
+    ['a status of zero', { status: 0, statusCode: 0, expose: true }],
+    ['a fractional status', { status: 403.5, statusCode: 403.5, expose: true }],
     ['no http-errors fields', {}]
   ])('still answers 500 for %s', async (_name, fields) => {
     const raised = Object.assign(new Error(`upstream ${SECRET_DETAIL}`), fields)

@@ -69,8 +69,9 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 - `AuthExceptionFilter` keeps the status of a client error a middleware passes to `next`, such as a
   CSRF 403 or an authentication 401, instead of answering 500. The body is the library envelope
-  with the status's own text; the middleware's message and fields are not in it. An error that is
-  not exposed and an error outside the `http-errors` shape are still answered 500.
+  with the status's own text, or `Request refused` for a 4xx status with no name; the middleware's
+  message and fields are not in it. An error that is not exposed, an error outside the
+  `http-errors` shape and one whose status is not an integer of 400 or more are still answered 500.
 
 - `AuthClientError` keeps `code`, `message` and `details` when the application answers with the
   flat error envelope of `@bymax-one/nest-core`, `{ statusCode, code, message, … }`; it now also

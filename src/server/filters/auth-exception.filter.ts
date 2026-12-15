@@ -158,6 +158,8 @@ function answerClientRefusal(
   }
   if (wrapped === undefined || (wrapped as { expose?: unknown }).expose !== true) return false
   const kept = (exception as HttpException).getStatus()
+  // An `http-errors` object can carry any number: only a client error's status is one to answer with.
+  if (!Number.isInteger(kept) || kept < 400) return false
   writeError(res, kept, 'INTERNAL', STATUS_CODES[kept] ?? 'Request refused')
   return true
 }

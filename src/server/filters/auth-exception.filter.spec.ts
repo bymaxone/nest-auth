@@ -525,6 +525,29 @@ describe('AuthExceptionFilter', () => {
         })
       })
 
+      // Verifies a status that is no client error, one an `http-errors` object can carry and Express
+      // would not send as a status, is answered as an internal failure and never reaches the response.
+      it.each([
+        ['zero', 0],
+        ['a success', 200],
+        ['a redirect', 302],
+        ['a fractional status', 403.5]
+      ])('answers an exposed middleware error with %s status as internal', (_name, code) => {
+        const { host, status, json } = makeHost()
+        jest.spyOn(Logger.prototype, 'error').mockImplementation()
+        const cause = refusal({ type: undefined, status: code, statusCode: code })
+
+        filter.catch(new HttpException('parser text', code, { cause }), host)
+
+        expect(status).toHaveBeenCalledTimes(1)
+        expect(status).toHaveBeenCalledWith(500)
+        expect(writtenEnvelope(json)).toEqual({
+          code: 'auth.internal',
+          message: 'Internal server error',
+          details: null
+        })
+      })
+
       // Verifies the known limit: application code that rebuilds the adapter's exact wrapper around an
       // `http-errors` client error is answered as the middleware's would be, with the status's fixed text.
       it('answers an exception rebuilt in the shape of the wrapper with the fixed text', () => {
