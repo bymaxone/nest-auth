@@ -68,6 +68,13 @@ function isCoded(value: Fields | undefined): value is Fields & { code: string; m
   return typeof value?.['code'] === 'string'
 }
 
+/** Whether `value`, which holds a text `message`, is a NestJS exception body. */
+function isNestBody(
+  value: Fields & { message: string }
+): value is Fields & { message: string; error: string; statusCode: number } {
+  return typeof value['error'] === 'string' && typeof value['statusCode'] === 'number'
+}
+
 /**
  * Reads a parsed error body into {@link AuthErrorResponse}.
  *
@@ -83,10 +90,10 @@ export function readErrorBody(
   if (isCoded(nested)) return toView(nested, response)
 
   const flat = withMessage(body)
-  if (typeof flat?.['statusCode'] !== 'number') return undefined
+  if (flat === undefined) return undefined
   // A NestJS exception body is passed through as it is.
-  if (typeof flat['error'] === 'string') return flat as unknown as AuthErrorResponse
-  if (!isCoded(flat)) return undefined
+  if (isNestBody(flat)) return flat
+  if (typeof flat['statusCode'] !== 'number' || !isCoded(flat)) return undefined
 
   const view = toView(flat, response)
   for (const field of FLAT_TEXT_FIELDS) {
