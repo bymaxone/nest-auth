@@ -53,6 +53,13 @@ export type { AuthPlatformUserClient, AuthUserClient } from './types/auth-user.t
 export type { CodeDelivery, CodeDeliveryFlow } from './types/code-delivery.types'
 
 export type {
+  MfaSetupClient,
+  SessionClient,
+  VerifiedResetToken,
+  WsTicketClient
+} from './types/client-views.types'
+
+export type {
   AuthResult,
   RegisterResult,
   BearerAuthResult,
