@@ -28,6 +28,8 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - `@bymax-one/nest-auth/react`: `useMfa` and `useSessions`. `useMfa` clears the session after
   `verifyEnable` and `disable`, because the server ends every session on both. `AuthContextValue`
   gains `endSession`, which `useSession` does not expose.
+  `useSessions` never returns the list of another account, the same user id in another tenant
+  included, and `revoke` rejects with a `TypeError`, before any request, anything but a `sessionHash`.
 
 ### Fixed
 
