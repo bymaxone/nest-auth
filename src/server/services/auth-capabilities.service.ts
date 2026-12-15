@@ -1,0 +1,145 @@
+/**
+ * @fileoverview What this deployment offers, computed once at boot from the resolved options and
+ * the controllers the module mounted.
+ *
+ * @layer Service
+ */
+
+import { Inject, Injectable } from '@nestjs/common'
+
+import { AUTH_CODE_RESEND_COOLDOWN_SECONDS } from '../../shared/constants/code-delivery'
+import type { AuthCapabilities } from '../../shared/types/capabilities.types'
+import { BYMAX_AUTH_OPTIONS, BYMAX_AUTH_REGISTERED_CONTROLLERS } from '../bymax-auth.constants'
+import type { ResolvedOptions } from '../config/resolved-options'
+import { sha256 } from '../crypto/secure-token'
+import type { RegisteredControllers } from '../openapi/auth-openapi-fragment'
+
+/** The block of {@link AuthCapabilities} that describes the workspace routes. */
+function describeWorkspaces(
+  options: ResolvedOptions,
+  mounted: RegisteredControllers
+): AuthCapabilities['workspaces'] {
+  const workspaces = options.workspaces
+  const enabled = mounted.workspaces && workspaces !== undefined
+  if (!enabled) {
+    return {
+      enabled: false,
+      invitations: false,
+      roles: null,
+      ownerRole: null,
+      deletionGraceDays: null
+    }
+  }
+  const owner = workspaces.roles.ownerRole
+  const hierarchy = Object.keys(workspaces.roles.hierarchy)
+  return {
+    enabled: true,
+    invitations: mounted.workspaceInvitations,
+    roles: [owner, ...hierarchy.filter((role) => role !== owner)],
+    ownerRole: owner,
+    deletionGraceDays: workspaces.deletionGraceDays
+  }
+}
+
+/** The block of {@link AuthCapabilities} that describes the social sign-in flows. */
+function describeOAuth(
+  options: ResolvedOptions,
+  mounted: RegisteredControllers
+): AuthCapabilities['oauth'] {
+  const oauth = options.oauth
+  const google = oauth?.google
+  if (!mounted.oauth || oauth === undefined) return { redirectProviders: [], idTokenProviders: [] }
+  const redirectable =
+    google !== undefined &&
+    google.clientId !== '' &&
+    google.clientSecret !== '' &&
+    google.callbackUrl !== ''
+  const idTokenProviders: ('google' | 'apple')[] = []
+  if ((google?.idTokenAudiences?.length ?? 0) > 0) idTokenProviders.push('google')
+  if ((oauth.apple?.audiences.length ?? 0) > 0) idTokenProviders.push('apple')
+  return { redirectProviders: redirectable ? ['google'] : [], idTokenProviders }
+}
+
+/** Freezes a value and everything it holds, so a caller cannot change what the next one reads. */
+function deepFreeze<T>(value: T): T {
+  if (typeof value === 'object' && value !== null) {
+    for (const held of Object.values(value)) deepFreeze(held)
+    Object.freeze(value)
+  }
+  return value
+}
+
+/**
+ * Describes the server's configuration for a client that has to decide which screens to draw.
+ *
+ * The value is built field by field from named options, never by copying the options: a secret
+ * added to the options reaches nothing here until someone names it. Every answer is the same
+ * frozen object, so two calls return one reference.
+ */
+@Injectable()
+export class AuthCapabilitiesService {
+  private readonly capabilities: Readonly<AuthCapabilities>
+
+  constructor(
+    @Inject(BYMAX_AUTH_OPTIONS) options: ResolvedOptions,
+    @Inject(BYMAX_AUTH_REGISTERED_CONTROLLERS) mounted: RegisteredControllers
+  ) {
+    const method = options.passwordReset.method
+    const body = {
+      schemaVersion: 1 as const,
+      tokenDelivery: options.tokenDelivery,
+      registration: { mode: options.registration },
+      emailVerification: {
+        required: options.emailVerification.required,
+        otpLength: 6 as const,
+        otpTtlSeconds: options.emailVerification.otpTtlSeconds,
+        resendCooldownSeconds: AUTH_CODE_RESEND_COOLDOWN_SECONDS
+      },
+      password: { minLength: options.password.minLength, maxLength: 128 as const },
+      passwordReset: {
+        enabled: mounted.passwordReset,
+        method,
+        otpLength: method === 'otp' ? options.passwordReset.otpLength : null,
+        ttlSeconds:
+          method === 'otp'
+            ? options.passwordReset.otpTtlSeconds
+            : options.passwordReset.tokenTtlSeconds,
+        resendCooldownSeconds: AUTH_CODE_RESEND_COOLDOWN_SECONDS
+      },
+      // The change route lives on the password-reset controller, so one switch mounts both.
+      passwordChange: { enabled: mounted.passwordReset },
+      mfa: {
+        enabled: mounted.mfa,
+        recoveryCodeCount: mounted.mfa ? (options.mfa?.recoveryCodeCount ?? null) : null
+      },
+      sessions: { enabled: mounted.sessions },
+      emailChange: { enabled: mounted.emailChange },
+      accountDeletion: { enabled: mounted.accountDeletion },
+      oauth: describeOAuth(options, mounted),
+      invitations: { enabled: mounted.invitations },
+      workspaces: describeWorkspaces(options, mounted),
+      // Not shipped yet: they report off until the routes exist.
+      profile: { enabled: false },
+      preferences: { enabled: false },
+      apiKeys: { enabled: options.apiKeys.enabled },
+      platform: { enabled: mounted.platform, mfa: null, tokenDelivery: null },
+      routePrefix: options.routePrefix
+    }
+    // The digest covers the JSON of the fields above in the order they are written here.
+    const { schemaVersion, ...fields } = body
+    this.capabilities = deepFreeze({
+      schemaVersion,
+      etag: sha256(JSON.stringify(body)),
+      ...fields
+    })
+  }
+
+  /**
+   * The server's capabilities.
+   *
+   * @returns The same frozen value on every call.
+   */
+  describeCapabilities(): AuthCapabilities {
+    return this.capabilities
+  }
+}

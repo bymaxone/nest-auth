@@ -22,7 +22,7 @@
     "A case that needs an ill-formed string states it as UTF-16 code units beside its `case`, for",
     "example `unpairedSurrogateCodeUnits: [55296]`, and each library's test builds the string itself."
   ],
-  "version": 14,
+  "version": 15,
   "hmacKeyDerivation": {
     "$comment": [
       "The identifier-hashing key both sides derive from the identifier secret, and one",
@@ -1416,7 +1416,8 @@
     "workspaceInvitationRevoke": "20/60",
     "workspaceInvitationPreview": "20/60",
     "workspaceInvitationAccept": "10/60",
-    "workspaceInvitationAcceptSignup": "5/60"
+    "workspaceInvitationAcceptSignup": "5/60",
+    "capabilities": "60/60"
   },
   "accessTokenClaims": {
     "$comment": [
@@ -1523,6 +1524,43 @@
       "resendCooldownSeconds": 60,
       "register": "A 201 carries the same object as `emailVerification` when the deployment requires a verified address, and no such member otherwise. The sign-up claims the resend cooldown once its code is stored and sent.",
       "verifyOtp": "password/verify-otp answers { verifiedToken, expiresInSeconds: 300 }."
+    },
+    "capabilities": {
+      "route": "GET capabilities",
+      "mounted": "Only when `controllers.capabilities` is true. The value itself is also available in process from `describeCapabilities()`, whatever is mounted.",
+      "status": 200,
+      "public": true,
+      "headers": {
+        "Cache-Control": "public, max-age=300",
+        "ETag": "the body's `etag` member in double quotes",
+        "notModified": "A request whose `If-None-Match` lists that tag, weakly compared (RFC 9110), or `*`, answers 304 with no body."
+      },
+      "schemaVersion": 1,
+      "members": [
+        "schemaVersion",
+        "etag",
+        "tokenDelivery",
+        "registration",
+        "emailVerification",
+        "password",
+        "passwordReset",
+        "passwordChange",
+        "mfa",
+        "sessions",
+        "emailChange",
+        "accountDeletion",
+        "oauth",
+        "invitations",
+        "workspaces",
+        "profile",
+        "preferences",
+        "apiKeys",
+        "platform",
+        "routePrefix"
+      ],
+      "etag": "lowercase hex SHA-256 of the compact JSON text of every member above except `etag`, in that order",
+      "enabled": "A feature reports `enabled: true` only when the controller that serves it is mounted, never from its option alone.",
+      "withheld": "Cookie names and domains, trusted origins, rate-limit windows, lockout thresholds, session and access-token lifetimes, the API-key header and prefix, OAuth client ids and callback URLs, tenant resolution, the platform role hierarchy, and every secret. The value is the same for every caller."
     },
     "passwordResetRequest": {
       "routes": [

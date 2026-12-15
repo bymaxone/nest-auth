@@ -45,7 +45,8 @@ export const CONTROLLER_FLAGS: readonly string[] = [
   'emailChange',
   'workspaces',
   'workspaceInvitations',
-  'accountDeletion'
+  'accountDeletion',
+  'capabilities'
 ]
 
 /** Every option that is one of a documented set of strings, with the set. */

@@ -112,6 +112,7 @@ export interface RegisteredControllers {
   workspaces: boolean
   workspaceInvitations: boolean
   accountDeletion: boolean
+  capabilities: boolean
 }
 
 /** One OpenAPI object, copied into the document and never interpreted. */
@@ -289,6 +290,9 @@ export const OPERATIONS: Readonly<
   },
   accountDeletion: {
     'AccountDeletionController.deleteAccount': 'access'
+  },
+  capabilities: {
+    'CapabilitiesController.describe': 'none'
   },
   oauth: {
     'OAuthController.initiate': 'none',

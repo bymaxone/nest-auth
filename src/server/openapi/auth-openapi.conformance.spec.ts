@@ -34,6 +34,7 @@ import { authDocumentSecurity } from './document-security'
 import { AuthController } from '../controllers/auth.controller'
 import { EmailChangeController } from '../controllers/email-change.controller'
 import { AccountDeletionController } from '../controllers/account-deletion.controller'
+import { CapabilitiesController } from '../controllers/capabilities.controller'
 import { InvitationController } from '../controllers/invitation.controller'
 import { MfaController } from '../controllers/mfa.controller'
 import { PasswordResetController } from '../controllers/password-reset.controller'
@@ -56,6 +57,7 @@ const CONTROLLERS: Readonly<Record<string, new (...args: never[]) => object>> = 
   InvitationController,
   EmailChangeController,
   AccountDeletionController,
+  CapabilitiesController,
   OAuthController,
   WorkspaceController,
   WorkspaceInvitationController
@@ -74,7 +76,8 @@ const EVERYTHING: RegisteredControllers = {
   oauth: true,
   workspaces: true,
   workspaceInvitations: true,
-  accountDeletion: true
+  accountDeletion: true,
+  capabilities: true
 }
 
 /** Enough resolved options for the fragment builder, which reads these fields. */

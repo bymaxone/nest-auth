@@ -37,7 +37,9 @@ export const AUTH_DASHBOARD_ROUTES = {
   /** POST — submit the email-verification token returned by the verification email. */
   verifyEmail: 'verify-email',
   /** POST — request a fresh email-verification token. */
-  resendVerification: 'resend-verification'
+  resendVerification: 'resend-verification',
+  /** GET — public description of what this server offers; cacheable, with an `ETag`. */
+  capabilities: 'capabilities'
 } as const
 
 /**

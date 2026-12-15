@@ -42,6 +42,113 @@ const delivery = json(
   CODE_DELIVERY
 )
 
+const FLAG = { type: 'object', required: ['enabled'], properties: { enabled: { type: 'boolean' } } }
+
+/** Schema of `AuthCapabilities`: the members a client may rely on, each named and none invented. */
+const CAPABILITIES = {
+  type: 'object',
+  required: [
+    'schemaVersion',
+    'etag',
+    'tokenDelivery',
+    'registration',
+    'emailVerification',
+    'password',
+    'passwordReset',
+    'passwordChange',
+    'mfa',
+    'sessions',
+    'emailChange',
+    'accountDeletion',
+    'oauth',
+    'invitations',
+    'workspaces',
+    'profile',
+    'preferences',
+    'apiKeys',
+    'platform',
+    'routePrefix'
+  ],
+  properties: {
+    schemaVersion: { type: 'integer', enum: [1] },
+    etag: { type: 'string', description: 'The value of the `ETag` header, without its quotes.' },
+    tokenDelivery: { type: 'string', enum: ['cookie', 'bearer', 'both'] },
+    registration: {
+      type: 'object',
+      required: ['mode'],
+      properties: { mode: { type: 'string', enum: ['open', 'invitation-only'] } }
+    },
+    emailVerification: {
+      type: 'object',
+      required: ['required', 'otpLength', 'otpTtlSeconds', 'resendCooldownSeconds'],
+      properties: {
+        required: { type: 'boolean' },
+        otpLength: { type: 'integer', enum: [6] },
+        otpTtlSeconds: SECONDS,
+        resendCooldownSeconds: SECONDS
+      }
+    },
+    password: {
+      type: 'object',
+      required: ['minLength', 'maxLength'],
+      properties: { minLength: { type: 'integer' }, maxLength: { type: 'integer', enum: [128] } }
+    },
+    passwordReset: {
+      type: 'object',
+      required: ['enabled', 'method', 'otpLength', 'ttlSeconds', 'resendCooldownSeconds'],
+      properties: {
+        enabled: { type: 'boolean' },
+        method: { type: 'string', enum: ['token', 'otp'] },
+        otpLength: { type: ['integer', 'null'] },
+        ttlSeconds: SECONDS,
+        resendCooldownSeconds: SECONDS
+      }
+    },
+    passwordChange: FLAG,
+    mfa: {
+      type: 'object',
+      required: ['enabled', 'recoveryCodeCount'],
+      properties: { enabled: { type: 'boolean' }, recoveryCodeCount: { type: ['integer', 'null'] } }
+    },
+    sessions: FLAG,
+    emailChange: FLAG,
+    accountDeletion: FLAG,
+    oauth: {
+      type: 'object',
+      required: ['redirectProviders', 'idTokenProviders'],
+      properties: {
+        redirectProviders: { type: 'array', items: { type: 'string', enum: ['google'] } },
+        idTokenProviders: { type: 'array', items: { type: 'string', enum: ['google', 'apple'] } }
+      }
+    },
+    invitations: FLAG,
+    workspaces: {
+      type: 'object',
+      required: ['enabled', 'invitations', 'roles', 'ownerRole', 'deletionGraceDays'],
+      properties: {
+        enabled: { type: 'boolean' },
+        invitations: { type: 'boolean' },
+        roles: { type: ['array', 'null'], items: { type: 'string' } },
+        ownerRole: { type: ['string', 'null'] },
+        deletionGraceDays: { type: ['integer', 'null'] }
+      }
+    },
+    profile: FLAG,
+    preferences: FLAG,
+    apiKeys: FLAG,
+    platform: {
+      type: 'object',
+      required: ['enabled', 'mfa', 'tokenDelivery'],
+      properties: {
+        enabled: { type: 'boolean' },
+        mfa: { type: ['string', 'null'], enum: ['optional', 'required', null] },
+        tokenDelivery: { type: ['string', 'null'], enum: ['bearer', 'cookie', null] }
+      }
+    },
+    routePrefix: { type: 'string' }
+  }
+}
+
 /** Success responses by handler identity; a handler absent here states none. */
 export const SUCCESS_RESPONSES: ReadonlyMap<string, Readonly<Record<string, object>>> = new Map([
   [
@@ -57,6 +164,13 @@ export const SUCCESS_RESPONSES: ReadonlyMap<string, Readonly<Record<string, obje
     })
   ],
   ['AuthController.resendVerification', delivery],
+  [
+    'CapabilitiesController.describe',
+    {
+      ...json('200', 'What this deployment offers, the same for every caller.', CAPABILITIES),
+      '304': { description: 'The caller already holds the current value (`If-None-Match`).' }
+    }
+  ],
   ['PasswordResetController.forgotPassword', delivery],
   ['PasswordResetController.resendOtp', delivery],
   [

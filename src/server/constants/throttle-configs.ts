@@ -144,6 +144,9 @@ export const AUTH_THROTTLE_CONFIGS = {
    */
   accountDeletion: { default: { limit: 3, ttl: 300_000 } },
 
+  /** GET /auth/capabilities — 60 requests per minute per IP. A cacheable read of one fixed value. */
+  capabilities: { default: { limit: 60, ttl: 60_000 } },
+
   /** GET /auth/sessions — 30 requests per minute per IP. */
   listSessions: { default: { limit: 30, ttl: 60_000 } },
 

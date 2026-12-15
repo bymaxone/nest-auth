@@ -22,7 +22,8 @@ const EVERYTHING: RegisteredControllers = {
   oauth: true,
   workspaces: true,
   workspaceInvitations: true,
-  accountDeletion: true
+  accountDeletion: true,
+  capabilities: true
 }
 
 function optionsFor(tokenDelivery: ResolvedOptions['tokenDelivery']): ResolvedOptions {

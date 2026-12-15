@@ -41,7 +41,8 @@ const NOTHING: RegisteredControllers = {
   oauth: false,
   workspaces: false,
   workspaceInvitations: false,
-  accountDeletion: false
+  accountDeletion: false,
+  capabilities: false
 }
 
 /** The security requirements the pinned operations name, under cookie delivery. */
@@ -267,6 +268,7 @@ describe('buildAuthOpenApiFragment', () => {
       'InvitationController.revoke': ACCESS,
       'InvitationController.accept': PUBLIC,
       'EmailChangeController.requestChange': ACCESS,
+      'CapabilitiesController.describe': PUBLIC,
       'EmailChangeController.confirmChange': PUBLIC,
       'AccountDeletionController.deleteAccount': ACCESS,
       'OAuthController.initiate': PUBLIC,
