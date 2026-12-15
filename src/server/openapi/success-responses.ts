@@ -9,6 +9,7 @@
  */
 
 const SECONDS = { type: 'integer', minimum: 0 }
+const NULLABLE_SECONDS = { type: ['integer', 'null'], minimum: 0 }
 
 /** Schema of `CodeDelivery`. */
 const CODE_DELIVERY = {
@@ -65,8 +66,6 @@ const CAPABILITIES = {
     'workspaces',
     'profile',
     'preferences',
-    'apiKeys',
-    'platform',
     'routePrefix'
   ],
   properties: {
@@ -75,17 +74,21 @@ const CAPABILITIES = {
     tokenDelivery: { type: 'string', enum: ['cookie', 'bearer', 'both'] },
     registration: {
       type: 'object',
-      required: ['mode'],
-      properties: { mode: { type: 'string', enum: ['open', 'invitation-only'] } }
+      required: ['enabled', 'mode'],
+      properties: {
+        enabled: { type: 'boolean' },
+        mode: { type: ['string', 'null'], enum: ['open', 'invitation-only', null] }
+      }
     },
     emailVerification: {
       type: 'object',
-      required: ['required', 'otpLength', 'otpTtlSeconds', 'resendCooldownSeconds'],
+      required: ['enabled', 'required', 'otpLength', 'otpTtlSeconds', 'resendCooldownSeconds'],
       properties: {
-        required: { type: 'boolean' },
-        otpLength: { type: 'integer', enum: [6] },
-        otpTtlSeconds: SECONDS,
-        resendCooldownSeconds: SECONDS
+        enabled: { type: 'boolean' },
+        required: { type: ['boolean', 'null'] },
+        otpLength: { type: ['integer', 'null'], enum: [6, null] },
+        otpTtlSeconds: NULLABLE_SECONDS,
+        resendCooldownSeconds: NULLABLE_SECONDS
       }
     },
     password: {
@@ -135,16 +138,6 @@ const CAPABILITIES = {
     },
     profile: FLAG,
     preferences: FLAG,
-    apiKeys: FLAG,
-    platform: {
-      type: 'object',
-      required: ['enabled', 'mfa', 'tokenDelivery'],
-      properties: {
-        enabled: { type: 'boolean' },
-        mfa: { type: ['string', 'null'], enum: ['optional', 'required', null] },
-        tokenDelivery: { type: ['string', 'null'], enum: ['bearer', 'cookie', null] }
-      }
-    },
     routePrefix: { type: 'string' }
   }
 }

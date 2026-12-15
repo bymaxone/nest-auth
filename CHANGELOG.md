@@ -65,7 +65,9 @@ max-age=300`, an `ETag`, `304` to a matching `If-None-Match`, 60 requests a minu
   the one dashboard route without `no-store`. Withheld on purpose, and listed in the README:
   cookie settings, trusted origins, rate-limit and lockout numbers, lifetimes of sessions and
   access tokens, the API-key header and prefix, OAuth client ids and callback URLs, tenant
-  resolution, the platform role hierarchy, and every secret.
+  resolution, the platform role hierarchy, whether API keys or the platform plane are
+  configured, and every secret. `registration` and `emailVerification` follow the auth controller,
+  as the other flags follow theirs.
 - Apply to a derived backend: `conformance/wire-contract.json` carries the `capabilities` body
   and `rateLimits.capabilities: "60/60"`.
 

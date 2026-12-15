@@ -7,6 +7,8 @@
  */
 
 import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 import { AUTH_CODE_RESEND_COOLDOWN_SECONDS } from '../../shared/constants/code-delivery'
 import type { BymaxAuthModuleOptions } from '../interfaces/auth-module-options.interface'
@@ -83,13 +85,14 @@ describe('AuthCapabilitiesService', () => {
   // value, member by member. Why: a clients' screens are drawn from it, so every member is pinned
   // at the value a default deployment produces.
   it('describes a default deployment', () => {
-    const { etag, ...rest } = describeOf(optionsOf(), { passwordReset: true })
+    const { etag, ...rest } = describeOf(optionsOf(), { auth: true, passwordReset: true })
 
     expect(rest).toEqual({
       schemaVersion: 1,
       tokenDelivery: 'cookie',
-      registration: { mode: 'open' },
+      registration: { enabled: true, mode: 'open' },
       emailVerification: {
+        enabled: true,
         required: true,
         otpLength: 6,
         otpTtlSeconds: 600,
@@ -119,15 +122,39 @@ describe('AuthCapabilitiesService', () => {
       },
       profile: { enabled: false },
       preferences: { enabled: false },
-      apiKeys: { enabled: false },
-      platform: { enabled: false, mfa: null, tokenDelivery: null },
       routePrefix: 'auth'
     })
     expect(etag).toMatch(/^[0-9a-f]{64}$/)
   })
 
+  // Scenario: the contract's member lists against the value the service builds. Expected: the
+  // same members in the same order, at the top and in every nested object. Why: the digest is
+  // the hash of that JSON text, so a derived backend can reproduce it only from these lists.
+  it('builds its members in the order the wire contract lists them', () => {
+    const contract = JSON.parse(
+      readFileSync(join(__dirname, '../../../conformance/wire-contract.json'), 'utf8')
+    ) as {
+      responseBodies: {
+        capabilities: { members: string[]; nestedMembers: Record<string, string[]> }
+      }
+    }
+    const { members, nestedMembers } = contract.responseBodies.capabilities
+    const value = describeOf(optionsOf(), { auth: true, passwordReset: true }) as unknown as Record<
+      string,
+      unknown
+    >
+
+    expect(Object.keys(value)).toEqual(members)
+    for (const [member, keys] of Object.entries(nestedMembers)) {
+      expect(Object.keys(value[member] as object)).toEqual(keys)
+    }
+    expect(Object.keys(nestedMembers)).toEqual(
+      members.filter((member) => typeof value[member] === 'object')
+    )
+  })
+
   it('takes the resend cooldown from the shared constant', () => {
-    const value = describeOf(optionsOf(), { passwordReset: true })
+    const value = describeOf(optionsOf(), { auth: true, passwordReset: true })
 
     expect(value.emailVerification.resendCooldownSeconds).toBe(AUTH_CODE_RESEND_COOLDOWN_SECONDS)
     expect(value.passwordReset.resendCooldownSeconds).toBe(AUTH_CODE_RESEND_COOLDOWN_SECONDS)
@@ -176,13 +203,32 @@ describe('AuthCapabilitiesService', () => {
     it('reports the registration mode', () => {
       const options = optionsOf({ registration: 'invitation-only', invitations: { enabled: true } })
 
-      expect(describeOf(options).registration).toEqual({ mode: 'invitation-only' })
+      expect(describeOf(options, { auth: true }).registration).toEqual({
+        enabled: true,
+        mode: 'invitation-only'
+      })
+    })
+
+    // Scenario: the auth controller is not mounted, so register and verify-email answer 404.
+    // Expected: both blocks report off, with no mode and no code figures. Why: a client that
+    // drew a sign-up screen from `open` would send a user to a route that is not there.
+    it('reports sign-up and its verification code off while the auth controller is not mounted', () => {
+      const value = describeOf(optionsOf(), { auth: false })
+
+      expect(value.registration).toEqual({ enabled: false, mode: null })
+      expect(value.emailVerification).toEqual({
+        enabled: false,
+        required: null,
+        otpLength: null,
+        otpTtlSeconds: null,
+        resendCooldownSeconds: null
+      })
     })
 
     it('reports an optional email verification and its lifetime', () => {
       const options = optionsOf({ emailVerification: { required: false, otpTtlSeconds: 300 } })
 
-      expect(describeOf(options).emailVerification).toMatchObject({
+      expect(describeOf(options, { auth: true }).emailVerification).toMatchObject({
         required: false,
         otpTtlSeconds: 300
       })
@@ -249,7 +295,8 @@ describe('AuthCapabilitiesService', () => {
       ['emailChange', (v: ReturnType<typeof describeOf>) => v.emailChange.enabled],
       ['accountDeletion', (v: ReturnType<typeof describeOf>) => v.accountDeletion.enabled],
       ['invitations', (v: ReturnType<typeof describeOf>) => v.invitations.enabled],
-      ['platform', (v: ReturnType<typeof describeOf>) => v.platform.enabled]
+      ['auth', (v: ReturnType<typeof describeOf>) => v.registration.enabled],
+      ['auth', (v: ReturnType<typeof describeOf>) => v.emailVerification.enabled]
     ] as const)('%s', (name, read) => {
       const options = optionsOf({ ...mfaOptions, invitations: { enabled: true } })
 
@@ -273,27 +320,6 @@ describe('AuthCapabilitiesService', () => {
       expect(describeOf(optionsOf(), { mfa: true }).mfa).toEqual({
         enabled: true,
         recoveryCodeCount: null
-      })
-    })
-
-    it('follows the API-key option, which has no controller', () => {
-      const options = optionsOf({
-        apiKeys: {
-          enabled: true,
-          pepper: 'pQ3$rT6&uW9*xZ2!aC5%dF8^gJ1(kM4)nP7+sV0-yB',
-          scopes: ['a']
-        }
-      })
-
-      expect(describeOf(options).apiKeys).toEqual({ enabled: true })
-      expect(describeOf(optionsOf()).apiKeys).toEqual({ enabled: false })
-    })
-
-    it('reports the platform sibling members as not yet available', () => {
-      expect(describeOf(optionsOf(), { platform: true }).platform).toEqual({
-        enabled: true,
-        mfa: null,
-        tokenDelivery: null
       })
     })
   })
@@ -337,9 +363,9 @@ describe('AuthCapabilitiesService', () => {
   })
 
   describe('the OAuth providers', () => {
-    const withOAuth = (oauth: Record<string, unknown>): ResolvedOptions => ({
+    const withOAuth = (oauth: NonNullable<ResolvedOptions['oauth']>): ResolvedOptions => ({
       ...optionsOf(),
-      oauth: oauth as NonNullable<ResolvedOptions['oauth']>
+      oauth
     })
 
     it('lists nothing when the controller is not mounted', () => {
@@ -417,7 +443,7 @@ const DECISION: Readonly<Record<keyof ResolvedOptions, 'exposed' | 'withheld'>> 
   emailVerification: 'exposed',
   platform: 'withheld',
   invitations: 'withheld',
-  apiKeys: 'exposed',
+  apiKeys: 'withheld',
   workspaces: 'exposed',
   registration: 'exposed',
   emailChange: 'withheld',

@@ -34,14 +34,15 @@ export interface AuthCapabilities {
   etag: string
   /** How the server hands tokens to a dashboard sign-in. */
   tokenDelivery: 'cookie' | 'bearer' | 'both'
-  /** Who may create an account on their own. */
-  registration: { mode: 'open' | 'invitation-only' }
-  /** The verification code of a new account. */
+  /** Whether sign-up is mounted, and who may create an account on their own; `null` while it is not. */
+  registration: { enabled: boolean; mode: 'open' | 'invitation-only' | null }
+  /** The verification code of a new account; the other members are `null` while sign-up is not mounted. */
   emailVerification: {
-    required: boolean
-    otpLength: 6
-    otpTtlSeconds: number
-    resendCooldownSeconds: number
+    enabled: boolean
+    required: boolean | null
+    otpLength: 6 | null
+    otpTtlSeconds: number | null
+    resendCooldownSeconds: number | null
   }
   /** The password policy a form may state. */
   password: { minLength: number; maxLength: 128 }
@@ -78,14 +79,6 @@ export interface AuthCapabilities {
   profile: { enabled: boolean }
   /** Whether the preference routes are mounted. */
   preferences: { enabled: boolean }
-  /** Whether service API keys are configured. */
-  apiKeys: { enabled: boolean }
-  /** The platform console plane. */
-  platform: {
-    enabled: boolean
-    mfa: 'optional' | 'required' | null
-    tokenDelivery: 'bearer' | 'cookie' | null
-  }
   /** The prefix the library's routes are mounted under. */
   routePrefix: string
 }

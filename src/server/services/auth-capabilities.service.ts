@@ -14,6 +14,37 @@ import type { ResolvedOptions } from '../config/resolved-options'
 import { sha256 } from '../crypto/secure-token'
 import type { RegisteredControllers } from '../openapi/auth-openapi-fragment'
 
+/** The block of {@link AuthCapabilities} that describes who may register. */
+function describeRegistration(
+  options: ResolvedOptions,
+  mounted: RegisteredControllers
+): AuthCapabilities['registration'] {
+  return { enabled: mounted.auth, mode: mounted.auth ? options.registration : null }
+}
+
+/** The block of {@link AuthCapabilities} that describes the verification code of a new account. */
+function describeEmailVerification(
+  options: ResolvedOptions,
+  mounted: RegisteredControllers
+): AuthCapabilities['emailVerification'] {
+  if (!mounted.auth) {
+    return {
+      enabled: false,
+      required: null,
+      otpLength: null,
+      otpTtlSeconds: null,
+      resendCooldownSeconds: null
+    }
+  }
+  return {
+    enabled: true,
+    required: options.emailVerification.required,
+    otpLength: 6,
+    otpTtlSeconds: options.emailVerification.otpTtlSeconds,
+    resendCooldownSeconds: AUTH_CODE_RESEND_COOLDOWN_SECONDS
+  }
+}
+
 /** The block of {@link AuthCapabilities} that describes the workspace routes. */
 function describeWorkspaces(
   options: ResolvedOptions,
@@ -105,13 +136,8 @@ export class AuthCapabilitiesService {
     const body = {
       schemaVersion: 1 as const,
       tokenDelivery: options.tokenDelivery,
-      registration: { mode: options.registration },
-      emailVerification: {
-        required: options.emailVerification.required,
-        otpLength: 6 as const,
-        otpTtlSeconds: options.emailVerification.otpTtlSeconds,
-        resendCooldownSeconds: AUTH_CODE_RESEND_COOLDOWN_SECONDS
-      },
+      registration: describeRegistration(options, mounted),
+      emailVerification: describeEmailVerification(options, mounted),
       password: { minLength: options.password.minLength, maxLength: 128 as const },
       passwordReset: describePasswordReset(options, mounted),
       // The change route lives on the password-reset controller, so one switch mounts both.
@@ -129,8 +155,6 @@ export class AuthCapabilitiesService {
       // Not shipped yet: they report off until the routes exist.
       profile: { enabled: false },
       preferences: { enabled: false },
-      apiKeys: { enabled: options.apiKeys.enabled },
-      platform: { enabled: mounted.platform, mfa: null, tokenDelivery: null },
       routePrefix: options.routePrefix
     }
     // The digest covers the JSON of the fields above in the order they are written here.
