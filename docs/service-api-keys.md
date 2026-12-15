@@ -129,6 +129,9 @@ Closing the application writes what is left and waits for writes
 already started, for five seconds at most. What the store has not taken by then may be lost and is
 logged as `AUTH_STORE_DEGRADED`.
 
+A write the store never settles is not cancelled. While the store hangs, each window with new uses
+leaves one more write, and its batch, held in memory.
+
 ## Who did it
 
 `issue`, `revoke` and `rotate` emit no hook of their own — they run inside
