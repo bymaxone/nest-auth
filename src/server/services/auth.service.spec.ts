@@ -524,7 +524,6 @@ describe('AuthService', () => {
 
       const svc = noEmailModule.get(AuthService)
       const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
-
       await svc.register(
         {
           email: 'new@example.com',
@@ -537,6 +536,7 @@ describe('AuthService', () => {
 
       expectEvent(warnSpy, 'AUTH_PROVIDER_MISSING', { flow: 'email_verification_otp' })
       expect(mockOtpService.generate).not.toHaveBeenCalled()
+      expect(mockRedis.setnx.mock.calls[0]?.[0]).toMatch(/^resend:email_verification:/) // no provider: no retry owed
       warnSpy.mockRestore()
     })
 
