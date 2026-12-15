@@ -345,10 +345,6 @@ export class BymaxAuthModule {
     // boot when the email provider cannot deliver the invitation.
     const includeWorkspaceInvitations = controllerFlags.workspaceInvitations === true
 
-    // CapabilitiesController — opt-in. The service behind it is always registered, so a host that
-    // prefers its own path injects it instead of mounting this route.
-    const includeCapabilities = controllerFlags.capabilities === true
-
     // Resolved options provider — wraps the consumer's factory with resolveOptions().
     const resolvedOptionsProvider: Provider = {
       provide: BYMAX_AUTH_OPTIONS,
@@ -540,7 +536,7 @@ export class BymaxAuthModule {
       ...(includeEmailChange ? [EmailChangeController] : []),
       ...(includeWorkspaceController ? [WorkspaceController] : []),
       ...(includeWorkspaceInvitations ? [WorkspaceInvitationController] : []),
-      ...(includeCapabilities ? [CapabilitiesController] : [])
+      ...(controllerFlags.capabilities === true ? [CapabilitiesController] : [])
     ]
 
     // MfaService and MfaRequiredGuard are only registered when MFA is enabled so
@@ -624,7 +620,7 @@ export class BymaxAuthModule {
             workspaces: includeWorkspaceController,
             workspaceInvitations: includeWorkspaceInvitations,
             accountDeletion: controllerFlags.accountDeletion === true,
-            capabilities: includeCapabilities
+            capabilities: controllerFlags.capabilities === true
           } satisfies RegisteredControllers
         },
         AuthOpenApiContributor,
