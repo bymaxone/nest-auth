@@ -300,6 +300,7 @@ describe('AuthExceptionFilter', () => {
         host
       )
 
+      expect(status).toHaveBeenCalledTimes(1)
       expect(status).toHaveBeenCalledWith(code)
     })
 
@@ -405,6 +406,7 @@ describe('AuthExceptionFilter', () => {
 
         filter.catch(wrapped(refusal()), host)
 
+        expect(status).toHaveBeenCalledTimes(1)
         expect(status).toHaveBeenCalledWith(413)
         expect(json).toHaveBeenCalledWith({
           error: { code: 'auth.validation', message: 'Request entity too large', details: null }
@@ -489,6 +491,7 @@ describe('AuthExceptionFilter', () => {
       // status and is answered with the status's fixed text when the error is exposed, and is an
       // internal failure with the generic message when it is not.
       it.each([
+        ['an exposed 400', 400, 'Bad Request'],
         ['an exposed 403', 403, 'Forbidden'],
         ['an exposed 401', 401, 'Unauthorized'],
         ['an exposed 404', 404, 'Not Found'],
@@ -499,6 +502,7 @@ describe('AuthExceptionFilter', () => {
 
         filter.catch(new HttpException('parser text', code, { cause }), host)
 
+        expect(status).toHaveBeenCalledTimes(1)
         expect(status).toHaveBeenCalledWith(code)
         expect(writtenEnvelope(json)).toEqual({
           code: 'auth.internal',
