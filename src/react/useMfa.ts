@@ -59,7 +59,6 @@ function useAbortable(
   useEffect((): (() => void) => {
     return (): void => {
       for (const controller of controllers.current) controller.abort()
-      controllers.current.clear()
     }
   }, [client])
   const [run] = useState(() => async <T>(call: (signal: AbortSignal) => Promise<T>): Promise<T> => {

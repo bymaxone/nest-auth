@@ -8,7 +8,7 @@
  * in what the hook returns.
  */
 
-import { act, renderHook } from '@testing-library/react'
+import { act, render, renderHook } from '@testing-library/react'
 import { type ReactNode } from 'react'
 
 import type { MfaClient } from '@bymax-one/nest-auth/client'
@@ -259,21 +259,45 @@ describe('useMfa', () => {
     })
 
     it.each(['verifyEnable', 'disable'] as const)(
-      'does not abort %s on unmount, and the session still ends after it succeeds',
+      'does not abort %s when its consumer unmounts, and the session still ends after it succeeds',
       async (method) => {
-        const { result, unmount, mfa } = await signedIn()
+        const client = createMockClient()
+        client.getMe.mockResolvedValue(MOCK_USER)
+        const mfa = mfaClient()
+        let api: ReturnType<typeof useMfa> | undefined
+        let status = ''
+        const Consumer = (): null => {
+          api = useMfa(mfa)
+          return null
+        }
+        const Probe = (): null => {
+          status = useSession().status
+          return null
+        }
+        const tree = (withConsumer: boolean): ReactNode => (
+          <AuthProvider client={client}>
+            <Probe />
+            {withConsumer ? <Consumer /> : null}
+          </AuthProvider>
+        )
+        const view = render(tree(true))
+        await act(async () => {
+          await Promise.resolve()
+        })
+        expect(status).toBe('authenticated')
         let finish: () => void = () => undefined
         mfa[method].mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)))
         let pending: Promise<void> = Promise.resolve()
         act(() => {
-          pending = result.current.mfa[method]('123456')
+          pending = api![method]('123456')
         })
-        unmount()
+        view.rerender(tree(false))
         await act(async () => {
           finish()
           await pending
         })
         expect(mfa[method]).toHaveBeenCalledWith('123456')
+        expect(status).toBe('unauthenticated')
       }
     )
   })
