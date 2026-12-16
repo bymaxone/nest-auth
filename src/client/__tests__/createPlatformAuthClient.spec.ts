@@ -264,6 +264,56 @@ describe('createPlatformAuthClient — getMe and the automatic rotation', () => 
   })
 
   it.each([
+    ['answers 503', (): Promise<Response> => Promise.resolve(json(503)), 503],
+    ['answers 429', (): Promise<Response> => Promise.resolve(json(429)), 429],
+    ['cannot be reached', (): Promise<Response> => Promise.reject(new TypeError('offline')), 0]
+  ])(
+    'reports the failed rotation, not a refused session, when platform/refresh %s',
+    async (_name, refreshAnswer, status) => {
+      // Arrange
+      const { platform, store } = setup(PAIR)
+      fetchSpy.mockResolvedValueOnce(json(401)).mockImplementationOnce(refreshAnswer)
+
+      // Act
+      const read = platform.getMe()
+
+      // Assert
+      await expect(read).rejects.toMatchObject({ status })
+      expect(store.get()).toEqual(PAIR)
+    }
+  )
+
+  it('keeps the 401 and clears the store when platform/refresh refuses the refresh token', async () => {
+    // Arrange
+    const { platform, store } = setup(PAIR)
+    fetchSpy.mockResolvedValueOnce(json(401)).mockResolvedValueOnce(json(401))
+
+    // Act
+    const read = platform.getMe()
+
+    // Assert
+    await expect(read).rejects.toMatchObject({ status: 401 })
+    expect(store.get()).toBeNull()
+  })
+
+  it('keeps the 401 of a read that no failed rotation preceded, after an earlier read whose rotation failed', async () => {
+    // Arrange
+    const { platform } = setup(PAIR)
+    fetchSpy
+      .mockResolvedValueOnce(json(401))
+      .mockResolvedValueOnce(json(503))
+      .mockResolvedValueOnce(json(401, { code: 'auth.invalid_credentials' }))
+    await expect(platform.getMe()).rejects.toMatchObject({ status: 503 })
+
+    // Act
+    const read = platform.getMe()
+
+    // Assert
+    await expect(read).rejects.toMatchObject({ status: 401 })
+    expect(urls()).toHaveLength(3)
+  })
+
+  it.each([
     ['platform/login', (p: ReturnType<typeof setup>['platform']) => p.login(LOGIN)],
     ['platform/logout', (p: ReturnType<typeof setup>['platform']) => p.logout()],
     [

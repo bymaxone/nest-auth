@@ -432,6 +432,23 @@ function notify(name: string, run: () => unknown): void {
 }
 
 /**
+ * Clears the store of the session a refusal concerns and tells the host, unless a sign-in that
+ * began during the clear owns the store now.
+ *
+ * @param store - The token store.
+ * @param generation - The session generation the refused rotation started from.
+ * @param onSessionExpired - The host's callback.
+ */
+async function endRefused(
+  store: AuthTokenStore,
+  generation: number,
+  onSessionExpired: (() => void) | undefined
+): Promise<void> {
+  const cleared = await clearIfStill(store, generation)
+  if (sessionOf(store) === cleared) notify('onSessionExpired', () => onSessionExpired?.())
+}
+
+/**
  * The rotation of one wrapper: one refresh per store and session at a time, shared by every wrapper
  * over that store, whose failure tells the host once per rotation rather than once per waiter. A
  * refusal clears the store only while it still holds the session the rotation started from.
@@ -441,7 +458,8 @@ function rotatorOf(
   refreshUrl: string,
   credentials: RequestCredentials,
   timeoutMs: number,
-  headers: Headers
+  headers: Headers,
+  observe?: (failure: RefreshFailure) => void
 ): () => Promise<BearerRefreshOutcome<AuthTokens>> {
   const store = config.tokenStore
   const { onRefreshFailed, onSessionExpired } = config
@@ -452,15 +470,10 @@ function rotatorOf(
   ): Promise<BearerRefreshOutcome<AuthTokens>> {
     if (outcome === null || outcome.ok) return outcome
     notify('onRefreshFailed', () => onRefreshFailed?.(outcome))
+    observe?.(outcome)
     // A refusal that arrives after a sign-in or a logout concerns a session the store no longer
     // holds: the store, and whoever signed in since, are left alone.
-    if (outcome.reason === 'rejected') {
-      const cleared = await clearIfStill(store, generation)
-      // A sign-in that began during the clear owns the store: the host is not told it ended.
-      if (sessionOf(store) === cleared) {
-        notify('onSessionExpired', () => onSessionExpired?.())
-      }
-    }
+    if (outcome.reason === 'rejected') await endRefused(store, generation, onSessionExpired)
     return outcome
   }
 
@@ -568,12 +581,14 @@ function wrapperOf(deps: WrapperDeps): AuthFetch {
  * @param config - The bearer configuration.
  * @param plane - Whose session the store holds; the tenant's when omitted. A store already claimed
  *   by the other plane is refused.
+ * @param observe - Told of every failed rotation, once per rotation, as `onRefreshFailed` is.
  * @returns The transport.
  * @throws {AuthTokenStorePlaneError} When the store belongs to the other plane.
  */
 export function createBearerTransport<R extends AuthTokens = BearerAuthResult>(
   config: BearerAuthFetchConfig,
-  plane: BearerPlane = tenantPlane()
+  plane: BearerPlane = tenantPlane(),
+  observe?: (failure: RefreshFailure) => void
 ): BearerTransport<R> {
   const inScope = tokenScopeOf(parseBaseUrl(config.baseUrl))
   // `parseBaseUrl` has already refused a root-relative value, so the leading run is always empty.
@@ -599,7 +614,8 @@ export function createBearerTransport<R extends AuthTokens = BearerAuthResult>(
     url(plane.refreshRoute),
     credentials,
     timeoutMs,
-    refreshHeaders(defaultHeaders)
+    refreshHeaders(defaultHeaders),
+    observe
   )
 
   const authFetch = wrapperOf({

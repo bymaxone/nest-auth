@@ -328,10 +328,10 @@ const BUDGETS = [
   // 30 B above the measured 5,300 B.
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_330 },
   // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of
-  // 8,725 B, which holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls and the account and invitation clients together. A consumer pays only
+  // 8,913 B, which holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls and the account and invitation clients together. A consumer pays only
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
   // as a whole.
-  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 8_755 },
+  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 8_943 },
   // The react entry is every provider and hook, compressed as shipped: 30 B above its measurement of
   // 5,470 B.
   { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 5_500 },
@@ -370,12 +370,12 @@ const SURFACES = [
     exports: ['createAuthClient', 'createAccountClient', 'createInvitationClient'],
     brotli: 4_525
   },
-  // 30 B above the measured 4,755 B: the platform client with the bearer transport it shares.
+  // 30 B above the measured 4,857 B: the platform client with the bearer transport it shares.
   {
     name: 'client  platform surface (createPlatformAuthClient)',
     from: 'dist/client/index.mjs',
     exports: ['createPlatformAuthClient'],
-    brotli: 4_785
+    brotli: 4_887
   },
   // 30 B above the measured 1,216 B.
   {
