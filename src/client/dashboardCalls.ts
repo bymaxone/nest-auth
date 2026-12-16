@@ -10,16 +10,16 @@ import {
   AUTH_DASHBOARD_ROUTES,
   AUTH_OAUTH_ROUTES,
   AUTH_PASSWORD_ROUTES,
-  fillRoute
+  fillRoute,
+  type VerifiedResetToken,
+  type WsTicketClient
 } from '@bymax-one/nest-auth/shared'
 
 import type {
   ChangePasswordInput,
   OAuthUrlOptions,
-  VerifiedResetToken,
   VerifyEmailInput,
-  VerifyResetOtpInput,
-  WsTicketClient
+  VerifyResetOtpInput
 } from './clientTypes'
 
 /** The calls this module adds to the auth client. */

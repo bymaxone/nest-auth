@@ -5,9 +5,8 @@
  * it. The routes exist only when the server mounts `controllers.sessions`.
  */
 
-import { AUTH_SESSION_ROUTES, fillRoute } from '@bymax-one/nest-auth/shared'
+import { AUTH_SESSION_ROUTES, fillRoute, type SessionClient } from '@bymax-one/nest-auth/shared'
 
-import type { SessionClient } from './clientTypes'
 import {
   type AuthClientConfig,
   expectNoContent,

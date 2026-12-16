@@ -41,14 +41,16 @@ export type { SessionsClient, SessionsRequestInit } from './createSessionsClient
 
 export type {
   ChangePasswordInput,
-  MfaSetupClient,
   OAuthUrlOptions,
+  VerifyEmailInput,
+  VerifyResetOtpInput
+} from './clientTypes'
+export type {
+  MfaSetupClient,
   SessionClient,
   VerifiedResetToken,
-  VerifyEmailInput,
-  VerifyResetOtpInput,
   WsTicketClient
-} from './clientTypes'
+} from '@bymax-one/nest-auth/shared'
 
 export { createWorkspaceClient } from './createWorkspaceClient'
 export type {

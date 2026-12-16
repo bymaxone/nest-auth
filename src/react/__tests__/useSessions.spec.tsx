@@ -83,6 +83,19 @@ describe('useSessions', () => {
     expect(result.current.status).toBe('idle')
   })
 
+  it('does not call the server, nor leave idle, when refresh is called while signed out', async () => {
+    const client = createMockClient()
+    client.getMe.mockRejectedValue(new Error('no session'))
+    const sessions = sessionsClient()
+    const { result } = await mount(client, sessions)
+    await act(async () => {
+      await result.current.refresh()
+    })
+    expect(sessions.list).not.toHaveBeenCalled()
+    expect(result.current.status).toBe('idle')
+    expect(result.current.sessions).toEqual([])
+  })
+
   it('reports an error status when the load fails, and recovers on refresh', async () => {
     const client = createMockClient()
     client.getMe.mockResolvedValue(MOCK_USER)

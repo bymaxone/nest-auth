@@ -723,10 +723,8 @@ describe('AuthProvider — revalidation loop', () => {
 
   // A 401 during a background tick while the session was NEVER
   // authenticated must NOT fire onSessionExpired — there is nothing to
-  // "expire". This pins both the `wasAuthenticated` read (mutating it
-  // to a constant `true` would fire the callback) and the `&&` join in
-  // `!isInitial && wasAuthenticated` (an `||` would fire it on every
-  // non-initial tick regardless of prior auth state).
+  // "expire". This pins the `wasAuthenticated` read: mutating it to a
+  // constant `true` would fire the callback on every tick.
   it('does not fire onSessionExpired when a tick 401s while never authenticated', async () => {
     const client = createMockClient()
     client.getMe.mockRejectedValue(new AuthClientError('unauthorized', 401))

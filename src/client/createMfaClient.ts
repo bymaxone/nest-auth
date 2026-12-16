@@ -5,9 +5,8 @@
  * The sign-in challenge is `AuthClient.mfaChallenge`, not here.
  */
 
-import { AUTH_MFA_ROUTES } from '@bymax-one/nest-auth/shared'
+import { AUTH_MFA_ROUTES, type MfaSetupClient } from '@bymax-one/nest-auth/shared'
 
-import type { MfaSetupClient } from './clientTypes'
 import {
   type AuthClientConfig,
   expectNoContent,

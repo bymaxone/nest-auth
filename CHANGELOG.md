@@ -55,6 +55,14 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - `CodeDeliveryService.describe(flow, { tenantId, email })`, and `CodeDelivery`,
   `CodeDeliveryFlow`, `RegisterResult` and `AUTH_CODE_RESEND_COOLDOWN_SECONDS` in `./shared`.
 - `resendResetOtp` and `resendVerification` on the client.
+- `@bymax-one/nest-auth/client`: `getMe` takes an optional `{ signal }`, and `@bymax-one/nest-auth/client`
+  re-exports `SessionClient`, `MfaSetupClient`, `WsTicketClient` and `VerifiedResetToken`, the same
+  types `./shared` declares, so one name has one definition.
+- `@bymax-one/nest-auth/react`: `AuthProvider` aborts the revalidation request in flight when it
+  unmounts or a newer one starts, and an aborted request neither sets an error nor signals
+  `onSessionExpired`. A revalidation that answers for another account, the same user id in another
+  tenant included, ends the follow-ups begun for the previous one: a `useMfa` `verifyEnable` or
+  `disable` already in flight no longer clears the new account's session.
 - `AuthCapabilitiesService.describeCapabilities()` tells a client what the deployment offers
   before anyone signs in: registration mode, code lengths and lifetimes, password length bounds,
   which flows are mounted, the OAuth providers that can sign a user in, and the workspace roles.
@@ -76,6 +84,14 @@ max-age=300`, an `ETag`, `304` to a matching `If-None-Match`, 60 requests a minu
 - **BREAKING: `POST /resend-verification` answers `200` with a body** instead of `204`.
 - **BREAKING: the client's `forgotPassword` resolves a `CodeDelivery`** instead of `void`, and
   rejects a `2xx` with no body.
+- **BREAKING (types only): `VerifiedResetToken`, as `@bymax-one/nest-auth/client` exports it, now
+  carries a required `expiresInSeconds: number`** beside `verifiedToken`, because it is the type
+  `./shared` declares and the server sends both. Nothing changes at runtime.
+
+  **Apply to a derived backend:** a host that builds or mocks a `VerifiedResetToken`, in a test
+  double of `verifyResetOtp` for one, adds `expiresInSeconds` to the value, or no longer
+  type-checks. A host that only reads `verifiedToken` is unaffected.
+
 - A registration that requires a verified address starts the resend cooldown with its first code, so
   a resend asked for at once is throttled.
 - In `forgot-password` and `resend-otp`, when a code or token cannot be issued for an account that
