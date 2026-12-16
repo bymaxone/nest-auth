@@ -89,37 +89,41 @@ export interface BearerAuthClient extends AuthClient {
  */
 export function refreshErrorOf(failure: RefreshFailure | null, empty: string): AuthClientError {
   if (failure === null) return new AuthClientError(empty, 401)
+  return failedRotationError(failure)
+}
+
+/** The error of a rotation that failed without ending the session. */
+function failedRotationError(failure: RefreshFailure): AuthClientError {
   return new AuthClientError(`Refresh failed: ${failure.reason}`, failure.status ?? 0)
 }
+
+/** What the log holds before any rotation failed; never thrown. */
+const NO_FAILURE: RefreshFailure = { ok: false, reason: 'unreachable', status: null }
 
 /**
  * Remembers the rotations that failed without ending the session, so a request whose 401 they
  * caused can say so instead of looking like a refused session.
  *
- * @param empty - The message of the 401 a read gets when no session was there to refresh.
  * @returns `record` for the transport, and `explain` to wrap a request with.
  */
-export function failureLog(empty: string): {
+export function failureLog(): {
   record: (failure: RefreshFailure) => void
   explain: <T>(request: () => Promise<T>) => Promise<T>
 } {
-  let count = 0
-  let last: RefreshFailure | null = null
+  let last = NO_FAILURE
   return {
     record: (failure): void => {
-      if (failure.reason === 'rejected') return
-      count += 1
-      last = failure
+      if (failure.reason !== 'rejected') last = failure
     },
     explain: async <T>(request: () => Promise<T>): Promise<T> => {
-      const before = count
+      const before = last
       try {
         return await request()
       } catch (error) {
         // The wrapper returns the original 401 when the rotation behind it failed: that answer
         // says the access token expired, not that the session is gone.
-        if (error instanceof AuthClientError && error.status === 401 && count !== before) {
-          throw refreshErrorOf(last, empty)
+        if (error instanceof AuthClientError && error.status === 401 && last !== before) {
+          throw failedRotationError(last)
         }
         throw error
       }
@@ -208,7 +212,7 @@ export async function logoutWith(
  * @throws {TypeError} When `baseUrl` is not an absolute http(s) URL, or `timeout` is out of range.
  */
 export function createBearerAuthClient(config: BearerAuthClientConfig): BearerAuthClient {
-  const failures = failureLog('No session to refresh')
+  const failures = failureLog()
   const { authFetch, rotate, url, store } = createBearerTransport(
     config,
     undefined,

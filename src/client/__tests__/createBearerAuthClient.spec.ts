@@ -334,8 +334,42 @@ describe('createBearerAuthClient — getMe after a failed rotation', () => {
 
     // Assert
     await expect(read).rejects.toMatchObject({ status: 401 })
+    await expect(read).rejects.not.toThrow('Refresh failed')
     expect(store.get()).toBeNull()
   })
+
+  it.each([
+    ['answers 500', (): Promise<Response> => Promise.resolve(json(500)), { status: 500 }],
+    [
+      'fails with an error that is not an AuthClientError',
+      (): Promise<Response> => Promise.reject(Object.assign(new Error('boom'), { status: 401 })),
+      { message: 'boom' }
+    ]
+  ])(
+    'keeps the failure of a read that overlapped another read whose rotation failed, when it %s',
+    async (_name, answer, expected) => {
+      // Arrange
+      const { auth } = setup(PAIR)
+      let settle = (): void => undefined
+      const held = new Promise<Response>((resolve, reject) => {
+        settle = (): void => {
+          answer().then(resolve, reject)
+        }
+      })
+      fetchSpy
+        .mockReturnValueOnce(held)
+        .mockResolvedValueOnce(json(401))
+        .mockResolvedValueOnce(json(503))
+      const overlapped = auth.getMe()
+
+      // Act
+      await expect(auth.getMe()).rejects.toMatchObject({ status: 503 })
+      settle()
+
+      // Assert
+      await expect(overlapped).rejects.toMatchObject(expected)
+    }
+  )
 
   it('keeps the 401 of a read that no failed rotation preceded, after an earlier read whose rotation failed', async () => {
     // Arrange

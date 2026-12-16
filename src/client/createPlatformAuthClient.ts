@@ -174,7 +174,7 @@ async function persisted(
  * @throws {AuthTokenStorePlaneError} When the store already belongs to the tenant plane.
  */
 export function createPlatformAuthClient(config: PlatformAuthClientConfig): PlatformAuthClient {
-  const failures = failureLog('No platform session to refresh')
+  const failures = failureLog()
   const { authFetch, rotate, url, store } = createBearerTransport<PlatformBearerAuthResult>(
     config,
     platformPlane(),
