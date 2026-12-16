@@ -124,6 +124,37 @@ function usePlatformProbe(
 }
 
 /**
+ * Ends the platform session on the server, then clears the provider state.
+ *
+ * The state is cleared unless a sign-in (`login` or `mfaChallenge`) completed after the logout
+ * began: that one replaced the session being ended, and the client kept its newer tokens. A
+ * revalidation does not count as a sign-in, and one still in flight is dropped so its late
+ * answer cannot restore the session that was just closed.
+ *
+ * @param client - The platform client whose `logout` runs.
+ * @param signedIn - The administrator the latest sign-in produced.
+ * @param generation - The counter a newer action bumps so an older answer changes nothing.
+ * @param setState - Replaces the provider state.
+ */
+async function endSession(
+  client: PlatformAuthClient,
+  signedIn: { current: AuthPlatformUserClient | null },
+  generation: PlatformProbe['generation'],
+  setState: PlatformProbe['setState']
+): Promise<void> {
+  generation.current += 1
+  const closing = signedIn.current
+  try {
+    await client.logout()
+  } finally {
+    if (closing === signedIn.current) {
+      generation.current += 1
+      setState(settled(null))
+    }
+  }
+}
+
+/**
  * Provides the platform session to the subtree.
  *
  * On mount it asks the server who the administrator is. A request that finishes after a newer
@@ -161,17 +192,7 @@ export function PlatformAuthProvider({
         setState(settled(result.admin))
         return { admin: result.admin }
       },
-      async logout(): Promise<void> {
-        generation.current += 1
-        const closing = signedIn.current
-        try {
-          await client.logout()
-        } finally {
-          // A sign-in that finished meanwhile replaced the session this logout was ending; a
-          // revalidation did not, so it does not keep the state alive.
-          if (closing === signedIn.current) setState(settled(null))
-        }
-      },
+      logout: (): Promise<void> => endSession(client, signedIn, generation, setState),
       refresh: (): Promise<void> => probe()
     }),
     [client, generation, probe, setState, state]

@@ -321,6 +321,39 @@ describe('PlatformAuthProvider — sign-in and sign-out', () => {
     expect(result.current.session.admin).toBeNull()
   })
 
+  it('drops a revalidation still pending when the logout finishes', async () => {
+    // Arrange
+    const client = stub()
+    const closing = deferred<void>()
+    const late = deferred<typeof ADMIN>()
+    client.logout.mockReturnValue(closing.promise)
+    const { result } = mount(client)
+    await waitFor(() => expect(result.current.session.status).toBe('authenticated'))
+    let logout: Promise<void> = Promise.resolve()
+    act(() => {
+      logout = result.current.auth.logout()
+    })
+    client.getMe.mockReturnValue(late.promise)
+    let revalidation: Promise<void> = Promise.resolve()
+    act(() => {
+      revalidation = result.current.session.refresh()
+    })
+
+    // Act
+    await act(async () => {
+      closing.resolve()
+      await logout
+    })
+    await act(async () => {
+      late.resolve({ ...ADMIN })
+      await revalidation
+    })
+
+    // Assert
+    expect(result.current.session.status).toBe('unauthenticated')
+    expect(result.current.session.admin).toBeNull()
+  })
+
   it('keeps the held administrator while a second login waits for its MFA code', async () => {
     // Arrange
     const client = stub()
