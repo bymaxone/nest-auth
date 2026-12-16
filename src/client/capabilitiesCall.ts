@@ -17,10 +17,11 @@ export interface CapabilitiesInit {
 export interface CapabilitiesCall {
   /**
    * What the server offers: which flows are mounted, the code lengths and the password bounds.
-   * Public: no session is needed, and none is refreshed.
+   * Public: no session is needed, and none is refreshed. The value is validated only by its
+   * `schemaVersion`; the other fields are rendering hints, so the server keeps the authority.
    *
-   * @throws {AuthClientError} 502 when the answer is a `304` nothing asked for, or a value of a
-   *   `schemaVersion` this client does not read.
+   * @throws {AuthClientError} 502 when the answer is a `304` nothing asked for, or a body whose
+   *   `schemaVersion` this client does not read, including one that is not an object.
    */
   getCapabilities(init?: CapabilitiesInit): Promise<AuthCapabilities>
   /**

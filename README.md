@@ -1320,6 +1320,18 @@ A client has to know which screens to draw before anyone signs in: whether to of
 
 `controllers.capabilities: true` mounts `GET /capabilities` for a client that cannot call the service. It is public, answers `Cache-Control: public, max-age=300` with an `ETag`, answers `304` with no body to a matching `If-None-Match`, and is rate limited to 60 requests a minute per IP (`429 auth.too_many_requests`). It does not carry `no-store`, which the other dashboard routes do. Because a shared cache may store the answer, a host that reflects CORS origins must send `Vary: Origin` on it, or the cache can serve one origin's CORS headers to another. The `etag` member of the body is the same digest as the header.
 
+A browser or native client reads the same route through the auth client, on the cookie and the bearer client alike:
+
+```ts
+const capabilities = await client.getCapabilities()
+
+// Later: send the tag held, and keep the value when the server answers 304.
+const next = await client.getCapabilitiesIfChanged(capabilities.etag)
+const current = next ?? capabilities
+```
+
+`getCapabilitiesIfChanged(etag)` sends the tag as a quoted `If-None-Match` and resolves `null` on a `304`. A tag that is not the 64 lowercase hexadecimal characters the server issues throws a `TypeError` before any request. Both calls take `{ signal }`. A `304` nobody asked for, and a body whose `schemaVersion` is not `1` or that is not an object, reject with an `AuthClientError` of status 502. The value is validated only by its `schemaVersion`; the other fields are rendering hints, so the server keeps the authority over what it accepts.
+
 A feature reports `enabled: true` only when the controller that serves it is mounted, never from its option alone. `registration` and `emailVerification` follow the auth controller: while it is not mounted they report `enabled: false` and their other members are `null`. `passwordChange` follows the password-reset controller, because one controller serves both routes. `profile` and `preferences` report off until the routes behind them exist. The body carries `schemaVersion: 1`; a member is added without bumping it and an existing one is never reshaped without one.
 
 Withheld on purpose, because each one helps an attacker more than it helps a screen: cookie names and domains, trusted origins, rate-limit windows, lockout thresholds, session and access-token lifetimes, the API-key header and prefix, OAuth client ids and callback URLs, tenant resolution, the platform role hierarchy, whether service API keys or the platform plane are configured, and every secret. A test serializes the value for a configuration whose every secret is a known marker and fails if one appears, and another fails when an option is added without a decision to expose or withhold it.
