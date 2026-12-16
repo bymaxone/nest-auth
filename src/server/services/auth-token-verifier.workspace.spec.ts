@@ -2,9 +2,10 @@
  * @fileoverview AuthTokenVerifierService with the `workspace` option: a stream admitted to a
  * workspace as a route would be, through the real access resolution over stubbed repositories.
  *
- * What it pins is that the stream refuses with the route's codes in the route's order, that a
- * workspace pending deletion is disclosed to its owner only, that a malformed id is refused before
- * any lookup, and that the option is a programmer's error where it cannot be answered. Kept apart
+ * What it pins is that the stream refuses with the route's codes in the route's order, that every
+ * member is told a workspace is pending deletion (only an owner is admitted, where the stream allows
+ * pending workspaces), that a malformed id is refused before any lookup, and that the option is a
+ * programmer's error where it cannot be answered. Kept apart
  * from `auth-token-verifier.service.spec.ts` because that file is over the size limit.
  *
  * @layer Test

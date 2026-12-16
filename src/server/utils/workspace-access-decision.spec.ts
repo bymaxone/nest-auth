@@ -145,7 +145,7 @@ describe('assertWorkspaceAccess', () => {
   })
 
   describe('what a member of a workspace in another state is told', () => {
-    it('tells every member of a workspace pending deletion, the owner or not, when it ends', () => {
+    it('tells every member of a workspace pending deletion, the owner or not', () => {
       for (const access of [pending('owner'), pending('viewer')]) {
         expect(refusal(() => assertWorkspaceAccess(access, ['viewer'], HIERARCHY, false))).toBe(
           AUTH_ERROR_CODES.WORKSPACE_PENDING_DELETION
