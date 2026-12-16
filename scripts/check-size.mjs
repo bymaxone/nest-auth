@@ -328,10 +328,10 @@ const BUDGETS = [
   // 30 B above the measured 5,300 B.
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_330 },
   // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of
-  // 8,004 B, which holds the bearer client, `createIdTokenClient` and the capabilities calls together. A consumer pays only
+  // 8,142 B, which holds the bearer client, `createIdTokenClient`, the capabilities calls and the account and invitation clients together. A consumer pays only
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
   // as a whole.
-  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 8_034 },
+  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 8_172 },
   { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 4_883 },
   { name: 'nextjs  (proxy + handlers)', path: 'dist/nextjs/index.mjs', brotli: 9_571 }
 ]
@@ -360,6 +360,13 @@ const SURFACES = [
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient', 'createWorkspaceClient'],
     brotli: 5_015
+  },
+  // 30 B above the measured 4,495 B: the auth client with the account and the invitation clients.
+  {
+    name: 'client  account surface (+ account, invitation)',
+    from: 'dist/client/index.mjs',
+    exports: ['createAuthClient', 'createAccountClient', 'createInvitationClient'],
+    brotli: 4_525
   },
   {
     name: 'react   workspace surface (+ WorkspaceProvider)',
@@ -567,7 +574,69 @@ async function errorClassProblems() {
   return problems
 }
 
-const nameProblems = [...treeShakingProblems(), ...(await errorClassProblems())]
+/**
+ * One string per client factory that no other import carries. A consumer bundle that imports some
+ * clients must hold none of the others' strings, so it is that string that proves a factory was
+ * dropped. The MFA route is no marker: `createAuthClient` reads `AUTH_MFA_ROUTES.challenge`, which
+ * keeps the whole object, so the key of a method only `createMfaClient` returns stands in for it.
+ * The invitation route carries its quotes: unquoted it is a substring of the workspace route
+ * `workspaces/:workspaceId/invitations/revoke`.
+ */
+const CLIENT_MARKERS = {
+  createMfaClient: 'regenerateRecoveryCodes',
+  createSessionsClient: 'sessions/:id',
+  createAccountClient: 'account/delete',
+  createInvitationClient: '"invitations/revoke"',
+  createWorkspaceClient: 'workspaces'
+}
+
+/** The imports whose bundles must hold only their own clients' markers. */
+const ISOLATED_IMPORTS = [
+  ['createAuthClient'],
+  ['createAuthClient', 'createAccountClient'],
+  ['createAuthClient', 'createInvitationClient']
+]
+
+/**
+ * @returns {Promise<string[]>} The factories a minimal import drags in, and the markers that are
+ *   not the property of their own factory, empty when none. A marker is checked against the bundle
+ *   of each factory imported alone: it must occur in its own, so the check cannot pass vacuously,
+ *   and in no other, so a string that another factory also carries proves nothing about this one.
+ */
+async function isolationProblems() {
+  const problems = []
+  const factories = Object.keys(CLIENT_MARKERS)
+  for (const name of factories) {
+    const alone = Buffer.from(await consumerBundle('dist/client/index.mjs', [name])).toString()
+    for (const [owner, marker] of Object.entries(CLIENT_MARKERS)) {
+      const has = alone.includes(marker)
+      if (owner === name && !has) {
+        problems.push(`the marker of ${name} ("${marker}") is not in the bundle that imports it`)
+      }
+      if (owner !== name && has) {
+        problems.push(
+          `the marker of ${owner} ("${marker}") is also in the bundle of ${name} alone, ` +
+            'so it cannot tell the two apart'
+        )
+      }
+    }
+  }
+  for (const names of ISOLATED_IMPORTS) {
+    const text = Buffer.from(await consumerBundle('dist/client/index.mjs', names)).toString()
+    for (const [other, marker] of Object.entries(CLIENT_MARKERS)) {
+      if (!names.includes(other) && text.includes(marker)) {
+        problems.push(`importing ${names.join(' + ')} also ships ${other} ("${marker}")`)
+      }
+    }
+  }
+  return problems
+}
+
+const nameProblems = [
+  ...treeShakingProblems(),
+  ...(await errorClassProblems()),
+  ...(await isolationProblems())
+]
 
 const pad = (s, n) => String(s).padEnd(n)
 const padL = (s, n) => String(s).padStart(n)
