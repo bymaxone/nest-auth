@@ -333,8 +333,8 @@ const BUDGETS = [
   // as a whole.
   { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 8_755 },
   // The react entry is every provider and hook, compressed as shipped: 30 B above its measurement of
-  // 5,456 B.
-  { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 5_486 },
+  // 5,450 B.
+  { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 5_480 },
   { name: 'nextjs  (proxy + handlers)', path: 'dist/nextjs/index.mjs', brotli: 9_571 }
 ]
 
