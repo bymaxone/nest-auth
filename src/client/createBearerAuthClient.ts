@@ -92,6 +92,41 @@ export function refreshErrorOf(failure: RefreshFailure | null, empty: string): A
   return new AuthClientError(`Refresh failed: ${failure.reason}`, failure.status ?? 0)
 }
 
+/**
+ * Remembers the rotations that failed without ending the session, so a request whose 401 they
+ * caused can say so instead of looking like a refused session.
+ *
+ * @param empty - The message of the 401 a read gets when no session was there to refresh.
+ * @returns `record` for the transport, and `explain` to wrap a request with.
+ */
+export function failureLog(empty: string): {
+  record: (failure: RefreshFailure) => void
+  explain: <T>(request: () => Promise<T>) => Promise<T>
+} {
+  let count = 0
+  let last: RefreshFailure | null = null
+  return {
+    record: (failure): void => {
+      if (failure.reason === 'rejected') return
+      count += 1
+      last = failure
+    },
+    explain: async <T>(request: () => Promise<T>): Promise<T> => {
+      const before = count
+      try {
+        return await request()
+      } catch (error) {
+        // The wrapper returns the original 401 when the rotation behind it failed: that answer
+        // says the access token expired, not that the session is gone.
+        if (error instanceof AuthClientError && error.status === 401 && count !== before) {
+          throw refreshErrorOf(last, empty)
+        }
+        throw error
+      }
+    }
+  }
+}
+
 /** The tenant plane's {@link refreshErrorOf}. */
 const refreshError = (failure: RefreshFailure | null): AuthClientError =>
   refreshErrorOf(failure, 'No session to refresh')
@@ -173,7 +208,12 @@ export async function logoutWith(
  * @throws {TypeError} When `baseUrl` is not an absolute http(s) URL, or `timeout` is out of range.
  */
 export function createBearerAuthClient(config: BearerAuthClientConfig): BearerAuthClient {
-  const { authFetch, rotate, url, store } = createBearerTransport(config)
+  const failures = failureLog('No session to refresh')
+  const { authFetch, rotate, url, store } = createBearerTransport(
+    config,
+    undefined,
+    failures.record
+  )
   // The typed methods over the bearer wrapper, without `createAuthClient`, whose transport would
   // bring the cookie wrapper into a native app's bundle.
   const base = clientOver({ authFetch, url })
@@ -186,6 +226,7 @@ export function createBearerAuthClient(config: BearerAuthClientConfig): BearerAu
   return {
     ...base,
     authFetch,
+    getMe: (init) => failures.explain(() => base.getMe(init)),
     async login(input): Promise<BearerLoginResult> {
       const result = (await base.login(input)) as BearerLoginResult
       return 'mfaRequired' in result ? result : persisted(result)

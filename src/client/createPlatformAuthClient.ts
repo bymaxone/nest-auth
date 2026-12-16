@@ -18,7 +18,7 @@ import {
 
 import { parseJsonOrThrow } from './createAuthClient'
 import { type AuthFetch, type RefreshFailure } from './createAuthFetch'
-import { logoutWith, refreshErrorOf } from './createBearerAuthClient'
+import { failureLog, logoutWith, refreshErrorOf } from './createBearerAuthClient'
 import {
   type BearerAuthFetchConfig,
   type BearerPlane,
@@ -151,40 +151,6 @@ async function persisted(
 }
 
 /**
- * Remembers the rotations that failed without ending the session, so a request whose 401 they
- * caused can say so instead of looking like a refused session.
- *
- * @returns `record` for the transport, and `explain` to wrap a request with.
- */
-function failureLog(): {
-  record: (failure: RefreshFailure) => void
-  explain: <T>(request: () => Promise<T>) => Promise<T>
-} {
-  let count = 0
-  let last: RefreshFailure | null = null
-  return {
-    record: (failure): void => {
-      if (failure.reason === 'rejected') return
-      count += 1
-      last = failure
-    },
-    explain: async <T>(request: () => Promise<T>): Promise<T> => {
-      const before = count
-      try {
-        return await request()
-      } catch (error) {
-        // The wrapper returns the original 401 when the rotation behind it failed: that answer
-        // says the access token expired, not that the session is gone.
-        if (error instanceof AuthClientError && error.status === 401 && count !== before) {
-          throw refreshErrorOf(last, 'No platform session to refresh')
-        }
-        throw error
-      }
-    }
-  }
-}
-
-/**
  * Build a typed client for a platform administrator console.
  *
  * The server must have `controllers.platform: true`. The store must be dedicated to this plane: a
@@ -208,7 +174,7 @@ function failureLog(): {
  * @throws {AuthTokenStorePlaneError} When the store already belongs to the tenant plane.
  */
 export function createPlatformAuthClient(config: PlatformAuthClientConfig): PlatformAuthClient {
-  const failures = failureLog()
+  const failures = failureLog('No platform session to refresh')
   const { authFetch, rotate, url, store } = createBearerTransport<PlatformBearerAuthResult>(
     config,
     platformPlane(),
