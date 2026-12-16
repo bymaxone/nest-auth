@@ -393,6 +393,47 @@ describe('PlatformAuthProvider — revalidation', () => {
     expect(expired).toHaveBeenCalledTimes(1)
   })
 
+  it('calls onSessionExpired once for one lost session, under StrictMode', async () => {
+    // Arrange
+    const client = stub()
+    const expired = jest.fn()
+    configure({ reactStrictMode: true })
+    const { result } = mount(client, expired)
+    configure({ reactStrictMode: false })
+    await waitFor(() => expect(result.current.session.status).toBe('authenticated'))
+    client.getMe.mockRejectedValue(new AuthClientError('no', 401))
+
+    // Act
+    await act(async () => {
+      await result.current.session.refresh()
+    })
+
+    // Assert
+    expect(result.current.session.status).toBe('unauthenticated')
+    expect(expired).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([[400], [408], [200]])(
+    'keeps the session when the revalidation fails with a %i, which decides nothing about it',
+    async (status) => {
+      // Arrange
+      const client = stub()
+      const expired = jest.fn()
+      const { result } = mount(client, expired)
+      await waitFor(() => expect(result.current.session.status).toBe('authenticated'))
+      client.getMe.mockRejectedValue(new AuthClientError('unreadable', status))
+
+      // Act
+      await act(async () => {
+        await result.current.session.refresh()
+      })
+
+      // Assert
+      expect(result.current.session.status).toBe('authenticated')
+      expect(expired).not.toHaveBeenCalled()
+    }
+  )
+
   it.each([[500], [503], [429]])(
     'keeps the session when the revalidation answers %i',
     async (status) => {

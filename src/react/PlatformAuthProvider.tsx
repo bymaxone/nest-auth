@@ -49,9 +49,12 @@ interface PlatformState {
 
 const INITIAL: PlatformState = { admin: null, status: 'loading', lastValidation: null }
 
-/** A server answer that settles the question; a 5xx, a 429 or a network failure does not. */
+/** The statuses that say the session is gone; any other failure decides nothing about it. */
+const FINAL_STATUSES: readonly number[] = [401, 403, 404]
+
+/** A server answer that ends the session: a refusal, never a throttle, an outage or a bad body. */
 const isFinalAnswer = (error: unknown): boolean =>
-  error instanceof AuthClientError && error.status < 500 && error.status !== 429
+  error instanceof AuthClientError && FINAL_STATUSES.includes(error.status)
 
 /** The state that follows a settled answer: the administrator, or none. */
 function settled(admin: AuthPlatformUserClient | null): PlatformState {
@@ -76,13 +79,15 @@ interface PlatformProbe {
  *
  * @param client - The platform client.
  * @param expired - The latest `onSessionExpired`, read at the moment a session ends.
- * @returns The state, the stale-answer counter, `settle` and `probe`.
+ * @returns The state, the stale-answer counter, `setState` and `probe`.
  */
 function usePlatformProbe(
   client: PlatformAuthClient,
   expired: { current: (() => void) | undefined }
 ): PlatformProbe {
   const [state, setState] = useState<PlatformState>(INITIAL)
+  const latest = useRef(state)
+  latest.current = state
   const generation = useRef(0)
 
   const probe = useCallback(
@@ -94,10 +99,8 @@ function usePlatformProbe(
       } catch (error) {
         if (mine !== generation.current) return
         if (isFinalAnswer(error)) {
-          setState((held) => {
-            if (held.admin !== null) expired.current?.()
-            return { admin: null, status: 'unauthenticated', lastValidation: null }
-          })
+          if (latest.current.admin !== null) expired.current?.()
+          setState(settled(null))
         } else {
           setState((held) =>
             held.status === 'loading' ? { ...held, status: 'unauthenticated' } : held
