@@ -84,12 +84,17 @@ export interface BearerAuthClient extends AuthClient {
  * The error a failed rotation surfaces as.
  *
  * @param failure - Why the rotation produced no session; `null` for an empty store.
+ * @param empty - The message for an empty store, which names the plane.
  * @returns The error to throw.
  */
-function refreshError(failure: RefreshFailure | null): AuthClientError {
-  if (failure === null) return new AuthClientError('No session to refresh', 401)
+export function refreshErrorOf(failure: RefreshFailure | null, empty: string): AuthClientError {
+  if (failure === null) return new AuthClientError(empty, 401)
   return new AuthClientError(`Refresh failed: ${failure.reason}`, failure.status ?? 0)
 }
+
+/** The tenant plane's {@link refreshErrorOf}. */
+const refreshError = (failure: RefreshFailure | null): AuthClientError =>
+  refreshErrorOf(failure, 'No session to refresh')
 
 /**
  * The result of a rotation, or the error it failed with.
@@ -110,7 +115,11 @@ function resultOf(outcome: BearerRefreshOutcome): BearerAuthResult {
  * @param url - The absolute logout URL.
  * @param store - The token store.
  */
-async function logoutWith(authFetch: AuthFetch, url: string, store: AuthTokenStore): Promise<void> {
+export async function logoutWith(
+  authFetch: AuthFetch,
+  url: string,
+  store: AuthTokenStore
+): Promise<void> {
   const generation = sessionOf(store)
   let tokens: AuthTokens | null
   try {

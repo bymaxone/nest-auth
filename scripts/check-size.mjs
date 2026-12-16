@@ -331,8 +331,8 @@ const BUDGETS = [
   // 8,142 B, which holds the bearer client, `createIdTokenClient`, the capabilities calls and the account and invitation clients together. A consumer pays only
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
   // as a whole.
-  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 8_172 },
-  { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 4_883 },
+  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 8_755 },
+  { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 5_434 },
   { name: 'nextjs  (proxy + handlers)', path: 'dist/nextjs/index.mjs', brotli: 9_571 }
 ]
 
@@ -368,6 +368,20 @@ const SURFACES = [
     exports: ['createAuthClient', 'createAccountClient', 'createInvitationClient'],
     brotli: 4_525
   },
+  // 30 B above the measured 4,755 B: the platform client with the bearer transport it shares.
+  {
+    name: 'client  platform surface (createPlatformAuthClient)',
+    from: 'dist/client/index.mjs',
+    exports: ['createPlatformAuthClient'],
+    brotli: 4_785
+  },
+  // 30 B above the measured 1,164 B.
+  {
+    name: 'react   platform surface (PlatformAuthProvider, usePlatformSession)',
+    from: 'dist/react/index.mjs',
+    exports: ['PlatformAuthProvider', 'usePlatformSession'],
+    brotli: 1_194
+  },
   {
     name: 'react   workspace surface (+ WorkspaceProvider)',
     from: 'dist/react/index.mjs',
@@ -384,13 +398,15 @@ const SURFACES = [
     name: 'client  bearer fetch (createBearerAuthFetch, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthFetch', 'createMemoryTokenStore'],
-    brotli: 3_683
+    // 3,847 B measured: the store's plane claim and its refusal are part of the transport.
+    brotli: 3_877
   },
   {
     name: 'client  bearer client (createBearerAuthClient, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthClient', 'createMemoryTokenStore'],
-    brotli: 5_591
+    // 5,771 B measured, the same claim.
+    brotli: 5_801
   },
   {
     name: 'client  bearer compose point (persistAuthResult)',
@@ -522,7 +538,8 @@ for (const { name, from, exports: names, brotli: limit } of SURFACES) {
  */
 const ERROR_CLASSES = [
   { name: 'AuthClientError', from: 'dist/shared/index.mjs', args: ['message', 500] },
-  { name: 'AuthTokenStoreTimeoutError', from: 'dist/client/index.mjs', args: ['get', 10] }
+  { name: 'AuthTokenStoreTimeoutError', from: 'dist/client/index.mjs', args: ['get', 10] },
+  { name: 'AuthTokenStorePlaneError', from: 'dist/client/index.mjs', args: ['tenant', 'platform'] }
 ]
 
 /** The published entries a browser bundles. */
@@ -587,14 +604,16 @@ const CLIENT_MARKERS = {
   createSessionsClient: 'sessions/:id',
   createAccountClient: 'account/delete',
   createInvitationClient: '"invitations/revoke"',
-  createWorkspaceClient: 'workspaces'
+  createWorkspaceClient: 'workspaces',
+  createPlatformAuthClient: 'No platform session to refresh'
 }
 
 /** The imports whose bundles must hold only their own clients' markers. */
 const ISOLATED_IMPORTS = [
   ['createAuthClient'],
   ['createAuthClient', 'createAccountClient'],
-  ['createAuthClient', 'createInvitationClient']
+  ['createAuthClient', 'createInvitationClient'],
+  ['createPlatformAuthClient']
 ]
 
 /**

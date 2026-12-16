@@ -1,0 +1,171 @@
+/**
+ * Provider of the platform administrator's session.
+ *
+ * React layer. It holds the administrator and a status, nothing else: the token pair lives in the
+ * client's store, and the MFA challenge token passes through the caller without being kept. There
+ * is no revalidation timer; a host that wants one calls `refresh()`, and learns that the session
+ * ended from `onSessionExpired`.
+ */
+
+import {
+  type ReactElement,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState
+} from 'react'
+
+import type { PlatformAuthClient } from '@bymax-one/nest-auth/client'
+import {
+  AuthClientError,
+  type AuthPlatformUserClient,
+  type MfaChallengeResult
+} from '@bymax-one/nest-auth/shared'
+
+import type { AuthStatus } from './context'
+import {
+  PlatformAuthContext,
+  type PlatformAuthContextValue,
+  type PlatformSignedIn
+} from './platformContext'
+
+/** Props of {@link PlatformAuthProvider}. */
+export interface PlatformAuthProviderProps {
+  /** The client the provider drives; build it once, outside the render. */
+  client: PlatformAuthClient
+  /** Called when the server ends a session this provider had confirmed. */
+  onSessionExpired?: () => void
+  /** The subtree that reads the session. */
+  children: ReactNode
+}
+
+interface PlatformState {
+  admin: AuthPlatformUserClient | null
+  status: AuthStatus
+  lastValidation: Date | null
+}
+
+const INITIAL: PlatformState = { admin: null, status: 'loading', lastValidation: null }
+
+/** A server answer that settles the question; a 5xx, a 429 or a network failure does not. */
+const isFinalAnswer = (error: unknown): boolean =>
+  error instanceof AuthClientError && error.status < 500 && error.status !== 429
+
+/** The state that follows a settled answer: the administrator, or none. */
+function settled(admin: AuthPlatformUserClient | null): PlatformState {
+  return {
+    admin,
+    status: admin === null ? 'unauthenticated' : 'authenticated',
+    lastValidation: admin === null ? null : new Date()
+  }
+}
+
+/** What the probe hook hands the provider. */
+interface PlatformProbe {
+  state: PlatformState
+  /** The counter a newer action bumps so an older answer changes nothing. */
+  generation: { current: number }
+  setState: (state: PlatformState) => void
+  probe: (signal?: AbortSignal) => Promise<void>
+}
+
+/**
+ * Holds the session state and the probe that fills it, and runs the probe once on mount.
+ *
+ * @param client - The platform client.
+ * @param expired - The latest `onSessionExpired`, read at the moment a session ends.
+ * @returns The state, the stale-answer counter, `settle` and `probe`.
+ */
+function usePlatformProbe(
+  client: PlatformAuthClient,
+  expired: { current: (() => void) | undefined }
+): PlatformProbe {
+  const [state, setState] = useState<PlatformState>(INITIAL)
+  const generation = useRef(0)
+
+  const probe = useCallback(
+    async (signal?: AbortSignal): Promise<void> => {
+      const mine = ++generation.current
+      try {
+        const admin = await client.getMe(signal === undefined ? undefined : { signal })
+        if (mine === generation.current) setState(settled(admin))
+      } catch (error) {
+        if (mine !== generation.current) return
+        if (isFinalAnswer(error)) {
+          setState((held) => {
+            if (held.admin !== null) expired.current?.()
+            return { admin: null, status: 'unauthenticated', lastValidation: null }
+          })
+        } else {
+          setState((held) =>
+            held.status === 'loading' ? { ...held, status: 'unauthenticated' } : held
+          )
+        }
+      }
+    },
+    [client, expired]
+  )
+
+  useEffect(() => {
+    const controller = new AbortController()
+    void probe(controller.signal)
+    return (): void => {
+      controller.abort()
+      generation.current += 1
+    }
+  }, [probe])
+
+  return { state, generation, setState, probe }
+}
+
+/**
+ * Provides the platform session to the subtree.
+ *
+ * On mount it asks the server who the administrator is. A request that finishes after a newer
+ * action began, or after the provider unmounted, changes nothing.
+ *
+ * @param props - See {@link PlatformAuthProviderProps}.
+ */
+export function PlatformAuthProvider({
+  client,
+  onSessionExpired,
+  children
+}: PlatformAuthProviderProps): ReactElement {
+  const expired = useRef(onSessionExpired)
+  expired.current = onSessionExpired
+  const { state, generation, setState, probe } = usePlatformProbe(client, expired)
+
+  const value = useMemo<PlatformAuthContextValue>(
+    () => ({
+      ...state,
+      isLoading: state.status === 'loading',
+      async login(input): Promise<MfaChallengeResult | PlatformSignedIn> {
+        const result = await client.login(input)
+        generation.current += 1
+        if ('mfaRequired' in result) return result
+        setState(settled(result.admin))
+        return { admin: result.admin }
+      },
+      async mfaChallenge(mfaTempToken, code): Promise<PlatformSignedIn> {
+        const result = await client.mfaChallenge(mfaTempToken, code)
+        generation.current += 1
+        setState(settled(result.admin))
+        return { admin: result.admin }
+      },
+      async logout(): Promise<void> {
+        generation.current += 1
+        try {
+          await client.logout()
+        } finally {
+          setState(settled(null))
+        }
+      },
+      refresh: (): Promise<void> => probe()
+    }),
+    [client, generation, probe, setState, state]
+  )
+
+  return <PlatformAuthContext.Provider value={value}>{children}</PlatformAuthContext.Provider>
+}

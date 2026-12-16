@@ -1,0 +1,211 @@
+/**
+ * Typed client for a platform administrator console: the bearer flows of the platform plane.
+ *
+ * Platform sessions are always bearer-mode: the server answers every platform sign-in with the
+ * token pair in the body, whatever its `tokenDelivery`. The pair lives in a host-supplied
+ * {@link AuthTokenStore} that belongs to this plane alone, and the rotation, the single-flight and
+ * the store discipline are the bearer client's, pointed at `platform/refresh`. Client layer:
+ * shipped as its own function, so a tenant-only consumer bundles none of it.
+ */
+
+import {
+  AUTH_PLATFORM_ROUTES,
+  type AuthPlatformUserClient,
+  AuthClientError,
+  type MfaChallengeResult,
+  type PlatformAuthResult
+} from '@bymax-one/nest-auth/shared'
+
+import { parseJsonOrThrow } from './createAuthClient'
+import { type AuthFetch, type RefreshFailure } from './createAuthFetch'
+import { logoutWith, refreshErrorOf } from './createBearerAuthClient'
+import {
+  type BearerAuthFetchConfig,
+  type BearerPlane,
+  type BearerRefreshOutcome,
+  createBearerTransport
+} from './createBearerAuthFetch'
+import { platformSkipSuffixes } from './platformSkipSuffixes'
+import { type AuthTokenStore, persistAuthResult } from './tokenStore'
+
+/**
+ * The platform plane: its own refresh route, and a skip list that lets its own token through. A
+ * function for the reason `tenantPlane` is one: a bundle that imports another client must not keep
+ * it.
+ */
+function platformPlane(): BearerPlane {
+  return {
+    name: 'platform',
+    refreshRoute: AUTH_PLATFORM_ROUTES.refresh,
+    skip: platformSkipSuffixes
+  }
+}
+
+/** Configuration of {@link createPlatformAuthClient}: the bearer wrapper's. */
+export type PlatformAuthClientConfig = BearerAuthFetchConfig
+
+/**
+ * What the server answers a platform sign-in or refresh with: the administrator and BOTH tokens.
+ *
+ * The refresh token is a credential that outlives the access token by days. Present it only to
+ * the refresh and logout routes, and never log it or place it in a URL.
+ */
+export interface PlatformBearerAuthResult extends PlatformAuthResult {
+  /** Opaque refresh token, rotated on every refresh. */
+  refreshToken: string
+}
+
+/** Credentials of a platform administrator. */
+export interface PlatformLoginInput {
+  /** The administrator's email address. */
+  email: string
+  /** The administrator's password. */
+  password: string
+}
+
+/**
+ * The typed client of the platform plane.
+ *
+ * Every flow that returns a session writes the pair to the store before it resolves, and `logout()`
+ * clears the store whatever the server answers.
+ */
+export interface PlatformAuthClient {
+  /**
+   * Signs in. A full result is written to the store before this resolves.
+   *
+   * When the administrator has MFA the answer is a challenge instead, and the store is left
+   * untouched. Its `mfaTempToken` is a credential: keep it in memory, hand it to
+   * {@link PlatformAuthClient.mfaChallenge} with the code, and never store or log it.
+   *
+   * @throws {AuthClientError} With the server's status and code.
+   */
+  login(input: PlatformLoginInput): Promise<PlatformBearerAuthResult | MfaChallengeResult>
+
+  /**
+   * Completes a sign-in that asked for MFA; the pair is written to the store before this resolves.
+   *
+   * @param tempToken - The `mfaTempToken` the login answered with.
+   * @param code - The TOTP code or a recovery code.
+   * @throws {AuthClientError} With the server's status and code.
+   */
+  mfaChallenge(tempToken: string, code: string): Promise<PlatformBearerAuthResult>
+
+  /**
+   * Presents the stored refresh token and writes the rotated pair to the store.
+   *
+   * Joins a rotation of the same store and session already under way rather than presenting the
+   * token twice.
+   *
+   * @throws {AuthClientError} With status 401 when the store is empty or the server refused the
+   *   token (the store is then cleared); with the server's status for a 5xx or 429; with status
+   *   `0` when the server could not be reached.
+   */
+  refresh(): Promise<PlatformBearerAuthResult>
+
+  /**
+   * Revokes the session on the server, then clears the store whatever the server answers. A
+   * failed answer still rejects, so the caller knows the server did not confirm the revocation.
+   * With an empty store nothing is sent.
+   */
+  logout(): Promise<void>
+
+  /**
+   * The signed-in administrator.
+   *
+   * @param init - Optional abort signal.
+   * @throws {AuthClientError} With status 401 when no valid session exists.
+   */
+  getMe(init?: { signal?: AbortSignal }): Promise<AuthPlatformUserClient>
+
+  /** The wrapper this client sends through, for the host's own calls to the same server. */
+  readonly authFetch: AuthFetch
+}
+
+/**
+ * The result of a rotation, or the error it failed with.
+ *
+ * @param outcome - What the rotation produced.
+ * @returns The new result.
+ * @throws {AuthClientError} When it produced none.
+ */
+function resultOf(
+  outcome: BearerRefreshOutcome<PlatformBearerAuthResult>
+): PlatformBearerAuthResult {
+  if (outcome?.ok === true) return outcome.result
+  throw refreshErrorOf(outcome, 'No platform session to refresh')
+}
+
+/**
+ * Writes a platform answer's token pair to the store, and returns the answer.
+ *
+ * @param store - The platform store.
+ * @param result - What the server answered.
+ * @returns The same answer, once the store has finished writing.
+ */
+async function persisted(
+  store: AuthTokenStore,
+  result: PlatformBearerAuthResult
+): Promise<PlatformBearerAuthResult> {
+  await persistAuthResult(store, result)
+  return result
+}
+
+/**
+ * Build a typed client for a platform administrator console.
+ *
+ * The server must have `controllers.platform: true`. The store must be dedicated to this plane: a
+ * store a tenant bearer client was built over is refused, and so is the reverse.
+ *
+ * @example
+ * ```ts
+ * const platform = createPlatformAuthClient({
+ *   baseUrl: 'https://api.example.com',
+ *   tokenStore: platformStore,
+ *   onSessionExpired: () => navigation.navigate('PlatformSignIn')
+ * })
+ *
+ * const result = await platform.login({ email, password })
+ * if ('mfaRequired' in result) await platform.mfaChallenge(result.mfaTempToken, code)
+ * ```
+ *
+ * @param config - The bearer configuration.
+ * @returns The client.
+ * @throws {TypeError} When `baseUrl` is not an absolute http(s) URL, or `timeout` is out of range.
+ * @throws {AuthTokenStorePlaneError} When the store already belongs to the tenant plane.
+ */
+export function createPlatformAuthClient(config: PlatformAuthClientConfig): PlatformAuthClient {
+  const { authFetch, rotate, url, store } = createBearerTransport<PlatformBearerAuthResult>(
+    config,
+    platformPlane()
+  )
+  const post = async <T>(path: string, body: unknown): Promise<T> =>
+    parseJsonOrThrow<T>(await authFetch(url(path), { method: 'POST', body: JSON.stringify(body) }))
+
+  return {
+    authFetch,
+    async login(input): Promise<PlatformBearerAuthResult | MfaChallengeResult> {
+      const result = await post<PlatformBearerAuthResult | MfaChallengeResult>(
+        AUTH_PLATFORM_ROUTES.login,
+        input
+      )
+      return 'mfaRequired' in result ? result : persisted(store, result)
+    },
+    mfaChallenge: async (tempToken, code) =>
+      persisted(
+        store,
+        await post<PlatformBearerAuthResult>(AUTH_PLATFORM_ROUTES.mfaChallenge, {
+          mfaTempToken: tempToken,
+          code
+        })
+      ),
+    refresh: async () => resultOf(await rotate()),
+    logout: () => logoutWith(authFetch, url(AUTH_PLATFORM_ROUTES.logout), store),
+    getMe: async (init) =>
+      parseJsonOrThrow<AuthPlatformUserClient>(
+        await authFetch(url(AUTH_PLATFORM_ROUTES.me), {
+          method: 'GET',
+          signal: init?.signal ?? null
+        })
+      )
+  }
+}

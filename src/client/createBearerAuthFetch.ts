@@ -38,7 +38,9 @@ import {
   type AuthFetch,
   type RefreshFailure
 } from './createAuthFetch'
+import { claimStore, type StorePlane } from './storePlane'
 import {
+  type AuthTokens,
   type AuthTokenStore,
   clearIfStill,
   hasTokenPair,
@@ -118,27 +120,54 @@ export interface BearerAuthFetchConfig {
  * pair, so there was nothing to present, or when a sign-in or a logout ended that session before
  * the rotated pair arrived, so it was not stored.
  */
-export type BearerRefreshOutcome =
-  { readonly ok: true; readonly result: BearerAuthResult } | RefreshFailure | null
+export type BearerRefreshOutcome<R extends AuthTokens = BearerAuthResult> =
+  { readonly ok: true; readonly result: R } | RefreshFailure | null
 
 /**
  * The parts of a bearer wrapper the bearer client reuses. Not part of the public API.
  */
-export interface BearerTransport {
+export interface BearerTransport<R extends AuthTokens = BearerAuthResult> {
   /** The wrapper itself. */
   readonly authFetch: AuthFetch
   /** Rotates the pair, joining a rotation of the same store and session already under way. */
-  readonly rotate: () => Promise<BearerRefreshOutcome>
+  readonly rotate: () => Promise<BearerRefreshOutcome<R>>
   /** The absolute URL of an auth route, such as `url('logout')`. */
   readonly url: (path: string) => string
   /** The store the wrapper reads. */
   readonly store: AuthTokenStore
 }
 
+/**
+ * What differs between the planes a bearer transport serves, supplied by the client that owns the
+ * plane so a bundle holds only the planes it imports.
+ */
+export interface BearerPlane {
+  /** The plane the store is claimed for. */
+  readonly name: StorePlane
+  /** The refresh route, below the route prefix. */
+  readonly refreshRoute: string
+  /** The pathname suffixes the wrapper neither authorizes nor refreshes on. */
+  readonly skip: (routePrefix?: string) => readonly string[]
+}
+
+/**
+ * The tenant plane, which the public bearer wrapper and client serve.
+ *
+ * A function, not a constant: a module-level object a bundler cannot prove unused would keep the
+ * route tables it names in every bundle that imports anything from this entry.
+ */
+function tenantPlane(): BearerPlane {
+  return {
+    name: 'tenant',
+    refreshRoute: AUTH_DASHBOARD_ROUTES.refresh,
+    skip: buildAuthRefreshSkipSuffixes
+  }
+}
+
 /** A rotation under way, and the session generation it started from. */
 interface Rotation {
   readonly generation: number
-  readonly promise: Promise<BearerRefreshOutcome>
+  readonly promise: Promise<BearerRefreshOutcome<AuthTokens>>
 }
 
 /**
@@ -342,7 +371,7 @@ async function performBearerRefresh(
   generation: number,
   timeoutMs: number,
   headers: Headers
-): Promise<BearerRefreshOutcome> {
+): Promise<BearerRefreshOutcome<AuthTokens>> {
   const tokens = await readTokens(store)
   // A sign-in or a logout that began during the read owns the store: its refresh token is not
   // this rotation's to send.
@@ -380,8 +409,7 @@ async function performBearerRefresh(
   // A 2xx without a pair is a server not under bearer delivery: nothing to store, and nothing said
   // about the credential.
   if (!hasTokenPair(body)) return { ok: false, reason: 'unavailable', status: response.status }
-  const result = body as BearerAuthResult
-  return (await persistRotation(store, result, generation)) ? { ok: true, result } : null
+  return (await persistRotation(store, body, generation)) ? { ok: true, result: body } : null
 }
 
 /**
@@ -414,14 +442,14 @@ function rotatorOf(
   credentials: RequestCredentials,
   timeoutMs: number,
   headers: Headers
-): () => Promise<BearerRefreshOutcome> {
+): () => Promise<BearerRefreshOutcome<AuthTokens>> {
   const store = config.tokenStore
   const { onRefreshFailed, onSessionExpired } = config
 
   async function settle(
-    outcome: BearerRefreshOutcome,
+    outcome: BearerRefreshOutcome<AuthTokens>,
     generation: number
-  ): Promise<BearerRefreshOutcome> {
+  ): Promise<BearerRefreshOutcome<AuthTokens>> {
     if (outcome === null || outcome.ok) return outcome
     notify('onRefreshFailed', () => onRefreshFailed?.(outcome))
     // A refusal that arrives after a sign-in or a logout concerns a session the store no longer
@@ -436,7 +464,7 @@ function rotatorOf(
     return outcome
   }
 
-  async function attempt(generation: number): Promise<BearerRefreshOutcome> {
+  async function attempt(generation: number): Promise<BearerRefreshOutcome<AuthTokens>> {
     try {
       return await settle(
         await performBearerRefresh(refreshUrl, store, credentials, generation, timeoutMs, headers),
@@ -449,7 +477,7 @@ function rotatorOf(
     }
   }
 
-  return (): Promise<BearerRefreshOutcome> => {
+  return (): Promise<BearerRefreshOutcome<AuthTokens>> => {
     const generation = sessionOf(store)
     const pending = rotations.get(store)
     if (pending?.generation === generation) return pending.promise
@@ -471,7 +499,7 @@ function rotatorOf(
  */
 async function retryToken(
   store: AuthTokenStore,
-  rotate: () => Promise<BearerRefreshOutcome>,
+  rotate: () => Promise<BearerRefreshOutcome<AuthTokens>>,
   writesWhenSent: number,
   sessionWhenSent: number
 ): Promise<string | undefined> {
@@ -487,39 +515,27 @@ async function retryToken(
   return sessionOf(store) === sessionWhenSent ? token : undefined
 }
 
+/** What the bearer wrapper reads, fixed when the transport is built. */
+interface WrapperDeps {
+  store: AuthTokenStore
+  baseUrl: string
+  inScope: (url: string) => boolean
+  skip: readonly string[]
+  defaultHeaders: Headers
+  credentials: RequestCredentials
+  timeoutMs: number
+  rotate: ReturnType<typeof rotatorOf>
+}
+
 /**
- * Builds the bearer wrapper and the rotation the bearer client shares with it.
+ * Builds the wrapper that attaches the stored token and retries once after a rotation.
  *
- * Not part of the public API: {@link createBearerAuthFetch} and `createBearerAuthClient` are.
- *
- * @param config - The bearer configuration.
- * @returns The transport.
+ * @param deps - What the transport fixed at construction.
+ * @returns The wrapper.
  */
-export function createBearerTransport(config: BearerAuthFetchConfig): BearerTransport {
-  const inScope = tokenScopeOf(parseBaseUrl(config.baseUrl))
-  // `parseBaseUrl` has already refused a root-relative value, so the leading run is always empty.
-  const baseUrl = trimSlashes(config.baseUrl)
-  const store = config.tokenStore
-  const credentials: RequestCredentials = config.credentials ?? 'omit'
-  const timeoutMs = timeoutOf(config.timeout)
-  setStoreTimeout(store, storeTimeoutOf(config.storeTimeout))
-  const routePrefix = trimSlashes(config.routePrefix ?? 'auth', true)
-  const skip = buildAuthRefreshSkipSuffixes(config.routePrefix)
-  // Read once, like everything else here: the host can change `config` after it built the wrapper.
-  // One copy serves the request and the rotation, so the two cannot send different headers.
-  const defaultHeaders = mergeHeaders(config.defaultHeaders)
-  const url = (path: string): string =>
-    [baseUrl, routePrefix, path].filter((part) => part.length > 0).join('/')
-
-  const rotate = rotatorOf(
-    config,
-    url(AUTH_DASHBOARD_ROUTES.refresh),
-    credentials,
-    timeoutMs,
-    refreshHeaders(defaultHeaders)
-  )
-
-  const authFetch: AuthFetch = async (input, init) => {
+function wrapperOf(deps: WrapperDeps): AuthFetch {
+  const { store, baseUrl, inScope, skip, defaultHeaders, credentials, timeoutMs, rotate } = deps
+  return async (input, init) => {
     const plan = planRequest(input, init, defaultHeaders, credentials)
     const resolved = resolveRequestUrl(input, baseUrl)
     // A `URL` is read once, here: the caller can change it while the store is read or a rotation
@@ -542,8 +558,63 @@ export function createBearerTransport(config: BearerAuthFetchConfig): BearerTran
     if (accessToken === undefined || !plan.replayable) return response
     return send(plan.spare ?? target, plan.init, accessToken, timeoutMs)
   }
+}
 
-  return { authFetch, rotate, url, store }
+/**
+ * Builds the bearer wrapper and the rotation the bearer client shares with it.
+ *
+ * Not part of the public API: {@link createBearerAuthFetch} and `createBearerAuthClient` are.
+ *
+ * @param config - The bearer configuration.
+ * @param plane - Whose session the store holds; the tenant's when omitted. A store already claimed
+ *   by the other plane is refused.
+ * @returns The transport.
+ * @throws {AuthTokenStorePlaneError} When the store belongs to the other plane.
+ */
+export function createBearerTransport<R extends AuthTokens = BearerAuthResult>(
+  config: BearerAuthFetchConfig,
+  plane: BearerPlane = tenantPlane()
+): BearerTransport<R> {
+  const inScope = tokenScopeOf(parseBaseUrl(config.baseUrl))
+  // `parseBaseUrl` has already refused a root-relative value, so the leading run is always empty.
+  const baseUrl = trimSlashes(config.baseUrl)
+  const store = config.tokenStore
+  const credentials: RequestCredentials = config.credentials ?? 'omit'
+  const timeoutMs = timeoutOf(config.timeout)
+  const storeBound = storeTimeoutOf(config.storeTimeout)
+  // After every check that can refuse the configuration and before anything touches the store, so a
+  // refused client leaves the store as the other plane's client set it.
+  claimStore(store, plane.name)
+  setStoreTimeout(store, storeBound)
+  const routePrefix = trimSlashes(config.routePrefix ?? 'auth', true)
+  const skip = plane.skip(config.routePrefix)
+  // Read once, like everything else here: the host can change `config` after it built the wrapper.
+  // One copy serves the request and the rotation, so the two cannot send different headers.
+  const defaultHeaders = mergeHeaders(config.defaultHeaders)
+  const url = (path: string): string =>
+    [baseUrl, routePrefix, path].filter((part) => part.length > 0).join('/')
+
+  const rotate = rotatorOf(
+    config,
+    url(plane.refreshRoute),
+    credentials,
+    timeoutMs,
+    refreshHeaders(defaultHeaders)
+  )
+
+  const authFetch = wrapperOf({
+    store,
+    baseUrl,
+    inScope,
+    skip,
+    defaultHeaders,
+    credentials,
+    timeoutMs,
+    rotate
+  })
+
+  // The caller names the shape its plane's server answers with; the rotation only needs the pair.
+  return { authFetch, rotate: rotate as BearerTransport<R>['rotate'], url, store }
 }
 
 /**

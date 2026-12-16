@@ -20,6 +20,24 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Added
 
+- `@bymax-one/nest-auth/client`: `createPlatformAuthClient` (`login`, `mfaChallenge`, `refresh`,
+  `logout`, `getMe`, `authFetch`), the bearer client for a platform administrator console. It
+  reuses the bearer transport, rotates through `platform/refresh`, and lets its own token reach the
+  platform routes a tenant wrapper never authorizes. A `login` that answers with an MFA challenge
+  returns it unchanged and stores nothing: the `mfaTempToken` is the caller's to pass to
+  `mfaChallenge`. `AuthTokenStorePlaneError` (`code: 'token_store_plane_mismatch'`) is thrown when a
+  token store already claimed by a tenant client is given to a platform one, and the other way
+  round, from `createBearerAuthClient` and `createBearerAuthFetch`: give each plane its own store.
+  **Apply to a derived backend:** nothing moves for a backend. **A host that shared one token store
+  between a tenant bearer client and a platform one must split it.**
+- `@bymax-one/nest-auth/react`: `PlatformAuthProvider`, `usePlatformSession` and `usePlatformAuth`,
+  over their own context so a console and a dashboard can share a tree. The provider holds the
+  administrator and a status, never a token or the MFA challenge token, probes the session on mount,
+  ignores an answer that a newer action overtook, and ends the local session on `logout` even when
+  the server fails to answer (it still rejects). There is no revalidation timer: call `refresh()`,
+  and use `onSessionExpired` to route to sign-in.
+  The platform sessions and MFA routes are not in this release of the client.
+
 - `@bymax-one/nest-auth/client`: `createAccountClient` (`requestEmailChange`, `confirmEmailChange`,
   `deleteAccount`) and `createInvitationClient` (`invite`, `revoke`, `accept`), separate factories
   over the same configuration as `createAuthClient`, so a frontend ships only those it imports. The

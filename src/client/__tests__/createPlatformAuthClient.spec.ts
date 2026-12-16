@@ -1,0 +1,360 @@
+/**
+ * Unit tests for `createPlatformAuthClient`: the platform flows write the pair to the store, the
+ * MFA temp token never reaches it, the rotation goes through `platform/refresh`, the routes that
+ * issue or end a session never trigger a refresh, and a store belongs to one plane.
+ */
+
+import { AuthClientError } from '@bymax-one/nest-auth/shared'
+
+import { createBearerAuthClient } from '../createBearerAuthClient'
+import { createBearerAuthFetch } from '../createBearerAuthFetch'
+import { createPlatformAuthClient } from '../createPlatformAuthClient'
+import { AuthTokenStorePlaneError } from '../storePlane'
+import { type AuthTokens, type AuthTokenStore, createMemoryTokenStore } from '../tokenStore'
+
+type FetchSpy = jest.Mock<Promise<Response>, [RequestInfo | URL, RequestInit?]>
+
+const BASE = 'https://api.example.com'
+const PAIR: AuthTokens = { accessToken: 'access-1', refreshToken: 'refresh-1' }
+const ADMIN = { id: 'a1', email: 'root@example.com', name: 'Root', role: 'admin', status: 'active' }
+const SESSION = { admin: ADMIN, accessToken: 'access-2', refreshToken: 'refresh-2' }
+const LOGIN = { email: 'root@example.com', password: 'pw' }
+
+let fetchSpy: FetchSpy
+
+beforeEach(() => {
+  fetchSpy = jest.fn()
+  globalThis.fetch = fetchSpy
+})
+
+/** A JSON response; `undefined` sends no body. */
+function json(status: number, body?: unknown): Response {
+  return new Response(body === undefined ? null : JSON.stringify(body), { status })
+}
+
+/** A client over a memory store. */
+function setup(initial?: AuthTokens): {
+  platform: ReturnType<typeof createPlatformAuthClient>
+  store: AuthTokenStore
+} {
+  const store = createMemoryTokenStore(initial)
+  return { platform: createPlatformAuthClient({ baseUrl: BASE, tokenStore: store }), store }
+}
+
+/** The URLs the fetch spy was called with, in order. */
+function urls(): string[] {
+  return fetchSpy.mock.calls.map(([input]) => String(input))
+}
+
+/** The Authorization header of a call, or `null`. */
+function authorizationOf(call: number): string | null {
+  return new Headers(fetchSpy.mock.calls[call]?.[1]?.headers).get('authorization')
+}
+
+describe('createPlatformAuthClient — flows that start a session', () => {
+  it('stores the pair a login returns and sends no token to the login route', async () => {
+    // Arrange
+    const { platform, store } = setup(PAIR)
+    fetchSpy.mockResolvedValueOnce(json(200, SESSION))
+
+    // Act
+    const result = await platform.login(LOGIN)
+
+    // Assert
+    expect(result).toEqual(SESSION)
+    expect(store.get()).toEqual({ accessToken: 'access-2', refreshToken: 'refresh-2' })
+    expect(urls()).toEqual([`${BASE}/auth/platform/login`])
+    expect(fetchSpy.mock.calls[0]?.[1]?.method).toBe('POST')
+    expect(JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body))).toEqual(LOGIN)
+    expect(authorizationOf(0)).toBeNull()
+  })
+
+  it('leaves the store empty after a login that asks for MFA, then stores the challenge answer', async () => {
+    // Arrange
+    const { platform, store } = setup()
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const log = jest.spyOn(console, 'log').mockImplementation(() => undefined)
+    fetchSpy
+      .mockResolvedValueOnce(json(200, { mfaRequired: true, mfaTempToken: 'temp-secret' }))
+      .mockResolvedValueOnce(json(200, SESSION))
+
+    // Act
+    const challenge = await platform.login(LOGIN)
+    const heldAfterLogin = store.get()
+    const result = await platform.mfaChallenge('temp-secret', '123456')
+
+    // Assert
+    expect(challenge).toEqual({ mfaRequired: true, mfaTempToken: 'temp-secret' })
+    expect(heldAfterLogin).toBeNull()
+    expect(result).toEqual(SESSION)
+    expect(store.get()).toEqual({ accessToken: 'access-2', refreshToken: 'refresh-2' })
+    expect(urls()[1]).toBe(`${BASE}/auth/platform/mfa/challenge`)
+    expect(fetchSpy.mock.calls[1]?.[1]?.method).toBe('POST')
+    expect(JSON.parse(String(fetchSpy.mock.calls[1]?.[1]?.body))).toEqual({
+      mfaTempToken: 'temp-secret',
+      code: '123456'
+    })
+    expect(JSON.stringify([warn.mock.calls, log.mock.calls])).not.toContain('temp-secret')
+    warn.mockRestore()
+    log.mockRestore()
+  })
+
+  it('leaves the store as it was when the login is refused', async () => {
+    // Arrange
+    const { platform, store } = setup(PAIR)
+    fetchSpy.mockResolvedValueOnce(json(401, { code: 'auth.invalid_credentials' }))
+
+    // Act
+    const failure = platform.login(LOGIN)
+
+    // Assert
+    await expect(failure).rejects.toMatchObject({ status: 401 })
+    expect(store.get()).toEqual(PAIR)
+  })
+})
+
+describe('createPlatformAuthClient — refresh and sign-out', () => {
+  it('rotates through platform/refresh with the stored token in the body and stores the new pair', async () => {
+    // Arrange
+    const { platform, store } = setup(PAIR)
+    fetchSpy.mockResolvedValueOnce(json(200, SESSION))
+
+    // Act
+    const result = await platform.refresh()
+
+    // Assert
+    expect(result).toEqual(SESSION)
+    expect(urls()).toEqual([`${BASE}/auth/platform/refresh`])
+    expect(JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body))).toEqual({
+      refreshToken: 'refresh-1'
+    })
+    expect(store.get()).toEqual({ accessToken: 'access-2', refreshToken: 'refresh-2' })
+  })
+
+  it('answers 401 without a request when the store is empty', async () => {
+    // Arrange
+    const { platform } = setup()
+
+    // Act
+    const failure = platform.refresh()
+
+    // Assert
+    await expect(failure).rejects.toMatchObject({
+      name: 'AuthClientError',
+      status: 401,
+      message: 'No platform session to refresh'
+    })
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it('clears the store when the server refuses the refresh token', async () => {
+    // Arrange
+    const { platform, store } = setup(PAIR)
+    fetchSpy.mockResolvedValueOnce(json(401, { code: 'auth.refresh_token_invalid' }))
+
+    // Act
+    const failure = platform.refresh()
+
+    // Assert
+    await expect(failure).rejects.toBeInstanceOf(AuthClientError)
+    expect(store.get()).toBeNull()
+  })
+
+  it('keeps the store when the server answers a 503, and reports the status', async () => {
+    // Arrange
+    const { platform, store } = setup(PAIR)
+    fetchSpy.mockResolvedValueOnce(json(503))
+
+    // Act
+    const failure = platform.refresh()
+
+    // Assert
+    await expect(failure).rejects.toMatchObject({ status: 503 })
+    expect(store.get()).toEqual(PAIR)
+  })
+
+  it('sends both tokens to platform/logout and clears the store', async () => {
+    // Arrange
+    const { platform, store } = setup(PAIR)
+    fetchSpy.mockResolvedValueOnce(json(204))
+
+    // Act
+    await platform.logout()
+
+    // Assert
+    expect(urls()).toEqual([`${BASE}/auth/platform/logout`])
+    expect(authorizationOf(0)).toBe('Bearer access-1')
+    expect(JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body))).toEqual({
+      refreshToken: 'refresh-1'
+    })
+    expect(store.get()).toBeNull()
+  })
+
+  it('clears the store and still rejects when the server answers a 500 to the logout', async () => {
+    // Arrange
+    const { platform, store } = setup(PAIR)
+    fetchSpy.mockResolvedValueOnce(json(500))
+
+    // Act
+    const failure = platform.logout()
+
+    // Assert
+    await expect(failure).rejects.toMatchObject({ status: 500 })
+    expect(store.get()).toBeNull()
+  })
+})
+
+describe('createPlatformAuthClient — getMe and the automatic rotation', () => {
+  it('reads the administrator with the stored access token', async () => {
+    // Arrange
+    const { platform } = setup(PAIR)
+    fetchSpy.mockResolvedValueOnce(json(200, ADMIN))
+
+    // Act
+    const admin = await platform.getMe()
+
+    // Assert
+    expect(admin).toEqual(ADMIN)
+    expect(urls()).toEqual([`${BASE}/auth/platform/me`])
+    expect(authorizationOf(0)).toBe('Bearer access-1')
+    expect(fetchSpy.mock.calls[0]?.[1]?.method).toBe('GET')
+  })
+
+  it('aborts the read when the caller aborts the signal it passed', async () => {
+    // Arrange
+    const { platform } = setup(PAIR)
+    const controller = new AbortController()
+    fetchSpy.mockImplementation(
+      (_input, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          const signal = init?.signal
+          if (signal?.aborted === true) reject(new Error('aborted'))
+          signal?.addEventListener('abort', () => reject(new Error('aborted')))
+        })
+    )
+
+    // Act
+    const read = platform.getMe({ signal: controller.signal })
+    controller.abort()
+
+    // Assert
+    await expect(read).rejects.toThrow('aborted')
+  })
+
+  it('rotates through platform/refresh on an expired-token 401 and retries once with the new token', async () => {
+    // Arrange
+    const { platform, store } = setup(PAIR)
+    fetchSpy
+      .mockResolvedValueOnce(json(401))
+      .mockResolvedValueOnce(json(200, SESSION))
+      .mockResolvedValueOnce(json(200, ADMIN))
+
+    // Act
+    const admin = await platform.getMe()
+
+    // Assert
+    expect(admin).toEqual(ADMIN)
+    expect(urls()).toEqual([
+      `${BASE}/auth/platform/me`,
+      `${BASE}/auth/platform/refresh`,
+      `${BASE}/auth/platform/me`
+    ])
+    expect(authorizationOf(2)).toBe('Bearer access-2')
+    expect(store.get()).toEqual({ accessToken: 'access-2', refreshToken: 'refresh-2' })
+  })
+
+  it.each([
+    ['platform/login', (p: ReturnType<typeof setup>['platform']) => p.login(LOGIN)],
+    ['platform/logout', (p: ReturnType<typeof setup>['platform']) => p.logout()],
+    [
+      'platform/refresh',
+      (p: ReturnType<typeof setup>['platform']) => p.authFetch(`${BASE}/auth/platform/refresh`)
+    ]
+  ])('makes no refresh request when %s answers 401', async (route, call) => {
+    // Arrange
+    const { platform } = setup(PAIR)
+    fetchSpy.mockResolvedValue(json(401))
+
+    // Act
+    await Promise.allSettled([call(platform)])
+
+    // Assert
+    expect(urls()).toEqual([`${BASE}/auth/${route}`])
+  })
+})
+
+describe('createPlatformAuthClient — a store belongs to one plane', () => {
+  it('refuses a store a tenant bearer client was built over, with a typed code', () => {
+    // Arrange
+    const store = createMemoryTokenStore()
+    createBearerAuthClient({ baseUrl: BASE, tokenStore: store })
+
+    // Act
+    const build = (): unknown => createPlatformAuthClient({ baseUrl: BASE, tokenStore: store })
+
+    // Assert
+    expect(build).toThrow(AuthTokenStorePlaneError)
+    expect(build).toThrow(expect.objectContaining({ code: 'token_store_plane_mismatch' }))
+    expect(build).toThrow(expect.objectContaining({ plane: 'platform', claimedBy: 'tenant' }))
+    expect(build).toThrow(
+      'This token store already holds tenant sessions, so a platform client cannot use it; give each plane its own store'
+    )
+  })
+
+  it.each([
+    [
+      'createBearerAuthClient',
+      (store: AuthTokenStore) => createBearerAuthClient({ baseUrl: BASE, tokenStore: store })
+    ],
+    [
+      'createBearerAuthFetch',
+      (store: AuthTokenStore) => createBearerAuthFetch({ baseUrl: BASE, tokenStore: store })
+    ]
+  ])(
+    'refuses a store a platform client was built over when %s is built over it',
+    (_name, build) => {
+      // Arrange
+      const store = createMemoryTokenStore()
+      createPlatformAuthClient({ baseUrl: BASE, tokenStore: store })
+
+      // Act
+      const attempt = (): unknown => build(store)
+
+      // Assert
+      expect(attempt).toThrow(
+        expect.objectContaining({
+          name: 'AuthTokenStorePlaneError',
+          code: 'token_store_plane_mismatch',
+          plane: 'tenant',
+          claimedBy: 'platform'
+        })
+      )
+    }
+  )
+
+  it('accepts a second client of the same plane over the same store', () => {
+    // Arrange
+    const store = createMemoryTokenStore()
+    createPlatformAuthClient({ baseUrl: BASE, tokenStore: store })
+
+    // Act
+    const second = (): unknown => createPlatformAuthClient({ baseUrl: BASE, tokenStore: store })
+
+    // Assert
+    expect(second).not.toThrow()
+  })
+
+  it('does not claim the store for a client whose configuration was refused', () => {
+    // Arrange
+    const store = createMemoryTokenStore()
+
+    // Act
+    const invalid = (): unknown =>
+      createPlatformAuthClient({ baseUrl: 'not a url', tokenStore: store })
+    const tenant = (): unknown => createBearerAuthClient({ baseUrl: BASE, tokenStore: store })
+
+    // Assert
+    expect(invalid).toThrow(TypeError)
+    expect(tenant).not.toThrow()
+  })
+})

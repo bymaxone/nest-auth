@@ -26,9 +26,11 @@ import { createAuthClient } from '../createAuthClient'
 import type { AuthFetch } from '../createAuthFetch'
 import { createIdTokenClient } from '../createIdTokenClient'
 import { createInvitationClient } from '../createInvitationClient'
+import { createPlatformAuthClient } from '../createPlatformAuthClient'
 import { createMfaClient } from '../createMfaClient'
 import { createSessionsClient } from '../createSessionsClient'
 import { createWorkspaceClient } from '../createWorkspaceClient'
+import { createMemoryTokenStore } from '../tokenStore'
 
 const BASE = 'https://api.example.test'
 // Every parameter of every call gets this value. It is shaped like a session hash because
@@ -39,8 +41,8 @@ const PLACEHOLDER = 'ab'.repeat(32)
 const EXEMPT: Readonly<Record<string, string>> = {
   [AUTH_OAUTH_ROUTES.callback]: 'the provider redirects the browser here; no script calls it',
   ...Object.fromEntries(
-    [...Object.values(AUTH_PLATFORM_ROUTES), ...Object.values(AUTH_PLATFORM_MFA_ROUTES)].map(
-      (route) => [route, 'the platform client is a later stage']
+    [AUTH_PLATFORM_ROUTES.revokeAllSessions, ...Object.values(AUTH_PLATFORM_MFA_ROUTES)].map(
+      (route) => [route, 'the platform sessions and MFA client is a later stage']
     )
   )
 }
@@ -94,11 +96,25 @@ async function callersOf(
   return callers
 }
 
+/**
+ * The platform client, which takes a token store rather than an `authFetch`: its transport is the
+ * global `fetch`, replaced here by the recording one. The store holds a pair so `refresh` has a
+ * token to send.
+ */
+function platformClient(config: { baseUrl: string; authFetch: AuthFetch }): object {
+  globalThis.fetch = (input, init) => config.authFetch(input as string, init)
+  return createPlatformAuthClient({
+    baseUrl: config.baseUrl,
+    tokenStore: createMemoryTokenStore({ accessToken: 'access', refreshToken: 'refresh' })
+  })
+}
+
 /** The real clients, over the given configuration. */
 const realClients = (config: {
   baseUrl: string
   authFetch: AuthFetch
 }): Record<string, object> => ({
+  platform: platformClient(config),
   auth: createAuthClient(config),
   mfa: createMfaClient(config),
   sessions: createSessionsClient(config),
@@ -150,6 +166,11 @@ function problemsOf(
 }
 
 describe('route coverage', () => {
+  const realFetch = globalThis.fetch
+  afterEach(() => {
+    globalThis.fetch = realFetch
+  })
+
   const groups = {
     AUTH_DASHBOARD_ROUTES,
     AUTH_MFA_ROUTES,
