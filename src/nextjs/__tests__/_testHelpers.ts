@@ -70,7 +70,6 @@ export function makeMockRequest(options: MakeMockRequestOptions = {}): MockReque
     headers,
     cookies: {
       get(name: string): { value: string } | undefined {
-        // eslint-disable-next-line security/detect-object-injection -- `name` is a cookie name from the code under test, not attacker-controlled input.
         const value = cookies[name]
         return value === undefined ? undefined : { value }
       }
@@ -86,7 +85,6 @@ export function base64UrlEncode(input: ArrayBuffer | string): string {
   const bytes = typeof input === 'string' ? new TextEncoder().encode(input) : new Uint8Array(input)
   let binary = ''
   for (let i = 0; i < bytes.length; i += 1) {
-    // eslint-disable-next-line security/detect-object-injection -- i is a bounded numeric loop counter over a typed array we just created.
     binary += String.fromCharCode(bytes[i] ?? 0)
   }
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')

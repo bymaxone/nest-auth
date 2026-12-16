@@ -167,7 +167,9 @@ function report(
 }
 
 /** A handler that only marks a rejection as handled. */
-function ignore(): void {}
+function ignore(): void {
+  // Attaching this handler is the whole effect: it marks the rejection as handled.
+}
 
 /** An answer in a box with no prototype, so that no `then` is looked up on it. */
 export interface Settled<T> {

@@ -487,10 +487,7 @@ function buildDecodedToken(
 function pickClaim(payload: Record<string, unknown>, key: string): unknown {
   // Only constant keys ('exp', 'iat', 'sub', 'role', 'tenantId') are
   // ever passed in — not user input — so indexing is safe here.
-  return Object.prototype.hasOwnProperty.call(payload, key)
-    ? // eslint-disable-next-line security/detect-object-injection -- key is a compile-time constant from the call sites above.
-      payload[key]
-    : undefined
+  return Object.prototype.hasOwnProperty.call(payload, key) ? payload[key] : undefined
 }
 
 function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {

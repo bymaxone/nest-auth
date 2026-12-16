@@ -37,7 +37,6 @@ export const CurrentUser = createParamDecorator(
   (property: keyof DashboardJwtPayload | undefined, ctx: ExecutionContext) => {
     const user = attachedUser.of(ctx) as DashboardJwtPayload | null | undefined
     if (property !== undefined) {
-      // eslint-disable-next-line security/detect-object-injection -- property is keyof DashboardJwtPayload, not user input
       return user?.[property]
     }
     return user

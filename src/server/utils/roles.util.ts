@@ -41,7 +41,6 @@ export function hasRole(
 ): boolean {
   if (userRole === requiredRole) return true
   if (!hasOwn(hierarchy, userRole)) return false
-  // eslint-disable-next-line security/detect-object-injection -- guarded by hasOwn above; userRole comes from a verified JWT claim
   const inherited = hierarchy[userRole]
   // noUncheckedIndexedAccess makes `inherited` typed as `string[] | undefined`;
   // the hasOwn guard above ensures it is defined at runtime.
