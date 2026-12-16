@@ -8,10 +8,8 @@
  */
 
 import {
-  type Dispatch,
   type ReactElement,
   type ReactNode,
-  type SetStateAction,
   useCallback,
   useEffect,
   useMemo,
@@ -72,7 +70,7 @@ interface PlatformProbe {
   state: PlatformState
   /** The counter a newer action bumps so an older answer changes nothing. */
   generation: { current: number }
-  setState: Dispatch<SetStateAction<PlatformState>>
+  setState: (state: PlatformState) => void
   probe: (signal?: AbortSignal) => Promise<void>
 }
 
@@ -141,6 +139,8 @@ export function PlatformAuthProvider({
   const expired = useRef(onSessionExpired)
   expired.current = onSessionExpired
   const { state, generation, setState, probe } = usePlatformProbe(client, expired)
+  /** The administrator the latest sign-in produced; only `login` and `mfaChallenge` write it. */
+  const signedIn = useRef<AuthPlatformUserClient | null>(null)
 
   const value = useMemo<PlatformAuthContextValue>(
     () => ({
@@ -150,23 +150,26 @@ export function PlatformAuthProvider({
         const result = await client.login(input)
         generation.current += 1
         if ('mfaRequired' in result) return result
+        signedIn.current = result.admin
         setState(settled(result.admin))
         return { admin: result.admin }
       },
       async mfaChallenge(mfaTempToken, code): Promise<PlatformSignedIn> {
         const result = await client.mfaChallenge(mfaTempToken, code)
         generation.current += 1
+        signedIn.current = result.admin
         setState(settled(result.admin))
         return { admin: result.admin }
       },
       async logout(): Promise<void> {
         generation.current += 1
-        const closing = state.admin
+        const closing = signedIn.current
         try {
           await client.logout()
         } finally {
-          // A sign-in that finished meanwhile replaced the administrator this logout was ending.
-          setState((held) => (held.admin === closing ? settled(null) : held))
+          // A sign-in that finished meanwhile replaced the session this logout was ending; a
+          // revalidation did not, so it does not keep the state alive.
+          if (closing === signedIn.current) setState(settled(null))
         }
       },
       refresh: (): Promise<void> => probe()

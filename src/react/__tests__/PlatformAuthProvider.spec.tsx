@@ -294,6 +294,33 @@ describe('PlatformAuthProvider — sign-in and sign-out', () => {
     }
   )
 
+  it('ends the session when a revalidation answered while the logout was still pending', async () => {
+    // Arrange
+    const client = stub()
+    const closing = deferred<void>()
+    client.logout.mockReturnValue(closing.promise)
+    const { result } = mount(client)
+    await waitFor(() => expect(result.current.session.status).toBe('authenticated'))
+    let logout: Promise<void> = Promise.resolve()
+    act(() => {
+      logout = result.current.auth.logout()
+    })
+    client.getMe.mockResolvedValue({ ...ADMIN })
+
+    // Act
+    await act(async () => {
+      await result.current.session.refresh()
+    })
+    await act(async () => {
+      closing.resolve()
+      await logout
+    })
+
+    // Assert
+    expect(result.current.session.status).toBe('unauthenticated')
+    expect(result.current.session.admin).toBeNull()
+  })
+
   it('keeps the held administrator while a second login waits for its MFA code', async () => {
     // Arrange
     const client = stub()
