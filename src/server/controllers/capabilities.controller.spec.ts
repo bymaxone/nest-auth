@@ -5,7 +5,13 @@
  * @layer Test
  */
 
-import { GUARDS_METADATA, INTERCEPTORS_METADATA, PATH_METADATA } from '@nestjs/common/constants'
+import { RequestMethod } from '@nestjs/common'
+import {
+  GUARDS_METADATA,
+  INTERCEPTORS_METADATA,
+  METHOD_METADATA,
+  PATH_METADATA
+} from '@nestjs/common/constants'
 import type { Request, Response } from 'express'
 
 import type { AuthCapabilities } from '../../shared/types/capabilities.types'
@@ -104,6 +110,7 @@ describe('CapabilitiesController', () => {
     const handler = CapabilitiesController.prototype.describe
 
     it('is GET capabilities, public, and guarded in the library order', () => {
+      expect(Reflect.getMetadata(METHOD_METADATA, handler)).toBe(RequestMethod.GET)
       expect(Reflect.getMetadata(PATH_METADATA, handler)).toBe('capabilities')
       expect(Reflect.getMetadata(IS_PUBLIC_KEY, handler)).toBe(true)
       expect(Reflect.getMetadata(GUARDS_METADATA, CapabilitiesController)).toEqual([
