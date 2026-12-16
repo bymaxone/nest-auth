@@ -531,7 +531,7 @@ describe('what the value takes from the options', () => {
       workspaces: WORKSPACES,
       identifierKey: 'Zt8#vB3@nM6$qL9%wE2^rY5&uI1*oP4(aS7)dF0!gH'
     })
-    const keys = Reflect.ownKeys(resolved).filter((key) => typeof key === 'string')
+    const keys = Reflect.ownKeys(resolved)
 
     expect(keys.filter((key) => !(key in DECISION))).toEqual([])
     // A decision that names no key of the resolved config is allowed only for an option that stays
@@ -544,6 +544,16 @@ describe('what the value takes from the options', () => {
     ])
   })
 })
+
+// Every string a value holds, own non-enumerable ones included: the resolved options keep their
+// secrets there, so `JSON.stringify` of them would not show a marker that is planted.
+function stringsIn(value: unknown, depth = 0): string[] {
+  if (typeof value === 'string') return [value]
+  if (typeof value !== 'object' || value === null || depth > 6) return []
+  return Reflect.ownKeys(value).flatMap((key) =>
+    stringsIn((value as Record<string | symbol, unknown>)[key], depth + 1)
+  )
+}
 
 describe('what must never reach the value', () => {
   // Scenario: a configuration in which every secret is a marker string, every withheld setting
@@ -594,6 +604,12 @@ describe('what must never reach the value', () => {
     })
     const text = JSON.stringify(describeOf(options, EVERYTHING))
 
+    // A marker the options never hold proves nothing by being absent. `identifierKey` is the one
+    // that is not held: it is consumed into the derived key, so it has no place to leak from.
+    const held = new Set(stringsIn(options))
+    expect(
+      Object.keys(MARKERS).filter((name) => !held.has(MARKERS[name as keyof typeof MARKERS]))
+    ).toEqual(['identifier'])
     for (const marker of Object.values(MARKERS)) expect(text).not.toContain(marker)
     expect(text).not.toContain('MARK')
     expect(text).not.toContain('AQEBAQEB')
