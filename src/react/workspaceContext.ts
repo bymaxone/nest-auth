@@ -20,6 +20,7 @@ export type WorkspaceRefusalCode =
   | 'auth.workspace_not_found'
   | 'auth.insufficient_workspace_role'
   | 'auth.workspace_pending_deletion'
+  | 'auth.workspace_suspended'
 
 /** What a host passes to `<WorkspaceProvider>`, beside its `client`. */
 export interface AuthWorkspacesOptions {

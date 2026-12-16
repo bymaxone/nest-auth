@@ -33,7 +33,8 @@ const MAX_PAGES = 20
 const REFUSAL_CODES: ReadonlySet<string> = new Set<WorkspaceRefusalCode>([
   'auth.workspace_not_found',
   'auth.insufficient_workspace_role',
-  'auth.workspace_pending_deletion'
+  'auth.workspace_pending_deletion',
+  'auth.workspace_suspended'
 ])
 
 /** What the state hooks read of the host's options, kept current by the provider. */

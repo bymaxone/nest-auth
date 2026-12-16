@@ -431,7 +431,8 @@ describe('workspace calls of the typed client', () => {
     it.each([
       ['auth.workspace_not_found', 404],
       ['auth.insufficient_workspace_role', 403],
-      ['auth.workspace_pending_deletion', 409]
+      ['auth.workspace_pending_deletion', 409],
+      ['auth.workspace_suspended', 403]
     ])('answers %s as it is, with no refresh and no retry', async (code, status) => {
       const calls: string[] = []
       jest.spyOn(globalThis, 'fetch').mockImplementation((input) => {
@@ -443,6 +444,30 @@ describe('workspace calls of the typed client', () => {
       await expect(client.getWorkspaceAccess('w1')).rejects.toMatchObject({ status })
 
       expect(calls).toEqual([`${BASE}/auth/workspaces/w1/access`])
+    })
+
+    it('keeps the instant a pending deletion is scheduled for on the error body', async () => {
+      const due = '2026-12-30T10:00:00.000Z'
+      jest.spyOn(globalThis, 'fetch').mockImplementation(() =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify({
+              error: {
+                code: 'auth.workspace_pending_deletion',
+                message: 'Workspace is scheduled for deletion',
+                details: { deletionScheduledFor: due }
+              }
+            }),
+            { status: 409, headers: { 'Content-Type': 'application/json' } }
+          )
+        )
+      )
+      const client = createWorkspaceClient({ baseUrl: BASE })
+
+      await expect(client.getWorkspaceAccess('w1')).rejects.toMatchObject({
+        status: 409,
+        body: { details: { deletionScheduledFor: due } }
+      })
     })
 
     it('still refreshes once for an expired token, then retries the workspace call', async () => {
