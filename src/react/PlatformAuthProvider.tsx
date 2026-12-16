@@ -139,6 +139,8 @@ export function PlatformAuthProvider({
   const expired = useRef(onSessionExpired)
   expired.current = onSessionExpired
   const { state, generation, setState, probe } = usePlatformProbe(client, expired)
+  /** Counts the sign-ins, so a logout that finishes late can tell a newer session replaced its own. */
+  const signIns = useRef(0)
 
   const value = useMemo<PlatformAuthContextValue>(
     () => ({
@@ -148,21 +150,24 @@ export function PlatformAuthProvider({
         const result = await client.login(input)
         generation.current += 1
         if ('mfaRequired' in result) return result
+        signIns.current += 1
         setState(settled(result.admin))
         return { admin: result.admin }
       },
       async mfaChallenge(mfaTempToken, code): Promise<PlatformSignedIn> {
         const result = await client.mfaChallenge(mfaTempToken, code)
         generation.current += 1
+        signIns.current += 1
         setState(settled(result.admin))
         return { admin: result.admin }
       },
       async logout(): Promise<void> {
         generation.current += 1
+        const closing = signIns.current
         try {
           await client.logout()
         } finally {
-          setState(settled(null))
+          if (closing === signIns.current) setState(settled(null))
         }
       },
       refresh: (): Promise<void> => probe()

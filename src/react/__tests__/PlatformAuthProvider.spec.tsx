@@ -250,6 +250,67 @@ describe('PlatformAuthProvider — sign-in and sign-out', () => {
     expect(result.current.session.status).toBe('unauthenticated')
   })
 
+  it.each([
+    [
+      'a login',
+      (client: Stub, r: ReturnType<typeof mount>['result']) => {
+        client.login.mockResolvedValue({ ...SIGNED_IN, admin: OTHER })
+        return r.current.auth.login({ email: 'two@example.com', password: 'pw' })
+      }
+    ],
+    [
+      'an MFA challenge',
+      (client: Stub, r: ReturnType<typeof mount>['result']) => {
+        client.mfaChallenge.mockResolvedValue({ ...SIGNED_IN, admin: OTHER })
+        return r.current.auth.mfaChallenge('temp-secret', '123456')
+      }
+    ]
+  ])(
+    'keeps the session %s established while a logout was still pending',
+    async (_name, establish) => {
+      // Arrange
+      const client = stub()
+      const closing = deferred<void>()
+      client.logout.mockReturnValue(closing.promise)
+      const { result } = mount(client)
+      await waitFor(() => expect(result.current.session.status).toBe('authenticated'))
+      let logout: Promise<void> = Promise.resolve()
+      act(() => {
+        logout = result.current.auth.logout()
+      })
+
+      // Act
+      await act(async () => {
+        await establish(client, result)
+      })
+      await act(async () => {
+        closing.resolve()
+        await logout
+      })
+
+      // Assert
+      expect(result.current.session.status).toBe('authenticated')
+      expect(result.current.session.admin).toBe(OTHER)
+    }
+  )
+
+  it('keeps the held administrator while a second login waits for its MFA code', async () => {
+    // Arrange
+    const client = stub()
+    client.login.mockResolvedValue(CHALLENGE)
+    const { result } = mount(client)
+    await waitFor(() => expect(result.current.session.status).toBe('authenticated'))
+
+    // Act
+    await act(async () => {
+      await result.current.auth.login({ email: 'two@example.com', password: 'pw' })
+    })
+
+    // Assert
+    expect(result.current.session.admin).toBe(ADMIN)
+    expect(result.current.session.status).toBe('authenticated')
+  })
+
   it('drops the answer of a probe that a login overtook', async () => {
     // Arrange
     const client = stub()
