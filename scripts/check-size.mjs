@@ -377,12 +377,12 @@ const SURFACES = [
     exports: ['createPlatformAuthClient'],
     brotli: 4_906
   },
-  // 30 B above the measured 1,216 B.
+  // 30 B above the measured 1,269 B.
   {
     name: 'react   platform surface (PlatformAuthProvider, usePlatformSession)',
     from: 'dist/react/index.mjs',
     exports: ['PlatformAuthProvider', 'usePlatformSession'],
-    brotli: 1_246
+    brotli: 1_299
   },
   {
     name: 'react   workspace surface (+ WorkspaceProvider)',

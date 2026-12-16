@@ -75,6 +75,20 @@ interface PlatformProbe {
 }
 
 /**
+ * Calls the host's `onSessionExpired`, keeping a throw from it out of the state transition that
+ * follows: the session is over whether or not the host's callback copes.
+ *
+ * @param callback - The host's callback, when it gave one.
+ */
+function signalSessionExpired(callback: (() => void) | undefined): void {
+  try {
+    callback?.()
+  } catch (callbackError) {
+    console.warn('[nest-auth] onSessionExpired callback threw:', callbackError)
+  }
+}
+
+/**
  * Holds the session state and the probe that fills it, and runs the probe once on mount.
  *
  * @param client - The platform client.
@@ -99,7 +113,7 @@ function usePlatformProbe(
       } catch (error) {
         if (mine !== generation.current) return
         if (isFinalAnswer(error)) {
-          if (latest.current.admin !== null) expired.current?.()
+          if (latest.current.admin !== null) signalSessionExpired(expired.current)
           setState(settled(null))
         } else {
           setState((held) =>

@@ -569,6 +569,32 @@ describe('PlatformAuthProvider — revalidation', () => {
     expect(expired).toHaveBeenCalledTimes(1)
   })
 
+  it('ends the session and warns when onSessionExpired throws', async () => {
+    // Arrange
+    const client = stub()
+    const expired = jest.fn(() => {
+      throw new Error('consumer bug')
+    })
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const { result } = mount(client, expired)
+    await waitFor(() => expect(result.current.session.status).toBe('authenticated'))
+    client.getMe.mockRejectedValue(new AuthClientError('no', 401))
+
+    // Act
+    await act(async () => {
+      await result.current.session.refresh()
+    })
+
+    // Assert
+    expect(result.current.session.status).toBe('unauthenticated')
+    expect(result.current.session.admin).toBeNull()
+    expect(warnSpy).toHaveBeenCalledWith(
+      '[nest-auth] onSessionExpired callback threw:',
+      expect.any(Error)
+    )
+    warnSpy.mockRestore()
+  })
+
   it('calls onSessionExpired once for one lost session, under StrictMode', async () => {
     // Arrange
     const client = stub()
