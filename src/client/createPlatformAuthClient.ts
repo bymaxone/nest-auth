@@ -11,13 +11,12 @@
 import {
   AUTH_PLATFORM_ROUTES,
   type AuthPlatformUserClient,
-  AuthClientError,
   type MfaChallengeResult,
   type PlatformAuthResult
 } from '@bymax-one/nest-auth/shared'
 
 import { parseJsonOrThrow } from './createAuthClient'
-import { type AuthFetch, type RefreshFailure } from './createAuthFetch'
+import { type AuthFetch } from './createAuthFetch'
 import { failureLog, logoutWith, refreshErrorOf } from './createBearerAuthClient'
 import {
   type BearerAuthFetchConfig,
