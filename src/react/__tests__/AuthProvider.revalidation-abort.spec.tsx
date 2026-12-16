@@ -194,34 +194,91 @@ describe('AuthProvider revalidation that answers for another account', () => {
   })
 })
 
-describe('AuthProvider revalidation that discovers the account while a logout is pending', () => {
+/** Mounts a provider whose probe is held and whose logout the test finishes by hand. */
+async function mountWithPendingLogout() {
+  const client = createMockClient()
+  const held = holdGetMe(client)
+  const logout = { finish: (): void => undefined }
+  client.logout.mockImplementation(() => new Promise<void>((resolve) => (logout.finish = resolve)))
+  const wrapper = ({ children }: { children: ReactNode }): ReactNode => (
+    <AuthProvider client={client} revalidateInterval={0}>
+      {children}
+    </AuthProvider>
+  )
+  const hook = renderHook(() => ({ auth: useAuth(), session: useSession() }), { wrapper })
+  await flush()
+  return { client, held, logout, hook }
+}
+
+/** Begins a logout and leaves it waiting on the server; wrapped so awaiting it does not await the logout. */
+async function beginLogout(hook: Awaited<ReturnType<typeof mountWithPendingLogout>>['hook']) {
+  let ending: Promise<void> = Promise.resolve()
+  await act(async () => {
+    ending = hook.result.current.auth.logout()
+    await Promise.resolve()
+  })
+  return { ending }
+}
+
+describe('AuthProvider logout that succeeds while no account is shown', () => {
   it('still signs the user out when the mount probe answers before the logout does', async () => {
-    const client = createMockClient()
-    const held = holdGetMe(client)
-    let finish: () => void = () => undefined
-    client.logout.mockImplementation(() => new Promise<void>((resolve) => (finish = resolve)))
-    const wrapper = ({ children }: { children: ReactNode }): ReactNode => (
-      <AuthProvider client={client} revalidateInterval={0}>
-        {children}
-      </AuthProvider>
-    )
-    const hook = renderHook(() => ({ auth: useAuth(), session: useSession() }), { wrapper })
-    await flush()
-    let loggingOut: Promise<void> = Promise.resolve()
-    await act(async () => {
-      loggingOut = hook.result.current.auth.logout()
-      await Promise.resolve()
-    })
+    const { held, logout, hook } = await mountWithPendingLogout()
+    const { ending } = await beginLogout(hook)
     await act(async () => {
       held[0]?.resolve(MOCK_USER)
       await Promise.resolve()
     })
     await act(async () => {
-      finish()
-      await loggingOut
+      logout.finish()
+      await ending
     })
     expect(hook.result.current.session.status).toBe('unauthenticated')
     expect(hook.result.current.session.user).toBeNull()
+  })
+
+  it('still signs the user out when a refresh finds the account before the logout answers', async () => {
+    const { held, logout, hook } = await mountWithPendingLogout()
+    await act(async () => {
+      held[0]?.reject(new AuthClientError('expired', 401))
+      await Promise.resolve()
+    })
+    await flush()
+    const { ending } = await beginLogout(hook)
+    await act(async () => {
+      void hook.result.current.session.refresh()
+      await Promise.resolve()
+    })
+    await act(async () => {
+      held[1]?.resolve(MOCK_USER)
+      await Promise.resolve()
+    })
+    await act(async () => {
+      logout.finish()
+      await ending
+    })
+    expect(hook.result.current.session.status).toBe('unauthenticated')
+    expect(hook.result.current.session.user).toBeNull()
+  })
+
+  it('keeps the account a register established when the mount probe answers afterwards', async () => {
+    const { client, held, hook } = await mountWithPendingLogout()
+    client.register.mockResolvedValue({
+      user: OTHER_USER,
+      accessToken: 'token'
+    })
+    await act(async () => {
+      await hook.result.current.auth.register({
+        email: 'x@example.test',
+        password: 'pw',
+        name: 'x'
+      })
+    })
+    await act(async () => {
+      held[0]?.resolve(MOCK_USER)
+      await Promise.resolve()
+    })
+    await flush()
+    expect(hook.result.current.session.user).toEqual(OTHER_USER)
   })
 })
 
