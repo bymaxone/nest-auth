@@ -116,6 +116,18 @@ function endSessionIfUnchanged(
 }
 
 /**
+ * Whether an answer for `user` replaces the account the provider shows, as opposed to finding the
+ * first one: a logout begun while no account was shown still has to end the session it found.
+ *
+ * @param user - The account the server answered for.
+ * @param shown - The `accountKey` of the account shown, or `null` when none is.
+ * @returns `true` when an account was shown and the answer is for another.
+ */
+function replacesAccount(user: AuthUserClient, shown: string | null): boolean {
+  return shown !== null && accountKey(user) !== shown
+}
+
+/**
  * Ends the session on the server, then locally, unless another session took its place meanwhile.
  *
  * @param client - The client to log out through.
@@ -434,7 +446,7 @@ export function AuthProvider({
       try {
         const user = await clientRef.current.getMe({ signal: controller.signal })
         if (sessionGenerationRef.current !== generation || controller.signal.aborted) return
-        if (accountKey(user) !== accountKeyRef.current) sessionGenerationRef.current = {}
+        if (replacesAccount(user, accountKeyRef.current)) sessionGenerationRef.current = {}
         syncedDispatch({ type: 'SET_USER', payload: { user, timestamp: new Date() } })
       } catch (error) {
         if (sessionGenerationRef.current !== generation || controller.signal.aborted) return

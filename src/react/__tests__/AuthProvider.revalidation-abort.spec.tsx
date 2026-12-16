@@ -16,6 +16,7 @@ import type { AuthUserClient } from '@bymax-one/nest-auth/shared'
 
 import { AuthClientError } from '../../shared'
 import { AuthProvider } from '../AuthProvider'
+import { useAuth } from '../useAuth'
 import { useMfa } from '../useMfa'
 import { useSession } from '../useSession'
 
@@ -190,6 +191,37 @@ describe('AuthProvider revalidation that answers for another account', () => {
   it('treats the same user id in another tenant as another account', async () => {
     const hook = await revalidateWhileVerifying({ ...MOCK_USER, tenantId: 'tenant-2' })
     expect(hook.result.current.session.user?.tenantId).toBe('tenant-2')
+  })
+})
+
+describe('AuthProvider revalidation that discovers the account while a logout is pending', () => {
+  it('still signs the user out when the mount probe answers before the logout does', async () => {
+    const client = createMockClient()
+    const held = holdGetMe(client)
+    let finish: () => void = () => undefined
+    client.logout.mockImplementation(() => new Promise<void>((resolve) => (finish = resolve)))
+    const wrapper = ({ children }: { children: ReactNode }): ReactNode => (
+      <AuthProvider client={client} revalidateInterval={0}>
+        {children}
+      </AuthProvider>
+    )
+    const hook = renderHook(() => ({ auth: useAuth(), session: useSession() }), { wrapper })
+    await flush()
+    let loggingOut: Promise<void> = Promise.resolve()
+    await act(async () => {
+      loggingOut = hook.result.current.auth.logout()
+      await Promise.resolve()
+    })
+    await act(async () => {
+      held[0]?.resolve(MOCK_USER)
+      await Promise.resolve()
+    })
+    await act(async () => {
+      finish()
+      await loggingOut
+    })
+    expect(hook.result.current.session.status).toBe('unauthenticated')
+    expect(hook.result.current.session.user).toBeNull()
   })
 })
 
