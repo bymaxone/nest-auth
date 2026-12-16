@@ -327,10 +327,10 @@ const BUDGETS = [
   // 30 B above the measured 5,300 B.
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_330 },
   // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of
-  // 7,967 B, which holds the bearer client, `createIdTokenClient` and the capabilities calls together. A consumer pays only
+  // 7,975 B, which holds the bearer client, `createIdTokenClient` and the capabilities calls together. A consumer pays only
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
   // as a whole.
-  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 7_997 },
+  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 8_005 },
   { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 4_883 },
   { name: 'nextjs  (proxy + handlers)', path: 'dist/nextjs/index.mjs', brotli: 9_571 }
 ]
@@ -353,12 +353,12 @@ const SURFACES = [
     exports: ['AuthProvider', 'useSession'],
     brotli: 1_571
   },
-  // 30 B above the measured 4,946 B.
+  // 30 B above the measured 4,956 B.
   {
     name: 'client  workspace surface (+ createWorkspaceClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient', 'createWorkspaceClient'],
-    brotli: 4_976
+    brotli: 4_986
   },
   {
     name: 'react   workspace surface (+ WorkspaceProvider)',
@@ -382,7 +382,7 @@ const SURFACES = [
     name: 'client  bearer client (createBearerAuthClient, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthClient', 'createMemoryTokenStore'],
-    brotli: 5_564
+    brotli: 5_562
   },
   {
     name: 'client  bearer compose point (persistAuthResult)',

@@ -76,10 +76,10 @@ export function capabilitiesCall(base: CapabilitiesCallBase, route: string): Cap
       if (headers !== undefined) return null
       throw new AuthClientError(`Response from ${response.url} was 304 though no tag was sent`, 502)
     }
-    const value = await base.read<AuthCapabilities>(response)
-    if (value.schemaVersion !== SCHEMA_VERSION) {
+    const value = await base.read<AuthCapabilities | null>(response)
+    if (value?.schemaVersion !== SCHEMA_VERSION) {
       throw new AuthClientError(
-        `Response from ${response.url} has schemaVersion ${String(value.schemaVersion)}, which this client does not read`,
+        `Response from ${response.url} has schemaVersion ${String(value?.schemaVersion)}, which this client does not read`,
         502
       )
     }

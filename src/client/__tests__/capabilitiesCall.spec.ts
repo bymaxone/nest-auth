@@ -94,6 +94,16 @@ describe('capabilities calls', () => {
       })
     })
 
+    it('refuses a body that is not an object', async () => {
+      answer(() => new Response('null', { status: 200, headers: JSON_HEADERS }))
+      await expect(make().getCapabilities()).rejects.toMatchObject({
+        status: 502,
+        message: expect.stringMatching(
+          /has schemaVersion undefined, which this client does not read$/
+        )
+      })
+    })
+
     it('throws the error of a refused answer', async () => {
       answer(
         () =>
