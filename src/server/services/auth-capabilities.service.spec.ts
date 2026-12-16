@@ -534,9 +534,14 @@ describe('what the value takes from the options', () => {
     const keys = Reflect.ownKeys(resolved).filter((key) => typeof key === 'string')
 
     expect(keys.filter((key) => !(key in DECISION))).toEqual([])
-    expect(Object.keys(DECISION).filter((key) => !keys.includes(key) && key in resolved)).toEqual(
-      []
-    )
+    // A decision that names no key of the resolved config is allowed only for an option that stays
+    // unset here; any other name is not an option, so a misspelled or removed one fails.
+    expect(Object.keys(DECISION).filter((key) => !keys.includes(key))).toEqual([
+      'identifierKey',
+      'tenantIdResolver',
+      'enforceTenantBinding',
+      'isTrustedProxy'
+    ])
   })
 })
 
