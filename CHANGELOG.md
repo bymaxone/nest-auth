@@ -71,7 +71,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   rejects a `2xx` with no body.
 - **BREAKING (types only): `VerifiedResetToken`, as `@bymax-one/nest-auth/client` exports it, now
   carries a required `expiresInSeconds: number`** beside `verifiedToken`, because it is the type
-  `./shared` declares and the server has always sent both. Nothing changes at runtime.
+  `./shared` declares and the server sends both. Nothing changes at runtime.
 
   **Apply to a derived backend:** a host that builds or mocks a `VerifiedResetToken`, in a test
   double of `verifyResetOtp` for one, adds `expiresInSeconds` to the value, or no longer
