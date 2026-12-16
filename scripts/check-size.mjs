@@ -328,11 +328,13 @@ const BUDGETS = [
   // 30 B above the measured 5,300 B.
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_330 },
   // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of
-  // 8,142 B, which holds the bearer client, `createIdTokenClient`, the capabilities calls and the account and invitation clients together. A consumer pays only
+  // 8,725 B, which holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls and the account and invitation clients together. A consumer pays only
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
   // as a whole.
   { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 8_755 },
-  { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 5_434 },
+  // The react entry is every provider and hook, compressed as shipped: 30 B above its measurement of
+  // 5,456 B.
+  { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 5_486 },
   { name: 'nextjs  (proxy + handlers)', path: 'dist/nextjs/index.mjs', brotli: 9_571 }
 ]
 
