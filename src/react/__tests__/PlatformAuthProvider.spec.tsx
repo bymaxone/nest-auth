@@ -375,6 +375,40 @@ describe('PlatformAuthProvider — sign-in and sign-out', () => {
     expect(result.current.session.admin).toBeNull()
   })
 
+  it('ends the session once for two overlapping logouts and keeps a sign-in made between them', async () => {
+    // Arrange
+    const client = stub()
+    const first = deferred<void>()
+    const second = deferred<void>()
+    client.logout.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    client.login.mockResolvedValue({ ...SIGNED_IN, admin: OTHER })
+    const { result } = mount(client)
+    await waitFor(() => expect(result.current.session.status).toBe('authenticated'))
+    let logouts: Promise<void>[] = []
+    act(() => {
+      logouts = [result.current.auth.logout(), result.current.auth.logout()]
+    })
+
+    // Act
+    await act(async () => {
+      first.resolve()
+      await logouts[0]
+    })
+    const afterFirst = result.current.session.status
+    await act(async () => {
+      await result.current.auth.login({ email: 'two@example.com', password: 'pw' })
+    })
+    await act(async () => {
+      second.resolve()
+      await logouts[1]
+    })
+
+    // Assert
+    expect(afterFirst).toBe('unauthenticated')
+    expect(result.current.session.status).toBe('authenticated')
+    expect(result.current.session.admin).toBe(OTHER)
+  })
+
   it('keeps the held administrator while a second login waits for its MFA code', async () => {
     // Arrange
     const client = stub()
