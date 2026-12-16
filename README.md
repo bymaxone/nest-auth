@@ -1527,7 +1527,7 @@ the last owner.
 
 | Option                               | Default                          | Meaning                                                                                                                                                                                                                                                                                                                    |
 | ------------------------------------ | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `roles.hierarchy`, `roles.ownerRole` | — (required)                     | The workspace role hierarchy, separate from `roles.hierarchy`. It must name the owner role, and the owner must include every other role.                                                                                                                                                                                   |
+| `roles.hierarchy`, `roles.ownerRole` | — (required)                     | The workspace role hierarchy, separate from the platform's `roles`. It must name the owner role, and the owner must include every other role.                                                                                                                                                                              |
 | `permissions`                        | owner only                       | Which roles may `manageWorkspace` (rename), `deleteWorkspace` and `manageMembers`; `viewMembers` defaults to every active member.                                                                                                                                                                                          |
 | `allowCreate`                        | `true`                           | Whether an identity may create a workspace: a flag, or a function of the user.                                                                                                                                                                                                                                             |
 | `maxWorkspacesPerUser`               | `0`                              | Most workspaces one identity may own; `0` is unlimited. The check is advisory under concurrency; the repository's create call receives the value for an exact cap.                                                                                                                                                         |
@@ -1575,8 +1575,8 @@ workspace pending deletion gets `409 auth.workspace_pending_deletion` with `erro
 (an ISO-8601 instant, or `null`), and so does every other active member of it; only the owner is admitted, and
 only on a route marked `@AllowPendingWorkspace()`. An active member of a suspended workspace, the owner included,
 gets `403 auth.workspace_suspended`. The state is revealed only to an active member: a stranger, a removed member and
-a pending invitee still get the `404`, byte for byte. The library never sets `suspended`: a host that sets it, or any other status,
-itself must call `WorkspaceAccessService.invalidateWorkspace`, because a warm membership cache keeps admitting members for up to
+a pending invitee still get the `404`, byte for byte. The library never sets `suspended`: a host that sets it itself, or changes any status
+outside the library, must call `WorkspaceAccessService.invalidateWorkspace`, because a warm membership cache keeps admitting members for up to
 `membershipCacheTtlSeconds` (a TTL of `0` has no such window). A service takes its workspace from `@CurrentWorkspace()` and never from a
 DTO or a query.
 
