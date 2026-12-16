@@ -24,7 +24,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   `deleteAccount`) and `createInvitationClient` (`invite`, `revoke`, `accept`), separate factories
   over the same configuration as `createAuthClient`, so a frontend ships only those it imports. The
   void calls resolve `undefined` on `204`; `accept` resolves the `AuthResult` the server delivers.
-  No call adds a field the caller did not pass. `deleteAccount()` sends an empty body when no
+  No call adds a field the caller did not pass. `deleteAccount()` sends `{}` when no
   password is given. `pnpm size` now fails when an import of `createAuthClient` alone, or with one of
   these two, also carries another client factory. **Apply to a derived backend:** nothing moves
   for a backend.
