@@ -195,20 +195,19 @@ describe('route coverage', () => {
     expect(shared).toEqual([expect.stringContaining('extra.again')])
   })
 
-  it('reports the same two methods on another verb of a shared route', async () => {
-    const posted = (config: { baseUrl: string; authFetch: AuthFetch }): Record<string, object> => ({
-      ...realClients(config),
-      extra: {
-        first: () =>
-          config.authFetch(`${BASE}/auth/${AUTH_DASHBOARD_ROUTES.capabilities}`, {
-            method: 'POST'
-          }),
-        second: () =>
-          config.authFetch(`${BASE}/auth/${AUTH_DASHBOARD_ROUTES.capabilities}`, { method: 'POST' })
+  it('reports the two methods that may share a route when they use another verb', async () => {
+    const posted = (config: { baseUrl: string; authFetch: AuthFetch }): Record<string, object> => {
+      const post = (): Promise<Response> =>
+        config.authFetch(`${BASE}/auth/${AUTH_DASHBOARD_ROUTES.capabilities}`, { method: 'POST' })
+      return {
+        ...realClients(config),
+        auth: { getCapabilities: post, getCapabilitiesIfChanged: post }
       }
-    })
+    }
     const { shared } = problemsOf(await callersOf(posted), groups)
-    expect(shared).toEqual([expect.stringContaining('POST')])
+    expect(shared).toEqual([
+      expect.stringMatching(/^POST .*: auth\.getCapabilities, auth\.getCapabilitiesIfChanged$/)
+    ])
   })
 
   it('shares only routes that exist', () => {
