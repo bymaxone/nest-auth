@@ -8,8 +8,10 @@
  */
 
 import {
+  type Dispatch,
   type ReactElement,
   type ReactNode,
+  type SetStateAction,
   useCallback,
   useEffect,
   useMemo,
@@ -70,7 +72,7 @@ interface PlatformProbe {
   state: PlatformState
   /** The counter a newer action bumps so an older answer changes nothing. */
   generation: { current: number }
-  setState: (state: PlatformState) => void
+  setState: Dispatch<SetStateAction<PlatformState>>
   probe: (signal?: AbortSignal) => Promise<void>
 }
 
@@ -139,8 +141,6 @@ export function PlatformAuthProvider({
   const expired = useRef(onSessionExpired)
   expired.current = onSessionExpired
   const { state, generation, setState, probe } = usePlatformProbe(client, expired)
-  /** Counts the sign-ins, so a logout that finishes late can tell a newer session replaced its own. */
-  const signIns = useRef(0)
 
   const value = useMemo<PlatformAuthContextValue>(
     () => ({
@@ -150,24 +150,23 @@ export function PlatformAuthProvider({
         const result = await client.login(input)
         generation.current += 1
         if ('mfaRequired' in result) return result
-        signIns.current += 1
         setState(settled(result.admin))
         return { admin: result.admin }
       },
       async mfaChallenge(mfaTempToken, code): Promise<PlatformSignedIn> {
         const result = await client.mfaChallenge(mfaTempToken, code)
         generation.current += 1
-        signIns.current += 1
         setState(settled(result.admin))
         return { admin: result.admin }
       },
       async logout(): Promise<void> {
         generation.current += 1
-        const closing = signIns.current
+        const closing = state.admin
         try {
           await client.logout()
         } finally {
-          if (closing === signIns.current) setState(settled(null))
+          // A sign-in that finished meanwhile replaced the administrator this logout was ending.
+          setState((held) => (held.admin === closing ? settled(null) : held))
         }
       },
       refresh: (): Promise<void> => probe()
