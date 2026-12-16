@@ -353,8 +353,8 @@ describe('WorkspaceGuard', () => {
         .canActivate(contextOf(classes.Pending, 'other', requestFor({ workspaceId: 'w1' })))
         .catch((error: AuthException) => error.getResponse())
 
-      // The owner's body as the base answered it (code and message, spelled out) plus the one new
-      // member, `details`; nothing else.
+      // The body holds exactly the code, the message and the scheduled-deletion details: nothing
+      // else reaches the client.
       expect(body).toStrictEqual({
         error: {
           code: 'auth.workspace_pending_deletion',

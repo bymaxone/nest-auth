@@ -184,16 +184,18 @@ describe('verifyAccessToken with a workspace', () => {
     }
   })
 
-  it('tells every member of a workspace pending deletion', async () => {
-    world('pending_deletion', { role: 'owner', status: 'active' })
+  it('tells every member of a workspace pending deletion, the owner included', async () => {
     const verifier = await build()
 
-    expect(
-      await code(verifier.verifyAccessToken('tok', { plane: 'dashboard', workspace: CHECK }))
-    ).toBe(AUTH_ERROR_CODES.WORKSPACE_PENDING_DELETION)
+    for (const role of ['owner', 'editor']) {
+      world('pending_deletion', { role, status: 'active' })
+      expect(
+        await code(verifier.verifyAccessToken('tok', { plane: 'dashboard', workspace: CHECK }))
+      ).toBe(AUTH_ERROR_CODES.WORKSPACE_PENDING_DELETION)
+    }
   })
 
-  it('admits that owner when the stream allows pending workspaces, and tells nobody else', async () => {
+  it('admits that owner when the stream allows pending workspaces, and still tells a non-owner the state', async () => {
     const verifier = await build()
     const allow = { ...CHECK, allowPending: true }
 
