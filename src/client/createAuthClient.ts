@@ -25,6 +25,7 @@ import {
 } from '@bymax-one/nest-auth/shared'
 
 import { parseErrorBody } from '../shared/utils/error-body'
+import { capabilitiesCall, type CapabilitiesCall } from './capabilitiesCall'
 import { type AuthFetch, type AuthFetchConfig, createAuthFetch } from './createAuthFetch'
 import { dashboardCalls, type DashboardCalls } from './dashboardCalls'
 
@@ -140,7 +141,7 @@ export type ResetPasswordInput =
 /**
  * Public method surface of the typed auth client.
  */
-export interface AuthClient extends DashboardCalls {
+export interface AuthClient extends DashboardCalls, CapabilitiesCall {
   /**
    * Submit credentials and receive either a full {@link AuthResult}
    * or an {@link MfaChallengeResult} when the account requires MFA.
@@ -518,6 +519,10 @@ export function clientOver({ authFetch, url }: AuthTransport): AuthClient {
 
   return {
     ...dashboardCalls({ post, postNoContent, url }),
+    ...capabilitiesCall(
+      { send: (path, init) => authFetch(url(path), init), read: parseJsonOrThrow },
+      AUTH_DASHBOARD_ROUTES.capabilities
+    ),
     // Arrows that only hand off to an async helper: neither can throw synchronously, so each still
     // answers with a promise, as an async method would.
     login: (input) => post<LoginResult>(AUTH_DASHBOARD_ROUTES.login, input),
