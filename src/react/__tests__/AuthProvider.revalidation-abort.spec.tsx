@@ -188,6 +188,39 @@ describe('AuthProvider revalidation that answers for another account', () => {
     expect(hook.result.current.session.status).toBe('unauthenticated')
   })
 
+  it('ends a verification begun for an account that expired when the same account signs in again', async () => {
+    const client = createMockClient()
+    client.getMe.mockResolvedValueOnce(MOCK_USER)
+    const mfa = mfaClient()
+    let finish: () => void = () => undefined
+    mfa.verifyEnable.mockImplementation(() => new Promise<void>((resolve) => (finish = resolve)))
+    const wrapper = ({ children }: { children: ReactNode }): ReactNode => (
+      <AuthProvider client={client} revalidateInterval={0}>
+        {children}
+      </AuthProvider>
+    )
+    const hook = renderHook(() => ({ mfa: useMfa(mfa), session: useSession() }), { wrapper })
+    await flush()
+    let verifying: Promise<void> = Promise.resolve()
+    await act(async () => {
+      verifying = hook.result.current.mfa.verifyEnable('123456')
+      await Promise.resolve()
+    })
+    client.getMe.mockRejectedValueOnce(new AuthClientError('expired', 401))
+    await act(async () => {
+      await hook.result.current.session.refresh()
+    })
+    client.getMe.mockResolvedValueOnce(MOCK_USER)
+    await act(async () => {
+      await hook.result.current.session.refresh()
+    })
+    await act(async () => {
+      finish()
+      await verifying
+    })
+    expect(hook.result.current.session.status).toBe('authenticated')
+  })
+
   it('treats the same user id in another tenant as another account', async () => {
     const hook = await revalidateWhileVerifying({ ...MOCK_USER, tenantId: 'tenant-2' })
     expect(hook.result.current.session.user?.tenantId).toBe('tenant-2')
@@ -278,6 +311,30 @@ describe('AuthProvider logout that succeeds while no account is shown', () => {
     })
     await flush()
     const { ending } = await beginLogout(hook)
+    await act(async () => {
+      void hook.result.current.session.refresh()
+      await Promise.resolve()
+    })
+    await act(async () => {
+      held[1]?.resolve(MOCK_USER)
+      await Promise.resolve()
+    })
+    await act(async () => {
+      logout.finish()
+      await ending
+    })
+    expect(hook.result.current.session.status).toBe('unauthenticated')
+    expect(hook.result.current.session.user).toBeNull()
+  })
+
+  it('still signs the user out when the probe fails after the logout began and a refresh then finds the account', async () => {
+    const { held, logout, hook } = await mountWithPendingLogout()
+    const { ending } = await beginLogout(hook)
+    await act(async () => {
+      held[0]?.reject(new AuthClientError('expired', 401))
+      await Promise.resolve()
+    })
+    await flush()
     await act(async () => {
       void hook.result.current.session.refresh()
       await Promise.resolve()
