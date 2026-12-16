@@ -375,7 +375,7 @@ describe('PlatformAuthProvider — sign-in and sign-out', () => {
     expect(result.current.session.admin).toBeNull()
   })
 
-  it('ends the session once for two overlapping logouts and keeps a sign-in made between them', async () => {
+  it('ends the session when the first of two overlapping logouts finishes and keeps a sign-in made before the second', async () => {
     // Arrange
     const client = stub()
     const first = deferred<void>()
