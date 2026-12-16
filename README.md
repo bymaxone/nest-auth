@@ -1276,8 +1276,7 @@ export const App = () => (
 )
 ```
 
-`login` returns the MFA challenge unchanged and stores nothing: until `mfaChallenge` succeeds the
-store is empty. `logout` ends the local session even when the server cannot be reached, and still
+`login` returns the MFA challenge unchanged and stores nothing. `logout` ends the local session even when the server cannot be reached, and still
 rejects so you can say so. The provider has no revalidation timer; call `refresh()` from
 `usePlatformSession()` when you want one, and route to sign-in from `onSessionExpired`. Platform
 session revocation and MFA management are not in the client yet.
