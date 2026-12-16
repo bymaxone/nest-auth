@@ -1568,8 +1568,8 @@ export class ProjectsController {
 decorator closes the route); accepts only a dashboard token, never a platform one; takes the
 workspace from the route or `resolveRequestWorkspace`, never the body and never a remembered
 default; resolves the caller's membership with the tenant from the token; and checks the role through
-the hierarchy. A workspace that does not exist, one that is not active and one the caller does not
-belong to all answer `404 auth.workspace_not_found`, so the answer reveals nothing about which
+the hierarchy. A workspace that does not exist, a deleted one and one the caller is not an active member of
+all answer `404 auth.workspace_not_found`, so the answer reveals nothing about which
 workspaces exist. An insufficient role answers `403 auth.insufficient_workspace_role`. The owner of a
 workspace pending deletion gets `409 auth.workspace_pending_deletion` with `error.details.deletionScheduledFor`
 (an ISO-8601 instant, or `null`), and so does every other active member of it; only the owner is admitted, and
