@@ -79,8 +79,9 @@ export function capabilitiesCall(base: CapabilitiesCallBase, route: string): Cap
     }
     const value = await base.read<AuthCapabilities | null>(response)
     if (value?.schemaVersion !== SCHEMA_VERSION) {
+      const seen = typeof value?.schemaVersion === 'number' ? ` ${value.schemaVersion}` : ''
       throw new AuthClientError(
-        `Response from ${response.url} has schemaVersion ${String(value?.schemaVersion)}, which this client does not read`,
+        `Response from ${response.url} has a schemaVersion${seen} which this client does not read`,
         502
       )
     }

@@ -517,7 +517,8 @@ describe('useWorkspaces', () => {
     it.each([
       'auth.workspace_not_found',
       'auth.insufficient_workspace_role',
-      'auth.workspace_pending_deletion'
+      'auth.workspace_pending_deletion',
+      'auth.workspace_suspended'
     ])('calls the callback and reloads for %s from the active workspace', async (code) => {
       const client = signedIn()
       const onWorkspaceAccessLost = jest.fn()

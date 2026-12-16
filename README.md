@@ -1654,7 +1654,9 @@ The active workspace is the URL's, else the one chosen with `switchWorkspace`, e
 was read for, so a different account never reads another's list. `hasWorkspaceRole` is a hint for
 what to render and carries no authority; the server decides. `onWorkspaceChanged` and
 `onWorkspaceAccessLost` are options; call `handleWorkspaceError(workspaceId, error)` from your own
-catch to feed the latter. Other tabs reload their lists through a `BroadcastChannel`, and a tab that
+catch to feed the latter; it recognises `auth.workspace_not_found`, `auth.insufficient_workspace_role`,
+`auth.workspace_suspended` and `auth.workspace_pending_deletion`, and the last carries the instant it is scheduled for in
+`error.body.details.deletionScheduledFor`. Other tabs reload their lists through a `BroadcastChannel`, and a tab that
 is signed out makes no request.
 
 ```typescript

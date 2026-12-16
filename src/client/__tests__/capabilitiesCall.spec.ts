@@ -90,7 +90,7 @@ describe('capabilities calls', () => {
       )
       await expect(make().getCapabilities()).rejects.toMatchObject({
         status: 502,
-        message: expect.stringMatching(/has schemaVersion 2, which this client does not read$/)
+        message: expect.stringMatching(/has a schemaVersion 2 which this client does not read$/)
       })
     })
 
@@ -98,9 +98,21 @@ describe('capabilities calls', () => {
       answer(() => new Response('null', { status: 200, headers: JSON_HEADERS }))
       await expect(make().getCapabilities()).rejects.toMatchObject({
         status: 502,
-        message: expect.stringMatching(
-          /has schemaVersion undefined, which this client does not read$/
-        )
+        message: expect.stringMatching(/has a schemaVersion which this client does not read$/)
+      })
+    })
+
+    it('does not print a schemaVersion that is not a number', async () => {
+      answer(
+        () =>
+          new Response(JSON.stringify({ ...BODY, schemaVersion: '<script>' }), {
+            status: 200,
+            headers: JSON_HEADERS
+          })
+      )
+      await expect(make().getCapabilities()).rejects.toMatchObject({
+        status: 502,
+        message: expect.stringMatching(/has a schemaVersion which this client does not read$/)
       })
     })
 

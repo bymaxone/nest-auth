@@ -92,6 +92,13 @@ max-age=300`, an `ETag`, `304` to a matching `If-None-Match`, 60 requests a minu
 
 ### Changed
 
+- `useWorkspaces().handleWorkspaceError` and `onWorkspaceAccessLost` now treat `auth.workspace_suspended`
+  (`403`) as a refusal of the active workspace, as they already do `auth.workspace_pending_deletion`
+  (`409`): the list reloads and the callback receives the code. `WorkspaceRefusalCode` gains the
+  member. A `409` carries `error.body.details.deletionScheduledFor` for the host to render.
+- The `502` that `getCapabilities()` and `getCapabilitiesIfChanged()` throw for an unreadable body no
+  longer prints a `schemaVersion` that is not a number, so a server cannot put its own text in the message.
+
 - **BREAKING: an active member of a workspace in another state is told which state.** A member of a
   suspended workspace gets `403 auth.workspace_suspended` (a new code, in wire contract v16) and a
   member of a workspace pending deletion gets `409 auth.workspace_pending_deletion` with
