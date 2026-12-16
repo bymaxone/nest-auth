@@ -192,6 +192,40 @@ describe('AuthProvider revalidation that answers for another account', () => {
     const hook = await revalidateWhileVerifying({ ...MOCK_USER, tenantId: 'tenant-2' })
     expect(hook.result.current.session.user?.tenantId).toBe('tenant-2')
   })
+
+  it('keeps the next account signed in when a verification begun for an expired one ends', async () => {
+    const client = createMockClient()
+    client.getMe.mockResolvedValueOnce(MOCK_USER)
+    const mfa = mfaClient()
+    let finish: () => void = () => undefined
+    mfa.verifyEnable.mockImplementation(() => new Promise<void>((resolve) => (finish = resolve)))
+    const wrapper = ({ children }: { children: ReactNode }): ReactNode => (
+      <AuthProvider client={client} revalidateInterval={0}>
+        {children}
+      </AuthProvider>
+    )
+    const hook = renderHook(() => ({ mfa: useMfa(mfa), session: useSession() }), { wrapper })
+    await flush()
+    let verifying: Promise<void> = Promise.resolve()
+    await act(async () => {
+      verifying = hook.result.current.mfa.verifyEnable('123456')
+      await Promise.resolve()
+    })
+    client.getMe.mockRejectedValueOnce(new AuthClientError('expired', 401))
+    await act(async () => {
+      await hook.result.current.session.refresh()
+    })
+    client.getMe.mockResolvedValueOnce(OTHER_USER)
+    await act(async () => {
+      await hook.result.current.session.refresh()
+    })
+    await act(async () => {
+      finish()
+      await verifying
+    })
+    expect(hook.result.current.session.user).toEqual(OTHER_USER)
+    expect(hook.result.current.session.status).toBe('authenticated')
+  })
 })
 
 /** Mounts a provider whose probe is held and whose logout the test finishes by hand. */

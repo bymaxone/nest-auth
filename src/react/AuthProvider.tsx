@@ -116,6 +116,18 @@ function endSessionIfUnchanged(
 }
 
 /**
+ * Forgets the account shown. Follow-ups begun for that account end with it, so one that outlives it
+ * cannot end the session of the account that signs in next; when none was shown there is nothing to
+ * supersede, and a logout begun then still has to end the session it finds.
+ * @param shown - The ref holding the `accountKey` of the account shown.
+ * @param generation - The ref holding the session generation follow-ups compare against.
+ */
+function forgetAccount(shown: { current: string | null }, generation: { current: object }): void {
+  if (shown.current !== null) generation.current = {}
+  shown.current = null
+}
+
+/**
  * Whether an answer for `user` replaces the account the provider shows, as opposed to finding the
  * first one: a logout begun while no account was shown still has to end the session it found.
  *
@@ -420,7 +432,7 @@ export function AuthProvider({
       case 'CLEAR_SESSION':
       case 'SET_ERROR':
         statusRef.current = 'unauthenticated'
-        accountKeyRef.current = null
+        forgetAccount(accountKeyRef, sessionGenerationRef)
         return
     }
   }, [])
