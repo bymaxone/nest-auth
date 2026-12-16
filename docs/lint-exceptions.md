@@ -13,10 +13,10 @@ false positives which need triage by a human". Its
 [advice](https://github.com/eslint-community/eslint-plugin-security/blob/main/docs/the-dangers-of-square-bracket-notation.md)
 is to keep user input out of property names or to filter names through a list, and doing either does
 not silence the rule. A rewrite through `Reflect.get` or a type assertion would be the same access with
-the report hidden. The rule is off for `src/**` in `eslint.config.mjs`; the blocks for the scripts and the config files keep it as `warn`.
+the report hidden. The rule is off for `src/**` in `eslint.config.mjs`; the block for the config files keeps it as `warn`.
 
-Each access the rule reported when it was switched off was read. The table has one row per line. The 6 accesses
-that carried an `eslint-disable` comment are included, and those comments are gone. None takes a key from a
+Each access the rule reported when it was switched off was read. The table has one row per line, and includes
+the accesses that once carried an `eslint-disable` comment. None takes a key from a
 request: each key is a constant, a closed union, a loop counter, a number, a name from a table the library
 writes, or a key read behind an own-property check or into a record with no prototype. A new access is added
 to the table in the change that introduces it, and `scripts/check-lint-exceptions.test.mjs` fails when a row no
@@ -125,6 +125,5 @@ longer matches the code on its line.
 
 ## `@typescript-eslint/no-empty-function`
 
-Not off. The four constructors in `src/server/services/__tests__/forged-then.harness.ts` and `ignore` in
-`src/server/utils/settle.ts` carry a comment that says what they are for, which the rule accepts as a
-non-empty body.
+Not off. An intentionally empty function carries a comment that says what it is for, which the rule
+accepts as a non-empty body.
