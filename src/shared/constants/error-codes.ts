@@ -124,6 +124,7 @@ export const AUTH_ERROR_CODES = {
   REGISTRATION_CLOSED: 'auth.registration_closed',
   WORKSPACE_LIMIT_REACHED: 'auth.workspace_limit_reached',
   WORKSPACE_PENDING_DELETION: 'auth.workspace_pending_deletion',
+  WORKSPACE_SUSPENDED: 'auth.workspace_suspended',
 
   /**
    * An unexpected internal failure. Raised only by the server's optional `AuthExceptionFilter`,
@@ -212,6 +213,7 @@ export const AUTH_ERROR_STATUS: Readonly<Record<AuthErrorCode, number>> = {
   'auth.registration_closed': 403,
   'auth.workspace_limit_reached': 403,
   'auth.workspace_pending_deletion': 409,
+  'auth.workspace_suspended': 403,
   'auth.internal': 500,
   'auth.service_unavailable': 503
 }

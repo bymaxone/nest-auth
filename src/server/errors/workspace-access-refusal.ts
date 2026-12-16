@@ -12,30 +12,35 @@ import { AuthException } from './auth-exception'
 export type WorkspaceRefusalCode =
   | typeof AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND
   | typeof AUTH_ERROR_CODES.WORKSPACE_PENDING_DELETION
+  | typeof AUTH_ERROR_CODES.WORKSPACE_SUSPENDED
   | typeof AUTH_ERROR_CODES.INSUFFICIENT_WORKSPACE_ROLE
 
 /**
- * Why the decision refused, as the host alone is told. It can differ from what the code says: a
- * non-owner of a workspace pending deletion is answered `auth.workspace_not_found`, like a stranger,
- * and the reason is still `pending_deletion`.
+ * Why the decision refused, as the host is told in `access.denied`. `not_member` also covers a
+ * workspace that does not exist, which the resolution does not tell apart from one the caller does
+ * not belong to.
  */
-export type WorkspaceRefusalReason = 'not_member' | 'pending_deletion' | 'insufficient_role'
+export type WorkspaceRefusalReason =
+  'not_member' | 'pending_deletion' | 'suspended' | 'insufficient_role'
 
 /**
  * An {@link AuthException} that also says why the access decision refused.
  *
- * The caller sees the code and nothing else: the reason lives on the exception object and is never
- * part of the response body, so it reaches only the host's `access.denied` event.
+ * The caller sees the code and, for a workspace pending deletion, the instant it becomes final: the
+ * reason lives on the exception object and is never part of the response body, so it reaches only
+ * the host's `access.denied` event.
  */
 export class WorkspaceAccessRefusal extends AuthException {
   /**
    * @param refusalCode - The public code the caller is answered with.
    * @param reason - Why the decision refused.
+   * @param details - What the answer carries under `error.details`.
    */
   constructor(
     readonly refusalCode: WorkspaceRefusalCode,
-    readonly reason: WorkspaceRefusalReason
+    readonly reason: WorkspaceRefusalReason,
+    details?: Record<string, unknown>
   ) {
-    super(refusalCode)
+    super(refusalCode, details)
   }
 }

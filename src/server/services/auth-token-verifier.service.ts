@@ -150,8 +150,9 @@ export interface VerifyAccessTokenOptions {
   /**
    * Also admit the caller to one workspace, resolved through the access cache the routes use, and
    * return their membership as `workspace`. A refusal is the guard's own: `workspace_not_found`
-   * for a caller who is not an active member (and for every non-owner of a workspace pending
-   * deletion, identically), `workspace_pending_deletion` for its owner, `insufficient_workspace_role`
+   * for a caller who is not an active member, `workspace_suspended` and
+   * `workspace_pending_deletion` (with the date it is scheduled for) for an active member of a
+   * workspace in that state, `insufficient_workspace_role`
    * for a role no accepted one covers, and `auth.validation` naming `workspaceId` for an id that is
    * blank, over-long or holds a control character, ahead of any lookup.
    *

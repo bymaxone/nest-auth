@@ -54,7 +54,7 @@ const contract = JSON.parse(
 const section = contract.workspaceMembershipCache
 const hmacKey = contract.hmacKeyDerivation.vectors[0]?.derivedKeyHex ?? ''
 
-/** The nine codes the workspace layer adds, with the statuses the contract pins for them. */
+/** The ten codes the workspace layer adds, with the statuses the contract pins for them. */
 const WORKSPACE_CODES = [
   [AUTH_ERROR_CODES.WORKSPACE_REQUIRED, 400],
   [AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND, 404],
@@ -64,12 +64,13 @@ const WORKSPACE_CODES = [
   [AUTH_ERROR_CODES.INVITATION_EMAIL_MISMATCH, 403],
   [AUTH_ERROR_CODES.REGISTRATION_CLOSED, 403],
   [AUTH_ERROR_CODES.WORKSPACE_LIMIT_REACHED, 403],
-  [AUTH_ERROR_CODES.WORKSPACE_PENDING_DELETION, 409]
+  [AUTH_ERROR_CODES.WORKSPACE_PENDING_DELETION, 409],
+  [AUTH_ERROR_CODES.WORKSPACE_SUSPENDED, 403]
 ] as const
 
 describe('workspace membership cache conformance', () => {
-  it('reads a contract at version 15', () => {
-    expect(contract.version).toBe(15)
+  it('reads a contract at version 16', () => {
+    expect(contract.version).toBe(16)
   })
 
   it('pins the derived HMAC key the vectors are computed with', () => {

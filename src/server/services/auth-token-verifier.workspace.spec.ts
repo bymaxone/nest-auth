@@ -2,9 +2,10 @@
  * @fileoverview AuthTokenVerifierService with the `workspace` option: a stream admitted to a
  * workspace as a route would be, through the real access resolution over stubbed repositories.
  *
- * What it pins is that the stream refuses with the route's codes in the route's order, that a
- * workspace pending deletion is disclosed to its owner only, that a malformed id is refused before
- * any lookup, and that the option is a programmer's error where it cannot be answered. Kept apart
+ * What it pins is that the stream refuses with the route's codes in the route's order, that every
+ * member is told a workspace is pending deletion (only an owner is admitted, where the stream allows
+ * pending workspaces), that a malformed id is refused before any lookup, and that the option is a
+ * programmer's error where it cannot be answered. Kept apart
  * from `auth-token-verifier.service.spec.ts` because that file is over the size limit.
  *
  * @layer Test
@@ -157,11 +158,8 @@ describe('verifyAccessToken with a workspace', () => {
     ['a workspace that does not exist', null, null],
     ['a caller who is not a member', 'active', null],
     ['a suspended member', 'active', { role: 'viewer', status: 'suspended' }],
-    [
-      'a non-owner member of a workspace pending deletion',
-      'pending_deletion',
-      { role: 'editor', status: 'active' }
-    ]
+    ['a stranger to a workspace pending deletion', 'pending_deletion', null],
+    ['a stranger to a suspended workspace', 'suspended', null]
   ])('answers the identical workspace_not_found for %s', async (_name, workspace, membership) => {
     world(workspace, membership)
     const verifier = await build()
@@ -171,16 +169,34 @@ describe('verifyAccessToken with a workspace', () => {
     ).toBe(AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND)
   })
 
-  it('tells the owner of a workspace pending deletion, and only the owner', async () => {
-    world('pending_deletion', { role: 'owner', status: 'active' })
+  it('tells a member of a suspended workspace, the owner included', async () => {
     const verifier = await build()
 
-    expect(
-      await code(verifier.verifyAccessToken('tok', { plane: 'dashboard', workspace: CHECK }))
-    ).toBe(AUTH_ERROR_CODES.WORKSPACE_PENDING_DELETION)
+    for (const role of ['owner', 'editor']) {
+      world('suspended', { role, status: 'active' })
+      expect(
+        await code(
+          verifier.verifyAccessToken('tok', {
+            plane: 'dashboard',
+            workspace: { ...CHECK, allowPending: true }
+          })
+        )
+      ).toBe(AUTH_ERROR_CODES.WORKSPACE_SUSPENDED)
+    }
   })
 
-  it('admits that owner when the stream allows pending workspaces, and nobody else', async () => {
+  it('tells every member of a workspace pending deletion, the owner included', async () => {
+    const verifier = await build()
+
+    for (const role of ['owner', 'editor']) {
+      world('pending_deletion', { role, status: 'active' })
+      expect(
+        await code(verifier.verifyAccessToken('tok', { plane: 'dashboard', workspace: CHECK }))
+      ).toBe(AUTH_ERROR_CODES.WORKSPACE_PENDING_DELETION)
+    }
+  })
+
+  it('admits that owner when the stream allows pending workspaces, and still tells a non-owner the state', async () => {
     const verifier = await build()
     const allow = { ...CHECK, allowPending: true }
 
@@ -192,7 +208,7 @@ describe('verifyAccessToken with a workspace', () => {
     world('pending_deletion', { role: 'editor', status: 'active' })
     expect(
       await code(verifier.verifyAccessToken('tok', { plane: 'dashboard', workspace: allow }))
-    ).toBe(AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND)
+    ).toBe(AUTH_ERROR_CODES.WORKSPACE_PENDING_DELETION)
   })
 
   it('refuses a role no accepted one covers, and admits ANY_WORKSPACE_MEMBER', async () => {

@@ -368,6 +368,33 @@ describe('workspace read routes (E2E)', () => {
       })
     })
 
+    // Scenario: a workspace an operator suspended, read by its owner, by an editor and by a
+    // stranger. Expected: the two members get 403 auth.workspace_suspended on every read, and the
+    // stranger the body a missing workspace gets. Why: the state is told to a member only.
+    it('tells a member of a suspended workspace and keeps a stranger on the not-found', async () => {
+      const alice = await signUp()
+      const bob = await signUp()
+      const outsider = await signUp()
+      const id = await createWorkspace(alice, 'Frozen')
+      await addMember(id, bob, 'editor')
+      await repositories.workspaces.updateStatus({
+        tenantId: 'tenant-1',
+        workspaceId: id,
+        status: 'suspended',
+        expectedStatus: 'active',
+        deletionScheduledAt: null
+      } as never)
+
+      for (const who of [alice, bob]) {
+        expectAuthError(await get(`/workspaces/${id}/access`, who), 'auth.workspace_suspended')
+        expectAuthError(await get(`/workspaces/${id}/members`, who), 'auth.workspace_suspended')
+      }
+      const stranger = await get(`/workspaces/${id}/access`, outsider)
+      const missing = await get('/workspaces/does-not-exist/access', outsider)
+      expectAuthError(stranger, 'auth.workspace_not_found')
+      expect(stranger.body).toEqual(missing.body)
+    })
+
     // Scenario: a workspace the caller is not in, and one that does not exist. Expected: the same
     // status and body. Why: the answer must not reveal which workspaces exist.
     it('answers a non-member exactly as it answers a missing workspace', async () => {

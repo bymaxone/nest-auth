@@ -6,13 +6,14 @@
 
 import { assertWorkspaceAccess } from './workspace-access-decision'
 import { ANY_WORKSPACE_MEMBER } from '../constants/workspace-roles'
-import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
+import { AUTH_ERROR_CODES, AUTH_ERROR_MESSAGES } from '../errors/auth-error-codes'
 import type { AuthException } from '../errors/auth-exception'
 import { WorkspaceAccessRefusal } from '../errors/workspace-access-refusal'
 import type { WorkspaceAccess } from '../services/workspace-access.service'
 
 const HIERARCHY = { owner: ['editor', 'viewer'], editor: ['viewer'], viewer: [] }
 const REF = { tenantId: 't1', workspaceId: 'w1', userId: 'u1' }
+const DUE = { deletionScheduledFor: '2026-12-30T10:00:00.000Z' }
 
 /** The code an assertion refuses with, or `undefined` when it admits. */
 function refusal(run: () => unknown): string | undefined {
@@ -25,8 +26,15 @@ function refusal(run: () => unknown): string | undefined {
 }
 
 const member = (role: string): WorkspaceAccess => ({ kind: 'member', member: { ...REF, role } })
-const pending = (role: string): WorkspaceAccess => ({
+const SCHEDULED = new Date('2026-12-30T10:00:00.000Z')
+const pending = (role: string, ownsIt = role === 'owner'): WorkspaceAccess => ({
   kind: 'pending_deletion',
+  member: { ...REF, role },
+  ownsIt,
+  deletionScheduledAt: SCHEDULED
+})
+const suspended = (role: string): WorkspaceAccess => ({
+  kind: 'suspended',
   member: { ...REF, role }
 })
 
@@ -69,7 +77,7 @@ describe('assertWorkspaceAccess', () => {
 
   it('judges the role of an admitted pending owner like any other', () => {
     expect(
-      refusal(() => assertWorkspaceAccess(pending('viewer'), ['owner'], HIERARCHY, true))
+      refusal(() => assertWorkspaceAccess(pending('viewer', true), ['owner'], HIERARCHY, true))
     ).toBe(AUTH_ERROR_CODES.INSUFFICIENT_WORKSPACE_ROLE)
   })
 
@@ -99,8 +107,8 @@ describe('assertWorkspaceAccess', () => {
       ],
       [
         'a non-owner of a workspace pending deletion',
-        { kind: 'denied', pendingDeletion: true } as WorkspaceAccess,
-        'auth.workspace_not_found',
+        pending('viewer'),
+        'auth.workspace_pending_deletion',
         'pending_deletion'
       ],
       [
@@ -108,6 +116,12 @@ describe('assertWorkspaceAccess', () => {
         pending('owner'),
         'auth.workspace_pending_deletion',
         'pending_deletion'
+      ],
+      [
+        'a member of a suspended workspace',
+        suspended('viewer'),
+        'auth.workspace_suspended',
+        'suspended'
       ],
       [
         'a member below the role',
@@ -121,7 +135,83 @@ describe('assertWorkspaceAccess', () => {
       expect(refusalOf.refusalCode).toBe(code)
       expect(refusalOf.reason).toBe(reason)
       expect(refusalOf.getResponse()).toEqual({
-        error: { code, message: expect.any(String), details: null }
+        error: {
+          code,
+          message: expect.any(String),
+          details: code === 'auth.workspace_pending_deletion' ? DUE : null
+        }
+      })
+    })
+  })
+
+  describe('what a member of a workspace in another state is told', () => {
+    it('tells every member of a workspace pending deletion, the owner or not', () => {
+      for (const access of [pending('owner'), pending('viewer')]) {
+        expect(refusal(() => assertWorkspaceAccess(access, ['viewer'], HIERARCHY, false))).toBe(
+          AUTH_ERROR_CODES.WORKSPACE_PENDING_DELETION
+        )
+      }
+    })
+
+    it('carries the instant the deletion becomes final, and null when none is recorded', () => {
+      const body = (access: WorkspaceAccess): unknown => {
+        try {
+          assertWorkspaceAccess(access, ['viewer'], HIERARCHY, false)
+        } catch (error) {
+          return (error as AuthException).getResponse()
+        }
+        return undefined
+      }
+      const undated: WorkspaceAccess = {
+        ...(pending('owner') as object),
+        deletionScheduledAt: null
+      } as WorkspaceAccess
+
+      expect((body(pending('viewer')) as { error: { details: unknown } }).error.details).toEqual(
+        DUE
+      )
+      expect((body(undated) as { error: { details: unknown } }).error.details).toEqual({
+        deletionScheduledFor: null
+      })
+    })
+
+    it('admits only the owner of a workspace pending deletion on a surface that admits it', () => {
+      expect(() =>
+        assertWorkspaceAccess(pending('owner'), ['owner'], HIERARCHY, true)
+      ).not.toThrow()
+      expect(
+        refusal(() => assertWorkspaceAccess(pending('editor'), ['editor'], HIERARCHY, true))
+      ).toBe(AUTH_ERROR_CODES.WORKSPACE_PENDING_DELETION)
+    })
+
+    it('refuses a member of a suspended workspace on every surface, the owner included', () => {
+      for (const allowPending of [false, true]) {
+        for (const role of ['owner', 'viewer']) {
+          expect(
+            refusal(() =>
+              assertWorkspaceAccess(suspended(role), ['viewer'], HIERARCHY, allowPending)
+            )
+          ).toBe(AUTH_ERROR_CODES.WORKSPACE_SUSPENDED)
+        }
+      }
+    })
+
+    it('tells a stranger nothing: a denied access answers the identical not-found body', () => {
+      const body = (): unknown => {
+        try {
+          assertWorkspaceAccess({ kind: 'denied' }, ['viewer'], HIERARCHY, true)
+        } catch (error) {
+          return (error as AuthException).getResponse()
+        }
+        return undefined
+      }
+
+      expect(body()).toEqual({
+        error: {
+          code: 'auth.workspace_not_found',
+          message: AUTH_ERROR_MESSAGES['auth.workspace_not_found'],
+          details: null
+        }
       })
     })
   })

@@ -164,6 +164,7 @@ describe('WorkspaceDeniedEventsService', () => {
   it.each([
     [AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND, 'not_member'],
     [AUTH_ERROR_CODES.WORKSPACE_PENDING_DELETION, 'pending_deletion'],
+    [AUTH_ERROR_CODES.WORKSPACE_SUSPENDED, 'suspended'],
     [AUTH_ERROR_CODES.INSUFFICIENT_WORKSPACE_ROLE, 'insufficient_role']
   ] as const)('emits the %s refusal under its own code and the reason %s', async (code, reason) => {
     const { service, emit } = build()
@@ -174,13 +175,16 @@ describe('WorkspaceDeniedEventsService', () => {
     expect(emit.mock.calls[0]?.[0]).toMatchObject({ code, reason })
   })
 
-  // The host is told what the caller is not: a non-owner member of a workspace pending deletion is
-  // answered not found, like a stranger, and the event says why.
-  it('reports pending_deletion under the not-found code for a non-owner, from the real decision', async () => {
+  it('reports pending_deletion under its own code for a non-owner, from the real decision', async () => {
     const { service, emit } = build()
     const decide = (): unknown =>
       assertWorkspaceAccess(
-        { kind: 'denied', pendingDeletion: true },
+        {
+          kind: 'pending_deletion',
+          member: { tenantId: 't1', workspaceId: 'w1', userId: 'u1', role: 'viewer' },
+          ownsIt: false,
+          deletionScheduledAt: null
+        },
         ['viewer'],
         { viewer: [] },
         false
@@ -190,8 +194,30 @@ describe('WorkspaceDeniedEventsService', () => {
     await settle()
 
     expect(emit.mock.calls[0]?.[0]).toMatchObject({
-      code: AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND,
+      code: AUTH_ERROR_CODES.WORKSPACE_PENDING_DELETION,
       reason: 'pending_deletion'
+    })
+  })
+
+  it('reports a suspended workspace under its own code and reason, from the real decision', async () => {
+    const { service, emit } = build()
+    const decide = (): unknown =>
+      assertWorkspaceAccess(
+        {
+          kind: 'suspended',
+          member: { tenantId: 't1', workspaceId: 'w1', userId: 'u1', role: 'viewer' }
+        },
+        ['viewer'],
+        { viewer: [] },
+        false
+      )
+
+    expect(() => service.admit(REF, decide)).toThrow(AuthException)
+    await settle()
+
+    expect(emit.mock.calls[0]?.[0]).toMatchObject({
+      code: AUTH_ERROR_CODES.WORKSPACE_SUSPENDED,
+      reason: 'suspended'
     })
   })
 

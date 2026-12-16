@@ -28,20 +28,20 @@ export function acceptsWorkspaceRole(
 /**
  * Turns a resolved access into the member it admits, or refuses it.
  *
- * The order is fixed: a caller who is not an active member of an active workspace, or who is a
- * member of one pending deletion without owning it, gets the identical `workspace_not_found`,
- * decided from the rows already read; the owner of a workspace pending deletion gets
- * `workspace_pending_deletion` unless the surface admits it; and only then is the role judged. The
- * disclosure rule lives in the resolution itself, which reports a pending workspace to its owner
- * only, so nothing here can tell a non-owner more.
+ * The order is fixed: a caller who is not an active member of the workspace, or whose workspace is
+ * deleted, gets `workspace_not_found`, decided from the rows already read; an active member of a
+ * suspended workspace gets `workspace_suspended`; an active member of one pending deletion gets
+ * `workspace_pending_deletion` with the instant the deletion becomes final, unless the member owns
+ * it and the surface admits it; and only then is the role judged. State is told only to an active
+ * member, which the resolution decides, so nothing here can tell a stranger more.
  *
  * @param access - What {@link WorkspaceAccessService.resolveAccess} returned.
  * @param accepted - The roles the surface accepts.
  * @param hierarchy - The configured role hierarchy.
  * @param allowPending - Whether the owner of a workspace pending deletion is admitted.
  * @returns The member, with the role they hold.
- * @throws {WorkspaceAccessRefusal} `auth.workspace_not_found`, `auth.workspace_pending_deletion` or
- *   `auth.insufficient_workspace_role`.
+ * @throws {WorkspaceAccessRefusal} `auth.workspace_not_found`, `auth.workspace_suspended`,
+ *   `auth.workspace_pending_deletion` or `auth.insufficient_workspace_role`.
  */
 export function assertWorkspaceAccess(
   access: WorkspaceAccess,
@@ -50,15 +50,16 @@ export function assertWorkspaceAccess(
   allowPending: boolean
 ): ResolvedWorkspaceMember {
   if (access.kind === 'denied') {
-    throw new WorkspaceAccessRefusal(
-      AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND,
-      access.pendingDeletion === true ? 'pending_deletion' : 'not_member'
-    )
+    throw new WorkspaceAccessRefusal(AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND, 'not_member')
   }
-  if (access.kind === 'pending_deletion' && !allowPending) {
+  if (access.kind === 'suspended') {
+    throw new WorkspaceAccessRefusal(AUTH_ERROR_CODES.WORKSPACE_SUSPENDED, 'suspended')
+  }
+  if (access.kind === 'pending_deletion' && !(access.ownsIt && allowPending)) {
     throw new WorkspaceAccessRefusal(
       AUTH_ERROR_CODES.WORKSPACE_PENDING_DELETION,
-      'pending_deletion'
+      'pending_deletion',
+      { deletionScheduledFor: access.deletionScheduledAt?.toISOString() ?? null }
     )
   }
   if (!acceptsWorkspaceRole(accepted, access.member.role, hierarchy)) {
