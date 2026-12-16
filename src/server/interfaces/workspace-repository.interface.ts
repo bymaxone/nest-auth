@@ -25,7 +25,10 @@ export interface WorkspaceRef {
  * member" to every caller, so a workspace nobody can reach and one that does not exist look alike.
  *
  * - `'pending_deletion'`: scheduled for removal; only the owner can restore it, within the grace.
- * - `'suspended'`: held by the host (a billing or abuse decision); the library never sets it.
+ * - `'suspended'`: held by the host (a billing or abuse decision); the library never sets it. A host
+ *   that changes a workspace's status outside the library MUST call
+ *   `WorkspaceAccessService.invalidateWorkspace`: until it does, a warm membership cache keeps
+ *   admitting members for up to `membershipCacheTtlSeconds`, and with a TTL of `0` there is no window.
  * - `'deleted'`: finalized. The row may remain for audit; the host purges the data.
  */
 export type WorkspaceStatus = 'active' | 'pending_deletion' | 'suspended' | 'deleted'

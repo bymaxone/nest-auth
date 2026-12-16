@@ -141,8 +141,8 @@ export class WorkspaceAccessService {
    * refusal needs beyond the two rows every refusal already reads.
    *
    * @param ref - The tenant, workspace and user.
-   * @returns The access: `member`, `pending_deletion` for the owner of a workspace pending
-   *   deletion, or `denied`.
+   * @returns The access: `member`, `suspended` or `pending_deletion` for an active member of a
+   *   workspace in that state, or `denied`.
    * @throws {TypeError} When any part of the key is blank.
    */
   async resolveAccess(ref: MembershipRef): Promise<WorkspaceAccess> {
@@ -181,7 +181,7 @@ export class WorkspaceAccessService {
    *
    * @param context - What was stamped at enqueue time.
    * @param roles - The roles that may perform the job's work.
-   * @param options - `allowPending` admits the owner of a workspace pending deletion.
+   * @param options - `allowPending` admits the owner of a workspace pending deletion; no other member is.
    * @returns The member, with the role they hold now.
    * @throws {AuthException} `auth.validation` naming the field for a malformed context, the
    *   status's own code or `auth.token_invalid` for an account that is blocked or gone, then
@@ -318,7 +318,7 @@ export class WorkspaceAccessService {
    * A missing workspace, an inactive one and a non-member then cost the same repository reads, and
    * a repository that finds nothing is copied for the same work per field as one that finds a row.
    * That is the same work, not the same time: how long a host's database takes for each row is
-   * outside this library. The pending-deletion answer for an owner is decided from these same two rows.
+   * outside this library. The suspended and pending-deletion answers are decided from these same two rows.
    */
   private async readRepositories(ref: MembershipRef): Promise<WorkspaceAccess> {
     // Both reads start before either is awaited; the answers are never combined by a static of `Promise`.

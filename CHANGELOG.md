@@ -90,7 +90,9 @@ max-age=300`, an `ETag`, `304` to a matching `If-None-Match`, 60 requests a minu
   removed member and a pending invitee still get the `404`, with the same body as before. The
   owner's `409` body changes too: it gains `error.details.deletionScheduledFor`, and its code and
   message are as before.
-  `access.denied` reports `reason: 'suspended'` and the new code.
+  `access.denied` reports `reason: 'suspended'` and the new code. The library never sets `suspended`, so a
+  host that sets it, or any status, outside the library must call `invalidateWorkspace`: until it does, a
+  warm membership cache keeps admitting members for up to `membershipCacheTtlSeconds`.
 
   **Apply to a derived backend:** answer the same two codes for an active member, from one decision,
   and keep the `404` for everyone else. A client that treated every non-owner `404` as "gone" should
