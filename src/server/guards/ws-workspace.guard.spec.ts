@@ -218,23 +218,41 @@ describe('WsWorkspaceGuard', () => {
     expect(access).not.toHaveBeenCalled()
   })
 
-  it.each([
-    ["a workspace that does not exist or is not the caller's", { kind: 'denied' }],
-    ['a workspace pending deletion the caller does not own', { kind: 'denied' }]
-  ])('answers the identical workspace_not_found for %s', async (_name, resolved) => {
-    const access = jest.fn().mockResolvedValue(resolved)
+  it.each([["a workspace that does not exist or is not the caller's", { kind: 'denied' }]])(
+    'answers the identical workspace_not_found for %s',
+    async (_name, resolved) => {
+      const access = jest.fn().mockResolvedValue(resolved)
 
-    expect(
-      await code(
-        build(access).canActivate(
-          contextFor('read', { data: { user: IDENTITY } }, { workspaceId: 'w1' })
+      expect(
+        await code(
+          build(access).canActivate(
+            contextFor('read', { data: { user: IDENTITY } }, { workspaceId: 'w1' })
+          )
         )
-      )
-    ).toBe(AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND)
+      ).toBe(AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND)
+    }
+  )
+
+  it('tells a member of a suspended workspace, whatever the handler admits', async () => {
+    const access = jest
+      .fn()
+      .mockResolvedValue({ kind: 'suspended', member: member('owner').member })
+    const client = { data: { user: IDENTITY } }
+
+    for (const handler of ['members', 'own'] as const) {
+      expect(
+        await code(build(access).canActivate(contextFor(handler, client, { workspaceId: 'w1' })))
+      ).toBe(AUTH_ERROR_CODES.WORKSPACE_SUSPENDED)
+    }
   })
 
   it('tells the owner of a pending workspace, unless the handler admits pending ones', async () => {
-    const pending = { kind: 'pending_deletion', member: member('owner').member }
+    const pending = {
+      kind: 'pending_deletion',
+      member: member('owner').member,
+      ownsIt: true,
+      deletionScheduledAt: null
+    }
     const access = jest.fn().mockResolvedValue(pending)
     const client = { data: { user: IDENTITY } }
 
@@ -316,10 +334,11 @@ describe('WsWorkspaceGuard', () => {
     ).toBe(AUTH_ERROR_CODES.VALIDATION)
   })
 
-  // The disclosure rule is decided from the rows already read, so a stream reveals nothing the
-  // route hides: through the real access resolution, a non-owner member of a workspace pending
-  // deletion gets the not-found a stranger gets, and only the owner is told.
-  it('discloses a workspace pending deletion to its owner only, through the real resolution', async () => {
+  // The disclosure rule is decided from the rows already read, so a socket reveals nothing the
+  // route hides: through the real access resolution, every ACTIVE member of a workspace pending
+  // deletion is told, and a stranger gets the not-found they would get for a workspace that is
+  // not there.
+  it('tells every active member of a workspace pending deletion and a stranger nothing, through the real resolution', async () => {
     const workspaces = {
       findById: jest
         .fn()
@@ -356,8 +375,8 @@ describe('WsWorkspaceGuard', () => {
     })
     const owner = await code(guard.canActivate(contextFor('members', client, message)))
 
-    expect(nonOwner).toBe(AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND)
-    expect(stranger).toBe(nonOwner)
+    expect(nonOwner).toBe(AUTH_ERROR_CODES.WORKSPACE_PENDING_DELETION)
+    expect(stranger).toBe(AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND)
     expect(owner).toBe(AUTH_ERROR_CODES.WORKSPACE_PENDING_DELETION)
   })
 

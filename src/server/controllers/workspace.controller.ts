@@ -338,7 +338,7 @@ export class WorkspaceController {
    * Undoes a scheduled deletion within its grace period.
    *
    * The guard admits only the owner of a workspace pending deletion here, and only on this route;
-   * everyone else is answered as for a workspace that does not exist.
+   * another member is told `workspace_pending_deletion`, a stranger gets the not-found.
    *
    * @param workspace - The access the guard resolved.
    * @param user - Verified JWT payload from the access token.

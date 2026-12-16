@@ -81,6 +81,21 @@ max-age=300`, an `ETag`, `304` to a matching `If-None-Match`, 60 requests a minu
 
 ### Changed
 
+- **BREAKING: an active member of a workspace in another state is told which state.** A member of a
+  suspended workspace gets `403 auth.workspace_suspended` (a new code, in wire contract v16) and a
+  member of a workspace pending deletion gets `409 auth.workspace_pending_deletion` with
+  `error.details.deletionScheduledFor`, the ISO-8601 instant it is scheduled for, or `null`. Both
+  used to get `404 auth.workspace_not_found`, and only the owner of a pending workspace was told. The
+  route guard, the stream's access verifier and a socket message answer the same. A stranger, a
+  removed member and a pending invitee still get the `404`, with the same body as before. The
+  owner's `409` body changes too: it gains `error.details.deletionScheduledFor`, and its code and
+  message are as before.
+  `access.denied` reports `reason: 'suspended'` and the new code.
+
+  **Apply to a derived backend:** answer the same two codes for an active member, from one decision,
+  and keep the `404` for everyone else. A client that treated every non-owner `404` as "gone" should
+  read the two codes.
+
 - **BREAKING: `POST /resend-verification` answers `200` with a body** instead of `204`.
 - **BREAKING: the client's `forgotPassword` resolves a `CodeDelivery`** instead of `void`, and
   rejects a `2xx` with no body.

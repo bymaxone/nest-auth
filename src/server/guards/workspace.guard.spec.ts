@@ -12,7 +12,7 @@ import { resolveOptions } from '../config/resolved-options'
 import { ANY_WORKSPACE_MEMBER } from '../constants/workspace-roles'
 import { AllowPendingWorkspace } from '../decorators/allow-pending-workspace.decorator'
 import { WorkspaceRoles } from '../decorators/workspace-roles.decorator'
-import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
+import { AUTH_ERROR_CODES, AUTH_ERROR_MESSAGES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { BymaxAuthModuleOptions } from '../interfaces/auth-module-options.interface'
 import type {
@@ -322,10 +322,56 @@ describe('WorkspaceGuard', () => {
 
   describe('a workspace pending deletion', () => {
     const owner = { tenantId: 't1', workspaceId: 'w1', userId: 'u1', role: 'owner' }
+    const DUE = new Date('2026-12-30T10:00:00.000Z')
+
+    it('tells a member who is not the owner with the same 409, even on the admitting route', async () => {
+      const { guard, resolveAccess } = build()
+      resolveAccess.mockResolvedValue({
+        kind: 'pending_deletion',
+        member: { ...owner, role: 'editor' },
+        ownsIt: false,
+        deletionScheduledAt: DUE
+      })
+
+      for (const method of ['other', 'restore']) {
+        await expect(
+          refusal(guard, contextOf(classes.Pending, method, requestFor({ workspaceId: 'w1' })))
+        ).resolves.toBe(AUTH_ERROR_CODES.WORKSPACE_PENDING_DELETION)
+      }
+    })
+
+    it('answers the owner the instant the deletion is scheduled for, and nothing else, in the body', async () => {
+      const { guard, resolveAccess } = build()
+      resolveAccess.mockResolvedValue({
+        kind: 'pending_deletion',
+        member: owner,
+        ownsIt: true,
+        deletionScheduledAt: DUE
+      })
+
+      const body = await guard
+        .canActivate(contextOf(classes.Pending, 'other', requestFor({ workspaceId: 'w1' })))
+        .catch((error: AuthException) => error.getResponse())
+
+      // The owner's body as the base answered it (code and message, spelled out) plus the one new
+      // member, `details`; nothing else.
+      expect(body).toStrictEqual({
+        error: {
+          code: 'auth.workspace_pending_deletion',
+          message: AUTH_ERROR_MESSAGES[AUTH_ERROR_CODES.WORKSPACE_PENDING_DELETION],
+          details: { deletionScheduledFor: '2026-12-30T10:00:00.000Z' }
+        }
+      })
+    })
 
     it('tells its owner with 409 on a route that does not admit it', async () => {
       const { guard, resolveAccess } = build()
-      resolveAccess.mockResolvedValue({ kind: 'pending_deletion', member: owner })
+      resolveAccess.mockResolvedValue({
+        kind: 'pending_deletion',
+        member: owner,
+        ownsIt: true,
+        deletionScheduledAt: DUE
+      })
 
       await expect(
         refusal(guard, contextOf(classes.Pending, 'other', requestFor({ workspaceId: 'w1' })))
@@ -334,7 +380,12 @@ describe('WorkspaceGuard', () => {
 
     it('admits its owner on the route that carries @AllowPendingWorkspace', async () => {
       const { guard, resolveAccess } = build()
-      resolveAccess.mockResolvedValue({ kind: 'pending_deletion', member: owner })
+      resolveAccess.mockResolvedValue({
+        kind: 'pending_deletion',
+        member: owner,
+        ownsIt: true,
+        deletionScheduledAt: DUE
+      })
       const request = requestFor({ workspaceId: 'w1' })
 
       await expect(refusal(guard, contextOf(classes.Pending, 'restore', request))).resolves.toBe(
@@ -347,13 +398,34 @@ describe('WorkspaceGuard', () => {
       const { guard, resolveAccess } = build()
       resolveAccess.mockResolvedValue({
         kind: 'pending_deletion',
-        member: { ...owner, role: 'viewer' }
+        member: { ...owner, role: 'viewer' },
+        ownsIt: true,
+        deletionScheduledAt: DUE
       })
 
       await expect(
         refusal(guard, contextOf(classes.Pending, 'restore', requestFor({ workspaceId: 'w1' })))
       ).resolves.toBe(AUTH_ERROR_CODES.INSUFFICIENT_WORKSPACE_ROLE)
     })
+  })
+
+  describe('a suspended workspace', () => {
+    it.each(['owner', 'editor'])(
+      'tells %s with 403 on a route that admits pending ones too',
+      async (role) => {
+        const { guard, resolveAccess } = build()
+        resolveAccess.mockResolvedValue({
+          kind: 'suspended',
+          member: { tenantId: 't1', workspaceId: 'w1', userId: 'u1', role }
+        })
+
+        for (const method of ['other', 'restore']) {
+          await expect(
+            refusal(guard, contextOf(classes.Pending, method, requestFor({ workspaceId: 'w1' })))
+          ).resolves.toBe(AUTH_ERROR_CODES.WORKSPACE_SUSPENDED)
+        }
+      }
+    )
   })
 
   describe('the role', () => {

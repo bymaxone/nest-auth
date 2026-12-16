@@ -294,7 +294,12 @@ describe('WorkspaceAccessService', () => {
       it.each([
         ['an active member of an active workspace', WORKSPACE, MEMBERSHIP, 'member'],
         ['the owner of a workspace pending deletion', PENDING, OWNER, 'pending_deletion'],
-        ['a non-owner member of a workspace pending deletion', PENDING, MEMBERSHIP, 'denied'],
+        [
+          'a non-owner member of a workspace pending deletion',
+          PENDING,
+          MEMBERSHIP,
+          'pending_deletion'
+        ],
         [
           'an owner whose membership is suspended, pending deletion',
           PENDING,
@@ -305,7 +310,13 @@ describe('WorkspaceAccessService', () => {
           'the owner of a suspended workspace',
           { ...WORKSPACE, status: 'suspended' },
           OWNER,
-          'denied'
+          'suspended'
+        ],
+        [
+          'a member of a suspended workspace',
+          { ...WORKSPACE, status: 'suspended' },
+          MEMBERSHIP,
+          'suspended'
         ],
         ['the owner of a deleted workspace', { ...WORKSPACE, status: 'deleted' }, OWNER, 'denied'],
         ['a member of a missing workspace', null, MEMBERSHIP, 'denied'],
@@ -320,30 +331,30 @@ describe('WorkspaceAccessService', () => {
         expect(access.kind).toBe(kind)
       })
 
-      // The host is told why a non-owner of a workspace pending deletion was refused, and only
-      // that case: every other denial carries no such mark.
+      // State is told only to an ACTIVE member of the workspace: every other caller, whatever the
+      // workspace is, is answered the bare denial with nothing in it.
       it.each([
-        [
-          'a non-owner member of a workspace pending deletion',
-          PENDING,
-          MEMBERSHIP,
-          { kind: 'denied', pendingDeletion: true }
-        ],
         ['a caller with no membership of a pending workspace', PENDING, null, { kind: 'denied' }],
         [
-          'a suspended non-owner of a pending workspace',
+          'a removed member of a pending workspace',
           PENDING,
           { ...MEMBERSHIP, status: 'suspended' },
           { kind: 'denied' }
         ],
         [
-          'a member of a suspended workspace',
+          'a removed member of a suspended workspace',
           { ...WORKSPACE, status: 'suspended' },
-          MEMBERSHIP,
+          { ...MEMBERSHIP, status: 'removed' },
+          { kind: 'denied' }
+        ],
+        [
+          'a caller with no membership of a suspended workspace',
+          { ...WORKSPACE, status: 'suspended' },
+          null,
           { kind: 'denied' }
         ],
         ['a member of a missing workspace', null, MEMBERSHIP, { kind: 'denied' }]
-      ])('marks the denial of %s exactly', async (_name, workspace, row, answer) => {
+      ])('answers %s the bare denial and nothing else', async (_name, workspace, row, answer) => {
         const { service, workspaces, memberships } = build()
         workspaces.findById.mockResolvedValue(workspace)
         memberships.find.mockResolvedValue(row)
@@ -358,7 +369,34 @@ describe('WorkspaceAccessService', () => {
 
         await expect(service.resolveAccess(REF)).resolves.toEqual({
           kind: 'pending_deletion',
-          member: { ...REF, role: 'owner' }
+          member: { ...REF, role: 'owner' },
+          ownsIt: true,
+          deletionScheduledAt: PENDING.deletionScheduledAt
+        })
+      })
+
+      it('carries a non-owner as the member of a pending deletion, and the instant it ends', async () => {
+        const { service, workspaces, memberships } = build()
+        const due = new Date('2026-12-30T10:00:00.000Z')
+        workspaces.findById.mockResolvedValue({ ...PENDING, deletionScheduledAt: due })
+        memberships.find.mockResolvedValue(MEMBERSHIP)
+
+        await expect(service.resolveAccess(REF)).resolves.toStrictEqual({
+          kind: 'pending_deletion',
+          member: { ...REF, role: MEMBERSHIP.role },
+          ownsIt: false,
+          deletionScheduledAt: due
+        })
+      })
+
+      it('carries a member of a suspended workspace as the member, and nothing more', async () => {
+        const { service, workspaces, memberships } = build()
+        workspaces.findById.mockResolvedValue({ ...WORKSPACE, status: 'suspended' })
+        memberships.find.mockResolvedValue(MEMBERSHIP)
+
+        await expect(service.resolveAccess(REF)).resolves.toStrictEqual({
+          kind: 'suspended',
+          member: { ...REF, role: MEMBERSHIP.role }
         })
       })
 
@@ -397,9 +435,9 @@ describe('WorkspaceAccessService', () => {
 
         expect(seen.map((entry) => entry.kind)).toEqual([
           'denied',
+          'pending_deletion',
           'denied',
-          'denied',
-          'denied',
+          'suspended',
           'pending_deletion'
         ])
         for (const entry of seen) {

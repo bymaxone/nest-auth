@@ -77,6 +77,7 @@ const LAYER_CODES: Readonly<Record<ErrorLayer, readonly AuthErrorCode[]>> = {
     'auth.validation',
     'auth.workspace_not_found',
     'auth.workspace_pending_deletion',
+    'auth.workspace_suspended',
     'auth.insufficient_workspace_role'
   ]
 }

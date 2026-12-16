@@ -166,7 +166,7 @@ describe('assertStillAuthorized', () => {
     await expect(build(false).assertStillAuthorized(JOB, ['viewer'])).resolves.toBeDefined()
   })
 
-  it('tells the owner of a workspace pending deletion and nobody else, as the guard does', async () => {
+  it('tells every member of a workspace pending deletion, and the owner alone may act, as the guard does', async () => {
     world('pending_deletion', { role: 'owner', status: 'active' })
     expect(await code(build().assertStillAuthorized(JOB, ['owner']))).toBe(
       AUTH_ERROR_CODES.WORKSPACE_PENDING_DELETION
@@ -177,8 +177,17 @@ describe('assertStillAuthorized', () => {
 
     world('pending_deletion', { role: 'editor', status: 'active' })
     expect(await code(build().assertStillAuthorized(JOB, ['viewer'], { allowPending: true }))).toBe(
-      AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND
+      AUTH_ERROR_CODES.WORKSPACE_PENDING_DELETION
     )
+  })
+
+  it('tells a member of a suspended workspace, the owner included, and no job may act', async () => {
+    for (const role of ['owner', 'editor']) {
+      world('suspended', { role, status: 'active' })
+      expect(
+        await code(build().assertStillAuthorized(JOB, ['viewer'], { allowPending: true }))
+      ).toBe(AUTH_ERROR_CODES.WORKSPACE_SUSPENDED)
+    }
   })
 
   it.each([

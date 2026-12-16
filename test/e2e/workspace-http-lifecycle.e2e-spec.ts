@@ -189,7 +189,7 @@ describe('workspace lifecycle routes (E2E)', () => {
   })
 
   describe('POST /workspaces/:workspaceId/schedule-deletion', () => {
-    it('re-proves the owner, ends everyone access at once, and lets the owner see why', async () => {
+    it('re-proves the owner, ends everyone access at once, and tells every member why', async () => {
       const alice = await signUp()
       const bob = await signUp()
       const id = await createWorkspace(alice)
@@ -199,7 +199,7 @@ describe('workspace lifecycle routes (E2E)', () => {
 
       expect(res.status).toBe(204)
       expectAuthError(await access(id, alice), 'auth.workspace_pending_deletion')
-      expectAuthError(await access(id, bob), 'auth.workspace_not_found')
+      expectAuthError(await access(id, bob), 'auth.workspace_pending_deletion')
     })
 
     it.each([
@@ -281,7 +281,7 @@ describe('workspace lifecycle routes (E2E)', () => {
       expect((await access(id, alice)).status).toBe(200)
     })
 
-    it('answers a member other than the owner, and an active workspace, as a missing workspace', async () => {
+    it('answers an active workspace as a missing one, and tells a member other than the owner it is pending', async () => {
       const alice = await signUp()
       const bob = await signUp()
       const id = await createWorkspace(alice)
@@ -292,7 +292,7 @@ describe('workspace lifecycle routes (E2E)', () => {
       const other = await post(`/workspaces/${id}/restore`, bob)
 
       expectAuthError(active, 'auth.workspace_not_found')
-      expectAuthError(other, 'auth.workspace_not_found')
+      expectAuthError(other, 'auth.workspace_pending_deletion')
     })
   })
 })

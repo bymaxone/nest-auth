@@ -60,16 +60,23 @@ export interface ResolvedWorkspaceMember extends MembershipRef {
  * What the rows say about a caller's access to a workspace.
  *
  * - `member`: an active member of an active workspace.
- * - `pending_deletion`: an active OWNER of a workspace pending deletion. Only an owner is told, so
- *   the answer lets a client offer to restore it; every other caller reads as `denied`.
- * - `denied`: anything else, a missing workspace, an inactive one and a non-member alike.
- *   `pendingDeletion` is set when the workspace is pending deletion and the caller is an active
- *   member who does not own it: still `denied` to the caller, but the host is told why.
+ * - `pending_deletion`: an ACTIVE MEMBER of a workspace pending deletion, with the instant the
+ *   deletion becomes final. `ownsIt` says whether the member is the owner, the one a surface can
+ *   admit so that the workspace can be restored.
+ * - `suspended`: an ACTIVE MEMBER of a workspace the host suspended.
+ * - `denied`: anything else, a missing workspace, a deleted one and a non-member alike. State is
+ *   told only to an active member, so nothing else reveals what a workspace is.
  */
 export type WorkspaceAccess =
   | { kind: 'member'; member: ResolvedWorkspaceMember }
-  | { kind: 'pending_deletion'; member: ResolvedWorkspaceMember }
-  | { kind: 'denied'; pendingDeletion?: true }
+  | {
+      kind: 'pending_deletion'
+      member: ResolvedWorkspaceMember
+      ownsIt: boolean
+      deletionScheduledAt: Date | null
+    }
+  | { kind: 'suspended'; member: ResolvedWorkspaceMember }
+  | { kind: 'denied' }
 
 /** The version counters and the cached entry one Redis round trip returns. */
 interface MembershipRead {
@@ -81,9 +88,9 @@ interface MembershipRead {
 /**
  * Decides workspace access for one request.
  *
- * A request is allowed only for an ACTIVE membership of an ACTIVE workspace; every other state
- * reads as "not a member", so a caller cannot tell a workspace it may not enter from one that does
- * not exist.
+ * A request is allowed only for an ACTIVE membership of an ACTIVE workspace. An active member of a
+ * suspended workspace or of one pending deletion is told so; every other state reads as "not a
+ * member", so a caller cannot tell a workspace it may not enter from one that does not exist.
  *
  * The cache is advisory. Redis being unreachable never fails a request: the answer then comes from
  * the repositories, which are authoritative, and nothing is written back.
@@ -167,8 +174,8 @@ export class WorkspaceAccessService {
    * this moment" and nothing cached may answer it. The workspace, the membership and the account
    * are all read from the repositories, never from the access cache or the status cache, and the
    * decision is the one a route's guard makes: the same refusals in the same order, with
-   * `workspace_not_found` for anyone who is not an active member (and for every non-owner of a
-   * workspace pending deletion). The account is judged first: a banned or deleted actor is refused
+   * `workspace_not_found` for anyone who is not an active member, and `workspace_suspended` or
+   * `workspace_pending_deletion` for an active member of a workspace in that state. The account is judged first: a banned or deleted actor is refused
    * with that status's own code, which is the incident case where a queued job must not act. The
    * cost is three repository reads per call. The repositories must read from the primary.
    *
@@ -343,9 +350,14 @@ export class WorkspaceAccessService {
       return { kind: 'denied' }
     const member = { ...ref, role: membership.role }
     if (workspace.status === 'active') return { kind: 'member', member }
+    if (workspace.status === 'suspended') return { kind: 'suspended', member }
     if (workspace.status !== 'pending_deletion') return { kind: 'denied' }
-    const ownsIt = membership.role === this.group.roles.ownerRole
-    return ownsIt ? { kind: 'pending_deletion', member } : { kind: 'denied', pendingDeletion: true }
+    return {
+      kind: 'pending_deletion',
+      member,
+      ownsIt: membership.role === this.group.roles.ownerRole,
+      deletionScheduledAt: workspace.deletionScheduledAt
+    }
   }
 }
 

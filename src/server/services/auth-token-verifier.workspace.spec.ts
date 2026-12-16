@@ -157,11 +157,8 @@ describe('verifyAccessToken with a workspace', () => {
     ['a workspace that does not exist', null, null],
     ['a caller who is not a member', 'active', null],
     ['a suspended member', 'active', { role: 'viewer', status: 'suspended' }],
-    [
-      'a non-owner member of a workspace pending deletion',
-      'pending_deletion',
-      { role: 'editor', status: 'active' }
-    ]
+    ['a stranger to a workspace pending deletion', 'pending_deletion', null],
+    ['a stranger to a suspended workspace', 'suspended', null]
   ])('answers the identical workspace_not_found for %s', async (_name, workspace, membership) => {
     world(workspace, membership)
     const verifier = await build()
@@ -171,7 +168,23 @@ describe('verifyAccessToken with a workspace', () => {
     ).toBe(AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND)
   })
 
-  it('tells the owner of a workspace pending deletion, and only the owner', async () => {
+  it('tells a member of a suspended workspace, the owner included', async () => {
+    const verifier = await build()
+
+    for (const role of ['owner', 'editor']) {
+      world('suspended', { role, status: 'active' })
+      expect(
+        await code(
+          verifier.verifyAccessToken('tok', {
+            plane: 'dashboard',
+            workspace: { ...CHECK, allowPending: true }
+          })
+        )
+      ).toBe(AUTH_ERROR_CODES.WORKSPACE_SUSPENDED)
+    }
+  })
+
+  it('tells every member of a workspace pending deletion', async () => {
     world('pending_deletion', { role: 'owner', status: 'active' })
     const verifier = await build()
 
@@ -180,7 +193,7 @@ describe('verifyAccessToken with a workspace', () => {
     ).toBe(AUTH_ERROR_CODES.WORKSPACE_PENDING_DELETION)
   })
 
-  it('admits that owner when the stream allows pending workspaces, and nobody else', async () => {
+  it('admits that owner when the stream allows pending workspaces, and tells nobody else', async () => {
     const verifier = await build()
     const allow = { ...CHECK, allowPending: true }
 
@@ -192,7 +205,7 @@ describe('verifyAccessToken with a workspace', () => {
     world('pending_deletion', { role: 'editor', status: 'active' })
     expect(
       await code(verifier.verifyAccessToken('tok', { plane: 'dashboard', workspace: allow }))
-    ).toBe(AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND)
+    ).toBe(AUTH_ERROR_CODES.WORKSPACE_PENDING_DELETION)
   })
 
   it('refuses a role no accepted one covers, and admits ANY_WORKSPACE_MEMBER', async () => {

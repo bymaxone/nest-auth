@@ -119,6 +119,20 @@ const UNREACHED: Readonly<Record<string, readonly string[]>> = {
     'POST /workspaces/:workspaceId/restore',
     'POST /workspaces/:workspaceId/switch'
   ],
+  '403 auth.workspace_suspended': [
+    'DELETE /workspaces/:workspaceId/members/:userId',
+    'GET /workspaces/:workspaceId/invitations',
+    'PATCH /workspaces/:workspaceId',
+    'PATCH /workspaces/:workspaceId/members/:userId',
+    'POST /workspaces/:workspaceId/invitations',
+    'POST /workspaces/:workspaceId/invitations/resend',
+    'POST /workspaces/:workspaceId/invitations/revoke',
+    'POST /workspaces/:workspaceId/leave',
+    'POST /workspaces/:workspaceId/restore',
+    'POST /workspaces/:workspaceId/schedule-deletion',
+    'POST /workspaces/:workspaceId/switch',
+    'POST /workspaces/:workspaceId/transfer-ownership'
+  ],
   '409 auth.workspace_pending_deletion': [
     'DELETE /workspaces/:workspaceId/members/:userId',
     'GET /workspaces/:workspaceId/invitations',
