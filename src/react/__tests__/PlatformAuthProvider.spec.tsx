@@ -354,6 +354,27 @@ describe('PlatformAuthProvider — sign-in and sign-out', () => {
     expect(result.current.session.admin).toBeNull()
   })
 
+  it('drops the mount probe that was still pending when a logout finished', async () => {
+    // Arrange
+    const client = stub()
+    const first = deferred<typeof ADMIN>()
+    client.getMe.mockReturnValue(first.promise)
+    const { result } = mount(client)
+
+    // Act
+    await act(async () => {
+      await result.current.auth.logout()
+    })
+    await act(async () => {
+      first.resolve(ADMIN)
+      await first.promise
+    })
+
+    // Assert
+    expect(result.current.session.status).toBe('unauthenticated')
+    expect(result.current.session.admin).toBeNull()
+  })
+
   it('keeps the held administrator while a second login waits for its MFA code', async () => {
     // Arrange
     const client = stub()
