@@ -41,7 +41,8 @@
         "auth.email_not_verified",
         "auth.insufficient_workspace_role",
         "auth.pending_approval",
-        "auth.untrusted_origin"
+        "auth.untrusted_origin",
+        "auth.workspace_suspended"
       ],
       "404": ["auth.workspace_not_found"],
       "409": ["auth.last_owner", "auth.workspace_pending_deletion"],
@@ -111,7 +112,8 @@
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.insufficient_workspace_role",
-        "auth.pending_approval"
+        "auth.pending_approval",
+        "auth.workspace_suspended"
       ],
       "404": ["auth.workspace_not_found"],
       "409": ["auth.workspace_pending_deletion"],
@@ -126,7 +128,8 @@
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.insufficient_workspace_role",
-        "auth.pending_approval"
+        "auth.pending_approval",
+        "auth.workspace_suspended"
       ],
       "404": ["auth.workspace_not_found"],
       "409": ["auth.workspace_pending_deletion"],
@@ -141,7 +144,8 @@
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.insufficient_workspace_role",
-        "auth.pending_approval"
+        "auth.pending_approval",
+        "auth.workspace_suspended"
       ],
       "404": ["auth.workspace_not_found"],
       "409": ["auth.workspace_pending_deletion"],
@@ -157,7 +161,8 @@
         "auth.email_not_verified",
         "auth.insufficient_workspace_role",
         "auth.pending_approval",
-        "auth.untrusted_origin"
+        "auth.untrusted_origin",
+        "auth.workspace_suspended"
       ],
       "404": ["auth.workspace_not_found"],
       "409": ["auth.workspace_pending_deletion"],
@@ -174,7 +179,8 @@
         "auth.email_not_verified",
         "auth.insufficient_workspace_role",
         "auth.pending_approval",
-        "auth.untrusted_origin"
+        "auth.untrusted_origin",
+        "auth.workspace_suspended"
       ],
       "404": ["auth.workspace_not_found"],
       "409": ["auth.last_owner", "auth.workspace_pending_deletion"],
@@ -600,7 +606,8 @@
         "auth.email_not_verified",
         "auth.insufficient_workspace_role",
         "auth.pending_approval",
-        "auth.untrusted_origin"
+        "auth.untrusted_origin",
+        "auth.workspace_suspended"
       ],
       "404": ["auth.workspace_not_found"],
       "409": ["auth.already_member", "auth.workspace_pending_deletion"],
@@ -617,7 +624,8 @@
         "auth.email_not_verified",
         "auth.insufficient_workspace_role",
         "auth.pending_approval",
-        "auth.untrusted_origin"
+        "auth.untrusted_origin",
+        "auth.workspace_suspended"
       ],
       "404": ["auth.workspace_not_found"],
       "409": ["auth.workspace_pending_deletion"],
@@ -634,7 +642,8 @@
         "auth.email_not_verified",
         "auth.insufficient_workspace_role",
         "auth.pending_approval",
-        "auth.untrusted_origin"
+        "auth.untrusted_origin",
+        "auth.workspace_suspended"
       ],
       "404": ["auth.workspace_not_found"],
       "409": ["auth.workspace_pending_deletion"],
@@ -651,7 +660,8 @@
         "auth.email_not_verified",
         "auth.insufficient_workspace_role",
         "auth.pending_approval",
-        "auth.untrusted_origin"
+        "auth.untrusted_origin",
+        "auth.workspace_suspended"
       ],
       "404": ["auth.workspace_not_found"],
       "409": ["auth.last_owner", "auth.workspace_pending_deletion"],
@@ -668,7 +678,8 @@
         "auth.email_not_verified",
         "auth.insufficient_workspace_role",
         "auth.pending_approval",
-        "auth.untrusted_origin"
+        "auth.untrusted_origin",
+        "auth.workspace_suspended"
       ],
       "404": ["auth.workspace_not_found"],
       "409": ["auth.workspace_pending_deletion"],
@@ -686,7 +697,8 @@
         "auth.insufficient_workspace_role",
         "auth.pending_approval",
         "auth.reauthentication_required",
-        "auth.untrusted_origin"
+        "auth.untrusted_origin",
+        "auth.workspace_suspended"
       ],
       "404": ["auth.workspace_not_found"],
       "409": ["auth.workspace_pending_deletion"],
@@ -703,7 +715,8 @@
         "auth.email_not_verified",
         "auth.insufficient_workspace_role",
         "auth.pending_approval",
-        "auth.untrusted_origin"
+        "auth.untrusted_origin",
+        "auth.workspace_suspended"
       ],
       "404": ["auth.workspace_not_found"],
       "409": ["auth.workspace_pending_deletion"],
@@ -721,7 +734,8 @@
         "auth.insufficient_workspace_role",
         "auth.pending_approval",
         "auth.reauthentication_required",
-        "auth.untrusted_origin"
+        "auth.untrusted_origin",
+        "auth.workspace_suspended"
       ],
       "404": ["auth.workspace_not_found"],
       "409": ["auth.last_owner", "auth.workspace_pending_deletion"],

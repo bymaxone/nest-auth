@@ -28,6 +28,7 @@ import type {
 } from '../../src/server/interfaces/workspace-repository.interface'
 import { AuthRedisService } from '../../src/server/redis/auth-redis.service'
 import { WorkspaceAccessService } from '../../src/server/services/workspace-access.service'
+import { assertWorkspaceAccess } from '../../src/server/utils/workspace-access-decision'
 import { JWT_SECRET, createRedis, realRedisNamespace } from './setup'
 
 const REF = { tenantId: 't1', workspaceId: 'w1', userId: 'u1' }
@@ -141,6 +142,36 @@ describe('workspace membership cache against Redis', () => {
 
     await expect(service.resolveMembership(REF)).resolves.toBeNull()
   })
+
+  // The contract the README states: a host that changes a status outside the library owns the
+  // invalidation. Without it a warm entry admits the member for the TTL; with it the next request
+  // is refused with the state.
+  it.each([
+    ['suspended', 'suspended', 'auth.workspace_suspended'],
+    ['pending_deletion', 'pending_deletion', 'auth.workspace_pending_deletion']
+  ] as const)(
+    'admits a warm member of a workspace the host set to %s until it invalidates',
+    async (status, kind, code) => {
+      const store = freshStore()
+      const { service } = build(store)
+      const hierarchy = { owner: ['editor'], editor: [] }
+      await service.resolveAccess(REF)
+
+      store.workspace = { ...store.workspace, status }
+
+      // The documented window: nothing told the cache, so the entry is still served.
+      const warm = await service.resolveAccess(REF)
+      expect(warm.kind).toBe('member')
+
+      await service.invalidateWorkspace(WORKSPACE_REF)
+
+      const cold = await service.resolveAccess(REF)
+      expect(cold.kind).toBe(kind)
+      expect(() => assertWorkspaceAccess(cold, ['editor'], hierarchy, false)).toThrow(
+        expect.objectContaining({ refusalCode: code })
+      )
+    }
+  )
 
   it('does not let one member bump reach another member', async () => {
     const store = freshStore()

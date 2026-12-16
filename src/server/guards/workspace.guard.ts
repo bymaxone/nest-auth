@@ -44,10 +44,11 @@ type GuardedRequest = Request & WorkspaceRequest
  * 3. resolves the workspace from the route or the host's resolver (never the body, never a
  *    remembered default);
  * 4. resolves the caller's membership with the tenant taken from the token. A workspace that does
- *    not exist, one that is not active and one the caller does not belong to all answer
+ *    not exist, a deleted one and one the caller is not an active member of all answer
  *    `404 auth.workspace_not_found`, so the answer reveals nothing about which workspaces exist.
- *    The one exception is the OWNER of a workspace pending deletion, who gets
- *    `409 auth.workspace_pending_deletion` unless the route carries `@AllowPendingWorkspace()`;
+ *    An active member is told the state instead: `403 auth.workspace_suspended`, or
+ *    `409 auth.workspace_pending_deletion` for a workspace pending deletion, from which only the
+ *    owner of a route carrying `@AllowPendingWorkspace()` is admitted;
  * 5. checks the role through `workspaces.roles.hierarchy`, answering `403
  *    auth.insufficient_workspace_role` when it is below what the route declares;
  * 6. attaches the access to `request.workspace` for `@CurrentWorkspace()`.

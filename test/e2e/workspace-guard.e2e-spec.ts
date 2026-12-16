@@ -183,9 +183,11 @@ describe('WorkspaceGuard (E2E)', () => {
     alice = await register(app, 'alice@example.com', 'tenant-1')
     seedWorkspace('tenant-1', 'w1')
     seedWorkspace('tenant-1', 'w-pending', 'pending_deletion')
+    seedWorkspace('tenant-1', 'w-suspended', 'suspended')
     seedWorkspace('tenant-2', 'w-other')
     seedMembership('tenant-1', 'w1', alice.userId, 'editor')
     seedMembership('tenant-1', 'w-pending', alice.userId, 'owner')
+    seedMembership('tenant-1', 'w-suspended', alice.userId, 'owner')
     seedMembership('tenant-2', 'w-other', alice.userId, 'owner')
   })
 
@@ -261,15 +263,41 @@ describe('WorkspaceGuard (E2E)', () => {
       })
     })
 
-    it('gives a non-owner member the same answer as a missing workspace', async () => {
+    it('tells a non-owner member too, and answers a stranger as it answers a missing workspace', async () => {
       const dave = await register(app, 'dave@example.com', 'tenant-1')
+      const erin = await register(app, 'erin@example.com', 'tenant-1')
       seedMembership('tenant-1', 'w-pending', dave.userId, 'editor')
 
-      const pending = await get('/host/w/w-pending/read', dave.accessToken)
-      const missing = await get('/host/w/nope/read', dave.accessToken)
+      const member = await get('/host/w/w-pending/read', dave.accessToken)
+      const stranger = await get('/host/w/w-pending/read', erin.accessToken)
+      const missing = await get('/host/w/nope/read', erin.accessToken)
 
-      expectAuthError(pending, AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND)
-      expect(pending.body).toEqual(missing.body)
+      expectAuthError(member, AUTH_ERROR_CODES.WORKSPACE_PENDING_DELETION)
+      expect(member.body.error.details).toEqual({ deletionScheduledFor: null })
+      expectAuthError(stranger, AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND)
+      expect(stranger.body).toEqual(missing.body)
+    })
+  })
+
+  describe('a suspended workspace', () => {
+    it('tells its members with 403, the owner included, even on the route that admits pending ones', async () => {
+      const read = await get('/host/w/w-suspended/read')
+      const restore = await request(app.getHttpServer())
+        .post('/host/w/w-suspended/restore')
+        .set('Authorization', `Bearer ${alice.accessToken}`)
+
+      expectAuthError(read, AUTH_ERROR_CODES.WORKSPACE_SUSPENDED)
+      expectAuthError(restore, AUTH_ERROR_CODES.WORKSPACE_SUSPENDED)
+    })
+
+    it('answers a stranger as it answers a missing workspace', async () => {
+      const erin = await register(app, 'erin2@example.com', 'tenant-1')
+
+      const stranger = await get('/host/w/w-suspended/read', erin.accessToken)
+      const missing = await get('/host/w/nope/read', erin.accessToken)
+
+      expectAuthError(stranger, AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND)
+      expect(stranger.body).toEqual(missing.body)
     })
   })
 

@@ -307,8 +307,18 @@ export const AUTH_ERROR_CODES = {
    */
   WORKSPACE_LIMIT_REACHED: 'auth.workspace_limit_reached',
 
-  /** Answered to an owner only; every other caller gets `auth.workspace_not_found`. */
+  /**
+   * Answered to every active member of a workspace scheduled for deletion, with the instant it
+   * becomes final in `error.details.deletionScheduledFor`. Anyone who is not an active member gets
+   * `auth.workspace_not_found`.
+   */
   WORKSPACE_PENDING_DELETION: 'auth.workspace_pending_deletion',
+
+  /**
+   * Answered to every active member of a workspace the host suspended. Anyone who is not an active
+   * member gets `auth.workspace_not_found`.
+   */
+  WORKSPACE_SUSPENDED: 'auth.workspace_suspended',
 
   /**
    * An unexpected internal failure. The cause is logged and never serialized.
@@ -414,6 +424,7 @@ export const AUTH_ERROR_STATUS: Readonly<Record<AuthErrorCode, number>> = {
   'auth.registration_closed': 403,
   'auth.workspace_limit_reached': 403,
   'auth.workspace_pending_deletion': 409,
+  'auth.workspace_suspended': 403,
   'auth.internal': 500,
   'auth.service_unavailable': 503
 }
@@ -480,6 +491,7 @@ export const AUTH_ERROR_MESSAGES: Readonly<Record<AuthErrorCode, string>> = {
   'auth.workspace_limit_reached':
     'Workspace limit reached. Workspaces pending deletion count toward the limit.',
   'auth.workspace_pending_deletion': 'Workspace is scheduled for deletion',
+  'auth.workspace_suspended': 'Workspace is suspended',
   'auth.internal': 'Internal server error',
   'auth.service_unavailable': 'Service temporarily unavailable'
 }
