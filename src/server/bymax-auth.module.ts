@@ -128,6 +128,14 @@ function hasProviderToken(providers: Provider[], token: symbol): boolean {
 }
 
 /**
+ * The fallback binding of `token` to `useClass`, or nothing when the host already supplied that
+ * token in `have`.
+ */
+function fallback(have: Provider[], token: symbol, useClass: Type<object>): Provider[] {
+  return hasProviderToken(have, token) ? [] : [{ provide: token, useClass }]
+}
+
+/**
  * Whether the hooks the host registers plainly lack `onApiKeyRequest`.
  *
  * Only two shapes can be decided before anything is built: no hooks provider at all (the no-op
@@ -502,24 +510,16 @@ export class BymaxAuthModule {
       ? [WorkspaceInvitationStore, WorkspaceInvitationService, WorkspaceInvitationAcceptService]
       : []
 
-    // Fallback email provider — only registered when the consumer has not supplied one.
-    const emailProviders: Provider[] = hasProviderToken(extraProviders, BYMAX_AUTH_EMAIL_PROVIDER)
-      ? []
-      : [{ provide: BYMAX_AUTH_EMAIL_PROVIDER, useClass: NoOpEmailProvider }]
-
-    // Fallback breach checker — approves every password, so the credential path never reaches
-    // the network unless the consumer wires a real checker (e.g. HibpBreachChecker).
-    const breachCheckerProviders: Provider[] = hasProviderToken(
+    // Fallback providers — each registered only when the consumer has not supplied that token.
+    const emailProviders = fallback(extraProviders, BYMAX_AUTH_EMAIL_PROVIDER, NoOpEmailProvider)
+    // The breach checker approves every password, so the credential path never reaches the
+    // network unless the consumer wires a real checker (e.g. HibpBreachChecker).
+    const breachCheckerProviders = fallback(
       extraProviders,
-      BYMAX_AUTH_BREACH_CHECKER
+      BYMAX_AUTH_BREACH_CHECKER,
+      CommonPasswordChecker
     )
-      ? []
-      : [{ provide: BYMAX_AUTH_BREACH_CHECKER, useClass: CommonPasswordChecker }]
-
-    // Fallback hooks provider — only registered when the consumer has not supplied one.
-    const hooksProviders: Provider[] = hasProviderToken(extraProviders, BYMAX_AUTH_HOOKS)
-      ? []
-      : [{ provide: BYMAX_AUTH_HOOKS, useClass: NoOpAuthHooks }]
+    const hooksProviders = fallback(extraProviders, BYMAX_AUTH_HOOKS, NoOpAuthHooks)
 
     // ---------------------------------------------------------------------------
     // Controllers and provider arrays — built from the feature flags above.

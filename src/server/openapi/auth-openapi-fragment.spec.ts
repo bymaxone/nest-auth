@@ -191,10 +191,7 @@ describe('buildAuthOpenApiFragment', () => {
   it('pins the credential of every operation it can mount', () => {
     const fragment = buildAuthOpenApiFragment(optionsFor('cookie'), EVERYTHING)
     const security = Object.fromEntries(
-      Object.entries(fragment.operations).map(([handler, operation]) => [
-        handler,
-        operation['security']
-      ])
+      Object.entries(fragment.operations).map(([name, op]) => [name, op['security']])
     )
 
     expect(security).toEqual({
