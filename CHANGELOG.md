@@ -20,6 +20,17 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Added
 
+- `@bymax-one/nest-auth/client`: `getCapabilities()` and `getCapabilitiesIfChanged(etag)` on
+  `createAuthClient` and `createBearerAuthClient`, reading the public `GET /capabilities` route of a
+  server that mounts it (`controllers.capabilities: true`). `getCapabilities()` resolves the
+  `AuthCapabilities` value, now also exported as a type. `getCapabilitiesIfChanged(etag)` sends the
+  `etag` member of a value already held as `If-None-Match` and resolves `null` on `304`, so a
+  caller keeps its copy. Both take an optional `signal`. A tag that is not 64 lowercase
+  hexadecimal characters is refused with a `TypeError` before anything is sent; a `304` nobody asked
+  for, and a `schemaVersion` other than `1`, are refused as a 502 `AuthClientError`.
+  **Apply to a derived backend:** nothing moves for a backend. A hand-written `AuthClient` fake or
+  mock must add both methods to still satisfy the type.
+
 - `@bymax-one/nest-auth/client`: `createMfaClient` (`setup`, `verifyEnable`, `disable`,
   `regenerateRecoveryCodes`) and `createSessionsClient` (`list`, `revoke(sessionHash)`,
   `revokeOthers`), each a separate factory so an application that does not use one ships none of it.

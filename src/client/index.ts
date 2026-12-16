@@ -91,6 +91,7 @@ export type { AuthTokens, AuthTokenStore } from './tokenStore'
 // who need the full surface go to a single, authoritative place.
 export { AuthClientError } from '@bymax-one/nest-auth/shared'
 export type {
+  AuthCapabilities,
   AuthErrorCode,
   AuthErrorResponse,
   BearerAuthResult,

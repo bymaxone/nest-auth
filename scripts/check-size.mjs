@@ -326,11 +326,11 @@ const BUDGETS = [
   { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 11_670 },
   // 30 B above the measured 5,300 B.
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_330 },
-  // The client entry is the whole barrel, compressed as shipped: 28 B above its measurement of
-  // 7,339 B, which holds the bearer client and `createIdTokenClient` together. A consumer pays only
+  // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of
+  // 7,967 B, which holds the bearer client, `createIdTokenClient` and the capabilities calls together. A consumer pays only
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
   // as a whole.
-  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 7_621 },
+  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 7_997 },
   { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 4_883 },
   { name: 'nextjs  (proxy + handlers)', path: 'dist/nextjs/index.mjs', brotli: 9_571 }
 ]
@@ -340,12 +340,12 @@ const BUDGETS = [
  * bundled and minified, then brotli-compressed. `react` stays external, as it is a peer dependency.
  */
 const SURFACES = [
-  // 30 B above the measured 4,021 B.
+  // 30 B above the measured 4,277 B.
   {
     name: 'client  auth surface (createAuthClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient'],
-    brotli: 4_051
+    brotli: 4_307
   },
   {
     name: 'react   auth surface (AuthProvider, useSession)',
@@ -353,12 +353,12 @@ const SURFACES = [
     exports: ['AuthProvider', 'useSession'],
     brotli: 1_571
   },
-  // 30 B above the measured 4,667 B.
+  // 30 B above the measured 4,946 B.
   {
     name: 'client  workspace surface (+ createWorkspaceClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient', 'createWorkspaceClient'],
-    brotli: 4_697
+    brotli: 4_976
   },
   {
     name: 'react   workspace surface (+ WorkspaceProvider)',
@@ -382,7 +382,7 @@ const SURFACES = [
     name: 'client  bearer client (createBearerAuthClient, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthClient', 'createMemoryTokenStore'],
-    brotli: 5_293
+    brotli: 5_564
   },
   {
     name: 'client  bearer compose point (persistAuthResult)',
