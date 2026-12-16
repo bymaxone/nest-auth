@@ -117,7 +117,8 @@ const EVERY_CONTROLLER = {
     accountDeletion: true,
     oauth: true,
     workspaces: true,
-    workspaceInvitations: true
+    workspaceInvitations: true,
+    capabilities: true
   }
 }
 

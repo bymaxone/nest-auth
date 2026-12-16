@@ -477,6 +477,9 @@ export const OPERATION_ERRORS: Readonly<
       'auth.last_owner'
     ]
   },
+  capabilities: {
+    'CapabilitiesController.describe': ['throttle']
+  },
   emailChange: {
     'EmailChangeController.requestChange': [
       'origin',

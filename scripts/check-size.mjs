@@ -303,7 +303,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // `treeShakingProblems()` below fails the run if any of them holds such a call, under the name
 // `__name` or a numbered variant of it, because the surface lines alone have enough headroom to hide
 // the loss.
-// The server entry measures 209,927 B against its 209,957 B line. It includes the refusal of an unpaired
+// The server entry measures 212,034 B against its 212,064 B line. It includes the refusal of an unpaired
 // surrogate (the request pipe's bounded walk, the helper and the three funnels beside it), the code
 // delivery answers (`CodeDeliveryService`, the resend cooldown and the response schemas of the routes
 // that mail a code) and the hidden `constructor` a
@@ -313,15 +313,18 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // key last-used times, which waits for the writes already started and gives up after five seconds,
 // and the library's own `Throttle`, which keeps the optional throttler peer out of the entry.
 // It also answers an exposed client error a middleware passed to `next` with the status the middleware
-// chose and that status's own text (`answerClientRefusal` in the filter).
+// chose and the text of that status, or 'Request refused' for a status Node has no name for
+// (`answerClientRefusal` in the filter). It also carries the capabilities answer: the service that
+// builds the frozen value, its controller with the conditional response, the OpenAPI schema and
+// operation tables for the route, and the route constant.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 209_957 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 212_064 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The workspace port's conformance kit and its in-memory reference store, 30 B above the measured
   // 11,640 B. It is a test-time subpath: a host's production bundle never imports it.
   { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 11_670 },
-  // 30 B above the measured 5,261 B.
-  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_291 },
+  // 30 B above the measured 5,300 B.
+  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_330 },
   // The client entry is the whole barrel, compressed as shipped: 28 B above its measurement of
   // 7,339 B, which holds the bearer client and `createIdTokenClient` together. A consumer pays only
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
@@ -378,7 +381,7 @@ const SURFACES = [
     name: 'client  bearer client (createBearerAuthClient, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthClient', 'createMemoryTokenStore'],
-    brotli: 5_270
+    brotli: 5_293
   },
   {
     name: 'client  bearer compose point (persistAuthResult)',

@@ -65,7 +65,8 @@ const EXPECTED_DEFAULTS = {
     emailChange: false,
     workspaces: false,
     workspaceInvitations: false,
-    accountDeletion: false
+    accountDeletion: false,
+    capabilities: false
   },
   blockedStatuses: ['BANNED', 'INACTIVE', 'SUSPENDED'],
   redisNamespace: 'auth',

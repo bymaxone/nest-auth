@@ -36,6 +36,8 @@ export const LIBRARY_READ_HEADERS: readonly string[] = [
   'x-forwarded-host',
   'x-real-ip',
   'x-original-forwarded-for',
+  // The conditional request of `GET capabilities`, compared with the entity tag it answered.
+  'if-none-match',
   // The `hostname` handed to a `tenantIdResolver` on a WebSocket upgrade, which has no Express request.
   'host'
 ]

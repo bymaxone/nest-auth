@@ -47,6 +47,9 @@
       "409": ["auth.last_owner", "auth.workspace_pending_deletion"],
       "429": ["auth.too_many_requests"]
     },
+    "GET /capabilities": {
+      "429": ["auth.too_many_requests"]
+    },
     "GET /me": {
       "401": ["auth.token_invalid"]
     },

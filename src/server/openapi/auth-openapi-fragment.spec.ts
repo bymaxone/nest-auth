@@ -41,7 +41,8 @@ const NOTHING: RegisteredControllers = {
   oauth: false,
   workspaces: false,
   workspaceInvitations: false,
-  accountDeletion: false
+  accountDeletion: false,
+  capabilities: false
 }
 
 /** The security requirements the pinned operations name, under cookie delivery. */
@@ -190,10 +191,7 @@ describe('buildAuthOpenApiFragment', () => {
   it('pins the credential of every operation it can mount', () => {
     const fragment = buildAuthOpenApiFragment(optionsFor('cookie'), EVERYTHING)
     const security = Object.fromEntries(
-      Object.entries(fragment.operations).map(([handler, operation]) => [
-        handler,
-        operation['security']
-      ])
+      Object.entries(fragment.operations).map(([name, op]) => [name, op['security']])
     )
 
     expect(security).toEqual({
@@ -267,6 +265,7 @@ describe('buildAuthOpenApiFragment', () => {
       'InvitationController.revoke': ACCESS,
       'InvitationController.accept': PUBLIC,
       'EmailChangeController.requestChange': ACCESS,
+      'CapabilitiesController.describe': PUBLIC,
       'EmailChangeController.confirmChange': PUBLIC,
       'AccountDeletionController.deleteAccount': ACCESS,
       'OAuthController.initiate': PUBLIC,

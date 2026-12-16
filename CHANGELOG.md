@@ -55,6 +55,21 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - `CodeDeliveryService.describe(flow, { tenantId, email })`, and `CodeDelivery`,
   `CodeDeliveryFlow`, `RegisterResult` and `AUTH_CODE_RESEND_COOLDOWN_SECONDS` in `./shared`.
 - `resendResetOtp` and `resendVerification` on the client.
+- `AuthCapabilitiesService.describeCapabilities()` tells a client what the deployment offers
+  before anyone signs in: registration mode, code lengths and lifetimes, password length bounds,
+  which flows are mounted, the OAuth providers that can sign a user in, and the workspace roles.
+  The value is computed once at boot, frozen and the same for every caller; `AuthCapabilities` is
+  exported from `./shared`. The service is registered whatever is mounted.
+- `controllers.capabilities: true` mounts `GET /capabilities`: public, `Cache-Control: public,
+max-age=300`, an `ETag`, `304` to a matching `If-None-Match`, 60 requests a minute per IP. It is
+  the one dashboard route without `no-store`. Withheld on purpose, and listed in the README:
+  cookie settings, trusted origins, rate-limit and lockout numbers, lifetimes of sessions and
+  access tokens, the API-key header and prefix, OAuth client ids and callback URLs, tenant
+  resolution, the platform role hierarchy, whether API keys or the platform plane are
+  configured, and every secret. `registration` and `emailVerification` follow the auth controller,
+  as the other flags follow theirs.
+- Apply to a derived backend: `conformance/wire-contract.json` carries the `capabilities` body
+  and `rateLimits.capabilities: "60/60"`.
 
 ### Changed
 
