@@ -20,7 +20,8 @@ the accesses that once carried an `eslint-disable` comment. None takes a key fro
 request: each key is a constant, a closed union, a loop counter, a number, a name from a table the library
 writes, or a key read behind an own-property check or into a record with no prototype. A new access is added
 to the table in the change that introduces it, and `scripts/check-lint-exceptions.test.mjs` fails when a row no
-longer matches the code on its line.
+longer matches the code on its line, and when ESLint, run with the rule switched on, reports a line the table
+does not list.
 
 | Where                                                           | Names used                    | What makes it safe                                                                                                                                                                                    |
 | --------------------------------------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
