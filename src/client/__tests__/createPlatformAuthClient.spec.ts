@@ -330,6 +330,27 @@ describe('createPlatformAuthClient — getMe and the automatic rotation', () => 
     }
   )
 
+  it('reports the failed rotation to a read of a second client that joined the rotation the first started', async () => {
+    // Arrange
+    const { platform: first, store } = setup(PAIR)
+    const second = createPlatformAuthClient({ baseUrl: BASE, tokenStore: store })
+    fetchSpy.mockImplementation((input) =>
+      Promise.resolve(String(input).endsWith('/auth/platform/refresh') ? json(503) : json(401))
+    )
+
+    // Act
+    const reads = Promise.allSettled([first.getMe(), second.getMe()])
+
+    // Assert
+    const [firstRead, secondRead] = await reads
+    expect(firstRead).toMatchObject({ status: 'rejected', reason: { status: 503 } })
+    expect(secondRead).toMatchObject({ status: 'rejected', reason: { status: 503 } })
+    expect(
+      fetchSpy.mock.calls.filter(([input]) => String(input).endsWith('/auth/platform/refresh'))
+    ).toHaveLength(1)
+    expect(store.get()).toEqual(PAIR)
+  })
+
   it('keeps the 401 of a read that no failed rotation preceded, after an earlier read whose rotation failed', async () => {
     // Arrange
     const { platform } = setup(PAIR)

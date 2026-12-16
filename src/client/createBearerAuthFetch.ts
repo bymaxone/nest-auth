@@ -470,7 +470,6 @@ function rotatorOf(
   ): Promise<BearerRefreshOutcome<AuthTokens>> {
     if (outcome === null || outcome.ok) return outcome
     notify('onRefreshFailed', () => onRefreshFailed?.(outcome))
-    observe?.(outcome)
     // A refusal that arrives after a sign-in or a logout concerns a session the store no longer
     // holds: the store, and whoever signed in since, are left alone.
     if (outcome.reason === 'rejected') await endRefused(store, generation, onSessionExpired)
@@ -493,11 +492,28 @@ function rotatorOf(
   return (): Promise<BearerRefreshOutcome<AuthTokens>> => {
     const generation = sessionOf(store)
     const pending = rotations.get(store)
-    if (pending?.generation === generation) return pending.promise
+    if (pending?.generation === generation) return observed(pending.promise, observe)
     const promise = attempt(generation)
     rotations.set(store, { generation, promise })
-    return promise
+    return observed(promise, observe)
   }
+}
+
+/**
+ * Reports a failed rotation to the caller that awaited it, whichever wrapper over the store
+ * started it, so a caller that joined a rotation sees the failure the same as the one that began it.
+ *
+ * @param rotation - The rotation the caller awaits.
+ * @param observe - The caller's hook for failures, if it has one.
+ * @returns The rotation's outcome.
+ */
+async function observed(
+  rotation: Promise<BearerRefreshOutcome<AuthTokens>>,
+  observe: ((failure: RefreshFailure) => void) | undefined
+): Promise<BearerRefreshOutcome<AuthTokens>> {
+  const outcome = await rotation
+  if (outcome !== null && !outcome.ok) observe?.(outcome)
+  return outcome
 }
 
 /**
@@ -581,7 +597,7 @@ function wrapperOf(deps: WrapperDeps): AuthFetch {
  * @param config - The bearer configuration.
  * @param plane - Whose session the store holds; the tenant's when omitted. A store already claimed
  *   by the other plane is refused.
- * @param observe - Told of every failed rotation, once per rotation, as `onRefreshFailed` is.
+ * @param observe - Told of every failed rotation a caller of this transport awaited, including one another wrapper over the store started.
  * @returns The transport.
  * @throws {AuthTokenStorePlaneError} When the store belongs to the other plane.
  */

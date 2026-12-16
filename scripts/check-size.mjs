@@ -328,10 +328,10 @@ const BUDGETS = [
   // 30 B above the measured 5,300 B.
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_330 },
   // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of
-  // 8,936 B, which holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls and the account and invitation clients together. A consumer pays only
+  // 8,972 B, which holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls and the account and invitation clients together. A consumer pays only
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
   // as a whole.
-  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 8_966 },
+  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 9_002 },
   // The react entry is every provider and hook, compressed as shipped: 30 B above its measurement of
   // 5,470 B.
   { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 5_500 },
@@ -370,12 +370,12 @@ const SURFACES = [
     exports: ['createAuthClient', 'createAccountClient', 'createInvitationClient'],
     brotli: 4_525
   },
-  // 30 B above the measured 4,842 B: the platform client with the bearer transport it shares.
+  // 30 B above the measured 4,876 B: the platform client with the bearer transport it shares.
   {
     name: 'client  platform surface (createPlatformAuthClient)',
     from: 'dist/client/index.mjs',
     exports: ['createPlatformAuthClient'],
-    brotli: 4_872
+    brotli: 4_906
   },
   // 30 B above the measured 1,216 B.
   {
@@ -400,15 +400,15 @@ const SURFACES = [
     name: 'client  bearer fetch (createBearerAuthFetch, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthFetch', 'createMemoryTokenStore'],
-    // 3,847 B measured: the store's plane claim and its refusal are part of the transport.
-    brotli: 3_877
+    // 3,891 B measured: the store's plane claim and its refusal are part of the transport.
+    brotli: 3_921
   },
   {
     name: 'client  bearer client (createBearerAuthClient, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthClient', 'createMemoryTokenStore'],
-    // 5,863 B measured, the same claim.
-    brotli: 5_893
+    // 5,891 B measured, the same claim.
+    brotli: 5_921
   },
   {
     name: 'client  bearer compose point (persistAuthResult)',
