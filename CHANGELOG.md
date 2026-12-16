@@ -69,6 +69,14 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - **BREAKING: `POST /resend-verification` answers `200` with a body** instead of `204`.
 - **BREAKING: the client's `forgotPassword` resolves a `CodeDelivery`** instead of `void`, and
   rejects a `2xx` with no body.
+- **BREAKING (types only): `VerifiedResetToken`, as `@bymax-one/nest-auth/client` exports it, now
+  carries a required `expiresInSeconds: number`** beside `verifiedToken`, because it is the type
+  `./shared` declares and the server has always sent both. Nothing changes at runtime.
+
+  **Apply to a derived backend:** a host that builds or mocks a `VerifiedResetToken`, in a test
+  double of `verifyResetOtp` for one, adds `expiresInSeconds` to the value, or no longer
+  type-checks. A host that only reads `verifiedToken` is unaffected.
+
 - A registration that requires a verified address starts the resend cooldown with its first code, so
   a resend asked for at once is throttled.
 - In `forgot-password` and `resend-otp`, when a code or token cannot be issued for an account that

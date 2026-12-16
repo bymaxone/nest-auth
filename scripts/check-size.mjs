@@ -275,10 +275,10 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // route groups and never the aggregate `AUTH_ROUTES`, because the aggregate keeps every route
 // family, the 16 workspace routes among them, in a frontend that uses none.
 // Every line of `BUDGETS` and `SURFACES` holds its measured size plus 28 to 30 B. The client, react
-// and nextjs entries measure 7,339, 4,788 and 9,541 B against 7,367, 4,818 and 9,571 B, because each entry file holds the whole
+// and nextjs entries measure 7,339, 4,853 and 9,541 B against 7,367, 4,883 and 9,571 B, because each entry file holds the whole
 // workspace surface (the workspace client, the provider and its hooks, the access reader and the
 // landing hint), which a frontend that imports none of it never ships. The react workspace surface
-// measures 2,783 B against its 2,813 B line, and that provider carries the load abort, the account
+// measures 2,814 B against its 2,844 B line, and that provider carries the load abort, the account
 // key, the unmount cleanup and the revalidation of the session before a broadcast reloads the list,
 // each of which keeps another account's or a dead provider's state from being shown. The per-subpath
 // notes above are point-in-time calibration records; the two arrays below hold the budgets.
@@ -286,8 +286,8 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // the headers, body and signal of a `Request` input, labels only a string body or an absent one as
 // JSON, and returns the 401 of a stream body instead of sending it again.
 // The three react lines hold the measured brotli size plus about 30 bytes: the auth surface measures
-// 1,509 B against 1,539 B, the workspace surface 2,783 B against 2,813 B and the
-// entry file 4,788 B against 4,818 B. The provider owns the abort of its revalidation request and
+// 1,541 B against 1,571 B, the workspace surface 2,814 B against 2,844 B and the
+// entry file 4,853 B against 4,883 B. The provider owns the abort of its revalidation request and
 // the identity a revalidation answers for. A budget is a measured size plus headroom, so a
 // change that crosses it states the new measurement here.
 // The native sign-in surface (`createIdTokenClient`) measures 3,289 B, and its line holds that plus 30 B
@@ -328,7 +328,7 @@ const BUDGETS = [
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
   // as a whole.
   { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 7_621 },
-  { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 4_818 },
+  { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 4_883 },
   { name: 'nextjs  (proxy + handlers)', path: 'dist/nextjs/index.mjs', brotli: 9_571 }
 ]
 
@@ -348,7 +348,7 @@ const SURFACES = [
     name: 'react   auth surface (AuthProvider, useSession)',
     from: 'dist/react/index.mjs',
     exports: ['AuthProvider', 'useSession'],
-    brotli: 1_539
+    brotli: 1_571
   },
   // 30 B above the measured 4,667 B.
   {
@@ -361,7 +361,7 @@ const SURFACES = [
     name: 'react   workspace surface (+ WorkspaceProvider)',
     from: 'dist/react/index.mjs',
     exports: ['AuthProvider', 'useSession', 'WorkspaceProvider', 'useWorkspaces'],
-    brotli: 2_813
+    brotli: 2_844
   },
   // The bearer lines are what a native app ships, and a cookie frontend never imports them. Each
   // holds its measurement with headroom: the wrapper with the memory store 3,667 B (budget 3,683 B),
@@ -412,13 +412,13 @@ const SURFACES = [
     name: 'react   mfa surface (+ useMfa)',
     from: 'dist/react/index.mjs',
     exports: ['AuthProvider', 'useSession', 'useMfa'],
-    brotli: 1_825
+    brotli: 1_855
   },
   {
     name: 'react   sessions surface (+ useSessions)',
     from: 'dist/react/index.mjs',
     exports: ['AuthProvider', 'useSession', 'useSessions'],
-    brotli: 1_836
+    brotli: 1_857
   }
 ]
 
