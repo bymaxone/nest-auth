@@ -579,12 +579,14 @@ async function errorClassProblems() {
  * clients must hold none of the others' strings, so it is that string that proves a factory was
  * dropped. The MFA route is no marker: `createAuthClient` reads `AUTH_MFA_ROUTES.challenge`, which
  * keeps the whole object, so the key of a method only `createMfaClient` returns stands in for it.
+ * The invitation route carries its quotes: unquoted it is a substring of the workspace route
+ * `workspaces/:workspaceId/invitations/revoke`.
  */
 const CLIENT_MARKERS = {
   createMfaClient: 'regenerateRecoveryCodes',
   createSessionsClient: 'sessions/:id',
   createAccountClient: 'account/delete',
-  createInvitationClient: 'invitations/revoke',
+  createInvitationClient: '"invitations/revoke"',
   createWorkspaceClient: 'workspaces'
 }
 
@@ -596,20 +598,27 @@ const ISOLATED_IMPORTS = [
 ]
 
 /**
- * @returns {Promise<string[]>} The factories a minimal import drags in, and the markers that no
- *   longer occur anywhere (which would make the check pass vacuously), empty when none.
+ * @returns {Promise<string[]>} The factories a minimal import drags in, and the markers that are
+ *   not the property of their own factory, empty when none. A marker is checked against the bundle
+ *   of each factory imported alone: it must occur in its own, so the check cannot pass vacuously,
+ *   and in no other, so a string that another factory also carries proves nothing about this one.
  */
 async function isolationProblems() {
   const problems = []
-  const whole = Buffer.from(
-    await consumerBundle(
-      'dist/client/index.mjs',
-      Object.keys(CLIENT_MARKERS).filter((n) => n.startsWith('create'))
-    )
-  ).toString()
-  for (const [name, marker] of Object.entries(CLIENT_MARKERS)) {
-    if (name.startsWith('create') && !whole.includes(marker)) {
-      problems.push(`the marker of ${name} ("${marker}") is not in the bundle that imports it`)
+  const factories = Object.keys(CLIENT_MARKERS)
+  for (const name of factories) {
+    const alone = Buffer.from(await consumerBundle('dist/client/index.mjs', [name])).toString()
+    for (const [owner, marker] of Object.entries(CLIENT_MARKERS)) {
+      const has = alone.includes(marker)
+      if (owner === name && !has) {
+        problems.push(`the marker of ${name} ("${marker}") is not in the bundle that imports it`)
+      }
+      if (owner !== name && has) {
+        problems.push(
+          `the marker of ${owner} ("${marker}") is also in the bundle of ${name} alone, ` +
+            'so it cannot tell the two apart'
+        )
+      }
     }
   }
   for (const names of ISOLATED_IMPORTS) {

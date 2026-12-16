@@ -46,12 +46,14 @@ const EXEMPT: Readonly<Record<string, string>> = {
 }
 
 /**
- * Routes two methods may reach with the same verb, each with the reason. A route that one verb
- * serves for two purposes is two operations, and the table carries the verb only in a comment.
+ * The one verb and route two named methods may reach together, keyed `VERB template`, with the
+ * reason. A third method, or the same two on another verb, is still reported.
  */
-const SHARED: Readonly<Record<string, string>> = {
-  [AUTH_DASHBOARD_ROUTES.capabilities]:
-    'getCapabilitiesIfChanged is the conditional read of the same resource'
+const SHARED: Readonly<Record<string, { callers: readonly string[]; reason: string }>> = {
+  [`GET ${AUTH_DASHBOARD_ROUTES.capabilities}`]: {
+    callers: ['auth.getCapabilities', 'auth.getCapabilitiesIfChanged'],
+    reason: 'getCapabilitiesIfChanged is the conditional read of the same resource'
+  }
 }
 
 /** The path a request or an entry URL asks for, without the base and the query. */
@@ -137,7 +139,8 @@ function problemsOf(
       if (byVerb.size === 0 && !(template in EXEMPT)) found.unreached.push(label)
       if (byVerb.size > 0 && template in EXEMPT) found.needlessly.push(label)
       for (const [verb, who] of byVerb) {
-        if (who.length > 1 && !(template in SHARED)) {
+        const allowed = SHARED[`${verb} ${template}`]?.callers ?? []
+        if (who.length > 1 && [...who].sort().join() !== [...allowed].sort().join()) {
           found.shared.push(`${verb} ${label}: ${who.join(', ')}`)
         }
       }
@@ -180,11 +183,41 @@ describe('route coverage', () => {
     expect(shared).toEqual([expect.stringContaining('mfa.disable, extra.again')])
   })
 
+  it('reports a third method on a route that two may share', async () => {
+    const thrice = (config: { baseUrl: string; authFetch: AuthFetch }): Record<string, object> => ({
+      ...realClients(config),
+      extra: {
+        again: () =>
+          config.authFetch(`${BASE}/auth/${AUTH_DASHBOARD_ROUTES.capabilities}`, { method: 'GET' })
+      }
+    })
+    const { shared } = problemsOf(await callersOf(thrice), groups)
+    expect(shared).toEqual([expect.stringContaining('extra.again')])
+  })
+
+  it('reports the same two methods on another verb of a shared route', async () => {
+    const posted = (config: { baseUrl: string; authFetch: AuthFetch }): Record<string, object> => ({
+      ...realClients(config),
+      extra: {
+        first: () =>
+          config.authFetch(`${BASE}/auth/${AUTH_DASHBOARD_ROUTES.capabilities}`, {
+            method: 'POST'
+          }),
+        second: () =>
+          config.authFetch(`${BASE}/auth/${AUTH_DASHBOARD_ROUTES.capabilities}`, { method: 'POST' })
+      }
+    })
+    const { shared } = problemsOf(await callersOf(posted), groups)
+    expect(shared).toEqual([expect.stringContaining('POST')])
+  })
+
   it('shares only routes that exist', () => {
     const all = new Set<string>(
       Object.values(groups).flatMap((routes) => Object.values<string>(routes))
     )
-    expect(Object.keys(SHARED).filter((route) => !all.has(route))).toEqual([])
+    expect(Object.keys(SHARED).filter((key) => !all.has(key.slice(key.indexOf(' ') + 1)))).toEqual(
+      []
+    )
   })
 
   it('exempts only routes that exist', () => {
