@@ -175,7 +175,8 @@ export const DEFAULT_OPTIONS = {
     emailChange: false,
     workspaces: false,
     workspaceInvitations: false,
-    accountDeletion: false
+    accountDeletion: false,
+    capabilities: false
   },
 
   blockedStatuses: ['BANNED', 'INACTIVE', 'SUSPENDED'],

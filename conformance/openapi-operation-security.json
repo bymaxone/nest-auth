@@ -29,6 +29,7 @@
     "DELETE /platform/sessions": "platform",
     "DELETE /sessions/:id": "access",
     "DELETE /workspaces/:workspaceId/members/:userId": "access",
+    "GET /capabilities": "none",
     "GET /me": "access",
     "GET /oauth/:provider": "none",
     "GET /oauth/:provider/callback": "none",

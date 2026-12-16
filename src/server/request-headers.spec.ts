@@ -27,6 +27,7 @@ describe('LIBRARY_READ_HEADERS', () => {
       'x-forwarded-host',
       'x-real-ip',
       'x-original-forwarded-for',
+      'if-none-match',
       'host'
     ])
   })

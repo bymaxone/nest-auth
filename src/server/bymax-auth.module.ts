@@ -31,6 +31,7 @@ import { resolveOptions, type ResolvedOptions } from './config/resolved-options'
 import { assertInvitationControllers, assertWorkspaceProviders } from './config/workspace-options'
 import { AccountDeletionController } from './controllers/account-deletion.controller'
 import { AuthController } from './controllers/auth.controller'
+import { CapabilitiesController } from './controllers/capabilities.controller'
 import { EmailChangeController } from './controllers/email-change.controller'
 import { InvitationController } from './controllers/invitation.controller'
 import { MfaController } from './controllers/mfa.controller'
@@ -71,6 +72,7 @@ import { ApiKeyLastUsedService } from './services/api-key-last-used.service'
 import { ApiKeyScopeAuditService } from './services/api-key-scope-audit.service'
 import { ApiKeyVerifierService } from './services/api-key-verifier.service'
 import { ApiKeyService } from './services/api-key.service'
+import { AuthCapabilitiesService } from './services/auth-capabilities.service'
 import { AuthRevocationService } from './services/auth-revocation.service'
 import { AuthTokenVerifierService } from './services/auth-token-verifier.service'
 import { AuthService } from './services/auth.service'
@@ -123,6 +125,14 @@ function hasProviderToken(providers: Provider[], token: symbol): boolean {
     if (typeof p === 'function') return false
     return 'provide' in p && p.provide === token
   })
+}
+
+/**
+ * The fallback binding of `token` to `useClass`, or nothing when the host already supplied that
+ * token in `have`.
+ */
+function fallback(have: Provider[], token: symbol, useClass: Type<object>): Provider[] {
+  return hasProviderToken(have, token) ? [] : [{ provide: token, useClass }]
 }
 
 /**
@@ -181,7 +191,8 @@ export const AUTH_CONTROLLERS: readonly Type<object>[] = [
   EmailChangeController,
   WorkspaceController,
   WorkspaceInvitationController,
-  AccountDeletionController
+  AccountDeletionController,
+  CapabilitiesController
 ]
 
 /** The services a host calls from its own routes, registered and exported whatever is enabled. */
@@ -499,24 +510,16 @@ export class BymaxAuthModule {
       ? [WorkspaceInvitationStore, WorkspaceInvitationService, WorkspaceInvitationAcceptService]
       : []
 
-    // Fallback email provider — only registered when the consumer has not supplied one.
-    const emailProviders: Provider[] = hasProviderToken(extraProviders, BYMAX_AUTH_EMAIL_PROVIDER)
-      ? []
-      : [{ provide: BYMAX_AUTH_EMAIL_PROVIDER, useClass: NoOpEmailProvider }]
-
-    // Fallback breach checker — approves every password, so the credential path never reaches
-    // the network unless the consumer wires a real checker (e.g. HibpBreachChecker).
-    const breachCheckerProviders: Provider[] = hasProviderToken(
+    // Fallback providers — each registered only when the consumer has not supplied that token.
+    const emailProviders = fallback(extraProviders, BYMAX_AUTH_EMAIL_PROVIDER, NoOpEmailProvider)
+    // The breach checker approves every password, so the credential path never reaches the
+    // network unless the consumer wires a real checker (e.g. HibpBreachChecker).
+    const breachCheckerProviders = fallback(
       extraProviders,
-      BYMAX_AUTH_BREACH_CHECKER
+      BYMAX_AUTH_BREACH_CHECKER,
+      CommonPasswordChecker
     )
-      ? []
-      : [{ provide: BYMAX_AUTH_BREACH_CHECKER, useClass: CommonPasswordChecker }]
-
-    // Fallback hooks provider — only registered when the consumer has not supplied one.
-    const hooksProviders: Provider[] = hasProviderToken(extraProviders, BYMAX_AUTH_HOOKS)
-      ? []
-      : [{ provide: BYMAX_AUTH_HOOKS, useClass: NoOpAuthHooks }]
+    const hooksProviders = fallback(extraProviders, BYMAX_AUTH_HOOKS, NoOpAuthHooks)
 
     // ---------------------------------------------------------------------------
     // Controllers and provider arrays — built from the feature flags above.
@@ -532,7 +535,8 @@ export class BymaxAuthModule {
       ...(includeInvitations ? [InvitationController] : []),
       ...(includeEmailChange ? [EmailChangeController] : []),
       ...(includeWorkspaceController ? [WorkspaceController] : []),
-      ...(includeWorkspaceInvitations ? [WorkspaceInvitationController] : [])
+      ...(includeWorkspaceInvitations ? [WorkspaceInvitationController] : []),
+      ...(controllerFlags.capabilities === true ? [CapabilitiesController] : [])
     ]
 
     // MfaService and MfaRequiredGuard are only registered when MFA is enabled so
@@ -615,10 +619,12 @@ export class BymaxAuthModule {
             oauth: includeOAuth,
             workspaces: includeWorkspaceController,
             workspaceInvitations: includeWorkspaceInvitations,
-            accountDeletion: controllerFlags.accountDeletion === true
+            accountDeletion: controllerFlags.accountDeletion === true,
+            capabilities: controllerFlags.capabilities === true
           } satisfies RegisteredControllers
         },
         AuthOpenApiContributor,
+        AuthCapabilitiesService,
         // Fallback NoOp providers (skipped if consumer already supplied them).
         ...emailProviders,
         ...breachCheckerProviders,
@@ -696,6 +702,8 @@ export class BymaxAuthModule {
         TokenDeliveryService,
         // Export SessionService unconditionally — mirrors provider registration above.
         SessionService,
+        // The same value `GET capabilities` answers, for a host that serves it on its own path.
+        AuthCapabilitiesService,
         // Read by the optional observability subpath.
         ...OBSERVABILITY_EXPORTS,
         // Export ReauthenticationService so a host module can guard its own destructive routes

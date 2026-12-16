@@ -91,4 +91,13 @@ export interface ControllerFlags {
    * With workspaces enabled, the deletion removes the account's memberships first.
    */
   accountDeletion?: boolean
+
+  /**
+   * Enables `CapabilitiesController`: `GET capabilities`, a public and cacheable description of
+   * what this deployment offers. **Opt-in** — `Default: false`.
+   *
+   * `AuthCapabilitiesService` is registered whatever this says, so a host that prefers its own
+   * path can inject the service and return the value itself.
+   */
+  capabilities?: boolean
 }

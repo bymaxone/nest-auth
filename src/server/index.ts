@@ -396,6 +396,7 @@ export { PasswordResetService } from './services/password-reset.service'
 // same reason to be driven from consumer code the dashboard one does — a custom console
 // route that issues an operator session without going through the bundled controller.
 export { PlatformAuthService } from './services/platform-auth.service'
+export { AuthCapabilitiesService } from './services/auth-capabilities.service'
 export { SessionService } from './services/session.service'
 /**
  * The shape `GET /sessions` returns, exported under the name a consumer reaches for first.

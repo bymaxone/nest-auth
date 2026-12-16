@@ -50,6 +50,8 @@ export {
 
 export type { AuthPlatformUserClient, AuthUserClient } from './types/auth-user.types'
 
+export type { AuthCapabilities, AuthWorkspaceCapabilities } from './types/capabilities.types'
+
 export type { CodeDelivery, CodeDeliveryFlow } from './types/code-delivery.types'
 
 export type {

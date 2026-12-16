@@ -81,7 +81,8 @@ describe('buildAuthOpenApiFragment request schemas', () => {
       oauth: false,
       workspaces: false,
       workspaceInvitations: false,
-      accountDeletion: false
+      accountDeletion: false,
+      capabilities: false
     }
 
     expect(buildAuthOpenApiFragment(optionsFor('cookie'), none).components.schemas).toEqual({})

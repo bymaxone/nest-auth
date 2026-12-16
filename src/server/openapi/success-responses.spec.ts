@@ -27,7 +27,7 @@ const codeDelivery = {
 }
 
 describe('SUCCESS_RESPONSES', () => {
-  // Scenario: the whole table. Expected: the five handlers whose bodies carry these numbers, each
+  // Scenario: the whole table. Expected: the six handlers whose bodies carry these numbers, each
   // at the status its route answers.
   it('states a body for exactly the routes that answer one', () => {
     expect(
@@ -35,6 +35,7 @@ describe('SUCCESS_RESPONSES', () => {
     ).toEqual([
       ['AuthController.register', ['201']],
       ['AuthController.resendVerification', ['200']],
+      ['CapabilitiesController.describe', ['200', '304']],
       ['PasswordResetController.forgotPassword', ['200']],
       ['PasswordResetController.resendOtp', ['200']],
       ['PasswordResetController.verifyOtp', ['200']]

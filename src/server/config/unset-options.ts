@@ -119,7 +119,8 @@ const GROUP_KEYS = {
     emailChange: true,
     workspaces: true,
     workspaceInvitations: true,
-    accountDeletion: true
+    accountDeletion: true,
+    capabilities: true
   } satisfies Keys<Group<'controllers'>>,
   rateLimit: { enabled: true, clientIpSource: true } satisfies Keys<Group<'rateLimit'>>,
   mfa: {
