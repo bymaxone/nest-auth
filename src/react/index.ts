@@ -36,6 +36,17 @@ export type { UseMfaResult } from './useMfa'
 export { useSessions } from './useSessions'
 export type { UseSessionsResult } from './useSessions'
 
+export { PlatformAuthProvider } from './PlatformAuthProvider'
+export type { PlatformAuthProviderProps } from './PlatformAuthProvider'
+
+export { usePlatformSession } from './usePlatformSession'
+export type { UsePlatformSessionResult } from './usePlatformSession'
+
+export { usePlatformAuth } from './usePlatformAuth'
+export type { UsePlatformAuthResult } from './usePlatformAuth'
+
+export type { PlatformAuthContextValue, PlatformSignedIn } from './platformContext'
+
 export { WorkspaceProvider } from './WorkspaceProvider'
 export type { WorkspaceProviderClient, WorkspaceProviderProps } from './WorkspaceProvider'
 

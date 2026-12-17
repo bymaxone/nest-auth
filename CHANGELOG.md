@@ -36,6 +36,24 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   provider that ignores the extra argument keeps working.
 - A workspace the host suspended refuses `403 auth.workspace_suspended` even to its owner on a
   route marked `@AllowPendingWorkspace()`; only a workspace pending deletion admits its owner there.
+- `@bymax-one/nest-auth/client`: `createPlatformAuthClient` (`login`, `mfaChallenge`, `refresh`,
+  `logout`, `getMe`, `authFetch`), the bearer client for a platform administrator console. It
+  reuses the bearer transport, rotates through `platform/refresh`, and lets its own token reach the
+  platform routes a tenant wrapper never authorizes. A `login` that answers with an MFA challenge
+  returns it unchanged and stores nothing: the `mfaTempToken` is the caller's to pass to
+  `mfaChallenge`. `AuthTokenStorePlaneError` (`code: 'token_store_plane_mismatch'`) is thrown when a
+  token store already claimed by a tenant client is given to a platform one, and the other way
+  round, from `createBearerAuthClient` and `createBearerAuthFetch`: give each plane its own store.
+  **Apply to a derived backend:** nothing moves for a backend. **A host that shared one token store
+  between a tenant bearer client and a platform one must split it.**
+- `@bymax-one/nest-auth/react`: `PlatformAuthProvider`, `usePlatformSession` and `usePlatformAuth`,
+  over their own context so a console and a dashboard can share a tree. The provider holds the
+  administrator and a status, never a token or the MFA challenge token, probes the session on mount,
+  ignores an answer that a newer action overtook, and ends the local session on `logout` even when
+  the server fails to answer (it still rejects). There is no revalidation timer: call `refresh()`,
+  and use `onSessionExpired` to route to sign-in.
+  The platform sessions and MFA routes are not in this release of the client.
+
 - `@bymax-one/nest-auth/client`: `createAccountClient` (`requestEmailChange`, `confirmEmailChange`,
   `deleteAccount`) and `createInvitationClient` (`invite`, `revoke`, `accept`), separate factories
   over the same configuration as `createAuthClient`, so a frontend ships only those it imports. The
@@ -117,6 +135,14 @@ max-age=300`, an `ETag`, `304` to a matching `If-None-Match`, 60 requests a minu
 
 ### Changed
 
+- **A bearer client reports a refresh that decided nothing about the session with status `0`, `429` or
+  `5xx`, never `403` or `404`.** `getMe()` and `refresh()` on `createBearerAuthClient` and
+  `createPlatformAuthClient` used to rethrow the refresh response's own status, so a `403` without a
+  terminal code or a `404` (a wrong `routePrefix`, a proxy, a firewall) read as the session being refused
+  while the pair stayed in the store. Only a rejected rotation keeps its status. **Apply to a derived
+  backend:** nothing moves for a backend. **A host that branched on a `403` or `404` from a bearer
+  client's `getMe()` or `refresh()` to detect a failed rotation** reads `error.message`
+  (`Refresh failed: unavailable`) or `status === 0` instead; a `401` still means the session is gone.
 - `useWorkspaces().handleWorkspaceError` and `onWorkspaceAccessLost` now treat `auth.workspace_suspended`
   (`403`) as a refusal of the active workspace, as they already do `auth.workspace_pending_deletion`
   (`409`): the list reloads and the callback receives the code. `WorkspaceRefusalCode` gains the
@@ -182,6 +208,12 @@ max-age=300`, an `ETag`, `304` to a matching `If-None-Match`, 60 requests a minu
 
 ### Fixed
 
+- `createBearerAuthClient().getMe()`: a session no longer ends when the access token expired and
+  the refresh failed without a refusal. A 5xx, a 429 or an unreachable server used to leave the
+  wrapper's original 401 as the answer, which reads as an expired session while the refresh token
+  was still in the store. `getMe()` now rejects with the status of the failed refresh, or `0` when
+  there was no answer. A refresh token the server refuses still clears the store and still
+  rejects with 401.
 - `AuthProvider`: a `logout()` that settles after another account signed in no longer clears the
   local session of that account.
 - `AuthExceptionFilter` keeps the status of a client error a middleware passes to `next`, such as a

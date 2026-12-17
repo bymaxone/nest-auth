@@ -1201,7 +1201,9 @@ What the bearer client does, and what it guarantees:
 - **The store is cleared only when the refresh token is refused or the store refuses the new pair.**
   A 401, or a 403 for a blocked account, calls `onRefreshFailed({ reason: 'rejected' })`, clears it
   and calls `onSessionExpired`, once. Any other failure calls `onRefreshFailed`
-  with `'unavailable'` or `'unreachable'` and keeps the pair. A store whose `set` throws makes the
+  with `'unavailable'` or `'unreachable'` and keeps the pair. Only a rejected rotation keeps the status
+  it was answered with: a failure that decided nothing about the session reaches `getMe()` and `refresh()` as
+  status `0`, `429` or `5xx`, so a `403` or `404` from a proxy never reads as a refused session. A store whose `set` throws makes the
   request reject with that error, after the store is cleared if it allows it: the server has already
   consumed the old refresh token, so keeping it would only get the login revoked.
 - **A store that never answers does not stall the client.** Each `get`, `set` and `clear` gives up
@@ -1241,6 +1243,58 @@ await persistAuthResult(tokenStore, session)
 even when the server fails to answer, and still rejects so you can tell the user; the provider then
 keeps its signed-in state, so route to the sign-in screen yourself on
 that rejection. The Next.js subpath is for the web only.
+
+---
+
+## 🛰️ Platform console (bearer)
+
+A platform administrator's session is always bearer: the server answers the platform routes with a
+token pair, never a cookie. `createPlatformAuthClient` is the bearer client for it, over the same
+`AuthTokenStore` port as a native app.
+
+**A store holds one plane.** The first client built over a store claims it for its plane, and a
+client of the other plane throws `AuthTokenStorePlaneError` (`code: 'token_store_plane_mismatch'`),
+so a console and a dashboard in one app need two stores, each with its own keychain entry.
+
+```tsx
+import { createPlatformAuthClient, createMemoryTokenStore } from '@bymax-one/nest-auth/client'
+import {
+  PlatformAuthProvider,
+  usePlatformAuth,
+  usePlatformSession
+} from '@bymax-one/nest-auth/react'
+
+const platform = createPlatformAuthClient({
+  baseUrl: 'https://api.example.com',
+  tokenStore: createMemoryTokenStore() // back it with the keychain in a real console
+})
+
+function SignIn() {
+  const { login, mfaChallenge } = usePlatformAuth()
+  const submit = async (email: string, password: string, askForCode: () => Promise<string>) => {
+    const result = await login({ email, password })
+    // The challenge token goes straight to `mfaChallenge`; keep it nowhere else.
+    if ('mfaRequired' in result) await mfaChallenge(result.mfaTempToken, await askForCode())
+  }
+  return <SignInForm onSubmit={submit} />
+}
+
+function Console() {
+  const { admin, status } = usePlatformSession()
+  return status === 'authenticated' ? <Dashboard admin={admin} /> : <SignIn />
+}
+
+export const App = () => (
+  <PlatformAuthProvider client={platform} onSessionExpired={() => navigateToSignIn()}>
+    <Console />
+  </PlatformAuthProvider>
+)
+```
+
+`login` returns the MFA challenge unchanged and stores nothing. `logout` ends the local session even when the server cannot be reached, and still
+rejects so you can say so. The provider has no revalidation timer; call `refresh()` from
+`usePlatformSession()` when you want one, and route to sign-in from `onSessionExpired`. Platform
+session revocation and MFA management are not in the client yet.
 
 ---
 
@@ -2561,13 +2615,15 @@ Everything the server entry exports that the sections above do not describe. The
 
 ### React Hooks
 
-| Hook                  | Returns                                                                                                                                                                                                                                                                                                                                                                                  |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `useSession()`        | `{ user, status, isLoading, refresh(), lastValidation }` — current session state and revalidation helper                                                                                                                                                                                                                                                                                 |
-| `useAuth()`           | `{ login(), logout(), register(), forgotPassword(), resetPassword() }` — auth actions                                                                                                                                                                                                                                                                                                    |
-| `useAuthStatus()`     | `{ isAuthenticated, isLoading }` — derived state                                                                                                                                                                                                                                                                                                                                         |
-| `useMfa(client)`      | `{ isEnabled, status, setup(), verifyEnable(), disable(), regenerateRecoveryCodes() }` — the account's second factor; `client` is `createMfaClient()`. `verifyEnable` and `disable` end every session on the server, so they clear the local one and `useSession().status` becomes `unauthenticated`. The secret and recovery codes are returned to your component and held nowhere else |
-| `useSessions(client)` | `{ sessions, status, refresh(), revoke(sessionHash), revokeOthers() }` — the live sessions; `client` is `createSessionsClient()`                                                                                                                                                                                                                                                         |
+| Hook                   | Returns                                                                                                                                                                                                                                                                                                                                                                                  |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `useSession()`         | `{ user, status, isLoading, refresh(), lastValidation }` — current session state and revalidation helper                                                                                                                                                                                                                                                                                 |
+| `useAuth()`            | `{ login(), logout(), register(), forgotPassword(), resetPassword() }` — auth actions                                                                                                                                                                                                                                                                                                    |
+| `useAuthStatus()`      | `{ isAuthenticated, isLoading }` — derived state                                                                                                                                                                                                                                                                                                                                         |
+| `useMfa(client)`       | `{ isEnabled, status, setup(), verifyEnable(), disable(), regenerateRecoveryCodes() }` — the account's second factor; `client` is `createMfaClient()`. `verifyEnable` and `disable` end every session on the server, so they clear the local one and `useSession().status` becomes `unauthenticated`. The secret and recovery codes are returned to your component and held nowhere else |
+| `usePlatformSession()` | `{ admin, status, isLoading, refresh(), lastValidation }` — the platform administrator's session; inside `PlatformAuthProvider`                                                                                                                                                                                                                                                          |
+| `usePlatformAuth()`    | `{ login(), mfaChallenge(), logout() }` — platform sign-in, MFA completion and sign-out                                                                                                                                                                                                                                                                                                  |
+| `useSessions(client)`  | `{ sessions, status, refresh(), revoke(sessionHash), revokeOthers() }` — the live sessions; `client` is `createSessionsClient()`                                                                                                                                                                                                                                                         |
 
 ### Account clients
 

@@ -302,3 +302,242 @@ describe('createBearerAuthClient — logout', () => {
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 })
+
+describe('createBearerAuthClient — getMe after a failed rotation', () => {
+  it.each([
+    ['answers 503', (): Promise<Response> => Promise.resolve(json(503)), 503],
+    ['answers 429', (): Promise<Response> => Promise.resolve(json(429)), 429],
+    ['cannot be reached', (): Promise<Response> => Promise.reject(new TypeError('offline')), 0]
+  ])(
+    'reports the failed rotation, not a refused session, when auth/refresh %s',
+    async (_name, refreshAnswer, status) => {
+      // Arrange
+      const { auth, store } = setup(PAIR)
+      fetchSpy.mockResolvedValueOnce(json(401)).mockImplementationOnce(refreshAnswer)
+
+      // Act
+      const read = auth.getMe()
+
+      // Assert
+      await expect(read).rejects.toMatchObject({ status })
+      expect(store.get()).toEqual(PAIR)
+    }
+  )
+
+  it('keeps the 401 and clears the store when auth/refresh refuses the refresh token', async () => {
+    // Arrange
+    const { auth, store } = setup(PAIR)
+    fetchSpy.mockResolvedValueOnce(json(401)).mockResolvedValueOnce(json(401))
+
+    // Act
+    const read = auth.getMe()
+
+    // Assert
+    await expect(read).rejects.toMatchObject({ status: 401 })
+    await expect(read).rejects.not.toThrow('Refresh failed')
+    expect(store.get()).toBeNull()
+  })
+
+  it.each([
+    ['answers 500', (): Promise<Response> => Promise.resolve(json(500)), { status: 500 }],
+    [
+      'fails with an error that is not an AuthClientError',
+      (): Promise<Response> => Promise.reject(Object.assign(new Error('boom'), { status: 401 })),
+      { message: 'boom' }
+    ]
+  ])(
+    'keeps the failure of a read that overlapped another read whose rotation failed, when it %s',
+    async (_name, answer, expected) => {
+      // Arrange
+      const { auth } = setup(PAIR)
+      let settle = (): void => undefined
+      const held = new Promise<Response>((resolve, reject) => {
+        settle = (): void => {
+          answer().then(resolve, reject)
+        }
+      })
+      fetchSpy
+        .mockReturnValueOnce(held)
+        .mockResolvedValueOnce(json(401))
+        .mockResolvedValueOnce(json(503))
+      const overlapped = auth.getMe()
+
+      // Act
+      await expect(auth.getMe()).rejects.toMatchObject({ status: 503 })
+      settle()
+
+      // Assert
+      await expect(overlapped).rejects.toMatchObject(expected)
+    }
+  )
+
+  it('reports the failed rotation to a read of a second client that joined the rotation the first started', async () => {
+    // Arrange
+    const { auth: first, store } = setup(PAIR)
+    const second = createBearerAuthClient({ baseUrl: BASE, tokenStore: store })
+    fetchSpy.mockImplementation((input) =>
+      Promise.resolve(String(input).endsWith('/auth/refresh') ? json(503) : json(401))
+    )
+
+    // Act
+    const reads = Promise.allSettled([first.getMe(), second.getMe()])
+
+    // Assert
+    const [firstRead, secondRead] = await reads
+    expect(firstRead).toMatchObject({ status: 'rejected', reason: { status: 503 } })
+    expect(secondRead).toMatchObject({ status: 'rejected', reason: { status: 503 } })
+    expect(
+      fetchSpy.mock.calls.filter(([input]) => String(input).endsWith('/auth/refresh'))
+    ).toHaveLength(1)
+    expect(store.get()).toEqual(PAIR)
+  })
+
+  it("keeps the refusal of a read whose own rotation was rejected after another call's rotation failed meanwhile", async () => {
+    // Arrange
+    const { auth, store } = setup(PAIR)
+    let releaseMe: (response: Response) => void = () => undefined
+    let refreshes = 0
+    fetchSpy.mockImplementation((input) => {
+      if (String(input).endsWith('/auth/refresh')) {
+        refreshes += 1
+        return Promise.resolve(
+          refreshes === 1 ? json(503) : json(401, { code: 'auth.refresh_token_invalid' })
+        )
+      }
+      return new Promise<Response>((resolve) => {
+        releaseMe = resolve
+      })
+    })
+    const read = auth.getMe()
+    await expect(auth.refresh()).rejects.toMatchObject({ status: 503 })
+
+    // Act
+    releaseMe(json(401))
+
+    // Assert
+    await expect(read).rejects.toMatchObject({ status: 401 })
+    expect(store.get()).toBeNull()
+  })
+
+  it('keeps the 401 of a read that no failed rotation preceded, after an earlier read whose rotation failed', async () => {
+    // Arrange
+    const { auth } = setup(PAIR)
+    fetchSpy
+      .mockResolvedValueOnce(json(401))
+      .mockResolvedValueOnce(json(503))
+      .mockResolvedValueOnce(json(401, { code: 'auth.invalid_credentials' }))
+    await expect(auth.getMe()).rejects.toMatchObject({ status: 503 })
+
+    // Act
+    const read = auth.getMe()
+
+    // Assert
+    await expect(read).rejects.toMatchObject({ status: 401 })
+    expect(fetchSpy).toHaveBeenCalledTimes(3)
+  })
+
+  it.each([
+    [403, 0],
+    [404, 0],
+    [400, 0],
+    [429, 429],
+    [500, 500],
+    [503, 503]
+  ])(
+    'reports a read whose rotation answered %i as status %i and keeps the session',
+    async (answered, reported) => {
+      /* A 403 without a terminal code or a 404 can come from a proxy or a wrong route prefix. */
+      // Arrange
+      const { auth, store } = setup(PAIR)
+      fetchSpy.mockResolvedValueOnce(json(401)).mockResolvedValueOnce(json(answered))
+
+      // Act
+      const read = auth.getMe()
+
+      // Assert
+      await expect(read).rejects.toMatchObject({
+        message: 'Refresh failed: unavailable',
+        status: reported
+      })
+      expect(store.get()).toEqual(PAIR)
+    }
+  )
+
+  it('keeps the explicit refresh() status for a 403 or a 404 as 0 too', async () => {
+    // Arrange
+    const { auth } = setup(PAIR)
+    fetchSpy.mockResolvedValueOnce(json(404))
+
+    // Act
+    const refreshed = auth.refresh()
+
+    // Assert
+    await expect(refreshed).rejects.toMatchObject({ status: 0 })
+  })
+
+  it("keeps the 401 of a read whose session was refused while another call's rotation failed", async () => {
+    /* The read never awaited a rotation, so no failure is its own. */
+    // Arrange
+    const { auth } = setup(PAIR)
+    let releaseMe: (response: Response) => void = () => undefined
+    fetchSpy.mockImplementation((input) => {
+      if (String(input).endsWith('/auth/refresh')) return Promise.resolve(json(503))
+      return new Promise<Response>((resolve) => {
+        releaseMe = resolve
+      })
+    })
+    const read = auth.getMe()
+    await expect(auth.refresh()).rejects.toMatchObject({ status: 503 })
+
+    // Act
+    releaseMe(json(401, { code: 'auth.token_revoked' }))
+
+    // Assert
+    await expect(read).rejects.toMatchObject({ status: 401 })
+  })
+
+  it('keeps the 401 of a read whose own rotation was refused, not a transient failure', async () => {
+    // Arrange
+    const { auth, store } = setup(PAIR)
+    fetchSpy
+      .mockResolvedValueOnce(json(401, { code: 'auth.token_invalid' }))
+      .mockResolvedValueOnce(json(401))
+
+    // Act
+    const read = auth.getMe()
+
+    // Assert
+    await expect(read).rejects.toMatchObject({ status: 401 })
+    await expect(read).rejects.not.toMatchObject({
+      message: expect.stringContaining('Refresh failed')
+    })
+    expect(store.get()).toBeNull()
+  })
+
+  it('reads the signed-in user with a GET that carries the access token', async () => {
+    // Arrange
+    const { auth } = setup(PAIR)
+    fetchSpy.mockResolvedValueOnce(json(200, {}))
+
+    // Act
+    await auth.getMe()
+
+    // Assert
+    const init = fetchSpy.mock.calls[0]?.[1]
+    expect(init?.method).toBe('GET')
+    expect(new Headers(init?.headers).get('authorization')).toBe(`Bearer ${PAIR.accessToken}`)
+  })
+
+  it('leaves no unread body behind on the 401 it replaces with the rotation failure', async () => {
+    // Arrange
+    const { auth } = setup(PAIR)
+    const expired = json(401, { code: 'auth.token_invalid' })
+    fetchSpy.mockResolvedValueOnce(expired).mockResolvedValueOnce(json(503))
+
+    // Act
+    await expect(auth.getMe()).rejects.toMatchObject({ status: 503 })
+
+    // Assert
+    expect(expired.bodyUsed).toBe(true)
+  })
+})
