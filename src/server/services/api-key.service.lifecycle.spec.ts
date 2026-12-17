@@ -45,6 +45,16 @@ function build(options: { hooks?: IAuthHooks | null; repo?: MemoryApiKeyReposito
   }
 }
 
+/** The `details` of the refusal `promise` ends in, or `undefined` when it resolves. */
+async function detailsOf(promise: Promise<unknown>): Promise<unknown> {
+  try {
+    await promise
+  } catch (err) {
+    return (err as { getResponse(): { error: { details: unknown } } }).getResponse().error.details
+  }
+  return undefined
+}
+
 async function codeOf(promise: Promise<unknown>): Promise<unknown> {
   try {
     await promise
@@ -117,6 +127,13 @@ describe('ApiKeyService actor and lifecycle', () => {
   })
 
   describe('an actor that is not valid', () => {
+    it('names the actor field in the refusal', async () => {
+      const { service } = build()
+      expect(await detailsOf(service.revoke(KEY_ID, ''))).toEqual([
+        { field: 'actor', message: expect.stringMatching(/^actor must be 1 to/) }
+      ])
+    })
+
     it.each([
       ['empty', ''],
       ['blank', '   '],
