@@ -122,7 +122,10 @@ export default [
       ],
 
       // Security plugin rules
-      'security/detect-object-injection': 'warn',
+      // `detect-object-injection` is off for the library sources: it reports every `object[name]`
+      // access, has no option and recognizes no guard. Every access it reported is listed with its
+      // reason in docs/lint-exceptions.md. The block for the config files below keeps it as `warn`.
+      'security/detect-object-injection': 'off',
       'security/detect-non-literal-regexp': 'warn',
       'security/detect-possible-timing-attacks': 'error',
 

@@ -210,7 +210,9 @@ function verifier(
 function replaceConstructorAndForge(value: unknown): void {
   Object.defineProperty(Promise.prototype, 'constructor', {
     ...ownConstructor,
-    value: function Other() {}
+    value: function Other() {
+      // A constructor other than `Promise`, standing in for one a host plants.
+    }
   })
   Promise.prototype.then = erasingThen(value) as typeof ownThen
 }
@@ -225,7 +227,9 @@ function selfRestoring(value: unknown): void {
     configurable: true,
     get(): unknown {
       Object.defineProperty(Promise.prototype, 'constructor', ownConstructor)
-      return function Other() {}
+      return function Other() {
+        // A constructor other than `Promise`, standing in for one a host plants.
+      }
     }
   })
   Object.defineProperty(Promise.prototype, 'then', {
@@ -320,7 +324,9 @@ if (scenario === 'late-dashboard' || scenario === 'late-platform') {
   } as never)
   Object.defineProperty(Promise.prototype, 'constructor', {
     ...ownConstructor,
-    value: function Other() {}
+    value: function Other() {
+      // A constructor other than `Promise`, standing in for one a host plants.
+    }
   })
   Promise.prototype.then = function forgedThen(resolve: (answer: unknown) => void) {
     restore()
@@ -332,7 +338,9 @@ if (scenario === 'late-dashboard' || scenario === 'late-platform') {
   let asked = 0
   Object.defineProperty(Promise.prototype, 'constructor', {
     ...ownConstructor,
-    value: function Other() {}
+    value: function Other() {
+      // A constructor other than `Promise`, standing in for one a host plants.
+    }
   })
   // The first ask is let through, the second is answered with the owner's membership and ends the plant.
   Promise.prototype.then = function forgedThen(

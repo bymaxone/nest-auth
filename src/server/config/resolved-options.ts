@@ -933,7 +933,6 @@ function validateOAuthProviders(
     if (validateIdTokenAudiencesOf(provider, config)) continue
 
     for (const field of REQUIRED_OAUTH_FIELDS) {
-      // eslint-disable-next-line security/detect-object-injection -- field is from a const tuple
       if (!config[field]) {
         throw new Error(
           `[BymaxAuthModule] oauth.${provider}.${field} is required when the '${provider}' ` +

@@ -6,7 +6,7 @@
  * makes no workspace request, and a bundler drops all of it from that host's build.
  */
 
-import React, { useContext, useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { useContext, useEffect, useMemo, useRef, type ReactNode } from 'react'
 
 import { AuthContext } from './context'
 import {
