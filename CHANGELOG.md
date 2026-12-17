@@ -45,6 +45,10 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   the new `profileUpdate` limit (10 per 60 s). `GET /capabilities` reports it as `profile`.
   `conformance/wire-contract.json` gained the `profileUpdate` limit and the `PATCH me` strict
   encoding, so its pinned hash changed: **rust-auth must carry identical bytes.**
+- `createAuthClient` and `createBearerAuthClient` gain `updateProfile(name)`, which sends `PATCH me`
+  and answers the updated account. `routeCoverage.spec.ts` now keys the routes the clients reach by
+  verb as well as template, read from the controllers' own route metadata, so a verb added under an
+  existing template without a client method fails it.
 - Optional `IUserRepository.getLocale(ref)`. When the repository has it, every `IEmailProvider`
   call about that account (verification code, reset code and link, the password-changed notice,
   the email-change link and its old-address notice, the MFA notices) gets the result as a trailing
