@@ -285,7 +285,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // key, the unmount cleanup and the revalidation of the session before a broadcast reloads the list,
 // each of which keeps another account's or a dead provider's state from being shown. The per-subpath
 // notes above are point-in-time calibration records; the two arrays below hold the budgets.
-// The client auth surface measures 3,452 B against its 3,482 B line. It includes what keeps
+// The client auth surface measures 4,365 B against its 4,395 B line. It includes what keeps
 // the headers, body and signal of a `Request` input, labels only a string body or an absent one as
 // JSON, and returns the 401 of a stream body instead of sending it again.
 // The three react lines hold the measured brotli size plus about 30 bytes: the auth surface measures
@@ -295,10 +295,10 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // change that crosses it states the new measurement here.
 // The native sign-in surface (`createIdTokenClient`) measures 3,289 B, and its line holds that plus 30 B
 // (3,319 B). It is a line of its own because a web frontend never imports it: `createAuthClient` does not
-// reach it, and that line measures 3,452 B with it in the entry. The client entry file holds it as well; with
+// reach it, and that line measures 4,365 B with it in the entry. The client entry file holds it as well; with
 // the bearer client beside it, the entry measures 7,339 B and its line holds 7,367 B.
 // The cookie-mode refresh is bounded by the request timeout (`createAuthFetch`), which the auth
-// surface (3,452 B) and the native sign-in surface (3,289 B) both carry.
+// surface (4,365 B) and the native sign-in surface (3,289 B) both carry.
 //
 // WHY THE SURFACES CAN BE TRUSTED. A consumer's bundler can only drop what it can prove unused, and a
 // top-level `__name(...)` call, which `keepNames` adds after every function, cannot be proven unused.
@@ -307,7 +307,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // `treeShakingProblems()` below fails the run if any of them holds such a call, under the name
 // `__name` or a numbered variant of it, because the surface lines alone have enough headroom to hide
 // the loss.
-// The server entry measures 212,167 B against its 212,197 B line. It includes the shared refusal
+// The server entry measures 216,298 B against its 216,328 B line. It includes the shared refusal
 // of a suspended or pending-deletion workspace to an active member, and the refusal of an unpaired
 // surrogate (the request pipe's bounded walk, the helper and the three funnels beside it), the code
 // delivery answers (`CodeDeliveryService`, the resend cooldown and the response schemas of the routes
@@ -397,10 +397,10 @@ const SURFACES = [
   },
   // The bearer lines are what a native app ships, and a cookie frontend never imports them. Each
   // holds its measurement with headroom: the wrapper with the memory store 3,667 B (budget 3,683 B),
-  // the client with the memory store 4,765 B (4,795 B) and the compose point alone 1,644 B (1,674 B),
+  // the client with the memory store 5,964 B (5,994 B) and the compose point alone 1,644 B (1,674 B),
   // most of it the shared error-code table that every client import carries. The client reuses the typed methods of `createAuthClient`
   // through `clientOver`, not `createAuthClient` itself, so neither bearer line carries the cookie
-  // wrapper. The `createAuthClient` line measures 3,511 B (budget 3,541 B).
+  // wrapper. The `createAuthClient` line measures 4,365 B (budget 4,395 B).
   {
     name: 'client  bearer fetch (createBearerAuthFetch, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
