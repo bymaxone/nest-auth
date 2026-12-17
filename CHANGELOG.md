@@ -25,7 +25,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   takes `state` (default `active`), `label`, `scope`, `cursor` and `limit` (1 to 100, default 25,
   refused above), pages newest first and never returns a digest. It needs the new optional
   `IApiKeyRepository.list`; without it the call answers `501 auth.feature_not_configured`, a new
-  code added to `AUTH_ERROR_CODES`, `AUTH_ERROR_STATUS` and `AUTH_ERROR_MESSAGES`. A rotation now
+  error code. A rotation now
   stores the id of the key it replaced as `rotatedFromId`, and `AuthApiKey` gained the optional
   `createdBy`, `revokedBy` and `rotatedFromId`. `conformance/wire-contract.json` gained the new
   code, so its pinned hash changed: **rust-auth must carry identical bytes.** **Apply to a derived
