@@ -1283,6 +1283,12 @@ rejects so you can say so. The provider has no revalidation timer; call `refresh
 `usePlatformSession()` when you want one, and route to sign-in from `onSessionExpired`. Platform
 session revocation and MFA management are not in the client yet.
 
+Build the client once, outside the render, and give each client its own token store. Replacing
+the `client` prop makes the provider start over from the loading state, so a client built on every
+parent render flashes `loading` on every render. A `logout` called on the context value of a
+replaced client still clears a token store the new client shares, and the UI then stays signed in
+until the next 401.
+
 ---
 
 ## 🪝 Auth hooks
