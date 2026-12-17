@@ -307,7 +307,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // `treeShakingProblems()` below fails the run if any of them holds such a call, under the name
 // `__name` or a numbered variant of it, because the surface lines alone have enough headroom to hide
 // the loss.
-// The server entry measures 217,305 B against its 217,335 B line. It includes the shared refusal
+// The server entry carries the shared refusal
 // of a suspended or pending-deletion workspace to an active member, and the refusal of an unpaired
 // surrogate (the request pipe's bounded walk, the helper and the three funnels beside it), the code
 // delivery answers (`CodeDeliveryService`, the resend cooldown and the response schemas of the routes

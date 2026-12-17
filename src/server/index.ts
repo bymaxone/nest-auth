@@ -108,6 +108,7 @@ export type {
   BeforeRegisterResult,
   BeforeWorkspaceCreateResult,
   DeletedAccount,
+  EmailChangeLifecycleEvent,
   ApiKeyAccessEvent,
   ApiKeyLifecycleEvent,
   ApiKeyDenyReason,
