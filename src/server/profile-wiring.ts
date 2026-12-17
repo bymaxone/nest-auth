@@ -23,7 +23,7 @@ import { ProfileService } from './services/profile.service'
  * @param module - The module definition built from every other flag.
  * @returns The definition with the controller, provider and export appended when enabled.
  */
-export function withProfile(enabled: boolean, module: ModuleWithLists): DynamicModule {
+export function withProfile(enabled: boolean, module: ModuleWithLists): ModuleWithLists {
   if (!enabled) return module
   return {
     ...module,
@@ -42,11 +42,8 @@ export function withProfile(enabled: boolean, module: ModuleWithLists): DynamicM
  * @returns The definition with each enabled route added.
  */
 export function withOptionalRoutes(flags: ControllerFlags, module: ModuleWithLists): DynamicModule {
-  const withDeletion = withAccountDeletion(flags.accountDeletion === true, module)
-  return withProfile(flags.profile === true, {
-    ...withDeletion,
-    controllers: withDeletion.controllers ?? [],
-    providers: withDeletion.providers ?? [],
-    exports: withDeletion.exports ?? []
-  })
+  return withProfile(
+    flags.profile === true,
+    withAccountDeletion(flags.accountDeletion === true, module)
+  )
 }
