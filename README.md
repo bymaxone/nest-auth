@@ -2654,7 +2654,7 @@ configuration as `createAuthClient` (pass the same `authFetch` to share one refr
 `createAuthClient()` also has `verifyEmail()`, `changePassword()`, `verifyResetOtp()`, `getWsTicket()`,
 `updateProfile(name)` and `oauthUrl(provider, { tenantId?, workspaceInvitation? })`, which builds the URL
 that starts an OAuth sign-in and makes no request. `updateProfile` sends `PATCH /me` and answers the
-updated account, as `getMe()` does; it needs `controllers.profile: true`, and the provider's user is not
+updated account, as `getMe()` does; it needs `controllers.profile: true`, and the `AuthProvider` user is not
 updated by it, so call `getMe()` or the revalidation your host already runs afterwards.
 
 `revoke` takes the **`sessionHash`** of a listed session: the 64-character lowercase-hex handle. The
