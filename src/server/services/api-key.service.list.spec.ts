@@ -1,6 +1,8 @@
 /**
  * @fileoverview The read side of the key service: `list` pages the keys with the state each is in
  * at the service clock, `get` reads one, and neither hands back a digest or a secret.
+ *
+ * @layer Test
  */
 
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
