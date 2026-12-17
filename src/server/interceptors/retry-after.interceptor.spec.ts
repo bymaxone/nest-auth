@@ -8,6 +8,7 @@
 
 import { HttpStatus } from '@nestjs/common'
 import { INTERCEPTORS_METADATA } from '@nestjs/common/constants'
+import { ExecutionContextHost } from '@nestjs/core/helpers/execution-context-host'
 import { lastValueFrom, of, throwError } from 'rxjs'
 
 import { RetryAfterInterceptor } from './retry-after.interceptor'
@@ -20,9 +21,7 @@ import type { CallHandler, ExecutionContext } from '@nestjs/common'
 /** An ExecutionContext whose response records the headers set on it. */
 function makeContext(): { ctx: ExecutionContext; setHeader: jest.Mock } {
   const setHeader = jest.fn()
-  const ctx = {
-    switchToHttp: () => ({ getResponse: () => ({ setHeader }) })
-  } as unknown as ExecutionContext
+  const ctx = new ExecutionContextHost([{}, { setHeader }])
   return { ctx, setHeader }
 }
 
