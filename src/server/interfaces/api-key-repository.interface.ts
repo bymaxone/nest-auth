@@ -185,8 +185,8 @@ export interface IApiKeyRepository {
   /**
    * Lists keys in one page, newest first.
    *
-   * OPTIONAL. Without it the list and get-by-listing calls answer `auth.feature_not_configured`
-   * (501); no other read stands in for it.
+   * OPTIONAL. Without it `list` answers `auth.feature_not_configured` (501); no other read
+   * stands in for it.
    *
    * Order by `(createdAt DESC, id DESC)`: a total order, so a key issued between two requests
    * cannot make a page repeat or skip a row. Judge `query.state` against `query.now`, never the
