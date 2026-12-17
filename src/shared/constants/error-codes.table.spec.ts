@@ -65,7 +65,8 @@ const EXPECTED_ERROR_CODES = {
   WORKSPACE_PENDING_DELETION: 'auth.workspace_pending_deletion',
   WORKSPACE_SUSPENDED: 'auth.workspace_suspended',
   INTERNAL: 'auth.internal',
-  SERVICE_UNAVAILABLE: 'auth.service_unavailable'
+  SERVICE_UNAVAILABLE: 'auth.service_unavailable',
+  FEATURE_NOT_CONFIGURED: 'auth.feature_not_configured'
 }
 
 describe('error-codes.table', () => {

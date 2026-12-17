@@ -341,7 +341,8 @@ export const AUTH_ERROR_CODES = {
    * exception, so any host filter that renders an `HttpException` answers it as a 503. The ioredis
    * error rides on the exception as `cause` and is never serialized.
    */
-  SERVICE_UNAVAILABLE: 'auth.service_unavailable'
+  SERVICE_UNAVAILABLE: 'auth.service_unavailable',
+  FEATURE_NOT_CONFIGURED: 'auth.feature_not_configured'
 } as const
 
 /**
@@ -429,7 +430,8 @@ export const AUTH_ERROR_STATUS: Readonly<Record<AuthErrorCode, number>> = {
   'auth.workspace_pending_deletion': 409,
   'auth.workspace_suspended': 403,
   'auth.internal': 500,
-  'auth.service_unavailable': 503
+  'auth.service_unavailable': 503,
+  'auth.feature_not_configured': 501
 }
 
 /**
@@ -497,5 +499,6 @@ export const AUTH_ERROR_MESSAGES: Readonly<Record<AuthErrorCode, string>> = {
   'auth.workspace_pending_deletion': 'Workspace is scheduled for deletion',
   'auth.workspace_suspended': 'Workspace is suspended',
   'auth.internal': 'Internal server error',
-  'auth.service_unavailable': 'Service temporarily unavailable'
+  'auth.service_unavailable': 'Service temporarily unavailable',
+  'auth.feature_not_configured': 'This feature is not configured on this server'
 }

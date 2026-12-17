@@ -5,7 +5,11 @@
 
 import type { ResolvedOptions } from '../../config/resolved-options'
 import { apiKeyDigest, formatApiKey } from '../../crypto/api-key'
-import type { AuthApiKey, IApiKeyRepository } from '../../interfaces/api-key-repository.interface'
+import type {
+  ApiKeyListQuery,
+  AuthApiKey,
+  IApiKeyRepository
+} from '../../interfaces/api-key-repository.interface'
 import type { ApiKeyClock } from '../api-key-clock'
 
 /** The pepper every fixture digest is computed under; long and varied enough to pass option validation. */
@@ -76,7 +80,7 @@ export class MemoryApiKeyRepository implements IApiKeyRepository {
     for (const row of rows) this.rows.set(row.id, row)
   }
 
-  private enter(name: string): void {
+  protected enter(name: string): void {
     this.calls.push(name)
     if (this.failWith !== null) throw this.failWith
   }
@@ -133,5 +137,69 @@ export class LimitingApiKeyRepository extends MemoryApiKeyRepository {
     if (row === undefined) return false
     if (row.expiresAt === null || row.expiresAt.getTime() > at.getTime()) row.expiresAt = at
     return true
+  }
+}
+
+/**
+ * A repository that also implements the optional `list`: keyset order on `(createdAt DESC, id DESC)`,
+ * the state judged at the `now` it is handed, and a cursor that restarts from the first page when it
+ * is malformed or was issued for other filters.
+ */
+export class ListingApiKeyRepository extends LimitingApiKeyRepository {
+  /** The queries received, in order. */
+  queries: ApiKeyListQuery[] = []
+
+  async list(query: ApiKeyListQuery): Promise<{ items: AuthApiKey[]; nextCursor: string | null }> {
+    this.enter('list')
+    this.queries.push(query)
+    const stamp = JSON.stringify([query.state, query.label ?? null, query.scope ?? null])
+    const nowMs = query.now.getTime()
+    const stateOf = (row: AuthApiKey): string =>
+      row.revokedAt !== null
+        ? 'revoked'
+        : row.expiresAt !== null && row.expiresAt.getTime() <= nowMs
+          ? 'expired'
+          : 'active'
+    const ordered = [...this.rows.values()]
+      .filter((row) => query.state === 'all' || stateOf(row) === query.state)
+      .filter((row) => query.label === undefined || row.label === query.label)
+      .filter((row) => query.scope === undefined || row.scopes.includes(query.scope))
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? 1 : -1))
+    const after = this.positionAfter(query.cursor, stamp)
+    const rest = after === null ? ordered : ordered.slice(this.indexAfter(ordered, after))
+    const items = rest.slice(0, query.limit)
+    const last = items.at(-1)
+    const more = rest.length > query.limit && last !== undefined
+    return {
+      items,
+      nextCursor: more
+        ? Buffer.from(JSON.stringify([stamp, last.createdAt.getTime(), last.id])).toString(
+            'base64url'
+          )
+        : null
+    }
+  }
+
+  private positionAfter(cursor: string | undefined, stamp: string): [number, string] | null {
+    if (cursor === undefined) return null
+    try {
+      const [forStamp, at, id] = JSON.parse(Buffer.from(cursor, 'base64url').toString()) as [
+        string,
+        number,
+        string
+      ]
+      return forStamp === stamp && typeof at === 'number' && typeof id === 'string'
+        ? [at, id]
+        : null
+    } catch {
+      return null
+    }
+  }
+
+  private indexAfter(ordered: AuthApiKey[], [at, id]: [number, string]): number {
+    const index = ordered.findIndex(
+      (row) => row.createdAt.getTime() < at || (row.createdAt.getTime() === at && row.id < id)
+    )
+    return index === -1 ? ordered.length : index
   }
 }

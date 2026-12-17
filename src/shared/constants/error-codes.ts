@@ -137,7 +137,8 @@ export const AUTH_ERROR_CODES = {
    * A store the request depends on, Redis, did not answer in time or could not be reached, so
    * the request was refused and nothing was admitted. A client may retry later.
    */
-  SERVICE_UNAVAILABLE: 'auth.service_unavailable'
+  SERVICE_UNAVAILABLE: 'auth.service_unavailable',
+  FEATURE_NOT_CONFIGURED: 'auth.feature_not_configured'
 } as const
 
 /**
@@ -217,5 +218,6 @@ export const AUTH_ERROR_STATUS: Readonly<Record<AuthErrorCode, number>> = {
   'auth.workspace_pending_deletion': 409,
   'auth.workspace_suspended': 403,
   'auth.internal': 500,
-  'auth.service_unavailable': 503
+  'auth.service_unavailable': 503,
+  'auth.feature_not_configured': 501
 }

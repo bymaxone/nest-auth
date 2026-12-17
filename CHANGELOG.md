@@ -20,6 +20,24 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Added
 
+- `createAccountClient().getPendingEmailChange()` reads the address change the signed-in account has
+  asked for and not confirmed (`GET email/change`). It resolves the `PendingEmailChange`, or `null` when
+  none is held.
+- `ApiKeyService.list(params)` and `get(id)` read service keys, and every `AuthApiKeySummary` now
+  carries a derived `state` (`active`, `expired`, `revoked`, judged at the service clock). `list`
+  takes `state` (default `active`), `label`, `scope`, `cursor` and `limit` (1 to 100, default 25,
+  refused above), pages newest first and never returns a digest. It needs the new optional
+  `IApiKeyRepository.list`; without it the call answers `501 auth.feature_not_configured`, a new
+  error code. The types a host needs to write that
+  repository method and to call `list` are exported from the server entry. A rotation now
+  stores the id of the key it replaced as `rotatedFromId`, and `AuthApiKey` gained the optional
+  `createdBy`, `revokedBy` and `rotatedFromId`. `conformance/wire-contract.json` gained the new
+  code, so its pinned hash changed: **rust-auth must carry identical bytes.** **Apply to a derived
+  backend:** `rotate` now hands `create` a row carrying `rotatedFromId`, so a `create` that forwards
+  the row wholesale to its store (an ORM `data: row`, an INSERT built from the row's keys) must accept
+  that column before you upgrade, or a rotation fails when the store rejects the unknown field.
+  Implement `list` (and persist `rotatedFromId` from `create`) to offer the listing, and read
+  `AuthApiKeySummary.state` where you compared `revokedAt` and `expiresAt` yourself.
 - `GET /email/change` reads the address change the signed-in account has pending, behind
   `controllers.emailChange`: `{ pending: null }` when there is none, otherwise
   `{ pending: { newEmail, requestedAt, expiresAt, resendAvailableAt } }`. It never carries the
@@ -31,8 +49,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   Redis that refuses the write) leaves the earlier one intact. Confirming removes the per-account
   index only while it still names the token being confirmed, so a replacement that lands during a
   confirmation keeps its own. The index lives under a new `ecu:` Redis key (value
-  `{tokenHash}\n{json}`), listed in `conformance/wire-contract.json` with the new throttle row;
-  `CONTRACT_SHA256` is now `830388d9d8815f67a615304c256271bb0bf7e7b01e137695f7df31b15d9552a0`.
+  `{tokenHash}\n{json}`), listed in `conformance/wire-contract.json` with the new throttle row.
   A new log event, `AUTH_EMAIL_CHANGE_REPLACED`, marks a replacement. Tokens issued before this
   release have no index: they stay confirmable until they expire, but the read does not show them
   and a replacement cannot remove them.
