@@ -1819,8 +1819,7 @@ if (report.failed > 0) throw new Error(JSON.stringify(report.results))
   production**: it keeps everything in process memory.
 
 A host that writes its own `IApiKeyRepository` runs `runApiKeyPortConformance({ keys, reset? }, { requireAll: true })`
-from the same entry point: it checks the owner fields (stored, read back, absent means installation-level),
-the `list` filters, the at-most-`limit` page and that later writes keep the owner. A case that needs the
+from the same entry point. A case that needs the
 optional `list` is skipped and counted without it, and `requireAll` turns the skip into a failure.
 `apiKeyPortConformanceCases(adapter)` returns `{ name, run }` pairs for a runner that wants one test per case.
 

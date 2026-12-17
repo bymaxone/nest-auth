@@ -65,7 +65,7 @@ rotation never changes who a key belongs to.
 `ApiKeyService.forTenant(tenantId)` returns a read surface confined to one tenant, with `list` and
 `get` only: it fixes the tenant itself (a `level` or `tenantId` passed anyway is ignored), re-checks
 every row against the tenant, and answers a key of another tenant, an installation-level key and an
-unknown id with the same `404 auth.api_key_not_found`. It performs no I/O until called. Take the
+unknown id with the same `404 auth.api_key_not_found`. Calling `forTenant` itself performs no I/O. Take the
 tenant from the authenticated session, never from the request body:
 
 ```ts
@@ -76,9 +76,7 @@ const mine = await this.keys.forTenant(session.tenantId).list({ state: 'active' 
 its workspace. Filtering by `workspaceId` narrows a listing and confines nothing.
 
 Verify your repository with the kit in `@bymax-one/nest-auth/testing`
-(`runApiKeyPortConformance`): it checks that the owner fields are stored and read back, that an absent
-owner reads as installation-level, that the three filters select exactly what they name, that a page
-holds at most `limit` rows, and that later writes keep the owner.
+(`runApiKeyPortConformance`).
 
 ## Audit
 
