@@ -4,10 +4,11 @@
  * @layer Service
  */
 
-import { Inject, Injectable } from '@nestjs/common'
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 
 import {
   BYMAX_AUTH_API_KEY_CLOCK,
+  BYMAX_AUTH_HOOKS,
   GUARDED_API_KEY_REPOSITORY,
   BYMAX_AUTH_OPTIONS
 } from '../bymax-auth.constants'
@@ -24,7 +25,10 @@ import type {
   AuthApiKeySummary,
   IApiKeyRepository
 } from '../interfaces/api-key-repository.interface'
+import type { ApiKeyLifecycleEvent, IAuthHooks } from '../interfaces/auth-hooks.interface'
+import { applyFunction, freezeObject } from '../utils/captured-builtins'
 import { exceedsCodePoints } from '../utils/code-points'
+import { runDetached } from '../utils/run-detached'
 import { checked, pinned, PinnedAll } from '../utils/settle'
 import type { ApiKeyClock } from './api-key-clock'
 
@@ -62,6 +66,12 @@ export interface IssueApiKeyInput {
   scopes: readonly string[]
   /** When the key stops verifying. Must be in the future. Absent means it does not expire. */
   expiresAt?: Date
+  /**
+   * Who issues it: an opaque identifier chosen by the host, typically `<plane>:<userId>`. Stored
+   * as given, never interpreted, and returned in the summary. 1 to {@link API_KEY_MAX_LABEL_LENGTH}
+   * characters with no control characters. Absent records no issuer.
+   */
+  actor?: string
 }
 
 /** A newly issued key. */
@@ -84,6 +94,8 @@ export interface RotateApiKeyInput {
   overlapSeconds: number
   /** Expiry for the NEW key. Absent means it does not expire; the old key's expiry is not inherited. */
   expiresAt?: Date
+  /** Who rotates it, as for {@link IssueApiKeyInput.actor}. Recorded on the new key as its issuer. */
+  actor?: string
 }
 
 /** What listing keys asks for. Every field is optional. */
@@ -109,21 +121,28 @@ export interface ListApiKeysParams {
 @PinnedAll()
 @Injectable()
 export class ApiKeyService {
+  private readonly logger = new Logger(ApiKeyService.name)
+
   constructor(
     @Inject(GUARDED_API_KEY_REPOSITORY) private readonly repository: IApiKeyRepository,
     @Inject(BYMAX_AUTH_API_KEY_CLOCK) private readonly clock: ApiKeyClock,
-    @Inject(BYMAX_AUTH_OPTIONS) private readonly options: ResolvedOptions
+    @Inject(BYMAX_AUTH_OPTIONS) private readonly options: ResolvedOptions,
+    @Inject(BYMAX_AUTH_HOOKS) @Optional() private readonly hooks: IAuthHooks | null = null
   ) {}
 
   /**
    * Issues a new key.
    *
-   * @param input - Label, scopes and optional expiry.
+   * Once the row is written, `onApiKeyLifecycle` is told `issued`, without being awaited.
+   *
+   * @param input - Label, scopes, optional expiry and optional actor.
    * @returns The plaintext key (once) and the stored record.
-   * @throws {AuthException} `auth.validation` for a bad label, scope list or expiry.
+   * @throws {AuthException} `auth.validation` for a bad label, scope list, expiry or actor.
    */
   async issue(input: IssueApiKeyInput): Promise<IssuedApiKey> {
-    return checked(await pinned(this.create(input)))
+    const issued = await pinned(this.create(input))
+    this.announce('issued', issued.record, this.validatedActor(input.actor), null)
+    return checked(issued)
   }
 
   /**
@@ -135,6 +154,7 @@ export class ApiKeyService {
     const label = this.validatedLabel(input.label)
     const scopes = this.validatedScopes(input.scopes)
     const expiresAt = this.validatedExpiry('expiresAt', input.expiresAt, now)
+    const createdBy = this.validatedActor(input.actor)
 
     const id = randomUUID()
     const secret = generateApiKeySecret()
@@ -146,6 +166,7 @@ export class ApiKeyService {
         scopes,
         createdAt: now,
         expiresAt,
+        ...(createdBy === null ? {} : { createdBy }),
         ...(rotatedFromId === undefined ? {} : { rotatedFromId })
       })
     )
@@ -158,16 +179,36 @@ export class ApiKeyService {
   /**
    * Revokes a key now. Revoking an already revoked key succeeds.
    *
+   * Once the write lands, `onApiKeyLifecycle` is told `revoked`, without being awaited, unless the
+   * key was already revoked. A repository whose `markRevoked` ignores its `by` argument loses
+   * `revokedBy`: the event still carries the actor.
+   *
    * @param id - The key's row id.
-   * @throws {AuthException} `auth.api_key_not_found` when no such key exists.
+   * @param actor - Who revokes it, as for {@link IssueApiKeyInput.actor}.
+   * @throws {AuthException} `auth.api_key_not_found` when no such key exists;
+   *   `auth.validation` for a bad actor.
    */
-  async revoke(id: string): Promise<void> {
-    if (
-      !UUID_PATTERN.test(id) ||
-      !(await pinned(this.repository.markRevoked(id, this.clock.now())))
-    ) {
+  async revoke(id: string, actor?: string): Promise<void> {
+    const by = this.validatedActor(actor)
+    if (!UUID_PATTERN.test(id)) throw new AuthException(AUTH_ERROR_CODES.API_KEY_NOT_FOUND)
+    // The event names the key's label and scopes, which only a read can say; nobody listening, no read.
+    const before =
+      this.hooks?.onApiKeyLifecycle === undefined
+        ? null
+        : await pinned(this.repository.findById(id))
+    // Judged before the write: an adapter may hand back the very row it then updates.
+    const announces = before !== null && before.revokedAt === null
+    if (!(await pinned(this.retire(id, this.clock.now(), by)))) {
       throw new AuthException(AUTH_ERROR_CODES.API_KEY_NOT_FOUND)
     }
+    if (announces) this.announce('revoked', before, by, before.rotatedFromId ?? null)
+  }
+
+  /** Revokes through the repository, handing it `by` only when there is one. */
+  private retire(id: string, at: Date, by: string | null): Promise<boolean> {
+    return by === null
+      ? this.repository.markRevoked(id, at)
+      : this.repository.markRevoked(id, at, by)
   }
 
   /**
@@ -182,9 +223,13 @@ export class ApiKeyService {
    * rotations of the same key can interleave; such a host must serialize rotation per key.
    *
    * @param id - The active key to replace.
-   * @param input - The overlap and an optional expiry for the new key.
+   * `onApiKeyLifecycle` is told `rotated` for the new key once it is written. With an overlap of 0
+   * the old key is revoked in the same call and is told `revoked` after that write; with an
+   * overlap above 0 the old key only expires later, and no event is sent for it. Nothing is awaited.
+   *
+   * @param input - The overlap, an optional expiry for the new key and an optional actor.
    * @returns The new key, plaintext once.
-   * @throws {AuthException} `auth.validation` for a bad overlap or expiry;
+   * @throws {AuthException} `auth.validation` for a bad overlap, expiry or actor;
    *   `auth.api_key_not_found` when no ACTIVE key has this id (a revoked or expired key is not
    *   rotated: that would re-issue access nobody holds).
    */
@@ -198,6 +243,7 @@ export class ApiKeyService {
       )
     }
     const newExpiry = this.validatedExpiry('expiresAt', input.expiresAt, now)
+    const by = this.validatedActor(input.actor)
 
     const old = UUID_PATTERN.test(id) ? await pinned(this.repository.findById(id)) : null
     if (old === null || !isActive(old, now)) {
@@ -209,14 +255,32 @@ export class ApiKeyService {
         {
           label: old.label,
           scopes: old.scopes,
-          ...(newExpiry === null ? {} : { expiresAt: newExpiry })
+          ...(newExpiry === null ? {} : { expiresAt: newExpiry }),
+          ...(by === null ? {} : { actor: by })
         },
         old.id
       )
     )
+    this.announce('rotated', issued.record, by, old.id)
 
+    await pinned(this.retireOld(old, now, overlap, by))
+    return checked(issued)
+  }
+
+  /**
+   * Retires the key a rotation replaced: revoked now for an overlap of 0, otherwise given a
+   * deadline `overlap` seconds away. Only a revocation is announced.
+   */
+  private async retireOld(
+    old: AuthApiKey,
+    now: Date,
+    overlap: number,
+    by: string | null
+  ): Promise<void> {
     if (overlap === 0) {
-      await pinned(this.repository.markRevoked(old.id, now))
+      if (await pinned(this.retire(old.id, now, by))) {
+        this.announce('revoked', old, by, old.rotatedFromId ?? null)
+      }
     } else {
       const retireAt = new Date(now.getTime() + overlap * 1000)
       if (this.repository.limitExpiry !== undefined) {
@@ -232,7 +296,6 @@ export class ApiKeyService {
         await pinned(this.repository.setExpiry(old.id, sooner))
       }
     }
-    return checked(issued)
   }
 
   /**
@@ -262,10 +325,18 @@ export class ApiKeyService {
         ...(cursor === undefined ? {} : { cursor })
       })
     )
-    return checked({
-      items: page.items.map((row) => summary(row, now)),
-      nextCursor: page.nextCursor
-    })
+    // The repository is trusted with the page, not with the filters or the size: a row that does not
+    // match, or beyond `limit`, is dropped here. The cursor is the repository's own and is passed on.
+    const items = page.items
+      .slice(0, limit)
+      .map((row) => summary(row, now))
+      .filter(
+        (item) =>
+          (state === 'all' || item.state === state) &&
+          (label === undefined || item.label === label) &&
+          (scope === undefined || item.scopes.includes(scope))
+      )
+    return checked({ items, nextCursor: page.nextCursor })
   }
 
   /**
@@ -306,18 +377,48 @@ export class ApiKeyService {
   }
 
   private validatedLabel(label: unknown): string {
+    return this.validatedText('label', label)
+  }
+
+  /** The actor as given, or `null` when there is none. */
+  private validatedActor(actor: unknown): string | null {
+    return actor === undefined ? null : this.validatedText('actor', actor)
+  }
+
+  private validatedText(field: string, value: unknown): string {
     if (
-      typeof label !== 'string' ||
-      label.trim().length === 0 ||
-      exceedsCodePoints(label, API_KEY_MAX_LABEL_LENGTH) ||
-      CONTROL_CHARACTERS.test(label)
+      typeof value !== 'string' ||
+      value.trim().length === 0 ||
+      exceedsCodePoints(value, API_KEY_MAX_LABEL_LENGTH) ||
+      CONTROL_CHARACTERS.test(value)
     ) {
       throw validation(
-        'label',
-        `label must be 1 to ${API_KEY_MAX_LABEL_LENGTH} characters with no control characters`
+        field,
+        `${field} must be 1 to ${API_KEY_MAX_LABEL_LENGTH} characters with no control characters`
       )
     }
-    return label
+    return value
+  }
+
+  /** Tells the host's hook what was written; never awaited, and a failure is only logged. */
+  private announce(
+    type: ApiKeyLifecycleEvent['type'],
+    row: Pick<AuthApiKey, 'id' | 'label' | 'scopes' | 'expiresAt'>,
+    actor: string | null,
+    rotatedFromId: string | null
+  ): void {
+    const hook = this.hooks?.onApiKeyLifecycle
+    if (hook === undefined) return
+    const event: ApiKeyLifecycleEvent = freezeObject({
+      type,
+      keyId: row.id,
+      label: row.label,
+      scopes: freezeObject([...row.scopes]),
+      actor,
+      rotatedFromId,
+      expiresAt: row.expiresAt === null ? null : row.expiresAt.toISOString()
+    })
+    runDetached(this.logger, () => applyFunction(hook, this.hooks, [event]), 'onApiKeyLifecycle')
   }
 
   private validatedScopes(scopes: unknown): readonly string[] {

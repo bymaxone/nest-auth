@@ -2,7 +2,12 @@ import { Logger } from '@nestjs/common'
 import type { ExecutionContext } from '@nestjs/common'
 import { Reflector } from '@nestjs/core'
 
-import { API_KEY_SCOPES_KEY, ApiKeyScopes } from '../decorators/api-key-scopes.decorator'
+import {
+  API_KEY_ANY_SCOPES_KEY,
+  API_KEY_SCOPES_KEY,
+  ApiKeyAnyScope,
+  ApiKeyScopes
+} from '../decorators/api-key-scopes.decorator'
 import { formatApiKey } from '../crypto/api-key'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
@@ -25,6 +30,31 @@ import { ApiKeyGuard } from './api-key.guard'
 // ---------------------------------------------------------------------------
 // Routes under test: the metadata is real, so the guard reads what Nest would give it.
 // ---------------------------------------------------------------------------
+
+/** Declares the routes that carry an any-of set. */
+function defineAnyOfRoutes() {
+  class AnyOf {
+    @ApiKeyAnyScope('read', 'operate')
+    either(): void {}
+
+    @ApiKeyScopes('publish-claim')
+    @ApiKeyAnyScope('read', 'operate')
+    both(): void {}
+
+    malformed(): void {}
+  }
+  Reflect.defineMetadata(API_KEY_ANY_SCOPES_KEY, ['read', 1], AnyOf.prototype.malformed)
+
+  @ApiKeyAnyScope('read', 'operate')
+  class AnyOfClass {
+    inherits(): void {}
+
+    @ApiKeyAnyScope('admin')
+    narrows(): void {}
+  }
+
+  return { AnyOf, AnyOfClass }
+}
 
 /** Declares the routes. Called before the tests and not at load, so a decorator that throws fails the tests rather than the file. */
 function defineRoutes() {
@@ -64,7 +94,7 @@ function defineRoutes() {
     read(): void {}
   }
 
-  return { ClassScoped, Undeclared, EmptyClass, Mixed, Plain }
+  return { ClassScoped, Undeclared, EmptyClass, Mixed, Plain, ...defineAnyOfRoutes() }
 }
 
 type Routes = ReturnType<typeof defineRoutes>
@@ -311,6 +341,67 @@ describe('ApiKeyGuard', () => {
     })
   })
 
+  describe('any-of scopes', () => {
+    /** Calls the guard on `method` of `cls` with a well-formed key. */
+    const attempt = (guard: ApiKeyGuard, cls: new () => object, method: string) =>
+      guard.canActivate(contextFor(cls, method, request(sentinelKey())))
+
+    // Either scope of the any-of set admits; a route declaring only that set is declared.
+    it.each([['read'], ['operate']])('admits a key holding only %s', async (scope) => {
+      const { guard } = build({ rows: [makeRow({ scopes: [scope as string] })] })
+      await expect(attempt(guard, routes.AnyOf, 'either')).resolves.toBe(true)
+    })
+
+    // A key holding none of the accepted scopes is refused, and the audit event names the set.
+    it('refuses a key holding none of the accepted scopes and names the set in the event', async () => {
+      const { guard, events } = build({ rows: [makeRow({ scopes: ['admin'] })] })
+      expect(await codeOf(attempt(guard, routes.AnyOf, 'either'))).toBe(
+        AUTH_ERROR_CODES.API_KEY_SCOPE_INSUFFICIENT
+      )
+      expect(events[0]?.event).toMatchObject({
+        reason: 'scope_insufficient',
+        requiredScopes: [],
+        anyOfScopes: ['read', 'operate']
+      })
+    })
+
+    // The all-of set and the any-of set are both enforced when a route declares both.
+    it.each([
+      ['an all-of scope and one accepted scope', ['publish-claim', 'operate'], true],
+      ['the accepted scopes but not the all-of scope', ['read', 'operate'], false],
+      ['the all-of scope but no accepted scope', ['publish-claim', 'admin'], false]
+    ])('on a route declaring both sets, a key holding %s', async (_name, scopes, admitted) => {
+      const { guard, events } = build({ rows: [makeRow({ scopes })] })
+      const outcome = attempt(guard, routes.AnyOf, 'both')
+      if (admitted) {
+        await expect(outcome).resolves.toBe(true)
+      } else {
+        expect(await codeOf(outcome)).toBe(AUTH_ERROR_CODES.API_KEY_SCOPE_INSUFFICIENT)
+        expect(events[0]?.event).toMatchObject({
+          requiredScopes: ['publish-claim'],
+          anyOfScopes: ['read', 'operate']
+        })
+      }
+    })
+
+    // A handler-level any-of declaration overrides the class-level one, as for the all-of set.
+    it('lets the handler narrow the class-level any-of set and falls back to it otherwise', async () => {
+      const { guard } = build({ rows: [makeRow({ scopes: ['read'] })] })
+      await expect(attempt(guard, routes.AnyOfClass, 'inherits')).resolves.toBe(true)
+      expect(await codeOf(attempt(guard, routes.AnyOfClass, 'narrows'))).toBe(
+        AUTH_ERROR_CODES.API_KEY_SCOPE_INSUFFICIENT
+      )
+    })
+
+    // Stored metadata that is not a list of strings is no declaration: the route is refused.
+    it('refuses a route whose any-of metadata is not a list of strings', async () => {
+      const { guard } = build()
+      expect(await codeOf(attempt(guard, routes.AnyOf, 'malformed'))).toBe(
+        AUTH_ERROR_CODES.FORBIDDEN
+      )
+    })
+  })
+
   describe('a route that declares no scopes', () => {
     it.each([
       ['no declaration', 'Undeclared', 'bare'],
@@ -412,6 +503,7 @@ describe('ApiKeyGuard', () => {
         method: 'GET',
         route: '/videos/:id',
         requiredScopes: ['read', 'operate'],
+        anyOfScopes: [],
         ip: '10.0.0.7'
       })
     })

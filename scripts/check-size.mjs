@@ -307,7 +307,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // `treeShakingProblems()` below fails the run if any of them holds such a call, under the name
 // `__name` or a numbered variant of it, because the surface lines alone have enough headroom to hide
 // the loss.
-// The server entry measures 216,298 B against its 216,328 B line. It includes the shared refusal
+// The server entry measures 217,305 B against its 217,335 B line. It includes the shared refusal
 // of a suspended or pending-deletion workspace to an active member, and the refusal of an unpaired
 // surrogate (the request pipe's bounded walk, the helper and the three funnels beside it), the code
 // delivery answers (`CodeDeliveryService`, the resend cooldown and the response schemas of the routes
@@ -323,9 +323,11 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // builds the frozen value, its controller with the conditional response, the OpenAPI schema and
 // operation tables for the route, and the route constant. It also carries the pending address change:
 // the per-account index beside the token (store, consume and drop as three Lua scripts over the `ecu`
-// key), the read that never returns the token, its controller, throttle and OpenAPI rows.
+// key), the read that never returns the token, its controller, throttle and OpenAPI rows. It also carries
+// the API key lifecycle: the actor recorded with a change, the detached `onApiKeyLifecycle` events and
+// the any-of scope check in the guard, the audit and the decorators.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 216_328 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 217_335 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The workspace port's conformance kit and its in-memory reference store, 30 B above the measured
   // 11,640 B. It is a test-time subpath: a host's production bundle never imports it.
