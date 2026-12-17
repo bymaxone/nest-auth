@@ -1562,8 +1562,7 @@ export class KeysAdminController {
   `state` (`active`, `expired` or `revoked`, judged at the service clock; a key inside its rotation
   overlap is `active`, and a revoked key is `revoked` even when its expiry has also passed). `state`
   defaults to `active`, `limit` to 25 and is refused above 100. `get(id)` reads one key
-  (`auth.api_key_not_found`). Neither returns a digest, and only `issue` and `rotate` ever return the
-  plaintext key. `list` needs the optional `IApiKeyRepository.list`; without it the call answers
+  (`auth.api_key_not_found`). Neither returns a digest. `list` needs the optional `IApiKeyRepository.list`; without it the call answers
   `501 auth.feature_not_configured`.
 - `revoke(id)` takes effect on the very next request: the row is read on every request, and
   there is no verification cache.
@@ -2662,8 +2661,7 @@ configuration as `createAuthClient` (pass the same `authFetch` to share one refr
 `createAuthClient()` also has `verifyEmail()`, `changePassword()`, `verifyResetOtp()`, `getWsTicket()`,
 `updateProfile(name)` and `oauthUrl(provider, { tenantId?, workspaceInvitation? })`, which builds the URL
 that starts an OAuth sign-in and makes no request. `updateProfile` sends `PATCH /me` and answers the
-updated account, the body `getMe()` answers; a 401 reaches it as the plain 401 even when a token rotation
-failed behind it, where the bearer client's `getMe()` rejects with the status of that failed rotation. It needs `controllers.profile: true`, and the `AuthProvider` user is not
+updated account, the body `getMe()` answers. It needs `controllers.profile: true`, and the `AuthProvider` user is not
 updated by it, so call `getMe()` or the revalidation your host already runs afterwards.
 
 `revoke` takes the **`sessionHash`** of a listed session: the 64-character lowercase-hex handle. The
