@@ -123,7 +123,7 @@ export class ApiKeyService {
    * @throws {AuthException} `auth.validation` for a bad label, scope list or expiry.
    */
   async issue(input: IssueApiKeyInput): Promise<IssuedApiKey> {
-    return this.create(input)
+    return checked(await pinned(this.create(input)))
   }
 
   /**

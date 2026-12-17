@@ -323,7 +323,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // builds the frozen value, its controller with the conditional response, the OpenAPI schema and
 // operation tables for the route, and the route constant.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 214_784 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 214_890 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The workspace port's conformance kit and its in-memory reference store, 30 B above the measured
   // 11,640 B. It is a test-time subpath: a host's production bundle never imports it.
