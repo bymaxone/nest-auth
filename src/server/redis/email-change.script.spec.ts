@@ -56,7 +56,10 @@ describe('index value', () => {
       'a sentCount that is not an integer',
       `${HASH_A}\n${JSON.stringify({ ...FIELDS, sentCount: 1.5 })}`
     ],
-    ['a hash that is not 64 hex characters', `short\n${JSON.stringify(FIELDS)}`]
+    ['a hash that is not 64 hex characters', `short\n${JSON.stringify(FIELDS)}`],
+    ['a hash with something before it', `x${HASH_A}\n${JSON.stringify(FIELDS)}`],
+    ['a hash with something after it', `${HASH_A}x\n${JSON.stringify(FIELDS)}`],
+    ['fields that are JSON null', `${HASH_A}\nnull`]
   ])('reads %s as nothing', (_name, raw) => {
     expect(readIndexValue(raw)).toBeNull()
   })

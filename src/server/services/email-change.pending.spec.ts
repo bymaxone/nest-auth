@@ -312,6 +312,49 @@ describe('a pending address change', () => {
     await expect(pending()).resolves.toMatchObject({ newEmail: FIRST })
   })
 
+  // Scenario: the index holds a value nobody can read, and a request replaces it. Expected: the
+  // script's third key is the new record's own key, so nothing else is deleted. Why: there is no
+  // superseded token to name, and an empty digest must not turn into the key `ec:`.
+  it('names no other record when it writes over an unreadable index', async () => {
+    await redis.set(emailChangeIndexKey('user-1', 'tenant-1', HMAC_KEY), 'garbage', 'EX', 3600)
+    const run = jest.spyOn(store, 'eval')
+
+    await request(FIRST)
+
+    const scriptKeys = run.mock.calls[0]?.[1] ?? []
+    expect(scriptKeys).toHaveLength(3)
+    expect(scriptKeys[2]).toBe(scriptKeys[1])
+  })
+
+  // Scenario: a request replaces a pending one. Expected: one log event, the replacement, naming the
+  // account; a first request logs the plain request. Why: an operator tells a replaced change from a
+  // first one by the event alone.
+  it('logs a replacement as one, and a first request as a request', async () => {
+    const log = jest.spyOn(Logger.prototype, 'log')
+
+    await request(FIRST)
+    await request(SECOND)
+
+    const events = log.mock.calls.map((c) => c[0] as { event?: string; userId?: string })
+    expect(events.filter((e) => e.event?.startsWith('AUTH_EMAIL_CHANGE_'))).toEqual([
+      expect.objectContaining({ event: 'AUTH_EMAIL_CHANGE_REQUESTED', userId: 'user-1' }),
+      expect.objectContaining({ event: 'AUTH_EMAIL_CHANGE_REPLACED', userId: 'user-1' })
+    ])
+  })
+
+  // Scenario: the read lands exactly when another mail may be asked for. Expected: resendAvailableAt
+  // is null. Why: the interval is the time held back; at its end the button is already live.
+  it('reads resendAvailableAt as null at the very instant the interval ends', async () => {
+    const now = Date.now()
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now)
+    await request(FIRST)
+    clock.mockReturnValue(now + 60_000)
+
+    await expect(pending()).resolves.toMatchObject({ resendAvailableAt: null })
+
+    clock.mockRestore()
+  })
+
   // Scenario: a token minted before accounts had an index. Expected: it still confirms, and the read
   // does not show it. Why: legacy tokens live until they expire; a deploy must not strand a link
   // already in someone's mailbox.
