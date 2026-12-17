@@ -261,7 +261,22 @@ describe('ApiKeyService actor and lifecycle', () => {
       expect(events).toEqual([])
     })
 
-    it('announces nothing when the key vanished between the read and the write', async () => {
+    it('refuses with not found and announces nothing when the key is deleted between the read and the write', async () => {
+      class Vanishing extends MemoryApiKeyRepository {
+        override async findById(id: string): Promise<AuthApiKey | null> {
+          const row = await super.findById(id)
+          this.rows.delete(id)
+          return row
+        }
+      }
+      const repo = new Vanishing([makeRow()])
+      const { service, events } = build({ repo })
+      expect(await codeOf(service.revoke(KEY_ID))).toBe(AUTH_ERROR_CODES.API_KEY_NOT_FOUND)
+      expect(repo.calls).toEqual(['findById', 'markRevoked'])
+      expect(events).toEqual([])
+    })
+
+    it('announces nothing when the read finds no key although the write succeeds', async () => {
       class Racing extends MemoryApiKeyRepository {
         override async markRevoked(id: string, at: Date, by?: string): Promise<boolean> {
           const result = await super.markRevoked(id, at, by)
