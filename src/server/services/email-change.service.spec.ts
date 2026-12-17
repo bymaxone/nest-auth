@@ -212,7 +212,6 @@ describe('EmailChangeService', () => {
       expect(thrown.message).toBe('<error> <- <error>')
     })
 
-    // The token mail carries the account's language as its last argument, after the token.
     it('hands the account language to the verification mail as its last argument', async () => {
       // Arrange
       mockUserRepo.getLocale.mockResolvedValue('pt-BR')
@@ -498,7 +497,6 @@ describe('EmailChangeService', () => {
       )
     })
 
-    // The notice carries the account's language as its last argument, after the new address.
     it('hands the account language to the notice as its last argument', async () => {
       // Arrange
       mockUserRepo.getLocale.mockResolvedValue('pt-BR')
@@ -759,8 +757,7 @@ describe('EmailChangeService', () => {
         tenantId: 'tenant-1',
         email: NEW_EMAIL
       })
-      // No notice to send means no reason to read the account's language: the guard returns
-      // before the repository is asked.
+      // No notice to send, so no reason to read the account's language.
       expect(mockUserRepo.getLocale).not.toHaveBeenCalled()
     })
 
