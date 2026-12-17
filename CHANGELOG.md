@@ -21,7 +21,8 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 ### Added
 
 - `@bymax-one/nest-auth/client`: `createPlatformAuthClient` (`login`, `mfaChallenge`, `refresh`,
-  `logout`, `getMe`, `authFetch`), the bearer client for a platform administrator console. It
+  `logout`, `getMe`, `revokeAllSessions`, `setupMfa`, `verifyEnableMfa`, `disableMfa`,
+  `regenerateMfaRecoveryCodes`, `authFetch`), the bearer client for a platform administrator console. It
   reuses the bearer transport, rotates through `platform/refresh`, and lets its own token reach the
   platform routes a tenant wrapper never authorizes. A `login` that answers with an MFA challenge
   returns it unchanged and stores nothing: the `mfaTempToken` is the caller's to pass to
@@ -36,7 +37,6 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   ignores an answer that a newer action overtook, and ends the local session on `logout` even when
   the server fails to answer (it still rejects). There is no revalidation timer: call `refresh()`,
   and use `onSessionExpired` to route to sign-in.
-  The platform sessions and MFA routes are not in this release of the client.
 
 - `@bymax-one/nest-auth/client`: `createAccountClient` (`requestEmailChange`, `confirmEmailChange`,
   `deleteAccount`) and `createInvitationClient` (`invite`, `revoke`, `accept`), separate factories

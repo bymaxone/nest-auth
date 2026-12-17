@@ -32,6 +32,11 @@ function stub(): Stub {
     refresh: jest.fn(),
     logout: jest.fn().mockResolvedValue(undefined),
     getMe: jest.fn().mockResolvedValue(ADMIN),
+    revokeAllSessions: jest.fn(),
+    setupMfa: jest.fn(),
+    verifyEnableMfa: jest.fn(),
+    disableMfa: jest.fn(),
+    regenerateMfaRecoveryCodes: jest.fn(),
     authFetch: jest.fn()
   }
 }
@@ -103,6 +108,7 @@ describe('PlatformAuthProvider — an answer from a client the provider no longe
       (member) => typeof member === 'function'
     )
     swapTo(second)
+    expect(methods.length).toBeGreaterThan(0)
 
     // Act
     for (const method of methods) {
@@ -113,6 +119,8 @@ describe('PlatformAuthProvider — an answer from a client the provider no longe
           // A replaced client may refuse; only the provider state is under test.
         }
       })
+      expect(result.current.session.status).toBe('loading')
+      expect(result.current.session.admin).toBeNull()
     }
     await act(async () => {
       probe.resolve(OTHER)
