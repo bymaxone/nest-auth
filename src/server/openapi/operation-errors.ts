@@ -25,6 +25,23 @@ import type { RegisteredControllers } from './auth-openapi-fragment'
 /** The OpenAPI extension holding the `error.code` values a response can carry. */
 export const ERROR_CODES_EXTENSION = 'x-bymax-error-codes'
 
+/** The response header a refusal that names a wait carries. */
+const RETRY_AFTER_HEADER = 'Retry-After'
+
+/**
+ * `Retry-After` as the document declares it: optional, because only a refusal that names a wait
+ * sets it (the throttle guard always does; `resend` does for its interval and its ceiling), and a
+ * status can also carry codes that name none.
+ */
+const RETRY_AFTER_DECLARATION: Readonly<Record<string, unknown>> = {
+  [RETRY_AFTER_HEADER]: {
+    description:
+      'Whole seconds to wait before retrying. Sent when the refusal names a wait; a refusal at ' +
+      'this status that names none omits it.',
+    schema: { type: 'integer', minimum: 1 }
+  }
+}
+
 /** The status the encoding guard answers, which is not the status of the code it carries. */
 const UNSUPPORTED_MEDIA_TYPE = 415
 
@@ -126,6 +143,7 @@ export function errorResponses(
       // Every status in the catalogue has a reason phrase; `operation-errors.spec.ts` asserts it.
       description: `${String(STATUS_CODES[status])}: ${codes.join(', ')}`,
       [ERROR_CODES_EXTENSION]: codes,
+      ...(set.has('auth.too_many_requests') && { headers: RETRY_AFTER_DECLARATION }),
       ...(bodies === 'nested' && {
         content: { 'application/json': { schema: envelopeSchema(codes) } }
       })

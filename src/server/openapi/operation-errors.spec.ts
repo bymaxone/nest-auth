@@ -34,6 +34,19 @@ function response(description: string, codes: AuthErrorCode[]): Record<string, u
   }
 }
 
+/**
+ * What a 429 that lists `auth.too_many_requests` declares for `Retry-After`. Written out here, not
+ * imported, so a change to the wording or the schema is a red test and not a silent edit.
+ */
+const RETRY_AFTER = {
+  'Retry-After': {
+    description:
+      'Whole seconds to wait before retrying. Sent when the refusal names a wait; a refusal at ' +
+      'this status that names none omits it.',
+    schema: { type: 'integer', minimum: 1 }
+  }
+}
+
 /** The responses of an operation that refuse; success bodies are pinned in their own spec. */
 const errorsOf = (operation: object | undefined): Record<string, object> =>
   Object.fromEntries(
@@ -70,8 +83,39 @@ describe('errorResponses', () => {
   // `auth.too_many_requests`. Why: the guard answers it on every throttled route.
   it('lists auth.too_many_requests at 429 when rateLimit is enabled', () => {
     expect(errorResponses(['throttle'], true, 'nested')).toEqual({
-      '429': response('Too Many Requests: auth.too_many_requests', ['auth.too_many_requests'])
+      '429': {
+        ...response('Too Many Requests: auth.too_many_requests', ['auth.too_many_requests']),
+        headers: RETRY_AFTER
+      }
     })
+  })
+
+  // Scenario: a 429 that lists `auth.too_many_requests` next to another code, and the same row with
+  // the bodies off. Expected: the header is declared either way. Why: the throttle and the resend
+  // interval both set it, and the option only decides the body.
+  it('declares Retry-After on a 429 that lists the throttle code, with or without bodies', () => {
+    for (const bodies of ['nested', 'none'] as const) {
+      const declared = errorResponses(['throttle', 'auth.account_locked'], true, bodies)['429']
+      expect(declared).toHaveProperty('headers', RETRY_AFTER)
+    }
+  })
+
+  // Scenario: a 429 that lists only a handler's own code. Expected: no `headers` key at all. Why:
+  // `auth.account_locked` is answered without the header, and the document must not promise it.
+  it('declares no Retry-After on a 429 that does not list the throttle code', () => {
+    expect(errorResponses(['auth.account_locked'], true, 'none')['429']).not.toHaveProperty(
+      'headers'
+    )
+  })
+
+  // Scenario: every non-429 status of a row that also has a 429. Expected: none carries `headers`.
+  // Why: only the 429 names a wait.
+  it('declares no headers on a status other than 429', () => {
+    const responses = errorResponses(['jwt', 'dto', 'throttle'], true, 'nested')
+
+    expect(Object.keys(responses)).toEqual(['400', '401', '429'])
+    expect(responses['400']).not.toHaveProperty('headers')
+    expect(responses['401']).not.toHaveProperty('headers')
   })
 
   // Scenario: the same row with `rateLimit` disabled. Expected: no 429 at all. Why: the guard is
@@ -182,6 +226,24 @@ describe('buildAuthOpenApiFragment — error responses', () => {
 
     expect(on['PasswordResetController.forgotPassword']?.['responses']).toHaveProperty('429')
     expect(off['PasswordResetController.forgotPassword']?.['responses']).not.toHaveProperty('429')
+  })
+
+  // Scenario: a deployment with `rateLimit` on and every family. Expected: every operation whose 429
+  // lists `auth.too_many_requests` declares `Retry-After`, and at least the resend route is one.
+  // Why: the header is what a client backs off on, so no throttled route may leave it out.
+  it('declares Retry-After on every operation that lists the throttle code at 429', () => {
+    const operations = buildAuthOpenApiFragment(withRateLimit(true), EVERYTHING).operations
+    const throttled = Object.entries(operations).filter(([, operation]) => {
+      const codes = (errorsOf(operation)['429'] as Record<string, unknown> | undefined)?.[
+        ERROR_CODES_EXTENSION
+      ]
+      return Array.isArray(codes) && codes.includes('auth.too_many_requests')
+    })
+
+    expect(throttled.map(([handler]) => handler)).toContain('EmailChangeController.resendChange')
+    for (const [, operation] of throttled) {
+      expect(errorsOf(operation)['429']).toHaveProperty('headers', RETRY_AFTER)
+    }
   })
 
   // Scenario: `openapi.errorBodies: 'none'` on a deployment with every family. Expected: no

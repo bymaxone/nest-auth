@@ -20,6 +20,14 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Added
 
+- `@bymax-one/nest-auth/react`: `usePendingEmailChange(client)` returns `{ pending, status, refresh, cancel,
+resend }` over `getPendingEmailChange`, `cancelEmailChange` and `resendEmailChange`. A cancel leaves
+  `pending` `null` without reading again, a resend shows the change as the server now holds it, and a
+  read still in flight when either lands is dropped so an older answer never replaces a newer one. As
+  with `useSessions`, nothing is shown from a previous account and nothing is applied after unmount.
+- The OpenAPI fragment declares an optional `Retry-After` response header (`integer`, whole seconds) on
+  every `429` that lists `auth.too_many_requests`. It is optional because a refusal at that status that
+  names no wait (the lockout's `auth.account_locked`, and the contention refusals) does not send it.
 - `ApiKeyService.issue`, `rotate` and `revoke(id, actor?)` take an optional `actor`, recorded as
   `createdBy` / `revokedBy`, and the new `IAuthHooks.onApiKeyLifecycle` is told after each write,
   without being awaited: `issued`, `rotated` (the new key) and `revoked`, one event per state change
