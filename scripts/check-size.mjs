@@ -348,7 +348,7 @@ const BUDGETS = [
  * bundled and minified, then brotli-compressed. `react` stays external, as it is a peer dependency.
  */
 const SURFACES = [
-  // 30 B above the measured 4,334 B.
+  // 30 B above the measured 4,365 B.
   {
     name: 'client  auth surface (createAuthClient)',
     from: 'dist/client/index.mjs',
@@ -397,7 +397,7 @@ const SURFACES = [
   },
   // The bearer lines are what a native app ships, and a cookie frontend never imports them. Each
   // holds its measurement with headroom: the wrapper with the memory store 3,667 B (budget 3,683 B),
-  // the client with the memory store 4,765 B (4,795 B) and the compose point alone 1,598 B (1,627 B),
+  // the client with the memory store 4,765 B (4,795 B) and the compose point alone 1,644 B (1,674 B),
   // most of it the shared error-code table that every client import carries. The client reuses the typed methods of `createAuthClient`
   // through `clientOver`, not `createAuthClient` itself, so neither bearer line carries the cookie
   // wrapper. The `createAuthClient` line measures 3,511 B (budget 3,541 B).
@@ -412,7 +412,7 @@ const SURFACES = [
     name: 'client  bearer client (createBearerAuthClient, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthClient', 'createMemoryTokenStore'],
-    // 5,910 B measured, the same claim.
+    // 5,964 B measured, the same claim.
     brotli: 5_994
   },
   {
