@@ -338,10 +338,16 @@ describe('API key conformance kit', () => {
   ]
 
   it.each(broken)('fails %s: %s', async (_what, rule, overrides, message) => {
-    const report = await run(new Broken(overrides))
-    const result = report.results.find((r) => r.name === rule)
-    expect(result?.status).toBe('failed')
-    expect(result?.error).toMatch(message)
+    // The case runs alone, on an empty store, so only the rows it stores itself can show the fault.
+    const only = apiKeyPortConformanceCases({ keys: new Broken(overrides) }).find(
+      (c) => c.name === rule
+    )
+    const error: unknown = await only?.run().then(
+      () => null,
+      (e: unknown) => e
+    )
+    expect(error).toBeInstanceOf(Error)
+    expect((error as Error).message).toMatch(message)
   })
 
   it('fails when a cursor never ends, after exactly the page bound, instead of hanging', async () => {
@@ -352,10 +358,11 @@ describe('API key conformance kit', () => {
         return { ...page, nextCursor: 'again' }
       }
     })
-    const report = await run(repo)
-    const first = report.results.find((r) => r.name === 'owner.list-tenant-filter')
-    expect(first?.error).toBe('the cursor did not end within 200 pages')
-    expect(calls).toBeGreaterThanOrEqual(200)
+    const only = apiKeyPortConformanceCases({ keys: repo }).find(
+      (c) => c.name === 'owner.list-tenant-filter'
+    )
+    await expect(only?.run()).rejects.toThrow('the cursor did not end within 200 pages')
+    expect(calls).toBe(200)
   })
 
   it('reports a non-Error rejection by its text', async () => {
