@@ -31,9 +31,9 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   code, so its pinned hash changed: **rust-auth must carry identical bytes.** **Apply to a derived
   backend:** `rotate` now hands `create` a row carrying `rotatedFromId`, so a `create` that forwards
   the row wholesale to its store (an ORM `data: row`, an INSERT built from the row's keys) must accept
-  that column before you upgrade, or every rotation fails; nothing else breaks. Implement `list`
-  (and persist `rotatedFromId` from `create`) to offer the listing, and read `AuthApiKeySummary.state` where you compared `revokedAt` and `expiresAt`
-  yourself.
+  that column before you upgrade, or a rotation fails when the store rejects the unknown field.
+  Implement `list` (and persist `rotatedFromId` from `create`) to offer the listing, and read
+  `AuthApiKeySummary.state` where you compared `revokedAt` and `expiresAt` yourself.
 - `PATCH me` changes the signed-in user's display name, behind `controllers.profile` (default
   `false`). The body is `{ name }`; sending the name the account already has succeeds and writes
   nothing, calls no hook and spends no write. It needs the new optional
