@@ -37,7 +37,6 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   ignores an answer that a newer action overtook, and ends the local session on `logout` even when
   the server fails to answer (it still rejects). There is no revalidation timer: call `refresh()`,
   and use `onSessionExpired` to route to sign-in.
-  The platform sessions and MFA routes are not in this release of the client.
 
 - `@bymax-one/nest-auth/client`: `createAccountClient` (`requestEmailChange`, `confirmEmailChange`,
   `deleteAccount`) and `createInvitationClient` (`invite`, `revoke`, `accept`), separate factories
@@ -60,15 +59,15 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   mock must add both methods to still satisfy the type.
 
 - `@bymax-one/nest-auth/client`: `createMfaClient` (`setup`, `verifyEnable`, `disable`,
-  `regenerateMfaRecoveryCodes`) and `createSessionsClient` (`list`, `revoke(sessionHash)`,
+  `regenerateRecoveryCodes`) and `createSessionsClient` (`list`, `revoke(sessionHash)`,
   `revokeOthers`), each a separate factory so an application that does not use one ships none of it.
   `createAuthClient` and `createBearerAuthClient` gain `verifyEmail`, `changePassword`,
   `verifyResetOtp`, `getWsTicket` and `oauthUrl`.
 - `@bymax-one/nest-auth/react`: `useMfa` and `useSessions`. `useMfa` clears the session after
   `verifyEnable` and `disable`, because the server ends every session on both, and only while no
   sign-in, sign-up or sign-out has replaced the session that asked. It aborts `setup` and
-  `regenerateMfaRecoveryCodes` in flight when the component unmounts or the client changes, and
-  `MfaClient.setup` and `regenerateMfaRecoveryCodes` take an optional `{ signal }`.
+  `regenerateRecoveryCodes` in flight when the component unmounts or the client changes, and
+  `MfaClient.setup` and `regenerateRecoveryCodes` take an optional `{ signal }`.
   `AuthContextValue` gains `beginEndSession`, which `useSession` does not expose.
   `useSessions` never returns the list of another account, the same user id in another tenant
   included, aborts the load in flight when the account changes, a newer load starts or the
@@ -2082,7 +2081,7 @@ window; a snapshot pins every `description` and `summary` the OpenAPI fragment p
 
 - **`MfaService` moves its challenge and its enrolment-management code to internal services.**
   `challenge` and `challengePlatformOnly`, and `disable`, `resetMfa` and
-  `regenerateMfaRecoveryCodes`, now run in internal services that `MfaService` calls. The public
+  `regenerateRecoveryCodes`, now run in internal services that `MfaService` calls. The public
   methods keep their signatures and defaults, and behaviour, error codes, Redis keys and log text
   are unchanged. None of the moved code was part of the public API.
 
@@ -6176,7 +6175,7 @@ Every new option is optional and defaults to `undefined`. Existing consumers tha
 
 ### Tests
 
-- **15 new unit tests** across `mfa.service.spec.ts` (8: platform context branches for `setup`, `verifyAndEnable`, and the full `regenerateMfaRecoveryCodes` happy path + 6 negative paths) and `mfa-regenerate-recovery-codes.dto.spec.ts` (6: 6-digit acceptance, empty/short/long/non-digit/recovery-shape rejection).
+- **15 new unit tests** across `mfa.service.spec.ts` (8: platform context branches for `setup`, `verifyAndEnable`, and the full `regenerateRecoveryCodes` happy path + 6 negative paths) and `mfa-regenerate-recovery-codes.dto.spec.ts` (6: 6-digit acceptance, empty/short/long/non-digit/recovery-shape rejection).
 - **6 new unit tests** in `mfa.controller.spec.ts` for the new `POST /mfa/recovery-codes` route (delegation, platform-context routing, empty IP/UA fallback, MFA_NOT_ENABLED / MFA_INVALID_CODE / ACCOUNT_LOCKED propagation).
 - **14 new unit tests** in the new `platform-mfa.controller.spec.ts` exercising every route on the platform MFA controller.
 - **1 new unit assertion** in `bymax-auth.module.spec.ts` pinning that `PlatformMfaController` is registered alongside `PlatformAuthController` when `controllers.platform: true`.
