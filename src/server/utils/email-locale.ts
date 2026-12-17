@@ -21,11 +21,10 @@ const WELL_FORMED_TAG = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8}){0,6}$/
  * @returns `false` for a tag such as `en-a` or `en-a-b` that RFC 5646 §2.1 does not allow.
  */
 function singletonsHaveBody(parts: readonly string[]): boolean {
-  const rest = parts.slice(1)
-  for (const [i, part] of rest.entries()) {
+  for (const [i, part] of parts.entries()) {
     if (part.length !== 1) continue
-    if (part.toLowerCase() === 'x') return i < rest.length - 1
-    if ((rest.at(i + 1)?.length ?? 0) < 2) return false
+    if (part.toLowerCase() === 'x') return i < parts.length - 1
+    if ((parts.at(i + 1)?.length ?? 0) < 2) return false
   }
   return true
 }
