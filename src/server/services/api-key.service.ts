@@ -17,6 +17,9 @@ import { randomUUID } from '../crypto/captured-crypto'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type {
+  ApiKeyListState,
+  ApiKeyPage,
+  ApiKeyState,
   AuthApiKey,
   AuthApiKeySummary,
   IApiKeyRepository
@@ -37,6 +40,17 @@ export const API_KEY_MAX_OVERLAP_SECONDS = 2_592_000
  * byte order mark, the soft hyphen) and the Unicode line and paragraph separators.
  */
 const CONTROL_CHARACTERS = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u
+
+/** Page size when a list names none. */
+const DEFAULT_LIST_LIMIT = 25
+
+/** The largest page a list may ask for. */
+const MAX_LIST_LIMIT = 100
+
+/** Longest cursor accepted: the host's own encoding, and not a payload. */
+const MAX_CURSOR_LENGTH = 1024
+
+const LIST_STATES: ReadonlySet<unknown> = new Set(['active', 'expired', 'revoked', 'all'])
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
@@ -72,8 +86,22 @@ export interface RotateApiKeyInput {
   expiresAt?: Date
 }
 
+/** What listing keys asks for. Every field is optional. */
+export interface ListApiKeysParams {
+  /** Which keys to return, judged at the service clock. Default `active`. */
+  state?: ApiKeyListState
+  /** Only keys with exactly this label: 1 to {@link API_KEY_MAX_LABEL_LENGTH} characters. */
+  label?: string
+  /** Only keys holding this scope. */
+  scope?: string
+  /** The `nextCursor` of the previous page, passed back untouched. */
+  cursor?: string
+  /** Page size, an integer from 1 to 100. Default 25; more than 100 is refused, not clamped. */
+  limit?: number
+}
+
 /**
- * Issues, revokes and rotates service keys.
+ * Issues, revokes, rotates and reads service keys.
  *
  * Rotation is not special-cased: it issues a second key with the same label and scopes, and
  * retires the first after the overlap. Several active keys sharing a label is the ordinary state.
@@ -95,6 +123,14 @@ export class ApiKeyService {
    * @throws {AuthException} `auth.validation` for a bad label, scope list or expiry.
    */
   async issue(input: IssueApiKeyInput): Promise<IssuedApiKey> {
+    return checked(await pinned(this.create(input)))
+  }
+
+  /**
+   * Stores a new key, recording the key it replaces when `rotatedFromId` is given. Private so the
+   * provenance of a key can only come from `rotate`, never from a caller of `issue`.
+   */
+  private async create(input: IssueApiKeyInput, rotatedFromId?: string): Promise<IssuedApiKey> {
     const now = this.clock.now()
     const label = this.validatedLabel(input.label)
     const scopes = this.validatedScopes(input.scopes)
@@ -109,12 +145,13 @@ export class ApiKeyService {
         digest: apiKeyDigest(secret, this.options.apiKeys.pepper),
         scopes,
         createdAt: now,
-        expiresAt
+        expiresAt,
+        ...(rotatedFromId === undefined ? {} : { rotatedFromId })
       })
     )
     return checked({
       key: formatApiKey(this.options.apiKeys.prefix, id, secret),
-      record: summary(stored)
+      record: summary(stored, now)
     })
   }
 
@@ -168,11 +205,14 @@ export class ApiKeyService {
     }
 
     const issued = await pinned(
-      this.issue({
-        label: old.label,
-        scopes: old.scopes,
-        ...(newExpiry === null ? {} : { expiresAt: newExpiry })
-      })
+      this.create(
+        {
+          label: old.label,
+          scopes: old.scopes,
+          ...(newExpiry === null ? {} : { expiresAt: newExpiry })
+        },
+        old.id
+      )
     )
 
     if (overlap === 0) {
@@ -193,6 +233,76 @@ export class ApiKeyService {
       }
     }
     return checked(issued)
+  }
+
+  /**
+   * Lists keys, newest first, each with the state it is in now.
+   *
+   * @param params - The state, filters and page.
+   * @returns One page of keys without their digests.
+   * @throws {AuthException} `auth.validation` for a bad filter or page;
+   *   `auth.feature_not_configured` (501) when the repository has no `list`.
+   */
+  async list(params: ListApiKeysParams = {}): Promise<ApiKeyPage<AuthApiKeySummary>> {
+    const { list } = this.repository
+    if (list === undefined) throw new AuthException(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED)
+    const now = this.clock.now()
+    const state = this.validatedListState(params.state)
+    const limit = this.validatedListLimit(params.limit)
+    const label = params.label === undefined ? undefined : this.validatedLabel(params.label)
+    const scope = this.validatedFilter('scope', params.scope, API_KEY_MAX_LABEL_LENGTH)
+    const cursor = this.validatedFilter('cursor', params.cursor, MAX_CURSOR_LENGTH)
+    const page = await pinned(
+      list.call(this.repository, {
+        state,
+        now,
+        limit,
+        ...(label === undefined ? {} : { label }),
+        ...(scope === undefined ? {} : { scope }),
+        ...(cursor === undefined ? {} : { cursor })
+      })
+    )
+    return checked({
+      items: page.items.map((row) => summary(row, now)),
+      nextCursor: page.nextCursor
+    })
+  }
+
+  /**
+   * Reads one key.
+   *
+   * @param id - The key's row id.
+   * @returns The key without its digest, with its state.
+   * @throws {AuthException} `auth.api_key_not_found` when no such key exists.
+   */
+  async get(id: string): Promise<AuthApiKeySummary> {
+    const row = UUID_PATTERN.test(id) ? await pinned(this.repository.findById(id)) : null
+    if (row === null) throw new AuthException(AUTH_ERROR_CODES.API_KEY_NOT_FOUND)
+    return checked(summary(row, this.clock.now()))
+  }
+
+  private validatedListState(state: unknown): ApiKeyListState {
+    if (state === undefined) return 'active'
+    if (!LIST_STATES.has(state)) {
+      throw validation('state', 'state must be active, expired, revoked or all')
+    }
+    return state as ApiKeyListState
+  }
+
+  private validatedListLimit(limit: unknown): number {
+    if (limit === undefined) return DEFAULT_LIST_LIMIT
+    if (!Number.isInteger(limit) || (limit as number) < 1 || (limit as number) > MAX_LIST_LIMIT) {
+      throw validation('limit', `limit must be an integer from 1 to ${MAX_LIST_LIMIT}`)
+    }
+    return limit as number
+  }
+
+  private validatedFilter(field: string, value: unknown, max: number): string | undefined {
+    if (value === undefined) return undefined
+    if (typeof value !== 'string' || value.length === 0 || value.length > max) {
+      throw validation(field, `${field} must be 1 to ${max} characters`)
+    }
+    return value
   }
 
   private validatedLabel(label: unknown): string {
@@ -245,9 +355,14 @@ function isActive(key: AuthApiKey, now: Date): boolean {
   return key.revokedAt === null && (key.expiresAt === null || key.expiresAt.getTime() > nowMs)
 }
 
-function summary(row: AuthApiKey): AuthApiKeySummary {
+function stateOf(key: AuthApiKey, now: Date): ApiKeyState {
+  if (key.revokedAt !== null) return 'revoked'
+  return key.expiresAt !== null && key.expiresAt.getTime() <= now.getTime() ? 'expired' : 'active'
+}
+
+function summary(row: AuthApiKey, now: Date): AuthApiKeySummary {
   const { digest: _digest, ...rest } = row
-  return rest
+  return { ...rest, state: stateOf(row, now) }
 }
 
 function validation(field: string, message: string): AuthException {

@@ -28,10 +28,56 @@ export interface AuthApiKey {
   revokedAt: Date | null
   /** Last time the key verified. Advisory and coalesced: see `apiKeys.lastUsedFlushSeconds`. */
   lastUsedAt: Date | null
+  /** Who issued the key, as the caller named them. Absent on a key issued without an actor. */
+  createdBy?: string | null
+  /** Who revoked the key, as the caller named them. Absent until a revocation names one. */
+  revokedBy?: string | null
+  /** The id of the key this one replaced in a rotation. Absent on a key issued directly. */
+  rotatedFromId?: string | null
 }
 
-/** A stored key without its digest: what an operator-facing call may return or log. */
-export type AuthApiKeySummary = Omit<AuthApiKey, 'digest'>
+/**
+ * Where a key stands at an instant: `revoked` once a revocation is stored, whatever its expiry;
+ * `expired` once its expiry has passed; `active` otherwise. A key inside a rotation overlap has
+ * not reached its expiry and is `active`.
+ */
+export type ApiKeyState = 'active' | 'expired' | 'revoked'
+
+/**
+ * A stored key without its digest, with the {@link ApiKeyState} it is in at the service clock:
+ * what an operator-facing call may return or log.
+ */
+export type AuthApiKeySummary = Omit<AuthApiKey, 'digest'> & {
+  /** Derived at read time from `revokedAt` and `expiresAt`; never stored. */
+  state: ApiKeyState
+}
+
+/** The keys a list may ask for: one {@link ApiKeyState}, or `all` of them. */
+export type ApiKeyListState = ApiKeyState | 'all'
+
+/** What {@link IApiKeyRepository.list} is asked for. Every field is already validated. */
+export interface ApiKeyListQuery {
+  /** Which keys to return. */
+  state: ApiKeyListState
+  /** The instant `state` is judged at: the service clock, so every instance agrees. */
+  now: Date
+  /** Only keys carrying exactly this label. */
+  label?: string
+  /** Only keys holding this scope. */
+  scope?: string
+  /** The `nextCursor` of the previous page, or absent for the first. */
+  cursor?: string
+  /** Page size, 1 to 100. */
+  limit: number
+}
+
+/** One page of keys and where the next one starts. */
+export interface ApiKeyPage<T> {
+  /** The keys of this page. */
+  items: T[]
+  /** Pass it back as the cursor for the next page; `null` on the last one. */
+  nextCursor: string | null
+}
 
 /** What the verified request carries as `request.apiKey`. */
 export interface ApiKeyPrincipal {
@@ -73,6 +119,8 @@ export interface IApiKeyRepository {
     scopes: readonly string[]
     createdAt: Date
     expiresAt: Date | null
+    /** The key this one replaces, set by a rotation. */
+    rotatedFromId?: string
   }): Promise<AuthApiKey>
 
   /**
@@ -133,4 +181,24 @@ export interface IApiKeyRepository {
    * @param label - The machine caller's label.
    */
   listByLabel(label: string): Promise<AuthApiKey[]>
+
+  /**
+   * Lists keys in one page, newest first.
+   *
+   * OPTIONAL. Without it `list` answers `auth.feature_not_configured` (501); no other read
+   * stands in for it.
+   *
+   * Order by `(createdAt DESC, id DESC)`: a total order, so a key issued between two requests
+   * cannot make a page repeat or skip a row. Judge `query.state` against `query.now`, never the
+   * database clock: `revoked` is every row with `revokedAt` set, `expired` a row without it whose
+   * `expiresAt` is at or before `now`, `active` the rest. Return `limit` rows at most, with the
+   * cursor of the next page when more exist.
+   *
+   * The cursor is the host's own encoding. One that is malformed, or was issued for other filters,
+   * starts again from the first page; it is never an error.
+   *
+   * @param query - The filters, the instant to judge state at, and the page.
+   * @returns One page of full rows; the service strips the digest.
+   */
+  list?(query: ApiKeyListQuery): Promise<ApiKeyPage<AuthApiKey>>
 }

@@ -1664,7 +1664,8 @@
       "auth.workspace_pending_deletion",
       "auth.workspace_suspended",
       "auth.internal",
-      "auth.service_unavailable"
+      "auth.service_unavailable",
+      "auth.feature_not_configured"
     ],
     "internalOnly": [
       "auth.token_expired",
@@ -1753,7 +1754,8 @@
       "auth.workspace_pending_deletion": 409,
       "auth.workspace_suspended": 403,
       "auth.internal": 500,
-      "auth.service_unavailable": 503
+      "auth.service_unavailable": 503,
+      "auth.feature_not_configured": 501
     }
   },
   "serviceUnavailable": {

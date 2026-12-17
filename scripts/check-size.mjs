@@ -323,16 +323,15 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // builds the frozen value, its controller with the conditional response, the OpenAPI schema and
 // operation tables for the route, and the route constant. It also carries the pending address change:
 // the per-account index beside the token (store, consume and drop as three Lua scripts over the `ecu`
-// key), the read that never returns the token, its controller, throttle and OpenAPI rows. The server
-// entry measures 215,551 B against its 215,581 B line, and the shared entry 5,360 B against 5,390 B.
+// key), the read that never returns the token, its controller, throttle and OpenAPI rows.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 215_581 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 216_328 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The workspace port's conformance kit and its in-memory reference store, 30 B above the measured
   // 11,640 B. It is a test-time subpath: a host's production bundle never imports it.
   { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 11_670 },
-  // 30 B above the measured 5,360 B.
-  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_390 },
+  // 30 B above the measured 5,376 B.
+  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_406 },
   // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of
   // 9,050 B, which holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls and the account and invitation clients together. A consumer pays only
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
@@ -349,12 +348,12 @@ const BUDGETS = [
  * bundled and minified, then brotli-compressed. `react` stays external, as it is a peer dependency.
  */
 const SURFACES = [
-  // 30 B above the measured 4,334 B.
+  // 30 B above the measured 4,365 B.
   {
     name: 'client  auth surface (createAuthClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient'],
-    brotli: 4_364
+    brotli: 4_395
   },
   {
     name: 'react   auth surface (AuthProvider, useSession)',
@@ -398,7 +397,7 @@ const SURFACES = [
   },
   // The bearer lines are what a native app ships, and a cookie frontend never imports them. Each
   // holds its measurement with headroom: the wrapper with the memory store 3,667 B (budget 3,683 B),
-  // the client with the memory store 4,765 B (4,795 B) and the compose point alone 1,598 B (1,627 B),
+  // the client with the memory store 4,765 B (4,795 B) and the compose point alone 1,644 B (1,674 B),
   // most of it the shared error-code table that every client import carries. The client reuses the typed methods of `createAuthClient`
   // through `clientOver`, not `createAuthClient` itself, so neither bearer line carries the cookie
   // wrapper. The `createAuthClient` line measures 3,511 B (budget 3,541 B).
@@ -413,14 +412,14 @@ const SURFACES = [
     name: 'client  bearer client (createBearerAuthClient, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthClient', 'createMemoryTokenStore'],
-    // 5,910 B measured, the same claim.
-    brotli: 5_940
+    // 5,964 B measured, the same claim.
+    brotli: 5_994
   },
   {
     name: 'client  bearer compose point (persistAuthResult)',
     from: 'dist/client/index.mjs',
     exports: ['persistAuthResult'],
-    brotli: 1_627
+    brotli: 1_674
   },
   // 3,371 B (budget 3,401 B), which includes the shared error reader that reads the flat envelope.
   {
@@ -435,7 +434,7 @@ const SURFACES = [
     name: 'client  mfa surface (createMfaClient)',
     from: 'dist/client/index.mjs',
     exports: ['createMfaClient'],
-    brotli: 3_281
+    brotli: 3_316
   },
   {
     name: 'client  sessions surface (createSessionsClient)',
