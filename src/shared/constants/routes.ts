@@ -168,7 +168,11 @@ export const AUTH_EMAIL_CHANGE_ROUTES = {
   /** POST — confirm the change with that token. */
   confirm: 'email/change/confirm',
   /** GET — the change this account has pending, or `null`; the same path as `request`, another verb. */
-  pending: 'email/change'
+  pending: 'email/change',
+  /** DELETE — withdraw the pending change; `204` whether or not one was pending. */
+  cancel: 'email/change',
+  /** POST — mail a fresh link for the pending change. */
+  resend: 'email/change/resend'
 } as const
 
 /**

@@ -674,6 +674,41 @@ export interface IAuthHooks {
    * @param context - Request metadata (IP, user agent, sanitized headers).
    */
   afterAccountDeletion?(account: DeletedAccount, context: HookContext): Promise<void> | void
+
+  /**
+   * Called once an address change has moved: requested, replaced by a newer request, mailed again,
+   * cancelled, or confirmed. The place for a host to write its audit row.
+   *
+   * Not awaited, and it never changes an outcome: it runs after the change is committed, so a throw
+   * or a rejection is logged as `AUTH_HOOK_FAILED` and the caller is still answered as before.
+   * Nothing fires for a request that changed nothing (a cancel with nothing pending, a refused
+   * resend). `event.newEmail` is the full address the change names, the host's own audit row needs it.
+   *
+   * @param event - What happened, to which account, and to which address.
+   * @param context - Request metadata (IP, user agent, sanitized headers).
+   */
+  onEmailChangeLifecycle?(
+    event: EmailChangeLifecycleEvent,
+    context: HookContext
+  ): Promise<void> | void
+}
+
+/** What {@link IAuthHooks.onEmailChangeLifecycle} is told. */
+export interface EmailChangeLifecycleEvent {
+  /** `requested`, or `replaced` when it superseded a pending change; `resent`; `cancelled`; `confirmed`. */
+  type: 'requested' | 'replaced' | 'resent' | 'cancelled' | 'confirmed'
+  /** The account. */
+  userId: string
+  /** The account's tenant. */
+  tenantId: string
+  /** The address the change moves the account to, in full. */
+  newEmail: string
+  /** The address the account left; set for `confirmed` only. */
+  previousEmail: string | null
+  /** When the token stops working, ISO 8601; `null` for `cancelled` and `confirmed`. */
+  expiresAt: string | null
+  /** Why it was cancelled; set for `cancelled` only. `address_taken` is a drop the library made, not the owner. */
+  reason?: 'user' | 'address_taken'
 }
 
 /** Return value of the {@link IAuthHooks.beforeAccountDeletion} hook. */

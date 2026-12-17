@@ -41,6 +41,8 @@ const SENDERS: Record<AuthEmailKind, (provider: DefaultAuthEmailProvider) => Pro
   passwordChanged: (p) => p.sendPasswordChangedNotification(TENANT, EMAIL, 'en'),
   emailChangeVerification: (p) => p.sendEmailChangeVerification(TENANT, EMAIL, 'TOK', 'en'),
   emailChanged: (p) => p.sendEmailChangedNotification(TENANT, EMAIL, 'new@example.com', 'en'),
+  emailChangeCancelled: (p) =>
+    p.sendEmailChangeCancelledNotification(TENANT, EMAIL, 'new@example.com', 'en'),
   mfaEnabled: (p) => p.sendMfaEnabledNotification(TENANT, EMAIL, 'en'),
   mfaDisabled: (p) => p.sendMfaDisabledNotification(TENANT, EMAIL, 'en'),
   newSessionAlert: (p) => p.sendNewSessionAlert(TENANT, EMAIL, SESSION, 'en'),

@@ -113,7 +113,8 @@ describe('a pending address change', () => {
       mockEmailProvider as never,
       mockPasswordService as never,
       store as AuthRedisService,
-      mockBruteForce as never
+      mockBruteForce as never,
+      null
     )
   }
 

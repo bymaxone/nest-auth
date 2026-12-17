@@ -26,6 +26,7 @@
     "platformRefresh": "No header credential; the platform refresh token travels in the request body."
   },
   "operations": {
+    "DELETE /email/change": "access",
     "DELETE /platform/sessions": "platform",
     "DELETE /sessions/:id": "access",
     "DELETE /workspaces/:workspaceId/members/:userId": "access",
@@ -46,6 +47,7 @@
     "POST /account/delete": "access",
     "POST /email/change": "access",
     "POST /email/change/confirm": "none",
+    "POST /email/change/resend": "access",
     "POST /invitations": "access",
     "POST /invitations/accept": "none",
     "POST /invitations/revoke": "access",

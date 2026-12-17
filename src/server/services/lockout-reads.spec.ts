@@ -26,7 +26,7 @@ const DECISIONS = new Set([
   'mfa-challenge.service.ts#assertNotLocked',
   'mfa-management.service.ts#spendTotpAttempt',
   'reauthentication.service.ts#assertReauthenticated',
-  'email-change.service.ts#requestChange',
+  'email-change.service.ts#reproveCaller',
   'password-reset.service.ts#assertCurrentPassword'
 ])
 

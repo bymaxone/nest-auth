@@ -85,6 +85,10 @@ export const DEFAULT_MESSAGES: AuthEmailCatalogue = {
     subject: 'Your email address was changed',
     text: `The email address on your account was changed to ${newEmail}, and this address no longer signs in to it.\n\n${UNEXPECTED_CHANGE_TEXT}`
   }),
+  emailChangeCancelled: ({ newEmail }) => ({
+    subject: 'A change of your email address was cancelled',
+    text: `The pending change of the email address on your account to ${newEmail} was cancelled, and this address stays in use.\n\n${UNEXPECTED_CHANGE_TEXT}`
+  }),
   mfaEnabled: () => ({
     subject: 'Two-factor authentication is on',
     text: `Two-factor authentication was enabled on your account.\n\n${UNEXPECTED_CHANGE_TEXT}`

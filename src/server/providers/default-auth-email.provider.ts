@@ -49,6 +49,7 @@ import type {
 import { logDelivery } from '../observability/log-event'
 import { pinned } from '../utils/settle'
 import { DEFAULT_MESSAGES } from './default-auth-email.messages'
+import { sanitizeSubject, toHtml } from './default-auth-email.render'
 
 /**
  * The delivery channel {@link DefaultAuthEmailProvider} sends through.
@@ -211,6 +212,8 @@ export interface AuthEmailCatalogue {
   emailChangeVerification(input: AuthEmailContext & { token: string }): AuthEmailMessage
   /** Notice to the previous address that the account's email moved. */
   emailChanged(input: AuthEmailContext & { oldEmail: string; newEmail: string }): AuthEmailMessage
+  /** Notice to the current address that a pending address change was cancelled. */
+  emailChangeCancelled(input: AuthEmailContext & { newEmail: string }): AuthEmailMessage
   /** Notice that a second factor was added. */
   mfaEnabled(input: AuthEmailContext): AuthEmailMessage
   /** Notice that a second factor was removed. */
@@ -243,6 +246,7 @@ export const AUTH_EMAIL_KINDS = [
   'passwordChanged',
   'emailChangeVerification',
   'emailChanged',
+  'emailChangeCancelled',
   'mfaEnabled',
   'mfaDisabled',
   'newSessionAlert',
@@ -262,12 +266,12 @@ Object.freeze(AUTH_EMAIL_KINDS)
  * the code does not make the flag wrong — it only makes it cautious, and cautious is the direction
  * this list is allowed to be wrong in.
  *
- * The other FIVE are absent deliberately — `passwordChanged`, `emailChanged`, `mfaEnabled`,
- * `mfaDisabled` and `newSessionAlert`. Each announces a change that already happened and renders
+ * The other SIX are absent deliberately — `passwordChanged`, `emailChanged`, `emailChangeCancelled`,
+ * `mfaEnabled`, `mfaDisabled` and `newSessionAlert`. Each announces a change that already happened and renders
  * no value that unlocks anything. They still carry personal data, which is why this library
  * publishes none of a channel's text for them either. Named rather than counted, because a count
  * is the kind of claim that goes wrong quietly: this sentence said "four notices and two alerts",
- * which is six, and there are five.
+ * which is six, and there were five.
  */
 const CREDENTIAL_BEARING_KINDS: ReadonlySet<AuthEmailKind> = new Set([
   'passwordResetToken',
@@ -361,60 +365,6 @@ export interface DefaultAuthEmailProviderOptions {
    * "this deployment wants the throw everywhere".
    */
   readonly onDeliveryError?: DeliveryErrorPolicy | DeliveryErrorPolicyMap
-}
-
-/**
- * Escapes the five characters that can change the structure of an HTML document.
- *
- * Not optional: some bodies carry values the sender chose — an inviter's display name, a tenant's
- * name, the address an account moved to — and an unescaped `<` turns a message into markup a mail
- * client renders: a fake link, a hidden block, or a rewritten instruction next to a real code.
- *
- * @param value - Text to place inside an element.
- * @returns The same text, safe to interpolate.
- */
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
-}
-
-/**
- * Renders a plain-text body as the minimal HTML the channel also wants: one escaped paragraph per
- * blank-line-separated block, with a single newline inside a block becoming a `<br>`. Without the
- * `<br>`, HTML's whitespace collapsing would fold a body like the new-session alert — where device,
- * IP and session sit on their own lines — back onto one line, so the HTML would say something the
- * plain-text body did not. Deliberately not a template engine: a product that needs real layout
- * returns `html` from its override instead.
- *
- * @param text - Plain-text body.
- * @returns The body as escaped HTML paragraphs, intra-paragraph newlines preserved as `<br>`.
- */
-function toHtml(text: string): string {
-  return text
-    .split('\n\n')
-    .map((paragraph) => `<p>${escapeHtml(paragraph).replace(/\n/g, '<br>')}</p>`)
-    .join('\n')
-}
-
-/**
- * Strips CR and LF from a subject line.
- *
- * A subject is a single email header, and a header ends at the first newline. Caller-chosen text
- * reaches the subject — an inviter's name, a tenant's name — so a `\r` or `\n` smuggled into one
- * would otherwise let a channel that builds headers by concatenation read the rest of the value as
- * additional headers (a hidden `Bcc:`), or reject the message outright. Newlines carry no meaning
- * in a subject, so they are removed rather than escaped. The provider applies this to every subject,
- * default or overridden, because the sink is a generic port that makes no such promise itself.
- *
- * @param subject - The rendered subject line.
- * @returns The subject with each run of CR/LF replaced by a single space.
- */
-function sanitizeSubject(subject: string): string {
-  return subject.replace(/[\r\n]+/g, ' ')
 }
 
 /**
@@ -622,6 +572,25 @@ export class DefaultAuthEmailProvider implements IEmailProvider {
         oldEmail,
         this.messages.emailChanged({ tenantId, email: oldEmail, oldEmail, newEmail, locale }),
         'emailChanged'
+      )
+    )
+  }
+
+  /** @inheritdoc */
+  public async sendEmailChangeCancelledNotification(
+    tenantId: string,
+    email: string,
+    newEmail: string,
+    locale?: string
+  ): Promise<void> {
+    // The pending address is named, and the channel's text is dropped on failure, for the reason
+    // given on `sendEmailChangedNotification`: a relay that quotes the body would publish it.
+    await pinned(
+      this.deliver(
+        tenantId,
+        email,
+        this.messages.emailChangeCancelled({ tenantId, email, newEmail, locale }),
+        'emailChangeCancelled'
       )
     )
   }

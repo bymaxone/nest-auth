@@ -111,6 +111,16 @@ const EXPECTED_LOG_EVENTS = {
     message: 'email change: verification sent',
     fields: ['userId']
   },
+  AUTH_EMAIL_CHANGE_RESENT: {
+    level: 'log',
+    message: 'email change: verification sent again',
+    fields: ['userId']
+  },
+  AUTH_EMAIL_CHANGE_CANCELLED: {
+    level: 'log',
+    message: 'email change: pending change cancelled',
+    fields: ['userId']
+  },
   AUTH_EMAIL_CHANGE_REPLACED: {
     level: 'log',
     message: 'email change: pending change replaced, verification sent',

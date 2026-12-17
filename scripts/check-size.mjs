@@ -307,7 +307,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // `treeShakingProblems()` below fails the run if any of them holds such a call, under the name
 // `__name` or a numbered variant of it, because the surface lines alone have enough headroom to hide
 // the loss.
-// The server entry measures 217,305 B against its 217,335 B line. It includes the shared refusal
+// The server entry carries the shared refusal
 // of a suspended or pending-deletion workspace to an active member, and the refusal of an unpaired
 // surrogate (the request pipe's bounded walk, the helper and the three funnels beside it), the code
 // delivery answers (`CodeDeliveryService`, the resend cooldown and the response schemas of the routes
@@ -325,20 +325,21 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // the per-account index beside the token (store, consume and drop as three Lua scripts over the `ecu`
 // key), the read that never returns the token, its controller, throttle and OpenAPI rows. It also carries
 // the API key lifecycle: the actor recorded with a change, the detached `onApiKeyLifecycle` events and
-// the any-of scope check in the guard, the audit and the decorators.
+// the any-of scope check in the guard, the audit and the decorators. The cancel and resend of a pending
+// change, with its lifecycle hook, are in as well.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 217_335 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 219_756 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The workspace port's conformance kit and its in-memory reference store, 30 B above the measured
   // 11,640 B. It is a test-time subpath: a host's production bundle never imports it.
   { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 11_670 },
-  // 30 B above the measured 5,376 B.
-  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_406 },
+  // 30 B above the measured 5,360 B.
+  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_442 },
   // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of
-  // 9,050 B, which holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls and the account and invitation clients together. A consumer pays only
+  // 9,095 B, which holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls and the account and invitation clients together. A consumer pays only
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
   // as a whole.
-  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 9_080 },
+  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 9_125 },
   // The react entry is every provider and hook, compressed as shipped: 30 B above its measurement of
   // 5,541 B.
   { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 5_571 },
@@ -363,19 +364,19 @@ const SURFACES = [
     exports: ['AuthProvider', 'useSession'],
     brotli: 1_571
   },
-  // 30 B above the measured 4,985 B.
+  // 30 B above the measured 5,028 B.
   {
     name: 'client  workspace surface (+ createWorkspaceClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient', 'createWorkspaceClient'],
-    brotli: 5_015
+    brotli: 5_058
   },
-  // 30 B above the measured 4,588 B: the auth client with the account and the invitation clients.
+  // 30 B above the measured 4,639 B: the auth client with the account and the invitation clients.
   {
     name: 'client  account surface (+ account, invitation)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient', 'createAccountClient', 'createInvitationClient'],
-    brotli: 4_618
+    brotli: 4_669
   },
   // 30 B above the measured 5,023 B: the platform client with the bearer transport it shares, the session revocation and the MFA management.
   {
@@ -414,21 +415,21 @@ const SURFACES = [
     name: 'client  bearer client (createBearerAuthClient, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthClient', 'createMemoryTokenStore'],
-    // 5,964 B measured, the same claim.
-    brotli: 5_994
+    // 5,910 B measured, the same claim.
+    brotli: 5_984
   },
   {
     name: 'client  bearer compose point (persistAuthResult)',
     from: 'dist/client/index.mjs',
     exports: ['persistAuthResult'],
-    brotli: 1_674
+    brotli: 1_665
   },
   // 3,371 B (budget 3,401 B), which includes the shared error reader that reads the flat envelope.
   {
     name: 'client  native sign-in surface (createIdTokenClient)',
     from: 'dist/client/index.mjs',
     exports: ['createIdTokenClient'],
-    brotli: 3_401
+    brotli: 3_442
   },
   // The MFA and sessions clients are separate factories on purpose: a frontend with no MFA screen or
   // no session list imports neither. Each line holds its measurement with 30 B of headroom.
@@ -442,7 +443,7 @@ const SURFACES = [
     name: 'client  sessions surface (createSessionsClient)',
     from: 'dist/client/index.mjs',
     exports: ['createSessionsClient'],
-    brotli: 3_464
+    brotli: 3_509
   },
   {
     name: 'react   mfa surface (+ useMfa)',

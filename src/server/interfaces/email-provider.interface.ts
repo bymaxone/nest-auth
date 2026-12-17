@@ -234,6 +234,25 @@ export interface IEmailProvider {
   ): Promise<void>
 
   /**
+   * Tells the account's current address that a pending address change was cancelled.
+   *
+   * Called after the owner withdraws a pending change, and only when one was pending. Optional:
+   * a provider without it sends nothing and the library still starts, because the cancellation
+   * has already happened and nothing waits on this message.
+   *
+   * @param tenantId - Tenant the account belongs to.
+   * @param email - The account's current address, the one the notice goes to.
+   * @param newEmail - The address the cancelled change would have moved the account to.
+   * @param locale - Optional language tag of the account.
+   */
+  sendEmailChangeCancelledNotification?(
+    tenantId: string,
+    email: string,
+    newEmail: string,
+    locale?: string
+  ): Promise<void>
+
+  /**
    * Notifies the user that multi-factor authentication (MFA) has been enabled on
    * their account.
    *

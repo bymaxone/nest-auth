@@ -12,6 +12,18 @@
     "this file lists them as if it did. Server errors (5xx) are not listed per operation."
   ],
   "operations": {
+    "DELETE /email/change": {
+      "401": ["auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.email_not_verified",
+        "auth.pending_approval",
+        "auth.untrusted_origin"
+      ],
+      "429": ["auth.too_many_requests"]
+    },
     "DELETE /platform/sessions": {
       "401": ["auth.platform_auth_required", "auth.token_invalid"],
       "403": ["auth.untrusted_origin"],
@@ -253,6 +265,21 @@
         "auth.pending_approval",
         "auth.untrusted_origin"
       ],
+      "409": ["auth.email_already_exists"],
+      "415": ["auth.validation"],
+      "429": ["auth.too_many_requests"]
+    },
+    "POST /email/change/resend": {
+      "401": ["auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.email_not_verified",
+        "auth.pending_approval",
+        "auth.untrusted_origin"
+      ],
+      "404": ["auth.email_change_not_pending"],
       "409": ["auth.email_already_exists"],
       "415": ["auth.validation"],
       "429": ["auth.too_many_requests"]

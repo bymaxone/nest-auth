@@ -62,6 +62,29 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   release have no index: they stay confirmable until they expire, but the read does not show them
   and a replacement cannot remove them.
 
+- `DELETE /email/change` withdraws the pending address change and `POST /email/change/resend` mails
+  it again, both behind `controllers.emailChange` and both for the signed-in account. Cancelling
+  answers `204` whether or not anything was pending (the route is no oracle), is throttled by the new
+  `emailChangeCancel` limit, and, when it withdrew one, tells the account's current
+  address through the optional `IEmailProvider.sendEmailChangeCancelledNotification` (default
+  provider: the new `emailChangeCancelled` message). A resend answers `{ pending }`, mints a new
+  token that replaces the old one (the earlier link stops working), never moves the expiry, and is
+  held back for 60 s after each mail and once the last permitted mail is sent: `429` with `Retry-After`, from the same
+  instant `resendAvailableAt` shows. With nothing pending it answers `404`
+  `auth.email_change_not_pending`; with the address taken meanwhile, `409`, and the change is dropped.
+  The new log events are `AUTH_EMAIL_CHANGE_RESENT` and `AUTH_EMAIL_CHANGE_CANCELLED`.
+- Optional hook `onEmailChangeLifecycle(event, context)` reports an address change moving:
+  `requested`, `replaced`, `resent`, `cancelled` (with `reason` `user` or `address_taken`) or
+  `confirmed`. It runs after the work is stored, is not awaited, and a failure is logged and never
+  changes the answer. `NoOpAuthHooks` is unchanged. `conformance/wire-contract.json` gained the
+  `auth.email_change_not_pending` code (404), the `emailChangeCancel` limit and the `when-body`
+  encoding of `POST email/change/resend`, so its pinned hash changed: **rust-auth must carry
+  identical bytes and the same two routes, with the same compare-and-swap on the index.**
+- **Known limits.** A request, or a replacement, is stored before its mail is sent; when delivery
+  fails the change stays pending and visible, and a resend is the remedy. Two resends that race can
+  both mail, and one of the two links is then dead; the loser answers `429`. A token issued before
+  the per-account index existed stays confirmable until `tokenTtlSeconds` but is not shown by the
+  read.
 - `PATCH me` changes the signed-in user's display name, behind `controllers.profile` (default
   `false`). The body is `{ name }`; sending the name the account already has succeeds and writes
   nothing, calls no hook and spends no write. It needs the new optional

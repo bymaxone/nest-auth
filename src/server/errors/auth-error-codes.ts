@@ -103,6 +103,8 @@ export const AUTH_ERROR_CODES = {
    * exactly the thing they would want confirmed.
    */
   EMAIL_CHANGE_TOKEN_INVALID: 'auth.email_change_token_invalid',
+  /** `resend` found no address change pending for the account (none, expired, or no longer confirmable). */
+  EMAIL_CHANGE_NOT_PENDING: 'auth.email_change_not_pending',
 
   // ---------------------------------------------------------------------------
   // MFA
@@ -391,6 +393,7 @@ export const AUTH_ERROR_STATUS: Readonly<Record<AuthErrorCode, number>> = {
   'auth.email_already_exists': 409,
   'auth.email_not_verified': 403,
   'auth.email_change_token_invalid': 400,
+  'auth.email_change_not_pending': 404,
   'auth.mfa_required': 403,
   'auth.mfa_invalid_code': 401,
   'auth.mfa_already_enabled': 409,
@@ -456,6 +459,7 @@ export const AUTH_ERROR_MESSAGES: Readonly<Record<AuthErrorCode, string>> = {
   'auth.email_already_exists': 'Email already registered',
   'auth.email_not_verified': 'Email not verified',
   'auth.email_change_token_invalid': 'Invalid or expired email change link',
+  'auth.email_change_not_pending': 'No email change is pending',
   'auth.mfa_required': 'Two-factor authentication required',
   'auth.mfa_invalid_code': 'Invalid MFA code',
   'auth.mfa_already_enabled': 'MFA is already enabled',

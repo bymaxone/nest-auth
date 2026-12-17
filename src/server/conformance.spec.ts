@@ -147,7 +147,7 @@ const contract = JSON.parse(contractSource) as WireContract
  * unavailable in the Stryker sandbox, and a check that skipped itself there would pass on the
  * broken state in the place the mutation gate runs.
  */
-const CONTRACT_SHA256 = '256b6a8c9c1741cafb5e14d63dda5a0101504a7b0e59f7a5ebd686ecec6b824b'
+const CONTRACT_SHA256 = 'e1169c8e9434cc3cea1d8d3c1e81c3cc4937e78d5d1a6ce1c53b373c2c5684c3'
 
 /** Minimal options accepted by resolveOptions; only the derivation is under test here. */
 const MINIMAL_OPTIONS = {

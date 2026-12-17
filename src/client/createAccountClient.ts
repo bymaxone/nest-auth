@@ -43,6 +43,19 @@ export interface AccountClient {
    */
   confirmEmailChange(input: { token: string }): Promise<void>
   /**
+   * Withdraws the pending address change. Resolves with nothing (204), whether or not one was
+   * pending, so the answer says nothing about the account.
+   */
+  cancelEmailChange(): Promise<void>
+  /**
+   * Mails the pending change again, to the same address, with a new link; the earlier link stops
+   * working. Resolves with the change as it now stands.
+   *
+   * Rejects with `429` (read `Retry-After`) inside the resend interval or after the fifth mail,
+   * and with `404` when nothing is pending.
+   */
+  resendEmailChange(): Promise<{ pending: PendingEmailChange }>
+  /**
    * Reads the address change this account has asked for and not yet confirmed.
    *
    * @returns The pending change, or `null` when none is held. Nothing pending is an answer, not an
@@ -70,9 +83,16 @@ export function createAccountClient(config: AuthClientConfig): AccountClient {
   const { authFetch, url } = resolveTransport(config)
   const send = async (path: string, body: unknown): Promise<void> =>
     expectNoContent(await authFetch(url(path), { method: 'POST', body: JSON.stringify(body) }))
+  const cancel = async (path: string): Promise<void> =>
+    expectNoContent(await authFetch(url(path), { method: 'DELETE' }))
   return {
     requestEmailChange: (input) => send(AUTH_EMAIL_CHANGE_ROUTES.request, input),
     confirmEmailChange: (input) => send(AUTH_EMAIL_CHANGE_ROUTES.confirm, input),
+    cancelEmailChange: () => cancel(AUTH_EMAIL_CHANGE_ROUTES.cancel),
+    resendEmailChange: async () =>
+      parseJsonOrThrow<{ pending: PendingEmailChange }>(
+        await authFetch(url(AUTH_EMAIL_CHANGE_ROUTES.resend), { method: 'POST' })
+      ),
     getPendingEmailChange: async () =>
       (
         await parseJsonOrThrow<{ pending: PendingEmailChange | null }>(

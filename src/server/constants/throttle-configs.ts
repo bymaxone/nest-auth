@@ -147,6 +147,9 @@ export const AUTH_THROTTLE_CONFIGS = {
   /** GET /auth/email/change — 30 requests per minute per IP. A read an account screen makes on mount. */
   emailChangePending: { default: { limit: 30, ttl: 60_000 } },
 
+  /** DELETE /auth/email/change — 10 requests per minute per IP. Withdrawing a pending change is rare and removes access. */
+  emailChangeCancel: { default: { limit: 10, ttl: 60_000 } },
+
   /** PATCH /auth/me — 10 requests per minute per IP. A rename is rare and writes the account row. */
   profileUpdate: { default: { limit: 10, ttl: 60_000 } },
 
