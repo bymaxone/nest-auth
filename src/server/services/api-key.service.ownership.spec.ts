@@ -256,8 +256,8 @@ describe('ApiKeyService.forTenant', () => {
   })
 
   it('offers no issue, revoke, rotate or reassign method yet', () => {
-    const surface = build().service.forTenant('a') as unknown as Record<string, unknown>
+    const surface = build().service.forTenant('a')
     for (const name of ['issue', 'revoke', 'rotate', 'reassign'])
-      expect(surface[name]).toBeUndefined()
+      expect(name in surface).toBe(false)
   })
 })
