@@ -208,10 +208,9 @@ max-age=300`, an `ETag`, `304` to a matching `If-None-Match`, 60 requests a minu
 
 ### Fixed
 
-- `@bymax-one/nest-auth/react`: the README says that a host retrying after `onWorkspaceAccessLost` must not
-  pass the same refusal to `handleWorkspaceError` twice, since each call for the active workspace calls the
-  callback and reloads the list again. The `useWorkspaces` specs now give each refusal the status the server
-  sends (403 for a suspended workspace, 409 for one pending deletion).
+- `@bymax-one/nest-auth/react`: a host retrying after `onWorkspaceAccessLost` must not pass the same
+  refusal to `handleWorkspaceError` twice, since each call for the active workspace calls the callback
+  and reloads the list again.
 
 - `createBearerAuthClient().getMe()`: a session no longer ends when the access token expired and
   the refresh failed without a refusal. A 5xx, a 429 or an unreachable server used to leave the
