@@ -323,8 +323,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // builds the frozen value, its controller with the conditional response, the OpenAPI schema and
 // operation tables for the route, and the route constant. It also carries the pending address change:
 // the per-account index beside the token (store, consume and drop as three Lua scripts over the `ecu`
-// key), the read that never returns the token, its controller, throttle and OpenAPI rows. The server
-// entry measures 215,551 B against its 215,581 B line, and the shared entry 5,360 B against 5,390 B.
+// key), the read that never returns the token, its controller, throttle and OpenAPI rows.
 const BUDGETS = [
   { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 216_328 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
