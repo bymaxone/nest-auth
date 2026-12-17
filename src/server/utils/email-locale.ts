@@ -21,11 +21,11 @@ const WELL_FORMED_TAG = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8}){0,6}$/
  * @returns `false` for a tag such as `en-a` or `en-a-b` that RFC 5646 §2.1 does not allow.
  */
 function singletonsHaveBody(parts: readonly string[]): boolean {
-  // Stryker disable next-line EqualityOperator: at i === parts.length, at(i) is undefined, so the loop continues and ends; the bound is unobservable
-  for (let i = 1; i < parts.length; i += 1) {
-    if (parts.at(i)?.length !== 1) continue
-    if (parts.at(i)?.toLowerCase() === 'x') return i < parts.length - 1
-    if ((parts.at(i + 1)?.length ?? 0) < 2) return false
+  const rest = parts.slice(1)
+  for (const [i, part] of rest.entries()) {
+    if (part.length !== 1) continue
+    if (part.toLowerCase() === 'x') return i < rest.length - 1
+    if ((rest.at(i + 1)?.length ?? 0) < 2) return false
   }
   return true
 }
