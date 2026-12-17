@@ -1558,6 +1558,13 @@ export class KeysAdminController {
   `API_KEY_MAX_OVERLAP_SECONDS`). The new key is issued before the old one is retired,
   so a failure in between leaves both valid rather than neither. A revoked or expired key is
   not rotated (`auth.api_key_not_found`): that would re-issue access nobody holds.
+- `list({ state?, label?, scope?, cursor?, limit? })` pages the keys, newest first, each with a derived
+  `state` (`active`, `expired` or `revoked`, judged at the service clock; a key inside its rotation
+  overlap is `active`, and a revoked key is `revoked` even when its expiry has also passed). `state`
+  defaults to `active`, `limit` to 25 and is refused above 100. `get(id)` reads one key
+  (`auth.api_key_not_found`). Neither returns a digest, and only `issue` and `rotate` ever return the
+  plaintext key. `list` needs the optional `IApiKeyRepository.list`; without it the call answers
+  `501 auth.feature_not_configured`.
 - `revoke(id)` takes effect on the very next request: the row is read on every request, and
   there is no verification cache.
 
@@ -2529,6 +2536,7 @@ chosen at the throw site — `AuthException` takes no status argument. A client 
 |  `404` | `auth.session_not_found` · `auth.api_key_not_found` · `auth.workspace_not_found`                                                                                                                                                                                                                                                                                                                                                                                         |
 |  `409` | `auth.email_already_exists` · `auth.mfa_already_enabled` · `auth.mfa_state_conflict` · `auth.oauth_email_mismatch` · `auth.last_owner` · `auth.already_member` · `auth.workspace_pending_deletion`                                                                                                                                                                                                                                                                       |
 |  `429` | `auth.account_locked` · `auth.too_many_requests`                                                                                                                                                                                                                                                                                                                                                                                                                         |
+|  `501` | `auth.feature_not_configured`                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 |  `500` | `auth.internal`                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 |  `503` | `auth.service_unavailable`                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 

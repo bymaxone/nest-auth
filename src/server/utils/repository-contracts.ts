@@ -11,7 +11,11 @@
  * @layer Utility
  */
 
-import type { IApiKeyRepository, AuthApiKey } from '../interfaces/api-key-repository.interface'
+import type {
+  ApiKeyPage,
+  AuthApiKey,
+  IApiKeyRepository
+} from '../interfaces/api-key-repository.interface'
 import type {
   AuthMembership,
   IMembershipRepository,
@@ -203,7 +207,10 @@ export const RECORD_CONTRACTS = {
       createdAt: '~date',
       expiresAt: 'date|null',
       revokedAt: 'date|null',
-      lastUsedAt: '~date'
+      lastUsedAt: '~date',
+      createdBy: '~string',
+      revokedBy: '~string',
+      rotatedFromId: '~string'
     },
     nested: {}
   },
@@ -238,6 +245,11 @@ const PAGE_OF_MEMBERSHIPS = {
   fields: { items: 'nested', nextCursor: '~string' },
   nested: { items: { list: MEMBERSHIP } }
 } as const satisfies Contract<MembershipPage<AuthMembership>>
+
+const PAGE_OF_API_KEYS = {
+  fields: { items: 'nested', nextCursor: '~string' },
+  nested: { items: { list: API_KEY } }
+} as const satisfies Contract<ApiKeyPage<AuthApiKey>>
 
 const PAGE_OF_WORKSPACES = {
   fields: { items: 'nested', nextCursor: '~string' },
@@ -287,7 +299,8 @@ export const API_KEY_REPOSITORY_CONTRACT: RepositoryContract<IApiKeyRepository> 
   setExpiry: 'boolean',
   limitExpiry: 'boolean',
   touchLastUsed: 'void',
-  listByLabel: { list: API_KEY }
+  listByLabel: { list: API_KEY },
+  list: PAGE_OF_API_KEYS
 }
 
 /** What is read from each answer of the workspace repository. */

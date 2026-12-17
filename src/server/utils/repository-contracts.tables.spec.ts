@@ -86,7 +86,10 @@ const API_KEY = {
     createdAt: '~date',
     expiresAt: 'date|null',
     revokedAt: 'date|null',
-    lastUsedAt: '~date'
+    lastUsedAt: '~date',
+    createdBy: '~string',
+    revokedBy: '~string',
+    rotatedFromId: '~string'
   },
   nested: {}
 }
