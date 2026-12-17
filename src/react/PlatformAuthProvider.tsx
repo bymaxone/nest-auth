@@ -146,12 +146,15 @@ function usePlatformProbe(
  * answer cannot restore the session that was just closed.
  *
  * @param client - The platform client whose `logout` runs.
+ * @param isCurrent - Whether the provider still holds `client`; a replaced client's logout leaves
+ *   the state alone.
  * @param signedIn - The administrator the latest sign-in produced.
  * @param generation - The counter a newer action bumps so an older answer changes nothing.
  * @param setState - Replaces the provider state.
  */
 async function endSession(
   client: PlatformAuthClient,
+  isCurrent: () => boolean,
   signedIn: { current: AuthPlatformUserClient | null },
   generation: PlatformProbe['generation'],
   setState: PlatformProbe['setState']
@@ -161,7 +164,7 @@ async function endSession(
   try {
     await client.logout()
   } finally {
-    if (closing === signedIn.current) {
+    if (isCurrent() && closing === signedIn.current) {
       generation.current += 1
       setState(settled(null))
     }
@@ -186,6 +189,9 @@ export function PlatformAuthProvider({
   const { state, generation, setState, probe } = usePlatformProbe(client, expired)
   /** The administrator the latest sign-in produced; only `login` and `mfaChallenge` write it. */
   const signedIn = useRef<AuthPlatformUserClient | null>(null)
+  /** The client the provider holds now: an answer from an earlier one no longer concerns it. */
+  const heldClient = useRef(client)
+  heldClient.current = client
 
   const value = useMemo<PlatformAuthContextValue>(
     () => ({
@@ -193,6 +199,8 @@ export function PlatformAuthProvider({
       isLoading: state.status === 'loading',
       async login(input): Promise<MfaChallengeResult | PlatformSignedIn> {
         const result = await client.login(input)
+        if (heldClient.current !== client)
+          return 'mfaRequired' in result ? result : { admin: result.admin }
         generation.current += 1
         if ('mfaRequired' in result) return result
         signedIn.current = result.admin
@@ -201,12 +209,14 @@ export function PlatformAuthProvider({
       },
       async mfaChallenge(mfaTempToken, code): Promise<PlatformSignedIn> {
         const result = await client.mfaChallenge(mfaTempToken, code)
+        if (heldClient.current !== client) return { admin: result.admin }
         generation.current += 1
         signedIn.current = result.admin
         setState(settled(result.admin))
         return { admin: result.admin }
       },
-      logout: (): Promise<void> => endSession(client, signedIn, generation, setState),
+      logout: (): Promise<void> =>
+        endSession(client, () => heldClient.current === client, signedIn, generation, setState),
       refresh: (): Promise<void> => probe()
     }),
     [client, generation, probe, setState, state]

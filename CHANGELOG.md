@@ -119,6 +119,14 @@ max-age=300`, an `ETag`, `304` to a matching `If-None-Match`, 60 requests a minu
 
 ### Changed
 
+- **A bearer client reports a refresh that decided nothing about the session with status `0`, `429` or
+  `5xx`, never `403` or `404`.** `getMe()` and `refresh()` on `createBearerAuthClient` and
+  `createPlatformAuthClient` used to rethrow the refresh response's own status, so a `403` without a
+  terminal code or a `404` (a wrong `routePrefix`, a proxy, a firewall) read as the session being refused
+  while the pair stayed in the store. Only a rejected rotation keeps its status. **Apply to a derived
+  backend:** nothing moves for a backend. **A host that branched on a `403` or `404` from a bearer
+  client's `getMe()` or `refresh()` to detect a failed rotation** reads `error.message`
+  (`Refresh failed: unavailable`) or `status === 0` instead; a `401` still means the session is gone.
 - `useWorkspaces().handleWorkspaceError` and `onWorkspaceAccessLost` now treat `auth.workspace_suspended`
   (`403`) as a refusal of the active workspace, as they already do `auth.workspace_pending_deletion`
   (`409`): the list reloads and the callback receives the code. `WorkspaceRefusalCode` gains the

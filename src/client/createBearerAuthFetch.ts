@@ -308,9 +308,11 @@ async function send(
  * A body that is already locked or errored refuses the cancel; that refusal is expected and has
  * nothing to report, so it is swallowed here rather than left as an unhandled rejection.
  *
+ * Not part of the public API.
+ *
  * @param response - The response whose body is dropped.
  */
-async function drain(response: Response): Promise<void> {
+export async function drain(response: Response): Promise<void> {
   try {
     await response.body?.cancel()
   } catch {
@@ -458,8 +460,7 @@ function rotatorOf(
   refreshUrl: string,
   credentials: RequestCredentials,
   timeoutMs: number,
-  headers: Headers,
-  observe?: (failure: RefreshFailure) => void
+  headers: Headers
 ): () => Promise<BearerRefreshOutcome<AuthTokens>> {
   const store = config.tokenStore
   const { onRefreshFailed, onSessionExpired } = config
@@ -492,28 +493,11 @@ function rotatorOf(
   return (): Promise<BearerRefreshOutcome<AuthTokens>> => {
     const generation = sessionOf(store)
     const pending = rotations.get(store)
-    if (pending?.generation === generation) return observed(pending.promise, observe)
+    if (pending?.generation === generation) return pending.promise
     const promise = attempt(generation)
     rotations.set(store, { generation, promise })
-    return observed(promise, observe)
+    return promise
   }
-}
-
-/**
- * Reports a failed rotation to the caller that awaited it, whichever wrapper over the store
- * started it, so a caller that joined a rotation sees the failure the same as the one that began it.
- *
- * @param rotation - The rotation the caller awaits.
- * @param observe - The caller's hook for failures, if it has one.
- * @returns The rotation's outcome.
- */
-async function observed(
-  rotation: Promise<BearerRefreshOutcome<AuthTokens>>,
-  observe: ((failure: RefreshFailure) => void) | undefined
-): Promise<BearerRefreshOutcome<AuthTokens>> {
-  const outcome = await rotation
-  if (outcome !== null && !outcome.ok) observe?.(outcome)
-  return outcome
 }
 
 /**
@@ -524,24 +508,46 @@ async function observed(
  * @param rotate - The rotation shared by every wrapper over that store.
  * @param writesWhenSent - The write count of the store when the request was sent.
  * @param sessionWhenSent - The session generation of the store when the request was sent.
- * @returns The access token to retry with, or `undefined` for no retry.
+ * @returns The access token to retry with, or `undefined` for no retry, and the transient failure
+ *   of the rotation this request awaited, if there was one.
  */
 async function retryToken(
   store: AuthTokenStore,
   rotate: () => Promise<BearerRefreshOutcome<AuthTokens>>,
   writesWhenSent: number,
   sessionWhenSent: number
-): Promise<string | undefined> {
-  if (sessionOf(store) !== sessionWhenSent) return undefined
+): Promise<{ token: string | undefined; failure: RefreshFailure | null }> {
+  if (sessionOf(store) !== sessionWhenSent) return { token: undefined, failure: null }
   let token: string | undefined
+  let failure: RefreshFailure | null = null
   if (writeCountOf(store) !== writesWhenSent) {
     token = (await readTokens(store))?.accessToken
   } else {
     const outcome = await rotate()
     token = outcome?.ok === true ? outcome.result.accessToken : undefined
+    if (outcome !== null && !outcome.ok && outcome.reason !== 'rejected') failure = outcome
   }
   // Whatever was awaited above, a sign-in or a logout since the request was sent ends its retry.
-  return sessionOf(store) === sessionWhenSent ? token : undefined
+  return sessionOf(store) === sessionWhenSent
+    ? { token, failure }
+    : { token: undefined, failure: null }
+}
+
+/** The rotation failure that left a request with its original 401, by the response it got. */
+const transientFailures = new WeakMap<Response, RefreshFailure>()
+
+/**
+ * The transient failure of the rotation the request behind `response` awaited, when that failure is
+ * why it kept its 401: the access token expired and the rotation could not replace it, while the
+ * session itself was not refused.
+ *
+ * Not part of the public API.
+ *
+ * @param response - What the bearer wrapper returned.
+ * @returns The failure, or `undefined` when the 401 is the server's answer about the session.
+ */
+export function transientFailureOf(response: Response): RefreshFailure | undefined {
+  return transientFailures.get(response)
 }
 
 /** What the bearer wrapper reads, fixed when the transport is built. */
@@ -582,10 +588,11 @@ function wrapperOf(deps: WrapperDeps): AuthFetch {
     const response = await send(target, plan.init, tokens?.accessToken, timeoutMs)
     if (tokens === null || response.status !== 401) return response
     if (!(await isExpiredSessionResponse(response))) return response
-    const accessToken = await retryToken(store, rotate, writes, session)
+    const { token, failure } = await retryToken(store, rotate, writes, session)
+    if (failure !== null) transientFailures.set(response, failure)
     // A stream was read by the first send, so there is nothing left to send again.
-    if (accessToken === undefined || !plan.replayable) return response
-    return send(plan.spare ?? target, plan.init, accessToken, timeoutMs)
+    if (token === undefined || !plan.replayable) return response
+    return send(plan.spare ?? target, plan.init, token, timeoutMs)
   }
 }
 
@@ -597,14 +604,12 @@ function wrapperOf(deps: WrapperDeps): AuthFetch {
  * @param config - The bearer configuration.
  * @param plane - Whose session the store holds; the tenant's when omitted. A store already claimed
  *   by the other plane is refused.
- * @param observe - Told of every failed rotation a caller of this transport awaited, including one another wrapper over the store started.
  * @returns The transport.
  * @throws {AuthTokenStorePlaneError} When the store belongs to the other plane.
  */
 export function createBearerTransport<R extends AuthTokens = BearerAuthResult>(
   config: BearerAuthFetchConfig,
-  plane: BearerPlane = tenantPlane(),
-  observe?: (failure: RefreshFailure) => void
+  plane: BearerPlane = tenantPlane()
 ): BearerTransport<R> {
   const inScope = tokenScopeOf(parseBaseUrl(config.baseUrl))
   // `parseBaseUrl` has already refused a root-relative value, so the leading run is always empty.
@@ -630,8 +635,7 @@ export function createBearerTransport<R extends AuthTokens = BearerAuthResult>(
     url(plane.refreshRoute),
     credentials,
     timeoutMs,
-    refreshHeaders(defaultHeaders),
-    observe
+    refreshHeaders(defaultHeaders)
   )
 
   const authFetch = wrapperOf({

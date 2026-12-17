@@ -17,7 +17,7 @@ import {
 
 import { parseJsonOrThrow } from './createAuthClient'
 import { type AuthFetch } from './createAuthFetch'
-import { failureLog, logoutWith, refreshErrorOf } from './createBearerAuthClient'
+import { logoutWith, readMe, refreshErrorOf } from './createBearerAuthClient'
 import {
   type BearerAuthFetchConfig,
   type BearerPlane,
@@ -173,11 +173,9 @@ async function persisted(
  * @throws {AuthTokenStorePlaneError} When the store already belongs to the tenant plane.
  */
 export function createPlatformAuthClient(config: PlatformAuthClientConfig): PlatformAuthClient {
-  const failures = failureLog()
   const { authFetch, rotate, url, store } = createBearerTransport<PlatformBearerAuthResult>(
     config,
-    platformPlane(),
-    failures.record
+    platformPlane()
   )
   const post = async <T>(path: string, body: unknown): Promise<T> =>
     parseJsonOrThrow<T>(await authFetch(url(path), { method: 'POST', body: JSON.stringify(body) }))
@@ -201,14 +199,12 @@ export function createPlatformAuthClient(config: PlatformAuthClientConfig): Plat
       ),
     refresh: async () => resultOf(await rotate()),
     logout: () => logoutWith(authFetch, url(AUTH_PLATFORM_ROUTES.logout), store),
-    getMe: (init) =>
-      failures.explain(async () =>
-        parseJsonOrThrow<AuthPlatformUserClient>(
-          await authFetch(url(AUTH_PLATFORM_ROUTES.me), {
-            method: 'GET',
-            signal: init?.signal ?? null
-          })
-        )
+    getMe: async (init) =>
+      readMe<AuthPlatformUserClient>(
+        await authFetch(url(AUTH_PLATFORM_ROUTES.me), {
+          method: 'GET',
+          signal: init?.signal ?? null
+        })
       )
   }
 }

@@ -333,8 +333,8 @@ const BUDGETS = [
   // as a whole.
   { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 9_033 },
   // The react entry is every provider and hook, compressed as shipped: 30 B above its measurement of
-  // 5,470 B.
-  { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 5_500 },
+  // 5,541 B.
+  { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 5_571 },
   { name: 'nextjs  (proxy + handlers)', path: 'dist/nextjs/index.mjs', brotli: 9_571 }
 ]
 
@@ -377,12 +377,12 @@ const SURFACES = [
     exports: ['createPlatformAuthClient'],
     brotli: 4_922
   },
-  // 30 B above the measured 1,269 B.
+  // 30 B above the measured 1,304 B.
   {
     name: 'react   platform surface (PlatformAuthProvider, usePlatformSession)',
     from: 'dist/react/index.mjs',
     exports: ['PlatformAuthProvider', 'usePlatformSession'],
-    brotli: 1_299
+    brotli: 1_334
   },
   {
     name: 'react   workspace surface (+ WorkspaceProvider)',
@@ -400,15 +400,15 @@ const SURFACES = [
     name: 'client  bearer fetch (createBearerAuthFetch, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthFetch', 'createMemoryTokenStore'],
-    // 3,891 B measured: the store's plane claim and its refusal are part of the transport.
-    brotli: 3_921
+    // 3,927 B measured: the store's plane claim and its refusal are part of the transport.
+    brotli: 3_957
   },
   {
     name: 'client  bearer client (createBearerAuthClient, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthClient', 'createMemoryTokenStore'],
-    // 5,901 B measured, the same claim.
-    brotli: 5_931
+    // 5,910 B measured, the same claim.
+    brotli: 5_940
   },
   {
     name: 'client  bearer compose point (persistAuthResult)',

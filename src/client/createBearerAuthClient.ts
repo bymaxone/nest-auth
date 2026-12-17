@@ -11,17 +11,20 @@
 import {
   AUTH_DASHBOARD_ROUTES,
   AuthClientError,
+  type AuthUserClient,
   type BearerAuthResult,
   type RegisterResult,
   type BearerLoginResult
 } from '@bymax-one/nest-auth/shared'
 
-import { type AuthClient, clientOver, expectNoContent } from './createAuthClient'
+import { type AuthClient, clientOver, expectNoContent, parseJsonOrThrow } from './createAuthClient'
 import { type AuthFetch, type RefreshFailure } from './createAuthFetch'
 import {
   type BearerAuthFetchConfig,
   type BearerRefreshOutcome,
-  createBearerTransport
+  createBearerTransport,
+  drain,
+  transientFailureOf
 } from './createBearerAuthFetch'
 import {
   type AuthTokens,
@@ -94,52 +97,33 @@ export function refreshErrorOf(failure: RefreshFailure | null, empty: string): A
 
 /** The error of a rotation that failed without ending the session. */
 function failedRotationError(failure: RefreshFailure): AuthClientError {
-  return new AuthClientError(`Refresh failed: ${failure.reason}`, failure.status ?? 0)
+  return new AuthClientError(`Refresh failed: ${failure.reason}`, statusOf(failure))
 }
 
-/** What the log holds before any rotation failed; never thrown. */
-const NO_FAILURE: RefreshFailure = { ok: false, reason: 'unreachable', status: null }
+/**
+ * The status a failed rotation reports. A refusal keeps its own. A failure that decided nothing
+ * about the session keeps the server's status only when it is a throttle or an outage: a 403 or a
+ * 404 from a proxy, a wrong route prefix or a firewall would read as the session being refused.
+ */
+function statusOf(failure: RefreshFailure): number {
+  const { status } = failure
+  if (status === null) return 0
+  return failure.reason === 'rejected' || status === 429 || status >= 500 ? status : 0
+}
 
 /**
- * Remembers the rotations a request may have waited on, so a request whose 401 they caused can say
- * so instead of looking like a refused session, and one whose session they ended keeps its 401.
+ * Reads the answer to a `getMe`, naming the rotation behind a 401 this request awaited.
  *
- * A rejected rotation cleared the store, which is a refusal whatever transient failure another
- * call saw meanwhile, so it outranks one.
- *
- * @returns `record` for the transport, and `explain` to wrap a request with.
+ * @param response - What the bearer wrapper returned.
+ * @returns The parsed body.
+ * @throws {AuthClientError} With the rotation's failure for a 401 it left behind, else as
+ *   `parseJsonOrThrow` does.
  */
-export function failureLog(): {
-  record: (failure: RefreshFailure) => void
-  explain: <T>(request: () => Promise<T>) => Promise<T>
-} {
-  let last = NO_FAILURE
-  let refusal: RefreshFailure | null = null
-  return {
-    record: (failure): void => {
-      if (failure.reason === 'rejected') refusal = failure
-      else last = failure
-    },
-    explain: async <T>(request: () => Promise<T>): Promise<T> => {
-      const before = last
-      const refusalBefore = refusal
-      try {
-        return await request()
-      } catch (error) {
-        // The wrapper returns the original 401 when the rotation behind it failed: that answer
-        // says the access token expired, not that the session is gone.
-        if (
-          error instanceof AuthClientError &&
-          error.status === 401 &&
-          last !== before &&
-          refusal === refusalBefore
-        ) {
-          throw failedRotationError(last)
-        }
-        throw error
-      }
-    }
-  }
+export async function readMe<T>(response: Response): Promise<T> {
+  const failure = transientFailureOf(response)
+  if (failure === undefined) return parseJsonOrThrow<T>(response)
+  void drain(response)
+  throw failedRotationError(failure)
 }
 
 /** The tenant plane's {@link refreshErrorOf}. */
@@ -223,12 +207,7 @@ export async function logoutWith(
  * @throws {TypeError} When `baseUrl` is not an absolute http(s) URL, or `timeout` is out of range.
  */
 export function createBearerAuthClient(config: BearerAuthClientConfig): BearerAuthClient {
-  const failures = failureLog()
-  const { authFetch, rotate, url, store } = createBearerTransport(
-    config,
-    undefined,
-    failures.record
-  )
+  const { authFetch, rotate, url, store } = createBearerTransport(config)
   // The typed methods over the bearer wrapper, without `createAuthClient`, whose transport would
   // bring the cookie wrapper into a native app's bundle.
   const base = clientOver({ authFetch, url })
@@ -241,7 +220,13 @@ export function createBearerAuthClient(config: BearerAuthClientConfig): BearerAu
   return {
     ...base,
     authFetch,
-    getMe: (init) => failures.explain(() => base.getMe(init)),
+    getMe: async (init) =>
+      readMe<AuthUserClient>(
+        await authFetch(url(AUTH_DASHBOARD_ROUTES.me), {
+          method: 'GET',
+          signal: init?.signal ?? null
+        })
+      ),
     async login(input): Promise<BearerLoginResult> {
       const result = (await base.login(input)) as BearerLoginResult
       return 'mfaRequired' in result ? result : persisted(result)

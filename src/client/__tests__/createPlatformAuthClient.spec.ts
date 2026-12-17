@@ -489,4 +489,76 @@ describe('createPlatformAuthClient — a store belongs to one plane', () => {
     expect(invalid).toThrow(TypeError)
     expect(tenant).not.toThrow()
   })
+
+  it.each([
+    [403, 0],
+    [404, 0],
+    [400, 0],
+    [429, 429],
+    [503, 503]
+  ])(
+    'reports a read whose rotation answered %i as status %i and keeps the session',
+    async (answered, reported) => {
+      /* A 403 without a terminal code or a 404 can come from a proxy or a wrong route prefix. */
+      // Arrange
+      const { platform, store } = setup(PAIR)
+      fetchSpy.mockResolvedValueOnce(json(401)).mockResolvedValueOnce(json(answered))
+
+      // Act
+      const read = platform.getMe()
+
+      // Assert
+      await expect(read).rejects.toMatchObject({
+        message: 'Refresh failed: unavailable',
+        status: reported
+      })
+      expect(store.get()).toEqual(PAIR)
+    }
+  )
+
+  it('keeps the explicit refresh() status for a 403 or a 404 as 0 too', async () => {
+    // Arrange
+    const { platform } = setup(PAIR)
+    fetchSpy.mockResolvedValueOnce(json(404))
+
+    // Act
+    const refreshed = platform.refresh()
+
+    // Assert
+    await expect(refreshed).rejects.toMatchObject({ status: 0 })
+  })
+
+  it("keeps the 401 of a read whose session was refused while another call's rotation failed", async () => {
+    /* The read never awaited a rotation, so no failure is its own. */
+    // Arrange
+    const { platform } = setup(PAIR)
+    let releaseMe: (response: Response) => void = () => undefined
+    fetchSpy.mockImplementation((input) => {
+      if (String(input).endsWith('/platform/refresh')) return Promise.resolve(json(503))
+      return new Promise<Response>((resolve) => {
+        releaseMe = resolve
+      })
+    })
+    const read = platform.getMe()
+    await expect(platform.refresh()).rejects.toMatchObject({ status: 503 })
+
+    // Act
+    releaseMe(json(401, { code: 'auth.token_revoked' }))
+
+    // Assert
+    await expect(read).rejects.toMatchObject({ status: 401 })
+  })
+
+  it('leaves no unread body behind on the 401 it replaces with the rotation failure', async () => {
+    // Arrange
+    const { platform } = setup(PAIR)
+    const expired = json(401, { code: 'auth.token_invalid' })
+    fetchSpy.mockResolvedValueOnce(expired).mockResolvedValueOnce(json(503))
+
+    // Act
+    await expect(platform.getMe()).rejects.toMatchObject({ status: 503 })
+
+    // Assert
+    expect(expired.bodyUsed).toBe(true)
+  })
 })
