@@ -127,10 +127,16 @@ describe('ApiKeyService owner fields on the operator surface', () => {
     ['tenantId', { tenantId: 'x'.repeat(129) }],
     ['workspaceId', { workspaceId: '' }],
     ['workspaceId', { workspaceId: 'x'.repeat(129) }]
-  ])('refuses a bad %s filter with auth.validation', async (_field, params) => {
+  ])('refuses a bad %s filter with auth.validation', async (field, params) => {
     const { service, repo } = build()
     const error = await refusal(service.list(params as never))
-    expect(error.getResponse()).toMatchObject({ error: { code: AUTH_ERROR_CODES.VALIDATION } })
+    expect(error.getResponse()).toMatchObject({
+      error: { code: AUTH_ERROR_CODES.VALIDATION, details: [{ field: field }] }
+    })
+    if (field === 'level')
+      expect(error.getResponse()).toMatchObject({
+        error: { details: [{ message: 'level must be installation or tenant' }] }
+      })
     expect(repo.calls).toEqual([])
   })
 
@@ -160,7 +166,7 @@ describe('ApiKeyService.forTenant', () => {
       }
       expect(caught).toBeInstanceOf(AuthException)
       expect((caught as AuthException).getResponse()).toMatchObject({
-        error: { code: AUTH_ERROR_CODES.VALIDATION }
+        error: { code: AUTH_ERROR_CODES.VALIDATION, details: [{ field: 'tenantId' }] }
       })
       expect(repo.calls).toEqual([])
     }

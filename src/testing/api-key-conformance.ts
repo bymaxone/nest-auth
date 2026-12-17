@@ -79,6 +79,9 @@ export class ApiKeyCaseSkipped extends Error {
 /** The upper bound on the pages one collection follows, so an adapter whose cursor never ends fails instead of hanging. */
 const MAX_PAGES = 200
 
+/** The page size the limit rule asks for. */
+const PAGE_LIMIT = 2
+
 type Owner = { tenantId?: string; workspaceId?: string }
 
 /** What a case arranges with and asserts through. */
@@ -228,10 +231,15 @@ const CASES: KitCase[] = [
     name: 'owner.list-page-holds-at-most-limit-rows',
     run: async (kit): Promise<void> => {
       const tenantId = kit.freshTenant()
-      for (let n = 0; n < 3; n += 1) await kit.store({ tenantId })
-      const answer = await kit.list()({ state: 'all', now: new Date(), limit: 2, tenantId })
+      await Promise.all(Array.from({ length: PAGE_LIMIT + 1 }, () => kit.store({ tenantId })))
+      const answer = await kit.list()({
+        state: 'all',
+        now: new Date(),
+        limit: PAGE_LIMIT,
+        tenantId
+      })
       expectThat(
-        answer.items.length <= 2,
+        answer.items.length <= PAGE_LIMIT,
         "a page must hold at most `limit` rows: the service drops the rest and the cursor stays the adapter's"
       )
     }
@@ -241,9 +249,9 @@ const CASES: KitCase[] = [
     run: async (kit): Promise<void> => {
       const tenantId = kit.freshTenant()
       const stored = await kit.store({ tenantId, workspaceId: 'w1' })
-      await kit.keys.setExpiry(stored.id, new Date(Date.now() + 60_000))
+      await kit.keys.setExpiry(stored.id, new Date())
       await kit.keys.touchLastUsed([{ id: stored.id, at: new Date() }])
-      await kit.keys.markRevoked(stored.id, new Date(), 'conformance')
+      await kit.keys.markRevoked(stored.id, new Date())
       const read = await kit.keys.findById(stored.id)
       expectThat(
         read?.tenantId === tenantId && read.workspaceId === 'w1',
