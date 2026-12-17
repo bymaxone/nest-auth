@@ -168,10 +168,13 @@ describe('cancelling and resending a pending address change', () => {
     it('withdraws the change when the provider sends no cancellation notice', async () => {
       build({ sendEmailChangeVerification: mockEmailProvider.sendEmailChangeVerification })
       await request()
+      mockUserRepo.getLocale.mockClear()
 
       await cancel()
 
       expect(await redis.keys('*')).toEqual([])
+      // Nothing to send, so nothing is looked up to send it with.
+      expect(mockUserRepo.getLocale).not.toHaveBeenCalled()
     })
 
     // Scenario: the notice cannot be delivered. Expected: the change is still withdrawn.
@@ -179,9 +182,17 @@ describe('cancelling and resending a pending address change', () => {
       await request()
       mockEmailProvider.sendEmailChangeCancelledNotification.mockRejectedValue(new Error('down'))
 
+      const error = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
+
       await expect(cancel()).resolves.toBeUndefined()
 
       expect(await redis.keys('*')).toEqual([])
+      expect(error).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'AUTH_DELIVERY_FAILED',
+          kind: 'email_change_cancelled_notice'
+        })
+      )
     })
 
     // Scenario: the pending change is replaced between the read and the delete, on every attempt.
@@ -202,6 +213,8 @@ describe('cancelling and resending a pending address change', () => {
       const err = await failure(cancel())
 
       expect(codeOf(err)).toBe(AUTH_ERROR_CODES.TOO_MANY_REQUESTS)
+      // Three attempts, no fourth: each one meets one replacement.
+      expect(replacements).toBe(3)
     })
   })
 
@@ -394,6 +407,73 @@ describe('cancelling and resending a pending address change', () => {
       const err = await failure(resend())
 
       expect(codeOf(err)).toBe(AUTH_ERROR_CODES.EMAIL_CHANGE_NOT_PENDING)
+    })
+  })
+
+  describe('what it records and stores', () => {
+    const logged = (event: string): unknown[] =>
+      (Logger.prototype.log as jest.Mock).mock.calls
+        .map((c) => c[0] as Record<string, unknown>)
+        .filter((entry) => entry.event === event)
+
+    // Scenario: a change is withdrawn by its owner. Expected: one log entry that names the account.
+    it('logs a withdrawal with the account it concerns', async () => {
+      await request()
+
+      await cancel()
+
+      expect(logged('AUTH_EMAIL_CHANGE_CANCELLED')).toEqual([
+        expect.objectContaining({ userId: 'user-1', subjectUserId: 'user-1' })
+      ])
+    })
+
+    // Scenario: a change is dropped because its address was taken. Expected: the same entry.
+    it('logs a drop for a taken address with the account it concerns', async () => {
+      await request()
+      await age(61_000)
+      mockUserRepo.findByEmail.mockResolvedValue({ id: 'other', tenantId: 'tenant-1' })
+
+      await failure(resend())
+
+      expect(logged('AUTH_EMAIL_CHANGE_CANCELLED')).toEqual([
+        expect.objectContaining({ userId: 'user-1', subjectUserId: 'user-1' })
+      ])
+    })
+
+    // Scenario: a resend goes out. Expected: one entry naming the account, the count goes up by
+    // one, and the new token lives for the seconds the change has left, not for a thousand times
+    // that.
+    it('logs a resend, counts the mail and gives the new token the time the change has left', async () => {
+      await request()
+      await age(61_000)
+
+      await resend()
+
+      expect(logged('AUTH_EMAIL_CHANGE_RESENT')).toEqual([
+        expect.objectContaining({ userId: 'user-1', subjectUserId: 'user-1' })
+      ])
+      expect(readIndexValue((await redis.get(INDEX_KEY)) as string)?.sentCount).toBe(2)
+      const ttl = await redis.ttl(`ec:${sha256(mailed()[1] ?? '')}`)
+      expect(ttl).toBeGreaterThan(3_000)
+      expect(ttl).toBeLessThanOrEqual(3_600)
+    })
+
+    // Scenario: the change ran out less than a second before the swap, so the whole seconds left
+    // round to nothing. Expected: no token is stored for no time, and the refusal is the plain
+    // interval, as it is for a change that ran out longer ago.
+    it('stores no token for a change that ran out within the last second', async () => {
+      await request()
+      await age(61_000)
+      const raw = (await redis.get(INDEX_KEY)) as string
+      const cut = raw.indexOf('\n')
+      const fields = JSON.parse(raw.slice(cut + 1)) as Record<string, unknown>
+      fields['expiresAt'] = new Date(Date.now() - 500).toISOString()
+      await redis.set(INDEX_KEY, `${raw.slice(0, cut)}\n${JSON.stringify(fields)}`, 'EX', 3000)
+
+      const err = await failure(resend())
+
+      expect(codeOf(err)).toBe(AUTH_ERROR_CODES.TOO_MANY_REQUESTS)
+      expect(await redis.keys('ec:*')).toEqual([`ec:${sha256(mailed()[0] ?? '')}`])
     })
   })
 })
