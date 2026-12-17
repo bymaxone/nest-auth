@@ -231,7 +231,8 @@ const CASES: KitCase[] = [
     name: 'owner.list-page-holds-at-most-limit-rows',
     run: async (kit): Promise<void> => {
       const tenantId = kit.freshTenant()
-      await Promise.all(Array.from({ length: PAGE_LIMIT + 1 }, () => kit.store({ tenantId })))
+      const spread = Array.from({ length: PAGE_LIMIT + 1 }, (_, n) => `w${n}`)
+      for (const workspaceId of spread) await kit.store({ tenantId, workspaceId })
       const answer = await kit.list()({
         state: 'all',
         now: new Date(),
