@@ -42,18 +42,40 @@ interface ChangeCapturingProvider extends MockEmailProvider {
   readonly changeTokens: string[]
   /** Addresses notified that a change completed. */
   readonly notified: string[]
+  /**
+   * Holds the next `sendEmailChangeVerification` on a gate, after it has recorded its token.
+   *
+   * `reached` settles once that send is waiting; `release` lets it finish. Only the next send is
+   * held, so a request made inside the window sends freely.
+   */
+  holdNextSend(): { reached: Promise<void>; release: () => void }
 }
 
 function createChangeCapturingProvider(): ChangeCapturingProvider {
   const base = createMockEmailProvider()
   const changeTokens: string[] = []
   const notified: string[] = []
+  let gate: { arrived: () => void; open: Promise<void> } | null = null
 
   return Object.assign(base, {
     changeTokens,
     notified,
+    holdNextSend() {
+      let release!: () => void
+      let arrived!: () => void
+      const open = new Promise<void>((resolve) => (release = resolve))
+      const reached = new Promise<void>((resolve) => (arrived = resolve))
+      gate = { arrived, open }
+      return { reached, release }
+    },
     async sendEmailChangeVerification(_tenantId: string, to: string, token: string): Promise<void> {
       changeTokens.push(token)
+      const held = gate
+      gate = null
+      if (held) {
+        held.arrived()
+        await held.open
+      }
       base.sentEmails.push({ to, subject: 'Confirm your new address', html: '<p>token</p>' })
     },
     async sendEmailChangedNotification(_tenantId: string, to: string): Promise<void> {
@@ -342,11 +364,11 @@ describe('email change flow (E2E)', () => {
     let redis: BootstrappedTestApp['redis']
 
     const bearer = (): [string, string] => ['Authorization', `Bearer ${accessToken}`]
-    const requestChange = (): Promise<request.Response> =>
+    const requestChange = (newEmail = NEW_EMAIL): Promise<request.Response> =>
       request(app.getHttpServer())
         .post('/email/change')
         .set(...bearer())
-        .send({ newEmail: NEW_EMAIL, currentPassword: PASSWORD })
+        .send({ newEmail, currentPassword: PASSWORD })
     const resend = (): Promise<request.Response> =>
       request(app.getHttpServer())
         .post('/email/change/resend')
@@ -445,6 +467,55 @@ describe('email change flow (E2E)', () => {
 
       expectAuthError(await resend(), 'auth.email_already_exists')
       expectAuthError(await resend(), 'auth.email_change_not_pending')
+    })
+
+    /**
+     * Runs a resend that stops inside the provider's send, lets `during` run in that window, then
+     * releases it. The in-between request is the rival whose write the held one then races.
+     */
+    async function resendHeldWhile(
+      during: () => Promise<request.Response>
+    ): Promise<{ held: request.Response; rival: request.Response; heldToken: string }> {
+      // An address nobody registered: the 409 row above gave NEW_EMAIL to a rival.
+      expect((await requestChange('held@example.com')).status).toBe(204)
+      await ageLastMail()
+      const hold = provider.holdNextSend()
+      const slow = resend().then((res) => res)
+      await hold.reached
+      const heldToken = provider.changeTokens.at(-1)!
+      const rival = await during()
+      hold.release()
+      return { held: await slow, rival, heldToken }
+    }
+
+    // Verifies the lost compare-and-set when a rival resend won: the held one answers 429 with a
+    // wait, its already-mailed link is dead, and only the rival's link is current (real Redis).
+    it('answers a held resend with 429 when another resend stored first', async () => {
+      const { held, rival, heldToken } = await resendHeldWhile(resend)
+
+      expect(rival.status).toBe(200)
+      expectAuthError(held, 'auth.too_many_requests')
+      expect(Number(held.headers['retry-after'])).toBeGreaterThan(0)
+      expectAuthError(
+        await request(app.getHttpServer()).post('/email/change/confirm').send({ token: heldToken }),
+        'auth.email_change_token_invalid'
+      )
+      expect(provider.changeTokens.at(-1)).not.toBe(heldToken)
+      expect((await cancel()).status).toBe(204)
+    })
+
+    // Verifies the lost compare-and-set when a cancel won: nothing is left pending, so the held
+    // resend answers 404 and its mailed link is dead.
+    it('answers a held resend with 404 when the change was cancelled meanwhile', async () => {
+      const { held, rival, heldToken } = await resendHeldWhile(cancel)
+
+      expect(rival.status).toBe(204)
+      expectAuthError(held, 'auth.email_change_not_pending')
+      expectAuthError(
+        await request(app.getHttpServer()).post('/email/change/confirm').send({ token: heldToken }),
+        'auth.email_change_token_invalid'
+      )
+      expect(await redis.keys('*ecu:*')).toEqual([])
     })
 
     it('refuses both routes without a credential', async () => {

@@ -60,6 +60,45 @@ describe('createAccountClient', () => {
     ])
   })
 
+  it('withdraws the pending change with DELETE and no body', async () => {
+    const { client, sent } = build()
+    await expect(client.cancelEmailChange()).resolves.toBeUndefined()
+    expect(sent).toEqual([{ url: `${BASE}/auth/email/change`, method: 'DELETE', body: undefined }])
+  })
+
+  it('mails the pending change again with POST and returns the change as it now stands', async () => {
+    const pending = {
+      newEmail: 'new@example.test',
+      requestedAt: '2026-12-17T10:00:00.000Z',
+      expiresAt: '2026-12-17T11:00:00.000Z',
+      resendAvailableAt: '2026-12-17T10:01:00.000Z'
+    }
+    const { client, sent } = build(
+      () =>
+        new Response(JSON.stringify({ pending }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' }
+        })
+    )
+    await expect(client.resendEmailChange()).resolves.toEqual({ pending })
+    expect(sent).toEqual([
+      { url: `${BASE}/auth/email/change/resend`, method: 'POST', body: undefined }
+    ])
+  })
+
+  it('rejects a resend with the 429 status and the code', async () => {
+    const { client } = build(
+      () =>
+        new Response(JSON.stringify({ error: { code: 'auth.rate_limited', message: 'wait' } }), {
+          status: 429,
+          headers: { 'Content-Type': 'application/json', 'Retry-After': '30' }
+        })
+    )
+    const error = await client.resendEmailChange().catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(AuthClientError)
+    expect(error).toMatchObject({ status: 429 })
+  })
+
   it('rejects with an AuthClientError on a refusal', async () => {
     const { client } = build(
       () =>

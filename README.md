@@ -2663,12 +2663,12 @@ Everything the server entry exports that the sections above do not describe. The
 Separate factories, so a frontend that does not use one ships none of it. Each takes the same
 configuration as `createAuthClient` (pass the same `authFetch` to share one refresh).
 
-| Factory                    | Calls                                                                                                                |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `createMfaClient()`        | `setup({ password? })`, `verifyEnable(code)`, `disable(code)`, `regenerateRecoveryCodes(code)`                       |
-| `createSessionsClient()`   | `list()`, `revoke(sessionHash)`, `revokeOthers(refreshToken?)`                                                       |
-| `createAccountClient()`    | `requestEmailChange({ newEmail, currentPassword })`, `confirmEmailChange({ token })`, `deleteAccount({ password? })` |
-| `createInvitationClient()` | `invite({ email, role, tenantName? })`, `revoke({ email })`, `accept({ token, name, password })` → `AuthResult`      |
+| Factory                    | Calls                                                                                                                                                                              |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `createMfaClient()`        | `setup({ password? })`, `verifyEnable(code)`, `disable(code)`, `regenerateRecoveryCodes(code)`                                                                                     |
+| `createSessionsClient()`   | `list()`, `revoke(sessionHash)`, `revokeOthers(refreshToken?)`                                                                                                                     |
+| `createAccountClient()`    | `requestEmailChange({ newEmail, currentPassword })`, `confirmEmailChange({ token })`, `cancelEmailChange()`, `resendEmailChange()` → `{ pending }`, `deleteAccount({ password? })` |
+| `createInvitationClient()` | `invite({ email, role, tenantName? })`, `revoke({ email })`, `accept({ token, name, password })` → `AuthResult`                                                                    |
 
 `createAuthClient()` also has `verifyEmail()`, `changePassword()`, `verifyResetOtp()`, `getWsTicket()`,
 `updateProfile(name)` and `oauthUrl(provider, { tenantId?, workspaceInvitation? })`, which builds the URL
