@@ -14,6 +14,7 @@ import {
   makeOptions,
   makeRow
 } from './__tests__/api-key-fixtures'
+import type { ListApiKeysParams } from './api-key.service'
 import type { AuthApiKey } from '../interfaces/api-key-repository.interface'
 
 const id = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -158,19 +159,14 @@ describe('ApiKeyService.list', () => {
     expect(malformed.items.map((k) => k.id)).toEqual([id(4)])
   })
 
-  it.each([
+  it.each<[string, Record<string, unknown>, string, string]>([
     ['a limit of 0', { limit: 0 }, 'limit', 'limit must be an integer from 1 to 100'],
     ['a limit over 100', { limit: 101 }, 'limit', 'limit must be an integer from 1 to 100'],
     ['a fractional limit', { limit: 1.5 }, 'limit', 'limit must be an integer from 1 to 100'],
-    [
-      'a string limit',
-      { limit: '5' as unknown as number },
-      'limit',
-      'limit must be an integer from 1 to 100'
-    ],
+    ['a string limit', { limit: '5' }, 'limit', 'limit must be an integer from 1 to 100'],
     [
       'an unknown state',
-      { state: 'gone' as unknown as 'all' },
+      { state: 'gone' },
       'state',
       'state must be active, expired, revoked or all'
     ],
@@ -193,12 +189,7 @@ describe('ApiKeyService.list', () => {
       'scope',
       'scope must be 1 to 128 characters'
     ],
-    [
-      'a non-string cursor',
-      { cursor: 5 as unknown as string },
-      'cursor',
-      'cursor must be 1 to 1024 characters'
-    ],
+    ['a non-string cursor', { cursor: 5 }, 'cursor', 'cursor must be 1 to 1024 characters'],
     ['an empty cursor', { cursor: '' }, 'cursor', 'cursor must be 1 to 1024 characters'],
     [
       'a cursor over 1024 characters',
@@ -210,7 +201,7 @@ describe('ApiKeyService.list', () => {
     'refuses %s with auth.validation naming the field and reads nothing',
     async (_name, params, field, message) => {
       const { service, repo } = build()
-      const error = await refusal(service.list(params))
+      const error = await refusal(service.list(params as ListApiKeysParams))
       expect(error.getResponse()).toMatchObject({
         error: { code: AUTH_ERROR_CODES.VALIDATION, details: [{ field, message }] }
       })
