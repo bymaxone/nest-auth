@@ -23,20 +23,7 @@ import {
   AUTH_WORKSPACE_ROUTES
 } from '@bymax-one/nest-auth/shared'
 
-import { AccountDeletionController } from '../../server/controllers/account-deletion.controller'
-import { AuthController } from '../../server/controllers/auth.controller'
-import { CapabilitiesController } from '../../server/controllers/capabilities.controller'
-import { EmailChangeController } from '../../server/controllers/email-change.controller'
-import { InvitationController } from '../../server/controllers/invitation.controller'
-import { MfaController } from '../../server/controllers/mfa.controller'
-import { PasswordResetController } from '../../server/controllers/password-reset.controller'
-import { PlatformAuthController } from '../../server/controllers/platform-auth.controller'
-import { PlatformMfaController } from '../../server/controllers/platform-mfa.controller'
-import { ProfileController } from '../../server/controllers/profile.controller'
-import { SessionController } from '../../server/controllers/session.controller'
-import { WorkspaceController } from '../../server/controllers/workspace.controller'
-import { WorkspaceInvitationController } from '../../server/controllers/workspace-invitation.controller'
-import { OAuthController } from '../../server/oauth/oauth.controller'
+import { AUTH_CONTROLLERS } from '../../server/bymax-auth.module'
 import { createAccountClient } from '../createAccountClient'
 import { createAuthClient } from '../createAuthClient'
 import type { AuthFetch } from '../createAuthFetch'
@@ -143,23 +130,8 @@ const realClients = (config: {
   idToken: createIdTokenClient(config)
 })
 
-/** Every controller the library can mount. */
-const CONTROLLERS: readonly object[] = [
-  AccountDeletionController,
-  AuthController,
-  CapabilitiesController,
-  EmailChangeController,
-  InvitationController,
-  MfaController,
-  OAuthController,
-  PasswordResetController,
-  PlatformAuthController,
-  PlatformMfaController,
-  ProfileController,
-  SessionController,
-  WorkspaceController,
-  WorkspaceInvitationController
-]
+/** Every controller the library can mount: the list the module itself assembles. */
+const CONTROLLERS: readonly object[] = AUTH_CONTROLLERS
 
 /** A mounted route's path segments, however the decorator wrote them. */
 const segmentsOf = (path: unknown): string[] =>

@@ -20,6 +20,9 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Added
 
+- `createAccountClient().getPendingEmailChange()` reads the address change the signed-in account has
+  asked for and not confirmed (`GET email/change`). It resolves the `PendingEmailChange`, or `null` when
+  none is held.
 - `ApiKeyService.list(params)` and `get(id)` read service keys, and every `AuthApiKeySummary` now
   carries a derived `state` (`active`, `expired`, `revoked`, judged at the service clock). `list`
   takes `state` (default `active`), `label`, `scope`, `cursor` and `limit` (1 to 100, default 25,
