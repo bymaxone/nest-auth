@@ -83,6 +83,17 @@ export type { BearerAuthFetchConfig } from './createBearerAuthFetch'
 export { createBearerAuthClient } from './createBearerAuthClient'
 export type { BearerAuthClient, BearerAuthClientConfig } from './createBearerAuthClient'
 
+export { createPlatformAuthClient } from './createPlatformAuthClient'
+export type {
+  PlatformAuthClient,
+  PlatformAuthClientConfig,
+  PlatformBearerAuthResult,
+  PlatformLoginInput
+} from './createPlatformAuthClient'
+
+export { AuthTokenStorePlaneError } from './storePlane'
+export type { StorePlane } from './storePlane'
+
 export { AuthTokenStoreTimeoutError, createMemoryTokenStore, persistAuthResult } from './tokenStore'
 export type { AuthTokens, AuthTokenStore } from './tokenStore'
 

@@ -11,17 +11,20 @@
 import {
   AUTH_DASHBOARD_ROUTES,
   AuthClientError,
+  type AuthUserClient,
   type BearerAuthResult,
   type RegisterResult,
   type BearerLoginResult
 } from '@bymax-one/nest-auth/shared'
 
-import { type AuthClient, clientOver, expectNoContent } from './createAuthClient'
+import { type AuthClient, clientOver, expectNoContent, parseJsonOrThrow } from './createAuthClient'
 import { type AuthFetch, type RefreshFailure } from './createAuthFetch'
 import {
   type BearerAuthFetchConfig,
   type BearerRefreshOutcome,
-  createBearerTransport
+  createBearerTransport,
+  drain,
+  transientFailureOf
 } from './createBearerAuthFetch'
 import {
   type AuthTokens,
@@ -58,7 +61,8 @@ export interface BearerAuthClient extends AuthClient {
    *
    * @throws {AuthClientError} With status 401 when the store is empty or the server refused the
    *   token (the store is then cleared); with the server's status for a 5xx or 429; with status
-   *   `0` when the server could not be reached. A store that refuses the rotated pair makes
+   *   `0` when the server could not be reached or answered anything else (a `403` or a `404` from a
+   *   proxy included), since that decided nothing about the session. A store that refuses the rotated pair makes
    *   the call throw the store's own error.
    */
   refresh(): Promise<BearerAuthResult>
@@ -84,12 +88,48 @@ export interface BearerAuthClient extends AuthClient {
  * The error a failed rotation surfaces as.
  *
  * @param failure - Why the rotation produced no session; `null` for an empty store.
+ * @param empty - The message for an empty store, which names the plane.
  * @returns The error to throw.
  */
-function refreshError(failure: RefreshFailure | null): AuthClientError {
-  if (failure === null) return new AuthClientError('No session to refresh', 401)
-  return new AuthClientError(`Refresh failed: ${failure.reason}`, failure.status ?? 0)
+export function refreshErrorOf(failure: RefreshFailure | null, empty: string): AuthClientError {
+  if (failure === null) return new AuthClientError(empty, 401)
+  return failedRotationError(failure)
 }
+
+/** The error of a rotation that failed without ending the session. */
+function failedRotationError(failure: RefreshFailure): AuthClientError {
+  return new AuthClientError(`Refresh failed: ${failure.reason}`, statusOf(failure))
+}
+
+/**
+ * The status a failed rotation reports. A refusal keeps its own. A failure that decided nothing
+ * about the session keeps the server's status only when it is a throttle or an outage: a 403 or a
+ * 404 from a proxy, a wrong route prefix or a firewall would read as the session being refused.
+ */
+function statusOf(failure: RefreshFailure): number {
+  const { status } = failure
+  if (status === null) return 0
+  return failure.reason === 'rejected' || status === 429 || status >= 500 ? status : 0
+}
+
+/**
+ * Reads the answer to a `getMe`, naming the rotation behind a 401 this request awaited.
+ *
+ * @param response - What the bearer wrapper returned.
+ * @returns The parsed body.
+ * @throws {AuthClientError} With the rotation's failure for a 401 it left behind, else as
+ *   `parseJsonOrThrow` does.
+ */
+export async function readMe<T>(response: Response): Promise<T> {
+  const failure = transientFailureOf(response)
+  if (failure === undefined) return parseJsonOrThrow<T>(response)
+  void drain(response)
+  throw failedRotationError(failure)
+}
+
+/** The tenant plane's {@link refreshErrorOf}. */
+const refreshError = (failure: RefreshFailure | null): AuthClientError =>
+  refreshErrorOf(failure, 'No session to refresh')
 
 /**
  * The result of a rotation, or the error it failed with.
@@ -110,7 +150,11 @@ function resultOf(outcome: BearerRefreshOutcome): BearerAuthResult {
  * @param url - The absolute logout URL.
  * @param store - The token store.
  */
-async function logoutWith(authFetch: AuthFetch, url: string, store: AuthTokenStore): Promise<void> {
+export async function logoutWith(
+  authFetch: AuthFetch,
+  url: string,
+  store: AuthTokenStore
+): Promise<void> {
   const generation = sessionOf(store)
   let tokens: AuthTokens | null
   try {
@@ -177,6 +221,13 @@ export function createBearerAuthClient(config: BearerAuthClientConfig): BearerAu
   return {
     ...base,
     authFetch,
+    getMe: async (init) =>
+      readMe<AuthUserClient>(
+        await authFetch(url(AUTH_DASHBOARD_ROUTES.me), {
+          method: 'GET',
+          signal: init?.signal ?? null
+        })
+      ),
     async login(input): Promise<BearerLoginResult> {
       const result = (await base.login(input)) as BearerLoginResult
       return 'mfaRequired' in result ? result : persisted(result)

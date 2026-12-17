@@ -354,7 +354,7 @@ export function hasTokenPair(value: unknown): value is AuthTokens {
  */
 export async function persistAuthResult(
   store: AuthTokenStore,
-  result: BearerAuthResult
+  result: AuthTokens | BearerAuthResult
 ): Promise<void> {
   if (!hasTokenPair(result)) {
     throw new TypeError(
