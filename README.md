@@ -1722,7 +1722,9 @@ what to render and carries no authority; the server decides. `onWorkspaceChanged
 `onWorkspaceAccessLost` are options; call `handleWorkspaceError(workspaceId, error)` from your own
 catch to feed the latter; it recognises `auth.workspace_not_found`, `auth.insufficient_workspace_role`,
 `auth.workspace_suspended` and `auth.workspace_pending_deletion`, and the last carries the instant it is scheduled for in
-`error.body.details.deletionScheduledFor`. Other tabs reload their lists through a `BroadcastChannel`, and a tab that
+`error.body.details.deletionScheduledFor`. A host that retries after `onWorkspaceAccessLost` must not
+call `handleWorkspaceError` again for the same refusal: every call for the active workspace calls the
+callback and reloads the list again. Other tabs reload their lists through a `BroadcastChannel`, and a tab that
 is signed out makes no request.
 
 ```typescript
