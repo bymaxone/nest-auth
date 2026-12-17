@@ -328,7 +328,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // the any-of scope check in the guard, the audit and the decorators. The cancel and resend of a pending
 // change, with its lifecycle hook, are in as well.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 219_589 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 219_756 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The workspace port's conformance kit and its in-memory reference store, 30 B above the measured
   // 11,640 B. It is a test-time subpath: a host's production bundle never imports it.

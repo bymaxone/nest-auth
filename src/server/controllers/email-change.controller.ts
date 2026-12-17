@@ -7,12 +7,11 @@ import {
   HttpStatus,
   Post,
   Req,
-  Res,
   UseGuards,
   UseInterceptors,
   UsePipes
 } from '@nestjs/common'
-import type { Request, Response } from 'express'
+import type { Request } from 'express'
 
 import type { PendingEmailChange } from '../../shared/types/pending-email-change.types'
 import { AUTH_THROTTLE_CONFIGS } from '../constants/throttle-configs'
@@ -30,11 +29,11 @@ import { TrustedOriginGuard } from '../guards/trusted-origin.guard'
 import { UserStatusGuard } from '../guards/user-status.guard'
 import { NoStoreInterceptor } from '../interceptors/no-store.interceptor'
 import { RequestDeadlineInterceptor } from '../interceptors/request-deadline.interceptor'
+import { RetryAfterInterceptor } from '../interceptors/retry-after.interceptor'
 import type { DashboardJwtPayload } from '../interfaces/jwt-payload.interface'
 import { createAuthValidationPipe } from '../pipes/auth-validation.pipe'
 import { EmailChangeService } from '../services/email-change.service'
 import { dashboardHookContext } from '../utils/request-hook-context'
-import { setRetryAfterHeader } from '../utils/retry-after-header'
 import { createEmptyHookContext } from '../utils/sanitize-headers'
 import { Pinned, pinned } from '../utils/settle'
 
@@ -178,20 +177,15 @@ export class EmailChangeController {
   @RequestEncoding('when-body')
   @HttpCode(HttpStatus.OK)
   @Post('change/resend')
+  @UseInterceptors(RetryAfterInterceptor)
   @Pinned()
   async resendChange(
     @CurrentUser() user: DashboardJwtPayload,
-    @Req() req: Request,
-    @Res({ passthrough: true }) res: Response
+    @Req() req: Request
   ): Promise<{ pending: PendingEmailChange }> {
-    try {
-      const pending = await pinned(
-        this.emailChangeService.resend(user.sub, user.tenantId, dashboardHookContext(req, user))
-      )
-      return { pending }
-    } catch (error: unknown) {
-      setRetryAfterHeader(res, error)
-      throw error
-    }
+    const pending = await pinned(
+      this.emailChangeService.resend(user.sub, user.tenantId, dashboardHookContext(req, user))
+    )
+    return { pending }
   }
 }

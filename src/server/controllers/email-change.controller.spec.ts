@@ -7,9 +7,8 @@
  * @layer Controller
  */
 
-import { HttpStatus } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
-import type { Request, Response } from 'express'
+import type { Request } from 'express'
 
 import { EmailChangeController } from './email-change.controller'
 import { AuthRateLimitGuard } from '../guards/auth-rate-limit.guard'
@@ -17,8 +16,6 @@ import { JwtAuthGuard } from '../guards/jwt-auth.guard'
 import { TrustedOriginGuard } from '../guards/trusted-origin.guard'
 import { UserStatusGuard } from '../guards/user-status.guard'
 import type { ChangeEmailDto } from '../dto/change-email.dto'
-import { AuthException } from '../errors/auth-exception'
-import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import type { DashboardJwtPayload } from '../interfaces/jwt-payload.interface'
 import { EmailChangeService } from '../services/email-change.service'
 
@@ -43,12 +40,6 @@ const CALLER_CONTEXT = expect.objectContaining({
   ip: '203.0.113.9',
   userAgent: 'jest-agent'
 })
-
-/** A response that records the headers set on it. */
-function fakeResponse(): { res: Response; setHeader: jest.Mock } {
-  const setHeader = jest.fn()
-  return { res: { setHeader } as Partial<Response> as Response, setHeader }
-}
 
 const JWT_PAYLOAD = { sub: 'user-1', tenantId: 'tenant-1' } as DashboardJwtPayload
 
@@ -139,48 +130,10 @@ describe('EmailChangeController', () => {
 
     it('answers the pending change of the authenticated caller', async () => {
       mockService.resend.mockResolvedValue(pending)
-      const { res, setHeader } = fakeResponse()
 
-      await expect(controller.resendChange(JWT_PAYLOAD, REQUEST, res)).resolves.toEqual({
-        pending
-      })
+      await expect(controller.resendChange(JWT_PAYLOAD, REQUEST)).resolves.toEqual({ pending })
 
       expect(mockService.resend).toHaveBeenCalledWith('user-1', 'tenant-1', CALLER_CONTEXT)
-      expect(setHeader).not.toHaveBeenCalled()
-    })
-
-    it('puts the wait of a refused resend in Retry-After and rethrows the same error', async () => {
-      const refusal = new AuthException(AUTH_ERROR_CODES.TOO_MANY_REQUESTS, {
-        retryAfterSeconds: 42.2
-      })
-      mockService.resend.mockRejectedValue(refusal)
-      const { res, setHeader } = fakeResponse()
-
-      await expect(controller.resendChange(JWT_PAYLOAD, REQUEST, res)).rejects.toBe(refusal)
-
-      expect(setHeader).toHaveBeenCalledWith('Retry-After', '43')
-    })
-
-    it.each([
-      ['another status', new AuthException(AUTH_ERROR_CODES.EMAIL_CHANGE_NOT_PENDING)],
-      ['a 429 with no wait', new AuthException(AUTH_ERROR_CODES.TOO_MANY_REQUESTS)],
-      [
-        'a 429 whose wait is not positive',
-        new AuthException(AUTH_ERROR_CODES.TOO_MANY_REQUESTS, { retryAfterSeconds: 0 })
-      ],
-      [
-        'a 429 whose wait is not a number',
-        new AuthException(AUTH_ERROR_CODES.TOO_MANY_REQUESTS, { retryAfterSeconds: '5' })
-      ],
-      ['a failure that is not an AuthException', new Error('boom')]
-    ])('sets no Retry-After for %s', async (_label, error) => {
-      mockService.resend.mockRejectedValue(error)
-      const { res, setHeader } = fakeResponse()
-
-      await expect(controller.resendChange(JWT_PAYLOAD, REQUEST, res)).rejects.toBe(error)
-
-      expect(setHeader).not.toHaveBeenCalled()
-      expect(HttpStatus.TOO_MANY_REQUESTS).toBe(429)
     })
   })
 })
