@@ -82,6 +82,7 @@ describe('buildAuthOpenApiFragment request schemas', () => {
       workspaces: false,
       workspaceInvitations: false,
       accountDeletion: false,
+      profile: false,
       capabilities: false
     }
 
@@ -114,6 +115,6 @@ describe('buildAuthOpenApiFragment request schemas', () => {
     expect(schemas).not.toHaveProperty('OAuthInitiateQueryDto')
     expect(schemas).not.toHaveProperty('OAuthCallbackQueryDto')
     expect(schemas).toHaveProperty('OAuthIdTokenDto')
-    expect(Object.keys(schemas)).toHaveLength(33)
+    expect(Object.keys(schemas)).toHaveLength(34)
   })
 })

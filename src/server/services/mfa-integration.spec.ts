@@ -122,7 +122,7 @@ const PLATFORM_ADMIN = {
 // Mock doubles
 // ---------------------------------------------------------------------------
 
-const mockUserRepo = { findById: jest.fn(), updateMfa: jest.fn() }
+const mockUserRepo = { findById: jest.fn(), updateMfa: jest.fn(), getLocale: jest.fn() }
 const mockPlatformUserRepo = { findById: jest.fn(), updateMfa: jest.fn() }
 
 const mockRedis = {
@@ -704,5 +704,62 @@ describe('MFA — integration smoke tests', () => {
     jest.spyOn(reflector, 'getAllAndOverride').mockReturnValue(true)
 
     expect(guard.canActivate(mockContext as never)).toBe(true)
+  })
+
+  // ---------------------------------------------------------------------------
+  // 12-13. The account's language travels with the MFA notices
+  // ---------------------------------------------------------------------------
+
+  // Validates that the enabled notice carries the language the repository holds for the account
+  // as its last argument, after the tenant and the address.
+  it('12. the MFA enabled notice carries the account language as its last argument', async () => {
+    // Arrange
+    const { base32 } = generateTotpSecret()
+    const setupData = {
+      encryptedSecret: encrypt(base32, VALID_ENCRYPTION_KEY),
+      hashedCodes: [],
+      encryptedPlainCodes: encrypt('[]', VALID_ENCRYPTION_KEY)
+    }
+    mockRedis.get.mockResolvedValue(JSON.stringify(setupData))
+    mockRedis.setnx.mockResolvedValue(true)
+    mockUserRepo.getLocale.mockResolvedValue('pt-BR')
+    const code = generateHotp(base32, Math.floor(Date.now() / 1000 / 30))
+
+    // Act
+    await service.verifyAndEnable('user-1', code, '1.2.3.4', 'Browser', 'dashboard', 'tenant-1')
+    await jest.advanceTimersByTimeAsync(0)
+
+    // Assert
+    expect(mockEmailProvider.sendMfaEnabledNotification).toHaveBeenCalledWith(
+      'tenant-1',
+      DASHBOARD_USER.email,
+      'pt-BR'
+    )
+  })
+
+  // Validates that the disabled notice carries the account language as its last argument.
+  it('13. the MFA disabled notice carries the account language as its last argument', async () => {
+    // Arrange
+    const { base32 } = generateTotpSecret()
+    mockUserRepo.findById.mockResolvedValue({
+      ...DASHBOARD_USER,
+      mfaEnabled: true,
+      mfaSecret: encrypt(base32, VALID_ENCRYPTION_KEY),
+      mfaRecoveryCodes: ['$scrypt$hash1']
+    })
+    mockRedis.setnx.mockResolvedValue(true)
+    mockUserRepo.getLocale.mockResolvedValue('pt-BR')
+    const code = generateHotp(base32, Math.floor(Date.now() / 1000 / 30))
+
+    // Act
+    await service.disable('user-1', code, '1.2.3.4', 'Browser', 'dashboard', 'tenant-1')
+    await jest.advanceTimersByTimeAsync(0)
+
+    // Assert
+    expect(mockEmailProvider.sendMfaDisabledNotification).toHaveBeenCalledWith(
+      'tenant-1',
+      DASHBOARD_USER.email,
+      'pt-BR'
+    )
   })
 })

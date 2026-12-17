@@ -34,6 +34,7 @@ import { authDocumentSecurity } from './document-security'
 import { AuthController } from '../controllers/auth.controller'
 import { EmailChangeController } from '../controllers/email-change.controller'
 import { AccountDeletionController } from '../controllers/account-deletion.controller'
+import { ProfileController } from '../controllers/profile.controller'
 import { CapabilitiesController } from '../controllers/capabilities.controller'
 import { InvitationController } from '../controllers/invitation.controller'
 import { MfaController } from '../controllers/mfa.controller'
@@ -57,6 +58,7 @@ const CONTROLLERS: Readonly<Record<string, new (...args: never[]) => object>> = 
   InvitationController,
   EmailChangeController,
   AccountDeletionController,
+  ProfileController,
   CapabilitiesController,
   OAuthController,
   WorkspaceController,
@@ -77,6 +79,7 @@ const EVERYTHING: RegisteredControllers = {
   workspaces: true,
   workspaceInvitations: true,
   accountDeletion: true,
+  profile: true,
   capabilities: true
 }
 

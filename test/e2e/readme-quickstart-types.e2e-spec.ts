@@ -49,7 +49,7 @@ const STAND_INS: Record<string, string> = {
     type Where = Record<string, unknown>
     export declare class PrismaService {
       user: {
-        findFirst(args: { where: Where }): Promise<AuthUser | null>
+        findFirst(args: { where: Where }): Promise<(AuthUser & { locale: string | null }) | null>
         findUnique(args: { where: Where }): Promise<AuthUser | null>
         create(args: { data: Record<string, unknown> }): Promise<AuthUser>
         updateMany(args: { where: Where; data: Record<string, unknown> }): Promise<{ count: number }>

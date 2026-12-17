@@ -36,6 +36,8 @@ import { AuthRedisService } from '../redis/auth-redis.service'
 import { logoutNotice } from '../utils/announce-logout'
 import { assertNotBlocked } from '../utils/assert-not-blocked'
 import { resolveClientAddress } from '../utils/client-address'
+import { sendDetached } from '../utils/detached-send'
+import { sendWithLocale } from '../utils/email-locale'
 import { heldCredential } from '../utils/held-credential'
 import { LoginFailureReporter } from '../utils/login-failure'
 import { readLogoutOwner } from '../utils/logout-owner'
@@ -302,7 +304,7 @@ export class AuthService {
       })
     )
 
-    const emailVerification = await pinned(this.sendFirstCode(tenantId, dto.email))
+    const emailVerification = await pinned(this.sendFirstCode(tenantId, dto.email, newUser.id))
 
     const safeUser = toSafeUser(newUser)
     const result = await pinned(this.openNewAccount(safeUser, ip, userAgent))
@@ -319,9 +321,13 @@ export class AuthService {
   }
 
   /** Sends the code a new account needs and starts the address's resend cooldown; nothing when none is required. */
-  private async sendFirstCode(tenantId: string, email: string): Promise<CodeDelivery | undefined> {
+  private async sendFirstCode(
+    tenantId: string,
+    email: string,
+    userId: string
+  ): Promise<CodeDelivery | undefined> {
     if (!this.options.emailVerification.required) return undefined
-    const sent = await pinned(this.sendVerificationOtp(tenantId, email))
+    const sent = await pinned(this.sendVerificationOtp(tenantId, email, userId))
     const cooldownKey = resendCooldownKey('email_verification', this.otpIdentifier(tenantId, email))
     const { otpTtlSeconds: expiresInSeconds } = this.options.emailVerification
     const request = { cooldownKey, expiresInSeconds, sent }
@@ -1116,7 +1122,9 @@ export class AuthService {
             const found = await pinned(this.userRepo.findByEmail({ email, tenantId }))
             const user = tenantScoped(found, tenantId)
             const unverified = user && !user.emailVerified
-            return await pinned(unverified ? this.sendVerificationOtp(tenantId, email) : undefined)
+            return await pinned(
+              unverified ? this.sendVerificationOtp(tenantId, email, user.id) : undefined
+            )
           }
         })
       )
@@ -1336,7 +1344,11 @@ export class AuthService {
     assertNotBlocked(user.status, this.options.blockedStatuses)
   }
 
-  private async sendVerificationOtp(tenantId: string, email: string): Promise<boolean> {
+  private async sendVerificationOtp(
+    tenantId: string,
+    email: string,
+    userId: string
+  ): Promise<boolean> {
     if (!this.emailProvider) {
       logEvent(this.logger, 'AUTH_PROVIDER_MISSING', { flow: 'email_verification_otp' })
       return true
@@ -1348,30 +1360,18 @@ export class AuthService {
     if (!(await pinned(storeVerificationCode(this.otpService, this.logger, identifier, otp, ttl))))
       return false
 
-    // Captured out of the field: the narrowing of `this.emailProvider` above does not survive into the handler below.
-    const provider = this.emailProvider
+    const provider = this.emailProvider // captured: the narrowing above does not survive into the closure
 
-    // An async IIFE, NOT `Promise.resolve().then(...)`. Both catch a provider that throws
-    // SYNCHRONOUSLY — which `Promise.resolve(provider.send(...))` does not, because it evaluates
-    // the call before the promise wraps it, so the throw skips this handler and reaches the
-    // caller's own error path, which logs raw. The difference is WHEN the send starts: `.then`
-    // defers it by a microtask, so the response leaves before the provider is even called (an e2e
-    // that read the dispatched code the instant the response landed observed it), and the delay
-    // buys nothing. Inside the IIFE the call is made synchronously and the `try` still catches it.
-    void (async (): Promise<void> => {
-      try {
-        await pinned(provider.sendEmailVerificationOtp(tenantId, email, otp))
-      } catch (err: unknown) {
-        // The error is NOT passed through, and nothing it carried reaches this line:
-        // `describeChannelStatus` publishes nothing the channel wrote, because a relay that
-        // rejects by quoting the message body puts THIS otp into the error, and a quote can arrive
-        // re-encoded where no substring match reaches it.
-        //
-        // The event carries no user id and no address, so there is nothing for the code to be
-        // rebuilt from beside the description.
-        logDelivery(this.logger, 'email_verification_otp', err)
-      }
-    })()
+    sendDetached(
+      () =>
+        sendWithLocale(this.userRepo, { id: userId, tenantId }, (...locale) =>
+          provider.sendEmailVerificationOtp(tenantId, email, otp, ...locale)
+        ),
+      // The error is NOT passed through: a relay that rejects by quoting the body puts THIS otp
+      // into it, even re-encoded, and `describeChannelStatus` publishes nothing the channel wrote.
+      // The event carries no user id and no address either.
+      (err) => logDelivery(this.logger, 'email_verification_otp', err)
+    )
     return true
   }
 }

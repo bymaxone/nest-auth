@@ -90,7 +90,11 @@ const EVERY_CONTROLLER = {
       provide: BYMAX_AUTH_USER_REPOSITORY,
       // `controllers.accountDeletion` refuses to boot over a repository without `delete`, and the shared
       // mock leaves it out, so the deployments that do not mount deletion keep proving they work without it.
-      useValue: { ...createMockUserRepository(), delete: async (): Promise<void> => undefined }
+      useValue: {
+        ...createMockUserRepository(),
+        delete: async (): Promise<void> => undefined,
+        updateProfile: async (): Promise<void> => undefined
+      }
     },
     { provide: BYMAX_AUTH_WORKSPACE_REPOSITORY, useValue: repositories.workspaces },
     { provide: BYMAX_AUTH_MEMBERSHIP_REPOSITORY, useValue: repositories.memberships },
@@ -115,6 +119,7 @@ const EVERY_CONTROLLER = {
     invitations: true,
     emailChange: true,
     accountDeletion: true,
+    profile: true,
     oauth: true,
     workspaces: true,
     workspaceInvitations: true,

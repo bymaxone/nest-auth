@@ -20,6 +20,22 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Added
 
+- `PATCH me` changes the signed-in user's display name, behind `controllers.profile` (default
+  `false`). The body is `{ name }`; sending the name the account already has succeeds and writes
+  nothing, calls no hook and spends no write. It needs the new optional
+  `IUserRepository.updateProfile` (the module refuses to boot with the flag on and the method
+  missing), fires the new `afterProfileUpdated(user, previous, context)` hook, and is throttled by
+  the new `profileUpdate` limit (10 per 60 s). `GET /capabilities` reports it as `profile`.
+  `conformance/wire-contract.json` gained the `profileUpdate` limit and the `PATCH me` strict
+  encoding, so its pinned hash changed: **rust-auth must carry identical bytes.**
+- Optional `IUserRepository.getLocale(ref)`. When the repository has it, every `IEmailProvider`
+  call about that account (verification code, reset code and link, the password-changed notice,
+  the email-change link and its old-address notice, the MFA notices) gets the result as a trailing
+  `locale` argument. A read that fails, or a value that is not a well-formed BCP 47 tag of at most
+  35 characters, sends the mail with no locale. **Apply to a derived backend:** nothing moves; a
+  provider that ignores the extra argument keeps working.
+- A workspace the host suspended refuses `403 auth.workspace_suspended` even to its owner on a
+  route marked `@AllowPendingWorkspace()`; only a workspace pending deletion admits its owner there.
 - `@bymax-one/nest-auth/client`: `createPlatformAuthClient` (`login`, `mfaChallenge`, `refresh`,
   `logout`, `getMe`, `revokeAllSessions`, `setupMfa`, `verifyEnableMfa`, `disableMfa`,
   `regenerateMfaRecoveryCodes`, `authFetch`), the bearer client for a platform administrator console. It

@@ -42,6 +42,7 @@ const NOTHING: RegisteredControllers = {
   workspaces: false,
   workspaceInvitations: false,
   accountDeletion: false,
+  profile: false,
   capabilities: false
 }
 
@@ -193,7 +194,6 @@ describe('buildAuthOpenApiFragment', () => {
     const security = Object.fromEntries(
       Object.entries(fragment.operations).map(([name, op]) => [name, op['security']])
     )
-
     expect(security).toEqual({
       'AuthController.register': PUBLIC,
       'AuthController.login': PUBLIC,
@@ -268,6 +268,7 @@ describe('buildAuthOpenApiFragment', () => {
       'CapabilitiesController.describe': PUBLIC,
       'EmailChangeController.confirmChange': PUBLIC,
       'AccountDeletionController.deleteAccount': ACCESS,
+      'ProfileController.update': ACCESS,
       'OAuthController.initiate': PUBLIC,
       'OAuthController.callback': PUBLIC,
       'OAuthController.nonce': PUBLIC,

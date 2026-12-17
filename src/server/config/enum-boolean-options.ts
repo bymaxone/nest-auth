@@ -46,6 +46,7 @@ export const CONTROLLER_FLAGS: readonly string[] = [
   'workspaces',
   'workspaceInvitations',
   'accountDeletion',
+  'profile',
   'capabilities'
 ]
 

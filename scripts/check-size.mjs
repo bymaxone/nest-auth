@@ -226,6 +226,9 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 //     206,780 B sits 30 B above the measured 206,750 B.
 //     207,017 B sits 30 B above the measured 206,987 B.
 //     207,054 B sits 30 B above the measured 207,024 B.
+//     214,115 B sits 30 B above the measured 214,085 B, which also holds the opt-in display-name
+//     route (`PATCH me`: service, controller, DTO, throttle and OpenAPI rows) and the one helper that
+//     reads an account's language before each mail about it.
 //   observability  1.31 KiB → 1.34 KiB: the metrics contributor and the readiness indicator, which read the
 //     tally, the closed sets and the probe from the server entry and so bundle none of them.
 //   shared   2.35 KiB →  3 KiB  (~28% headroom)
@@ -320,7 +323,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // builds the frozen value, its controller with the conditional response, the OpenAPI schema and
 // operation tables for the route, and the route constant.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 212_197 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 214_115 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The workspace port's conformance kit and its in-memory reference store, 30 B above the measured
   // 11,640 B. It is a test-time subpath: a host's production bundle never imports it.

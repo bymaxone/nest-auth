@@ -70,7 +70,11 @@ const EVERY_CONTROLLER = {
     { provide: BYMAX_AUTH_MEMBERSHIP_REPOSITORY, useValue: repositories.memberships },
     {
       provide: BYMAX_AUTH_USER_REPOSITORY,
-      useValue: { ...createMockUserRepository(), delete: async (): Promise<void> => undefined }
+      useValue: {
+        ...createMockUserRepository(),
+        delete: async (): Promise<void> => undefined,
+        updateProfile: async (): Promise<void> => undefined
+      }
     },
     {
       provide: BYMAX_AUTH_EMAIL_PROVIDER,
@@ -89,6 +93,7 @@ const EVERY_CONTROLLER = {
     invitations: true,
     emailChange: true,
     accountDeletion: true,
+    profile: true,
     oauth: true,
     workspaces: true,
     workspaceInvitations: true

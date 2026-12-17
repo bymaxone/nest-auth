@@ -44,6 +44,7 @@ import { ResetPasswordDto } from '../dto/reset-password.dto'
 import { RevokeInvitationDto } from '../dto/revoke-invitation.dto'
 import { ScheduleWorkspaceDeletionDto } from '../dto/schedule-workspace-deletion.dto'
 import { TransferOwnershipDto } from '../dto/transfer-ownership.dto'
+import { UpdateProfileDto } from '../dto/update-profile.dto'
 import { VerifyEmailDto } from '../dto/verify-email.dto'
 import { VerifyOtpDto } from '../dto/verify-otp.dto'
 import { WorkspaceInvitationEmailDto } from '../dto/workspace-invitation-email.dto'
@@ -86,6 +87,7 @@ export const REQUEST_SCHEMA_DTOS: readonly DtoClass[] = [
   RevokeInvitationDto,
   ScheduleWorkspaceDeletionDto,
   TransferOwnershipDto,
+  UpdateProfileDto,
   VerifyEmailDto,
   VerifyOtpDto,
   WorkspaceInvitationEmailDto,

@@ -60,6 +60,7 @@ const EXPECTED_DEFAULTS = {
     passwordReset: true,
     sessions: false,
     platform: false,
+    profile: false,
     oauth: false,
     invitations: false,
     emailChange: false,

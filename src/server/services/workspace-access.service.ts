@@ -175,13 +175,15 @@ export class WorkspaceAccessService {
    * are all read from the repositories, never from the access cache or the status cache, and the
    * decision is the one a route's guard makes: the same refusals in the same order, with
    * `workspace_not_found` for anyone who is not an active member, and `workspace_suspended` or
-   * `workspace_pending_deletion` for an active member of a workspace in that state. The account is judged first: a banned or deleted actor is refused
-   * with that status's own code, which is the incident case where a queued job must not act. The
+   * `workspace_pending_deletion` for an active member of a workspace in that state. The account is
+   * judged first: a banned or deleted actor is refused with that status's own code, which is the
+   * incident case where a queued job must not act. The
    * cost is three repository reads per call. The repositories must read from the primary.
    *
    * @param context - What was stamped at enqueue time.
    * @param roles - The roles that may perform the job's work.
-   * @param options - `allowPending` admits the owner of a workspace pending deletion; no other member is.
+   * @param options - `allowPending` admits the owner of a workspace pending deletion; no other
+   *   member is.
    * @returns The member, with the role they hold now.
    * @throws {AuthException} `auth.validation` naming the field for a malformed context, the
    *   status's own code or `auth.token_invalid` for an account that is blocked or gone, then
@@ -318,10 +320,12 @@ export class WorkspaceAccessService {
    * A missing workspace, an inactive one and a non-member then cost the same repository reads, and
    * a repository that finds nothing is copied for the same work per field as one that finds a row.
    * That is the same work, not the same time: how long a host's database takes for each row is
-   * outside this library. The suspended and pending-deletion answers are decided from these same two rows.
+   * outside this library. The suspended and pending-deletion answers are decided from these same
+   * two rows.
    */
   private async readRepositories(ref: MembershipRef): Promise<WorkspaceAccess> {
-    // Both reads start before either is awaited; the answers are never combined by a static of `Promise`.
+    // Both reads start before either is awaited; the answers are never combined by a static of
+    // `Promise`.
     const workspaceRead = started(
       this.workspaceRepo.findById({ tenantId: ref.tenantId, workspaceId: ref.workspaceId })
     )
@@ -338,8 +342,9 @@ export class WorkspaceAccessService {
     membership: AuthMembership | null
   ): WorkspaceAccess {
     if (membership?.status !== 'active' || workspace === null) return { kind: 'denied' }
-    // What the repository answered must be the row that was asked about, in the tenant, the workspace and for the user:
-    // the key it was given is not a proof of the row it returned, and another row is never access.
+    // What the repository answered must be the row that was asked about, in the tenant, the
+    // workspace and for the user: the key it was given is not a proof of the row it returned, and
+    // another row is never access.
     if (
       workspace.tenantId !== ref.tenantId ||
       membership.tenantId !== ref.tenantId ||

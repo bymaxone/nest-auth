@@ -120,6 +120,7 @@ const GROUP_KEYS = {
     workspaces: true,
     workspaceInvitations: true,
     accountDeletion: true,
+    profile: true,
     capabilities: true
   } satisfies Keys<Group<'controllers'>>,
   rateLimit: { enabled: true, clientIpSource: true } satisfies Keys<Group<'rateLimit'>>,

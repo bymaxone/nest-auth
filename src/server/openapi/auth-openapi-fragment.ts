@@ -112,6 +112,7 @@ export interface RegisteredControllers {
   workspaces: boolean
   workspaceInvitations: boolean
   accountDeletion: boolean
+  profile: boolean
   capabilities: boolean
 }
 
@@ -290,6 +291,9 @@ export const OPERATIONS: Readonly<
   },
   accountDeletion: {
     'AccountDeletionController.deleteAccount': 'access'
+  },
+  profile: {
+    'ProfileController.update': 'access'
   },
   capabilities: {
     'CapabilitiesController.describe': 'none'
@@ -709,7 +713,8 @@ const DASHBOARD_FAMILIES = [
   'sessions',
   'invitations',
   'emailChange',
-  'accountDeletion'
+  'accountDeletion',
+  'profile'
 ] as const satisfies readonly (keyof RegisteredControllers)[]
 
 /**

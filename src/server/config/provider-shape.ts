@@ -57,6 +57,7 @@ const HOOK_NAMES = Object.keys({
   onNewSession: true,
   afterEmailVerified: true,
   afterPasswordReset: true,
+  afterProfileUpdated: true,
   onOAuthLogin: true,
   afterInvitationAccepted: true,
   onSessionEvicted: true,

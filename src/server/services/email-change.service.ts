@@ -20,6 +20,7 @@ import { AuthRedisService } from '../redis/auth-redis.service'
 import { assertNotBlocked } from '../utils/assert-not-blocked'
 import { parseJson, stringifyJson } from '../utils/captured-builtins'
 import { redactedChannelError } from '../utils/describe-error'
+import { sendWithLocale } from '../utils/email-locale'
 import { normalizeEmail } from '../utils/normalize-email'
 import { pinned, PinnedAll } from '../utils/settle'
 import { BruteForceService } from './brute-force.service'
@@ -196,21 +197,7 @@ export class EmailChangeService implements OnModuleInit {
     const { tokenTtlSeconds } = this.options.emailChange
     await pinned(this.redis.set(`ec:${sha256(rawToken)}`, stringifyJson(context), tokenTtlSeconds))
 
-    // Non-null by construction: `onModuleInit` refuses to boot without it.
-    //
-    // The rejection is re-thrown REDACTED rather than propagated as-is. This send is awaited so a
-    // failure surfaces instead of reporting "sent", which means the provider's error travels up to
-    // the controller and is logged by `AuthExceptionFilter`'s unknown-exception path. A relay that
-    // rejects by quoting the body puts `rawToken` into that error, so propagating the original
-    // publishes the credential through this library's own filter — the caller never gets a chance
-    // to contain it, because the caller is this library.
-    try {
-      await pinned(
-        this.emailProvider.sendEmailChangeVerification?.(user.tenantId, newEmail, rawToken)
-      )
-    } catch (err: unknown) {
-      throw redactedChannelError(err)
-    }
+    await pinned(this.deliverVerification(userId, user.tenantId, newEmail, rawToken))
     logEvent(this.logger, 'AUTH_EMAIL_CHANGE_REQUESTED', { userId })
   }
 
@@ -267,7 +254,7 @@ export class EmailChangeService implements OnModuleInit {
     )
     logEvent(this.logger, 'AUTH_EMAIL_CHANGED', { userId: context.userId })
 
-    await pinned(this.notifyOldAddress(user.tenantId, oldEmail, context.newEmail))
+    await pinned(this.notifyOldAddress(user.id, user.tenantId, oldEmail, context.newEmail))
   }
 
   // ---------------------------------------------------------------------------
@@ -350,23 +337,58 @@ export class EmailChangeService implements OnModuleInit {
   }
 
   /**
+   * Sends the confirmation link to the new address and waits for the provider's answer.
+   *
+   * Non-null by construction: `onModuleInit` refuses to boot without the sender. The rejection is
+   * re-thrown REDACTED rather than propagated as-is. This send is awaited so a failure surfaces
+   * instead of reporting "sent", which means the provider's error travels up to the controller and
+   * is logged by `AuthExceptionFilter`'s unknown-exception path. A relay that rejects by quoting
+   * the body puts `rawToken` into that error, so propagating the original publishes the
+   * credential through this library's own filter — the caller never gets a chance to contain it,
+   * because the caller is this library.
+   */
+  private async deliverVerification(
+    userId: string,
+    tenantId: string,
+    newEmail: string,
+    rawToken: string
+  ): Promise<void> {
+    try {
+      await pinned(
+        sendWithLocale(this.userRepo, { id: userId, tenantId }, (...locale) =>
+          this.emailProvider.sendEmailChangeVerification?.(tenantId, newEmail, rawToken, ...locale)
+        )
+      )
+    } catch (err: unknown) {
+      throw redactedChannelError(err)
+    }
+  }
+
+  /**
    * Tells the old address that the account moved, fire-and-forget.
    *
    * A delivery failure does not roll back a change the user asked for and has proven — but it
    * is logged, because this message is the owner's last chance to see a takeover at an address
    * they still control, and an operator needs to know when it did not go out.
    *
+   * @param userId - The account, read for its language.
+   * @param tenantId - The account's tenant.
    * @param oldEmail - The address the account is leaving.
    * @param newEmail - The address it moved to.
    */
   private async notifyOldAddress(
+    userId: string,
     tenantId: string,
     oldEmail: string,
     newEmail: string
   ): Promise<void> {
     if (!this.emailProvider.sendEmailChangedNotification) return
     try {
-      await pinned(this.emailProvider.sendEmailChangedNotification(tenantId, oldEmail, newEmail))
+      await pinned(
+        sendWithLocale(this.userRepo, { id: userId, tenantId }, (...locale) =>
+          this.emailProvider.sendEmailChangedNotification?.(tenantId, oldEmail, newEmail, ...locale)
+        )
+      )
     } catch (err: unknown) {
       // The opaque description, matching what the provider does for this same message. The
       // notification RENDERS the new address, so a relay that rejects by quoting the body puts it

@@ -48,7 +48,8 @@ const NEW_EMAIL = 'new@example.com'
 const mockUserRepo = {
   findById: jest.fn(),
   findByEmail: jest.fn(),
-  updateEmail: jest.fn()
+  updateEmail: jest.fn(),
+  getLocale: jest.fn()
 }
 
 const mockEmailProvider = {
@@ -209,6 +210,22 @@ describe('EmailChangeService', () => {
       expect(thrown.message).not.toContain('Confirm with')
       expect(thrown.message).not.toContain('550')
       expect(thrown.message).toBe('<error> <- <error>')
+    })
+
+    it('hands the account language to the verification mail as its last argument', async () => {
+      // Arrange
+      mockUserRepo.getLocale.mockResolvedValue('pt-BR')
+
+      // Act
+      await service.requestChange('user-1', 'tenant-1', dto)
+
+      // Assert
+      expect(mockEmailProvider.sendEmailChangeVerification).toHaveBeenCalledWith(
+        'tenant-1',
+        NEW_EMAIL,
+        expect.stringMatching(/^[0-9a-f]{64}$/),
+        'pt-BR'
+      )
     })
 
     // The happy path, and every property of the stored record that the confirmation relies on.
@@ -480,6 +497,22 @@ describe('EmailChangeService', () => {
       )
     })
 
+    it('hands the account language to the notice as its last argument', async () => {
+      // Arrange
+      mockUserRepo.getLocale.mockResolvedValue('pt-BR')
+
+      // Act
+      await service.confirmChange({ token: TOKEN })
+
+      // Assert
+      expect(mockEmailProvider.sendEmailChangedNotification).toHaveBeenCalledWith(
+        'tenant-1',
+        'old@example.com',
+        NEW_EMAIL,
+        'pt-BR'
+      )
+    })
+
     // A suspension landing between the request and the confirmation stops the change. The two
     // are separated by the whole token TTL, so a link minted while the account was in good
     // standing is still in a mailbox when the suspension happens — and the address it moves is
@@ -724,6 +757,8 @@ describe('EmailChangeService', () => {
         tenantId: 'tenant-1',
         email: NEW_EMAIL
       })
+      // No notice to send, so no reason to read the account's language.
+      expect(mockUserRepo.getLocale).not.toHaveBeenCalled()
     })
 
     // A stored `null` is the one non-object JSON value that reaches the type guard: it parses

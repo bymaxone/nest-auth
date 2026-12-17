@@ -30,6 +30,7 @@ const SERVICE = new AuthCapabilitiesService(
     workspaces: false,
     workspaceInvitations: false,
     accountDeletion: false,
+    profile: false,
     capabilities: true
   }
 )

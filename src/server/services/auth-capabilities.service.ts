@@ -173,8 +173,8 @@ export class AuthCapabilitiesService {
       oauth: describeOAuth(options, mounted),
       invitations: { enabled: mounted.invitations },
       workspaces: describeWorkspaces(options, mounted),
-      // Not shipped yet: they report off until the routes exist.
-      profile: { enabled: false },
+      profile: { enabled: mounted.profile },
+      // Not shipped yet: it reports off until the routes exist.
       preferences: { enabled: false },
       routePrefix: options.routePrefix
     }

@@ -676,6 +676,19 @@ export const REQUEST_SCHEMAS: Readonly<Record<string, DerivedObjectSchema>> = {
       "userId"
     ]
   },
+  "UpdateProfileDto": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "maxLength": 128,
+        "minLength": 2
+      }
+    },
+    "required": [
+      "name"
+    ]
+  },
   "VerifyEmailDto": {
     "type": "object",
     "properties": {

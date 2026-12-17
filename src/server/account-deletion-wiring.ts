@@ -28,7 +28,7 @@ export type ModuleWithLists = DynamicModule &
  * return withAccountDeletion(flags.accountDeletion === true, { module: BymaxAuthModule, ... })
  * ```
  */
-export function withAccountDeletion(enabled: boolean, module: ModuleWithLists): DynamicModule {
+export function withAccountDeletion(enabled: boolean, module: ModuleWithLists): ModuleWithLists {
   if (!enabled) return module
   return {
     ...module,
