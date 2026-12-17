@@ -495,6 +495,7 @@ describe('createPlatformAuthClient — a store belongs to one plane', () => {
     [404, 0],
     [400, 0],
     [429, 429],
+    [500, 500],
     [503, 503]
   ])(
     'reports a read whose rotation answered %i as status %i and keeps the session',
@@ -547,6 +548,38 @@ describe('createPlatformAuthClient — a store belongs to one plane', () => {
 
     // Assert
     await expect(read).rejects.toMatchObject({ status: 401 })
+  })
+
+  it('keeps the 401 of a read whose own rotation was refused, not a transient failure', async () => {
+    // Arrange
+    const { platform: auth, store } = setup(PAIR)
+    fetchSpy
+      .mockResolvedValueOnce(json(401, { code: 'auth.token_invalid' }))
+      .mockResolvedValueOnce(json(401))
+
+    // Act
+    const read = auth.getMe()
+
+    // Assert
+    await expect(read).rejects.toMatchObject({ status: 401 })
+    await expect(read).rejects.not.toMatchObject({
+      message: expect.stringContaining('Refresh failed')
+    })
+    expect(store.get()).toBeNull()
+  })
+
+  it('reads the signed-in user with a GET that carries the access token', async () => {
+    // Arrange
+    const { platform: auth } = setup(PAIR)
+    fetchSpy.mockResolvedValueOnce(json(200, {}))
+
+    // Act
+    await auth.getMe()
+
+    // Assert
+    const init = fetchSpy.mock.calls[0]?.[1]
+    expect(init?.method).toBe('GET')
+    expect(new Headers(init?.headers).get('authorization')).toBe(`Bearer ${PAIR.accessToken}`)
   })
 
   it('leaves no unread body behind on the 401 it replaces with the rotation failure', async () => {

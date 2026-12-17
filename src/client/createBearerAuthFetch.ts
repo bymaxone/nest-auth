@@ -525,9 +525,11 @@ async function retryToken(
   } else {
     const outcome = await rotate()
     token = outcome?.ok === true ? outcome.result.accessToken : undefined
-    if (outcome !== null && !outcome.ok && outcome.reason !== 'rejected') failure = outcome
+    if (outcome !== null && !outcome.ok) failure = outcome
   }
-  // Whatever was awaited above, a sign-in or a logout since the request was sent ends its retry.
+  // Whatever was awaited above, a sign-in or a logout since the request was sent ends its retry. A
+  // refused rotation clears the store, which is such a change, so only a failure that left the
+  // session standing is returned.
   return sessionOf(store) === sessionWhenSent
     ? { token, failure }
     : { token: undefined, failure: null }
