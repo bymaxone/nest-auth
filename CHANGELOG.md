@@ -21,7 +21,8 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 ### Added
 
 - `@bymax-one/nest-auth/client`: `createPlatformAuthClient` (`login`, `mfaChallenge`, `refresh`,
-  `logout`, `getMe`, `authFetch`), the bearer client for a platform administrator console. It
+  `logout`, `getMe`, `revokeAllSessions`, `setupMfa`, `verifyEnableMfa`, `disableMfa`,
+  `regenerateMfaRecoveryCodes`, `authFetch`), the bearer client for a platform administrator console. It
   reuses the bearer transport, rotates through `platform/refresh`, and lets its own token reach the
   platform routes a tenant wrapper never authorizes. A `login` that answers with an MFA challenge
   returns it unchanged and stores nothing: the `mfaTempToken` is the caller's to pass to
@@ -59,15 +60,15 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   mock must add both methods to still satisfy the type.
 
 - `@bymax-one/nest-auth/client`: `createMfaClient` (`setup`, `verifyEnable`, `disable`,
-  `regenerateRecoveryCodes`) and `createSessionsClient` (`list`, `revoke(sessionHash)`,
+  `regenerateMfaRecoveryCodes`) and `createSessionsClient` (`list`, `revoke(sessionHash)`,
   `revokeOthers`), each a separate factory so an application that does not use one ships none of it.
   `createAuthClient` and `createBearerAuthClient` gain `verifyEmail`, `changePassword`,
   `verifyResetOtp`, `getWsTicket` and `oauthUrl`.
 - `@bymax-one/nest-auth/react`: `useMfa` and `useSessions`. `useMfa` clears the session after
   `verifyEnable` and `disable`, because the server ends every session on both, and only while no
   sign-in, sign-up or sign-out has replaced the session that asked. It aborts `setup` and
-  `regenerateRecoveryCodes` in flight when the component unmounts or the client changes, and
-  `MfaClient.setup` and `regenerateRecoveryCodes` take an optional `{ signal }`.
+  `regenerateMfaRecoveryCodes` in flight when the component unmounts or the client changes, and
+  `MfaClient.setup` and `regenerateMfaRecoveryCodes` take an optional `{ signal }`.
   `AuthContextValue` gains `beginEndSession`, which `useSession` does not expose.
   `useSessions` never returns the list of another account, the same user id in another tenant
   included, aborts the load in flight when the account changes, a newer load starts or the
@@ -2081,7 +2082,7 @@ window; a snapshot pins every `description` and `summary` the OpenAPI fragment p
 
 - **`MfaService` moves its challenge and its enrolment-management code to internal services.**
   `challenge` and `challengePlatformOnly`, and `disable`, `resetMfa` and
-  `regenerateRecoveryCodes`, now run in internal services that `MfaService` calls. The public
+  `regenerateMfaRecoveryCodes`, now run in internal services that `MfaService` calls. The public
   methods keep their signatures and defaults, and behaviour, error codes, Redis keys and log text
   are unchanged. None of the moved code was part of the public API.
 
@@ -6175,7 +6176,7 @@ Every new option is optional and defaults to `undefined`. Existing consumers tha
 
 ### Tests
 
-- **15 new unit tests** across `mfa.service.spec.ts` (8: platform context branches for `setup`, `verifyAndEnable`, and the full `regenerateRecoveryCodes` happy path + 6 negative paths) and `mfa-regenerate-recovery-codes.dto.spec.ts` (6: 6-digit acceptance, empty/short/long/non-digit/recovery-shape rejection).
+- **15 new unit tests** across `mfa.service.spec.ts` (8: platform context branches for `setup`, `verifyAndEnable`, and the full `regenerateMfaRecoveryCodes` happy path + 6 negative paths) and `mfa-regenerate-recovery-codes.dto.spec.ts` (6: 6-digit acceptance, empty/short/long/non-digit/recovery-shape rejection).
 - **6 new unit tests** in `mfa.controller.spec.ts` for the new `POST /mfa/recovery-codes` route (delegation, platform-context routing, empty IP/UA fallback, MFA_NOT_ENABLED / MFA_INVALID_CODE / ACCOUNT_LOCKED propagation).
 - **14 new unit tests** in the new `platform-mfa.controller.spec.ts` exercising every route on the platform MFA controller.
 - **1 new unit assertion** in `bymax-auth.module.spec.ts` pinning that `PlatformMfaController` is registered alongside `PlatformAuthController` when `controllers.platform: true`.

@@ -39,12 +39,7 @@ const PLACEHOLDER = 'ab'.repeat(32)
 
 /** Routes with no client method, each with the reason. */
 const EXEMPT: Readonly<Record<string, string>> = {
-  [AUTH_OAUTH_ROUTES.callback]: 'the provider redirects the browser here; no script calls it',
-  ...Object.fromEntries(
-    [AUTH_PLATFORM_ROUTES.revokeAllSessions, ...Object.values(AUTH_PLATFORM_MFA_ROUTES)].map(
-      (route) => [route, 'the platform sessions and MFA client is a later stage']
-    )
-  )
+  [AUTH_OAUTH_ROUTES.callback]: 'the provider redirects the browser here; no script calls it'
 }
 
 /**
