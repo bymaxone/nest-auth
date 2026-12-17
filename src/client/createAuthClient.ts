@@ -176,6 +176,18 @@ export interface AuthClient extends DashboardCalls, CapabilitiesCall {
   getMe(init?: { signal?: AbortSignal }): Promise<AuthUserClient>
 
   /**
+   * Change the signed-in account's own display name.
+   *
+   * The account comes from the access token, never from the call. The server stores the name as
+   * given, as plain text, so whatever renders it must escape it.
+   *
+   * @param name - The new name: 2 to 128 characters.
+   * @returns The account as `getMe` returns it, with the new name.
+   * @throws {AuthClientError} With the server's status when it refuses the name or the session.
+   */
+  updateProfile(name: string): Promise<AuthUserClient>
+
+  /**
    * Complete an MFA challenge by submitting the temp token returned
    * from `login` together with either a 6-digit TOTP code or a
    * recovery code in `xxxx-xxxx-xxxx` format.
@@ -497,6 +509,26 @@ export function createAuthClient(config: AuthClientConfig): AuthClient {
 }
 
 /**
+ * The two calls on the signed-in account itself: `getMe` reads `me`, `updateProfile` patches it.
+ *
+ * @param transport - The fetch wrapper every request goes through, and the route composer.
+ * @returns The methods, to be spread into the client.
+ */
+function meCalls({ authFetch, url }: AuthTransport): Pick<AuthClient, 'getMe' | 'updateProfile'> {
+  const me = (): string => url(AUTH_DASHBOARD_ROUTES.me)
+  return {
+    getMe: async (init) =>
+      parseJsonOrThrow<AuthUserClient>(
+        await authFetch(me(), { method: 'GET', signal: init?.signal ?? null })
+      ),
+    updateProfile: async (name) =>
+      parseJsonOrThrow<AuthUserClient>(
+        await authFetch(me(), { method: 'PATCH', body: jsonBody({ name }) })
+      )
+  }
+}
+
+/**
  * The typed methods of an {@link AuthClient}, over any fetch wrapper and URL composer.
  *
  * Separate from {@link createAuthClient} so the bearer client reuses the methods without
@@ -514,8 +546,6 @@ export function clientOver({ authFetch, url }: AuthTransport): AuthClient {
     parseJsonOrThrow<T>(await send(path, body))
   const postNoContent = async (path: string, body: unknown): Promise<void> =>
     expectNoContent(await send(path, body))
-  const get = async <T>(path: string, signal?: AbortSignal): Promise<T> =>
-    parseJsonOrThrow<T>(await authFetch(url(path), { method: 'GET', signal: signal ?? null }))
 
   return {
     ...dashboardCalls({ post, postNoContent, url }),
@@ -530,7 +560,7 @@ export function clientOver({ authFetch, url }: AuthTransport): AuthClient {
       registeredOf(await post<RegisterResult>(AUTH_DASHBOARD_ROUTES.register, data)),
     logout: () => postNoContent(AUTH_DASHBOARD_ROUTES.logout, {}),
     refresh: () => post<AuthResult>(AUTH_DASHBOARD_ROUTES.refresh, {}),
-    getMe: (init) => get<AuthUserClient>(AUTH_DASHBOARD_ROUTES.me, init?.signal),
+    ...meCalls({ authFetch, url }),
     ...codeDeliveryCalls(post),
 
     mfaChallenge: async (tempToken, code) =>

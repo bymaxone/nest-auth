@@ -7,6 +7,8 @@
  * arguments over a recording `authFetch`, and the paths it asks for are compared with the routes.
  */
 
+import { RequestMethod } from '@nestjs/common'
+import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants'
 import {
   AUTH_ACCOUNT_ROUTES,
   AUTH_DASHBOARD_ROUTES,
@@ -21,6 +23,20 @@ import {
   AUTH_WORKSPACE_ROUTES
 } from '@bymax-one/nest-auth/shared'
 
+import { AccountDeletionController } from '../../server/controllers/account-deletion.controller'
+import { AuthController } from '../../server/controllers/auth.controller'
+import { CapabilitiesController } from '../../server/controllers/capabilities.controller'
+import { EmailChangeController } from '../../server/controllers/email-change.controller'
+import { InvitationController } from '../../server/controllers/invitation.controller'
+import { MfaController } from '../../server/controllers/mfa.controller'
+import { PasswordResetController } from '../../server/controllers/password-reset.controller'
+import { PlatformAuthController } from '../../server/controllers/platform-auth.controller'
+import { PlatformMfaController } from '../../server/controllers/platform-mfa.controller'
+import { ProfileController } from '../../server/controllers/profile.controller'
+import { SessionController } from '../../server/controllers/session.controller'
+import { WorkspaceController } from '../../server/controllers/workspace.controller'
+import { WorkspaceInvitationController } from '../../server/controllers/workspace-invitation.controller'
+import { OAuthController } from '../../server/oauth/oauth.controller'
 import { createAccountClient } from '../createAccountClient'
 import { createAuthClient } from '../createAuthClient'
 import type { AuthFetch } from '../createAuthFetch'
@@ -119,6 +135,71 @@ const realClients = (config: {
   idToken: createIdTokenClient(config)
 })
 
+/** Every controller the library can mount. */
+const CONTROLLERS: readonly object[] = [
+  AccountDeletionController,
+  AuthController,
+  CapabilitiesController,
+  EmailChangeController,
+  InvitationController,
+  MfaController,
+  OAuthController,
+  PasswordResetController,
+  PlatformAuthController,
+  PlatformMfaController,
+  ProfileController,
+  SessionController,
+  WorkspaceController,
+  WorkspaceInvitationController
+]
+
+/** A mounted route's path segments, however the decorator wrote them. */
+const segmentsOf = (path: unknown): string[] =>
+  String(path ?? '')
+    .split('/')
+    .filter((segment) => segment !== '')
+
+/**
+ * The routes the controllers mount, each as `VERB template` in the form the route constants use.
+ * Read from the decorators' own metadata, so a handler added under an existing template is listed.
+ */
+function mountedRoutes(): string[] {
+  const routes: string[] = []
+  for (const controller of CONTROLLERS) {
+    const prefix = segmentsOf(Reflect.getMetadata(PATH_METADATA, controller))
+    const proto = (controller as { prototype: object }).prototype
+    for (const name of Object.getOwnPropertyNames(proto)) {
+      const handler = (proto as Record<string, unknown>)[name]
+      if (typeof handler !== 'function') continue
+      const method = Reflect.getMetadata(METHOD_METADATA, handler) as RequestMethod | undefined
+      if (method === undefined) continue
+      const path = [...prefix, ...segmentsOf(Reflect.getMetadata(PATH_METADATA, handler))]
+      routes.push(`${RequestMethod[method]} ${path.join('/')}`)
+    }
+  }
+  return routes
+}
+
+/**
+ * The mounted routes no method reaches under the route's own verb, the exempt ones left out.
+ *
+ * @param mounted - Each route as `VERB template`.
+ * @param callers - The methods that asked for each verb and path, keyed `VERB path`.
+ */
+function unreachedRoutes(
+  mounted: readonly string[],
+  callers: ReadonlyMap<string, readonly string[]>
+): string[] {
+  return mounted.filter((route) => {
+    const verb = route.slice(0, route.indexOf(' '))
+    const template = route.slice(verb.length + 1)
+    return (
+      !(template in EXEMPT) &&
+      !callers.has(`${verb} ${template.replace(/:[A-Za-z]+/g, PLACEHOLDER)}`)
+    )
+  })
+}
+
 /** The methods that reach a route, by verb. */
 function reachedBy(
   callers: ReadonlyMap<string, readonly string[]>,
@@ -186,6 +267,32 @@ describe('route coverage', () => {
       shared: [],
       needlessly: []
     })
+  })
+
+  it('reaches every route a controller mounts under its own verb', async () => {
+    expect(unreachedRoutes(mountedRoutes(), await callersOf(realClients))).toEqual([])
+  })
+
+  it('lists a route under each verb the controllers mount it with', () => {
+    expect(mountedRoutes()).toEqual(
+      expect.arrayContaining(['GET me', 'PATCH me', 'POST login', 'GET oauth/:provider/callback'])
+    )
+  })
+
+  it('mounts every route the shared constants name', () => {
+    const mounted = new Set(mountedRoutes().map((route) => route.slice(route.indexOf(' ') + 1)))
+    const named = Object.values(groups).flatMap((routes) => Object.values<string>(routes))
+    expect(named.filter((template) => !mounted.has(template))).toEqual([])
+  })
+
+  it('reports a verb no method calls under a route another verb reaches', () => {
+    const callers = new Map([[`GET me`, ['auth.getMe']]])
+    expect(unreachedRoutes(['GET me', 'PATCH me'], callers)).toEqual(['PATCH me'])
+  })
+
+  it('reports a verb a method calls under a route the server mounts for another', () => {
+    const callers = new Map([[`PATCH me`, ['auth.updateProfile']]])
+    expect(unreachedRoutes(['GET me'], callers)).toEqual(['GET me'])
   })
 
   it('reports a route that two methods call', async () => {
