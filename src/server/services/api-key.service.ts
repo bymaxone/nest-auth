@@ -168,21 +168,26 @@ export class ApiKeyService {
    * @throws {AuthException} `auth.validation` for a bad label, scope list, expiry or actor.
    */
   async issue(input: IssueApiKeyInput): Promise<IssuedApiKey> {
-    const issued = await pinned(this.create(input))
-    this.announce('issued', issued.record, this.validatedActor(input.actor), null)
+    const actor = this.validatedActor(input.actor)
+    const issued = await pinned(this.create(input, actor))
+    this.announce('issued', issued.record, actor, null)
     return checked(issued)
   }
 
   /**
    * Stores a new key, recording the key it replaces when `rotatedFromId` is given. Private so the
-   * provenance of a key can only come from `rotate`, never from a caller of `issue`.
+   * provenance of a key can only come from `rotate`, never from a caller of `issue`. The actor
+   * arrives already validated, read once by the caller, so the row and the event cannot differ.
    */
-  private async create(input: IssueApiKeyInput, rotatedFromId?: string): Promise<IssuedApiKey> {
+  private async create(
+    input: IssueApiKeyInput,
+    createdBy: string | null,
+    rotatedFromId?: string
+  ): Promise<IssuedApiKey> {
     const now = this.clock.now()
     const label = this.validatedLabel(input.label)
     const scopes = this.validatedScopes(input.scopes)
     const expiresAt = this.validatedExpiry('expiresAt', input.expiresAt, now)
-    const createdBy = this.validatedActor(input.actor)
 
     const id = randomUUID()
     const secret = generateApiKeySecret()
@@ -283,9 +288,9 @@ export class ApiKeyService {
         {
           label: old.label,
           scopes: old.scopes,
-          ...(newExpiry === null ? {} : { expiresAt: newExpiry }),
-          ...(by === null ? {} : { actor: by })
+          ...(newExpiry === null ? {} : { expiresAt: newExpiry })
         },
+        by,
         old.id
       )
     )
