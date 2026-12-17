@@ -58,6 +58,9 @@ that is what every key issued before the columns existed is.
 **Migration.** Add two nullable text columns to the key table and nothing else: no backfill, no
 default. Existing rows stay installation-level and behave exactly as before.
 
+`ApiKeyService.rotate` stores the replacement with the tenant and workspace of the key it replaces, so a
+rotation never changes who a key belongs to.
+
 `ApiKeyService.list` takes `level`, `tenantId` and `workspaceId` for the operator's own screen.
 `ApiKeyService.forTenant(tenantId)` returns a read surface confined to one tenant, with `list` and
 `get` only: it fixes the tenant itself (a `level` or `tenantId` passed anyway is ignored), re-checks

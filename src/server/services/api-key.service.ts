@@ -178,11 +178,14 @@ export class ApiKeyService {
    * Stores a new key, recording the key it replaces when `rotatedFromId` is given. Private so the
    * provenance of a key can only come from `rotate`, never from a caller of `issue`. The actor
    * arrives already validated, read once by the caller, so the row and the event cannot differ.
+   * `owner` is the tenant and workspace of the key being replaced, so a rotation never changes
+   * who a key belongs to.
    */
   private async create(
     input: IssueApiKeyInput,
     createdBy: string | null,
-    rotatedFromId?: string
+    rotatedFromId?: string,
+    owner: KeyOwner = {}
   ): Promise<IssuedApiKey> {
     const now = this.clock.now()
     const label = this.validatedLabel(input.label)
@@ -200,7 +203,8 @@ export class ApiKeyService {
         createdAt: now,
         expiresAt,
         ...(createdBy === null ? {} : { createdBy }),
-        ...(rotatedFromId === undefined ? {} : { rotatedFromId })
+        ...(rotatedFromId === undefined ? {} : { rotatedFromId }),
+        ...owner
       })
     )
     return checked({
@@ -291,7 +295,8 @@ export class ApiKeyService {
           ...(newExpiry === null ? {} : { expiresAt: newExpiry })
         },
         by,
-        old.id
+        old.id,
+        ownerOf(old)
       )
     )
     this.announce('rotated', issued.record, by, old.id)
@@ -556,9 +561,20 @@ function stateOf(key: AuthApiKey, now: Date): ApiKeyState {
   return key.expiresAt !== null && key.expiresAt.getTime() <= now.getTime() ? 'expired' : 'active'
 }
 
+/** The owner columns a new key row may carry. */
+type KeyOwner = { tenantId?: string; workspaceId?: string }
+
 /** `tenant` for a key with a tenant id, `installation` for one without: a row that predates ownership is the latter. */
 function levelOf(key: Pick<AuthApiKey, 'tenantId'>): ApiKeyLevel {
   return typeof key.tenantId === 'string' ? 'tenant' : 'installation'
+}
+
+/** The tenant and workspace a key holds as strings: a `null` or absent owner field is left out, not copied. */
+function ownerOf(key: Pick<AuthApiKey, 'tenantId' | 'workspaceId'>): KeyOwner {
+  return {
+    ...(typeof key.tenantId === 'string' ? { tenantId: key.tenantId } : {}),
+    ...(typeof key.workspaceId === 'string' ? { workspaceId: key.workspaceId } : {})
+  }
 }
 
 function summary(row: AuthApiKey, now: Date): AuthApiKeySummary {

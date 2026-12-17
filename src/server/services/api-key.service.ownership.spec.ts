@@ -261,6 +261,31 @@ describe('ApiKeyService.forTenant', () => {
     expect(operator.nextCursor).toBe('cursor-1')
   })
 
+  it.each([
+    ['tenant and workspace', { tenantId: 'a', workspaceId: 'w1' }],
+    ['tenant only', { tenantId: 'a' }]
+  ])('keeps the %s of a key when it is rotated', async (_what, owner) => {
+    const { service, repo } = build(new ListingApiKeyRepository([makeRow({ id: id(9), ...owner })]))
+    const issued = await service.rotate(id(9), { overlapSeconds: 0 })
+    expect(repo.rows.get(issued.record.id)).toMatchObject(owner)
+    const seen = await service.forTenant('a').list({ state: 'all', limit: 10 })
+    expect(ids(seen.items)).toContain(issued.record.id)
+    const installation = await service.list({ state: 'all', limit: 10, level: 'installation' })
+    expect(ids(installation.items)).not.toContain(issued.record.id)
+  })
+
+  it.each([
+    ['absent', {}],
+    ['null', { tenantId: null, workspaceId: null }]
+  ])('rotates a key whose owner is %s into one with no owner fields', async (_what, owner) => {
+    const { service, repo } = build(new ListingApiKeyRepository([makeRow({ id: id(9), ...owner })]))
+    const issued = await service.rotate(id(9), { overlapSeconds: 0 })
+    const stored = repo.rows.get(issued.record.id)
+    expect(stored).toBeDefined()
+    expect(stored).not.toHaveProperty('tenantId')
+    expect(stored).not.toHaveProperty('workspaceId')
+  })
+
   it('offers no issue, revoke, rotate or reassign method yet', () => {
     const surface = build().service.forTenant('a')
     for (const name of ['issue', 'revoke', 'rotate', 'reassign'])
