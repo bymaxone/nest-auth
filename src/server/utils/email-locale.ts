@@ -22,9 +22,9 @@ const WELL_FORMED_TAG = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8}){0,6}$/
  */
 function singletonsHaveBody(parts: readonly string[]): boolean {
   for (let i = 1; i < parts.length; i += 1) {
-    if (parts[i]?.length !== 1) continue
-    if (parts[i]?.toLowerCase() === 'x') return i < parts.length - 1
-    if ((parts[i + 1]?.length ?? 0) < 2) return false
+    if (parts.at(i)?.length !== 1) continue
+    if (parts.at(i)?.toLowerCase() === 'x') return i < parts.length - 1
+    if ((parts.at(i + 1)?.length ?? 0) < 2) return false
   }
   return true
 }
