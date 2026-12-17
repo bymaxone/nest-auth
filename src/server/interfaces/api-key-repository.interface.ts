@@ -121,6 +121,8 @@ export interface IApiKeyRepository {
     expiresAt: Date | null
     /** The key this one replaces, set by a rotation. */
     rotatedFromId?: string
+    /** Who issued it, as the host gave it. Present only when the host gave one. */
+    createdBy?: string
   }): Promise<AuthApiKey>
 
   /**
@@ -128,9 +130,11 @@ export interface IApiKeyRepository {
    *
    * @param id - The key to revoke.
    * @param at - The instant it stops verifying.
+   * @param by - Who revokes it, as the host gave it; absent when it gave none. An adapter that
+   *   ignores it keeps compiling and loses `revokedBy`.
    * @returns `false` when no such key exists. Revoking an already revoked key is not an error.
    */
-  markRevoked(id: string, at: Date): Promise<boolean>
+  markRevoked(id: string, at: Date, by?: string): Promise<boolean>
 
   /**
    * Sets when a key stops verifying. Used by rotation to retire the old key after an overlap.

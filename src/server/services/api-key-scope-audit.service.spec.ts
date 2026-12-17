@@ -3,7 +3,11 @@ import { DiscoveryService, MetadataScanner, Reflector } from '@nestjs/core'
 import { Test } from '@nestjs/testing'
 
 import { BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
-import { API_KEY_SCOPES_KEY, ApiKeyScopes } from '../decorators/api-key-scopes.decorator'
+import {
+  API_KEY_SCOPES_KEY,
+  ApiKeyAnyScope,
+  ApiKeyScopes
+} from '../decorators/api-key-scopes.decorator'
 import { ApiKeyScopeAuditService } from './api-key-scope-audit.service'
 import { makeOptions } from './__tests__/api-key-fixtures'
 
@@ -126,5 +130,34 @@ describe('ApiKeyScopeAuditService', () => {
       makeOptions()
     )
     expect(() => service.onApplicationBootstrap()).not.toThrow()
+  })
+
+  // The any-of set is held to the same vocabulary as the all-of one, on a handler and on a class.
+  it('rejects an any-of scope outside the vocabulary on a handler and on a class', async () => {
+    @ApiKeyAnyScope('nope')
+    @Controller('d')
+    class AnyClassTypo {
+      @ApiKeyAnyScope('read', 'raed')
+      @Get()
+      list(): void {}
+    }
+    const run = await auditOf(AnyClassTypo)
+    expect(run).toThrow(/AnyClassTypo declares a scope outside apiKeys\.scopes/)
+    expect(run).toThrow(/AnyClassTypo\.list declares a scope outside apiKeys\.scopes/)
+  })
+
+  it('accepts an any-of set inside the vocabulary beside an all-of one', async () => {
+    @Controller('e')
+    class AnyFine {
+      @ApiKeyScopes('admin')
+      @ApiKeyAnyScope('read', 'operate')
+      @Get()
+      list(): void {}
+    }
+    expect((await auditOf(AnyFine))()).toBeUndefined()
+  })
+
+  it('throws when an any-of declaration names no scope', () => {
+    expect(() => ApiKeyAnyScope()).toThrow(/needs at least one scope/)
   })
 })

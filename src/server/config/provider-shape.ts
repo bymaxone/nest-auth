@@ -63,6 +63,7 @@ const HOOK_NAMES = Object.keys({
   onSessionEvicted: true,
   onSessionsRevoked: true,
   onApiKeyRequest: true,
+  onApiKeyLifecycle: true,
   beforeWorkspaceCreate: true,
   onWorkspaceEvent: true,
   beforeAccountDeletion: true,

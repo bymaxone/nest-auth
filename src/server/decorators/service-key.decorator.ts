@@ -1,5 +1,5 @@
 /**
- * @fileoverview `@ServiceKey()` — authenticates a route by service API key.
+ * @fileoverview `@ServiceKey()` and `@ServiceKeyAny()` — authenticate a route by service API key.
  *
  * @layer Decorator
  */
@@ -7,7 +7,7 @@
 import { SetMetadata, UseGuards, applyDecorators } from '@nestjs/common'
 
 import { ApiKeyGuard } from '../guards/api-key.guard'
-import { ApiKeyScopes } from './api-key-scopes.decorator'
+import { ApiKeyAnyScope, ApiKeyScopes } from './api-key-scopes.decorator'
 import { IS_PUBLIC_KEY } from './public.decorator'
 
 /**
@@ -34,3 +34,26 @@ import { IS_PUBLIC_KEY } from './public.decorator'
  */
 export const ServiceKey = (...scopes: string[]): MethodDecorator & ClassDecorator =>
   applyDecorators(SetMetadata(IS_PUBLIC_KEY, true), ApiKeyScopes(...scopes), UseGuards(ApiKeyGuard))
+
+/**
+ * Like {@link ServiceKey}, but the key must hold AT LEAST ONE of the given scopes.
+ *
+ * Stacked with `@ServiceKey(...)` on the same route, the key must hold all of those and one of
+ * these. The route still stops asking for a user JWT and binds `ApiKeyGuard`.
+ *
+ * @param scopes - The accepted scopes, each from `apiKeys.scopes`. At least one.
+ * @throws Error when no scope is given.
+ *
+ * @example
+ * ```typescript
+ * @ServiceKeyAny('read', 'operate')
+ * @Get('videos')
+ * list() { ... }
+ * ```
+ */
+export const ServiceKeyAny = (...scopes: string[]): MethodDecorator & ClassDecorator =>
+  applyDecorators(
+    SetMetadata(IS_PUBLIC_KEY, true),
+    ApiKeyAnyScope(...scopes),
+    UseGuards(ApiKeyGuard)
+  )

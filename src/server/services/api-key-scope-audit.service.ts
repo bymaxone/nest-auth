@@ -10,7 +10,7 @@ import { DiscoveryService, MetadataScanner, Reflector } from '@nestjs/core'
 
 import { BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
-import { API_KEY_SCOPES_KEY } from '../decorators/api-key-scopes.decorator'
+import { API_KEY_ANY_SCOPES_KEY, API_KEY_SCOPES_KEY } from '../decorators/api-key-scopes.decorator'
 
 /**
  * Walks every controller once at bootstrap and refuses a declaration the vocabulary does not
@@ -38,22 +38,12 @@ export class ApiKeyScopeAuditService implements OnApplicationBootstrap {
       const { instance, metatype } = wrapper
       if (!instance || typeof metatype !== 'function') continue
 
-      this.collect(
-        problems,
-        vocabulary,
-        metatype.name,
-        this.reflector.get(API_KEY_SCOPES_KEY, metatype)
-      )
+      this.collectAll(problems, vocabulary, metatype.name, metatype)
       const prototype: object = Object.getPrototypeOf(instance) as object
       for (const method of this.scanner.getAllMethodNames(prototype)) {
         // `getAllMethodNames` returns function members only, so this is a method.
         const handler = (prototype as Record<string, () => void>)[method] as () => void
-        this.collect(
-          problems,
-          vocabulary,
-          `${metatype.name}.${method}`,
-          this.reflector.get(API_KEY_SCOPES_KEY, handler)
-        )
+        this.collectAll(problems, vocabulary, `${metatype.name}.${method}`, handler)
       }
     }
 
@@ -62,6 +52,18 @@ export class ApiKeyScopeAuditService implements OnApplicationBootstrap {
         `[BymaxAuthModule] ${problems.join('; ')}. Add the scope to apiKeys.scopes or correct the ` +
           `declaration.`
       )
+    }
+  }
+
+  /** Checks both declarations of one target: the all-of set and the any-of set. */
+  private collectAll(
+    problems: string[],
+    vocabulary: ReadonlySet<string>,
+    where: string,
+    target: object
+  ): void {
+    for (const key of [API_KEY_SCOPES_KEY, API_KEY_ANY_SCOPES_KEY]) {
+      this.collect(problems, vocabulary, where, this.reflector.get(key, target as () => void))
     }
   }
 

@@ -11,7 +11,7 @@ import type { Request } from 'express'
 
 import { BYMAX_AUTH_HOOKS, BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
-import { API_KEY_SCOPES_KEY } from '../decorators/api-key-scopes.decorator'
+import { API_KEY_ANY_SCOPES_KEY, API_KEY_SCOPES_KEY } from '../decorators/api-key-scopes.decorator'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { ApiKeyPrincipal, AuthApiKey } from '../interfaces/api-key-repository.interface'
@@ -77,15 +77,16 @@ export class ApiKeyGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<ApiKeyRequest>()
-    const required = this.declaredScopes(context)
+    const declared = this.declaredScopes(context)
     const base = {
       method: request.method,
       route: routePattern(request),
-      requiredScopes: required ?? []
+      requiredScopes: declared?.all ?? [],
+      anyOfScopes: declared?.any ?? []
     }
 
     // Route configuration first, and before any credential work.
-    if (required === null) {
+    if (declared === null) {
       logEvent(this.logger, 'AUTH_API_KEY_REFUSED', { reason: 'unscoped_route' })
       return await pinned(this.refuse(request, base, 'route_undeclared', null))
     }
@@ -107,7 +108,10 @@ export class ApiKeyGuard implements CanActivate {
     }
 
     const { key } = verdict
-    if (!required.every((scope) => key.scopes.includes(scope))) {
+    if (
+      !declared.all.every((scope) => key.scopes.includes(scope)) ||
+      (declared.any.length > 0 && !declared.any.some((scope) => key.scopes.includes(scope)))
+    ) {
       return await pinned(this.refuse(request, base, 'scope_insufficient', key))
     }
 
@@ -127,16 +131,23 @@ export class ApiKeyGuard implements CanActivate {
    *
    * @returns The scopes, or `null` when the route declares none.
    */
-  private declaredScopes(context: ExecutionContext): readonly string[] | null {
-    const declared = this.reflector.getAllAndOverride<unknown>(API_KEY_SCOPES_KEY, [
+  private declaredScopes(
+    context: ExecutionContext
+  ): { all: readonly string[]; any: readonly string[] } | null {
+    const all = this.declaredSet(context, API_KEY_SCOPES_KEY)
+    const any = this.declaredSet(context, API_KEY_ANY_SCOPES_KEY)
+    if (all === null || any === null || all.length + any.length === 0) return null
+    return { all, any }
+  }
+
+  /** One declared set: empty when absent, `null` when what is stored is not a list of strings. */
+  private declaredSet(context: ExecutionContext, key: symbol): readonly string[] | null {
+    const declared = this.reflector.getAllAndOverride<unknown>(key, [
       context.getHandler(),
       context.getClass()
     ])
-    if (
-      !Array.isArray(declared) ||
-      declared.length === 0 ||
-      !declared.every((scope) => typeof scope === 'string')
-    ) {
+    if (declared === undefined) return []
+    if (!Array.isArray(declared) || !declared.every((scope) => typeof scope === 'string')) {
       return null
     }
     return declared as string[]
@@ -145,7 +156,12 @@ export class ApiKeyGuard implements CanActivate {
   /** Audits a denial and refuses with the code of its reason; never returns. */
   private async refuse(
     request: ApiKeyRequest,
-    base: { method: string; route: string; requiredScopes: readonly string[] },
+    base: {
+      method: string
+      route: string
+      requiredScopes: readonly string[]
+      anyOfScopes: readonly string[]
+    },
     reason: ApiKeyDenyReason,
     key: AuthApiKey | null
   ): Promise<never> {
@@ -173,6 +189,7 @@ export class ApiKeyGuard implements CanActivate {
       method: string
       route: string
       requiredScopes: readonly string[]
+      anyOfScopes: readonly string[]
     },
     key: AuthApiKey | null = null
   ): Promise<boolean> {

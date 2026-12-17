@@ -588,6 +588,24 @@ export interface IAuthHooks {
   onApiKeyRequest?(event: ApiKeyAccessEvent, context: HookContext): Promise<void> | void
 
   /**
+   * Called after `ApiKeyService` wrote a key: issued, rotated or revoked.
+   *
+   * Never awaited: a rejection or a throw is logged and changes neither the result nor the write.
+   * `ApiKeyService` is called by the host, so a host that must have its audit row before it
+   * answers writes that row at its own call site, where it can fail the request; this hook is
+   * for the rows that may be lost. The event carries no secret, digest or plaintext key.
+   *
+   * One event per state change written: `issue` emits `issued`; `rotate` emits `rotated` for the
+   * new key and, when the overlap is 0 so that the old key is revoked, `revoked` for the old one;
+   * `revoke` emits `revoked`. A rotation with an overlap above 0 only moves the old key's expiry,
+   * so it emits nothing for the old key.
+   *
+   * @param event - What was written, by whom (`actor`, as the host gave it) and when.
+   * @param context - Always `undefined`: the service runs outside a request.
+   */
+  onApiKeyLifecycle?(event: ApiKeyLifecycleEvent, context?: HookContext): Promise<void> | void
+
+  /**
    * Called before a workspace is created, and able to refuse it (a plan, a quota, an approval).
    *
    * Runs before the workspace is written, after the per-user limit except on the signup below; the
@@ -731,6 +749,24 @@ export type ApiKeyDenyReason =
   | 'route_undeclared'
   | 'store_error'
 
+/** One write to a service key. See {@link IAuthHooks.onApiKeyLifecycle}. */
+export interface ApiKeyLifecycleEvent {
+  /** What was written. */
+  type: 'issued' | 'rotated' | 'revoked'
+  /** The row id of the key the event is about. */
+  keyId: string
+  /** The key's label. */
+  label: string
+  /** The key's scopes. */
+  scopes: readonly string[]
+  /** The opaque identifier the host passed as `actor`, or `null` when it passed none. */
+  actor: string | null
+  /** The key this one replaced, for `rotated`; `null` otherwise. */
+  rotatedFromId: string | null
+  /** The key's expiry as an ISO-8601 UTC instant, or `null` when it does not expire. */
+  expiresAt: string | null
+}
+
 /** One audited service-key request. See {@link IAuthHooks.onApiKeyRequest}. */
 export interface ApiKeyAccessEvent {
   /** Whether the request was admitted. */
@@ -751,8 +787,10 @@ export interface ApiKeyAccessEvent {
    * the path do not reach the audit log. Empty when the framework matched no pattern.
    */
   route: string
-  /** The scopes the route declares. Empty when the route declares none. */
+  /** The scopes the route requires ALL of. Empty when the route declares none. */
   requiredScopes: readonly string[]
+  /** The scopes the route accepts ANY of. Empty when the route declares no any-of set. */
+  anyOfScopes: readonly string[]
   /** Client address as the host's trusted-proxy configuration resolves it. */
   ip: string
 }
