@@ -126,6 +126,8 @@ function usePlatformProbe(
   )
 
   useEffect(() => {
+    // A replacement client has not confirmed the administrator the previous one did.
+    setState(INITIAL)
     const controller = new AbortController()
     void probe(controller.signal)
     return (): void => {
@@ -179,7 +181,9 @@ async function endSession(
  * Provides the platform session to the subtree.
  *
  * On mount it asks the server who the administrator is. A request that finishes after a newer
- * action began, or after the provider unmounted, changes nothing.
+ * action began, or after the provider unmounted, changes nothing. A replacement
+ * client starts over from the loading state, so the administrator the previous one confirmed is not
+ * kept when the new one cannot answer.
  *
  * @param props - See {@link PlatformAuthProviderProps}.
  */

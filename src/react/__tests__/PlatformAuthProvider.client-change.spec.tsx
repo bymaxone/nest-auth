@@ -223,6 +223,30 @@ describe('PlatformAuthProvider — an answer from a client the provider no longe
   })
 })
 
+describe('PlatformAuthProvider — a replacement client that has not confirmed the session', () => {
+  it.each([0, 429, 503])(
+    'does not keep the previous administrator when the new client answers status %i',
+    async (status) => {
+      // Arrange
+      const first = stub()
+      const second = stub()
+      second.getMe.mockRejectedValue(new AuthClientError('unavailable', status))
+      const expired = jest.fn()
+      const { result, swapTo } = mountSwappable(first, expired)
+      await waitFor(() => expect(result.current.session.admin).toBe(ADMIN))
+
+      // Act
+      swapTo(second)
+      await waitFor(() => expect(second.getMe).toHaveBeenCalledTimes(1))
+
+      // Assert
+      await waitFor(() => expect(result.current.session.status).toBe('unauthenticated'))
+      expect(result.current.session.admin).toBeNull()
+      expect(expired).not.toHaveBeenCalled()
+    }
+  )
+})
+
 describe('PlatformAuthProvider — a revalidation whose rotation could not answer', () => {
   it.each([0, 429, 500, 503])(
     'keeps the session, and does not call onSessionExpired, for an error of status %i',
