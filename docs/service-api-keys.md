@@ -154,9 +154,8 @@ change written:
 | `revoke`                    | `revoked`, unless the key was already revoked (nothing changed) |
 
 A consumer that filters on `revoked` therefore sees every revocation the service makes, but not an
-expiry. The event carries `keyId`, `label`, `scopes`, `actor` (`null` when none was given),
-`rotatedFromId` (for `rotated`, the replaced key) and `expiresAt` (ISO-8601, or `null`); never the
-digest, the pepper or the plaintext key.
+expiry. The event is described by `ApiKeyLifecycleEvent` and never carries the digest, the pepper
+or the plaintext key.
 
 Because the hook is not awaited, it is not where an audit row you cannot lose belongs.
 `ApiKeyService` is called by your own code, so a row you must have before you answer is written at

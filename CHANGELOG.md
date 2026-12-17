@@ -27,7 +27,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   old key only expires later and emits nothing.
 - `@ServiceKeyAny(...scopes)` and `@ApiKeyAnyScope(...scopes)` require a key to hold at least one of
   the scopes, and combine with `@ServiceKey` (all of the first set and one of the second). The startup
-  scope audit checks the new metadata against `apiKeys.scopes`, and an empty declaration throws.
+  scope audit checks the new metadata against `apiKeys.scopes`; an empty decorator call throws.
 - `createAccountClient().getPendingEmailChange()` reads the address change the signed-in account has
   asked for and not confirmed (`GET email/change`). It resolves the `PendingEmailChange`, or `null` when
   none is held.
