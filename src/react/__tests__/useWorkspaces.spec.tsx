@@ -506,13 +506,24 @@ describe('useWorkspaces', () => {
   })
 
   describe('handleWorkspaceError and onWorkspaceAccessLost', () => {
-    const refusal = (code: string): AuthClientError =>
-      new AuthClientError('refused', 404, {
+    // The status each code carries on the wire: the suspended workspace is a 403 and the one
+    // scheduled for deletion a 409, so a spec built on a 404 for all of them would hide a client
+    // that reads the status.
+    const REFUSAL_STATUS: Record<string, number> = {
+      'auth.workspace_not_found': 404,
+      'auth.insufficient_workspace_role': 403,
+      'auth.workspace_suspended': 403,
+      'auth.workspace_pending_deletion': 409
+    }
+    const refusal = (code: string): AuthClientError => {
+      const status = REFUSAL_STATUS[code] ?? 401
+      return new AuthClientError('refused', status, {
         message: 'refused',
-        error: 'Not Found',
-        statusCode: 404,
+        error: 'Refused',
+        statusCode: status,
         code
       })
+    }
 
     it.each([
       'auth.workspace_not_found',
