@@ -23,6 +23,7 @@ const EVERYTHING: RegisteredControllers = {
   workspaces: true,
   workspaceInvitations: true,
   accountDeletion: true,
+  profile: true,
   capabilities: true
 }
 

@@ -34,6 +34,7 @@ const NOTHING: RegisteredControllers = {
   workspaces: false,
   workspaceInvitations: false,
   accountDeletion: false,
+  profile: false,
   capabilities: false
 }
 
@@ -50,6 +51,7 @@ const EVERYTHING: RegisteredControllers = {
   workspaces: true,
   workspaceInvitations: true,
   accountDeletion: true,
+  profile: true,
   capabilities: true
 }
 

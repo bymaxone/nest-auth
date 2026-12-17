@@ -264,7 +264,9 @@ export const USER_REPOSITORY_CONTRACT: RepositoryContract<IUserRepository> = {
   findByOAuthId: orNothing(USER),
   linkOAuth: 'void',
   createWithOAuth: USER,
-  delete: 'void'
+  delete: 'void',
+  updateProfile: 'void',
+  getLocale: 'string|null'
 }
 
 /** What is read from each answer of the platform user repository. */

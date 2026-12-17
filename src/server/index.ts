@@ -173,6 +173,7 @@ export type {
   UpdateMfaData,
   UpdateMfaParams,
   UpdatePasswordParams,
+  UpdateProfileParams,
   UpdateStatusParams
 } from './interfaces/user-repository.interface'
 
@@ -347,6 +348,8 @@ export type { RevokeAllSessionsParams } from './services/auth.service'
 export { EmailChangeService } from './services/email-change.service'
 // NOTE: `AccountDeletionService` is only registered when `controllers.accountDeletion` is `true`.
 export { AccountDeletionService } from './services/account-deletion.service'
+// NOTE: `ProfileService` is only registered when `controllers.profile` is `true`.
+export { ProfileService } from './services/profile.service'
 // `BruteForceService` is exported for consumers building their own lockout tooling. The
 // administrative unlock itself lives on `AuthService.unlockAccount`, because the counter is
 // keyed by an HMAC of `dashboardLockoutSubject` under the library's own `hmacKey` — a key no

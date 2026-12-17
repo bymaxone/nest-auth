@@ -176,6 +176,7 @@ export const DEFAULT_OPTIONS = {
     workspaces: false,
     workspaceInvitations: false,
     accountDeletion: false,
+    profile: false,
     capabilities: false
   },
 

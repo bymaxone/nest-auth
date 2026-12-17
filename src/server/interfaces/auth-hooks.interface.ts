@@ -479,6 +479,22 @@ export interface IAuthHooks {
   afterPasswordReset?(user: SafeAuthUser, context: HookContext): Promise<void> | void
 
   /**
+   * Called after the caller changed their own display name through `PATCH me`.
+   *
+   * Not awaited and not called when the submitted name equals the stored one. Use it to record who
+   * changed what.
+   *
+   * @param user - The account with its new name (credential fields omitted).
+   * @param previous - What the account held before the change.
+   * @param context - Request metadata (IP, user agent, sanitized headers).
+   */
+  afterProfileUpdated?(
+    user: SafeAuthUser,
+    previous: { name: string },
+    context: HookContext
+  ): Promise<void> | void
+
+  /**
    * Called when a user attempts to log in via OAuth and a profile has been
    * retrieved from the provider.
    *

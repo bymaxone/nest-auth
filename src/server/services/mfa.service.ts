@@ -365,23 +365,23 @@ export class MfaService {
     // single-shot, and this queues it with `disable` and the challenge splice, which write the same fields.
     await pinned(this.records.transition(context, userId, tenantId, () => enabling(data)))
 
-    // Atomically invalidate all existing refresh sessions so the user must re-login
-    // with the MFA challenge, then advance the token epoch so outstanding ACCESS tokens die
-    // too. Every token issued before this moment is stamped `mfaEnabled: false`, and the MFA
-    // gate refuses only `mfaEnabled && !mfaVerified` — so without the bump, a stolen access
-    // token keeps clearing every MFA-gated route for its remaining lifetime, at the exact
-    // moment the user enabled a second factor because they suspected that theft.
-    // Scoped to the caller's own plane: the two id spaces come from different repositories
-    // and may collide, so an unscoped revoke would log out the unrelated account sharing it.
+    // Invalidate all refresh sessions so the user must re-login with the MFA challenge, then advance
+    // the token epoch so outstanding ACCESS tokens die too: every token issued before now is stamped
+    // `mfaEnabled: false` and the MFA gate refuses only `mfaEnabled && !mfaVerified`, so without the
+    // bump a stolen access token keeps clearing every MFA-gated route for its remaining lifetime.
+    // Scoped to the caller's plane: the id spaces of the two repositories may collide, and an
+    // unscoped revoke would log out the unrelated account sharing the id.
     await pinned(this.endSessionsForNewFactor(userId, tenantId, context))
 
     logEvent(this.logger, 'AUTH_MFA_ENABLED', { plane: context, userId })
     notifyMfaChange(
       this.logger,
       this.emailProvider,
+      this.userRepo,
       'mfa_enabled_notice',
       user,
-      (provider, tenant, email) => provider.sendMfaEnabledNotification(tenant, email)
+      (provider, tenant, email, ...locale) =>
+        provider.sendMfaEnabledNotification(tenant, email, ...locale)
     )
 
     if (this.hooks.afterMfaEnabled) {

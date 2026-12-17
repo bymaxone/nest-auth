@@ -1,0 +1,89 @@
+/**
+ * @fileoverview Changes the caller's own display name.
+ *
+ * @layer Service
+ */
+
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
+import type { OnModuleInit } from '@nestjs/common'
+
+import { BYMAX_AUTH_HOOKS, GUARDED_USER_REPOSITORY } from '../bymax-auth.constants'
+import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
+import { AuthException } from '../errors/auth-exception'
+import type { HookContext, IAuthHooks } from '../interfaces/auth-hooks.interface'
+import type { IUserRepository, SafeAuthUser } from '../interfaces/user-repository.interface'
+import { toSafeUser } from '../utils/mfa-safe-user'
+import { runDetached } from '../utils/run-detached'
+import { checked, pinned, PinnedAll } from '../utils/settle'
+
+/**
+ * Renames an account on its owner's request.
+ *
+ * Registered only when `controllers.profile` is on, so its presence is the route being enabled.
+ * Nothing about the session changes: the name is not part of any token.
+ */
+@PinnedAll()
+@Injectable()
+export class ProfileService implements OnModuleInit {
+  private readonly logger = new Logger(ProfileService.name)
+
+  constructor(
+    @Inject(GUARDED_USER_REPOSITORY) private readonly userRepo: IUserRepository,
+    @Inject(BYMAX_AUTH_HOOKS) @Optional() private readonly hooks: IAuthHooks | null
+  ) {}
+
+  /**
+   * Refuses to boot when the route is enabled but the repository cannot write a name.
+   *
+   * @throws When the configured {@link IUserRepository} has no callable `updateProfile`: absent,
+   *   `null`, or any value that is not a function. Anything short of that would boot and then
+   *   answer a rename it never wrote.
+   */
+  onModuleInit(): void {
+    if (typeof this.userRepo.updateProfile !== 'function') {
+      throw new Error(
+        'BymaxAuthModule: controllers.profile is enabled but the configured user repository ' +
+          'implements no updateProfile.'
+      )
+    }
+  }
+
+  /**
+   * Sets the caller's display name and answers with the account as `GET me` would.
+   *
+   * A name equal to the stored one writes nothing and calls no hook.
+   *
+   * @param userId - Subject claim from the verified JWT.
+   * @param tenantId - Tenant claim from the same token.
+   * @param data - The validated body.
+   * @param context - Request metadata for the hook.
+   * @returns The safe user with its current name.
+   * @throws {AuthException} `auth.token_invalid` when the account no longer exists.
+   */
+  async updateProfile(
+    userId: string,
+    tenantId: string,
+    data: { name: string },
+    context: HookContext
+  ): Promise<SafeAuthUser> {
+    const ref = { id: userId, tenantId }
+    const before = await pinned(this.userRepo.findById(ref))
+    if (before === null) throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
+    if (before.name === data.name) return checked(toSafeUser(before))
+
+    await pinned(this.userRepo.updateProfile?.({ ...ref, name: data.name }))
+    const after = await pinned(this.userRepo.findById(ref))
+    if (after === null) throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
+
+    const safe = toSafeUser(after)
+    const notify = this.hooks?.afterProfileUpdated?.bind(this.hooks)
+    if (notify !== undefined) {
+      runDetached(
+        this.logger,
+        () => notify(safe, { name: before.name }, context),
+        'afterProfileUpdated'
+      )
+    }
+    return checked(safe)
+  }
+}

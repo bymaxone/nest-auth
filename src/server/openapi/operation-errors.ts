@@ -478,6 +478,9 @@ export const OPERATION_ERRORS: Readonly<
       'auth.last_owner'
     ]
   },
+  profile: {
+    'ProfileController.update': ['origin', 'encoding', 'dto', 'throttle', 'jwt', 'accountStatus']
+  },
   capabilities: {
     'CapabilitiesController.describe': ['throttle']
   },

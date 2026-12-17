@@ -8,9 +8,10 @@ import type { Logger } from '@nestjs/common'
 
 import type { IEmailProvider } from '../interfaces/email-provider.interface'
 import type { AuthPlatformUser } from '../interfaces/platform-user-repository.interface'
-import type { AuthUser } from '../interfaces/user-repository.interface'
+import type { AuthUser, IUserRepository } from '../interfaces/user-repository.interface'
 import { logEvent } from '../observability/log-event'
 import { describeChannelStatus } from './describe-error'
+import { sendWithLocale } from './email-locale'
 import { pinned } from './settle'
 
 /**
@@ -54,6 +55,7 @@ function emailTenantOf(user: AuthUser | AuthPlatformUser): string {
  *
  * @param logger - Where a failed delivery is recorded.
  * @param emailProvider - The configured email port.
+ * @param userRepo - Read for a dashboard account's language; a platform admin has none to read.
  * @param kind - Which flow sends the notice, for the event: they are different incidents.
  * @param user - The account, read for its tenant and address.
  * @param send - Which notice to dispatch.
@@ -61,9 +63,15 @@ function emailTenantOf(user: AuthUser | AuthPlatformUser): string {
 export function notifyMfaChange(
   logger: Logger,
   emailProvider: IEmailProvider,
+  userRepo: Pick<IUserRepository, 'getLocale'>,
   kind: 'mfa_enabled_notice' | 'mfa_disabled_notice' | 'mfa_reset_notice',
   user: AuthUser | AuthPlatformUser,
-  send: (provider: IEmailProvider, tenantId: string, email: string) => Promise<void> | void
+  send: (
+    provider: IEmailProvider,
+    tenantId: string,
+    email: string,
+    ...locale: [] | [string]
+  ) => Promise<void> | void
 ): void {
   const tenantId = emailTenantOf(user)
   const email = user.email
@@ -82,7 +90,13 @@ export function notifyMfaChange(
   // is the consumer's `IEmailProvider` to provide and this library cannot supply on its behalf.
   void (async (): Promise<void> => {
     try {
-      await pinned(send(emailProvider, tenantId, email))
+      await pinned(
+        'tenantId' in user
+          ? sendWithLocale(userRepo, { id: user.id, tenantId: user.tenantId }, (...locale) =>
+              send(emailProvider, tenantId, email, ...locale)
+            )
+          : send(emailProvider, tenantId, email)
+      )
     } catch (err: unknown) {
       logEvent(logger, 'AUTH_DELIVERY_FAILED', {
         kind,

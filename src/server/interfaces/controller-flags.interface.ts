@@ -67,6 +67,14 @@ export interface ControllerFlags {
   emailChange?: boolean
 
   /**
+   * Enables `ProfileController`: `PATCH me`, which changes the caller's display name.
+   * **Opt-in** — `Default: false`.
+   *
+   * Requires the user repository to implement `updateProfile`; the module refuses to boot without it.
+   */
+  profile?: boolean
+
+  /**
    * Enables `WorkspaceController`: the workspace routes. **Opt-in** — `Default: false`.
    *
    * Requires `workspaces.enabled: true` and both workspace repository providers in

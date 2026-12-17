@@ -48,7 +48,8 @@ const NEW_EMAIL = 'new@example.com'
 const mockUserRepo = {
   findById: jest.fn(),
   findByEmail: jest.fn(),
-  updateEmail: jest.fn()
+  updateEmail: jest.fn(),
+  getLocale: jest.fn()
 }
 
 const mockEmailProvider = {
@@ -209,6 +210,23 @@ describe('EmailChangeService', () => {
       expect(thrown.message).not.toContain('Confirm with')
       expect(thrown.message).not.toContain('550')
       expect(thrown.message).toBe('<error> <- <error>')
+    })
+
+    // The token mail carries the account's language as its last argument, after the token.
+    it('hands the account language to the verification mail as its last argument', async () => {
+      // Arrange
+      mockUserRepo.getLocale.mockResolvedValue('pt-BR')
+
+      // Act
+      await service.requestChange('user-1', 'tenant-1', dto)
+
+      // Assert
+      expect(mockEmailProvider.sendEmailChangeVerification).toHaveBeenCalledWith(
+        'tenant-1',
+        NEW_EMAIL,
+        expect.stringMatching(/^[0-9a-f]{64}$/),
+        'pt-BR'
+      )
     })
 
     // The happy path, and every property of the stored record that the confirmation relies on.
@@ -477,6 +495,23 @@ describe('EmailChangeService', () => {
         'tenant-1',
         'old@example.com',
         NEW_EMAIL
+      )
+    })
+
+    // The notice carries the account's language as its last argument, after the new address.
+    it('hands the account language to the notice as its last argument', async () => {
+      // Arrange
+      mockUserRepo.getLocale.mockResolvedValue('pt-BR')
+
+      // Act
+      await service.confirmChange({ token: TOKEN })
+
+      // Assert
+      expect(mockEmailProvider.sendEmailChangedNotification).toHaveBeenCalledWith(
+        'tenant-1',
+        'old@example.com',
+        NEW_EMAIL,
+        'pt-BR'
       )
     })
 

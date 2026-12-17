@@ -11,7 +11,8 @@ import {
   BYMAX_AUTH_EMAIL_PROVIDER,
   BYMAX_AUTH_HOOKS,
   BYMAX_AUTH_OPTIONS,
-  GUARDED_PLATFORM_USER_REPOSITORY
+  GUARDED_PLATFORM_USER_REPOSITORY,
+  GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
@@ -22,7 +23,7 @@ import type {
   AuthPlatformUser,
   IPlatformUserRepository
 } from '../interfaces/platform-user-repository.interface'
-import type { AuthUser } from '../interfaces/user-repository.interface'
+import type { AuthUser, IUserRepository } from '../interfaces/user-repository.interface'
 import { logEvent } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { MFA_LOG_CONTEXT } from '../utils/mfa-log-context'
@@ -60,7 +61,8 @@ export class MfaManagementService {
     @Inject(MfaFlowLockoutService) private readonly flowLockout: MfaFlowLockoutService,
     @Inject(MfaRecordService) private readonly records: MfaRecordService,
     @Inject(BYMAX_AUTH_EMAIL_PROVIDER) private readonly emailProvider: IEmailProvider,
-    @Inject(BYMAX_AUTH_HOOKS) private readonly hooks: IAuthHooks
+    @Inject(BYMAX_AUTH_HOOKS) private readonly hooks: IAuthHooks,
+    @Inject(GUARDED_USER_REPOSITORY) private readonly userRepo: IUserRepository
   ) {}
 
   /**
@@ -377,8 +379,14 @@ export class MfaManagementService {
     kind: 'mfa_disabled_notice' | 'mfa_reset_notice',
     user: AuthUser | AuthPlatformUser
   ): void {
-    notifyMfaChange(this.logger, this.emailProvider, kind, user, (provider, tenant, email) =>
-      provider.sendMfaDisabledNotification(tenant, email)
+    notifyMfaChange(
+      this.logger,
+      this.emailProvider,
+      this.userRepo,
+      kind,
+      user,
+      (provider, tenant, email, ...locale) =>
+        provider.sendMfaDisabledNotification(tenant, email, ...locale)
     )
   }
 

@@ -88,6 +88,7 @@ describe('MFA log context', () => {
       LOCKED,
       records,
       {} as never,
+      {} as never,
       {} as never
     )
 

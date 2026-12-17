@@ -30,6 +30,8 @@ import { answerResetRequest } from '../utils/answer-reset-request'
 import { stringifyJson } from '../utils/captured-builtins'
 import { classifyResetProof } from '../utils/classify-reset-proof'
 import { describeChannelStatus } from '../utils/describe-error'
+import { sendDetached } from '../utils/detached-send'
+import { sendWithLocale } from '../utils/email-locale'
 import { toSafeUser } from '../utils/mfa-safe-user'
 import { normalizeEmail } from '../utils/normalize-email'
 import { resendCooldownKey } from '../utils/resend-cooldown'
@@ -169,7 +171,7 @@ export class PasswordResetService {
       await pinned(
         this.answerResetRequest(dto.email, tenantId, start, (userId) =>
           method === 'otp'
-            ? this.sendOtp(dto.email, tenantId)
+            ? this.sendOtp(dto.email, tenantId, userId)
             : this.sendToken(dto.email, tenantId, userId)
         )
       )
@@ -317,7 +319,7 @@ export class PasswordResetService {
     // the email send is NOT awaited here. If this is changed to `await`, the email RTT is added
     // to the synchronous path, creating a timing difference between "user found" and "user not found" responses.
     // This route mails an OTP whichever method is configured, so it reports that lifetime.
-    const send = (): Promise<void> => this.sendOtp(dto.email, tenantId)
+    const send = (userId: string): Promise<void> => this.sendOtp(dto.email, tenantId, userId)
     const ttl = this.options.passwordReset.otpTtlSeconds
     return checked(await pinned(this.answerResetRequest(dto.email, tenantId, start, send, ttl)))
   }
@@ -653,23 +655,19 @@ export class PasswordResetService {
 
     const provider = this.emailProvider
 
-    // An async IIFE rather than `Promise.resolve(send.call(...))`: the second evaluates the call
-    // before the promise wraps it, so a provider that throws SYNCHRONOUSLY skipped this handler
-    // and reached the caller. Inside the IIFE the call is still made synchronously and the `try`
-    // still catches the throw.
-    void (async (): Promise<void> => {
-      try {
-        await pinned(send.call(provider, user.tenantId, user.email))
-      } catch (err: unknown) {
-        // The error is NOT handed to the logger, and nothing the channel wrote reaches this line:
-        // `describeChannelStatus` publishes nothing it authored. An SMTP rejection routinely
-        // NAMES the recipient it refused (`550 user@example.com: recipient rejected`) with no
-        // quoted body involved, which makes it the likeliest exposure of the set — and the
-        // provider strips the address from ITS line and rethrows the original under
-        // `onDeliveryError: 'rethrow'`, so this line was putting back what that one removed.
-        logDelivery(this.logger, 'password_changed_notice', err)
-      }
-    })()
+    sendDetached(
+      () =>
+        sendWithLocale(this.userRepo, { id: user.id, tenantId: user.tenantId }, (...locale) =>
+          send.call(provider, user.tenantId, user.email, ...locale)
+        ),
+      // The error is NOT handed to the logger, and nothing the channel wrote reaches this line:
+      // `describeChannelStatus` publishes nothing it authored. An SMTP rejection routinely
+      // NAMES the recipient it refused (`550 user@example.com: recipient rejected`) with no
+      // quoted body involved, which makes it the likeliest exposure of the set — and the
+      // provider strips the address from ITS line and rethrows the original under
+      // `onDeliveryError: 'rethrow'`, so this line was putting back what that one removed.
+      (err) => logDelivery(this.logger, 'password_changed_notice', err)
+    )
   }
 
   /**
@@ -786,25 +784,19 @@ export class PasswordResetService {
     // does not survive into a handler the compiler cannot prove runs before the field changes.
     const provider = this.emailProvider
 
-    // An async IIFE, NOT `Promise.resolve().then(...)`. Both catch a provider that throws
-    // SYNCHRONOUSLY — which `Promise.resolve(provider.send(...))` does not, because it evaluates
-    // the call before the promise wraps it, so the throw skips this handler and reaches the
-    // caller's own error path, which logs raw. The difference is WHEN the send starts: `.then`
-    // defers it by a microtask, so the response leaves before the provider is even called. That
-    // is observable — it broke an e2e that read the dispatched code the instant the response
-    // landed — and the delay buys nothing. Inside the IIFE the call is made synchronously and
-    // the `try` still catches a synchronous throw.
-    void (async (): Promise<void> => {
-      try {
-        await pinned(provider.sendPasswordResetToken(tenantId, email, rawToken))
-      } catch (err: unknown) {
+    sendDetached(
+      () =>
+        sendWithLocale(this.userRepo, { id: userId, tenantId }, (...locale) =>
+          provider.sendPasswordResetToken(tenantId, email, rawToken, ...locale)
+        ),
+      async (err) => {
         // The event carries no user id and no address, and the description is the library's own: a
         // relay that rejects by quoting the body puts `rawToken` into the error, and this token is a
         // working password reset until its TTL expires, so nothing the channel wrote comes through.
         logDelivery(this.logger, 'password_reset_token', err)
         await this.dropUnsentToken(tokenKey)
       }
-    })()
+    )
   }
 
   /** Deletes the token of a reset whose delivery failed, so nothing keeps a working reset nobody was sent. */
@@ -829,7 +821,7 @@ export class PasswordResetService {
    * Generates and stores a password-reset OTP, then sends it to the user's email.
    * Errors are caught and logged — they must not propagate to `initiateReset`.
    */
-  private async sendOtp(email: string, tenantId: string): Promise<void> {
+  private async sendOtp(email: string, tenantId: string, userId: string): Promise<void> {
     if (!this.emailProvider) {
       logEvent(this.logger, 'AUTH_PROVIDER_MISSING', { flow: 'password_reset_otp' })
       return
@@ -844,27 +836,17 @@ export class PasswordResetService {
     // does not survive into a handler the compiler cannot prove runs before the field changes.
     const provider = this.emailProvider
 
-    // An async IIFE, NOT `Promise.resolve().then(...)`. Both catch a provider that throws
-    // SYNCHRONOUSLY — which `Promise.resolve(provider.send(...))` does not, because it evaluates
-    // the call before the promise wraps it, so the throw skips this handler and reaches the
-    // caller's own error path, which logs raw. The difference is WHEN the send starts: `.then`
-    // defers it by a microtask, so the response leaves before the provider is even called. That
-    // is observable — it broke an e2e that read the dispatched code the instant the response
-    // landed — and the delay buys nothing. Inside the IIFE the call is made synchronously and
-    // the `try` still catches a synchronous throw.
-    void (async (): Promise<void> => {
-      try {
-        await pinned(provider.sendPasswordResetOtp(tenantId, email, otp))
-      } catch (err: unknown) {
-        // Redacted, not raw: the quoted body carries this otp, which resets the password, and an
-        // SMTP rejection commonly names the recipient — which the provider removed from its own
-        // line and then rethrew here.
-        //
-        // The event carries no user id and no address, and the description is the library's own, so
-        // the reset code a relay quotes back never reaches it.
-        logDelivery(this.logger, 'password_reset_otp', err)
-      }
-    })()
+    sendDetached(
+      () =>
+        sendWithLocale(this.userRepo, { id: userId, tenantId }, (...locale) =>
+          provider.sendPasswordResetOtp(tenantId, email, otp, ...locale)
+        ),
+      // Redacted, not raw: the quoted body carries this otp, which resets the password, and an
+      // SMTP rejection commonly names the recipient — which the provider removed from its own
+      // line and then rethrew here. The event carries no user id and no address, and the
+      // description is the library's own, so the reset code a relay quotes back never reaches it.
+      (err) => logDelivery(this.logger, 'password_reset_otp', err)
+    )
   }
 
   // ---------------------------------------------------------------------------

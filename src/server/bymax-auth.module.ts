@@ -10,7 +10,6 @@ import { DynamicModule, Module, type Provider, type Type } from '@nestjs/common'
 import { DiscoveryModule } from '@nestjs/core'
 import { JwtModule } from '@nestjs/jwt'
 
-import { withAccountDeletion } from './account-deletion-wiring'
 import {
   BYMAX_AUTH_API_KEY_CLOCK,
   BYMAX_AUTH_API_KEY_REPOSITORY,
@@ -38,6 +37,7 @@ import { MfaController } from './controllers/mfa.controller'
 import { PasswordResetController } from './controllers/password-reset.controller'
 import { PlatformAuthController } from './controllers/platform-auth.controller'
 import { PlatformMfaController } from './controllers/platform-mfa.controller'
+import { ProfileController } from './controllers/profile.controller'
 import { SessionController } from './controllers/session.controller'
 import { WorkspaceInvitationController } from './controllers/workspace-invitation.controller'
 import { WorkspaceController } from './controllers/workspace.controller'
@@ -62,6 +62,7 @@ import { OAuthService } from './oauth/oauth.service'
 import { OBSERVABILITY_EXPORTS, OBSERVABILITY_PROVIDERS } from './observability/providers'
 import type { RegisteredControllers } from './openapi/auth-openapi-fragment'
 import { AuthOpenApiContributor } from './openapi/auth-openapi.contributor'
+import { withOptionalRoutes } from './profile-wiring'
 import { CommonPasswordChecker } from './providers/common-password-checker.provider'
 import { NoOpEmailProvider } from './providers/no-op-email.provider'
 import { AuthRedisService } from './redis/auth-redis.service'
@@ -192,7 +193,8 @@ export const AUTH_CONTROLLERS: readonly Type<object>[] = [
   WorkspaceController,
   WorkspaceInvitationController,
   AccountDeletionController,
-  CapabilitiesController
+  CapabilitiesController,
+  ProfileController
 ]
 
 /** The services a host calls from its own routes, registered and exported whatever is enabled. */
@@ -565,13 +567,11 @@ export class BymaxAuthModule {
     // is registered as a class provider alongside them.
     const oauthProviders: Provider[] = includeOAuth ? [...oauthOptionFactories(), OAuthService] : []
 
-    // InvitationService — only when controllers.invitations: true.
     const invitationProviders: Provider[] = includeInvitations ? [InvitationService] : []
 
-    // EmailChangeService — only when controllers.emailChange: true.
     const emailChangeProviders: Provider[] = includeEmailChange ? [EmailChangeService] : []
 
-    return withAccountDeletion(controllerFlags.accountDeletion === true, {
+    return withOptionalRoutes(controllerFlags, {
       module: BymaxAuthModule,
       imports: [
         ...(options.imports ?? []),
@@ -620,6 +620,7 @@ export class BymaxAuthModule {
             workspaces: includeWorkspaceController,
             workspaceInvitations: includeWorkspaceInvitations,
             accountDeletion: controllerFlags.accountDeletion === true,
+            profile: controllerFlags.profile === true,
             capabilities: controllerFlags.capabilities === true
           } satisfies RegisteredControllers
         },
@@ -676,7 +677,6 @@ export class BymaxAuthModule {
         ...platformProviders,
         // OAuth providers — only when controllers.oauth: true.
         ...oauthProviders,
-        // Invitation service — only when controllers.invitations: true.
         ...invitationProviders,
         // Address-change service — only when controllers.emailChange: true.
         ...emailChangeProviders,
