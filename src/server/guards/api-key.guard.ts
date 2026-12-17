@@ -24,6 +24,7 @@ import type {
 import { logEvent, logHook, logStore } from '../observability/log-event'
 import { isServiceUnavailable } from '../redis/redis-outage'
 import { ApiKeyVerifierService } from '../services/api-key-verifier.service'
+import { levelOf, tenantOf, workspaceOf } from '../utils/api-key-owner'
 import { applyFunction, freezeObject, hasOwn } from '../utils/captured-builtins'
 import { resolveClientAddress } from '../utils/client-address'
 import { assertRootIsStandard, rethrowRefusal } from '../utils/object-prototype-guard'
@@ -33,11 +34,14 @@ import { sanitizeHeaders } from '../utils/sanitize-headers'
 import { pinned, PinnedMethods } from '../utils/settle'
 
 /** The frozen copy of a verified key that a handler is allowed to see. */
-function principalOf(key: ApiKeyPrincipal): ApiKeyPrincipal {
+function principalOf(key: AuthApiKey): ApiKeyPrincipal {
   return freezeObject({
     id: key.id,
     label: key.label,
-    scopes: freezeObject([...key.scopes])
+    scopes: freezeObject([...key.scopes]),
+    tenantId: tenantOf(key),
+    workspaceId: workspaceOf(key),
+    level: levelOf(key)
   })
 }
 
@@ -108,10 +112,10 @@ export class ApiKeyGuard implements CanActivate {
     }
 
     const { key } = verdict
-    if (
-      !declared.all.every((scope) => key.scopes.includes(scope)) ||
-      (declared.any.length > 0 && !declared.any.some((scope) => key.scopes.includes(scope)))
-    ) {
+    if (!(await pinned(this.belongsToRequestTenant(request, key)))) {
+      return await pinned(this.refuse(request, base, 'tenant_mismatch', key))
+    }
+    if (!this.holdsDeclared(key, declared)) {
       return await pinned(this.refuse(request, base, 'scope_insufficient', key))
     }
 
@@ -124,6 +128,44 @@ export class ApiKeyGuard implements CanActivate {
 
     request.apiKey = attachedApiKey.remember(request, principalOf(key))
     return true
+  }
+
+  /**
+   * Whether the request is in the tenant that owns the key.
+   *
+   * Only a tenant-owned key is checked, and only when the host configured a `tenantIdResolver`:
+   * the tenant of a request is whatever that function says, as for the password and OAuth flows.
+   * A resolver that throws or answers anything but a string leaves the tenant unknown, and an
+   * unknown tenant is a mismatch, so a faulty resolver cannot admit what it could not place. The
+   * fault is logged without its text, and the caller gets the answer any invalid key gets. It runs
+   * before the scope check, so a key under the wrong tenant learns nothing about its scopes.
+   */
+  private async belongsToRequestTenant(request: ApiKeyRequest, key: AuthApiKey): Promise<boolean> {
+    const owner = tenantOf(key)
+    const { tenantIdResolver } = this.options
+    if (owner === null || tenantIdResolver === undefined) return true
+    try {
+      return (await pinned(tenantIdResolver(request))) === owner
+    } catch {
+      logEvent(this.logger, 'AUTH_API_KEY_REFUSED', { reason: 'tenant_resolver_failed' })
+      return false
+    }
+  }
+
+  /**
+   * Whether the key holds every scope the route requires and at least one of any-of set.
+   *
+   * A scope of `apiKeys.installationScopes` counts only on an installation-level key: a tenant-owned
+   * key that stores one anyway (a row written before the scope was reserved) does not hold it.
+   */
+  private holdsDeclared(
+    key: AuthApiKey,
+    declared: { all: readonly string[]; any: readonly string[] }
+  ): boolean {
+    const reserved = levelOf(key) === 'tenant' ? this.options.apiKeys.installationScopes : []
+    const holds = (scope: string): boolean =>
+      key.scopes.includes(scope) && !reserved.includes(scope)
+    return declared.all.every(holds) && (declared.any.length === 0 || declared.any.some(holds))
   }
 
   /**
@@ -204,6 +246,7 @@ export class ApiKeyGuard implements CanActivate {
       ...partial,
       keyId: key?.id ?? null,
       label: key?.label ?? null,
+      tenantId: key === null ? null : tenantOf(key),
       ip: resolveClientAddress(request)
     }
     const context = this.hookContext(request)

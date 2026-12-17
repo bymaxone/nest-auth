@@ -45,7 +45,9 @@ export function resolveApiKeys(
     header: typeof user?.header === 'string' ? user.header.toLowerCase() : defaults.header,
     prefix: user?.prefix ?? defaults.prefix,
     lastUsedFlushSeconds: user?.lastUsedFlushSeconds ?? defaults.lastUsedFlushSeconds,
-    auditMode: user?.auditMode ?? defaults.auditMode
+    auditMode: user?.auditMode ?? defaults.auditMode,
+    installationScopes: user?.installationScopes ?? defaults.installationScopes,
+    maxActivePerTenant: user?.maxActivePerTenant ?? defaults.maxActivePerTenant
   }
 }
 
@@ -66,6 +68,7 @@ export function validateApiKeys(userOptions: BymaxAuthModuleOptions): void {
 
   validateApiKeyPepper(group.pepper, userOptions)
   validateApiKeyScopes(group.scopes)
+  validateInstallationScopes(group.installationScopes, group.scopes)
   validateApiKeyTransport(group)
   validateApiKeyTuning(group)
 }
@@ -126,6 +129,35 @@ function validateApiKeyScopes(value: unknown): void {
 }
 
 /**
+ * Requires the installation-only scopes to be distinct members of the scope vocabulary.
+ *
+ * @param value - The configured `apiKeys.installationScopes`; absent means none.
+ * @param vocabulary - The already validated `apiKeys.scopes`.
+ * @throws {Error} Naming the offending entry.
+ */
+function validateInstallationScopes(value: unknown, vocabulary: readonly string[]): void {
+  if (value === undefined) return
+  if (!Array.isArray(value)) {
+    throw new Error(`[BymaxAuthModule] apiKeys.installationScopes must be an array of scopes.`)
+  }
+  const seen = new Set<unknown>()
+  for (const [index, scope] of value.entries()) {
+    if (typeof scope !== 'string' || !vocabulary.includes(scope)) {
+      throw new Error(
+        `[BymaxAuthModule] apiKeys.installationScopes[${index}] must be one of apiKeys.scopes: ` +
+          `a scope outside the vocabulary can never be issued, so reserving it protects nothing.`
+      )
+    }
+    if (seen.has(scope)) {
+      throw new Error(
+        `[BymaxAuthModule] apiKeys.installationScopes[${index}] repeats an earlier scope.`
+      )
+    }
+    seen.add(scope)
+  }
+}
+
+/**
  * Requires the header and prefix the key travels under to be ones the key grammar can carry.
  *
  * @param group - The `apiKeys` group as supplied.
@@ -179,5 +211,15 @@ function validateApiKeyTuning(group: NonNullable<BymaxAuthModuleOptions['apiKeys
   }
   if (auditMode !== undefined && auditMode !== 'best-effort' && auditMode !== 'required') {
     throw new Error(`[BymaxAuthModule] apiKeys.auditMode must be 'best-effort' or 'required'.`)
+  }
+  const { maxActivePerTenant } = group
+  if (
+    maxActivePerTenant !== undefined &&
+    maxActivePerTenant !== null &&
+    (!Number.isInteger(maxActivePerTenant) || maxActivePerTenant < 1 || maxActivePerTenant > 10_000)
+  ) {
+    throw new Error(
+      `[BymaxAuthModule] apiKeys.maxActivePerTenant must be null or an integer from 1 to 10000.`
+    )
   }
 }

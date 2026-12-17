@@ -752,8 +752,9 @@ export type ApiKeyDenyReason =
   | 'scope_insufficient'
   | 'route_undeclared'
   | 'store_error'
+  | 'tenant_mismatch'
 
-/** One write to a service key. See {@link IAuthHooks.onApiKeyLifecycle}. */
+/** One write to a service key, with its owner (`null` for an installation-level key). See {@link IAuthHooks.onApiKeyLifecycle}. */
 export interface ApiKeyLifecycleEvent {
   /** What was written. */
   type: 'issued' | 'rotated' | 'revoked'
@@ -769,6 +770,8 @@ export interface ApiKeyLifecycleEvent {
   rotatedFromId: string | null
   /** The key's expiry as an ISO-8601 UTC instant, or `null` when it does not expire. */
   expiresAt: string | null
+  tenantId: string | null
+  workspaceId: string | null
 }
 
 /** One audited service-key request. See {@link IAuthHooks.onApiKeyRequest}. */
@@ -784,6 +787,7 @@ export interface ApiKeyAccessEvent {
   keyId: string | null
   /** The label of the identified key, or `null` when none was. */
   label: string | null
+  tenantId: string | null
   /** HTTP method. */
   method: string
   /**

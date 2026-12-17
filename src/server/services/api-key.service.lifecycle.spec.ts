@@ -89,7 +89,9 @@ describe('ApiKeyService actor and lifecycle', () => {
           scopes: ['read'],
           actor: 'dashboard:u-1',
           rotatedFromId: null,
-          expiresAt: '2027-01-01T00:00:00.000Z'
+          expiresAt: '2027-01-01T00:00:00.000Z',
+          tenantId: null,
+          workspaceId: null
         }
       ])
     })
@@ -132,7 +134,9 @@ describe('ApiKeyService actor and lifecycle', () => {
         'label',
         'rotatedFromId',
         'scopes',
-        'type'
+        'tenantId',
+        'type',
+        'workspaceId'
       ])
     })
 
@@ -237,7 +241,9 @@ describe('ApiKeyService actor and lifecycle', () => {
           scopes: ['read', 'operate'],
           actor: 'dashboard:u-3',
           rotatedFromId: null,
-          expiresAt: null
+          expiresAt: null,
+          tenantId: null,
+          workspaceId: null
         }
       ])
     })
@@ -313,12 +319,15 @@ describe('ApiKeyService actor and lifecycle', () => {
       expect(events).toEqual([])
     })
 
-    it('reads the key only when a hook is listening', async () => {
+    it('reads the key only when a hook is listening or no actor was given', async () => {
       const silent = build({ hooks: null })
-      await silent.service.revoke(KEY_ID)
+      await silent.service.revoke(KEY_ID, 'dashboard:u-3')
       expect(silent.repo.calls).toEqual(['markRevoked'])
+      const anonymous = build({ hooks: null })
+      await anonymous.service.revoke(KEY_ID)
+      expect(anonymous.repo.calls).toEqual(['findById', 'markRevoked'])
       const listening = build()
-      await listening.service.revoke(KEY_ID)
+      await listening.service.revoke(KEY_ID, 'dashboard:u-3')
       expect(listening.repo.calls).toEqual(['findById', 'markRevoked'])
     })
   })

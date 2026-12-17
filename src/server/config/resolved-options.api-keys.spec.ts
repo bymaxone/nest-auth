@@ -46,7 +46,9 @@ describe('resolveOptions — apiKeys', () => {
         header: 'x-api-key',
         prefix: 'bak',
         lastUsedFlushSeconds: 60,
-        auditMode: 'best-effort'
+        auditMode: 'best-effort',
+        installationScopes: [],
+        maxActivePerTenant: null
       })
     })
 
@@ -285,6 +287,64 @@ describe('resolveOptions — apiKeys', () => {
       expect(() =>
         resolveOptions(withKeys({ auditMode: 'sometimes' as unknown as 'required' }))
       ).toThrow(/apiKeys\.auditMode/)
+    })
+  })
+
+  describe('installationScopes', () => {
+    it('keeps the scopes it was given', () => {
+      const resolved = resolveOptions(withKeys({ installationScopes: ['admin'] }))
+      expect(resolved.apiKeys.installationScopes).toEqual(['admin'])
+    })
+
+    it('accepts an empty list and an absent one', () => {
+      expect(() => resolveOptions(withKeys({ installationScopes: [] }))).not.toThrow()
+      expect(() => resolveOptions(withKeys({}))).not.toThrow()
+    })
+
+    it.each([
+      ['not an array', 'admin', /installationScopes must be an array/],
+      [
+        'outside the vocabulary',
+        ['nope'],
+        /installationScopes\[0\] must be one of apiKeys\.scopes/
+      ],
+      ['not a string', [1], /installationScopes\[0\] must be one of apiKeys\.scopes/],
+      ['repeated', ['admin', 'admin'], /installationScopes\[1\] repeats an earlier scope/]
+    ])('refuses a list that is %s', (_what, value, message) => {
+      expect(() => resolveOptions(withKeys({ installationScopes: value as never }))).toThrow(
+        message
+      )
+    })
+
+    it('does not validate the list while the feature is off', () => {
+      expect(() =>
+        resolveOptions({
+          ...BASE,
+          apiKeys: { enabled: false, pepper: 'x', scopes: [], installationScopes: ['zzz'] }
+        })
+      ).not.toThrow()
+    })
+  })
+
+  describe('maxActivePerTenant', () => {
+    it('keeps the limit it was given', () => {
+      expect(resolveOptions(withKeys({ maxActivePerTenant: 25 })).apiKeys.maxActivePerTenant).toBe(
+        25
+      )
+    })
+
+    it('accepts null, both ends of the range and an absent value', () => {
+      for (const value of [null, 1, 10_000, undefined]) {
+        expect(() =>
+          resolveOptions(withKeys({ maxActivePerTenant: value as number | null }))
+        ).not.toThrow()
+      }
+    })
+
+    it.each([0, -1, 1.5, 10_001, Number.NaN, '5'])('refuses a limit of %s', (value) => {
+      expect(() => resolveOptions(withKeys({ maxActivePerTenant: value as never }))).toThrow(
+        /apiKeys\.maxActivePerTenant must be null or an integer from 1 to 10000/
+      )
     })
   })
 })

@@ -138,7 +138,9 @@ const GROUP_KEYS = {
     header: true,
     prefix: true,
     lastUsedFlushSeconds: true,
-    auditMode: true
+    auditMode: true,
+    installationScopes: true,
+    maxActivePerTenant: true
   } satisfies Keys<Group<'apiKeys'>>,
   workspaces: {
     enabled: true,

@@ -1655,6 +1655,7 @@
       "auth.api_key_not_found",
       "auth.audit_unavailable",
       "auth.audit_failed",
+      "auth.api_key_limit_reached",
       "auth.validation",
       "auth.too_many_requests",
       "auth.workspace_required",
@@ -1750,6 +1751,7 @@
       "auth.api_key_not_found": 404,
       "auth.audit_unavailable": 503,
       "auth.audit_failed": 503,
+      "auth.api_key_limit_reached": 409,
       "auth.workspace_required": 400,
       "auth.workspace_not_found": 404,
       "auth.insufficient_workspace_role": 403,
@@ -1867,7 +1869,7 @@
     "validity": "a key is valid strictly before expiresAt, and not at all once revokedAt is set, on every instance and whatever instant revokedAt holds; a date that does not parse counts as lapsed",
     "scopes": "a key must hold ALL scopes the route declares; no wildcard and no hierarchy; the most specific declaration wins (handler over class); an empty declaration is undeclared and the route is refused",
     "refusals": {
-      "api_key_invalid": "absent, malformed, unknown, wrong secret, revoked, expired — one answer, no oracle",
+      "api_key_invalid": "absent, malformed, unknown, wrong secret, revoked, expired, or a tenant-owned key presented under another tenant — one answer, no oracle",
       "api_key_scope_insufficient": "valid key, missing scope",
       "forbidden": "the route declares no scopes; refused before any credential work"
     },
@@ -1882,9 +1884,27 @@
         "expired",
         "scope_insufficient",
         "route_undeclared",
-        "store_error"
+        "store_error",
+        "tenant_mismatch"
       ],
-      "fields": ["outcome", "reason", "keyId", "label", "method", "route", "requiredScopes", "ip"]
+      "fields": [
+        "outcome",
+        "reason",
+        "keyId",
+        "label",
+        "tenantId",
+        "method",
+        "route",
+        "requiredScopes",
+        "ip"
+      ]
+    },
+    "ownership": {
+      "level": "a key without a tenantId is installation-level; one with a tenantId is tenant-owned and the owner never changes, rotation included",
+      "management": "a tenant surface reads, lists, issues, revokes and rotates only keys of its tenant; any other key, an installation-level one included, answers as a key that does not exist (auth.api_key_not_found); a tenant-owned key is never issued, revoked or rotated without an actor",
+      "tenantCheck": "only when a tenant resolver is configured and the key is tenant-owned: a resolver result that differs, throws or is not a string refuses as api_key_invalid with reason tenant_mismatch, before the scope check; an installation-level key is never compared",
+      "installationScopes": "a scope listed as installation-only is held only by an installation-level key; it cannot be issued to a tenant-owned key",
+      "limit": "at the configured per-tenant maximum of active keys, issue answers auth.api_key_limit_reached; rotation is never refused; the limit is soft under concurrency"
     },
     "lastUsed": "advisory, coalesced per process and flushed in batches; the store write must be monotonic"
   },

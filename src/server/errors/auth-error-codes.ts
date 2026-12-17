@@ -290,6 +290,12 @@ export const AUTH_ERROR_CODES = {
    */
   AUDIT_FAILED: 'auth.audit_failed',
 
+  /**
+   * Issuing the key would take a tenant past `apiKeys.maxActivePerTenant`. Raised by issue only:
+   * rotating a key replaces one and is never refused by the cap.
+   */
+  API_KEY_LIMIT_REACHED: 'auth.api_key_limit_reached',
+
   // ---------------------------------------------------------------------------
   // Workspaces
   // ---------------------------------------------------------------------------
@@ -433,6 +439,7 @@ export const AUTH_ERROR_STATUS: Readonly<Record<AuthErrorCode, number>> = {
   'auth.api_key_not_found': 404,
   'auth.audit_unavailable': 503,
   'auth.audit_failed': 503,
+  'auth.api_key_limit_reached': 409,
   'auth.workspace_required': 400,
   'auth.workspace_not_found': 404,
   'auth.insufficient_workspace_role': 403,
@@ -504,6 +511,7 @@ export const AUTH_ERROR_MESSAGES: Readonly<Record<AuthErrorCode, string>> = {
   'auth.audit_unavailable': 'Administrative actions are unavailable: no audit hook is configured',
   'auth.audit_failed':
     'The administrative action was not performed because it could not be audited',
+  'auth.api_key_limit_reached': 'API key limit reached for this tenant',
   'auth.workspace_required': 'A workspace is required',
   'auth.workspace_not_found': 'Workspace not found',
   'auth.insufficient_workspace_role': 'Insufficient workspace role',

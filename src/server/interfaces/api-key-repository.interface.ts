@@ -109,6 +109,12 @@ export interface ApiKeyPrincipal {
   readonly label: string
   /** The scopes the key holds. */
   readonly scopes: readonly string[]
+  /** The tenant that owns the key; `null` for an installation-level key. */
+  readonly tenantId: string | null
+  /** The workspace the key was issued for, informational; `null` when none. Never confines a caller. */
+  readonly workspaceId: string | null
+  /** `tenant` when {@link tenantId} is set, `installation` when it is `null`. */
+  readonly level: ApiKeyLevel
 }
 
 /**
