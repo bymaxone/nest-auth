@@ -151,6 +151,11 @@ export const AUTH_LOG_EVENTS = {
     message: 'email change: verification sent',
     fields: ['userId']
   },
+  AUTH_EMAIL_CHANGE_REPLACED: {
+    level: 'log',
+    message: 'email change: pending change replaced, verification sent',
+    fields: ['userId']
+  },
   AUTH_EMAIL_CHANGED: {
     level: 'log',
     message: 'email change: address changed',

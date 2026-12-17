@@ -27,6 +27,7 @@ const FLAG_OF: Readonly<Record<string, keyof RegisteredControllers>> = {
   OAuthController: 'oauth',
   InvitationController: 'invitations',
   EmailChangeController: 'emailChange',
+  EmailChangePendingController: 'emailChange',
   WorkspaceController: 'workspaces',
   WorkspaceInvitationController: 'workspaceInvitations',
   AccountDeletionController: 'accountDeletion',
@@ -62,22 +63,26 @@ describe('request schemas per controller family', () => {
     expect(AUTH_CONTROLLERS.map((c) => c.name).sort()).toEqual(Object.keys(FLAG_OF).sort())
   })
 
-  // Scenario: each controller's request bodies read from its route metadata. Expected: the table
-  // lists exactly those DTOs under its switch. Why: the fragment contributes the table's names, so
-  // a body DTO missing from it reaches a consumer's document as an empty schema.
-  it.each(AUTH_CONTROLLERS.map((c) => [c.name, c] as const))(
-    'lists exactly the body DTOs of %s',
-    (name, controller) => {
-      const flag = FLAG_OF[name] as keyof RegisteredControllers
+  // Scenario: each registration switch's request bodies read from its controllers' route metadata.
+  // Expected: the table lists exactly those DTOs under the switch. Why: the fragment contributes the
+  // table's names, so a body DTO missing from it reaches a consumer's document as an empty schema.
+  // A switch can mount more than one controller (the address change has its actions and its read).
+  it.each([...new Set(Object.values(FLAG_OF))].map((flag) => [flag] as const))(
+    'lists exactly the body DTOs of the controllers behind %s',
+    (flag) => {
+      const mounted = AUTH_CONTROLLERS.filter((c) => FLAG_OF[c.name] === flag)
+      const bodies = [...new Set(mounted.flatMap((c) => bodyDtosOf(c)))]
 
-      expect([...REQUEST_SCHEMAS_BY_CONTROLLER[flag]].sort()).toEqual(bodyDtosOf(controller).sort())
+      expect([...REQUEST_SCHEMAS_BY_CONTROLLER[flag]].sort()).toEqual(bodies.sort())
     }
   )
 
   // Scenario: the table's keys against the registration switches. Expected: one entry per switch.
   // Why: a switch with no entry would contribute nothing and read as a deliberate omission.
   it('has an entry for every registration switch and no other', () => {
-    expect(Object.keys(REQUEST_SCHEMAS_BY_CONTROLLER).sort()).toEqual(Object.values(FLAG_OF).sort())
+    expect(Object.keys(REQUEST_SCHEMAS_BY_CONTROLLER).sort()).toEqual(
+      [...new Set(Object.values(FLAG_OF))].sort()
+    )
   })
 
   // Scenario: every name the table lists. Expected: a generated schema exists for it. Why: the
