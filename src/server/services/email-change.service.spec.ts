@@ -759,6 +759,9 @@ describe('EmailChangeService', () => {
         tenantId: 'tenant-1',
         email: NEW_EMAIL
       })
+      // No notice to send means no reason to read the account's language: the guard returns
+      // before the repository is asked.
+      expect(mockUserRepo.getLocale).not.toHaveBeenCalled()
     })
 
     // A stored `null` is the one non-object JSON value that reaches the type guard: it parses
