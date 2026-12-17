@@ -57,11 +57,11 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - `DELETE /email/change` withdraws the pending address change and `POST /email/change/resend` mails
   it again, both behind `controllers.emailChange` and both for the signed-in account. Cancelling
   answers `204` whether or not anything was pending (the route is no oracle), is throttled by the new
-  `emailChangeCancel` limit (10 per 60 s), and, when it withdrew one, tells the account's current
+  `emailChangeCancel` limit, and, when it withdrew one, tells the account's current
   address through the optional `IEmailProvider.sendEmailChangeCancelledNotification` (default
   provider: the new `emailChangeCancelled` message). A resend answers `{ pending }`, mints a new
   token that replaces the old one (the earlier link stops working), never moves the expiry, and is
-  held back for 60 s after each mail and after the fifth: `429` with `Retry-After`, from the same
+  held back for 60 s after each mail and once the last permitted mail is sent: `429` with `Retry-After`, from the same
   instant `resendAvailableAt` shows. With nothing pending it answers `404`
   `auth.email_change_not_pending`; with the address taken meanwhile, `409`, and the change is dropped.
   The new log events are `AUTH_EMAIL_CHANGE_RESENT` and `AUTH_EMAIL_CHANGE_CANCELLED`.

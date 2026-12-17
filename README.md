@@ -2304,7 +2304,7 @@ Conditionally registered controllers (mfa, sessions, platform, invitations, oaut
 > when there is none) and never shows the token. A second `POST /email/change` replaces the first. Both
 > store the request before the mail is sent, so a failed delivery leaves a change pending that the
 > account can see, resend or cancel; `POST /email/change/resend` is the remedy, and it is held back for
-> a minute after each mail and after the fifth (`429` with `Retry-After`; the same instant is
+> a minute after each mail and once the last permitted mail is sent (`429` with `Retry-After`; the same instant is
 > `resendAvailableAt` on the read). A resend swaps in a new token and the old link stops working; the
 > expiry does not move. Two resends that race can both mail, and one of the two links is then dead.
 > `DELETE /email/change` answers `204` whether or not anything was pending. When it withdrew one, the
