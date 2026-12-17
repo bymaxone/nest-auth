@@ -123,8 +123,9 @@ export interface PlatformAuthClient {
    * Ends every session of the signed-in administrator on the server, this one included.
    * Resolves with nothing (204).
    *
-   * The store is left as it is: the access token in it stays valid until it expires, and the next
-   * refresh is refused, which reaches `onSessionExpired`. Call `logout()` to clear the store now.
+   * The store is left as it is, but the tokens in it are dead: the server refuses the access token
+   * at once, and the rotation that follows is refused too, which clears the store and reaches
+   * `onSessionExpired`. Call `logout()` to clear the store now.
    *
    * @throws {AuthClientError} With the server's status and code.
    */
