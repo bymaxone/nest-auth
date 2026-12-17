@@ -491,6 +491,7 @@ export type { AuthRateLimitWindow } from './decorators/auth-rate-limit.decorator
 // ---------------------------------------------------------------------------
 
 export type {
+  ApiKeyLevel,
   ApiKeyListQuery,
   ApiKeyListState,
   ApiKeyPage,
@@ -513,7 +514,9 @@ export type {
   IssueApiKeyInput,
   IssuedApiKey,
   ListApiKeysParams,
-  RotateApiKeyInput
+  RotateApiKeyInput,
+  TenantApiKeys,
+  TenantListApiKeysParams
 } from './services/api-key.service'
 export type { ApiKeyClock } from './services/api-key-clock'
 export { WorkspaceRoles, WORKSPACE_ROLES_KEY } from './decorators/workspace-roles.decorator'

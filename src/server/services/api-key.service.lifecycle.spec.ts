@@ -94,6 +94,24 @@ describe('ApiKeyService actor and lifecycle', () => {
       ])
     })
 
+    it('reads the actor once, so an input changed during the write cannot split the row from the event', async () => {
+      const { service, repo, events } = build({ repo: new MemoryApiKeyRepository() })
+      let reads = 0
+      const input = {
+        label: 'ci',
+        scopes: ['read'],
+        get actor(): unknown {
+          reads += 1
+          return reads === 1 ? 'dashboard:u-1' : 42
+        }
+      }
+      const { record } = await service.issue(input as never)
+      expect(reads).toBe(1)
+      expect(repo.rows.get(record.id)?.createdBy).toBe('dashboard:u-1')
+      expect(events).toHaveLength(1)
+      expect(events[0]?.actor).toBe('dashboard:u-1')
+    })
+
     it('records no issuer and reports a null actor and expiry when none was given', async () => {
       const { service, repo, events } = build({ repo: new MemoryApiKeyRepository() })
       const { record } = await service.issue({ label: 'ci', scopes: ['read'] })

@@ -10,6 +10,20 @@ export {
   workspacePortConformanceCases,
   workspaceConformanceCaseNames
 } from './workspace-conformance'
+export {
+  ApiKeyCaseSkipped,
+  apiKeyConformanceCaseNames,
+  apiKeyPortConformanceCases,
+  runApiKeyPortConformance
+} from './api-key-conformance'
+export type {
+  ApiKeyCaseResult,
+  ApiKeyCaseStatus,
+  ApiKeyConformanceCase,
+  ApiKeyConformanceOptions,
+  ApiKeyConformanceReport,
+  ApiKeyPortAdapter
+} from './api-key-conformance'
 export { WorkspaceCaseSkipped } from './case-kit'
 export { createInMemoryWorkspaceStore } from './in-memory-workspace-store'
 export type { InMemoryWorkspaceStore } from './in-memory-workspace-store'

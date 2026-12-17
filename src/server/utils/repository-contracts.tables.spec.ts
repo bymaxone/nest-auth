@@ -89,7 +89,9 @@ const API_KEY = {
     lastUsedAt: '~date',
     createdBy: '~string',
     revokedBy: '~string',
-    rotatedFromId: '~string'
+    rotatedFromId: '~string',
+    tenantId: 'tenant|null?',
+    workspaceId: 'tenant|null?'
   },
   nested: {}
 }
