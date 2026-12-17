@@ -293,6 +293,23 @@ describe('cancelling and resending a pending address change', () => {
       expect(events().at(-1)).toMatchObject({ type: 'cancelled', reason: 'address_taken' })
     })
 
+    // Scenario: the repository fails to answer while the address is re-checked. Expected: its error
+    // surfaces and the change is left alone: a failed lookup is not a taken address, so nothing is
+    // dropped and the host is told nothing.
+    it('keeps the change and announces nothing when the address lookup fails', async () => {
+      await request()
+      await age(61_000)
+      const down = new Error('db down')
+      mockUserRepo.findByEmail.mockRejectedValueOnce(down)
+
+      expect(await failure(resend())).toBe(down)
+      await settled()
+
+      expect(await redis.keys('ec:*')).toEqual([`ec:${sha256(mailed()[0] ?? '')}`])
+      expect(events().filter((e) => e.type === 'cancelled')).toEqual([])
+      expect(mailed()).toHaveLength(1)
+    })
+
     // Scenario: the address was taken, and a rival replaced the change before the drop. Expected:
     // still 409, and the rival's change is neither dropped nor announced as cancelled.
     it('answers 409 and leaves a change that replaced it alone', async () => {

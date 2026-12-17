@@ -516,16 +516,15 @@ export class EmailChangeService implements OnModuleInit {
     tenantId: string,
     context: HookContext | undefined
   ): Promise<void> {
-    try {
-      await pinned(this.assertAddressIsFree(loaded.user, loaded.context.newEmail))
-    } catch (err: unknown) {
-      const indexKey = emailChangeIndexKey(userId, tenantId, this.options.hmacKey)
-      if (await pinned(this.dropLoaded(loaded, indexKey))) {
-        logEvent(this.logger, 'AUTH_EMAIL_CHANGE_CANCELLED', { userId })
-        this.announce(context, this.cancelledEvent(loaded, 'address_taken'))
-      }
-      throw err
+    // Only a taken address drops the change. A repository that fails to answer is not an answer, so
+    // its error passes through with the change left in place.
+    if (!(await pinned(this.addressIsTaken(loaded.user, loaded.context.newEmail)))) return
+    const indexKey = emailChangeIndexKey(userId, tenantId, this.options.hmacKey)
+    if (await pinned(this.dropLoaded(loaded, indexKey))) {
+      logEvent(this.logger, 'AUTH_EMAIL_CHANGE_CANCELLED', { userId })
+      this.announce(context, this.cancelledEvent(loaded, 'address_taken'))
     }
+    throw new AuthException(AUTH_ERROR_CODES.EMAIL_ALREADY_EXISTS)
   }
 
   /** Swaps the pending token for a new one, only while the index still holds what was read. */
@@ -621,15 +620,18 @@ export class EmailChangeService implements OnModuleInit {
    * @param newEmail - The normalized target address.
    */
   private async assertAddressIsFree(user: AuthUser, newEmail: string): Promise<void> {
-    if (normalizeEmail(user.email) === newEmail) {
+    if (await pinned(this.addressIsTaken(user, newEmail))) {
       throw new AuthException(AUTH_ERROR_CODES.EMAIL_ALREADY_EXISTS)
     }
+  }
+
+  /** Whether the address is the account's own or already registered in its tenant. */
+  private async addressIsTaken(user: AuthUser, newEmail: string): Promise<boolean> {
+    if (normalizeEmail(user.email) === newEmail) return true
     const existing = await pinned(
       this.userRepo.findByEmail({ email: newEmail, tenantId: user.tenantId })
     )
-    if (existing) {
-      throw new AuthException(AUTH_ERROR_CODES.EMAIL_ALREADY_EXISTS)
-    }
+    return Boolean(existing)
   }
 
   /**
