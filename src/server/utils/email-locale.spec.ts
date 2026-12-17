@@ -12,12 +12,18 @@ import { isWellFormedLocale, readLocale, sendWithLocale } from './email-locale'
 const REF = { id: 'user-1', tenantId: 'tenant-1' }
 
 describe('isWellFormedLocale', () => {
-  it.each(['en', 'pt-BR', 'zh-Hant-TW', 'sr-Latn-RS', 'de-CH-1996', 'en-US-x-private'])(
-    'accepts %s',
-    (tag) => {
-      expect(isWellFormedLocale(tag)).toBe(true)
-    }
-  )
+  it.each([
+    'en',
+    'pt-BR',
+    'zh-Hant-TW',
+    'sr-Latn-RS',
+    'de-CH-1996',
+    'en-US-x-private',
+    'en-a-bb',
+    'en-x-a'
+  ])('accepts %s', (tag) => {
+    expect(isWellFormedLocale(tag)).toBe(true)
+  })
 
   it('accepts a tag of exactly 35 characters and refuses one of 36', () => {
     const at = 'en-' + 'a'.repeat(8) + '-' + 'b'.repeat(8) + '-' + 'c'.repeat(8) + '-ddddd'
@@ -35,6 +41,9 @@ describe('isWellFormedLocale', () => {
     ['an empty subtag', 'en--US'],
     ['a subtag over eight characters', 'en-abcdefghi'],
     ['more than six subtags after the language', 'en-a-b-c-d-e-f-g'],
+    ['an extension singleton with no subtag', 'en-a'],
+    ['a private-use singleton with no subtag', 'en-x'],
+    ['an extension singleton followed by a singleton', 'en-a-b'],
     ['markup', 'en<script>'],
     ['a line break', 'en\nBcc: x'],
     ['a number', 42],

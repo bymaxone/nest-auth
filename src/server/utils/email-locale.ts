@@ -14,6 +14,22 @@ const MAX_TAG_LENGTH = 35
 const WELL_FORMED_TAG = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8}){0,6}$/
 
 /**
+ * Whether every one-character subtag has a body: an extension singleton needs a subtag of two or
+ * more characters after it, and `x` (private use) needs any subtag after it and closes the check.
+ *
+ * @param parts - The tag split on hyphens, already matched by the shape pattern.
+ * @returns `false` for a tag such as `en-a` or `en-a-b` that RFC 5646 §2.1 does not allow.
+ */
+function singletonsHaveBody(parts: readonly string[]): boolean {
+  for (let i = 1; i < parts.length; i += 1) {
+    if (parts[i]?.length !== 1) continue
+    if (parts[i]?.toLowerCase() === 'x') return i < parts.length - 1
+    if ((parts[i + 1]?.length ?? 0) < 2) return false
+  }
+  return true
+}
+
+/**
  * Whether `value` is a BCP 47 tag of a shape a mail provider can use.
  *
  * Only the shape is checked, not whether the language or region exists: the library never
@@ -23,7 +39,12 @@ const WELL_FORMED_TAG = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8}){0,6}$/
  * @returns `true` for a string of at most 35 characters in the tag's syntax.
  */
 export function isWellFormedLocale(value: unknown): value is string {
-  return typeof value === 'string' && value.length <= MAX_TAG_LENGTH && WELL_FORMED_TAG.test(value)
+  return (
+    typeof value === 'string' &&
+    value.length <= MAX_TAG_LENGTH &&
+    WELL_FORMED_TAG.test(value) &&
+    singletonsHaveBody(value.split('-'))
+  )
 }
 
 /**
