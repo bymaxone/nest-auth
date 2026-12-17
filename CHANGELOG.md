@@ -20,6 +20,23 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Added
 
+- `GET /email/change` reads the address change the signed-in account has pending, behind
+  `controllers.emailChange`: `{ pending: null }` when there is none, otherwise
+  `{ pending: { newEmail, requestedAt, expiresAt, resendAvailableAt } }`. It never carries the
+  token or its digest, answers `Cache-Control: no-store`, and has its own throttle
+  (`emailChangePending`, 30 per 60 s). `PendingEmailChange` is exported from `./shared` and
+  `EmailChangeService.getPending` is the same read for host code.
+- An account now holds **one** pending address change. A second `POST /email/change` replaces the
+  first in one atomic step: the earlier link stops working, and a failed replacement (for example a
+  Redis that refuses the write) leaves the earlier one intact. Confirming removes the per-account
+  index only while it still names the token being confirmed, so a replacement that lands during a
+  confirmation keeps its own. The index lives under a new `ecu:` Redis key (value
+  `{tokenHash}\n{json}`), listed in `conformance/wire-contract.json` with the new throttle row;
+  `CONTRACT_SHA256` is now `830388d9d8815f67a615304c256271bb0bf7e7b01e137695f7df31b15d9552a0`.
+  A new log event, `AUTH_EMAIL_CHANGE_REPLACED`, marks a replacement. Tokens issued before this
+  release have no index: they stay confirmable until they expire, but the read does not show them
+  and a replacement cannot remove them.
+
 - `PATCH me` changes the signed-in user's display name, behind `controllers.profile` (default
   `false`). The body is `{ name }`; sending the name the account already has succeeds and writes
   nothing, calls no hook and spends no write. It needs the new optional

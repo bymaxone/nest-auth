@@ -287,7 +287,8 @@ export const OPERATIONS: Readonly<
   emailChange: {
     'EmailChangeController.requestChange': 'access',
     // Public because the holder is proving control of a mailbox, not of a session.
-    'EmailChangeController.confirmChange': 'none'
+    'EmailChangeController.confirmChange': 'none',
+    'EmailChangePendingController.read': 'access'
   },
   accountDeletion: {
     'AccountDeletionController.deleteAccount': 'access'

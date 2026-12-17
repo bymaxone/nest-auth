@@ -204,6 +204,81 @@ describe('email change flow (E2E)', () => {
     })
   })
 
+  describe('the pending change', () => {
+    let app: INestApplication
+    let provider: ChangeCapturingProvider
+    let accessToken: string
+    const read = (): request.Test =>
+      request(app.getHttpServer())
+        .get('/email/change')
+        .set('Authorization', `Bearer ${accessToken}`)
+    const ask = (newEmail: string): request.Test =>
+      request(app.getHttpServer())
+        .post('/email/change')
+        .set('Authorization', `Bearer ${accessToken}`)
+        .send({ newEmail, currentPassword: PASSWORD })
+
+    beforeAll(async () => {
+      provider = createChangeCapturingProvider()
+      const boot = await bootstrapWithEmailChange(provider)
+      app = boot.app
+      accessToken = await registerOriginal(app)
+    })
+
+    afterAll(async () => {
+      await app?.close()
+    })
+
+    // Verifies the read is behind a credential: it names an address, so it is for the session of
+    // the account it belongs to and nobody else.
+    it('refuses the read with no credential', async () => {
+      expectAuthError(await request(app.getHttpServer()).get('/email/change'), 'auth.token_invalid')
+    })
+
+    it('answers null when nothing was requested, and is not cached', async () => {
+      const res = await read()
+
+      expect(res.status).toBe(200)
+      expect(res.body).toEqual({ pending: null })
+      expect(res.headers['cache-control']).toMatch(/no-store/)
+    })
+
+    // Verifies the read shows the address and times and never what could redeem the change.
+    it('shows the pending change without the token', async () => {
+      expect((await ask(NEW_EMAIL)).status).toBe(204)
+
+      const res = await read()
+
+      expect(res.status).toBe(200)
+      expect(res.body.pending).toEqual({
+        newEmail: NEW_EMAIL,
+        requestedAt: expect.any(String),
+        expiresAt: expect.any(String),
+        resendAvailableAt: expect.any(String)
+      })
+      expect(JSON.stringify(res.body)).not.toContain(provider.changeTokens[0])
+    })
+
+    // Verifies a second request replaces the first over HTTP: the first link is dead, the second
+    // moves the account, and the read follows.
+    it('replaces the pending change, and only the newest link works', async () => {
+      expect((await ask('second@example.com')).status).toBe(204)
+
+      expect((await read()).body.pending.newEmail).toBe('second@example.com')
+      expectAuthError(
+        await request(app.getHttpServer())
+          .post('/email/change/confirm')
+          .send({ token: provider.changeTokens[0] }),
+        'auth.email_change_token_invalid'
+      )
+      const confirm = await request(app.getHttpServer())
+        .post('/email/change/confirm')
+        .send({ token: provider.changeTokens[1] })
+      expect(confirm.status).toBe(204)
+      expect((await read()).body).toEqual({ pending: null })
+    })
+  })
+
   describe('refusals', () => {
     let app: INestApplication
     let provider: ChangeCapturingProvider

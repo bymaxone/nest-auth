@@ -491,9 +491,13 @@ describe('wire contract: emailChangeContext record', () => {
       currentPassword: 'right'
     })
 
-    const key = firstCallArg(mockRedis.set, 0) as string
+    // The store script writes the account index and the record: both keys and the record come from
+    // its arguments, in the order the script declares them.
+    const [indexKey, key] = firstCallArg(mockRedis.eval, 1) as string[]
+    const [, record] = firstCallArg(mockRedis.eval, 2) as string[]
     expect(key).toMatch(new RegExp(`^${prefixOf('emailChangeToken')}:[0-9a-f]{64}$`))
-    expect(keysOf(firstCallArg(mockRedis.set, 1))).toEqual(sorted([...fields, ...optionalFields]))
+    expect(indexKey).toMatch(new RegExp(`^${prefixOf('emailChangeIndex')}:[0-9a-f]{64}$`))
+    expect(keysOf(record)).toEqual(sorted([...fields, ...optionalFields]))
   })
 })
 

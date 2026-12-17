@@ -1,12 +1,14 @@
 import { Inject, Injectable, Logger } from '@nestjs/common'
 import type { OnModuleInit } from '@nestjs/common'
 
+import type { PendingEmailChange } from '../../shared/types/pending-email-change.types'
 import {
   BYMAX_AUTH_EMAIL_PROVIDER,
   BYMAX_AUTH_OPTIONS,
   GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
+import { emailChangeIndexKey, emailChangeRecordKey } from '../constants/email-change-keys'
 import { reproofCounterId } from '../constants/reproof-counter'
 import { generateSecureToken, sha256 } from '../crypto/secure-token'
 import type { ChangeEmailDto } from '../dto/change-email.dto'
@@ -17,58 +19,32 @@ import type { IEmailProvider } from '../interfaces/email-provider.interface'
 import type { AuthUser, IUserRepository } from '../interfaces/user-repository.interface'
 import { logEvent, logDelivery } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
+import {
+  consumeEmailChange,
+  indexValue,
+  readIndexValue,
+  storeEmailChange
+} from '../redis/email-change.script'
 import { assertNotBlocked } from '../utils/assert-not-blocked'
-import { parseJson, stringifyJson } from '../utils/captured-builtins'
+import { stringifyJson } from '../utils/captured-builtins'
 import { redactedChannelError } from '../utils/describe-error'
 import { sendWithLocale } from '../utils/email-locale'
 import { normalizeEmail } from '../utils/normalize-email'
-import { pinned, PinnedAll } from '../utils/settle'
+import { checked, pinned, PinnedAll } from '../utils/settle'
 import { BruteForceService } from './brute-force.service'
+import { readPendingChange } from './email-change-pending'
+import {
+  isBoundToPassword,
+  parseEmailChangeContext,
+  type EmailChangeContext
+} from './email-change-record'
 import { PasswordService } from './password.service'
+
+/** How often a request reads the account index again after a concurrent request replaced it. */
+const STORE_ATTEMPTS = 3
 
 /** Bytes of entropy in an address-change token before hex encoding (256-bit, 64 hex chars). */
 const EMAIL_CHANGE_TOKEN_BYTES = 32
-
-/**
- * Stored payload for a pending address change, kept in Redis under `ec:{sha256(token)}`.
- *
- * Held byte-compatible with rust-auth: the two backends share this keyspace, so a change
- * requested through one has to be confirmable through the other.
- */
-interface EmailChangeContext {
-  /** The account the change belongs to. */
-  userId: string
-  /** The address being moved to, already normalized. */
-  newEmail: string
-  /** The tenant the account belongs to, for the uniqueness re-check at confirm time. */
-  tenantId: string
-  /**
-   * Digest of the password hash in force when the token was minted, or `''` when the account
-   * had none. Required: a record without it escapes the binding by omission.
-   */
-  passwordFingerprint: string
-}
-
-/**
- * Whether an unknown value is a stored address-change context.
- *
- * The fingerprint is validated here rather than trusted downstream. The wire contract makes it
- * a required string — the digest, or `''` — so a record without it, or with a number, an object
- * or a `null` under that name, is a record nobody wrote to spec, and it is refused as a whole
- * rather than read field by field. Either one reaching `assertStillBound` would skip the check
- * the record exists to carry.
- */
-function isEmailChangeContext(value: unknown): value is EmailChangeContext {
-  if (typeof value !== 'object' || value === null) return false
-  const v = value as Record<string, unknown>
-  const fingerprint = v['passwordFingerprint']
-  return (
-    typeof v['userId'] === 'string' &&
-    typeof v['newEmail'] === 'string' &&
-    typeof v['tenantId'] === 'string' &&
-    typeof fingerprint === 'string'
-  )
-}
 
 /**
  * Changing the address on an account, in two steps.
@@ -158,15 +134,10 @@ export class EmailChangeService implements OnModuleInit {
       throw new AuthException(AUTH_ERROR_CODES.INVALID_CREDENTIALS)
     }
 
-    // Counted like a login, and for the same reason. This door asks for the account password
-    // and used to refuse nothing, so a caller holding a stolen access token but not the
-    // password could guess it here without limit — and winning it moves the address the
-    // account recovers through, which is persistence rather than a single theft. The per-route
-    // IP limit is not that control: a distributed caller sidesteps it, and it is not keyed to
-    // the account under attack. Namespaced by flow so it cannot lock the owner out of `login`.
-    // Counted under the tenant-scoped subject, not the bare id: a repository id is unique only
-    // within a tenant, so two tenants' user `1` need two budgets, or failures against one lock the
-    // other out of its own address change without a credential.
+    // Counted like a login: a caller with a stolen access token must not guess the password here
+    // without limit, and the per-route IP limit is no substitute (it is not keyed to the account).
+    // Namespaced by flow so it cannot lock the owner out of `login`, and by tenant-scoped subject
+    // so two tenants' user `1` keep two budgets.
     const bfIdentifier = reproofCounterId('email-change', userId, tenantId, this.options.hmacKey)
     if (await pinned(this.bruteForce.isLockedOut(bfIdentifier))) {
       logEvent(this.logger, 'AUTH_ACCOUNT_LOCKED', { flow: 'email_change' })
@@ -194,11 +165,13 @@ export class EmailChangeService implements OnModuleInit {
       // changes their password — which is the first thing a victim does.
       passwordFingerprint: sha256(user.passwordHash)
     }
-    const { tokenTtlSeconds } = this.options.emailChange
-    await pinned(this.redis.set(`ec:${sha256(rawToken)}`, stringifyJson(context), tokenTtlSeconds))
+    const replaced = await pinned(
+      this.storeOverPending(userId, user.tenantId, sha256(rawToken), context)
+    )
 
     await pinned(this.deliverVerification(userId, user.tenantId, newEmail, rawToken))
-    logEvent(this.logger, 'AUTH_EMAIL_CHANGE_REQUESTED', { userId })
+    if (replaced) logEvent(this.logger, 'AUTH_EMAIL_CHANGE_REPLACED', { userId })
+    else logEvent(this.logger, 'AUTH_EMAIL_CHANGE_REQUESTED', { userId })
   }
 
   // ---------------------------------------------------------------------------
@@ -215,14 +188,24 @@ export class EmailChangeService implements OnModuleInit {
    *   the request and the confirmation.
    */
   async confirmChange(dto: ConfirmEmailChangeDto): Promise<void> {
-    // Atomic read-and-delete: a link works exactly once, whatever happens after.
-    const raw = await pinned(this.redis.getdel(`ec:${sha256(dto.token)}`))
+    const tokenHash = sha256(dto.token)
+    const raw = await pinned(this.redis.get(emailChangeRecordKey(tokenHash)))
     if (raw === null) {
       throw new AuthException(AUTH_ERROR_CODES.EMAIL_CHANGE_TOKEN_INVALID)
     }
 
-    const context = this.parseContext(raw)
+    const context = parseEmailChangeContext(raw)
     if (context === null) {
+      // A record nobody wrote to spec is consumed like any other: a link works exactly once.
+      await pinned(this.redis.del(emailChangeRecordKey(tokenHash)))
+      throw new AuthException(AUTH_ERROR_CODES.EMAIL_CHANGE_TOKEN_INVALID)
+    }
+
+    // Atomic compare-and-delete: a link works exactly once, whatever happens after, and of two
+    // confirmations of one token exactly one takes it. The index goes with it, but only while it
+    // still names this token, so a replacement that landed since the read keeps its own.
+    const indexKey = emailChangeIndexKey(context.userId, context.tenantId, this.options.hmacKey)
+    if (!(await pinned(consumeEmailChange(this.redis, { tokenHash, record: raw, indexKey })))) {
       throw new AuthException(AUTH_ERROR_CODES.EMAIL_CHANGE_TOKEN_INVALID)
     }
 
@@ -234,11 +217,8 @@ export class EmailChangeService implements OnModuleInit {
     }
 
     this.assertStillBound(context, user)
-    // The account's standing is re-read here too, and for the same reason the address is: the
-    // request and the confirmation are separated by the whole TTL. A token minted before a
-    // suspension would otherwise still move the recovery address of an account that has since
-    // been suspended or banned — and the recovery address is where a password reset is sent, so
-    // it is the one field a blocked account must not be able to change.
+    // Standing is re-read too: a token minted before a suspension must not move the recovery
+    // address (where a password reset goes) of an account that has since been blocked.
     assertNotBlocked(user.status, this.options.blockedStatuses)
     // Re-checked here and not only at request time: the two are separated by the whole TTL,
     // and whoever registers the address in between would otherwise lose it to this change.
@@ -258,8 +238,77 @@ export class EmailChangeService implements OnModuleInit {
   }
 
   // ---------------------------------------------------------------------------
+  // getPending()
+  // ---------------------------------------------------------------------------
+
+  /**
+   * The address change the account has pending, if it can still be confirmed.
+   *
+   * @param userId - The authenticated caller, from their own claims.
+   * @param tenantId - The tenant that caller belongs to, from the same claims.
+   * @returns The change, or `null` when none is pending, it expired, or it can no longer be
+   *   confirmed (the password changed since it was requested; the stale pair is removed).
+   */
+  async getPending(userId: string, tenantId: string): Promise<PendingEmailChange | null> {
+    const change = await pinned(
+      readPendingChange({
+        redis: this.redis,
+        userRepo: this.userRepo,
+        indexKey: emailChangeIndexKey(userId, tenantId, this.options.hmacKey),
+        userId,
+        tenantId
+      })
+    )
+    return checked(change)
+  }
+
+  // ---------------------------------------------------------------------------
   // Private helpers
   // ---------------------------------------------------------------------------
+
+  /**
+   * Stores the token over whatever change the account had pending, atomically, and reports whether
+   * there was one.
+   *
+   * The write is a compare-and-swap against the index as it was read: two requests at the same
+   * instant cannot each delete the other's record and leave two tokens alive, because the loser
+   * reads again and replaces the winner's.
+   *
+   * @returns `true` when an earlier pending change was replaced.
+   */
+  private async storeOverPending(
+    userId: string,
+    tenantId: string,
+    tokenHash: string,
+    context: EmailChangeContext
+  ): Promise<boolean> {
+    const { tokenTtlSeconds } = this.options.emailChange
+    const indexKey = emailChangeIndexKey(userId, tenantId, this.options.hmacKey)
+    for (let attempt = 0; attempt < STORE_ATTEMPTS; attempt += 1) {
+      const raw = await pinned(this.redis.get(indexKey))
+      const held = raw === null ? null : readIndexValue(raw)
+      const now = Date.now()
+      const at = new Date(now).toISOString()
+      const stored = await pinned(
+        storeEmailChange(this.redis, {
+          indexKey,
+          tokenHash,
+          record: stringifyJson(context),
+          index: indexValue(tokenHash, {
+            newEmail: context.newEmail,
+            requestedAt: at,
+            expiresAt: new Date(now + tokenTtlSeconds * 1_000).toISOString(),
+            sentCount: 1,
+            lastSentAt: at
+          }),
+          ttl: tokenTtlSeconds,
+          superseded: raw === null ? null : { raw, tokenHash: held?.tokenHash ?? '' }
+        })
+      )
+      if (stored) return held !== null
+    }
+    throw new AuthException(AUTH_ERROR_CODES.TOO_MANY_REQUESTS)
+  }
 
   /**
    * Refuses an address the account already has, or that another account in the tenant holds.
@@ -296,44 +345,17 @@ export class EmailChangeService implements OnModuleInit {
    * string; one can still arrive from an older writer or another implementation, and it names an
    * account that had no password. It is accepted while the account still has none and refused once
    * it has one, as a token whose password changed. A record with no fingerprint, or a non-string
-   * one, cannot reach here: it fails {@link isEmailChangeContext} and the token is refused before
+   * one, cannot reach here: it fails {@link parseEmailChangeContext} and the token is refused before
    * this runs.
    *
    * @param context - The stored record.
    * @param user - The account it names.
    */
   private assertStillBound(context: EmailChangeContext, user: AuthUser): void {
-    const stored = context.passwordFingerprint
-    if (stored === '' && user.passwordHash === null) return
-
-    // An account with no password cannot match a non-empty fingerprint — and `stored` is
-    // non-empty here, the empty one having returned above for such an account — so the
-    // comparison is decided before it is made: `null` is never equal to a string, and that is the
-    // refusal. No placeholder stands in for the missing hash, since one would read as a
-    // comparison that might succeed.
-    const current = user.passwordHash === null ? null : sha256(user.passwordHash)
-    if (stored !== current) {
+    if (!isBoundToPassword(context, user)) {
       logEvent(this.logger, 'AUTH_EMAIL_CHANGE_TOKEN_STALE')
       throw new AuthException(AUTH_ERROR_CODES.EMAIL_CHANGE_TOKEN_INVALID)
     }
-  }
-
-  /**
-   * Parses a stored context, answering `null` for anything that is not one.
-   *
-   * @param raw - The stored JSON.
-   * @returns The validated record, or `null`.
-   */
-  private parseContext(raw: string): EmailChangeContext | null {
-    let parsed: unknown
-    try {
-      parsed = parseJson(raw)
-    } catch {
-      // Deliberately swallowed and deliberately not an early return: an unparsed value stays
-      // `undefined` and fails the guard below, which is the same answer by the same route
-      // every other malformed record takes.
-    }
-    return isEmailChangeContext(parsed) ? parsed : null
   }
 
   /**

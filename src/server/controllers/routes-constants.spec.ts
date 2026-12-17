@@ -54,9 +54,8 @@ function declaredPaths(): string[] {
 
 /** Every path named in the shared route map, sorted. */
 function constantPaths(): string[] {
-  return Object.values(AUTH_ROUTES)
-    .flatMap((family) => Object.values(family))
-    .sort()
+  // A set: `GET` and `POST` of one resource share a path (`email/change`), as `declaredPaths` does.
+  return [...new Set(Object.values(AUTH_ROUTES).flatMap((family) => Object.values(family)))].sort()
 }
 
 describe('AUTH_ROUTES against the declared routes', () => {

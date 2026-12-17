@@ -147,7 +147,7 @@ const contract = JSON.parse(contractSource) as WireContract
  * unavailable in the Stryker sandbox, and a check that skipped itself there would pass on the
  * broken state in the place the mutation gate runs.
  */
-const CONTRACT_SHA256 = 'd1ddb6e794577d81b7a9f71118b34075dbeb349b2d5eb513b121059e5daebe1e'
+const CONTRACT_SHA256 = '830388d9d8815f67a615304c256271bb0bf7e7b01e137695f7df31b15d9552a0'
 
 /** Minimal options accepted by resolveOptions; only the derivation is under test here. */
 const MINIMAL_OPTIONS = {
@@ -328,9 +328,8 @@ describe('cross-implementation conformance', () => {
 
   describe('Redis key prefixes', () => {
     /**
-     * Every prefix the contract names, paired with a source file that must mention it. Reading
-     * the source is deliberate: these prefixes are assembled inline at their call sites rather
-     * than centralized, so there is no runtime value to assert against.
+     * Every prefix the contract names, paired with a source file that must mention it. Reading the
+     * source is deliberate: most are assembled inline at their call sites, with no runtime value.
      */
     const PREFIX_SOURCES: Record<string, string> = {
       dashboardRefreshSession: 'services/token-manager.service.ts',
@@ -363,7 +362,8 @@ describe('cross-implementation conformance', () => {
       recoveryCodeClaim: 'services/mfa-record.service.ts',
       // Own module: the writer (`TokenManagerService`) and reader (`MfaService`) derive it alike.
       recentAuthMarker: 'constants/recent-auth.ts',
-      emailChangeToken: 'services/email-change.service.ts',
+      emailChangeToken: 'constants/email-change-keys.ts',
+      emailChangeIndex: 'constants/email-change-keys.ts',
       pendingMfaSetup: 'services/mfa.service.ts',
       mfaTempTokenMarker: 'services/token-manager.service.ts',
       userStatus: 'services/account-status.service.ts',

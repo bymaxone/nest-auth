@@ -201,10 +201,7 @@ describe('buildAuthOpenApiFragment', () => {
       // access token expired must still sign out) but blacklists the access token's `jti` when it gets one, so a
       // document naming only the refresh cookie would have clients perform a weaker logout than the server does.
       'AuthController.logout': [
-        {
-          [AUTH_SECURITY_SCHEMES.accessCookie]: [],
-          [AUTH_SECURITY_SCHEMES.refreshCookie]: []
-        },
+        { [AUTH_SECURITY_SCHEMES.accessCookie]: [], [AUTH_SECURITY_SCHEMES.refreshCookie]: [] },
         { [AUTH_SECURITY_SCHEMES.accessCookie]: [] },
         { [AUTH_SECURITY_SCHEMES.refreshCookie]: [] },
         {}
@@ -267,6 +264,7 @@ describe('buildAuthOpenApiFragment', () => {
       'EmailChangeController.requestChange': ACCESS,
       'CapabilitiesController.describe': PUBLIC,
       'EmailChangeController.confirmChange': PUBLIC,
+      'EmailChangePendingController.read': ACCESS,
       'AccountDeletionController.deleteAccount': ACCESS,
       'ProfileController.update': ACCESS,
       'OAuthController.initiate': PUBLIC,
