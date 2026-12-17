@@ -159,21 +159,76 @@ describe('ApiKeyService.list', () => {
   })
 
   it.each([
-    ['a limit of 0', { limit: 0 }],
-    ['a limit over 100', { limit: 101 }],
-    ['a fractional limit', { limit: 1.5 }],
-    ['a string limit', { limit: '5' as unknown as number }],
-    ['an unknown state', { state: 'gone' as unknown as 'all' }],
-    ['an empty label', { label: '' }],
-    ['a label over 128 characters', { label: 'x'.repeat(129) }],
-    ['an empty scope', { scope: '' }],
-    ['a non-string cursor', { cursor: 5 as unknown as string }],
-    ['an empty cursor', { cursor: '' }]
-  ])('refuses %s with auth.validation and reads nothing', async (_name, params) => {
+    ['a limit of 0', { limit: 0 }, 'limit', 'limit must be an integer from 1 to 100'],
+    ['a limit over 100', { limit: 101 }, 'limit', 'limit must be an integer from 1 to 100'],
+    ['a fractional limit', { limit: 1.5 }, 'limit', 'limit must be an integer from 1 to 100'],
+    [
+      'a string limit',
+      { limit: '5' as unknown as number },
+      'limit',
+      'limit must be an integer from 1 to 100'
+    ],
+    [
+      'an unknown state',
+      { state: 'gone' as unknown as 'all' },
+      'state',
+      'state must be active, expired, revoked or all'
+    ],
+    [
+      'an empty label',
+      { label: '' },
+      'label',
+      'label must be 1 to 128 characters with no control characters'
+    ],
+    [
+      'a label over 128 characters',
+      { label: 'x'.repeat(129) },
+      'label',
+      'label must be 1 to 128 characters with no control characters'
+    ],
+    ['an empty scope', { scope: '' }, 'scope', 'scope must be 1 to 128 characters'],
+    [
+      'a scope over 128 characters',
+      { scope: 's'.repeat(129) },
+      'scope',
+      'scope must be 1 to 128 characters'
+    ],
+    [
+      'a non-string cursor',
+      { cursor: 5 as unknown as string },
+      'cursor',
+      'cursor must be 1 to 1024 characters'
+    ],
+    ['an empty cursor', { cursor: '' }, 'cursor', 'cursor must be 1 to 1024 characters'],
+    [
+      'a cursor over 1024 characters',
+      { cursor: 'c'.repeat(1025) },
+      'cursor',
+      'cursor must be 1 to 1024 characters'
+    ]
+  ])(
+    'refuses %s with auth.validation naming the field and reads nothing',
+    async (_name, params, field, message) => {
+      const { service, repo } = build()
+      const error = await refusal(service.list(params))
+      expect(error.getResponse()).toMatchObject({
+        error: { code: AUTH_ERROR_CODES.VALIDATION, details: [{ field, message }] }
+      })
+      expect(repo.queries).toEqual([])
+    }
+  )
+
+  it('accepts a scope of 128 characters and a cursor of 1024', async () => {
     const { service, repo } = build()
-    const error = await refusal(service.list(params))
-    expect(error.getResponse()).toMatchObject({ error: { code: AUTH_ERROR_CODES.VALIDATION } })
-    expect(repo.queries).toEqual([])
+    await service.list({ scope: 's'.repeat(128), cursor: 'c'.repeat(1024) })
+    expect(repo.queries.at(-1)).toMatchObject({ scope: 's'.repeat(128), cursor: 'c'.repeat(1024) })
+  })
+
+  it('calls a key expired at the very instant of its expiry', async () => {
+    const { service } = build([makeRow({ id: id(7), expiresAt: NOW })])
+    expect((await service.get(id(7))).state).toBe('expired')
+    const before = build([makeRow({ id: id(8), expiresAt: new Date(NOW.getTime() + 1) })])
+    expect((await before.service.get(id(8))).state).toBe('active')
   })
 
   it('accepts a limit of exactly 1 and exactly 100', async () => {
