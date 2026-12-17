@@ -45,8 +45,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   Redis that refuses the write) leaves the earlier one intact. Confirming removes the per-account
   index only while it still names the token being confirmed, so a replacement that lands during a
   confirmation keeps its own. The index lives under a new `ecu:` Redis key (value
-  `{tokenHash}\n{json}`), listed in `conformance/wire-contract.json` with the new throttle row;
-  `CONTRACT_SHA256` is now `830388d9d8815f67a615304c256271bb0bf7e7b01e137695f7df31b15d9552a0`.
+  `{tokenHash}\n{json}`), listed in `conformance/wire-contract.json` with the new throttle row.
   A new log event, `AUTH_EMAIL_CHANGE_REPLACED`, marks a replacement. Tokens issued before this
   release have no index: they stay confirmable until they expire, but the read does not show them
   and a replacement cannot remove them.
