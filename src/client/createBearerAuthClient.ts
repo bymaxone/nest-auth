@@ -101,8 +101,11 @@ function failedRotationError(failure: RefreshFailure): AuthClientError {
 const NO_FAILURE: RefreshFailure = { ok: false, reason: 'unreachable', status: null }
 
 /**
- * Remembers the rotations that failed without ending the session, so a request whose 401 they
- * caused can say so instead of looking like a refused session.
+ * Remembers the rotations a request may have waited on, so a request whose 401 they caused can say
+ * so instead of looking like a refused session, and one whose session they ended keeps its 401.
+ *
+ * A rejected rotation cleared the store, which is a refusal whatever transient failure another
+ * call saw meanwhile, so it outranks one.
  *
  * @returns `record` for the transport, and `explain` to wrap a request with.
  */
@@ -111,18 +114,26 @@ export function failureLog(): {
   explain: <T>(request: () => Promise<T>) => Promise<T>
 } {
   let last = NO_FAILURE
+  let refusal: RefreshFailure | null = null
   return {
     record: (failure): void => {
-      if (failure.reason !== 'rejected') last = failure
+      if (failure.reason === 'rejected') refusal = failure
+      else last = failure
     },
     explain: async <T>(request: () => Promise<T>): Promise<T> => {
       const before = last
+      const refusalBefore = refusal
       try {
         return await request()
       } catch (error) {
         // The wrapper returns the original 401 when the rotation behind it failed: that answer
         // says the access token expired, not that the session is gone.
-        if (error instanceof AuthClientError && error.status === 401 && last !== before) {
+        if (
+          error instanceof AuthClientError &&
+          error.status === 401 &&
+          last !== before &&
+          refusal === refusalBefore
+        ) {
           throw failedRotationError(last)
         }
         throw error
