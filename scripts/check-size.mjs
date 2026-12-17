@@ -324,15 +324,15 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // operation tables for the route, and the route constant. It also carries the pending address change:
 // the per-account index beside the token (store, consume and drop as three Lua scripts over the `ecu`
 // key), the read that never returns the token, its controller, throttle and OpenAPI rows. The server
-// entry measures 215,551 B against its 215,581 B line, and the shared entry 5,360 B against 5,390 B.
+// entry measures 217,967 B against its 217,997 B line, and the shared entry 5,412 B against 5,442 B.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 215_581 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 217_997 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The workspace port's conformance kit and its in-memory reference store, 30 B above the measured
   // 11,640 B. It is a test-time subpath: a host's production bundle never imports it.
   { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 11_670 },
   // 30 B above the measured 5,360 B.
-  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_390 },
+  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_442 },
   // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of
   // 9,050 B, which holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls and the account and invitation clients together. A consumer pays only
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
@@ -414,13 +414,13 @@ const SURFACES = [
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthClient', 'createMemoryTokenStore'],
     // 5,910 B measured, the same claim.
-    brotli: 5_940
+    brotli: 5_984
   },
   {
     name: 'client  bearer compose point (persistAuthResult)',
     from: 'dist/client/index.mjs',
     exports: ['persistAuthResult'],
-    brotli: 1_627
+    brotli: 1_665
   },
   // 3,371 B (budget 3,401 B), which includes the shared error reader that reads the flat envelope.
   {

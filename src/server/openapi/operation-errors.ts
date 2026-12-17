@@ -505,6 +505,16 @@ export const OPERATION_ERRORS: Readonly<
       ...BLOCKED,
       'auth.email_already_exists'
     ],
+    'EmailChangeController.cancelChange': ['origin', 'throttle', 'jwt', 'accountStatus'],
+    'EmailChangeController.resendChange': [
+      'origin',
+      'encoding',
+      'throttle',
+      'jwt',
+      'accountStatus',
+      'auth.email_change_not_pending',
+      'auth.email_already_exists'
+    ],
     'EmailChangePendingController.read': ['throttle', 'jwt', 'accountStatus']
   },
   oauth: {

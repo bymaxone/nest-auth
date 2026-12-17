@@ -335,6 +335,130 @@ describe('email change flow (E2E)', () => {
     })
   })
 
+  describe('withdrawing and mailing again', () => {
+    let app: INestApplication
+    let provider: ChangeCapturingProvider
+    let accessToken: string
+    let redis: BootstrappedTestApp['redis']
+
+    const bearer = (): [string, string] => ['Authorization', `Bearer ${accessToken}`]
+    const requestChange = (): Promise<request.Response> =>
+      request(app.getHttpServer())
+        .post('/email/change')
+        .set(...bearer())
+        .send({ newEmail: NEW_EMAIL, currentPassword: PASSWORD })
+    const resend = (): Promise<request.Response> =>
+      request(app.getHttpServer())
+        .post('/email/change/resend')
+        .set(...bearer())
+    const cancel = (): Promise<request.Response> =>
+      request(app.getHttpServer())
+        .delete('/email/change')
+        .set(...bearer())
+
+    /** Moves the last mail of the pending change into the past, as a minute going by would. */
+    async function ageLastMail(): Promise<void> {
+      const [key] = await redis.keys('*ecu:*')
+      const raw = (await redis.get(key!))!
+      const cut = raw.indexOf('\n')
+      const fields = JSON.parse(raw.slice(cut + 1)) as { lastSentAt: string }
+      fields.lastSentAt = new Date(Date.parse(fields.lastSentAt) - 61_000).toISOString()
+      await redis.set(key!, `${raw.slice(0, cut)}\n${JSON.stringify(fields)}`, 'EX', 3000)
+    }
+
+    beforeAll(async () => {
+      provider = createChangeCapturingProvider()
+      const boot = await bootstrapWithEmailChange(provider)
+      app = boot.app
+      redis = boot.redis
+      accessToken = await registerOriginal(app)
+    })
+
+    afterAll(async () => {
+      await app?.close()
+    })
+
+    // Verifies cancelling is no oracle: with nothing pending it answers exactly as it would after
+    // withdrawing one.
+    it('answers a cancel with 204 when nothing is pending', async () => {
+      const res = await cancel()
+
+      expect(res.status).toBe(204)
+      expect(res.body).toEqual({})
+    })
+
+    it('answers a resend with 404 when nothing is pending', async () => {
+      expectAuthError(await resend(), 'auth.email_change_not_pending')
+    })
+
+    // Verifies the held-back resend names how long to wait, as a header a client can act on.
+    it('refuses a resend inside the interval, with Retry-After', async () => {
+      expect((await requestChange()).status).toBe(204)
+
+      const res = await resend()
+
+      expectAuthError(res, 'auth.too_many_requests')
+      expect(Number(res.headers['retry-after'])).toBeGreaterThan(0)
+      expect(Number(res.headers['retry-after'])).toBeLessThanOrEqual(60)
+      expect(provider.changeTokens).toHaveLength(1)
+    })
+
+    // Verifies a resend after the interval swaps the token: the old link dies, the new one works.
+    it('mails a new token that replaces the old one', async () => {
+      await ageLastMail()
+
+      const res = await resend()
+
+      expect(res.status).toBe(200)
+      expect(res.body.pending).toMatchObject({ newEmail: NEW_EMAIL })
+      expect(provider.changeTokens).toHaveLength(2)
+      expectAuthError(
+        await request(app.getHttpServer())
+          .post('/email/change/confirm')
+          .send({ token: provider.changeTokens[0] }),
+        'auth.email_change_token_invalid'
+      )
+    })
+
+    // Verifies a cancel kills the link, and a second cancel is the same answer.
+    it('withdraws the change, so its link no longer confirms', async () => {
+      expect((await cancel()).status).toBe(204)
+
+      expectAuthError(
+        await request(app.getHttpServer())
+          .post('/email/change/confirm')
+          .send({ token: provider.changeTokens[1] }),
+        'auth.email_change_token_invalid'
+      )
+      expect((await cancel()).status).toBe(204)
+    })
+
+    // Verifies a resend after somebody else took the address is refused and drops the change: the
+    // link in the first mail could never be confirmed any more, so it stops being offered.
+    it('answers a resend with 409 and drops the change when the address was taken', async () => {
+      expect((await requestChange()).status).toBe(204)
+      const rival = await request(app.getHttpServer())
+        .post('/register')
+        .send({ email: NEW_EMAIL, password: PASSWORD, name: 'Rival', tenantId: TENANT })
+      expect(rival.status).toBe(201)
+      await ageLastMail()
+
+      expectAuthError(await resend(), 'auth.email_already_exists')
+      expectAuthError(await resend(), 'auth.email_change_not_pending')
+    })
+
+    it('refuses both routes without a credential', async () => {
+      expectAuthError(
+        await request(app.getHttpServer()).delete('/email/change'),
+        'auth.token_invalid'
+      )
+      expectAuthError(
+        await request(app.getHttpServer()).post('/email/change/resend'),
+        'auth.token_invalid'
+      )
+    })
+  })
+
   // Verifies the boot-time refusal that keeps this flow from failing silently. An email provider
   // with no `sendEmailChangeVerification` cannot deliver the token, and the service refuses to
   // start rather than minting `ec:` keys nobody receives — a failure that looks like success from

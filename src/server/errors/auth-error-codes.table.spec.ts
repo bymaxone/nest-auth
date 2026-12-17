@@ -28,6 +28,7 @@ const EXPECTED_ERROR_CODES = {
   EMAIL_ALREADY_EXISTS: 'auth.email_already_exists',
   EMAIL_NOT_VERIFIED: 'auth.email_not_verified',
   EMAIL_CHANGE_TOKEN_INVALID: 'auth.email_change_token_invalid',
+  EMAIL_CHANGE_NOT_PENDING: 'auth.email_change_not_pending',
   MFA_REQUIRED: 'auth.mfa_required',
   MFA_INVALID_CODE: 'auth.mfa_invalid_code',
   MFA_ALREADY_ENABLED: 'auth.mfa_already_enabled',

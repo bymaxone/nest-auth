@@ -66,7 +66,8 @@ const HOOK_NAMES = Object.keys({
   beforeWorkspaceCreate: true,
   onWorkspaceEvent: true,
   beforeAccountDeletion: true,
-  afterAccountDeletion: true
+  afterAccountDeletion: true,
+  onEmailChangeLifecycle: true
 } satisfies Record<keyof IAuthHooks, true>)
 
 /** Every email method the library calls by name, with the same compile-time completeness check. */
@@ -77,6 +78,7 @@ const EMAIL_METHOD_NAMES = Object.keys({
   sendPasswordChangedNotification: true,
   sendEmailChangeVerification: true,
   sendEmailChangedNotification: true,
+  sendEmailChangeCancelledNotification: true,
   sendMfaEnabledNotification: true,
   sendMfaDisabledNotification: true,
   sendNewSessionAlert: true,

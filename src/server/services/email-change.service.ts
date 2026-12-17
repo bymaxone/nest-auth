@@ -1,9 +1,10 @@
-import { Inject, Injectable, Logger } from '@nestjs/common'
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 import type { OnModuleInit } from '@nestjs/common'
 
 import type { PendingEmailChange } from '../../shared/types/pending-email-change.types'
 import {
   BYMAX_AUTH_EMAIL_PROVIDER,
+  BYMAX_AUTH_HOOKS,
   BYMAX_AUTH_OPTIONS,
   GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
@@ -15,12 +16,19 @@ import type { ChangeEmailDto } from '../dto/change-email.dto'
 import type { ConfirmEmailChangeDto } from '../dto/confirm-email-change.dto'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
+import type {
+  EmailChangeLifecycleEvent,
+  HookContext,
+  IAuthHooks
+} from '../interfaces/auth-hooks.interface'
 import type { IEmailProvider } from '../interfaces/email-provider.interface'
 import type { AuthUser, IUserRepository } from '../interfaces/user-repository.interface'
 import { logEvent, logDelivery } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
+import type { EmailChangeIndexFields } from '../redis/email-change.script'
 import {
   consumeEmailChange,
+  dropEmailChange,
   indexValue,
   readIndexValue,
   storeEmailChange
@@ -30,9 +38,18 @@ import { stringifyJson } from '../utils/captured-builtins'
 import { redactedChannelError } from '../utils/describe-error'
 import { sendWithLocale } from '../utils/email-locale'
 import { normalizeEmail } from '../utils/normalize-email'
+import { runDetached } from '../utils/run-detached'
+import { createEmptyHookContext } from '../utils/sanitize-headers'
 import { checked, pinned, PinnedAll } from '../utils/settle'
 import { BruteForceService } from './brute-force.service'
-import { readPendingChange } from './email-change-pending'
+import {
+  EMAIL_CHANGE_RESEND_INTERVAL_MS,
+  loadPendingChange,
+  readPendingChange,
+  resendRetryAfterSeconds,
+  toPendingChange
+} from './email-change-pending'
+import type { LoadedPendingChange, PendingChangeRead } from './email-change-pending'
 import {
   isBoundToPassword,
   parseEmailChangeContext,
@@ -81,7 +98,8 @@ export class EmailChangeService implements OnModuleInit {
     @Inject(BYMAX_AUTH_EMAIL_PROVIDER) private readonly emailProvider: IEmailProvider,
     @Inject(PasswordService) private readonly passwordService: PasswordService,
     @Inject(AuthRedisService) private readonly redis: AuthRedisService,
-    @Inject(BruteForceService) private readonly bruteForce: BruteForceService
+    @Inject(BruteForceService) private readonly bruteForce: BruteForceService,
+    @Inject(BYMAX_AUTH_HOOKS) @Optional() private readonly hooks?: IAuthHooks | null
   ) {}
 
   /**
@@ -118,13 +136,19 @@ export class EmailChangeService implements OnModuleInit {
    * @param tenantId - The tenant that caller belongs to, from the same claims; scopes the
    *   account read, because a repository id is unique only within a tenant.
    * @param dto - The new address and the current password.
+   * @param context - Request metadata for `onEmailChangeLifecycle`.
    * @throws {@link AuthException} `INVALID_CREDENTIALS` when the account has no local password
    *   or the submitted one is wrong — the same code a failed login returns, so a thief holding
    *   an access token learns nothing they did not already know.
    * @throws {@link AuthException} `EMAIL_ALREADY_EXISTS` when the address is the account's own
    *   or belongs to another account in the tenant.
    */
-  async requestChange(userId: string, tenantId: string, dto: ChangeEmailDto): Promise<void> {
+  async requestChange(
+    userId: string,
+    tenantId: string,
+    dto: ChangeEmailDto,
+    context?: HookContext
+  ): Promise<void> {
     const newEmail = normalizeEmail(dto.newEmail)
 
     const user = await pinned(this.userRepo.findById({ id: userId, tenantId }))
@@ -134,29 +158,12 @@ export class EmailChangeService implements OnModuleInit {
       throw new AuthException(AUTH_ERROR_CODES.INVALID_CREDENTIALS)
     }
 
-    // Counted like a login: a caller with a stolen access token must not guess the password here
-    // without limit, and the per-route IP limit is no substitute (it is not keyed to the account).
-    // Namespaced by flow so it cannot lock the owner out of `login`, and by tenant-scoped subject
-    // so two tenants' user `1` keep two budgets.
-    const bfIdentifier = reproofCounterId('email-change', userId, tenantId, this.options.hmacKey)
-    if (await pinned(this.bruteForce.isLockedOut(bfIdentifier))) {
-      logEvent(this.logger, 'AUTH_ACCOUNT_LOCKED', { flow: 'email_change' })
-      throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_LOCKED)
-    }
-
-    const ok = await pinned(this.passwordService.compare(dto.currentPassword, user.passwordHash))
-    if (!ok) {
-      await pinned(this.bruteForce.recordFailure(bfIdentifier))
-      logEvent(this.logger, 'AUTH_PASSWORD_REJECTED', { flow: 'email_change' })
-      throw new AuthException(AUTH_ERROR_CODES.INVALID_CREDENTIALS)
-    }
-
-    await pinned(this.bruteForce.resetFailures(bfIdentifier))
+    await pinned(this.reproveCaller(userId, tenantId, user.passwordHash, dto.currentPassword))
 
     await pinned(this.assertAddressIsFree(user, newEmail))
 
     const rawToken = generateSecureToken(EMAIL_CHANGE_TOKEN_BYTES)
-    const context: EmailChangeContext = {
+    const record: EmailChangeContext = {
       userId,
       newEmail,
       tenantId: user.tenantId,
@@ -165,13 +172,20 @@ export class EmailChangeService implements OnModuleInit {
       // changes their password — which is the first thing a victim does.
       passwordFingerprint: sha256(user.passwordHash)
     }
-    const replaced = await pinned(
-      this.storeOverPending(userId, user.tenantId, sha256(rawToken), context)
+    const stored = await pinned(
+      this.storeOverPending(userId, user.tenantId, sha256(rawToken), record)
     )
 
     await pinned(this.deliverVerification(userId, user.tenantId, newEmail, rawToken))
-    if (replaced) logEvent(this.logger, 'AUTH_EMAIL_CHANGE_REPLACED', { userId })
+    if (stored.replaced) logEvent(this.logger, 'AUTH_EMAIL_CHANGE_REPLACED', { userId })
     else logEvent(this.logger, 'AUTH_EMAIL_CHANGE_REQUESTED', { userId })
+    this.announce(context, {
+      type: stored.replaced ? 'replaced' : 'requested',
+      userId,
+      tenantId: user.tenantId,
+      newEmail,
+      expiresAt: stored.expiresAt
+    })
   }
 
   // ---------------------------------------------------------------------------
@@ -182,33 +196,14 @@ export class EmailChangeService implements OnModuleInit {
    * Completes an address change against a token that came back from the new address.
    *
    * @param dto - The single-use token.
+   * @param request - Request metadata for `onEmailChangeLifecycle`.
    * @throws {@link AuthException} `EMAIL_CHANGE_TOKEN_INVALID` when the token is unknown,
    *   expired, already used, malformed, or no longer bound to the account's password.
    * @throws {@link AuthException} `EMAIL_ALREADY_EXISTS` when the address was taken between
    *   the request and the confirmation.
    */
-  async confirmChange(dto: ConfirmEmailChangeDto): Promise<void> {
-    const tokenHash = sha256(dto.token)
-    const raw = await pinned(this.redis.get(emailChangeRecordKey(tokenHash)))
-    if (raw === null) {
-      throw new AuthException(AUTH_ERROR_CODES.EMAIL_CHANGE_TOKEN_INVALID)
-    }
-
-    const context = parseEmailChangeContext(raw)
-    if (context === null) {
-      // A record nobody wrote to spec is consumed like any other: a link works exactly once.
-      await pinned(this.redis.del(emailChangeRecordKey(tokenHash)))
-      throw new AuthException(AUTH_ERROR_CODES.EMAIL_CHANGE_TOKEN_INVALID)
-    }
-
-    // Atomic compare-and-delete: a link works exactly once, whatever happens after, and of two
-    // confirmations of one token exactly one takes it. The index goes with it, but only while it
-    // still names this token, so a replacement that landed since the read keeps its own.
-    const indexKey = emailChangeIndexKey(context.userId, context.tenantId, this.options.hmacKey)
-    if (!(await pinned(consumeEmailChange(this.redis, { tokenHash, record: raw, indexKey })))) {
-      throw new AuthException(AUTH_ERROR_CODES.EMAIL_CHANGE_TOKEN_INVALID)
-    }
-
+  async confirmChange(dto: ConfirmEmailChangeDto, request?: HookContext): Promise<void> {
+    const context = await pinned(this.consumeToken(sha256(dto.token)))
     const user = await pinned(
       this.userRepo.findById({ id: context.userId, tenantId: context.tenantId })
     )
@@ -233,8 +228,77 @@ export class EmailChangeService implements OnModuleInit {
       })
     )
     logEvent(this.logger, 'AUTH_EMAIL_CHANGED', { userId: context.userId })
+    this.announce(request, {
+      type: 'confirmed',
+      userId: context.userId,
+      tenantId: context.tenantId,
+      newEmail: context.newEmail,
+      previousEmail: oldEmail,
+      expiresAt: null
+    })
 
     await pinned(this.notifyOldAddress(user.id, user.tenantId, oldEmail, context.newEmail))
+  }
+
+  /**
+   * Re-proves the caller's password, counting a failure against the account.
+   *
+   * @throws {@link AuthException} `ACCOUNT_LOCKED` while the account's re-proof budget is spent,
+   *   and `INVALID_CREDENTIALS` for a wrong password.
+   */
+  private async reproveCaller(
+    userId: string,
+    tenantId: string,
+    passwordHash: string,
+    currentPassword: string
+  ): Promise<void> {
+    // Counted like a login: a caller with a stolen access token must not guess the password here
+    // without limit, and the per-route IP limit is no substitute (it is not keyed to the account).
+    // Namespaced by flow so it cannot lock the owner out of `login`, and by tenant-scoped subject
+    // so two tenants' user `1` keep two budgets.
+    const bfIdentifier = reproofCounterId('email-change', userId, tenantId, this.options.hmacKey)
+    if (await pinned(this.bruteForce.isLockedOut(bfIdentifier))) {
+      logEvent(this.logger, 'AUTH_ACCOUNT_LOCKED', { flow: 'email_change' })
+      throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_LOCKED)
+    }
+
+    const ok = await pinned(this.passwordService.compare(currentPassword, passwordHash))
+    if (!ok) {
+      await pinned(this.bruteForce.recordFailure(bfIdentifier))
+      logEvent(this.logger, 'AUTH_PASSWORD_REJECTED', { flow: 'email_change' })
+      throw new AuthException(AUTH_ERROR_CODES.INVALID_CREDENTIALS)
+    }
+
+    await pinned(this.bruteForce.resetFailures(bfIdentifier))
+  }
+
+  /**
+   * Takes a confirmation token: reads its record and deletes it, atomically, so a link works once.
+   *
+   * @throws {@link AuthException} `EMAIL_CHANGE_TOKEN_INVALID` when the token is unknown, malformed
+   *   or already taken.
+   */
+  private async consumeToken(tokenHash: string): Promise<EmailChangeContext> {
+    const raw = await pinned(this.redis.get(emailChangeRecordKey(tokenHash)))
+    if (raw === null) {
+      throw new AuthException(AUTH_ERROR_CODES.EMAIL_CHANGE_TOKEN_INVALID)
+    }
+
+    const context = parseEmailChangeContext(raw)
+    if (context === null) {
+      // A record nobody wrote to spec is consumed like any other: a link works exactly once.
+      await pinned(this.redis.del(emailChangeRecordKey(tokenHash)))
+      throw new AuthException(AUTH_ERROR_CODES.EMAIL_CHANGE_TOKEN_INVALID)
+    }
+
+    // Atomic compare-and-delete: a link works exactly once, whatever happens after, and of two
+    // confirmations of one token exactly one takes it. The index goes with it, but only while it
+    // still names this token, so a replacement that landed since the read keeps its own.
+    const indexKey = emailChangeIndexKey(context.userId, context.tenantId, this.options.hmacKey)
+    if (!(await pinned(consumeEmailChange(this.redis, { tokenHash, record: raw, indexKey })))) {
+      throw new AuthException(AUTH_ERROR_CODES.EMAIL_CHANGE_TOKEN_INVALID)
+    }
+    return checked(context)
   }
 
   // ---------------------------------------------------------------------------
@@ -250,21 +314,250 @@ export class EmailChangeService implements OnModuleInit {
    *   confirmed (the password changed since it was requested; the stale pair is removed).
    */
   async getPending(userId: string, tenantId: string): Promise<PendingEmailChange | null> {
-    const change = await pinned(
-      readPendingChange({
-        redis: this.redis,
-        userRepo: this.userRepo,
-        indexKey: emailChangeIndexKey(userId, tenantId, this.options.hmacKey),
-        userId,
-        tenantId
-      })
-    )
+    const change = await pinned(readPendingChange(this.pendingRead(userId, tenantId)))
     return checked(change)
+  }
+
+  // ---------------------------------------------------------------------------
+  // cancel()
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Withdraws the address change the account has pending.
+   *
+   * Answers the same whether or not one was pending, so the route is no oracle for it. When one was
+   * withdrawn, the account's current address is told, because a change nobody at that address
+   * started is exactly what that mail exists to show.
+   *
+   * @param userId - The authenticated caller, from their own claims.
+   * @param tenantId - The tenant that caller belongs to, from the same claims.
+   * @param context - Request metadata for `onEmailChangeLifecycle`.
+   * @throws {@link AuthException} `TOO_MANY_REQUESTS` when the pending change was replaced under
+   *   the caller on every attempt.
+   */
+  async cancel(userId: string, tenantId: string, context?: HookContext): Promise<void> {
+    const indexKey = emailChangeIndexKey(userId, tenantId, this.options.hmacKey)
+    for (let attempt = 0; attempt < STORE_ATTEMPTS; attempt += 1) {
+      const loaded = await pinned(loadPendingChange(this.pendingRead(userId, tenantId)))
+      if (loaded === null) return
+      if (await pinned(this.dropLoaded(loaded, indexKey))) {
+        logEvent(this.logger, 'AUTH_EMAIL_CHANGE_CANCELLED', { userId })
+        this.announce(context, this.cancelledEvent(loaded, 'user'))
+        await pinned(this.notifyCancelled(loaded))
+        return
+      }
+    }
+    throw new AuthException(AUTH_ERROR_CODES.TOO_MANY_REQUESTS)
+  }
+
+  // ---------------------------------------------------------------------------
+  // resend()
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Sends the verification for the pending change again, to the same address, with a new token.
+   *
+   * The new token replaces the old one, which stops working, and the lifetime of the change does
+   * not move: a resend never extends the time an attacker's planted request can wait. The mail goes
+   * first and the swap after it, as a compare-and-swap against the index as it was read, so a
+   * failed send writes nothing and the old link keeps working. Two resends racing each other can
+   * both mail, and one of the two links is then dead; the loser answers `429`, because the other
+   * just sent.
+   *
+   * @param userId - The authenticated caller, from their own claims.
+   * @param tenantId - The tenant that caller belongs to, from the same claims.
+   * @param context - Request metadata for `onEmailChangeLifecycle`.
+   * @returns The pending change as it now stands.
+   * @throws {@link AuthException} `EMAIL_CHANGE_NOT_PENDING` when nothing can be resent.
+   * @throws {@link AuthException} `TOO_MANY_REQUESTS` with `retryAfterSeconds` inside the resend
+   *   interval or after the last permitted mail.
+   * @throws {@link AuthException} `EMAIL_ALREADY_EXISTS` when the address was taken meanwhile; the
+   *   change is dropped, since it could never be confirmed.
+   */
+  async resend(
+    userId: string,
+    tenantId: string,
+    context?: HookContext
+  ): Promise<PendingEmailChange> {
+    const loaded = await pinned(loadPendingChange(this.pendingRead(userId, tenantId)))
+    if (loaded === null) throw new AuthException(AUTH_ERROR_CODES.EMAIL_CHANGE_NOT_PENDING)
+    this.assertResendAccepted(loaded)
+    await pinned(this.assertStillFree(loaded, userId, tenantId, context))
+
+    const rawToken = generateSecureToken(EMAIL_CHANGE_TOKEN_BYTES)
+    await pinned(
+      this.deliverVerification(userId, loaded.user.tenantId, loaded.context.newEmail, rawToken)
+    )
+    const now = Date.now()
+    const index = {
+      newEmail: loaded.context.newEmail,
+      requestedAt: loaded.index.requestedAt,
+      expiresAt: loaded.index.expiresAt,
+      sentCount: loaded.index.sentCount + 1,
+      lastSentAt: new Date(now).toISOString()
+    }
+    const ttl = Math.ceil((Date.parse(index.expiresAt) - now) / 1_000)
+    const swapped = ttl > 0 && (await pinned(this.swapToken(loaded, sha256(rawToken), index, ttl)))
+    if (!swapped) throw await pinned(this.lostResend(userId, tenantId))
+
+    logEvent(this.logger, 'AUTH_EMAIL_CHANGE_RESENT', { userId })
+    this.announce(context, {
+      type: 'resent',
+      userId,
+      tenantId: loaded.user.tenantId,
+      newEmail: index.newEmail,
+      expiresAt: index.expiresAt
+    })
+    return checked(toPendingChange(index, now))
   }
 
   // ---------------------------------------------------------------------------
   // Private helpers
   // ---------------------------------------------------------------------------
+
+  /** What a read of the account's pending change needs. */
+  private pendingRead(userId: string, tenantId: string): PendingChangeRead {
+    return {
+      redis: this.redis,
+      userRepo: this.userRepo,
+      indexKey: emailChangeIndexKey(userId, tenantId, this.options.hmacKey),
+      userId,
+      tenantId
+    }
+  }
+
+  /** Removes a loaded pair, but only while the index still holds what was read. */
+  private dropLoaded(loaded: LoadedPendingChange, indexKey: string): Promise<boolean> {
+    return dropEmailChange(this.redis, {
+      tokenHash: loaded.index.tokenHash,
+      indexKey,
+      rawIndex: loaded.rawIndex
+    })
+  }
+
+  /** The `cancelled` event of a loaded change. */
+  private cancelledEvent(
+    loaded: LoadedPendingChange,
+    reason: 'user' | 'address_taken'
+  ): EmailChangeLifecycleEvent {
+    return {
+      type: 'cancelled',
+      userId: loaded.user.id,
+      tenantId: loaded.user.tenantId,
+      newEmail: loaded.context.newEmail,
+      previousEmail: null,
+      expiresAt: null,
+      reason
+    }
+  }
+
+  /**
+   * Reports an event to the host's `onEmailChangeLifecycle`, after the work it describes is done.
+   *
+   * Detached like the other after-commit hooks: a host's failure never changes an answer the
+   * caller already earned, and what a failing hook wrote is not published.
+   */
+  private announce(
+    context: HookContext | undefined,
+    event: Omit<EmailChangeLifecycleEvent, 'previousEmail'> & { previousEmail?: string | null }
+  ): void {
+    const hook = this.hooks?.onEmailChangeLifecycle?.bind(this.hooks)
+    if (!hook) return
+    const full: EmailChangeLifecycleEvent = { previousEmail: null, ...event }
+    runDetached(
+      this.logger,
+      () => hook(full, context ?? createEmptyHookContext()),
+      'onEmailChangeLifecycle'
+    )
+  }
+
+  /**
+   * Tells the account's current address that a pending change was withdrawn, fire-and-forget.
+   *
+   * Optional on the provider. A failure is logged opaquely and never fails the cancellation.
+   */
+  private async notifyCancelled(loaded: LoadedPendingChange): Promise<void> {
+    const { user, context } = loaded
+    if (!this.emailProvider.sendEmailChangeCancelledNotification) return
+    try {
+      await pinned(
+        sendWithLocale(this.userRepo, { id: user.id, tenantId: user.tenantId }, (...locale) =>
+          this.emailProvider.sendEmailChangeCancelledNotification?.(
+            user.tenantId,
+            user.email,
+            context.newEmail,
+            ...locale
+          )
+        )
+      )
+    } catch (err: unknown) {
+      logDelivery(this.logger, 'email_change_cancelled_notice', err)
+    }
+  }
+
+  /** Refuses a resend the interval or the ceiling holds back, with the seconds to wait. */
+  private assertResendAccepted(loaded: LoadedPendingChange): void {
+    const retryAfterSeconds = resendRetryAfterSeconds(loaded.index, Date.now())
+    if (retryAfterSeconds !== null) {
+      throw new AuthException(AUTH_ERROR_CODES.TOO_MANY_REQUESTS, { retryAfterSeconds })
+    }
+  }
+
+  /**
+   * Refuses a resend whose address has been taken since the request, dropping the change.
+   *
+   * The `409` reveals nothing the request did not already reveal: it runs the same
+   * {@link assertAddressIsFree} a request does. And the change could never be confirmed, since
+   * confirmation runs that check again, so keeping it would only leave a link that fails.
+   */
+  private async assertStillFree(
+    loaded: LoadedPendingChange,
+    userId: string,
+    tenantId: string,
+    context: HookContext | undefined
+  ): Promise<void> {
+    try {
+      await pinned(this.assertAddressIsFree(loaded.user, loaded.context.newEmail))
+    } catch (err: unknown) {
+      const indexKey = emailChangeIndexKey(userId, tenantId, this.options.hmacKey)
+      if (await pinned(this.dropLoaded(loaded, indexKey))) {
+        logEvent(this.logger, 'AUTH_EMAIL_CHANGE_CANCELLED', { userId })
+        this.announce(context, this.cancelledEvent(loaded, 'address_taken'))
+      }
+      throw err
+    }
+  }
+
+  /** Swaps the pending token for a new one, only while the index still holds what was read. */
+  private swapToken(
+    loaded: LoadedPendingChange,
+    tokenHash: string,
+    index: EmailChangeIndexFields,
+    ttl: number
+  ): Promise<boolean> {
+    return storeEmailChange(this.redis, {
+      indexKey: emailChangeIndexKey(loaded.user.id, loaded.user.tenantId, this.options.hmacKey),
+      tokenHash,
+      record: stringifyJson(loaded.context),
+      index: indexValue(tokenHash, index),
+      ttl,
+      superseded: { raw: loaded.rawIndex, tokenHash: loaded.index.tokenHash }
+    })
+  }
+
+  /**
+   * The answer to a resend whose swap did not happen: the change is still pending, so another
+   * request changed it meanwhile and has just mailed, or it is gone.
+   */
+  private async lostResend(userId: string, tenantId: string): Promise<AuthException> {
+    const now = Date.now()
+    const current = await pinned(loadPendingChange(this.pendingRead(userId, tenantId)))
+    if (current === null)
+      return checked(new AuthException(AUTH_ERROR_CODES.EMAIL_CHANGE_NOT_PENDING))
+    const retryAfterSeconds =
+      resendRetryAfterSeconds(current.index, now) ?? EMAIL_CHANGE_RESEND_INTERVAL_MS / 1_000
+    return checked(new AuthException(AUTH_ERROR_CODES.TOO_MANY_REQUESTS, { retryAfterSeconds }))
+  }
 
   /**
    * Stores the token over whatever change the account had pending, atomically, and reports whether
@@ -274,14 +567,14 @@ export class EmailChangeService implements OnModuleInit {
    * instant cannot each delete the other's record and leave two tokens alive, because the loser
    * reads again and replaces the winner's.
    *
-   * @returns `true` when an earlier pending change was replaced.
+   * @returns Whether an earlier pending change was replaced, and when this one expires.
    */
   private async storeOverPending(
     userId: string,
     tenantId: string,
     tokenHash: string,
     context: EmailChangeContext
-  ): Promise<boolean> {
+  ): Promise<{ replaced: boolean; expiresAt: string }> {
     const { tokenTtlSeconds } = this.options.emailChange
     const indexKey = emailChangeIndexKey(userId, tenantId, this.options.hmacKey)
     for (let attempt = 0; attempt < STORE_ATTEMPTS; attempt += 1) {
@@ -289,6 +582,7 @@ export class EmailChangeService implements OnModuleInit {
       const held = raw === null ? null : readIndexValue(raw)
       const now = Date.now()
       const at = new Date(now).toISOString()
+      const expiresAt = new Date(now + tokenTtlSeconds * 1_000).toISOString()
       const stored = await pinned(
         storeEmailChange(this.redis, {
           indexKey,
@@ -297,7 +591,7 @@ export class EmailChangeService implements OnModuleInit {
           index: indexValue(tokenHash, {
             newEmail: context.newEmail,
             requestedAt: at,
-            expiresAt: new Date(now + tokenTtlSeconds * 1_000).toISOString(),
+            expiresAt,
             sentCount: 1,
             lastSentAt: at
           }),
@@ -305,7 +599,7 @@ export class EmailChangeService implements OnModuleInit {
           superseded: raw === null ? null : { raw, tokenHash: held?.tokenHash ?? '' }
         })
       )
-      if (stored) return held !== null
+      if (stored) return checked({ replaced: held !== null, expiresAt })
     }
     throw new AuthException(AUTH_ERROR_CODES.TOO_MANY_REQUESTS)
   }

@@ -39,6 +39,7 @@ export const AUTH_ERROR_CODES = {
   EMAIL_ALREADY_EXISTS: 'auth.email_already_exists',
   EMAIL_NOT_VERIFIED: 'auth.email_not_verified',
   EMAIL_CHANGE_TOKEN_INVALID: 'auth.email_change_token_invalid',
+  EMAIL_CHANGE_NOT_PENDING: 'auth.email_change_not_pending',
 
   // MFA
   MFA_REQUIRED: 'auth.mfa_required',
@@ -179,6 +180,7 @@ export const AUTH_ERROR_STATUS: Readonly<Record<AuthErrorCode, number>> = {
   'auth.email_already_exists': 409,
   'auth.email_not_verified': 403,
   'auth.email_change_token_invalid': 400,
+  'auth.email_change_not_pending': 404,
   'auth.mfa_required': 403,
   'auth.mfa_invalid_code': 401,
   'auth.mfa_already_enabled': 409,

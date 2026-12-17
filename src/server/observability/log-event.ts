@@ -126,6 +126,7 @@ export type DeliveryKind =
   | 'mfa_disabled_notice'
   | 'mfa_reset_notice'
   | 'email_change_notice'
+  | 'email_change_cancelled_notice'
 
 /** Writes that a notification could not be delivered: which kind, and the description of the failure. */
 export function logDelivery(

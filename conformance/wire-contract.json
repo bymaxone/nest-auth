@@ -1393,6 +1393,7 @@
     "emailChangeConfirm": "5/60",
     "accountDeletion": "3/300",
     "emailChangePending": "30/60",
+    "emailChangeCancel": "10/60",
     "profileUpdate": "10/60",
     "listSessions": "30/60",
     "revokeSession": "10/60",
@@ -1628,6 +1629,7 @@
       "auth.email_already_exists",
       "auth.email_not_verified",
       "auth.email_change_token_invalid",
+      "auth.email_change_not_pending",
       "auth.mfa_required",
       "auth.mfa_invalid_code",
       "auth.mfa_already_enabled",
@@ -1717,6 +1719,7 @@
       "auth.email_already_exists": 409,
       "auth.email_not_verified": 403,
       "auth.email_change_token_invalid": 400,
+      "auth.email_change_not_pending": 404,
       "auth.mfa_required": 403,
       "auth.mfa_invalid_code": 401,
       "auth.mfa_already_enabled": 409,
@@ -1982,7 +1985,7 @@
       "POST workspaces/invitations/accept",
       "POST workspaces/invitations/accept-signup"
     ],
-    "whenBody": ["POST mfa/setup", "POST platform/mfa/setup", "POST workspaces/:workspaceId/switch", "POST workspaces/:workspaceId/restore", "POST workspaces/:workspaceId/leave"],
+    "whenBody": ["POST mfa/setup", "POST platform/mfa/setup", "POST workspaces/:workspaceId/switch", "POST workspaces/:workspaceId/restore", "POST workspaces/:workspaceId/leave", "POST email/change/resend"],
     "unchecked": [
       "POST logout",
       "POST refresh",

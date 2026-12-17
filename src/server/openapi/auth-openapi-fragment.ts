@@ -288,6 +288,8 @@ export const OPERATIONS: Readonly<
     'EmailChangeController.requestChange': 'access',
     // Public because the holder is proving control of a mailbox, not of a session.
     'EmailChangeController.confirmChange': 'none',
+    'EmailChangeController.cancelChange': 'access',
+    'EmailChangeController.resendChange': 'access',
     'EmailChangePendingController.read': 'access'
   },
   accountDeletion: {
@@ -326,8 +328,7 @@ export const OPERATIONS: Readonly<
     'WorkspaceInvitationController.list': 'access',
     'WorkspaceInvitationController.resend': 'access',
     'WorkspaceInvitationController.revoke': 'access',
-    // Public: the holder has a token, not a session. Every token that cannot be previewed gets the
-    // same answer.
+    // Public: the holder has a token, not a session. Every token that cannot be previewed gets the same answer.
     'WorkspaceInvitationController.preview': 'none',
     'WorkspaceInvitationController.accept': 'access',
     // Public: the holder proves the mailbox with the token and chooses a password.
