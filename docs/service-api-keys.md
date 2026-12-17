@@ -135,9 +135,28 @@ leaves one more write, and its batch, held in memory.
 
 ## Who did it
 
-`issue`, `revoke` and `rotate` emit no hook of their own — they run inside
-your admin route, which already knows the operator, so attribute them there (log or audit it
-beside the call). The per-request hook below covers requests _made with_ a key. If you want
-provenance stored with the key, add your own columns: `IApiKeyRepository.create` receives the
-row and your implementation can persist whatever else it knows. That is why `issue()` takes
-no `createdBy`.
+`issue`, `rotate` and `revoke` take an optional `actor`: an opaque identifier the host chooses (1 to
+128 characters, typically `<plane>:<userId>`). It is stored as given and never interpreted: `issue`
+and `rotate` record it as the new key's `createdBy`, and `revoke` (and a rotation with an overlap of 0,
+which revokes the old key) hands it to `markRevoked(id, at, by)` as `revokedBy`. A rotation also
+records the key it replaced as `rotatedFromId`. An adapter that ignores `createdBy` or the `by`
+argument still compiles and simply loses that field; the event below still carries the actor.
+
+`IAuthHooks.onApiKeyLifecycle(event)` is told after each write, **without being awaited**: a
+rejection or a throw is logged and changes neither the result nor the write. One event per state
+change written:
+
+| Call                        | Events                                                          |
+| --------------------------- | --------------------------------------------------------------- |
+| `issue`                     | `issued` for the new key                                        |
+| `rotate`, overlap `0`       | `rotated` for the new key, then `revoked` for the old one       |
+| `rotate`, overlap above `0` | `rotated` for the new key only: the old key just expires later  |
+| `revoke`                    | `revoked`, unless the key was already revoked (nothing changed) |
+
+A consumer that filters on `revoked` therefore sees every revocation the service makes, but not an
+expiry. The event is described by `ApiKeyLifecycleEvent` and never carries the digest, the pepper
+or the plaintext key.
+
+Because the hook is not awaited, it is not where an audit row you cannot lose belongs.
+`ApiKeyService` is called by your own code, so a row you must have before you answer is written at
+that call site, where a failure can fail the request. There is no `required` mode for this hook.

@@ -97,11 +97,12 @@ export class MemoryApiKeyRepository implements IApiKeyRepository {
     return stored
   }
 
-  async markRevoked(id: string, at: Date): Promise<boolean> {
+  async markRevoked(id: string, at: Date, by?: string): Promise<boolean> {
     this.enter('markRevoked')
     const row = this.rows.get(id)
     if (row === undefined) return false
     row.revokedAt = at
+    if (by !== undefined) row.revokedBy = by
     return true
   }
 

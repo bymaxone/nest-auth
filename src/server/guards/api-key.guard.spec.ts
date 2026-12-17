@@ -2,7 +2,12 @@ import { Logger } from '@nestjs/common'
 import type { ExecutionContext } from '@nestjs/common'
 import { Reflector } from '@nestjs/core'
 
-import { API_KEY_SCOPES_KEY, ApiKeyScopes } from '../decorators/api-key-scopes.decorator'
+import {
+  API_KEY_ANY_SCOPES_KEY,
+  API_KEY_SCOPES_KEY,
+  ApiKeyAnyScope,
+  ApiKeyScopes
+} from '../decorators/api-key-scopes.decorator'
 import { formatApiKey } from '../crypto/api-key'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
@@ -25,6 +30,31 @@ import { ApiKeyGuard } from './api-key.guard'
 // ---------------------------------------------------------------------------
 // Routes under test: the metadata is real, so the guard reads what Nest would give it.
 // ---------------------------------------------------------------------------
+
+/** Declares the routes that carry an any-of set. */
+function defineAnyOfRoutes() {
+  class AnyOf {
+    @ApiKeyAnyScope('read', 'operate')
+    either(): void {}
+
+    @ApiKeyScopes('publish-claim', 'admin')
+    @ApiKeyAnyScope('read', 'operate')
+    both(): void {}
+
+    malformed(): void {}
+  }
+  Reflect.defineMetadata(API_KEY_ANY_SCOPES_KEY, ['read', 1], AnyOf.prototype.malformed)
+
+  @ApiKeyAnyScope('read', 'operate')
+  class AnyOfClass {
+    inherits(): void {}
+
+    @ApiKeyAnyScope('admin')
+    narrows(): void {}
+  }
+
+  return { AnyOf, AnyOfClass }
+}
 
 /** Declares the routes. Called before the tests and not at load, so a decorator that throws fails the tests rather than the file. */
 function defineRoutes() {
@@ -64,7 +94,7 @@ function defineRoutes() {
     read(): void {}
   }
 
-  return { ClassScoped, Undeclared, EmptyClass, Mixed, Plain }
+  return { ClassScoped, Undeclared, EmptyClass, Mixed, Plain, ...defineAnyOfRoutes() }
 }
 
 type Routes = ReturnType<typeof defineRoutes>
@@ -140,6 +170,11 @@ function build(
   return { guard: new ApiKeyGuard(new Reflector(), verifier, opts, hooks), repo, events, errors }
 }
 
+/** Calls the guard on `method` of `cls` with a well-formed key. */
+function attempt(guard: ApiKeyGuard, cls: new () => object, method: string): Promise<boolean> {
+  return guard.canActivate(contextFor(cls, method, request(sentinelKey())))
+}
+
 async function codeOf(promise: Promise<unknown>): Promise<string | undefined> {
   try {
     await promise
@@ -199,35 +234,31 @@ describe('ApiKeyGuard', () => {
     // The key must hold ALL declared scopes.
     it('refuses a valid key missing one of the declared scopes', async () => {
       const { guard } = build({ rows: [makeRow({ scopes: ['read'] })] })
-      expect(
-        await codeOf(guard.canActivate(contextFor(routes.Plain, 'both', request(sentinelKey()))))
-      ).toBe(AUTH_ERROR_CODES.API_KEY_SCOPE_INSUFFICIENT)
+      expect(await codeOf(attempt(guard, routes.Plain, 'both'))).toBe(
+        AUTH_ERROR_CODES.API_KEY_SCOPE_INSUFFICIENT
+      )
     })
 
     // A handler-level declaration overrides the class-level one: the most specific wins.
     it('lets the handler narrow the class declaration', async () => {
       const { guard } = build({ rows: [makeRow({ scopes: ['read'] })] })
-      await expect(
-        guard.canActivate(contextFor(routes.ClassScoped, 'narrows', request(sentinelKey())))
-      ).resolves.toBe(true)
+      await expect(attempt(guard, routes.ClassScoped, 'narrows')).resolves.toBe(true)
     })
 
     // A handler with no declaration inherits the class declaration.
     it('falls back to the class declaration', async () => {
       const { guard } = build({ rows: [makeRow({ scopes: ['read'] })] })
-      expect(
-        await codeOf(
-          guard.canActivate(contextFor(routes.ClassScoped, 'inherits', request(sentinelKey())))
-        )
-      ).toBe(AUTH_ERROR_CODES.API_KEY_SCOPE_INSUFFICIENT)
+      expect(await codeOf(attempt(guard, routes.ClassScoped, 'inherits'))).toBe(
+        AUTH_ERROR_CODES.API_KEY_SCOPE_INSUFFICIENT
+      )
     })
 
     // Scope names are matched exactly: no hierarchy, no wildcard, no prefix match.
     it('does not treat admin as implying read', async () => {
       const { guard } = build({ rows: [makeRow({ scopes: ['admin'] })] })
-      expect(
-        await codeOf(guard.canActivate(contextFor(routes.Plain, 'read', request(sentinelKey()))))
-      ).toBe(AUTH_ERROR_CODES.API_KEY_SCOPE_INSUFFICIENT)
+      expect(await codeOf(attempt(guard, routes.Plain, 'read'))).toBe(
+        AUTH_ERROR_CODES.API_KEY_SCOPE_INSUFFICIENT
+      )
     })
   })
 
@@ -253,9 +284,9 @@ describe('ApiKeyGuard', () => {
       ['expired', { expiresAt: new Date('2020-01-01') }]
     ])('answers the same code for a %s key', async (_name, patch) => {
       const { guard } = build({ rows: [makeRow(patch)] })
-      expect(
-        await codeOf(guard.canActivate(contextFor(routes.Plain, 'read', request(sentinelKey()))))
-      ).toBe(AUTH_ERROR_CODES.API_KEY_INVALID)
+      expect(await codeOf(attempt(guard, routes.Plain, 'read'))).toBe(
+        AUTH_ERROR_CODES.API_KEY_INVALID
+      )
     })
 
     // The user-JWT bearer header is not a key source.
@@ -273,9 +304,7 @@ describe('ApiKeyGuard', () => {
     it('fails closed when the store faults', async () => {
       const { guard, repo, events, errors } = build()
       repo.failWith = new Error(`down ${SENTINEL_SECRET}`)
-      expect(
-        await codeOf(guard.canActivate(contextFor(routes.Plain, 'read', request(sentinelKey()))))
-      ).toBe(AUTH_ERROR_CODES.INTERNAL)
+      expect(await codeOf(attempt(guard, routes.Plain, 'read'))).toBe(AUTH_ERROR_CODES.INTERNAL)
       expect(events[0]?.event).toMatchObject({ outcome: 'denied', reason: 'store_error' })
       expect(JSON.stringify(errors)).not.toContain(SENTINEL_SECRET)
       expect(errors).toEqual([
@@ -305,9 +334,64 @@ describe('ApiKeyGuard', () => {
     it('keeps the 500 for an untyped repository failure read through the guard', async () => {
       const { guard, repo } = build({ guarded: true })
       repo.failWith = new Error('constraint violation')
-      expect(
-        await codeOf(guard.canActivate(contextFor(routes.Plain, 'read', request(sentinelKey()))))
-      ).toBe(AUTH_ERROR_CODES.INTERNAL)
+      expect(await codeOf(attempt(guard, routes.Plain, 'read'))).toBe(AUTH_ERROR_CODES.INTERNAL)
+    })
+  })
+
+  describe('any-of scopes', () => {
+    // Either scope of the any-of set admits; a route declaring only that set is declared.
+    it.each([['read'], ['operate']])('admits a key holding only %s', async (scope) => {
+      const { guard } = build({ rows: [makeRow({ scopes: [scope as string] })] })
+      await expect(attempt(guard, routes.AnyOf, 'either')).resolves.toBe(true)
+    })
+
+    // A key holding none of the accepted scopes is refused, and the audit event names the set.
+    it('refuses a key holding none of the accepted scopes and names the set in the event', async () => {
+      const { guard, events } = build({ rows: [makeRow({ scopes: ['admin'] })] })
+      expect(await codeOf(attempt(guard, routes.AnyOf, 'either'))).toBe(
+        AUTH_ERROR_CODES.API_KEY_SCOPE_INSUFFICIENT
+      )
+      expect(events[0]?.event).toMatchObject({
+        reason: 'scope_insufficient',
+        requiredScopes: [],
+        anyOfScopes: ['read', 'operate']
+      })
+    })
+
+    // The all-of set and the any-of set are both enforced when a route declares both.
+    it.each([
+      ['both all-of scopes and one accepted scope', ['publish-claim', 'admin', 'operate'], true],
+      ['the accepted scopes but not the all-of scopes', ['read', 'operate'], false],
+      ['the all-of scopes but no accepted scope', ['publish-claim', 'admin'], false]
+    ])('on a route declaring both sets, a key holding %s', async (_name, scopes, admitted) => {
+      const { guard, events } = build({ rows: [makeRow({ scopes })] })
+      const outcome = attempt(guard, routes.AnyOf, 'both')
+      if (admitted) {
+        await expect(outcome).resolves.toBe(true)
+      } else {
+        expect(await codeOf(outcome)).toBe(AUTH_ERROR_CODES.API_KEY_SCOPE_INSUFFICIENT)
+        expect(events[0]?.event).toMatchObject({
+          requiredScopes: ['publish-claim', 'admin'],
+          anyOfScopes: ['read', 'operate']
+        })
+      }
+    })
+
+    // A handler-level any-of declaration overrides the class-level one, as for the all-of set.
+    it('lets the handler narrow the class-level any-of set and falls back to it otherwise', async () => {
+      const { guard } = build({ rows: [makeRow({ scopes: ['read'] })] })
+      await expect(attempt(guard, routes.AnyOfClass, 'inherits')).resolves.toBe(true)
+      expect(await codeOf(attempt(guard, routes.AnyOfClass, 'narrows'))).toBe(
+        AUTH_ERROR_CODES.API_KEY_SCOPE_INSUFFICIENT
+      )
+    })
+
+    // Stored metadata that is not a list of strings is no declaration: the route is refused.
+    it('refuses a route whose any-of metadata is not a list of strings', async () => {
+      const { guard } = build()
+      expect(await codeOf(attempt(guard, routes.AnyOf, 'malformed'))).toBe(
+        AUTH_ERROR_CODES.FORBIDDEN
+      )
     })
   })
 
@@ -320,11 +404,16 @@ describe('ApiKeyGuard', () => {
       ['a declaration of only non-strings', 'Mixed', 'allWrong']
     ])('is refused with %s', async (_name, cls, method) => {
       const { guard } = build()
-      expect(
-        await codeOf(
-          guard.canActivate(contextFor(routes[cls as keyof Routes], method, request(sentinelKey())))
-        )
-      ).toBe(AUTH_ERROR_CODES.FORBIDDEN)
+      expect(await codeOf(attempt(guard, routes[cls as keyof Routes], method))).toBe(
+        AUTH_ERROR_CODES.FORBIDDEN
+      )
+    })
+
+    // The event of an undeclared route names no required scope and no accepted one.
+    it('reports empty scope sets in the audit event', async () => {
+      const { guard, events } = build()
+      await codeOf(attempt(guard, routes.Undeclared, 'bare'))
+      expect(events[0]?.event).toMatchObject({ requiredScopes: [], anyOfScopes: [] })
     })
 
     // The refusal depends on route configuration alone: no credential is read, no store call
@@ -332,7 +421,7 @@ describe('ApiKeyGuard', () => {
     // credential paths, which is why it is separate in the walker and in the README.
     it('does no credential work', async () => {
       const { guard, repo } = build()
-      await codeOf(guard.canActivate(contextFor(routes.Undeclared, 'bare', request(sentinelKey()))))
+      await codeOf(attempt(guard, routes.Undeclared, 'bare'))
       await codeOf(guard.canActivate(contextFor(routes.Undeclared, 'bare', request(undefined))))
       expect(repo.calls).toEqual([])
     })
@@ -352,7 +441,7 @@ describe('ApiKeyGuard', () => {
     // It is an audit event too, and the log records the refusal of an unscoped route.
     it('is audited and logged as a refused unscoped route', async () => {
       const { guard, events, errors } = build()
-      await codeOf(guard.canActivate(contextFor(routes.Undeclared, 'bare', request(sentinelKey()))))
+      await codeOf(attempt(guard, routes.Undeclared, 'bare'))
       expect(events[0]?.event).toMatchObject({
         outcome: 'denied',
         reason: 'route_undeclared',
@@ -368,7 +457,7 @@ describe('ApiKeyGuard', () => {
     // One event per request, for the admitted one and for every kind of refusal.
     it('fires exactly once for every outcome', async () => {
       const { guard, events } = build()
-      await guard.canActivate(contextFor(routes.Plain, 'read', request(sentinelKey())))
+      await attempt(guard, routes.Plain, 'read')
       await codeOf(guard.canActivate(contextFor(routes.Plain, 'read', request('garbage'))))
       await codeOf(guard.canActivate(contextFor(routes.Plain, 'read', request(undefined))))
       expect(events.map((e) => [e.event.outcome, e.event.reason])).toEqual([
@@ -403,7 +492,7 @@ describe('ApiKeyGuard', () => {
     // The event names the label, the route pattern, the method, the scopes and the address.
     it('carries label, route, method, scopes and address', async () => {
       const { guard, events } = build()
-      await guard.canActivate(contextFor(routes.Plain, 'both', request(sentinelKey())))
+      await attempt(guard, routes.Plain, 'both')
       expect(events[0]?.event).toEqual({
         outcome: 'allowed',
         reason: null,
@@ -412,6 +501,7 @@ describe('ApiKeyGuard', () => {
         method: 'GET',
         route: '/videos/:id',
         requiredScopes: ['read', 'operate'],
+        anyOfScopes: [],
         ip: '10.0.0.7'
       })
     })
@@ -465,7 +555,7 @@ describe('ApiKeyGuard', () => {
     // A scope refusal reports who was refused, so an operator sees which machine is misconfigured.
     it('names the key on a scope refusal', async () => {
       const { guard, events } = build({ rows: [makeRow({ scopes: ['read'] })] })
-      await codeOf(guard.canActivate(contextFor(routes.Plain, 'both', request(sentinelKey()))))
+      await codeOf(attempt(guard, routes.Plain, 'both'))
       expect(events[0]?.event).toMatchObject({
         reason: 'scope_insufficient',
         keyId: KEY_ID,
@@ -535,9 +625,7 @@ describe('ApiKeyGuard', () => {
       ['a hooks object without the method', {}]
     ])('works with %s', async (_name, hooks) => {
       const { guard } = build({ hooks })
-      await expect(
-        guard.canActivate(contextFor(routes.Plain, 'read', request(sentinelKey())))
-      ).resolves.toBe(true)
+      await expect(attempt(guard, routes.Plain, 'read')).resolves.toBe(true)
     })
 
     describe('in required mode without a hook to call', () => {
@@ -570,9 +658,7 @@ describe('ApiKeyGuard', () => {
         ]
       ])('admits the request when the hook %s', async (_name, onApiKeyRequest, how) => {
         const { guard, errors } = build({ hooks: { onApiKeyRequest } })
-        await expect(
-          guard.canActivate(contextFor(routes.Plain, 'read', request(sentinelKey())))
-        ).resolves.toBe(true)
+        await expect(attempt(guard, routes.Plain, 'read')).resolves.toBe(true)
         await new Promise((resolve) => setImmediate(resolve))
         expect(errors).toEqual([eventOf('AUTH_HOOK_FAILED', { hook: 'onApiKeyRequest', how })])
       })
@@ -584,9 +670,7 @@ describe('ApiKeyGuard', () => {
           release = resolve
         })
         const { guard } = build({ hooks: { onApiKeyRequest: () => gate } })
-        await expect(
-          guard.canActivate(contextFor(routes.Plain, 'read', request(sentinelKey())))
-        ).resolves.toBe(true)
+        await expect(attempt(guard, routes.Plain, 'read')).resolves.toBe(true)
         release()
       })
     })
@@ -604,7 +688,7 @@ describe('ApiKeyGuard', () => {
             }
           }
         })
-        await guard.canActivate(contextFor(routes.Plain, 'read', request(sentinelKey())))
+        await attempt(guard, routes.Plain, 'read')
         order.push('admitted')
         expect(order).toEqual(['hook', 'admitted'])
       })

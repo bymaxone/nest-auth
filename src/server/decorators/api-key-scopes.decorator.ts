@@ -1,5 +1,6 @@
 /**
- * @fileoverview `@ApiKeyScopes()` — declares the scopes a service-key route requires.
+ * @fileoverview `@ApiKeyScopes()` and `@ApiKeyAnyScope()` — declare the scopes a service-key route
+ * requires: all of one set, at least one of another.
  *
  * @layer Decorator
  */
@@ -31,3 +32,34 @@ export const API_KEY_SCOPES_KEY = Symbol('bymax:apiKeyScopes')
  */
 export const ApiKeyScopes = (...scopes: string[]): MethodDecorator & ClassDecorator =>
   SetMetadata(API_KEY_SCOPES_KEY, scopes)
+
+/** Metadata key under which a route's any-of scopes are stored. */
+export const API_KEY_ANY_SCOPES_KEY = Symbol('bymax:apiKeyAnyScopes')
+
+/**
+ * Declares a set of scopes of which a key must hold AT LEAST ONE.
+ *
+ * Combined with {@link ApiKeyScopes} on the same route, the key must hold all of the first set and
+ * one of this one. There is no hierarchy and no wildcard: a scope grants exactly itself, and a
+ * route declaring neither set is refused.
+ *
+ * The most specific declaration wins (handler over class), independently of {@link ApiKeyScopes}.
+ *
+ * @param scopes - The accepted scopes, each from `apiKeys.scopes`. At least one: an empty
+ *   declaration is a programming error and throws when the decorator is applied.
+ * @throws Error when no scope is given.
+ *
+ * @example
+ * ```typescript
+ * @UseGuards(ApiKeyGuard)
+ * @ApiKeyAnyScope('read', 'operate')
+ * @Get('videos')
+ * list() { ... }
+ * ```
+ */
+export const ApiKeyAnyScope = (...scopes: string[]): MethodDecorator & ClassDecorator => {
+  if (scopes.length === 0) {
+    throw new Error('[BymaxAuthModule] ApiKeyAnyScope() needs at least one scope')
+  }
+  return SetMetadata(API_KEY_ANY_SCOPES_KEY, scopes)
+}

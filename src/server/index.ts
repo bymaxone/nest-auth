@@ -109,6 +109,7 @@ export type {
   BeforeWorkspaceCreateResult,
   DeletedAccount,
   ApiKeyAccessEvent,
+  ApiKeyLifecycleEvent,
   ApiKeyDenyReason,
   HookContext,
   IAuthHooks,
@@ -499,8 +500,8 @@ export type {
   IApiKeyRepository
 } from './interfaces/api-key-repository.interface'
 export { ApiKeyGuard } from './guards/api-key.guard'
-export { ApiKeyScopes } from './decorators/api-key-scopes.decorator'
-export { ServiceKey } from './decorators/service-key.decorator'
+export { ApiKeyAnyScope, ApiKeyScopes } from './decorators/api-key-scopes.decorator'
+export { ServiceKey, ServiceKeyAny } from './decorators/service-key.decorator'
 export { CurrentApiKey } from './decorators/current-api-key.decorator'
 export {
   API_KEY_MAX_LABEL_LENGTH,
