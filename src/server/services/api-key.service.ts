@@ -18,6 +18,8 @@ import { randomUUID } from '../crypto/captured-crypto'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type {
+  ApiKeyLevel,
+  ApiKeyListQuery,
   ApiKeyListState,
   ApiKeyPage,
   ApiKeyState,
@@ -55,6 +57,11 @@ const MAX_LIST_LIMIT = 100
 const MAX_CURSOR_LENGTH = 1024
 
 const LIST_STATES: ReadonlySet<unknown> = new Set(['active', 'expired', 'revoked', 'all'])
+
+const LIST_LEVELS: ReadonlySet<unknown> = new Set(['installation', 'tenant'])
+
+/** Longest tenant or workspace id accepted, in characters. */
+const MAX_OWNER_ID_LENGTH = 128
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
@@ -110,6 +117,27 @@ export interface ListApiKeysParams {
   cursor?: string
   /** Page size, an integer from 1 to 100. Default 25; more than 100 is refused, not clamped. */
   limit?: number
+  /** Only keys of this level; `installation` is every key without a tenant. */
+  level?: ApiKeyLevel
+  /** Only keys owned by exactly this tenant. 1 to 128 characters. */
+  tenantId?: string
+  /** Only keys issued for exactly this workspace. 1 to 128 characters. */
+  workspaceId?: string
+}
+
+/** What a tenant-confined list may filter by: the tenant is fixed, so `level` and `tenantId` are not offered. */
+export type TenantListApiKeysParams = Omit<ListApiKeysParams, 'level' | 'tenantId'>
+
+/**
+ * The key management one tenant may do, confined to that tenant: every key it reads or lists is
+ * owned by it, and any other key, an installation-level one included, answers exactly as a key
+ * that does not exist.
+ */
+export interface TenantApiKeys {
+  /** Lists this tenant's keys, as {@link ApiKeyService.list} does for every key. */
+  list(params?: TenantListApiKeysParams): Promise<ApiKeyPage<AuthApiKeySummary>>
+  /** Reads one of this tenant's keys; `auth.api_key_not_found` for any other. */
+  get(id: string): Promise<AuthApiKeySummary>
 }
 
 /**
@@ -307,36 +335,7 @@ export class ApiKeyService {
    *   `auth.feature_not_configured` (501) when the repository has no `list`.
    */
   async list(params: ListApiKeysParams = {}): Promise<ApiKeyPage<AuthApiKeySummary>> {
-    const { list } = this.repository
-    if (list === undefined) throw new AuthException(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED)
-    const now = this.clock.now()
-    const state = this.validatedListState(params.state)
-    const limit = this.validatedListLimit(params.limit)
-    const label = params.label === undefined ? undefined : this.validatedLabel(params.label)
-    const scope = this.validatedFilter('scope', params.scope, API_KEY_MAX_LABEL_LENGTH)
-    const cursor = this.validatedFilter('cursor', params.cursor, MAX_CURSOR_LENGTH)
-    const page = await pinned(
-      list.call(this.repository, {
-        state,
-        now,
-        limit,
-        ...(label === undefined ? {} : { label }),
-        ...(scope === undefined ? {} : { scope }),
-        ...(cursor === undefined ? {} : { cursor })
-      })
-    )
-    // The repository is trusted with the page, not with the filters or the size: a row that does not
-    // match, or beyond `limit`, is dropped here. The cursor is the repository's own and is passed on.
-    const items = page.items
-      .map((row) => summary(row, now))
-      .filter(
-        (item) =>
-          (state === 'all' || item.state === state) &&
-          (label === undefined || item.label === label) &&
-          (scope === undefined || item.scopes.includes(scope))
-      )
-      .slice(0, limit)
-    return checked({ items, nextCursor: page.nextCursor })
+    return checked(await pinned(this.listFor(undefined, params)))
   }
 
   /**
@@ -347,9 +346,100 @@ export class ApiKeyService {
    * @throws {AuthException} `auth.api_key_not_found` when no such key exists.
    */
   async get(id: string): Promise<AuthApiKeySummary> {
+    return await pinned(this.getFor(undefined, id))
+  }
+
+  /**
+   * Key management confined to one tenant. Does no I/O and keeps nothing: it validates the id and
+   * returns two methods that close over it, so it is cheap to call per request.
+   *
+   * The tenant must be the one of the AUTHENTICATED session. A tenant id taken from a body, a
+   * query or a path lets any caller name another tenant's.
+   *
+   * @param tenantId - The tenant to confine to: 1 to 128 characters, no control characters.
+   * @returns The confined surface.
+   * @throws {AuthException} `auth.validation` for a bad tenant id.
+   */
+  readonly forTenant = (tenantId: string): TenantApiKeys => {
+    const tenant = this.validatedText('tenantId', tenantId)
+    return freezeObject({
+      list: async (params: TenantListApiKeysParams = {}) =>
+        checked(await pinned(this.listFor(tenant, params))),
+      get: async (id: string) => await pinned(this.getFor(tenant, id))
+    })
+  }
+
+  /** One page of keys: every owner when `tenant` is `undefined`, otherwise that tenant's alone. */
+  private async listFor(
+    tenant: string | undefined,
+    params: ListApiKeysParams
+  ): Promise<ApiKeyPage<AuthApiKeySummary>> {
+    const { list } = this.repository
+    if (list === undefined) throw new AuthException(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED)
+    const now = this.clock.now()
+    const query = this.validatedListQuery(tenant, params, now)
+    const page = await pinned(list.call(this.repository, query))
+    // The repository is trusted with the page, not with the filters or the size: a row that does not
+    // match, or beyond `limit`, is dropped here. The cursor is the repository's own and is passed on.
+    const items = page.items
+      .map((row) => summary(row, now))
+      .filter(
+        (item) =>
+          (query.state === 'all' || item.state === query.state) &&
+          (query.label === undefined || item.label === query.label) &&
+          (query.scope === undefined || item.scopes.includes(query.scope)) &&
+          (query.level === undefined || levelOf(item) === query.level) &&
+          (query.tenantId === undefined || item.tenantId === query.tenantId) &&
+          (query.workspaceId === undefined || item.workspaceId === query.workspaceId)
+      )
+      .slice(0, query.limit)
+    return checked({ items, nextCursor: page.nextCursor })
+  }
+
+  /** One key: any owner's when `tenant` is `undefined`, otherwise only that tenant's. */
+  private async getFor(tenant: string | undefined, id: string): Promise<AuthApiKeySummary> {
     const row = UUID_PATTERN.test(id) ? await pinned(this.repository.findById(id)) : null
-    if (row === null) throw new AuthException(AUTH_ERROR_CODES.API_KEY_NOT_FOUND)
+    // A key of another owner is refused as a key that is not there: same code, same message.
+    if (row === null || (tenant !== undefined && row.tenantId !== tenant)) {
+      throw new AuthException(AUTH_ERROR_CODES.API_KEY_NOT_FOUND)
+    }
     return checked(summary(row, this.clock.now()))
+  }
+
+  /**
+   * The validated query for the repository. A tenant-confined call takes `level` and `tenantId`
+   * from `tenant` and ignores whatever the params carry, so a caller that passes another tenant's
+   * id anyway still reads only its own.
+   */
+  private validatedListQuery(
+    tenant: string | undefined,
+    params: ListApiKeysParams,
+    now: Date
+  ): ApiKeyListQuery {
+    const label = params.label === undefined ? undefined : this.validatedLabel(params.label)
+    const scope = this.validatedFilter('scope', params.scope, API_KEY_MAX_LABEL_LENGTH)
+    const cursor = this.validatedFilter('cursor', params.cursor, MAX_CURSOR_LENGTH)
+    const level = tenant === undefined ? this.validatedListLevel(params.level) : undefined
+    const tenantId =
+      tenant ?? this.validatedFilter('tenantId', params.tenantId, MAX_OWNER_ID_LENGTH)
+    const workspaceId = this.validatedFilter('workspaceId', params.workspaceId, MAX_OWNER_ID_LENGTH)
+    return {
+      state: this.validatedListState(params.state),
+      now,
+      limit: this.validatedListLimit(params.limit),
+      ...(label === undefined ? {} : { label }),
+      ...(scope === undefined ? {} : { scope }),
+      ...(cursor === undefined ? {} : { cursor }),
+      ...(level === undefined ? {} : { level }),
+      ...(tenantId === undefined ? {} : { tenantId }),
+      ...(workspaceId === undefined ? {} : { workspaceId })
+    }
+  }
+
+  private validatedListLevel(level: unknown): ApiKeyLevel | undefined {
+    if (level === undefined) return undefined
+    if (!LIST_LEVELS.has(level)) throw validation('level', 'level must be installation or tenant')
+    return level as ApiKeyLevel
   }
 
   private validatedListState(state: unknown): ApiKeyListState {
@@ -459,6 +549,11 @@ function isActive(key: AuthApiKey, now: Date): boolean {
 function stateOf(key: AuthApiKey, now: Date): ApiKeyState {
   if (key.revokedAt !== null) return 'revoked'
   return key.expiresAt !== null && key.expiresAt.getTime() <= now.getTime() ? 'expired' : 'active'
+}
+
+/** `tenant` for a key with a tenant id, `installation` for one without: a row that predates ownership is the latter. */
+function levelOf(key: Pick<AuthApiKey, 'tenantId'>): ApiKeyLevel {
+  return typeof key.tenantId === 'string' ? 'tenant' : 'installation'
 }
 
 function summary(row: AuthApiKey, now: Date): AuthApiKeySummary {

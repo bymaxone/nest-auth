@@ -153,7 +153,14 @@ export class ListingApiKeyRepository extends LimitingApiKeyRepository {
   async list(query: ApiKeyListQuery): Promise<{ items: AuthApiKey[]; nextCursor: string | null }> {
     this.enter('list')
     this.queries.push(query)
-    const stamp = JSON.stringify([query.state, query.label ?? null, query.scope ?? null])
+    const stamp = JSON.stringify([
+      query.state,
+      query.label ?? null,
+      query.scope ?? null,
+      query.level ?? null,
+      query.tenantId ?? null,
+      query.workspaceId ?? null
+    ])
     const nowMs = query.now.getTime()
     const stateOf = (row: AuthApiKey): string =>
       row.revokedAt !== null
@@ -165,6 +172,13 @@ export class ListingApiKeyRepository extends LimitingApiKeyRepository {
       .filter((row) => query.state === 'all' || stateOf(row) === query.state)
       .filter((row) => query.label === undefined || row.label === query.label)
       .filter((row) => query.scope === undefined || row.scopes.includes(query.scope))
+      .filter(
+        (row) =>
+          query.level === undefined ||
+          (typeof row.tenantId === 'string' ? 'tenant' : 'installation') === query.level
+      )
+      .filter((row) => query.tenantId === undefined || row.tenantId === query.tenantId)
+      .filter((row) => query.workspaceId === undefined || row.workspaceId === query.workspaceId)
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? 1 : -1))
     const after = this.positionAfter(query.cursor, stamp)
     const rest = after === null ? ordered : ordered.slice(this.indexAfter(ordered, after))

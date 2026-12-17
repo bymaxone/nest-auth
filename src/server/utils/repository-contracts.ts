@@ -210,7 +210,11 @@ export const RECORD_CONTRACTS = {
       lastUsedAt: '~date',
       createdBy: '~string',
       revokedBy: '~string',
-      rotatedFromId: '~string'
+      rotatedFromId: '~string',
+      // The owner decides which caller may touch the key, so it is read strictly: a value that is not
+      // a non-blank string, `null` or absent is refused rather than passed on as an owner.
+      tenantId: 'tenant|null?',
+      workspaceId: 'tenant|null?'
     },
     nested: {}
   },

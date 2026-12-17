@@ -20,6 +20,18 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Added
 
+- API keys can be owned. `AuthApiKey` gains optional `tenantId` and `workspaceId`, `IApiKeyRepository.create`
+  accepts them and `list` gains `level`, `tenantId` and `workspaceId` filters. A key without a `tenantId`
+  is installation-level. `ApiKeyService.list` takes the same filters, and `ApiKeyService.forTenant(tenantId)`
+  returns a read surface (`list`, `get`) confined to one tenant: a key of another tenant, an
+  installation-level key and an unknown id answer the same `404 auth.api_key_not_found`. The service
+  re-applies the owner filters to what a repository returns and keeps at most `limit` rows, so an
+  adapter that ignores a filter cannot widen a view. `workspaceId` is informational inside the tenant.
+  `@bymax-one/nest-auth/testing` gains `runApiKeyPortConformance` and `apiKeyPortConformanceCases`.
+  **Apply to a derived backend:** add two nullable text columns (`tenantId`, `workspaceId`) to the key
+  table, with no backfill: existing rows read as installation-level. Return the two fields from every
+  read and store them in `create`. A repository that ignores the new `list` filters stays correct for
+  `forTenant`, because the service filters again, but pages may then hold fewer rows than `limit`.
 - `ApiKeyService.issue`, `rotate` and `revoke(id, actor?)` take an optional `actor`, recorded as
   `createdBy` / `revokedBy`, and the new `IAuthHooks.onApiKeyLifecycle` is told after each write,
   without being awaited: `issued`, `rotated` (the new key) and `revoked`, one event per state change
