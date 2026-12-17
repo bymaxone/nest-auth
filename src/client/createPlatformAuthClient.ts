@@ -9,13 +9,15 @@
  */
 
 import {
+  AUTH_PLATFORM_MFA_ROUTES,
   AUTH_PLATFORM_ROUTES,
   type AuthPlatformUserClient,
   type MfaChallengeResult,
+  type MfaSetupClient,
   type PlatformAuthResult
 } from '@bymax-one/nest-auth/shared'
 
-import { parseJsonOrThrow } from './createAuthClient'
+import { expectNoContent, parseJsonOrThrow } from './createAuthClient'
 import { type AuthFetch } from './createAuthFetch'
 import { logoutWith, readMe, refreshErrorOf } from './createBearerAuthClient'
 import {
@@ -117,6 +119,53 @@ export interface PlatformAuthClient {
    */
   getMe(init?: { signal?: AbortSignal }): Promise<AuthPlatformUserClient>
 
+  /**
+   * Ends every session of the signed-in administrator on the server, this one included.
+   * Resolves with nothing (204).
+   *
+   * The store is left as it is, but the tokens in it are dead: the server refuses the access token
+   * at once, and the rotation that follows is refused too, which clears the store and reaches
+   * `onSessionExpired`. Call `logout()` to clear the store now.
+   *
+   * @throws {AuthClientError} With the server's status and code.
+   */
+  revokeAllSessions(): Promise<void>
+
+  /**
+   * Starts TOTP enrollment and returns the secret, the QR URI and the recovery codes.
+   *
+   * Show them once: nothing returns them again, and they belong in no storage.
+   *
+   * @param input - `password`, for a deployment that re-asks it before enrollment.
+   * @throws {AuthClientError} With the server's status and code.
+   */
+  setupMfa(input?: { password?: string }): Promise<MfaSetupClient>
+
+  /**
+   * Finishes enrollment with the first valid 6-digit code. Resolves with nothing (204).
+   *
+   * The server ends every session of the account, this one too: sign in again afterwards.
+   *
+   * @throws {AuthClientError} With the server's status and code.
+   */
+  verifyEnableMfa(code: string): Promise<void>
+
+  /**
+   * Turns MFA off, proven with a fresh 6-digit code. Resolves with nothing (204).
+   *
+   * The server ends every session of the account, this one too.
+   *
+   * @throws {AuthClientError} With the server's status and code.
+   */
+  disableMfa(code: string): Promise<void>
+
+  /**
+   * Replaces the recovery codes, proven with a fresh 6-digit code, and returns the new ones.
+   *
+   * @throws {AuthClientError} With the server's status and code.
+   */
+  regenerateMfaRecoveryCodes(code: string): Promise<{ recoveryCodes: string[] }>
+
   /** The wrapper this client sends through, for the host's own calls to the same server. */
   readonly authFetch: AuthFetch
 }
@@ -150,6 +199,52 @@ async function persisted(
   return result
 }
 
+/** POSTs a JSON body to a platform route through the wrapper. */
+function postTo(
+  authFetch: AuthFetch,
+  url: (path: string) => string,
+  path: string,
+  body: unknown
+): Promise<Response> {
+  return authFetch(url(path), { method: 'POST', body: JSON.stringify(body) })
+}
+
+/**
+ * The session revocation and MFA management calls: the routes its own token authorizes.
+ *
+ * @param authFetch - The platform wrapper.
+ * @param url - Builds an absolute URL from a route.
+ * @returns The calls, ready to spread into the client.
+ */
+function managementCalls(
+  authFetch: AuthFetch,
+  url: (path: string) => string
+): Pick<
+  PlatformAuthClient,
+  'revokeAllSessions' | 'setupMfa' | 'verifyEnableMfa' | 'disableMfa' | 'regenerateMfaRecoveryCodes'
+> {
+  const send = (path: string, body: unknown): Promise<Response> =>
+    postTo(authFetch, url, path, body)
+  return {
+    revokeAllSessions: async () =>
+      expectNoContent(
+        await authFetch(url(AUTH_PLATFORM_ROUTES.revokeAllSessions), { method: 'DELETE' })
+      ),
+    setupMfa: async (input) =>
+      parseJsonOrThrow<MfaSetupClient>(
+        await send(AUTH_PLATFORM_MFA_ROUTES.setup, { password: input?.password })
+      ),
+    verifyEnableMfa: async (code) =>
+      expectNoContent(await send(AUTH_PLATFORM_MFA_ROUTES.verifyEnable, { code })),
+    disableMfa: async (code) =>
+      expectNoContent(await send(AUTH_PLATFORM_MFA_ROUTES.disable, { code })),
+    regenerateMfaRecoveryCodes: async (code) =>
+      parseJsonOrThrow<{ recoveryCodes: string[] }>(
+        await send(AUTH_PLATFORM_MFA_ROUTES.recoveryCodes, { code })
+      )
+  }
+}
+
 /**
  * Build a typed client for a platform administrator console.
  *
@@ -179,7 +274,7 @@ export function createPlatformAuthClient(config: PlatformAuthClientConfig): Plat
     platformPlane()
   )
   const post = async <T>(path: string, body: unknown): Promise<T> =>
-    parseJsonOrThrow<T>(await authFetch(url(path), { method: 'POST', body: JSON.stringify(body) }))
+    parseJsonOrThrow<T>(await postTo(authFetch, url, path, body))
 
   return {
     authFetch,
@@ -200,6 +295,7 @@ export function createPlatformAuthClient(config: PlatformAuthClientConfig): Plat
       ),
     refresh: async () => resultOf(await rotate()),
     logout: () => logoutWith(authFetch, url(AUTH_PLATFORM_ROUTES.logout), store),
+    ...managementCalls(authFetch, url),
     getMe: async (init) =>
       readMe<AuthPlatformUserClient>(
         await authFetch(url(AUTH_PLATFORM_ROUTES.me), {

@@ -373,12 +373,12 @@ const SURFACES = [
     exports: ['createAuthClient', 'createAccountClient', 'createInvitationClient'],
     brotli: 4_525
   },
-  // 30 B above the measured 4,892 B: the platform client with the bearer transport it shares.
+  // 30 B above the measured 5,023 B: the platform client with the bearer transport it shares, the session revocation and the MFA management.
   {
     name: 'client  platform surface (createPlatformAuthClient)',
     from: 'dist/client/index.mjs',
     exports: ['createPlatformAuthClient'],
-    brotli: 4_922
+    brotli: 5_053
   },
   // 30 B above the measured 1,304 B.
   {

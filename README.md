@@ -1293,8 +1293,20 @@ export const App = () => (
 
 `login` returns the MFA challenge unchanged and stores nothing. `logout` ends the local session even when the server cannot be reached, and still
 rejects so you can say so. The provider has no revalidation timer; call `refresh()` from
-`usePlatformSession()` when you want one, and route to sign-in from `onSessionExpired`. Platform
-session revocation and MFA management are not in the client yet.
+`usePlatformSession()` when you want one, and route to sign-in from `onSessionExpired`. `revokeAllSessions()` ends every session of the administrator on the server and leaves the store as
+it is, but the tokens in it are dead: the server refuses the access token at once, and the rotation
+that follows is refused too, which clears the store and reaches `onSessionExpired`; call `logout()`
+to clear the store now. MFA is managed with `setupMfa`,
+`verifyEnableMfa`, `disableMfa` and `regenerateMfaRecoveryCodes`. `setupMfa` returns the secret, the QR
+URI and the recovery codes once, so show them and keep them out of storage. The server ends every
+session of the account when MFA is enabled or disabled, this one included, so sign in again after
+either.
+
+Build the client once, outside the render, and give each client its own token store. Replacing
+the `client` prop makes the provider start over from the loading state, so a client built on every
+parent render flashes `loading` on every render. A `logout` called on the context value of a
+replaced client still clears a token store the new client shares, and the UI then stays signed in
+until the next 401.
 
 ---
 
