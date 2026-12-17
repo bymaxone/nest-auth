@@ -8,10 +8,11 @@
  */
 
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { type ReactNode } from 'react'
+import { type ReactNode, useContext } from 'react'
 
 import type { PlatformAuthClient } from '../../client'
 import { AuthClientError, type AuthPlatformUserClient } from '../../shared'
+import { PlatformAuthContext } from '../platformContext'
 import { PlatformAuthProvider } from '../PlatformAuthProvider'
 import { usePlatformAuth } from '../usePlatformAuth'
 import { usePlatformSession } from '../usePlatformSession'
@@ -58,14 +59,24 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
 }
 
 /** A provider whose client the test swaps, and the hooks inside it. */
-function mountSwappable(first: Stub) {
+function mountSwappable(first: Stub, onSessionExpired?: () => void) {
   let current: Stub = first
   const wrapper = ({ children }: { children: ReactNode }): ReactNode => (
-    <PlatformAuthProvider client={current}>{children}</PlatformAuthProvider>
+    <PlatformAuthProvider
+      client={current}
+      {...(onSessionExpired === undefined ? {} : { onSessionExpired })}
+    >
+      {children}
+    </PlatformAuthProvider>
   )
-  const rendered = renderHook(() => ({ session: usePlatformSession(), auth: usePlatformAuth() }), {
-    wrapper
-  })
+  const rendered = renderHook(
+    () => ({
+      session: usePlatformSession(),
+      auth: usePlatformAuth(),
+      value: useContext(PlatformAuthContext)
+    }),
+    { wrapper }
+  )
   return {
     result: rendered.result,
     swapTo: (next: Stub): void => {
@@ -76,6 +87,43 @@ function mountSwappable(first: Stub) {
 }
 
 describe('PlatformAuthProvider — an answer from a client the provider no longer holds', () => {
+  it('lets no method of a replaced context value disturb the probe of the client now held', async () => {
+    // Arrange
+    const first = stub()
+    first.login.mockResolvedValue(SIGNED_IN)
+    first.mfaChallenge.mockResolvedValue(SIGNED_IN)
+    first.getMe.mockResolvedValueOnce(ADMIN).mockRejectedValue(new AuthClientError('gone', 401))
+    const expired = jest.fn()
+    const probe = deferred<AuthPlatformUserClient>()
+    const second = stub()
+    second.getMe.mockReturnValueOnce(probe.promise)
+    const { result, swapTo } = mountSwappable(first, expired)
+    await waitFor(() => expect(result.current.session.status).toBe('authenticated'))
+    const methods = Object.values(result.current.value ?? {}).filter(
+      (member) => typeof member === 'function'
+    )
+    swapTo(second)
+
+    // Act
+    for (const method of methods) {
+      await act(async () => {
+        try {
+          await Reflect.apply(method, undefined, [{ email: 'a@example.com', password: 'pw' }, '1'])
+        } catch {
+          // A replaced client may refuse; only the provider state is under test.
+        }
+      })
+    }
+    await act(async () => {
+      probe.resolve(OTHER)
+      await probe.promise
+    })
+
+    // Assert
+    expect(result.current.session.admin).toBe(OTHER)
+    expect(expired).not.toHaveBeenCalled()
+  })
+
   it('ignores the login of a replaced client and returns its administrator to the caller', async () => {
     // Arrange
     const first = stub()

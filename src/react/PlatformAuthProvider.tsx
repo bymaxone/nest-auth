@@ -146,8 +146,8 @@ function usePlatformProbe(
  * answer cannot restore the session that was just closed.
  *
  * @param client - The platform client whose `logout` runs.
- * @param isCurrent - Whether the provider still holds `client`; a replaced client's logout leaves
- *   the state alone.
+ * @param isCurrent - Whether the provider still holds `client`; a replaced client's logout ends
+ *   its own session and touches nothing the provider shares.
  * @param signedIn - The administrator the latest sign-in produced.
  * @param generation - The counter a newer action bumps so an older answer changes nothing.
  * @param setState - Replaces the provider state.
@@ -159,6 +159,10 @@ async function endSession(
   generation: PlatformProbe['generation'],
   setState: PlatformProbe['setState']
 ): Promise<void> {
+  if (!isCurrent()) {
+    await client.logout()
+    return
+  }
   generation.current += 1
   const closing = signedIn.current
   try {
@@ -217,7 +221,9 @@ export function PlatformAuthProvider({
       },
       logout: (): Promise<void> =>
         endSession(client, () => heldClient.current === client, signedIn, generation, setState),
-      refresh: (): Promise<void> => probe()
+      async refresh(): Promise<void> {
+        if (heldClient.current === client) await probe()
+      }
     }),
     [client, generation, probe, setState, state]
   )
