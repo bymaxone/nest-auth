@@ -53,9 +53,17 @@ const BASE = 'https://api.example.test'
 // `revoke` refuses anything else, and no other call minds.
 const PLACEHOLDER = 'ab'.repeat(32)
 
-/** Routes with no client method, each with the reason. */
+/** Routes with no client method, keyed `VERB template`, each with the reason. */
 const EXEMPT: Readonly<Record<string, string>> = {
-  [AUTH_OAUTH_ROUTES.callback]: 'the provider redirects the browser here; no script calls it'
+  [`GET ${AUTH_OAUTH_ROUTES.callback}`]:
+    'the provider redirects the browser here; no script calls it'
+}
+
+/** The verbs a template is exempt under. */
+function exemptVerbs(template: string): string[] {
+  return Object.keys(EXEMPT)
+    .filter((key) => key.slice(key.indexOf(' ') + 1) === template)
+    .map((key) => key.slice(0, key.indexOf(' ')))
 }
 
 /**
@@ -194,8 +202,7 @@ function unreachedRoutes(
     const verb = route.slice(0, route.indexOf(' '))
     const template = route.slice(verb.length + 1)
     return (
-      !(template in EXEMPT) &&
-      !callers.has(`${verb} ${template.replace(/:[A-Za-z]+/g, PLACEHOLDER)}`)
+      !(route in EXEMPT) && !callers.has(`${verb} ${template.replace(/:[A-Za-z]+/g, PLACEHOLDER)}`)
     )
   })
 }
@@ -228,8 +235,9 @@ function problemsOf(
     for (const [name, template] of Object.entries(routes)) {
       const byVerb = reachedBy(callers, template)
       const label = `${group}.${name} (${template})`
-      if (byVerb.size === 0 && !(template in EXEMPT)) found.unreached.push(label)
-      if (byVerb.size > 0 && template in EXEMPT) found.needlessly.push(label)
+      const exempt = exemptVerbs(template)
+      if (byVerb.size === 0 && exempt.length === 0) found.unreached.push(label)
+      if (exempt.some((verb) => byVerb.has(verb))) found.needlessly.push(label)
       for (const [verb, who] of byVerb) {
         const allowed = SHARED[`${verb} ${template}`]?.callers ?? []
         if (who.length > 1 && [...who].sort().join() !== [...allowed].sort().join()) {
@@ -271,6 +279,13 @@ describe('route coverage', () => {
 
   it('reaches every route a controller mounts under its own verb', async () => {
     expect(unreachedRoutes(mountedRoutes(), await callersOf(realClients))).toEqual([])
+  })
+
+  it('exempts a route under its own verb only', () => {
+    const callback = AUTH_OAUTH_ROUTES.callback
+    expect(
+      unreachedRoutes([`GET ${callback}`, `POST ${callback}`, `PATCH ${callback}`], new Map())
+    ).toEqual([`POST ${callback}`, `PATCH ${callback}`])
   })
 
   it('lists a route under each verb the controllers mount it with', () => {
@@ -346,6 +361,8 @@ describe('route coverage', () => {
     const all = new Set<string>(
       Object.values(groups).flatMap((routes) => Object.values<string>(routes))
     )
-    expect(Object.keys(EXEMPT).filter((route) => !all.has(route))).toEqual([])
+    expect(
+      Object.keys(EXEMPT).filter((route) => !all.has(route.slice(route.indexOf(' ') + 1)))
+    ).toEqual([])
   })
 })
