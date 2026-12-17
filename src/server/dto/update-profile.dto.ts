@@ -1,3 +1,9 @@
+/**
+ * @fileoverview The request body that changes the caller's own display name.
+ *
+ * @layer DTO
+ */
+
 import { IsString, MaxLength, MinLength } from 'class-validator'
 
 /**

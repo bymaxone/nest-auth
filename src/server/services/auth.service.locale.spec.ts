@@ -1,6 +1,8 @@
 /**
  * @fileoverview The verification code mail carries the account's language when the host's
  * repository can name one, and carries nothing extra when it cannot.
+ *
+ * @layer Service
  */
 
 import { Test } from '@nestjs/testing'

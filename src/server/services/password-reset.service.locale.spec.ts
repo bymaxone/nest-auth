@@ -1,6 +1,8 @@
 /**
  * @fileoverview The password-reset mails carry the account's language when the host's repository
  * can name one, and a lookup that fails never holds a mail back.
+ *
+ * @layer Service
  */
 
 import { Test } from '@nestjs/testing'

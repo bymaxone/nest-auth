@@ -1,3 +1,9 @@
+/**
+ * @fileoverview The route through which a signed-in caller changes their own display name.
+ *
+ * @layer Controller
+ */
+
 import {
   Body,
   Controller,
