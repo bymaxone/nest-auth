@@ -215,8 +215,9 @@ max-age=300`, an `ETag`, `304` to a matching `If-None-Match`, 60 requests a minu
 - `createBearerAuthClient().getMe()`: a session no longer ends when the access token expired and
   the refresh failed without a refusal. A 5xx, a 429 or an unreachable server used to leave the
   wrapper's original 401 as the answer, which reads as an expired session while the refresh token
-  was still in the store. `getMe()` now rejects with the status of the failed refresh, or `0` when
-  there was no answer. A refresh token the server refuses still clears the store and still
+  was still in the store. `getMe()` now rejects with the status of the failed refresh when that
+  status is a 429 or a 5xx, and with `0` when there was no answer or the answer was any other status,
+  a 403 or a 404 from a proxy or a wrong route prefix included. A refresh token the server refuses still clears the store and still
   rejects with 401.
 - `AuthProvider`: a `logout()` that settles after another account signed in no longer clears the
   local session of that account.
