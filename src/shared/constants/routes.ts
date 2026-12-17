@@ -166,7 +166,9 @@ export const AUTH_EMAIL_CHANGE_ROUTES = {
   /** POST — request a change; mails a token to the new address. */
   request: 'email/change',
   /** POST — confirm the change with that token. */
-  confirm: 'email/change/confirm'
+  confirm: 'email/change/confirm',
+  /** GET — the change this account has pending, or `null`; the same path as `request`, another verb. */
+  pending: 'email/change'
 } as const
 
 /**

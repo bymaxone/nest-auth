@@ -33,6 +33,7 @@ import { AuthOpenApiContributor } from './auth-openapi.contributor'
 import { authDocumentSecurity } from './document-security'
 import { AuthController } from '../controllers/auth.controller'
 import { EmailChangeController } from '../controllers/email-change.controller'
+import { EmailChangePendingController } from '../controllers/email-change-pending.controller'
 import { AccountDeletionController } from '../controllers/account-deletion.controller'
 import { ProfileController } from '../controllers/profile.controller'
 import { CapabilitiesController } from '../controllers/capabilities.controller'
@@ -57,6 +58,7 @@ const CONTROLLERS: Readonly<Record<string, new (...args: never[]) => object>> = 
   PlatformMfaController,
   InvitationController,
   EmailChangeController,
+  EmailChangePendingController,
   AccountDeletionController,
   ProfileController,
   CapabilitiesController,

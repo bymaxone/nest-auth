@@ -22,6 +22,7 @@ import { OAUTH_PLUGINS } from './oauth/oauth.constants'
 import { OAuthService } from './oauth/oauth.service'
 import { AuthController } from './controllers/auth.controller'
 import { EmailChangeController } from './controllers/email-change.controller'
+import { EmailChangePendingController } from './controllers/email-change-pending.controller'
 import { InvitationController } from './controllers/invitation.controller'
 import { MfaController } from './controllers/mfa.controller'
 import { PasswordResetController } from './controllers/password-reset.controller'
@@ -1122,7 +1123,6 @@ describe('BymaxAuthModule', () => {
       }
     ]
 
-    // Both halves of the flag: on, the controller and service are registered; off, neither is.
     it('should register the address-change components when controllers.emailChange: true', async () => {
       const module = await Test.createTestingModule({
         imports: [
@@ -1135,22 +1135,22 @@ describe('BymaxAuthModule', () => {
       }).compile()
 
       expect(module.get(EmailChangeController)).toBeDefined()
+      expect(module.get(EmailChangePendingController)).toBeDefined()
       expect(module.get(EmailChangeService)).toBeDefined()
     })
 
-    // The default is off, and a consumer who never asks for the flow must not get a route that
-    // mints address-change tokens.
+    // Off by default: a host that never asks must not get a route that mints address-change tokens.
     it('should register neither when the flag is absent', async () => {
       const module = await Test.createTestingModule({
         imports: [BymaxAuthModule.registerAsync({ useFactory: () => validOptions, extraProviders })]
       }).compile()
 
       expect(() => module.get(EmailChangeController)).toThrow()
+      expect(() => module.get(EmailChangePendingController)).toThrow()
       expect(() => module.get(EmailChangeService)).toThrow()
     })
 
-    // Enabling the flow with a provider that cannot deliver the token fails at BOOT rather
-    // than at a user's first attempt — the alternative is minting `ec:` keys nobody receives.
+    // A provider that cannot deliver the token fails at BOOT, not at a user's first attempt.
     it('should refuse to boot when the provider cannot deliver the verification', async () => {
       const module = await Test.createTestingModule({
         imports: [

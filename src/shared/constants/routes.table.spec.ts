@@ -81,7 +81,11 @@ const EXPECTED_SESSION_ROUTES = {
 }
 
 /** The reviewed value. Edit it and `AUTH_EMAIL_CHANGE_ROUTES` together, in one change. */
-const EXPECTED_EMAIL_CHANGE_ROUTES = { request: 'email/change', confirm: 'email/change/confirm' }
+const EXPECTED_EMAIL_CHANGE_ROUTES = {
+  request: 'email/change',
+  confirm: 'email/change/confirm',
+  pending: 'email/change'
+}
 
 /** The reviewed value. Edit it and `AUTH_INVITATION_ROUTES` together, in one change. */
 const EXPECTED_INVITATION_ROUTES = {
@@ -165,7 +169,11 @@ const EXPECTED_ROUTES = {
     accept: 'invitations/accept',
     revoke: 'invitations/revoke'
   },
-  emailChange: { request: 'email/change', confirm: 'email/change/confirm' },
+  emailChange: {
+    request: 'email/change',
+    confirm: 'email/change/confirm',
+    pending: 'email/change'
+  },
   account: { delete: 'account/delete' },
   oauth: {
     initiate: 'oauth/:provider',

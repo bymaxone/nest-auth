@@ -31,6 +31,7 @@ import { assertInvitationControllers, assertWorkspaceProviders } from './config/
 import { AccountDeletionController } from './controllers/account-deletion.controller'
 import { AuthController } from './controllers/auth.controller'
 import { CapabilitiesController } from './controllers/capabilities.controller'
+import { EmailChangePendingController } from './controllers/email-change-pending.controller'
 import { EmailChangeController } from './controllers/email-change.controller'
 import { InvitationController } from './controllers/invitation.controller'
 import { MfaController } from './controllers/mfa.controller'
@@ -190,6 +191,7 @@ export const AUTH_CONTROLLERS: readonly Type<object>[] = [
   OAuthController,
   InvitationController,
   EmailChangeController,
+  EmailChangePendingController,
   WorkspaceController,
   WorkspaceInvitationController,
   AccountDeletionController,
@@ -342,9 +344,7 @@ export class BymaxAuthModule {
     // Service API keys have no controller: the host's repository provider is what opts in.
     const includeApiKeys = hasProviderToken(extraProviders, BYMAX_AUTH_API_KEY_REPOSITORY)
 
-    // EmailChangeController — opt-in. The service refuses to boot when the configured email
-    // provider cannot deliver the verification token, so a deployment that enables the flow
-    // without wiring the message fails at startup rather than at a user's first attempt.
+    // EmailChangeController — opt-in. Boot is refused when the email provider cannot deliver the token.
     const includeEmailChange = controllerFlags.emailChange === true
 
     // WorkspaceController — opt-in. Needs the workspace layer, which the repository providers
@@ -535,7 +535,7 @@ export class BymaxAuthModule {
       ...(includePlatform ? [PlatformAuthController, PlatformMfaController] : []),
       ...(includeOAuth ? [OAuthController] : []),
       ...(includeInvitations ? [InvitationController] : []),
-      ...(includeEmailChange ? [EmailChangeController] : []),
+      ...(includeEmailChange ? [EmailChangeController, EmailChangePendingController] : []),
       ...(includeWorkspaceController ? [WorkspaceController] : []),
       ...(includeWorkspaceInvitations ? [WorkspaceInvitationController] : []),
       ...(controllerFlags.capabilities === true ? [CapabilitiesController] : [])

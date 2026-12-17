@@ -51,6 +51,17 @@
     "GET /capabilities": {
       "429": ["auth.too_many_requests"]
     },
+    "GET /email/change": {
+      "401": ["auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.email_not_verified",
+        "auth.pending_approval"
+      ],
+      "429": ["auth.too_many_requests"]
+    },
     "GET /me": {
       "401": ["auth.token_invalid"]
     },

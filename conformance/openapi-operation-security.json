@@ -30,6 +30,7 @@
     "DELETE /sessions/:id": "access",
     "DELETE /workspaces/:workspaceId/members/:userId": "access",
     "GET /capabilities": "none",
+    "GET /email/change": "access",
     "GET /me": "access",
     "GET /oauth/:provider": "none",
     "GET /oauth/:provider/callback": "none",

@@ -61,10 +61,7 @@ const mockPasswordService = {
   compare: jest.fn()
 }
 
-const mockRedis = {
-  set: jest.fn(),
-  getdel: jest.fn()
-}
+const mockRedis = { get: jest.fn(), del: jest.fn(), eval: jest.fn() }
 
 /** The password re-proof is counted like a login; unlocked and quiet unless a case says otherwise. */
 const mockBruteForce = {
@@ -102,7 +99,8 @@ describe('EmailChangeService', () => {
     mockUserRepo.findByEmail.mockResolvedValue(null)
     mockUserRepo.updateEmail.mockResolvedValue(undefined)
     mockPasswordService.compare.mockResolvedValue(true)
-    mockRedis.set.mockResolvedValue(undefined)
+    mockRedis.get.mockResolvedValue(null)
+    mockRedis.eval.mockResolvedValue(1)
     mockEmailProvider.sendEmailChangeVerification.mockResolvedValue(undefined)
     mockEmailProvider.sendEmailChangedNotification.mockResolvedValue(undefined)
 
@@ -241,9 +239,10 @@ describe('EmailChangeService', () => {
       expect(token).toMatch(/^[0-9a-f]{64}$/)
 
       // …stored under the hash of that token, never the token itself.
-      const [key, value, ttl] = mockRedis.set.mock.calls[0] as [string, string, number]
+      const [, [, key] = [], [, value = '', , ttl = '0'] = []] = mockRedis.eval.mock
+        .calls[0] as string[][]
       expect(key).toBe(`ec:${sha256(token)}`)
-      expect(ttl).toBe(3600)
+      expect(Number(ttl)).toBe(3600)
       expect(JSON.parse(value)).toEqual({
         userId: 'user-1',
         newEmail: NEW_EMAIL,
@@ -268,7 +267,7 @@ describe('EmailChangeService', () => {
       mockPasswordService.compare.mockResolvedValue(false)
 
       await expect(service.requestChange('user-1', 'tenant-1', dto)).rejects.toThrow(AuthException)
-      expect(mockRedis.set).not.toHaveBeenCalled()
+      expect(mockRedis.eval).not.toHaveBeenCalled()
       expect(mockEmailProvider.sendEmailChangeVerification).not.toHaveBeenCalled()
     })
 
@@ -286,7 +285,7 @@ describe('EmailChangeService', () => {
       })
       // Refused before the KDF, so a locked account is not an amplifier either.
       expect(mockPasswordService.compare).not.toHaveBeenCalled()
-      expect(mockRedis.set).not.toHaveBeenCalled()
+      expect(mockRedis.eval).not.toHaveBeenCalled()
     })
 
     // The budget is keyed to THIS account and THIS flow, which is the whole reason it is a
@@ -393,7 +392,7 @@ describe('EmailChangeService', () => {
       mockUserRepo.findById.mockResolvedValue(found)
 
       await expect(service.requestChange('user-1', 'tenant-1', dto)).rejects.toThrow(AuthException)
-      expect(mockRedis.set).not.toHaveBeenCalled()
+      expect(mockRedis.eval).not.toHaveBeenCalled()
     })
 
     // Moving to an address someone else holds would put two accounts on one recovery
@@ -408,7 +407,7 @@ describe('EmailChangeService', () => {
       await expect(
         service.requestChange('user-1', 'tenant-1', { ...dto, newEmail: target })
       ).rejects.toThrow(AuthException)
-      expect(mockRedis.set).not.toHaveBeenCalled()
+      expect(mockRedis.eval).not.toHaveBeenCalled()
     })
 
     // The uniqueness check runs in the caller's own tenant. Checking globally would refuse an
@@ -437,13 +436,13 @@ describe('EmailChangeService', () => {
         string
       ]
       expect(addressed).toBe(NEW_EMAIL)
-      expect(JSON.parse((mockRedis.set.mock.calls[0] as string[])[1] ?? '{}')).toMatchObject({
+      expect(
+        JSON.parse((mockRedis.eval.mock.calls[0] as string[][])[2]?.[1] ?? '{}')
+      ).toMatchObject({
         newEmail: NEW_EMAIL
       })
     })
 
-    // The refusal is recorded with its flow and no account; a run of these followed by the lockout event
-    // shows a re-proof budget being spent in this flow, not whose.
     it('records a rejected password as an event that names no account', async () => {
       const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
       mockPasswordService.compare.mockResolvedValue(false)
@@ -475,13 +474,13 @@ describe('EmailChangeService', () => {
 
   describe('confirmChange', () => {
     beforeEach(() => {
-      mockRedis.getdel.mockResolvedValue(storedContext())
+      mockRedis.get.mockResolvedValue(storedContext())
     })
 
     it('applies the change and notifies the old address', async () => {
       await service.confirmChange({ token: TOKEN })
 
-      expect(mockRedis.getdel).toHaveBeenCalledWith(`ec:${sha256(TOKEN)}`)
+      expect(mockRedis.get).toHaveBeenCalledWith(`ec:${sha256(TOKEN)}`)
       expect(mockUserRepo.updateEmail).toHaveBeenCalledWith({
         id: 'user-1',
         tenantId: 'tenant-1',
@@ -572,7 +571,7 @@ describe('EmailChangeService', () => {
     // Single-use: the read and the delete are one operation, so a link that is clicked twice
     // — or raced — applies once.
     it('consumes the token atomically', async () => {
-      mockRedis.getdel.mockResolvedValue(null)
+      mockRedis.get.mockResolvedValue(null)
 
       await expect(service.confirmChange({ token: TOKEN })).rejects.toThrow(AuthException)
       expect(mockUserRepo.updateEmail).not.toHaveBeenCalled()
@@ -587,7 +586,7 @@ describe('EmailChangeService', () => {
       ['no newEmail', JSON.stringify({ userId: 'u', tenantId: 't1' })],
       ['no tenantId', JSON.stringify({ userId: 'u', newEmail: NEW_EMAIL })]
     ])('refuses a stored record with %s', async (_label, raw) => {
-      mockRedis.getdel.mockResolvedValue(raw)
+      mockRedis.get.mockResolvedValue(raw)
 
       await expect(service.confirmChange({ token: TOKEN })).rejects.toThrow(AuthException)
       expect(mockUserRepo.updateEmail).not.toHaveBeenCalled()
@@ -598,7 +597,7 @@ describe('EmailChangeService', () => {
     it.each(['userId', 'newEmail', 'tenantId'])(
       'refuses a stored record whose %s is not a string',
       async (field) => {
-        mockRedis.getdel.mockResolvedValue(storedContext({ [field]: 42 }))
+        mockRedis.get.mockResolvedValue(storedContext({ [field]: 42 }))
 
         await expect(service.confirmChange({ token: TOKEN })).rejects.toThrow(AuthException)
         expect(mockUserRepo.updateEmail).not.toHaveBeenCalled()
@@ -637,7 +636,7 @@ describe('EmailChangeService', () => {
     // token minted for an account with no password. It is bound to that state: refused once the
     // account has a password, as a token whose password changed.
     it('refuses an empty stored fingerprint once the account has a password', async () => {
-      mockRedis.getdel.mockResolvedValue(storedContext({ passwordFingerprint: '' }))
+      mockRedis.get.mockResolvedValue(storedContext({ passwordFingerprint: '' }))
       mockUserRepo.findById.mockResolvedValue({ ...USER, passwordHash: 'scrypt:brand:new' })
 
       await expect(service.confirmChange({ token: TOKEN })).rejects.toThrow(AuthException)
@@ -645,7 +644,7 @@ describe('EmailChangeService', () => {
     })
 
     it('accepts an empty stored fingerprint while the account still has no password', async () => {
-      mockRedis.getdel.mockResolvedValue(storedContext({ passwordFingerprint: '' }))
+      mockRedis.get.mockResolvedValue(storedContext({ passwordFingerprint: '' }))
       mockUserRepo.findById.mockResolvedValue({ ...USER, passwordHash: null })
 
       await expect(service.confirmChange({ token: TOKEN })).resolves.toBeUndefined()
@@ -660,7 +659,7 @@ describe('EmailChangeService', () => {
       ['null, which is a value and not an absence', null]
     ])('refuses a record whose fingerprint is %s', async (_label, fingerprint) => {
       const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
-      mockRedis.getdel.mockResolvedValue(storedContext({ passwordFingerprint: fingerprint }))
+      mockRedis.get.mockResolvedValue(storedContext({ passwordFingerprint: fingerprint }))
 
       await expect(service.confirmChange({ token: TOKEN })).rejects.toThrow(AuthException)
       expect(mockUserRepo.updateEmail).not.toHaveBeenCalled()
@@ -680,7 +679,7 @@ describe('EmailChangeService', () => {
     // token — as a malformed record, not as a stale one.
     it('refuses a record with no fingerprint field', async () => {
       const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
-      mockRedis.getdel.mockResolvedValue(
+      mockRedis.get.mockResolvedValue(
         JSON.stringify({ userId: 'user-1', newEmail: NEW_EMAIL, tenantId: 'tenant-1' })
       )
 
@@ -765,7 +764,7 @@ describe('EmailChangeService', () => {
     // fine and `typeof null === 'object'`, so without the explicit null test it would fall
     // through to a property read on nothing.
     it('refuses a stored record that is JSON null', async () => {
-      mockRedis.getdel.mockResolvedValue('null')
+      mockRedis.get.mockResolvedValue('null')
 
       await expect(service.confirmChange({ token: TOKEN })).rejects.toThrow(AuthException)
       expect(mockUserRepo.updateEmail).not.toHaveBeenCalled()

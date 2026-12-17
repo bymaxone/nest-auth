@@ -504,7 +504,8 @@ export const OPERATION_ERRORS: Readonly<
       'auth.email_change_token_invalid',
       ...BLOCKED,
       'auth.email_already_exists'
-    ]
+    ],
+    'EmailChangePendingController.read': ['throttle', 'jwt', 'accountStatus']
   },
   oauth: {
     'OAuthController.initiate': [
