@@ -37,7 +37,7 @@ const OPTIONS = {
   previousHmacKeys: []
 }
 
-const REQ = { ip: '1.2.3.4', headers: { 'user-agent': 'TestBrowser' } } as never as Request
+const REQ = { ip: '1.2.3.4', headers: { 'user-agent': 'TestBrowser' } } as Request
 
 const ACCOUNT = { id: 'u1', email: 'user@example.com', status: 'active', tenantId: 'tenant1' }
 

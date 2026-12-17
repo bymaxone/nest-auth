@@ -49,7 +49,7 @@ const OPTIONS = {
   sessions: { enabled: false, defaultMaxSessions: 5, evictionStrategy: 'fifo' }
 }
 
-const REQ = { ip: '1.2.3.4', headers: { 'user-agent': 'TestBrowser' } } as never as Request
+const REQ = { ip: '1.2.3.4', headers: { 'user-agent': 'TestBrowser' } } as Request
 
 /** Lets the detached send run to completion before an assertion reads the provider. */
 const flush = async (): Promise<void> => {
