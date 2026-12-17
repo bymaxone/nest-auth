@@ -14,7 +14,7 @@ import {
   makeOptions,
   makeRow
 } from './__tests__/api-key-fixtures'
-import type { ListApiKeysParams } from './api-key.service'
+import type { IssuedApiKey, ListApiKeysParams } from './api-key.service'
 import type { AuthApiKey } from '../interfaces/api-key-repository.interface'
 
 const id = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -88,6 +88,14 @@ describe('ApiKeyService.list', () => {
     ])
     expect(rotated.record.rotatedFromId).toBe(ACTIVE.id)
     expect(repo.rows.get(rotated.record.id)?.rotatedFromId).toBe(ACTIVE.id)
+  })
+
+  it('records no provenance when a caller hands issue a second argument', async () => {
+    const { service, repo } = build()
+    const issue = service.issue.bind(service) as (...args: unknown[]) => Promise<IssuedApiKey>
+    const issued = await issue({ label: 'ci', scopes: ['read'] }, 'not-a-uuid')
+    expect(issued.record.rotatedFromId).toBeUndefined()
+    expect(repo.rows.get(issued.record.id)?.rotatedFromId).toBeUndefined()
   })
 
   it('leaves a revoked key out of state expired even when its expiry has also passed', async () => {

@@ -122,7 +122,15 @@ export class ApiKeyService {
    * @returns The plaintext key (once) and the stored record.
    * @throws {AuthException} `auth.validation` for a bad label, scope list or expiry.
    */
-  async issue(input: IssueApiKeyInput, rotatedFromId?: string): Promise<IssuedApiKey> {
+  async issue(input: IssueApiKeyInput): Promise<IssuedApiKey> {
+    return this.create(input)
+  }
+
+  /**
+   * Stores a new key, recording the key it replaces when `rotatedFromId` is given. Private so the
+   * provenance of a key can only come from `rotate`, never from a caller of `issue`.
+   */
+  private async create(input: IssueApiKeyInput, rotatedFromId?: string): Promise<IssuedApiKey> {
     const now = this.clock.now()
     const label = this.validatedLabel(input.label)
     const scopes = this.validatedScopes(input.scopes)
@@ -197,7 +205,7 @@ export class ApiKeyService {
     }
 
     const issued = await pinned(
-      this.issue(
+      this.create(
         {
           label: old.label,
           scopes: old.scopes,
