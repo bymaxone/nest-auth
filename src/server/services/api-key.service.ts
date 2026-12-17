@@ -328,7 +328,6 @@ export class ApiKeyService {
     // The repository is trusted with the page, not with the filters or the size: a row that does not
     // match, or beyond `limit`, is dropped here. The cursor is the repository's own and is passed on.
     const items = page.items
-      .slice(0, limit)
       .map((row) => summary(row, now))
       .filter(
         (item) =>
@@ -336,6 +335,7 @@ export class ApiKeyService {
           (label === undefined || item.label === label) &&
           (scope === undefined || item.scopes.includes(scope))
       )
+      .slice(0, limit)
     return checked({ items, nextCursor: page.nextCursor })
   }
 

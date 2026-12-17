@@ -394,5 +394,11 @@ describe('ApiKeyService actor and lifecycle', () => {
       expect(page.items.map((item) => item.id)).toEqual([KEY_ID, OTHER_ID])
       expect(page.nextCursor).toBe('next')
     })
+
+    it('fills the limit with matching rows when the first rows returned do not match', async () => {
+      const { service } = build({ repo: new Ignoring(rows()) })
+      const page = await service.list({ state: 'all', label: 'b', limit: 1 })
+      expect(page.items.map((item) => item.id)).toEqual([OTHER_ID])
+    })
   })
 })
