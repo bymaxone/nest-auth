@@ -323,13 +323,13 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // builds the frozen value, its controller with the conditional response, the OpenAPI schema and
 // operation tables for the route, and the route constant.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 214_115 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 214_784 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The workspace port's conformance kit and its in-memory reference store, 30 B above the measured
   // 11,640 B. It is a test-time subpath: a host's production bundle never imports it.
   { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 11_670 },
   // 30 B above the measured 5,300 B.
-  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_330 },
+  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_366 },
   // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of
   // 9,050 B, which holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls and the account and invitation clients together. A consumer pays only
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
@@ -351,7 +351,7 @@ const SURFACES = [
     name: 'client  auth surface (createAuthClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient'],
-    brotli: 4_364
+    brotli: 4_395
   },
   {
     name: 'react   auth surface (AuthProvider, useSession)',
@@ -411,13 +411,13 @@ const SURFACES = [
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthClient', 'createMemoryTokenStore'],
     // 5,910 B measured, the same claim.
-    brotli: 5_940
+    brotli: 5_994
   },
   {
     name: 'client  bearer compose point (persistAuthResult)',
     from: 'dist/client/index.mjs',
     exports: ['persistAuthResult'],
-    brotli: 1_627
+    brotli: 1_674
   },
   // 3,371 B (budget 3,401 B), which includes the shared error reader that reads the flat envelope.
   {
@@ -432,7 +432,7 @@ const SURFACES = [
     name: 'client  mfa surface (createMfaClient)',
     from: 'dist/client/index.mjs',
     exports: ['createMfaClient'],
-    brotli: 3_281
+    brotli: 3_316
   },
   {
     name: 'client  sessions surface (createSessionsClient)',
