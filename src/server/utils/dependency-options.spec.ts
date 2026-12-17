@@ -40,6 +40,8 @@ function withPlanted<T>(key: string, value: unknown, body: () => T): T {
 }
 
 const NOW = Math.floor(Date.now() / 1000)
+/** The instant the signing cases pin the clock to: 2030-01-01T00:00:00Z. */
+const FIXED_INSTANT_MS = 1_893_456_000_000
 const real = new JwtService({ secret: SECRET })
 const expired = real.sign({ sub: 'user', exp: NOW - 3600 }, { noTimestamp: true })
 const forged = new JwtService({ secret: ATTACKER }).sign({ sub: 'attacker' })
@@ -246,6 +248,15 @@ describe('signing with a key planted on Object.prototype', () => {
   // Built before the tests and not at load, so an options builder that throws fails the tests below rather than the file.
   beforeAll(() => {
     service = new JwtService(jwtModuleOptions(SECRET))
+  })
+  // A signature stamps `iat` and `exp` from the clock, in whole seconds. The cases below sign twice and compare the two
+  // tokens, so a second boundary between the two calls would fail them for a reason that has nothing to do with the planted
+  // key. One fixed instant makes both signatures read the same second.
+  beforeEach(() => {
+    jest.spyOn(Date, 'now').mockReturnValue(FIXED_INSTANT_MS)
+  })
+  afterEach(() => {
+    jest.restoreAllMocks()
   })
   const chosen = { expiresIn: '10m', secret: SECRET, algorithm: 'HS256' }
   const sign = (): string =>
