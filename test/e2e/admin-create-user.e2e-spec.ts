@@ -8,6 +8,7 @@
  */
 
 import type { INestApplication } from '@nestjs/common'
+import type { Redis } from 'ioredis'
 import { Test } from '@nestjs/testing'
 import request from 'supertest'
 
@@ -22,6 +23,7 @@ import {
 import { BymaxAuthModule } from '../../src/server/bymax-auth.module'
 import type { AdminAuditEvent } from '../../src/server/interfaces/admin-audit.interface'
 import type { IAuthHooks } from '../../src/server/interfaces/auth-hooks.interface'
+import { SessionService } from '../../src/server/services/session.service'
 import {
   JWT_SECRET,
   applyTestMiddleware,
@@ -77,6 +79,7 @@ async function bootstrap(opts: { audit: 'works' | 'fails' | 'absent' }): Promise
       jwt: { secret: JWT_SECRET },
       roles: { hierarchy: { ADMIN: ['MEMBER'], MEMBER: [] } },
       tokenDelivery: 'bearer',
+      sessions: { enabled: true },
       rateLimit: { enabled: false },
       environment: 'test',
       secureCookies: false
@@ -144,6 +147,14 @@ describe('AuthAdminService.createUser (E2E)', () => {
       expect(created.user).not.toHaveProperty('passwordHash')
       expect(fixture.hooks).toEqual(['beforeRegister', 'afterRegister'])
       expect(fixture.events.map((e) => e.outcome)).toEqual(['requested', 'succeeded'])
+
+      // The invariant, read from the store and not from the return value: the account has no session, and
+      // no refresh-token record exists, whichever path would have opened one.
+      const sessions = await fixture.app
+        .get(SessionService)
+        .listSessions({ userId: created.user.id, tenantId: 'tenant-1' })
+      expect(sessions).toEqual([])
+      expect(await fixture.app.get<Redis>(BYMAX_AUTH_REDIS_CLIENT).keys('*rt:*')).toEqual([])
 
       const login = await request(fixture.app.getHttpServer())
         .post('/login')
