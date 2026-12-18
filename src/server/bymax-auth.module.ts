@@ -28,7 +28,11 @@ import {
 import { withHiddenConstructor } from './config/no-inherited-keys'
 import { validateRegistrationShapes } from './config/provider-shape'
 import { resolveOptions, type ResolvedOptions } from './config/resolved-options'
-import { assertInvitationControllers, assertWorkspaceProviders } from './config/workspace-options'
+import {
+  assertInvitationControllers,
+  assertWorkspaceMounts,
+  assertWorkspaceProviders
+} from './config/workspace-options'
 import { AccountDeletionController } from './controllers/account-deletion.controller'
 import { AuthController } from './controllers/auth.controller'
 import { CapabilitiesController } from './controllers/capabilities.controller'
@@ -54,8 +58,6 @@ import { RequestEncodingGuard } from './guards/request-encoding.guard'
 import { RolesGuard } from './guards/roles.guard'
 import { TrustedOriginGuard } from './guards/trusted-origin.guard'
 import { UserStatusGuard } from './guards/user-status.guard'
-import { WorkspaceGuard } from './guards/workspace.guard'
-import { WsWorkspaceGuard } from './guards/ws-workspace.guard'
 import { NoOpAuthHooks } from './hooks/no-op-auth.hooks'
 import { NoStoreInterceptor } from './interceptors/no-store.interceptor'
 import type { AuthModuleAsyncOptions } from './interfaces/auth-module-options.interface'
@@ -83,7 +85,6 @@ import { AuthTokenVerifierService } from './services/auth-token-verifier.service
 import { BruteForceService } from './services/brute-force.service'
 import { EmailChangeService } from './services/email-change.service'
 import { InvitationService } from './services/invitation.service'
-import { MembershipService } from './services/membership.service'
 import { MfaChallengeService } from './services/mfa-challenge.service'
 import { MfaFlowLockoutService } from './services/mfa-flow-lockout.service'
 import { MfaManagementService } from './services/mfa-management.service'
@@ -97,22 +98,15 @@ import { ReauthenticationService } from './services/reauthentication.service'
 import { SessionService } from './services/session.service'
 import { TokenDeliveryService } from './services/token-delivery.service'
 import { TokenManagerService } from './services/token-manager.service'
-import { WorkspaceAccessService } from './services/workspace-access.service'
-import { WorkspaceActionsService } from './services/workspace-actions.service'
-import { WorkspaceAuditService } from './services/workspace-audit.service'
-import { WorkspaceCallerService } from './services/workspace-caller.service'
-import { WorkspaceDeniedEventsService } from './services/workspace-denied-events.service'
-import { WorkspaceEventsService } from './services/workspace-events.service'
 import { WorkspaceInvitationAcceptService } from './services/workspace-invitation-accept.service'
 import { WorkspaceInvitationService } from './services/workspace-invitation.service'
 import { WorkspaceInvitationStore } from './services/workspace-invitation.store'
-import { WorkspaceMemberIdentityService } from './services/workspace-member-identity.service'
-import { WorkspaceService } from './services/workspace.service'
 import { WsTicketService } from './services/ws-ticket.service'
 import { jwtModuleOptions } from './utils/dependency-options'
 import { hostHasKey, readHostOptions, callFactory, withGuardedViews } from './utils/host-read'
 import { assertRootIsStandardAtBoot } from './utils/object-prototype-guard'
 import { checked, pinned } from './utils/settle'
+import { workspaceProvidersOf } from './workspace-providers'
 
 // ---------------------------------------------------------------------------
 // Internal helpers
@@ -202,69 +196,6 @@ export const AUTH_CONTROLLERS: readonly Type<object>[] = [
   CapabilitiesController,
   ProfileController
 ]
-
-/**
- * What `workspaces.enabled` registers and exports. A host mounts the guard and calls the services
- * from its own modules, so each of them is public surface.
- */
-const WORKSPACE_PROVIDERS: Provider[] = [
-  WorkspaceAccessService,
-  WorkspaceEventsService,
-  WorkspaceDeniedEventsService,
-  WorkspaceService,
-  MembershipService,
-  WorkspaceCallerService,
-  WorkspaceActionsService,
-  WorkspaceMemberIdentityService,
-  WorkspaceGuard,
-  WsWorkspaceGuard
-]
-
-/**
- * What `workspaces.enabled` registers: the access layer, and the audit service when the host
- * supplied an audit repository.
- *
- * The audit service is public surface too: `listForTenant` and `listAcrossTenants` have no route
- * and serve the host's own admin controllers, which must authorize their callers.
- */
-function workspaceProvidersOf(includeWorkspaces: boolean, includeAudit: boolean): Provider[] {
-  if (!includeWorkspaces) return []
-  return includeAudit ? [...WORKSPACE_PROVIDERS, WorkspaceAuditService] : WORKSPACE_PROVIDERS
-}
-
-/** Whether the host supplied a workspace audit repository, which registers the audit read. */
-function hasAuditRepository(providers: Provider[]): boolean {
-  return hasProviderToken(providers, BYMAX_AUTH_WORKSPACE_AUDIT_REPOSITORY)
-}
-
-/**
- * Refuses a workspace controller flag, or an audit repository, that has nothing to stand on.
- *
- * The audit repository is served only by the workspace audit route, so one without the workspace
- * controller reads nothing; and a workspace controller needs the workspace layer.
- *
- * @throws Error naming the missing piece.
- */
-function assertWorkspaceMounts(
-  resolved: ResolvedOptions,
-  controllerOn: boolean,
-  auditProvided: boolean
-): void {
-  const workspacesEnabled = resolved.workspaces !== undefined
-  if (controllerOn && !workspacesEnabled) {
-    throw new Error(
-      '[BymaxAuthModule] controllers.workspaces: true requires workspaces.enabled: true ' +
-        'and both workspace repository providers in extraProviders.'
-    )
-  }
-  if (auditProvided && !(controllerOn && workspacesEnabled)) {
-    throw new Error(
-      '[BymaxAuthModule] BYMAX_AUTH_WORKSPACE_AUDIT_REPOSITORY is provided but ' +
-        'controllers.workspaces is not true, or workspaces.enabled is not. Enable both, or ' +
-        'remove the provider.'
-    )
-  }
-}
 
 /**
  * Root authentication module for the @bymax-one/nest-auth library.
@@ -403,7 +334,7 @@ export class BymaxAuthModule {
     // boot when the email provider cannot deliver the invitation.
     const includeWorkspaceInvitations = controllerFlags.workspaceInvitations === true
 
-    const includeWorkspaceAudit = hasAuditRepository(extraProviders)
+    const includeAudit = hasProviderToken(extraProviders, BYMAX_AUTH_WORKSPACE_AUDIT_REPOSITORY)
 
     // Resolved options provider — wraps the consumer's factory with resolveOptions().
     const resolvedOptionsProvider: Provider = {
@@ -515,7 +446,7 @@ export class BymaxAuthModule {
           hasProviderToken(extraProviders, BYMAX_AUTH_WORKSPACE_REPOSITORY),
           hasProviderToken(extraProviders, BYMAX_AUTH_MEMBERSHIP_REPOSITORY)
         )
-        assertWorkspaceMounts(resolved, includeWorkspaceController, includeWorkspaceAudit)
+        assertWorkspaceMounts(resolved, includeWorkspaceController, includeAudit)
 
         assertInvitationControllers(resolved, includeWorkspaceInvitations, includeInvitations)
 
@@ -552,7 +483,7 @@ export class BymaxAuthModule {
     // Workspace access — registered with the repositories that back it; `assertWorkspaceProviders`
     // refuses a module whose flag and providers disagree, so the service never starts half-wired.
     const includeWorkspaces = hasProviderToken(extraProviders, BYMAX_AUTH_WORKSPACE_REPOSITORY)
-    const workspaceProviders = workspaceProvidersOf(includeWorkspaces, includeWorkspaceAudit)
+    const workspaceProviders = workspaceProvidersOf(includeWorkspaces, includeAudit)
     const workspaceInvitationProviders: Provider[] = includeWorkspaceInvitations
       ? [WorkspaceInvitationStore, WorkspaceInvitationService, WorkspaceInvitationAcceptService]
       : []
@@ -583,7 +514,7 @@ export class BymaxAuthModule {
       ...(includeEmailChange ? [EmailChangeController, EmailChangePendingController] : []),
       ...(includeWorkspaceController ? [WorkspaceController] : []),
       ...(includeWorkspaceInvitations ? [WorkspaceInvitationController] : []),
-      ...(includeWorkspaceAudit ? [WorkspaceAuditController] : []),
+      ...(includeAudit ? [WorkspaceAuditController] : []),
       ...(controllerFlags.capabilities === true ? [CapabilitiesController] : [])
     ]
 
@@ -665,7 +596,7 @@ export class BymaxAuthModule {
             oauth: includeOAuth,
             workspaces: includeWorkspaceController,
             workspaceInvitations: includeWorkspaceInvitations,
-            workspaceAudit: includeWorkspaceAudit,
+            workspaceAudit: includeAudit,
             accountDeletion: controllerFlags.accountDeletion === true,
             profile: controllerFlags.profile === true,
             capabilities: controllerFlags.capabilities === true

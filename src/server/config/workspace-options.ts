@@ -403,3 +403,35 @@ export function assertWorkspaceProviders(
     )
   }
 }
+
+/**
+ * Refuses a workspace controller flag, or an audit repository, that has nothing to stand on.
+ *
+ * The audit repository is served only by the workspace audit route, so one without the workspace
+ * controller reads nothing; and a workspace controller needs the workspace layer.
+ *
+ * @param resolved - The resolved options.
+ * @param controllerOn - `controllers.workspaces`.
+ * @param auditProvided - Whether the audit repository token is provided.
+ * @throws {Error} Naming the missing piece.
+ */
+export function assertWorkspaceMounts(
+  resolved: Pick<ResolvedOptions, 'workspaces'>,
+  controllerOn: boolean,
+  auditProvided: boolean
+): void {
+  const workspacesEnabled = resolved.workspaces !== undefined
+  if (controllerOn && !workspacesEnabled) {
+    throw new Error(
+      '[BymaxAuthModule] controllers.workspaces: true requires workspaces.enabled: true ' +
+        'and both workspace repository providers in extraProviders.'
+    )
+  }
+  if (auditProvided && !(controllerOn && workspacesEnabled)) {
+    throw new Error(
+      '[BymaxAuthModule] BYMAX_AUTH_WORKSPACE_AUDIT_REPOSITORY is provided but ' +
+        'controllers.workspaces is not true, or workspaces.enabled is not. Enable both, or ' +
+        'remove the provider.'
+    )
+  }
+}

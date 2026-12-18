@@ -23,7 +23,7 @@
     "[\"src/server/openapi/auth-openapi-fragment.spec.ts\",[\"container\",\"describe\",\"buildAuthOpenApiFragment\"],[\"test\",\"it\",\"pins the credential of every operation it can mount\"]]": 81,
     "[\"src/server/openapi/auth-openapi-fragment.ts\",[\"fn\",\"describe\"]]": 56,
     "[\"src/server/openapi/auth-openapi-fragment.ts\",[\"fn\",\"describeTwoCredentials\"]]": 51,
-    "[\"src/server/openapi/auth-openapi-fragment.ts\",[\"fn\",\"schemesFor\"]]": 66,
+    "[\"src/server/openapi/auth-openapi-fragment.ts\",[\"fn\",\"schemesFor\"]]": 64,
     "[\"src/server/openapi/derive-request-schemas.ts\",[\"fn\",\"applyValidator\"]]": 59,
     "[\"src/server/providers/default-auth-email.provider.ts\",[\"member\",\"DefaultAuthEmailProvider\",\"deliver\"]]": 67,
     "[\"src/server/services/auth.service.ts\",[\"member\",\"AuthService\",\"login\"]]": 138,
