@@ -4,7 +4,7 @@
  * @layer Test
  */
 
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { Controller, Get, Module, UseGuards } from '@nestjs/common'
@@ -60,15 +60,21 @@ function boot(enabled: boolean, isGlobal?: boolean) {
   return Test.createTestingModule({ imports: [Host] }).compile()
 }
 
+const CORE_LIMITER_DECLARATION = join(
+  __dirname,
+  '../../node_modules/@bymax-one/nest-core/dist/rate-limit/index.d.ts'
+)
+
+// The limiter subpath of the core package first shipped in 1.9.0, above the declared peer floor, so
+// the comparison runs on the install that has it and is reported as skipped on the one that does not.
+const itWhenCoreShipsLimiter = existsSync(CORE_LIMITER_DECLARATION) ? it : it.skip
+
 describe('AuthRateLimitDescriptionService', () => {
   // Scenario: a global limiter from the core package reads the marker by its own constant. Expected: the
   // declaration the installed package publishes holds the exact string this library writes. It is read
   // from the declaration, not imported: no file in this repository imports another Bymax library.
-  it('writes the marker key the installed core limiter declares', () => {
-    const declaration = readFileSync(
-      join(__dirname, '../../node_modules/@bymax-one/nest-core/dist/rate-limit/index.d.ts'),
-      'utf8'
-    )
+  itWhenCoreShipsLimiter('writes the marker key the installed core limiter declares', () => {
+    const declaration = readFileSync(CORE_LIMITER_DECLARATION, 'utf8')
 
     expect(declaration).toContain(
       `declare const BYMAX_RATE_LIMIT_EXTERNAL_LIMITER_METADATA = "${BYMAX_RATE_LIMIT_EXTERNAL_LIMITER_METADATA}";`
