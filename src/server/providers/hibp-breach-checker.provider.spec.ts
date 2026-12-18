@@ -185,6 +185,39 @@ describe('HibpBreachChecker', () => {
       AbortSignal | undefined
     expect(signal).toBeInstanceOf(AbortSignal)
   })
+
+  // A timer takes at most a signed 32-bit delay: a larger one, NaN and Infinity give a 1 ms
+  // deadline or a RangeError, and either approves a breached password because the check "did not
+  // happen". A value the constructor cannot honor is refused instead of being turned into that.
+  describe('the timeout bound', () => {
+    it.each([
+      ['2^31', 2_147_483_648],
+      ['3e9', 3e9],
+      ['2^32', 4_294_967_296],
+      ['NaN', Number.NaN],
+      ['0', 0],
+      ['a negative number', -1],
+      ['Infinity', Number.POSITIVE_INFINITY],
+      ['a fraction', 1.5]
+    ])('refuses %s when the checker is created', (_label, timeoutMs) => {
+      expect(() => new HibpBreachChecker(timeoutMs)).toThrow(
+        'HibpBreachChecker: timeoutMs must be a whole number of milliseconds from 1 to 2147483647.'
+      )
+    })
+
+    it.each([
+      ['the largest delay a timer honors', 2_147_483_647],
+      ['one millisecond', 1]
+    ])('accepts %s and passes it to the deadline unchanged', async (_label, timeoutMs) => {
+      stubFetch(MISS_BODY)
+      const timeout = jest.spyOn(AbortSignal, 'timeout')
+
+      await new HibpBreachChecker(timeoutMs).isBreached(PASSWORD)
+
+      expect(timeout).toHaveBeenCalledWith(timeoutMs)
+      timeout.mockRestore()
+    })
+  })
 })
 
 describe('AllowAllBreachChecker', () => {

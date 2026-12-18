@@ -22,6 +22,7 @@ import {
 } from '@bymax-one/nest-auth/shared'
 
 import { parseErrorBody } from '../../shared/utils/error-body'
+import { isRequestDeadlineMs, MAX_TIMER_DELAY_MS } from '../../shared/utils/timer-delay'
 import { assertValidApiBase } from './buildRefreshUrl'
 
 /** What {@link createWorkspaceAccessReader} needs to reach the API. */
@@ -30,7 +31,7 @@ export interface WorkspaceAccessReaderConfig {
   readonly apiBase: string
   /** The server's route prefix. Default `auth`. */
   readonly routePrefix?: string
-  /** Milliseconds before the request is abandoned. Default 5000. */
+  /** Milliseconds before the request is abandoned, a whole number from 1 to 2147483647. Default 5000. */
   readonly timeoutMs?: number
   /** The `fetch` to use. Default the global one. */
   readonly fetch?: typeof fetch
@@ -92,11 +93,17 @@ function requestCookieHeader(store: Awaited<ReturnType<typeof cookies>>): string
  * @param config - Where the API is.
  * @returns The reader.
  * @throws {Error} When `apiBase` is not an absolute http(s) URL.
+ * @throws {TypeError} When `timeoutMs` is not a whole number from 1 to 2147483647.
  */
 export function createWorkspaceAccessReader(
   config: WorkspaceAccessReaderConfig
 ): (workspaceId: string) => Promise<WorkspaceAccessClient | null> {
   assertValidApiBase(config.apiBase, 'createWorkspaceAccessReader')
+  if (config.timeoutMs !== undefined && !isRequestDeadlineMs(config.timeoutMs)) {
+    throw new TypeError(
+      `createWorkspaceAccessReader: timeoutMs must be a whole number of milliseconds from 1 to ${MAX_TIMER_DELAY_MS}.`
+    )
+  }
   const base = `${trimSlashes(config.apiBase)}/${trimSlashes(config.routePrefix ?? 'auth')}`
   const send = config.fetch ?? fetch
 

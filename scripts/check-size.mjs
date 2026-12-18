@@ -330,9 +330,9 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // the any-of scope check in the guard, the audit and the decorators. The cancel and resend of a pending
 // change, with its lifecycle hook, are in as well. So is the account creation `provisionAccount` shares
 // with the registration, and its provider token for the admin subpath. So are the external-limiter marker,
-// the predicate and the startup check that refuses a declared limit no guard enforces.
+// the predicate and the startup check that refuses a declared limit no guard enforces It also carries the timer-bound check of the breach checker.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 224_806 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 225_034 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, and the module, 30 B above the measured 3,280 B. Everything else it needs is read from the

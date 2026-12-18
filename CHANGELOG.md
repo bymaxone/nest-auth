@@ -351,6 +351,13 @@ max-age=300`, an `ETag`, `304` to a matching `If-None-Match`, 60 requests a minu
 
 ### Security
 
+- `HibpBreachChecker` and `createWorkspaceAccessReader` refuse a `timeoutMs` that is not a whole number
+  of milliseconds from 1 to 2147483647, with a `TypeError` when they are created. A timer takes at most
+  a signed 32-bit delay: a larger value up to 2^32 (`3e9`) gave a 1 ms deadline, and `NaN`, `Infinity` or a
+  value from 2^32 up threw a `RangeError` on the first call. For `HibpBreachChecker` the 1 ms deadline made
+  every range request abort, and the checker fails open on an abort, so a breached password was approved. A value in range, `2147483647`
+  included, is accepted as before; `0`, a negative number and a fraction are refused as well.
+  **Apply to a derived backend:** a caller that passes one of those values must pass a value in range.
 - An identifier that feeds a hash or a Redis key is refused when it holds a lone surrogate. UTF-8
   has no form for one, so it was keyed as U+FFFD and two identifiers shared a key.
 
