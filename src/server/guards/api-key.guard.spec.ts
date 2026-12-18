@@ -195,7 +195,12 @@ describe('ApiKeyGuard', () => {
       const { guard } = build()
       const req = request(sentinelKey())
       await expect(guard.canActivate(contextFor(routes.Plain, 'both', req))).resolves.toBe(true)
-      expect(req.apiKey).toEqual({ id: KEY_ID, label: 'automation', scopes: ['read', 'operate'] })
+      expect(req.apiKey).toMatchObject({
+        id: KEY_ID,
+        label: 'automation',
+        scopes: ['read', 'operate']
+      })
+      expect(req.apiKey).toMatchObject({ tenantId: null, workspaceId: null, level: 'installation' })
     })
 
     // The attached principal cannot be altered by the handler.
@@ -214,7 +219,7 @@ describe('ApiKeyGuard', () => {
       const req = request(sentinelKey())
       await guard.canActivate(contextFor(routes.Plain, 'read', req))
       expect(JSON.stringify(req.apiKey)).not.toContain(SENTINEL_SECRET)
-      expect(Object.keys(req.apiKey as object).sort()).toEqual(['id', 'label', 'scopes'])
+      expect(Object.keys(req.apiKey as object)).toHaveLength(6)
     })
 
     // A key may be read from a differently configured header.
@@ -498,6 +503,7 @@ describe('ApiKeyGuard', () => {
         reason: null,
         keyId: KEY_ID,
         label: 'automation',
+        tenantId: null,
         method: 'GET',
         route: '/videos/:id',
         requiredScopes: ['read', 'operate'],

@@ -28,6 +28,9 @@ import type {
   IApiKeyRepository
 } from '../interfaces/api-key-repository.interface'
 import type { ApiKeyLifecycleEvent, IAuthHooks } from '../interfaces/auth-hooks.interface'
+import { logEvent } from '../observability/log-event'
+import { levelOf, ownerOf, tenantOf, workspaceOf } from '../utils/api-key-owner'
+import type { KeyOwner } from '../utils/api-key-owner'
 import { applyFunction, freezeObject } from '../utils/captured-builtins'
 import { exceedsCodePoints } from '../utils/code-points'
 import { runDetached } from '../utils/run-detached'
@@ -79,6 +82,18 @@ export interface IssueApiKeyInput {
    * characters with no control characters. Absent records no issuer.
    */
   actor?: string
+  /**
+   * The tenant that will own the key: 1 to 128 characters, no control characters. Absent issues an
+   * installation-level key. A tenant-owned key needs an `actor`, holds no installation scope and
+   * counts against `apiKeys.maxActivePerTenant`. Fixed for the key's life and carried through
+   * rotation.
+   */
+  tenantId?: string
+  /**
+   * The workspace inside {@link tenantId} the key is issued for, as informational as the tenant's
+   * own workspace id: stored and reported, never used to confine anyone. Needs a `tenantId`.
+   */
+  workspaceId?: string
 }
 
 /** A newly issued key. */
@@ -129,15 +144,49 @@ export interface ListApiKeysParams {
 export type TenantListApiKeysParams = Omit<ListApiKeysParams, 'level' | 'tenantId'>
 
 /**
- * The key management one tenant may do, confined to that tenant: every key it reads or lists is
- * owned by it, and any other key, an installation-level one included, answers exactly as a key
- * that does not exist.
+ * What a tenant-confined issue asks for: the tenant is fixed and the owner is not the caller's to
+ * choose, so there is no `tenantId`, and the `actor` is required.
+ */
+export type TenantIssueApiKeyInput = Omit<IssueApiKeyInput, 'tenantId' | 'actor'> & {
+  /** Who issues it, as for {@link IssueApiKeyInput.actor} but never absent. */
+  actor: string
+}
+
+/** What a tenant-confined rotation asks for: as {@link RotateApiKeyInput} with the `actor` required. */
+export type TenantRotateApiKeyInput = Omit<RotateApiKeyInput, 'actor'> & {
+  /** Who rotates it, as for {@link RotateApiKeyInput.actor} but never absent. */
+  actor: string
+}
+
+/**
+ * The key management one tenant may do, confined to that tenant: every key it reads, lists,
+ * revokes or rotates is owned by it, and any other key, an installation-level one included,
+ * answers exactly as a key that does not exist.
+ *
+ * Nothing here accepts an owner for an existing key: a key belongs to the tenant it was issued for.
  */
 export interface TenantApiKeys {
   /** Lists this tenant's keys, as {@link ApiKeyService.list} does for every key. */
   list(params?: TenantListApiKeysParams): Promise<ApiKeyPage<AuthApiKeySummary>>
   /** Reads one of this tenant's keys; `auth.api_key_not_found` for any other. */
   get(id: string): Promise<AuthApiKeySummary>
+  /**
+   * Issues a key owned by this tenant, as {@link ApiKeyService.issue} does with `tenantId` set to it.
+   * Refused with `auth.api_key_limit_reached` at `apiKeys.maxActivePerTenant`.
+   */
+  issue(input: TenantIssueApiKeyInput): Promise<IssuedApiKey>
+  /** Revokes one of this tenant's keys; `auth.api_key_not_found` for any other. */
+  revoke(id: string, actor: string): Promise<void>
+  /** Rotates one of this tenant's keys; `auth.api_key_not_found` for any other. */
+  rotate(id: string, input: TenantRotateApiKeyInput): Promise<IssuedApiKey>
+}
+
+/** A key's validated label, scopes and expiry, read at one instant. */
+interface KeyDraft {
+  label: string
+  scopes: readonly string[]
+  expiresAt: Date | null
+  now: Date
 }
 
 /**
@@ -161,17 +210,110 @@ export class ApiKeyService {
   /**
    * Issues a new key.
    *
+   * With a `tenantId` the key belongs to that tenant: it needs an `actor`, may not hold a scope
+   * of `apiKeys.installationScopes`, and is refused with `auth.api_key_limit_reached` once the
+   * tenant holds `apiKeys.maxActivePerTenant` active keys. The repository is asked for the row
+   * back, and a row that does not carry the tenant is revoked and refused: a repository that
+   * ignores the owner would otherwise turn a tenant key into an installation-level one.
+   *
    * Once the row is written, `onApiKeyLifecycle` is told `issued`, without being awaited.
    *
-   * @param input - Label, scopes, optional expiry and optional actor.
+   * @param input - Label, scopes, optional expiry, actor and owner.
    * @returns The plaintext key (once) and the stored record.
-   * @throws {AuthException} `auth.validation` for a bad label, scope list, expiry or actor.
+   * @throws {AuthException} `auth.validation` for a bad label, scope list, expiry, actor or owner;
+   *   `auth.api_key_limit_reached` (409) at the per-tenant limit;
+   *   `auth.feature_not_configured` (501) when a limit is set and the repository has no `list`;
+   *   `auth.internal` when the repository did not store the tenant.
    */
   async issue(input: IssueApiKeyInput): Promise<IssuedApiKey> {
+    return checked(await pinned(this.issueFor(undefined, input)))
+  }
+
+  /** Issues for `tenant` when there is one, otherwise for the owner the input names, if any. */
+  private async issueFor(
+    tenant: string | undefined,
+    input: IssueApiKeyInput
+  ): Promise<IssuedApiKey> {
     const actor = this.validatedActor(input.actor)
-    const issued = await pinned(this.create(input, actor))
+    const owner = this.validatedOwner(tenant, input)
+    if (owner.tenantId !== undefined && actor === null) throw actorRequired()
+    const draft = this.draftOf(input, owner)
+    if (owner.tenantId !== undefined) await pinned(this.assertBelowLimit(owner.tenantId))
+    const issued = await pinned(this.store(draft, actor, owner))
     this.announce('issued', issued.record, actor, null)
     return checked(issued)
+  }
+
+  /** The owner a new key gets: the bound tenant, or what the input names, and the workspace beside it. */
+  private validatedOwner(tenant: string | undefined, input: IssueApiKeyInput): KeyOwner {
+    const named =
+      input.tenantId === undefined ? undefined : this.validatedText('tenantId', input.tenantId)
+    if (tenant !== undefined && named !== undefined && named !== tenant) {
+      throw validation('tenantId', 'tenantId must be the tenant this call is confined to')
+    }
+    const tenantId = tenant ?? named
+    const workspaceId =
+      input.workspaceId === undefined
+        ? undefined
+        : this.validatedText('workspaceId', input.workspaceId)
+    if (workspaceId !== undefined && tenantId === undefined) {
+      throw validation('workspaceId', 'workspaceId needs a tenantId')
+    }
+    return {
+      ...(tenantId === undefined ? {} : { tenantId }),
+      ...(workspaceId === undefined ? {} : { workspaceId })
+    }
+  }
+
+  /** The label, scopes and expiry validated at one instant; a tenant-owned key may not hold an installation scope. */
+  private draftOf(
+    input: Pick<IssueApiKeyInput, 'label' | 'scopes' | 'expiresAt'>,
+    owner: KeyOwner
+  ): KeyDraft {
+    const now = this.clock.now()
+    const scopes = this.validatedScopes(input.scopes)
+    if (
+      owner.tenantId !== undefined &&
+      scopes.some((scope) => this.options.apiKeys.installationScopes.includes(scope))
+    ) {
+      throw validation('scopes', 'a tenant-owned key cannot hold an installation-level scope')
+    }
+    return {
+      now,
+      scopes,
+      label: this.validatedLabel(input.label),
+      expiresAt: this.validatedExpiry('expiresAt', input.expiresAt, now)
+    }
+  }
+
+  /**
+   * Throws when one more active key would take the tenant past `apiKeys.maxActivePerTenant`.
+   *
+   * Counts by paging the repository's `list` through the service's own reading of each row, so a
+   * revoked or expired key is not counted and a rotation's overlapping key is. It stops at the
+   * limit, so a tenant far over it costs one page, and gives up after `limit + 1` pages: a
+   * repository still handing out cursors by then is broken, and a count it cannot finish is not a
+   * count to admit on. The count and the write are not atomic, so racing issues can overshoot.
+   */
+  private async assertBelowLimit(tenant: string): Promise<void> {
+    const limit = this.options.apiKeys.maxActivePerTenant
+    if (limit === null) return
+    let active = 0
+    let cursor: string | undefined
+    for (let pages = 0; pages <= limit; pages += 1) {
+      const page = await pinned(
+        this.listFor(tenant, {
+          state: 'active',
+          limit: MAX_LIST_LIMIT,
+          ...(cursor === undefined ? {} : { cursor })
+        })
+      )
+      active += page.items.length
+      if (active >= limit) throw new AuthException(AUTH_ERROR_CODES.API_KEY_LIMIT_REACHED)
+      if (page.nextCursor === null) return
+      cursor = page.nextCursor
+    }
+    throw new AuthException(AUTH_ERROR_CODES.INTERNAL)
   }
 
   /**
@@ -181,36 +323,50 @@ export class ApiKeyService {
    * `owner` is the tenant and workspace of the key being replaced, so a rotation never changes
    * who a key belongs to.
    */
-  private async create(
-    input: IssueApiKeyInput,
+  private async store(
+    draft: KeyDraft,
     createdBy: string | null,
-    rotatedFromId?: string,
-    owner: KeyOwner = {}
+    owner: KeyOwner,
+    rotatedFromId?: string
   ): Promise<IssuedApiKey> {
-    const now = this.clock.now()
-    const label = this.validatedLabel(input.label)
-    const scopes = this.validatedScopes(input.scopes)
-    const expiresAt = this.validatedExpiry('expiresAt', input.expiresAt, now)
-
     const id = randomUUID()
     const secret = generateApiKeySecret()
     const stored = await pinned(
       this.repository.create({
         id,
-        label,
+        label: draft.label,
         digest: apiKeyDigest(secret, this.options.apiKeys.pepper),
-        scopes,
-        createdAt: now,
-        expiresAt,
+        scopes: draft.scopes,
+        createdAt: draft.now,
+        expiresAt: draft.expiresAt,
         ...(createdBy === null ? {} : { createdBy }),
         ...(rotatedFromId === undefined ? {} : { rotatedFromId }),
         ...owner
       })
     )
+    if (owner.tenantId !== undefined) await pinned(this.confirmOwner(id, owner, createdBy))
     return checked({
       key: formatApiKey(this.options.apiKeys.prefix, id, secret),
-      record: summary(stored, now)
+      record: summary(stored, draft.now)
     })
+  }
+
+  /**
+   * Reads the new tenant-owned key back, by its id, and revokes it when the stored row does not
+   * carry the owner it was given. The plaintext has not been returned yet, so nobody holds the key.
+   */
+  private async confirmOwner(id: string, owner: KeyOwner, by: string | null): Promise<void> {
+    const row = await pinned(this.repository.findById(id))
+    if (
+      row !== null &&
+      tenantOf(row) === owner.tenantId &&
+      (owner.workspaceId === undefined || workspaceOf(row) === owner.workspaceId)
+    ) {
+      return
+    }
+    await pinned(this.retire(id, this.clock.now(), by))
+    logEvent(this.logger, 'AUTH_API_KEY_OWNER_NOT_STORED')
+    throw new AuthException(AUTH_ERROR_CODES.INTERNAL)
   }
 
   /**
@@ -220,19 +376,29 @@ export class ApiKeyService {
    * key was already revoked. A repository whose `markRevoked` ignores its `by` argument loses
    * `revokedBy`: the event still carries the actor.
    *
+   * A tenant-owned key needs an actor, so a call without one reads the key first.
+   *
    * @param id - The key's row id.
    * @param actor - Who revokes it, as for {@link IssueApiKeyInput.actor}.
    * @throws {AuthException} `auth.api_key_not_found` when no such key exists;
-   *   `auth.validation` for a bad actor.
+   *   `auth.validation` for a bad actor, or none for a tenant-owned key.
    */
   async revoke(id: string, actor?: string): Promise<void> {
+    await pinned(this.revokeFor(undefined, id, actor))
+  }
+
+  /** Revokes any key when `tenant` is `undefined`, otherwise only that tenant's. */
+  private async revokeFor(tenant: string | undefined, id: string, actor?: string): Promise<void> {
     const by = this.validatedActor(actor)
     if (!UUID_PATTERN.test(id)) throw new AuthException(AUTH_ERROR_CODES.API_KEY_NOT_FOUND)
-    // The event names the key's label and scopes, which only a read can say; nobody listening, no read.
-    const before =
-      this.hooks?.onApiKeyLifecycle === undefined
-        ? null
-        : await pinned(this.repository.findById(id))
+    // The event names the key's label and scopes, and a tenant-owned key needs an actor, which only
+    // a read can say. Nobody listening, nobody confined and an actor given: no read.
+    const reads = tenant !== undefined || by === null || this.hooks?.onApiKeyLifecycle !== undefined
+    const before = reads ? await pinned(this.repository.findById(id)) : null
+    if (tenant !== undefined && (before === null || before.tenantId !== tenant)) {
+      throw new AuthException(AUTH_ERROR_CODES.API_KEY_NOT_FOUND)
+    }
+    if (before !== null && by === null && tenantOf(before) !== null) throw actorRequired()
     // Judged before the write: an adapter may hand back the very row it then updates.
     const announces = before !== null && before.revokedAt === null
     if (!(await pinned(this.retire(id, this.clock.now(), by)))) {
@@ -271,6 +437,15 @@ export class ApiKeyService {
    *   rotated: that would re-issue access nobody holds).
    */
   async rotate(id: string, input: RotateApiKeyInput): Promise<IssuedApiKey> {
+    return checked(await pinned(this.rotateFor(undefined, id, input)))
+  }
+
+  /** Rotates any key when `tenant` is `undefined`, otherwise only that tenant's. */
+  private async rotateFor(
+    tenant: string | undefined,
+    id: string,
+    input: RotateApiKeyInput
+  ): Promise<IssuedApiKey> {
     const now = this.clock.now()
     const overlap = input.overlapSeconds
     if (!Number.isInteger(overlap) || overlap < 0 || overlap > API_KEY_MAX_OVERLAP_SECONDS) {
@@ -283,22 +458,21 @@ export class ApiKeyService {
     const by = this.validatedActor(input.actor)
 
     const old = UUID_PATTERN.test(id) ? await pinned(this.repository.findById(id)) : null
-    if (old === null || !isActive(old, now)) {
+    if (old === null || !isActive(old, now) || (tenant !== undefined && old.tenantId !== tenant)) {
       throw new AuthException(AUTH_ERROR_CODES.API_KEY_NOT_FOUND)
     }
+    if (by === null && tenantOf(old) !== null) throw actorRequired()
 
-    const issued = await pinned(
-      this.create(
-        {
-          label: old.label,
-          scopes: old.scopes,
-          ...(newExpiry === null ? {} : { expiresAt: newExpiry })
-        },
-        by,
-        old.id,
-        ownerOf(old)
-      )
+    const owner = ownerOf(old)
+    const draft = this.draftOf(
+      {
+        label: old.label,
+        scopes: old.scopes,
+        ...(newExpiry === null ? {} : { expiresAt: newExpiry })
+      },
+      owner
     )
+    const issued = await pinned(this.store(draft, by, owner, old.id))
     this.announce('rotated', issued.record, by, old.id)
 
     await pinned(this.retireOld(old, now, overlap, by))
@@ -361,7 +535,7 @@ export class ApiKeyService {
 
   /**
    * Key management confined to one tenant. Does no I/O and keeps nothing: it validates the id and
-   * returns two methods that close over it, so it is cheap to call per request.
+   * returns methods that close over it, so it is cheap to call per request.
    *
    * The tenant must be the one of the AUTHENTICATED session. A tenant id taken from a body, a
    * query or a path lets any caller name another tenant's.
@@ -375,7 +549,14 @@ export class ApiKeyService {
     return freezeObject({
       list: async (params: TenantListApiKeysParams = {}) =>
         checked(await pinned(this.listFor(tenant, params))),
-      get: async (id: string) => await pinned(this.getFor(tenant, id))
+      get: async (id: string) => await pinned(this.getFor(tenant, id)),
+      issue: async (input: TenantIssueApiKeyInput) =>
+        checked(await pinned(this.issueFor(tenant, input))),
+      revoke: async (id: string, actor: string) => {
+        await pinned(this.revokeFor(tenant, id, actor))
+      },
+      rotate: async (id: string, input: TenantRotateApiKeyInput) =>
+        checked(await pinned(this.rotateFor(tenant, id, input)))
     })
   }
 
@@ -503,7 +684,7 @@ export class ApiKeyService {
   /** Tells the host's hook what was written; never awaited, and a failure is only logged. */
   private announce(
     type: ApiKeyLifecycleEvent['type'],
-    row: Pick<AuthApiKey, 'id' | 'label' | 'scopes' | 'expiresAt'>,
+    row: Pick<AuthApiKey, 'id' | 'label' | 'scopes' | 'expiresAt' | 'tenantId' | 'workspaceId'>,
     actor: string | null,
     rotatedFromId: string | null
   ): void {
@@ -516,7 +697,9 @@ export class ApiKeyService {
       scopes: freezeObject([...row.scopes]),
       actor,
       rotatedFromId,
-      expiresAt: row.expiresAt === null ? null : row.expiresAt.toISOString()
+      expiresAt: row.expiresAt === null ? null : row.expiresAt.toISOString(),
+      tenantId: tenantOf(row),
+      workspaceId: workspaceOf(row)
     })
     runDetached(this.logger, () => applyFunction(hook, this.hooks, [event]), 'onApiKeyLifecycle')
   }
@@ -561,25 +744,13 @@ function stateOf(key: AuthApiKey, now: Date): ApiKeyState {
   return key.expiresAt !== null && key.expiresAt.getTime() <= now.getTime() ? 'expired' : 'active'
 }
 
-/** The owner columns a new key row may carry. */
-type KeyOwner = { tenantId?: string; workspaceId?: string }
-
-/** `tenant` for a key with a tenant id, `installation` for one without: a row that predates ownership is the latter. */
-function levelOf(key: Pick<AuthApiKey, 'tenantId'>): ApiKeyLevel {
-  return typeof key.tenantId === 'string' ? 'tenant' : 'installation'
-}
-
-/** The tenant and workspace a key holds as strings: a `null` or absent owner field is left out, not copied. */
-function ownerOf(key: Pick<AuthApiKey, 'tenantId' | 'workspaceId'>): KeyOwner {
-  return {
-    ...(typeof key.tenantId === 'string' ? { tenantId: key.tenantId } : {}),
-    ...(typeof key.workspaceId === 'string' ? { workspaceId: key.workspaceId } : {})
-  }
-}
-
 function summary(row: AuthApiKey, now: Date): AuthApiKeySummary {
   const { digest: _digest, ...rest } = row
   return { ...rest, state: stateOf(row, now) }
+}
+
+function actorRequired(): AuthException {
+  return validation('actor', 'actor is required for a tenant-owned key')
 }
 
 function validation(field: string, message: string): AuthException {

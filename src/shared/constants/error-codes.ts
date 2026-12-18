@@ -116,6 +116,7 @@ export const AUTH_ERROR_CODES = {
   API_KEY_NOT_FOUND: 'auth.api_key_not_found',
   AUDIT_UNAVAILABLE: 'auth.audit_unavailable',
   AUDIT_FAILED: 'auth.audit_failed',
+  API_KEY_LIMIT_REACHED: 'auth.api_key_limit_reached',
 
   // Workspaces
   WORKSPACE_REQUIRED: 'auth.workspace_required',
@@ -211,6 +212,7 @@ export const AUTH_ERROR_STATUS: Readonly<Record<AuthErrorCode, number>> = {
   'auth.api_key_not_found': 404,
   'auth.audit_unavailable': 503,
   'auth.audit_failed': 503,
+  'auth.api_key_limit_reached': 409,
   'auth.workspace_required': 400,
   'auth.workspace_not_found': 404,
   'auth.insufficient_workspace_role': 403,

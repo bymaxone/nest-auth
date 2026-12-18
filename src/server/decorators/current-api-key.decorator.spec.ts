@@ -30,7 +30,14 @@ function contextWith(request: object): ExecutionContext {
 describe('CurrentApiKey decorator', () => {
   // It hands the handler the principal the guard attached.
   it('returns request.apiKey', () => {
-    const principal: ApiKeyPrincipal = { id: 'k', label: 'l', scopes: ['read'] }
+    const principal: ApiKeyPrincipal = {
+      id: 'k',
+      label: 'l',
+      scopes: ['read'],
+      tenantId: null,
+      workspaceId: null,
+      level: 'installation'
+    }
     expect(factory()(undefined, contextWith({ apiKey: principal }))).toBe(principal)
   })
 

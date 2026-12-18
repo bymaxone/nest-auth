@@ -63,6 +63,8 @@ export function makeOptions(overrides: Partial<ResolvedOptions['apiKeys']> = {})
       prefix: 'bak',
       lastUsedFlushSeconds: 60,
       auditMode: 'best-effort',
+      installationScopes: [],
+      maxActivePerTenant: null,
       ...overrides
     }
   } as ResolvedOptions

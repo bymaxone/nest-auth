@@ -155,7 +155,9 @@ export const DEFAULT_OPTIONS = {
     header: 'x-api-key',
     prefix: 'bak',
     lastUsedFlushSeconds: 60,
-    auditMode: 'best-effort'
+    auditMode: 'best-effort',
+    installationScopes: [],
+    maxActivePerTenant: null
   },
 
   controllers: {

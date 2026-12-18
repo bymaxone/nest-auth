@@ -752,8 +752,9 @@ export type ApiKeyDenyReason =
   | 'scope_insufficient'
   | 'route_undeclared'
   | 'store_error'
+  | 'tenant_mismatch'
 
-/** One write to a service key. See {@link IAuthHooks.onApiKeyLifecycle}. */
+/** One write to a service key, with its owner (`null` for an installation-level key). See {@link IAuthHooks.onApiKeyLifecycle}. */
 export interface ApiKeyLifecycleEvent {
   /** What was written. */
   type: 'issued' | 'rotated' | 'revoked'
@@ -769,6 +770,8 @@ export interface ApiKeyLifecycleEvent {
   rotatedFromId: string | null
   /** The key's expiry as an ISO-8601 UTC instant, or `null` when it does not expire. */
   expiresAt: string | null
+  tenantId: string | null
+  workspaceId: string | null
 }
 
 /** One audited service-key request. See {@link IAuthHooks.onApiKeyRequest}. */
@@ -777,19 +780,14 @@ export interface ApiKeyAccessEvent {
   outcome: 'allowed' | 'denied'
   /** Why it was refused; `null` when admitted. */
   reason: ApiKeyDenyReason | null
-  /**
-   * The row id of the key, when the presented key named an existing row. Public by design: it
-   * is the half of the key that is not secret. `null` when no row was identified.
-   */
+  /** The row id of the key when the presented key named an existing row (the half that is not secret), else `null`. */
   keyId: string | null
   /** The label of the identified key, or `null` when none was. */
   label: string | null
+  tenantId: string | null
   /** HTTP method. */
   method: string
-  /**
-   * The route PATTERN (`/videos/:id`), never the concrete URL, so identifiers a caller put in
-   * the path do not reach the audit log. Empty when the framework matched no pattern.
-   */
+  /** The route PATTERN (`/videos/:id`), never the concrete URL, so path identifiers stay out of the audit log; empty when none matched. */
   route: string
   /** The scopes the route requires ALL of. Empty when the route declares none. */
   requiredScopes: readonly string[]

@@ -52,7 +52,9 @@ const EXPECTED_DEFAULTS = {
     header: 'x-api-key',
     prefix: 'bak',
     lastUsedFlushSeconds: 60,
-    auditMode: 'best-effort'
+    auditMode: 'best-effort',
+    installationScopes: [],
+    maxActivePerTenant: null
   },
   controllers: {
     auth: true,

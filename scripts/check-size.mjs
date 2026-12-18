@@ -285,7 +285,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // key, the unmount cleanup and the revalidation of the session before a broadcast reloads the list,
 // each of which keeps another account's or a dead provider's state from being shown. The per-subpath
 // notes above are point-in-time calibration records; the two arrays below hold the budgets.
-// The client auth surface measures 4,365 B against its 4,395 B line. It includes what keeps
+// The client auth surface measures 4,401 B against its 4,431 B line. It includes what keeps
 // the headers, body and signal of a `Request` input, labels only a string body or an absent one as
 // JSON, and returns the 401 of a stream body instead of sending it again.
 // The three react lines hold the measured brotli size plus about 30 bytes: the auth surface measures
@@ -308,7 +308,8 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // `__name` or a numbered variant of it, because the surface lines alone have enough headroom to hide
 // the loss.
 // The server entry carries the owner fields of an API key (`level`, `tenantId`, `workspaceId` filters,
-// the tenant-confined read surface and the strict repository contract for the two columns), the shared refusal
+// the tenant-confined read and write surface, its owner read-back and cap, the guard's tenant check and the
+// strict repository contract for the two columns), the shared refusal
 // of a suspended or pending-deletion workspace to an active member, and the refusal of an unpaired
 // surrogate (the request pipe's bounded walk, the helper and the three funnels beside it), the code
 // delivery answers (`CodeDeliveryService`, the resend cooldown and the response schemas of the routes
@@ -329,7 +330,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // the any-of scope check in the guard, the audit and the decorators. The cancel and resend of a pending
 // change, with its lifecycle hook, are in as well.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 220_817 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 222_806 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout and the module, 30 B above the
   // measured 1,820 B. Everything else it needs is read from the server entry, so none of it is bundled.
@@ -441,7 +442,7 @@ const SURFACES = [
     name: 'client  mfa surface (createMfaClient)',
     from: 'dist/client/index.mjs',
     exports: ['createMfaClient'],
-    brotli: 3_316
+    brotli: 3_360
   },
   {
     name: 'client  sessions surface (createSessionsClient)',
