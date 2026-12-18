@@ -144,13 +144,7 @@ describe('ApiKeyService tenant writes', () => {
         'actor'
       )
       expect(
-        await fieldOf(
-          service.forTenant('a').issue({ label: 'ci', scopes: ['read'] } as unknown as {
-            label: string
-            scopes: string[]
-            actor: string
-          })
-        )
+        await fieldOf(service.forTenant('a').issue({ label: 'ci', scopes: ['read'] } as never))
       ).toBe('actor')
       expect(repo.calls).not.toContain('create')
     })
@@ -267,7 +261,9 @@ describe('ApiKeyService tenant writes', () => {
     it('applies the limit to the operator surface with a tenantId too', async () => {
       const { service } = build({ apiKeys, repo: new ListingApiKeyRepository(rows('a', 'a')) })
       expect(
-        await codeOf(service.issue({ label: 'ci', scopes: ['read'], actor: ACTOR, tenantId: 'a' }))
+        await codeOf(
+          service.issue({ label: 'ci', scopes: ['read'], actor: ACTOR, tenantId: 'a' } as never)
+        )
       ).toBe(AUTH_ERROR_CODES.API_KEY_LIMIT_REACHED)
     })
 
@@ -409,7 +405,7 @@ describe('ApiKeyService tenant writes', () => {
       const { service } = build()
       const issued = await service
         .forTenant('a')
-        .issue({ label: 'ci', scopes: ['read'], actor: ACTOR, tenantId: 'a' })
+        .issue({ label: 'ci', scopes: ['read'], actor: ACTOR, tenantId: 'a' } as never)
       expect(issued.record.tenantId).toBe('a')
     })
 
@@ -419,7 +415,7 @@ describe('ApiKeyService tenant writes', () => {
         (service: ApiKeyService) =>
           service
             .forTenant('a')
-            .issue({ label: 'ci', scopes: ['read'], actor: ACTOR, tenantId: 'b' }),
+            .issue({ label: 'ci', scopes: ['read'], actor: ACTOR, tenantId: 'b' } as never),
         { field: 'tenantId', message: 'tenantId must be the tenant this call is confined to' }
       ],
       [
@@ -439,7 +435,8 @@ describe('ApiKeyService tenant writes', () => {
       ],
       [
         'a tenant key without an actor',
-        (service: ApiKeyService) => service.forTenant('a').issue({ label: 'ci', scopes: ['read'] }),
+        (service: ApiKeyService) =>
+          service.forTenant('a').issue({ label: 'ci', scopes: ['read'] } as never),
         { field: 'actor', message: 'actor is required for a tenant-owned key' }
       ]
     ])('names the field and the reason for %s', async (_what, call, expected) => {
@@ -498,9 +495,7 @@ describe('ApiKeyService tenant writes', () => {
       const row = makeRow({ id: id(1), tenantId: 'a' })
       const { service, repo } = build({ repo: new ListingApiKeyRepository([row]) })
       expect(await fieldOf(service.revoke(id(1)))).toBe('actor')
-      expect(
-        await fieldOf(service.forTenant('a').revoke(id(1), undefined as unknown as string))
-      ).toBe('actor')
+      expect(await fieldOf(service.forTenant('a').revoke(id(1), undefined as never))).toBe('actor')
       expect(repo.calls).not.toContain('markRevoked')
     })
 
@@ -578,12 +573,7 @@ describe('ApiKeyService tenant writes', () => {
       const { service, repo } = build({ repo: new ListingApiKeyRepository([row]) })
       expect(await fieldOf(service.rotate(id(1), { overlapSeconds: 0 }))).toBe('actor')
       expect(
-        await fieldOf(
-          service.forTenant('a').rotate(id(1), { overlapSeconds: 0 } as unknown as {
-            overlapSeconds: number
-            actor: string
-          })
-        )
+        await fieldOf(service.forTenant('a').rotate(id(1), { overlapSeconds: 0 } as never))
       ).toBe('actor')
       expect(repo.calls).not.toContain('create')
     })

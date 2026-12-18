@@ -56,7 +56,7 @@ const contextFor = (method: keyof Routes, req: Req): ExecutionContext =>
     getHandler: () => Routes.prototype[method],
     getClass: () => Routes,
     switchToHttp: () => ({ getRequest: () => req })
-  }) as unknown as ExecutionContext
+  }) as never
 
 function build(options: {
   row: ReturnType<typeof makeRow>
