@@ -1,5 +1,5 @@
 /**
- * @fileoverview Tests for `AuthService.provisionAccount`: an account created with no request.
+ * @fileoverview Tests for the account provisioner of `AuthService`: an account created with no request.
  *
  * @layer Test
  */
@@ -8,6 +8,7 @@ import { AuthService } from './auth.service'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
+import { provisionerOf } from '../utils/account-creator'
 
 const INPUT = { email: ' New@Example.com ', name: 'New User', tenantId: 't1' }
 
@@ -70,13 +71,13 @@ async function codeOf(call: Promise<unknown>): Promise<unknown> {
     : error
 }
 
-describe('AuthService.provisionAccount', () => {
+describe('provisionerOf(AuthService).provisionAccount', () => {
   // Scenario: a password and a role. Expected: the row carries the hash, the normalized address and the
   // role; nothing is issued, so no session and no token exist.
   it('creates the account with a hashed password and a role, and issues no token', async () => {
     const { service, userRepo, passwords, tokens } = build()
 
-    const { user } = await service.provisionAccount({
+    const { user } = await provisionerOf(service).provisionAccount({
       ...INPUT,
       password: 'SecureP@ss1',
       role: 'ADMIN'
@@ -98,7 +99,7 @@ describe('AuthService.provisionAccount', () => {
   it('creates an account with no password and no hash', async () => {
     const { service, userRepo, passwords } = build()
 
-    await service.provisionAccount(INPUT)
+    await provisionerOf(service).provisionAccount(INPUT)
 
     expect(passwords.assertAcceptable).not.toHaveBeenCalled()
     expect(passwords.hash).not.toHaveBeenCalled()
@@ -110,7 +111,9 @@ describe('AuthService.provisionAccount', () => {
     const { service, userRepo, passwords } = build()
     passwords.assertAcceptable.mockRejectedValue(new AuthException(AUTH_ERROR_CODES.VALIDATION))
 
-    const code = await codeOf(service.provisionAccount({ ...INPUT, password: 'weak' }))
+    const code = await codeOf(
+      provisionerOf(service).provisionAccount({ ...INPUT, password: 'weak' })
+    )
 
     expect(code).toBe(AUTH_ERROR_CODES.VALIDATION)
     expect(userRepo.create).not.toHaveBeenCalled()
@@ -123,7 +126,7 @@ describe('AuthService.provisionAccount', () => {
     async (role) => {
       const { service, userRepo, hooks } = build()
 
-      const code = await codeOf(service.provisionAccount({ ...INPUT, role }))
+      const code = await codeOf(provisionerOf(service).provisionAccount({ ...INPUT, role }))
 
       expect(code).toBe(AUTH_ERROR_CODES.VALIDATION)
       expect(hooks.beforeRegister).not.toHaveBeenCalled()
@@ -140,7 +143,9 @@ describe('AuthService.provisionAccount', () => {
     const { service, userRepo, passwords } = build()
     userRepo.findByEmail.mockResolvedValue({ id: 'other' })
 
-    const code = await codeOf(service.provisionAccount({ ...INPUT, ...(password && { password }) }))
+    const code = await codeOf(
+      provisionerOf(service).provisionAccount({ ...INPUT, ...(password && { password }) })
+    )
 
     expect(code).toBe(AUTH_ERROR_CODES.EMAIL_ALREADY_EXISTS)
     expect(passwords.compareDummy).toHaveBeenCalledTimes(derivations)
@@ -152,7 +157,7 @@ describe('AuthService.provisionAccount', () => {
     const { service, userRepo, hooks } = build()
     hooks.beforeRegister?.mockResolvedValue({ allowed: false })
 
-    const code = await codeOf(service.provisionAccount(INPUT))
+    const code = await codeOf(provisionerOf(service).provisionAccount(INPUT))
 
     expect(code).toBe(AUTH_ERROR_CODES.FORBIDDEN)
     expect(userRepo.create).not.toHaveBeenCalled()
@@ -162,7 +167,7 @@ describe('AuthService.provisionAccount', () => {
   it('runs the hooks with a context that names the tenant and no request', async () => {
     const { service, hooks } = build()
 
-    await service.provisionAccount(INPUT)
+    await provisionerOf(service).provisionAccount(INPUT)
 
     const context = {
       plane: 'dashboard',
@@ -187,7 +192,7 @@ describe('AuthService.provisionAccount', () => {
       modifiedData: { role: 'ADMIN', status: 'active' }
     })
 
-    await service.provisionAccount({ ...INPUT, role: 'MEMBER' })
+    await provisionerOf(service).provisionAccount({ ...INPUT, role: 'MEMBER' })
 
     expect(userRepo.create).toHaveBeenCalledWith(
       expect.objectContaining({ role: 'MEMBER', status: 'active' })
@@ -217,7 +222,7 @@ describe('AuthService.provisionAccount', () => {
       {} as never
     )
 
-    await expect(service.provisionAccount(INPUT)).resolves.toMatchObject({
+    await expect(provisionerOf(service).provisionAccount(INPUT)).resolves.toMatchObject({
       user: { email: 'new@example.com' }
     })
   })
@@ -226,7 +231,7 @@ describe('AuthService.provisionAccount', () => {
   it('is not closed by registration: invitation-only', async () => {
     const { service } = build({ registration: 'invitation-only' })
 
-    await expect(service.provisionAccount(INPUT)).resolves.toMatchObject({
+    await expect(provisionerOf(service).provisionAccount(INPUT)).resolves.toMatchObject({
       user: { id: 'u1' }
     })
   })
@@ -240,7 +245,7 @@ describe('AuthService.provisionAccount', () => {
   ])('when verification is required it %s', async (_name, asked, stored, sends) => {
     const { service, userRepo, redis } = build({ required: true })
 
-    const result = await service.provisionAccount({
+    const result = await provisionerOf(service).provisionAccount({
       ...INPUT,
       ...(asked !== undefined && { emailVerified: asked })
     })
@@ -264,7 +269,7 @@ describe('AuthService.provisionAccount', () => {
       ...(hook !== undefined && { modifiedData: { emailVerified: hook } })
     })
 
-    await service.provisionAccount({
+    await provisionerOf(service).provisionAccount({
       ...INPUT,
       ...(asked !== undefined && { emailVerified: asked })
     })
@@ -272,5 +277,11 @@ describe('AuthService.provisionAccount', () => {
     const row = userRepo.create.mock.calls[0]?.[0] as Record<string, unknown>
     expect(row.emailVerified).toBe((expected as { emailVerified?: boolean }).emailVerified)
     expect('emailVerified' in row).toBe('emailVerified' in expected)
+  })
+})
+
+describe('provisionerOf', () => {
+  it('refuses an owner that no creator was bound to', () => {
+    expect(() => provisionerOf({})).toThrow('No account creator is bound to this owner')
   })
 })

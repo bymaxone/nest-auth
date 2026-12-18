@@ -35,9 +35,10 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   `role` (a key of `roles.hierarchy`, otherwise `400 auth.validation`) and `emailVerified` (`true` skips the first code), and
   accepts no password (the account then has no hash and cannot sign in with one). It is audited as `auth.user.created`
   with details `{ role, emailVerified, hasPassword }`, and no account is made when the event cannot be recorded.
-  `registration: 'invitation-only'` does not close it. `AuthService.provisionAccount` is the narrow door behind it, exported
+  `registration: 'invitation-only'` does not close it. The narrow door behind it is exported
   from the main entry as `BYMAX_AUTH_ACCOUNT_PROVISIONER` with the types `IAccountProvisioner`, `ProvisionAccountInput` and
-  `ProvisionedAccount`; `PasswordService` stays internal.
+  `ProvisionedAccount`; `PasswordService` stays internal. The token is for
+  `@bymax-one/nest-auth/admin`: calling it directly creates an account without the admin audit trail.
 - `usePendingEmailChange` documents that `refresh()` is called after `requestEmailChange`.
 
 - API keys can be owned. `AuthApiKey` gains optional `tenantId` and `workspaceId`, `IApiKeyRepository.create`

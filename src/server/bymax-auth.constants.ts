@@ -54,7 +54,10 @@ export const BYMAX_AUTH_HOOKS = Symbol('BYMAX_AUTH_HOOKS')
 /**
  * Token for the account provisioner (`IAccountProvisioner`): the narrow door the `admin` subpath
  * uses to create an account with no request, so `PasswordService` never has to be exported.
- * Always provided by `BymaxAuthModule`; it is the library's own `AuthService`.
+ * Always provided by `BymaxAuthModule`, built from the library's own `AuthService`.
+ *
+ * For `@bymax-one/nest-auth/admin`; calling it directly creates an account without the admin
+ * audit trail.
  */
 export const BYMAX_AUTH_ACCOUNT_PROVISIONER = Symbol('BYMAX_AUTH_ACCOUNT_PROVISIONER')
 

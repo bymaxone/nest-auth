@@ -1972,6 +1972,8 @@ It creates an account with no request, no session and no token, under the rules 
 
 The caller is the actor, as above: a dashboard actor may create users only in its own tenant, a platform actor in any, and a system actor anywhere.
 
+The provisioner behind it is exported as `BYMAX_AUTH_ACCOUNT_PROVISIONER` because the admin subpath reads it from the main entry. It is for `@bymax-one/nest-auth/admin`: calling it directly creates an account without the admin audit trail, so a host's own code should go through `createUser`.
+
 ---
 
 ## 📊 Observability

@@ -12,6 +12,7 @@ import type { ResolvedOptions } from '../config/resolved-options'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type {
+  IAccountProvisioner,
   ProvisionAccountInput,
   ProvisionedAccount
 } from '../interfaces/account-provisioner.interface'
@@ -205,4 +206,29 @@ export class AccountCreator {
     }
     throw new AuthException(AUTH_ERROR_CODES.EMAIL_ALREADY_EXISTS)
   }
+}
+
+const CREATORS = new WeakMap<object, AccountCreator>()
+
+/**
+ * Records which creator an owner builds accounts with, so the provisioner can reach it without the
+ * owner carrying a public method that opens an account outside a request.
+ *
+ * The creator is not a plain provider because it sends the first code through the owner's private
+ * `sendFirstCode`, which resend shares; only the owner can hand that closure over.
+ */
+export function bindAccountCreator(owner: object, creator: AccountCreator): void {
+  CREATORS.set(owner, creator)
+}
+
+/**
+ * The provisioner for an owner that bound a creator: what the `admin` subpath receives under
+ * `BYMAX_AUTH_ACCOUNT_PROVISIONER`.
+ *
+ * @throws Error when nothing was bound to `owner`.
+ */
+export function provisionerOf(owner: object): IAccountProvisioner {
+  const creator = CREATORS.get(owner)
+  if (creator === undefined) throw new Error('No account creator is bound to this owner')
+  return { provisionAccount: (input) => creator.provision(input) }
 }

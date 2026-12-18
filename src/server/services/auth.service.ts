@@ -16,10 +16,6 @@ import { hmacSha256, sha256 } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type {
-  ProvisionAccountInput,
-  ProvisionedAccount
-} from '../interfaces/account-provisioner.interface'
-import type {
   HookContext,
   IAuthHooks,
   SessionRevocationReason
@@ -37,7 +33,7 @@ import type {
 } from '../interfaces/user-repository.interface'
 import { logEvent, logStore, logDelivery } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
-import { AccountCreator } from '../utils/account-creator'
+import { AccountCreator, bindAccountCreator } from '../utils/account-creator'
 import { logoutNotice } from '../utils/announce-logout'
 import { assertNotBlocked } from '../utils/assert-not-blocked'
 import { resolveClientAddress } from '../utils/client-address'
@@ -164,6 +160,7 @@ export class AuthService {
       { options, userRepo, hooks, passwordService, logger: this.logger },
       (tenantId, email, userId) => this.sendFirstCode(tenantId, email, userId)
     )
+    bindAccountCreator(this, this.accounts)
   }
 
   /**
@@ -276,22 +273,6 @@ export class AuthService {
     this.accounts.announce(safeUser, tenantId, context)
 
     return checked(emailVerification === undefined ? result : { ...result, emailVerification })
-  }
-
-  /**
-   * Creates an account with no request, session or token: the registration's checks, password
-   * policy and hooks, for the `admin` subpath.
-   *
-   * Unlike {@link register}, it does not refuse an `invitation-only` deployment: it is the host's
-   * own code that calls it, not a visitor. A role it names is held to `roles.hierarchy`.
-   *
-   * @param input - The account to create.
-   * @returns The new account and the verification code sent for it, if any.
-   * @throws {@link AuthException} `VALIDATION` for an unknown role, `EMAIL_ALREADY_EXISTS` for a
-   *   taken address, `FORBIDDEN` when `beforeRegister` refuses.
-   */
-  provisionAccount(input: ProvisionAccountInput): Promise<ProvisionedAccount> {
-    return this.accounts.provision(input)
   }
 
   /** Sends the code a new account needs and starts the address's resend cooldown; nothing when none is required. */

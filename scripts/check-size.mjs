@@ -330,7 +330,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // change, with its lifecycle hook, are in as well. So is the account creation `provisionAccount` shares
 // with the registration, and its provider token for the admin subpath.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 221_986 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 222_018 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout and the module, 30 B above the
   // measured 1,820 B, then 3,188 B with `createUser` and its input check. Everything else it needs is read from the server entry, so none of it is bundled.
