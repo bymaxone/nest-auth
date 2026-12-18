@@ -100,16 +100,17 @@ pnpm add @bymax-one/nest-auth
 
 One package, eight entry points — import only what your app needs:
 
-| Subpath           | Import                               | Purpose                                                     |      Dependencies       |
-| ----------------- | ------------------------------------ | ----------------------------------------------------------- | :---------------------: |
-| **Server**        | `@bymax-one/nest-auth`               | NestJS module, guards, decorators, services                 |   NestJS 12, ioredis    |
-| **Shared**        | `@bymax-one/nest-auth/shared`        | Types, constants, error codes                               |          None           |
-| **Client**        | `@bymax-one/nest-auth/client`        | Fetch-based auth client                                     |          None           |
-| **React**         | `@bymax-one/nest-auth/react`         | Hooks & AuthProvider                                        |        React 19         |
-| **Next.js**       | `@bymax-one/nest-auth/nextjs`        | Proxy, route handlers, JWT helpers                          |       Next.js 16        |
-| **Observability** | `@bymax-one/nest-auth/observability` | Metrics contributor and readiness indicator (optional)      | `@prometheus-io/client` |
-| **Admin**         | `@bymax-one/nest-auth/admin`         | Audited administrative actions for a back office (optional) |        NestJS 12        |
-| **Testing**       | `@bymax-one/nest-auth/testing`       | Conformance kit for a workspace adapter (test-time)         |          None           |
+| Subpath           | Import                               | Purpose                                                                             |      Dependencies       |
+| ----------------- | ------------------------------------ | ----------------------------------------------------------------------------------- | :---------------------: |
+| **Server**        | `@bymax-one/nest-auth`               | NestJS module, guards, decorators, services                                         |   NestJS 12, ioredis    |
+| **Shared**        | `@bymax-one/nest-auth/shared`        | Types, constants, error codes                                                       |          None           |
+| **Client**        | `@bymax-one/nest-auth/client`        | Fetch-based auth client                                                             |          None           |
+| **React**         | `@bymax-one/nest-auth/react`         | Hooks & AuthProvider                                                                |        React 19         |
+| **Next.js**       | `@bymax-one/nest-auth/nextjs`        | Proxy, route handlers, JWT helpers                                                  |       Next.js 16        |
+| **Observability** | `@bymax-one/nest-auth/observability` | Metrics contributor and readiness indicator (optional)                              | `@prometheus-io/client` |
+| **Admin**         | `@bymax-one/nest-auth/admin`         | Audited administrative actions for a back office (optional)                         |        NestJS 12        |
+| **Rate limit**    | `@bymax-one/nest-auth/rate-limit`    | Which limits the library enforces, and the marker a global limiter reads (optional) |        NestJS 12        |
+| **Testing**       | `@bymax-one/nest-auth/testing`       | Conformance kit for a workspace adapter (test-time)                                 |          None           |
 
 ```
 shared (zero deps)
@@ -1964,6 +1965,31 @@ export class AppModule {}
 - **Every write is audited, and the audit comes first.** The `onAdminAction` hook receives `requested` before the write and waits for it (at most 5 s); then `succeeded` or `failed`. A host with no `onAdminAction` hook gets `503 auth.audit_unavailable`, and a hook that throws or does not answer gets `503 auth.audit_failed`. In both cases the write never runs.
 - **An actor is always named.** A dashboard actor (`{ plane: 'dashboard', userId, role, tenantId }`), a platform actor (the same on `plane: 'platform'`, with no `tenantId`), or a system actor (`{ system: true, name }`, for a job or a script). A malformed actor answers `400 auth.validation`; one outside the tenant or plane of the call answers `403 auth.forbidden`.
 - **No secret reaches the trail.** Event details never carry an email, a password or a raw IP address.
+
+---
+
+## ⏱️ Rate limit (what the library limits, and what a global limiter skips)
+
+`@bymax-one/nest-auth/rate-limit` tells a host's own limiter which routes this library already limits, and describes those limits for an administration screen. The main entry never imports it. It imports no throttler and no `@bymax-one/nest-core`.
+
+```ts
+import { BymaxAuthModule } from '@bymax-one/nest-auth'
+import {
+  BymaxAuthRateLimitModule,
+  AuthRateLimitDescriptionService
+} from '@bymax-one/nest-auth/rate-limit'
+
+const auth = BymaxAuthModule.registerAsync({/* … */})
+
+@Module({ imports: [auth, BymaxAuthRateLimitModule.forRoot({ auth, isGlobal: true })] })
+export class AppModule {}
+
+// elsewhere: inject AuthRateLimitDescriptionService and call describe()
+```
+
+- **The marker is set at startup, not by the decorator.** Once the application is composed, every handler that carries `@AuthRateLimit` gets the metadata `bymax-one:rate-limit:external` set to `true` (`BYMAX_RATE_LIMIT_EXTERNAL_LIMITER_METADATA`, the key `@bymax-one/nest-core/rate-limit` reads), but only when `rateLimit.enabled` is `true` **and** `AuthRateLimitGuard` is bound on the handler or its controller. With `rateLimit.enabled: false`, nothing is marked, so a global limiter keeps counting those routes. `AuthRateLimitMarkerService` does the marking and keeps the table. `isLimitedByAuthRateLimit(handler, controller, options)` answers the same question for one handler, and `AUTH_RATE_LIMIT_METADATA` names the key `@AuthRateLimit` writes.
+- **A limit with no guard refuses to start.** A handler, in this library or in your application, that declares `@AuthRateLimit` while `AuthRateLimitGuard` is bound on neither the handler nor its controller makes the application fail at startup, naming the controller and the handler. It does so even with `rateLimit.enabled: false`, because the mistake would surface the day the limiter is turned on.
+- **`describe()` returns the table once, frozen.** `AuthRateLimitDescription`: `isEnabled`, `clientIpSource`, `key` (`'address-per-route'`: a counter is keyed by the client address and the route), `identity` (`isAvailable: false` and no planes, until the identity port ships) and `routes`, one `AuthRateLimitRoute` per limited handler, sorted by `handler` (`'<Controller>.<handler>'`): `limit`, `windowSeconds` (the window rounded up to whole seconds), `isEnforced` and `isSkippedByGlobalLimiter`.
 
 ---
 

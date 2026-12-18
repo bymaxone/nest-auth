@@ -490,6 +490,13 @@ export {
 } from './utils'
 export type { IPasswordBreachChecker } from './interfaces/password-breach-checker.interface'
 export { AuthRateLimit } from './decorators/auth-rate-limit.decorator'
+export {
+  AUTH_RATE_LIMIT_METADATA,
+  BYMAX_RATE_LIMIT_EXTERNAL_LIMITER_METADATA,
+  isLimitedByAuthRateLimit
+} from './rate-limit/auth-rate-limit-marker'
+export { AuthRateLimitMarkerService } from './rate-limit/auth-rate-limit-marker.service'
+export type { AuthRateLimitRoute } from './rate-limit/auth-rate-limit-marker.service'
 export type { AuthRateLimitWindow } from './decorators/auth-rate-limit.decorator'
 
 // ---------------------------------------------------------------------------
