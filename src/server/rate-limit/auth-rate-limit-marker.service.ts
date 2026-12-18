@@ -4,7 +4,7 @@
  *
  * @layer Rate limit
  */
-import { Inject, Injectable, SetMetadata } from '@nestjs/common'
+import { Inject, Injectable, Logger } from '@nestjs/common'
 import type { OnModuleInit } from '@nestjs/common'
 import { DiscoveryService, MetadataScanner, Reflector } from '@nestjs/core'
 
@@ -13,11 +13,9 @@ import type { ResolvedOptions } from '../config/resolved-options'
 import { AUTH_RATE_LIMIT_KEY } from '../decorators/auth-rate-limit.decorator'
 import type { AuthRateLimitWindow } from '../decorators/auth-rate-limit.decorator'
 import { AuthRateLimitGuard } from '../guards/auth-rate-limit.guard'
-import {
-  BYMAX_RATE_LIMIT_EXTERNAL_LIMITER_METADATA,
-  declaresUnboundLimit,
-  isLimitedByAuthRateLimit
-} from './auth-rate-limit-marker'
+import { logEvent } from '../observability/log-event'
+import { recordMarkerDecision } from './auth-rate-limit-decision'
+import { declaresUnboundLimit, isLimitedByAuthRateLimit } from './auth-rate-limit-marker'
 
 /** Milliseconds in one second, for the window conversion. */
 const MS_PER_SECOND = 1_000
@@ -47,9 +45,14 @@ type Controller = abstract new (...args: never[]) => unknown
  * The marker is decided at module initialisation, not by a decorator, because whether a route is really
  * limited depends on `rateLimit.enabled` and on the guard being bound. With the limiter off no handler is
  * marked, so a global limiter counts the routes this library would otherwise have counted.
+ *
+ * The marker is one value on the handler function, shared by every application of the process that is built
+ * from the same controller classes, so it fails closed: it reads `true` only while every such application
+ * enforces the limit. A process that mixes the two settings counts the enforcing application's route twice.
  */
 @Injectable()
 export class AuthRateLimitMarkerService implements OnModuleInit {
+  private readonly logger = new Logger(AuthRateLimitMarkerService.name)
   private table: readonly AuthRateLimitRoute[] = Object.freeze([])
 
   constructor(
@@ -77,14 +80,14 @@ export class AuthRateLimitMarkerService implements OnModuleInit {
         const label = `${controller.name}.${name}`
         if (declaresUnboundLimit(handler, controller)) inert.push(label)
         const isEnforced = isLimitedByAuthRateLimit(handler, controller, this.options)
-        // Written through `SetMetadata`, the decorator Nest itself ships, on the handler function.
-        if (isEnforced) SetMetadata(BYMAX_RATE_LIMIT_EXTERNAL_LIMITER_METADATA, true)(handler)
+        const { marker, isNewlyMixed } = recordMarkerDecision(handler, isEnforced)
+        if (isNewlyMixed) logEvent(this.logger, 'AUTH_RATE_LIMIT_MARKER_MIXED', { handler: label })
         routes.push({
           handler: label,
           limit: window.limit,
           windowSeconds: Math.max(1, Math.ceil(window.ttl / MS_PER_SECOND)),
           isEnforced,
-          isSkippedByGlobalLimiter: isEnforced
+          isSkippedByGlobalLimiter: marker
         })
       }
     }

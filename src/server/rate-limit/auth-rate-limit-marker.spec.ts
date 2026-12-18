@@ -5,7 +5,7 @@
  * @layer Test
  */
 
-import { Controller, Get, Module, Scope, UseGuards } from '@nestjs/common'
+import { Controller, Get, Logger, Module, Scope, UseGuards } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 
 import { BYMAX_AUTH_REDIS_CLIENT, BYMAX_AUTH_USER_REPOSITORY } from '../bymax-auth.constants'
@@ -159,7 +159,7 @@ describe('external-limiter marker', () => {
     const module = await compile(false, [OffBound])
     await module.init()
 
-    expect(marked(OffBound.prototype.limited)).toBeUndefined()
+    expect(marked(OffBound.prototype.limited)).not.toBe(true)
     const row = module
       .get(AuthRateLimitMarkerService, { strict: false })
       .routes()
@@ -205,5 +205,105 @@ describe('external-limiter marker', () => {
     expect(isLimitedByAuthRateLimit(BoundByClass.prototype.limited, BoundByClass, off)).toBe(false)
     expect(isLimitedByAuthRateLimit(BoundByClass.prototype.plain, BoundByClass, on)).toBe(false)
     expect(isLimitedByAuthRateLimit(Unbound.prototype.declared, Unbound, on)).toBe(false)
+  })
+})
+
+/** A controller class of its own, so the decision a test records is not one another test recorded. */
+function fresh(): new () => object {
+  @Controller('shared')
+  @UseGuards(AuthRateLimitGuard)
+  class Shared {
+    @Get('a')
+    @AuthRateLimit(WINDOW)
+    limited(): string {
+      return 'a'
+    }
+  }
+  return Shared
+}
+
+const rowOf = (module: Awaited<ReturnType<typeof compile>>) =>
+  module
+    .get(AuthRateLimitMarkerService, { strict: false })
+    .routes()
+    .find((row) => row.handler === 'Shared.limited')
+
+/** Boots two applications, in the order given, from one controller class. */
+async function bootBoth(
+  first: boolean,
+  second: boolean,
+  controller: new () => object
+): Promise<[Awaited<ReturnType<typeof compile>>, Awaited<ReturnType<typeof compile>>]> {
+  const one = await compile(first, [controller])
+  await one.init()
+  const two = await compile(second, [controller])
+  await two.init()
+  return [one, two]
+}
+
+describe('external-limiter marker shared by the applications of one process', () => {
+  let warn: jest.SpyInstance
+  beforeEach(() => {
+    warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+  })
+  // The library's own controllers are shared by every application of the file, so count this handler's only.
+  const mixedWarnings = (): number =>
+    warn.mock.calls.filter(
+      ([entry]) => (entry as { handler?: string }).handler === 'Shared.limited'
+    ).length
+
+  // Scenario: one application enforces the limit and none disables it. Expected: the marker is true.
+  it('reads true while every application enforces the limit', async () => {
+    const controller = fresh()
+    await bootBoth(true, true, controller)
+
+    expect(marked(controller.prototype.limited)).toBe(true)
+    expect(mixedWarnings()).toBe(0)
+  })
+
+  // Scenario: the only application has the limiter off. Expected: the marker is the value false.
+  it('writes false when the only application has the limiter off', async () => {
+    const controller = fresh()
+    const module = await compile(false, [controller])
+    await module.init()
+
+    expect(marked(controller.prototype.limited)).toBe(false)
+    expect(mixedWarnings()).toBe(0)
+  })
+
+  // Scenario: an enforcing application boots, then one with the limiter off. Expected: false, and the
+  // enforcing application's table row says its route is counted by the global limiter as well.
+  it('ends false when the enforcing application boots first', async () => {
+    const controller = fresh()
+    const [one, two] = await bootBoth(true, false, controller)
+
+    expect(marked(controller.prototype.limited)).toBe(false)
+    expect(rowOf(one)).toMatchObject({ isEnforced: true, isSkippedByGlobalLimiter: true })
+    expect(rowOf(two)).toMatchObject({ isEnforced: false, isSkippedByGlobalLimiter: false })
+  })
+
+  // Scenario: the application with the limiter off boots first. Expected: false, and the enforcing
+  // application that follows does not turn it back to true.
+  it('ends false when the application with the limiter off boots first', async () => {
+    const controller = fresh()
+    const [one, two] = await bootBoth(false, true, controller)
+
+    expect(marked(controller.prototype.limited)).toBe(false)
+    expect(rowOf(one)).toMatchObject({ isEnforced: false, isSkippedByGlobalLimiter: false })
+    expect(rowOf(two)).toMatchObject({ isEnforced: true, isSkippedByGlobalLimiter: false })
+  })
+
+  // Scenario: opposite settings meet on one handler, then a third application repeats one of them.
+  // Expected: one warning, naming the handler, and not a second.
+  it('warns once when opposite settings meet on a handler', async () => {
+    const controller = fresh()
+    await bootBoth(true, false, controller)
+    const third = await compile(true, [controller])
+    await third.init()
+
+    expect(mixedWarnings()).toBe(1)
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'AUTH_RATE_LIMIT_MARKER_MIXED', handler: 'Shared.limited' })
+    )
   })
 })

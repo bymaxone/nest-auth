@@ -347,6 +347,11 @@ export const AUTH_LOG_EVENTS = {
     message: 'no email provider is configured',
     fields: ['flow']
   },
+  AUTH_RATE_LIMIT_MARKER_MIXED: {
+    level: 'warn',
+    message: 'rate limit: two applications disagree on a limit, so a global limiter counts it',
+    fields: ['handler']
+  },
   AUTH_BREACH_CHECK_UNAVAILABLE: {
     level: 'warn',
     message: 'the breach check did not answer and the password was admitted',
