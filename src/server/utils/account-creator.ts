@@ -208,7 +208,10 @@ export class AccountCreator {
   }
 }
 
-const CREATORS = new WeakMap<object, AccountCreator>()
+/** What the provisioner needs of a creator. */
+type Provisioning = Pick<AccountCreator, 'provision'>
+
+const CREATORS = new WeakMap<object, Provisioning>()
 
 /**
  * Records which creator an owner builds accounts with, so the provisioner can reach it without the
@@ -217,7 +220,7 @@ const CREATORS = new WeakMap<object, AccountCreator>()
  * The creator is not a plain provider because it sends the first code through the owner's private
  * `sendFirstCode`, which resend shares; only the owner can hand that closure over.
  */
-export function bindAccountCreator(owner: object, creator: AccountCreator): void {
+export function bindAccountCreator(owner: object, creator: Provisioning): void {
   CREATORS.set(owner, creator)
 }
 
