@@ -8,6 +8,7 @@ import { Module } from '@nestjs/common'
 import type { DynamicModule } from '@nestjs/common'
 
 import { AdminAuditRunner } from './admin-audit-runner'
+import { AuthAdminService } from './auth-admin.service'
 
 /** What `BymaxAuthAdminModule.forRoot` takes. */
 export interface BymaxAuthAdminModuleOptions {
@@ -39,8 +40,8 @@ export class BymaxAuthAdminModule {
       module: BymaxAuthAdminModule,
       global: options.isGlobal === true,
       imports: [options.auth],
-      providers: [AdminAuditRunner],
-      exports: [AdminAuditRunner]
+      providers: [AdminAuditRunner, AuthAdminService],
+      exports: [AdminAuditRunner, AuthAdminService]
     }
   }
 }

@@ -38,6 +38,8 @@ export type AdminActorInput = AdminActor | SystemActor
 export interface AdminScope {
   /** The tenant the call acts in. A dashboard actor must belong to it. */
   tenantId?: string
+  /** The method acts in a tenant, so a call that names none is refused rather than passed on. */
+  requireTenant?: boolean
   /** Only a platform administrator may call. */
   platformOnly?: boolean
   /** The system caller may call. */
@@ -47,8 +49,14 @@ export interface AdminScope {
 /** Longest id, role or name accepted. */
 const MAX_LENGTH = 200
 
-/** One to 200 characters, none of them a control character. */
-const PRINTABLE = new RegExp(`^[^\\p{Cc}]{1,${MAX_LENGTH}}$`, 'u')
+/** Longest tenant id the authentication routes accept, counted in characters as their `@MaxLength` does. */
+const MAX_TENANT = 128
+
+/** One to 200 characters, none a control character or an unpaired surrogate. */
+const PRINTABLE = new RegExp(`^[^\\p{Cc}\\p{Cs}]{1,${MAX_LENGTH}}$`, 'u')
+
+/** One to 128 characters, none a control character or an unpaired surrogate. */
+const TENANT = new RegExp(`^[^\\p{Cc}\\p{Cs}]{1,${MAX_TENANT}}$`, 'u')
 
 /** The value of an own property, so a key planted on `Object.prototype` is never read. */
 function own(source: object, key: string): unknown {
@@ -58,6 +66,11 @@ function own(source: object, key: string): unknown {
 /** Whether `value` is printable text of an accepted length. */
 function printable(value: unknown): value is string {
   return typeof value === 'string' && PRINTABLE.test(value)
+}
+
+/** Whether `value` is a tenant id the authentication routes would also accept. */
+function tenantOf(value: unknown): value is string {
+  return typeof value === 'string' && TENANT.test(value)
 }
 
 /** The refusal for an actor or a scope that is not shaped right. */
@@ -103,6 +116,9 @@ function adminActor(actor: object, scope: AdminScope): AdminAuditActor {
  * - A dashboard administrator may act only in their own tenant; a platform administrator may name any
  *   tenant. A dashboard administrator calling a platform-only method, or a method naming no tenant,
  *   answers `403 auth.forbidden`.
+ * - A call tenant must also be one the authentication routes accept: at most 128 characters, so an account
+ *   made here can sign in, verify its address and reset its password.
+ * - A method that declares `requireTenant` refuses a call that names no tenant, for every kind of caller.
  * - The system caller may call only the methods that declare it, and answers `403 auth.forbidden` elsewhere.
  *
  * @param actor - The caller, from the host's verified token.
@@ -111,6 +127,7 @@ function adminActor(actor: object, scope: AdminScope): AdminAuditActor {
  */
 export function assertActor(actor: unknown, scope: AdminScope): AdminAuditActor {
   if (typeof actor !== 'object' || actor === null) throw malformed()
-  if (scope.tenantId !== undefined && !printable(scope.tenantId)) throw malformed()
+  const named = scope.tenantId !== undefined
+  if ((named || scope.requireTenant === true) && !tenantOf(scope.tenantId)) throw malformed()
   return own(actor, 'system') === true ? systemActor(actor, scope) : adminActor(actor, scope)
 }

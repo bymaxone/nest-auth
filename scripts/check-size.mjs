@@ -328,13 +328,15 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // key), the read that never returns the token, its controller, throttle and OpenAPI rows. It also carries
 // the API key lifecycle: the actor recorded with a change, the detached `onApiKeyLifecycle` events and
 // the any-of scope check in the guard, the audit and the decorators. The cancel and resend of a pending
-// change, with its lifecycle hook, are in as well.
+// change, with its lifecycle hook, are in as well. So is the account creation `provisionAccount` shares
+// with the registration, and its provider token for the admin subpath.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 222_806 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 223_846 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
-  // The admin subpath: the actor assertion, the audit runner with its timeout and the module, 30 B above the
-  // measured 1,820 B. Everything else it needs is read from the server entry, so none of it is bundled.
-  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 1_850 },
+  // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
+  // check, and the module, 30 B above the measured 3,280 B. Everything else it needs is read from the
+  // server entry, so none of it is bundled.
+  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 3_310 },
   // The workspace and API key ports' conformance kits and the in-memory reference store, 30 B above the
   // measured 12,949 B. It is a test-time subpath: a host's production bundle never imports it.
   { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 12_979 },
