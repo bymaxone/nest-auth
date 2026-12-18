@@ -539,5 +539,22 @@ export const messageRows3: readonly MessageRow[] = [
     at: { call: 2, kind: 'null' },
     message:
       'one applies, the other finds a member it did not judge: expected ["ok","stale"], got ["null","stale"]'
+  },
+  {
+    name: 'm.countForWorkspace.active-only',
+    at: { call: 6, kind: 'num' },
+    message:
+      'a suspended member is not counted, and another workspace is not counted: expected [2,3], got [3,3]'
+  },
+  {
+    name: 'm.countForWorkspace.active-only',
+    at: { call: 7, kind: 'num' },
+    message:
+      'a suspended member is not counted, and another workspace is not counted: expected [2,3], got [2,4]'
+  },
+  {
+    name: 'm.countForWorkspace.active-only',
+    at: { call: 8, kind: 'num' },
+    message: 'the count is scoped by the tenant: expected 0, got 1'
   }
 ]

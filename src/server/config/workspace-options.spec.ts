@@ -66,6 +66,7 @@ describe('resolveWorkspaceOptions', () => {
       maxWorkspacesPerUser: 0,
       invitationTtlSeconds: 604_800,
       maxPendingInvitationsPerWorkspace: 100,
+      memberEmailVisibility: 'managers',
       membershipCacheTtlSeconds: 60,
       deletionGraceDays: 14,
       accessDeniedEvents: { max: 10, windowSeconds: 60 }

@@ -24,6 +24,7 @@ import type {
 } from '../interfaces/membership-repository.interface'
 import type { WorkspaceAuditEvent } from '../interfaces/workspace-audit.interface'
 import type { AuthWorkspace, WorkspaceRef } from '../interfaces/workspace-repository.interface'
+import { mapBounded } from '../utils/bounded-all'
 import { hasOwn } from '../utils/captured-builtins'
 import { assertRootIsStandard } from '../utils/object-prototype-guard'
 import { hasRole } from '../utils/roles.util'
@@ -164,6 +165,51 @@ export class MembershipService {
       ...(page.cursor === undefined ? {} : { cursor: page.cursor }),
       limit: pageSize(page.limit)
     })
+  }
+
+  /**
+   * Counts a workspace's active members.
+   *
+   * @param ref - The workspace.
+   * @returns The count, `null` when the host's repository does not count.
+   */
+  async countMembers(ref: WorkspaceRef): Promise<number | null> {
+    const counted = await pinned(this.memberships.countForWorkspace?.(ref))
+    return counted ?? null
+  }
+
+  /**
+   * Counts the active members of several workspaces, at most ten counts in flight at a time.
+   *
+   * @param refs - The workspaces.
+   * @returns One count per workspace, in order; `null` where the repository does not count.
+   */
+  countMembersOf(refs: readonly WorkspaceRef[]): Promise<Array<number | null>> {
+    return mapBounded(refs, (ref) => this.countMembers(ref))
+  }
+
+  /**
+   * Lists a member's workspaces, and counts each one's active members when asked.
+   *
+   * @param tenantId - The member's tenant.
+   * @param userId - The member.
+   * @param page - The cursor and size.
+   * @param withCounts - Whether to count the members of every listed workspace.
+   * @returns The page, and one count per listed workspace in order (`null` where the repository
+   *   does not count); no counts when none were asked.
+   */
+  async listMineCounted(
+    tenantId: string,
+    userId: string,
+    page: { cursor?: string; limit?: number },
+    withCounts: boolean
+  ): Promise<{ page: MyWorkspaces; counts?: Array<number | null> }> {
+    const listed = await this.listMine(tenantId, userId, page)
+    if (!withCounts) return checked({ page: listed })
+    const counts = await this.countMembersOf(
+      listed.items.map((item) => ({ tenantId, workspaceId: item.workspace.id }))
+    )
+    return checked({ page: listed, counts })
   }
 
   /**

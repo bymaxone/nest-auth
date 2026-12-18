@@ -81,6 +81,23 @@ describe('an answer is read for what its method promises and for nothing else', 
     expect(counter.reads).toBe(0)
   })
 
+  // Scenario: a batch read answers full accounts, and one answers an account without its password hash.
+  // Expected: the full accounts arrive and the incomplete row is refused. Why: the batch promises the same
+  // account `findById` does, so its type must not promise a row the guard would then refuse.
+  it('reads a batch of full accounts and refuses a row without a password hash', async () => {
+    const { passwordHash: _hash, ...incomplete } = userRecord()
+    const batch = (rows: unknown[]) =>
+      guardRepository(
+        { findManyByIds: async (): Promise<unknown> => rows },
+        USER_REPOSITORY_CONTRACT
+      )
+
+    const full = (await batch([userRecord()]).findManyByIds()) as { id: string }[]
+
+    expect(full.map((row) => row.id)).toEqual(['u1'])
+    await expect(batch([incomplete]).findManyByIds()).rejects.toBeInstanceOf(AuthException)
+  })
+
   // Scenario: a plain membership whose `workspace` is a relation that throws until loaded; `workspace` belongs to the
   // contract of a membership read with its workspace, not to this one. Expected: the lookup answers, and the same
   // membership inside a page of a workspace answers too. Why: a name of another result must not be read from this one.

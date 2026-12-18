@@ -220,6 +220,26 @@ describe('the arranging helpers', () => {
     expect(verdicts).toEqual([false, false])
   })
 
+  it('provides the count hook only when the adapter has the method', () => {
+    // Arrange
+    const { countForWorkspace, ...rest } = createInMemoryWorkspaceStore().memberships
+    void countForWorkspace
+    const without = makeCaseKit(
+      adapterWith(() => ({ memberships: rest })),
+      true
+    )
+    const withIt = makeCaseKit(
+      adapterWith(() => ({})),
+      true
+    )
+
+    // Act
+    const verdicts = [without.has('countForWorkspace'), withIt.has('countForWorkspace')]
+
+    // Assert
+    expect(verdicts).toEqual([false, true])
+  })
+
   it('knows the last-active hook of a store that has both methods', () => {
     // Arrange
     const kit = makeCaseKit(

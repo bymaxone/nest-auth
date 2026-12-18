@@ -59,6 +59,17 @@ describe('workspace calls of the typed client', () => {
       ])
     })
 
+    it('asks for the member count on the query, before the page', async () => {
+      const { client, sent } = build(json(200, { items: [], nextCursor: null }))
+
+      await client.listWorkspaces({ include: 'memberCount', limit: 5 })
+
+      expect(sent[0]).toMatchObject({
+        url: `${BASE}/auth/workspaces?include=memberCount&limit=5`,
+        method: 'GET'
+      })
+    })
+
     it.each([
       [{ cursor: 'c1' }, '?cursor=c1'],
       [{ limit: 5 }, '?limit=5'],

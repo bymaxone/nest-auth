@@ -16,6 +16,7 @@ import {
   type WorkspaceClient,
   type WorkspaceInvitationPage,
   type WorkspaceInvitationPreview,
+  type WorkspaceListParams,
   type WorkspaceListResult,
   type WorkspaceMemberClient,
   type WorkspaceMemberPage,
@@ -71,7 +72,7 @@ export interface WorkspaceClientMethods {
    * the request.
    */
   listWorkspaces(
-    page?: WorkspacePageParams,
+    page?: WorkspaceListParams,
     init?: WorkspaceRequestInit
   ): Promise<WorkspaceListResult>
   /** Reads a workspace and the caller's role in it. */
@@ -125,8 +126,9 @@ export interface WorkspaceClientMethods {
 }
 
 /** Appends the cursor and the limit of a page as a query string. */
-function paged(path: string, page: WorkspacePageParams | undefined): string {
+function paged(path: string, page: WorkspaceListParams | undefined): string {
   const query = new URLSearchParams()
+  if (page?.include !== undefined) query.set('include', page.include)
   if (page?.cursor !== undefined) query.set('cursor', page.cursor)
   if (page?.limit !== undefined) query.set('limit', String(page.limit))
   const text = query.toString()

@@ -12,6 +12,7 @@ import type { CurrentWorkspaceContext } from '../decorators/current-workspace.de
 import type { DashboardJwtPayload } from '../interfaces/jwt-payload.interface'
 import type { MembershipService } from '../services/membership.service'
 import type { WorkspaceActionsService } from '../services/workspace-actions.service'
+import type { WorkspaceMemberIdentityService } from '../services/workspace-member-identity.service'
 import type { WorkspaceService } from '../services/workspace.service'
 import { WorkspaceController } from './workspace.controller'
 
@@ -28,6 +29,16 @@ const REQUEST = {
   socket: { remoteAddress: '203.0.113.9' },
   ip: '203.0.113.9'
 } as Partial<Request> as Request
+const MEMBER_ROW = {
+  tenantId: 't1',
+  workspaceId: 'w1',
+  userId: 'u1',
+  role: 'editor',
+  status: 'active' as const,
+  invitedByUserId: null,
+  createdAt: new Date(0),
+  updatedAt: new Date(0)
+}
 const WORKSPACE = {
   id: 'w1',
   tenantId: 't1',
@@ -37,105 +48,123 @@ const WORKSPACE = {
   deletionScheduledAt: null
 }
 
-function build(): {
-  controller: WorkspaceController
-  workspaces: {
-    getAccess: jest.Mock
-    switchTo: jest.Mock
-    create: jest.Mock
-    rename: jest.Mock
-    scheduleDeletion: jest.Mock
-    restore: jest.Mock
-  }
-  memberships: { listMine: jest.Mock; listMembers: jest.Mock; remove: jest.Mock; leave: jest.Mock }
-  actions: {
-    create: jest.Mock
-    rename: jest.Mock
-    scheduleDeletion: jest.Mock
-    changeRole: jest.Mock
-    transferOwnership: jest.Mock
-  }
-} {
-  const workspaces = {
-    getAccess: jest.fn(),
-    switchTo: jest.fn(),
-    create: jest.fn(),
-    rename: jest.fn(),
-    scheduleDeletion: jest.fn(),
-    restore: jest.fn()
-  }
-  const memberships = {
-    listMine: jest.fn(),
-    listMembers: jest.fn(),
-    remove: jest.fn(),
-    leave: jest.fn()
-  }
-  const actions = {
-    create: jest.fn(),
-    rename: jest.fn(),
-    scheduleDeletion: jest.fn(),
-    changeRole: jest.fn(),
-    transferOwnership: jest.fn()
-  }
+/** A stub with one `jest.fn()` for each name. */
+function stub<K extends string>(...names: K[]): Record<K, jest.Mock> {
+  return Object.fromEntries(names.map((name) => [name, jest.fn()])) as Record<K, jest.Mock>
+}
+
+function build() {
+  const workspaces = stub(
+    'getAccessCounted',
+    'switchTo',
+    'create',
+    'rename',
+    'scheduleDeletion',
+    'restore'
+  )
+  const memberships = stub('listMineCounted', 'listMembers', 'remove', 'leave')
+  const identities = stub('listMembers')
+  const actions = stub('create', 'rename', 'scheduleDeletion', 'changeRole', 'transferOwnership')
   return {
     controller: new WorkspaceController(
       workspaces as Partial<WorkspaceService> as WorkspaceService,
       memberships as Partial<MembershipService> as MembershipService,
-      actions as Partial<WorkspaceActionsService> as WorkspaceActionsService
+      actions as Partial<WorkspaceActionsService> as WorkspaceActionsService,
+      identities as Partial<WorkspaceMemberIdentityService> as WorkspaceMemberIdentityService
     ),
     workspaces,
     memberships,
+    identities,
     actions
   }
 }
 
 describe('WorkspaceController', () => {
   describe('list', () => {
+    const EMPTY = { items: [], nextCursor: null, lastActiveWorkspaceId: null }
+
     it('lists the caller own memberships, from the token, with the page parameters it was given', async () => {
       const { controller, memberships } = build()
-      memberships.listMine.mockResolvedValue({
-        items: [],
-        nextCursor: null,
-        lastActiveWorkspaceId: null
-      })
+      memberships.listMineCounted.mockResolvedValue({ page: EMPTY })
 
       await controller.list(USER, { cursor: 'c1', limit: '25' })
 
-      expect(memberships.listMine).toHaveBeenCalledWith('t1', 'u1', { cursor: 'c1', limit: 25 })
+      expect(memberships.listMineCounted).toHaveBeenCalledWith(
+        't1',
+        'u1',
+        { cursor: 'c1', limit: 25 },
+        false
+      )
     })
 
     it('passes no page parameter the request did not carry', async () => {
       const { controller, memberships } = build()
-      memberships.listMine.mockResolvedValue({
-        items: [],
-        nextCursor: null,
-        lastActiveWorkspaceId: null
-      })
+      memberships.listMineCounted.mockResolvedValue({ page: EMPTY })
 
       await controller.list(USER, {})
 
-      expect(Object.keys(memberships.listMine.mock.calls[0]?.[2] as object)).toEqual([])
+      expect(Object.keys(memberships.listMineCounted.mock.calls[0]?.[2] as object)).toEqual([])
+    })
+
+    it('asks for the counts only when the request names them, and shapes one per row', async () => {
+      const { controller, memberships } = build()
+      memberships.listMineCounted.mockResolvedValue({
+        page: { ...EMPTY, items: [{ ...MEMBER_ROW, workspace: WORKSPACE }] },
+        counts: [5]
+      })
+
+      const result = await controller.list(USER, { include: 'memberCount' })
+
+      expect(memberships.listMineCounted.mock.calls[0]?.[3]).toBe(true)
+      expect(result.items[0]?.workspace.memberCount).toBe(5)
+    })
+
+    it('shapes no count when the service returned none', async () => {
+      const { controller, memberships } = build()
+      memberships.listMineCounted.mockResolvedValue({
+        page: { ...EMPTY, items: [{ ...MEMBER_ROW, workspace: WORKSPACE }] }
+      })
+
+      const result = await controller.list(USER, {})
+
+      expect(result.items[0]?.workspace).not.toHaveProperty('memberCount')
     })
   })
 
   describe('access', () => {
     it('asks for the workspace by its key alone, for the caller, and shapes the answer', async () => {
       const { controller, workspaces } = build()
-      workspaces.getAccess.mockResolvedValue({ workspace: WORKSPACE, role: 'editor' })
+      workspaces.getAccessCounted.mockResolvedValue({
+        view: { workspace: WORKSPACE, role: 'editor' },
+        memberCount: null
+      })
 
       const result = await controller.access(ACCESS)
 
-      expect(workspaces.getAccess).toHaveBeenCalledWith(REF, 'u1')
+      expect(workspaces.getAccessCounted).toHaveBeenCalledWith(REF, 'u1')
       expect(result).toEqual({
         workspace: {
           id: 'w1',
           name: 'Acme',
           status: 'active',
           createdAt: '1970-01-01T00:00:00.000Z',
-          deletionScheduledAt: null
+          deletionScheduledAt: null,
+          memberCount: null
         },
         role: 'editor'
       })
+    })
+
+    it('shapes the member count the service reports', async () => {
+      const { controller, workspaces } = build()
+      workspaces.getAccessCounted.mockResolvedValue({
+        view: { workspace: WORKSPACE, role: 'editor' },
+        memberCount: 12
+      })
+
+      const result = await controller.access(ACCESS)
+
+      expect(result.workspace.memberCount).toBe(12)
     })
   })
 
@@ -160,21 +189,25 @@ describe('WorkspaceController', () => {
 
   describe('members', () => {
     it('lists the members of the guarded workspace, by its key alone, with the page parameters', async () => {
-      const { controller, memberships } = build()
-      memberships.listMembers.mockResolvedValue({ items: [], nextCursor: null })
+      const { controller, identities } = build()
+      identities.listMembers.mockResolvedValue({ items: [], nextCursor: null })
 
       await controller.members(ACCESS, { cursor: 'c2', limit: '5' })
 
-      expect(memberships.listMembers).toHaveBeenCalledWith(REF, { cursor: 'c2', limit: 5 })
+      expect(identities.listMembers).toHaveBeenCalledWith(
+        REF,
+        { userId: 'u1', role: 'editor' },
+        { cursor: 'c2', limit: 5 }
+      )
     })
 
     it('passes no page parameter the request did not carry', async () => {
-      const { controller, memberships } = build()
-      memberships.listMembers.mockResolvedValue({ items: [], nextCursor: null })
+      const { controller, identities } = build()
+      identities.listMembers.mockResolvedValue({ items: [], nextCursor: null })
 
       await controller.members(ACCESS, {})
 
-      expect(Object.keys(memberships.listMembers.mock.calls[0]?.[1] as object)).toEqual([])
+      expect(Object.keys(identities.listMembers.mock.calls[0]?.[2] as object)).toEqual([])
     })
   })
 

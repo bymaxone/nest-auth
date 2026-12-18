@@ -6,6 +6,7 @@
  */
 
 import type { MembershipPage } from '../server/interfaces/membership-repository.interface'
+import type { WorkspaceRef } from '../server/interfaces/workspace-repository.interface'
 import { audit, cur, expectEqual, freshId, ownedIn, type CaseKit } from './case-kit'
 import type { KitCase } from './workspace-cases'
 
@@ -209,6 +210,31 @@ async function listForWorkspaceTied(k: CaseKit): Promise<void> {
     (m) => m.userId,
     created
   )
+}
+
+/** `countForWorkspace` counts the active members of one workspace and no one else's. */
+async function countForWorkspaceActiveOnly(k: CaseKit): Promise<void> {
+  k.need('countForWorkspace')
+  k.need('suspendMembership')
+  const count = async (ref: WorkspaceRef): Promise<number> => {
+    // `need` above has already skipped the case for an adapter without the method.
+    const counter = k.ms.countForWorkspace as (of: WorkspaceRef) => Promise<number>
+    return counter.call(k.ms, ref)
+  }
+  const { ref } = await k.workspace()
+  const other = await k.workspace()
+  await k.join(ref)
+  await k.joinSuspended(ref)
+  await k.join(other.ref)
+  await k.join(other.ref)
+  expectEqual(
+    [await count(ref), await count(other.ref)],
+    [2, 3],
+    'a suspended member is not counted, and another workspace is not counted'
+  )
+  // Stryker disable next-line StringLiteral: any tenant but the kit's own answers 0 from a correct store, the empty one too
+  const elsewhere = `${k.tenantId}-elsewhere`
+  expectEqual(await count({ ...ref, tenantId: elsewhere }), 0, 'the count is scoped by the tenant')
 }
 
 /** `listForWorkspace` orders by membership creation, then user id, and pages without loss. */
@@ -510,6 +536,7 @@ export const membershipCases: KitCase[] = [
   { name: 'm.listForWorkspace.order-and-pages', run: listForWorkspaceOrder },
   { name: 'm.listForWorkspace.same-instant-pages', run: listForWorkspaceTied },
   { name: 'm.listForWorkspace.bad-cursor-restarts', run: listForWorkspaceBadCursor },
+  { name: 'm.countForWorkspace.active-only', run: countForWorkspaceActiveOnly },
   { name: 'm.create.ok', run: createOk },
   { name: 'm.create.duplicate-is-already_member', run: createDuplicate },
   { name: 'm.create.suspended-is-already_member', run: createSuspendedDuplicate },

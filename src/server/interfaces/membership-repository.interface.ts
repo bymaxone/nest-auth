@@ -403,4 +403,16 @@ export interface IMembershipRepository {
    * @param params - The tenant, member and workspace.
    */
   setLastActiveWorkspaceId?(params: SetLastActiveWorkspaceParams): Promise<void>
+
+  /**
+   * Optional: counts the workspace's ACTIVE members, so a list or a switcher can show its size
+   * without paging through the members.
+   *
+   * A suspended membership is not counted. The count MUST be scoped to the
+   * tenant and the workspace of `ref`. Without this method the views report `memberCount: null`.
+   *
+   * @param ref - The tenant and workspace.
+   * @returns How many active members the workspace has.
+   */
+  countForWorkspace?(ref: WorkspaceRef): Promise<number>
 }

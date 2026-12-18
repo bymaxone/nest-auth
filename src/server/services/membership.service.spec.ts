@@ -51,6 +51,107 @@ describe('MembershipService', () => {
     ).toThrow('[BymaxAuthModule] MembershipService needs workspaces.enabled.')
   })
 
+  describe('counting members', () => {
+    it("asks the repository for the workspace's count", async () => {
+      const { service, memberships } = build(true, true)
+
+      await expect(service.countMembers(WORKSPACE_REF)).resolves.toBe(7)
+      expect(memberships['countForWorkspace']).toHaveBeenCalledWith(WORKSPACE_REF)
+    })
+
+    it('answers null when the repository does not count', async () => {
+      const { service } = build()
+
+      await expect(service.countMembers(WORKSPACE_REF)).resolves.toBeNull()
+    })
+
+    it('keeps a count of zero, which is not the same as no count', async () => {
+      const { service, memberships } = build(true, true)
+      memberships['countForWorkspace']?.mockResolvedValue(0)
+
+      await expect(service.countMembers(WORKSPACE_REF)).resolves.toBe(0)
+    })
+
+    it('counts several workspaces in order, with one call each', async () => {
+      const { service, memberships } = build(true, true)
+      memberships['countForWorkspace']?.mockImplementation(
+        ({ workspaceId }: { workspaceId: string }) => Promise.resolve(workspaceId.length)
+      )
+
+      const counts = await service.countMembersOf([
+        { tenantId: 't1', workspaceId: 'a' },
+        { tenantId: 't1', workspaceId: 'bbb' }
+      ])
+
+      expect(counts).toEqual([1, 3])
+      expect(memberships['countForWorkspace']).toHaveBeenCalledTimes(2)
+    })
+  })
+
+  describe('listing with counts', () => {
+    const PAGE = { cursor: 'c', limit: 5 }
+
+    it('reads the page alone when no count is asked', async () => {
+      const { service, memberships } = build(true, true)
+
+      const result = await service.listMineCounted('t1', 'u1', PAGE, false)
+
+      expect(result).toEqual({
+        page: { items: [], nextCursor: null, lastActiveWorkspaceId: 'w9' }
+      })
+      expect(memberships['countForWorkspace']).not.toHaveBeenCalled()
+    })
+
+    it('counts every listed workspace, in the caller tenant and in order', async () => {
+      const { service, memberships } = build(true, true)
+      memberships['listForUser']?.mockResolvedValue({
+        items: [
+          { userId: 'u1', role: 'a', workspace: workspaceRow({ id: 'wa' }) },
+          { userId: 'u1', role: 'b', workspace: workspaceRow({ id: 'wbbb' }) }
+        ],
+        nextCursor: null
+      })
+      memberships['countForWorkspace']?.mockImplementation(
+        ({ workspaceId }: { workspaceId: string }) => Promise.resolve(workspaceId.length)
+      )
+
+      const result = await service.listMineCounted('t1', 'u1', PAGE, true)
+
+      expect(result.counts).toEqual([2, 4])
+      expect(memberships['countForWorkspace']).toHaveBeenCalledWith({
+        tenantId: 't1',
+        workspaceId: 'wa'
+      })
+    })
+
+    it('keeps the bound of ten counts in flight over a page of 25', async () => {
+      const { service, memberships } = build(true, true)
+      memberships['listForUser']?.mockResolvedValue({
+        items: Array.from({ length: 25 }, (_, i) => ({
+          userId: 'u1',
+          role: 'a',
+          workspace: workspaceRow({ id: `w${i}` })
+        })),
+        nextCursor: null
+      })
+      let inFlight = 0
+      let peak = 0
+      memberships['countForWorkspace']?.mockImplementation(async ({ workspaceId }) => {
+        inFlight += 1
+        peak = Math.max(peak, inFlight)
+        await Promise.resolve()
+        await Promise.resolve()
+        inFlight -= 1
+        return Number(String(workspaceId).slice(1))
+      })
+
+      const result = await service.listMineCounted('t1', 'u1', PAGE, true)
+
+      expect(peak).toBe(10)
+      expect(result.counts).toEqual(Array.from({ length: 25 }, (_, i) => i))
+    })
+  })
+
   describe('listings', () => {
     it("lists only the caller's memberships, with the last-used workspace", async () => {
       const { service, memberships } = build()

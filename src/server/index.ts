@@ -165,6 +165,7 @@ export type {
   AuthUser,
   CreateUserData,
   CreateWithOAuthData,
+  FindManyUsersByIdsParams,
   FindUserByEmailParams,
   FindUserByOAuthIdParams,
   IUserRepository,

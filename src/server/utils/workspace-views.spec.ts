@@ -11,6 +11,7 @@ import type {
 import type { AuthWorkspace } from '../interfaces/workspace-repository.interface'
 import {
   toAccessResponse,
+  toCountedWorkspaceView,
   toMembersResponse,
   toMyWorkspacesResponse,
   toWorkspaceView
@@ -63,9 +64,24 @@ describe('toWorkspaceView', () => {
 
 describe('toAccessResponse', () => {
   it('pairs the workspace with the role', () => {
-    expect(toAccessResponse({ workspace: WORKSPACE, role: 'owner' })).toEqual({
-      workspace: toWorkspaceView(WORKSPACE),
+    expect(toAccessResponse({ workspace: WORKSPACE, role: 'owner' }, 7)).toEqual({
+      workspace: { ...toWorkspaceView(WORKSPACE), memberCount: 7 },
       role: 'owner'
+    })
+  })
+
+  it('answers a null member count when the repository does not count', () => {
+    expect(
+      toAccessResponse({ workspace: WORKSPACE, role: 'owner' }, null).workspace
+    ).toHaveProperty('memberCount', null)
+  })
+})
+
+describe('toCountedWorkspaceView', () => {
+  it('adds the count to the workspace and keeps every other field', () => {
+    expect(toCountedWorkspaceView(WORKSPACE, 3)).toEqual({
+      ...toWorkspaceView(WORKSPACE),
+      memberCount: 3
     })
   })
 })
@@ -83,6 +99,40 @@ describe('toMyWorkspacesResponse', () => {
     })
   })
 
+  it("adds each workspace's count, by position, when counts are given", () => {
+    const item: MembershipWithWorkspace = { ...MEMBER, workspace: WORKSPACE }
+
+    const response = toMyWorkspacesResponse(
+      { items: [item, item], nextCursor: null, lastActiveWorkspaceId: null },
+      [4, null]
+    )
+
+    expect(response.items.map((row) => row.workspace.memberCount)).toEqual([4, null])
+  })
+
+  it('reads a missing count as null', () => {
+    const item: MembershipWithWorkspace = { ...MEMBER, workspace: WORKSPACE }
+
+    const response = toMyWorkspacesResponse(
+      { items: [item], nextCursor: null, lastActiveWorkspaceId: null },
+      []
+    )
+
+    expect(response.items[0]?.workspace).toHaveProperty('memberCount', null)
+  })
+
+  it('leaves the count out of the workspace when none was asked for', () => {
+    const item: MembershipWithWorkspace = { ...MEMBER, workspace: WORKSPACE }
+
+    const response = toMyWorkspacesResponse({
+      items: [item],
+      nextCursor: null,
+      lastActiveWorkspaceId: null
+    })
+
+    expect(response.items[0]?.workspace).not.toHaveProperty('memberCount')
+  })
+
   it('keeps a null cursor and a null last active id', () => {
     expect(
       toMyWorkspacesResponse({ items: [], nextCursor: null, lastActiveWorkspaceId: null })
@@ -96,23 +146,39 @@ describe('toMyWorkspacesResponse', () => {
 
 describe('toMembersResponse', () => {
   it('answers each member without the tenant, the workspace or the update instant', () => {
-    expect(toMembersResponse({ items: [MEMBER], nextCursor: 'c2' })).toEqual({
+    expect(
+      toMembersResponse({
+        items: [{ member: MEMBER, name: 'Ada', email: 'ada@example.com' }],
+        nextCursor: 'c2'
+      })
+    ).toEqual({
       items: [
         {
           userId: 'u1',
           role: 'editor',
           status: 'active',
           invitedByUserId: 'u0',
-          createdAt: '2026-02-03T04:05:06.000Z'
+          createdAt: '2026-02-03T04:05:06.000Z',
+          name: 'Ada',
+          email: 'ada@example.com'
         }
       ],
       nextCursor: 'c2'
     })
   })
 
+  it('keeps a hidden address as null and an unknown name as empty', () => {
+    expect(
+      toMembersResponse({ items: [{ member: MEMBER, name: '', email: null }], nextCursor: null })
+    ).toMatchObject({ items: [{ name: '', email: null }] })
+  })
+
   it('keeps a null cursor and a null inviter', () => {
     expect(
-      toMembersResponse({ items: [{ ...MEMBER, invitedByUserId: null }], nextCursor: null })
+      toMembersResponse({
+        items: [{ member: { ...MEMBER, invitedByUserId: null }, name: 'Ada', email: null }],
+        nextCursor: null
+      })
     ).toMatchObject({ items: [{ invitedByUserId: null }], nextCursor: null })
   })
 })
