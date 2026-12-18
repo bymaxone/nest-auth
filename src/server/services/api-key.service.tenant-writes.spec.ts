@@ -446,13 +446,18 @@ describe('ApiKeyService tenant writes', () => {
       expect(await detailOf(call(service))).toEqual(expected)
     })
 
-    it('reads a tenant key before revoking it even when no hook is listening', async () => {
-      const repo = new ListingApiKeyRepository([makeRow({ id: id(1), tenantId: 'b' })])
+    it('revokes its own key when no hook is listening', async () => {
+      const repo = new ListingApiKeyRepository([
+        makeRow({ id: id(1), tenantId: 'a' }),
+        makeRow({ id: id(2), tenantId: 'b' })
+      ])
       const service = new ApiKeyService(repo, new FakeClock(), makeOptions(), null)
-      expect(await codeOf(service.forTenant('a').revoke(id(1), ACTOR))).toBe(
+      await service.forTenant('a').revoke(id(1), ACTOR)
+      expect(repo.rows.get(id(1))?.revokedAt).not.toBeNull()
+      expect(await codeOf(service.forTenant('a').revoke(id(2), ACTOR))).toBe(
         AUTH_ERROR_CODES.API_KEY_NOT_FOUND
       )
-      expect(repo.calls).not.toContain('markRevoked')
+      expect(repo.rows.get(id(2))?.revokedAt).toBeNull()
     })
   })
 
