@@ -31,7 +31,11 @@ const DAY = 86_400_000
 interface Harness {
   service: WorkspaceService
   workspaces: { [K in keyof IWorkspaceRepository]: jest.Mock }
-  memberships: { countOwned: jest.Mock; setLastActiveWorkspaceId?: jest.Mock }
+  memberships: {
+    countOwned: jest.Mock
+    setLastActiveWorkspaceId?: jest.Mock
+    countForWorkspace?: jest.Mock
+  }
   access: { invalidateWorkspace: jest.Mock; resolveMembership: jest.Mock }
   events: { emit: jest.Mock }
   hooks: { beforeWorkspaceCreate?: jest.Mock }
@@ -686,6 +690,41 @@ describe('WorkspaceService', () => {
         workspace: row,
         role: 'viewer'
       })
+    })
+
+    it('counts the active members of the workspace it read', async () => {
+      const { service, access, workspaces, memberships } = build()
+      const row = workspaceRow()
+      access.resolveMembership.mockResolvedValue({ ...WORKSPACE_REF, userId: 'u1', role: 'viewer' })
+      workspaces.findById.mockResolvedValue(row)
+      memberships.countForWorkspace = jest.fn().mockResolvedValue(0)
+
+      await expect(service.getAccessCounted(WORKSPACE_REF, 'u1')).resolves.toEqual({
+        view: { workspace: row, role: 'viewer' },
+        memberCount: 0
+      })
+      expect(memberships.countForWorkspace).toHaveBeenCalledWith(WORKSPACE_REF)
+    })
+
+    it('reports no count when the repository does not count', async () => {
+      const { service, access, workspaces } = build()
+      access.resolveMembership.mockResolvedValue({ ...WORKSPACE_REF, userId: 'u1', role: 'viewer' })
+      workspaces.findById.mockResolvedValue(workspaceRow())
+
+      const counted = await service.getAccessCounted(WORKSPACE_REF, 'u1')
+
+      expect(counted.memberCount).toBeNull()
+    })
+
+    it('counts nothing for a caller who is not a member', async () => {
+      const { service, access, memberships } = build()
+      access.resolveMembership.mockResolvedValue(null)
+      memberships.countForWorkspace = jest.fn()
+
+      await expect(code(service.getAccessCounted(WORKSPACE_REF, 'u1'))).resolves.toBe(
+        AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND
+      )
+      expect(memberships.countForWorkspace).not.toHaveBeenCalled()
     })
 
     it('answers workspace-not-found for a non-member without reading the workspace', async () => {

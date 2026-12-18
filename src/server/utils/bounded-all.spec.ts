@@ -22,6 +22,24 @@ describe('mapBounded', () => {
     expect(values).toEqual(items.map((item) => item * 2))
   })
 
+  it('has at most ten calls in flight over 25 inputs, and keeps the order', async () => {
+    const items = Array.from({ length: 25 }, (_, index) => index)
+    let inFlight = 0
+    let peak = 0
+
+    const values = await mapBounded(items, async (item) => {
+      inFlight += 1
+      peak = Math.max(peak, inFlight)
+      await Promise.resolve()
+      await Promise.resolve()
+      inFlight -= 1
+      return item
+    })
+
+    expect(peak).toBe(MAX_IN_FLIGHT)
+    expect(values).toEqual(items)
+  })
+
   it('starts no later group once one call of a group failed', async () => {
     const items = Array.from({ length: MAX_IN_FLIGHT + 1 }, (_, index) => index)
     const call = jest.fn((item: number) =>

@@ -189,6 +189,30 @@ export class MembershipService {
   }
 
   /**
+   * Lists a member's workspaces, and counts each one's active members when asked.
+   *
+   * @param tenantId - The member's tenant.
+   * @param userId - The member.
+   * @param page - The cursor and size.
+   * @param withCounts - Whether to count the members of every listed workspace.
+   * @returns The page, and one count per listed workspace in order (`null` where the repository
+   *   does not count); no counts when none were asked.
+   */
+  async listMineCounted(
+    tenantId: string,
+    userId: string,
+    page: { cursor?: string; limit?: number },
+    withCounts: boolean
+  ): Promise<{ page: MyWorkspaces; counts?: Array<number | null> }> {
+    const listed = await this.listMine(tenantId, userId, page)
+    if (!withCounts) return { page: listed }
+    const counts = await this.countMembersOf(
+      listed.items.map((item) => ({ tenantId, workspaceId: item.workspace.id }))
+    )
+    return { page: listed, counts }
+  }
+
+  /**
    * Lists the workspaces a member alone owns, so a host can block or route an account deletion
    * that would orphan them.
    *

@@ -107,7 +107,7 @@ an empty `name` and `email: null`.
 
 An address is personal data, so `workspaces.memberEmailVisibility` decides who sees one. `'managers'`
 (the default) shows it to the member itself and to a caller whose role holds `manageMembers`; everyone
-else gets `email: null`, never a masked address. `'members'` shows it to every member of the workspace.
+else gets `email: null`, never a masked address. `'members'` shows it to every member of the workspace: it exposes every member's address to every member, so choose it only when members already know each other's addresses.
 
 `GET workspaces/:workspaceId/access` carries `memberCount`, and `GET workspaces?include=memberCount` adds
 it to each workspace of the page. It is the number of **active** members, read

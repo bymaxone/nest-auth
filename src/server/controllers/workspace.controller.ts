@@ -139,11 +139,12 @@ export class WorkspaceController {
     @CurrentUser() user: DashboardJwtPayload,
     @Query() query: MyWorkspacesQueryDto
   ): Promise<MyWorkspacesResponse> {
-    const page = await pinned(this.memberships.listMine(user.tenantId, user.sub, pageOf(query)))
-    if (query.include !== 'memberCount') return toMyWorkspacesResponse(page)
-    const counts = await pinned(
-      this.memberships.countMembersOf(
-        page.items.map((item) => ({ tenantId: user.tenantId, workspaceId: item.workspace.id }))
+    const { page, counts } = await pinned(
+      this.memberships.listMineCounted(
+        user.tenantId,
+        user.sub,
+        pageOf(query),
+        query.include === 'memberCount'
       )
     )
     return toMyWorkspacesResponse(page, counts)
@@ -168,9 +169,10 @@ export class WorkspaceController {
   async access(
     @CurrentWorkspace() workspace: CurrentWorkspaceContext
   ): Promise<WorkspaceAccessResponse> {
-    const ref = refOf(workspace)
-    const view = await pinned(this.workspaces.getAccess(ref, workspace.userId))
-    return toAccessResponse(view, await pinned(this.memberships.countMembers(ref)))
+    const { view, memberCount } = await pinned(
+      this.workspaces.getAccessCounted(refOf(workspace), workspace.userId)
+    )
+    return toAccessResponse(view, memberCount)
   }
 
   // ---------------------------------------------------------------------------

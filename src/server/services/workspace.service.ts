@@ -332,6 +332,23 @@ export class WorkspaceService {
     return checked({ workspace, role: member.role })
   }
 
+  /**
+   * Reads a workspace and the caller's role in it, with the workspace's active member count.
+   *
+   * @param ref - The workspace.
+   * @param userId - The caller.
+   * @returns The view, and the count, `null` when the host's repository does not count.
+   * @throws {AuthException} `auth.workspace_not_found` when the caller is not an active member.
+   */
+  async getAccessCounted(
+    ref: WorkspaceRef,
+    userId: string
+  ): Promise<{ view: WorkspaceAccessView; memberCount: number | null }> {
+    const view = await this.getAccess(ref, userId)
+    const counted = await pinned(this.memberships.countForWorkspace?.(ref))
+    return { view, memberCount: counted ?? null }
+  }
+
   private async assertMayCreate(
     user: SafeAuthUser,
     name: string,

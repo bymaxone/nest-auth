@@ -29,11 +29,11 @@ export async function mapBounded<T, R>(
   call: (item: T) => PromiseLike<R> | R
 ): Promise<R[]> {
   const values: R[] = []
-  for (let start = 0; start < items.length; start += MAX_IN_FLIGHT) {
-    const { value: group } = await awaiting(
-      allOf(items.slice(start, start + MAX_IN_FLIGHT).map(call))
-    )
+  let rest = items
+  while (rest.length > 0) {
+    const { value: group } = await awaiting(allOf(rest.slice(0, MAX_IN_FLIGHT).map(call)))
     for (const value of group) values.push(value)
+    rest = rest.slice(MAX_IN_FLIGHT)
   }
   return checked(values)
 }

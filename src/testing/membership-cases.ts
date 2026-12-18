@@ -226,16 +226,15 @@ async function countForWorkspaceActiveOnly(k: CaseKit): Promise<void> {
   await k.join(ref)
   await k.joinSuspended(ref)
   await k.join(other.ref)
+  await k.join(other.ref)
   expectEqual(
     [await count(ref), await count(other.ref)],
-    [2, 2],
+    [2, 3],
     'a suspended member is not counted, and another workspace is not counted'
   )
-  expectEqual(
-    await count({ ...ref, tenantId: `${k.tenantId}-elsewhere` }),
-    0,
-    'the count is scoped by the tenant'
-  )
+  // Stryker disable next-line StringLiteral: any tenant but the kit's own answers 0 from a correct store, the empty one too
+  const elsewhere = `${k.tenantId}-elsewhere`
+  expectEqual(await count({ ...ref, tenantId: elsewhere }), 0, 'the count is scoped by the tenant')
 }
 
 /** `listForWorkspace` orders by membership creation, then user id, and pages without loss. */
