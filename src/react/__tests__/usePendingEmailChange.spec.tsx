@@ -286,6 +286,17 @@ describe('usePendingEmailChange', () => {
       expect(result.current.status).toBe('loading')
     })
 
+    it('does not read again when a retained refresh is called after unmount', async () => {
+      const email = emailClient()
+      const { result, unmount } = await mount(signedIn(), email)
+      const { refresh } = result.current
+      unmount()
+      await act(async () => {
+        await refresh()
+      })
+      expect(email.getPendingEmailChange).toHaveBeenCalledTimes(1)
+    })
+
     it('ignores a failure that lands after unmount', async () => {
       const email = emailClient()
       let fail: (e: Error) => void = () => undefined

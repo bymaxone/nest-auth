@@ -5,7 +5,7 @@
  * to what the server answered last, whether that answer came from a read, a cancel or a resend.
  */
 
-import { useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState, type MutableRefObject } from 'react'
 
 import type { AccountClient } from '@bymax-one/nest-auth/client'
 import type { PendingEmailChange } from '@bymax-one/nest-auth/shared'
@@ -42,7 +42,7 @@ export interface UsePendingEmailChangeResult {
   resend: () => Promise<PendingEmailChange>
 }
 
-/** Which account and client the live hook state belongs to; nothing before the first effect. */
+/** Which account and client the live hook state belongs to; nothing before the first effect or after unmount. */
 interface Owner {
   client: PendingEmailChangeClient | null
   accountId: string | null
@@ -61,17 +61,26 @@ interface OwnedChange extends Pick<UsePendingEmailChangeResult, 'pending' | 'sta
   settle: (value: PendingEmailChange | null) => void
 }
 
+/** The owner the effect last bound, and whether it is still this render's client and account. */
+function useLiveOwner(
+  client: PendingEmailChangeClient,
+  accountId: string | null
+): { live: MutableRefObject<Owner>; isLive: () => boolean } {
+  const live = useRef<Owner>(NO_OWNER)
+  const isLive = useCallback(
+    (): boolean => live.current.client === client && live.current.accountId === accountId,
+    [client, accountId]
+  )
+  return { live, isLive }
+}
+
 /** The state of one account's pending change and the single read that fills it. */
 function useOwnedChange(client: PendingEmailChangeClient, accountId: string | null): OwnedChange {
   const [pending, setPending] = useState<PendingEmailChange | null>(null)
   const [status, setStatus] = useState<UsePendingEmailChangeResult['status']>(waiting(accountId))
   const [owner, setOwner] = useState(accountId)
-  const live = useRef<Owner>(NO_OWNER)
+  const { live, isLive } = useLiveOwner(client, accountId)
   const latest = useRef<object>({})
-  const isLive = useCallback(
-    (): boolean => live.current.client === client && live.current.accountId === accountId,
-    [client, accountId]
-  )
   const settle = useCallback(
     (value: PendingEmailChange | null): void => {
       if (!isLive()) return
@@ -95,12 +104,15 @@ function useOwnedChange(client: PendingEmailChangeClient, accountId: string | nu
     }
   }, [client, accountId, isLive])
 
-  useEffect((): void => {
+  useEffect((): (() => void) => {
     live.current = { client, accountId }
     setOwner(accountId)
     setPending(null)
     setStatus(waiting(accountId))
     void refresh()
+    return (): void => {
+      live.current = NO_OWNER
+    }
   }, [client, accountId, refresh])
 
   const current = owner === accountId
