@@ -73,7 +73,7 @@ creates a tenant-owned key; a `workspaceId` without a `tenantId` is refused.
 - With `apiKeys.maxActivePerTenant` set, `issue` counts the tenant's active keys through
   `IApiKeyRepository.list` and answers `409 auth.api_key_limit_reached` at the limit; without `list`
   it answers `501`. The count and the write are not atomic, so racing issues can overshoot: a soft limit.
-  A repository that keeps returning another page past `maxActivePerTenant + 1` pages is a fault of the
+  A repository that never stops returning another page is a fault of the
   host's adapter, and `issue` answers `500 auth.internal` rather than admit on a count it could not finish.
 - After creating a tenant-owned key the service reads it back with `findById` and revokes it, logging
   `AUTH_API_KEY_OWNER_NOT_STORED`, when the row does not carry the tenant. A repository that drops the
@@ -85,8 +85,7 @@ auth.api_key_invalid` (audit reason `tenant_mismatch`). An installation-level ke
   `workspaceId` and `level`, and the audit event carries `tenantId`.
 
 `ApiKeyService.list` takes `level`, `tenantId` and `workspaceId` for the operator's own screen.
-`ApiKeyService.forTenant(tenantId)` returns a surface confined to one tenant (`list`, `get`, `issue`,
-`revoke`, `rotate`): it fixes the tenant itself (a `level` or `tenantId` passed anyway is ignored), re-checks
+`ApiKeyService.forTenant(tenantId)` returns a surface confined to one tenant: it fixes the tenant itself (a `level` or `tenantId` passed anyway is ignored), re-checks
 every row against the tenant, and answers a key of another tenant, an installation-level key and an
 unknown id with the same `404 auth.api_key_not_found`. Calling `forTenant` itself performs no I/O. Take the
 tenant from the authenticated session, never from the request body:

@@ -1592,8 +1592,8 @@ export class KeysAdminController {
   handler behind a key filters its data by `request.apiKey.tenantId`, and only `level: 'installation'`
   reads across tenants. Without a `tenantIdResolver` a tenant-owned key is admitted on any route whose
   scopes it holds. Add the two nullable `tenantId` and `workspaceId` columns to the key table, with no
-  backfill, **before** the first tenant-owned key is issued. If counting a tenant's keys needs more than
-  `maxActivePerTenant + 1` repository pages, `issue` answers `500 auth.internal`.
+  backfill, **before** the first tenant-owned key is issued. A count the repository never finishes
+  makes `issue` answer `500 auth.internal`.
 - `revoke(id)` takes effect on the very next request: the row is read on every request, and
   there is no verification cache.
 

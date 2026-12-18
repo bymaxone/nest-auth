@@ -63,8 +63,8 @@ resend }` over `getPendingEmailChange`, `cancelEmailChange` and `resendEmailChan
   `apiKeys.installationScopes` lists scopes only an installation-level key can hold (a tenant key cannot
   be issued with one, and one stored on a tenant row does not count at the guard), and
   `apiKeys.maxActivePerTenant` caps a tenant's active keys, refused with `409 auth.api_key_limit_reached`
-  (a soft limit under concurrent issues; if counting a tenant's keys needs more than `maxActivePerTenant + 1`
-  pages of the repository, `issue` answers `500 auth.internal`). `ApiKeyGuard` refuses a tenant-owned key whose request the
+  (a soft limit under concurrent issues; a count the repository never finishes
+  answers `500 auth.internal`). `ApiKeyGuard` refuses a tenant-owned key whose request the
   configured `tenantIdResolver` places in another tenant, or cannot place, as `401 auth.api_key_invalid`
   with audit reason `tenant_mismatch`; installation-level keys are never compared. The new log event is
   `AUTH_API_KEY_OWNER_NOT_STORED`.
