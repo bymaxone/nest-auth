@@ -220,6 +220,14 @@ export interface TenantScopedUserRef {
   tenantId: string
 }
 
+/** Input to {@link IUserRepository.findManyByIds}. */
+export interface FindManyUsersByIdsParams {
+  /** The tenant every returned account must belong to. */
+  tenantId: string
+  /** The ids to read: at most 100, with no duplicates. */
+  ids: readonly string[]
+}
+
 /** Locates one account by email inside a tenant. */
 export interface FindUserByEmailParams {
   /** The user's email address (case-insensitive recommended). */
@@ -537,4 +545,19 @@ export interface IUserRepository {
    * @param params - See {@link TenantScopedUserRef}.
    */
   getLocale?(params: TenantScopedUserRef): Promise<string | null>
+
+  /**
+   * Optional: reads several accounts of one tenant in one call, so a page of members can be shown
+   * with a name and an address without one query per row.
+   *
+   * Return the accounts that exist, in any order; an id with no account in this tenant is simply
+   * absent, never an error. The query MUST be scoped to `tenantId`, exactly as {@link findById}
+   * is, so an id that belongs to another tenant is not returned. The library never passes more
+   * than 100 ids. Without this method the library reads the same accounts through {@link findById},
+   * at most ten at a time.
+   *
+   * @param params - See {@link FindManyUsersByIdsParams}.
+   * @returns The accounts found.
+   */
+  findManyByIds?(params: FindManyUsersByIdsParams): Promise<AuthUser[]>
 }

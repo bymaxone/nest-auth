@@ -64,6 +64,13 @@ export interface WorkspaceOptions {
   permissions?: WorkspacePermissionOptions
 
   /**
+   * Who sees a member's e-mail address in the member list. `'managers'` shows it to a caller who
+   * holds `permissions.manageMembers` and on the caller's own row; `'members'` shows it to every
+   * member who may list them. Everyone else sees `null`. Default: `'managers'`.
+   */
+  memberEmailVisibility?: 'managers' | 'members'
+
+  /**
    * Whether an identity may create a workspace, as a flag or a per-user decision.
    * Default: `true`.
    */

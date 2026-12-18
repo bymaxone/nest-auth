@@ -166,6 +166,10 @@ function membershipReads(store: Store): Partial<IMembershipRepository> {
         .sort((a, b) => a.userId.localeCompare(b.userId))
       return pageAfter(members, (m) => m.userId, cursor, limit)
     },
+    countForWorkspace: async ({ workspaceId }) =>
+      [...store.members.values()].filter(
+        (m) => m.workspaceId === workspaceId && m.status === 'active'
+      ).length,
     listSoleOwned: async ({ userId, ownerRole, cursor, limit }) => {
       const sole = [...store.rows.values()]
         .filter((w) => w.status !== 'deleted' && soleOwner(store, w.id, userId, ownerRole))

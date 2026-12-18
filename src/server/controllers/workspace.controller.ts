@@ -37,6 +37,7 @@ import { WorkspaceRoles } from '../decorators/workspace-roles.decorator'
 import { ChangeMemberRoleDto } from '../dto/change-member-role.dto'
 import { CreateWorkspaceDto } from '../dto/create-workspace.dto'
 import { MemberRouteParamsDto } from '../dto/member-route-params.dto'
+import { MyWorkspacesQueryDto } from '../dto/my-workspaces-query.dto'
 import { RenameWorkspaceDto } from '../dto/rename-workspace.dto'
 import { ScheduleWorkspaceDeletionDto } from '../dto/schedule-workspace-deletion.dto'
 import { TransferOwnershipDto } from '../dto/transfer-ownership.dto'
@@ -54,6 +55,7 @@ import type { WorkspaceRef } from '../interfaces/workspace-repository.interface'
 import { createAuthValidationPipe } from '../pipes/auth-validation.pipe'
 import { MembershipService } from '../services/membership.service'
 import { WorkspaceActionsService } from '../services/workspace-actions.service'
+import { WorkspaceMemberIdentityService } from '../services/workspace-member-identity.service'
 import { WorkspaceService } from '../services/workspace.service'
 import { toNumber } from '../utils/captured-builtins'
 import { dashboardHookContext } from '../utils/request-hook-context'
@@ -110,7 +112,9 @@ export class WorkspaceController {
   constructor(
     @Inject(WorkspaceService) private readonly workspaces: WorkspaceService,
     @Inject(MembershipService) private readonly memberships: MembershipService,
-    @Inject(WorkspaceActionsService) private readonly actions: WorkspaceActionsService
+    @Inject(WorkspaceActionsService) private readonly actions: WorkspaceActionsService,
+    @Inject(WorkspaceMemberIdentityService)
+    private readonly identities: WorkspaceMemberIdentityService
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -124,7 +128,7 @@ export class WorkspaceController {
    * and the cursor only says where the next page starts.
    *
    * @param user - Verified JWT payload from the access token.
-   * @param query - The cursor and page size.
+   * @param query - The cursor and page size, and `include=memberCount` to count each workspace.
    * @returns One page, and the last active workspace id, `null` when none is recorded.
    */
   @Throttle(AUTH_THROTTLE_CONFIGS.workspaceList)
@@ -133,11 +137,17 @@ export class WorkspaceController {
   @Pinned()
   async list(
     @CurrentUser() user: DashboardJwtPayload,
-    @Query() query: WorkspacePageQueryDto
+    @Query() query: MyWorkspacesQueryDto
   ): Promise<MyWorkspacesResponse> {
-    return toMyWorkspacesResponse(
-      await pinned(this.memberships.listMine(user.tenantId, user.sub, pageOf(query)))
+    const { page, counts } = await pinned(
+      this.memberships.listMineCounted(
+        user.tenantId,
+        user.sub,
+        pageOf(query),
+        query.include === 'memberCount'
+      )
     )
+    return toMyWorkspacesResponse(page, counts)
   }
 
   // ---------------------------------------------------------------------------
@@ -159,9 +169,10 @@ export class WorkspaceController {
   async access(
     @CurrentWorkspace() workspace: CurrentWorkspaceContext
   ): Promise<WorkspaceAccessResponse> {
-    return toAccessResponse(
-      await pinned(this.workspaces.getAccess(refOf(workspace), workspace.userId))
+    const { view, memberCount } = await pinned(
+      this.workspaces.getAccessCounted(refOf(workspace), workspace.userId)
     )
+    return toAccessResponse(view, memberCount)
   }
 
   // ---------------------------------------------------------------------------
@@ -208,7 +219,7 @@ export class WorkspaceController {
    *
    * @param workspace - The access the guard resolved.
    * @param query - The cursor and page size.
-   * @returns One page of members.
+   * @returns One page of members, each with a name and, where the caller may see it, an address.
    */
   @UseGuards(WorkspaceGuard)
   @WorkspacePermission('viewMembers')
@@ -221,7 +232,7 @@ export class WorkspaceController {
     @Query() query: WorkspacePageQueryDto
   ): Promise<MembersResponse> {
     return toMembersResponse(
-      await pinned(this.memberships.listMembers(refOf(workspace), pageOf(query)))
+      await pinned(this.identities.listMembers(refOf(workspace), actorOf(workspace), pageOf(query)))
     )
   }
 

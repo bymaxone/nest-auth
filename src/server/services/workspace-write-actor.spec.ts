@@ -156,14 +156,18 @@ const WORKSPACE_METHODS: Record<string, Entry> = {
     reason:
       'it records a last-used preference after a membership check; a stale pointer is harmless because the guard re-checks membership on every request'
   },
-  getAccess: { kind: 'read' }
+  getAccess: { kind: 'read' },
+  getAccessCounted: { kind: 'read' }
 }
 
 /** Every public method of MembershipService, and what it does about the acting member. */
 const MEMBERSHIP_METHODS: Record<string, Entry> = {
   listMine: { kind: 'read' },
+  listMineCounted: { kind: 'read' },
   listMembers: { kind: 'read' },
   listSoleOwnedWorkspaces: { kind: 'read' },
+  countMembers: { kind: 'read' },
+  countMembersOf: { kind: 'read' },
   getMember: { kind: 'read' },
   assertMayTransfer: {
     kind: 'exempt',

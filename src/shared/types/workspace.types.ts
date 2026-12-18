@@ -22,6 +22,11 @@ export interface WorkspaceClient {
   createdAt: string
   /** When a scheduled deletion becomes final, `null` when none is scheduled. */
   deletionScheduledAt: string | null
+  /**
+   * How many active members the workspace has, `null` when the host's repository does not count.
+   * Present on the access view, and on the list only when it was asked for with `include`.
+   */
+  memberCount?: number | null
 }
 
 /** A workspace and the caller's role in it. */
@@ -49,9 +54,17 @@ export interface WorkspaceMemberClient {
   createdAt: string
 }
 
+/** A member as the member list answers it: the row and who the member is. */
+export interface WorkspaceMemberListItem extends WorkspaceMemberClient {
+  /** The member's display name; empty when the account no longer exists. */
+  name: string
+  /** The member's address, `null` when the reader may not see it or the account no longer exists. */
+  email: string | null
+}
+
 /** One page of a workspace's members. */
 export interface WorkspaceMemberPage {
-  items: WorkspaceMemberClient[]
+  items: WorkspaceMemberListItem[]
   nextCursor: string | null
 }
 
@@ -108,4 +121,10 @@ export interface WorkspacePageParams {
   cursor?: string
   /** A positive whole number; the server clamps it to its own bounds. */
   limit?: number
+}
+
+/** The parameters of the caller's own workspace list. */
+export interface WorkspaceListParams extends WorkspacePageParams {
+  /** Set to `memberCount` to add the member count to each workspace; one count per row. */
+  include?: 'memberCount'
 }

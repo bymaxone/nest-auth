@@ -243,6 +243,7 @@ type MembershipReads = Pick<
   | 'listForUser'
   | 'listForWorkspace'
   | 'listSoleOwned'
+  | 'countForWorkspace'
   | 'getLastActiveWorkspaceId'
   | 'setLastActiveWorkspaceId'
 >
@@ -280,6 +281,11 @@ function membershipReads(s: State): MembershipReads {
       return pageOf(rows, (m) => [m.createdAt.getTime(), m.userId], scope, p.cursor, p.limit)
     },
     listSoleOwned: async (p): Reply<IMembershipRepository, 'listSoleOwned'> => soleOwnedPage(s, p),
+    countForWorkspace: async (ref): Reply<IMembershipRepository, 'countForWorkspace'> =>
+      [...s.members.values()].filter(
+        (m) =>
+          m.tenantId === ref.tenantId && m.workspaceId === ref.workspaceId && m.status === 'active'
+      ).length,
     getLastActiveWorkspaceId: async (
       ref
     ): Reply<IMembershipRepository, 'getLastActiveWorkspaceId'> =>

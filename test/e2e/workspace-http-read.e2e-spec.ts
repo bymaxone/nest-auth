@@ -306,6 +306,32 @@ describe('workspace read routes (E2E)', () => {
       )
     })
 
+    // Scenario: the list asked for member counts, and the same list without. Expected: the count is on
+    // each workspace only when asked, and it counts active members only. Why: one count per row is
+    // opt-in, and a suspended member is not a member of the headcount.
+    it('adds the member count only when asked, active members only', async () => {
+      const alice = await signUp()
+      const bob = await signUp()
+      const carol = await signUp()
+      const id = await createWorkspace(alice, 'Counted')
+      await addMember(id, bob, 'viewer')
+      repositories.seedMember(id, carol.id, 'viewer', 'suspended')
+
+      const plain = await get('/workspaces', alice)
+      const counted = await get('/workspaces?include=memberCount', alice)
+
+      type Body = { items: { workspace: { memberCount?: number | null } }[] }
+      expect((plain.body as Body).items[0]?.workspace).not.toHaveProperty('memberCount')
+      expect((counted.body as Body).items[0]?.workspace.memberCount).toBe(2)
+    })
+
+    // Scenario: an expansion the route does not know. Expected: 400 validation.
+    it('refuses an include it does not know', async () => {
+      const alice = await signUp()
+
+      expectAuthError(await get('/workspaces?include=members', alice), 'auth.validation')
+    })
+
     // Scenario: a workspace was switched to. Expected: the list names it as the last active one.
     it('names the workspace the caller last switched to', async () => {
       const alice = await signUp()
@@ -364,7 +390,7 @@ describe('workspace read routes (E2E)', () => {
       expect(res.status).toBe(200)
       expect(res.body).toMatchObject({
         role: 'editor',
-        workspace: { id, name: 'Acme', status: 'active' }
+        workspace: { id, name: 'Acme', status: 'active', memberCount: 2 }
       })
     })
 
@@ -505,6 +531,45 @@ describe('workspace read routes (E2E)', () => {
           [alice.id, 'owner', 'active'],
           [bob.id, 'viewer', 'active']
         ].sort()
+      )
+    })
+
+    // Scenario: a viewer and the owner read the same list. Expected: the viewer sees the names and
+    // only their own address, the owner sees every address. Why: an address is shown to the member
+    // themself and to whoever manages members, and to no one else.
+    it('shows a name to every reader and an address only to its owner and to managers', async () => {
+      const alice = await signUp()
+      const bob = await signUp()
+      const id = await createWorkspace(alice, 'Names')
+      await addMember(id, bob, 'viewer')
+      type Row = { userId: string; name: string; email: string | null }
+      const rows = async (account: Account): Promise<Row[]> =>
+        ((await get(`/workspaces/${id}/members`, account)).body as { items: Row[] }).items
+
+      const asViewer = await rows(bob)
+      const asOwner = await rows(alice)
+
+      expect(asViewer.map((row) => [row.userId, row.email]).sort()).toEqual(
+        [
+          [alice.id, null],
+          [bob.id, bob.user.email]
+        ].sort()
+      )
+      expect(asViewer.every((row) => row.name.startsWith('Reader '))).toBe(true)
+      expect(asOwner.map((row) => row.email).sort()).toEqual(
+        [alice.user.email, bob.user.email].sort()
+      )
+    })
+
+    // Scenario: the member list asked to expand counts. Expected: 400, since only the workspace list
+    // takes `include`.
+    it('does not take an include on the member list', async () => {
+      const alice = await signUp()
+      const id = await createWorkspace(alice, 'NoInclude')
+
+      expectAuthError(
+        await get(`/workspaces/${id}/members?include=memberCount`, alice),
+        'auth.validation'
       )
     })
 

@@ -90,6 +90,8 @@ export type {
   WorkspaceListResult,
   WorkspaceMemberClient,
   WorkspaceMemberPage,
+  WorkspaceListParams,
+  WorkspaceMemberListItem,
   WorkspacePageParams,
   WorkspaceStatusClient
 } from './types/workspace.types'

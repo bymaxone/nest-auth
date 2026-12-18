@@ -58,8 +58,9 @@ export interface Harness {
  * The service over stubbed repositories, cache and events.
  *
  * @param withLastActive - Whether the repository supports the last-active workspace.
+ * @param withCount - Whether the repository counts a workspace's members.
  */
-export function build(withLastActive = true): Harness {
+export function build(withLastActive = true, withCount = false): Harness {
   const memberships: Record<string, jest.Mock> = {
     find: jest.fn(),
     listForUser: jest.fn().mockResolvedValue({ items: [], nextCursor: null }),
@@ -69,6 +70,7 @@ export function build(withLastActive = true): Harness {
     remove: jest.fn().mockResolvedValue('ok'),
     transferOwnership: jest.fn().mockResolvedValue('ok'),
     removeAllForUser: jest.fn().mockResolvedValue({ result: 'ok', removed: [] }),
+    ...(withCount ? { countForWorkspace: jest.fn().mockResolvedValue(7) } : {}),
     ...(withLastActive ? { getLastActiveWorkspaceId: jest.fn().mockResolvedValue('w9') } : {})
   }
   const access = { invalidateMembership: jest.fn().mockResolvedValue(undefined) }
