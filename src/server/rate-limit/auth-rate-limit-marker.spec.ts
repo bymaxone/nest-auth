@@ -85,6 +85,19 @@ class Unbound {
   }
 }
 
+function twin(path: string): new () => object {
+  @Controller(path)
+  @UseGuards(AuthRateLimitGuard)
+  class Twin {
+    @Get('a')
+    @AuthRateLimit(WINDOW)
+    limited(): string {
+      return path
+    }
+  }
+  return Twin
+}
+
 const REDIS = {
   provide: BYMAX_AUTH_REDIS_CLIENT,
   useValue: { get: jest.fn(), set: jest.fn(), ping: jest.fn().mockResolvedValue('PONG') }
@@ -152,6 +165,16 @@ describe('external-limiter marker', () => {
       .routes()
       .find((r) => r.handler === 'OffBound.limited')
     expect(row).toMatchObject({ isEnforced: false, isSkippedByGlobalLimiter: false })
+  })
+
+  // Scenario: two controllers share a class name and a handler name. Expected: one row each.
+  it('keeps one row for each of two same-named controllers', async () => {
+    const module = await compile(true, [twin('one'), twin('two')])
+    await module.init()
+
+    const rows = module.get(AuthRateLimitMarkerService).routes()
+
+    expect(rows.filter((row) => row.handler === 'Twin.limited')).toHaveLength(2)
   })
 
   // Scenario: an application controller declares a limit and binds no guard. Expected: boot

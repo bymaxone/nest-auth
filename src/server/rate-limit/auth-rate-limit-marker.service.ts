@@ -61,7 +61,7 @@ export class AuthRateLimitMarkerService implements OnModuleInit {
 
   /** Marks the handlers, builds the table, and throws when a declared limit has no guard. */
   onModuleInit(): void {
-    const routes = new Map<string, AuthRateLimitRoute>()
+    const routes: AuthRateLimitRoute[] = []
     const inert: string[] = []
     for (const { metatype } of this.discovery.getControllers()) {
       // Read from the class, not from an instance: a request-scoped controller has none at startup.
@@ -79,7 +79,7 @@ export class AuthRateLimitMarkerService implements OnModuleInit {
         const isEnforced = isLimitedByAuthRateLimit(handler, controller, this.options)
         // Written through `SetMetadata`, the decorator Nest itself ships, on the handler function.
         if (isEnforced) SetMetadata(BYMAX_RATE_LIMIT_EXTERNAL_LIMITER_METADATA, true)(handler)
-        routes.set(label, {
+        routes.push({
           handler: label,
           limit: window.limit,
           windowSeconds: Math.max(1, Math.ceil(window.ttl / MS_PER_SECOND)),
@@ -94,11 +94,9 @@ export class AuthRateLimitMarkerService implements OnModuleInit {
           `so the limit would never be enforced: ${inert.join(', ')}.`
       )
     }
-    // Sorting the unique labels with the default order keeps a comparator, and its tie, out of the code.
-    const labels = [...routes.keys()].sort()
-    this.table = Object.freeze(
-      labels.map((label) => Object.freeze(routes.get(label) as AuthRateLimitRoute))
-    )
+    // `localeCompare` returns 0 for equal labels, so same-named controllers keep one row each.
+    routes.sort((a, b) => a.handler.localeCompare(b.handler, 'en'))
+    this.table = Object.freeze(routes.map((route) => Object.freeze(route)))
   }
 
   /** The handlers that declare a limit, sorted by name and frozen. Empty before initialisation. */
