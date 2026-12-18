@@ -294,10 +294,12 @@ describe('external-limiter marker shared by the applications of one process', ()
   })
 
   // Scenario: opposite settings meet on one handler, then a third application repeats one of them.
-  // Expected: one warning, naming the handler, and not a second.
+  // Expected: one warning, raised when the settings meet, naming the handler, and not a second.
   it('warns once when opposite settings meet on a handler', async () => {
     const controller = fresh()
     await bootBoth(true, false, controller)
+    expect(mixedWarnings()).toBe(1)
+
     const third = await compile(true, [controller])
     await third.init()
 
