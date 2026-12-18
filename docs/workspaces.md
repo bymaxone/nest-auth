@@ -125,7 +125,7 @@ gets `403`, and a workspace scheduled for deletion stays readable. Rows carry th
 subject as ids and a name, plus the action; an address appears only for a reader whose role holds
 `manageMembers`, and is `null` for everyone else.
 
-Paging follows the member list: `limit` (at most 100) and an opaque `cursor` bound to the workspace.
+Paging takes `limit` (at most 100) and an opaque `cursor` bound to the workspace.
 The window is 30 days by default and at most 90 (`from`, `to`), `types` is a comma-separated list of
 event types, and `actorUserId` and `subjectUserId` narrow the rows. `list` is the only read with a
 route. `WorkspaceAuditService.listForTenant` and `listAcrossTenants` have no route and take no actor:

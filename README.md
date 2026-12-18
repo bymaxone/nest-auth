@@ -1681,8 +1681,7 @@ bound to the workspace. Each row carries the actor and the subject with their na
 appears only to a reader who may `manageMembers`, and is `null` for anyone else.
 `WorkspaceAuditService.listForTenant` and `listAcrossTenants` have no route and take no actor: the
 application must authorize the caller before it calls them. A read the repository does not
-implement answers `auth.feature_not_configured` (501). Only `registerAsync` exists, so there is no
-second registration path to configure.
+implement answers `auth.feature_not_configured` (501).
 
 ### Options
 

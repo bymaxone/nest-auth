@@ -26,8 +26,8 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   exports `IWorkspaceAuditRepository`, `WorkspaceAuditService` (`list`, and the routeless `listForTenant`
   and `listAcrossTenants`, which take no actor so the application must authorize the caller) and their types.
   The throttle key `workspaceAudit` (30/60) joins the wire contract.
-  **Apply to a derived backend:** none; providing the token is the opt-in. A repository that has the token
-  but not `controllers.workspaces` now refuses to boot.
+  **Apply to a derived backend:** none; providing the token is the opt-in. The token without
+  `controllers.workspaces` and `workspaces.enabled` refuses to boot.
 - The `@bymax-one/nest-auth/rate-limit` subpath. `BymaxAuthRateLimitModule.forRoot({ auth, isGlobal? })` provides
   `AuthRateLimitDescriptionService.describe()`, a description of the limiter with one row per limited handler. At startup the library now sets the `bymax-one:rate-limit:external` metadata on every handler
   it limits itself, only when `rateLimit.enabled` is true and `AuthRateLimitGuard` is bound, so a global limiter skips them. A handler that declares `@AuthRateLimit` with the guard bound on neither the handler nor
