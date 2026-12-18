@@ -35,13 +35,14 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - API keys can be owned. `AuthApiKey` gains optional `tenantId` and `workspaceId`, `IApiKeyRepository.create`
   accepts them and `list` gains `level`, `tenantId` and `workspaceId` filters. A key without a `tenantId`
   is installation-level. `ApiKeyService.list` takes the same filters, and `ApiKeyService.forTenant(tenantId)`
-  returns a read surface (`list`, `get`) confined to one tenant: a key of another tenant, an
+  returns a surface confined to one tenant: a key of another tenant, an
   installation-level key and an unknown id answer the same `404 auth.api_key_not_found`. The service
   re-applies the owner filters to what a repository returns and keeps at most `limit` rows, so an
   adapter that ignores a filter cannot widen a view. `workspaceId` is informational inside the tenant.
   `@bymax-one/nest-auth/testing` gains `runApiKeyPortConformance` and `apiKeyPortConformanceCases`.
   **Apply to a derived backend:** add two nullable text columns (`tenantId`, `workspaceId`) to the key
-  table, with no backfill: existing rows read as installation-level. Return the two fields from every
+  table, with no backfill, and deploy them before the first tenant-owned key is issued: existing rows read as
+  installation-level. Return the two fields from every
   read and store them in `create`. A repository that ignores the new `list` filters stays correct for
   `forTenant`, because the service filters again, but pages may then hold fewer rows than `limit`.
 - `@bymax-one/nest-auth/react`: `usePendingEmailChange(client)` returns `{ pending, status, refresh, cancel,
@@ -62,7 +63,8 @@ resend }` over `getPendingEmailChange`, `cancelEmailChange` and `resendEmailChan
   `apiKeys.installationScopes` lists scopes only an installation-level key can hold (a tenant key cannot
   be issued with one, and one stored on a tenant row does not count at the guard), and
   `apiKeys.maxActivePerTenant` caps a tenant's active keys, refused with `409 auth.api_key_limit_reached`
-  (a soft limit under concurrent issues). `ApiKeyGuard` refuses a tenant-owned key whose request the
+  (a soft limit under concurrent issues; a count the repository never finishes
+  answers `500 auth.internal`). `ApiKeyGuard` refuses a tenant-owned key whose request the
   configured `tenantIdResolver` places in another tenant, or cannot place, as `401 auth.api_key_invalid`
   with audit reason `tenant_mismatch`; installation-level keys are never compared. The new log event is
   `AUTH_API_KEY_OWNER_NOT_STORED`.

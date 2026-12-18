@@ -1588,6 +1588,12 @@ export class KeysAdminController {
   tenant. The surface is `TenantApiKeys`, its filters are `TenantListApiKeysParams` and its inputs are
   `TenantIssueApiKeyInput` and `TenantRotateApiKeyInput`. See
   [Ownership](./docs/service-api-keys.md#ownership).
+- **Isolation is the handler's job.** `request.apiKey` carries `tenantId`, `workspaceId` and `level`; a
+  handler behind a key filters its data by `request.apiKey.tenantId`, and only `level: 'installation'`
+  reads across tenants. Without a `tenantIdResolver` a tenant-owned key is admitted on any route whose
+  scopes it holds. Add the two nullable `tenantId` and `workspaceId` columns to the key table, with no
+  backfill, **before** the first tenant-owned key is issued. A count the repository never finishes
+  makes `issue` answer `500 auth.internal`.
 - `revoke(id)` takes effect on the very next request: the row is read on every request, and
   there is no verification cache.
 
