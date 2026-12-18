@@ -329,14 +329,18 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // the API key lifecycle: the actor recorded with a change, the detached `onApiKeyLifecycle` events and
 // the any-of scope check in the guard, the audit and the decorators. The cancel and resend of a pending
 // change, with its lifecycle hook, are in as well. So is the account creation `provisionAccount` shares
-// with the registration, and its provider token for the admin subpath.
+// with the registration, and its provider token for the admin subpath. So are the external-limiter marker,
+// the predicate and the startup check that refuses a declared limit no guard enforces.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 225_221 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 226_147 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, and the module, 30 B above the measured 3,280 B. Everything else it needs is read from the
   // server entry, so none of it is bundled.
   { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 3_475 },
+  // The description service and its module, 30 B above the measured 1,027 B. The marker and the predicate it
+  // re-exports live in the server entry, so none of them is bundled.
+  { name: 'rate-limit (limit description)', path: 'dist/rate-limit/index.mjs', brotli: 1_057 },
   // The workspace and API key ports' conformance kits and the in-memory reference store, 30 B above the
   // measured 12,949 B. It is a test-time subpath: a host's production bundle never imports it.
   { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 13_157 },

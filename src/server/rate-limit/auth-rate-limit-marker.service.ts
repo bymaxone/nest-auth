@@ -1,0 +1,117 @@
+/**
+ * @fileoverview Marks, once the application is composed, the handlers this library limits itself, and
+ * refuses to boot when a declared limit has no guard to enforce it.
+ *
+ * @layer Rate limit
+ */
+import { Inject, Injectable, Logger } from '@nestjs/common'
+import type { OnModuleInit } from '@nestjs/common'
+import { DiscoveryService, MetadataScanner, Reflector } from '@nestjs/core'
+
+import { BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
+import type { ResolvedOptions } from '../config/resolved-options'
+import { AUTH_RATE_LIMIT_KEY } from '../decorators/auth-rate-limit.decorator'
+import type { AuthRateLimitWindow } from '../decorators/auth-rate-limit.decorator'
+import { AuthRateLimitGuard } from '../guards/auth-rate-limit.guard'
+import { logEvent } from '../observability/log-event'
+import { isMarkedExternal, recordMarkerDecision } from './auth-rate-limit-decision'
+import { declaresUnboundLimit, isLimitedByAuthRateLimit } from './auth-rate-limit-marker'
+
+/** Milliseconds in one second, for the window conversion. */
+const MS_PER_SECOND = 1_000
+
+/** One handler that declares `@AuthRateLimit`, as the deployment enforces it. */
+export interface AuthRateLimitRoute {
+  /** `<ControllerClass>.<handler>`. */
+  readonly handler: string
+  /** Requests allowed inside the window. */
+  readonly limit: number
+  /** Window length in seconds. */
+  readonly windowSeconds: number
+  /** Whether this library's limiter enforces the limit in this deployment. */
+  readonly isEnforced: boolean
+  /** Whether the handler carries the external-limiter marker, so another limiter skips it. */
+  readonly isSkippedByGlobalLimiter: boolean
+}
+
+type Handler = (...args: never[]) => unknown
+type Controller = abstract new (...args: never[]) => unknown
+
+/**
+ * Writes the external-limiter marker on every handler this library limits and keeps the table that
+ * `AuthRateLimitDescriptionService` reads.
+ *
+ * @remarks
+ * The marker is decided at module initialisation, not by a decorator, because whether a route is really
+ * limited depends on `rateLimit.enabled` and on the guard being bound. With the limiter off no handler is
+ * marked, so a global limiter counts the routes this library would otherwise have counted.
+ *
+ * The marker is one value on the handler function, shared by every application of the process that is built
+ * from the same controller classes, so it fails closed: it reads `true` only while every such application
+ * enforces the limit. A process that mixes the two settings counts the enforcing application's route twice.
+ */
+@Injectable()
+export class AuthRateLimitMarkerService implements OnModuleInit {
+  private readonly logger = new Logger(AuthRateLimitMarkerService.name)
+  private table: readonly AuthRateLimitRoute[] = Object.freeze([])
+
+  constructor(
+    @Inject(DiscoveryService) private readonly discovery: DiscoveryService,
+    @Inject(MetadataScanner) private readonly scanner: MetadataScanner,
+    @Inject(Reflector) private readonly reflector: Reflector,
+    @Inject(BYMAX_AUTH_OPTIONS) private readonly options: ResolvedOptions
+  ) {}
+
+  /** Marks the handlers, builds the table, and throws when a declared limit has no guard. */
+  onModuleInit(): void {
+    const routes: AuthRateLimitRoute[] = []
+    const inert: string[] = []
+    for (const { metatype } of this.discovery.getControllers()) {
+      // Read from the class, not from an instance: a request-scoped controller has none at startup.
+      const controller = metatype as Controller
+      const prototype = controller.prototype as Record<string, Handler>
+      for (const name of this.scanner.getAllMethodNames(prototype)) {
+        const handler = prototype[name] as Handler
+        const window = this.reflector.get<AuthRateLimitWindow | undefined>(
+          AUTH_RATE_LIMIT_KEY,
+          handler
+        )
+        if (window === undefined) continue
+        const label = `${controller.name}.${name}`
+        if (declaresUnboundLimit(handler, controller)) inert.push(label)
+        const isEnforced = isLimitedByAuthRateLimit(handler, controller, this.options)
+        const isNewlyMixed = recordMarkerDecision(handler, isEnforced)
+        if (isNewlyMixed) logEvent(this.logger, 'AUTH_RATE_LIMIT_MARKER_MIXED', { handler: label })
+        routes.push({
+          handler: label,
+          limit: window.limit,
+          windowSeconds: Math.max(1, Math.ceil(window.ttl / MS_PER_SECOND)),
+          isEnforced,
+          get isSkippedByGlobalLimiter() {
+            return isMarkedExternal(handler)
+          }
+        })
+      }
+    }
+    if (inert.length > 0) {
+      throw new Error(
+        `@AuthRateLimit is declared without AuthRateLimitGuard bound on the handler or its controller, ` +
+          `so the limit would never be enforced: ${inert.join(', ')}.`
+      )
+    }
+    // `localeCompare` returns 0 for equal labels, so same-named controllers keep one row each.
+    routes.sort((a, b) => a.handler.localeCompare(b.handler, 'en'))
+    this.table = Object.freeze(routes.map((route) => Object.freeze(route)))
+  }
+
+  /** The handlers that declare a limit, sorted by name and frozen. Empty before initialisation. */
+  routes(): readonly AuthRateLimitRoute[] {
+    return this.table
+  }
+}
+
+/**
+ * The guard and the service that marks what it limits. Registered, and exported, together: the guard
+ * is what a host binds, and the marker is what reads that binding at startup.
+ */
+export const RATE_LIMIT_PROVIDERS = [AuthRateLimitGuard, AuthRateLimitMarkerService]

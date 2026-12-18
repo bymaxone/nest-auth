@@ -100,16 +100,17 @@ pnpm add @bymax-one/nest-auth
 
 One package, eight entry points — import only what your app needs:
 
-| Subpath           | Import                               | Purpose                                                     |      Dependencies       |
-| ----------------- | ------------------------------------ | ----------------------------------------------------------- | :---------------------: |
-| **Server**        | `@bymax-one/nest-auth`               | NestJS module, guards, decorators, services                 |   NestJS 12, ioredis    |
-| **Shared**        | `@bymax-one/nest-auth/shared`        | Types, constants, error codes                               |          None           |
-| **Client**        | `@bymax-one/nest-auth/client`        | Fetch-based auth client                                     |          None           |
-| **React**         | `@bymax-one/nest-auth/react`         | Hooks & AuthProvider                                        |        React 19         |
-| **Next.js**       | `@bymax-one/nest-auth/nextjs`        | Proxy, route handlers, JWT helpers                          |       Next.js 16        |
-| **Observability** | `@bymax-one/nest-auth/observability` | Metrics contributor and readiness indicator (optional)      | `@prometheus-io/client` |
-| **Admin**         | `@bymax-one/nest-auth/admin`         | Audited administrative actions for a back office (optional) |        NestJS 12        |
-| **Testing**       | `@bymax-one/nest-auth/testing`       | Conformance kit for a workspace adapter (test-time)         |          None           |
+| Subpath           | Import                               | Purpose                                                                             |      Dependencies       |
+| ----------------- | ------------------------------------ | ----------------------------------------------------------------------------------- | :---------------------: |
+| **Server**        | `@bymax-one/nest-auth`               | NestJS module, guards, decorators, services                                         |   NestJS 12, ioredis    |
+| **Shared**        | `@bymax-one/nest-auth/shared`        | Types, constants, error codes                                                       |          None           |
+| **Client**        | `@bymax-one/nest-auth/client`        | Fetch-based auth client                                                             |          None           |
+| **React**         | `@bymax-one/nest-auth/react`         | Hooks & AuthProvider                                                                |        React 19         |
+| **Next.js**       | `@bymax-one/nest-auth/nextjs`        | Proxy, route handlers, JWT helpers                                                  |       Next.js 16        |
+| **Observability** | `@bymax-one/nest-auth/observability` | Metrics contributor and readiness indicator (optional)                              | `@prometheus-io/client` |
+| **Admin**         | `@bymax-one/nest-auth/admin`         | Audited administrative actions for a back office (optional)                         |        NestJS 12        |
+| **Rate limit**    | `@bymax-one/nest-auth/rate-limit`    | Which limits the library enforces, and the marker a global limiter reads (optional) |        NestJS 12        |
+| **Testing**       | `@bymax-one/nest-auth/testing`       | Conformance kit for a workspace adapter (test-time)                                 |          None           |
 
 ```
 shared (zero deps)
@@ -2000,6 +2001,31 @@ A dashboard actor may set only a role it holds or one its own role includes in `
 
 ---
 
+## ⏱️ Rate limit (what the library limits, and what a global limiter skips)
+
+`@bymax-one/nest-auth/rate-limit` tells a host's own limiter which routes this library already limits, and describes those limits for an administration screen.
+
+```ts
+import { BymaxAuthModule } from '@bymax-one/nest-auth'
+import {
+  BymaxAuthRateLimitModule,
+  AuthRateLimitDescriptionService
+} from '@bymax-one/nest-auth/rate-limit'
+
+const auth = BymaxAuthModule.registerAsync({/* … */})
+
+@Module({ imports: [auth, BymaxAuthRateLimitModule.forRoot({ auth, isGlobal: true })] })
+export class AppModule {}
+
+// elsewhere: inject AuthRateLimitDescriptionService and call describe()
+```
+
+- **The marker is set at startup, not by the decorator.** Once the application is composed, every handler that carries `@AuthRateLimit` gets the metadata `bymax-one:rate-limit:external` set to `true` (`BYMAX_RATE_LIMIT_EXTERNAL_LIMITER_METADATA`), but only when `rateLimit.enabled` is `true` **and** `AuthRateLimitGuard` is bound on the handler or its controller. With `rateLimit.enabled: false`, nothing is marked, so a global limiter keeps counting those routes. `AuthRateLimitMarkerService` does the marking and keeps the table. The marker is one value on the handler function, so it is shared by every application of the process that is built from the same controller classes, and it fails closed: it reads `true` only while every such application enforces the limit, and an application with the limiter off writes `false` for the rest of the process whatever order they started in. A process that mixes the two settings therefore counts the enforcing application's route twice, once by the global limiter and once by this library, and logs `AUTH_RATE_LIMIT_MARKER_MIXED` once for the handler; its table row keeps `isEnforced: true` and reports `isSkippedByGlobalLimiter: false`. `isLimitedByAuthRateLimit(handler, controller, options)` answers the same question for one handler, and `AUTH_RATE_LIMIT_METADATA` names the key `@AuthRateLimit` writes.
+- **A limit with no guard refuses to start.** A handler, in this library or in your application, that declares `@AuthRateLimit` while `AuthRateLimitGuard` is bound on neither the handler nor its controller makes the application fail at startup, naming the controller and the handler. It does so even with `rateLimit.enabled: false`, because the mistake would surface the day the limiter is turned on.
+- **`describe()` returns an `AuthRateLimitDescription`.** A counter is keyed by the client address and the route (`key: 'address-per-route'`). `routes` holds one `AuthRateLimitRoute` per limited handler, sorted by `handler` (`'<Controller>.<handler>'`), with `windowSeconds` the window rounded up to whole seconds.
+
+---
+
 ## 📊 Observability
 
 The flows count what they do whether or not anything publishes it: the module registers `AuthMetricsTally`, a few integer counts keyed by closed sets, and the optional `@bymax-one/nest-auth/observability` subpath reads them. It needs `@prometheus-io/client` and a metrics registry that discovers contributors by the `bymax-one:metrics-contributor` metadata key (`@bymax-one/nest-core` >= 1.8.0 does); the package itself imports no other Bymax library.
@@ -2116,6 +2142,7 @@ A Nest `Logger` calls the host logger and discards what it returns, so a host lo
 | `AUTH_STORE_DEGRADED`                 | warn  | a store or repository operation failed and the flow went on                             | A store or repository operation fails and the flow goes on without it (operation: the named step)                                                                                                                                            | `operation`, `detail`                |
 | `AUTH_RECORD_INVALID`                 | warn  | a stored record is not valid                                                            | A stored record cannot be parsed (record: stored_invitation, reset_context, session_json)                                                                                                                                                    | `record`                             |
 | `AUTH_PROVIDER_MISSING`               | warn  | no email provider is configured                                                         | A flow needs the email provider and none is configured (flow: email_verification_otp, password_reset_token, password_reset_otp)                                                                                                              | `flow`                               |
+| `AUTH_RATE_LIMIT_MARKER_MIXED`        | warn  | rate limit: two applications disagree on a limit, so a global limiter counts it         | Two applications of one process share a controller class, and one has the limiter off for a `@AuthRateLimit` handler (written once per handler)                                                                                              | `handler`                            |
 | `AUTH_BREACH_CHECK_UNAVAILABLE`       | warn  | the breach check did not answer and the password was admitted                           | The breach checker does not answer (reason: unavailable, unreachable, threw)                                                                                                                                                                 | `reason`                             |
 | `AUTH_API_KEY_OWNER_NOT_STORED`       | error | api key: the repository did not store the owner of a new tenant key, so it was revoked  | `issue` or `rotate` for a tenant: `findById` did not return the tenant the row was created with, so the key was revoked and no plaintext was returned                                                                                        | none                                 |
 | `AUTH_API_KEY_REFUSED`                | error | api key: refused                                                                        | An API-key route is refused for a configuration the host must fix (reason: unscoped_route, audit_hook_missing)                                                                                                                               | `reason`                             |
