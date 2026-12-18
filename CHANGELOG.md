@@ -29,7 +29,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   platform) or a `SystemActor` (`{ system: true, name }`); a malformed one answers `400 auth.validation`, one outside the plane
   or tenant of the call `403 auth.forbidden`. The server entry exports the `AdminAudit*` types,
   and `BYMAX_AUTH_HOOKS` is now provided and exported by `BymaxAuthModule` in every configuration, because the runner reads
-  the host's own hooks object. The two codes are in the wire contract (`CONTRACT_SHA256` moves).
+  the host's own hooks object.
 - `usePendingEmailChange` documents that `refresh()` is called after `requestEmailChange`.
 
 - API keys can be owned. `AuthApiKey` gains optional `tenantId` and `workspaceId`, `IApiKeyRepository.create`
