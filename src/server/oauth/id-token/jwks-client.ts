@@ -103,6 +103,7 @@ export class JwksClient {
     private readonly url: string,
     limits: JwksClientLimits = {}
   ) {
+    // Not validated: the only caller, `buildOAuthIdTokenVerifiers`, passes no limits, so the default is the only value that reaches `AbortSignal.timeout`.
     this.timeoutMs = limits.timeoutMs ?? 5_000
     this.maxBytes = limits.maxBytes ?? 65_536
     this.maxKeys = limits.maxKeys ?? 32
