@@ -65,6 +65,22 @@ export default defineConfig([
     treeshake: true,
     sourcemap: false
   },
+  // Rate-limit entry — the description service. It reads the main entry, which stays external for the same
+  // reason as the admin entry: a bundled copy would be a second instance of the services and of their tokens.
+  {
+    entry: { 'rate-limit/index': 'src/rate-limit/index.ts' },
+    format: ['esm'],
+    dts: true,
+    tsconfig: 'tsconfig.build.json',
+    outDir: 'dist',
+    outExtension: () => ({ js: '.mjs' }),
+    external: [/^@nestjs\//, 'reflect-metadata', '@bymax-one/nest-auth'],
+    target: 'node26',
+    clean: false,
+    splitting: false,
+    treeshake: true,
+    sourcemap: false
+  },
   // Testing entry — the workspace port's conformance kit and its in-memory reference store. It reads
   // only types from the server tree and has no runtime dependency, so nothing is external to it.
   {

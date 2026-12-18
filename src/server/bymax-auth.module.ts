@@ -44,7 +44,6 @@ import { WorkspaceInvitationController } from './controllers/workspace-invitatio
 import { WorkspaceController } from './controllers/workspace.controller'
 import { FLOW_SERVICES } from './flow-services'
 import { ApiKeyGuard } from './guards/api-key.guard'
-import { AuthRateLimitGuard } from './guards/auth-rate-limit.guard'
 import { JwtAuthGuard } from './guards/jwt-auth.guard'
 import { JwtPlatformGuard } from './guards/jwt-platform.guard'
 import { MfaRequiredGuard } from './guards/mfa-required.guard'
@@ -67,6 +66,7 @@ import { AuthOpenApiContributor } from './openapi/auth-openapi.contributor'
 import { withOptionalRoutes } from './profile-wiring'
 import { CommonPasswordChecker } from './providers/common-password-checker.provider'
 import { NoOpEmailProvider } from './providers/no-op-email.provider'
+import { RATE_LIMIT_PROVIDERS } from './rate-limit/auth-rate-limit-marker.service'
 import { AuthRedisService } from './redis/auth-redis.service'
 import { RedisReadinessService } from './redis/redis-readiness.service'
 import { AccountStatusService } from './services/account-status.service'
@@ -571,8 +571,8 @@ export class BymaxAuthModule {
       module: BymaxAuthModule,
       imports: [
         ...(options.imports ?? []),
-        // The bootstrap scope audit walks controllers through the discovery service.
-        ...(includeApiKeys ? [DiscoveryModule] : []),
+        // The bootstrap audits (API key scopes, rate-limit marker) walk controllers through discovery.
+        DiscoveryModule,
         // A second call of the consumer factory, not resolveOptions: what it answers is not what the
         // BYMAX_AUTH_OPTIONS provider validated, so every sign and verify names the resolved secret.
         // expiresIn is omitted — TokenManagerService sets it per-call via accessSignOptions().
@@ -657,7 +657,7 @@ export class BymaxAuthModule {
         JwtAuthGuard,
         RequestEncodingGuard,
         TrustedOriginGuard,
-        AuthRateLimitGuard,
+        ...RATE_LIMIT_PROVIDERS,
         // Applied by every library controller.
         NoStoreInterceptor,
         ...OBSERVABILITY_PROVIDERS,
@@ -691,7 +691,7 @@ export class BymaxAuthModule {
         JwtAuthGuard,
         RequestEncodingGuard,
         TrustedOriginGuard,
-        AuthRateLimitGuard,
+        ...RATE_LIMIT_PROVIDERS,
         RolesGuard,
         UserStatusGuard,
         // Export TokenDeliveryService for host-app refresh endpoints.

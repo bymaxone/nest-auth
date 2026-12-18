@@ -18,6 +18,7 @@ const config: Config = {
     '^@bymax-one/nest-auth/nextjs$': '<rootDir>/nextjs/index.ts',
     '^@bymax-one/nest-auth/observability$': '<rootDir>/observability/index.ts',
     '^@bymax-one/nest-auth/admin$': '<rootDir>/admin/index.ts',
+    '^@bymax-one/nest-auth/rate-limit$': '<rootDir>/rate-limit/index.ts',
     '^@bymax-one/nest-auth/testing$': '<rootDir>/testing/index.ts',
     '^server-only$': '<rootDir>/../test/stubs/server-only.ts'
   },

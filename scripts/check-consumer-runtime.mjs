@@ -38,6 +38,7 @@ const SUBPATHS = {
   './client': ['createAuthClient', 'createAuthFetch', 'AuthClientError'],
   './react': ['AuthProvider', 'useAuth', 'useSession', 'useAuthStatus'],
   './admin': ['BymaxAuthAdminModule'],
+  './rate-limit': ['BymaxAuthRateLimitModule', 'AuthRateLimitDescriptionService'],
   './testing': [
     'runWorkspacePortConformance',
     'workspacePortConformanceCases',

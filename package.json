@@ -49,6 +49,10 @@
       "types": "./dist/admin/index.d.ts",
       "default": "./dist/admin/index.mjs"
     },
+    "./rate-limit": {
+      "types": "./dist/rate-limit/index.d.ts",
+      "default": "./dist/rate-limit/index.mjs"
+    },
     "./testing": {
       "types": "./dist/testing/index.d.ts",
       "default": "./dist/testing/index.mjs"
@@ -184,7 +188,7 @@
     "@apollo/server": "5.5.4",
     "@arethetypeswrong/cli": "^0.18.5",
     "@as-integrations/express5": "1.1.2",
-    "@bymax-one/nest-core": "1.8.0",
+    "@bymax-one/nest-core": "1.9.0",
     "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.3.0",
     "@eslint/js": "^10.0.1",
