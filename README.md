@@ -1986,6 +1986,10 @@ The caller is the actor, as above: a dashboard actor may create users only in it
 
 The provisioner behind it is exported as `BYMAX_AUTH_ACCOUNT_PROVISIONER` because the admin subpath reads it from the main entry. It is for `@bymax-one/nest-auth/admin`: calling it directly creates an account without the admin audit trail, so a host's own code should go through `createUser`.
 
+Binding your own provider under `BYMAX_AUTH_ACCOUNT_PROVISIONER` replaces more than the audit: the password policy, the address uniqueness check, the role check against `roles.hierarchy` and the registration hooks all live in the provisioner the library binds, so a provider of your own owns every one of them.
+
+A dashboard actor may set only a role it holds or one its own role includes in `roles.hierarchy`: a role above it is refused with `403 auth.forbidden` and a role the hierarchy does not name with `400`, both before the audit and the provisioner. A platform or system actor may set any role the hierarchy names.
+
 ---
 
 ## 📊 Observability

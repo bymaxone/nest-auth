@@ -10,11 +10,12 @@ import { isEmail } from 'class-validator'
 import {
   AUTH_ERROR_CODES,
   AuthException,
-  BYMAX_AUTH_ACCOUNT_PROVISIONER
+  BYMAX_AUTH_ACCOUNT_PROVISIONER,
+  BYMAX_AUTH_OPTIONS
 } from '@bymax-one/nest-auth'
-import type { IAccountProvisioner, ProvisionedAccount } from '@bymax-one/nest-auth'
+import type { IAccountProvisioner, ProvisionedAccount, ResolvedOptions } from '@bymax-one/nest-auth'
 
-import { assertActor } from './admin-actor'
+import { assertActor, assertRoleWithinReach } from './admin-actor'
 import type { AdminActorInput } from './admin-actor'
 import { AdminAuditRunner } from './admin-audit-runner'
 
@@ -94,14 +95,16 @@ function assertInput(input: unknown): CreateUserInput {
 export class AuthAdminService {
   constructor(
     private readonly audit: AdminAuditRunner,
-    @Inject(BYMAX_AUTH_ACCOUNT_PROVISIONER) private readonly accounts: IAccountProvisioner
+    @Inject(BYMAX_AUTH_ACCOUNT_PROVISIONER) private readonly accounts: IAccountProvisioner,
+    @Inject(BYMAX_AUTH_OPTIONS) private readonly options: Pick<ResolvedOptions, 'roles'>
   ) {}
 
   /**
    * Creates an account in `tenantId` with no request, session or token.
    *
    * It follows the registration's rules: the password policy, uniqueness, and the `beforeRegister` and
-   * `afterRegister` hooks. A role is held to `roles.hierarchy`. The `auth.user.created` event is
+   * `afterRegister` hooks. A role is held to `roles.hierarchy`, and a dashboard
+   * administrator may set only a role their own includes. The `auth.user.created` event is
    * recorded before the account is made, and no account is made when it cannot be recorded.
    *
    * @param input - The account to create.
@@ -109,7 +112,7 @@ export class AuthAdminService {
    * @param tenantId - The tenant the account belongs to.
    * @returns The new account, and the verification code sent for it, if any.
    * @throws {@link AuthException} `VALIDATION` for a malformed field or an unknown role,
-   *   `FORBIDDEN` for a caller who may not act in the tenant, `EMAIL_ALREADY_EXISTS` for a taken
+   *   `FORBIDDEN` for a caller who may not act in the tenant or who names a role above their own, `EMAIL_ALREADY_EXISTS` for a taken
    *   address, `AUDIT_UNAVAILABLE` or `AUDIT_FAILED` when the trail cannot record it.
    */
   async createUser(
@@ -119,6 +122,7 @@ export class AuthAdminService {
   ): Promise<ProvisionedAccount> {
     const caller = assertActor(actor, { tenantId, requireTenant: true, system: true })
     const user = assertInput(input)
+    assertRoleWithinReach(actor, user.role, this.options.roles.hierarchy)
     return this.audit.run(
       {
         action: 'auth.user.created',

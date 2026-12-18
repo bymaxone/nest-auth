@@ -39,7 +39,11 @@ function build() {
       events.push(event)
     }
   })
-  return { service: new AuthAdminService(runner, provisioner), provisioner, events }
+  return {
+    service: new AuthAdminService(runner, provisioner, { roles: { hierarchy: {} } }),
+    provisioner,
+    events
+  }
 }
 
 /** Whether the service lets the call through to the provisioner. */
