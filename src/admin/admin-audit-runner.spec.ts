@@ -180,7 +180,7 @@ describe('AdminAuditRunner', () => {
 
     expect(ADMIN_AUDIT_TIMEOUT_MS).toBe(5000)
     expect(refused).toMatchObject({ status: 503, code: AUTH_ERROR_CODES.AUDIT_FAILED })
-    expect(refused.error).toHaveProperty('cause.message', 'The audit hook did not answer in time.')
+    expect(refused.error.cause).toEqual(new Error('The audit hook did not answer in time.'))
     expect(action).not.toHaveBeenCalled()
     expect(hook).toHaveBeenCalledTimes(1)
   })
