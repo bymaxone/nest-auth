@@ -137,7 +137,7 @@ function build(
     Promise.resolve(id === 'gone' ? null : account(id, tenantId))
   )
   const service = new WorkspaceAuditService(
-    repository as unknown as IWorkspaceAuditRepository,
+    repository as never,
     { findById } as never,
     workspaceOptions()
   )

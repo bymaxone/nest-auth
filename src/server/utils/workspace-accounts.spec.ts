@@ -71,7 +71,7 @@ describe('readTenantAccounts', () => {
       active -= 1
       return id === 'u3' ? null : account(id)
     })
-    const users = { findById } as unknown as IUserRepository
+    const users = { findById } as never
 
     const found = await readTenantAccounts(users, 't1', ids(30))
 
