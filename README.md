@@ -1970,7 +1970,7 @@ export class AppModule {}
 
 ## ⏱️ Rate limit (what the library limits, and what a global limiter skips)
 
-`@bymax-one/nest-auth/rate-limit` tells a host's own limiter which routes this library already limits, and describes those limits for an administration screen. The main entry never imports it. It imports no throttler and no `@bymax-one/nest-core`.
+`@bymax-one/nest-auth/rate-limit` tells a host's own limiter which routes this library already limits, and describes those limits for an administration screen.
 
 ```ts
 import { BymaxAuthModule } from '@bymax-one/nest-auth'
@@ -1987,9 +1987,9 @@ export class AppModule {}
 // elsewhere: inject AuthRateLimitDescriptionService and call describe()
 ```
 
-- **The marker is set at startup, not by the decorator.** Once the application is composed, every handler that carries `@AuthRateLimit` gets the metadata `bymax-one:rate-limit:external` set to `true` (`BYMAX_RATE_LIMIT_EXTERNAL_LIMITER_METADATA`, the key `@bymax-one/nest-core/rate-limit` reads), but only when `rateLimit.enabled` is `true` **and** `AuthRateLimitGuard` is bound on the handler or its controller. With `rateLimit.enabled: false`, nothing is marked, so a global limiter keeps counting those routes. `AuthRateLimitMarkerService` does the marking and keeps the table. `isLimitedByAuthRateLimit(handler, controller, options)` answers the same question for one handler, and `AUTH_RATE_LIMIT_METADATA` names the key `@AuthRateLimit` writes.
+- **The marker is set at startup, not by the decorator.** Once the application is composed, every handler that carries `@AuthRateLimit` gets the metadata `bymax-one:rate-limit:external` set to `true` (`BYMAX_RATE_LIMIT_EXTERNAL_LIMITER_METADATA`), but only when `rateLimit.enabled` is `true` **and** `AuthRateLimitGuard` is bound on the handler or its controller. With `rateLimit.enabled: false`, nothing is marked, so a global limiter keeps counting those routes. `AuthRateLimitMarkerService` does the marking and keeps the table. `isLimitedByAuthRateLimit(handler, controller, options)` answers the same question for one handler, and `AUTH_RATE_LIMIT_METADATA` names the key `@AuthRateLimit` writes.
 - **A limit with no guard refuses to start.** A handler, in this library or in your application, that declares `@AuthRateLimit` while `AuthRateLimitGuard` is bound on neither the handler nor its controller makes the application fail at startup, naming the controller and the handler. It does so even with `rateLimit.enabled: false`, because the mistake would surface the day the limiter is turned on.
-- **`describe()` returns the table once, frozen.** `AuthRateLimitDescription`: `isEnabled`, `clientIpSource`, `key` (`'address-per-route'`: a counter is keyed by the client address and the route), `identity` (`isAvailable: false` and no planes, until the identity port ships) and `routes`, one `AuthRateLimitRoute` per limited handler, sorted by `handler` (`'<Controller>.<handler>'`): `limit`, `windowSeconds` (the window rounded up to whole seconds), `isEnforced` and `isSkippedByGlobalLimiter`.
+- **`describe()` returns an `AuthRateLimitDescription`.** A counter is keyed by the client address and the route (`key: 'address-per-route'`). `routes` holds one `AuthRateLimitRoute` per limited handler, sorted by `handler` (`'<Controller>.<handler>'`), with `windowSeconds` the window rounded up to whole seconds.
 
 ---
 

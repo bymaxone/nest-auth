@@ -21,11 +21,8 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 ### Added
 
 - The `@bymax-one/nest-auth/rate-limit` subpath. `BymaxAuthRateLimitModule.forRoot({ auth, isGlobal? })` provides
-  `AuthRateLimitDescriptionService.describe()`, a frozen description of the limiter (`isEnabled`, `clientIpSource`, the
-  `address-per-route` key and one row per limited handler with its limit, window, `isEnforced` and
-  `isSkippedByGlobalLimiter`). At startup the library now sets the `bymax-one:rate-limit:external` metadata on every handler
-  it limits itself, only when `rateLimit.enabled` is true and `AuthRateLimitGuard` is bound, so a global limiter from
-  `@bymax-one/nest-core` skips them. A handler that declares `@AuthRateLimit` with the guard bound on neither the handler nor
+  `AuthRateLimitDescriptionService.describe()`, a description of the limiter with one row per limited handler. At startup the library now sets the `bymax-one:rate-limit:external` metadata on every handler
+  it limits itself, only when `rateLimit.enabled` is true and `AuthRateLimitGuard` is bound, so a global limiter skips them. A handler that declares `@AuthRateLimit` with the guard bound on neither the handler nor
   its controller now fails the application at startup, naming both. The server entry exports `AUTH_RATE_LIMIT_METADATA`,
   `BYMAX_RATE_LIMIT_EXTERNAL_LIMITER_METADATA`, `isLimitedByAuthRateLimit`, `AuthRateLimitMarkerService` and `AuthRateLimitRoute`.
   **Apply to a derived backend:** an application controller that uses `@AuthRateLimit` without binding `AuthRateLimitGuard`
