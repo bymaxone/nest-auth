@@ -142,7 +142,7 @@ function validateInstallationScopes(value: unknown, vocabulary: readonly string[
   }
   const seen = new Set<unknown>()
   for (const [index, scope] of value.entries()) {
-    if (typeof scope !== 'string' || !vocabulary.includes(scope)) {
+    if (!vocabulary.includes(scope)) {
       throw new Error(
         `[BymaxAuthModule] apiKeys.installationScopes[${index}] must be one of apiKeys.scopes: ` +
           `a scope outside the vocabulary can never be issued, so reserving it protects nothing.`

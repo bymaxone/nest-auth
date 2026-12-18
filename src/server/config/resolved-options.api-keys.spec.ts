@@ -309,6 +309,7 @@ describe('resolveOptions — apiKeys', () => {
         /installationScopes\[0\] must be one of apiKeys\.scopes/
       ],
       ['not a string', [1], /installationScopes\[0\] must be one of apiKeys\.scopes/],
+      ['outside, with its reason', ['nope'], /protects nothing/],
       ['repeated', ['admin', 'admin'], /installationScopes\[1\] repeats an earlier scope/]
     ])('refuses a list that is %s', (_what, value, message) => {
       expect(() => resolveOptions(withKeys({ installationScopes: value as never }))).toThrow(

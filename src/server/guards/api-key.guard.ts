@@ -162,9 +162,10 @@ export class ApiKeyGuard implements CanActivate {
     key: AuthApiKey,
     declared: { all: readonly string[]; any: readonly string[] }
   ): boolean {
-    const reserved = levelOf(key) === 'tenant' ? this.options.apiKeys.installationScopes : []
+    const tenantLevel = levelOf(key) === 'tenant'
     const holds = (scope: string): boolean =>
-      key.scopes.includes(scope) && !reserved.includes(scope)
+      key.scopes.includes(scope) &&
+      !(tenantLevel && this.options.apiKeys.installationScopes.includes(scope))
     return declared.all.every(holds) && (declared.any.length === 0 || declared.any.some(holds))
   }
 

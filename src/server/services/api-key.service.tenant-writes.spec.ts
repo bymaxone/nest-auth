@@ -87,6 +87,17 @@ async function fieldOf(promise: Promise<unknown>): Promise<unknown> {
   return undefined
 }
 
+async function detailOf(promise: Promise<unknown>): Promise<unknown> {
+  try {
+    await promise
+  } catch (err) {
+    const details = (err as { getResponse(): { error: { details: unknown } } }).getResponse().error
+      .details as Array<{ field: string; message: string }>
+    return details[0]
+  }
+  return undefined
+}
+
 afterEach(() => {
   jest.restoreAllMocks()
 })
@@ -285,6 +296,8 @@ describe('ApiKeyService tenant writes', () => {
         await codeOf(service.forTenant('a').issue({ label: 'ci', scopes: ['read'], actor: ACTOR }))
       ).toBe(AUTH_ERROR_CODES.API_KEY_LIMIT_REACHED)
       expect(repo.queries).toHaveLength(2)
+      expect(repo.queries[0]?.cursor).toBeUndefined()
+      expect(repo.queries[1]?.cursor).toEqual(expect.any(String))
     })
 
     it('stops reading once the limit is reached', async () => {
@@ -388,6 +401,61 @@ describe('ApiKeyService tenant writes', () => {
       ).toBe(AUTH_ERROR_CODES.INTERNAL)
       expect(repo.rows.get(id(1))?.revokedAt).toBeNull()
       expect(events).toEqual([])
+    })
+  })
+
+  describe('messages and confinement', () => {
+    it('admits an input that names the tenant the surface is confined to', async () => {
+      const { service } = build()
+      const issued = await service
+        .forTenant('a')
+        .issue({ label: 'ci', scopes: ['read'], actor: ACTOR, tenantId: 'a' })
+      expect(issued.record.tenantId).toBe('a')
+    })
+
+    it.each([
+      [
+        'another tenant than the surface',
+        (service: ApiKeyService) =>
+          service
+            .forTenant('a')
+            .issue({ label: 'ci', scopes: ['read'], actor: ACTOR, tenantId: 'b' }),
+        { field: 'tenantId', message: 'tenantId must be the tenant this call is confined to' }
+      ],
+      [
+        'a workspace without a tenant',
+        (service: ApiKeyService) =>
+          service.issue({ label: 'ci', scopes: ['read'], workspaceId: 'w1' }),
+        { field: 'workspaceId', message: 'workspaceId needs a tenantId' }
+      ],
+      [
+        'an installation scope on a tenant key',
+        (service: ApiKeyService) =>
+          service.forTenant('a').issue({ label: 'ci', scopes: ['admin'], actor: ACTOR }),
+        {
+          field: 'scopes',
+          message: 'a tenant-owned key cannot hold an installation-level scope'
+        }
+      ],
+      [
+        'a tenant key without an actor',
+        (service: ApiKeyService) => service.forTenant('a').issue({ label: 'ci', scopes: ['read'] }),
+        { field: 'actor', message: 'actor is required for a tenant-owned key' }
+      ]
+    ])('names the field and the reason for %s', async (_what, call, expected) => {
+      const { service } = build({
+        apiKeys: { installationScopes: ['admin'], scopes: ['read', 'admin'] }
+      })
+      expect(await detailOf(call(service))).toEqual(expected)
+    })
+
+    it('reads a tenant key before revoking it even when no hook is listening', async () => {
+      const repo = new ListingApiKeyRepository([makeRow({ id: id(1), tenantId: 'b' })])
+      const service = new ApiKeyService(repo, new FakeClock(), makeOptions(), null)
+      expect(await codeOf(service.forTenant('a').revoke(id(1), ACTOR))).toBe(
+        AUTH_ERROR_CODES.API_KEY_NOT_FOUND
+      )
+      expect(repo.calls).not.toContain('markRevoked')
     })
   })
 
