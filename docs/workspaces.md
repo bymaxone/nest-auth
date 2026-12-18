@@ -101,7 +101,7 @@ workspace ids.
 
 `GET workspaces/:workspaceId/members` answers each member with `name` and `email` beside the role and
 status. The accounts are read through `IUserRepository.findManyByIds`, an optional method taking a
-`tenantId` and at most 100 ids. Without it the library calls `findById` per member, at most ten at once,
+`tenantId` and at most 100 ids. Without it the library calls `findById` per member,
 so implement it when a workspace is large. A member whose account cannot be read stays on the list with
 an empty `name` and `email: null`.
 
@@ -110,7 +110,7 @@ An address is personal data, so `workspaces.memberEmailVisibility` decides who s
 else gets `email: null`, never a masked address. `'members'` shows it to every member of the workspace.
 
 `GET workspaces/:workspaceId/access` carries `memberCount`, and `GET workspaces?include=memberCount` adds
-it to each workspace of the page, at most ten counts at once. It is the number of **active** members, read
+it to each workspace of the page. It is the number of **active** members, read
 through the optional `IMembershipRepository.countForWorkspace`; without that method the field is `null`.
 Any other `include` value answers `400 auth.validation`.
 

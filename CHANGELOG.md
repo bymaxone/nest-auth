@@ -24,8 +24,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   and `email`; `email` is `null` unless the caller manages members, or is that member, or `workspaces.memberEmailVisibility` is
   `'members'` (default `'managers'`). `GET workspaces/:workspaceId/access` carries `memberCount`, and `GET workspaces` adds it
   to each workspace with `?include=memberCount`. Both come from two optional repository methods,
-  `IUserRepository.findManyByIds` (at most 100 ids, scoped by tenant; the library falls back to `findById`, at most ten in
-  flight) and `IMembershipRepository.countForWorkspace` (active members). The testing kit gains the
+  `IUserRepository.findManyByIds` (at most 100 ids, scoped by tenant; the library falls back to `findById`) and `IMembershipRepository.countForWorkspace` (active members). The testing kit gains the
   `m.countForWorkspace.active-only` case and the in-memory store implements it. (#579)
 - The `@bymax-one/nest-auth/admin` subpath, the base for audited administrative writes. `BymaxAuthAdminModule.forRoot({ auth })`
   registers the audit runner beside the host's `BymaxAuthModule`; the main entry never imports it. Every write runs between
