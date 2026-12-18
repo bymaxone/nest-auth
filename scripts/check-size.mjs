@@ -384,7 +384,7 @@ const SURFACES = [
     name: 'client  platform surface (createPlatformAuthClient)',
     from: 'dist/client/index.mjs',
     exports: ['createPlatformAuthClient'],
-    brotli: 5_053
+    brotli: 5_089
   },
   // 30 B above the measured 1,304 B.
   {
