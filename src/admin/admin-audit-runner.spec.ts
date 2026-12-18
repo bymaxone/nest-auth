@@ -180,6 +180,7 @@ describe('AdminAuditRunner', () => {
 
     expect(ADMIN_AUDIT_TIMEOUT_MS).toBe(5000)
     expect(refused).toMatchObject({ status: 503, code: AUTH_ERROR_CODES.AUDIT_FAILED })
+    expect(refused.error).toHaveProperty('cause.message', 'The audit hook did not answer in time.')
     expect(action).not.toHaveBeenCalled()
     expect(hook).toHaveBeenCalledTimes(1)
   })
@@ -228,6 +229,7 @@ describe('AdminAuditRunner', () => {
     ).rejects.toBe(boom)
 
     expect(warn).toHaveBeenCalledWith('AUTH_ADMIN_AUDIT_WRITE_FAILED outcome=failed')
+    expect(warn.mock.contexts[0]).toMatchObject({ context: 'BymaxAuthAdmin' })
   })
 
   // Scenario: the closing write never answers. Expected: the result is returned once the timeout ends it.
