@@ -2953,6 +2953,7 @@ The per-route throttle limits the controllers apply with `@Throttle()`:
 | `GET /auth/workspaces/:workspaceId/access`              | 60 req | 1 minute  | Limits access checks                                                             |
 | `POST /auth/workspaces/:workspaceId/switch`             | 20 req | 1 minute  | Limits workspace switching                                                       |
 | `GET /auth/workspaces/:workspaceId/members`             | 30 req | 1 minute  | Limits member listing                                                            |
+| `GET /auth/workspaces/:workspaceId/audit`               | 30 req | 1 minute  | Limits audit reads                                                               |
 | `POST /auth/workspaces`                                 | 10 req | 1 hour    | Limits workspace creation                                                        |
 | `PATCH /auth/workspaces/:workspaceId`                   | 20 req | 1 minute  | Limits renames                                                                   |
 | `POST /auth/workspaces/:workspaceId/schedule-deletion`  | 5 req  | 5 minutes | Limits deletion scheduling                                                       |

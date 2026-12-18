@@ -22,6 +22,7 @@ import {
   BYMAX_AUTH_PLATFORM_USER_REPOSITORY,
   BYMAX_AUTH_REDIS_CLIENT,
   BYMAX_AUTH_USER_REPOSITORY,
+  BYMAX_AUTH_WORKSPACE_AUDIT_REPOSITORY,
   BYMAX_AUTH_WORKSPACE_REPOSITORY
 } from './bymax-auth.constants'
 import { withHiddenConstructor } from './config/no-inherited-keys'
@@ -40,6 +41,7 @@ import { PlatformAuthController } from './controllers/platform-auth.controller'
 import { PlatformMfaController } from './controllers/platform-mfa.controller'
 import { ProfileController } from './controllers/profile.controller'
 import { SessionController } from './controllers/session.controller'
+import { WorkspaceAuditController } from './controllers/workspace-audit.controller'
 import { WorkspaceInvitationController } from './controllers/workspace-invitation.controller'
 import { WorkspaceController } from './controllers/workspace.controller'
 import { FLOW_SERVICES } from './flow-services'
@@ -97,6 +99,7 @@ import { TokenDeliveryService } from './services/token-delivery.service'
 import { TokenManagerService } from './services/token-manager.service'
 import { WorkspaceAccessService } from './services/workspace-access.service'
 import { WorkspaceActionsService } from './services/workspace-actions.service'
+import { WorkspaceAuditService } from './services/workspace-audit.service'
 import { WorkspaceCallerService } from './services/workspace-caller.service'
 import { WorkspaceDeniedEventsService } from './services/workspace-denied-events.service'
 import { WorkspaceEventsService } from './services/workspace-events.service'
@@ -194,6 +197,7 @@ export const AUTH_CONTROLLERS: readonly Type<object>[] = [
   EmailChangePendingController,
   WorkspaceController,
   WorkspaceInvitationController,
+  WorkspaceAuditController,
   AccountDeletionController,
   CapabilitiesController,
   ProfileController
@@ -215,6 +219,52 @@ const WORKSPACE_PROVIDERS: Provider[] = [
   WorkspaceGuard,
   WsWorkspaceGuard
 ]
+
+/**
+ * What `workspaces.enabled` registers: the access layer, and the audit service when the host
+ * supplied an audit repository.
+ *
+ * The audit service is public surface too: `listForTenant` and `listAcrossTenants` have no route
+ * and serve the host's own admin controllers, which must authorize their callers.
+ */
+function workspaceProvidersOf(includeWorkspaces: boolean, includeAudit: boolean): Provider[] {
+  if (!includeWorkspaces) return []
+  return includeAudit ? [...WORKSPACE_PROVIDERS, WorkspaceAuditService] : WORKSPACE_PROVIDERS
+}
+
+/** Whether the host supplied a workspace audit repository, which registers the audit read. */
+function hasAuditRepository(providers: Provider[]): boolean {
+  return hasProviderToken(providers, BYMAX_AUTH_WORKSPACE_AUDIT_REPOSITORY)
+}
+
+/**
+ * Refuses a workspace controller flag, or an audit repository, that has nothing to stand on.
+ *
+ * The audit repository is served only by the workspace audit route, so one without the workspace
+ * controller reads nothing; and a workspace controller needs the workspace layer.
+ *
+ * @throws Error naming the missing piece.
+ */
+function assertWorkspaceMounts(
+  resolved: ResolvedOptions,
+  controllerOn: boolean,
+  auditProvided: boolean
+): void {
+  const workspacesEnabled = resolved.workspaces !== undefined
+  if (controllerOn && !workspacesEnabled) {
+    throw new Error(
+      '[BymaxAuthModule] controllers.workspaces: true requires workspaces.enabled: true ' +
+        'and both workspace repository providers in extraProviders.'
+    )
+  }
+  if (auditProvided && !(controllerOn && workspacesEnabled)) {
+    throw new Error(
+      '[BymaxAuthModule] BYMAX_AUTH_WORKSPACE_AUDIT_REPOSITORY is provided but ' +
+        'controllers.workspaces is not true, or workspaces.enabled is not. Enable both, or ' +
+        'remove the provider.'
+    )
+  }
+}
 
 /**
  * Root authentication module for the @bymax-one/nest-auth library.
@@ -353,6 +403,8 @@ export class BymaxAuthModule {
     // boot when the email provider cannot deliver the invitation.
     const includeWorkspaceInvitations = controllerFlags.workspaceInvitations === true
 
+    const includeWorkspaceAudit = hasAuditRepository(extraProviders)
+
     // Resolved options provider — wraps the consumer's factory with resolveOptions().
     const resolvedOptionsProvider: Provider = {
       provide: BYMAX_AUTH_OPTIONS,
@@ -463,12 +515,7 @@ export class BymaxAuthModule {
           hasProviderToken(extraProviders, BYMAX_AUTH_WORKSPACE_REPOSITORY),
           hasProviderToken(extraProviders, BYMAX_AUTH_MEMBERSHIP_REPOSITORY)
         )
-        if (includeWorkspaceController && resolved.workspaces === undefined) {
-          throw new Error(
-            '[BymaxAuthModule] controllers.workspaces: true requires workspaces.enabled: true ' +
-              'and both workspace repository providers in extraProviders.'
-          )
-        }
+        assertWorkspaceMounts(resolved, includeWorkspaceController, includeWorkspaceAudit)
 
         assertInvitationControllers(resolved, includeWorkspaceInvitations, includeInvitations)
 
@@ -505,7 +552,7 @@ export class BymaxAuthModule {
     // Workspace access — registered with the repositories that back it; `assertWorkspaceProviders`
     // refuses a module whose flag and providers disagree, so the service never starts half-wired.
     const includeWorkspaces = hasProviderToken(extraProviders, BYMAX_AUTH_WORKSPACE_REPOSITORY)
-    const workspaceProviders: Provider[] = includeWorkspaces ? WORKSPACE_PROVIDERS : []
+    const workspaceProviders = workspaceProvidersOf(includeWorkspaces, includeWorkspaceAudit)
     const workspaceInvitationProviders: Provider[] = includeWorkspaceInvitations
       ? [WorkspaceInvitationStore, WorkspaceInvitationService, WorkspaceInvitationAcceptService]
       : []
@@ -536,6 +583,7 @@ export class BymaxAuthModule {
       ...(includeEmailChange ? [EmailChangeController, EmailChangePendingController] : []),
       ...(includeWorkspaceController ? [WorkspaceController] : []),
       ...(includeWorkspaceInvitations ? [WorkspaceInvitationController] : []),
+      ...(includeWorkspaceAudit ? [WorkspaceAuditController] : []),
       ...(controllerFlags.capabilities === true ? [CapabilitiesController] : [])
     ]
 
@@ -617,6 +665,7 @@ export class BymaxAuthModule {
             oauth: includeOAuth,
             workspaces: includeWorkspaceController,
             workspaceInvitations: includeWorkspaceInvitations,
+            workspaceAudit: includeWorkspaceAudit,
             accountDeletion: controllerFlags.accountDeletion === true,
             profile: controllerFlags.profile === true,
             capabilities: controllerFlags.capabilities === true
@@ -781,7 +830,7 @@ export class BymaxAuthModule {
         ...(includeApiKeys ? [ApiKeyGuard, ApiKeyVerifierService, ApiKeyService] : []),
         // The workspace access service is public surface: a host that changes memberships outside
         // the library calls its invalidation methods.
-        ...(includeWorkspaces ? WORKSPACE_PROVIDERS : []),
+        ...workspaceProviders,
         // The invitation service is public surface too: a platform bootstrap invitation has no
         // route, so the host's own admin code issues and withdraws it through this service.
         ...(includeWorkspaceInvitations ? [WorkspaceInvitationService] : []),

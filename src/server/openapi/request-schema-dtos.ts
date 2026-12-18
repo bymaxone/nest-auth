@@ -48,6 +48,7 @@ import { TransferOwnershipDto } from '../dto/transfer-ownership.dto'
 import { UpdateProfileDto } from '../dto/update-profile.dto'
 import { VerifyEmailDto } from '../dto/verify-email.dto'
 import { VerifyOtpDto } from '../dto/verify-otp.dto'
+import { WorkspaceAuditQueryDto } from '../dto/workspace-audit-query.dto'
 import { WorkspaceInvitationEmailDto } from '../dto/workspace-invitation-email.dto'
 import { WorkspacePageQueryDto } from '../dto/workspace-page-query.dto'
 import type { DtoClass } from './derive-request-schemas'
@@ -92,6 +93,7 @@ export const REQUEST_SCHEMA_DTOS: readonly DtoClass[] = [
   VerifyEmailDto,
   VerifyOtpDto,
   WorkspaceInvitationEmailDto,
+  WorkspaceAuditQueryDto,
   WorkspacePageQueryDto,
   MyWorkspacesQueryDto
 ]

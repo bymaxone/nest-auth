@@ -34,6 +34,7 @@ export interface ResolvedWorkspaceOptions {
     deleteWorkspace: readonly string[]
     manageMembers: readonly string[]
     viewMembers: WorkspaceRoleList
+    viewAudit: readonly string[]
   }
   /** Who sees a member's e-mail address in the member list. */
   memberEmailVisibility: 'managers' | 'members'
@@ -342,7 +343,8 @@ export function resolveWorkspaceOptions(
       manageWorkspace: permissions?.manageWorkspace ?? owner,
       deleteWorkspace: permissions?.deleteWorkspace ?? owner,
       manageMembers: permissions?.manageMembers ?? owner,
-      viewMembers: permissions?.viewMembers ?? [ANY_WORKSPACE_MEMBER]
+      viewMembers: permissions?.viewMembers ?? [ANY_WORKSPACE_MEMBER],
+      viewAudit: permissions?.viewAudit ?? owner
     },
     memberEmailVisibility: group.memberEmailVisibility ?? 'managers',
     allowCreate: group.allowCreate ?? true,

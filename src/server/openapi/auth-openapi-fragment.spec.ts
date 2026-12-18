@@ -41,6 +41,7 @@ const NOTHING: RegisteredControllers = {
   oauth: false,
   workspaces: false,
   workspaceInvitations: false,
+  workspaceAudit: false,
   accountDeletion: false,
   profile: false,
   capabilities: false
@@ -59,6 +60,14 @@ const ACCESS_WITH_OPTIONAL_REFRESH = [
   { [AUTH_SECURITY_SCHEMES.accessCookie]: [] }
 ]
 const PLATFORM = [{ [AUTH_SECURITY_SCHEMES.platformBearer]: [] }]
+
+/** The credential each operation of a fragment declares, by operation name. */
+const securityOf = (
+  fragment: ReturnType<typeof buildAuthOpenApiFragment>
+): Record<string, unknown> =>
+  Object.fromEntries(
+    Object.entries(fragment.operations).map(([name, op]) => [name, op['security']])
+  )
 
 describe('buildAuthOpenApiFragment', () => {
   // Verifies the fragment self-describes its contract revision. A fragment crossing a package
@@ -190,11 +199,7 @@ describe('buildAuthOpenApiFragment', () => {
   // public in the consumer's document, and a generated client then stops attaching the
   // credential the server requires. The table is a contract, so it is asserted as one.
   it('pins the credential of every operation it can mount', () => {
-    const fragment = buildAuthOpenApiFragment(optionsFor('cookie'), EVERYTHING)
-    const security = Object.fromEntries(
-      Object.entries(fragment.operations).map(([name, op]) => [name, op['security']])
-    )
-    expect(security).toEqual({
+    expect(securityOf(buildAuthOpenApiFragment(optionsFor('cookie'), EVERYTHING))).toEqual({
       'AuthController.register': PUBLIC,
       'AuthController.login': PUBLIC,
       // Every form it reads, richest first, then `{}`: it requires nothing but still blacklists a `jti`.
@@ -256,6 +261,7 @@ describe('buildAuthOpenApiFragment', () => {
       'WorkspaceInvitationController.preview': PUBLIC,
       'WorkspaceInvitationController.accept': ACCESS,
       'WorkspaceInvitationController.acceptSignup': PUBLIC,
+      'WorkspaceAuditController.list': ACCESS,
       'InvitationController.invite': ACCESS,
       'InvitationController.revoke': ACCESS,
       'InvitationController.accept': PUBLIC,

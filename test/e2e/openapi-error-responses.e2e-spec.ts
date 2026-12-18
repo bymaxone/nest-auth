@@ -29,6 +29,7 @@ import {
   BYMAX_AUTH_EMAIL_PROVIDER,
   BYMAX_AUTH_MEMBERSHIP_REPOSITORY,
   BYMAX_AUTH_USER_REPOSITORY,
+  BYMAX_AUTH_WORKSPACE_AUDIT_REPOSITORY,
   BYMAX_AUTH_WORKSPACE_REPOSITORY
 } from '../../src/server/bymax-auth.constants'
 import { AuthOpenApiContributor } from '../../src/server/openapi/auth-openapi.contributor'
@@ -36,6 +37,7 @@ import type { AuthErrorCode } from '../../src/server/errors/auth-error-codes'
 import { ERROR_CODES_EXTENSION, envelopeSchema } from '../../src/server/openapi/operation-errors'
 import { bootstrapTestApp, createMockEmailProvider, createMockUserRepository } from './setup'
 import type { BootstrappedTestApp } from './setup'
+import { memoryAuditRepository } from './workspace-audit-memory'
 import { memoryRepositories } from './workspace-memory-repositories'
 
 /** `METHOD /path` to status to codes, as `conformance/openapi-operation-errors.json` holds them. */
@@ -68,6 +70,7 @@ const EVERY_CONTROLLER = {
   extraModuleProviders: [
     { provide: BYMAX_AUTH_WORKSPACE_REPOSITORY, useValue: repositories.workspaces },
     { provide: BYMAX_AUTH_MEMBERSHIP_REPOSITORY, useValue: repositories.memberships },
+    { provide: BYMAX_AUTH_WORKSPACE_AUDIT_REPOSITORY, useValue: memoryAuditRepository() },
     {
       provide: BYMAX_AUTH_USER_REPOSITORY,
       useValue: {

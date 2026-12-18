@@ -111,6 +111,7 @@ export interface RegisteredControllers {
   oauth: boolean
   workspaces: boolean
   workspaceInvitations: boolean
+  workspaceAudit: boolean
   accountDeletion: boolean
   profile: boolean
   capabilities: boolean
@@ -333,6 +334,9 @@ export const OPERATIONS: Readonly<
     'WorkspaceInvitationController.accept': 'access',
     // Public: the holder proves the mailbox with the token and chooses a password.
     'WorkspaceInvitationController.acceptSignup': 'none'
+  },
+  workspaceAudit: {
+    'WorkspaceAuditController.list': 'access'
   }
 }
 

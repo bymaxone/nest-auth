@@ -689,6 +689,48 @@
       },
       "required": ["email"]
     },
+    "WorkspaceAuditQueryDto": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?(?:Z|[+-]\\d{2}:\\d{2})$",
+          "maxLength": 40
+        },
+        "to": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?(?:Z|[+-]\\d{2}:\\d{2})$",
+          "maxLength": 40
+        },
+        "types": {
+          "type": "string",
+          "pattern": "^[a-z_]+(?:\\.[a-z_]+)*(?:,[a-z_]+(?:\\.[a-z_]+)*)*$",
+          "maxLength": 512
+        },
+        "actorUserId": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+          "maxLength": 128,
+          "minLength": 1
+        },
+        "subjectUserId": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+          "maxLength": 128,
+          "minLength": 1
+        },
+        "cursor": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+          "maxLength": 4096,
+          "minLength": 1
+        },
+        "limit": {
+          "type": "string",
+          "pattern": "^(?:[1-9][0-9]?|100)$"
+        }
+      }
+    },
     "WorkspacePageQueryDto": {
       "type": "object",
       "properties": {

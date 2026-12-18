@@ -8,7 +8,8 @@
 import {
   CREDENTIAL_FIELDS,
   MEMBERSHIP_REPOSITORY_CONTRACT,
-  RECORD_CONTRACTS
+  RECORD_CONTRACTS,
+  WORKSPACE_AUDIT_REPOSITORY_CONTRACT
 } from './repository-contracts'
 
 const WORKSPACE = {
@@ -107,6 +108,35 @@ const MEMBERSHIP_WITH_WORKSPACE = {
   nested: { workspace: WORKSPACE }
 }
 
+const AUDIT_EVENT = {
+  fields: {
+    id: 'id',
+    tenantId: 'tenant',
+    workspaceId: 'id',
+    type: 'string',
+    at: 'string',
+    actorUserId: '~id',
+    email: 'string?',
+    role: 'string?',
+    userId: '~id',
+    from: 'string?',
+    to: 'string?',
+    fromUserId: '~id',
+    toUserId: '~id',
+    lostConsumeRace: 'boolean?',
+    surface: 'string?',
+    code: 'string?',
+    reason: 'string?',
+    suppressedCount: 'number?'
+  },
+  nested: {}
+}
+
+const AUDIT_EVENT_WITH_WORKSPACE = {
+  fields: { ...AUDIT_EVENT.fields, workspaceName: '~string' },
+  nested: {}
+}
+
 describe('the contents of the repository contract tables', () => {
   // A strict field made lenient, or a lenient one made strict, changes what an answer is refused for.
   it('holds exactly these tables in RECORD_CONTRACTS', () => {
@@ -116,7 +146,9 @@ describe('the contents of the repository contract tables', () => {
       user: USER,
       platformUser: PLATFORM_USER,
       apiKey: API_KEY,
-      removedMembership: { fields: { workspaceId: 'id', role: 'string' }, nested: {} }
+      removedMembership: { fields: { workspaceId: 'id', role: 'string' }, nested: {} },
+      auditEvent: AUDIT_EVENT,
+      auditEventWithWorkspace: AUDIT_EVENT_WITH_WORKSPACE
     })
   })
 
@@ -127,6 +159,16 @@ describe('the contents of the repository contract tables', () => {
     ['listSoleOwned', pageOf(WORKSPACE)]
   ] as const)('holds exactly this contract for %s', (method, page) => {
     expect(MEMBERSHIP_REPOSITORY_CONTRACT[method]).toStrictEqual(page)
+  })
+
+  // The audit port: the append returns nothing, and each read returns a page of events.
+  it('holds exactly this contract for the audit repository', () => {
+    expect(WORKSPACE_AUDIT_REPOSITORY_CONTRACT).toStrictEqual({
+      append: 'void',
+      list: pageOf(AUDIT_EVENT),
+      listForTenant: pageOf(AUDIT_EVENT_WITH_WORKSPACE),
+      listAcrossTenants: pageOf(AUDIT_EVENT_WITH_WORKSPACE)
+    })
   })
 
   // A name left out is a credential a spread of a copy could carry out.

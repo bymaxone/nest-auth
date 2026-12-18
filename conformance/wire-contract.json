@@ -1406,6 +1406,7 @@
     "workspaceAccess": "60/60",
     "workspaceSwitch": "20/60",
     "workspaceMembers": "30/60",
+    "workspaceAudit": "30/60",
     "workspaceCreate": "10/3600",
     "workspaceRename": "20/60",
     "workspaceScheduleDeletion": "5/300",

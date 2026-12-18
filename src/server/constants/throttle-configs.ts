@@ -200,6 +200,9 @@ export const AUTH_THROTTLE_CONFIGS = {
   /** GET /workspaces/:workspaceId/members — 30 requests per minute per IP. */
   workspaceMembers: { default: { limit: 30, ttl: 60_000 } },
 
+  /** GET /workspaces/:workspaceId/audit — 30 requests per minute per IP. */
+  workspaceAudit: { default: { limit: 30, ttl: 60_000 } },
+
   /** POST /workspaces — 10 requests per hour per IP. Each one can create a workspace and its owner. */
   workspaceCreate: { default: { limit: 10, ttl: 3_600_000 } },
 

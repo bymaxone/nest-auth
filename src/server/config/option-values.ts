@@ -51,7 +51,7 @@ const COPIED: readonly {
   { path: ['workspaces', 'roles'], keys: ['hierarchy'], copy: copyHierarchy },
   {
     path: ['workspaces', 'permissions'],
-    keys: ['manageWorkspace', 'deleteWorkspace', 'manageMembers', 'viewMembers'],
+    keys: ['manageWorkspace', 'deleteWorkspace', 'manageMembers', 'viewMembers', 'viewAudit'],
     copy: copyList
   },
   { path: ['jwt'], keys: ['previousSecrets'], copy: copyList },
