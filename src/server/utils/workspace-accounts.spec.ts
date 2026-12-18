@@ -29,6 +29,17 @@ describe('readTenantAccounts', () => {
     expect(findById).not.toHaveBeenCalled()
   })
 
+  // Scenario: no id and no batch read. Expected: an empty map and no read. Why: the fallback maps over
+  // the ids, so none means no call to the store.
+  it('reads nothing for no id when the host has no batch read', async () => {
+    const findById = jest.fn()
+
+    const found = await readTenantAccounts({ findById } as never, 't1', [])
+
+    expect(found.size).toBe(0)
+    expect(findById).not.toHaveBeenCalled()
+  })
+
   // Scenario: 250 distinct ids, with repeats. Expected: 3 calls of at most 100, each id once.
   it('batches distinct ids in groups of at most 100, scoped to the tenant', async () => {
     const findManyByIds = jest.fn(({ ids: asked }: { ids: string[]; tenantId: string }) =>
@@ -46,6 +57,21 @@ describe('readTenantAccounts', () => {
     ])
     expect(findManyByIds.mock.calls.every(([call]) => call.tenantId === 't1')).toBe(true)
     expect(found.size).toBe(250)
+  })
+
+  // Scenario: exactly two full batches of ids. Expected: two calls and no empty third. Why: a batch read
+  // asked for no ids is the `IN ()` query the port forbids.
+  it('asks no empty batch when the ids fill whole batches', async () => {
+    const findManyByIds = jest.fn(({ ids: asked }: { ids: string[]; tenantId: string }) =>
+      Promise.resolve(asked.map((id) => account(id)))
+    )
+
+    await readTenantAccounts({ findManyByIds } as never, 't1', ids(MAX_IDS_PER_BATCH * 2))
+
+    expect(findManyByIds.mock.calls.map(([call]) => call.ids.length)).toEqual([
+      MAX_IDS_PER_BATCH,
+      MAX_IDS_PER_BATCH
+    ])
   })
 
   // Scenario: a host that ignores the tenant, or answers an id nobody asked for.

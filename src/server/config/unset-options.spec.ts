@@ -322,6 +322,39 @@ describe('an unset option means its default', () => {
       })
     })
 
+    // Scenario: `workspaces.permissions` as a class whose five lists are getters on its prototype.
+    // Expected: every list is read, `viewAudit` included.
+    it('reads the prototype getters of the permissions sub-group', () => {
+      class Permissions {
+        get manageWorkspace(): string[] {
+          return ['a']
+        }
+        get deleteWorkspace(): string[] {
+          return ['b']
+        }
+        get manageMembers(): string[] {
+          return ['c']
+        }
+        get viewMembers(): string[] {
+          return ['d']
+        }
+        get viewAudit(): string[] {
+          return ['e']
+        }
+      }
+      const cleaned = dropUnset(withGroup('workspaces', { permissions: new Permissions() }))
+
+      expect(Reflect.get(cleaned, 'workspaces')).toEqual({
+        permissions: {
+          manageWorkspace: ['a'],
+          deleteWorkspace: ['b'],
+          manageMembers: ['c'],
+          viewMembers: ['d'],
+          viewAudit: ['e']
+        }
+      })
+    })
+
     // Scenario: a group that is not `workspaces` and holds keys named like its sub-groups. Expected: only
     // the group's own unset keys are dropped; what it holds under those names is left as given.
     it('does not look for sub-groups outside workspaces', () => {

@@ -19,6 +19,7 @@ import {
   optionsWithoutWorkspaces,
   workspaceOptions
 } from './__tests__/workspace-service-harness'
+import { decodeWorkspaceCursor, workspaceQueryKey } from '../utils/workspace-cursor'
 import { WorkspaceAuditService } from './workspace-audit.service'
 
 const OWNER = { userId: 'owner-1', role: 'owner' }
@@ -213,6 +214,61 @@ describe('WorkspaceAuditService', () => {
       expect(list).toHaveBeenCalledTimes(1)
     })
 
+    // Scenario: one filter named. Expected: the repository receives that key and no other, not keys
+    // holding `undefined`. Why: an adapter that tests for a key's presence would read an absent filter
+    // as one the caller set.
+    it('passes only the filters the caller named', async () => {
+      const { service, list } = build([])
+      const window = {
+        from: new Date(NOW.getTime() - 30 * DAY).toISOString(),
+        to: NOW.toISOString(),
+        limit: 50
+      }
+
+      await service.list(WORKSPACE_REF, OWNER, { actorUserId: 'a' })
+      await service.list(WORKSPACE_REF, OWNER, { subjectUserId: 'b' })
+
+      expect(list.mock.calls[0][0]).toStrictEqual({ ...WORKSPACE_REF, ...window, actorUserId: 'a' })
+      expect(list.mock.calls[1][0]).toStrictEqual({
+        ...WORKSPACE_REF,
+        ...window,
+        subjectUserId: 'b'
+      })
+    })
+
+    // Scenario: each refusal of the window and of the types. Expected: the message tells the caller
+    // what to change.
+    it('says what is wrong with a refused window or type', async () => {
+      const { service } = build([])
+      const wide = new Date(NOW.getTime() - 91 * DAY).toISOString()
+
+      const tooWide = await refusal(() => service.list(WORKSPACE_REF, OWNER, { from: wide }))
+      const backwards = await refusal(() =>
+        service.list(WORKSPACE_REF, OWNER, { from: NOW.toISOString(), to: NOW.toISOString() })
+      )
+      const garbageTo = await refusal(() => service.list(WORKSPACE_REF, OWNER, { to: 'nope' }))
+      const garbageFrom = await refusal(() => service.list(WORKSPACE_REF, OWNER, { from: 'nope' }))
+      const unknown = await refusal(() =>
+        service.list(WORKSPACE_REF, OWNER, { types: ['access.denied'] })
+      )
+
+      expect(tooWide).toMatchObject({
+        details: [{ field: 'from', message: 'the window must not be wider than 90 days' }]
+      })
+      expect(backwards).toMatchObject({
+        details: [{ field: 'from', message: 'from must be before to' }]
+      })
+      expect(garbageTo).toMatchObject({
+        details: [{ field: 'to', message: 'to must be an ISO-8601 instant' }]
+      })
+      expect(garbageFrom).toMatchObject({
+        details: [{ field: 'from', message: 'from must be an ISO-8601 instant' }]
+      })
+      expect(unknown).toMatchObject({
+        details: [{ field: 'types', message: 'types holds a type no trail has: access.denied' }]
+      })
+    })
+
     it('passes the types once each, and the actor and subject filters', async () => {
       const { service, list } = build([])
 
@@ -337,6 +393,61 @@ describe('WorkspaceAuditService', () => {
     })
   })
 
+  // Scenario: the cursor of each read, offered to the other two. Expected: it resumes only the read
+  // that issued it. Why: the operation name is what keeps one read's position out of another's, so
+  // each issued cursor is decoded under the exact key its read owns.
+  describe('cursor domain separation', () => {
+    const keys = {
+      workspace: workspaceQueryKey('listAudit', 't1', 'w1'),
+      tenant: workspaceQueryKey('listTenantAudit', 't1'),
+      platform: workspaceQueryKey('listAllAudit')
+    }
+
+    async function issued(): Promise<Record<keyof typeof keys, string>> {
+      const { service } = build([RENAMED])
+      const workspace = await service.list(WORKSPACE_REF, OWNER)
+      const tenant = await service.listForTenant({ tenantId: 't1' })
+      const platform = await service.listAcrossTenants()
+      return {
+        workspace: String(workspace.nextCursor),
+        tenant: String(tenant.nextCursor),
+        platform: String(platform.nextCursor)
+      }
+    }
+
+    it('issues each cursor under the key its own read owns, and no other', async () => {
+      const cursors = await issued()
+
+      for (const own of Object.keys(keys) as Array<keyof typeof keys>) {
+        for (const read of Object.keys(keys) as Array<keyof typeof keys>) {
+          const decoded = decodeWorkspaceCursor(cursors[own], keys[read])
+          if (own === read) expect(decoded).toEqual(expect.any(String))
+          else expect(decoded).toBeUndefined()
+        }
+      }
+    })
+
+    it('restarts a read offered the cursor of either other read', async () => {
+      const cursors = await issued()
+      const rig = build([RENAMED])
+
+      await rig.service.list(WORKSPACE_REF, OWNER, { cursor: cursors.tenant })
+      await rig.service.list(WORKSPACE_REF, OWNER, { cursor: cursors.platform })
+      await rig.service.listForTenant({ tenantId: 't1', cursor: cursors.workspace })
+      await rig.service.listForTenant({ tenantId: 't1', cursor: cursors.platform })
+      await rig.service.listAcrossTenants({ cursor: cursors.workspace })
+      await rig.service.listAcrossTenants({ cursor: cursors.tenant })
+
+      const asked = [
+        ...rig.list.mock.calls,
+        ...(rig.listForTenant?.mock.calls ?? []),
+        ...(rig.listAcrossTenants?.mock.calls ?? [])
+      ]
+      expect(asked).toHaveLength(6)
+      for (const [call] of asked) expect(call).not.toHaveProperty('after')
+    })
+  })
+
   describe('listForTenant', () => {
     it('lists a tenant with its workspaces, and shows every address', async () => {
       const { service, listForTenant } = build([INVITED])
@@ -404,6 +515,39 @@ describe('WorkspaceAuditService', () => {
         { id: 'a', tenantId: 't1' },
         { id: 'a', tenantId: 't2' }
       ])
+    })
+
+    // Scenario: two tenants whose events name different accounts. Expected: each tenant is asked only
+    // for the accounts its own events name.
+    it('asks each tenant only for the accounts its own events name', async () => {
+      const other: StoredWorkspaceAuditEvent = {
+        ...RENAMED,
+        id: 'e9',
+        tenantId: 't2',
+        actorUserId: 'z'
+      }
+      const { service, findById } = build([RENAMED, other])
+
+      await service.listAcrossTenants()
+
+      expect(
+        findById.mock.calls
+          .map(([call]) => call)
+          .sort((x, y) => x.tenantId.localeCompare(y.tenantId))
+      ).toEqual([
+        { id: 'a', tenantId: 't1' },
+        { id: 'z', tenantId: 't2' }
+      ])
+    })
+
+    // Scenario: an invitation in the cross-tenant read. Expected: the address is shown, as the
+    // tenant read shows it. Why: the read has no route; the host authorizes its own caller.
+    it('shows every address', async () => {
+      const { service } = build([INVITED])
+
+      const page = await service.listAcrossTenants()
+
+      expect(page.items[0]).toMatchObject({ email: 'new@example.com' })
     })
 
     it('keeps the name of an id that two tenants share apart', async () => {

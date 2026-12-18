@@ -33,7 +33,6 @@ export async function readTenantAccounts(
 ): Promise<Map<string, SafeAuthUser>> {
   const ids = [...new Set(userIds)]
   const asked = new Set(ids)
-  if (ids.length === 0) return checked(new Map<string, SafeAuthUser>())
   const found: Array<SafeAuthUser | null> = await pinned(readFound(users, tenantId, ids))
   const accounts = new Map<string, SafeAuthUser>()
   for (const account of found) {

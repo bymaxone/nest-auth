@@ -53,6 +53,19 @@ describe('WorkspaceAuditController', () => {
     expect(page).toEqual({ items: [], nextCursor: null })
   })
 
+  // Scenario: a query naming no filter. Expected: the service receives an object with no key at all,
+  // not keys holding `undefined`. Why: a service that tests for a key's presence would read an
+  // absent filter as one the caller set.
+  it('leaves out every key the caller did not send', async () => {
+    const { controller, list } = build()
+
+    await controller.list(ACCESS, {})
+    await controller.list(ACCESS, { cursor: 'c' })
+
+    expect(list.mock.calls[0][2]).toStrictEqual({})
+    expect(list.mock.calls[1][2]).toStrictEqual({ cursor: 'c' })
+  })
+
   // Scenario: every field. Expected: types split on commas and the limit read as a number.
   it('passes every filter, splitting the types and reading the limit as a number', async () => {
     const { controller, list } = build()

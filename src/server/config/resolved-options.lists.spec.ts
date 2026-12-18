@@ -52,20 +52,23 @@ describe('the permissions of the workspaces', () => {
     )
   })
 
-  // Scenario: each of the four lists served as a getter on the prototype of a class and naming a role that does not
-  // exist. Expected: the options are refused naming that permission. Why: each of the four is read by name from the
+  // Scenario: each of the five lists served as a getter on the prototype of a class and naming a role that does not
+  // exist. Expected: the options are refused naming that permission. Why: each of the five is read by name from the
   // class, and a list the validation never read would grant a role nobody checked.
-  it.each(['manageWorkspace', 'deleteWorkspace', 'manageMembers', 'viewMembers'] as const)(
-    'validates %s when a class serves it on its prototype',
-    (action) => {
-      class Permissions {}
-      Object.defineProperty(Permissions.prototype, action, { get: (): string[] => ['ghost'] })
+  it.each([
+    'manageWorkspace',
+    'deleteWorkspace',
+    'manageMembers',
+    'viewMembers',
+    'viewAudit'
+  ] as const)('validates %s when a class serves it on its prototype', (action) => {
+    class Permissions {}
+    Object.defineProperty(Permissions.prototype, action, { get: (): string[] => ['ghost'] })
 
-      expect(() => resolveOptions(withPermissions(new Permissions()))).toThrow(
-        `workspaces.permissions.${action} names a role at position 0 that is not a workspace role`
-      )
-    }
-  )
+    expect(() => resolveOptions(withPermissions(new Permissions()))).toThrow(
+      `workspaces.permissions.${action} names a role at position 0 that is not a workspace role`
+    )
+  })
 
   // Scenario: valid permissions, then the host pushing a role that does not exist into one of its lists and replacing
   // another after the options resolved. Expected: the resolved permissions are what was validated. Why: the lists are the
@@ -81,19 +84,22 @@ describe('the permissions of the workspaces', () => {
     expect(resolved.workspaces?.permissions.manageMembers).toEqual(['editor'])
   })
 
-  // Scenario: each of the four lists of the permissions, changed by the host after the options resolved. Expected: the
-  // resolved list is what was validated. Why: each of the four decides a different action, and each is kept the same way.
-  it.each(['manageWorkspace', 'deleteWorkspace', 'manageMembers', 'viewMembers'] as const)(
-    'holds a copy of %s',
-    (action) => {
-      const list = ['editor']
+  // Scenario: each of the five lists of the permissions, changed by the host after the options resolved. Expected: the
+  // resolved list is what was validated. Why: each of the five decides a different action, and each is kept the same way.
+  it.each([
+    'manageWorkspace',
+    'deleteWorkspace',
+    'manageMembers',
+    'viewMembers',
+    'viewAudit'
+  ] as const)('holds a copy of %s', (action) => {
+    const list = ['editor']
 
-      const resolved = resolveOptions(withPermissions({ [action]: list }))
-      list.push('ghost')
+    const resolved = resolveOptions(withPermissions({ [action]: list }))
+    list.push('ghost')
 
-      expect(resolved.workspaces?.permissions[action]).toEqual(['editor'])
-    }
-  )
+    expect(resolved.workspaces?.permissions[action]).toEqual(['editor'])
+  })
 
   // Scenario: every list a getter that counts its reads and answers a role that does not exist from the second read on.
   // Expected: each getter is read once and the options resolve from the first answer. Why: what is validated and what is
@@ -101,7 +107,13 @@ describe('the permissions of the workspaces', () => {
   it('reads each list once', () => {
     const reads: Record<string, number> = {}
     const permissions: Record<string, string[]> = {}
-    for (const action of ['manageWorkspace', 'deleteWorkspace', 'manageMembers', 'viewMembers'])
+    for (const action of [
+      'manageWorkspace',
+      'deleteWorkspace',
+      'manageMembers',
+      'viewMembers',
+      'viewAudit'
+    ])
       Object.defineProperty(permissions, action, {
         enumerable: true,
         get(): string[] {
@@ -117,7 +129,8 @@ describe('the permissions of the workspaces', () => {
       manageWorkspace: 1,
       deleteWorkspace: 1,
       manageMembers: 1,
-      viewMembers: 1
+      viewMembers: 1,
+      viewAudit: 1
     })
     expect(resolved.workspaces?.permissions.manageMembers).toEqual(['owner'])
   })
