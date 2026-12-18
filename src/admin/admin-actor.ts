@@ -8,7 +8,7 @@
  * @layer Admin
  */
 
-import { AUTH_ERROR_CODES, AuthException } from '@bymax-one/nest-auth'
+import { AUTH_ERROR_CODES, AuthException, hasRole } from '@bymax-one/nest-auth'
 import type { AdminAuditActor } from '@bymax-one/nest-auth'
 
 /** A signed-in administrator, as the host's guard established them. */
@@ -130,4 +130,27 @@ export function assertActor(actor: unknown, scope: AdminScope): AdminAuditActor 
   const named = scope.tenantId !== undefined
   if ((named || scope.requireTenant === true) && !tenantOf(scope.tenantId)) throw malformed()
   return own(actor, 'system') === true ? systemActor(actor, scope) : adminActor(actor, scope)
+}
+
+/**
+ * Refuses a role that outranks the dashboard administrator who sets it.
+ *
+ * A dashboard administrator may set a role they hold or one their own role includes in `roles.hierarchy`,
+ * as an invitation does; a platform administrator and the system caller keep the full range. A role the
+ * hierarchy does not name answers `400 auth.validation`, a role above the caller's `403 auth.forbidden`.
+ * Call it for every administrative write that sets a role, before the audit trail and the provisioner.
+ *
+ * @param actor - The caller, already accepted by {@link assertActor}.
+ * @param role - The role the write sets, or `undefined` when it sets none.
+ * @param hierarchy - The tenant role hierarchy, `roles.hierarchy`.
+ */
+export function assertRoleWithinReach(
+  actor: AdminActorInput,
+  role: string | undefined,
+  hierarchy: Record<string, string[]>
+): void {
+  if (role === undefined || own(actor, 'system') === true || own(actor, 'plane') === 'platform')
+    return
+  if (!Object.hasOwn(hierarchy, role)) throw malformed()
+  if (!hasRole(String(own(actor, 'role')), role, hierarchy)) throw forbidden()
 }

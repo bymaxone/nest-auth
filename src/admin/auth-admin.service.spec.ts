@@ -14,6 +14,7 @@ const TENANT_ADMIN = { plane: 'dashboard', userId: 'a1', role: 'ADMIN', tenantId
 const PLATFORM_ADMIN = { plane: 'platform', userId: 'p1', role: 'SUPER' } as const
 const SYSTEM = { system: true, name: 'seed-job' } as const
 const INPUT = { email: 'New@Example.com', name: 'New User' }
+const HIERARCHY = { OWNER: ['ADMIN', 'MEMBER'], ADMIN: ['MEMBER'], MEMBER: [] }
 
 /** A service over a recording hook and a provisioner that answers with a fixed account. */
 function build(hookFails = false) {
@@ -27,7 +28,13 @@ function build(hookFails = false) {
       events.push(event)
     }
   })
-  return { service: new AuthAdminService(runner, provisioner), provisioner, events }
+  const audited = jest.spyOn(runner, 'run')
+  return {
+    service: new AuthAdminService(runner, provisioner, { roles: { hierarchy: HIERARCHY } }),
+    provisioner,
+    events,
+    audited
+  }
 }
 
 /** The code of the refusal a call ends in. */
@@ -231,5 +238,75 @@ describe('AuthAdminService.createUser', () => {
       AUTH_ERROR_CODES.EMAIL_ALREADY_EXISTS
     )
     expect(events.map((e) => e.outcome)).toEqual(['requested', 'failed'])
+  })
+})
+
+describe('AuthAdminService.createUser role ceiling', () => {
+  // Scenario: a dashboard administrator (ADMIN) names a role. Expected: their own role and one below are
+  // accepted; a role above is refused 403 and an unknown one 400, each with no event and no account.
+  it.each([
+    ['their own role', 'ADMIN', true, undefined],
+    ['a role below theirs', 'MEMBER', true, undefined],
+    ['a role one above theirs', 'OWNER', false, AUTH_ERROR_CODES.FORBIDDEN],
+    ['a role the hierarchy does not name', 'GHOST', false, AUTH_ERROR_CODES.VALIDATION],
+    ['a role planted on Object.prototype', 'toString', false, AUTH_ERROR_CODES.VALIDATION]
+  ])('a dashboard administrator naming %s', async (_name, role, accepted, code) => {
+    const { service, provisioner, events, audited } = build()
+
+    const outcome = service.createUser({ ...INPUT, role }, TENANT_ADMIN, 't1')
+
+    if (accepted) {
+      await expect(outcome).resolves.toEqual({ user: { id: 'u1' } })
+      expect(provisioner.provisionAccount).toHaveBeenCalledWith({ ...INPUT, role, tenantId: 't1' })
+    } else {
+      expect(await codeOf(outcome)).toBe(code)
+      expect(events).toEqual([])
+      expect(audited).not.toHaveBeenCalled()
+      expect(provisioner.provisionAccount).not.toHaveBeenCalled()
+    }
+  })
+
+  // Scenario: a dashboard actor whose own role is not in the hierarchy names a role it could hold.
+  // Expected: refused 403, before the audit trail and the provisioner.
+  it('refuses a dashboard administrator whose own role the hierarchy does not name', async () => {
+    const { service, provisioner, events, audited } = build()
+
+    const outcome = service.createUser(
+      { ...INPUT, role: 'MEMBER' },
+      { ...TENANT_ADMIN, role: 'STRANGER' },
+      't1'
+    )
+
+    expect(await codeOf(outcome)).toBe(AUTH_ERROR_CODES.FORBIDDEN)
+    expect(events).toEqual([])
+    expect(audited).not.toHaveBeenCalled()
+    expect(provisioner.provisionAccount).not.toHaveBeenCalled()
+  })
+
+  // Scenario: the platform administrator and the system caller name the top role. Expected: accepted.
+  it.each([
+    ['a platform administrator', PLATFORM_ADMIN],
+    ['the system caller', SYSTEM]
+  ])('%s keeps the full range', async (_name, actor) => {
+    const { service, provisioner } = build()
+
+    await service.createUser({ ...INPUT, role: 'OWNER' }, actor, 't1')
+
+    expect(provisioner.provisionAccount).toHaveBeenCalledTimes(1)
+    expect(provisioner.provisionAccount).toHaveBeenCalledWith({
+      ...INPUT,
+      role: 'OWNER',
+      tenantId: 't1'
+    })
+  })
+
+  // Scenario: a dashboard administrator names no role. Expected: nothing to hold, the account is created.
+  it('lets a dashboard administrator name no role', async () => {
+    const { service, provisioner } = build()
+
+    await service.createUser(INPUT, TENANT_ADMIN, 't1')
+
+    expect(provisioner.provisionAccount).toHaveBeenCalledTimes(1)
+    expect(provisioner.provisionAccount).toHaveBeenCalledWith({ ...INPUT, tenantId: 't1' })
   })
 })

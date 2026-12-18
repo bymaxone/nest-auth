@@ -35,6 +35,12 @@ import {
 import { initAndListen } from '../support/init-and-listen'
 
 const SYSTEM = { system: true, name: 'e2e-seed' } as const
+const TENANT_ADMIN = {
+  plane: 'dashboard',
+  userId: 'a1',
+  role: 'ADMIN',
+  tenantId: 'tenant-1'
+} as const
 const PASSWORD = 'AdminMade-Pass-123!x'
 
 interface Fixture {
@@ -77,7 +83,7 @@ async function bootstrap(opts: { audit: 'works' | 'fails' | 'absent' }): Promise
   const auth = BymaxAuthModule.registerAsync({
     useFactory: () => ({
       jwt: { secret: JWT_SECRET },
-      roles: { hierarchy: { ADMIN: ['MEMBER'], MEMBER: [] } },
+      roles: { hierarchy: { BOSS: ['ADMIN', 'MEMBER'], ADMIN: ['MEMBER'], MEMBER: [] } },
       tokenDelivery: 'bearer',
       sessions: { enabled: true },
       rateLimit: { enabled: false },
@@ -202,6 +208,30 @@ describe('AuthAdminService.createUser (E2E)', () => {
         expect(kept.user.email).toBe(fields.email)
       }
     )
+
+    // Scenario: a dashboard administrator (ADMIN) names a role. Expected: their own role is accepted, one
+    // above is refused 403 and an unknown one 400, with no account created for either refusal.
+    it.each([
+      ['their own role', 'ADMIN', 201],
+      ['a role one above theirs', 'BOSS', 403],
+      ['a role the hierarchy does not name', 'OWNER', 400]
+    ])('holds a dashboard administrator naming %s', async (_name, role, status) => {
+      const email = `ceiling-${role.toLowerCase()}@example.com`
+      const call = fixture.admin.createUser(
+        { email, name: 'Ceiling', role },
+        TENANT_ADMIN,
+        'tenant-1'
+      )
+
+      if (status === 201) {
+        await expect(call).resolves.toMatchObject({ user: { role } })
+      } else {
+        await expect(call).rejects.toMatchObject({ status })
+        await expect(
+          fixture.admin.createUser({ email, name: 'Ceiling', role: 'MEMBER' }, SYSTEM, 'tenant-1')
+        ).resolves.toMatchObject({ user: { email } })
+      }
+    })
 
     // Scenario: a role the hierarchy does not name, and a taken address. Expected: refused with no account.
     it('refuses an unknown role and a taken address', async () => {
