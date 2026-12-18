@@ -76,6 +76,15 @@ async function codeOf(promise: Promise<unknown>): Promise<unknown> {
   return undefined
 }
 
+async function statusOf(promise: Promise<unknown>): Promise<unknown> {
+  try {
+    await promise
+  } catch (err) {
+    return (err as { getStatus(): number }).getStatus()
+  }
+  return undefined
+}
+
 async function fieldOf(promise: Promise<unknown>): Promise<unknown> {
   try {
     await promise
@@ -241,6 +250,11 @@ describe('ApiKeyService tenant writes', () => {
       expect(
         await codeOf(service.forTenant('a').issue({ label: 'ci', scopes: ['read'], actor: ACTOR }))
       ).toBe(AUTH_ERROR_CODES.API_KEY_LIMIT_REACHED)
+      expect(
+        await statusOf(
+          service.forTenant('a').issue({ label: 'ci', scopes: ['read'], actor: ACTOR })
+        )
+      ).toBe(409)
       expect(repo.calls).not.toContain('create')
       expect(events).toEqual([])
     })
@@ -314,6 +328,11 @@ describe('ApiKeyService tenant writes', () => {
       expect(
         await codeOf(service.forTenant('a').issue({ label: 'ci', scopes: ['read'], actor: ACTOR }))
       ).toBe(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED)
+      expect(
+        await statusOf(
+          service.forTenant('a').issue({ label: 'ci', scopes: ['read'], actor: ACTOR })
+        )
+      ).toBe(501)
     })
 
     it('does not need list when no limit is set', async () => {
