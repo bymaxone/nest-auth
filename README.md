@@ -108,7 +108,7 @@ One package, eight entry points — import only what your app needs:
 | **React**         | `@bymax-one/nest-auth/react`         | Hooks & AuthProvider                                        |        React 19         |
 | **Next.js**       | `@bymax-one/nest-auth/nextjs`        | Proxy, route handlers, JWT helpers                          |       Next.js 16        |
 | **Observability** | `@bymax-one/nest-auth/observability` | Metrics contributor and readiness indicator (optional)      | `@prometheus-io/client` |
-| **Admin**         | `@bymax-one/nest-auth/admin`         | Audited administrative actions for a back office (optional) |          None           |
+| **Admin**         | `@bymax-one/nest-auth/admin`         | Audited administrative actions for a back office (optional) |        NestJS 12        |
 | **Testing**       | `@bymax-one/nest-auth/testing`       | Conformance kit for a workspace adapter (test-time)         |          None           |
 
 ```
@@ -1937,7 +1937,7 @@ The tenant resolves as in password login: `tenantIdResolver` when you set one, t
 
 ## 🛠️ Admin (audited back-office actions)
 
-`@bymax-one/nest-auth/admin` is the base for administrative writes a back office makes on its own accounts, such as creating a user. The main entry never imports it, so a host that does not use it ships none of it.
+`@bymax-one/nest-auth/admin` is the base for administrative writes a back office makes on its own accounts. The main entry never imports it, so a host that does not use it ships none of it.
 
 ```ts
 import { BymaxAuthModule } from '@bymax-one/nest-auth'
