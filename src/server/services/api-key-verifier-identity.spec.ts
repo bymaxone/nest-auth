@@ -17,6 +17,9 @@ const OTHER_ID = '5a1d9e40-7b3c-4f6a-8c21-0e9d4b6a3f12'
 const wrongKey = (): string => formatApiKey('bak', KEY_ID, 'A'.repeat(43))
 const unknownKey = (): string => formatApiKey('bak', OTHER_ID, SENTINEL_SECRET)
 
+/** The recorders a case built, shut down after it so none outlives the case. */
+const recorders: ApiKeyLastUsedService[] = []
+
 /** Builds a verifier whose last-used recorder is observable. */
 function build(rows = [makeRow()]): {
   verifier: ApiKeyVerifierService
@@ -25,11 +28,14 @@ function build(rows = [makeRow()]): {
 } {
   const repo = new MemoryApiKeyRepository(rows)
   const recorded: string[] = []
-  const lastUsed = {
-    record: (id: string) => recorded.push(id)
-  } as unknown as ApiKeyLastUsedService
+  const options = makeOptions()
+  const lastUsed = new ApiKeyLastUsedService(repo, options)
+  recorders.push(lastUsed)
+  jest.spyOn(lastUsed, 'record').mockImplementation((id: string) => {
+    recorded.push(id)
+  })
   return {
-    verifier: new ApiKeyVerifierService(repo, new FakeClock(), makeOptions(), lastUsed),
+    verifier: new ApiKeyVerifierService(repo, new FakeClock(), options, lastUsed),
     repo,
     recorded
   }
@@ -72,7 +78,10 @@ async function stepsOf(
 }
 
 describe('ApiKeyVerifierService.identityOf', () => {
-  afterEach(() => jest.restoreAllMocks())
+  afterEach(async () => {
+    jest.restoreAllMocks()
+    for (const recorder of recorders.splice(0)) await recorder.onApplicationShutdown()
+  })
 
   it('names the key and its tenant for a valid key', async () => {
     const { verifier } = build([makeRow({ tenantId: 'acme' })])
