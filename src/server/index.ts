@@ -11,6 +11,7 @@ export { BymaxAuthModule } from './bymax-auth.module'
 // ---------------------------------------------------------------------------
 
 export {
+  BYMAX_AUTH_ACCOUNT_PROVISIONER,
   BYMAX_AUTH_API_KEY_CLOCK,
   BYMAX_AUTH_API_KEY_REPOSITORY,
   BYMAX_AUTH_BREACH_CHECKER,
@@ -228,6 +229,11 @@ export type {
 } from './interfaces/membership-repository.interface'
 export type { ActingMember, WorkspaceActor } from './interfaces/acting-member.interface'
 export type { WorkspaceAuditEvent } from './interfaces/workspace-audit.interface'
+export type {
+  IAccountProvisioner,
+  ProvisionAccountInput,
+  ProvisionedAccount
+} from './interfaces/account-provisioner.interface'
 export type {
   AdminAuditActor,
   AdminAuditEvent,

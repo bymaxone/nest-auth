@@ -13,6 +13,7 @@
 import type { AdminAuditEvent } from '@bymax-one/nest-auth'
 
 import { AdminAuditRunner } from './admin-audit-runner'
+import { AuthAdminService } from './auth-admin.service'
 
 /** One write method, and a call that exercises it. */
 type WriteCase = [name: string, call: () => Promise<unknown>]
@@ -105,5 +106,48 @@ describe('the audit rule for administrative writes', () => {
     await expect(unauditedWrites(() => [], seen, reset, runner)).rejects.toThrow(
       'No administrative write was declared'
     )
+  })
+})
+
+describe('the audit rule, applied to the services of the subpath', () => {
+  /** One call per public method of `AuthAdminService`. A new method must be added here, or the test below fails. */
+  const CALLS: Record<string, (service: AuthAdminService) => Promise<unknown>> = {
+    createUser: (service) =>
+      service.createUser(
+        { email: 'a@example.com', name: 'Someone' },
+        { system: true, name: 'seed' },
+        't1'
+      )
+  }
+
+  /** The public methods a class declares. */
+  function publicMethods(type: { prototype: object }): string[] {
+    return Object.getOwnPropertyNames(type.prototype).filter(
+      (name) => name !== 'constructor' && !name.startsWith('_')
+    )
+  }
+
+  // Scenario: every public method of the service. Expected: each has a declared call here, and none acts
+  // before its `requested` event.
+  it('has a declared call for every public method, and each is audited first', async () => {
+    const { runner, seen, reset } = recording()
+    const service = new AuthAdminService(runner, {
+      provisionAccount: () => Promise.resolve({ user: { id: 'u1' } as never })
+    })
+    const methods = publicMethods(AuthAdminService)
+
+    expect(methods).toEqual(Object.keys(CALLS))
+    const bypassed = await unauditedWrites(
+      () =>
+        methods.map((name): WriteCase => [
+          name,
+          () => (CALLS[name] as (s: AuthAdminService) => Promise<unknown>)(service)
+        ]),
+      seen,
+      reset,
+      runner
+    )
+
+    expect(bypassed).toEqual([])
   })
 })

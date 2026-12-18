@@ -29,7 +29,6 @@
     "[\"src/server/providers/default-auth-email.provider.ts\",[\"member\",\"DefaultAuthEmailProvider\",\"deliver\"]]": 67,
     "[\"src/server/services/auth.service.ts\",[\"member\",\"AuthService\",\"login\"]]": 138,
     "[\"src/server/services/auth.service.ts\",[\"member\",\"AuthService\",\"refresh\"]]": 131,
-    "[\"src/server/services/auth.service.ts\",[\"member\",\"AuthService\",\"register\"]]": 95,
     "[\"src/server/services/invitation.service.ts\",[\"member\",\"InvitationService\",\"acceptInvitation\"]]": 115,
     "[\"src/server/services/invitation.service.ts\",[\"member\",\"InvitationService\",\"invite\"]]": 102,
     "[\"src/server/services/mfa-integration.spec.ts\",[\"container\",\"describe\",\"MFA — integration smoke tests\"],[\"test\",\"it\",\"1. full flow: setup → verifyAndEnable → challenge (TOTP) succeeds end-to-end\"]]": 58,

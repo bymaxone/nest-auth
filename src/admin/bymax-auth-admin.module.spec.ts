@@ -20,6 +20,7 @@ import {
 import { completeEmailProvider } from '../server/__tests__/complete-email-provider'
 
 import { AdminAuditRunner } from './admin-audit-runner'
+import { AuthAdminService } from './auth-admin.service'
 import { BymaxAuthAdminModule } from './bymax-auth-admin.module'
 
 @Module({})
@@ -47,8 +48,8 @@ describe('BymaxAuthAdminModule', () => {
       module: BymaxAuthAdminModule,
       global: expected,
       imports: [auth],
-      providers: [AdminAuditRunner],
-      exports: [AdminAuditRunner]
+      providers: [AdminAuditRunner, AuthAdminService],
+      exports: [AdminAuditRunner, AuthAdminService]
     })
   })
 
@@ -81,6 +82,7 @@ describe('BymaxAuthAdminModule', () => {
       imports: [auth, BymaxAuthAdminModule.forRoot({ auth })]
     }).compile()
 
+    expect(moduleRef.get(AuthAdminService)).toBeInstanceOf(AuthAdminService)
     const call = moduleRef
       .get(AdminAuditRunner)
       .run(

@@ -16,6 +16,10 @@ import { hmacSha256, sha256 } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type {
+  ProvisionAccountInput,
+  ProvisionedAccount
+} from '../interfaces/account-provisioner.interface'
+import type {
   HookContext,
   IAuthHooks,
   SessionRevocationReason
@@ -33,6 +37,7 @@ import type {
 } from '../interfaces/user-repository.interface'
 import { logEvent, logStore, logDelivery } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
+import { AccountCreator } from '../utils/account-creator'
 import { logoutNotice } from '../utils/announce-logout'
 import { assertNotBlocked } from '../utils/assert-not-blocked'
 import { resolveClientAddress } from '../utils/client-address'
@@ -102,6 +107,7 @@ export interface RevokeAllSessionsParams {
 export class AuthService {
   private readonly logger = new Logger(AuthService.name)
   private readonly failures: LoginFailureReporter
+  private readonly accounts: AccountCreator
 
   /**
    * Drops an account's cached status facts after a change this service just committed.
@@ -154,6 +160,10 @@ export class AuthService {
     @Inject(AccountStatusService) private readonly accountStatus: AccountStatusService
   ) {
     this.failures = new LoginFailureReporter(bruteForce, hooks, options, this.logger)
+    this.accounts = new AccountCreator(
+      { options, userRepo, hooks, passwordService, logger: this.logger },
+      (tenantId, email, userId) => this.sendFirstCode(tenantId, email, userId)
+    )
   }
 
   /**
@@ -247,77 +257,41 @@ export class AuthService {
 
     const context = this.buildHookContext({ tenantId, email: dto.email, ip, userAgent, req })
 
-    /**
-     * Privileged fields the `beforeRegister` hook may set, held apart from `dto` so a `role` the
-     * hook chose is never confused with one the caller sent. `AuthService` is exported for hosts
-     * that write their own route, and this boundary must not depend on the pipe in front of it.
-     */
-    let hookOverrides: { role?: string; status?: string; emailVerified?: boolean } = {}
-
-    // beforeRegister hook — only hook that can block the flow.
-    if (this.hooks?.beforeRegister) {
-      const hookResult = await pinned(
-        this.hooks.beforeRegister({ email: dto.email, name: dto.name, tenantId }, context)
+    const { newUser, emailVerification } = await pinned(
+      this.accounts.create(
+        {
+          email: dto.email,
+          name: dto.name,
+          tenantId,
+          password: dto.password,
+          explicit: {}
+        },
+        context
       )
-      if (!hookResult.allowed) {
-        throw new AuthException(AUTH_ERROR_CODES.FORBIDDEN)
-      }
-      hookOverrides = hookResult.modifiedData ?? hookOverrides
-    }
-
-    // Uniqueness before hashing — but the conflict path still pays the KDF.
-    //
-    // Skipping it is the cheaper thing to do and it leaks: a taken address answers in
-    // single-digit milliseconds while a free one spends ~100 ms deriving, which enumerates
-    // accounts by clock even for a caller who ignores the status code. The response itself
-    // cannot be made uniform here — registration issues tokens, and there are none to issue for
-    // an account the caller does not own — so the timing is the part that can be fixed, and it
-    // is. What bounds the disclosure that remains is the route's own limit (10/hour), now keyed
-    // to an address the caller cannot choose.
-    //
-    // The dummy derivation is the same one the login path spends on an unknown address, so this
-    // adds no amplification a login could not already be used for.
-    const existing = await pinned(this.userRepo.findByEmail({ email: dto.email, tenantId }))
-    if (existing) {
-      await pinned(this.passwordService.compareDummy(dto.password))
-      throw new AuthException(AUTH_ERROR_CODES.EMAIL_ALREADY_EXISTS)
-    }
-
-    await pinned(this.passwordService.assertAcceptable(dto.password, 'password'))
-    const passwordHash = await pinned(this.passwordService.hash(dto.password))
-
-    // Read from `hookOverrides`, never from `dto`: a caller-supplied `role` or `status` is inert
-    // here no matter how this service is invoked. See the declaration for why that matters.
-    const newUser = await pinned(
-      this.userRepo.create({
-        email: dto.email,
-        name: dto.name,
-        passwordHash,
-        tenantId,
-        ...(typeof hookOverrides.role === 'string' && { role: hookOverrides.role }),
-        ...(typeof hookOverrides.status === 'string' && { status: hookOverrides.status }),
-        ...(this.options.emailVerification.required
-          ? { emailVerified: false }
-          : typeof hookOverrides.emailVerified === 'boolean'
-            ? { emailVerified: hookOverrides.emailVerified }
-            : {})
-      })
     )
-
-    const emailVerification = await pinned(this.sendFirstCode(tenantId, dto.email, newUser.id))
 
     const safeUser = toSafeUser(newUser)
     const result = await pinned(this.openNewAccount(safeUser, ip, userAgent))
 
-    logEvent(this.logger, 'AUTH_USER_REGISTERED', { userId: newUser.id, tenantId, via: 'password' })
-
-    // afterRegister — fire-and-forget; errors must not propagate.
-    if (this.hooks?.afterRegister) {
-      const afterRegister = this.hooks.afterRegister.bind(this.hooks)
-      runDetached(this.logger, () => afterRegister(safeUser, context), 'afterRegister')
-    }
+    this.accounts.announce(safeUser, tenantId, context)
 
     return checked(emailVerification === undefined ? result : { ...result, emailVerification })
+  }
+
+  /**
+   * Creates an account with no request, session or token: the registration's checks, password
+   * policy and hooks, for the `admin` subpath.
+   *
+   * Unlike {@link register}, it does not refuse an `invitation-only` deployment: it is the host's
+   * own code that calls it, not a visitor. A role it names is held to `roles.hierarchy`.
+   *
+   * @param input - The account to create.
+   * @returns The new account and the verification code sent for it, if any.
+   * @throws {@link AuthException} `VALIDATION` for an unknown role, `EMAIL_ALREADY_EXISTS` for a
+   *   taken address, `FORBIDDEN` when `beforeRegister` refuses.
+   */
+  provisionAccount(input: ProvisionAccountInput): Promise<ProvisionedAccount> {
+    return this.accounts.provision(input)
   }
 
   /** Sends the code a new account needs and starts the address's resend cooldown; nothing when none is required. */
