@@ -14,7 +14,7 @@ import { AUTH_RATE_LIMIT_KEY } from '../decorators/auth-rate-limit.decorator'
 import type { AuthRateLimitWindow } from '../decorators/auth-rate-limit.decorator'
 import { AuthRateLimitGuard } from '../guards/auth-rate-limit.guard'
 import { logEvent } from '../observability/log-event'
-import { recordMarkerDecision } from './auth-rate-limit-decision'
+import { isMarkedExternal, recordMarkerDecision } from './auth-rate-limit-decision'
 import { declaresUnboundLimit, isLimitedByAuthRateLimit } from './auth-rate-limit-marker'
 
 /** Milliseconds in one second, for the window conversion. */
@@ -80,14 +80,16 @@ export class AuthRateLimitMarkerService implements OnModuleInit {
         const label = `${controller.name}.${name}`
         if (declaresUnboundLimit(handler, controller)) inert.push(label)
         const isEnforced = isLimitedByAuthRateLimit(handler, controller, this.options)
-        const { marker, isNewlyMixed } = recordMarkerDecision(handler, isEnforced)
+        const isNewlyMixed = recordMarkerDecision(handler, isEnforced)
         if (isNewlyMixed) logEvent(this.logger, 'AUTH_RATE_LIMIT_MARKER_MIXED', { handler: label })
         routes.push({
           handler: label,
           limit: window.limit,
           windowSeconds: Math.max(1, Math.ceil(window.ttl / MS_PER_SECOND)),
           isEnforced,
-          isSkippedByGlobalLimiter: marker
+          get isSkippedByGlobalLimiter() {
+            return isMarkedExternal(handler)
+          }
         })
       }
     }

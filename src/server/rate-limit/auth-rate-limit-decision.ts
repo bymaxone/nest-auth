@@ -17,14 +17,6 @@ type Seen = 'enforced' | 'disabled' | 'mixed'
 /** The handlers some application declared, keyed by the function itself so a dropped class frees its entry. */
 const DECLARED = new WeakMap<Handler, Seen>()
 
-/** What recording one application's decision for a handler left behind. */
-export interface MarkerDecision {
-  /** The value the marker now holds on the handler: `true` only while every application enforces the limit. */
-  readonly marker: boolean
-  /** Whether this call is the first to see enforcing and non-enforcing applications on the handler. */
-  readonly isNewlyMixed: boolean
-}
-
 /**
  * Records that an application enforces, or does not enforce, the limit of `handler`, and writes the marker.
  *
@@ -35,14 +27,25 @@ export interface MarkerDecision {
  *
  * @param handler - The handler function that declares `@AuthRateLimit`.
  * @param isEnforced - Whether this application's limiter enforces the limit.
+ * @returns Whether this call is the first to see enforcing and non-enforcing applications on the handler.
  */
-export function recordMarkerDecision(handler: Handler, isEnforced: boolean): MarkerDecision {
+export function recordMarkerDecision(handler: Handler, isEnforced: boolean): boolean {
   const before = DECLARED.get(handler)
   const own: Seen = isEnforced ? 'enforced' : 'disabled'
   const after: Seen = before === undefined || before === own ? own : 'mixed'
   DECLARED.set(handler, after)
-  const marker = after === 'enforced'
   // Written through `SetMetadata`, the decorator Nest itself ships, on the handler function.
-  SetMetadata(BYMAX_RATE_LIMIT_EXTERNAL_LIMITER_METADATA, marker)(handler)
-  return { marker, isNewlyMixed: after === 'mixed' && before !== 'mixed' }
+  SetMetadata(BYMAX_RATE_LIMIT_EXTERNAL_LIMITER_METADATA, after === 'enforced')(handler)
+  return after === 'mixed' && before !== 'mixed'
+}
+
+/**
+ * Whether a global limiter skips `handler` right now: `true` only while every application that declared its
+ * limit enforces it. Read when asked, so a row built before a later application booted still reports the
+ * value the marker holds.
+ *
+ * @param handler - The handler function that declares `@AuthRateLimit`.
+ */
+export function isMarkedExternal(handler: Handler): boolean {
+  return DECLARED.get(handler) === 'enforced'
 }

@@ -272,13 +272,13 @@ describe('external-limiter marker shared by the applications of one process', ()
   })
 
   // Scenario: an enforcing application boots, then one with the limiter off. Expected: false, and the
-  // enforcing application's table row says its route is counted by the global limiter as well.
+  // enforcing application's table row, built before the second boot, reports the final value too.
   it('ends false when the enforcing application boots first', async () => {
     const controller = fresh()
     const [one, two] = await bootBoth(true, false, controller)
 
     expect(marked(controller.prototype.limited)).toBe(false)
-    expect(rowOf(one)).toMatchObject({ isEnforced: true, isSkippedByGlobalLimiter: true })
+    expect(rowOf(one)).toMatchObject({ isEnforced: true, isSkippedByGlobalLimiter: false })
     expect(rowOf(two)).toMatchObject({ isEnforced: false, isSkippedByGlobalLimiter: false })
   })
 
