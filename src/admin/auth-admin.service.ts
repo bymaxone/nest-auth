@@ -44,14 +44,19 @@ const MIN_NAME = 2
 /** A control character, which no name or tenant may carry. */
 const CONTROL = new RegExp('[\\p{Cc}]', 'u')
 
+/** An unpaired surrogate, which would hash like U+FFFD. */
+const UNPAIRED = new RegExp('\\p{Cs}', 'u')
+
 /** The refusal for an input that is not shaped right. */
 function malformed(): AuthException {
   return new AuthException(AUTH_ERROR_CODES.VALIDATION)
 }
 
-/** Whether `value` is a string whose length lies in `min` to `max`. */
+/** Whether `value` is a well-formed string whose length lies in `min` to `max`. */
 function textOf(value: unknown, min: number, max: number): value is string {
-  return typeof value === 'string' && value.length >= min && value.length <= max
+  return (
+    typeof value === 'string' && value.length >= min && value.length <= max && !UNPAIRED.test(value)
+  )
 }
 
 /** The fields of `input` as the registration would have accepted them, or a refusal. */

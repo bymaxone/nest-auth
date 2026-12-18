@@ -119,11 +119,33 @@ describe('AuthAdminService.createUser', () => {
     ['a password over 128 characters', { ...INPUT, password: 'p'.repeat(129) }],
     ['a non-text password', { ...INPUT, password: 12345678 }],
     ['an empty role', { ...INPUT, role: '' }],
-    ['a non-boolean emailVerified', { ...INPUT, emailVerified: 'yes' }]
+    ['a non-boolean emailVerified', { ...INPUT, emailVerified: 'yes' }],
+    ['an address with an unpaired surrogate', { ...INPUT, email: 'a\uD800@example.com' }],
+    ['a name with an unpaired surrogate', { ...INPUT, name: 'New\uD800User' }],
+    ['a password with an unpaired surrogate', { ...INPUT, password: 'SecureP@ss1\uDC00' }],
+    ['a role with an unpaired surrogate', { ...INPUT, role: 'MEMBER\uD800' }]
   ])('refuses %s', async (_name, input) => {
     const { service, provisioner, events } = build()
 
     expect(await codeOf(service.createUser(input as never, SYSTEM, 't1'))).toBe(
+      AUTH_ERROR_CODES.VALIDATION
+    )
+    expect(events).toEqual([])
+    expect(provisioner.provisionAccount).not.toHaveBeenCalled()
+  })
+
+  // Scenario: a tenant, or a field of the caller, that holds an unpaired surrogate. Expected: 400 before
+  // anything is audited or created, since it would hash like U+FFFD and share a key with another tenant.
+  it.each([
+    ['the tenant', SYSTEM, 't\uD800'],
+    ['the name of the system caller', { ...SYSTEM, name: 'seed\uDC00' }, 't1'],
+    ['the id of an administrator', { ...TENANT_ADMIN, userId: 'a\uD800' }, 't1'],
+    ['the role of an administrator', { ...TENANT_ADMIN, role: 'ADMIN\uD800' }, 't1'],
+    ['the tenant of an administrator', { ...TENANT_ADMIN, tenantId: 't\uD800' }, 't\uD800']
+  ])('refuses an unpaired surrogate in %s', async (_name, actor, tenantId) => {
+    const { service, provisioner, events } = build()
+
+    expect(await codeOf(service.createUser(INPUT, actor, tenantId))).toBe(
       AUTH_ERROR_CODES.VALIDATION
     )
     expect(events).toEqual([])

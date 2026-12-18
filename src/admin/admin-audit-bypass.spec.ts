@@ -131,8 +131,14 @@ describe('the audit rule, applied to the services of the subpath', () => {
   // before its `requested` event.
   it('has a declared call for every public method, and each is audited first', async () => {
     const { runner, seen, reset } = recording()
+    // The provisioner records whether `requested` was already recorded when the write began, so a write
+    // moved ahead of `audit.run` is caught here and not only by the order of the events afterwards.
+    const startedAfter: boolean[] = []
     const service = new AuthAdminService(runner, {
-      provisionAccount: () => Promise.resolve({ user: { id: 'u1' } as never })
+      provisionAccount: () => {
+        startedAfter.push(seen()[0]?.outcome === 'requested')
+        return Promise.resolve({ user: { id: 'u1' } as never })
+      }
     })
     const methods = publicMethods(AuthAdminService)
 
@@ -149,5 +155,6 @@ describe('the audit rule, applied to the services of the subpath', () => {
     )
 
     expect(bypassed).toEqual([])
+    expect(startedAfter).toEqual([true])
   })
 })

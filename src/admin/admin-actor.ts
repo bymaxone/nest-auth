@@ -47,8 +47,8 @@ export interface AdminScope {
 /** Longest id, role or name accepted. */
 const MAX_LENGTH = 200
 
-/** One to 200 characters, none of them a control character. */
-const PRINTABLE = new RegExp(`^[^\\p{Cc}]{1,${MAX_LENGTH}}$`, 'u')
+/** One to 200 characters, none a control character or an unpaired surrogate. */
+const PRINTABLE = new RegExp(`^[^\\p{Cc}\\p{Cs}]{1,${MAX_LENGTH}}$`, 'u')
 
 /** The value of an own property, so a key planted on `Object.prototype` is never read. */
 function own(source: object, key: string): unknown {
