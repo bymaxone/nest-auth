@@ -24,6 +24,11 @@ export interface WorkspaceView {
   createdAt: string
   /** When a scheduled deletion becomes final, `null` when none is scheduled. */
   deletionScheduledAt: string | null
+  /**
+   * How many active members the workspace has, `null` when the host's repository does not count.
+   * Present on the access view, and on the list only when the request asked for it.
+   */
+  memberCount?: number | null
 }
 
 /** The workspace a caller reached and their role in it. */
@@ -48,10 +53,25 @@ export interface MemberView {
   createdAt: string
 }
 
+/** One member of a workspace as the member list answers it: the row and who the member is. */
+export interface MemberListItemView extends MemberView {
+  /** The member's display name; empty when the account no longer exists. */
+  name: string
+  /** The member's address, `null` when the reader may not see it or the account no longer exists. */
+  email: string | null
+}
+
 /** One page of a workspace's members. */
 export interface MembersResponse {
-  items: MemberView[]
+  items: MemberListItemView[]
   nextCursor: string | null
+}
+
+/** One row of the member list: the membership and who the member is. */
+export interface MemberWithIdentity {
+  member: AuthMembership
+  name: string
+  email: string | null
 }
 
 /**
@@ -71,13 +91,30 @@ export function toWorkspaceView(workspace: AuthWorkspace): WorkspaceView {
 }
 
 /**
+ * Shapes a workspace together with how many active members it has.
+ *
+ * @param workspace - The workspace as the port returned it.
+ * @param memberCount - The count, `null` when the repository does not count.
+ * @returns The wire shape.
+ */
+export function toCountedWorkspaceView(
+  workspace: AuthWorkspace,
+  memberCount: number | null
+): WorkspaceView {
+  return { ...toWorkspaceView(workspace), memberCount }
+}
+
+/**
  * Shapes the workspace a caller reached and their role.
  *
  * @param view - What the service returned.
  * @returns The wire shape.
  */
-export function toAccessResponse(view: WorkspaceAccessView): WorkspaceAccessResponse {
-  return { workspace: toWorkspaceView(view.workspace), role: view.role }
+export function toAccessResponse(
+  view: WorkspaceAccessView,
+  memberCount: number | null
+): WorkspaceAccessResponse {
+  return { workspace: toCountedWorkspaceView(view.workspace, memberCount), role: view.role }
 }
 
 /**
@@ -86,10 +123,16 @@ export function toAccessResponse(view: WorkspaceAccessView): WorkspaceAccessResp
  * @param page - What the service returned.
  * @returns The wire shape.
  */
-export function toMyWorkspacesResponse(page: MyWorkspaces): MyWorkspacesResponse {
+export function toMyWorkspacesResponse(
+  page: MyWorkspaces,
+  counts?: ReadonlyArray<number | null>
+): MyWorkspacesResponse {
   return {
-    items: page.items.map((item: MembershipWithWorkspace) => ({
-      workspace: toWorkspaceView(item.workspace),
+    items: page.items.map((item: MembershipWithWorkspace, index: number) => ({
+      workspace:
+        counts === undefined
+          ? toWorkspaceView(item.workspace)
+          : toCountedWorkspaceView(item.workspace, counts.at(index) ?? null),
       role: item.role
     })),
     nextCursor: page.nextCursor,
@@ -114,17 +157,21 @@ export function toMemberView(member: AuthMembership): MemberView {
 }
 
 /**
- * Shapes a page of a workspace's members.
+ * Shapes a page of a workspace's members with who each one is.
  *
  * @param page - What the service returned.
  * @returns The wire shape.
  */
 export function toMembersResponse(page: {
-  items: AuthMembership[]
+  items: MemberWithIdentity[]
   nextCursor: string | null
 }): MembersResponse {
   return {
-    items: page.items.map(toMemberView),
+    items: page.items.map((row) => ({
+      ...toMemberView(row.member),
+      name: row.name,
+      email: row.email
+    })),
     nextCursor: page.nextCursor
   }
 }

@@ -35,6 +35,8 @@ export interface ResolvedWorkspaceOptions {
     manageMembers: readonly string[]
     viewMembers: WorkspaceRoleList
   }
+  /** Who sees a member's e-mail address in the member list. */
+  memberEmailVisibility: 'managers' | 'members'
   /** Whether an identity may create a workspace. */
   allowCreate: NonNullable<WorkspaceOptions['allowCreate']>
   /** Most workspaces one identity may own; `0` is unlimited. */
@@ -342,6 +344,7 @@ export function resolveWorkspaceOptions(
       manageMembers: permissions?.manageMembers ?? owner,
       viewMembers: permissions?.viewMembers ?? [ANY_WORKSPACE_MEMBER]
     },
+    memberEmailVisibility: group.memberEmailVisibility ?? 'managers',
     allowCreate: group.allowCreate ?? true,
     maxWorkspacesPerUser: group.maxWorkspacesPerUser ?? 0,
     invitationTtlSeconds: group.invitationTtlSeconds ?? 604_800,

@@ -146,6 +146,7 @@ const GROUP_KEYS = {
     enabled: true,
     roles: true,
     permissions: true,
+    memberEmailVisibility: true,
     allowCreate: true,
     maxWorkspacesPerUser: true,
     invitationTtlSeconds: true,

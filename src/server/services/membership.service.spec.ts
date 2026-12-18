@@ -51,6 +51,43 @@ describe('MembershipService', () => {
     ).toThrow('[BymaxAuthModule] MembershipService needs workspaces.enabled.')
   })
 
+  describe('counting members', () => {
+    it("asks the repository for the workspace's count", async () => {
+      const { service, memberships } = build(true, true)
+
+      await expect(service.countMembers(WORKSPACE_REF)).resolves.toBe(7)
+      expect(memberships['countForWorkspace']).toHaveBeenCalledWith(WORKSPACE_REF)
+    })
+
+    it('answers null when the repository does not count', async () => {
+      const { service } = build()
+
+      await expect(service.countMembers(WORKSPACE_REF)).resolves.toBeNull()
+    })
+
+    it('keeps a count of zero, which is not the same as no count', async () => {
+      const { service, memberships } = build(true, true)
+      memberships['countForWorkspace']?.mockResolvedValue(0)
+
+      await expect(service.countMembers(WORKSPACE_REF)).resolves.toBe(0)
+    })
+
+    it('counts several workspaces in order, with one call each', async () => {
+      const { service, memberships } = build(true, true)
+      memberships['countForWorkspace']?.mockImplementation(
+        ({ workspaceId }: { workspaceId: string }) => Promise.resolve(workspaceId.length)
+      )
+
+      const counts = await service.countMembersOf([
+        { tenantId: 't1', workspaceId: 'a' },
+        { tenantId: 't1', workspaceId: 'bbb' }
+      ])
+
+      expect(counts).toEqual([1, 3])
+      expect(memberships['countForWorkspace']).toHaveBeenCalledTimes(2)
+    })
+  })
+
   describe('listings', () => {
     it("lists only the caller's memberships, with the last-used workspace", async () => {
       const { service, memberships } = build()

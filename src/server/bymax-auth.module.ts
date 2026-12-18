@@ -103,6 +103,7 @@ import { WorkspaceEventsService } from './services/workspace-events.service'
 import { WorkspaceInvitationAcceptService } from './services/workspace-invitation-accept.service'
 import { WorkspaceInvitationService } from './services/workspace-invitation.service'
 import { WorkspaceInvitationStore } from './services/workspace-invitation.store'
+import { WorkspaceMemberIdentityService } from './services/workspace-member-identity.service'
 import { WorkspaceService } from './services/workspace.service'
 import { WsTicketService } from './services/ws-ticket.service'
 import { jwtModuleOptions } from './utils/dependency-options'
@@ -210,6 +211,7 @@ const WORKSPACE_PROVIDERS: Provider[] = [
   MembershipService,
   WorkspaceCallerService,
   WorkspaceActionsService,
+  WorkspaceMemberIdentityService,
   WorkspaceGuard,
   WsWorkspaceGuard
 ]

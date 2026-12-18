@@ -331,7 +331,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // change, with its lifecycle hook, are in as well. So is the account creation `provisionAccount` shares
 // with the registration, and its provider token for the admin subpath.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 223_846 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 224_988 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, and the module, 30 B above the measured 3,280 B. Everything else it needs is read from the
@@ -339,14 +339,14 @@ const BUDGETS = [
   { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 3_475 },
   // The workspace and API key ports' conformance kits and the in-memory reference store, 30 B above the
   // measured 12,949 B. It is a test-time subpath: a host's production bundle never imports it.
-  { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 12_979 },
+  { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 13_157 },
   // 30 B above the measured 5,360 B.
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_495 },
   // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of
   // 9,095 B, which holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls and the account and invitation clients together. A consumer pays only
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
   // as a whole.
-  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 9_125 },
+  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 9_165 },
   // The react entry is every provider and hook, compressed as shipped: 30 B above its measurement of
   // 5,541 B.
   { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 5_882 },
@@ -376,7 +376,7 @@ const SURFACES = [
     name: 'client  workspace surface (+ createWorkspaceClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient', 'createWorkspaceClient'],
-    brotli: 5_058
+    brotli: 5_093
   },
   // 30 B above the measured 4,639 B: the auth client with the account and the invitation clients.
   {

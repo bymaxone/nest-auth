@@ -20,6 +20,7 @@ import type {
   WorkspaceInvitationPreview as PreviewClient,
   WorkspaceListResult,
   WorkspaceMemberClient,
+  WorkspaceMemberListItem,
   WorkspaceMemberPage,
   WorkspaceStatusClient
 } from '../shared'
@@ -32,6 +33,7 @@ import type { AuthWorkspace } from './interfaces/workspace-repository.interface'
 import type { AcceptedInvitation } from './services/workspace-invitation-accept.service'
 import type { InvitationPage } from './utils/workspace-invitation-page'
 import type {
+  MemberListItemView,
   MemberView,
   MembersResponse,
   MyWorkspacesResponse,
@@ -55,6 +57,7 @@ describe('workspace types shipped to the client', () => {
         Same<WorkspaceAccessClient, WorkspaceAccessResponse>,
         Same<WorkspaceListResult, MyWorkspacesResponse>,
         Same<WorkspaceMemberClient, MemberView>,
+        Same<WorkspaceMemberListItem, MemberListItemView>,
         Same<WorkspaceMemberPage, MembersResponse>,
         Same<WorkspaceInvitationClient, WorkspaceInvitationView>,
         Same<WorkspaceInvitationPage, InvitationPage>,

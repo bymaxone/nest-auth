@@ -24,6 +24,7 @@ import type {
 } from '../interfaces/membership-repository.interface'
 import type { WorkspaceAuditEvent } from '../interfaces/workspace-audit.interface'
 import type { AuthWorkspace, WorkspaceRef } from '../interfaces/workspace-repository.interface'
+import { mapBounded } from '../utils/bounded-all'
 import { hasOwn } from '../utils/captured-builtins'
 import { assertRootIsStandard } from '../utils/object-prototype-guard'
 import { hasRole } from '../utils/roles.util'
@@ -164,6 +165,27 @@ export class MembershipService {
       ...(page.cursor === undefined ? {} : { cursor: page.cursor }),
       limit: pageSize(page.limit)
     })
+  }
+
+  /**
+   * Counts a workspace's active members.
+   *
+   * @param ref - The workspace.
+   * @returns The count, `null` when the host's repository does not count.
+   */
+  async countMembers(ref: WorkspaceRef): Promise<number | null> {
+    const counted = await pinned(this.memberships.countForWorkspace?.(ref))
+    return counted ?? null
+  }
+
+  /**
+   * Counts the active members of several workspaces, at most ten counts in flight at a time.
+   *
+   * @param refs - The workspaces.
+   * @returns One count per workspace, in order; `null` where the repository does not count.
+   */
+  countMembersOf(refs: readonly WorkspaceRef[]): Promise<Array<number | null>> {
+    return mapBounded(refs, (ref) => this.countMembers(ref))
   }
 
   /**

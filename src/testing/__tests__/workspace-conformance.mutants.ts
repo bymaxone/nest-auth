@@ -369,6 +369,14 @@ export const membershipMutants: Record<string, Mutant> = {
   'm.listForUser.bad-cursor-restarts': ({ ms }) => ({
     ms: { listForUser: strictCursors((p) => ms.listForUser(p)) }
   }),
+  'm.countForWorkspace.active-only': ({ ms }) => ({
+    ms: {
+      countForWorkspace: async (ref) => {
+        const all = await ms.countForWorkspace?.(ref)
+        return (all ?? 0) + 1
+      }
+    }
+  }),
   'm.listForWorkspace.includes-every-status': ({ ms }) => ({
     ms: {
       listForWorkspace: async (p) => {

@@ -193,7 +193,8 @@ export interface ArrangedWorkspace {
  * What a case can need from the adapter besides the required ports: an arrange hook, or the two
  * optional last-active methods. The case is skipped when the adapter does not provide it.
  */
-export type HookName = 'suspendMembership' | 'enforcesOwnerCap' | 'lastActiveWorkspace'
+export type HookName =
+  'suspendMembership' | 'enforcesOwnerCap' | 'lastActiveWorkspace' | 'countForWorkspace'
 
 /** What a case is written with: fresh ids, arranged state and the ports. */
 export interface CaseKit {
@@ -250,11 +251,13 @@ function userHelpers(
   requireAll: boolean
 ): Pick<CaseKit, 'has' | 'need' | 'user'> {
   const hooks: WorkspacePortHooks = adapter.hooks ?? {}
-  const has = (hook: HookName): boolean =>
-    hook === 'lastActiveWorkspace'
+  const has = (hook: HookName): boolean => {
+    if (hook === 'countForWorkspace') return adapter.memberships.countForWorkspace !== undefined
+    return hook === 'lastActiveWorkspace'
       ? adapter.memberships.getLastActiveWorkspaceId !== undefined &&
-        adapter.memberships.setLastActiveWorkspaceId !== undefined
+          adapter.memberships.setLastActiveWorkspaceId !== undefined
       : Boolean(hooks[hook as keyof WorkspacePortHooks])
+  }
   return {
     has,
     need: (hook): void => {

@@ -282,7 +282,8 @@ export const USER_REPOSITORY_CONTRACT: RepositoryContract<IUserRepository> = {
   createWithOAuth: USER,
   delete: 'void',
   updateProfile: 'void',
-  getLocale: 'string|null'
+  getLocale: 'string|null',
+  findManyByIds: { list: USER }
 }
 
 /** What is read from each answer of the platform user repository. */
@@ -334,7 +335,8 @@ export const MEMBERSHIP_REPOSITORY_CONTRACT: RepositoryContract<IMembershipRepos
   countOwned: 'number',
   listSoleOwned: PAGE_OF_WORKSPACES,
   getLastActiveWorkspaceId: 'string|null',
-  setLastActiveWorkspaceId: 'void'
+  setLastActiveWorkspaceId: 'void',
+  countForWorkspace: 'number'
 }
 
 /**

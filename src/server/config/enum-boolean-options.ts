@@ -57,7 +57,8 @@ export const ENUM_OPTIONS: Readonly<Record<string, readonly string[]>> = {
   'cookies.sameSite': ['lax', 'strict', 'none'],
   'passwordReset.method': ['token', 'otp'],
   'oauth.idTokenNonce': ['server', 'client'],
-  'openapi.errorBodies': ['nested', 'none']
+  'openapi.errorBodies': ['nested', 'none'],
+  'workspaces.memberEmailVisibility': ['managers', 'members']
 }
 
 /** The value at a dotted path, or `undefined` when a step is missing. */
