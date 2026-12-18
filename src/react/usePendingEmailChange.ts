@@ -115,7 +115,7 @@ function useOwnedChange(client: PendingEmailChangeClient, accountId: string | nu
 /**
  * Reads, withdraws and resends the account's pending address change.
  *
- * What a call returns after the account changed, or the hook unmounted, is dropped: it neither
+ * What a call returns after the account or the client changed is dropped: it neither
  * updates the state nor requests another read. A read that is still in flight when a cancel or a
  * resend lands is dropped too, so an older answer never overwrites a newer one.
  *
