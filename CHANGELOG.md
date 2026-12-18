@@ -20,6 +20,18 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Added
 
+- The `@bymax-one/nest-auth/admin` subpath, the base for audited administrative writes. `BymaxAuthAdminModule.forRoot({ auth })`
+  registers the audit runner beside the host's `BymaxAuthModule`; the main entry never imports it. Every write runs between
+  the events of the new optional hook `IAuthHooks.onAdminAction` (`AdminAuditEvent`: action, actor, target, outcome, time and
+  details that never carry an email, a password or a raw IP address). `requested` is recorded and awaited first, for at most 5 s: a host
+  with no hook answers `503 auth.audit_unavailable`, and a hook that throws or does not answer answers `503 auth.audit_failed`;
+  in both cases the write never runs. `succeeded` or `failed` follows, best effort. The caller is an `AdminActor` (dashboard or
+  platform) or a `SystemActor` (`{ system: true, name }`); a malformed one answers `400 auth.validation`, one outside the plane
+  or tenant of the call `403 auth.forbidden`. The server entry exports the `AdminAudit*` types,
+  and `BYMAX_AUTH_HOOKS` is now provided and exported by `BymaxAuthModule` in every configuration, because the runner reads
+  the host's own hooks object. The two codes are in the wire contract (`CONTRACT_SHA256` moves).
+- `usePendingEmailChange` documents that `refresh()` is called after `requestEmailChange`.
+
 - API keys can be owned. `AuthApiKey` gains optional `tenantId` and `workspaceId`, `IApiKeyRepository.create`
   accepts them and `list` gains `level`, `tenantId` and `workspaceId` filters. A key without a `tenantId`
   is installation-level. `ApiKeyService.list` takes the same filters, and `ApiKeyService.forTenant(tenantId)`

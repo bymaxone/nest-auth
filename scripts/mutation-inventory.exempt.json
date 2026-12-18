@@ -1,5 +1,9 @@
 [
   {
+    "file": "src/admin/admin-isolation.spec.ts",
+    "reason": "Reads the sources of src/admin and src/server as text to pin that the main entry never imports the admin subpath; it executes none of them, so it judges no mutant."
+  },
+  {
     "file": "src/check-double-assertions.spec.ts",
     "reason": "Runs scripts/check-double-assertions.mjs as a child process and imports nothing from src/, so it judges no mutant."
   },

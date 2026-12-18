@@ -3,6 +3,7 @@
  *
  * Layer: react. Loads the pending change when the account is signed in, and keeps what is shown equal
  * to what the server answered last, whether that answer came from a read, a cancel or a resend.
+ * Call `refresh()` after `requestEmailChange`: the hook does not watch the request.
  */
 
 import { useCallback, useContext, useEffect, useRef, useState, type MutableRefObject } from 'react'

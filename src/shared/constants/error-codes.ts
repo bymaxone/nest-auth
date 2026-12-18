@@ -114,6 +114,8 @@ export const AUTH_ERROR_CODES = {
   API_KEY_INVALID: 'auth.api_key_invalid',
   API_KEY_SCOPE_INSUFFICIENT: 'auth.api_key_scope_insufficient',
   API_KEY_NOT_FOUND: 'auth.api_key_not_found',
+  AUDIT_UNAVAILABLE: 'auth.audit_unavailable',
+  AUDIT_FAILED: 'auth.audit_failed',
 
   // Workspaces
   WORKSPACE_REQUIRED: 'auth.workspace_required',
@@ -207,6 +209,8 @@ export const AUTH_ERROR_STATUS: Readonly<Record<AuthErrorCode, number>> = {
   'auth.api_key_invalid': 401,
   'auth.api_key_scope_insufficient': 403,
   'auth.api_key_not_found': 404,
+  'auth.audit_unavailable': 503,
+  'auth.audit_failed': 503,
   'auth.workspace_required': 400,
   'auth.workspace_not_found': 404,
   'auth.insufficient_workspace_role': 403,

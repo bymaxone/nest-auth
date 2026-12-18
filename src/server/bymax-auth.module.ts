@@ -775,12 +775,12 @@ export class BymaxAuthModule {
         // export BYMAX_AUTH_USER_REPOSITORY as the instance supplied by the consumer` test, which
         // is the one that fails without it.
         BYMAX_AUTH_USER_REPOSITORY,
+        // The hooks, always: the `@ServiceKey()` guard and the optional `admin` subpath read them.
+        BYMAX_AUTH_HOOKS,
         // Service API keys: the guard is re-instantiated in the consumer's injector by
         // `@ServiceKey()`, so its direct dependencies must be exported with it — the verifier and
         // the hooks. The service is public surface for a host's own admin routes.
-        ...(includeApiKeys
-          ? [ApiKeyGuard, ApiKeyVerifierService, ApiKeyService, BYMAX_AUTH_HOOKS]
-          : []),
+        ...(includeApiKeys ? [ApiKeyGuard, ApiKeyVerifierService, ApiKeyService] : []),
         // The workspace access service is public surface: a host that changes memberships outside
         // the library calls its invalidation methods.
         ...(includeWorkspaces ? WORKSPACE_PROVIDERS : []),
