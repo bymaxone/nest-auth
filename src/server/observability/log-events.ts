@@ -352,6 +352,11 @@ export const AUTH_LOG_EVENTS = {
     message: 'rate limit: two applications disagree on a limit, so a global limiter counts it',
     fields: ['handler']
   },
+  AUTH_RATE_LIMIT_IDENTITY_UNAVAILABLE: {
+    level: 'warn',
+    message: 'rate limit: the caller could not be named, so the client address is counted',
+    fields: ['reason']
+  },
   AUTH_BREACH_CHECK_UNAVAILABLE: {
     level: 'warn',
     message: 'the breach check did not answer and the password was admitted',

@@ -252,6 +252,9 @@ export class ApiKeyService {
       throw validation('tenantId', 'tenantId must be the tenant this call is confined to')
     }
     const tenantId = tenant ?? named
+    if (tenantId?.startsWith('~') === true) {
+      throw validation('tenantId', 'tenantId must not start with ~, which the library reserves')
+    }
     const workspaceId =
       input.workspaceId === undefined
         ? undefined
@@ -292,8 +295,8 @@ export class ApiKeyService {
    * Counts by paging the repository's `list` through the service's own reading of each row, so a
    * revoked or expired key is not counted and a rotation's overlapping key is. It stops at the
    * limit, so a tenant far over it costs one page, and gives up after `limit + 1` pages: a
-   * repository still handing out cursors by then is broken, and a count it cannot finish is not a
-   * count to admit on. The count and the write are not atomic, so racing issues can overshoot.
+   * repository whose pages do not finish within that budget is broken, and a count it cannot
+   * finish is not a count to admit on. The count and the write are not atomic, so racing issues can overshoot.
    */
   private async assertBelowLimit(tenant: string): Promise<void> {
     const limit = this.options.apiKeys.maxActivePerTenant
