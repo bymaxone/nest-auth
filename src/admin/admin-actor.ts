@@ -38,6 +38,8 @@ export type AdminActorInput = AdminActor | SystemActor
 export interface AdminScope {
   /** The tenant the call acts in. A dashboard actor must belong to it. */
   tenantId?: string
+  /** The method acts in a tenant, so a call that names none is refused rather than passed on. */
+  requireTenant?: boolean
   /** Only a platform administrator may call. */
   platformOnly?: boolean
   /** The system caller may call. */
@@ -103,6 +105,7 @@ function adminActor(actor: object, scope: AdminScope): AdminAuditActor {
  * - A dashboard administrator may act only in their own tenant; a platform administrator may name any
  *   tenant. A dashboard administrator calling a platform-only method, or a method naming no tenant,
  *   answers `403 auth.forbidden`.
+ * - A method that declares `requireTenant` refuses a call that names no tenant, for every kind of caller.
  * - The system caller may call only the methods that declare it, and answers `403 auth.forbidden` elsewhere.
  *
  * @param actor - The caller, from the host's verified token.
@@ -111,6 +114,7 @@ function adminActor(actor: object, scope: AdminScope): AdminAuditActor {
  */
 export function assertActor(actor: unknown, scope: AdminScope): AdminAuditActor {
   if (typeof actor !== 'object' || actor === null) throw malformed()
-  if (scope.tenantId !== undefined && !printable(scope.tenantId)) throw malformed()
+  const named = scope.tenantId !== undefined
+  if ((named || scope.requireTenant === true) && !printable(scope.tenantId)) throw malformed()
   return own(actor, 'system') === true ? systemActor(actor, scope) : adminActor(actor, scope)
 }

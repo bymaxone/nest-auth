@@ -115,7 +115,7 @@ export class AuthAdminService {
     actor: AdminActorInput,
     tenantId: string
   ): Promise<ProvisionedAccount> {
-    const caller = assertActor(actor, { tenantId, system: true })
+    const caller = assertActor(actor, { tenantId, requireTenant: true, system: true })
     const user = assertInput(input)
     return this.audit.run(
       {

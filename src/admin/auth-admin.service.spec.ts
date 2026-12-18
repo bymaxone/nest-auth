@@ -152,6 +152,34 @@ describe('AuthAdminService.createUser', () => {
     expect(provisioner.provisionAccount).not.toHaveBeenCalled()
   })
 
+  // Scenario: a call that names no usable tenant, from each kind of caller. Expected: 400 before anything
+  // is audited or created; a missing tenant must never reach the store, whoever calls.
+  const NO_TENANT: [string, unknown][] = [
+    ['undefined', undefined],
+    ['null', null],
+    ['an empty string', ''],
+    ['a number', 7],
+    ['a lone surrogate', 't\uD800']
+  ]
+  const CALLERS: [string, object][] = [
+    ['the system caller', SYSTEM],
+    ['a platform administrator', PLATFORM_ADMIN],
+    ['a tenant administrator', TENANT_ADMIN]
+  ]
+  it.each(
+    NO_TENANT.flatMap(([value, tenant]) =>
+      CALLERS.map(([caller, actor]) => [`${value} from ${caller}`, actor, tenant] as const)
+    )
+  )('refuses a call tenant of %s', async (_name, actor, tenant) => {
+    const { service, provisioner, events } = build()
+
+    expect(await codeOf(service.createUser(INPUT, actor as never, tenant as never))).toBe(
+      AUTH_ERROR_CODES.VALIDATION
+    )
+    expect(events).toEqual([])
+    expect(provisioner.provisionAccount).not.toHaveBeenCalled()
+  })
+
   // Scenario: each text field at exactly its shortest and its longest length, and an address with
   // spaces around it. Expected: accepted and handed on as sent.
   it.each([
