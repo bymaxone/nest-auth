@@ -52,6 +52,20 @@ function build(
 }
 
 describe('WorkspaceMemberIdentityService', () => {
+  // Scenario: a page with no member. Expected: no account is asked for, by batch or by id. Why: a host
+  // that builds its batch query with `IN ()` must never be handed an empty list.
+  it('asks for no account when the page is empty', async () => {
+    const { service, findById, findManyByIds } = build([], {}, (ids) =>
+      ids.map((id) => account(id))
+    )
+
+    const page = await service.listMembers(WORKSPACE_REF, VIEWER)
+
+    expect(page.items).toEqual([])
+    expect(findManyByIds).not.toHaveBeenCalled()
+    expect(findById).not.toHaveBeenCalled()
+  })
+
   it('refuses to build without the workspace options', () => {
     const options = { ...workspaceOptions(), workspaces: undefined }
 

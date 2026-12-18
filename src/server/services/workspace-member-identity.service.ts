@@ -109,6 +109,7 @@ export class WorkspaceMemberIdentityService {
   ): Promise<Map<string, SafeAuthUser>> {
     const ids = [...new Set(userIds)]
     const asked = new Set(ids)
+    if (ids.length === 0) return checked(new Map<string, SafeAuthUser>())
     const found: Array<SafeAuthUser | null> =
       this.users.findManyByIds === undefined
         ? await pinned(mapBounded(ids, (id) => this.users.findById({ id, tenantId })))

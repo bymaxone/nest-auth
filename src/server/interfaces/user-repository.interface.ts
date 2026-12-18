@@ -559,5 +559,5 @@ export interface IUserRepository {
    * @param params - See {@link FindManyUsersByIdsParams}.
    * @returns The accounts found.
    */
-  findManyByIds?(params: FindManyUsersByIdsParams): Promise<SafeAuthUser[]>
+  findManyByIds?(params: FindManyUsersByIdsParams): Promise<AuthUser[]>
 }
