@@ -58,7 +58,7 @@ resend }` over `getPendingEmailChange`, `cancelEmailChange` and `resendEmailChan
   and an unknown id answer `404 auth.api_key_not_found`, and a key issued through it is stored with the
   tenant (and optional `workspaceId`) and read back, so a repository that dropped the owner revokes the
   new key and answers `500` rather than leaving an installation-level key behind. An `actor` is required
-  for any tenant-owned key at issue, revoke and rotate, on the operator surface too. Two options:
+  for any tenant-owned key at issue, revoke and rotate, on the operator surface too. New options:
   `apiKeys.installationScopes` lists scopes only an installation-level key can hold (a tenant key cannot
   be issued with one, and one stored on a tenant row does not count at the guard), and
   `apiKeys.maxActivePerTenant` caps a tenant's active keys, refused with `409 auth.api_key_limit_reached`

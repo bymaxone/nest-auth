@@ -1582,8 +1582,8 @@ export class KeysAdminController {
   `forTenant(tenantId)` returns a `{ list, get, issue, revoke, rotate }` surface confined to one
   tenant: another tenant's key and an installation-level key answer `404 auth.api_key_not_found`, like
   an unknown id. Its `issue`, `revoke` and `rotate` take a required `actor`, since a tenant-owned key
-  is never managed anonymously, and `issue` and `ApiKeyService.issue({ tenantId })` read the row back
-  and revoke it when the repository did not store the tenant. A key
+  is never managed anonymously, and a tenant-owned key from `issue` or `rotate` is read back and
+  revoked when the repository did not store the tenant. A key
   without a `tenantId` is installation-level (`ApiKeyLevel`); `workspaceId` is informational inside the
   tenant. The surface is `TenantApiKeys`, its filters are `TenantListApiKeysParams` and its inputs are
   `TenantIssueApiKeyInput` and `TenantRotateApiKeyInput`. See
