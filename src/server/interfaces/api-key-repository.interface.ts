@@ -34,7 +34,23 @@ export interface AuthApiKey {
   revokedBy?: string | null
   /** The id of the key this one replaced in a rotation. Absent on a key issued directly. */
   rotatedFromId?: string | null
+  /**
+   * The tenant that owns the key. `null`, `undefined` and an absent column all mean the key is
+   * installation-level: a row stored before ownership existed has no owner and stays that way.
+   */
+  tenantId?: string | null
+  /**
+   * The workspace inside {@link tenantId} the key was issued for. Informational: the library
+   * carries and reports it, and never confines a caller by it. Meaningful only with a `tenantId`.
+   */
+  workspaceId?: string | null
 }
+
+/**
+ * Who a key belongs to: `tenant` when it has a `tenantId`, `installation` when it has none. A
+ * row without the field is `installation`, so existing keys keep every power they had.
+ */
+export type ApiKeyLevel = 'installation' | 'tenant'
 
 /**
  * Where a key stands at an instant: `revoked` once a revocation is stored, whatever its expiry;
@@ -65,6 +81,12 @@ export interface ApiKeyListQuery {
   label?: string
   /** Only keys holding this scope. */
   scope?: string
+  /** Only keys of this {@link ApiKeyLevel}. */
+  level?: ApiKeyLevel
+  /** Only keys owned by exactly this tenant. */
+  tenantId?: string
+  /** Only keys issued for exactly this workspace. */
+  workspaceId?: string
   /** The `nextCursor` of the previous page, or absent for the first. */
   cursor?: string
   /** Page size, 1 to 100. */
@@ -123,6 +145,10 @@ export interface IApiKeyRepository {
     rotatedFromId?: string
     /** Who issued it, as the host gave it. Present only when the host gave one. */
     createdBy?: string
+    /** The owning tenant. Absent for an installation-level key. */
+    tenantId?: string
+    /** The workspace the key was issued for. Present only with `tenantId`. */
+    workspaceId?: string
   }): Promise<AuthApiKey>
 
   /**
@@ -201,8 +227,12 @@ export interface IApiKeyRepository {
    * The cursor is the host's own encoding. One that is malformed, or was issued for other filters,
    * starts again from the first page; it is never an error.
    *
+   * `level`, `tenantId` and `workspaceId` filter on the owner columns: `installation` is every row
+   * without a `tenantId`. The service re-applies every filter to what it receives and keeps at
+   * most `limit` rows, so a row that does not match is dropped, and the cursor stays the host's.
+   *
    * @param query - The filters, the instant to judge state at, and the page.
-   * @returns One page of full rows; the service strips the digest.
+   * @returns One page of full rows, at most `query.limit` of them; the service strips the digest.
    */
   list?(query: ApiKeyListQuery): Promise<ApiKeyPage<AuthApiKey>>
 }

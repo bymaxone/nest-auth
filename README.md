@@ -1574,6 +1574,12 @@ export class KeysAdminController {
   defaults to `active`, `limit` to 25 and is refused above 100. `get(id)` reads one key
   (`auth.api_key_not_found`). Neither returns a digest. `list` needs the optional `IApiKeyRepository.list`; without it the call answers
   `501 auth.feature_not_configured`.
+- `list` also takes `level` (`installation` or `tenant`), `tenantId` and `workspaceId`, and
+  `forTenant(tenantId)` returns a `{ list, get }` surface confined to one tenant: another tenant's
+  key and an installation-level key answer `404 auth.api_key_not_found`, like an unknown id. A key
+  without a `tenantId` is installation-level (`ApiKeyLevel`); `workspaceId` is informational inside the
+  tenant. The surface is `TenantApiKeys` and its filters are `TenantListApiKeysParams`. See
+  [Ownership](./docs/service-api-keys.md#ownership).
 - `revoke(id)` takes effect on the very next request: the row is read on every request, and
   there is no verification cache.
 
@@ -1811,6 +1817,11 @@ if (report.failed > 0) throw new Error(JSON.stringify(report.results))
 - The kit does not check audit rows. The port still requires them in the same transaction as the write.
 - `createInMemoryWorkspaceStore()` is the reference store the kit is verified against. **It is not for
   production**: it keeps everything in process memory.
+
+A host that writes its own `IApiKeyRepository` runs `runApiKeyPortConformance({ keys, reset? }, { requireAll: true })`
+from the same entry point. A case that needs the
+optional `list` is skipped and counted without it, and `requireAll` turns the skip into a failure.
+`apiKeyPortConformanceCases(adapter)` returns `{ name, run }` pairs for a runner that wants one test per case.
 
 ### Hooks, account deletion and the threat model
 

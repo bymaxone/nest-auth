@@ -307,7 +307,8 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // `treeShakingProblems()` below fails the run if any of them holds such a call, under the name
 // `__name` or a numbered variant of it, because the surface lines alone have enough headroom to hide
 // the loss.
-// The server entry carries the shared refusal
+// The server entry carries the owner fields of an API key (`level`, `tenantId`, `workspaceId` filters,
+// the tenant-confined read surface and the strict repository contract for the two columns), the shared refusal
 // of a suspended or pending-deletion workspace to an active member, and the refusal of an unpaired
 // surrogate (the request pipe's bounded walk, the helper and the three funnels beside it), the code
 // delivery answers (`CodeDeliveryService`, the resend cooldown and the response schemas of the routes
@@ -328,11 +329,11 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // the any-of scope check in the guard, the audit and the decorators. The cancel and resend of a pending
 // change, with its lifecycle hook, are in as well.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 219_849 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 220_554 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
-  // The workspace port's conformance kit and its in-memory reference store, 30 B above the measured
-  // 11,640 B. It is a test-time subpath: a host's production bundle never imports it.
-  { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 11_670 },
+  // The workspace and API key ports' conformance kits and the in-memory reference store, 30 B above the
+  // measured 12,949 B. It is a test-time subpath: a host's production bundle never imports it.
+  { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 12_979 },
   // 30 B above the measured 5,360 B.
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_442 },
   // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of

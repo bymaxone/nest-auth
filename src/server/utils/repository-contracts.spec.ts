@@ -215,7 +215,7 @@ export const SECURITY_FIELDS = {
     'mfaSecret',
     'mfaRecoveryCodes'
   ],
-  apiKey: ['id', 'digest', 'scopes', 'expiresAt', 'revokedAt'],
+  apiKey: ['id', 'digest', 'scopes', 'expiresAt', 'revokedAt', 'tenantId'],
   removedMembership: ['workspaceId', 'role']
 } as const satisfies {
   readonly workspace: readonly (keyof AuthWorkspace)[]
