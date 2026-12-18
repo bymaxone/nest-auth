@@ -1,3 +1,10 @@
+/**
+ * @fileoverview The services a host calls from its own routes, and the token the optional `admin`
+ * subpath reaches account creation through.
+ *
+ * @layer Config
+ */
+
 import type { Provider } from '@nestjs/common'
 
 import { BYMAX_AUTH_ACCOUNT_PROVISIONER } from './bymax-auth.constants'

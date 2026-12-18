@@ -1,3 +1,10 @@
+/**
+ * @fileoverview How an account comes into being: the rules a registration and an administrator's
+ * provisioning share, so neither can drift from the other.
+ *
+ * @layer Utility
+ */
+
 import type { Logger } from '@nestjs/common'
 
 import type { CodeDelivery } from '../../shared/types/code-delivery.types'
