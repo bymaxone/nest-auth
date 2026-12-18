@@ -397,5 +397,37 @@ describe('createWorkspaceAccessReader', () => {
       expect(timeout).toHaveBeenCalledWith(expected)
       timeout.mockRestore()
     })
+
+    // A timer takes at most a signed 32-bit delay; a larger one, NaN and Infinity give a 1 ms
+    // deadline or a RangeError on the first read, so the reader refuses them when it is created.
+    it.each([
+      ['2^31', 2_147_483_648],
+      ['NaN', Number.NaN],
+      ['0', 0],
+      ['a negative number', -1],
+      ['Infinity', Number.POSITIVE_INFINITY],
+      ['a fraction', 1.5]
+    ])('refuses %s when the reader is created', (_label, timeoutMs) => {
+      expect(() =>
+        createWorkspaceAccessReader({ apiBase: 'https://api.example.test', timeoutMs })
+      ).toThrow(
+        'createWorkspaceAccessReader: timeoutMs must be a whole number of milliseconds from 1 to 2147483647.'
+      )
+    })
+
+    it('accepts the largest delay a timer honors and passes it to the deadline unchanged', async () => {
+      jest.mocked(cookies).mockResolvedValue(cookieJar(''))
+      const timeout = jest.spyOn(AbortSignal, 'timeout')
+      const read = createWorkspaceAccessReader({
+        apiBase: 'https://api.example.test',
+        timeoutMs: 2_147_483_647,
+        fetch: () => Promise.resolve(reply(200))
+      })
+
+      await read('w1')
+
+      expect(timeout).toHaveBeenCalledWith(2_147_483_647)
+      timeout.mockRestore()
+    })
   })
 })

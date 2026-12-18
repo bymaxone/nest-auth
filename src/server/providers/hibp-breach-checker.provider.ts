@@ -5,6 +5,7 @@
  */
 import { Injectable, Logger } from '@nestjs/common'
 
+import { isRequestDeadlineMs, MAX_TIMER_DELAY_MS } from '../../shared/utils/timer-delay'
 import { createHash } from '../crypto/captured-crypto'
 import type { IPasswordBreachChecker } from '../interfaces/password-breach-checker.interface'
 import { logEvent } from '../observability/log-event'
@@ -55,8 +56,17 @@ export class HibpBreachChecker implements IPasswordBreachChecker {
    * @param timeoutMs - How long to wait for the range response before approving the password.
    *   Defaults to 1500 ms — long enough for a healthy round trip, short enough that a
    *   degraded service does not become a visible delay on every registration.
+   * @throws {TypeError} When `timeoutMs` is not a whole number from 1 to 2147483647: a timer gives
+   *   a larger one, `NaN` and `Infinity` a 1 ms deadline or a `RangeError`, and either approves
+   *   every password because the check did not happen.
    */
-  constructor(private readonly timeoutMs: number = DEFAULT_TIMEOUT_MS) {}
+  constructor(private readonly timeoutMs: number = DEFAULT_TIMEOUT_MS) {
+    if (!isRequestDeadlineMs(timeoutMs)) {
+      throw new TypeError(
+        `HibpBreachChecker: timeoutMs must be a whole number of milliseconds from 1 to ${MAX_TIMER_DELAY_MS}.`
+      )
+    }
+  }
 
   /** @inheritdoc */
   async isBreached(password: string): Promise<boolean> {
