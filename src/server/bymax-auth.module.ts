@@ -42,6 +42,7 @@ import { ProfileController } from './controllers/profile.controller'
 import { SessionController } from './controllers/session.controller'
 import { WorkspaceInvitationController } from './controllers/workspace-invitation.controller'
 import { WorkspaceController } from './controllers/workspace.controller'
+import { FLOW_SERVICES } from './flow-services'
 import { ApiKeyGuard } from './guards/api-key.guard'
 import { JwtAuthGuard } from './guards/jwt-auth.guard'
 import { JwtPlatformGuard } from './guards/jwt-platform.guard'
@@ -77,9 +78,7 @@ import { ApiKeyService } from './services/api-key.service'
 import { AuthCapabilitiesService } from './services/auth-capabilities.service'
 import { AuthRevocationService } from './services/auth-revocation.service'
 import { AuthTokenVerifierService } from './services/auth-token-verifier.service'
-import { AuthService } from './services/auth.service'
 import { BruteForceService } from './services/brute-force.service'
-import { CodeDeliveryService } from './services/code-delivery.service'
 import { EmailChangeService } from './services/email-change.service'
 import { InvitationService } from './services/invitation.service'
 import { MembershipService } from './services/membership.service'
@@ -198,9 +197,6 @@ export const AUTH_CONTROLLERS: readonly Type<object>[] = [
   CapabilitiesController,
   ProfileController
 ]
-
-/** The services a host calls from its own routes, registered and exported whatever is enabled. */
-const FLOW_SERVICES: Provider[] = [AuthService, CodeDeliveryService]
 
 /**
  * What `workspaces.enabled` registers and exports. A host mounts the guard and calls the services
