@@ -56,7 +56,9 @@ A key is **installation-level** or **tenant-owned**. `AuthApiKey` carries two op
 that is what every key issued before the columns existed is.
 
 **Migration.** Add two nullable text columns to the key table and nothing else: no backfill, no
-default. Existing rows stay installation-level and behave exactly as before.
+default. Existing rows stay installation-level and behave exactly as before. Deploy the columns before
+the first tenant-owned key is issued: a store that cannot hold the tenant would read such a key back as
+installation-level, which is why `issue` reads it back and revokes it when the tenant is missing.
 
 `ApiKeyService.rotate` stores the replacement with the tenant and workspace of the key it replaces, so a
 rotation never changes who a key belongs to.
@@ -71,6 +73,8 @@ creates a tenant-owned key; a `workspaceId` without a `tenantId` is refused.
 - With `apiKeys.maxActivePerTenant` set, `issue` counts the tenant's active keys through
   `IApiKeyRepository.list` and answers `409 auth.api_key_limit_reached` at the limit; without `list`
   it answers `501`. The count and the write are not atomic, so racing issues can overshoot: a soft limit.
+  A repository that keeps returning another page past `maxActivePerTenant + 1` pages is a fault of the
+  host's adapter, and `issue` answers `500 auth.internal` rather than admit on a count it could not finish.
 - After creating a tenant-owned key the service reads it back with `findById` and revokes it, logging
   `AUTH_API_KEY_OWNER_NOT_STORED`, when the row does not carry the tenant. A repository that drops the
   owner therefore fails closed instead of minting an installation-level key.
@@ -81,8 +85,8 @@ auth.api_key_invalid` (audit reason `tenant_mismatch`). An installation-level ke
   `workspaceId` and `level`, and the audit event carries `tenantId`.
 
 `ApiKeyService.list` takes `level`, `tenantId` and `workspaceId` for the operator's own screen.
-`ApiKeyService.forTenant(tenantId)` returns a read surface confined to one tenant, with `list` and
-`get` only: it fixes the tenant itself (a `level` or `tenantId` passed anyway is ignored), re-checks
+`ApiKeyService.forTenant(tenantId)` returns a surface confined to one tenant (`list`, `get`, `issue`,
+`revoke`, `rotate`): it fixes the tenant itself (a `level` or `tenantId` passed anyway is ignored), re-checks
 every row against the tenant, and answers a key of another tenant, an installation-level key and an
 unknown id with the same `404 auth.api_key_not_found`. Calling `forTenant` itself performs no I/O. Take the
 tenant from the authenticated session, never from the request body:
@@ -90,6 +94,11 @@ tenant from the authenticated session, never from the request body:
 ```ts
 const mine = await this.keys.forTenant(session.tenantId).list({ state: 'active' })
 ```
+
+**Isolation rule for handlers.** A handler behind a key filters its data by `request.apiKey.tenantId`;
+only `level: 'installation'` may read across tenants. Without a `tenantIdResolver` the guard admits a
+tenant-owned key on any route whose scopes it holds, so the handler's own filter is the only isolation.
+With one configured the guard also refuses a key presented on another tenant's request.
 
 `workspaceId` is informational inside the tenant: any `forTenant(T)` sees every key of `T`, whatever
 its workspace. Filtering by `workspaceId` narrows a listing and confines nothing.
