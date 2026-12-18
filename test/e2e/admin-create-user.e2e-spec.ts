@@ -178,6 +178,31 @@ describe('AuthAdminService.createUser (E2E)', () => {
       expect(login.status).toBe(401)
     })
 
+    // Scenario: a password the registration refuses (7 characters, under the DTO floor, and 14, under the
+    // default policy of 15). Expected: createUser refuses it exactly as POST /register does, and no
+    // account is left behind, so the same address is still free for a good password.
+    it.each([7, 14])(
+      'refuses a password of %i characters as the registration does, and creates nothing',
+      async (length) => {
+        const fields = { email: `short${String(length)}@example.com`, name: 'Short Pass' }
+        const registered = await request(fixture.app.getHttpServer())
+          .post('/register')
+          .send({ ...fields, password: 'p'.repeat(length), tenantId: 'tenant-1' })
+
+        await expect(
+          fixture.admin.createUser({ ...fields, password: 'p'.repeat(length) }, SYSTEM, 'tenant-1')
+        ).rejects.toMatchObject({ status: registered.status })
+        expect(registered.status).toBe(400)
+
+        const kept = await fixture.admin.createUser(
+          { ...fields, password: PASSWORD },
+          SYSTEM,
+          'tenant-1'
+        )
+        expect(kept.user.email).toBe(fields.email)
+      }
+    )
+
     // Scenario: a role the hierarchy does not name, and a taken address. Expected: refused with no account.
     it('refuses an unknown role and a taken address', async () => {
       await expect(
