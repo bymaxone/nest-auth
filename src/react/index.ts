@@ -36,6 +36,9 @@ export type { UseMfaResult } from './useMfa'
 export { useSessions } from './useSessions'
 export type { UseSessionsResult } from './useSessions'
 
+export { usePendingEmailChange } from './usePendingEmailChange'
+export type { PendingEmailChangeClient, UsePendingEmailChangeResult } from './usePendingEmailChange'
+
 export { PlatformAuthProvider } from './PlatformAuthProvider'
 export type { PlatformAuthProviderProps } from './PlatformAuthProvider'
 

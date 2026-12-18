@@ -67,6 +67,31 @@ describe('createAccountClient', () => {
     await expect(client.getPendingEmailChange()).resolves.toBeNull()
   })
 
+  it('passes the signal of the pending read on, and sends none when there is not one', async () => {
+    const controller = new AbortController()
+    const authFetch = jest.fn<ReturnType<AuthFetch>, Parameters<AuthFetch>>(() =>
+      Promise.resolve(Response.json({ pending: null }))
+    )
+    const client = createAccountClient({ baseUrl: BASE, authFetch })
+    await client.getPendingEmailChange({ signal: controller.signal })
+    await client.getPendingEmailChange()
+    expect(authFetch.mock.calls.map(([, init]) => init?.signal)).toEqual([controller.signal, null])
+  })
+
+  it('rejects the pending read when its signal aborts', async () => {
+    const controller = new AbortController()
+    const authFetch = jest.fn<ReturnType<AuthFetch>, Parameters<AuthFetch>>(
+      (_input, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new Error('aborted')))
+        })
+    )
+    const client = createAccountClient({ baseUrl: BASE, authFetch })
+    const read = client.getPendingEmailChange({ signal: controller.signal })
+    controller.abort()
+    await expect(read).rejects.toThrow('aborted')
+  })
+
   it('rejects the pending read with an AuthClientError on a refusal', async () => {
     const { client } = build(() => new Response('{}', { status: 401 }))
     await expect(client.getPendingEmailChange()).rejects.toBeInstanceOf(AuthClientError)

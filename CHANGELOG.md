@@ -32,6 +32,15 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   table, with no backfill: existing rows read as installation-level. Return the two fields from every
   read and store them in `create`. A repository that ignores the new `list` filters stays correct for
   `forTenant`, because the service filters again, but pages may then hold fewer rows than `limit`.
+- `@bymax-one/nest-auth/react`: `usePendingEmailChange(client)` returns `{ pending, status, refresh, cancel,
+resend }` over `getPendingEmailChange`, `cancelEmailChange` and `resendEmailChange`. A cancel leaves
+  `pending` `null` without reading again, a resend shows the change as the server now holds it, and a
+  read still in flight when either lands is dropped so an older answer never replaces a newer one.
+  Nothing is shown from a previous account. The read is aborted when the hook unmounts or the account
+  changes, and `getPendingEmailChange` takes an optional `{ signal }` for it.
+- The OpenAPI fragment declares an optional `Retry-After` response header (`integer`, whole seconds) on
+  every `429` that lists `auth.too_many_requests`. It is optional because a refusal at that status that
+  names no wait does not send it.
 - `ApiKeyService.issue`, `rotate` and `revoke(id, actor?)` take an optional `actor`, recorded as
   `createdBy` / `revokedBy`, and the new `IAuthHooks.onApiKeyLifecycle` is told after each write,
   without being awaited: `issued`, `rotated` (the new key) and `revoked`, one event per state change
