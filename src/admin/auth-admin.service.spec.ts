@@ -28,10 +28,12 @@ function build(hookFails = false) {
       events.push(event)
     }
   })
+  const audited = jest.spyOn(runner, 'run')
   return {
     service: new AuthAdminService(runner, provisioner, { roles: { hierarchy: HIERARCHY } }),
     provisioner,
-    events
+    events,
+    audited
   }
 }
 
@@ -249,17 +251,36 @@ describe('AuthAdminService.createUser role ceiling', () => {
     ['a role the hierarchy does not name', 'GHOST', false, AUTH_ERROR_CODES.VALIDATION],
     ['a role planted on Object.prototype', 'toString', false, AUTH_ERROR_CODES.VALIDATION]
   ])('a dashboard administrator naming %s', async (_name, role, accepted, code) => {
-    const { service, provisioner, events } = build()
+    const { service, provisioner, events, audited } = build()
 
     const outcome = service.createUser({ ...INPUT, role }, TENANT_ADMIN, 't1')
 
     if (accepted) {
       await expect(outcome).resolves.toEqual({ user: { id: 'u1' } })
+      expect(provisioner.provisionAccount).toHaveBeenCalledWith({ ...INPUT, role, tenantId: 't1' })
     } else {
       expect(await codeOf(outcome)).toBe(code)
       expect(events).toEqual([])
+      expect(audited).not.toHaveBeenCalled()
       expect(provisioner.provisionAccount).not.toHaveBeenCalled()
     }
+  })
+
+  // Scenario: a dashboard actor whose own role is not in the hierarchy names a role it could hold.
+  // Expected: refused 403, before the audit trail and the provisioner.
+  it('refuses a dashboard administrator whose own role the hierarchy does not name', async () => {
+    const { service, provisioner, events, audited } = build()
+
+    const outcome = service.createUser(
+      { ...INPUT, role: 'MEMBER' },
+      { ...TENANT_ADMIN, role: 'STRANGER' },
+      't1'
+    )
+
+    expect(await codeOf(outcome)).toBe(AUTH_ERROR_CODES.FORBIDDEN)
+    expect(events).toEqual([])
+    expect(audited).not.toHaveBeenCalled()
+    expect(provisioner.provisionAccount).not.toHaveBeenCalled()
   })
 
   // Scenario: the platform administrator and the system caller name the top role. Expected: accepted.
@@ -272,6 +293,11 @@ describe('AuthAdminService.createUser role ceiling', () => {
     await service.createUser({ ...INPUT, role: 'OWNER' }, actor, 't1')
 
     expect(provisioner.provisionAccount).toHaveBeenCalledTimes(1)
+    expect(provisioner.provisionAccount).toHaveBeenCalledWith({
+      ...INPUT,
+      role: 'OWNER',
+      tenantId: 't1'
+    })
   })
 
   // Scenario: a dashboard administrator names no role. Expected: nothing to hold, the account is created.
@@ -281,5 +307,6 @@ describe('AuthAdminService.createUser role ceiling', () => {
     await service.createUser(INPUT, TENANT_ADMIN, 't1')
 
     expect(provisioner.provisionAccount).toHaveBeenCalledTimes(1)
+    expect(provisioner.provisionAccount).toHaveBeenCalledWith({ ...INPUT, tenantId: 't1' })
   })
 })
