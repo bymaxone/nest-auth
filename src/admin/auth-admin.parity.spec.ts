@@ -129,6 +129,11 @@ describe('createUser and the authentication routes', () => {
     ['a name of 129 astral characters', { name: '\u{1F600}'.repeat(129) }, 'name'],
     ['a password of 128 astral characters', { password: '\u{1F600}'.repeat(128) }, 'password'],
     ['a password of 129 astral characters', { password: '\u{1F600}'.repeat(129) }, 'password'],
+    [
+      'the longest address with spaces around it',
+      { email: `  ${addressOfLength(254)}  ` },
+      'email'
+    ],
     ['an address with spaces around it', { email: `  ${VALID.email}  ` }, 'email'],
     ['a name of 2 characters', { name: 'Ab' }, 'name'],
     ['a name of 1 character', { name: 'A' }, 'name'],
