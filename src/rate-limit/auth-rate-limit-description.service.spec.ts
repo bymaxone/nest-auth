@@ -4,7 +4,7 @@
  * @layer Test
  */
 
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { Controller, Get, Module, UseGuards } from '@nestjs/common'
@@ -65,9 +65,17 @@ const CORE_LIMITER_DECLARATION = join(
   '../../node_modules/@bymax-one/nest-core/dist/rate-limit/index.d.ts'
 )
 
-// The limiter subpath of the core package first shipped in 1.9.0, above the declared peer floor, so
-// the comparison runs on the install that has it and is reported as skipped on the one that does not.
-const itWhenCoreShipsLimiter = existsSync(CORE_LIMITER_DECLARATION) ? it : it.skip
+// The limiter subpath of the core package first shipped in 1.9.0, above the declared peer floor. The
+// comparison is skipped only on an install older than that, read from the package's own manifest; on
+// 1.9.0 or later a missing declaration fails, so a broken install cannot hide the test.
+const CORE_VERSION: string = (
+  JSON.parse(
+    readFileSync(join(__dirname, '../../node_modules/@bymax-one/nest-core/package.json'), 'utf8')
+  ) as { version: string }
+).version
+const [CORE_MAJOR = 0, CORE_MINOR = 0] = CORE_VERSION.split('.').map(Number)
+const itWhenCoreShipsLimiter =
+  CORE_MAJOR > 1 || (CORE_MAJOR === 1 && CORE_MINOR >= 9) ? it : it.skip
 
 describe('AuthRateLimitDescriptionService', () => {
   // Scenario: a global limiter from the core package reads the marker by its own constant. Expected: the
