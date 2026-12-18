@@ -136,15 +136,17 @@ describe('assertActor', () => {
     expect(refusal(() => assertActor(actor, { tenantId: 't1' }))).toEqual(VALIDATION)
   })
 
-  // Scenario: values at the 200-character edge. Expected: accepted.
-  it('accepts a user id, a role and a tenant of 200 characters', () => {
+  // Scenario: an id and a role at the 200-character edge, and a tenant at the 128-character edge the
+  // authentication routes allow. Expected: accepted.
+  it('accepts a user id and a role of 200 characters and a tenant of 128', () => {
     const edge = 'e'.repeat(200)
+    const tenant = 't'.repeat(128)
     expect(
       assertActor(
-        { plane: 'dashboard', userId: edge, role: edge, tenantId: edge },
-        { tenantId: edge }
+        { plane: 'dashboard', userId: edge, role: edge, tenantId: tenant },
+        { tenantId: tenant }
       )
-    ).toEqual({ id: edge, plane: 'dashboard', tenantId: edge })
+    ).toEqual({ id: edge, plane: 'dashboard', tenantId: tenant })
   })
 
   // Scenario: the call names a tenant that is not printable text. Expected: malformed, even for a platform

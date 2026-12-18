@@ -52,11 +52,11 @@ function malformed(): AuthException {
   return new AuthException(AUTH_ERROR_CODES.VALIDATION)
 }
 
-/** Whether `value` is a well-formed string whose length lies in `min` to `max`. */
+/** Whether `value` is a well-formed string of `min` to `max` characters, counted as the DTOs count them. */
 function textOf(value: unknown, min: number, max: number): value is string {
-  return (
-    typeof value === 'string' && value.length >= min && value.length <= max && !UNPAIRED.test(value)
-  )
+  if (typeof value !== 'string' || UNPAIRED.test(value)) return false
+  const length = Array.from(value).length
+  return length >= min && length <= max
 }
 
 /** The fields of `input` as the registration would have accepted them, or a refusal. */
@@ -68,7 +68,9 @@ function assertInput(input: unknown): CreateUserInput {
   const password = field('password')
   const role = field('role')
   const emailVerified = field('emailVerified')
-  if (!textOf(email, 1, MAX_EMAIL) || !isEmail(email.trim())) throw malformed()
+  if (typeof email !== 'string' || !textOf(email.trim(), 1, MAX_EMAIL) || !isEmail(email.trim())) {
+    throw malformed()
+  }
   if (!textOf(name, MIN_NAME, MAX_NAME) || CONTROL.test(name)) throw malformed()
   if (password !== undefined && !textOf(password, 1, MAX_PASSWORD)) throw malformed()
   if (role !== undefined && !textOf(role, 1, MAX_NAME)) throw malformed()
