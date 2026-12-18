@@ -286,6 +286,38 @@ describe('usePendingEmailChange', () => {
       expect(result.current.status).toBe('loading')
     })
 
+    it('aborts the read in flight when the hook unmounts', async () => {
+      const email = emailClient()
+      email.getPendingEmailChange.mockReturnValueOnce(new Promise(() => undefined))
+      const { unmount } = await mount(signedIn(), email)
+      const signal = email.getPendingEmailChange.mock.calls[0]?.[0]?.signal
+      expect(signal?.aborted).toBe(false)
+      unmount()
+      expect(signal?.aborted).toBe(true)
+    })
+
+    it('aborts the older read when a newer one starts, and leaves the newer one live', async () => {
+      const email = emailClient()
+      email.getPendingEmailChange.mockReturnValueOnce(new Promise(() => undefined))
+      const { result } = await mount(signedIn(), email)
+      await act(async () => {
+        await result.current.refresh()
+      })
+      const [first, second] = email.getPendingEmailChange.mock.calls.map(([init]) => init?.signal)
+      expect(first?.aborted).toBe(true)
+      expect(second?.aborted).toBe(false)
+    })
+
+    it('aborts the read in flight when a cancel lands', async () => {
+      const email = emailClient()
+      email.getPendingEmailChange.mockReturnValueOnce(new Promise(() => undefined))
+      const { result } = await mount(signedIn(), email)
+      await act(async () => {
+        await result.current.cancel()
+      })
+      expect(email.getPendingEmailChange.mock.calls[0]?.[0]?.signal?.aborted).toBe(true)
+    })
+
     it('does not read again when a retained refresh is called after unmount', async () => {
       const email = emailClient()
       const { result, unmount } = await mount(signedIn(), email)

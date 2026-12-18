@@ -80,11 +80,11 @@ function useOwnedChange(client: PendingEmailChangeClient, accountId: string | nu
   const [status, setStatus] = useState<UsePendingEmailChangeResult['status']>(waiting(accountId))
   const [owner, setOwner] = useState(accountId)
   const { live, isLive } = useLiveOwner(client, accountId)
-  const latest = useRef<object>({})
+  const reading = useRef<AbortController | null>(null)
   const settle = useCallback(
     (value: PendingEmailChange | null): void => {
       if (!isLive()) return
-      latest.current = {}
+      reading.current?.abort()
       setPending(value)
       setStatus('ready')
     },
@@ -92,15 +92,16 @@ function useOwnedChange(client: PendingEmailChangeClient, accountId: string | nu
   )
   const refresh = useCallback(async (): Promise<void> => {
     if (accountId === null || !isLive()) return
-    const mine = (latest.current = {})
+    reading.current?.abort()
+    const mine = (reading.current = new AbortController())
     setStatus('loading')
     try {
-      const read = await client.getPendingEmailChange()
-      if (!isLive() || latest.current !== mine) return
+      const read = await client.getPendingEmailChange({ signal: mine.signal })
+      if (mine.signal.aborted) return
       setPending(read)
       setStatus('ready')
     } catch {
-      if (isLive() && latest.current === mine) setStatus('error')
+      if (!mine.signal.aborted) setStatus('error')
     }
   }, [client, accountId, isLive])
 
@@ -112,6 +113,7 @@ function useOwnedChange(client: PendingEmailChangeClient, accountId: string | nu
     void refresh()
     return (): void => {
       live.current = NO_OWNER
+      reading.current?.abort()
     }
   }, [client, accountId, refresh])
 
@@ -128,8 +130,11 @@ function useOwnedChange(client: PendingEmailChangeClient, accountId: string | nu
  * Reads, withdraws and resends the account's pending address change.
  *
  * What a call returns after the account or the client changed is dropped: it neither
- * updates the state nor requests another read. A read that is still in flight when a cancel or a
- * resend lands is dropped too, so an older answer never overwrites a newer one.
+ * updates the state nor requests another read. The read in flight is aborted when the hook
+ * unmounts, when the account or the client changes, and when a newer read, a cancel or a resend
+ * supersedes it, so an older answer never overwrites a newer one. A cancel or a resend is a write
+ * and is not aborted: the server may already have acted on it, so it is allowed to finish and
+ * only its effect on the screen is dropped.
  *
  * @param client - The account client from `createAccountClient`, built once outside the component.
  * @returns The pending change and the calls.

@@ -36,7 +36,8 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 resend }` over `getPendingEmailChange`, `cancelEmailChange` and `resendEmailChange`. A cancel leaves
   `pending` `null` without reading again, a resend shows the change as the server now holds it, and a
   read still in flight when either lands is dropped so an older answer never replaces a newer one.
-  Nothing is shown from a previous account.
+  Nothing is shown from a previous account. The read is aborted when the hook unmounts or the account
+  changes, and `getPendingEmailChange` takes an optional `{ signal }` for it.
 - The OpenAPI fragment declares an optional `Retry-After` response header (`integer`, whole seconds) on
   every `429` that lists `auth.too_many_requests`. It is optional because a refusal at that status that
   names no wait does not send it.

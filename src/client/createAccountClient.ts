@@ -58,10 +58,11 @@ export interface AccountClient {
   /**
    * Reads the address change this account has asked for and not yet confirmed.
    *
+   * @param init - An aborted `signal` cancels the request.
    * @returns The pending change, or `null` when none is held. Nothing pending is an answer, not an
    *   error.
    */
-  getPendingEmailChange(): Promise<PendingEmailChange | null>
+  getPendingEmailChange(init?: { signal?: AbortSignal }): Promise<PendingEmailChange | null>
   /**
    * Deletes the signed-in account. Resolves with nothing (204).
    *
@@ -93,10 +94,13 @@ export function createAccountClient(config: AuthClientConfig): AccountClient {
       parseJsonOrThrow<{ pending: PendingEmailChange }>(
         await authFetch(url(AUTH_EMAIL_CHANGE_ROUTES.resend), { method: 'POST' })
       ),
-    getPendingEmailChange: async () =>
+    getPendingEmailChange: async (init) =>
       (
         await parseJsonOrThrow<{ pending: PendingEmailChange | null }>(
-          await authFetch(url(AUTH_EMAIL_CHANGE_ROUTES.pending), { method: 'GET' })
+          await authFetch(url(AUTH_EMAIL_CHANGE_ROUTES.pending), {
+            method: 'GET',
+            signal: init?.signal ?? null
+          })
         )
       ).pending,
     deleteAccount: (input) => send(AUTH_ACCOUNT_ROUTES.delete, { password: input?.password })
