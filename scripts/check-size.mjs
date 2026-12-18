@@ -330,7 +330,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // the any-of scope check in the guard, the audit and the decorators. The cancel and resend of a pending
 // change, with its lifecycle hook, are in as well.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 220_817 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 222_806 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout and the module, 30 B above the
   // measured 1,820 B. Everything else it needs is read from the server entry, so none of it is bundled.
