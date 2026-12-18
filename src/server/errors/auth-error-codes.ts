@@ -278,6 +278,18 @@ export const AUTH_ERROR_CODES = {
   /** A key operation named an id that does not exist. Raised by revoke and rotate only. */
   API_KEY_NOT_FOUND: 'auth.api_key_not_found',
 
+  /**
+   * An administrative write was refused because the host registered no `onAdminAction` hook, so nothing
+   * would record it. The library fails closed: an action it cannot audit does not run.
+   */
+  AUDIT_UNAVAILABLE: 'auth.audit_unavailable',
+
+  /**
+   * An administrative write was refused because the `requested` audit event could not be recorded: the
+   * hook threw or did not answer in time. The action did not run.
+   */
+  AUDIT_FAILED: 'auth.audit_failed',
+
   // ---------------------------------------------------------------------------
   // Workspaces
   // ---------------------------------------------------------------------------
@@ -419,6 +431,8 @@ export const AUTH_ERROR_STATUS: Readonly<Record<AuthErrorCode, number>> = {
   'auth.api_key_invalid': 401,
   'auth.api_key_scope_insufficient': 403,
   'auth.api_key_not_found': 404,
+  'auth.audit_unavailable': 503,
+  'auth.audit_failed': 503,
   'auth.workspace_required': 400,
   'auth.workspace_not_found': 404,
   'auth.insufficient_workspace_role': 403,
@@ -487,6 +501,9 @@ export const AUTH_ERROR_MESSAGES: Readonly<Record<AuthErrorCode, string>> = {
   'auth.api_key_invalid': 'Invalid API key',
   'auth.api_key_scope_insufficient': 'API key lacks the required scope',
   'auth.api_key_not_found': 'API key not found',
+  'auth.audit_unavailable': 'Administrative actions are unavailable: no audit hook is configured',
+  'auth.audit_failed':
+    'The administrative action was not performed because it could not be audited',
   'auth.workspace_required': 'A workspace is required',
   'auth.workspace_not_found': 'Workspace not found',
   'auth.insufficient_workspace_role': 'Insufficient workspace role',

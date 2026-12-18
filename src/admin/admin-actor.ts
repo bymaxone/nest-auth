@@ -1,0 +1,116 @@
+/**
+ * @fileoverview Who may call an administrative method, and what the library checks about them.
+ *
+ * The library authorizes nothing about WHO is allowed to call: it has no controller and no guard here.
+ * It does enforce what a caller cannot be trusted to: the shape of the actor, the plane and the tenant.
+ * The values come from the host's verified token, never from a request body.
+ *
+ * @layer Admin
+ */
+
+import { AUTH_ERROR_CODES, AuthException } from '@bymax-one/nest-auth'
+import type { AdminAuditActor } from '@bymax-one/nest-auth'
+
+/** A signed-in administrator, as the host's guard established them. */
+export interface AdminActor {
+  /** The plane the administrator signed in on. */
+  plane: 'dashboard' | 'platform'
+  /** The administrator's user id. */
+  userId: string
+  /** The administrator's role, for the audit trail. */
+  role: string
+  /** The tenant a dashboard administrator belongs to. Required on the dashboard plane, absent on the platform one. */
+  tenantId?: string
+}
+
+/** The host's own code acting with no user: a seed script, an import job, a scheduled finalizer. */
+export interface SystemActor {
+  /** Marks the actor as the system. */
+  system: true
+  /** A name for the audit trail, 1 to 200 characters, no control characters. */
+  name: string
+}
+
+/** Either kind of caller an administrative method takes. */
+export type AdminActorInput = AdminActor | SystemActor
+
+/** What a method requires of its caller, beyond the shape of the actor. */
+export interface AdminScope {
+  /** The tenant the call acts in. A dashboard actor must belong to it. */
+  tenantId?: string
+  /** Only a platform administrator may call. */
+  platformOnly?: boolean
+  /** The system caller may call. */
+  system?: boolean
+}
+
+/** Longest id, role or name accepted. */
+const MAX_LENGTH = 200
+
+/** One to 200 characters, none of them a control character. */
+const PRINTABLE = new RegExp(`^[^\\p{Cc}]{1,${MAX_LENGTH}}$`, 'u')
+
+/** The value of an own property, so a key planted on `Object.prototype` is never read. */
+function own(source: object, key: string): unknown {
+  return Object.getOwnPropertyDescriptor(source, key)?.value
+}
+
+/** Whether `value` is printable text of an accepted length. */
+function printable(value: unknown): value is string {
+  return typeof value === 'string' && PRINTABLE.test(value)
+}
+
+/** The refusal for an actor or a scope that is not shaped right. */
+function malformed(): AuthException {
+  return new AuthException(AUTH_ERROR_CODES.VALIDATION)
+}
+
+/** The refusal for a well-formed caller that may not make this call. */
+function forbidden(): AuthException {
+  return new AuthException(AUTH_ERROR_CODES.FORBIDDEN)
+}
+
+/** The audit actor of a system caller, or a refusal. */
+function systemActor(actor: object, scope: AdminScope): AdminAuditActor {
+  const name = own(actor, 'name')
+  if (!printable(name) || name.trim() === '') throw malformed()
+  if (scope.system !== true) throw forbidden()
+  return { id: name }
+}
+
+/** The audit actor of an administrator, or a refusal. */
+function adminActor(actor: object, scope: AdminScope): AdminAuditActor {
+  const plane = own(actor, 'plane')
+  const userId = own(actor, 'userId')
+  const role = own(actor, 'role')
+  const tenantId = own(actor, 'tenantId')
+  if (plane !== 'dashboard' && plane !== 'platform') throw malformed()
+  if (!printable(userId) || !printable(role)) throw malformed()
+  if (plane === 'platform') {
+    if (tenantId !== undefined) throw malformed()
+    return { id: userId, plane }
+  }
+  if (!printable(tenantId)) throw malformed()
+  if (scope.platformOnly === true || scope.tenantId !== tenantId) throw forbidden()
+  return { id: userId, plane, tenantId }
+}
+
+/**
+ * Checks the caller of an administrative method and names them for the audit trail.
+ *
+ * - A value that is not an actor, or an id, role, name or tenant outside 1 to 200 printable characters,
+ *   answers `400 auth.validation`.
+ * - A dashboard administrator may act only in their own tenant; a platform administrator may name any
+ *   tenant. A dashboard administrator calling a platform-only method, or a method naming no tenant,
+ *   answers `403 auth.forbidden`.
+ * - The system caller may call only the methods that declare it, and answers `403 auth.forbidden` elsewhere.
+ *
+ * @param actor - The caller, from the host's verified token.
+ * @param scope - What the method requires.
+ * @returns The caller as the audit trail names them.
+ */
+export function assertActor(actor: unknown, scope: AdminScope): AdminAuditActor {
+  if (typeof actor !== 'object' || actor === null) throw malformed()
+  if (scope.tenantId !== undefined && !printable(scope.tenantId)) throw malformed()
+  return own(actor, 'system') === true ? systemActor(actor, scope) : adminActor(actor, scope)
+}

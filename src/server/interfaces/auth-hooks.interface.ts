@@ -19,6 +19,7 @@
  * @layer Interface
  */
 
+import type { AdminAuditEvent } from './admin-audit.interface'
 import type { SessionAlertInfo } from './email-provider.interface'
 import type { OAuthProfile } from './oauth-provider.interface'
 import type { SafeAuthUser } from './user-repository.interface'
@@ -604,6 +605,9 @@ export interface IAuthHooks {
    * @param context - Always `undefined`: the service runs outside a request.
    */
   onApiKeyLifecycle?(event: ApiKeyLifecycleEvent, context?: HookContext): Promise<void> | void
+
+  /** Audits an administrative write (see {@link AdminAuditEvent}); awaited before it. Absent: those writes are refused. */
+  onAdminAction?(event: AdminAuditEvent, context?: HookContext): Promise<void> | void
 
   /**
    * Called before a workspace is created, and able to refuse it (a plan, a quota, an approval).

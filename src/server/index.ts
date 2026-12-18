@@ -229,6 +229,12 @@ export type {
 export type { ActingMember, WorkspaceActor } from './interfaces/acting-member.interface'
 export type { WorkspaceAuditEvent } from './interfaces/workspace-audit.interface'
 export type {
+  AdminAuditActor,
+  AdminAuditEvent,
+  AdminAuditOutcome,
+  AdminAuditTarget
+} from './interfaces/admin-audit.interface'
+export type {
   AuthWorkspace,
   CreateWorkspaceResult,
   CreateWorkspaceWithOwnerParams,

@@ -37,6 +37,7 @@ const SUBPATHS = {
   './shared': ['AUTH_ERROR_CODES', 'AUTH_ACCESS_COOKIE_NAME', 'AUTH_DASHBOARD_ROUTES'],
   './client': ['createAuthClient', 'createAuthFetch', 'AuthClientError'],
   './react': ['AuthProvider', 'useAuth', 'useSession', 'useAuthStatus'],
+  './admin': ['BymaxAuthAdminModule'],
   './testing': [
     'runWorkspacePortConformance',
     'workspacePortConformanceCases',
@@ -103,6 +104,36 @@ const FORMAT = '${format}'
 ${probeBody}`
 }
 
+/**
+ * The admin subpath beside the server entry. It must throw the server entry's own exception class (an `AuthExceptionFilter`
+ * tests `instanceof`) and must not carry a copy of the error table, so the built file is read as well as run.
+ */
+const ADMIN_PROBE = `
+import { readFileSync } from 'node:fs'
+import { AuthException } from '${packageName}'
+import { BymaxAuthAdminModule } from '${packageName}/admin'
+
+const built = readFileSync(new URL(import.meta.resolve('${packageName}/admin')), 'utf8')
+const failures = []
+// A code that only the error table holds: a bundled copy of the table would carry it.
+if (built.includes('auth.token_missing')) failures.push('the admin bundle holds a copy of the error table')
+if (!built.includes("from '${packageName}'")) failures.push('the admin bundle does not import the server entry')
+
+const [Runner] = BymaxAuthAdminModule.forRoot({ auth: { module: class {} } }).providers
+const refused = await new Runner({}).run(
+  { action: 'probe', actor: { id: 'a' }, target: { type: 'probe' } },
+  async () => 'never'
+).then(() => undefined, (error) => error)
+if (!(refused instanceof AuthException)) failures.push('the admin runner did not throw the server entry AuthException')
+else if (refused.getStatus() !== 503) failures.push('the admin runner refused with status ' + refused.getStatus())
+
+if (failures.length) {
+  for (const failure of failures) console.error('  ✗ ' + failure)
+  process.exit(1)
+}
+console.log('  ✓ admin: bundled without the error table, throws the server entry exception')
+`
+
 /** Each probe file, its program, and the flags `node` runs it with. */
 const PROBES = [
   ['probe.mjs', probeFor(SUBPATHS, 'import'), []],
@@ -110,7 +141,8 @@ const PROBES = [
   ['absent.mjs', probeFor({ '.': SUBPATHS['.'] }, 'import'), ABSENT_FLAGS],
   ['absent.cjs', probeFor({ '.': SUBPATHS['.'] }, 'require'), ABSENT_FLAGS],
   ['server.mjs', probeFor(SERVER_SUBPATHS, 'import'), ['--conditions=react-server']],
-  ['server.cjs', probeFor(SERVER_SUBPATHS, 'require'), ['--conditions=react-server']]
+  ['server.cjs', probeFor(SERVER_SUBPATHS, 'require'), ['--conditions=react-server']],
+  ['admin.mjs', ADMIN_PROBE, []]
 ]
 
 function run(command, args, options = {}) {

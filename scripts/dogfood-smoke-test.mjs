@@ -48,7 +48,16 @@ let consumerDir
 
 // ── Expected dist files per subpath ─────────────────────────────────────────
 
-const SUBPATHS = ['server', 'shared', 'client', 'react', 'nextjs', 'observability', 'testing']
+const SUBPATHS = [
+  'server',
+  'shared',
+  'client',
+  'react',
+  'nextjs',
+  'observability',
+  'admin',
+  'testing'
+]
 
 const EXPECTED_DIST_FILES = SUBPATHS.flatMap((s) =>
   ['mjs', 'd.ts'].map((ext) => `dist/${s}/index.${ext}`)
@@ -87,6 +96,7 @@ const EXPECTED_EXPORTS = {
     'LOGOUT_ROUTE'
   ],
   observability: ['AuthMetrics', 'AuthRedisHealthIndicator'],
+  admin: ['BymaxAuthAdminModule'],
   testing: [
     'runWorkspacePortConformance',
     'workspacePortConformanceCases',

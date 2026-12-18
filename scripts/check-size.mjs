@@ -329,13 +329,16 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // the any-of scope check in the guard, the audit and the decorators. The cancel and resend of a pending
 // change, with its lifecycle hook, are in as well.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 220_554 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 220_817 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
+  // The admin subpath: the actor assertion, the audit runner with its timeout and the module, 30 B above the
+  // measured 1,820 B. Everything else it needs is read from the server entry, so none of it is bundled.
+  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 1_850 },
   // The workspace and API key ports' conformance kits and the in-memory reference store, 30 B above the
   // measured 12,949 B. It is a test-time subpath: a host's production bundle never imports it.
   { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 12_979 },
   // 30 B above the measured 5,360 B.
-  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_442 },
+  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_495 },
   // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of
   // 9,095 B, which holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls and the account and invitation clients together. A consumer pays only
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
@@ -357,7 +360,7 @@ const SURFACES = [
     name: 'client  auth surface (createAuthClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient'],
-    brotli: 4_395
+    brotli: 4_439
   },
   {
     name: 'react   auth surface (AuthProvider, useSession)',
@@ -410,20 +413,20 @@ const SURFACES = [
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthFetch', 'createMemoryTokenStore'],
     // 3,927 B measured: the store's plane claim and its refusal are part of the transport.
-    brotli: 3_957
+    brotli: 3_998
   },
   {
     name: 'client  bearer client (createBearerAuthClient, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthClient', 'createMemoryTokenStore'],
     // 5,910 B measured, the same claim.
-    brotli: 5_984
+    brotli: 6_015
   },
   {
     name: 'client  bearer compose point (persistAuthResult)',
     from: 'dist/client/index.mjs',
     exports: ['persistAuthResult'],
-    brotli: 1_665
+    brotli: 1_696
   },
   // 3,371 B (budget 3,401 B), which includes the shared error reader that reads the flat envelope.
   {

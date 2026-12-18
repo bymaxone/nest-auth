@@ -1,0 +1,46 @@
+/**
+ * @fileoverview The module that carries the administrative services of the `admin` subpath.
+ *
+ * @layer Admin
+ */
+
+import { Module } from '@nestjs/common'
+import type { DynamicModule } from '@nestjs/common'
+
+import { AdminAuditRunner } from './admin-audit-runner'
+
+/** What `BymaxAuthAdminModule.forRoot` takes. */
+export interface BymaxAuthAdminModuleOptions {
+  /**
+   * The module `BymaxAuthModule.register` or `registerAsync` returned, the same registration the host
+   * imports. The admin services read the hooks and the services of that registration.
+   */
+  auth: DynamicModule
+  /** Makes the module global. Defaults to `false`. */
+  isGlobal?: boolean
+}
+
+/**
+ * The administrative surface of `@bymax-one/nest-auth`: actions a host's own dashboard or tooling runs
+ * on accounts, each audited through `onAdminAction`.
+ *
+ * It registers no controller and no guard: the host decides who may call, and passes the caller to every
+ * method as an actor from its own verified token.
+ */
+@Module({})
+export class BymaxAuthAdminModule {
+  /**
+   * Registers the administrative services next to an existing `BymaxAuthModule` registration.
+   *
+   * @param options - The registration of the main module, and whether this module is global.
+   */
+  static forRoot(options: BymaxAuthAdminModuleOptions): DynamicModule {
+    return {
+      module: BymaxAuthAdminModule,
+      global: options.isGlobal === true,
+      imports: [options.auth],
+      providers: [AdminAuditRunner],
+      exports: [AdminAuditRunner]
+    }
+  }
+}
