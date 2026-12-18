@@ -53,4 +53,23 @@ export interface ApiKeyOptions {
    * Default: `'best-effort'`.
    */
   auditMode?: 'best-effort' | 'required'
+
+  /**
+   * The scopes only an installation-level key may use, a subset of {@link scopes}. A tenant-owned
+   * key never satisfies a route that requires one, even if its stored row lists it, and a tenant
+   * `issue` that asks for one is refused. Default: `[]`, which keeps every scope open to every key.
+   */
+  installationScopes?: readonly string[]
+
+  /**
+   * The most active keys one tenant may hold. Issuing past it answers `auth.api_key_limit_reached`;
+   * rotating is never refused by it. `null` means no limit. An integer from 1 to 10000.
+   * Default: `null`.
+   *
+   * Counting pages through the repository's optional `list`, so a host that sets it must provide
+   * one: without it a tenant issue answers `auth.feature_not_configured` rather than skip the limit.
+   * The count and the write are not atomic, so concurrent issues can overshoot by the number of
+   * racers: it bounds abuse, it is not an isolation boundary.
+   */
+  maxActivePerTenant?: number | null
 }

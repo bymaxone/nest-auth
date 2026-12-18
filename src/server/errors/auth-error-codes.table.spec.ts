@@ -56,6 +56,7 @@ const EXPECTED_ERROR_CODES = {
   API_KEY_NOT_FOUND: 'auth.api_key_not_found',
   AUDIT_UNAVAILABLE: 'auth.audit_unavailable',
   AUDIT_FAILED: 'auth.audit_failed',
+  API_KEY_LIMIT_REACHED: 'auth.api_key_limit_reached',
   WORKSPACE_REQUIRED: 'auth.workspace_required',
   WORKSPACE_NOT_FOUND: 'auth.workspace_not_found',
   INSUFFICIENT_WORKSPACE_ROLE: 'auth.insufficient_workspace_role',

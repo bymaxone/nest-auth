@@ -1,7 +1,8 @@
 /**
  * @fileoverview Ownership on the read side of the key service: a key without a tenant is
  * installation-level, the operator surface filters by owner, and `forTenant` reads and lists only
- * its tenant's keys while every other key answers as one that does not exist.
+ * its tenant's keys while every other key answers as one that does not exist. The write side is in
+ * `api-key.service.tenant-writes.spec.ts`.
  *
  * @layer Test
  */
@@ -172,10 +173,10 @@ describe('ApiKeyService.forTenant', () => {
     }
   )
 
-  it('returns a frozen surface of exactly list and get', () => {
+  it('returns a frozen surface of exactly list, get, issue, revoke and rotate', () => {
     const surface = build().service.forTenant('a')
     expect(Object.isFrozen(surface)).toBe(true)
-    expect(Object.keys(surface).sort()).toEqual(['get', 'list'])
+    expect(Object.keys(surface).sort()).toEqual(['get', 'issue', 'list', 'revoke', 'rotate'])
   })
 
   it('reads one of its own keys', async () => {
@@ -266,7 +267,7 @@ describe('ApiKeyService.forTenant', () => {
     ['tenant only', { tenantId: 'a' }]
   ])('keeps the %s of a key when it is rotated', async (_what, owner) => {
     const { service, repo } = build(new ListingApiKeyRepository([makeRow({ id: id(9), ...owner })]))
-    const issued = await service.rotate(id(9), { overlapSeconds: 0 })
+    const issued = await service.rotate(id(9), { overlapSeconds: 0, actor: 'dashboard:u-1' })
     expect(repo.rows.get(issued.record.id)).toMatchObject(owner)
     const seen = await service.forTenant('a').list({ state: 'all', limit: 10 })
     expect(ids(seen.items)).toContain(issued.record.id)
@@ -286,9 +287,9 @@ describe('ApiKeyService.forTenant', () => {
     expect(stored).not.toHaveProperty('workspaceId')
   })
 
-  it('offers no issue, revoke, rotate or reassign method yet', () => {
+  it('offers no method that moves a key to another owner', () => {
     const surface = build().service.forTenant('a')
-    for (const name of ['issue', 'revoke', 'rotate', 'reassign'])
+    for (const name of ['reassign', 'transfer', 'setTenant', 'update'])
       expect(name in surface).toBe(false)
   })
 })

@@ -147,7 +147,7 @@ const contract = JSON.parse(contractSource) as WireContract
  * unavailable in the Stryker sandbox, and a check that skipped itself there would pass on the
  * broken state in the place the mutation gate runs.
  */
-const CONTRACT_SHA256 = 'c890486e99bac4005ce62f636aeec7d22dd27d8629afa760be6f8743c756af78'
+const CONTRACT_SHA256 = 'c8d7c5ff73a1a7f8bb6baad07f75ae0144517e227fbbf1b94e052ae122ca151b'
 
 /** Minimal options accepted by resolveOptions; only the derivation is under test here. */
 const MINIMAL_OPTIONS = {
@@ -475,13 +475,15 @@ describe('cross-implementation conformance', () => {
         'expired',
         'scope_insufficient',
         'route_undeclared',
-        'store_error'
+        'store_error',
+        'tenant_mismatch'
       ])
       expect(contract.apiKeys.auditEvent.fields).toEqual([
         'outcome',
         'reason',
         'keyId',
         'label',
+        'tenantId',
         'method',
         'route',
         'requiredScopes',
@@ -492,10 +494,8 @@ describe('cross-implementation conformance', () => {
 
   describe('error catalog', () => {
     // Verifies both libraries name exactly the same set of codes. They can back the same
-    // deployment, so a client switching on `error.code` must see one vocabulary: a code
-    // present on one side only is a branch that never fires against the other, and a code
-    // neither side emits is a branch that never fires at all — which is what five of them
-    // were before this section existed.
+    // deployment, so a client switching on `error.code` must see one vocabulary: a code on one
+    // side only is a branch that never fires against the other.
     it('names exactly the codes the contract does, and no others', () => {
       expect(Object.values(AUTH_ERROR_CODES).sort()).toEqual(
         [...contract.errorCatalog.codes].sort()

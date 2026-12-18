@@ -61,6 +61,25 @@ default. Existing rows stay installation-level and behave exactly as before.
 `ApiKeyService.rotate` stores the replacement with the tenant and workspace of the key it replaces, so a
 rotation never changes who a key belongs to.
 
+A tenant surface also writes: `forTenant(T).issue`, `.revoke` and `.rotate` act only on keys of `T`
+(anything else answers `404 auth.api_key_not_found`), and each requires an `actor`, as does the
+operator surface for any tenant-owned key. `issue({ tenantId, workspaceId? })` on `ApiKeyService`
+creates a tenant-owned key; a `workspaceId` without a `tenantId` is refused.
+
+- A tenant-owned key cannot hold a scope listed in `apiKeys.installationScopes`, and a tenant row
+  that stores one anyway does not hold it at request time (`403 auth.api_key_scope_insufficient`).
+- With `apiKeys.maxActivePerTenant` set, `issue` counts the tenant's active keys through
+  `IApiKeyRepository.list` and answers `409 auth.api_key_limit_reached` at the limit; without `list`
+  it answers `501`. The count and the write are not atomic, so racing issues can overshoot: a soft limit.
+- After creating a tenant-owned key the service reads it back with `findById` and revokes it, logging
+  `AUTH_API_KEY_OWNER_NOT_STORED`, when the row does not carry the tenant. A repository that drops the
+  owner therefore fails closed instead of minting an installation-level key.
+- With a `tenantIdResolver` configured, the guard compares the request's tenant with a tenant-owned
+  key's and refuses a mismatch, or a resolver that throws or returns a non-string, as `401
+auth.api_key_invalid` (audit reason `tenant_mismatch`). An installation-level key is never compared.
+  Without a resolver a tenant-owned key is admitted. The verified principal carries `tenantId`,
+  `workspaceId` and `level`, and the audit event carries `tenantId`.
+
 `ApiKeyService.list` takes `level`, `tenantId` and `workspaceId` for the operator's own screen.
 `ApiKeyService.forTenant(tenantId)` returns a read surface confined to one tenant, with `list` and
 `get` only: it fixes the tenant itself (a `level` or `tenantId` passed anyway is ignored), re-checks
@@ -89,8 +108,8 @@ export class AuditHooks implements IAuthHooks {
   async onApiKeyRequest(event: ApiKeyAccessEvent, context: HookContext): Promise<void> {
     // event.outcome: 'allowed' | 'denied'
     // event.reason:  null, or missing | malformed | unknown | wrong_secret | revoked | expired
-    //                | scope_insufficient | route_undeclared | store_error
-    // event.label, event.keyId, event.method, event.route (the PATTERN, e.g. /videos/:id),
+    //                | scope_insufficient | route_undeclared | store_error | tenant_mismatch
+    // event.label, event.keyId, event.tenantId, event.method, event.route (the PATTERN, e.g. /videos/:id),
     // event.requiredScopes, event.ip
     await this.audit.write({ ...event, userAgent: context.userAgent })
   }

@@ -62,6 +62,26 @@ resend }` over `getPendingEmailChange`, `cancelEmailChange` and `resendEmailChan
 - The OpenAPI fragment declares an optional `Retry-After` response header (`integer`, whole seconds) on
   every `429` that lists `auth.too_many_requests`. It is optional because a refusal at that status that
   names no wait does not send it.
+- A tenant can issue, revoke and rotate its own keys. `ApiKeyService.forTenant(tenantId)` gains `issue`,
+  `revoke` and `rotate`, each confined to that tenant: a key of another tenant, an installation-level key
+  and an unknown id answer `404 auth.api_key_not_found`, and a key issued through it is stored with the
+  tenant (and optional `workspaceId`) and read back, so a repository that dropped the owner revokes the
+  new key and answers `500` rather than leaving an installation-level key behind. An `actor` is required
+  for any tenant-owned key at issue, revoke and rotate, on the operator surface too. New options:
+  `apiKeys.installationScopes` lists scopes only an installation-level key can hold (a tenant key cannot
+  be issued with one, and one stored on a tenant row does not count at the guard), and
+  `apiKeys.maxActivePerTenant` caps a tenant's active keys, refused with `409 auth.api_key_limit_reached`
+  (a soft limit under concurrent issues). `ApiKeyGuard` refuses a tenant-owned key whose request the
+  configured `tenantIdResolver` places in another tenant, or cannot place, as `401 auth.api_key_invalid`
+  with audit reason `tenant_mismatch`; installation-level keys are never compared. The new log event is
+  `AUTH_API_KEY_OWNER_NOT_STORED`.
+  **Apply to a derived backend:** `ApiKeyPrincipal` now requires `tenantId`, `workspaceId` and `level`;
+  `ApiKeyAccessEvent` requires `tenantId` and `ApiKeyLifecycleEvent` requires `tenantId` and
+  `workspaceId`; `ApiKeyDenyReason` gains `tenant_mismatch`; the error-code catalog gains
+  `auth.api_key_limit_reached` (409), so an exhaustive map over codes or reasons needs the new entry. The
+  repository port is unchanged, and a repository that stores `tenantId` and `workspaceId` from the
+  previous entry needs nothing else. An operator `revoke` called without an actor now reads the key first,
+  to know whether it is tenant-owned. `conformance/wire-contract.json` changes with it.
 - `ApiKeyService.issue`, `rotate` and `revoke(id, actor?)` take an optional `actor`, recorded as
   `createdBy` / `revokedBy`, and the new `IAuthHooks.onApiKeyLifecycle` is told after each write,
   without being awaited: `issued`, `rotated` (the new key) and `revoked`, one event per state change

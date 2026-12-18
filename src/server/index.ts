@@ -528,7 +528,9 @@ export type {
   ListApiKeysParams,
   RotateApiKeyInput,
   TenantApiKeys,
-  TenantListApiKeysParams
+  TenantIssueApiKeyInput,
+  TenantListApiKeysParams,
+  TenantRotateApiKeyInput
 } from './services/api-key.service'
 export type { ApiKeyClock } from './services/api-key-clock'
 export { WorkspaceRoles, WORKSPACE_ROLES_KEY } from './decorators/workspace-roles.decorator'

@@ -288,6 +288,12 @@ const EXPECTED_LOG_EVENTS = {
     fields: ['reason']
   },
   AUTH_API_KEY_REFUSED: { level: 'error', message: 'api key: refused', fields: ['reason'] },
+  AUTH_API_KEY_OWNER_NOT_STORED: {
+    level: 'error',
+    message:
+      'api key: the repository did not store the owner of a new tenant key, so it was revoked',
+    fields: []
+  },
   AUTH_TENANT_SCOPE_VIOLATED: {
     level: 'warn',
     message: 'login: the repository returned an account outside the requested tenant',
