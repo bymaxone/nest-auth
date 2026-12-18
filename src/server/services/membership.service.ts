@@ -205,11 +205,11 @@ export class MembershipService {
     withCounts: boolean
   ): Promise<{ page: MyWorkspaces; counts?: Array<number | null> }> {
     const listed = await this.listMine(tenantId, userId, page)
-    if (!withCounts) return { page: listed }
+    if (!withCounts) return checked({ page: listed })
     const counts = await this.countMembersOf(
       listed.items.map((item) => ({ tenantId, workspaceId: item.workspace.id }))
     )
-    return { page: listed, counts }
+    return checked({ page: listed, counts })
   }
 
   /**

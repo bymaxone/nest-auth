@@ -346,7 +346,7 @@ export class WorkspaceService {
   ): Promise<{ view: WorkspaceAccessView; memberCount: number | null }> {
     const view = await this.getAccess(ref, userId)
     const counted = await pinned(this.memberships.countForWorkspace?.(ref))
-    return { view, memberCount: counted ?? null }
+    return checked({ view, memberCount: counted ?? null })
   }
 
   private async assertMayCreate(
