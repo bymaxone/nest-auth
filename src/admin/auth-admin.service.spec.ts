@@ -17,7 +17,7 @@ const INPUT = { email: 'New@Example.com', name: 'New User' }
 const HIERARCHY = { OWNER: ['ADMIN', 'MEMBER'], ADMIN: ['MEMBER'], MEMBER: [] }
 
 /** A service over a recording hook and a provisioner that answers with a fixed account. */
-function build(hookFails = false) {
+function build(hookFails = false, hierarchy: Record<string, string[]> = HIERARCHY) {
   const events: AdminAuditEvent[] = []
   const provisioner = {
     provisionAccount: jest.fn().mockResolvedValue({ user: { id: 'u1' } })
@@ -30,7 +30,7 @@ function build(hookFails = false) {
   })
   const audited = jest.spyOn(runner, 'run')
   return {
-    service: new AuthAdminService(runner, provisioner, { roles: { hierarchy: HIERARCHY } }),
+    service: new AuthAdminService(runner, provisioner, { roles: { hierarchy } }),
     provisioner,
     events,
     audited
@@ -197,7 +197,8 @@ describe('AuthAdminService.createUser', () => {
     ],
     ['an address with spaces around it', { ...INPUT, email: '  New@Example.com  ' }]
   ])('accepts %s', async (_name, input) => {
-    const { service, provisioner } = build()
+    // The role is named by the hierarchy, so the boundary lengths are roles it holds.
+    const { service, provisioner } = build(false, { ...HIERARCHY, R: [], ['r'.repeat(128)]: [] })
 
     await service.createUser(input, SYSTEM, 't1')
 
@@ -278,6 +279,26 @@ describe('AuthAdminService.createUser role ceiling', () => {
     )
 
     expect(await codeOf(outcome)).toBe(AUTH_ERROR_CODES.FORBIDDEN)
+    expect(events).toEqual([])
+    expect(audited).not.toHaveBeenCalled()
+    expect(provisioner.provisionAccount).not.toHaveBeenCalled()
+  })
+
+  // Scenario: the platform administrator and the system caller name a role the hierarchy does not. Expected: refused
+  // 400 before the audit trail and the provisioner, as for a dashboard administrator. Why: skipping the ceiling for
+  // them must not skip the check that the role exists, or a host provisioner that replaces the role check would
+  // persist the unknown name.
+  it.each([
+    ['a platform administrator', PLATFORM_ADMIN, 'GHOST'],
+    ['the system caller', SYSTEM, 'GHOST'],
+    ['a platform administrator', PLATFORM_ADMIN, 'toString'],
+    ['the system caller', SYSTEM, 'toString']
+  ])('%s naming the unknown role %s is refused', async (_name, actor, role) => {
+    const { service, provisioner, events, audited } = build()
+
+    const outcome = service.createUser({ ...INPUT, role }, actor, 't1')
+
+    expect(await codeOf(outcome)).toBe(AUTH_ERROR_CODES.VALIDATION)
     expect(events).toEqual([])
     expect(audited).not.toHaveBeenCalled()
     expect(provisioner.provisionAccount).not.toHaveBeenCalled()

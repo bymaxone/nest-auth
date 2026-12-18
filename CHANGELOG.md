@@ -283,6 +283,9 @@ max-age=300`, an `ETag`, `304` to a matching `If-None-Match`, 60 requests a minu
 
 ### Changed
 
+- `AuthAdminService.createUser` checks the role name for every caller. A platform administrator or the system
+  caller naming a role that `roles.hierarchy` does not hold is now refused `400 auth.validation` before the audit
+  trail and the provisioner; only the ceiling check is skipped for them.
 - `ApiKeyService.list` drops any row whose state, label or scope differs from the request and returns
   no more than `limit` rows, whatever the repository handed back.
 - **Apply to a derived backend:** `ApiKeyAccessEvent` gains `anyOfScopes` (empty unless the route
