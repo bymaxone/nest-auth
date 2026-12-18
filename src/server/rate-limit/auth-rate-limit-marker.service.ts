@@ -61,7 +61,7 @@ export class AuthRateLimitMarkerService implements OnModuleInit {
 
   /** Marks the handlers, builds the table, and throws when a declared limit has no guard. */
   onModuleInit(): void {
-    const routes: AuthRateLimitRoute[] = []
+    const routes = new Map<string, AuthRateLimitRoute>()
     const inert: string[] = []
     for (const { metatype } of this.discovery.getControllers()) {
       // Read from the class, not from an instance: a request-scoped controller has none at startup.
@@ -79,7 +79,7 @@ export class AuthRateLimitMarkerService implements OnModuleInit {
         const isEnforced = isLimitedByAuthRateLimit(handler, controller, this.options)
         // Written through `SetMetadata`, the decorator Nest itself ships, on the handler function.
         if (isEnforced) SetMetadata(BYMAX_RATE_LIMIT_EXTERNAL_LIMITER_METADATA, true)(handler)
-        routes.push({
+        routes.set(label, {
           handler: label,
           limit: window.limit,
           windowSeconds: Math.max(1, Math.ceil(window.ttl / MS_PER_SECOND)),
@@ -94,9 +94,11 @@ export class AuthRateLimitMarkerService implements OnModuleInit {
           `so the limit would never be enforced: ${inert.join(', ')}.`
       )
     }
-    // Labels are unique, so two never compare equal.
-    routes.sort((a, b) => (a.handler < b.handler ? -1 : 1))
-    this.table = Object.freeze(routes.map((route) => Object.freeze(route)))
+    // Sorting the unique labels with the default order keeps a comparator, and its tie, out of the code.
+    const labels = [...routes.keys()].sort()
+    this.table = Object.freeze(
+      labels.map((label) => Object.freeze(routes.get(label) as AuthRateLimitRoute))
+    )
   }
 
   /** The handlers that declare a limit, sorted by name and frozen. Empty before initialisation. */

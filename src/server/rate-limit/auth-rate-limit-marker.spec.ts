@@ -77,6 +77,12 @@ class Unbound {
   declared(): string {
     return 'a'
   }
+
+  @Get('b')
+  @AuthRateLimit(WINDOW)
+  alsoDeclared(): string {
+    return 'b'
+  }
 }
 
 const REDIS = {
@@ -153,7 +159,10 @@ describe('external-limiter marker', () => {
   it('refuses to boot when a declared limit has no guard', async () => {
     const module = await compile(true, [Unbound])
 
-    await expect(module.init()).rejects.toThrow(/Unbound\.declared/)
+    await expect(module.init()).rejects.toThrow(
+      '@AuthRateLimit is declared without AuthRateLimitGuard bound on the handler or its controller, ' +
+        'so the limit would never be enforced: Unbound.declared, Unbound.alsoDeclared.'
+    )
   })
 
   // Scenario: the declaration is inert and the limiter is off. Expected: it still refuses, because the
