@@ -16,6 +16,7 @@ import { ApiKeyVerifierService } from '../services/api-key-verifier.service'
 import { AuthTokenVerifierService } from '../services/auth-token-verifier.service'
 import { TokenDeliveryService } from '../services/token-delivery.service'
 import { hasOwn } from '../utils/captured-builtins'
+import type { HandshakeLike } from '../utils/handshake-request'
 import { checked, pinned, PinnedAll } from '../utils/settle'
 
 /** The tenant a platform operator is counted under. No tenant id may start with `~`. */
@@ -104,7 +105,12 @@ export class AuthRateLimitIdentity {
 
   private async resolve(request: object): Promise<AuthRateLimitSubject | undefined> {
     const keyHeader = this.keyHeader(request)
-    if (keyHeader.present) return checked(await pinned(this.byKey(keyHeader.value)))
+    if (keyHeader.present) {
+      // A key that does not authenticate is no reason to hide a dashboard or platform credential the
+      // guards would accept on a route that does not read the key header.
+      const named = await pinned(this.byKey(keyHeader.value))
+      if (named !== null) return checked(named)
+    }
     if (this.planes.has('dashboard')) {
       const found = await pinned(this.byToken(request, 'dashboard'))
       if (found !== undefined) return checked(found)
@@ -125,9 +131,10 @@ export class AuthRateLimitIdentity {
     return { present: true, value: Reflect.get(headers, header) }
   }
 
-  private async byKey(header: unknown): Promise<AuthRateLimitSubject | undefined> {
+  /** The key's subject, `undefined` when it cannot be named, or `null` when the header names no key. */
+  private async byKey(header: unknown): Promise<AuthRateLimitSubject | undefined | null> {
     const inspected = await pinned((this.keys as ApiKeyVerifierService).identityOf(header))
-    if (inspected === null) return undefined
+    if (inspected === null) return null
     return checked(
       this.subjectOf(
         inspected.tenantId ?? AUTH_RATE_LIMIT_API_KEY_TENANT,
@@ -152,7 +159,7 @@ export class AuthRateLimitIdentity {
           plane,
           requireMfa: false,
           checkStatus: false,
-          ...(plane === 'dashboard' ? { request: request as never } : {})
+          ...(plane === 'dashboard' ? { request: bindingRequest(request) } : {})
         })
       )
       if (verified.plane === 'platform') {
@@ -202,6 +209,28 @@ export class AuthRateLimitIdentity {
 function ownValue(holder: unknown, name: string): unknown {
   if (typeof holder !== 'object' || holder === null || !hasOwn(holder, name)) return undefined
   return Reflect.get(holder, name)
+}
+
+/**
+ * The part of a request the tenant binding reads, with the TCP peer where the verifier looks for it.
+ *
+ * An HTTP request keeps its peer on `socket`, not on the request, so handing the request over whole
+ * leaves the binding unable to tell a trusted proxy from a client and it reads the proxy's own host.
+ */
+function bindingRequest(request: object): HandshakeLike {
+  const headers = Reflect.get(request, 'headers') as unknown
+  const socket = Reflect.get(request, 'socket') as unknown
+  const url = text(Reflect.get(request, 'url'))
+  const peer =
+    typeof socket === 'object' && socket !== null
+      ? text(Reflect.get(socket, 'remoteAddress'))
+      : undefined
+  return {
+    headers:
+      typeof headers === 'object' && headers !== null ? (headers as HandshakeLike['headers']) : {},
+    ...(url === undefined ? {} : { url }),
+    ...(peer === undefined ? {} : { remoteAddress: peer })
+  }
 }
 
 /** A non-empty string, or `undefined`. */

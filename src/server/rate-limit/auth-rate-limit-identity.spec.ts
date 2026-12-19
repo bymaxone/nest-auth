@@ -1,3 +1,10 @@
+/**
+ * @fileoverview The identity class over fakes of the three services it reads: which credential names
+ * the caller, what is refused, and what the host's limiter is left to count by.
+ *
+ * @layer Test
+ */
+
 import { Logger } from '@nestjs/common'
 
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
@@ -135,7 +142,7 @@ describe('AuthRateLimitIdentity', () => {
         plane: 'dashboard',
         requireMfa: false,
         checkStatus: false,
-        request
+        request: { headers: {} }
       })
     })
 
@@ -193,6 +200,76 @@ describe('AuthRateLimitIdentity', () => {
         payload: { sub: 'u1', tenantId: '~platform' }
       })
       await expect(f.identity.identify({ headers: {} })).resolves.toBeUndefined()
+    })
+  })
+
+  describe('a request that carries a key header and a dashboard token', () => {
+    const user = { plane: 'dashboard', payload: { sub: 'u1', tenantId: 'acme' } }
+
+    it('names the dashboard user when the key header does not authenticate', async () => {
+      const f = build({ inspected: null })
+      f.extractAccessToken.mockReturnValue('tok')
+      f.verifyAccessToken.mockResolvedValueOnce(user)
+      await expect(f.identity.identify({ headers: { 'x-api-key': 'junk' } })).resolves.toEqual({
+        tenantId: 'acme',
+        subjectId: 'u1'
+      })
+    })
+
+    it('names the key when the key header authenticates, without reading the token', async () => {
+      const f = build({ inspected: { tenantId: 'acme', keyId: UUID } })
+      f.extractAccessToken.mockReturnValue('tok')
+      f.verifyAccessToken.mockResolvedValueOnce(user)
+      await expect(f.identity.identify(withKey())).resolves.toEqual({
+        tenantId: 'acme',
+        subjectId: UUID
+      })
+      expect(f.verifyAccessToken).not.toHaveBeenCalled()
+    })
+
+    it('names nobody for a key of a reserved tenant, even beside a valid dashboard token', async () => {
+      const f = build({ inspected: { tenantId: '~acme', keyId: UUID } })
+      f.extractAccessToken.mockReturnValue('tok')
+      f.verifyAccessToken.mockResolvedValueOnce(user)
+      await expect(f.identity.identify(withKey())).resolves.toBeUndefined()
+      expect(f.verifyAccessToken).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('the request the tenant binding sees', () => {
+    /** The `request` option a dashboard verification was handed. */
+    async function seenBy(request: object): Promise<unknown> {
+      const f = build()
+      f.extractAccessToken.mockReturnValue('tok')
+      await f.identity.identify(request)
+      return (f.verifyAccessToken.mock.calls[0] as unknown[])[1]
+    }
+
+    it('carries the headers, the url and the socket peer of an HTTP request', async () => {
+      const headers = { host: 'internal', 'x-forwarded-host': 'acme.example' }
+      const seen = await seenBy({ headers, url: '/me', socket: { remoteAddress: '10.0.0.1' } })
+      expect(seen).toMatchObject({
+        request: { headers, url: '/me', remoteAddress: '10.0.0.1' }
+      })
+    })
+
+    it('reads a request that keeps its headers and socket on its prototype, as a Node request does', async () => {
+      const headers = { 'x-forwarded-host': 'acme.example' }
+      const request = Object.create({ headers, socket: { remoteAddress: '10.0.0.2' } })
+      const seen = await seenBy(request)
+      expect(seen).toMatchObject({ request: { headers, remoteAddress: '10.0.0.2' } })
+    })
+
+    it('carries no peer when the request has no socket address', async () => {
+      const seen = (await seenBy({ headers: {}, socket: {} })) as { request: object }
+      expect(seen.request).not.toHaveProperty('remoteAddress')
+    })
+
+    it('carries no peer for a socket address that is not text', async () => {
+      const seen = (await seenBy({ headers: {}, socket: { remoteAddress: 7 } })) as {
+        request: object
+      }
+      expect(seen.request).not.toHaveProperty('remoteAddress')
     })
   })
 

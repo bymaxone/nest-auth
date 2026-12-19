@@ -1,3 +1,10 @@
+/**
+ * @fileoverview `ApiKeyVerifierService.identityOf` against `verify`: the same steps, the same
+ * refusals, and no write of the key's last use.
+ *
+ * @layer Test
+ */
+
 import * as apiKeyCrypto from '../crypto/api-key'
 import { formatApiKey } from '../crypto/api-key'
 import { ApiKeyLastUsedService } from './api-key-last-used.service'
