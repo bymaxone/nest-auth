@@ -316,7 +316,7 @@ max-age=300`, an `ETag`, `304` to a matching `If-None-Match`, 60 requests a minu
 - **Breaking:** a tenant id with a C0 or C1 control character or DEL is refused at entry with `TOKEN_INVALID`,
   where it was admitted. The cursor codec already refused such a tie-break, so a tenant the guard
   admitted could never be paged in a cross-tenant read. The tenant bound of a cursor tie-break is now
-  256 code points (`WORKSPACE_CURSOR_TENANT_MAX_LENGTH`, exported), the bound the guard enforces, where
+  256 code points (`WORKSPACE_CURSOR_TENANT_MAX_LENGTH`, exported), the length the guard enforces in UTF-16 code units, where
   it was 128: a tenant of 129 to 256 units made a non-final page throw `RangeError`. The cursor cap stays 4096.
   **Apply to a derived backend:** a host that issues a tenant id with a control character must stop;
   it reaches the guard as `TOKEN_INVALID`. Ships in the next `1.x` minor.
@@ -324,8 +324,7 @@ max-age=300`, an `ETag`, `304` to a matching `If-None-Match`, 60 requests a minu
 - **Breaking:** a token `sub` with a C0 or C1 control character or DEL is refused with `TOKEN_INVALID`, by the
   same predicate as a tenant id, and the library refuses to mint such a token: `issueAccess`, the platform
   access token and the MFA challenge token answer `auth.internal` before signing when the user id or the
-  tenant id the host returned would fail the guards. A 256-unit `sub` of control characters made the
-  member cursors 4174 and 4354 characters, over the 4096 cap.
+  tenant id the host returned would fail the guards.
   **Apply to a derived backend:** a host whose user ids hold a control character must stop issuing them;
   a sign-in for such a user answers `auth.internal` where it used to succeed and fail on the first request.
   Ships in the next `1.x` minor.
