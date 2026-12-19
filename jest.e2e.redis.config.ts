@@ -30,6 +30,8 @@ const config: Config = {
     // Revocation and the token epoch across a password change.
     '<rootDir>/password-reset-flow.e2e-spec.ts',
     '<rootDir>/auth-flow.e2e-spec.ts',
+    // The token epoch advanced for one account by a role change: scoped by tenant and plane.
+    '<rootDir>/role-change-epoch.e2e-spec.ts',
     // Single-use claims, counters and TTLs: MFA codes and recovery codes, invitations, email
     // change, WebSocket tickets.
     '<rootDir>/mfa-flow.e2e-spec.ts',
