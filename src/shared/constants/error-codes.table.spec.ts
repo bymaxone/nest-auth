@@ -69,7 +69,8 @@ const EXPECTED_ERROR_CODES = {
   WORKSPACE_SUSPENDED: 'auth.workspace_suspended',
   INTERNAL: 'auth.internal',
   SERVICE_UNAVAILABLE: 'auth.service_unavailable',
-  FEATURE_NOT_CONFIGURED: 'auth.feature_not_configured'
+  FEATURE_NOT_CONFIGURED: 'auth.feature_not_configured',
+  USER_NOT_FOUND: 'auth.user_not_found'
 }
 
 describe('error-codes.table', () => {

@@ -1,0 +1,68 @@
+/**
+ * @fileoverview What `BymaxAuthAdminModule.forRoot` resolves from its options, and the check that ties
+ * the configured statuses to the sign-in gate.
+ *
+ * @layer Admin
+ */
+
+/** The status names the administrative surface reads and writes. */
+export interface AdminStatuses {
+  /** The status of an account in good standing. Defaults to `'active'`. */
+  active: string
+  /** The status a suspension writes. Defaults to `'suspended'`; it must be one of `blockedStatuses` once a directory is bound. */
+  suspended: string
+}
+
+/** Injection token of the resolved {@link AdminStatuses}. It is not exported from the subpath. */
+export const BYMAX_AUTH_ADMIN_STATUSES = Symbol('BYMAX_AUTH_ADMIN_STATUSES')
+
+/** The default {@link AdminStatuses}. */
+export const DEFAULT_ADMIN_STATUSES: Readonly<AdminStatuses> = Object.freeze({
+  active: 'active',
+  suspended: 'suspended'
+})
+
+/**
+ * Fills the statuses a host left out with the defaults.
+ *
+ * @param given - What the host passed.
+ * @returns Both statuses, trimmed.
+ * @throws Error naming the option when a given status is blank or longer than 64 characters.
+ */
+export function resolveAdminStatuses(given: Partial<AdminStatuses> | undefined): AdminStatuses {
+  const resolved = { ...DEFAULT_ADMIN_STATUSES, ...given }
+  return {
+    active: cleanStatus('active', resolved.active),
+    suspended: cleanStatus('suspended', resolved.suspended)
+  }
+}
+
+/** One status, trimmed, or the boot error that names its option. */
+function cleanStatus(name: string, value: unknown): string {
+  if (typeof value !== 'string' || value.trim() === '' || value.length > 64) {
+    throw new Error(
+      `BymaxAuthAdminModule: statuses.${name} must be a non-blank string of at most 64 characters.`
+    )
+  }
+  return value.trim()
+}
+
+/**
+ * Refuses a suspended status that the sign-in gate does not block: a suspension that leaves the account
+ * able to sign in is not a suspension.
+ *
+ * @param statuses - The resolved statuses.
+ * @param blockedStatuses - `blockedStatuses` of the authentication module, as resolved.
+ * @throws Error naming both options when `statuses.suspended` is not in `blockedStatuses`, compared case-insensitively.
+ */
+export function assertSuspendedIsBlocked(
+  statuses: AdminStatuses,
+  blockedStatuses: readonly string[]
+): void {
+  const wanted = statuses.suspended.toLowerCase()
+  if (blockedStatuses.some((blocked) => blocked.toLowerCase() === wanted)) return
+  throw new Error(
+    `BymaxAuthAdminModule: statuses.suspended ('${statuses.suspended}') is not in blockedStatuses, ` +
+      'so a suspended account could still sign in. Add it to blockedStatuses or choose another suspended status.'
+  )
+}

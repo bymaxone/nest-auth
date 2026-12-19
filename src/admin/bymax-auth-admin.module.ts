@@ -7,7 +7,10 @@
 import { Module } from '@nestjs/common'
 import type { DynamicModule } from '@nestjs/common'
 
+import { AuthAccountAdminService } from './account-admin.service'
 import { AdminAuditRunner } from './admin-audit-runner'
+import { BYMAX_AUTH_ADMIN_STATUSES, resolveAdminStatuses } from './admin-options'
+import type { AdminStatuses } from './admin-options'
 import { AuthAdminService } from './auth-admin.service'
 
 /** What `BymaxAuthAdminModule.forRoot` takes. */
@@ -17,6 +20,12 @@ export interface BymaxAuthAdminModuleOptions {
    * imports. The admin services read the hooks and the services of that registration.
    */
   auth: DynamicModule
+  /**
+   * The status names the account directory reads. `suspended` must be one of the authentication module's
+   * `blockedStatuses`, compared case-insensitively, or the module fails at boot once a user directory
+   * repository is bound. Defaults to `'active'` and `'suspended'`.
+   */
+  statuses?: Partial<AdminStatuses>
   /** Makes the module global. Defaults to `false`. */
   isGlobal?: boolean
 }
@@ -40,8 +49,13 @@ export class BymaxAuthAdminModule {
       module: BymaxAuthAdminModule,
       global: options.isGlobal === true,
       imports: [options.auth],
-      providers: [AdminAuditRunner, AuthAdminService],
-      exports: [AdminAuditRunner, AuthAdminService]
+      providers: [
+        AdminAuditRunner,
+        AuthAdminService,
+        AuthAccountAdminService,
+        { provide: BYMAX_AUTH_ADMIN_STATUSES, useValue: resolveAdminStatuses(options.statuses) }
+      ],
+      exports: [AdminAuditRunner, AuthAdminService, AuthAccountAdminService]
     }
   }
 }

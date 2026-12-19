@@ -27,7 +27,16 @@ import type {
   AuthPlatformUser,
   IPlatformUserRepository
 } from '../interfaces/platform-user-repository.interface'
-import type { AuthUser, IUserRepository } from '../interfaces/user-repository.interface'
+import type {
+  IUserDirectoryRepository,
+  UserDirectoryCounts,
+  UserDirectoryPage
+} from '../interfaces/user-directory-repository.interface'
+import type {
+  AuthUser,
+  IUserRepository,
+  SafeAuthUser
+} from '../interfaces/user-repository.interface'
 import type {
   IWorkspaceAuditRepository,
   StoredWorkspaceAuditEvent,
@@ -423,4 +432,51 @@ export const WORKSPACE_AUDIT_REPOSITORY_CONTRACT: RepositoryContract<IWorkspaceA
   list: PAGE_OF_AUDIT_EVENTS,
   listForTenant: PAGE_OF_AUDIT_EVENTS_WITH_WORKSPACE,
   listAcrossTenants: PAGE_OF_AUDIT_EVENTS_WITH_WORKSPACE
+}
+
+const SAFE_USER = {
+  fields: {
+    id: 'id',
+    email: '~string',
+    name: '~string',
+    role: 'string',
+    status: 'string',
+    tenantId: 'tenant',
+    emailVerified: 'boolean',
+    mfaEnabled: 'boolean',
+    oauthProvider: '~string',
+    oauthProviderId: '~string',
+    lastLoginAt: '~date',
+    createdAt: '~date'
+  },
+  nested: {}
+} as const satisfies Contract<SafeAuthUser>
+
+const COUNTS_BY_KEY = { fields: {}, nested: {} } as const satisfies Contract<Record<string, number>>
+
+const COUNTS = {
+  fields: {
+    total: 'number',
+    byStatus: 'nested',
+    byRole: 'nested',
+    emailUnverified: 'number',
+    mfaEnabled: 'number'
+  },
+  nested: { byStatus: COUNTS_BY_KEY, byRole: COUNTS_BY_KEY }
+} as const satisfies Contract<UserDirectoryCounts>
+
+const PAGE_OF_USERS = {
+  fields: { items: 'nested', nextCursor: '~string' },
+  nested: { items: { list: SAFE_USER } }
+} as const satisfies Contract<UserDirectoryPage>
+
+/** What is read from each answer of the user directory repository. */
+export const USER_DIRECTORY_REPOSITORY_CONTRACT: RepositoryContract<IUserDirectoryRepository> = {
+  list: PAGE_OF_USERS,
+  count: COUNTS,
+  listAcrossTenants: PAGE_OF_USERS,
+  countAcrossTenants: {
+    fields: { ...COUNTS.fields, tenants: 'number' },
+    nested: COUNTS.nested
+  }
 }

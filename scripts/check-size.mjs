@@ -331,14 +331,14 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // change, with its lifecycle hook, are in as well. So is the account creation `provisionAccount` shares
 // with the registration, and its provider token for the admin subpath. So are the external-limiter marker,
 // the predicate and the startup check that refuses a declared limit no guard enforces It also carries the timer-bound check of the breach checker, the rate-limit identity and the key inspection it reads.
-// The server line holds 231,641 B: the 231,611 B the entry measures, plus 30 B of headroom.
+// The server line holds 231,731 B: the 231,701 B the entry measures, plus 30 B of headroom.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 231_641 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 231_731 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, and the module, 30 B above the measured 3,280 B. Everything else it needs is read from the
   // server entry, so none of it is bundled.
-  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 3_475 },
+  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 7_384 },
   // The description service, the `planes` check and the module, 30 B above the measured 1,323 B. The marker and the predicate it
   // re-exports live in the server entry, so none of them is bundled.
   { name: 'rate-limit (limit description)', path: 'dist/rate-limit/index.mjs', brotli: 1_353 },
@@ -346,7 +346,7 @@ const BUDGETS = [
   // measured 12,949 B. It is a test-time subpath: a host's production bundle never imports it.
   { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 13_157 },
   // 30 B above the measured 5,360 B.
-  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_554 },
+  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_632 },
   // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of
   // 9,095 B, which holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls and the account and invitation clients together. A consumer pays only
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
@@ -421,7 +421,7 @@ const SURFACES = [
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthFetch', 'createMemoryTokenStore'],
     // 3,927 B measured: the store's plane claim and its refusal are part of the transport.
-    brotli: 3_998
+    brotli: 4_037
   },
   {
     name: 'client  bearer client (createBearerAuthClient, createMemoryTokenStore)',
@@ -441,7 +441,7 @@ const SURFACES = [
     name: 'client  native sign-in surface (createIdTokenClient)',
     from: 'dist/client/index.mjs',
     exports: ['createIdTokenClient'],
-    brotli: 3_442
+    brotli: 3_476
   },
   // The MFA and sessions clients are separate factories on purpose: a frontend with no MFA screen or
   // no session list imports neither. Each line holds its measurement with 30 B of headroom.
@@ -455,7 +455,7 @@ const SURFACES = [
     name: 'client  sessions surface (createSessionsClient)',
     from: 'dist/client/index.mjs',
     exports: ['createSessionsClient'],
-    brotli: 3_509
+    brotli: 3_544
   },
   {
     name: 'react   mfa surface (+ useMfa)',

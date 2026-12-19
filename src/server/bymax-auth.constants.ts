@@ -121,6 +121,13 @@ export const BYMAX_AUTH_WORKSPACE_REPOSITORY = Symbol('BYMAX_AUTH_WORKSPACE_REPO
 export const BYMAX_AUTH_MEMBERSHIP_REPOSITORY = Symbol('BYMAX_AUTH_MEMBERSHIP_REPOSITORY')
 
 /**
+ * Injection token for the optional {@link IUserDirectoryRepository}, the read model behind the
+ * administrative user directory. Provide it in `extraProviders`; a host that does not wants no directory
+ * and the `admin` subpath answers `auth.feature_not_configured` where it is needed.
+ */
+export const BYMAX_AUTH_USER_DIRECTORY_REPOSITORY = Symbol('BYMAX_AUTH_USER_DIRECTORY_REPOSITORY')
+
+/**
  * Injection token for the host's {@link IWorkspaceAuditRepository} implementation.
  *
  * Optional, and a feature switch: providing it in `extraProviders` mounts

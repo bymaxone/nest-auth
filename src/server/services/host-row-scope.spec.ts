@@ -222,6 +222,13 @@ describe('a row outside the request is dropped', () => {
     'USER_REPOSITORY_CONTRACT.createWithOAuth': 'a write: the answer is the row this call created',
     'USER_REPOSITORY_CONTRACT.findManyByIds':
       'readTenantAccounts drops an account of another tenant',
+    'USER_DIRECTORY_REPOSITORY_CONTRACT.list':
+      'readRow in the admin subpath refuses a row of another tenant as auth.internal (account-admin-rows.ts)',
+    'USER_DIRECTORY_REPOSITORY_CONTRACT.count': 'an aggregate: no row carries a tenant',
+    'USER_DIRECTORY_REPOSITORY_CONTRACT.listAcrossTenants':
+      'reads every tenant by design; readRow checks each row against the tenants it asked for',
+    'USER_DIRECTORY_REPOSITORY_CONTRACT.countAcrossTenants':
+      'an aggregate across every tenant by design',
     'PLATFORM_USER_REPOSITORY_CONTRACT.findById': 'a platform user belongs to no tenant',
     'PLATFORM_USER_REPOSITORY_CONTRACT.findByEmail': 'a platform user belongs to no tenant',
     'API_KEY_REPOSITORY_CONTRACT.findById':
