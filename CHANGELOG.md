@@ -33,6 +33,8 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   its protected role. `IUserDirectoryRepository` gains the optional guarded writes `updateRole` and
   `updateStatusGuarded`, with the types `UpdateUserRoleParams`, `UpdateUserRoleResult`,
   `UpdateUserStatusGuardedParams` and `UpdateUserStatusGuardedResult`; the conformance wire contract gains the code.
+  Each write is a compare-and-set on the role and the status together (`expectedRole` with `expectedStatus`), so
+  an account promoted or changed between the read and the write is left untouched and the action re-reads.
   **Apply to a derived backend:** additive; a repository that implements neither method is unchanged.
 - `AuthService.invalidateAccessTokens({ userId, tenantId })` kills the access tokens already issued for one
   dashboard account and leaves its refresh sessions in place, so the next refresh stamps the account's current

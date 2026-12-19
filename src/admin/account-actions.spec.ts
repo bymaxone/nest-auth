@@ -6,7 +6,12 @@
  */
 
 import { AUTH_ERROR_CODES, AuthException, guardUserRepository } from '@bymax-one/nest-auth'
-import type { AdminAuditEvent, IUserDirectoryRepository } from '@bymax-one/nest-auth'
+import type {
+  AdminAuditEvent,
+  IUserDirectoryRepository,
+  UpdateUserRoleParams,
+  UpdateUserStatusGuardedParams
+} from '@bymax-one/nest-auth'
 
 import { AccountActions } from './account-actions'
 import { AdminAuditRunner } from './admin-audit-runner'
@@ -104,6 +109,7 @@ describe('suspend', () => {
       tenantId: 't1',
       userId: 'u1',
       expectedStatus: 'active',
+      expectedRole: 'MEMBER',
       status: 'suspended',
       protectedRole: 'OWNER',
       blockedStatuses: ['BANNED']
@@ -420,6 +426,106 @@ describe('concurrent demotions', () => {
     ])
     expect(admins.size).toBe(1)
     expect(done.filter((d) => d.status === 'rejected')).toHaveLength(1)
+  })
+})
+
+/** A directory that keeps one account and compares the pair of fields a write names, as a database does. */
+function pairStore(initial: { role: string; status: string }) {
+  const state = { ...initial }
+  const writes: Array<Record<string, unknown>> = []
+  const lost = (p: { expectedRole?: string; expectedStatus?: string }): boolean =>
+    (p.expectedRole !== undefined && p.expectedRole !== state.role) ||
+    (p.expectedStatus !== undefined && p.expectedStatus !== state.status)
+  const directory = {
+    updateStatusGuarded: jest.fn((p: UpdateUserStatusGuardedParams) => {
+      writes.push({ ...p })
+      if (lost(p)) return Promise.resolve('status_changed' as const)
+      state.status = p.status
+      return Promise.resolve('ok' as const)
+    }),
+    updateRole: jest.fn((p: UpdateUserRoleParams) => {
+      writes.push({ ...p })
+      if (lost(p)) return Promise.resolve('role_changed' as const)
+      state.role = p.role
+      return Promise.resolve('ok' as const)
+    })
+  }
+  return { state, writes, directory }
+}
+
+describe('a write that names the role and the status it read', () => {
+  it('refuses a suspend when the account was promoted above the actor after the read', async () => {
+    const store = pairStore({ role: 'MEMBER', status: 'active' })
+    const s = build({ directory: store.directory })
+    s.users.findById.mockImplementation(() => {
+      const read = row({ role: store.state.role, status: store.state.status })
+      store.state.role = 'OWNER'
+      return Promise.resolve(read)
+    })
+    expect(codeOf(await code(s.actions.suspend(REF, DASH)))).toBe(
+      AUTH_ERROR_CODES.INSUFFICIENT_ROLE
+    )
+    expect(store.state.status).toBe('active')
+    expect(store.writes).toHaveLength(1)
+    expect(store.writes[0]).toMatchObject({ expectedStatus: 'active', expectedRole: 'MEMBER' })
+  })
+
+  it('refuses a reactivation when the account was promoted above the actor after the read', async () => {
+    const store = pairStore({ role: 'MEMBER', status: 'suspended' })
+    const s = build({ directory: store.directory })
+    s.users.findById.mockImplementation(() => {
+      const read = row({ role: store.state.role, status: store.state.status })
+      store.state.role = 'OWNER'
+      return Promise.resolve(read)
+    })
+    expect(codeOf(await code(s.actions.reactivate(REF, DASH)))).toBe(
+      AUTH_ERROR_CODES.INSUFFICIENT_ROLE
+    )
+    expect(store.state.status).toBe('suspended')
+  })
+
+  it('retries a suspend with the role the other write left when the actor still outranks it', async () => {
+    const store = pairStore({ role: 'MEMBER', status: 'active' })
+    const s = build({ directory: store.directory })
+    let reads = 0
+    s.users.findById.mockImplementation(() => {
+      const read = row({ role: store.state.role, status: store.state.status })
+      reads += 1
+      if (reads === 1) store.state.role = 'ADMIN'
+      return Promise.resolve(read)
+    })
+    await s.actions.suspend(REF, OWNER)
+    expect(store.state.status).toBe('suspended')
+    expect(store.writes.map((w) => w.expectedRole)).toEqual(['MEMBER', 'ADMIN'])
+  })
+
+  it('retries a role change with the status the other write left', async () => {
+    const store = pairStore({ role: 'MEMBER', status: 'active' })
+    const s = build({ directory: store.directory })
+    let reads = 0
+    s.users.findById.mockImplementation(() => {
+      const read = row({ role: store.state.role, status: store.state.status })
+      reads += 1
+      if (reads === 1) store.state.status = 'suspended'
+      return Promise.resolve(read)
+    })
+    await s.actions.changeRole(REF, OWNER, { role: 'ADMIN' })
+    expect(store.state.role).toBe('ADMIN')
+    expect(store.writes.map((w) => w.expectedStatus)).toEqual(['active', 'suspended'])
+  })
+
+  it('refuses a role change when the account was promoted above the actor after the read', async () => {
+    const store = pairStore({ role: 'MEMBER', status: 'active' })
+    const s = build({ directory: store.directory })
+    s.users.findById.mockImplementation(() => {
+      const read = row({ role: store.state.role, status: store.state.status })
+      store.state.role = 'OWNER'
+      return Promise.resolve(read)
+    })
+    expect(codeOf(await code(s.actions.changeRole(REF, DASH, { role: 'MEMBER' })))).toBe(
+      AUTH_ERROR_CODES.INSUFFICIENT_ROLE
+    )
+    expect(store.state.role).toBe('OWNER')
   })
 })
 

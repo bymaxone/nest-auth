@@ -218,9 +218,9 @@ export class AccountActions {
   }
 
   /**
-   * Writes `status` over the status `row` was read with, re-reading when another write got there
-   * first. Each re-read row is checked against the actor again, since the account may now hold a
-   * role the actor does not outrank.
+   * Writes `status` over the status and the role `first` was read with, re-reading when another write
+   * got there first. Each re-read row is checked against the actor again, since the account may now
+   * hold a role the actor does not outrank.
    */
   private async writeStatus(
     actor: AdminActorInput,
@@ -234,6 +234,7 @@ export class AccountActions {
         tenantId: row.tenantId,
         userId: row.id,
         expectedStatus: row.status,
+        expectedRole: row.role,
         status,
         protectedRole: this.protectedRole,
         blockedStatuses: this.options.blockedStatuses
@@ -247,9 +248,9 @@ export class AccountActions {
   }
 
   /**
-   * Writes `role` over the role `row` was read with, re-reading when another write got there
-   * first. Each re-read row is checked against the actor again, since the account may now hold a
-   * role the actor does not outrank.
+   * Writes `role` over the role and the status `first` was read with, re-reading when another write
+   * got there first. Each re-read row is checked against the actor again, since the account may now
+   * hold a role the actor does not outrank.
    */
   private async writeRole(actor: AdminActorInput, first: UnlockedRow, role: string): Promise<void> {
     const directory = this.requireWrites()
@@ -259,6 +260,7 @@ export class AccountActions {
         tenantId: row.tenantId,
         userId: row.id,
         expectedRole: row.role,
+        expectedStatus: row.status,
         role,
         protectedRole: this.protectedRole,
         blockedStatuses: this.options.blockedStatuses
