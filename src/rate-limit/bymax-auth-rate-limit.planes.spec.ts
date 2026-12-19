@@ -23,6 +23,7 @@ describe('BymaxAuthRateLimitModule.forRoot planes', () => {
     ['an empty string', ['']],
     ['a number', [42]],
     ['a plane among valid ones', ['dashboard', 'Platform']],
+    ['an object that reads as a plane name', [{ toString: () => 'api-key' }]],
     ['a string instead of a list', 'api-key'],
     ['an object', { 'api-key': true }],
     ['null', null]
