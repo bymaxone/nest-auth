@@ -136,7 +136,8 @@ const mockRedis = {
   setnx: jest.fn(),
   ttl: jest.fn().mockResolvedValue(42),
   readSessionOwner: jest.fn(),
-  revokeSessionsAndBumpEpoch: jest.fn()
+  revokeSessionsAndBumpEpoch: jest.fn(),
+  bumpUserTokenEpoch: jest.fn()
 }
 
 const mockOtpService = {
@@ -3588,6 +3589,23 @@ describe('AuthService', () => {
         'tenant-1',
         'dashboard'
       )
+    })
+  })
+
+  describe('invalidateAccessTokens', () => {
+    it('refuses a blank tenant and bumps nothing', async () => {
+      await expect(
+        service.invalidateAccessTokens({ userId: 'user-1', tenantId: '' })
+      ).rejects.toMatchObject({ response: { error: { code: AUTH_ERROR_CODES.VALIDATION } } })
+
+      expect(mockRedis.bumpUserTokenEpoch).not.toHaveBeenCalled()
+    })
+
+    it('advances the epoch of one account and leaves its sessions in place', async () => {
+      await service.invalidateAccessTokens({ userId: 'user-1', tenantId: 'tenant-1' })
+
+      expect(mockRedis.bumpUserTokenEpoch).toHaveBeenCalledWith('user-1', 'tenant-1', 'dashboard')
+      expect(mockRedis.revokeSessionsAndBumpEpoch).not.toHaveBeenCalled()
     })
   })
 })

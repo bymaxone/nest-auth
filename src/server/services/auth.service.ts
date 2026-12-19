@@ -837,6 +837,24 @@ export class AuthService {
     await pinned(this.endSessions(params, 'all_sessions_revoked'))
   }
 
+  /**
+   * Kills the access tokens already issued for one account and leaves its refresh sessions alone.
+   *
+   * For a change a token carries, such as the role: the old token answers 401, and the next refresh
+   * issues one stamped with the account's current values. {@link revokeAllSessions} also ends the sessions.
+   *
+   * @param params - See {@link RevokeAllSessionsParams}.
+   * @throws {@link AuthException} `VALIDATION` when the tenant is blank.
+   */
+  async invalidateAccessTokens({ userId, tenantId }: RevokeAllSessionsParams): Promise<void> {
+    if (tenantId === '') {
+      throw new AuthException(AUTH_ERROR_CODES.VALIDATION, [
+        { field: 'tenantId', message: "tenantId is required to invalidate a user's tokens" }
+      ])
+    }
+    await pinned(this.redis.bumpUserTokenEpoch(userId, tenantId, 'dashboard'))
+  }
+
   /** {@link revokeAllSessions}, with the reason the host is told. */
   private async endSessions(
     { userId, tenantId }: RevokeAllSessionsParams,

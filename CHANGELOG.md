@@ -34,6 +34,10 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   `updateStatusGuarded`, with the types `UpdateUserRoleParams`, `UpdateUserRoleResult`,
   `UpdateUserStatusGuardedParams` and `UpdateUserStatusGuardedResult`; the conformance wire contract gains the code.
   **Apply to a derived backend:** additive; a repository that implements neither method is unchanged.
+- `AuthService.invalidateAccessTokens({ userId, tenantId })` kills the access tokens already issued for one
+  dashboard account and leaves its refresh sessions in place, so the next refresh stamps the account's current
+  role. `revokeAllSessions` is unchanged and still ends the sessions too.
+  **Apply to a derived backend:** additive.
 - Workspace audit-log reads. `GET workspaces/:workspaceId/audit` pages the events of one workspace newest
   first, mounted only when the host provides `BYMAX_AUTH_WORKSPACE_AUDIT_REPOSITORY`; a non-member
   gets `404`, a member without the new `viewAudit` permission (owners by default) gets `403`. The server entry
