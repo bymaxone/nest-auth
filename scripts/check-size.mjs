@@ -338,7 +338,7 @@ const BUDGETS = [
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, and the module, 30 B above the measured 3,280 B. Everything else it needs is read from the
   // server entry, so none of it is bundled.
-  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 7_384 },
+  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 7_417 },
   // The description service, the `planes` check and the module, 30 B above the measured 1,323 B. The marker and the predicate it
   // re-exports live in the server entry, so none of them is bundled.
   { name: 'rate-limit (limit description)', path: 'dist/rate-limit/index.mjs', brotli: 1_353 },

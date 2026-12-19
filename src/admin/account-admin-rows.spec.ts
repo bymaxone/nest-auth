@@ -103,6 +103,20 @@ describe('readRow', () => {
     expect(codeOf(() => readRow(hostile, 't1', []))).toBe(AUTH_ERROR_CODES.INTERNAL)
   })
 
+  // Scenario: a getter that throws on each field the row hands on, taken from what readRow returns. Expected:
+  // auth.internal for every one, so a field added to the row is covered by the next run.
+  it.each(Object.keys(readRow(ROW, 't1', [])).filter((field) => field !== 'isBlocked'))(
+    'turns a throwing %s getter into auth.internal',
+    (field) => {
+      const hostile = Object.defineProperty({ ...ROW }, field, {
+        get: () => {
+          throw new Error('boom')
+        }
+      })
+      expect(codeOf(() => readRow(hostile, 't1', []))).toBe(AUTH_ERROR_CODES.INTERNAL)
+    }
+  )
+
   // Scenario: a row whose getter throws. Expected: the original error is kept as the cause.
   it('keeps the cause of a throwing getter', () => {
     const boom = new Error('boom')
