@@ -276,6 +276,54 @@ describe('WorkspaceAuditService', () => {
       })
     })
 
+    // Scenario: an instant that is shaped like ISO-8601 but names a day, an hour, a second or an offset
+    // that does not exist, in either bound. Expected: refused with the field named, because Date.parse
+    // rolls these over (2026-02-30 reads as March 2) and the caller would read another window.
+    it.each([
+      '2026-02-30T00:00:00Z',
+      '2026-02-29T00:00:00Z',
+      '2100-02-29T00:00:00Z',
+      '2026-04-31T00:00:00Z',
+      '2026-11-31T00:00:00Z',
+      '2026-02-28T24:00:00Z',
+      '2026-02-28T23:59:60Z',
+      '2026-02-28T23:00:00+24:00',
+      '2026-02-28T23:00:00+05:60'
+    ])('refuses %s in the window', async (instant) => {
+      const { service } = build([])
+
+      const fromRefusal = await refusal(() => service.list(WORKSPACE_REF, OWNER, { from: instant }))
+      const toRefusal = await refusal(() => service.list(WORKSPACE_REF, OWNER, { to: instant }))
+
+      expect(fromRefusal).toMatchObject({
+        code: AUTH_ERROR_CODES.VALIDATION,
+        details: [{ field: 'from', message: 'from must be an ISO-8601 instant' }]
+      })
+      expect(toRefusal).toMatchObject({
+        code: AUTH_ERROR_CODES.VALIDATION,
+        details: [{ field: 'to', message: 'to must be an ISO-8601 instant' }]
+      })
+    })
+
+    // Scenario: instants at the edge of what exists, with the window around them kept inside 90 days.
+    // Expected: each is read as the instant it names, so the refusal above is not a blanket one.
+    it.each([
+      ['2028-02-29T00:00:00Z', '2028-02-29T00:00:00.000Z'],
+      ['2000-02-29T00:00:00Z', '2000-02-29T00:00:00.000Z'],
+      ['2026-12-31T23:59:59Z', '2026-12-31T23:59:59.000Z'],
+      ['2026-01-31T00:00:00Z', '2026-01-31T00:00:00.000Z'],
+      ['2026-04-30T00:00:00Z', '2026-04-30T00:00:00.000Z'],
+      ['2026-12-01T05:30:00+05:30', '2026-12-01T00:00:00.000Z'],
+      ['2026-12-01T00:00:00.123456789Z', '2026-12-01T00:00:00.123Z']
+    ])('reads %s as %s', async (instant, read) => {
+      const { service, list } = build([])
+      const from = new Date(Date.parse(instant) - DAY).toISOString()
+
+      await service.list(WORKSPACE_REF, OWNER, { from, to: instant })
+
+      expect(list.mock.calls[0][0]).toMatchObject({ to: read })
+    })
+
     it('passes the types once each, and the actor and subject filters', async () => {
       const { service, list } = build([])
 

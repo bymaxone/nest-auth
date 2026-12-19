@@ -221,6 +221,10 @@ describe('workspace audit read (E2E)', () => {
     const unknownType = await read(`${path}?types=access.denied`, owner)
     const badInstant = await read(`${path}?from=yesterday`, owner)
     const badLimit = await read(`${path}?limit=101`, owner)
+    const rolledOver = await read(
+      `${path}?from=2026-02-30T00:00:00Z&to=2026-03-03T00:00:00Z`,
+      owner
+    )
 
     expect((first.body as { items: unknown[] }).items).toHaveLength(2)
     expect((first.body as { nextCursor: unknown }).nextCursor).toEqual(expect.any(String))
@@ -231,6 +235,7 @@ describe('workspace audit read (E2E)', () => {
     expectAuthError(unknownType, AUTH_ERROR_CODES.VALIDATION)
     expectAuthError(badInstant, AUTH_ERROR_CODES.VALIDATION)
     expectAuthError(badLimit, AUTH_ERROR_CODES.VALIDATION)
+    expectAuthError(rolledOver, AUTH_ERROR_CODES.VALIDATION)
   })
 
   it('binds a cursor to its workspace', async () => {
