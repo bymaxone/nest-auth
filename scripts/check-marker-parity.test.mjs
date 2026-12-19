@@ -46,10 +46,23 @@ describe('literalIn', () => {
     assert.equal(literalIn(declared('a:b')), 'a:b')
   })
 
-  // Scenario: the declaration survives only inside a line or block comment. Expected: undefined, not its string.
-  it('does not read a declaration that sits in a comment', () => {
-    assert.equal(literalIn(`// ${declared('a:b')}export {}\n`), undefined)
-    assert.equal(literalIn(`/**\n * ${declared('a:b')} */\n`), undefined)
+  // Scenario: the declaration survives only inside a comment, in each form a comment can take.
+  // Expected: undefined for every one, since a comment declares nothing.
+  for (const [form, text] of [
+    ['a line comment', `// ${declared('a:b')}`],
+    ['an indented line comment', `   // ${declared('a:b')}`],
+    ['a block comment with star-prefixed lines', `/**\n * ${declared('a:b')} */\n`],
+    ['a block comment whose lines carry no prefix', `/*\n${declared('a:b')}*/\n`],
+    ['a block comment on one line', `/* ${declared('a:b')} */\n`]
+  ]) {
+    it(`does not read a declaration inside ${form}`, () => {
+      assert.equal(literalIn(text), undefined)
+    })
+  }
+
+  // Scenario: a real declaration follows a comment that holds another one. Expected: the real one.
+  it('reads the declaration that is code when a comment holds a different one', () => {
+    assert.equal(literalIn(`/*\n${declared('old')}*/\n${declared('new')}`), 'new')
   })
 
   // Scenario: no declaration of the name. Expected: undefined.

@@ -23,8 +23,12 @@ const DECLARATION = new RegExp(
   'm'
 )
 
+/** `text` without its block comments and the line comments that start a line, so a comment never declares anything. */
+const withoutComments = (text) =>
+  text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*$/gm, '')
+
 /** The string `NAME` is declared as in `text`, or `undefined` when no declaration is found. */
-export const literalIn = (text) => DECLARATION.exec(text)?.[2]
+export const literalIn = (text) => DECLARATION.exec(withoutComments(text))?.[2]
 
 /** The declaration file the core package publishes for its `./rate-limit` subpath, or `undefined`. */
 const coreDeclaration = (root) => {
