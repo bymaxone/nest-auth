@@ -182,6 +182,29 @@ describe('suspend', () => {
     expect(updateStatusGuarded).toHaveBeenCalledTimes(2)
   })
 
+  // Scenario: another administrator promotes the target above the actor between the read and the write.
+  // Expected: the retry refuses with auth.insufficient_role and writes nothing more.
+  it('refuses a suspend retry once the account holds a role the actor does not outrank', async () => {
+    const updateStatusGuarded = jest.fn().mockResolvedValue('status_changed')
+    const s = build({ directory: { updateStatusGuarded } })
+    s.users.findById.mockResolvedValueOnce(row()).mockResolvedValueOnce(row({ role: 'OWNER' }))
+    expect(codeOf(await code(s.actions.suspend(REF, DASH)))).toBe(
+      AUTH_ERROR_CODES.INSUFFICIENT_ROLE
+    )
+    expect(updateStatusGuarded).toHaveBeenCalledTimes(1)
+  })
+
+  it('refuses a role-change retry once the account holds a role the actor does not outrank', async () => {
+    const updateRole = jest.fn().mockResolvedValue('role_changed')
+    const s = build({ directory: { updateRole } })
+    s.users.findById.mockResolvedValueOnce(row()).mockResolvedValueOnce(row({ role: 'OWNER' }))
+    expect(codeOf(await code(s.actions.changeRole(REF, DASH, { role: 'MEMBER' })))).toBe(
+      AUTH_ERROR_CODES.INSUFFICIENT_ROLE
+    )
+    expect(updateRole).toHaveBeenCalledTimes(1)
+    expect(s.auth.invalidateAccessTokens).not.toHaveBeenCalled()
+  })
+
   it('gives up after three lost races', async () => {
     const updateStatusGuarded = jest.fn().mockResolvedValue('status_changed')
     const s = build({ directory: { updateStatusGuarded } })

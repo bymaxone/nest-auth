@@ -98,7 +98,7 @@ export class AccountActions {
       async () => {
         const row = await this.readTarget(tenantId, userId)
         assertOutranks(actor, row.role, this.options.roles.hierarchy)
-        await this.writeStatus(row, this.statuses.suspended)
+        await this.writeStatus(actor, row, this.statuses.suspended)
         await this.accountStatus.invalidate({ userId, tenantId })
         await this.auth.revokeAllSessions({ userId, tenantId })
         return await this.summary(tenantId, userId)
@@ -124,7 +124,7 @@ export class AccountActions {
       async () => {
         const row = await this.readTarget(tenantId, userId)
         assertOutranks(actor, row.role, this.options.roles.hierarchy)
-        await this.writeStatus(row, this.statuses.active)
+        await this.writeStatus(actor, row, this.statuses.active)
         await this.accountStatus.invalidate({ userId, tenantId })
         return await this.summary(tenantId, userId)
       }
@@ -159,7 +159,7 @@ export class AccountActions {
       async () => {
         const row = await this.readTarget(tenantId, userId)
         assertOutranks(actor, row.role, this.options.roles.hierarchy)
-        await this.writeRole(row, role)
+        await this.writeRole(actor, row, role)
         await this.auth.invalidateAccessTokens({ userId, tenantId })
         return await this.summary(tenantId, userId)
       }
@@ -217,8 +217,16 @@ export class AccountActions {
     return row
   }
 
-  /** Writes `status` over the status `row` was read with, re-reading when another write got there first. */
-  private async writeStatus(first: UnlockedRow, status: string): Promise<void> {
+  /**
+   * Writes `status` over the status `row` was read with, re-reading when another write got there
+   * first. Each re-read row is checked against the actor again, since the account may now hold a
+   * role the actor does not outrank.
+   */
+  private async writeStatus(
+    actor: AdminActorInput,
+    first: UnlockedRow,
+    status: string
+  ): Promise<void> {
     const directory = this.requireWrites()
     let row = first
     for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt += 1) {
@@ -233,12 +241,17 @@ export class AccountActions {
       if (answer === 'ok') return
       if (answer !== 'status_changed') throw refusal(answer)
       row = await this.readTarget(row.tenantId, row.id)
+      assertOutranks(actor, row.role, this.options.roles.hierarchy)
     }
     throw new AuthException(AUTH_ERROR_CODES.INTERNAL)
   }
 
-  /** Writes `role` over the role `row` was read with, re-reading when another write got there first. */
-  private async writeRole(first: UnlockedRow, role: string): Promise<void> {
+  /**
+   * Writes `role` over the role `row` was read with, re-reading when another write got there
+   * first. Each re-read row is checked against the actor again, since the account may now hold a
+   * role the actor does not outrank.
+   */
+  private async writeRole(actor: AdminActorInput, first: UnlockedRow, role: string): Promise<void> {
     const directory = this.requireWrites()
     let row = first
     for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt += 1) {
@@ -253,6 +266,7 @@ export class AccountActions {
       if (answer === 'ok') return
       if (answer !== 'role_changed') throw refusal(answer)
       row = await this.readTarget(row.tenantId, row.id)
+      assertOutranks(actor, row.role, this.options.roles.hierarchy)
     }
     throw new AuthException(AUTH_ERROR_CODES.INTERNAL)
   }
