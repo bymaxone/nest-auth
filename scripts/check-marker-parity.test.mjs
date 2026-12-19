@@ -46,6 +46,12 @@ describe('literalIn', () => {
     assert.equal(literalIn(declared('a:b')), 'a:b')
   })
 
+  // Scenario: the declaration survives only inside a line or block comment. Expected: undefined, not its string.
+  it('does not read a declaration that sits in a comment', () => {
+    assert.equal(literalIn(`// ${declared('a:b')}export {}\n`), undefined)
+    assert.equal(literalIn(`/**\n * ${declared('a:b')} */\n`), undefined)
+  })
+
   // Scenario: no declaration of the name. Expected: undefined.
   it('answers undefined when the name is not declared', () => {
     assert.equal(literalIn("const OTHER = 'a:b'"), undefined)
@@ -68,6 +74,12 @@ describe('check', () => {
   // Scenario: the core key changed. Expected: one problem.
   it('fails when the core package declares another key', () => {
     assert.equal(check(tree({ own: own('k'), core: declared('k2') })).length, 1)
+  })
+
+  // Scenario: the core declaration kept the text only in a comment. Expected: a problem, not a pass.
+  it('fails when the core declaration holds the constant only in a comment', () => {
+    const problems = check(tree({ own: own('k'), core: `// ${declared('k')}export {}\n` }))
+    assert.match(problems[0], /not declared as a string in the @bymax-one\/nest-core declaration/)
   })
 
   // Scenario: the core declaration no longer holds the name. Expected: a problem, not a pass.

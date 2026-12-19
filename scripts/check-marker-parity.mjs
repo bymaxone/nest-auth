@@ -18,7 +18,10 @@ import { fileURLToPath } from 'node:url'
 const CORE = '@bymax-one/nest-core'
 const OWN_FILE = 'src/server/rate-limit/auth-rate-limit-marker.ts'
 const NAME = 'BYMAX_RATE_LIMIT_EXTERNAL_LIMITER_METADATA'
-const DECLARATION = new RegExp(`\\bconst ${NAME}\\s*[:=]\\s*(?:string\\s*=\\s*)?(["'])([^"']+)\\1`)
+const DECLARATION = new RegExp(
+  `^[ \\t]*(?:export[ \\t]+)?(?:declare[ \\t]+)?const[ \\t]+${NAME}\\s*[:=]\\s*(?:string\\s*=\\s*)?(["'])([^"']+)\\1`,
+  'm'
+)
 
 /** The string `NAME` is declared as in `text`, or `undefined` when no declaration is found. */
 export const literalIn = (text) => DECLARATION.exec(text)?.[2]
