@@ -15,7 +15,6 @@ import {
   AuthException,
   AuthService,
   BYMAX_AUTH_OPTIONS,
-  BYMAX_AUTH_USER_REPOSITORY,
   MembershipService,
   SessionService
 } from '@bymax-one/nest-auth'
@@ -48,6 +47,7 @@ import type { AdminActorInput } from './admin-actor'
 import { AdminAuditRunner } from './admin-audit-runner'
 import {
   BYMAX_AUTH_ADMIN_DIRECTORY,
+  BYMAX_AUTH_ADMIN_USERS,
   BYMAX_AUTH_ADMIN_STATUSES,
   assertSuspendedIsBlocked
 } from './admin-options'
@@ -76,7 +76,7 @@ export class AuthAccountAdminService {
     private readonly auth: AuthService,
     private readonly sessions: SessionService,
     @Inject(BYMAX_AUTH_OPTIONS) private readonly options: DirectoryOptions,
-    @Inject(BYMAX_AUTH_USER_REPOSITORY) private readonly users: IUserRepository,
+    @Inject(BYMAX_AUTH_ADMIN_USERS) private readonly users: IUserRepository,
     @Inject(BYMAX_AUTH_ADMIN_STATUSES) private readonly statuses: AdminStatuses,
     @Optional()
     @Inject(BYMAX_AUTH_ADMIN_DIRECTORY)

@@ -19,6 +19,9 @@ export const BYMAX_AUTH_ADMIN_STATUSES = Symbol('BYMAX_AUTH_ADMIN_STATUSES')
 /** Injection token of the user directory repository as the account service reads it, behind the guard. Not exported. */
 export const BYMAX_AUTH_ADMIN_DIRECTORY = Symbol('BYMAX_AUTH_ADMIN_DIRECTORY')
 
+/** Injection token for the host's user repository read through the guard, under which the admin services read it. */
+export const BYMAX_AUTH_ADMIN_USERS = Symbol('BYMAX_AUTH_ADMIN_USERS')
+
 /** The default {@link AdminStatuses}. */
 export const DEFAULT_ADMIN_STATUSES: Readonly<AdminStatuses> = Object.freeze({
   active: 'active',

@@ -22,7 +22,11 @@ import { completeEmailProvider } from '../server/__tests__/complete-email-provid
 
 import { AuthAccountAdminService } from './account-admin.service'
 import { AdminAuditRunner } from './admin-audit-runner'
-import { BYMAX_AUTH_ADMIN_DIRECTORY, BYMAX_AUTH_ADMIN_STATUSES } from './admin-options'
+import {
+  BYMAX_AUTH_ADMIN_DIRECTORY,
+  BYMAX_AUTH_ADMIN_STATUSES,
+  BYMAX_AUTH_ADMIN_USERS
+} from './admin-options'
 import { AuthAdminService } from './auth-admin.service'
 import { BymaxAuthAdminModule } from './bymax-auth-admin.module'
 
@@ -92,6 +96,11 @@ describe('BymaxAuthAdminModule', () => {
           provide: BYMAX_AUTH_ADMIN_DIRECTORY,
           useFactory: expect.any(Function),
           inject: [{ token: BYMAX_AUTH_USER_DIRECTORY_REPOSITORY, optional: true }]
+        },
+        {
+          provide: BYMAX_AUTH_ADMIN_USERS,
+          useFactory: expect.any(Function),
+          inject: [BYMAX_AUTH_USER_REPOSITORY]
         }
       ],
       exports: [AdminAuditRunner, AuthAdminService, AuthAccountAdminService]
@@ -208,7 +217,11 @@ describe('BymaxAuthAdminModule', () => {
       throw new Error('host failure')
     }
 
-    async function serviceOver(directory: object): Promise<{
+    async function serviceOver(
+      directory: object,
+      users: object = {},
+      hooks: object = {}
+    ): Promise<{
       service: AuthAccountAdminService
       close: () => Promise<void>
     }> {
@@ -220,9 +233,9 @@ describe('BymaxAuthAdminModule', () => {
         }),
         extraProviders: [
           { provide: BYMAX_AUTH_REDIS_CLIENT, useValue: {} },
-          { provide: BYMAX_AUTH_USER_REPOSITORY, useValue: {} },
+          { provide: BYMAX_AUTH_USER_REPOSITORY, useValue: users },
           { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: completeEmailProvider() },
-          { provide: BYMAX_AUTH_HOOKS, useValue: {} },
+          { provide: BYMAX_AUTH_HOOKS, useValue: hooks },
           { provide: BYMAX_AUTH_USER_DIRECTORY_REPOSITORY, useValue: directory }
         ]
       })
@@ -293,6 +306,45 @@ describe('BymaxAuthAdminModule', () => {
         response: { error: { code: 'auth.internal' } }
       })
       await close()
+    })
+
+    // Scenario: the host's user repository has a method that cannot be read, and the admin module serves
+    // the account detail and its configuration over it. Expected: the detail answers auth.internal through
+    // the guard, and the optional `delete` is reported as wired only when the host has it.
+    describe('the user repository is read through the guard', () => {
+      const DASH = { plane: 'dashboard', userId: 'u1', tenantId: 't1', role: 'MEMBER' } as const
+
+      it('answers auth.internal when findById cannot be read', async () => {
+        const { service, close } = await serviceOver(
+          {},
+          {
+            get findById() {
+              throw new Error('host failure')
+            }
+          },
+          { onAdminAction: jest.fn() }
+        )
+
+        await expect(service.getUser({ tenantId: 't1', userId: 'u1' }, DASH)).rejects.toMatchObject(
+          {
+            response: { error: { code: 'auth.internal' } }
+          }
+        )
+        await close()
+      })
+
+      it.each([
+        ['has', { findById: jest.fn(), delete: jest.fn() }, true],
+        ['lacks', { findById: jest.fn() }, false]
+      ] as const)(
+        'reports account deletion when the host %s a delete method',
+        async (_n, users, wired) => {
+          const { service, close } = await serviceOver({}, users)
+
+          expect(service.describeConfig().isAccountDeletionConfigured).toBe(wired)
+          await close()
+        }
+      )
     })
   })
 })

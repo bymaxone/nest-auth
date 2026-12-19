@@ -32,6 +32,7 @@ import {
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { IUserDirectoryRepository } from '../interfaces/user-directory-repository.interface'
+import type { IUserRepository } from '../interfaces/user-repository.interface'
 import {
   applyFunction,
   createObject,
@@ -595,13 +596,30 @@ async function answerOf(
 }
 
 /**
- * The host's {@link IUserDirectoryRepository} read through the guard, the way the `admin` subpath reads it.
+ * The host's {@link IUserDirectoryRepository} read through the guard: a method that cannot be read ends as
+ * `auth.internal`, and an answer is a plain copy.
+ *
+ * `BymaxAuthAdminModule` already applies it to the directory it reads, so a host needs it only when it reads that
+ * repository somewhere else.
  *
  * @param host - The directory repository the host bound.
  * @returns A repository with the same methods, answering with plain copies; a failed read is `auth.internal`.
  */
 export function guardUserDirectory(host: IUserDirectoryRepository): IUserDirectoryRepository {
   return guardRepository(host, USER_DIRECTORY_REPOSITORY_CONTRACT)
+}
+
+/**
+ * The host's {@link IUserRepository} read through the guard, the way the library's own services read it.
+ *
+ * `BymaxAuthAdminModule` already applies it to the repository it reads, so a host needs it only when it reads that
+ * repository somewhere else.
+ *
+ * @param host - The user repository the host bound.
+ * @returns A repository with the same methods, answering with plain copies; a failed read is `auth.internal`.
+ */
+export function guardUserRepository(host: IUserRepository): IUserRepository {
+  return guardRepository(host, USER_REPOSITORY_CONTRACT)
 }
 
 /** The guarded token and the contract of each repository the host may provide, keyed by the host's token. */
