@@ -82,6 +82,8 @@ jobs:
         run: pnpm check:runtime
       - name: Documentation matches the built package
         run: pnpm check:published
+      - name: External-limiter key equals the core package's
+        run: pnpm check:marker
       - name: Stryker directives parse and carry their reason
         run: pnpm check:mutants
       # A source file over 800 lines is a finding unless it is on the frozen baseline, which can only
