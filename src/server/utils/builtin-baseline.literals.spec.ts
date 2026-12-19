@@ -89,6 +89,7 @@ const PROTOTYPES_AS_WRITTEN = {
     'getAll',
     'has',
     'set',
+    'append',
     'delete',
     'sort',
     'entries',

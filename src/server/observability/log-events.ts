@@ -322,6 +322,11 @@ export const AUTH_LOG_EVENTS = {
     message: 'MFA: a stored payload is not valid JSON',
     fields: ['kind']
   },
+  AUTH_WORKSPACE_AUDIT_APPEND_FAILED: {
+    level: 'error',
+    message: 'a workspace audit event could not be appended',
+    fields: ['type', 'code']
+  },
   AUTH_HOOK_FAILED: {
     level: 'error',
     message: 'a hook or a fire-and-forget step failed',

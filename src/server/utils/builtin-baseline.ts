@@ -148,6 +148,7 @@ export const BASELINED_PROTOTYPES = {
     'getAll',
     'has',
     'set',
+    'append',
     'delete',
     'sort',
     'entries',
