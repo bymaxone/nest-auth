@@ -299,7 +299,9 @@ max-age=300`, an `ETag`, `304` to a matching `If-None-Match`, 60 requests a minu
   under such a tenant keeps working, is still listed and revoked, and is not named by `AuthRateLimitIdentity`, which answers
   `undefined` and logs `AUTH_RATE_LIMIT_IDENTITY_UNAVAILABLE` with `reason: 'reserved_tenant'`.
   **Apply to a derived backend:** a tenant id that starts with `~` must be renamed before a key is issued for it.
-
+- `AuthAdminService.createUser` checks the role name for every caller. A platform administrator or the system
+  caller naming a role that `roles.hierarchy` does not hold is now refused `400 auth.validation` before the audit
+  trail and the provisioner; only the ceiling check is skipped for them.
 - `ApiKeyService.list` drops any row whose state, label or scope differs from the request and returns
   no more than `limit` rows, whatever the repository handed back.
 - **Apply to a derived backend:** `ApiKeyAccessEvent` gains `anyOfScopes` (empty unless the route

@@ -135,9 +135,10 @@ export function assertActor(actor: unknown, scope: AdminScope): AdminAuditActor 
 /**
  * Refuses a role that outranks the dashboard administrator who sets it.
  *
- * A dashboard administrator may set a role they hold or one their own role includes in `roles.hierarchy`,
- * as an invitation does; a platform administrator and the system caller keep the full range. A role the
- * hierarchy does not name answers `400 auth.validation`, a role above the caller's `403 auth.forbidden`.
+ * A role the hierarchy does not name answers `400 auth.validation` for every caller, the platform
+ * administrator and the system caller included. A dashboard administrator may set a role they hold or one their
+ * own role includes in `roles.hierarchy`, as an invitation does, and a role above theirs answers
+ * `403 auth.forbidden`; a platform administrator and the system caller keep the full range of named roles.
  * Call it for every administrative write that sets a role, before the audit trail and the provisioner.
  *
  * @param actor - The caller, already accepted by {@link assertActor}.
@@ -149,8 +150,8 @@ export function assertRoleWithinReach(
   role: string | undefined,
   hierarchy: Record<string, string[]>
 ): void {
-  if (role === undefined || own(actor, 'system') === true || own(actor, 'plane') === 'platform')
-    return
+  if (role === undefined) return
   if (!Object.hasOwn(hierarchy, role)) throw malformed()
+  if (own(actor, 'system') === true || own(actor, 'plane') === 'platform') return
   if (!hasRole(String(own(actor, 'role')), role, hierarchy)) throw forbidden()
 }
