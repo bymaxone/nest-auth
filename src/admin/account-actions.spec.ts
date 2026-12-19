@@ -219,6 +219,21 @@ describe('changeRole', () => {
     expect(s.events[0]?.details).toEqual({ to: 'ADMIN' })
   })
 
+  it('has stored the new role when the epoch advances, so a refresh in between reads it', async () => {
+    let stored = 'MEMBER'
+    const updateRole = jest.fn().mockImplementation(async (p: { role: string }) => {
+      stored = p.role
+      return 'ok'
+    })
+    const s = build({ directory: { updateRole } })
+    const seenAtBump: string[] = []
+    s.auth.invalidateAccessTokens.mockImplementation(async () => {
+      seenAtBump.push(stored)
+    })
+    await s.actions.changeRole(REF, OWNER, { role: 'ADMIN' })
+    expect(seenAtBump).toEqual(['ADMIN'])
+  })
+
   it('surfaces a failed bump, leaves the write standing and audits the failure', async () => {
     const s = build()
     s.auth.invalidateAccessTokens.mockRejectedValue(new Error('redis down'))
