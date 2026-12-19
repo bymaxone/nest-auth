@@ -23,6 +23,7 @@ export {
   BYMAX_AUTH_REDIS_CLIENT,
   BYMAX_AUTH_USER_DIRECTORY_REPOSITORY,
   BYMAX_AUTH_USER_REPOSITORY,
+  BYMAX_AUTH_WORKSPACE_AUDIT_REPOSITORY,
   BYMAX_AUTH_WORKSPACE_REPOSITORY
 } from './bymax-auth.constants'
 
@@ -239,6 +240,19 @@ export type {
 } from './interfaces/user-directory-repository.interface'
 export type { ActingMember, WorkspaceActor } from './interfaces/acting-member.interface'
 export type { WorkspaceAuditEvent } from './interfaces/workspace-audit.interface'
+export type {
+  IWorkspaceAuditRepository,
+  ListAllAuditParams,
+  ListTenantAuditParams,
+  ListWorkspaceAuditParams,
+  StoredWorkspaceAuditEvent,
+  StoredWorkspaceAuditEventWithWorkspace,
+  WorkspaceAuditFilter,
+  WorkspaceAuditPage,
+  WorkspaceAuditCrossTenantPosition,
+  WorkspaceAuditPosition,
+  WorkspaceAuditType
+} from './interfaces/workspace-audit-repository.interface'
 export type {
   IAccountProvisioner,
   ProvisionAccountInput,
@@ -600,6 +614,17 @@ export { WorkspaceActionsService } from './services/workspace-actions.service'
 export type { MyWorkspaces } from './services/membership.service'
 export { WorkspaceService } from './services/workspace.service'
 export { WorkspaceInvitationService } from './services/workspace-invitation.service'
+export { WorkspaceAuditService } from './services/workspace-audit.service'
+export type {
+  PlatformWorkspaceAuditView,
+  TenantWorkspaceAuditView,
+  WorkspaceAuditQuery
+} from './services/workspace-audit.service'
+export type {
+  WorkspaceAuditPersonView,
+  WorkspaceAuditResponse,
+  WorkspaceAuditView
+} from './utils/workspace-views'
 export type {
   AcceptedInvitation,
   AcceptedSignup,

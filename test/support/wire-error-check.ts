@@ -134,6 +134,9 @@ const UNREACHED: Readonly<Record<string, readonly string[]>> = {
     'POST /workspaces/:workspaceId/transfer-ownership'
   ],
   '409 auth.workspace_pending_deletion': [
+    // The audit read admits a workspace scheduled for deletion (`@AllowPendingWorkspace`), so it
+    // never answers this; the declaration comes from the workspace guard family it shares.
+    'GET /workspaces/:workspaceId/audit',
     'DELETE /workspaces/:workspaceId/members/:userId',
     'GET /workspaces/:workspaceId/invitations',
     'GET /workspaces/:workspaceId/members',

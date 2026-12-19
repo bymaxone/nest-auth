@@ -12,6 +12,7 @@ import type {
   AuthMembership,
   MembershipWithWorkspace
 } from '../interfaces/membership-repository.interface'
+import type { WorkspaceAuditType } from '../interfaces/workspace-audit-repository.interface'
 import type { AuthWorkspace } from '../interfaces/workspace-repository.interface'
 import type { MyWorkspaces } from '../services/membership.service'
 import type { WorkspaceAccessView } from '../services/workspace.service'
@@ -64,6 +65,39 @@ export interface MemberListItemView extends MemberView {
 /** One page of a workspace's members. */
 export interface MembersResponse {
   items: MemberListItemView[]
+  nextCursor: string | null
+}
+
+/** A person an audit row names: the account id and the name it carries now. */
+export interface WorkspaceAuditPersonView {
+  userId: string
+  /** The account's display name; empty when the account no longer exists. */
+  name: string
+}
+
+/** One row of a workspace's audit trail as a route answers it. */
+export interface WorkspaceAuditView {
+  id: string
+  /** When the change was decided, an ISO-8601 instant. */
+  at: string
+  type: WorkspaceAuditType
+  /** Who made the change, `null` for a job or an operator. */
+  actor: WorkspaceAuditPersonView | null
+  /** The member the event is about, `null` when it is about none. */
+  subject: WorkspaceAuditPersonView | null
+  /** The invited address, `null` when the event has none or the reader may not see addresses. */
+  email: string | null
+  /** The role an invitation carries, `null` for any other event. */
+  role: string | null
+  /** The role before a role change, `null` for any other event. */
+  fromRole: string | null
+  /** The role after a role change, `null` for any other event. */
+  toRole: string | null
+}
+
+/** One page of a workspace's audit trail. */
+export interface WorkspaceAuditResponse {
+  items: WorkspaceAuditView[]
   nextCursor: string | null
 }
 

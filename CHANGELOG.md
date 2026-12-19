@@ -20,6 +20,14 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Added
 
+- Workspace audit-log reads. `GET workspaces/:workspaceId/audit` pages the events of one workspace newest
+  first, mounted only when the host provides `BYMAX_AUTH_WORKSPACE_AUDIT_REPOSITORY`; a non-member
+  gets `404`, a member without the new `viewAudit` permission (owners by default) gets `403`. The server entry
+  exports `IWorkspaceAuditRepository`, `WorkspaceAuditService` (`list`, and the routeless `listForTenant`
+  and `listAcrossTenants`, which take no actor so the application must authorize the caller) and their types.
+  The throttle key `workspaceAudit` (30/60) joins the wire contract.
+  **Apply to a derived backend:** none; providing the token is the opt-in. The token without
+  `controllers.workspaces` and `workspaces.enabled` refuses to boot.
 - `AuthAccountAdminService` on `@bymax-one/nest-auth/admin`: `listUsers`, `countUsers`, `getUser`, `listUsersAcrossTenants`, `countUsersAcrossTenants` and `describeConfig`,
   with the types `AdminUserSummary`, `AdminUserDetail`, `AdminUserPage`, `AdminSessionView`, `AdminMembershipView`, `AdminOwnedWorkspaceView`, `AdminAccountConfig` and `AdminStatuses`.
   `BymaxAuthAdminModule.forRoot` takes `statuses?: { active?, suspended? }`; `suspended` must be one of `blockedStatuses` or the module fails at boot.

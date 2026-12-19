@@ -13,15 +13,18 @@ import {
   BYMAX_AUTH_MEMBERSHIP_REPOSITORY,
   BYMAX_AUTH_REDIS_CLIENT,
   BYMAX_AUTH_USER_REPOSITORY,
+  BYMAX_AUTH_WORKSPACE_AUDIT_REPOSITORY,
   BYMAX_AUTH_WORKSPACE_REPOSITORY
 } from './bymax-auth.constants'
 import { BymaxAuthModule } from './bymax-auth.module'
+import { WorkspaceAuditController } from './controllers/workspace-audit.controller'
 import { WorkspaceController } from './controllers/workspace.controller'
 import { WorkspaceInvitationController } from './controllers/workspace-invitation.controller'
 import type { BymaxAuthModuleOptions } from './interfaces/auth-module-options.interface'
 import { WorkspaceGuard } from './guards/workspace.guard'
 import { MembershipService } from './services/membership.service'
 import { WorkspaceAccessService } from './services/workspace-access.service'
+import { WorkspaceAuditService } from './services/workspace-audit.service'
 import { WorkspaceInvitationService } from './services/workspace-invitation.service'
 import { WorkspaceEventsService } from './services/workspace-events.service'
 import { WorkspaceService } from './services/workspace.service'
@@ -254,5 +257,41 @@ describe('BymaxAuthModule — invitation-only registration', () => {
     const mounted = { workspaces: true, workspaceInvitations: true }
 
     await expect(compile(INVITATION_ONLY, REPOSITORIES, mounted)).resolves.toBeDefined()
+  })
+})
+
+describe('BymaxAuthModule — workspace audit trail', () => {
+  const REPOSITORIES = [WORKSPACE_REPOSITORY, MEMBERSHIP_REPOSITORY]
+  const AUDIT_REPOSITORY = { provide: BYMAX_AUTH_WORKSPACE_AUDIT_REPOSITORY, useValue: {} }
+  const REFUSAL =
+    '[BymaxAuthModule] BYMAX_AUTH_WORKSPACE_AUDIT_REPOSITORY is provided but ' +
+    'controllers.workspaces is not true, or workspaces.enabled is not. Enable both, or ' +
+    'remove the provider.'
+
+  // Scenario: the repository provided with the controllers on. Expected: the service and the
+  // controller exist. Without the repository neither does, so no route answers an empty trail.
+  it('mounts the controller and the service only when the repository is provided', async () => {
+    const on = await compile(WORKSPACES, [...REPOSITORIES, AUDIT_REPOSITORY], { workspaces: true })
+    const off = await compile(WORKSPACES, REPOSITORIES, { workspaces: true })
+
+    expect(on.get(WorkspaceAuditController, { strict: false })).toBeInstanceOf(
+      WorkspaceAuditController
+    )
+    expect(on.get(WorkspaceAuditService, { strict: false })).toBeInstanceOf(WorkspaceAuditService)
+    expect(() => off.get(WorkspaceAuditController, { strict: false })).toThrow()
+    expect(() => off.get(WorkspaceAuditService, { strict: false })).toThrow()
+  })
+
+  // Scenario: the repository provided but the workspace controller off. Expected: a boot refusal,
+  // not a service nobody can reach.
+  it('refuses to boot with the repository and the workspace controller off', async () => {
+    await expect(compile(WORKSPACES, [...REPOSITORIES, AUDIT_REPOSITORY])).rejects.toThrow(REFUSAL)
+  })
+
+  it('refuses to boot with the repository and the feature off', async () => {
+    await expect(compile(OPTIONS, [AUDIT_REPOSITORY], { workspaces: true })).rejects.toThrow(
+      'controllers.workspaces: true requires workspaces.enabled: true'
+    )
+    await expect(compile(OPTIONS, [AUDIT_REPOSITORY])).rejects.toThrow(REFUSAL)
   })
 })

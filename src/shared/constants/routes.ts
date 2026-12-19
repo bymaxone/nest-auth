@@ -243,6 +243,8 @@ export const AUTH_WORKSPACE_ROUTES = {
   switch: 'workspaces/:workspaceId/switch',
   /** GET — the members of the workspace. */
   members: 'workspaces/:workspaceId/members',
+  /** GET — the workspace's audit trail (`workspaces.permissions.viewAudit`, a workspace audit repository). */
+  audit: 'workspaces/:workspaceId/audit',
   /** PATCH — rename the workspace. */
   rename: 'workspaces/:workspaceId',
   /**

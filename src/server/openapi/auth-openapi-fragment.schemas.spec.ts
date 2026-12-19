@@ -81,6 +81,7 @@ describe('buildAuthOpenApiFragment request schemas', () => {
       oauth: false,
       workspaces: false,
       workspaceInvitations: false,
+      workspaceAudit: false,
       accountDeletion: false,
       profile: false,
       capabilities: false

@@ -53,7 +53,7 @@ export interface MyWorkspaces extends MembershipPage<MembershipWithWorkspace> {
  * @param limit - What the caller asked for.
  * @returns A whole number from 1 to 100; the default when none was asked.
  */
-function pageSize(limit: number | undefined): number {
+export function pageSize(limit: number | undefined): number {
   if (limit === undefined || !Number.isInteger(limit)) return DEFAULT_PAGE_SIZE
   return Math.min(Math.max(limit, 1), MAX_PAGE_SIZE)
 }

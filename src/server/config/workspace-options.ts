@@ -34,6 +34,7 @@ export interface ResolvedWorkspaceOptions {
     deleteWorkspace: readonly string[]
     manageMembers: readonly string[]
     viewMembers: WorkspaceRoleList
+    viewAudit: readonly string[]
   }
   /** Who sees a member's e-mail address in the member list. */
   memberEmailVisibility: 'managers' | 'members'
@@ -342,7 +343,8 @@ export function resolveWorkspaceOptions(
       manageWorkspace: permissions?.manageWorkspace ?? owner,
       deleteWorkspace: permissions?.deleteWorkspace ?? owner,
       manageMembers: permissions?.manageMembers ?? owner,
-      viewMembers: permissions?.viewMembers ?? [ANY_WORKSPACE_MEMBER]
+      viewMembers: permissions?.viewMembers ?? [ANY_WORKSPACE_MEMBER],
+      viewAudit: permissions?.viewAudit ?? owner
     },
     memberEmailVisibility: group.memberEmailVisibility ?? 'managers',
     allowCreate: group.allowCreate ?? true,
@@ -398,6 +400,38 @@ export function assertWorkspaceProviders(
     throw new Error(
       `[BymaxAuthModule] workspaces.enabled: true requires ${missing.join(' and ')} in ` +
         `extraProviders. Provide your IWorkspaceRepository and IMembershipRepository implementations.`
+    )
+  }
+}
+
+/**
+ * Refuses a workspace controller flag, or an audit repository, that has nothing to stand on.
+ *
+ * The audit repository is served only by the workspace audit route, so one without the workspace
+ * controller reads nothing; and a workspace controller needs the workspace layer.
+ *
+ * @param resolved - The resolved options.
+ * @param controllerOn - `controllers.workspaces`.
+ * @param auditProvided - Whether the audit repository token is provided.
+ * @throws {Error} Naming the missing piece.
+ */
+export function assertWorkspaceMounts(
+  resolved: Pick<ResolvedOptions, 'workspaces'>,
+  controllerOn: boolean,
+  auditProvided: boolean
+): void {
+  const workspacesEnabled = resolved.workspaces !== undefined
+  if (controllerOn && !workspacesEnabled) {
+    throw new Error(
+      '[BymaxAuthModule] controllers.workspaces: true requires workspaces.enabled: true ' +
+        'and both workspace repository providers in extraProviders.'
+    )
+  }
+  if (auditProvided && !(controllerOn && workspacesEnabled)) {
+    throw new Error(
+      '[BymaxAuthModule] BYMAX_AUTH_WORKSPACE_AUDIT_REPOSITORY is provided but ' +
+        'controllers.workspaces is not true, or workspaces.enabled is not. Enable both, or ' +
+        'remove the provider.'
     )
   }
 }

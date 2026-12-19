@@ -79,6 +79,8 @@ function permittedRoles(
       return permissions.deleteWorkspace
     case 'manageMembers':
       return permissions.manageMembers
+    case 'viewAudit':
+      return permissions.viewAudit
     case 'viewMembers':
       return permissions.viewMembers
   }

@@ -193,7 +193,7 @@ const OAUTH_APPLE_KEYS = { audiences: true } satisfies Keys<NonNullable<Group<'o
 const WORKSPACE_SUBGROUP_KEYS: Readonly<Record<string, readonly string[]>> = {
   accessDeniedEvents: ['max', 'windowSeconds'],
   roles: ['hierarchy', 'ownerRole'],
-  permissions: ['manageWorkspace', 'deleteWorkspace', 'manageMembers', 'viewMembers']
+  permissions: ['manageWorkspace', 'deleteWorkspace', 'manageMembers', 'viewMembers', 'viewAudit']
 }
 
 /** Whether a value can be a group: an object, a class instance included, and not an array. */

@@ -114,6 +114,30 @@ it to each workspace of the page. It is the number of **active** members, read
 through the optional `IMembershipRepository.countForWorkspace`; without that method the field is `null`.
 Any other `include` value answers `400 auth.validation`.
 
+## The audit trail
+
+`GET workspaces/:workspaceId/audit` reads the events a host recorded for one workspace. It exists only
+when the host provides `BYMAX_AUTH_WORKSPACE_AUDIT_REPOSITORY` (an `IWorkspaceAuditRepository`); the
+provider without `controllers.workspaces` and `workspaces.enabled` is a boot refusal. A caller who is
+not a member gets the answer of a workspace that does not exist (`404`), a member whose role lacks
+`workspaces.permissions.viewAudit` (owners by default, a permission separate from `manageMembers`)
+gets `403`, and a workspace scheduled for deletion stays readable. Rows carry the actor and the
+subject as ids and a name, plus the action; an address appears only for a reader whose role holds
+`manageMembers`, and is `null` for everyone else.
+
+Paging takes `limit` (at most 100) and an opaque `cursor` bound to the workspace.
+The window is 30 days by default and at most 90 (`from`, `to`), `types` is a comma-separated list of
+event types, and `actorUserId` and `subjectUserId` narrow the rows. `list` is the only read with a
+route. `WorkspaceAuditService.listForTenant` and `listAcrossTenants` have no route and take no actor:
+the application must authorize the caller before it calls them. A repository without the optional
+reads answers `501 auth.feature_not_configured`.
+
+An event id is unique only inside its tenant, so `listAcrossTenants`, which reads every tenant, orders
+by `at`, then `id`, then `tenantId`, all descending, and resumes strictly after the triple its
+`after` carries (`at`, `id` and `tenantId` of the last row of the previous page). The reads of one
+workspace or one tenant need no third key. A cursor missing the tenant, or tampered with, restarts
+from the first page.
+
 ## Paging in your repository
 
 `listForUser`, `listForWorkspace` and `listSoleOwned` page by a keyset, and the port requires one rule

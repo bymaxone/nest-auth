@@ -41,6 +41,7 @@ const SERVICE = new AuthCapabilitiesService(
     oauth: false,
     workspaces: false,
     workspaceInvitations: false,
+    workspaceAudit: false,
     accountDeletion: false,
     profile: false,
     capabilities: true
