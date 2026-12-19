@@ -271,8 +271,8 @@ describe('workspace audit read (E2E)', () => {
   // The guard admits a tenant id of 256 UTF-16 units (the request DTOs bound it at 128, a host's own
   // token is bounded here), and a cursor binds the tenant: a non-final page of such a tenant used to
   // throw from the cursor codec, which only a single page hid. Quotes are the costliest character.
-  it('pages the audit trail of a tenant at the longest id the guard admits', async () => {
-    const tenantId = '"'.repeat(256)
+  /** A signed-in account whose tenant is `tenantId`, with a token minted through the real service. */
+  async function accountInTenant(tenantId: string): Promise<Account> {
     const stored = await boot.repo.create({
       email: 'long-tenant@example.com',
       name: 'Long Tenant',
@@ -280,20 +280,26 @@ describe('workspace audit read (E2E)', () => {
       tenantId,
       emailVerified: true
     })
-    const owner: Account = {
+    const accessToken = app.get(TokenManagerService, { strict: false }).issueAccess({
+      sub: stored.id,
+      tenantId,
+      role: stored.role,
+      type: 'dashboard',
+      status: 'active',
+      mfaEnabled: false,
+      mfaVerified: false,
+      epoch: 0
+    })
+    return {
       id: stored.id,
       user: { id: stored.id, tenantId, email: stored.email } as SafeAuthUser,
-      authorization: `Bearer ${app.get(TokenManagerService, { strict: false }).issueAccess({
-        sub: stored.id,
-        tenantId,
-        role: stored.role,
-        type: 'dashboard',
-        status: 'active',
-        mfaEnabled: false,
-        mfaVerified: false,
-        epoch: 0
-      })}`
+      authorization: `Bearer ${accessToken}`
     }
+  }
+
+  it('pages the audit trail of a tenant at the longest id the guard admits', async () => {
+    const tenantId = '"'.repeat(256)
+    const owner = await accountInTenant(tenantId)
     const workspaceId = await createWorkspace(owner)
     for (let day = 1; day <= 3; day += 1) {
       await audit.append({

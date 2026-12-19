@@ -174,7 +174,8 @@ const nextCursor = hasMore
 - `encodeWorkspaceCursor` throws a `RangeError` rather than issue a cursor the next request could not
   follow: a position that is not an instant followed by an id of 1 to 128 code points of well-formed text
   without control characters, or a cursor over 4096 characters, which only a key part over 128 code
-  points can cause. Keep every id you issue within that.
+  points can cause. A cross-tenant tie-break tenant may be up to 256 code points, the bound the token
+  guards enforce, and a tenant id with a control character is refused by them. Keep every id you issue within that.
 - The cursor is readable by the client: it is base64url, not encrypted. Its key holds only what the
   caller already knows, their own tenant, member and workspace, and never a value that must stay on the
   server. The position is checked on the way out and on the way in, so an adapter that binds it as a query

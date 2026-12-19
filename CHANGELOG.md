@@ -313,6 +313,14 @@ max-age=300`, an `ETag`, `304` to a matching `If-None-Match`, 60 requests a minu
 
 ### Changed
 
+- **Breaking:** a tenant id with a C0 or C1 control character or DEL is refused at entry with `TOKEN_INVALID`,
+  where it was admitted. The cursor codec already refused such a tie-break, so a tenant the guard
+  admitted could never be paged in a cross-tenant read. The tenant bound of a cursor tie-break is now
+  256 code points (`WORKSPACE_CURSOR_TENANT_MAX_LENGTH`, exported), the bound the guard enforces, where
+  it was 128: a tenant of 129 to 256 units made a non-final page throw `RangeError`. The cursor cap stays 4096.
+  **Apply to a derived backend:** a host that issues a tenant id with a control character must stop;
+  it reaches the guard as `TOKEN_INVALID`. Ships in the next `1.x` minor.
+
 - Issuing a service key, directly or through `forTenant`, with a `tenantId` that starts with `~` now answers `400 auth.validation`: the
   library keeps that prefix for the rate-limit subjects of keys without a tenant and of platform operators. A key already stored
   under such a tenant keeps working, is still listed and revoked, and is not named by `AuthRateLimitIdentity`, which answers
