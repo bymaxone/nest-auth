@@ -147,7 +147,13 @@ export const AUTH_ERROR_CODES = {
    * An administrative call named an account that does not exist in that tenant. An id of another
    * tenant answers the same, so the code reveals nothing about accounts outside the caller's scope.
    */
-  USER_NOT_FOUND: 'auth.user_not_found'
+  USER_NOT_FOUND: 'auth.user_not_found',
+
+  /**
+   * An administrative write would leave the tenant without an active holder of its protected role.
+   * The repository decides it inside the write, so two concurrent writes cannot both succeed.
+   */
+  LAST_ADMIN: 'auth.last_admin'
 } as const
 
 /**
@@ -232,5 +238,6 @@ export const AUTH_ERROR_STATUS: Readonly<Record<AuthErrorCode, number>> = {
   'auth.internal': 500,
   'auth.service_unavailable': 503,
   'auth.feature_not_configured': 501,
-  'auth.user_not_found': 404
+  'auth.user_not_found': 404,
+  'auth.last_admin': 409
 }

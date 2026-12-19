@@ -66,6 +66,51 @@ export type ListUsersAcrossTenantsParams = Omit<ListUsersParams, 'tenantId'> & {
   tenantIds?: readonly string[]
 }
 
+/** What `updateRole` takes: one account, the role it must still hold, and the role to give it. */
+export interface UpdateUserRoleParams {
+  /** The tenant the account belongs to. An account of another tenant answers `'not_found'`. */
+  tenantId: string
+  /** The account to change. */
+  userId: string
+  /** The role the account must hold now; any other value leaves it untouched and answers `'role_changed'`. */
+  expectedRole: string
+  /** The role to write. */
+  role: string
+  /**
+   * The role the tenant must keep at least one active holder of. When the account holds it and no other
+   * account in a non-blocked status would hold a role that includes it after the write, nothing is written
+   * and the answer is `'last_admin'`.
+   */
+  protectedRole?: string
+  /** The statuses that count as blocked in the host's vocabulary. */
+  blockedStatuses?: readonly string[]
+}
+
+/** How `updateRole` ended. */
+export type UpdateUserRoleResult = 'ok' | 'not_found' | 'role_changed' | 'last_admin'
+
+/** What `updateStatusGuarded` takes: one account, the status it must still hold, and the status to give it. */
+export interface UpdateUserStatusGuardedParams {
+  /** The tenant the account belongs to. An account of another tenant answers `'not_found'`. */
+  tenantId: string
+  /** The account to change. */
+  userId: string
+  /** The status the account must hold now; any other value leaves it untouched and answers `'status_changed'`. */
+  expectedStatus: string
+  /** The status to write. */
+  status: string
+  /**
+   * The role the tenant must keep at least one active holder of. When `status` is blocked, the account holds
+   * this role and no other non-blocked account would, nothing is written and the answer is `'last_admin'`.
+   */
+  protectedRole?: string
+  /** The statuses that count as blocked in the host's vocabulary. */
+  blockedStatuses?: readonly string[]
+}
+
+/** How `updateStatusGuarded` ended. */
+export type UpdateUserStatusGuardedResult = 'ok' | 'not_found' | 'status_changed' | 'last_admin'
+
 /**
  * The directory the administrative surface reads.
  *
@@ -95,4 +140,17 @@ export interface IUserDirectoryRepository {
   countAcrossTenants?(params: {
     query?: string
   }): Promise<UserDirectoryCounts & { tenants: number }>
+
+  /**
+   * Optional. Compare-and-set on the role, decided inside one transaction with the last-holder check, so
+   * two concurrent demotions can never leave the tenant without a holder of `protectedRole`.
+   */
+  updateRole?(params: UpdateUserRoleParams): Promise<UpdateUserRoleResult>
+
+  /**
+   * Optional. Compare-and-set on the status, with the same last-holder check when the new status is blocked.
+   */
+  updateStatusGuarded?(
+    params: UpdateUserStatusGuardedParams
+  ): Promise<UpdateUserStatusGuardedResult>
 }

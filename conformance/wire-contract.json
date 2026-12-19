@@ -1672,7 +1672,8 @@
       "auth.internal",
       "auth.service_unavailable",
       "auth.feature_not_configured",
-      "auth.user_not_found"
+      "auth.user_not_found",
+      "auth.last_admin"
     ],
     "internalOnly": [
       "auth.token_expired",
@@ -1767,7 +1768,8 @@
       "auth.internal": 500,
       "auth.service_unavailable": 503,
       "auth.feature_not_configured": 501,
-      "auth.user_not_found": 404
+      "auth.user_not_found": 404,
+      "auth.last_admin": 409
     }
   },
   "serviceUnavailable": {

@@ -18,8 +18,22 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ## [Unreleased]
 
+### Changed
+
+- The masked form of an address in `AuthAccountAdminService` rows and audit events shows less of an address that
+  leaked a host group. `fe80::1` is now `fe80::x` (it was `fe80:1:…:x`), an address that begins with `::`
+  (`::1`, `::c000:201`) is `::x`, one with fewer than three explicit groups keeps only its first group, and a
+  mapped address written in hex (`::ffff:cb00:7105`) is masked as the IPv4 address it carries
+  (`::ffff:203.0.113.x`). **Apply to a derived backend:** none, unless a log or audit consumer matches the old
+  masked text.
+
 ### Added
 
+- `auth.last_admin` (409), raised when an administrative write would leave a tenant without an active holder of
+  its protected role. `IUserDirectoryRepository` gains the optional guarded writes `updateRole` and
+  `updateStatusGuarded`, with the types `UpdateUserRoleParams`, `UpdateUserRoleResult`,
+  `UpdateUserStatusGuardedParams` and `UpdateUserStatusGuardedResult`; the conformance wire contract gains the code.
+  **Apply to a derived backend:** additive; a repository that implements neither method is unchanged.
 - Workspace audit-log reads. `GET workspaces/:workspaceId/audit` pages the events of one workspace newest
   first, mounted only when the host provides `BYMAX_AUTH_WORKSPACE_AUDIT_REPOSITORY`; a non-member
   gets `404`, a member without the new `viewAudit` permission (owners by default) gets `403`. The server entry

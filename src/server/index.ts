@@ -235,6 +235,10 @@ export type {
   IUserDirectoryRepository,
   ListUsersAcrossTenantsParams,
   ListUsersParams,
+  UpdateUserRoleParams,
+  UpdateUserRoleResult,
+  UpdateUserStatusGuardedParams,
+  UpdateUserStatusGuardedResult,
   UserDirectoryCounts,
   UserDirectoryPage
 } from './interfaces/user-directory-repository.interface'
