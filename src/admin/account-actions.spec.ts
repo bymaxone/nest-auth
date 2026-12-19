@@ -1,0 +1,309 @@
+/**
+ * @fileoverview `AccountActions`: the order of each write and its follow-up steps, what the actor may
+ * do, and that two concurrent demotions never leave the tenant without an administrator.
+ *
+ * @layer Test
+ */
+
+import { AUTH_ERROR_CODES, AuthException } from '@bymax-one/nest-auth'
+import type { AdminAuditEvent, IUserDirectoryRepository } from '@bymax-one/nest-auth'
+
+import { AccountActions } from './account-actions'
+import { AdminAuditRunner } from './admin-audit-runner'
+
+const HIERARCHY = { OWNER: ['ADMIN', 'MEMBER'], ADMIN: ['MEMBER'], MEMBER: [] }
+const DASH = { plane: 'dashboard', userId: 'a1', role: 'ADMIN', tenantId: 't1' } as const
+const OWNER = { plane: 'dashboard', userId: 'o1', role: 'OWNER', tenantId: 't1' } as const
+const PLATFORM = { plane: 'platform', userId: 'p1', role: 'SUPER' } as const
+const REF = { tenantId: 't1', userId: 'u1' }
+
+function row(over: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: 'u1',
+    tenantId: 't1',
+    email: 'ann@example.com',
+    name: 'Ann',
+    role: 'MEMBER',
+    status: 'active',
+    emailVerified: true,
+    mfaEnabled: false,
+    oauthProvider: null,
+    lastLoginAt: null,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    ...over
+  }
+}
+
+interface Setup {
+  found?: Record<string, unknown> | null
+  directory?: Partial<IUserDirectoryRepository> | null
+  hook?: boolean
+}
+
+function build(setup: Setup = {}) {
+  const events: AdminAuditEvent[] = []
+  const calls: string[] = []
+  const runner = new AdminAuditRunner(
+    setup.hook === false ? {} : { onAdminAction: (e: AdminAuditEvent): void => void events.push(e) }
+  )
+  const directory =
+    setup.directory === null
+      ? undefined
+      : ({
+          updateRole: jest.fn().mockImplementation(() => (calls.push('write'), 'ok')),
+          updateStatusGuarded: jest.fn().mockImplementation(() => (calls.push('write'), 'ok')),
+          ...setup.directory
+        } as IUserDirectoryRepository)
+  const auth = {
+    getAccountLockoutSeconds: jest.fn().mockResolvedValue(0),
+    revokeAllSessions: jest
+      .fn()
+      .mockImplementation(() => (calls.push('revoke'), Promise.resolve())),
+    invalidateAccessTokens: jest
+      .fn()
+      .mockImplementation(() => (calls.push('bump'), Promise.resolve()))
+  }
+  const accountStatus = {
+    invalidate: jest.fn().mockImplementation(() => (calls.push('invalidate'), Promise.resolve()))
+  }
+  const users = {
+    findById: jest.fn().mockResolvedValue(setup.found === undefined ? row() : setup.found)
+  }
+  const actions = new AccountActions(
+    runner,
+    auth as never,
+    accountStatus as never,
+    { roles: { hierarchy: HIERARCHY }, blockedStatuses: ['BANNED'] } as never,
+    users as never,
+    { active: 'active', suspended: 'suspended' },
+    'OWNER',
+    directory
+  )
+  return { actions, events, calls, auth, accountStatus, users, directory }
+}
+
+async function code(promise: Promise<unknown>): Promise<unknown> {
+  try {
+    await promise
+  } catch (error) {
+    return error instanceof AuthException ? error.getResponse() : error
+  }
+  return undefined
+}
+
+function codeOf(response: unknown): unknown {
+  return (response as { error?: { code?: string } } | undefined)?.error?.code
+}
+
+describe('suspend', () => {
+  it('writes the status, then drops the cached status, then ends the sessions', async () => {
+    const s = build()
+    await s.actions.suspend(REF, DASH, { reason: 'abuse' })
+    expect(s.calls).toEqual(['write', 'invalidate', 'revoke'])
+    expect(s.directory?.updateStatusGuarded).toHaveBeenCalledWith({
+      tenantId: 't1',
+      userId: 'u1',
+      expectedStatus: 'active',
+      status: 'suspended',
+      protectedRole: 'OWNER',
+      blockedStatuses: ['BANNED']
+    })
+  })
+
+  it('audits requested and succeeded with the reason', async () => {
+    const s = build()
+    await s.actions.suspend(REF, DASH, { reason: 'abuse' })
+    expect(s.events.map((e) => [e.action, e.outcome])).toEqual([
+      ['auth.user.suspended', 'requested'],
+      ['auth.user.suspended', 'succeeded']
+    ])
+    expect(s.events[0]?.details).toEqual({ reason: 'abuse' })
+  })
+
+  it('reports a failure after the write and leaves the write standing', async () => {
+    const s = build()
+    s.auth.revokeAllSessions.mockRejectedValue(new Error('redis down'))
+    await expect(s.actions.suspend(REF, DASH)).rejects.toThrow('redis down')
+    expect(s.directory?.updateStatusGuarded).toHaveBeenCalledTimes(1)
+    expect(s.events.at(-1)?.outcome).toBe('failed')
+  })
+
+  it('refuses a dashboard actor that names itself before any port call', async () => {
+    const s = build()
+    const answer = await code(s.actions.suspend({ tenantId: 't1', userId: 'a1' }, DASH))
+    expect(codeOf(answer)).toBe(AUTH_ERROR_CODES.FORBIDDEN)
+    expect(s.users.findById).not.toHaveBeenCalled()
+  })
+
+  it('refuses a target whose role outranks the actor', async () => {
+    const s = build({ found: row({ role: 'OWNER' }) })
+    const answer = await code(s.actions.suspend(REF, DASH))
+    expect(codeOf(answer)).toBe(AUTH_ERROR_CODES.INSUFFICIENT_ROLE)
+    expect(s.directory?.updateStatusGuarded).not.toHaveBeenCalled()
+  })
+
+  it('does not apply the dashboard hierarchy to a platform actor', async () => {
+    const s = build({ found: row({ role: 'OWNER' }) })
+    await expect(s.actions.suspend(REF, PLATFORM)).resolves.toBeDefined()
+  })
+
+  it('answers auth.last_admin when the port refuses the last holder', async () => {
+    const s = build({
+      directory: { updateStatusGuarded: jest.fn().mockResolvedValue('last_admin') }
+    })
+    const answer = await code(s.actions.suspend(REF, PLATFORM))
+    expect(codeOf(answer)).toBe(AUTH_ERROR_CODES.LAST_ADMIN)
+    expect(s.accountStatus.invalidate).not.toHaveBeenCalled()
+  })
+
+  it('answers auth.user_not_found for an unknown id and for another tenant row', async () => {
+    expect(codeOf(await code(build({ found: null }).actions.suspend(REF, DASH)))).toBe(
+      AUTH_ERROR_CODES.USER_NOT_FOUND
+    )
+    const foreign = build({ found: row({ tenantId: 't2' }) })
+    expect(codeOf(await code(foreign.actions.suspend(REF, DASH)))).toBe(AUTH_ERROR_CODES.INTERNAL)
+  })
+
+  it('answers auth.feature_not_configured with no directory, before the audit', async () => {
+    const s = build({ directory: null })
+    expect(codeOf(await code(s.actions.suspend(REF, DASH)))).toBe(
+      AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED
+    )
+    expect(s.events).toEqual([])
+  })
+
+  it('re-reads and retries when another write changed the status first', async () => {
+    const updateStatusGuarded = jest
+      .fn()
+      .mockResolvedValueOnce('status_changed')
+      .mockResolvedValueOnce('ok')
+    const s = build({ directory: { updateStatusGuarded } })
+    await s.actions.suspend(REF, DASH)
+    expect(updateStatusGuarded).toHaveBeenCalledTimes(2)
+  })
+
+  it('gives up after three lost races', async () => {
+    const updateStatusGuarded = jest.fn().mockResolvedValue('status_changed')
+    const s = build({ directory: { updateStatusGuarded } })
+    expect(codeOf(await code(s.actions.suspend(REF, DASH)))).toBe(AUTH_ERROR_CODES.INTERNAL)
+    expect(updateStatusGuarded).toHaveBeenCalledTimes(3)
+  })
+
+  it('rejects a reason that is not a string or is over 500 characters', async () => {
+    const s = build()
+    expect(codeOf(await code(s.actions.suspend(REF, DASH, { reason: 7 })))).toBe(
+      AUTH_ERROR_CODES.VALIDATION
+    )
+    expect(codeOf(await code(s.actions.suspend(REF, DASH, { reason: 'x'.repeat(501) })))).toBe(
+      AUTH_ERROR_CODES.VALIDATION
+    )
+  })
+})
+
+describe('reactivate', () => {
+  it('writes the active status then drops the cached status, without ending sessions', async () => {
+    const s = build({ found: row({ status: 'suspended' }) })
+    await s.actions.reactivate(REF, DASH)
+    expect(s.calls).toEqual(['write', 'invalidate'])
+    expect(s.events.at(-1)?.action).toBe('auth.user.reactivated')
+  })
+})
+
+describe('changeRole', () => {
+  it('writes the role, then advances the token epoch, and keeps the sessions', async () => {
+    const s = build()
+    await s.actions.changeRole(REF, OWNER, { role: 'ADMIN' })
+    expect(s.calls).toEqual(['write', 'bump'])
+    expect(s.auth.invalidateAccessTokens).toHaveBeenCalledWith({ userId: 'u1', tenantId: 't1' })
+    expect(s.auth.revokeAllSessions).not.toHaveBeenCalled()
+    expect(s.events[0]?.details).toEqual({ to: 'ADMIN' })
+  })
+
+  it('surfaces a failed bump, leaves the write standing and audits the failure', async () => {
+    const s = build()
+    s.auth.invalidateAccessTokens.mockRejectedValue(new Error('redis down'))
+    await expect(s.actions.changeRole(REF, OWNER, { role: 'ADMIN' })).rejects.toThrow('redis down')
+    expect(s.directory?.updateRole).toHaveBeenCalledTimes(1)
+    expect(s.events.map((e) => e.outcome)).toEqual(['requested', 'failed'])
+  })
+
+  it('does not bump when the write is refused', async () => {
+    const s = build({ directory: { updateRole: jest.fn().mockResolvedValue('last_admin') } })
+    const answer = await code(s.actions.changeRole(REF, OWNER, { role: 'MEMBER' }))
+    expect(codeOf(answer)).toBe(AUTH_ERROR_CODES.LAST_ADMIN)
+    expect(s.auth.invalidateAccessTokens).not.toHaveBeenCalled()
+  })
+
+  it('refuses a role the actor does not include, and a role outside the hierarchy', async () => {
+    const s = build()
+    expect(codeOf(await code(s.actions.changeRole(REF, DASH, { role: 'OWNER' })))).toBe(
+      AUTH_ERROR_CODES.INSUFFICIENT_ROLE
+    )
+    expect(codeOf(await code(s.actions.changeRole(REF, OWNER, { role: 'ROOT' })))).toBe(
+      AUTH_ERROR_CODES.VALIDATION
+    )
+    expect(codeOf(await code(s.actions.changeRole(REF, OWNER, { role: 'toString' })))).toBe(
+      AUTH_ERROR_CODES.VALIDATION
+    )
+    expect(s.users.findById).not.toHaveBeenCalled()
+  })
+
+  it('refuses a dashboard actor that targets itself', async () => {
+    const s = build()
+    const answer = await code(
+      s.actions.changeRole({ tenantId: 't1', userId: 'o1' }, OWNER, { role: 'ADMIN' })
+    )
+    expect(codeOf(answer)).toBe(AUTH_ERROR_CODES.FORBIDDEN)
+  })
+
+  it('retries with the role the other write left', async () => {
+    const updateRole = jest.fn().mockResolvedValueOnce('role_changed').mockResolvedValueOnce('ok')
+    const s = build({ directory: { updateRole } })
+    s.users.findById.mockResolvedValueOnce(row()).mockResolvedValueOnce(row({ role: 'ADMIN' }))
+    await s.actions.changeRole(REF, OWNER, { role: 'MEMBER' })
+    expect(updateRole.mock.calls[1]?.[0]).toMatchObject({ expectedRole: 'ADMIN' })
+  })
+})
+
+describe('tenant scope', () => {
+  const other = { plane: 'dashboard', userId: 'x1', role: 'OWNER', tenantId: 't2' } as const
+
+  it.each([
+    ['suspend', (a: AccountActions) => a.suspend(REF, other)],
+    ['reactivate', (a: AccountActions) => a.reactivate(REF, other)],
+    ['changeRole', (a: AccountActions) => a.changeRole(REF, other, { role: 'ADMIN' })]
+  ])('%s refuses a dashboard actor of another tenant before any port call', async (_n, call) => {
+    const s = build()
+    expect(codeOf(await code(call(s.actions)))).toBe(AUTH_ERROR_CODES.FORBIDDEN)
+    expect(s.users.findById).not.toHaveBeenCalled()
+    expect(s.directory?.updateRole).not.toHaveBeenCalled()
+    expect(s.directory?.updateStatusGuarded).not.toHaveBeenCalled()
+  })
+})
+
+describe('concurrent demotions', () => {
+  it('never leave the tenant with no administrator when two demotions interleave', async () => {
+    const admins = new Set(['o1', 'o2'])
+    let release: () => void = () => undefined
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    let arrived = 0
+    const updateRole = jest.fn().mockImplementation(async (p: { userId: string }) => {
+      arrived += 1
+      if (arrived === 2) release()
+      await gate
+      if (admins.has(p.userId) && admins.size === 1) return 'last_admin'
+      admins.delete(p.userId)
+      return 'ok'
+    })
+    const s = build({ directory: { updateRole } })
+    s.users.findById.mockImplementation(({ id }: { id: string }) =>
+      Promise.resolve(row({ id, role: 'OWNER' }))
+    )
+    const done = await Promise.allSettled([
+      s.actions.changeRole({ tenantId: 't1', userId: 'o1' }, PLATFORM, { role: 'MEMBER' }),
+      s.actions.changeRole({ tenantId: 't1', userId: 'o2' }, PLATFORM, { role: 'MEMBER' })
+    ])
+    expect(admins.size).toBe(1)
+    expect(done.filter((d) => d.status === 'rejected')).toHaveLength(1)
+  })
+})
