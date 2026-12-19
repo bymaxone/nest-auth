@@ -310,8 +310,8 @@ describe('BymaxAuthAdminModule', () => {
 
     // Scenario: a count by status or by role is a dictionary whose keys the host names, and an entry is a getter, a
     // throwing getter or not a count. Expected: a getter is read and counted, and a getter that throws or an entry that
-    // is no finite non-negative number answers auth.internal, with the same on the cross-tenant count. Why: a copy that
-    // kept only data properties answered `{}`, a silent undercount, where the answer before the guard counted them.
+    // is no finite non-negative number answers auth.internal, with the same on the cross-tenant count. Why: an entry
+    // held by an accessor is as much a count as one held by a value, so none may be dropped or left unvalidated.
     describe('the entries of a count by key are read, whatever holds them', () => {
       const counts = (byStatus: object): object => ({
         total: 3,
