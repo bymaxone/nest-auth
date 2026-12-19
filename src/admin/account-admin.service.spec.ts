@@ -47,6 +47,52 @@ interface Setup {
   found?: unknown
 }
 
+/** Fresh session-store double per call, so call counts never leak between tests. */
+const sessionsDouble = () => ({
+  listSessions: jest.fn().mockResolvedValue([
+    {
+      id: 's1',
+      sessionHash: 'HASH',
+      device: 'Firefox',
+      ip: '203.0.113.7',
+      isCurrent: false,
+      createdAt: Date.UTC(2026, 0, 1),
+      lastActivityAt: Date.UTC(2026, 0, 2)
+    }
+  ])
+})
+
+/** Fresh membership-service double per call, so call counts never leak between tests. */
+const membershipsDouble = () => ({
+  listMine: jest.fn().mockResolvedValue({
+    items: [
+      {
+        workspaceId: 'w1',
+        role: 'OWNER',
+        status: 'active',
+        workspace: { name: 'Acme', status: 'active' }
+      },
+      {
+        workspaceId: 'w2',
+        role: 'MEMBER',
+        status: 'suspended',
+        workspace: { name: 'Gone', status: 'active' }
+      },
+      {
+        workspaceId: 'w3',
+        role: 'MEMBER',
+        status: 'active',
+        workspace: { name: 'Off', status: 'archived' }
+      }
+    ],
+    nextCursor: null
+  }),
+  listSoleOwnedWorkspaces: jest.fn().mockResolvedValue({
+    items: [{ id: 'w1', name: 'Acme', status: 'active' }],
+    nextCursor: null
+  })
+})
+
 function build(setup: Setup = {}) {
   const events: AdminAuditEvent[] = []
   const runner = new AdminAuditRunner(
@@ -61,48 +107,8 @@ function build(setup: Setup = {}) {
           ...setup.directory
         } as IUserDirectoryRepository)
   const auth = { getAccountLockoutSeconds: jest.fn().mockResolvedValue(setup.lockout ?? 0) }
-  const sessions = {
-    listSessions: jest.fn().mockResolvedValue([
-      {
-        id: 's1',
-        sessionHash: 'HASH',
-        device: 'Firefox',
-        ip: '203.0.113.7',
-        isCurrent: false,
-        createdAt: Date.UTC(2026, 0, 1),
-        lastActivityAt: Date.UTC(2026, 0, 2)
-      }
-    ])
-  }
-  const memberships = {
-    listMine: jest.fn().mockResolvedValue({
-      items: [
-        {
-          workspaceId: 'w1',
-          role: 'OWNER',
-          status: 'active',
-          workspace: { name: 'Acme', status: 'active' }
-        },
-        {
-          workspaceId: 'w2',
-          role: 'MEMBER',
-          status: 'suspended',
-          workspace: { name: 'Gone', status: 'active' }
-        },
-        {
-          workspaceId: 'w3',
-          role: 'MEMBER',
-          status: 'active',
-          workspace: { name: 'Off', status: 'archived' }
-        }
-      ],
-      nextCursor: null
-    }),
-    listSoleOwnedWorkspaces: jest.fn().mockResolvedValue({
-      items: [{ id: 'w1', name: 'Acme', status: 'active' }],
-      nextCursor: null
-    })
-  }
+  const sessions = sessionsDouble()
+  const memberships = membershipsDouble()
   const users = {
     findById: jest.fn().mockResolvedValue(setup.found === undefined ? ROW : setup.found),
     delete: jest.fn()
