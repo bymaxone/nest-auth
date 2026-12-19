@@ -21,6 +21,7 @@ import type { AuthUser, IUserRepository } from '../../interfaces/user-repository
 import type { IWorkspaceRepository } from '../../interfaces/workspace-repository.interface'
 import { AuthRedisService } from '../../redis/auth-redis.service'
 import { MembershipService } from '../membership.service'
+import type { WorkspaceAuditService } from '../workspace-audit.service'
 import type { WorkspaceEventsService } from '../workspace-events.service'
 import { WorkspaceInvitationService } from '../workspace-invitation.service'
 import { WorkspaceInvitationStore } from '../workspace-invitation.store'
@@ -93,8 +94,14 @@ export interface Harness {
  * The service over an in-memory Redis and stubbed collaborators.
  *
  * @param extra - Workspace settings to add or override.
+ * @param trail - The audit service, when the host provides the audit port.
+ * @param emitter - The events service to use in place of the stub, to run a host hook for real.
  */
-export function build(extra: Parameters<typeof workspaceOptions>[0] = {}): Harness {
+export function build(
+  extra: Parameters<typeof workspaceOptions>[0] = {},
+  trail?: Pick<WorkspaceAuditService, 'record'>,
+  emitter?: WorkspaceEventsService
+): Harness {
   const options = workspaceOptions(extra)
   const redis = new AuthRedisService(
     new RedisMock({ port: (port += 1) }) as Partial<Redis> as Redis,
@@ -119,12 +126,13 @@ export function build(extra: Parameters<typeof workspaceOptions>[0] = {}): Harne
     store,
     redis,
     ceiling,
-    events as Partial<WorkspaceEventsService> as WorkspaceEventsService,
+    emitter ?? (events as Partial<WorkspaceEventsService> as WorkspaceEventsService),
     users as Partial<IUserRepository> as IUserRepository,
     workspaces as Partial<IWorkspaceRepository> as IWorkspaceRepository,
     memberships as Partial<IMembershipRepository> as IMembershipRepository,
     email as Partial<IEmailProvider> as IEmailProvider,
-    options
+    options,
+    trail as WorkspaceAuditService | undefined
   )
   return { service, store, redis, users, workspaces, memberships, email, events }
 }

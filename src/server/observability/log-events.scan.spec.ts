@@ -71,7 +71,8 @@ function sources(dir: string = ROOT): string[] {
 const HELPERS: Record<string, string> = {
   logHook: 'AUTH_HOOK_FAILED',
   logDelivery: 'AUTH_DELIVERY_FAILED',
-  logUnhandled: 'AUTH_UNHANDLED_EXCEPTION'
+  logUnhandled: 'AUTH_UNHANDLED_EXCEPTION',
+  logAuditAppend: 'AUTH_WORKSPACE_AUDIT_APPEND_FAILED'
 }
 
 /** The events the code writes: each call's code and the field names it passes. */
