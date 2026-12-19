@@ -51,6 +51,7 @@ function valueOf(spec: string): unknown {
 function rowOf(contract: ErasedContract): unknown {
   if (typeof contract === 'string') return valueOf(contract)
   if ('list' in contract) return [rowOf(contract.list)]
+  if ('entries' in contract) return { a: 1 }
   return Object.fromEntries(
     Object.entries(contract.fields).map(([field, spec]) => [
       field,

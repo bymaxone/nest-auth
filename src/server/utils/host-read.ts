@@ -184,7 +184,7 @@ function isPlainObject(value: object): boolean {
   return prototype === null || prototypeOf(prototype as object) === null
 }
 
-/** A contract that reads a record or a list, as opposed to a plain answer, and one that reads a record. */
+/** A contract that reads a record, a list or a dictionary, as opposed to a plain answer, and one that reads a record. */
 type Structured = Exclude<ErasedContract, string>
 type RecordContract = Extract<ErasedContract, { fields: unknown }>
 
@@ -401,6 +401,23 @@ function copyRecord(value: object, contract: RecordContract, run: Read): unknown
   return copy
 }
 
+/**
+ * Copies a dictionary: every own enumerable entry, whatever its key and whether it is a value or an accessor, is read
+ * once and must be a finite number that is not negative. An accessor that throws, or an entry of another kind, ends the
+ * read; the refusal names no key and repeats nothing the host answered.
+ */
+function copyEntries(value: object, run: Read): unknown {
+  const copy = createObject(null) as Record<string, unknown>
+  const source = value as Record<string, unknown>
+  const keys = Object.keys(value)
+  follow(run, keys.length)
+  for (const key of keys) {
+    const entry = source[key]
+    define(copy, key, accept(Number.isFinite(entry) && (entry as number) >= 0, entry), true)
+  }
+  return copy
+}
+
 /** What the guarded view answers for an object, given the record or list its method promises. */
 function applyContract(value: unknown, contract: Structured, run: Read): unknown {
   if (typeof value !== 'object' || value === null) throw new Error(WRONG_KIND)
@@ -416,6 +433,7 @@ function applyContract(value: unknown, contract: Structured, run: Read): unknown
     return copy
   }
   if (Array.isArray(value)) throw new Error('the answer is not the record its method promises')
+  if ('entries' in contract) return copyEntries(value, run)
   return copyRecord(value, contract, run)
 }
 
@@ -449,6 +467,7 @@ function decoyOf(contract: Structured): unknown {
   if (known !== undefined) return known
   let decoy: unknown
   if ('list' in contract) decoy = [decoyOf(contract.list as Structured)]
+  else if ('entries' in contract) decoy = {}
   else {
     const record: Record<string, unknown> = {}
     for (const [field, spec] of Object.entries(contract.fields)) {

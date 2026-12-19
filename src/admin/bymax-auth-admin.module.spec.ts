@@ -308,6 +308,69 @@ describe('BymaxAuthAdminModule', () => {
       await close()
     })
 
+    // Scenario: a count by status or by role is a dictionary whose keys the host names, and an entry is a getter, a
+    // throwing getter or not a count. Expected: a getter is read and counted, and a getter that throws or an entry that
+    // is no finite non-negative number answers auth.internal, with the same on the cross-tenant count. Why: a copy that
+    // kept only data properties answered `{}`, a silent undercount, where the answer before the guard counted them.
+    describe('the entries of a count by key are read, whatever holds them', () => {
+      const counts = (byStatus: object): object => ({
+        total: 3,
+        byStatus,
+        byRole: {},
+        emailUnverified: 0,
+        mfaEnabled: 0
+      })
+      const calls = [
+        ['countUsers', (s: AuthAccountAdminService) => s.countUsers({ tenantId: 't1' }, DASH)],
+        [
+          'countUsersAcrossTenants',
+          (s: AuthAccountAdminService) =>
+            s.countUsersAcrossTenants({}, { plane: 'platform', userId: 'p1', role: 'SUPER' })
+        ]
+      ] as const
+      const directoryOf = (byStatus: object): object => ({
+        count: jest.fn().mockResolvedValue(counts(byStatus)),
+        countAcrossTenants: jest.fn().mockResolvedValue({ ...counts(byStatus), tenants: 1 })
+      })
+
+      it.each(calls)('counts an entry held by a getter, through %s', async (_n, call) => {
+        const { service, close } = await serviceOver(
+          directoryOf({
+            get active() {
+              return 3
+            }
+          })
+        )
+
+        await expect(call(service)).resolves.toMatchObject({ byStatus: { active: 3 } })
+        await close()
+      })
+
+      it.each([
+        [
+          'a getter that throws',
+          {
+            get active(): number {
+              return boom()
+            }
+          }
+        ],
+        ['a string', { active: '3' }],
+        ['a negative number', { active: -1 }],
+        ['a number that is not finite', { active: Infinity }],
+        ['an object', { active: { n: 3 } }]
+      ] as const)('answers auth.internal for an entry that is %s', async (_n, byStatus) => {
+        for (const [, call] of calls) {
+          const { service, close } = await serviceOver(directoryOf(byStatus))
+
+          await expect(call(service)).rejects.toMatchObject({
+            response: { error: { code: 'auth.internal' } }
+          })
+          await close()
+        }
+      })
+    })
+
     // Scenario: the host's user repository has a method that cannot be read, and the admin module serves
     // the account detail and its configuration over it. Expected: the detail answers auth.internal through
     // the guard, and the optional `delete` is reported as wired only when the host has it.
