@@ -14,6 +14,8 @@ import { Test } from '@nestjs/testing'
 import {
   AuthRateLimit,
   AuthRateLimitGuard,
+  AuthRateLimitIdentity,
+  BYMAX_AUTH_RATE_LIMIT_PLANES,
   BYMAX_AUTH_REDIS_CLIENT,
   BYMAX_RATE_LIMIT_EXTERNAL_LIMITER_METADATA,
   BYMAX_AUTH_USER_REPOSITORY,
@@ -154,8 +156,25 @@ describe('AuthRateLimitDescriptionService', () => {
       module: BymaxAuthRateLimitModule,
       global: expected,
       imports: [auth],
-      providers: [AuthRateLimitDescriptionService],
-      exports: [AuthRateLimitDescriptionService]
+      providers: [
+        AuthRateLimitDescriptionService,
+        AuthRateLimitIdentity,
+        { provide: BYMAX_AUTH_RATE_LIMIT_PLANES, useValue: undefined }
+      ],
+      exports: [AuthRateLimitDescriptionService, AuthRateLimitIdentity]
+    })
+  })
+
+  // Scenario: a plane list. Expected: handed to the identity under its token.
+  it('hands the plane list to the identity', () => {
+    const registered = BymaxAuthRateLimitModule.forRoot({
+      auth: { module: class Fake {} },
+      planes: ['dashboard']
+    })
+
+    expect(registered.providers).toContainEqual({
+      provide: BYMAX_AUTH_RATE_LIMIT_PLANES,
+      useValue: ['dashboard']
     })
   })
 })

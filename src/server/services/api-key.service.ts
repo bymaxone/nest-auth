@@ -252,6 +252,7 @@ export class ApiKeyService {
       throw validation('tenantId', 'tenantId must be the tenant this call is confined to')
     }
     const tenantId = tenant ?? named
+    if (tenantId?.startsWith('~') === true) throw reservedTenant()
     const workspaceId =
       input.workspaceId === undefined
         ? undefined
@@ -292,8 +293,8 @@ export class ApiKeyService {
    * Counts by paging the repository's `list` through the service's own reading of each row, so a
    * revoked or expired key is not counted and a rotation's overlapping key is. It stops at the
    * limit, so a tenant far over it costs one page, and gives up after `limit + 1` pages: a
-   * repository still handing out cursors by then is broken, and a count it cannot finish is not a
-   * count to admit on. The count and the write are not atomic, so racing issues can overshoot.
+   * repository whose pages do not finish within that budget is broken, and a count it cannot
+   * finish is not a count to admit on. The count and the write are not atomic, so racing issues can overshoot.
    */
   private async assertBelowLimit(tenant: string): Promise<void> {
     const limit = this.options.apiKeys.maxActivePerTenant
@@ -461,6 +462,7 @@ export class ApiKeyService {
     if (old === null || !isActive(old, now) || (tenant !== undefined && old.tenantId !== tenant)) {
       throw new AuthException(AUTH_ERROR_CODES.API_KEY_NOT_FOUND)
     }
+    if (tenantOf(old)?.startsWith('~') === true) throw reservedTenant()
     if (by === null && tenantOf(old) !== null) throw actorRequired()
 
     const owner = ownerOf(old)
@@ -747,6 +749,11 @@ function stateOf(key: AuthApiKey, now: Date): ApiKeyState {
 function summary(row: AuthApiKey, now: Date): AuthApiKeySummary {
   const { digest: _digest, ...rest } = row
   return { ...rest, state: stateOf(row, now) }
+}
+
+/** The refusal of a tenant id the library reserves for the rate-limit subjects of callers without one. */
+function reservedTenant(): AuthException {
+  return validation('tenantId', 'tenantId must not start with ~, which the library reserves')
 }
 
 function actorRequired(): AuthException {

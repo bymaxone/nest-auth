@@ -166,6 +166,45 @@ describe('ApiKeyService tenant writes', () => {
       expect(repo.calls).not.toContain('create')
     })
 
+    it.each([
+      [
+        'an operator call naming it',
+        (svc: ApiKeyService) =>
+          svc.issue({ label: 'ci', scopes: ['read'], actor: ACTOR, tenantId: '~acme' })
+      ],
+      [
+        'a tenant surface bound to it',
+        (svc: ApiKeyService) =>
+          svc.forTenant('~acme').issue({ label: 'ci', scopes: ['read'], actor: ACTOR })
+      ]
+    ])(
+      'refuses a tenant id that starts with the reserved character through %s',
+      async (_name, call) => {
+        const { service, repo } = build()
+        expect(await fieldOf(call(service))).toBe('tenantId')
+        expect(repo.calls).not.toContain('create')
+      }
+    )
+
+    it('says why a tenant id that starts with the reserved character is refused', async () => {
+      const { service } = build()
+      const detail = (await detailOf(
+        service.issue({ label: 'ci', scopes: ['read'], actor: ACTOR, tenantId: '~acme' })
+      )) as { message: string }
+      expect(detail.message).toContain('~')
+    })
+
+    it('still lets a tenant id hold the reserved character after its first position', async () => {
+      const { service } = build()
+      const issued = await service.issue({
+        label: 'ci',
+        scopes: ['read'],
+        actor: ACTOR,
+        tenantId: 'a~b'
+      })
+      expect(issued.record.tenantId).toBe('a~b')
+    })
+
     it('refuses a workspaceId without a tenant', async () => {
       const { service, repo } = build()
       expect(
@@ -601,6 +640,28 @@ describe('ApiKeyService tenant writes', () => {
       ).toBe('actor')
       expect(repo.calls).not.toContain('create')
     })
+
+    it.each([
+      [
+        'an operator call',
+        (svc: ApiKeyService) => svc.rotate(id(1), { overlapSeconds: 0, actor: ACTOR })
+      ],
+      [
+        'a tenant surface bound to it',
+        (svc: ApiKeyService) =>
+          svc.forTenant('~acme').rotate(id(1), { overlapSeconds: 0, actor: ACTOR })
+      ]
+    ])(
+      'refuses to rotate a key stored under a reserved tenant id through %s',
+      async (_what, call) => {
+        const { service, repo } = build({
+          repo: new ListingApiKeyRepository([makeRow({ id: id(1), tenantId: '~acme' })])
+        })
+        expect(await fieldOf(call(service))).toBe('tenantId')
+        expect(repo.calls).not.toContain('create')
+        expect(repo.rows.get(id(1))?.revokedAt ?? null).toBeNull()
+      }
+    )
 
     it('rotates an installation-level key without an actor', async () => {
       const { service } = build({ repo: new ListingApiKeyRepository([makeRow({ id: id(1) })]) })

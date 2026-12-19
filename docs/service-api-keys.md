@@ -76,7 +76,8 @@ creates a tenant-owned key; a `workspaceId` without a `tenantId` is refused.
   A repository that never stops returning another page is a fault of the
   host's adapter, and `issue` answers `500 auth.internal` rather than admit on a count it could not finish.
 - After creating a tenant-owned key the service reads it back with `findById` and revokes it, logging
-  `AUTH_API_KEY_OWNER_NOT_STORED`, when the row does not carry the tenant. A repository that drops the
+  `AUTH_API_KEY_OWNER_NOT_STORED`, when the row does not carry the tenant, or the workspace when one was
+  given. A repository that drops the
   owner therefore fails closed instead of minting an installation-level key.
 - With a `tenantIdResolver` configured, the guard compares the request's tenant with a tenant-owned
   key's and refuses a mismatch, or a resolver that throws or returns a non-string, as `401

@@ -28,6 +28,18 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   The throttle key `workspaceAudit` (30/60) joins the wire contract.
   **Apply to a derived backend:** none; providing the token is the opt-in. The token without
   `controllers.workspaces` and `workspaces.enabled` refuses to boot.
+- `AuthRateLimitIdentity`, `AUTH_RATE_LIMIT_API_KEY_TENANT` (`'~apikey'`), `AUTH_RATE_LIMIT_PLATFORM_TENANT` (`'~platform'`),
+  `readAuthenticatedRateLimitSubject`, `BYMAX_AUTH_RATE_LIMIT_PLANES` and the types `AuthRateLimitPlane` and `AuthRateLimitSubject`.
+  `BymaxAuthRateLimitModule.forRoot({ auth, planes?, isGlobal? })` refuses at registration a `planes` that is not a list of `'api-key'`,
+  `'dashboard'` and `'platform'`, naming the option and the three values and never the value it refused, and provides and exports the identity, which satisfies the
+  `IRateLimitIdentity` port of `@bymax-one/nest-core` 1.9.0. It names a service key, a dashboard user or a platform operator for the
+  host's own limiter, never throws, and answers `undefined` for anything it cannot name, so that the limiter counts the client
+  address. `ApiKeyVerifierService.identityOf(header)` returns `{ tenantId, keyId }` for a key that authenticates and `null` otherwise, by
+  the steps `verify` takes, and records no use. `AUTH_RATE_LIMIT_IDENTITY_UNAVAILABLE` is logged at most once per 30 seconds per reason.
+  **Apply to a derived backend:** nothing breaks. To use it, bind `{ provide: BYMAX_RATE_LIMIT_IDENTITY, useExisting: AuthRateLimitIdentity }`
+  in the host. The identity runs before `ApiKeyGuard`, so a service-key request costs two store reads and two digests. A global
+  (`APP_GUARD`) or subclassed `AuthRateLimitGuard` is not recognised by the startup check; bind `AuthRateLimitGuard` with `@UseGuards`.
+
 - The `@bymax-one/nest-auth/rate-limit` subpath. `BymaxAuthRateLimitModule.forRoot({ auth, isGlobal? })` provides
   `AuthRateLimitDescriptionService.describe()`, a description of the limiter with one row per limited handler. At startup the library now sets the `bymax-one:rate-limit:external` metadata on every handler
   it limits itself, only when `rateLimit.enabled` is true and `AuthRateLimitGuard` is bound, so a global limiter skips them. A handler that declares `@AuthRateLimit` with the guard bound on neither the handler nor
@@ -291,6 +303,14 @@ max-age=300`, an `ETag`, `304` to a matching `If-None-Match`, 60 requests a minu
 
 ### Changed
 
+- Issuing a service key, directly or through `forTenant`, with a `tenantId` that starts with `~` now answers `400 auth.validation`: the
+  library keeps that prefix for the rate-limit subjects of keys without a tenant and of platform operators. A key already stored
+  under such a tenant keeps working, is still listed and revoked, and is not named by `AuthRateLimitIdentity`, which answers
+  `undefined` and logs `AUTH_RATE_LIMIT_IDENTITY_UNAVAILABLE` with `reason: 'reserved_tenant'`.
+  **Apply to a derived backend:** a tenant id that starts with `~` must be renamed before a key is issued for it.
+- Rotating a key stored under a tenant that starts with `~`, directly or through `forTenant`, now answers `400 auth.validation`,
+  creates no key and leaves the old one as it was; it used to copy the reserved tenant onto the new key. Nothing else about such a key changes.
+  **Apply to a derived backend:** re-issue the key under a tenant that does not start with `~`, then revoke the old one.
 - `AuthAdminService.createUser` checks the role name for every caller. A platform administrator or the system
   caller naming a role that `roles.hierarchy` does not hold is now refused `400 auth.validation` before the audit
   trail and the provisioner; only the ceiling check is skipped for them.
