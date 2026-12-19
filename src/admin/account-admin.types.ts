@@ -60,7 +60,7 @@ export interface AdminOwnedWorkspaceView {
 export interface AdminUserDetail extends AdminUserSummary {
   /** `null` when `sessions.enabled` is false. */
   sessions: AdminSessionView[] | null
-  /** `null` when workspaces are disabled. The first 100 active memberships. */
+  /** `null` when workspaces are disabled. Up to 100 active memberships, read from the account's first 500 memberships. */
   memberships: AdminMembershipView[] | null
   /** The workspaces the account alone owns, which block its deletion. `null` when workspaces are disabled. */
   soleOwnedWorkspaces: AdminOwnedWorkspaceView[] | null

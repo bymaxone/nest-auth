@@ -287,8 +287,8 @@ export class AuthAccountAdminService {
 
   /**
    * Collects up to {@link DETAIL_PAGE} active memberships of active workspaces, following the
-   * cursor for at most {@link MEMBERSHIP_PAGES} pages so a long tail of inactive ones cannot hide
-   * an active one nor make the read unbounded.
+   * cursor for at most {@link MEMBERSHIP_PAGES} pages, so the read stays bounded: an active
+   * membership that follows more than that many pages of inactive ones is not listed.
    */
   private async activeMemberships(
     service: MembershipService,
