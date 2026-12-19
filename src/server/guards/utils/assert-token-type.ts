@@ -5,6 +5,7 @@
  */
 import { AUTH_ERROR_CODES } from '../../errors/auth-error-codes'
 import { AuthException } from '../../errors/auth-exception'
+import { MAX_IDENTIFIER_LENGTH, hasControlCharacter } from '../../utils/identifier-text'
 import { hasUnpairedSurrogate } from '../../utils/unpaired-surrogate'
 
 /**
@@ -67,7 +68,7 @@ export function assertValidJti(jti: unknown): asserts jti is string {
  * comfortably accommodates UUIDs, ULIDs, numeric IDs, and composite
  * `tenant:user` strings while rejecting the obvious-abuse shapes.
  */
-const MAX_SUBJECT_LENGTH = 256
+const MAX_SUBJECT_LENGTH = MAX_IDENTIFIER_LENGTH
 
 /**
  * Asserts that a JWT `sub` (subject) claim is a non-empty string within
@@ -104,18 +105,21 @@ export function assertValidSub(sub: unknown): asserts sub is string {
  * value drives both the tenant-binding comparison and the tenant-scoped status keys
  * (the tenant-scoped status cache keys), so an absent or non-string tenant must be refused rather than
  * slipping through an `undefined === undefined` binding comparison or producing a degenerate
- * key. Content is unconstrained for the same reason as `sub`; only the shape is enforced.
+ * key. Content is otherwise unconstrained, as for `sub`.
  *
  * @param tenantId - The raw value of the `tenantId` claim from the decoded payload.
  * @throws {@link AuthException} with `TOKEN_INVALID` (HTTP 401) when the value is not a
- *   string, is empty, exceeds {@link MAX_SUBJECT_LENGTH} or holds an unpaired surrogate.
+ *   string, is empty, exceeds {@link MAX_SUBJECT_LENGTH}, holds an unpaired surrogate or holds a C0
+ *   or C1 control character or DEL (a carrier of log and header injection, and a value the workspace
+ *   cursor codec refuses as a tie-break).
  */
 export function assertValidTenantId(tenantId: unknown): asserts tenantId is string {
   if (
     typeof tenantId !== 'string' ||
     tenantId.length === 0 ||
     tenantId.length > MAX_SUBJECT_LENGTH ||
-    hasUnpairedSurrogate(tenantId)
+    hasUnpairedSurrogate(tenantId) ||
+    hasControlCharacter(tenantId)
   ) {
     throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
   }

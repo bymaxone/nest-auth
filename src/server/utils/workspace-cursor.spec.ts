@@ -387,7 +387,7 @@ describe('the length bound', () => {
     const key = workspaceQueryKey('listForUser', 'x'.repeat(4000), 'u')
 
     expect(messageOf(() => encodeWorkspaceCursor(key, POSITION))).toMatch(
-      /over the 4096 maximum.*query key part 2 is 4000 code points, over 128/
+      /over the 4096 maximum.*query key part 2 is 4000 code points, over 256/
     )
   })
 

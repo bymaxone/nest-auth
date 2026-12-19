@@ -108,6 +108,28 @@ describe('assertValidTenantId', () => {
   it('should accept tenantId at exactly the 256-character upper bound', () => {
     expect(() => assertValidTenantId('a'.repeat(256))).not.toThrow()
   })
+
+  // A control character in a tenant id carries a forged log record or a split header, and the
+  // cursor codec refuses it as a tie-break, so a tenant the guard admitted could not page.
+  it.each([
+    ['NUL', '\u0000'],
+    ['LF', '\n'],
+    ['CR', '\r'],
+    ['the last C0 character', '\u001f'],
+    ['DEL', '\u007f'],
+    ['the first C1 character', '\u0080'],
+    ['the last C1 character', '\u009f']
+  ])('should throw TOKEN_INVALID when tenantId holds %s', (_name, character) => {
+    expect(() => assertValidTenantId(`acme${character}tenant`)).toThrow(AuthException)
+  })
+
+  // The refused set ends at U+009F and starts at U+0020: its neighbours are ordinary text.
+  it.each(['\u0020', '\u007e', '\u00a0', '\u{1F600}'])(
+    'should accept tenantId holding the neighbour of a control character %j',
+    (character) => {
+      expect(() => assertValidTenantId(`acme${character}tenant`)).not.toThrow()
+    }
+  )
 })
 
 describe('assertValidJti', () => {
