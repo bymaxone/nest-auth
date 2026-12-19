@@ -5,7 +5,7 @@
  * @layer Test
  */
 
-import { AUTH_ERROR_CODES, AuthException } from '@bymax-one/nest-auth'
+import { AUTH_ERROR_CODES, AuthException, guardUserRepository } from '@bymax-one/nest-auth'
 import type { AdminAuditEvent, IUserDirectoryRepository } from '@bymax-one/nest-auth'
 
 import { AccountActions } from './account-actions'
@@ -271,12 +271,66 @@ describe('changeRole', () => {
     expect(codeOf(answer)).toBe(AUTH_ERROR_CODES.FORBIDDEN)
   })
 
+  it('gives up after three lost role races', async () => {
+    const updateRole = jest.fn().mockResolvedValue('role_changed')
+    const s = build({ directory: { updateRole } })
+    expect(codeOf(await code(s.actions.changeRole(REF, OWNER, { role: 'MEMBER' })))).toBe(
+      AUTH_ERROR_CODES.INTERNAL
+    )
+    expect(updateRole).toHaveBeenCalledTimes(3)
+  })
+
+  it.each([
+    ['not_found', AUTH_ERROR_CODES.USER_NOT_FOUND],
+    ['last_admin', AUTH_ERROR_CODES.LAST_ADMIN]
+  ])('maps the port answer %s to its code on a role change', async (answer, expected) => {
+    const s = build({ directory: { updateRole: jest.fn().mockResolvedValue(answer) } })
+    expect(codeOf(await code(s.actions.changeRole(REF, OWNER, { role: 'MEMBER' })))).toBe(expected)
+    expect(s.auth.invalidateAccessTokens).not.toHaveBeenCalled()
+  })
+
+  it('answers user_not_found when the stored row names another account', async () => {
+    const s = build({ found: row({ id: 'u2' }) })
+    expect(codeOf(await code(s.actions.changeRole(REF, OWNER, { role: 'MEMBER' })))).toBe(
+      AUTH_ERROR_CODES.USER_NOT_FOUND
+    )
+  })
+
+  it('answers auth.internal to an answer the port never defined', async () => {
+    const updateRole = jest.fn().mockResolvedValue('surprise')
+    const s = build({ directory: { updateRole } })
+    expect(codeOf(await code(s.actions.changeRole(REF, OWNER, { role: 'MEMBER' })))).toBe(
+      AUTH_ERROR_CODES.INTERNAL
+    )
+    expect(s.auth.invalidateAccessTokens).not.toHaveBeenCalled()
+  })
+
   it('retries with the role the other write left', async () => {
     const updateRole = jest.fn().mockResolvedValueOnce('role_changed').mockResolvedValueOnce('ok')
     const s = build({ directory: { updateRole } })
     s.users.findById.mockResolvedValueOnce(row()).mockResolvedValueOnce(row({ role: 'ADMIN' }))
     await s.actions.changeRole(REF, OWNER, { role: 'MEMBER' })
     expect(updateRole.mock.calls[1]?.[0]).toMatchObject({ expectedRole: 'ADMIN' })
+  })
+
+  // Scenario: the host's row has a getter that throws, read through the guarded port. Expected: auth.internal, no write, no bump.
+  it('answers auth.internal when the stored row has a throwing getter', async () => {
+    const { actions, auth, directory } = build()
+    const hostile = row()
+    Object.defineProperty(hostile, 'email', {
+      get(): never {
+        throw new Error('boom')
+      },
+      enumerable: true
+    })
+    const guarded = guardUserRepository({ findById: jest.fn().mockResolvedValue(hostile) } as never)
+    Reflect.set(actions, 'users', guarded)
+
+    expect(codeOf(await code(actions.changeRole(REF, OWNER, { role: 'ADMIN' })))).toBe(
+      AUTH_ERROR_CODES.INTERNAL
+    )
+    expect(directory?.updateRole).not.toHaveBeenCalled()
+    expect(auth.invalidateAccessTokens).not.toHaveBeenCalled()
   })
 })
 

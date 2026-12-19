@@ -29,10 +29,11 @@ export function resolveProtectedRole(
     }
     return given
   }
-  const covering = roles.filter((role) =>
-    roles.every((other) => other === role || (hierarchy[role] ?? []).includes(other))
+  const covering = Object.entries(hierarchy).filter(([role, included]) =>
+    roles.every((other) => other === role || included.includes(other))
   )
-  const [only, ...rest] = covering
+  const [first, ...rest] = covering
+  const only = first?.[0]
   if (only === undefined || rest.length > 0) {
     throw new Error(
       'BymaxAuthAdminModule: protectedRole is not set and no single role of roles.hierarchy includes every other.'

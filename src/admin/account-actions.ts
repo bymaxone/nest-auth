@@ -15,9 +15,7 @@ import {
   AccountStatusService,
   AuthException,
   AuthService,
-  BYMAX_AUTH_OPTIONS,
-  BYMAX_AUTH_USER_DIRECTORY_REPOSITORY,
-  BYMAX_AUTH_USER_REPOSITORY
+  BYMAX_AUTH_OPTIONS
 } from '@bymax-one/nest-auth'
 import type {
   AdminAuditActor,
@@ -34,7 +32,11 @@ import { assertMayGrant, assertNotSelf, assertOutranks } from './actor-reach'
 import { assertActor } from './admin-actor'
 import type { AdminActorInput } from './admin-actor'
 import { AdminAuditRunner } from './admin-audit-runner'
-import { BYMAX_AUTH_ADMIN_STATUSES } from './admin-options'
+import {
+  BYMAX_AUTH_ADMIN_DIRECTORY,
+  BYMAX_AUTH_ADMIN_STATUSES,
+  BYMAX_AUTH_ADMIN_USERS
+} from './admin-options'
 import type { AdminStatuses } from './admin-options'
 import { BYMAX_AUTH_ADMIN_PROTECTED_ROLE } from './protected-role'
 
@@ -60,11 +62,11 @@ export class AccountActions {
     private readonly auth: AuthService,
     private readonly accountStatus: AccountStatusService,
     @Inject(BYMAX_AUTH_OPTIONS) private readonly options: ActionOptions,
-    @Inject(BYMAX_AUTH_USER_REPOSITORY) private readonly users: IUserRepository,
+    @Inject(BYMAX_AUTH_ADMIN_USERS) private readonly users: IUserRepository,
     @Inject(BYMAX_AUTH_ADMIN_STATUSES) private readonly statuses: AdminStatuses,
     @Inject(BYMAX_AUTH_ADMIN_PROTECTED_ROLE) private readonly protectedRole: string,
     @Optional()
-    @Inject(BYMAX_AUTH_USER_DIRECTORY_REPOSITORY)
+    @Inject(BYMAX_AUTH_ADMIN_DIRECTORY)
     private readonly directory?: IUserDirectoryRepository
   ) {}
 

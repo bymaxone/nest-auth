@@ -25,6 +25,7 @@ import type {
   UserDirectoryCounts
 } from '@bymax-one/nest-auth'
 
+import { AccountActions } from './account-actions'
 import {
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
@@ -78,6 +79,7 @@ export class AuthAccountAdminService {
     @Inject(BYMAX_AUTH_OPTIONS) private readonly options: DirectoryOptions,
     @Inject(BYMAX_AUTH_ADMIN_USERS) private readonly users: IUserRepository,
     @Inject(BYMAX_AUTH_ADMIN_STATUSES) private readonly statuses: AdminStatuses,
+    private readonly actions: AccountActions,
     @Optional()
     @Inject(BYMAX_AUTH_ADMIN_DIRECTORY)
     private readonly directory?: IUserDirectoryRepository,
@@ -213,6 +215,54 @@ export class AuthAccountAdminService {
       { action: 'auth.user.viewed', actor: caller, target: { type: 'user', id: userId, tenantId } },
       () => this.detail(tenantId, userId)
     )
+  }
+
+  /**
+   * Suspends an account and ends its sessions. The signature follows the reads: `(ref, actor, input)`.
+   *
+   * @param ref - The tenant and the account.
+   * @param actor - The caller, who may not name itself.
+   * @param input - An optional `reason` of at most 500 characters, forwarded to the audit hook only.
+   * @returns The account as it stands afterwards.
+   * @throws {@link AuthException} `auth.last_admin` for the last active holder of the protected role.
+   */
+  async suspendUser(
+    ref: { tenantId: string; userId: string },
+    actor: AdminActorInput,
+    input?: { reason?: unknown }
+  ): Promise<AdminUserSummary> {
+    return await this.actions.suspend(ref, actor, input)
+  }
+
+  /**
+   * Reactivates a suspended account.
+   *
+   * @param ref - The tenant and the account.
+   * @param actor - The caller.
+   * @returns The account as it stands afterwards.
+   */
+  async reactivateUser(
+    ref: { tenantId: string; userId: string },
+    actor: AdminActorInput
+  ): Promise<AdminUserSummary> {
+    return await this.actions.reactivate(ref, actor)
+  }
+
+  /**
+   * Changes an account's role; its access tokens stop working at once and the next refresh carries the new role.
+   *
+   * @param ref - The tenant and the account.
+   * @param actor - The caller, who may not name itself nor grant a role its own does not include.
+   * @param input - The new `role`, a key of `roles.hierarchy`.
+   * @returns The account as it stands afterwards.
+   * @throws {@link AuthException} `auth.last_admin` for the last active holder of the protected role.
+   */
+  async changeUserRole(
+    ref: { tenantId: string; userId: string },
+    actor: AdminActorInput,
+    input: { role: unknown }
+  ): Promise<AdminUserSummary> {
+    return await this.actions.changeRole(ref, actor, input)
   }
 
   /** The tenant a call names, after the caller was checked against it. */

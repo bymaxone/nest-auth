@@ -333,20 +333,21 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // the predicate and the startup check that refuses a declared limit no guard enforces It also carries the timer-bound check of the breach checker, the rate-limit identity and the key inspection it reads.
 // The server line holds 231,940 B: the 231,910 B the entry measures, plus 30 B of headroom.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 231_940 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 232_253 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
-  // check, and the module, 30 B above the measured 3,280 B. Everything else it needs is read from the
+  // check, the account actions with the protected-role and actor-reach rules, the address mask and the module,
+  // 30 B above the measured 9,412 B. Everything else it needs is read from the
   // server entry, so none of it is bundled.
-  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 7_536 },
+  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 9_442 },
   // The description service, the `planes` check and the module, 30 B above the measured 1,323 B. The marker and the predicate it
   // re-exports live in the server entry, so none of them is bundled.
   { name: 'rate-limit (limit description)', path: 'dist/rate-limit/index.mjs', brotli: 1_353 },
   // The workspace and API key ports' conformance kits and the in-memory reference store, 30 B above the
   // measured 12,949 B. It is a test-time subpath: a host's production bundle never imports it.
   { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 13_157 },
-  // 30 B above the measured 5,360 B.
-  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_632 },
+  // 30 B above the measured 5,686 B.
+  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_716 },
   // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of
   // 9,095 B, which holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls and the account and invitation clients together. A consumer pays only
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
@@ -383,19 +384,19 @@ const SURFACES = [
     exports: ['createAuthClient', 'createWorkspaceClient'],
     brotli: 5_093
   },
-  // 30 B above the measured 4,639 B: the auth client with the account and the invitation clients.
+  // 30 B above the measured 4,684 B: the auth client with the account and the invitation clients.
   {
     name: 'client  account surface (+ account, invitation)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient', 'createAccountClient', 'createInvitationClient'],
-    brotli: 4_669
+    brotli: 4_714
   },
-  // 30 B above the measured 5,023 B: the platform client with the bearer transport it shares, the session revocation and the MFA management.
+  // 30 B above the measured 5,094 B: the platform client with the bearer transport it shares, the session revocation and the MFA management.
   {
     name: 'client  platform surface (createPlatformAuthClient)',
     from: 'dist/client/index.mjs',
     exports: ['createPlatformAuthClient'],
-    brotli: 5_089
+    brotli: 5_124
   },
   // 30 B above the measured 1,304 B.
   {
@@ -427,14 +428,14 @@ const SURFACES = [
     name: 'client  bearer client (createBearerAuthClient, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthClient', 'createMemoryTokenStore'],
-    // 5,910 B measured, the same claim.
-    brotli: 6_015
+    // 6,023 B measured, the same claim.
+    brotli: 6_053
   },
   {
     name: 'client  bearer compose point (persistAuthResult)',
     from: 'dist/client/index.mjs',
     exports: ['persistAuthResult'],
-    brotli: 1_696
+    brotli: 1_729
   },
   // 3,371 B (budget 3,401 B), which includes the shared error reader that reads the flat envelope.
   {

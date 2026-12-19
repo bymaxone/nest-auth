@@ -119,6 +119,11 @@ function build(setup: Setup = {}) {
     sessions: { enabled: setup.sessionsEnabled ?? true },
     ...(setup.workspaces === false ? {} : { workspaces: {} })
   }
+  const actions = {
+    suspend: jest.fn().mockResolvedValue(ROW),
+    reactivate: jest.fn().mockResolvedValue(ROW),
+    changeRole: jest.fn().mockResolvedValue(ROW)
+  }
   const service = new AuthAccountAdminService(
     runner,
     auth as never,
@@ -126,10 +131,11 @@ function build(setup: Setup = {}) {
     options as never,
     users as never,
     STATUSES,
+    actions as never,
     directory,
     setup.workspaces === false ? undefined : (memberships as never)
   )
-  return { service, events, directory, auth, sessions, memberships, users, options }
+  return { service, actions, events, directory, auth, sessions, memberships, users, options }
 }
 
 async function codeOf(call: Promise<unknown>): Promise<unknown> {
@@ -220,6 +226,37 @@ describe('AuthAccountAdminService.listUsers', () => {
     expect(await codeOf(service.listUsers({ tenantId: 't1' }, DASH))).toBe(
       AUTH_ERROR_CODES.INTERNAL
     )
+  })
+})
+
+describe('AuthAccountAdminService list projection', () => {
+  // Scenario: the repository's row carries a credential field and an unknown one. Expected: the page keeps the safe fields only.
+  it('returns no field outside the safe projection', async () => {
+    const wide = { ...ROW, refreshToken: 'r', extra: { a: 1 } }
+    const { service } = build({
+      directory: { list: jest.fn().mockResolvedValue({ items: [wide], nextCursor: null }) }
+    })
+
+    const page = await service.listUsers({ tenantId: 't1' }, DASH)
+
+    expect(Object.keys(page.items[0] ?? {}).sort()).toEqual(
+      [
+        'id',
+        'tenantId',
+        'email',
+        'name',
+        'role',
+        'status',
+        'emailVerified',
+        'mfaEnabled',
+        'oauthProvider',
+        'lastLoginAt',
+        'createdAt',
+        'isBlocked',
+        'lockout'
+      ].sort()
+    )
+    expect(JSON.stringify(page)).not.toMatch(/hash|secret|refreshToken|extra/)
   })
 })
 
@@ -565,5 +602,19 @@ describe('AuthAccountAdminService edge answers', () => {
 
     expect(await codeOf(service.countUsers(5 as never, DASH))).toBe(AUTH_ERROR_CODES.VALIDATION)
     expect(await codeOf(service.getUser(5 as never, DASH))).toBe(AUTH_ERROR_CODES.VALIDATION)
+  })
+
+  // Scenario: the three writes called on the service. Expected: each reaches its action with (ref, actor, input) and returns its answer.
+  it('hands suspend, reactivate and role change to the actions with the same arguments', async () => {
+    const { service, actions } = build()
+    const ref = { tenantId: 't1', userId: 'u1' }
+
+    expect(await service.suspendUser(ref, DASH, { reason: 'abuse' })).toBe(ROW)
+    expect(await service.reactivateUser(ref, DASH)).toBe(ROW)
+    expect(await service.changeUserRole(ref, DASH, { role: 'MEMBER' })).toBe(ROW)
+
+    expect(actions.suspend).toHaveBeenCalledWith(ref, DASH, { reason: 'abuse' })
+    expect(actions.reactivate).toHaveBeenCalledWith(ref, DASH)
+    expect(actions.changeRole).toHaveBeenCalledWith(ref, DASH, { role: 'MEMBER' })
   })
 })

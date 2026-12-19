@@ -38,6 +38,12 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   dashboard account and leaves its refresh sessions in place, so the next refresh stamps the account's current
   role. `revokeAllSessions` is unchanged and still ends the sessions too.
   **Apply to a derived backend:** additive.
+- `AuthAccountAdminService.suspendUser`, `reactivateUser` and `changeUserRole`, each audited as
+  `auth.user.suspended`, `auth.user.reactivated` and `auth.user.role_changed`, with the signature
+  `(ref, actor, input)` of the reads. `BymaxAuthAdminModule` gains the optional `protectedRole` option; without
+  it the role that includes every other is used, and a hierarchy with no such role refuses to boot.
+  **Apply to a derived backend:** additive; the three actions answer `501` until the directory repository
+  implements `updateRole` and `updateStatusGuarded`.
 - Workspace audit-log reads. `GET workspaces/:workspaceId/audit` pages the events of one workspace newest
   first, mounted only when the host provides `BYMAX_AUTH_WORKSPACE_AUDIT_REPOSITORY`; a non-member
   gets `404`, a member without the new `viewAudit` permission (owners by default) gets `403`. The server entry
