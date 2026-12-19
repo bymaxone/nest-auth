@@ -293,6 +293,35 @@ describe('AuthAccountAdminService across tenants', () => {
     expect(across.listAcrossTenants).toHaveBeenCalledWith({ limit: 25 })
   })
 
+  // Scenario: a platform list narrowed to t1 whose repository also answers a row of t2. Expected: auth.internal, never the row.
+  it('refuses a row outside the tenants a platform list was narrowed to', async () => {
+    const { service } = build({
+      directory: {
+        listAcrossTenants: jest.fn().mockResolvedValue({
+          items: [ROW, { ...ROW, id: 'u2', tenantId: 't2' }],
+          nextCursor: null
+        })
+      }
+    })
+    expect(await codeOf(service.listUsersAcrossTenants({ tenantIds: ['t1'] }, PLATFORM))).toBe(
+      AUTH_ERROR_CODES.INTERNAL
+    )
+  })
+
+  // Scenario: a platform list narrowed to two tenants, rows of both. Expected: both rows are returned.
+  it('accepts rows of every tenant a platform list was narrowed to', async () => {
+    const { service } = build({
+      directory: {
+        listAcrossTenants: jest.fn().mockResolvedValue({
+          items: [ROW, { ...ROW, id: 'u2', tenantId: 't2' }],
+          nextCursor: null
+        })
+      }
+    })
+    const page = await service.listUsersAcrossTenants({ tenantIds: ['t1', 't2'] }, PLATFORM)
+    expect(page.items.map((item) => item.tenantId)).toEqual(['t1', 't2'])
+  })
+
   // Scenario: a dashboard admin. Expected: forbidden before the port.
   it('refuses a dashboard admin', async () => {
     const { service } = build({ directory: across })

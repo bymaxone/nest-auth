@@ -160,7 +160,7 @@ export class AuthAccountAdminService {
       await list.call(directory, { ...filters, ...(tenantIds === undefined ? {} : { tenantIds }) }),
       filters.limit
     )
-    return this.present(page, undefined)
+    return this.present(page, tenantIds)
   }
 
   /**
@@ -227,9 +227,9 @@ export class AuthAccountAdminService {
   /** Reads each row of a page and annotates it with its lockout. */
   private async present(
     page: { items: unknown[]; nextCursor: string | null },
-    tenantId: string | undefined
+    scope: string | readonly string[] | undefined
   ): Promise<AdminUserPage> {
-    const rows = page.items.map((item) => readRow(item, tenantId, this.options.blockedStatuses))
+    const rows = page.items.map((item) => readRow(item, scope, this.options.blockedStatuses))
     const items: AdminUserSummary[] = []
     for (const row of rows) items.push(await this.withLockout(row))
     return { items, nextCursor: page.nextCursor }

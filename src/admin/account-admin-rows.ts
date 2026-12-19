@@ -43,20 +43,20 @@ function instant(value: unknown): string | null {
  * Reads one account of the host's directory.
  *
  * @param item - The host's row.
- * @param tenantId - The tenant the read was scoped to; a row of another tenant is a fault of the repository.
+ * @param scope - The tenant, or the tenants, the read was scoped to; a row outside it is a fault of the repository.
  * @param blockedStatuses - `blockedStatuses` as resolved, for `isBlocked`.
  * @returns The row without its lockout.
- * @throws {@link AuthException} `auth.internal` when the row is malformed or belongs to another tenant.
+ * @throws {@link AuthException} `auth.internal` when the row is malformed or lies outside the scope.
  */
 export function readRow(
   item: unknown,
-  tenantId: string | undefined,
+  scope: string | readonly string[] | undefined,
   blockedStatuses: readonly string[]
 ): UnlockedRow {
   try {
     const row = item as Record<string, unknown>
     const own = str(row, 'tenantId')
-    if (tenantId !== undefined && own !== tenantId) throw fault()
+    if (scope !== undefined && ![scope].flat().includes(own)) throw fault()
     const status = str(row, 'status')
     const provider = row['oauthProvider']
     const created = instant(row['createdAt'])
