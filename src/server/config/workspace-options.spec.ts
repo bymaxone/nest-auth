@@ -60,7 +60,8 @@ describe('resolveWorkspaceOptions', () => {
         manageWorkspace: ['owner'],
         deleteWorkspace: ['owner'],
         manageMembers: ['owner'],
-        viewMembers: [ANY_WORKSPACE_MEMBER]
+        viewMembers: [ANY_WORKSPACE_MEMBER],
+        viewAudit: ['owner']
       },
       allowCreate: true,
       maxWorkspacesPerUser: 0,

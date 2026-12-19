@@ -30,6 +30,7 @@ const FLAG_OF: Readonly<Record<string, keyof RegisteredControllers>> = {
   EmailChangePendingController: 'emailChange',
   WorkspaceController: 'workspaces',
   WorkspaceInvitationController: 'workspaceInvitations',
+  WorkspaceAuditController: 'workspaceAudit',
   AccountDeletionController: 'accountDeletion',
   ProfileController: 'profile',
   CapabilitiesController: 'capabilities'

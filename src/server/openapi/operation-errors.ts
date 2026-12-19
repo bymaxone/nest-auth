@@ -713,5 +713,8 @@ export const OPERATION_ERRORS: Readonly<
       'auth.invalid_invitation_token',
       'auth.email_already_exists'
     ]
+  },
+  workspaceAudit: {
+    'WorkspaceAuditController.list': ['dto', 'throttle', 'jwt', 'accountStatus', 'workspace']
   }
 }

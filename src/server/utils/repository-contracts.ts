@@ -29,6 +29,12 @@ import type {
 } from '../interfaces/platform-user-repository.interface'
 import type { AuthUser, IUserRepository } from '../interfaces/user-repository.interface'
 import type {
+  IWorkspaceAuditRepository,
+  StoredWorkspaceAuditEvent,
+  StoredWorkspaceAuditEventWithWorkspace,
+  WorkspaceAuditPage
+} from '../interfaces/workspace-audit-repository.interface'
+import type {
   AuthWorkspace,
   IWorkspaceRepository
 } from '../interfaces/workspace-repository.interface'
@@ -218,7 +224,54 @@ export const RECORD_CONTRACTS = {
     },
     nested: {}
   },
-  removedMembership: { fields: { workspaceId: 'id', role: 'string' }, nested: {} }
+  removedMembership: { fields: { workspaceId: 'id', role: 'string' }, nested: {} },
+  auditEvent: {
+    fields: {
+      id: 'id',
+      tenantId: 'tenant',
+      workspaceId: 'id',
+      type: 'string',
+      at: 'string',
+      actorUserId: '~id',
+      email: 'string?',
+      role: 'string?',
+      userId: '~id',
+      from: 'string?',
+      to: 'string?',
+      fromUserId: '~id',
+      toUserId: '~id',
+      lostConsumeRace: 'boolean?',
+      surface: 'string?',
+      code: 'string?',
+      reason: 'string?',
+      suppressedCount: 'number?'
+    },
+    nested: {}
+  },
+  auditEventWithWorkspace: {
+    fields: {
+      id: 'id',
+      tenantId: 'tenant',
+      workspaceId: 'id',
+      type: 'string',
+      at: 'string',
+      actorUserId: '~id',
+      email: 'string?',
+      role: 'string?',
+      userId: '~id',
+      from: 'string?',
+      to: 'string?',
+      fromUserId: '~id',
+      toUserId: '~id',
+      lostConsumeRace: 'boolean?',
+      surface: 'string?',
+      code: 'string?',
+      reason: 'string?',
+      suppressedCount: 'number?',
+      workspaceName: '~string'
+    },
+    nested: {}
+  }
 } as const satisfies {
   readonly workspace: Contract<AuthWorkspace>
   readonly membership: Contract<AuthMembership>
@@ -226,6 +279,8 @@ export const RECORD_CONTRACTS = {
   readonly platformUser: Contract<AuthPlatformUser>
   readonly apiKey: Contract<AuthApiKey>
   readonly removedMembership: Contract<RemovedMembership>
+  readonly auditEvent: Contract<StoredWorkspaceAuditEvent>
+  readonly auditEventWithWorkspace: Contract<StoredWorkspaceAuditEventWithWorkspace>
 }
 
 const WORKSPACE = RECORD_CONTRACTS.workspace
@@ -234,6 +289,8 @@ const USER = RECORD_CONTRACTS.user
 const PLATFORM_USER = RECORD_CONTRACTS.platformUser
 const API_KEY = RECORD_CONTRACTS.apiKey
 const REMOVED_MEMBERSHIP = RECORD_CONTRACTS.removedMembership
+const AUDIT_EVENT = RECORD_CONTRACTS.auditEvent
+const AUDIT_EVENT_WITH_WORKSPACE = RECORD_CONTRACTS.auditEventWithWorkspace
 
 const MEMBERSHIP_WITH_WORKSPACE = {
   fields: { ...MEMBERSHIP.fields, workspace: 'nested' },
@@ -254,6 +311,16 @@ const PAGE_OF_API_KEYS = {
   fields: { items: 'nested', nextCursor: '~string' },
   nested: { items: { list: API_KEY } }
 } as const satisfies Contract<ApiKeyPage<AuthApiKey>>
+
+const PAGE_OF_AUDIT_EVENTS = {
+  fields: { items: 'nested', nextCursor: '~string' },
+  nested: { items: { list: AUDIT_EVENT } }
+} as const satisfies Contract<WorkspaceAuditPage<StoredWorkspaceAuditEvent>>
+
+const PAGE_OF_AUDIT_EVENTS_WITH_WORKSPACE = {
+  fields: { items: 'nested', nextCursor: '~string' },
+  nested: { items: { list: AUDIT_EVENT_WITH_WORKSPACE } }
+} as const satisfies Contract<WorkspaceAuditPage<StoredWorkspaceAuditEventWithWorkspace>>
 
 const PAGE_OF_WORKSPACES = {
   fields: { items: 'nested', nextCursor: '~string' },
@@ -349,3 +416,11 @@ export const CREDENTIAL_FIELDS: ReadonlySet<string> = new Set([
   'mfaRecoveryCodes',
   'digest'
 ] as const satisfies readonly (keyof AuthUser | keyof AuthPlatformUser | keyof AuthApiKey)[])
+
+/** What is read from each answer of the workspace audit repository. */
+export const WORKSPACE_AUDIT_REPOSITORY_CONTRACT: RepositoryContract<IWorkspaceAuditRepository> = {
+  append: 'void',
+  list: PAGE_OF_AUDIT_EVENTS,
+  listForTenant: PAGE_OF_AUDIT_EVENTS_WITH_WORKSPACE,
+  listAcrossTenants: PAGE_OF_AUDIT_EVENTS_WITH_WORKSPACE
+}

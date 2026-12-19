@@ -39,6 +39,7 @@
     "GET /sessions": "accessWithOptionalRefreshCookie",
     "GET /workspaces": "access",
     "GET /workspaces/:workspaceId/access": "access",
+    "GET /workspaces/:workspaceId/audit": "access",
     "GET /workspaces/:workspaceId/invitations": "access",
     "GET /workspaces/:workspaceId/members": "access",
     "PATCH /me": "access",

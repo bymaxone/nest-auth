@@ -142,6 +142,22 @@
       "409": ["auth.workspace_pending_deletion"],
       "429": ["auth.too_many_requests"]
     },
+    "GET /workspaces/:workspaceId/audit": {
+      "400": ["auth.validation"],
+      "401": ["auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.email_not_verified",
+        "auth.insufficient_workspace_role",
+        "auth.pending_approval",
+        "auth.workspace_suspended"
+      ],
+      "404": ["auth.workspace_not_found"],
+      "409": ["auth.workspace_pending_deletion"],
+      "429": ["auth.too_many_requests"]
+    },
     "GET /workspaces/:workspaceId/invitations": {
       "400": ["auth.validation"],
       "401": ["auth.token_invalid"],

@@ -60,5 +60,6 @@ export const REQUEST_SCHEMAS_BY_CONTROLLER: Readonly<
     'PreviewWorkspaceInvitationDto',
     'AcceptWorkspaceInvitationDto',
     'AcceptWorkspaceInvitationSignupDto'
-  ]
+  ],
+  workspaceAudit: []
 }

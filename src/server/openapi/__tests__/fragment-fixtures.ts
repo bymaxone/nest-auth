@@ -22,6 +22,7 @@ export const DEFAULTS: RegisteredControllers = {
   oauth: false,
   workspaces: false,
   workspaceInvitations: false,
+  workspaceAudit: false,
   accountDeletion: false,
   profile: false,
   capabilities: false
@@ -40,6 +41,7 @@ export const EVERYTHING: RegisteredControllers = {
   oauth: true,
   workspaces: true,
   workspaceInvitations: true,
+  workspaceAudit: true,
   accountDeletion: true,
   profile: true,
   capabilities: true

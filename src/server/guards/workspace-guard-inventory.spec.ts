@@ -92,7 +92,10 @@ function routesAdmittingPending(controller: Constructor): string[] {
 }
 
 /** The only shipped routes allowed to admit a workspace pending deletion. */
-const ROUTES_ADMITTING_PENDING: string[] = ['WorkspaceController.restore']
+const ROUTES_ADMITTING_PENDING: string[] = [
+  'WorkspaceController.restore',
+  'WorkspaceAuditController.list'
+]
 
 describe('WorkspaceGuard route inventory', () => {
   // The check has to be able to fail, or the sweep over the shipped controllers proves nothing.

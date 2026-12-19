@@ -45,6 +45,9 @@ function defineClasses() {
     @WorkspacePermission('viewMembers')
     list(): void {}
 
+    @WorkspacePermission('viewAudit')
+    audit(): void {}
+
     @WorkspacePermission('manageMembers')
     @WorkspaceRoles('viewer')
     both(): void {}
@@ -145,7 +148,9 @@ describe('WorkspaceGuard with @WorkspacePermission', () => {
     ['remove', 'editor', AUTH_ERROR_CODES.INSUFFICIENT_WORKSPACE_ROLE],
     ['members', 'owner', 'allowed'],
     ['members', 'editor', AUTH_ERROR_CODES.INSUFFICIENT_WORKSPACE_ROLE],
-    ['list', 'viewer', 'allowed']
+    ['list', 'viewer', 'allowed'],
+    ['audit', 'owner', 'allowed'],
+    ['audit', 'editor', AUTH_ERROR_CODES.INSUFFICIENT_WORKSPACE_ROLE]
   ])('applies the default roles of %s to a %s', async (method, role, expected) => {
     const { guard } = guardFor(undefined, role)
 
@@ -156,7 +161,8 @@ describe('WorkspaceGuard with @WorkspacePermission', () => {
     ['rename', { manageWorkspace: ['editor'] }],
     ['remove', { deleteWorkspace: ['editor'] }],
     ['members', { manageMembers: ['editor'] }],
-    ['list', { viewMembers: ['owner'] }]
+    ['list', { viewMembers: ['owner'] }],
+    ['audit', { viewAudit: ['editor'] }]
   ])('reads the roles of %s from the host configuration', async (method, permissions) => {
     const configured = permissions as WorkspaceOptions['permissions']
     const editor = guardFor(configured, 'editor')

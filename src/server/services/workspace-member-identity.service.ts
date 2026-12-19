@@ -13,9 +13,9 @@ import type { WorkspaceActor } from '../interfaces/acting-member.interface'
 import type { AuthMembership, MembershipPage } from '../interfaces/membership-repository.interface'
 import type { IUserRepository, SafeAuthUser } from '../interfaces/user-repository.interface'
 import type { WorkspaceRef } from '../interfaces/workspace-repository.interface'
-import { mapBounded } from '../utils/bounded-all'
 import { PinnedAll, checked, pinned } from '../utils/settle'
 import { acceptsWorkspaceRole } from '../utils/workspace-access-decision'
+import { readTenantAccounts } from '../utils/workspace-accounts'
 import type { MemberWithIdentity } from '../utils/workspace-views'
 import { MembershipService } from './membership.service'
 
@@ -62,7 +62,8 @@ export class WorkspaceMemberIdentityService {
   ): Promise<MembershipPage<MemberWithIdentity>> {
     const listed = await pinned(this.memberships.listMembers(ref, page))
     const accounts = await pinned(
-      this.readAccounts(
+      readTenantAccounts(
+        this.users,
         ref.tenantId,
         listed.items.map((member) => member.userId)
       )
@@ -95,31 +96,5 @@ export class WorkspaceMemberIdentityService {
         this.group.roles.hierarchy
       )
     )
-  }
-
-  /**
-   * Reads the accounts of one tenant by id.
-   *
-   * Only an account of this tenant that was asked for is kept, whatever the repository answered, so
-   * a host that forgot to scope a batch read does not leak another tenant's row.
-   */
-  private async readAccounts(
-    tenantId: string,
-    userIds: readonly string[]
-  ): Promise<Map<string, SafeAuthUser>> {
-    const ids = [...new Set(userIds)]
-    const asked = new Set(ids)
-    if (ids.length === 0) return checked(new Map<string, SafeAuthUser>())
-    const found: Array<SafeAuthUser | null> =
-      this.users.findManyByIds === undefined
-        ? await pinned(mapBounded(ids, (id) => this.users.findById({ id, tenantId })))
-        : await pinned(this.users.findManyByIds({ tenantId, ids }))
-    const accounts = new Map<string, SafeAuthUser>()
-    for (const account of found) {
-      if (account !== null && account.tenantId === tenantId && asked.has(account.id)) {
-        accounts.set(account.id, account)
-      }
-    }
-    return checked(accounts)
   }
 }

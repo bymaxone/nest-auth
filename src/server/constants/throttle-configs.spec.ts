@@ -52,6 +52,7 @@ const EXPECTED_THROTTLE_CONFIGS = {
   workspaceAccess: { default: { limit: 60, ttl: 60000 } },
   workspaceSwitch: { default: { limit: 20, ttl: 60000 } },
   workspaceMembers: { default: { limit: 30, ttl: 60000 } },
+  workspaceAudit: { default: { limit: 30, ttl: 60000 } },
   workspaceCreate: { default: { limit: 10, ttl: 3600000 } },
   workspaceRename: { default: { limit: 20, ttl: 60000 } },
   workspaceScheduleDeletion: { default: { limit: 5, ttl: 300000 } },

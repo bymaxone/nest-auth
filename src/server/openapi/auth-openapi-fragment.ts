@@ -111,6 +111,7 @@ export interface RegisteredControllers {
   oauth: boolean
   workspaces: boolean
   workspaceInvitations: boolean
+  workspaceAudit: boolean
   accountDeletion: boolean
   profile: boolean
   capabilities: boolean
@@ -333,7 +334,8 @@ export const OPERATIONS: Readonly<
     'WorkspaceInvitationController.accept': 'access',
     // Public: the holder proves the mailbox with the token and chooses a password.
     'WorkspaceInvitationController.acceptSignup': 'none'
-  }
+  },
+  workspaceAudit: { 'WorkspaceAuditController.list': 'access' }
 }
 
 /**
@@ -743,9 +745,7 @@ function schemesFor(
   // The dashboard schemes exist only where a dashboard operation does, so ANY deployment without
   // one defines neither — platform-only and oauth-only alike. `oauth` is deliberately absent
   // from `DASHBOARD_FAMILIES`: its operations are public and reference no credential, so
-  // mounting it alone contributes operations and zero schemes. Naming only the platform case
-  // here reads as if it were the sole one, which is how it reached the README as a narrower
-  // rule than it is.
+  // mounting it alone contributes operations and zero schemes.
   const dashboardMounted = DASHBOARD_FAMILIES.some((family) => registered[family])
 
   if (dashboardMounted && cookieDelivery) {

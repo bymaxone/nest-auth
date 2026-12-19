@@ -36,6 +36,13 @@ export interface WorkspacePermissionOptions {
   manageMembers?: readonly string[]
   /** May list the workspace's members. Default: every active member. */
   viewMembers?: WorkspaceRoleList
+  /**
+   * May read the workspace's audit trail (`GET workspaces/:workspaceId/audit`). Default: the owner
+   * role. A separate action from `manageMembers` because the trail names who did what, and a host
+   * may want an auditor who cannot change membership. An invited address in a row is shown only to
+   * a reader who also holds `manageMembers`.
+   */
+  viewAudit?: readonly string[]
 }
 
 /**

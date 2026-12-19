@@ -120,6 +120,15 @@ export const BYMAX_AUTH_WORKSPACE_REPOSITORY = Symbol('BYMAX_AUTH_WORKSPACE_REPO
  */
 export const BYMAX_AUTH_MEMBERSHIP_REPOSITORY = Symbol('BYMAX_AUTH_MEMBERSHIP_REPOSITORY')
 
+/**
+ * Injection token for the host's {@link IWorkspaceAuditRepository} implementation.
+ *
+ * Optional, and a feature switch: providing it in `extraProviders` mounts
+ * `GET workspaces/:workspaceId/audit` and registers {@link WorkspaceAuditService}. It needs the
+ * workspace layer and `controllers.workspaces: true`; providing it without them is a startup error.
+ */
+export const BYMAX_AUTH_WORKSPACE_AUDIT_REPOSITORY = Symbol('BYMAX_AUTH_WORKSPACE_AUDIT_REPOSITORY')
+
 /*
  * Internal tokens: the guarded view of each repository the host provides. The library's own services inject these,
  * never the host's tokens above, so every record they read has been copied once behind `guardRepository`. The host's
@@ -141,3 +150,6 @@ export const GUARDED_WORKSPACE_REPOSITORY = Symbol('GUARDED_WORKSPACE_REPOSITORY
 
 /** Guarded view of the host's {@link IMembershipRepository}, injected by the workspace and membership services. */
 export const GUARDED_MEMBERSHIP_REPOSITORY = Symbol('GUARDED_MEMBERSHIP_REPOSITORY')
+
+/** Guarded view of the host's {@link IWorkspaceAuditRepository}, injected by the audit service. */
+export const GUARDED_WORKSPACE_AUDIT_REPOSITORY = Symbol('GUARDED_WORKSPACE_AUDIT_REPOSITORY')

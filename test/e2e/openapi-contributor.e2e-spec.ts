@@ -19,6 +19,7 @@ import {
   BYMAX_AUTH_EMAIL_PROVIDER,
   BYMAX_AUTH_MEMBERSHIP_REPOSITORY,
   BYMAX_AUTH_USER_REPOSITORY,
+  BYMAX_AUTH_WORKSPACE_AUDIT_REPOSITORY,
   BYMAX_AUTH_WORKSPACE_REPOSITORY
 } from '../../src/server/bymax-auth.constants'
 import { AUTH_CONTROLLERS } from '../../src/server/bymax-auth.module'
@@ -26,6 +27,7 @@ import { AuthOpenApiContributor } from '../../src/server/openapi/auth-openapi.co
 import { OPENAPI_CONTRIBUTOR_METADATA } from '../../src/server/openapi/auth-openapi-fragment'
 import { bootstrapTestApp, createMockEmailProvider, createMockUserRepository } from './setup'
 import type { BootstrappedTestApp } from './setup'
+import { memoryAuditRepository } from './workspace-audit-memory'
 import { memoryRepositories } from './workspace-memory-repositories'
 
 /**
@@ -98,6 +100,7 @@ const EVERY_CONTROLLER = {
     },
     { provide: BYMAX_AUTH_WORKSPACE_REPOSITORY, useValue: repositories.workspaces },
     { provide: BYMAX_AUTH_MEMBERSHIP_REPOSITORY, useValue: repositories.memberships },
+    { provide: BYMAX_AUTH_WORKSPACE_AUDIT_REPOSITORY, useValue: memoryAuditRepository() },
     {
       provide: BYMAX_AUTH_EMAIL_PROVIDER,
       // `sendEmailChangeVerification` is optional on `IEmailProvider` and the shared mock leaves
