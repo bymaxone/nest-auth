@@ -5,7 +5,7 @@
  * @layer Service
  */
 
-import { Inject, Injectable } from '@nestjs/common'
+import { Inject, Injectable, Logger } from '@nestjs/common'
 
 import {
   BYMAX_AUTH_OPTIONS,
@@ -19,7 +19,7 @@ import {
   WORKSPACE_AUDIT_MAX_WINDOW_MS,
   WORKSPACE_AUDIT_TYPES
 } from '../constants/workspace-audit'
-import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
+import { AUTH_ERROR_CODES, type AuthErrorCode } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { WorkspaceActor } from '../interfaces/acting-member.interface'
 import type { IUserRepository, SafeAuthUser } from '../interfaces/user-repository.interface'
@@ -32,10 +32,12 @@ import type {
   WorkspaceAuditPosition,
   WorkspaceAuditType
 } from '../interfaces/workspace-audit-repository.interface'
+import type { WorkspaceAuditEvent } from '../interfaces/workspace-audit.interface'
 import type { WorkspaceRef } from '../interfaces/workspace-repository.interface'
+import { logAuditAppend } from '../observability/log-event'
 import { mapBounded } from '../utils/bounded-all'
 import { inWorkspace } from '../utils/host-scope'
-import { PinnedAll, checked, pinned } from '../utils/settle'
+import { PinnedAll, checked, detached, pinned } from '../utils/settle'
 import { acceptsWorkspaceRole } from '../utils/workspace-access-decision'
 import { readTenantAccounts } from '../utils/workspace-accounts'
 import {
@@ -202,6 +204,7 @@ function toAuditView(
 @PinnedAll()
 @Injectable()
 export class WorkspaceAuditService {
+  private readonly logger = new Logger(WorkspaceAuditService.name)
   private readonly group: ResolvedWorkspaceOptions
 
   constructor(
@@ -213,6 +216,25 @@ export class WorkspaceAuditService {
       throw new Error('[BymaxAuthModule] WorkspaceAuditService needs workspaces.enabled.')
     }
     this.group = options.workspaces
+  }
+
+  /**
+   * Hands an invitation event to the host's audit port and returns at once.
+   *
+   * The port is not awaited: a store that is slow, throws, rejects or never answers cannot delay or
+   * fail the invitation, which is already published. A failure is logged with the event type and a
+   * code of the library's own catalog (`unknown` for anything else); the event itself carries the
+   * invitee's address and is never written to the log.
+   *
+   * @param event - The event: `member.invited`, `invitation.resent` or `invitation.revoked`.
+   */
+  record(event: WorkspaceAuditEvent): void {
+    detached(
+      () => this.audit.append(event),
+      (_how, error) => {
+        logAuditAppend(this.logger, event.type, libraryCodeOf(error))
+      }
+    )
   }
 
   /**
@@ -375,6 +397,19 @@ export class WorkspaceAuditService {
       ...(query.subjectUserId === undefined ? {} : { subjectUserId: query.subjectUserId })
     }
   }
+}
+
+/** The codes of the library's own catalog: the only values a failed append may put in the log. */
+const LIBRARY_CODES: ReadonlySet<unknown> = new Set(Object.values(AUTH_ERROR_CODES))
+
+/**
+ * The library code a failed append carries, or `unknown`. A host's error, its `code` property and an
+ * exception built with a code outside the catalog are the host's text and are never published.
+ */
+function libraryCodeOf(error: unknown): AuthErrorCode | 'unknown' {
+  if (!(error instanceof AuthException)) return 'unknown'
+  const code: unknown = (error.getResponse() as { error?: { code?: unknown } }).error?.code
+  return LIBRARY_CODES.has(code) ? (code as AuthErrorCode) : 'unknown'
 }
 
 /** A `VALIDATION` refusal that names the field. */

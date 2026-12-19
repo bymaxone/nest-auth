@@ -49,6 +49,10 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   reactivated, otherwise `409 auth.account_state_conflict`, re-checked after every re-read.
   **Apply to a derived backend:** additive; the three actions answer `501` until the directory repository
   implements `updateRole` and `updateStatusGuarded`.
+- The library now calls `IWorkspaceAuditRepository.append` for `member.invited`, `invitation.resent` and `invitation.revoked`.
+  The call follows the hook and is not awaited, so a slow or failing port never changes
+  the answer; a failure is logged as the new `AUTH_WORKSPACE_AUDIT_APPEND_FAILED` (`type`, `code`). `access.denied` and `workspace.switched` stay hook-only.
+  **Apply to a derived backend:** none; a host that binds the audit port starts receiving the calls.
 - Workspace audit-log reads. `GET workspaces/:workspaceId/audit` pages the events of one workspace newest
   first, mounted only when the host provides `BYMAX_AUTH_WORKSPACE_AUDIT_REPOSITORY`; a non-member
   gets `404`, a member without the new `viewAudit` permission (owners by default) gets `403`. The server entry

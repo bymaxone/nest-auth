@@ -5,7 +5,7 @@
  * @layer Service
  */
 
-import { Inject, Injectable } from '@nestjs/common'
+import { Inject, Injectable, Optional } from '@nestjs/common'
 
 import {
   BYMAX_AUTH_EMAIL_PROVIDER,
@@ -32,6 +32,7 @@ import type { HookContext } from '../interfaces/auth-hooks.interface'
 import type { IEmailProvider } from '../interfaces/email-provider.interface'
 import type { IMembershipRepository } from '../interfaces/membership-repository.interface'
 import type { AuthUser, IUserRepository } from '../interfaces/user-repository.interface'
+import type { WorkspaceAuditEvent } from '../interfaces/workspace-audit.interface'
 import type {
   StoredWorkspaceInvitation,
   WorkspaceInvitationPreview
@@ -51,6 +52,7 @@ import { pageInvitations } from '../utils/workspace-invitation-page'
 import type { InvitationPage } from '../utils/workspace-invitation-page'
 import { normalizeWorkspaceName } from '../utils/workspace-name'
 import { MembershipService } from './membership.service'
+import { WorkspaceAuditService } from './workspace-audit.service'
 import { WorkspaceEventsService } from './workspace-events.service'
 import { WorkspaceInvitationStore } from './workspace-invitation.store'
 
@@ -89,7 +91,10 @@ export class WorkspaceInvitationService {
     @Inject(GUARDED_WORKSPACE_REPOSITORY) private readonly workspaces: IWorkspaceRepository,
     @Inject(GUARDED_MEMBERSHIP_REPOSITORY) private readonly memberships: IMembershipRepository,
     @Inject(BYMAX_AUTH_EMAIL_PROVIDER) private readonly email: IEmailProvider,
-    @Inject(BYMAX_AUTH_OPTIONS) options: ResolvedOptions
+    @Inject(BYMAX_AUTH_OPTIONS) options: ResolvedOptions,
+    @Optional()
+    @Inject(WorkspaceAuditService)
+    private readonly trail?: WorkspaceAuditService
   ) {
     if (options.workspaces === undefined) {
       throw new Error('[BymaxAuthModule] WorkspaceInvitationService needs workspaces.enabled.')
@@ -327,7 +332,7 @@ export class WorkspaceInvitationService {
         ttl
       )
     )
-    this.events.emit(
+    this.announce(
       {
         type: 'member.invited',
         ...ref,
@@ -396,10 +401,7 @@ export class WorkspaceInvitationService {
       if (!removed) continue
       const { role } = indexed.record
       const at = new Date(Date.now()).toISOString()
-      this.events.emit(
-        { type: 'invitation.revoked', ...ref, actorUserId, email, role, at },
-        context
-      )
+      this.announce({ type: 'invitation.revoked', ...ref, actorUserId, email, role, at }, context)
       return
     }
     throw new AuthException(AUTH_ERROR_CODES.TOO_MANY_REQUESTS)
@@ -482,7 +484,7 @@ export class WorkspaceInvitationService {
         ttl
       )
     )
-    this.events.emit(
+    this.announce(
       {
         type: live === null ? 'member.invited' : 'invitation.resent',
         ...ref,
@@ -493,6 +495,15 @@ export class WorkspaceInvitationService {
       },
       context
     )
+  }
+
+  /**
+   * Reports an invitation event: to the host's hook first, then to its audit port when it provides
+   * one. The port is not awaited, so neither a slow store nor a failing one can touch the answer.
+   */
+  private announce(event: WorkspaceAuditEvent, context: HookContext): void {
+    this.events.emit(event, context)
+    this.trail?.record(event)
   }
 
   /** Mails the token. A failure is re-thrown without its text, which can quote the token. */
