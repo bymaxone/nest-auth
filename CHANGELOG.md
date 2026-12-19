@@ -28,6 +28,12 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   The throttle key `workspaceAudit` (30/60) joins the wire contract.
   **Apply to a derived backend:** none; providing the token is the opt-in. The token without
   `controllers.workspaces` and `workspaces.enabled` refuses to boot.
+- `AuthAccountAdminService` on `@bymax-one/nest-auth/admin`: `listUsers`, `countUsers`, `getUser`, `listUsersAcrossTenants`, `countUsersAcrossTenants` and `describeConfig`,
+  with the types `AdminUserSummary`, `AdminUserDetail`, `AdminUserPage`, `AdminSessionView`, `AdminMembershipView`, `AdminOwnedWorkspaceView`, `AdminAccountConfig` and `AdminStatuses`.
+  `BymaxAuthAdminModule.forRoot` takes `statuses?: { active?, suspended? }`; `suspended` must be one of `blockedStatuses` or, once a user directory repository is bound, the module fails at boot.
+  The main entry exports `BYMAX_AUTH_USER_DIRECTORY_REPOSITORY` and the types `IUserDirectoryRepository`, `ListUsersParams`, `ListUsersAcrossTenantsParams`,
+  `CountUsersParams`, `UserDirectoryPage` and `UserDirectoryCounts`, and the error code `auth.user_not_found` (404). `getUser` is audited as `auth.user.viewed`.
+  **Apply to a derived backend:** additive. A host that wants the directory binds `BYMAX_AUTH_USER_DIRECTORY_REPOSITORY`; the conformance wire contract gains `auth.user_not_found`.
 - `AuthRateLimitIdentity`, `AUTH_RATE_LIMIT_API_KEY_TENANT` (`'~apikey'`), `AUTH_RATE_LIMIT_PLATFORM_TENANT` (`'~platform'`),
   `readAuthenticatedRateLimitSubject`, `BYMAX_AUTH_RATE_LIMIT_PLANES` and the types `AuthRateLimitPlane` and `AuthRateLimitSubject`.
   `BymaxAuthRateLimitModule.forRoot({ auth, planes?, isGlobal? })` refuses at registration a `planes` that is not a list of `'api-key'`,

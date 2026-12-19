@@ -21,6 +21,7 @@ import {
   BYMAX_AUTH_OPTIONS,
   BYMAX_AUTH_PLATFORM_USER_REPOSITORY,
   BYMAX_AUTH_REDIS_CLIENT,
+  BYMAX_AUTH_USER_DIRECTORY_REPOSITORY,
   BYMAX_AUTH_USER_REPOSITORY,
   BYMAX_AUTH_WORKSPACE_AUDIT_REPOSITORY,
   BYMAX_AUTH_WORKSPACE_REPOSITORY
@@ -124,6 +125,19 @@ function hasProviderToken(providers: Provider[], token: symbol): boolean {
     if (typeof p === 'function') return false
     return 'provide' in p && p.provide === token
   })
+}
+
+/**
+ * The user ports the module exports: the host's repository always, and the account directory the
+ * `admin` subpath reads only when the host supplied one.
+ *
+ * @param providers - The host's `extraProviders`.
+ * @returns The tokens to export.
+ */
+function userPortExports(providers: Provider[]): symbol[] {
+  return hasProviderToken(providers, BYMAX_AUTH_USER_DIRECTORY_REPOSITORY)
+    ? [BYMAX_AUTH_USER_REPOSITORY, BYMAX_AUTH_USER_DIRECTORY_REPOSITORY]
+    : [BYMAX_AUTH_USER_REPOSITORY]
 }
 
 /**
@@ -752,7 +766,7 @@ export class BymaxAuthModule {
         // a second registration would resolve against a different one. Pinned by the `should
         // export BYMAX_AUTH_USER_REPOSITORY as the instance supplied by the consumer` test, which
         // is the one that fails without it.
-        BYMAX_AUTH_USER_REPOSITORY,
+        ...userPortExports(extraProviders),
         // The hooks, always: the `@ServiceKey()` guard and the optional `admin` subpath read them.
         BYMAX_AUTH_HOOKS,
         // Service API keys: the guard is re-instantiated in the consumer's injector by
