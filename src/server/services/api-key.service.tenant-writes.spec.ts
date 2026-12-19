@@ -641,6 +641,28 @@ describe('ApiKeyService tenant writes', () => {
       expect(repo.calls).not.toContain('create')
     })
 
+    it.each([
+      [
+        'an operator call',
+        (svc: ApiKeyService) => svc.rotate(id(1), { overlapSeconds: 0, actor: ACTOR })
+      ],
+      [
+        'a tenant surface bound to it',
+        (svc: ApiKeyService) =>
+          svc.forTenant('~acme').rotate(id(1), { overlapSeconds: 0, actor: ACTOR })
+      ]
+    ])(
+      'refuses to rotate a key stored under a reserved tenant id through %s',
+      async (_what, call) => {
+        const { service, repo } = build({
+          repo: new ListingApiKeyRepository([makeRow({ id: id(1), tenantId: '~acme' })])
+        })
+        expect(await fieldOf(call(service))).toBe('tenantId')
+        expect(repo.calls).not.toContain('create')
+        expect(repo.rows.get(id(1))?.revokedAt ?? null).toBeNull()
+      }
+    )
+
     it('rotates an installation-level key without an actor', async () => {
       const { service } = build({ repo: new ListingApiKeyRepository([makeRow({ id: id(1) })]) })
       await expect(service.rotate(id(1), { overlapSeconds: 0 })).resolves.toBeDefined()
