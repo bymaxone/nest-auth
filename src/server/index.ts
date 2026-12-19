@@ -240,6 +240,7 @@ export type {
   StoredWorkspaceAuditEventWithWorkspace,
   WorkspaceAuditFilter,
   WorkspaceAuditPage,
+  WorkspaceAuditCrossTenantPosition,
   WorkspaceAuditPosition,
   WorkspaceAuditType
 } from './interfaces/workspace-audit-repository.interface'

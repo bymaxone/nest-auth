@@ -59,6 +59,16 @@ export interface WorkspaceAuditPosition {
   id: string
 }
 
+/**
+ * Where a cross-tenant page resumes. An event `id` is unique only inside its tenant, so two tenants
+ * can hold an event with the same `at` and `id`; the tenant is the last key of the order, and a
+ * resume position carries all three.
+ */
+export interface WorkspaceAuditCrossTenantPosition extends WorkspaceAuditPosition {
+  /** The `tenantId` of the last row of the previous page. */
+  tenantId: string
+}
+
 /** Input to {@link IWorkspaceAuditRepository.list}. */
 export interface ListWorkspaceAuditParams extends WorkspaceAuditFilter {
   /** The tenant of the workspace. */
@@ -83,8 +93,11 @@ export interface ListTenantAuditParams extends WorkspaceAuditFilter {
 
 /** Input to {@link IWorkspaceAuditRepository.listAcrossTenants}. */
 export interface ListAllAuditParams extends WorkspaceAuditFilter {
-  /** The last row of the previous page; absent for the first page. */
-  after?: WorkspaceAuditPosition
+  /**
+   * The last row of the previous page; absent for the first page. The order is `at` descending, then
+   * `id` descending, then `tenantId` descending, and the page resumes strictly after this triple.
+   */
+  after?: WorkspaceAuditCrossTenantPosition
   /** Page size, 1 to 100. */
   limit: number
 }
@@ -101,6 +114,8 @@ export interface WorkspaceAuditPage<T> {
  * Reads, and for three events writes, the audit trail of the workspace layer.
  *
  * Every read is newest first, by `at` and then by `id`, both descending, over `from <= at < to`.
+ * `listAcrossTenants` crosses tenants, whose ids may repeat, so it adds `tenantId`, descending, as the
+ * last key.
  */
 export interface IWorkspaceAuditRepository {
   /**

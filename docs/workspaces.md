@@ -132,6 +132,12 @@ route. `WorkspaceAuditService.listForTenant` and `listAcrossTenants` have no rou
 the application must authorize the caller before it calls them. A repository without the optional
 reads answers `501 auth.feature_not_configured`.
 
+An event id is unique only inside its tenant, so `listAcrossTenants`, which reads every tenant, orders
+by `at`, then `id`, then `tenantId`, all descending, and resumes strictly after the triple its
+`after` carries (`at`, `id` and `tenantId` of the last row of the previous page). The reads of one
+workspace or one tenant need no third key. A cursor missing the tenant, or tampered with, restarts
+from the first page.
+
 ## Paging in your repository
 
 `listForUser`, `listForWorkspace` and `listSoleOwned` page by a keyset, and the port requires one rule

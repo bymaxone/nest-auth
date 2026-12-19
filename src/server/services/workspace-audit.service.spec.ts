@@ -19,7 +19,14 @@ import {
   optionsWithoutWorkspaces,
   workspaceOptions
 } from './__tests__/workspace-service-harness'
-import { decodeWorkspaceCursor, workspaceQueryKey } from '../utils/workspace-cursor'
+import {
+  decodeWorkspaceCursor,
+  decodeWorkspaceTieCursor,
+  encodeWorkspaceCursor,
+  encodeWorkspaceTieCursor,
+  workspacePositionOf,
+  workspaceQueryKey
+} from '../utils/workspace-cursor'
 import { WorkspaceAuditService } from './workspace-audit.service'
 
 const OWNER = { userId: 'owner-1', role: 'owner' }
@@ -420,8 +427,11 @@ describe('WorkspaceAuditService', () => {
 
       for (const own of Object.keys(keys) as Array<keyof typeof keys>) {
         for (const read of Object.keys(keys) as Array<keyof typeof keys>) {
-          const decoded = decodeWorkspaceCursor(cursors[own], keys[read])
-          if (own === read) expect(decoded).toEqual(expect.any(String))
+          const decoded =
+            own === 'platform'
+              ? decodeWorkspaceTieCursor(cursors[own], keys[read])
+              : decodeWorkspaceCursor(cursors[own], keys[read])
+          if (own === read) expect(decoded).toBeDefined()
           else expect(decoded).toBeUndefined()
         }
       }
@@ -578,8 +588,111 @@ describe('WorkspaceAuditService', () => {
 
       const refused = await refusal(() => closed.service.listAcrossTenants())
 
-      expect(listAcrossTenants?.mock.calls[1][0].after).toEqual({ at: RENAMED.at, id: 'e6' })
+      expect(listAcrossTenants?.mock.calls[1][0].after).toEqual({
+        at: RENAMED.at,
+        id: 'e6',
+        tenantId: 't1'
+      })
       expect(refused.code).toBe(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED)
+    })
+  })
+  // Scenario: two tenants hold an event with the same instant and the same id (ids are unique only
+  // inside a tenant), and a store that orders by instant, id and then tenant pages through them.
+  // Expected: every row once, in that order, whatever the page size puts the boundary on. Why: a
+  // position of instant and id alone cannot tell the two rows apart, so the page after the first of
+  // them would skip the second or repeat the first.
+  describe('cross-tenant pages across an equal instant and id', () => {
+    const NEWEST = { ...RENAMED, id: 'n1', tenantId: 'tc', at: '2026-01-09T11:00:00.000Z' }
+    const TIED_A = { ...RENAMED, id: 'dup', tenantId: 'ta' }
+    const TIED_B = { ...RENAMED, id: 'dup', tenantId: 'tb' }
+    const OLDEST = { ...RENAMED, id: 'o1', tenantId: 'td', at: '2026-01-09T09:00:00.000Z' }
+    const ORDER = ['tc/n1', 'tb/dup', 'ta/dup', 'td/o1']
+
+    function storeOf(rows: StoredWorkspaceAuditEvent[]): jest.Mock {
+      const sorted = [...rows].sort(
+        (a, b) =>
+          b.at.localeCompare(a.at) ||
+          b.id.localeCompare(a.id) ||
+          b.tenantId.localeCompare(a.tenantId)
+      )
+      return jest.fn(
+        ({
+          after,
+          limit
+        }: {
+          after?: { at: string; id: string; tenantId: string }
+          limit: number
+        }) => {
+          const rest =
+            after === undefined
+              ? sorted
+              : sorted.filter(
+                  (row) =>
+                    row.at < after.at ||
+                    (row.at === after.at &&
+                      (row.id < after.id || (row.id === after.id && row.tenantId < after.tenantId)))
+                )
+          const items = rest.slice(0, limit).map((row) => withWorkspace(row))
+          return Promise.resolve({ items, nextCursor: rest.length > limit ? 'more' : null })
+        }
+      )
+    }
+
+    async function walk(rows: StoredWorkspaceAuditEvent[], limit: number): Promise<string[]> {
+      const service = new WorkspaceAuditService(
+        { list: jest.fn(), listAcrossTenants: storeOf(rows) } as never,
+        {
+          findById: ({ id, tenantId }: { id: string; tenantId: string }) =>
+            Promise.resolve(account(id, tenantId))
+        } as never,
+        workspaceOptions()
+      )
+      const seen: string[] = []
+      let cursor: string | undefined
+      for (let page = 0; page < 10; page += 1) {
+        const result = await service.listAcrossTenants({ limit, ...(cursor ? { cursor } : {}) })
+        seen.push(...result.items.map((item) => `${item.tenantId}/${item.id}`))
+        if (result.nextCursor === null) return seen
+        cursor = result.nextCursor
+      }
+      throw new Error('the walk did not end')
+    }
+
+    it.each([1, 2, 3, 4])(
+      'lists every row once, newest first, at a page size of %i',
+      async (limit) => {
+        expect(await walk([OLDEST, TIED_A, NEWEST, TIED_B], limit)).toEqual(ORDER)
+        expect(await walk([TIED_B, TIED_A, OLDEST, NEWEST], limit)).toEqual(ORDER)
+      }
+    )
+
+    it('resumes after the last row of a page by its instant, id and tenant', async () => {
+      const rig = build([TIED_B])
+      const { nextCursor } = await rig.service.listAcrossTenants()
+      await rig.service.listAcrossTenants({ cursor: String(nextCursor) })
+
+      expect(rig.listAcrossTenants?.mock.calls[1][0].after).toEqual({
+        at: TIED_B.at,
+        id: 'dup',
+        tenantId: 'tb'
+      })
+    })
+
+    it('restarts for a cursor with no tenant, an empty one or a tampered one', async () => {
+      const key = workspaceQueryKey('listAllAudit')
+      const position = workspacePositionOf(new Date(TIED_B.at), 'dup')
+      const rig = build([TIED_B])
+
+      for (const cursor of [
+        encodeWorkspaceCursor(key, position),
+        Buffer.from(JSON.stringify([key, position, ''])).toString('base64url'),
+        `${encodeWorkspaceTieCursor(key, position, 'tb')}x`
+      ])
+        await rig.service.listAcrossTenants({ cursor })
+
+      expect(rig.listAcrossTenants?.mock.calls).toHaveLength(3)
+      for (const [call] of rig.listAcrossTenants?.mock.calls ?? [])
+        expect(call).not.toHaveProperty('after')
     })
   })
 })

@@ -28,6 +28,7 @@ import type {
   StoredWorkspaceAuditEvent,
   WorkspaceAuditFilter,
   WorkspaceAuditPage,
+  WorkspaceAuditCrossTenantPosition,
   WorkspaceAuditPosition,
   WorkspaceAuditType
 } from '../interfaces/workspace-audit-repository.interface'
@@ -38,7 +39,9 @@ import { acceptsWorkspaceRole } from '../utils/workspace-access-decision'
 import { readTenantAccounts } from '../utils/workspace-accounts'
 import {
   decodeWorkspaceCursor,
+  decodeWorkspaceTieCursor,
   encodeWorkspaceCursor,
+  encodeWorkspaceTieCursor,
   readWorkspacePosition,
   workspacePositionOf,
   workspaceQueryKey
@@ -309,7 +312,7 @@ export class WorkspaceAuditService {
       throw new AuthException(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED)
     const key = workspaceQueryKey('listAllAudit')
     const filter = this.filterOf(query)
-    const after = positionOf(query.cursor, key)
+    const after = crossTenantPositionOf(query.cursor, key)
     const page = await pinned(
       this.audit.listAcrossTenants({
         ...filter,
@@ -344,7 +347,7 @@ export class WorkspaceAuditService {
         workspaceId: event.workspaceId,
         workspaceName: event.workspaceName
       })),
-      nextCursor: cursorOf(page, key)
+      nextCursor: crossTenantCursorOf(page, key)
     })
   }
 
@@ -411,4 +414,30 @@ function cursorOf(page: WorkspaceAuditPage<StoredWorkspaceAuditEvent>, key: stri
   const last = page.items.at(-1)
   if (page.nextCursor === null || last === undefined) return null
   return encodeWorkspaceCursor(key, workspacePositionOf(new Date(last.at), last.id))
+}
+
+/** Where a cross-tenant cursor resumes: the triple it carries, or none for the first page. */
+function crossTenantPositionOf(
+  cursor: string | undefined,
+  key: string
+): WorkspaceAuditCrossTenantPosition | undefined {
+  const decoded = decodeWorkspaceTieCursor(cursor, key)
+  const read = decoded === undefined ? undefined : readWorkspacePosition(decoded.position)
+  return decoded === undefined || read === undefined
+    ? undefined
+    : { at: read.at.toISOString(), id: read.id, tenantId: decoded.tie }
+}
+
+/** The cross-tenant cursor of the next page, at the last row's instant, id and tenant. */
+function crossTenantCursorOf(
+  page: WorkspaceAuditPage<StoredWorkspaceAuditEvent>,
+  key: string
+): string | null {
+  const last = page.items.at(-1)
+  if (page.nextCursor === null || last === undefined) return null
+  return encodeWorkspaceTieCursor(
+    key,
+    workspacePositionOf(new Date(last.at), last.id),
+    last.tenantId
+  )
 }

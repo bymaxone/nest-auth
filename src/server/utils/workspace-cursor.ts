@@ -164,6 +164,25 @@ function whyUnreadable(position: string): string | undefined {
 }
 
 /**
+ * Why a tie-break part cannot be read back, or `undefined` for a readable one: 1 to
+ * {@link WORKSPACE_CURSOR_PART_MAX_LENGTH} code points of well-formed text with no control character.
+ *
+ * @param tie - The part.
+ * @returns The reason, or `undefined`.
+ */
+function whyTieUnreadable(tie: string): string | undefined {
+  if (tie === '') return 'its tie-break is empty'
+  const length = Array.from(tie).length
+  if (length > WORKSPACE_CURSOR_PART_MAX_LENGTH) {
+    return `tie-break is ${length} code points, over ${WORKSPACE_CURSOR_PART_MAX_LENGTH}`
+  }
+  if (hasControlCharacter(tie) || UNPAIRED_SURROGATE.test(tie)) {
+    return 'its tie-break holds a control character or an unpaired surrogate'
+  }
+  return undefined
+}
+
+/**
  * The parts of a key built by {@link workspaceQueryKey}, with their lengths, or none for a query
  * that is not such a key.
  *
@@ -250,6 +269,67 @@ export function decodeWorkspaceCursor(cursor: unknown, query: string): string | 
     // any other spelling of the same pair re-encode to something else.
     return Buffer.from(stringifyJson([query, position])).toString('base64url') === cursor
       ? position
+      : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * The opaque cursor of a keyset order that ends in a third key, for a read whose ids are unique only
+ * inside a scope the read crosses: the query, the position of the last row and that row's tie-break
+ * (its tenant), as base64url of the JSON of the triple.
+ *
+ * @param query - The key the cursor is valid for, from {@link workspaceQueryKey}.
+ * @param position - The last row's position, from {@link workspacePositionOf}.
+ * @param tie - The third key of the last row, 1 to {@link WORKSPACE_CURSOR_PART_MAX_LENGTH} code points.
+ * @returns The cursor.
+ * @throws {RangeError} For a position or tie-break the decoder would read as none, or a cursor over
+ *   {@link WORKSPACE_CURSOR_MAX_LENGTH}.
+ */
+export function encodeWorkspaceTieCursor(query: string, position: string, tie: string): string {
+  const reason = whyUnreadable(position) ?? whyTieUnreadable(tie)
+  if (reason !== undefined) {
+    throw new RangeError(
+      `workspace cursor position is refused because ${reason}: the decoder reads it as the first ` +
+        'page, so the cursor could never be followed'
+    )
+  }
+  const cursor = Buffer.from(stringifyJson([query, position, tie])).toString('base64url')
+  if (cursor.length > WORKSPACE_CURSOR_MAX_LENGTH) {
+    throw new RangeError(
+      `workspace cursor is ${cursor.length} characters, over the ${WORKSPACE_CURSOR_MAX_LENGTH} maximum`
+    )
+  }
+  return cursor
+}
+
+/**
+ * Reads a cursor written by {@link encodeWorkspaceTieCursor} back for one query. Anything else reads
+ * as none, as {@link decodeWorkspaceCursor} does: a pair cursor, one issued for another query, a
+ * tampered or re-spelled one, and a position or tie-break that is not readable. It never throws.
+ *
+ * @param cursor - The cursor the caller sent, of any type a request can carry.
+ * @param query - The key of the query being paged.
+ * @returns The position and the tie-break, or `undefined` for the first page.
+ */
+export function decodeWorkspaceTieCursor(
+  cursor: unknown,
+  query: string
+): { position: string; tie: string } | undefined {
+  if (typeof cursor !== 'string' || cursor.length > WORKSPACE_CURSOR_MAX_LENGTH) return undefined
+  try {
+    const parsed: unknown = parseJson(Buffer.from(cursor, 'base64url').toString('utf8'))
+    // `String` turns a missing third part into 'undefined', which the byte comparison below refuses,
+    // since only a triple the encoder wrote re-encodes to this cursor.
+    const [, rawPosition, rawTie] = parsed as unknown[]
+    const position = String(rawPosition)
+    const tie = String(rawTie)
+    if (whyUnreadable(position) !== undefined || whyTieUnreadable(tie) !== undefined) {
+      return undefined
+    }
+    return Buffer.from(stringifyJson([query, position, tie])).toString('base64url') === cursor
+      ? { position, tie }
       : undefined
   } catch {
     return undefined
