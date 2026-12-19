@@ -503,6 +503,17 @@ export {
   isLimitedByAuthRateLimit
 } from './rate-limit/auth-rate-limit-marker'
 export { AuthRateLimitMarkerService } from './rate-limit/auth-rate-limit-marker.service'
+export {
+  AUTH_RATE_LIMIT_API_KEY_TENANT,
+  AUTH_RATE_LIMIT_PLATFORM_TENANT,
+  AuthRateLimitIdentity,
+  BYMAX_AUTH_RATE_LIMIT_PLANES,
+  readAuthenticatedRateLimitSubject
+} from './rate-limit/auth-rate-limit-identity'
+export type {
+  AuthRateLimitPlane,
+  AuthRateLimitSubject
+} from './rate-limit/auth-rate-limit-identity'
 export type { AuthRateLimitRoute } from './rate-limit/auth-rate-limit-marker.service'
 export type { AuthRateLimitWindow } from './decorators/auth-rate-limit.decorator'
 

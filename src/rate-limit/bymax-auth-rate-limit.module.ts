@@ -6,12 +6,17 @@
 import { Module } from '@nestjs/common'
 import type { DynamicModule } from '@nestjs/common'
 
+import { AuthRateLimitIdentity, BYMAX_AUTH_RATE_LIMIT_PLANES } from '@bymax-one/nest-auth'
+import type { AuthRateLimitPlane } from '@bymax-one/nest-auth'
+
 import { AuthRateLimitDescriptionService } from './auth-rate-limit-description.service'
 
 /** What `BymaxAuthRateLimitModule.forRoot` takes. */
 export interface BymaxAuthRateLimitModuleOptions {
   /** The module `BymaxAuthModule.register` or `registerAsync` returned, the same registration the host imports. */
   auth: DynamicModule
+  /** The kinds of caller `AuthRateLimitIdentity` names. Defaults to all three: `'api-key'`, `'dashboard'` and `'platform'`. */
+  planes?: readonly AuthRateLimitPlane[]
   /** Makes the module global. Defaults to `false`. */
   isGlobal?: boolean
 }
@@ -32,8 +37,12 @@ export class BymaxAuthRateLimitModule {
       module: BymaxAuthRateLimitModule,
       global: options.isGlobal === true,
       imports: [options.auth],
-      providers: [AuthRateLimitDescriptionService],
-      exports: [AuthRateLimitDescriptionService]
+      providers: [
+        AuthRateLimitDescriptionService,
+        AuthRateLimitIdentity,
+        { provide: BYMAX_AUTH_RATE_LIMIT_PLANES, useValue: options.planes }
+      ],
+      exports: [AuthRateLimitDescriptionService, AuthRateLimitIdentity]
     }
   }
 }

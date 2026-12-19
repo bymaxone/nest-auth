@@ -166,6 +166,45 @@ describe('ApiKeyService tenant writes', () => {
       expect(repo.calls).not.toContain('create')
     })
 
+    it.each([
+      [
+        'an operator call naming it',
+        (svc: ApiKeyService) =>
+          svc.issue({ label: 'ci', scopes: ['read'], actor: ACTOR, tenantId: '~acme' })
+      ],
+      [
+        'a tenant surface bound to it',
+        (svc: ApiKeyService) =>
+          svc.forTenant('~acme').issue({ label: 'ci', scopes: ['read'], actor: ACTOR })
+      ]
+    ])(
+      'refuses a tenant id that starts with the reserved character through %s',
+      async (_name, call) => {
+        const { service, repo } = build()
+        expect(await fieldOf(call(service))).toBe('tenantId')
+        expect(repo.calls).not.toContain('create')
+      }
+    )
+
+    it('says why a tenant id that starts with the reserved character is refused', async () => {
+      const { service } = build()
+      const detail = (await detailOf(
+        service.issue({ label: 'ci', scopes: ['read'], actor: ACTOR, tenantId: '~acme' })
+      )) as { message: string }
+      expect(detail.message).toContain('~')
+    })
+
+    it('still lets a tenant id hold the reserved character after its first position', async () => {
+      const { service } = build()
+      const issued = await service.issue({
+        label: 'ci',
+        scopes: ['read'],
+        actor: ACTOR,
+        tenantId: 'a~b'
+      })
+      expect(issued.record.tenantId).toBe('a~b')
+    })
+
     it('refuses a workspaceId without a tenant', async () => {
       const { service, repo } = build()
       expect(
