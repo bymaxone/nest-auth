@@ -39,6 +39,7 @@ import type {
 import { logEvent } from '../observability/log-event'
 import { assertNotBlocked } from '../utils/assert-not-blocked'
 import { freezeObject, hasOwn } from '../utils/captured-builtins'
+import { ownMembership } from '../utils/host-scope'
 import { toSafeUser } from '../utils/mfa-safe-user'
 import { normalizeEmail } from '../utils/normalize-email'
 import { runDetached } from '../utils/run-detached'
@@ -376,7 +377,11 @@ export class WorkspaceInvitationAcceptService {
         tenantId: record.tenantId
       })
     )
-    const membership = await pinned(this.memberships.find({ ...ref, userId: record.inviterUserId }))
+    const membership = ownMembership(
+      await pinned(this.memberships.find({ ...ref, userId: record.inviterUserId })),
+      ref,
+      record.inviterUserId
+    )
     const stands =
       inviter !== null &&
       isInGoodStanding(inviter, this.options.blockedStatuses) &&
@@ -464,7 +469,11 @@ export class WorkspaceInvitationAcceptService {
     // Already a member: the invitation is spent and changes nothing, so the answer is the role
     // they hold, not the one the invitation offered. A membership that is not active is not one
     // the invitation can reinstate, and it is not spent for it.
-    const existing = await pinned(this.memberships.find({ ...ref, userId: user.id }))
+    const existing = ownMembership(
+      await pinned(this.memberships.find({ ...ref, userId: user.id })),
+      ref,
+      user.id
+    )
     if (existing?.status !== 'active') throw invalidToken()
     return existing.role
   }
@@ -483,7 +492,11 @@ export class WorkspaceInvitationAcceptService {
       // Created by an earlier attempt that did not get to spend the token. It is read again here,
       // so it is judged again: a workspace that stopped being active in between is not joined.
       if (existing.status !== 'active') throw invalidToken()
-      const member = await pinned(this.memberships.find({ ...ref, userId: user.id }))
+      const member = ownMembership(
+        await pinned(this.memberships.find({ ...ref, userId: user.id })),
+        ref,
+        user.id
+      )
       if (member?.status !== 'active' || member.role !== record.role) throw invalidToken()
       return record.role
     }

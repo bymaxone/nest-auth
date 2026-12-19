@@ -6,7 +6,7 @@
 
 import { AUTH_ERROR_CODES, AuthException } from '@bymax-one/nest-auth'
 
-import { readCounts, readPage, readRow } from './account-admin-rows'
+import { isOfAnotherTenant, readCounts, readPage, readRow } from './account-admin-rows'
 
 const ROW = {
   id: 'u1',
@@ -103,6 +103,20 @@ describe('readRow', () => {
     expect(codeOf(() => readRow(hostile, 't1', []))).toBe(AUTH_ERROR_CODES.INTERNAL)
   })
 
+  // Scenario: a getter that throws on each field the row hands on, taken from what readRow returns. Expected:
+  // auth.internal for every one, so a field added to the row is covered by the next run.
+  it.each(Object.keys(readRow(ROW, 't1', [])).filter((field) => field !== 'isBlocked'))(
+    'turns a throwing %s getter into auth.internal',
+    (field) => {
+      const hostile = Object.defineProperty({ ...ROW }, field, {
+        get: () => {
+          throw new Error('boom')
+        }
+      })
+      expect(codeOf(() => readRow(hostile, 't1', []))).toBe(AUTH_ERROR_CODES.INTERNAL)
+    }
+  )
+
   // Scenario: a row whose getter throws. Expected: the original error is kept as the cause.
   it('keeps the cause of a throwing getter', () => {
     const boom = new Error('boom')
@@ -187,5 +201,40 @@ describe('readPage', () => {
     ['a numeric cursor', { items: [], nextCursor: 5 }]
   ])('refuses %s', (_name, answer) => {
     expect(codeOf(() => readPage(answer, 2))).toBe(AUTH_ERROR_CODES.INTERNAL)
+  })
+})
+
+describe('isOfAnotherTenant', () => {
+  // Scenario: a row naming the same tenant, another tenant, no tenant, and a non-string tenant. Expected: only a
+  // string other than the one asked for is another tenant's.
+  it.each([
+    ['the same tenant', { tenantId: 't1' }, false],
+    ['another tenant', { tenantId: 't2' }, true],
+    ['no tenant', {}, false],
+    ['a tenant that is not a string', { tenantId: 7 }, false]
+  ])('answers %s', (_name, item, expected) => {
+    expect(isOfAnotherTenant(item, 't1')).toBe(expected)
+  })
+
+  // Scenario: a row whose tenantId getter throws. Expected: auth.internal with the cause kept, never the raw error.
+  it('turns a throwing getter into auth.internal with its cause', () => {
+    const boom = new Error('boom')
+    const hostile = Object.defineProperty({}, 'tenantId', {
+      get: () => {
+        throw boom
+      }
+    })
+    const thrown = (() => {
+      try {
+        isOfAnotherTenant(hostile, 't1')
+      } catch (error) {
+        return error
+      }
+      return undefined
+    })()
+
+    expect(thrown).toBeInstanceOf(AuthException)
+    expect((thrown as AuthException).cause).toBe(boom)
+    expect(codeOf(() => isOfAnotherTenant(hostile, 't1'))).toBe(AUTH_ERROR_CODES.INTERNAL)
   })
 })

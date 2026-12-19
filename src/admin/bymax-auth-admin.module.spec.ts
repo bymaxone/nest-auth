@@ -22,7 +22,11 @@ import { completeEmailProvider } from '../server/__tests__/complete-email-provid
 
 import { AuthAccountAdminService } from './account-admin.service'
 import { AdminAuditRunner } from './admin-audit-runner'
-import { BYMAX_AUTH_ADMIN_STATUSES } from './admin-options'
+import {
+  BYMAX_AUTH_ADMIN_DIRECTORY,
+  BYMAX_AUTH_ADMIN_STATUSES,
+  BYMAX_AUTH_ADMIN_USERS
+} from './admin-options'
 import { AuthAdminService } from './auth-admin.service'
 import { BymaxAuthAdminModule } from './bymax-auth-admin.module'
 
@@ -87,6 +91,16 @@ describe('BymaxAuthAdminModule', () => {
         {
           provide: BYMAX_AUTH_ADMIN_STATUSES,
           useValue: { active: 'active', suspended: 'suspended' }
+        },
+        {
+          provide: BYMAX_AUTH_ADMIN_DIRECTORY,
+          useFactory: expect.any(Function),
+          inject: [{ token: BYMAX_AUTH_USER_DIRECTORY_REPOSITORY, optional: true }]
+        },
+        {
+          provide: BYMAX_AUTH_ADMIN_USERS,
+          useFactory: expect.any(Function),
+          inject: [BYMAX_AUTH_USER_REPOSITORY]
         }
       ],
       exports: [AdminAuditRunner, AuthAdminService, AuthAccountAdminService]
@@ -192,5 +206,208 @@ describe('BymaxAuthAdminModule', () => {
     const moduleRef = await booted
     expect(moduleRef.get(AuthAdminService)).toBeInstanceOf(AuthAdminService)
     await moduleRef.close()
+  })
+
+  // Scenario: a host directory whose method cannot even be read, whose answer holds a getter that throws, or
+  // whose answer is not the shape it promised. Expected: the account service answers `auth.internal` for each,
+  // as it does for every other repository, because it reads the directory through the same guard.
+  describe('the directory is read through the guard', () => {
+    const DASH = { plane: 'dashboard', userId: 'u1', tenantId: 't1', role: 'MEMBER' } as const
+    const boom = (): never => {
+      throw new Error('host failure')
+    }
+
+    async function serviceOver(
+      directory: object,
+      users: object = {},
+      hooks: object = {}
+    ): Promise<{
+      service: AuthAccountAdminService
+      close: () => Promise<void>
+    }> {
+      const auth = BymaxAuthModule.registerAsync({
+        useFactory: () => ({
+          jwt: { secret: 'xY9!kL2@mN5#pQ8$rS1%tU4^vW7&zA0B' },
+          roles: { hierarchy: { MEMBER: [] } },
+          rateLimit: { enabled: false }
+        }),
+        extraProviders: [
+          { provide: BYMAX_AUTH_REDIS_CLIENT, useValue: {} },
+          { provide: BYMAX_AUTH_USER_REPOSITORY, useValue: users },
+          { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: completeEmailProvider() },
+          { provide: BYMAX_AUTH_HOOKS, useValue: hooks },
+          { provide: BYMAX_AUTH_USER_DIRECTORY_REPOSITORY, useValue: directory }
+        ]
+      })
+      const moduleRef = await Test.createTestingModule({
+        imports: [auth, BymaxAuthAdminModule.forRoot({ auth })]
+      }).compile()
+      return { service: moduleRef.get(AuthAccountAdminService), close: () => moduleRef.close() }
+    }
+
+    it.each([
+      [
+        'count',
+        (): object => ({
+          list: jest.fn(),
+          get count() {
+            return boom()
+          }
+        }),
+        'countUsers'
+      ],
+      [
+        'list',
+        (): object => ({
+          count: jest.fn(),
+          get list() {
+            return boom()
+          }
+        }),
+        'listUsers'
+      ]
+    ] as const)(
+      'answers auth.internal when the %s method cannot be read',
+      async (_n, make, call) => {
+        const { service, close } = await serviceOver(make())
+
+        await expect(service[call]({ tenantId: 't1' }, DASH)).rejects.toMatchObject({
+          response: { error: { code: 'auth.internal' } }
+        })
+        await close()
+      }
+    )
+
+    it('answers auth.internal when a count or a page holds a getter that throws', async () => {
+      const counts = {
+        get total() {
+          return boom()
+        }
+      }
+      const page = {
+        items: [
+          {
+            get id() {
+              return boom()
+            }
+          }
+        ],
+        nextCursor: null
+      }
+      const { service, close } = await serviceOver({
+        count: jest.fn().mockResolvedValue(counts),
+        list: jest.fn().mockResolvedValue(page)
+      })
+
+      await expect(service.countUsers({ tenantId: 't1' }, DASH)).rejects.toMatchObject({
+        response: { error: { code: 'auth.internal' } }
+      })
+      await expect(service.listUsers({ tenantId: 't1' }, DASH)).rejects.toMatchObject({
+        response: { error: { code: 'auth.internal' } }
+      })
+      await close()
+    })
+
+    // Scenario: a count by status or by role is a dictionary whose keys the host names, and an entry is a getter, a
+    // throwing getter or not a count. Expected: a getter is read and counted, and a getter that throws or an entry that
+    // is no finite non-negative number answers auth.internal, with the same on the cross-tenant count. Why: an entry
+    // held by an accessor is as much a count as one held by a value, so none may be dropped or left unvalidated.
+    describe('the entries of a count by key are read, whatever holds them', () => {
+      const counts = (byStatus: object): object => ({
+        total: 3,
+        byStatus,
+        byRole: {},
+        emailUnverified: 0,
+        mfaEnabled: 0
+      })
+      const calls = [
+        ['countUsers', (s: AuthAccountAdminService) => s.countUsers({ tenantId: 't1' }, DASH)],
+        [
+          'countUsersAcrossTenants',
+          (s: AuthAccountAdminService) =>
+            s.countUsersAcrossTenants({}, { plane: 'platform', userId: 'p1', role: 'SUPER' })
+        ]
+      ] as const
+      const directoryOf = (byStatus: object): object => ({
+        count: jest.fn().mockResolvedValue(counts(byStatus)),
+        countAcrossTenants: jest.fn().mockResolvedValue({ ...counts(byStatus), tenants: 1 })
+      })
+
+      it.each(calls)('counts an entry held by a getter, through %s', async (_n, call) => {
+        const { service, close } = await serviceOver(
+          directoryOf({
+            get active() {
+              return 3
+            }
+          })
+        )
+
+        await expect(call(service)).resolves.toMatchObject({ byStatus: { active: 3 } })
+        await close()
+      })
+
+      it.each([
+        [
+          'a getter that throws',
+          {
+            get active(): number {
+              return boom()
+            }
+          }
+        ],
+        ['a string', { active: '3' }],
+        ['a negative number', { active: -1 }],
+        ['a number that is not finite', { active: Infinity }],
+        ['an object', { active: { n: 3 } }]
+      ] as const)('answers auth.internal for an entry that is %s', async (_n, byStatus) => {
+        for (const [, call] of calls) {
+          const { service, close } = await serviceOver(directoryOf(byStatus))
+
+          await expect(call(service)).rejects.toMatchObject({
+            response: { error: { code: 'auth.internal' } }
+          })
+          await close()
+        }
+      })
+    })
+
+    // Scenario: the host's user repository has a method that cannot be read, and the admin module serves
+    // the account detail and its configuration over it. Expected: the detail answers auth.internal through
+    // the guard, and the optional `delete` is reported as wired only when the host has it.
+    describe('the user repository is read through the guard', () => {
+      const DASH = { plane: 'dashboard', userId: 'u1', tenantId: 't1', role: 'MEMBER' } as const
+
+      it('answers auth.internal when findById cannot be read', async () => {
+        const { service, close } = await serviceOver(
+          {},
+          {
+            get findById() {
+              throw new Error('host failure')
+            }
+          },
+          { onAdminAction: jest.fn() }
+        )
+
+        await expect(service.getUser({ tenantId: 't1', userId: 'u1' }, DASH)).rejects.toMatchObject(
+          {
+            response: { error: { code: 'auth.internal' } }
+          }
+        )
+        await close()
+      })
+
+      it.each([
+        ['has', { findById: jest.fn(), delete: jest.fn() }, true],
+        ['lacks', { findById: jest.fn() }, false]
+      ] as const)(
+        'reports account deletion when the host %s a delete method',
+        async (_n, users, wired) => {
+          const { service, close } = await serviceOver({}, users)
+
+          expect(service.describeConfig().isAccountDeletionConfigured).toBe(wired)
+          await close()
+        }
+      )
+    })
   })
 })

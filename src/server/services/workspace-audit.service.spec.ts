@@ -107,6 +107,13 @@ const DENIED: StoredWorkspaceAuditEvent = {
   suppressedCount: 0
 }
 
+const FOREIGN: StoredWorkspaceAuditEvent = {
+  ...REMOVED,
+  ...base('t2', 'w1'),
+  id: 'foreign-1',
+  at: '2026-01-09T09:00:00.000Z'
+}
+
 function withWorkspace(
   event: StoredWorkspaceAuditEvent,
   name = 'Acme'
@@ -272,7 +279,7 @@ describe('WorkspaceAuditService', () => {
         details: [{ field: 'from', message: 'from must be an ISO-8601 instant' }]
       })
       expect(unknown).toMatchObject({
-        details: [{ field: 'types', message: 'types holds a type no trail has: access.denied' }]
+        details: [{ field: 'types', message: 'types holds a type no trail has' }]
       })
     })
 
@@ -444,6 +451,27 @@ describe('WorkspaceAuditService', () => {
       expect(first.nextCursor).toEqual(expect.any(String))
       expect(end.nextCursor).toBeNull()
       expect(none.nextCursor).toBeNull()
+    })
+
+    // Scenario: a host forgot the tenant filter and its last row is another tenant's. Expected: the
+    // cursor resumes after the last row KEPT, never after the dropped one, and an all-foreign page
+    // with more behind it ends the walk instead of resuming at a foreign position.
+    it('cuts both cursors at the last row kept, never at a dropped one', async () => {
+      const mixed = build([RENAMED, FOREIGN])
+      const allForeign = build([FOREIGN])
+
+      const page = await mixed.service.list(WORKSPACE_REF, OWNER)
+      await mixed.service.list(WORKSPACE_REF, OWNER, { cursor: String(page.nextCursor) })
+      const own = await mixed.service.listForTenant({ tenantId: 't1' })
+      await mixed.service.listForTenant({ tenantId: 't1', cursor: String(own.nextCursor) })
+
+      expect(mixed.list.mock.calls[1][0].after).toEqual({ at: RENAMED.at, id: 'e6' })
+      expect(mixed.listForTenant?.mock.calls[1][0].after).toEqual({ at: RENAMED.at, id: 'e6' })
+      for (const none of [
+        await allForeign.service.list(WORKSPACE_REF, OWNER),
+        await allForeign.service.listForTenant({ tenantId: 't1' })
+      ])
+        expect(none).toMatchObject({ items: [], nextCursor: null })
     })
 
     // Scenario: the cursor of one workspace offered to another. Expected: it restarts, never resumes.

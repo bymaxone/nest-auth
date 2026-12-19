@@ -53,7 +53,10 @@ export interface WorkspaceAuditFilter {
  * position the cursor named and nothing else.
  */
 export interface WorkspaceAuditPosition {
-  /** The `at` of the last row of the previous page, as the repository returned it. */
+  /**
+   * The `at` of the last row of the previous page, as the canonical millisecond ISO-8601 instant
+   * (`Date#toISOString`), not the text the repository stored.
+   */
   at: string
   /** The `id` of that row. */
   id: string
@@ -139,7 +142,8 @@ export interface IWorkspaceAuditRepository {
 
   /**
    * Lists the trail of every workspace of one tenant. No route reads it: an application's own
-   * administrative controller does, after it has authorized the caller.
+   * administrative controller does, after it has authorized the caller. Scope by `tenantId`: the
+   * library drops a row of another tenant, but a repository must not return one.
    *
    * @param params - The tenant, the filter, and where to resume.
    * @returns A page, newest first, each row with its workspace's name.

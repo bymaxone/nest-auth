@@ -6,10 +6,16 @@
  */
 
 import {
+  API_KEY_REPOSITORY_CONTRACT,
   CREDENTIAL_FIELDS,
   MEMBERSHIP_REPOSITORY_CONTRACT,
+  PLATFORM_USER_REPOSITORY_CONTRACT,
   RECORD_CONTRACTS,
-  WORKSPACE_AUDIT_REPOSITORY_CONTRACT
+  USER_DIRECTORY_REPOSITORY_CONTRACT,
+  USER_REPOSITORY_CONTRACT,
+  WORKSPACE_AUDIT_REPOSITORY_CONTRACT,
+  WORKSPACE_REPOSITORY_CONTRACT,
+  type ErasedContract
 } from './repository-contracts'
 
 const WORKSPACE = {
@@ -179,5 +185,52 @@ describe('the contents of the repository contract tables', () => {
       'mfaRecoveryCodes',
       'digest'
     ])
+  })
+})
+
+// Scenario: every contract of every repository, walked to its leaves. Expected: a record contract names at least one
+// field, and a dictionary (a record whose keys the host chooses) is the `entries` kind. Why: a record with no fields
+// reads only the keys it is told, so an answer keyed by a status or a role would be copied as `{}` or, for an accessor,
+// dropped, a silent undercount. The next dictionary has to be spelt as the kind that reads each of its entries.
+describe('a record with no fields is not a contract', () => {
+  const REPOSITORIES = [
+    USER_REPOSITORY_CONTRACT,
+    PLATFORM_USER_REPOSITORY_CONTRACT,
+    API_KEY_REPOSITORY_CONTRACT,
+    WORKSPACE_REPOSITORY_CONTRACT,
+    MEMBERSHIP_REPOSITORY_CONTRACT,
+    WORKSPACE_AUDIT_REPOSITORY_CONTRACT,
+    USER_DIRECTORY_REPOSITORY_CONTRACT
+  ] as readonly Record<string, ErasedContract>[]
+
+  /** The path of every record contract with no field, found by walking every list and nested record. */
+  function emptyRecords(contract: ErasedContract, path: string): string[] {
+    if (typeof contract === 'string' || 'entries' in contract) return []
+    if ('list' in contract) return emptyRecords(contract.list, `${path}[]`)
+    const found = Object.keys(contract.fields).length === 0 ? [path] : []
+    return found.concat(
+      Object.entries(contract.nested).flatMap(([name, nested]) =>
+        emptyRecords(nested, `${path}.${name}`)
+      )
+    )
+  }
+
+  it('finds no record contract that names no field', () => {
+    const empty = REPOSITORIES.flatMap((repository, index) =>
+      Object.entries(repository).flatMap(([method, contract]) =>
+        emptyRecords(contract, `${index}.${method}`)
+      )
+    )
+
+    expect(empty).toEqual([])
+  })
+
+  it('finds an empty record when one is spelt, so the walk is not blind', () => {
+    const dictionary = { fields: {}, nested: {} }
+
+    expect(emptyRecords({ fields: { a: 'nested' }, nested: { a: dictionary } }, 'x')).toEqual([
+      'x.a'
+    ])
+    expect(emptyRecords({ entries: 'number' }, 'x')).toEqual([])
   })
 })

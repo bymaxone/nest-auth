@@ -43,6 +43,7 @@ import type {
 } from '../interfaces/workspace-repository.interface'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { redactedChannelError } from '../utils/describe-error'
+import { ownMembership } from '../utils/host-scope'
 import { maskEmail } from '../utils/mask-email'
 import { normalizeEmail } from '../utils/normalize-email'
 import { awaiting, checked, pinned, PinnedAll, started } from '../utils/settle'
@@ -432,7 +433,11 @@ export class WorkspaceInvitationService {
   private async assertNotMember(ref: WorkspaceRef, email: string): Promise<AuthUser | null> {
     const account = await pinned(this.users.findByEmail({ email, tenantId: ref.tenantId }))
     if (account === null) return null
-    const member = await pinned(this.memberships.find({ ...ref, userId: account.id }))
+    const member = ownMembership(
+      await pinned(this.memberships.find({ ...ref, userId: account.id })),
+      ref,
+      account.id
+    )
     // A suspended member is still a member: an invitation cannot reinstate one.
     if (member !== null) throw new AuthException(AUTH_ERROR_CODES.ALREADY_MEMBER)
     return checked(account)

@@ -34,6 +34,7 @@ import type {
 } from '../interfaces/workspace-audit-repository.interface'
 import type { WorkspaceRef } from '../interfaces/workspace-repository.interface'
 import { mapBounded } from '../utils/bounded-all'
+import { inWorkspace } from '../utils/host-scope'
 import { PinnedAll, checked, pinned } from '../utils/settle'
 import { acceptsWorkspaceRole } from '../utils/workspace-access-decision'
 import { readTenantAccounts } from '../utils/workspace-accounts'
@@ -243,9 +244,8 @@ export class WorkspaceAuditService {
         limit: pageSize(query.limit)
       })
     )
-    const accounts = await pinned(
-      readTenantAccounts(this.users, ref.tenantId, accountIdsOf(page.items))
-    )
+    const items = page.items.filter((event) => inWorkspace(event, ref))
+    const accounts = await pinned(readTenantAccounts(this.users, ref.tenantId, accountIdsOf(items)))
     const names = namesOf(accounts)
     const mayReadEmail = acceptsWorkspaceRole(
       this.group.permissions.manageMembers,
@@ -253,8 +253,8 @@ export class WorkspaceAuditService {
       this.group.roles.hierarchy
     )
     return checked({
-      items: page.items.map((event) => toAuditView(event, names, mayReadEmail)),
-      nextCursor: cursorOf(page, key)
+      items: items.map((event) => toAuditView(event, names, mayReadEmail)),
+      nextCursor: cursorOf(items, page.nextCursor, key)
     })
   }
 
@@ -283,17 +283,16 @@ export class WorkspaceAuditService {
         limit: pageSize(query.limit)
       })
     )
-    const accounts = await pinned(
-      readTenantAccounts(this.users, tenantId, accountIdsOf(page.items))
-    )
+    const items = page.items.filter((event) => event.tenantId === tenantId)
+    const accounts = await pinned(readTenantAccounts(this.users, tenantId, accountIdsOf(items)))
     const names = namesOf(accounts)
     return checked({
-      items: page.items.map((event) => ({
+      items: items.map((event) => ({
         ...toAuditView(event, names, true),
         workspaceId: event.workspaceId,
         workspaceName: event.workspaceName
       })),
-      nextCursor: cursorOf(page, key)
+      nextCursor: cursorOf(items, page.nextCursor, key)
     })
   }
 
@@ -408,7 +407,7 @@ function typesOf(types: readonly string[] | undefined): readonly WorkspaceAuditT
   const wanted = new Set<WorkspaceAuditType>()
   for (const type of types) {
     const known = WORKSPACE_AUDIT_TYPES.find((candidate) => candidate === type)
-    if (known === undefined) throw invalid('types', `types holds a type no trail has: ${type}`)
+    if (known === undefined) throw invalid('types', 'types holds a type no trail has')
     wanted.add(known)
   }
   return [...wanted]
@@ -421,10 +420,20 @@ function positionOf(cursor: string | undefined, key: string): WorkspaceAuditPosi
   return read === undefined ? undefined : { at: read.at.toISOString(), id: read.id }
 }
 
-/** The cursor of the next page: bound to the query, at the last row, `null` on the last page. */
-function cursorOf(page: WorkspaceAuditPage<StoredWorkspaceAuditEvent>, key: string): string | null {
-  const last = page.items.at(-1)
-  if (page.nextCursor === null || last === undefined) return null
+/**
+ * The cursor of the next page: bound to the query, at the last row KEPT, `null` on the last page.
+ *
+ * It is cut from the rows the caller is shown, never from the page the host answered: a dropped row is a row of
+ * another tenant or workspace, and a cursor carrying its position would resume the walk there. A page that kept
+ * nothing while the host reports more ends the walk (`null`) rather than resume at a position it cannot vouch for.
+ */
+function cursorOf(
+  kept: readonly StoredWorkspaceAuditEvent[],
+  more: string | null,
+  key: string
+): string | null {
+  const last = kept.at(-1)
+  if (more === null || last === undefined) return null
   return encodeWorkspaceCursor(key, workspacePositionOf(new Date(last.at), last.id))
 }
 

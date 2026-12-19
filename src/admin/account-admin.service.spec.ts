@@ -404,10 +404,12 @@ describe('AuthAccountAdminService.getUser', () => {
     expect(sessions.listSessions).not.toHaveBeenCalled()
   })
 
-  // Scenario: an account that is absent, or whose row names another id. Expected: 404 auth.user_not_found.
+  // Scenario: an account that is absent, or whose row names another id or another tenant. Expected: 404
+  // auth.user_not_found, never auth.internal, because a host row outside the request is a row that is not there.
   it.each([
     ['absent', null],
-    ['a row of another account', { ...ROW, id: 'u9' }]
+    ['a row of another account', { ...ROW, id: 'u9' }],
+    ['a row of another tenant', { ...ROW, tenantId: 't2' }]
   ])('answers user_not_found for %s', async (_name, found) => {
     const { service } = build({ found })
     expect(await codeOf(service.getUser({ tenantId: 't1', userId: 'u1' }, DASH))).toBe(
@@ -424,6 +426,19 @@ describe('AuthAccountAdminService.getUser', () => {
     ).toBe(AUTH_ERROR_CODES.FORBIDDEN)
     expect(users.findById).not.toHaveBeenCalled()
     expect(events).toEqual([])
+  })
+
+  // Scenario: a row whose tenantId getter throws. Expected: auth.internal, never the raw error.
+  it('answers auth.internal for a row whose tenant cannot be read', async () => {
+    const hostile = Object.defineProperty({ ...ROW }, 'tenantId', {
+      get: () => {
+        throw new Error('boom')
+      }
+    })
+    const { service } = build({ found: hostile })
+    expect(await codeOf(service.getUser({ tenantId: 't1', userId: 'u1' }, DASH))).toBe(
+      AUTH_ERROR_CODES.INTERNAL
+    )
   })
 
   // Scenario: no audit hook. Expected: the read fails closed and the account is not read.

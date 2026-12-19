@@ -15,8 +15,6 @@ import {
   AuthException,
   AuthService,
   BYMAX_AUTH_OPTIONS,
-  BYMAX_AUTH_USER_DIRECTORY_REPOSITORY,
-  BYMAX_AUTH_USER_REPOSITORY,
   MembershipService,
   SessionService
 } from '@bymax-one/nest-auth'
@@ -35,7 +33,7 @@ import {
   text
 } from './account-admin-input'
 import type { RawListParams } from './account-admin-input'
-import { readCounts, readPage, readRow } from './account-admin-rows'
+import { isOfAnotherTenant, readCounts, readPage, readRow } from './account-admin-rows'
 import type { UnlockedRow } from './account-admin-rows'
 import type {
   AdminAccountConfig,
@@ -47,7 +45,12 @@ import type {
 import { assertActor } from './admin-actor'
 import type { AdminActorInput } from './admin-actor'
 import { AdminAuditRunner } from './admin-audit-runner'
-import { BYMAX_AUTH_ADMIN_STATUSES, assertSuspendedIsBlocked } from './admin-options'
+import {
+  BYMAX_AUTH_ADMIN_DIRECTORY,
+  BYMAX_AUTH_ADMIN_USERS,
+  BYMAX_AUTH_ADMIN_STATUSES,
+  assertSuspendedIsBlocked
+} from './admin-options'
 import type { AdminStatuses } from './admin-options'
 import { maskAddress } from './mask-address'
 
@@ -73,10 +76,10 @@ export class AuthAccountAdminService {
     private readonly auth: AuthService,
     private readonly sessions: SessionService,
     @Inject(BYMAX_AUTH_OPTIONS) private readonly options: DirectoryOptions,
-    @Inject(BYMAX_AUTH_USER_REPOSITORY) private readonly users: IUserRepository,
+    @Inject(BYMAX_AUTH_ADMIN_USERS) private readonly users: IUserRepository,
     @Inject(BYMAX_AUTH_ADMIN_STATUSES) private readonly statuses: AdminStatuses,
     @Optional()
-    @Inject(BYMAX_AUTH_USER_DIRECTORY_REPOSITORY)
+    @Inject(BYMAX_AUTH_ADMIN_DIRECTORY)
     private readonly directory?: IUserDirectoryRepository,
     @Optional() private readonly memberships?: MembershipService
   ) {
@@ -243,7 +246,9 @@ export class AuthAccountAdminService {
 
   private async detail(tenantId: string, userId: string): Promise<AdminUserDetail> {
     const found = await this.users.findById({ id: userId, tenantId })
-    if (found === null || found === undefined)
+    // A row of another tenant is a row the tenant does not have; a row that names no tenant at all is the
+    // host's fault, which `readRow` refuses as `auth.internal`.
+    if (found === null || found === undefined || isOfAnotherTenant(found, tenantId))
       throw new AuthException(AUTH_ERROR_CODES.USER_NOT_FOUND)
     const row = readRow(found, tenantId, this.options.blockedStatuses)
     if (row.id !== userId) throw new AuthException(AUTH_ERROR_CODES.USER_NOT_FOUND)
