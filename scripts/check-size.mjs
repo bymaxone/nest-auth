@@ -331,9 +331,9 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // change, with its lifecycle hook, are in as well. So is the account creation `provisionAccount` shares
 // with the registration, and its provider token for the admin subpath. So are the external-limiter marker,
 // the predicate and the startup check that refuses a declared limit no guard enforces It also carries the timer-bound check of the breach checker, the rate-limit identity and the key inspection it reads.
-// The server line holds 231,242 B: the audit reads, with the tenant tie-break of the cross-tenant cursor, add 3,089 B to the 228,123 B of main, plus 30 B of headroom.
+// The server line holds 231,364 B: the audit reads, with the tenant tie-break of the cross-tenant cursor and the calendar check of the window, add 3,211 B to the 228,123 B of main, plus 30 B of headroom.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 231_242 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 231_364 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, and the module, 30 B above the measured 3,280 B. Everything else it needs is read from the
