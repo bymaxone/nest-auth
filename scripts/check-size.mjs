@@ -337,17 +337,17 @@ const BUDGETS = [
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, the account actions with the protected-role and actor-reach rules, the address mask and the module,
-  // 30 B above the measured 9,464 B. Everything else it needs is read from the
+  // 30 B above the measured 9,560 B. Everything else it needs is read from the
   // server entry, so none of it is bundled.
-  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 9_494 },
+  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 9_590 },
   // The description service, the `planes` check and the module, 30 B above the measured 1,323 B. The marker and the predicate it
   // re-exports live in the server entry, so none of them is bundled.
   { name: 'rate-limit (limit description)', path: 'dist/rate-limit/index.mjs', brotli: 1_353 },
   // The workspace and API key ports' conformance kits and the in-memory reference store, 30 B above the
   // measured 12,949 B. It is a test-time subpath: a host's production bundle never imports it.
   { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 13_157 },
-  // 30 B above the measured 5,686 B.
-  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_716 },
+  // 30 B above the measured 5,753 B.
+  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_783 },
   // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of
   // 9,095 B, which holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls and the account and invitation clients together. A consumer pays only
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
@@ -377,12 +377,12 @@ const SURFACES = [
     exports: ['AuthProvider', 'useSession'],
     brotli: 1_571
   },
-  // 30 B above the measured 5,028 B.
+  // 30 B above the measured 5,105 B.
   {
     name: 'client  workspace surface (+ createWorkspaceClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient', 'createWorkspaceClient'],
-    brotli: 5_093
+    brotli: 5_135
   },
   // 30 B above the measured 4,684 B: the auth client with the account and the invitation clients.
   {
@@ -421,8 +421,8 @@ const SURFACES = [
     name: 'client  bearer fetch (createBearerAuthFetch, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthFetch', 'createMemoryTokenStore'],
-    // 3,927 B measured: the store's plane claim and its refusal are part of the transport.
-    brotli: 4_037
+    // 4,038 B measured: the store's plane claim and its refusal are part of the transport.
+    brotli: 4_068
   },
   {
     name: 'client  bearer client (createBearerAuthClient, createMemoryTokenStore)',
@@ -450,7 +450,7 @@ const SURFACES = [
     name: 'client  mfa surface (createMfaClient)',
     from: 'dist/client/index.mjs',
     exports: ['createMfaClient'],
-    brotli: 3_360
+    brotli: 3_400
   },
   {
     name: 'client  sessions surface (createSessionsClient)',

@@ -153,7 +153,12 @@ export const AUTH_ERROR_CODES = {
    * An administrative write would leave the tenant without an active holder of its protected role.
    * The repository decides it inside the write, so two concurrent writes cannot both succeed.
    */
-  LAST_ADMIN: 'auth.last_admin'
+  LAST_ADMIN: 'auth.last_admin',
+  /**
+   * An administrative status write found the account in a status the host owns, such as a ban or a
+   * pending approval, which a suspension or a reactivation does not overwrite.
+   */
+  ACCOUNT_STATE_CONFLICT: 'auth.account_state_conflict'
 } as const
 
 /**
@@ -239,5 +244,6 @@ export const AUTH_ERROR_STATUS: Readonly<Record<AuthErrorCode, number>> = {
   'auth.service_unavailable': 503,
   'auth.feature_not_configured': 501,
   'auth.user_not_found': 404,
-  'auth.last_admin': 409
+  'auth.last_admin': 409,
+  'auth.account_state_conflict': 409
 }

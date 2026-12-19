@@ -529,6 +529,78 @@ describe('a write that names the role and the status it read', () => {
   })
 })
 
+describe('a status the host set', () => {
+  it.each([['BANNED'], ['pending']])(
+    'is not overwritten by a suspension of a %s account',
+    async (status) => {
+      const s = build({ found: row({ status }) })
+      expect(codeOf(await code(s.actions.suspend(REF, DASH)))).toBe(
+        AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT
+      )
+      expect(s.directory?.updateStatusGuarded).not.toHaveBeenCalled()
+      expect(s.calls).toEqual([])
+    }
+  )
+
+  it.each([['BANNED'], ['pending']])(
+    'is not overwritten by a reactivation of a %s account',
+    async (status) => {
+      const s = build({ found: row({ status }) })
+      expect(codeOf(await code(s.actions.reactivate(REF, DASH)))).toBe(
+        AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT
+      )
+      expect(s.directory?.updateStatusGuarded).not.toHaveBeenCalled()
+      expect(s.calls).toEqual([])
+    }
+  )
+
+  it('lets a reactivation repeat on an account that is already active', async () => {
+    const s = build()
+    await expect(s.actions.reactivate(REF, DASH)).resolves.toBeDefined()
+    expect(s.calls).toEqual(['write', 'invalidate'])
+  })
+
+  it('lets a suspension repeat on an account that is already suspended', async () => {
+    const s = build({ found: row({ status: 'suspended' }) })
+    await expect(s.actions.suspend(REF, DASH)).resolves.toBeDefined()
+    expect(s.calls).toEqual(['write', 'invalidate', 'revoke'])
+  })
+
+  it('refuses a suspension on the retry when a ban landed between the read and the write', async () => {
+    const store = pairStore({ role: 'MEMBER', status: 'active' })
+    const s = build({ directory: store.directory })
+    let reads = 0
+    s.users.findById.mockImplementation(() => {
+      reads += 1
+      const read = row({ status: store.state.status })
+      if (reads === 1) store.state.status = 'BANNED'
+      return Promise.resolve(read)
+    })
+    expect(codeOf(await code(s.actions.suspend(REF, DASH)))).toBe(
+      AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT
+    )
+    expect(store.state.status).toBe('BANNED')
+    expect(store.writes).toHaveLength(1)
+  })
+
+  it('refuses a reactivation on the retry when a ban landed between the read and the write', async () => {
+    const store = pairStore({ role: 'MEMBER', status: 'suspended' })
+    const s = build({ directory: store.directory })
+    let reads = 0
+    s.users.findById.mockImplementation(() => {
+      reads += 1
+      const read = row({ status: store.state.status })
+      if (reads === 1) store.state.status = 'BANNED'
+      return Promise.resolve(read)
+    })
+    expect(codeOf(await code(s.actions.reactivate(REF, DASH)))).toBe(
+      AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT
+    )
+    expect(store.state.status).toBe('BANNED')
+    expect(store.writes).toHaveLength(1)
+  })
+})
+
 describe('what each action checks before it writes', () => {
   it.each([
     ['reactivate', (a: AccountActions) => a.reactivate(REF, DASH)],

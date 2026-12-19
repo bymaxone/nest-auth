@@ -32,7 +32,8 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - `auth.last_admin` (409), raised when an administrative write would leave a tenant without an active holder of
   its protected role. `IUserDirectoryRepository` gains the optional guarded writes `updateRole` and
   `updateStatusGuarded`, with the types `UpdateUserRoleParams`, `UpdateUserRoleResult`,
-  `UpdateUserStatusGuardedParams` and `UpdateUserStatusGuardedResult`; the conformance wire contract gains the code.
+  `UpdateUserStatusGuardedParams` and `UpdateUserStatusGuardedResult`; the conformance wire contract gains the code,
+  and `auth.account_state_conflict` (409), raised when a suspension or a reactivation finds a status the host owns.
   Each write is a compare-and-set on the role and the status together (`expectedRole` with `expectedStatus`), so
   an account promoted or changed between the read and the write is left untouched and the action re-reads.
   **Apply to a derived backend:** additive; a repository that implements neither method is unchanged.
@@ -44,6 +45,8 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   `auth.user.suspended`, `auth.user.reactivated` and `auth.user.role_changed`, taking `ref` and `actor`
   first, as the reads do. `BymaxAuthAdminModule` gains the optional `protectedRole` option; without
   it the role that includes every other is used, and a hierarchy with no such role refuses to boot.
+  A status the host set is never overwritten: only an active or suspended account is suspended or
+  reactivated, otherwise `409 auth.account_state_conflict`, re-checked after every re-read.
   **Apply to a derived backend:** additive; the three actions answer `501` until the directory repository
   implements `updateRole` and `updateStatusGuarded`.
 - Workspace audit-log reads. `GET workspaces/:workspaceId/audit` pages the events of one workspace newest

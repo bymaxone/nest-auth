@@ -219,8 +219,8 @@ export class AccountActions {
 
   /**
    * Writes `status` over the status and the role `first` was read with, re-reading when another write
-   * got there first. Each re-read row is checked against the actor again, since the account may now
-   * hold a role the actor does not outrank.
+   * got there first. Every row read must be active or suspended, so a ban or a pending approval
+   * is never overwritten and a repeat completes, and hold a role the actor outranks.
    */
   private async writeStatus(
     actor: AdminActorInput,
@@ -230,6 +230,9 @@ export class AccountActions {
     const directory = this.requireWrites()
     let row = first
     for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt += 1) {
+      if (row.status !== this.statuses.active && row.status !== this.statuses.suspended) {
+        throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT)
+      }
       const answer = await directory.updateStatusGuarded?.({
         tenantId: row.tenantId,
         userId: row.id,
