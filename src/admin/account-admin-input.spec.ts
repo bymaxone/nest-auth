@@ -51,6 +51,7 @@ describe('readListFilters', () => {
   // Scenario: a value outside its bound or of the wrong type. Expected: refused as validation, never clamped.
   it.each([
     ['a null input', null],
+    ['a number input', 5],
     ['a limit above the maximum', { limit: MAX_PAGE_SIZE + 1 }],
     ['a limit of zero', { limit: 0 }],
     ['a fractional limit', { limit: 1.5 }],
@@ -70,11 +71,27 @@ describe('readListFilters', () => {
   })
 })
 
+describe('readListFilters bounds', () => {
+  // Scenario: values exactly at their bounds. Expected: accepted, since only a value past the bound is refused.
+  it('accepts a limit of one, ten statuses and a cursor of the maximum length', () => {
+    const statuses = Array.from({ length: 10 }, (_, i) => `s${i}`)
+    const cursor = 'x'.repeat(4096)
+
+    expect(readListFilters({ limit: 1, statuses, cursor }, HIERARCHY)).toEqual({
+      limit: 1,
+      statuses,
+      cursor
+    })
+  })
+})
+
 describe('readTenantIds', () => {
   // Scenario: absent, valid, and out-of-bound lists. Expected: absent is unnarrowed, the rest are bounded.
   it('reads a list of tenants', () => {
     expect(readTenantIds(undefined)).toBeUndefined()
     expect(readTenantIds(['t1', 't2'])).toEqual(['t1', 't2'])
+    const full = Array.from({ length: MAX_TENANT_IDS }, (_, i) => `t${i}`)
+    expect(readTenantIds(full)).toEqual(full)
   })
 
   it.each([

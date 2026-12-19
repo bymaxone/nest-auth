@@ -32,6 +32,18 @@ describe('resolveAdminStatuses', () => {
     expect(() => resolveAdminStatuses(given)).toThrow(name)
   })
 
+  // Scenario: a status of exactly 64 characters. Expected: accepted, the bound is inclusive.
+  it('accepts a status of 64 characters', () => {
+    expect(resolveAdminStatuses({ suspended: 'x'.repeat(64) }).suspended).toBe('x'.repeat(64))
+  })
+
+  // Scenario: a blank status. Expected: the message names the rule, not only the option.
+  it('explains the rule in the error', () => {
+    expect(() => resolveAdminStatuses({ active: '' })).toThrow(
+      'BymaxAuthAdminModule: statuses.active must be a non-blank string of at most 64 characters.'
+    )
+  })
+
   // Scenario: the defaults object. Expected: it cannot be changed by a caller.
   it('freezes the defaults', () => {
     expect(Object.isFrozen(DEFAULT_ADMIN_STATUSES)).toBe(true)
@@ -44,6 +56,13 @@ describe('assertSuspendedIsBlocked', () => {
     expect(() =>
       assertSuspendedIsBlocked({ active: 'active', suspended: 'suspended' }, ['SUSPENDED'])
     ).not.toThrow()
+  })
+
+  // Scenario: a gate that blocks nothing, and one that blocks only other statuses. Expected: both refuse.
+  it.each([[[]], [['BANNED', 'LOCKED']]])('refuses a gate blocking %p', (blocked) => {
+    expect(() =>
+      assertSuspendedIsBlocked({ active: 'active', suspended: 'suspended' }, blocked)
+    ).toThrow(/statuses\.suspended/)
   })
 
   // Scenario: a suspended status the gate does not block. Expected: a boot error naming both options.

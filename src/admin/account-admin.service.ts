@@ -30,7 +30,6 @@ import type {
 import {
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
-  invalid,
   readListFilters,
   readTenantIds,
   text
@@ -40,6 +39,7 @@ import { readCounts, readPage, readRow } from './account-admin-rows'
 import type { UnlockedRow } from './account-admin-rows'
 import type {
   AdminAccountConfig,
+  AdminMembershipView,
   AdminUserDetail,
   AdminUserPage,
   AdminUserSummary
@@ -56,6 +56,8 @@ export type ListUsersInput = RawListParams & { tenantId: string }
 
 /** The most memberships and sole-owned workspaces one account detail lists. */
 const DETAIL_PAGE = 100
+/** Most membership pages one detail read follows. */
+const MEMBERSHIP_PAGES = 5
 
 /** What the account directory reads of the authentication module's options. */
 type DirectoryOptions = Pick<
@@ -147,7 +149,8 @@ export class AuthAccountAdminService {
     params: RawListParams,
     actor: AdminActorInput
   ): Promise<AdminUserPage> {
-    assertActor(actor, { platformOnly: true })
+    // A dashboard actor names no tenant here, so `assertActor` refuses it; only a platform actor passes.
+    assertActor(actor, {})
     const directory = this.requireDirectory()
     const list = directory.listAcrossTenants
     if (typeof list !== 'function') throw new AuthException(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED)
@@ -172,7 +175,7 @@ export class AuthAccountAdminService {
     params: { query?: unknown },
     actor: AdminActorInput
   ): Promise<UserDirectoryCounts & { tenants: number }> {
-    assertActor(actor, { platformOnly: true })
+    assertActor(actor, {})
     const directory = this.requireDirectory()
     const count = directory.countAcrossTenants
     if (typeof count !== 'function')
@@ -201,7 +204,7 @@ export class AuthAccountAdminService {
   ): Promise<AdminUserDetail> {
     const tenantId = this.scopeOf(ref, actor)
     const userId = text(ref.userId)
-    const caller = assertActor(actor, { tenantId, requireTenant: true })
+    const caller = assertActor(actor, { tenantId })
     return await this.audit.run(
       { action: 'auth.user.viewed', actor: caller, target: { type: 'user', id: userId, tenantId } },
       () => this.detail(tenantId, userId)
@@ -210,9 +213,8 @@ export class AuthAccountAdminService {
 
   /** The tenant a call names, after the caller was checked against it. */
   private scopeOf(params: { tenantId: unknown }, actor: AdminActorInput): string {
-    if (typeof params !== 'object' || params === null) throw invalid()
-    const tenantId = text(params.tenantId)
-    assertActor(actor, { tenantId, requireTenant: true })
+    const tenantId = text(Reflect.get(Object(params), 'tenantId'))
+    assertActor(actor, { tenantId })
     return tenantId
   }
 
@@ -272,23 +274,47 @@ export class AuthAccountAdminService {
     if (this.options.workspaces === undefined || service === undefined) {
       return { memberships: null, soleOwnedWorkspaces: null }
     }
-    const page = { limit: DETAIL_PAGE }
-    const mine = await service.listMine(tenantId, userId, page)
-    const sole = await service.listSoleOwnedWorkspaces(tenantId, userId, page)
+    const sole = await service.listSoleOwnedWorkspaces(tenantId, userId, { limit: DETAIL_PAGE })
     return {
-      memberships: mine.items
-        .filter((item) => item.status === 'active' && item.workspace.status === 'active')
-        .map((item) => ({
-          workspaceId: item.workspaceId,
-          workspaceName: item.workspace.name,
-          role: item.role,
-          status: item.status
-        })),
+      memberships: await this.activeMemberships(service, tenantId, userId),
       soleOwnedWorkspaces: sole.items.map((workspace) => ({
         id: workspace.id,
         name: workspace.name,
         status: workspace.status
       }))
     }
+  }
+
+  /**
+   * Collects up to {@link DETAIL_PAGE} active memberships of active workspaces, following the
+   * cursor for at most {@link MEMBERSHIP_PAGES} pages so a long tail of inactive ones cannot hide
+   * an active one nor make the read unbounded.
+   */
+  private async activeMemberships(
+    service: MembershipService,
+    tenantId: string,
+    userId: string
+  ): Promise<AdminMembershipView[]> {
+    const found: AdminMembershipView[] = []
+    let cursor: string | undefined
+    for (let pageNumber = 0; pageNumber < MEMBERSHIP_PAGES; pageNumber += 1) {
+      const mine = await service.listMine(tenantId, userId, {
+        limit: DETAIL_PAGE,
+        ...(cursor === undefined ? {} : { cursor })
+      })
+      for (const item of mine.items) {
+        if (item.status !== 'active' || item.workspace.status !== 'active') continue
+        found.push({
+          workspaceId: item.workspaceId,
+          workspaceName: item.workspace.name,
+          role: item.role,
+          status: item.status
+        })
+      }
+      if (found.length >= DETAIL_PAGE) return found.slice(0, DETAIL_PAGE)
+      if (mine.nextCursor === null || mine.nextCursor === undefined) return found
+      cursor = mine.nextCursor
+    }
+    return found
   }
 }

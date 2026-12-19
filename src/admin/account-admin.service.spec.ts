@@ -129,7 +129,7 @@ function build(setup: Setup = {}) {
     directory,
     setup.workspaces === false ? undefined : (memberships as never)
   )
-  return { service, events, directory, auth, sessions, memberships, users }
+  return { service, events, directory, auth, sessions, memberships, users, options }
 }
 
 async function codeOf(call: Promise<unknown>): Promise<unknown> {
@@ -412,5 +412,114 @@ describe('AuthAccountAdminService.getUser', () => {
     expect(await codeOf(service.getUser({ tenantId: 't1', userId: '' }, DASH))).toBe(
       AUTH_ERROR_CODES.VALIDATION
     )
+  })
+})
+
+/** One membership row of an active workspace, or of an inactive one. */
+const member = (id: string, active = true) => ({
+  workspaceId: id,
+  role: 'MEMBER',
+  status: active ? 'active' : 'suspended',
+  workspace: { name: id, status: 'active' }
+})
+
+describe('AuthAccountAdminService memberships of an account', () => {
+  const ref = { tenantId: 't1', userId: 'u1' }
+
+  // Scenario: the first page holds only inactive memberships and names a cursor. Expected: the next page is read with it.
+  it('follows the cursor past inactive memberships', async () => {
+    const { service, memberships } = build()
+    memberships.listMine
+      .mockResolvedValueOnce({ items: [member('w1', false)], nextCursor: 'c1' })
+      .mockResolvedValueOnce({ items: [member('w2')], nextCursor: null })
+
+    const detail = await service.getUser(ref, DASH)
+
+    expect(detail.memberships?.map((m) => m.workspaceId)).toEqual(['w2'])
+    expect(memberships.listMine).toHaveBeenCalledTimes(2)
+    expect(memberships.listMine).toHaveBeenNthCalledWith(1, 't1', 'u1', { limit: 100 })
+    expect(memberships.listMine).toHaveBeenNthCalledWith(2, 't1', 'u1', {
+      limit: 100,
+      cursor: 'c1'
+    })
+    expect(memberships.listSoleOwnedWorkspaces).toHaveBeenCalledWith('t1', 'u1', { limit: 100 })
+  })
+
+  // Scenario: every page is inactive and names another. Expected: five pages are read and no more.
+  it('stops after five pages', async () => {
+    const { service, memberships } = build()
+    memberships.listMine.mockResolvedValue({ items: [member('w1', false)], nextCursor: 'more' })
+
+    const detail = await service.getUser(ref, DASH)
+
+    expect(detail.memberships).toEqual([])
+    expect(memberships.listMine).toHaveBeenCalledTimes(5)
+  })
+
+  // Scenario: a page with 101 active memberships, and one with exactly 100. Expected: at most 100 come back from one read.
+  it.each([[101], [100]])('returns at most 100 of %i active memberships in one read', async (n) => {
+    const { service, memberships } = build()
+    const items = Array.from({ length: n }, (_, i) => member(`w${i}`))
+    memberships.listMine.mockResolvedValue({ items, nextCursor: 'more' })
+
+    const detail = await service.getUser(ref, DASH)
+
+    expect(detail.memberships).toHaveLength(100)
+    expect(memberships.listMine).toHaveBeenCalledTimes(1)
+  })
+
+  // Scenario: a page with no cursor field at all. Expected: the read ends there.
+  it('ends when the page names no cursor', async () => {
+    const { service, memberships } = build()
+    memberships.listMine.mockResolvedValue({ items: [member('w1')] })
+
+    const detail = await service.getUser(ref, DASH)
+
+    expect(detail.memberships).toHaveLength(1)
+    expect(memberships.listMine).toHaveBeenCalledTimes(1)
+  })
+
+  // Scenario: workspaces switched off while a membership service exists. Expected: null, and nothing read.
+  it('reports null workspaces when the option is off', async () => {
+    const { service, memberships, options } = build()
+    Reflect.deleteProperty(options, 'workspaces')
+
+    const detail = await service.getUser(ref, DASH)
+
+    expect(detail).toMatchObject({ memberships: null, soleOwnedWorkspaces: null })
+    expect(memberships.listMine).not.toHaveBeenCalled()
+  })
+})
+
+describe('AuthAccountAdminService edge answers', () => {
+  // Scenario: a user repository that answers undefined, and one without delete. Expected: 404, and deletion reported off.
+  it('treats an undefined row as absent and reports deletion off without delete', async () => {
+    const { service, users } = build()
+    users.findById.mockResolvedValue(undefined)
+    Reflect.deleteProperty(users, 'delete')
+
+    expect(await codeOf(service.getUser({ tenantId: 't1', userId: 'u1' }, DASH))).toBe(
+      AUTH_ERROR_CODES.USER_NOT_FOUND
+    )
+    expect(service.describeConfig().isAccountDeletionConfigured).toBe(false)
+  })
+
+  // Scenario: an account not locked out, and a count over zero tenants. Expected: unlocked with 0 seconds, and 0 accepted.
+  it('reports no lockout at zero seconds and accepts zero tenants', async () => {
+    const zero = { countAcrossTenants: jest.fn().mockResolvedValue({ ...COUNTS, tenants: 0 }) }
+    const { service } = build({ directory: zero, lockout: 0 })
+
+    const page = await service.listUsers({ tenantId: 't1' }, DASH)
+
+    expect(page.items[0]?.lockout).toEqual({ isLocked: false, retryAfterSeconds: 0 })
+    expect(await service.countUsersAcrossTenants({}, PLATFORM)).toMatchObject({ tenants: 0 })
+  })
+
+  // Scenario: a parameter that is a number. Expected: validation, for a count and for a read of one account.
+  it('refuses a non-object parameter', async () => {
+    const { service } = build()
+
+    expect(await codeOf(service.countUsers(5 as never, DASH))).toBe(AUTH_ERROR_CODES.VALIDATION)
+    expect(await codeOf(service.getUser(5 as never, DASH))).toBe(AUTH_ERROR_CODES.VALIDATION)
   })
 })

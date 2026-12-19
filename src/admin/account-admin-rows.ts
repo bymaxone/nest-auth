@@ -35,7 +35,7 @@ function flag(row: Record<string, unknown>, key: string): boolean {
 function instant(value: unknown): string | null {
   if (value === null || value === undefined) return null
   const date = value instanceof Date ? value : new Date(value as string | number)
-  if (Number.isNaN(date.getTime())) throw fault()
+  // `toISOString` throws a RangeError on an invalid date, which the caller turns into `auth.internal`.
   return date.toISOString()
 }
 
@@ -54,7 +54,6 @@ export function readRow(
   blockedStatuses: readonly string[]
 ): UnlockedRow {
   try {
-    if (typeof item !== 'object' || item === null) throw fault()
     const row = item as Record<string, unknown>
     const own = str(row, 'tenantId')
     if (tenantId !== undefined && own !== tenantId) throw fault()
@@ -100,7 +99,6 @@ function tally(value: unknown): Record<string, number> {
  */
 export function readCounts(answer: unknown): UserDirectoryCounts {
   try {
-    if (typeof answer !== 'object' || answer === null) throw fault()
     const source = answer as Record<string, unknown>
     return {
       total: count(source['total']),
@@ -127,7 +125,6 @@ export function readPage(
   limit: number
 ): { items: unknown[]; nextCursor: string | null } {
   try {
-    if (typeof answer !== 'object' || answer === null) throw fault()
     const { items, nextCursor } = answer as { items: unknown; nextCursor: unknown }
     if (!Array.isArray(items) || items.length > limit) throw fault()
     if (nextCursor !== null && nextCursor !== undefined && typeof nextCursor !== 'string')

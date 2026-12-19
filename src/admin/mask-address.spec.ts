@@ -30,4 +30,25 @@ describe('maskAddress', () => {
   it('never returns the last group of an address', () => {
     expect(maskAddress('198.51.100.123')).not.toContain('123')
   })
+
+  // Scenario: octets of every width, an address with text around it, and a bare hex string. Expected: only a whole address is masked.
+  it.each([
+    ['10.20.30.40', '10.20.30.x'],
+    ['1.2.3.255', '1.2.3.x'],
+    ['::ffff:10.20.30.255', '::ffff:10.20.30.x'],
+    ['::FFFF:1.2.3.4', '::FFFF:1.2.3.x'],
+    ['x1.2.3.4', UNKNOWN_ADDRESS],
+    ['1.2.3.4x', UNKNOWN_ADDRESS],
+    ['a::ffff:1.2.3.4', UNKNOWN_ADDRESS],
+    ['::ffff:1.2.3.4x', UNKNOWN_ADDRESS],
+    ['::1!', UNKNOWN_ADDRESS],
+    ['abcd', UNKNOWN_ADDRESS]
+  ])('masks %s as %s', (address, masked) => {
+    expect(maskAddress(address)).toBe(masked)
+  })
+
+  // Scenario: the placeholder for a non-address. Expected: the word 'unknown'.
+  it('names a non-address unknown', () => {
+    expect(UNKNOWN_ADDRESS).toBe('unknown')
+  })
 })

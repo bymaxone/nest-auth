@@ -81,12 +81,14 @@ describe('readRow', () => {
   // Scenario: a row that is malformed or of another tenant. Expected: auth.internal, a fault of the repository.
   it.each([
     ['null', null],
+    ['a string', 'row'],
     ['another tenant', { ...ROW, tenantId: 't2' }],
     ['no id', { ...ROW, id: '' }],
     ['a numeric email', { ...ROW, email: 5 }],
     ['a non-boolean flag', { ...ROW, emailVerified: 'yes' }],
     ['no creation date', { ...ROW, createdAt: undefined }],
-    ['an invalid date', { ...ROW, lastLoginAt: 'not a date' }]
+    ['an invalid date', { ...ROW, lastLoginAt: 'not a date' }],
+    ['an invalid Date object', { ...ROW, lastLoginAt: new Date(Number.NaN) }]
   ])('refuses %s', (_name, item) => {
     expect(codeOf(() => readRow(item, 't1', []))).toBe(AUTH_ERROR_CODES.INTERNAL)
   })
@@ -99,6 +101,33 @@ describe('readRow', () => {
       }
     })
     expect(codeOf(() => readRow(hostile, 't1', []))).toBe(AUTH_ERROR_CODES.INTERNAL)
+  })
+
+  // Scenario: a row whose getter throws. Expected: the original error is kept as the cause.
+  it('keeps the cause of a throwing getter', () => {
+    const boom = new Error('boom')
+    const hostile = Object.defineProperty({ ...ROW }, 'email', {
+      get: () => {
+        throw boom
+      }
+    })
+    let caught: unknown
+    try {
+      readRow(hostile, 't1', [])
+    } catch (error) {
+      caught = error
+    }
+    expect((caught as Error).cause).toBe(boom)
+  })
+
+  // Scenario: an empty or null provider, null dates, and a status unlike the blocked ones. Expected: null and not blocked.
+  it('maps an empty provider and null dates to null, and an unlisted status to not blocked', () => {
+    const row = readRow({ ...ROW, oauthProvider: '', lastLoginAt: null, status: 'Active' }, 't1', [
+      'BANNED'
+    ])
+
+    expect(row).toMatchObject({ oauthProvider: null, lastLoginAt: null, isBlocked: false })
+    expect(readRow({ ...ROW, oauthProvider: null }, 't1', ['banned']).isBlocked).toBe(true)
   })
 })
 
@@ -120,6 +149,7 @@ describe('readCounts', () => {
 
   it.each([
     ['null', null],
+    ['a string', 'counts'],
     ['a negative total', { ...COUNTS, total: -1 }],
     ['a fractional count', { ...COUNTS, mfaEnabled: 0.5 }],
     ['a non-object tally', { ...COUNTS, byRole: 3 }],
@@ -151,6 +181,7 @@ describe('readPage', () => {
 
   it.each([
     ['null', null],
+    ['a string', 'page'],
     ['no items', { nextCursor: null }],
     ['more items than the limit', { items: [1, 2, 3], nextCursor: null }],
     ['a numeric cursor', { items: [], nextCursor: 5 }]
