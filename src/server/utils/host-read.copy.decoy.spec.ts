@@ -151,4 +151,19 @@ describe('the copy of an answer of a repository that finds nothing', () => {
     expect(missed).toBe(found)
     expect(absent).toBe(found)
   })
+
+  // Scenario: a contract that may find nothing is a dictionary, whose keys the host names. Expected: the miss does the same
+  // work as a found row of one entry. Why: the same claim as the contracts above, for the kind that has no fields to count.
+  it('does the same work for a miss as for a found row of a dictionary of one entry', () => {
+    const contract: ErasedContract = { entries: 'number', nullable: true }
+    const row = rowOf(contract)
+
+    copyHostRecord(null, contract)
+
+    const found = workOf(() => copyHostRecord(row, contract))
+    const missed = workOf(() => copyHostRecord(null, contract))
+
+    expect(found).toBeGreaterThan(0)
+    expect(missed).toBe(found)
+  })
 })
