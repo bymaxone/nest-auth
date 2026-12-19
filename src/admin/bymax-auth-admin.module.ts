@@ -22,8 +22,8 @@ export interface BymaxAuthAdminModuleOptions {
   auth: DynamicModule
   /**
    * The status names the account directory reads. `suspended` must be one of the authentication module's
-   * `blockedStatuses`, compared case-insensitively, or the module fails at boot. Defaults to `'active'`
-   * and `'suspended'`.
+   * `blockedStatuses`, compared case-insensitively, or the module fails at boot once a user directory
+   * repository is bound. Defaults to `'active'` and `'suspended'`.
    */
   statuses?: Partial<AdminStatuses>
   /** Makes the module global. Defaults to `false`. */

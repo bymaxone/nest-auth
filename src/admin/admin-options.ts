@@ -9,7 +9,7 @@
 export interface AdminStatuses {
   /** The status of an account in good standing. Defaults to `'active'`. */
   active: string
-  /** The status a suspension writes. Defaults to `'suspended'`; it must be one of `blockedStatuses`. */
+  /** The status a suspension writes. Defaults to `'suspended'`; it must be one of `blockedStatuses` once a directory is bound. */
   suspended: string
 }
 

@@ -30,7 +30,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   `controllers.workspaces` and `workspaces.enabled` refuses to boot.
 - `AuthAccountAdminService` on `@bymax-one/nest-auth/admin`: `listUsers`, `countUsers`, `getUser`, `listUsersAcrossTenants`, `countUsersAcrossTenants` and `describeConfig`,
   with the types `AdminUserSummary`, `AdminUserDetail`, `AdminUserPage`, `AdminSessionView`, `AdminMembershipView`, `AdminOwnedWorkspaceView`, `AdminAccountConfig` and `AdminStatuses`.
-  `BymaxAuthAdminModule.forRoot` takes `statuses?: { active?, suspended? }`; `suspended` must be one of `blockedStatuses` or the module fails at boot.
+  `BymaxAuthAdminModule.forRoot` takes `statuses?: { active?, suspended? }`; `suspended` must be one of `blockedStatuses` or, once a user directory repository is bound, the module fails at boot.
   The main entry exports `BYMAX_AUTH_USER_DIRECTORY_REPOSITORY` and the types `IUserDirectoryRepository`, `ListUsersParams`, `ListUsersAcrossTenantsParams`,
   `CountUsersParams`, `UserDirectoryPage` and `UserDirectoryCounts`, and the error code `auth.user_not_found` (404). `getUser` is audited as `auth.user.viewed`.
   **Apply to a derived backend:** additive. A host that wants the directory binds `BYMAX_AUTH_USER_DIRECTORY_REPOSITORY`; the conformance wire contract gains `auth.user_not_found`.

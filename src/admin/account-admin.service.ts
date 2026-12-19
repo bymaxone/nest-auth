@@ -80,7 +80,8 @@ export class AuthAccountAdminService {
     private readonly directory?: IUserDirectoryRepository,
     @Optional() private readonly memberships?: MembershipService
   ) {
-    assertSuspendedIsBlocked(statuses, options.blockedStatuses)
+    // Only the directory reads use `statuses.suspended`; a host without one keeps its own `blockedStatuses`.
+    if (directory !== undefined) assertSuspendedIsBlocked(statuses, options.blockedStatuses)
   }
 
   /**
