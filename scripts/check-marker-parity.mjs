@@ -3,7 +3,7 @@
  * @fileoverview Fails when the external-limiter metadata key this library writes differs from the one
  * `@bymax-one/nest-core/rate-limit` declares. The two limiters split the work through that key, so a drift on
  * either side makes a route count twice or not at all. The core package is never imported: its declaration file is
- * located through the `exports` map of its `package.json` and read as text. Plain Node, no dependencies.
+ * located through the `exports` map of its `package.json` and parsed with the repository's own TypeScript dependency.
  *
  *   node scripts/check-marker-parity.mjs [<repository root>]
  *
