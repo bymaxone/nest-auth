@@ -389,9 +389,11 @@ function invalid(field: string, message: string): AuthException {
  * and a `24:00` hour instead of refusing them, so the window the caller asked for would silently become another one.
  * Not anchored on purpose: `Date.parse` already refuses any string with text around an instant (measured on about 4 million candidates plus prefix
  * and suffix junk), so an anchor would be a branch no input can tell apart.
+ * The year is `\d\d\d\d` and not `\d{4}` for the same reason: `Date.parse` refuses a year of fewer than four digits, so a `\d` mutant of the
+ * quantifier could never be told apart by any input.
  */
 const EXISTING_INSTANT =
-  /(?:\d{4}-(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|\d{4}-(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|\d{4}-02-(?:0[1-9]|1\d|2[0-8])|(?:\d\d(?:0[48]|[2468][048]|[13579][26])|(?:0[048]|[2468][048]|[13579][26])00)-02-29)T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,9})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)/
+  /(?:\d\d\d\d-(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|\d\d\d\d-(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|\d\d\d\d-02-(?:0[1-9]|1\d|2[0-8])|(?:\d\d(?:0[48]|[2468][048]|[13579][26])|(?:0[048]|[2468][048]|[13579][26])00)-02-29)T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,9})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)/
 
 /** The epoch milliseconds of an instant the caller sent, or a refusal. */
 function instantOf(value: string, field: string): number {
