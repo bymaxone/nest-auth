@@ -13,13 +13,16 @@ import {
   BYMAX_AUTH_EMAIL_PROVIDER,
   BYMAX_AUTH_HOOKS,
   BYMAX_AUTH_REDIS_CLIENT,
+  BYMAX_AUTH_USER_DIRECTORY_REPOSITORY,
   BYMAX_AUTH_USER_REPOSITORY,
   BymaxAuthModule
 } from '@bymax-one/nest-auth'
 
 import { completeEmailProvider } from '../server/__tests__/complete-email-provider'
 
+import { AuthAccountAdminService } from './account-admin.service'
 import { AdminAuditRunner } from './admin-audit-runner'
+import { BYMAX_AUTH_ADMIN_STATUSES } from './admin-options'
 import { AuthAdminService } from './auth-admin.service'
 import { BymaxAuthAdminModule } from './bymax-auth-admin.module'
 
@@ -36,7 +39,7 @@ describe('BymaxAuthAdminModule', () => {
     [undefined, false],
     [false, false],
     [true, true]
-  ])('registers the runner against the main module (isGlobal %s)', (isGlobal, expected) => {
+  ])('registers the services against the main module (isGlobal %s)', (isGlobal, expected) => {
     const auth: DynamicModule = { module: FakeAuthModule }
 
     const registered = BymaxAuthAdminModule.forRoot({
@@ -48,8 +51,16 @@ describe('BymaxAuthAdminModule', () => {
       module: BymaxAuthAdminModule,
       global: expected,
       imports: [auth],
-      providers: [AdminAuditRunner, AuthAdminService],
-      exports: [AdminAuditRunner, AuthAdminService]
+      providers: [
+        AdminAuditRunner,
+        AuthAdminService,
+        AuthAccountAdminService,
+        {
+          provide: BYMAX_AUTH_ADMIN_STATUSES,
+          useValue: { active: 'active', suspended: 'suspended' }
+        }
+      ],
+      exports: [AdminAuditRunner, AuthAdminService, AuthAccountAdminService]
     })
   })
 
@@ -95,4 +106,37 @@ describe('BymaxAuthAdminModule', () => {
     expect(seen).toEqual(expected ?? [])
     await moduleRef.close()
   })
+
+  // Scenario: the host binds a directory repository, and another host binds none. Expected: the account service
+  // receives the repository in the first and reports none in the second.
+  it.each([
+    [true, { list: jest.fn(), count: jest.fn() }],
+    [false, undefined]
+  ])(
+    'hands the directory repository to the account service (bound %s)',
+    async (bound, directory) => {
+      const auth = BymaxAuthModule.registerAsync({
+        useFactory: () => ({
+          jwt: { secret: 'xY9!kL2@mN5#pQ8$rS1%tU4^vW7&zA0B' },
+          roles: { hierarchy: { MEMBER: [] } },
+          rateLimit: { enabled: false }
+        }),
+        extraProviders: [
+          { provide: BYMAX_AUTH_REDIS_CLIENT, useValue: {} },
+          { provide: BYMAX_AUTH_USER_REPOSITORY, useValue: {} },
+          { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: completeEmailProvider() },
+          { provide: BYMAX_AUTH_HOOKS, useValue: {} },
+          ...(bound ? [{ provide: BYMAX_AUTH_USER_DIRECTORY_REPOSITORY, useValue: directory }] : [])
+        ]
+      })
+      const moduleRef = await Test.createTestingModule({
+        imports: [auth, BymaxAuthAdminModule.forRoot({ auth })]
+      }).compile()
+
+      expect(moduleRef.get(AuthAccountAdminService).describeConfig().isDirectoryConfigured).toBe(
+        bound
+      )
+      await moduleRef.close()
+    }
+  )
 })

@@ -141,7 +141,13 @@ export const AUTH_ERROR_CODES = {
    * the request was refused and nothing was admitted. A client may retry later.
    */
   SERVICE_UNAVAILABLE: 'auth.service_unavailable',
-  FEATURE_NOT_CONFIGURED: 'auth.feature_not_configured'
+  FEATURE_NOT_CONFIGURED: 'auth.feature_not_configured',
+
+  /**
+   * An administrative call named an account that does not exist in that tenant. An id of another
+   * tenant answers the same, so the code reveals nothing about accounts outside the caller's scope.
+   */
+  USER_NOT_FOUND: 'auth.user_not_found'
 } as const
 
 /**
@@ -225,5 +231,6 @@ export const AUTH_ERROR_STATUS: Readonly<Record<AuthErrorCode, number>> = {
   'auth.workspace_suspended': 403,
   'auth.internal': 500,
   'auth.service_unavailable': 503,
-  'auth.feature_not_configured': 501
+  'auth.feature_not_configured': 501,
+  'auth.user_not_found': 404
 }

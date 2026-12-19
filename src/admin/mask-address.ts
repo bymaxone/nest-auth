@@ -1,0 +1,28 @@
+/**
+ * @fileoverview Masks a client address for the administrative views.
+ *
+ * @layer Admin
+ */
+
+const IPV4 = /^(\d{1,3}\.\d{1,3}\.\d{1,3})\.\d{1,3}$/
+const IPV4_MAPPED = /^(::ffff:\d{1,3}\.\d{1,3}\.\d{1,3})\.\d{1,3}$/i
+const IPV6 = /^[0-9a-f:]+$/i
+
+/** What a view shows for an address that is neither an IPv4 nor an IPv6 address. */
+export const UNKNOWN_ADDRESS = 'unknown'
+
+/**
+ * Replaces the last group of an address, so a view tells an administrator which network a session came
+ * from and never which host: `203.0.113.7` becomes `203.0.113.x` and `2001:db8:85a3::1` becomes
+ * `2001:db8:…:x`. An IPv4-mapped IPv6 address is masked as the IPv4 address it carries.
+ *
+ * @param address - The address a session recorded.
+ * @returns The masked address, or {@link UNKNOWN_ADDRESS} when it is not an address.
+ */
+export function maskAddress(address: string): string {
+  const v4 = IPV4.exec(address) ?? IPV4_MAPPED.exec(address)
+  if (v4?.[1] !== undefined) return `${v4[1]}.x`
+  if (!address.includes(':') || !IPV6.test(address)) return UNKNOWN_ADDRESS
+  const groups = address.split(':').filter((group) => group !== '')
+  return groups.length === 0 ? '::x' : `${groups.slice(0, 2).join(':')}:…:x`
+}

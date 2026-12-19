@@ -21,6 +21,7 @@ export {
   BYMAX_AUTH_OPTIONS,
   BYMAX_AUTH_PLATFORM_USER_REPOSITORY,
   BYMAX_AUTH_REDIS_CLIENT,
+  BYMAX_AUTH_USER_DIRECTORY_REPOSITORY,
   BYMAX_AUTH_USER_REPOSITORY,
   BYMAX_AUTH_WORKSPACE_REPOSITORY
 } from './bymax-auth.constants'
@@ -228,6 +229,14 @@ export type {
   TransferOwnershipParams,
   TransferOwnershipResult
 } from './interfaces/membership-repository.interface'
+export type {
+  CountUsersParams,
+  IUserDirectoryRepository,
+  ListUsersAcrossTenantsParams,
+  ListUsersParams,
+  UserDirectoryCounts,
+  UserDirectoryPage
+} from './interfaces/user-directory-repository.interface'
 export type { ActingMember, WorkspaceActor } from './interfaces/acting-member.interface'
 export type { WorkspaceAuditEvent } from './interfaces/workspace-audit.interface'
 export type {

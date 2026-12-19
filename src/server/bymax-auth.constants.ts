@@ -120,6 +120,13 @@ export const BYMAX_AUTH_WORKSPACE_REPOSITORY = Symbol('BYMAX_AUTH_WORKSPACE_REPO
  */
 export const BYMAX_AUTH_MEMBERSHIP_REPOSITORY = Symbol('BYMAX_AUTH_MEMBERSHIP_REPOSITORY')
 
+/**
+ * Injection token for the optional {@link IUserDirectoryRepository}, the read model behind the
+ * administrative user directory. Provide it in `extraProviders`; a host that does not wants no directory
+ * and the `admin` subpath answers `auth.feature_not_configured` where it is needed.
+ */
+export const BYMAX_AUTH_USER_DIRECTORY_REPOSITORY = Symbol('BYMAX_AUTH_USER_DIRECTORY_REPOSITORY')
+
 /*
  * Internal tokens: the guarded view of each repository the host provides. The library's own services inject these,
  * never the host's tokens above, so every record they read has been copied once behind `guardRepository`. The host's

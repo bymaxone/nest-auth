@@ -1670,7 +1670,8 @@
       "auth.workspace_suspended",
       "auth.internal",
       "auth.service_unavailable",
-      "auth.feature_not_configured"
+      "auth.feature_not_configured",
+      "auth.user_not_found"
     ],
     "internalOnly": [
       "auth.token_expired",
@@ -1764,7 +1765,8 @@
       "auth.workspace_suspended": 403,
       "auth.internal": 500,
       "auth.service_unavailable": 503,
-      "auth.feature_not_configured": 501
+      "auth.feature_not_configured": 501,
+      "auth.user_not_found": 404
     }
   },
   "serviceUnavailable": {
