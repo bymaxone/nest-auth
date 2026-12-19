@@ -37,6 +37,13 @@ describe('resolveAdminStatuses', () => {
     expect(resolveAdminStatuses({ suspended: 'x'.repeat(64) }).suspended).toBe('x'.repeat(64))
   })
 
+  // Scenario: a status that is not a string. Expected: the module fails at boot naming the option, not with a TypeError.
+  it.each([[5], [null], [{}]])('refuses the non-string status %p', (value) => {
+    expect(() => resolveAdminStatuses({ active: value as never })).toThrow(
+      'BymaxAuthAdminModule: statuses.active must be a non-blank string'
+    )
+  })
+
   // Scenario: a blank status. Expected: the message names the rule, not only the option.
   it('explains the rule in the error', () => {
     expect(() => resolveAdminStatuses({ active: '' })).toThrow(
@@ -58,11 +65,27 @@ describe('assertSuspendedIsBlocked', () => {
     ).not.toThrow()
   })
 
+  // Scenario: a suspended status in capitals, with the gate listing it in lower case. Expected: accepted.
+  it('accepts a capitalised suspended status that the gate lists in lower case', () => {
+    expect(() =>
+      assertSuspendedIsBlocked({ active: 'active', suspended: 'BANNED' }, ['banned'])
+    ).not.toThrow()
+  })
+
   // Scenario: a gate that blocks nothing, and one that blocks only other statuses. Expected: both refuse.
   it.each([[[]], [['BANNED', 'LOCKED']]])('refuses a gate blocking %p', (blocked) => {
     expect(() =>
       assertSuspendedIsBlocked({ active: 'active', suspended: 'suspended' }, blocked)
     ).toThrow(/statuses\.suspended/)
+  })
+
+  // Scenario: a suspended status the gate does not block. Expected: the error says what to do about it.
+  it('tells the host how to repair the configuration', () => {
+    expect(() =>
+      assertSuspendedIsBlocked({ active: 'active', suspended: 'paused' }, ['BANNED'])
+    ).toThrow(
+      "BymaxAuthAdminModule: statuses.suspended ('paused') is not in blockedStatuses, so a suspended account could still sign in. Add it to blockedStatuses or choose another suspended status."
+    )
   })
 
   // Scenario: a suspended status the gate does not block. Expected: a boot error naming both options.
