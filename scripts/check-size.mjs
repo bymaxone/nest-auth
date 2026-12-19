@@ -338,7 +338,7 @@ const BUDGETS = [
   // check, and the module, 30 B above the measured 3,280 B. Everything else it needs is read from the
   // server entry, so none of it is bundled.
   { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 3_475 },
-  // The description service and its module, 30 B above the measured 1,027 B. The marker and the predicate it
+  // The description service, the `planes` check and the module, 30 B above the measured 1,323 B. The marker and the predicate it
   // re-exports live in the server entry, so none of them is bundled.
   { name: 'rate-limit (limit description)', path: 'dist/rate-limit/index.mjs', brotli: 1_353 },
   // The workspace and API key ports' conformance kits and the in-memory reference store, 30 B above the
