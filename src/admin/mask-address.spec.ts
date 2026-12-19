@@ -65,3 +65,16 @@ describe('maskAddress', () => {
     expect(UNKNOWN_ADDRESS).toBe('unknown')
   })
 })
+
+describe('maskAddress edge groups', () => {
+  // Scenario: addresses that only look like a hex-written v4-mapped address, a lone colon, and exactly three groups.
+  // Expected: the v4-mapped branch needs the whole address, and three groups keep two.
+  it.each([
+    ['::ffff:c000:201:5', '::x'],
+    ['1::ffff:c000:201', '1:ffff:…:x'],
+    [':', '::x'],
+    ['2001:db8:1', '2001:db8:…:x']
+  ])('masks %s as %s', (address, masked) => {
+    expect(maskAddress(address)).toBe(masked)
+  })
+})

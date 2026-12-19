@@ -422,3 +422,93 @@ describe('concurrent demotions', () => {
     expect(done.filter((d) => d.status === 'rejected')).toHaveLength(1)
   })
 })
+
+describe('what each action checks before it writes', () => {
+  it.each([
+    ['reactivate', (a: AccountActions) => a.reactivate(REF, DASH)],
+    ['changeRole', (a: AccountActions) => a.changeRole(REF, OWNER, { role: 'ADMIN' })]
+  ])('%s answers auth.feature_not_configured before it reads or audits', async (_name, run) => {
+    const s = build({ directory: null })
+    expect(codeOf(await code(run(s.actions)))).toBe(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED)
+    expect(s.users.findById).not.toHaveBeenCalled()
+    expect(s.events).toEqual([])
+  })
+
+  it.each([
+    ['updateRole', { updateRole: undefined }],
+    ['updateStatusGuarded', { updateStatusGuarded: undefined }]
+  ])('answers auth.feature_not_configured when the directory has no %s', async (_name, partial) => {
+    const s = build({ directory: partial as unknown as Partial<IUserDirectoryRepository> })
+    expect(codeOf(await code(s.actions.suspend(REF, DASH)))).toBe(
+      AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED
+    )
+    expect(codeOf(await code(s.actions.changeRole(REF, OWNER, { role: 'ADMIN' })))).toBe(
+      AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED
+    )
+  })
+
+  it('refuses to reactivate an account whose role outranks the actor', async () => {
+    const s = build({ found: row({ role: 'OWNER', status: 'suspended' }) })
+    expect(codeOf(await code(s.actions.reactivate(REF, DASH)))).toBe(
+      AUTH_ERROR_CODES.INSUFFICIENT_ROLE
+    )
+    expect(s.directory?.updateStatusGuarded).not.toHaveBeenCalled()
+  })
+
+  it('refuses to change the role of an account that outranks the actor', async () => {
+    const s = build({ found: row({ role: 'OWNER' }) })
+    expect(codeOf(await code(s.actions.changeRole(REF, DASH, { role: 'MEMBER' })))).toBe(
+      AUTH_ERROR_CODES.INSUFFICIENT_ROLE
+    )
+    expect(s.directory?.updateRole).not.toHaveBeenCalled()
+  })
+
+  it('lets an actor act on an account that holds the same role', async () => {
+    const s = build({ found: row({ role: 'ADMIN' }) })
+    await expect(s.actions.suspend(REF, DASH)).resolves.toBeDefined()
+  })
+
+  it('answers auth.user_not_found when the read answers undefined', async () => {
+    const s = build()
+    s.users.findById.mockResolvedValue(undefined)
+    expect(codeOf(await code(s.actions.suspend(REF, DASH)))).toBe(AUTH_ERROR_CODES.USER_NOT_FOUND)
+  })
+})
+
+describe('the audit event of an action', () => {
+  it('names the action, the user target and its tenant, with no details when none were given', async () => {
+    const s = build({ found: row({ status: 'suspended' }) })
+    await s.actions.reactivate(REF, DASH)
+    const first = s.events[0] as AdminAuditEvent
+    expect(first.action).toBe('auth.user.reactivated')
+    expect(first.target).toEqual({ type: 'user', id: 'u1', tenantId: 't1' })
+    expect(Object.hasOwn(first, 'details')).toBe(false)
+  })
+
+  it('names the role-changed action and carries the new role', async () => {
+    const s = build()
+    await s.actions.changeRole(REF, OWNER, { role: 'ADMIN' })
+    expect(s.events.map((e) => [e.action, e.outcome])).toEqual([
+      ['auth.user.role_changed', 'requested'],
+      ['auth.user.role_changed', 'succeeded']
+    ])
+    expect(s.events[0]?.details).toEqual({ to: 'ADMIN' })
+  })
+})
+
+describe('the lockout of the returned summary', () => {
+  it.each([
+    [30, { isLocked: true, retryAfterSeconds: 30 }],
+    [0, { isLocked: false, retryAfterSeconds: 0 }],
+    [-5, { isLocked: false, retryAfterSeconds: 0 }]
+  ])('reports %i seconds as %j', async (seconds, expected) => {
+    const s = build()
+    s.auth.getAccountLockoutSeconds.mockResolvedValue(seconds)
+    expect((await s.actions.suspend(REF, DASH)).lockout).toEqual(expected)
+  })
+
+  it('accepts a reason of exactly 500 characters', async () => {
+    const s = build()
+    await expect(s.actions.suspend(REF, DASH, { reason: 'x'.repeat(500) })).resolves.toBeDefined()
+  })
+})

@@ -3596,7 +3596,16 @@ describe('AuthService', () => {
     it('refuses a blank tenant and bumps nothing', async () => {
       await expect(
         service.invalidateAccessTokens({ userId: 'user-1', tenantId: '' })
-      ).rejects.toMatchObject({ response: { error: { code: AUTH_ERROR_CODES.VALIDATION } } })
+      ).rejects.toMatchObject({
+        response: {
+          error: {
+            code: AUTH_ERROR_CODES.VALIDATION,
+            details: [
+              { field: 'tenantId', message: "tenantId is required to invalidate a user's tokens" }
+            ]
+          }
+        }
+      })
 
       expect(mockRedis.bumpUserTokenEpoch).not.toHaveBeenCalled()
     })

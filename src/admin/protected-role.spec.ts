@@ -42,3 +42,16 @@ describe('resolveProtectedRole', () => {
     expect(() => resolveProtectedRole('toString', HIERARCHY)).toThrow(/protectedRole/)
   })
 })
+
+describe('resolveProtectedRole with a role named like blank text', () => {
+  it('refuses an empty or whitespace name even when the hierarchy holds it', () => {
+    expect(() => resolveProtectedRole('', { '': [], A: [''] })).toThrow(/protectedRole/)
+    expect(() => resolveProtectedRole(' ', { ' ': [], A: [' '] })).toThrow(/protectedRole/)
+  })
+
+  it('refuses a non-string name with the configuration error, not a type error', () => {
+    expect(() => resolveProtectedRole(7 as unknown as string, HIERARCHY)).toThrow(
+      /is not a role of roles.hierarchy/
+    )
+  })
+})

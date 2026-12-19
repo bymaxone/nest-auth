@@ -190,7 +190,7 @@ export class AccountActions {
         action,
         actor,
         target: { type: 'user', id: target.userId, tenantId: target.tenantId },
-        ...(details === undefined ? {} : { details })
+        details
       },
       run
     )
@@ -286,7 +286,7 @@ function refusal(answer: unknown): AuthException {
 }
 
 function readReason(input: { reason?: unknown } | undefined): string | undefined {
-  const reason = input === undefined ? undefined : Reflect.get(Object(input), 'reason')
+  const reason = Reflect.get(Object(input), 'reason')
   if (reason === undefined) return undefined
   if (typeof reason !== 'string' || reason.length > MAX_REASON) throw invalid()
   return reason
