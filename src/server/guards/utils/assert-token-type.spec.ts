@@ -74,6 +74,26 @@ describe('assertValidSub', () => {
   it('should accept sub at exactly the 256-character upper bound', () => {
     expect(() => assertValidSub('a'.repeat(256))).not.toThrow()
   })
+
+  // A subject is the member id of a workspace cursor, which refuses a control character, and the
+  // value of a log field: the same refusal a tenant id has, through the same predicate.
+  it.each([
+    ['NUL', '\u0000'],
+    ['LF', '\n'],
+    ['DEL', '\u007f'],
+    ['the first C1 character', '\u0080'],
+    ['the last C1 character', '\u009f']
+  ])('should throw TOKEN_INVALID when sub holds %s', (_name, character) => {
+    expect(() => assertValidSub(`user${character}1`)).toThrow(AuthException)
+  })
+
+  // The neighbours of the refused set are ordinary text.
+  it.each(['\u0020', '\u007e', '\u00a0'])(
+    'should accept sub holding the neighbour of a control character %j',
+    (character) => {
+      expect(() => assertValidSub(`user${character}1`)).not.toThrow()
+    }
+  )
 })
 
 describe('assertValidTenantId', () => {

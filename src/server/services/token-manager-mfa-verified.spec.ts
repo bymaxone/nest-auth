@@ -13,6 +13,7 @@ import { JwtService } from '@nestjs/jwt'
 import { Test } from '@nestjs/testing'
 
 import { BYMAX_AUTH_HOOKS, BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
+import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { TokenManagerService } from './token-manager.service'
 
@@ -294,7 +295,14 @@ describe('the second factor across refresh rotation', () => {
         sessionJson: dashboardRecord()
       })
 
-      await service.reissueTokens('old-refresh', '1.2.3.4', 'Browser')
+      // The placeholder names no user, so the access token for it is refused at mint (the script
+      // would not report `rotated` for a key that is gone, so this is a contrived seed). What this
+      // case pins is the record written before that: it must not carry the factor.
+      await expect(
+        service.reissueTokens('old-refresh', '1.2.3.4', 'Browser')
+      ).rejects.toMatchObject({
+        response: { error: { code: AUTH_ERROR_CODES.INTERNAL } }
+      })
 
       const next = (mockRedis.rotateRefreshSession.mock.calls[0] as [{ newSessionJson: string }])[0]
       expect(JSON.parse(next.newSessionJson)).not.toHaveProperty('mfaVerified')

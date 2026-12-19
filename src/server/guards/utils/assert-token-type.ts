@@ -76,21 +76,23 @@ const MAX_SUBJECT_LENGTH = MAX_IDENTIFIER_LENGTH
  *
  * Unlike `jti`, `sub` does not have a single canonical format (UUID,
  * ULID, database ID, composite tenant/user strings are all common), so
- * the guard is intentionally permissive on content but strict on shape.
+ * the guard is intentionally permissive on content but strict on shape and on control characters.
  * Rejecting empty strings, non-strings, and pathological lengths prevents
  * the `sub` value from producing degenerate Redis key patterns.
  *
  * @param sub - The raw value of the `sub` claim from the decoded payload.
  * @throws {@link AuthException} with `TOKEN_INVALID` (HTTP 401) when the
- *   value is not a string, is empty, exceeds {@link MAX_SUBJECT_LENGTH} or holds an unpaired
- *   surrogate, which has no UTF-8 form and would share a key with U+FFFD.
+ *   value is not a string, is empty, exceeds {@link MAX_SUBJECT_LENGTH}, holds an unpaired
+ *   surrogate, which has no UTF-8 form and would share a key with U+FFFD, or holds a C0 or C1
+ *   control character or DEL, which the workspace cursor codec refuses in a member id.
  */
 export function assertValidSub(sub: unknown): asserts sub is string {
   if (
     typeof sub !== 'string' ||
     sub.length === 0 ||
     sub.length > MAX_SUBJECT_LENGTH ||
-    hasUnpairedSurrogate(sub)
+    hasUnpairedSurrogate(sub) ||
+    hasControlCharacter(sub)
   ) {
     throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
   }

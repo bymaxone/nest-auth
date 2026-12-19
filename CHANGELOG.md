@@ -321,6 +321,15 @@ max-age=300`, an `ETag`, `304` to a matching `If-None-Match`, 60 requests a minu
   **Apply to a derived backend:** a host that issues a tenant id with a control character must stop;
   it reaches the guard as `TOKEN_INVALID`. Ships in the next `1.x` minor.
 
+- **Breaking:** a token `sub` with a C0 or C1 control character or DEL is refused with `TOKEN_INVALID`, by the
+  same predicate as a tenant id, and the library refuses to mint such a token: `issueAccess`, the platform
+  access token and the MFA challenge token answer `auth.internal` before signing when the user id or the
+  tenant id the host returned would fail the guards. A 256-unit `sub` of control characters made the
+  member cursors 4174 and 4354 characters, over the 4096 cap.
+  **Apply to a derived backend:** a host whose user ids hold a control character must stop issuing them;
+  a sign-in for such a user answers `auth.internal` where it used to succeed and fail on the first request.
+  Ships in the next `1.x` minor.
+
 - Issuing a service key, directly or through `forTenant`, with a `tenantId` that starts with `~` now answers `400 auth.validation`: the
   library keeps that prefix for the rate-limit subjects of keys without a tenant and of platform operators. A key already stored
   under such a tenant keeps working, is still listed and revoked, and is not named by `AuthRateLimitIdentity`, which answers
