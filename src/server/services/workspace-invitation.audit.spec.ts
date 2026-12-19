@@ -11,6 +11,7 @@ import { Logger } from '@nestjs/common'
 import { COOLDOWN_MS, NOW, OWNER, build } from './__tests__/workspace-invitation-harness'
 import { CONTEXT, WORKSPACE_REF, workspaceOptions } from './__tests__/workspace-service-harness'
 import { WorkspaceAuditService } from './workspace-audit.service'
+import { WorkspaceEventsService } from './workspace-events.service'
 
 const PLATFORM = {
   tenantId: 't1',
@@ -116,22 +117,62 @@ describe('WorkspaceInvitationService audit trail', () => {
     }
   })
 
-  // Scenario: the host's hook throws synchronously, which `emit` itself never does. Expected: the
-  // answer is what it was before the audit trail existed (the throw reaches the caller), the
-  // invitation stays published, and the port is not called.
-  it('keeps the behavior of a throwing hook: the throw reaches the caller and nothing is appended', async () => {
+  // Scenario: the events service itself throws, which the real one never does (it detaches the hook).
+  // Expected: the append runs after the emit, so the throw reaches the caller, the invitation stays
+  // published, and the port is not called.
+  it('an emitter that throws reaches the caller and nothing is appended', async () => {
     const record = jest.fn()
     const h = build({}, { record })
     h.events.emit.mockImplementation(() => {
-      throw new Error('hook')
+      throw new Error('emitter')
     })
 
     await expect(
       h.service.invite(WORKSPACE_REF, OWNER, 'a@example.com', 'viewer', CONTEXT)
-    ).rejects.toThrow('hook')
+    ).rejects.toThrow('emitter')
 
     expect(h.email.sendWorkspaceInvitation).toHaveBeenCalledTimes(1)
     expect(await h.store.pending(WORKSPACE_REF)).toHaveLength(1)
     expect(record).not.toHaveBeenCalled()
+  })
+
+  // Scenario: the real events service with a host hook that throws, or rejects. Expected: the
+  // answer of an invite, a resend and a revoke is unchanged, and each event is appended once, after
+  // the hook was told.
+  it.each([
+    [
+      'throws',
+      () => {
+        throw new Error('hook')
+      }
+    ],
+    ['rejects', () => Promise.reject(new Error('hook'))]
+  ])('appends once per event when the host hook %s', async (_how, behavior) => {
+    const hook = jest.fn(behavior)
+    const append = jest.fn().mockResolvedValue(undefined)
+    const events = new WorkspaceEventsService({ onWorkspaceEvent: hook } as never)
+    const h = build({}, trailOver(append), events)
+
+    await expect(
+      h.service.invite(WORKSPACE_REF, OWNER, 'a@example.com', 'viewer', CONTEXT)
+    ).resolves.toBeUndefined()
+    jest.spyOn(Date, 'now').mockReturnValue(NOW + COOLDOWN_MS)
+    await expect(
+      h.service.resend(WORKSPACE_REF, OWNER, 'a@example.com', CONTEXT)
+    ).resolves.toBeUndefined()
+    await expect(
+      h.service.revoke(WORKSPACE_REF, OWNER, 'a@example.com', CONTEXT)
+    ).resolves.toBeUndefined()
+    await Promise.resolve()
+
+    expect(append.mock.calls.map(([event]) => event.type)).toEqual([
+      'member.invited',
+      'invitation.resent',
+      'invitation.revoked'
+    ])
+    expect(hook).toHaveBeenCalledTimes(3)
+    hook.mock.invocationCallOrder.forEach((told, i) => {
+      expect(told).toBeLessThan(append.mock.invocationCallOrder[i] ?? 0)
+    })
   })
 })

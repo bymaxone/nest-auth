@@ -95,10 +95,12 @@ export interface Harness {
  *
  * @param extra - Workspace settings to add or override.
  * @param trail - The audit service, when the host provides the audit port.
+ * @param emitter - The events service to use in place of the stub, to run a host hook for real.
  */
 export function build(
   extra: Parameters<typeof workspaceOptions>[0] = {},
-  trail?: Pick<WorkspaceAuditService, 'record'>
+  trail?: Pick<WorkspaceAuditService, 'record'>,
+  emitter?: WorkspaceEventsService
 ): Harness {
   const options = workspaceOptions(extra)
   const redis = new AuthRedisService(
@@ -124,7 +126,7 @@ export function build(
     store,
     redis,
     ceiling,
-    events as Partial<WorkspaceEventsService> as WorkspaceEventsService,
+    emitter ?? (events as Partial<WorkspaceEventsService> as WorkspaceEventsService),
     users as Partial<IUserRepository> as IUserRepository,
     workspaces as Partial<IWorkspaceRepository> as IWorkspaceRepository,
     memberships as Partial<IMembershipRepository> as IMembershipRepository,
