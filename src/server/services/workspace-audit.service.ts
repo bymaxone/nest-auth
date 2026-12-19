@@ -254,7 +254,7 @@ export class WorkspaceAuditService {
     )
     return checked({
       items: items.map((event) => toAuditView(event, names, mayReadEmail)),
-      nextCursor: cursorOf(page, key)
+      nextCursor: cursorOf(items, page.nextCursor, key)
     })
   }
 
@@ -292,7 +292,7 @@ export class WorkspaceAuditService {
         workspaceId: event.workspaceId,
         workspaceName: event.workspaceName
       })),
-      nextCursor: cursorOf(page, key)
+      nextCursor: cursorOf(items, page.nextCursor, key)
     })
   }
 
@@ -420,10 +420,20 @@ function positionOf(cursor: string | undefined, key: string): WorkspaceAuditPosi
   return read === undefined ? undefined : { at: read.at.toISOString(), id: read.id }
 }
 
-/** The cursor of the next page: bound to the query, at the last row, `null` on the last page. */
-function cursorOf(page: WorkspaceAuditPage<StoredWorkspaceAuditEvent>, key: string): string | null {
-  const last = page.items.at(-1)
-  if (page.nextCursor === null || last === undefined) return null
+/**
+ * The cursor of the next page: bound to the query, at the last row KEPT, `null` on the last page.
+ *
+ * It is cut from the rows the caller is shown, never from the page the host answered: a dropped row is a row of
+ * another tenant or workspace, and a cursor carrying its position would resume the walk there. A page that kept
+ * nothing while the host reports more ends the walk (`null`) rather than resume at a position it cannot vouch for.
+ */
+function cursorOf(
+  kept: readonly StoredWorkspaceAuditEvent[],
+  more: string | null,
+  key: string
+): string | null {
+  const last = kept.at(-1)
+  if (more === null || last === undefined) return null
   return encodeWorkspaceCursor(key, workspacePositionOf(new Date(last.at), last.id))
 }
 

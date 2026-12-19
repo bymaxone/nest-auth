@@ -607,6 +607,7 @@ export {
 export { WORKSPACE_ID_MAX_LENGTH, assertWorkspaceId } from './utils/resolve-request-workspace'
 export { AUTH_SECRET_MIN_LENGTH } from './config/secret-strength'
 export { stampJobContext } from './utils/workspace-job'
+export { guardUserDirectory } from './utils/host-read'
 export type { WorkspaceJobContext } from './interfaces/workspace-job-context.interface'
 export { MembershipBumpFailedError, MembershipService } from './services/membership.service'
 export { WorkspaceCallerService } from './services/workspace-caller.service'

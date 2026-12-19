@@ -31,6 +31,7 @@ import {
 } from '../bymax-auth.constants'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
+import type { IUserDirectoryRepository } from '../interfaces/user-directory-repository.interface'
 import {
   applyFunction,
   createObject,
@@ -46,6 +47,7 @@ import {
   CREDENTIAL_FIELDS,
   MEMBERSHIP_REPOSITORY_CONTRACT,
   PLATFORM_USER_REPOSITORY_CONTRACT,
+  USER_DIRECTORY_REPOSITORY_CONTRACT,
   USER_REPOSITORY_CONTRACT,
   WORKSPACE_AUDIT_REPOSITORY_CONTRACT,
   WORKSPACE_REPOSITORY_CONTRACT,
@@ -590,6 +592,16 @@ async function answerOf(
   const copied = promised === undefined ? answer : copyHostRecord(answer, promised)
   // The copy is read for `then` when it is returned, so the root is checked as the last statement.
   return checked(copied)
+}
+
+/**
+ * The host's {@link IUserDirectoryRepository} read through the guard, the way the `admin` subpath reads it.
+ *
+ * @param host - The directory repository the host bound.
+ * @returns A repository with the same methods, answering with plain copies; a failed read is `auth.internal`.
+ */
+export function guardUserDirectory(host: IUserDirectoryRepository): IUserDirectoryRepository {
+  return guardRepository(host, USER_DIRECTORY_REPOSITORY_CONTRACT)
 }
 
 /** The guarded token and the contract of each repository the host may provide, keyed by the host's token. */

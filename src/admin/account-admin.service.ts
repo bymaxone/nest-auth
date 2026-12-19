@@ -15,7 +15,6 @@ import {
   AuthException,
   AuthService,
   BYMAX_AUTH_OPTIONS,
-  BYMAX_AUTH_USER_DIRECTORY_REPOSITORY,
   BYMAX_AUTH_USER_REPOSITORY,
   MembershipService,
   SessionService
@@ -47,7 +46,11 @@ import type {
 import { assertActor } from './admin-actor'
 import type { AdminActorInput } from './admin-actor'
 import { AdminAuditRunner } from './admin-audit-runner'
-import { BYMAX_AUTH_ADMIN_STATUSES, assertSuspendedIsBlocked } from './admin-options'
+import {
+  BYMAX_AUTH_ADMIN_DIRECTORY,
+  BYMAX_AUTH_ADMIN_STATUSES,
+  assertSuspendedIsBlocked
+} from './admin-options'
 import type { AdminStatuses } from './admin-options'
 import { maskAddress } from './mask-address'
 
@@ -76,7 +79,7 @@ export class AuthAccountAdminService {
     @Inject(BYMAX_AUTH_USER_REPOSITORY) private readonly users: IUserRepository,
     @Inject(BYMAX_AUTH_ADMIN_STATUSES) private readonly statuses: AdminStatuses,
     @Optional()
-    @Inject(BYMAX_AUTH_USER_DIRECTORY_REPOSITORY)
+    @Inject(BYMAX_AUTH_ADMIN_DIRECTORY)
     private readonly directory?: IUserDirectoryRepository,
     @Optional() private readonly memberships?: MembershipService
   ) {

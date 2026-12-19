@@ -7,9 +7,16 @@
 import { Module } from '@nestjs/common'
 import type { DynamicModule } from '@nestjs/common'
 
+import { BYMAX_AUTH_USER_DIRECTORY_REPOSITORY, guardUserDirectory } from '@bymax-one/nest-auth'
+import type { IUserDirectoryRepository } from '@bymax-one/nest-auth'
+
 import { AuthAccountAdminService } from './account-admin.service'
 import { AdminAuditRunner } from './admin-audit-runner'
-import { BYMAX_AUTH_ADMIN_STATUSES, resolveAdminStatuses } from './admin-options'
+import {
+  BYMAX_AUTH_ADMIN_DIRECTORY,
+  BYMAX_AUTH_ADMIN_STATUSES,
+  resolveAdminStatuses
+} from './admin-options'
 import type { AdminStatuses } from './admin-options'
 import { AuthAdminService } from './auth-admin.service'
 
@@ -53,7 +60,15 @@ export class BymaxAuthAdminModule {
         AdminAuditRunner,
         AuthAdminService,
         AuthAccountAdminService,
-        { provide: BYMAX_AUTH_ADMIN_STATUSES, useValue: resolveAdminStatuses(options.statuses) }
+        { provide: BYMAX_AUTH_ADMIN_STATUSES, useValue: resolveAdminStatuses(options.statuses) },
+        {
+          provide: BYMAX_AUTH_ADMIN_DIRECTORY,
+          useFactory: (
+            directory?: IUserDirectoryRepository
+          ): IUserDirectoryRepository | undefined =>
+            directory === undefined ? undefined : guardUserDirectory(directory),
+          inject: [{ token: BYMAX_AUTH_USER_DIRECTORY_REPOSITORY, optional: true }]
+        }
       ],
       exports: [AdminAuditRunner, AuthAdminService, AuthAccountAdminService]
     }

@@ -107,6 +107,13 @@ const DENIED: StoredWorkspaceAuditEvent = {
   suppressedCount: 0
 }
 
+const FOREIGN: StoredWorkspaceAuditEvent = {
+  ...REMOVED,
+  ...base('t2', 'w1'),
+  id: 'foreign-1',
+  at: '2026-01-09T09:00:00.000Z'
+}
+
 function withWorkspace(
   event: StoredWorkspaceAuditEvent,
   name = 'Acme'
@@ -446,6 +453,21 @@ describe('WorkspaceAuditService', () => {
       expect(none.nextCursor).toBeNull()
     })
 
+    // Scenario: a host forgot the tenant filter and its last row is another tenant's. Expected: the
+    // cursor resumes after the last row KEPT, never after the dropped one, and an all-foreign page
+    // with more behind it ends the walk instead of resuming at a foreign position.
+    it('cuts the cursor at the last row kept, never at a dropped one', async () => {
+      const mixed = build([RENAMED, FOREIGN])
+      const allForeign = build([FOREIGN])
+
+      const page = await mixed.service.list(WORKSPACE_REF, OWNER)
+      await mixed.service.list(WORKSPACE_REF, OWNER, { cursor: String(page.nextCursor) })
+      const none = await allForeign.service.list(WORKSPACE_REF, OWNER)
+
+      expect(mixed.list.mock.calls[1][0].after).toEqual({ at: RENAMED.at, id: 'e6' })
+      expect(none).toMatchObject({ items: [], nextCursor: null })
+    })
+
     // Scenario: the cursor of one workspace offered to another. Expected: it restarts, never resumes.
     it('resumes after the last row for the same workspace and restarts for another', async () => {
       const { service, list } = build([RENAMED])
@@ -549,6 +571,18 @@ describe('WorkspaceAuditService', () => {
 
       expect(listForTenant?.mock.calls[1][0].after).toEqual({ at: RENAMED.at, id: 'e6' })
       expect(listForTenant?.mock.calls[2][0]).not.toHaveProperty('after')
+    })
+
+    it('cuts its cursor at the last row of the tenant, never at a dropped one', async () => {
+      const mixed = build([RENAMED, FOREIGN])
+      const allForeign = build([FOREIGN])
+
+      const page = await mixed.service.listForTenant({ tenantId: 't1' })
+      await mixed.service.listForTenant({ tenantId: 't1', cursor: String(page.nextCursor) })
+      const none = await allForeign.service.listForTenant({ tenantId: 't1' })
+
+      expect(mixed.listForTenant?.mock.calls[1][0].after).toEqual({ at: RENAMED.at, id: 'e6' })
+      expect(none).toMatchObject({ items: [], nextCursor: null })
     })
 
     it('answers feature_not_configured when the repository has no such read', async () => {
