@@ -391,6 +391,16 @@ describe('the length bound', () => {
     )
   })
 
+  // Scenario: a part at exactly the bound ahead of one over it. Expected: the message names the
+  // one over, since a part at the bound is allowed and is not what made the cursor too long.
+  it('does not name a key part that is at the bound', () => {
+    const key = workspaceQueryKey('listForUser', 'x'.repeat(256), 'y'.repeat(4000))
+
+    expect(messageOf(() => encodeWorkspaceCursor(key, POSITION))).toMatch(
+      /query key part 3 is 4000 code points, over 256/
+    )
+  })
+
   // Scenario: the part is made of surrogate pairs. Expected: it is counted in code points, as the
   // request bounds count, so 3000 emoji read as 3000 and not 6000.
   it('counts a part in code points', () => {
