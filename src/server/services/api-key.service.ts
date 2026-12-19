@@ -252,9 +252,7 @@ export class ApiKeyService {
       throw validation('tenantId', 'tenantId must be the tenant this call is confined to')
     }
     const tenantId = tenant ?? named
-    if (tenantId?.startsWith('~') === true) {
-      throw validation('tenantId', 'tenantId must not start with ~, which the library reserves')
-    }
+    if (tenantId?.startsWith('~') === true) throw reservedTenant()
     const workspaceId =
       input.workspaceId === undefined
         ? undefined
@@ -464,6 +462,7 @@ export class ApiKeyService {
     if (old === null || !isActive(old, now) || (tenant !== undefined && old.tenantId !== tenant)) {
       throw new AuthException(AUTH_ERROR_CODES.API_KEY_NOT_FOUND)
     }
+    if (tenantOf(old)?.startsWith('~') === true) throw reservedTenant()
     if (by === null && tenantOf(old) !== null) throw actorRequired()
 
     const owner = ownerOf(old)
@@ -750,6 +749,11 @@ function stateOf(key: AuthApiKey, now: Date): ApiKeyState {
 function summary(row: AuthApiKey, now: Date): AuthApiKeySummary {
   const { digest: _digest, ...rest } = row
   return { ...rest, state: stateOf(row, now) }
+}
+
+/** The refusal of a tenant id the library reserves for the rate-limit subjects of callers without one. */
+function reservedTenant(): AuthException {
+  return validation('tenantId', 'tenantId must not start with ~, which the library reserves')
 }
 
 function actorRequired(): AuthException {
