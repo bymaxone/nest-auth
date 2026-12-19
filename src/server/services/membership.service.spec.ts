@@ -90,6 +90,13 @@ describe('MembershipService', () => {
 
   describe('listing with counts', () => {
     const PAGE = { cursor: 'c', limit: 5 }
+    const mine = (id: string, role: string) => ({
+      tenantId: 't1',
+      workspaceId: id,
+      userId: 'u1',
+      role,
+      workspace: workspaceRow({ id })
+    })
 
     it('reads the page alone when no count is asked', async () => {
       const { service, memberships } = build(true, true)
@@ -105,10 +112,7 @@ describe('MembershipService', () => {
     it('counts every listed workspace, in the caller tenant and in order', async () => {
       const { service, memberships } = build(true, true)
       memberships['listForUser']?.mockResolvedValue({
-        items: [
-          { userId: 'u1', role: 'a', workspace: workspaceRow({ id: 'wa' }) },
-          { userId: 'u1', role: 'b', workspace: workspaceRow({ id: 'wbbb' }) }
-        ],
+        items: [mine('wa', 'a'), mine('wbbb', 'b')],
         nextCursor: null
       })
       memberships['countForWorkspace']?.mockImplementation(
@@ -127,11 +131,7 @@ describe('MembershipService', () => {
     it('keeps the bound of ten counts in flight over a page of 25', async () => {
       const { service, memberships } = build(true, true)
       memberships['listForUser']?.mockResolvedValue({
-        items: Array.from({ length: 25 }, (_, i) => ({
-          userId: 'u1',
-          role: 'a',
-          workspace: workspaceRow({ id: `w${i}` })
-        })),
+        items: Array.from({ length: 25 }, (_, i) => mine(`w${i}`, 'a')),
         nextCursor: null
       })
       let inFlight = 0
@@ -241,7 +241,7 @@ describe('MembershipService', () => {
 
       await expect(
         service.listSoleOwnedWorkspaces('t1', 'u1', { cursor: 'c', limit: 7 })
-      ).resolves.toBe(page)
+      ).resolves.toEqual(page)
 
       expect(memberships['listSoleOwned']).toHaveBeenCalledWith({
         tenantId: 't1',

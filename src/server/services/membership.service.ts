@@ -26,6 +26,7 @@ import type { WorkspaceAuditEvent } from '../interfaces/workspace-audit.interfac
 import type { AuthWorkspace, WorkspaceRef } from '../interfaces/workspace-repository.interface'
 import { mapBounded } from '../utils/bounded-all'
 import { hasOwn } from '../utils/captured-builtins'
+import { inWorkspace, ownMembership } from '../utils/host-scope'
 import { assertRootIsStandard } from '../utils/object-prototype-guard'
 import { hasRole } from '../utils/roles.util'
 import { checked, pinned, PinnedAll } from '../utils/settle'
@@ -146,7 +147,14 @@ export class MembershipService {
     )
     const lastActiveWorkspaceId =
       (await pinned(this.memberships.getLastActiveWorkspaceId?.({ tenantId, userId }))) ?? null
-    return checked({ ...listed, lastActiveWorkspaceId })
+    const items = listed.items.filter(
+      (item) =>
+        item.tenantId === tenantId &&
+        item.userId === userId &&
+        item.workspace.tenantId === tenantId &&
+        item.workspace.id === item.workspaceId
+    )
+    return checked({ ...listed, items, lastActiveWorkspaceId })
   }
 
   /**
@@ -156,15 +164,18 @@ export class MembershipService {
    * @param page - The cursor and size.
    * @returns One page.
    */
-  listMembers(
+  async listMembers(
     ref: WorkspaceRef,
     page: { cursor?: string; limit?: number } = {}
   ): Promise<MembershipPage<AuthMembership>> {
-    return this.memberships.listForWorkspace({
-      ...ref,
-      ...(page.cursor === undefined ? {} : { cursor: page.cursor }),
-      limit: pageSize(page.limit)
-    })
+    const listed = await pinned(
+      this.memberships.listForWorkspace({
+        ...ref,
+        ...(page.cursor === undefined ? {} : { cursor: page.cursor }),
+        limit: pageSize(page.limit)
+      })
+    )
+    return checked({ ...listed, items: listed.items.filter((row) => inWorkspace(row, ref)) })
   }
 
   /**
@@ -221,17 +232,23 @@ export class MembershipService {
    * @param page - The cursor and size.
    * @returns One page of workspaces.
    */
-  listSoleOwnedWorkspaces(
+  async listSoleOwnedWorkspaces(
     tenantId: string,
     userId: string,
     page: { cursor?: string; limit?: number } = {}
   ): Promise<MembershipPage<AuthWorkspace>> {
-    return this.memberships.listSoleOwned({
-      tenantId,
-      userId,
-      ownerRole: this.group.roles.ownerRole,
-      ...(page.cursor === undefined ? {} : { cursor: page.cursor }),
-      limit: pageSize(page.limit)
+    const listed = await pinned(
+      this.memberships.listSoleOwned({
+        tenantId,
+        userId,
+        ownerRole: this.group.roles.ownerRole,
+        ...(page.cursor === undefined ? {} : { cursor: page.cursor }),
+        limit: pageSize(page.limit)
+      })
+    )
+    return checked({
+      ...listed,
+      items: listed.items.filter((workspace) => workspace.tenantId === tenantId)
     })
   }
 
@@ -476,7 +493,11 @@ export class MembershipService {
    * @throws {AuthException} `auth.validation` naming `userId` for a member who is absent or not active.
    */
   async assertTransferTarget(ref: WorkspaceRef, toUserId: string): Promise<void> {
-    const target = await pinned(this.memberships.find({ ...ref, userId: toUserId }))
+    const target = ownMembership(
+      await pinned(this.memberships.find({ ...ref, userId: toUserId })),
+      ref,
+      toUserId
+    )
     if (target?.status !== 'active') throw invalid('userId', 'userId must be an active member')
   }
 
@@ -545,7 +566,11 @@ export class MembershipService {
    * @throws {AuthException} `auth.workspace_not_found` when the member does not exist.
    */
   async getMember(ref: WorkspaceRef, userId: string): Promise<AuthMembership> {
-    const member = await pinned(this.memberships.find({ ...ref, userId }))
+    const member = ownMembership(
+      await pinned(this.memberships.find({ ...ref, userId })),
+      ref,
+      userId
+    )
     if (member === null) throw new AuthException(AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND)
     return checked(member)
   }
@@ -556,7 +581,11 @@ export class MembershipService {
     userId: string,
     actor: WorkspaceActor
   ): Promise<AuthMembership> {
-    const member = await pinned(this.memberships.find({ ...ref, userId }))
+    const member = ownMembership(
+      await pinned(this.memberships.find({ ...ref, userId })),
+      ref,
+      userId
+    )
     if (member?.status !== 'active') throw new AuthException(AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND)
     if (!this.outranks(actor.role, member.role)) {
       throw new AuthException(AUTH_ERROR_CODES.INSUFFICIENT_WORKSPACE_ROLE)
@@ -599,6 +628,7 @@ export class MembershipService {
         })
       )
       for (const workspace of page.items) {
+        if (workspace.tenantId !== tenantId) continue
         if (workspace.status === 'pending_deletion' || workspace.status === 'deleted') continue
         blocking.push({ id: workspace.id, name: workspace.name, status: workspace.status })
       }

@@ -34,6 +34,7 @@ import type {
 } from '../interfaces/workspace-audit-repository.interface'
 import type { WorkspaceRef } from '../interfaces/workspace-repository.interface'
 import { mapBounded } from '../utils/bounded-all'
+import { inWorkspace } from '../utils/host-scope'
 import { PinnedAll, checked, pinned } from '../utils/settle'
 import { acceptsWorkspaceRole } from '../utils/workspace-access-decision'
 import { readTenantAccounts } from '../utils/workspace-accounts'
@@ -243,9 +244,8 @@ export class WorkspaceAuditService {
         limit: pageSize(query.limit)
       })
     )
-    const accounts = await pinned(
-      readTenantAccounts(this.users, ref.tenantId, accountIdsOf(page.items))
-    )
+    const items = page.items.filter((event) => inWorkspace(event, ref))
+    const accounts = await pinned(readTenantAccounts(this.users, ref.tenantId, accountIdsOf(items)))
     const names = namesOf(accounts)
     const mayReadEmail = acceptsWorkspaceRole(
       this.group.permissions.manageMembers,
@@ -253,7 +253,7 @@ export class WorkspaceAuditService {
       this.group.roles.hierarchy
     )
     return checked({
-      items: page.items.map((event) => toAuditView(event, names, mayReadEmail)),
+      items: items.map((event) => toAuditView(event, names, mayReadEmail)),
       nextCursor: cursorOf(page, key)
     })
   }
@@ -283,12 +283,11 @@ export class WorkspaceAuditService {
         limit: pageSize(query.limit)
       })
     )
-    const accounts = await pinned(
-      readTenantAccounts(this.users, tenantId, accountIdsOf(page.items))
-    )
+    const items = page.items.filter((event) => event.tenantId === tenantId)
+    const accounts = await pinned(readTenantAccounts(this.users, tenantId, accountIdsOf(items)))
     const names = namesOf(accounts)
     return checked({
-      items: page.items.map((event) => ({
+      items: items.map((event) => ({
         ...toAuditView(event, names, true),
         workspaceId: event.workspaceId,
         workspaceName: event.workspaceName
@@ -408,7 +407,7 @@ function typesOf(types: readonly string[] | undefined): readonly WorkspaceAuditT
   const wanted = new Set<WorkspaceAuditType>()
   for (const type of types) {
     const known = WORKSPACE_AUDIT_TYPES.find((candidate) => candidate === type)
-    if (known === undefined) throw invalid('types', `types holds a type no trail has: ${type}`)
+    if (known === undefined) throw invalid('types', 'types holds a type no trail has')
     wanted.add(known)
   }
   return [...wanted]

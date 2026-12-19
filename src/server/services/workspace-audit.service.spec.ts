@@ -272,7 +272,7 @@ describe('WorkspaceAuditService', () => {
         details: [{ field: 'from', message: 'from must be an ISO-8601 instant' }]
       })
       expect(unknown).toMatchObject({
-        details: [{ field: 'types', message: 'types holds a type no trail has: access.denied' }]
+        details: [{ field: 'types', message: 'types holds a type no trail has' }]
       })
     })
 
