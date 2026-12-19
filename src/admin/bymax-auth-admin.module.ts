@@ -8,13 +8,19 @@ import { Module } from '@nestjs/common'
 import type { DynamicModule } from '@nestjs/common'
 
 import {
+  BYMAX_AUTH_OPTIONS,
   BYMAX_AUTH_USER_DIRECTORY_REPOSITORY,
   BYMAX_AUTH_USER_REPOSITORY,
   guardUserDirectory,
   guardUserRepository
 } from '@bymax-one/nest-auth'
-import type { IUserDirectoryRepository, IUserRepository } from '@bymax-one/nest-auth'
+import type {
+  IUserDirectoryRepository,
+  IUserRepository,
+  ResolvedOptions
+} from '@bymax-one/nest-auth'
 
+import { AccountActions } from './account-actions'
 import { AuthAccountAdminService } from './account-admin.service'
 import { AdminAuditRunner } from './admin-audit-runner'
 import {
@@ -25,6 +31,7 @@ import {
 } from './admin-options'
 import type { AdminStatuses } from './admin-options'
 import { AuthAdminService } from './auth-admin.service'
+import { BYMAX_AUTH_ADMIN_PROTECTED_ROLE, resolveProtectedRole } from './protected-role'
 
 /** What `BymaxAuthAdminModule.forRoot` takes. */
 export interface BymaxAuthAdminModuleOptions {
@@ -39,6 +46,12 @@ export interface BymaxAuthAdminModuleOptions {
    * repository is bound. Defaults to `'active'` and `'suspended'`.
    */
   statuses?: Partial<AdminStatuses>
+  /**
+   * The role the last non-blocked holder of which cannot be suspended, demoted or deleted. It must be a
+   * key of `roles.hierarchy`. Defaults to the role that includes every other; the module fails at boot
+   * when none does and none is given.
+   */
+  protectedRole?: string
   /** Makes the module global. Defaults to `false`. */
   isGlobal?: boolean
 }
@@ -66,6 +79,13 @@ export class BymaxAuthAdminModule {
         AdminAuditRunner,
         AuthAdminService,
         AuthAccountAdminService,
+        AccountActions,
+        {
+          provide: BYMAX_AUTH_ADMIN_PROTECTED_ROLE,
+          inject: [BYMAX_AUTH_OPTIONS],
+          useFactory: (auth: Pick<ResolvedOptions, 'roles'>): string =>
+            resolveProtectedRole(options.protectedRole, auth.roles.hierarchy)
+        },
         { provide: BYMAX_AUTH_ADMIN_STATUSES, useValue: resolveAdminStatuses(options.statuses) },
         {
           provide: BYMAX_AUTH_ADMIN_DIRECTORY,
