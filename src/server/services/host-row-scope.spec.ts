@@ -79,7 +79,7 @@ describe('a row outside the request is dropped', () => {
 
   const CASES: Record<string, () => Promise<void>> = {
     // Scenario: the trail of one workspace comes back with a row of another tenant and one of another workspace.
-    // Expected: only the workspace's own row, and the cursor resumes after the LAST row the host returned.
+    // Expected: only the workspace's own row, and the cursor resumes after the last row KEPT, never after a dropped one.
     'WORKSPACE_AUDIT_REPOSITORY_CONTRACT.list': async () => {
       const own = event('e1', WORKSPACE_REF)
       const { service, list } = audit([
@@ -92,7 +92,7 @@ describe('a row outside the request is dropped', () => {
       await service.list(WORKSPACE_REF, OWNER, { cursor: page.nextCursor as string })
 
       expect(page.items.map((item) => item.id)).toEqual(['e1'])
-      expect(list.mock.calls[1]?.[0]).toMatchObject({ after: { at: own.at, id: 'e3' } })
+      expect(list.mock.calls[1]?.[0]).toMatchObject({ after: { at: own.at, id: 'e1' } })
       silent()
     },
     // Scenario: the trail of a tenant comes back with a row of another tenant. Expected: dropped, cursor as above.
@@ -106,7 +106,7 @@ describe('a row outside the request is dropped', () => {
       await service.listForTenant({ tenantId: 't1', cursor: page.nextCursor as string })
 
       expect(page.items.map((item) => item.id)).toEqual(['e1'])
-      expect(listForTenant.mock.calls[1]?.[0]).toMatchObject({ after: { id: 'e2' } })
+      expect(listForTenant.mock.calls[1]?.[0]).toMatchObject({ after: { id: 'e1' } })
       silent()
     },
     // Scenario: one member is asked for and the repository answers with another user, workspace or tenant.
