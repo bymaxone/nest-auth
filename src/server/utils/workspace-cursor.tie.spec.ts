@@ -122,3 +122,56 @@ describe('what encodeWorkspaceTieCursor refuses', () => {
     )
   })
 })
+
+describe('the length at which a triple cursor is too long, and the message of a refusal', () => {
+  const OVERHEAD = JSON.stringify(['', POSITION_FOR_LENGTH(), 't2']).length
+
+  function POSITION_FOR_LENGTH(): string {
+    return workspacePositionOf(AT, 'e1')
+  }
+
+  /** A query that makes the triple cursor exactly `length` base64url characters (3 bytes to 4). */
+  function queryForCursorOf(length: number): string {
+    return 'a'.repeat((length * 3) / 4 - OVERHEAD)
+  }
+
+  // Scenario: a cursor of exactly the maximum length. Expected: issued and read back, since the page
+  // query accepts exactly the maximum and only a longer one is refused.
+  it('issues and reads back a cursor of exactly the maximum length', () => {
+    const query = queryForCursorOf(WORKSPACE_CURSOR_MAX_LENGTH)
+
+    const cursor = encodeWorkspaceTieCursor(query, POSITION_FOR_LENGTH(), 't2')
+
+    expect(cursor.length).toBe(WORKSPACE_CURSOR_MAX_LENGTH)
+    expect(decodeWorkspaceTieCursor(cursor, query)).toEqual({
+      position: POSITION_FOR_LENGTH(),
+      tie: 't2'
+    })
+  })
+
+  // Scenario: the next cursor length that exists, written by hand as a valid triple. Expected: read
+  // as none, because the decoder bounds the length itself and not only through what it can re-encode.
+  it('reads a well-formed cursor one step over the maximum as the first page', () => {
+    const query = `${queryForCursorOf(WORKSPACE_CURSOR_MAX_LENGTH)}a`
+    const cursor = bytes([query, POSITION_FOR_LENGTH(), 't2'])
+
+    expect(cursor.length).toBeGreaterThan(WORKSPACE_CURSOR_MAX_LENGTH)
+    expect(decodeWorkspaceTieCursor(cursor, query)).toBeUndefined()
+  })
+
+  // Scenario: an unreadable tie-break. Expected: the whole message, the cause and then why the
+  // cursor could never be followed.
+  it('says why a tie-break is refused and that the cursor could never be followed', () => {
+    let message = ''
+    try {
+      encodeWorkspaceTieCursor(QUERY, POSITION, '')
+    } catch (error) {
+      message = error instanceof RangeError ? error.message : 'not a RangeError'
+    }
+
+    expect(message).toBe(
+      'workspace cursor position is refused because its tie-break is empty: the decoder reads it ' +
+        'as the first page, so the cursor could never be followed'
+    )
+  })
+})

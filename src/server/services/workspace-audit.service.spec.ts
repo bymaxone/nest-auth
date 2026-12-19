@@ -580,6 +580,17 @@ describe('WorkspaceAuditService', () => {
       expect(page.items[0]?.actor).toEqual({ userId: 'gone', name: '' })
     })
 
+    it('answers a cross-tenant cursor only while the repository has a next page', async () => {
+      const last = build([RENAMED], { nextCursor: null })
+      const empty = build([], { nextCursor: 'stale' })
+
+      const end = await last.service.listAcrossTenants()
+      const none = await empty.service.listAcrossTenants()
+
+      expect(end.nextCursor).toBeNull()
+      expect(none.nextCursor).toBeNull()
+    })
+
     it('binds its cursor to the cross-tenant read and refuses without the read', async () => {
       const { service, listAcrossTenants } = build([RENAMED])
       const { nextCursor } = await service.listAcrossTenants()
