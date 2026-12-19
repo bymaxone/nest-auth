@@ -205,6 +205,29 @@ describe('suspend', () => {
     expect(s.auth.invalidateAccessTokens).not.toHaveBeenCalled()
   })
 
+  // Scenario: the account is re-read after a lost race and the second write still carries the protected role.
+  // Expected: the port's last_admin answer on the retry surfaces as auth.last_admin.
+  it('keeps the last-admin guard on a retry', async () => {
+    const updateStatusGuarded = jest
+      .fn()
+      .mockResolvedValueOnce('status_changed')
+      .mockResolvedValueOnce('last_admin')
+    const s = build({ directory: { updateStatusGuarded } })
+    expect(codeOf(await code(s.actions.suspend(REF, DASH)))).toBe(AUTH_ERROR_CODES.LAST_ADMIN)
+    expect(updateStatusGuarded.mock.calls[1]?.[0]).toMatchObject({ protectedRole: 'OWNER' })
+  })
+
+  // Scenario: the re-read after a lost race returns a row of another tenant. Expected: refused, no second write.
+  it('refuses a retry whose re-read row belongs to another tenant', async () => {
+    const updateRole = jest.fn().mockResolvedValue('role_changed')
+    const s = build({ directory: { updateRole } })
+    s.users.findById.mockResolvedValueOnce(row()).mockResolvedValueOnce(row({ tenantId: 't2' }))
+    expect(codeOf(await code(s.actions.changeRole(REF, OWNER, { role: 'MEMBER' })))).toBe(
+      AUTH_ERROR_CODES.INTERNAL
+    )
+    expect(updateRole).toHaveBeenCalledTimes(1)
+  })
+
   it('gives up after three lost races', async () => {
     const updateStatusGuarded = jest.fn().mockResolvedValue('status_changed')
     const s = build({ directory: { updateStatusGuarded } })
