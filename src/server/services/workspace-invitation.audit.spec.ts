@@ -92,7 +92,7 @@ describe('WorkspaceInvitationService audit trail', () => {
     ])
   })
 
-  it('works with no audit port: the hook is told and nothing else happens', async () => {
+  it('invites without an audit port: the hook is told and the invitation is mailed', async () => {
     const h = build()
 
     await h.service.invite(WORKSPACE_REF, OWNER, 'a@example.com', 'viewer', CONTEXT)

@@ -55,7 +55,7 @@ describe('WorkspaceAuditService.record', () => {
   it('returns while the port never settles', async () => {
     const append = jest.fn().mockReturnValue(new Promise<void>(() => undefined))
 
-    build(append).record(EVENT)
+    expect(build(append).record(EVENT)).toBeUndefined()
     await settled()
 
     expect(append).toHaveBeenCalledTimes(1)

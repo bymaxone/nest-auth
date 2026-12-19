@@ -224,9 +224,9 @@ describe('BymaxAuthModule — workspace invitations', () => {
   // The audit service is provided only with the audit port, and the invitation service takes it
   // as optional: the same module must append with the port and still work without it.
   it.each([
-    ['with', true],
-    ['without', false]
-  ])('appends the platform invitation %s the audit port provided', async (_label, provided) => {
+    ['appends the platform invitation with the audit port provided', true],
+    ['invites on the platform without appending when no audit port is provided', false]
+  ])('%s', async (_title, provided) => {
     const append = jest.fn().mockResolvedValue(undefined)
     const module = await Test.createTestingModule({
       imports: [
@@ -256,8 +256,9 @@ describe('BymaxAuthModule — workspace invitations', () => {
         { ip: '1.1.1.1', userAgent: 'ua', sanitizedHeaders: {} }
       )
 
-    expect(append).toHaveBeenCalledTimes(provided ? 1 : 0)
-    expect(provided ? append.mock.calls[0][0].type : 'member.invited').toBe('member.invited')
+    expect(append.mock.calls.map(([event]) => event.type)).toEqual(
+      provided ? ['member.invited'] : []
+    )
   })
 
   it('does not export the invitation service when the feature is off', async () => {
