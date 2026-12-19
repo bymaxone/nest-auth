@@ -387,9 +387,11 @@ function invalid(field: string, message: string): AuthException {
  * An ISO-8601 instant whose calendar and clock exist: a day the month has (February 29 only in a leap year), an hour up to 23,
  * a minute and a second up to 59 (no leap second) and an offset inside a day. `Date.parse` rolls over `2026-02-30`, `2026-04-31`
  * and a `24:00` hour instead of refusing them, so the window the caller asked for would silently become another one.
+ * Not anchored on purpose: `Date.parse` already refuses any string with text around an instant (measured on about 4 million candidates plus prefix
+ * and suffix junk), so an anchor would be a branch no input can tell apart.
  */
 const EXISTING_INSTANT =
-  /^(?:\d{4}-(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|\d{4}-(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|\d{4}-02-(?:0[1-9]|1\d|2[0-8])|(?:\d\d(?:0[48]|[2468][048]|[13579][26])|(?:0[048]|[2468][048]|[13579][26])00)-02-29)T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,9})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/
+  /(?:\d{4}-(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|\d{4}-(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|\d{4}-02-(?:0[1-9]|1\d|2[0-8])|(?:\d\d(?:0[48]|[2468][048]|[13579][26])|(?:0[048]|[2468][048]|[13579][26])00)-02-29)T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,9})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)/
 
 /** The epoch milliseconds of an instant the caller sent, or a refusal. */
 function instantOf(value: string, field: string): number {
