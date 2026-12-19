@@ -40,6 +40,24 @@ function instant(value: unknown): string | null {
 }
 
 /**
+ * Says whether a row names a tenant other than the one asked for. A row that names none is not another tenant's:
+ * `readRow` refuses it.
+ *
+ * @param item - The row, as the host's repository answered it.
+ * @param tenantId - The tenant the read was scoped to.
+ * @returns `true` when the row's `tenantId` is a string other than `tenantId`.
+ * @throws AuthException `auth.internal` when reading the field throws.
+ */
+export function isOfAnotherTenant(item: unknown, tenantId: string): boolean {
+  try {
+    const owner = (item as Record<string, unknown>).tenantId
+    return typeof owner === 'string' && owner !== tenantId
+  } catch (error) {
+    throw fault(error)
+  }
+}
+
+/**
  * Reads one account of the host's directory.
  *
  * @param item - The host's row.

@@ -428,6 +428,19 @@ describe('AuthAccountAdminService.getUser', () => {
     expect(events).toEqual([])
   })
 
+  // Scenario: a row whose tenantId getter throws. Expected: auth.internal, never the raw error.
+  it('answers auth.internal for a row whose tenant cannot be read', async () => {
+    const hostile = Object.defineProperty({ ...ROW }, 'tenantId', {
+      get: () => {
+        throw new Error('boom')
+      }
+    })
+    const { service } = build({ found: hostile })
+    expect(await codeOf(service.getUser({ tenantId: 't1', userId: 'u1' }, DASH))).toBe(
+      AUTH_ERROR_CODES.INTERNAL
+    )
+  })
+
   // Scenario: no audit hook. Expected: the read fails closed and the account is not read.
   it('fails closed without an audit hook', async () => {
     const { service, users } = build({ hook: false })

@@ -35,7 +35,7 @@ import {
   text
 } from './account-admin-input'
 import type { RawListParams } from './account-admin-input'
-import { readCounts, readPage, readRow } from './account-admin-rows'
+import { isOfAnotherTenant, readCounts, readPage, readRow } from './account-admin-rows'
 import type { UnlockedRow } from './account-admin-rows'
 import type {
   AdminAccountConfig,
@@ -245,8 +245,7 @@ export class AuthAccountAdminService {
     const found = await this.users.findById({ id: userId, tenantId })
     // A row of another tenant is a row the tenant does not have; a row that names no tenant at all is the
     // host's fault, which `readRow` refuses as `auth.internal`.
-    const owner: unknown = Reflect.get(Object(found), 'tenantId')
-    if (found === null || found === undefined || (typeof owner === 'string' && owner !== tenantId))
+    if (found === null || found === undefined || isOfAnotherTenant(found, tenantId))
       throw new AuthException(AUTH_ERROR_CODES.USER_NOT_FOUND)
     const row = readRow(found, tenantId, this.options.blockedStatuses)
     if (row.id !== userId) throw new AuthException(AUTH_ERROR_CODES.USER_NOT_FOUND)
