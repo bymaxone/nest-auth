@@ -11,8 +11,9 @@
  * broken `exports` map, a bundler misconfiguration, or an entry that ships an
  * empty module all pass a type check and fail here.
  *
- * The server entry is loaded a second time with `@nestjs/throttler` unresolvable, as in an
- * application that did not install that optional peer.
+ * The server entry and the `rate-limit` subpath are loaded again with `@nestjs/throttler` unresolvable,
+ * as in an application that did not install that optional peer, and again with `@bymax-one/nest-core`
+ * unresolvable, since the rate-limit port it declares is imported as a type only.
  *
  * Usage: `node scripts/check-consumer-runtime.mjs` (run after `pnpm build`).
  */
@@ -56,19 +57,24 @@ const SERVER_SUBPATHS = {
   './nextjs': ['createAuthProxy', 'createLogoutHandler', 'createWorkspaceAccessReader']
 }
 
-/** A preload that makes the optional `@nestjs/throttler` peer unresolvable, as if not installed. */
-const WITHOUT_THROTTLER = `
+/** A preload that makes every package matching `pattern` unresolvable, as if it were not installed. */
+const withoutPackage = (pattern) => `
 import { registerHooks } from 'node:module'
 registerHooks({
   resolve(specifier, context, nextResolve) {
-    if (/^@nestjs\\/throttler(\\/|$)/.test(specifier)) {
+    if (${pattern}.test(specifier)) {
       throw Object.assign(new Error('Cannot find package ' + specifier), { code: 'ERR_MODULE_NOT_FOUND' })
     }
     return nextResolve(specifier, context)
   }
 })
 `
-const ABSENT_FLAGS = ['--import', './without-throttler.mjs']
+const WITHOUT_THROTTLER = withoutPackage(String.raw`/^@nestjs\/throttler(\/|$)/`)
+const WITHOUT_CORE = withoutPackage(String.raw`/^@bymax-one\/nest-core(\/|$)/`)
+const THROTTLER_FLAGS = ['--import', './without-throttler.mjs']
+const CORE_FLAGS = ['--import', './without-core.mjs']
+/** The entries an application without an optional peer still loads. */
+const ABSENT_SUBPATHS = { '.': SUBPATHS['.'], './rate-limit': SUBPATHS['./rate-limit'] }
 
 const probeBody = `
 const failures = []
@@ -139,8 +145,10 @@ console.log('  ✓ admin: bundled without the error table, throws the server ent
 const PROBES = [
   ['probe.mjs', probeFor(SUBPATHS, 'import'), []],
   ['probe.cjs', probeFor(SUBPATHS, 'require'), []],
-  ['absent.mjs', probeFor({ '.': SUBPATHS['.'] }, 'import'), ABSENT_FLAGS],
-  ['absent.cjs', probeFor({ '.': SUBPATHS['.'] }, 'require'), ABSENT_FLAGS],
+  ['absent.mjs', probeFor(ABSENT_SUBPATHS, 'import'), THROTTLER_FLAGS],
+  ['absent.cjs', probeFor(ABSENT_SUBPATHS, 'require'), THROTTLER_FLAGS],
+  ['no-core.mjs', probeFor(ABSENT_SUBPATHS, 'import'), CORE_FLAGS],
+  ['no-core.cjs', probeFor(ABSENT_SUBPATHS, 'require'), CORE_FLAGS],
   ['server.mjs', probeFor(SERVER_SUBPATHS, 'import'), ['--conditions=react-server']],
   ['server.cjs', probeFor(SERVER_SUBPATHS, 'require'), ['--conditions=react-server']],
   ['admin.mjs', ADMIN_PROBE, []]
@@ -202,6 +210,7 @@ try {
     `${JSON.stringify({ name: 'consumer-runtime-check', private: true, version: '0.0.0', type: 'module' }, null, 2)}\n`
   )
   writeFileSync(join(consumerDir, 'without-throttler.mjs'), WITHOUT_THROTTLER)
+  writeFileSync(join(consumerDir, 'without-core.mjs'), WITHOUT_CORE)
   for (const [probe, program, flags] of PROBES) {
     writeFileSync(join(consumerDir, probe), program)
     try {
