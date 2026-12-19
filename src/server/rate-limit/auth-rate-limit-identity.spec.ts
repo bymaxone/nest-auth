@@ -260,6 +260,14 @@ describe('AuthRateLimitIdentity', () => {
       expect(seen).toMatchObject({ request: { headers, remoteAddress: '10.0.0.2' } })
     })
 
+    it.each([[{}], [{ headers: null }], [{ headers: 'x', socket: null }]])(
+      'carries empty headers and no peer for %p, a request that has neither',
+      async (request) => {
+        const seen = (await seenBy(request)) as { request: object }
+        expect(seen.request).toEqual({ headers: {} })
+      }
+    )
+
     it('carries no peer when the request has no socket address', async () => {
       const seen = (await seenBy({ headers: {}, socket: {} })) as { request: object }
       expect(seen.request).not.toHaveProperty('remoteAddress')
