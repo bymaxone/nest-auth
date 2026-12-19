@@ -60,6 +60,11 @@ describe('literalIn', () => {
     })
   }
 
+  // Scenario: the declaration-shaped text sits inside a template literal that follows a comment. Expected: undefined.
+  it('does not read a declaration inside a template literal', () => {
+    assert.equal(literalIn(`export type T = \`\n/* c */${declared('a:b')}\n\``), undefined)
+  })
+
   // Scenario: a real declaration follows a comment that holds another one. Expected: the real one.
   it('reads the declaration that is code when a comment holds a different one', () => {
     assert.equal(literalIn(`/*\n${declared('old')}*/\n${declared('new')}`), 'new')

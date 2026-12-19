@@ -14,21 +14,32 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import ts from 'typescript'
 
 const CORE = '@bymax-one/nest-core'
 const OWN_FILE = 'src/server/rate-limit/auth-rate-limit-marker.ts'
 const NAME = 'BYMAX_RATE_LIMIT_EXTERNAL_LIMITER_METADATA'
-const DECLARATION = new RegExp(
-  `^[ \\t]*(?:export[ \\t]+)?(?:declare[ \\t]+)?const[ \\t]+${NAME}\\s*[:=]\\s*(?:string\\s*=\\s*)?(["'])([^"']+)\\1`,
-  'm'
-)
-
-/** `text` without its block comments and the line comments that start a line, so a comment never declares anything. */
-const withoutComments = (text) =>
-  text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*$/gm, '')
-
-/** The string `NAME` is declared as in `text`, or `undefined` when no declaration is found. */
-export const literalIn = (text) => DECLARATION.exec(withoutComments(text))?.[2]
+/**
+ * The string `NAME` is declared as in `text`, read from its syntax tree, or `undefined` when no top-level constant
+ * of that name holds a string literal. Text that only looks like a declaration, in a comment or a template, is not one.
+ */
+export const literalIn = (text) => {
+  const source = ts.createSourceFile('declaration.ts', text, ts.ScriptTarget.Latest)
+  for (const statement of source.statements) {
+    if (!ts.isVariableStatement(statement)) continue
+    for (const { name, initializer } of statement.declarationList.declarations) {
+      if (
+        ts.isIdentifier(name) &&
+        name.text === NAME &&
+        initializer !== undefined &&
+        ts.isStringLiteral(initializer)
+      ) {
+        return initializer.text
+      }
+    }
+  }
+  return undefined
+}
 
 /** The declaration file the core package publishes for its `./rate-limit` subpath, or `undefined`. */
 const coreDeclaration = (root) => {
