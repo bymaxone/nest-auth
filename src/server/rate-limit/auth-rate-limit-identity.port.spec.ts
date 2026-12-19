@@ -23,10 +23,19 @@ interface Port {
 
 const DIST = join(process.cwd(), 'node_modules/@bymax-one/nest-core/dist')
 
-function declarations(): string {
+/** The declarations file of the rate-limit port, absent from a release that predates the port. */
+function declarations(): string | undefined {
   const file = readdirSync(DIST).find((name) => /^rate-limit\.types-.*\.d\.ts$/.test(name))
-  if (file === undefined) throw new Error('the nest-core rate-limit declarations were not found')
-  return readFileSync(join(DIST, file), 'utf8')
+  return file === undefined ? undefined : readFileSync(join(DIST, file), 'utf8')
+}
+
+/** Whether the installed `@bymax-one/nest-core` is at or past 1.9.0, the release that added the port. */
+function installedHasPort(): boolean {
+  const { version } = JSON.parse(readFileSync(join(DIST, '..', 'package.json'), 'utf8')) as {
+    version: string
+  }
+  const [major = 0, minor = 0] = version.split('.').map(Number)
+  return major > 1 || (major === 1 && minor >= 9)
 }
 
 describe('AuthRateLimitIdentity against the nest-core rate-limit port', () => {
@@ -40,11 +49,14 @@ describe('AuthRateLimitIdentity against the nest-core rate-limit port', () => {
     expect(toPort({ tenantId: 't', subjectId: 's' }).tenantId).toBe('t')
   })
 
-  it('matches what the installed nest-core declares for the subject and the identify method', () => {
-    const text = declarations()
+  it('matches what the installed nest-core declares for the port, and finds none in a release that predates it', () => {
+    const text = declarations() ?? ''
+    const hasPort = installedHasPort()
 
-    expect(text).toMatch(/readonly tenantId: string;/)
-    expect(text).toMatch(/readonly subjectId: string;/)
-    expect(text).toContain('identify(request: unknown): Promise<RateLimitSubject | undefined>;')
+    expect(text.includes('readonly tenantId: string;')).toBe(hasPort)
+    expect(text.includes('readonly subjectId: string;')).toBe(hasPort)
+    expect(
+      text.includes('identify(request: unknown): Promise<RateLimitSubject | undefined>;')
+    ).toBe(hasPort)
   })
 })
