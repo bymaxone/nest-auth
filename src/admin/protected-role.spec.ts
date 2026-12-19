@@ -1,3 +1,9 @@
+/**
+ * @fileoverview `resolveProtectedRole`: which role the admin actions guard as the last-admin role.
+ *
+ * @layer Test
+ */
+
 import { resolveProtectedRole } from './protected-role'
 
 const HIERARCHY = {
