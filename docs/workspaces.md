@@ -17,7 +17,7 @@ context)` receives, after what it reports has happened, `workspace.created`, `.r
 `reason`). It is best-effort and informational. The repository gets no audit row from a
 write for `member.invited`, `invitation.resent`, `invitation.revoked`, `access.denied` or
 `workspace.switched`; the first three reach `IWorkspaceAuditRepository.append` instead, when the
-host provides it, and the other two never reach a store. It gets one for `invitation.accepted` only when
+host provides it. It gets one for `invitation.accepted` only when
 `IMembershipRepository.create` added the membership. A bootstrap acceptance that creates the workspace persists
 `workspace.created` and reports `workspace.created` to the hook, as well as the `invitation.accepted` of every acceptance.
 A membership or workspace change that committed is reported even when dropping the cached access

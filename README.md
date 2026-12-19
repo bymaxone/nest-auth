@@ -1686,8 +1686,7 @@ appears only to a reader who may `manageMembers`, and is `null` for anyone else.
 application must authorize the caller before it calls them. A read the repository does not
 implement answers `auth.feature_not_configured` (501).
 
-The library calls `append` itself for the three invitation events no repository write carries:
-`member.invited`, `invitation.resent` and `invitation.revoked`. It does so after the hook has been told,
+The library calls `append` itself for `member.invited`, `invitation.resent` and `invitation.revoked`. It does so after the hook has been told,
 without waiting for the port, so a slow or failing port never changes the answer; a failure is logged
 as `AUTH_WORKSPACE_AUDIT_APPEND_FAILED`. `access.denied` and `workspace.switched` stay hook-only.
 

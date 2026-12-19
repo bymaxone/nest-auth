@@ -20,8 +20,8 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Added
 
-- The library now calls `IWorkspaceAuditRepository.append` for `member.invited`, `invitation.resent` and `invitation.revoked`,
-  the three events no repository write carries. The call follows the hook and is not awaited, so a slow or failing port never changes
+- The library now calls `IWorkspaceAuditRepository.append` for `member.invited`, `invitation.resent` and `invitation.revoked`.
+  The call follows the hook and is not awaited, so a slow or failing port never changes
   the answer; a failure is logged as the new `AUTH_WORKSPACE_AUDIT_APPEND_FAILED` (`type`, `code`). `access.denied` and `workspace.switched` stay hook-only.
   **Apply to a derived backend:** none; a host that binds the audit port starts receiving the calls.
 - Workspace audit-log reads. `GET workspaces/:workspaceId/audit` pages the events of one workspace newest
