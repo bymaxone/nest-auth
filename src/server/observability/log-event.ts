@@ -6,7 +6,9 @@
 
 import type { LoggerService } from '@nestjs/common'
 
+import type { AuthErrorCode } from '../errors/auth-error-codes'
 import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
+import type { WorkspaceAuditEvent } from '../interfaces/workspace-audit.interface'
 import type { AuthEmailKind } from '../providers/default-auth-email.provider'
 import { describeChannelStatus } from '../utils/describe-error'
 import { AUTH_LOG_EVENTS } from './log-events'
@@ -98,6 +100,21 @@ export function logHook(
   how: 'threw' | 'rejected'
 ): void {
   logEvent(logger, 'AUTH_HOOK_FAILED', { hook, how })
+}
+
+/**
+ * Writes that the host's audit port could not store an invitation event: the event type and a code of the
+ * library's own catalog, `unknown` for anything else, so nothing the host or the store wrote is published.
+ *
+ * @param type - The type of the event that was not stored.
+ * @param code - A code from `AUTH_ERROR_CODES`, or `unknown`.
+ */
+export function logAuditAppend(
+  logger: Pick<LoggerService, 'log' | 'warn' | 'error'>,
+  type: WorkspaceAuditEvent['type'],
+  code: AuthErrorCode | 'unknown'
+): void {
+  logEvent(logger, 'AUTH_WORKSPACE_AUDIT_APPEND_FAILED', { type, code })
 }
 
 /**

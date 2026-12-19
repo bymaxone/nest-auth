@@ -83,7 +83,9 @@ describe('the log event catalog', () => {
       'subjectUserId',
       'tenantId',
       'actorUserId',
-      'handler'
+      'handler',
+      'type',
+      'code'
     ]
 
     for (const field of AUTH_LOG_EVENTS[code].fields) expect(allowed).toContain(field)

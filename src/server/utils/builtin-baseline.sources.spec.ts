@@ -24,6 +24,7 @@ import {
   BASELINED_PROTOTYPES,
   BASELINED_STATICS
 } from './builtin-baseline'
+import * as contracts from './repository-contracts'
 
 /** The globals the sources may name without the library comparing them, each with the reason. */
 const EXEMPT: Record<string, string> = {
@@ -39,6 +40,30 @@ const EXEMPT: Record<string, string> = {
   setImmediate: 'schedules, decides nothing, and fake timers replace it',
   queueMicrotask: 'schedules, decides nothing',
   globalThis: 'the object the bindings are read from'
+}
+
+/**
+ * Members of a repository contract whose name is also a member of a built-in. The scan reads property names, so a call of the
+ * port (`audit.append(event)`) is indistinguishable from `URLSearchParams.prototype.append`; the baseline compares only what the
+ * sources really call, and a built-in no source calls must stay off it, because a host that patches it would be refused for
+ * nothing. A name here is skipped by the scan, on any receiver, and must be a member of a contract: `portMembersOutsideContracts`
+ * holds the list to that, so it never becomes a general exemption.
+ */
+const PORT_MEMBERS = ['append']
+
+/** The members of every repository contract the library declares, read from the real objects. */
+function contractMembers(): Set<string> {
+  return new Set(
+    Object.entries(contracts)
+      .filter(([name]) => name.endsWith('_CONTRACT'))
+      .flatMap(([, contract]) => Object.keys(contract as object))
+  )
+}
+
+/** The names of `list` that no repository contract has as a member. */
+function portMembersOutsideContracts(list: readonly string[]): string[] {
+  const members = contractMembers()
+  return list.filter((name) => !members.has(name))
 }
 
 /** The modules that take the copies at load, which is what makes them safe; they name the built-ins by definition. */
@@ -213,6 +238,7 @@ function usage(): Usage {
   const jwtService = join(jwtDirectory(), 'dist', 'jwt.service.js')
   scan(readFileSync(jwtService, 'utf8'), jwtService, found)
   for (const access of Object.keys(EXEMPT_READS)) found.members.delete(access)
+  for (const name of PORT_MEMBERS) found.names.delete(name)
   return found
 }
 
@@ -306,6 +332,20 @@ describe('the list of built-ins the library baselines, against the sources', () 
       expect((BASELINED_GLOBALS as readonly string[]).includes(name)).toBe(false)
       expect(reason.length).toBeGreaterThan(10)
     }
+  })
+
+  // Scenario: every name the scan skips as a member of a port. Expected: each is a member of a repository contract, and a name
+  // that is not (`foo`) is reported. Why: the skip is for the call of a port only; a list a name can join without a contract
+  // behind it would hide a built-in the sources really call.
+  it('skips only the names a repository contract has as a member', () => {
+    expect(portMembersOutsideContracts(PORT_MEMBERS)).toEqual([])
+    expect(portMembersOutsideContracts(['append', 'foo'])).toEqual(['foo'])
+  })
+
+  // Scenario: the audit port's `append` is called by a source. Expected: it is not read as a use of a built-in. Why: the baseline
+  // must not hold `URLSearchParams.prototype.append`, which no source calls.
+  it('does not count the call of a port member as the use of a built-in', () => {
+    expect(names.has('append')).toBe(false)
   })
 
   // Scenario: a source as a mutation run rewrites it: the call behind a chain of mutant switches whose last branch is the original,

@@ -32,9 +32,10 @@ interface WorkspaceAuditBase {
  * the event out to a hook; that fan-out is best-effort and can be lost, for instance if the process dies between
  * the commit and the call, which is why the persisted row is the record.
  *
- * Some events ride on no repository write that takes an `audit` field, so they go to the hook only:
- * `member.invited`, `invitation.resent` and `invitation.revoked` (invitations live in the library's
- * own store), `access.denied` (a refused request writes nothing) and `workspace.switched`
+ * Some events ride on no repository write that takes an `audit` field. `member.invited`,
+ * `invitation.resent` and `invitation.revoked` (invitations live in the library's own store) are
+ * appended through `IWorkspaceAuditRepository.append` after the hook, without being awaited; the
+ * hook-only ones are `access.denied` (a refused request writes nothing) and `workspace.switched`
  * (switching only remembers the last workspace). `invitation.accepted` is persisted only when
  * `IMembershipRepository.create` added the membership. A bootstrap acceptance that creates the
  * workspace persists `workspace.created` instead, and the hook receives that

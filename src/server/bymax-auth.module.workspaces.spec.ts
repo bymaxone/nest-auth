@@ -5,7 +5,10 @@
  * @layer Test
  */
 
+/// <reference path="../../test/e2e/ioredis-mock.d.ts" />
+
 import { Inject, Injectable } from '@nestjs/common'
+import RedisMock from 'ioredis-mock'
 import { Test } from '@nestjs/testing'
 
 import {
@@ -216,6 +219,45 @@ describe('BymaxAuthModule — workspace invitations', () => {
     expect(host.invitations).toBeInstanceOf(WorkspaceInvitationService)
     expect(typeof host.invitations.inviteAsPlatform).toBe('function')
     expect(typeof host.invitations.revokeAsPlatform).toBe('function')
+  })
+
+  // The audit service is provided only with the audit port, and the invitation service takes it
+  // as optional: the same module must append with the port and still work without it.
+  it.each([
+    ['with', true],
+    ['without', false]
+  ])('appends the platform invitation %s the audit port provided', async (_label, provided) => {
+    const append = jest.fn().mockResolvedValue(undefined)
+    const module = await Test.createTestingModule({
+      imports: [
+        BymaxAuthModule.registerAsync({
+          useFactory: () => WORKSPACES,
+          controllers: { workspaces: true, workspaceInvitations: true },
+          extraProviders: [
+            {
+              provide: BYMAX_AUTH_USER_REPOSITORY,
+              useValue: { findById: jest.fn(), findByEmail: jest.fn().mockResolvedValue(null) }
+            },
+            { provide: BYMAX_AUTH_REDIS_CLIENT, useValue: new RedisMock() },
+            { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: completeEmailProvider() },
+            ...REPOSITORIES,
+            ...(provided
+              ? [{ provide: BYMAX_AUTH_WORKSPACE_AUDIT_REPOSITORY, useValue: { append } }]
+              : [])
+          ]
+        })
+      ]
+    }).compile()
+
+    await module
+      .get(WorkspaceInvitationService, { strict: false })
+      .inviteAsPlatform(
+        { tenantId: 't1', email: 'o@example.com', workspaceName: 'Acme', inviterName: 'P' },
+        { ip: '1.1.1.1', userAgent: 'ua', sanitizedHeaders: {} }
+      )
+
+    expect(append).toHaveBeenCalledTimes(provided ? 1 : 0)
+    expect(provided ? append.mock.calls[0][0].type : 'member.invited').toBe('member.invited')
   })
 
   it('does not export the invitation service when the feature is off', async () => {
