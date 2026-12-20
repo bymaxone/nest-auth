@@ -41,7 +41,9 @@ function row(over: Record<string, unknown> = {}): Record<string, unknown> {
 
 interface Setup {
   found?: Record<string, unknown> | null
-  directory?: Partial<IUserDirectoryRepository> | null
+  /** A method set to `undefined` is one the host's directory does not implement. */
+  directory?:
+    { [K in keyof IUserDirectoryRepository]?: IUserDirectoryRepository[K] | undefined } | null
   hook?: boolean
 }
 
@@ -617,7 +619,7 @@ describe('what each action checks before it writes', () => {
     ['updateRole', { updateRole: undefined }],
     ['updateStatusGuarded', { updateStatusGuarded: undefined }]
   ])('answers auth.feature_not_configured when the directory has no %s', async (_name, partial) => {
-    const s = build({ directory: partial as unknown as Partial<IUserDirectoryRepository> })
+    const s = build({ directory: partial })
     expect(codeOf(await code(s.actions.suspend(REF, DASH)))).toBe(
       AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED
     )

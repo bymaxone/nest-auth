@@ -31,7 +31,9 @@ describe('resolveProtectedRole', () => {
 
   it('refuses a blank or non-string name', () => {
     expect(() => resolveProtectedRole('  ', HIERARCHY)).toThrow(/protectedRole/)
-    expect(() => resolveProtectedRole(7 as unknown as string, HIERARCHY)).toThrow(/protectedRole/)
+    expect(() => Reflect.apply(resolveProtectedRole, undefined, [7, HIERARCHY])).toThrow(
+      /protectedRole/
+    )
   })
 
   it('refuses to guess when two roles include every other', () => {
@@ -56,7 +58,7 @@ describe('resolveProtectedRole with a role named like blank text', () => {
   })
 
   it('refuses a non-string name with the configuration error, not a type error', () => {
-    expect(() => resolveProtectedRole(7 as unknown as string, HIERARCHY)).toThrow(
+    expect(() => Reflect.apply(resolveProtectedRole, undefined, [7, HIERARCHY])).toThrow(
       /is not a role of roles.hierarchy/
     )
   })
