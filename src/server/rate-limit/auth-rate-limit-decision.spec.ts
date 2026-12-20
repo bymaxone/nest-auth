@@ -5,7 +5,11 @@
  * @layer Test
  */
 
-import { recordMarkerMode } from './auth-rate-limit-decision'
+import {
+  isMarkedExternal,
+  recordMarkerDecision,
+  recordMarkerMode
+} from './auth-rate-limit-decision'
 
 /** A handler function of its own, because the record is keyed by the function. */
 const handler = (): (() => void) => () => undefined
@@ -54,5 +58,23 @@ describe('recordMarkerMode', () => {
       false,
       false
     ])
+  })
+})
+
+describe('isMarkedExternal', () => {
+  // Scenario: every application that declared the handler enforces its limit, or one of them does not.
+  // Expected: a global limiter is told to skip the handler only in the first case.
+  it('is true only while every declaring application enforces its limit', () => {
+    const target = handler()
+    recordMarkerDecision(target, true)
+    const whileAllEnforce = isMarkedExternal(target)
+    recordMarkerDecision(target, false)
+
+    expect([whileAllEnforce, isMarkedExternal(target)]).toEqual([true, false])
+  })
+
+  // Scenario: a handler no application has declared. Expected: it is not skipped.
+  it('is false for a handler nobody declared', () => {
+    expect(isMarkedExternal(handler())).toBe(false)
   })
 })
