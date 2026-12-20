@@ -333,7 +333,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // the predicate and the startup check that refuses a declared limit no guard enforces It also carries the timer-bound check of the breach checker, the rate-limit identity and the key inspection it reads.
 // The server line holds 233,171 B: the 233,141 B the entry measures, plus 30 B of headroom.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 233_171 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 234_910 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, the account actions with the protected-role and actor-reach rules, the address mask and the module,
@@ -389,7 +389,7 @@ const SURFACES = [
     name: 'client  account surface (+ account, invitation)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient', 'createAccountClient', 'createInvitationClient'],
-    brotli: 4_714
+    brotli: 4_754
   },
   // 30 B above the measured 5,094 B: the platform client with the bearer transport it shares, the session revocation and the MFA management.
   {
@@ -627,7 +627,7 @@ const CLIENT_MARKERS = {
   createSessionsClient: 'sessions/:id',
   createAccountClient: 'account/delete',
   createInvitationClient: '"invitations/revoke"',
-  createWorkspaceClient: 'workspaces',
+  createWorkspaceClient: 'listWorkspaces',
   createPlatformAuthClient: 'No platform session to refresh'
 }
 

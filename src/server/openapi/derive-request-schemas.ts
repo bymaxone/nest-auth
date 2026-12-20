@@ -21,6 +21,7 @@
  *
  * @layer OpenAPI
  */
+import { plainToInstance } from 'class-transformer'
 import { getMetadataStorage } from 'class-validator'
 
 /**
@@ -31,11 +32,17 @@ import { getMetadataStorage } from 'class-validator'
  * generated artifact so a future migration is one coordinated change instead of a mixture.
  */
 export interface DerivedPropertySchema {
-  type: 'string'
+  type: 'string' | 'array'
   format?: 'email'
   minLength?: number
   maxLength?: number
   pattern?: string
+  /** The values a string may take, from `@IsIn`. */
+  enum?: string[]
+  /** The most elements an array may hold, from `@ArrayMaxSize`. */
+  maxItems?: number
+  /** The element schema of an array of nested DTOs, from `@ValidateNested` and `@Type`. */
+  items?: DerivedObjectSchema
 }
 
 /** A whole DTO rendered as a 3.0 object schema. */
@@ -109,6 +116,50 @@ export const readValidationMetadata: MetadataReader = (dto) =>
 /** class-validator's marker for a property whose validation is conditional. */
 const CONDITIONAL = 'conditionalValidation'
 
+/** class-validator's marker for a property whose elements are validated as their own DTO. */
+const NESTED = 'nestedValidation'
+
+/**
+ * The DTO class of a nested property's elements.
+ *
+ * A parameter for the same reason {@link MetadataReader} is one: a property class-transformer holds
+ * no type for is unreachable through the decorators, and that is where the guard lives.
+ */
+export type ElementReader = (dto: DtoClass, property: string) => DtoClass | undefined
+
+/**
+ * The production reader: the class the validation pipe transforms an element into, found by
+ * transforming one empty element and reading what it became. Without a `@Type()` the element stays
+ * a plain object, which names no class.
+ */
+export const readElementClass: ElementReader = (dto, property) => {
+  const sample = plainToInstance(dto, { [property]: [{}] }) as Record<string, unknown[] | undefined>
+  const constructor = (sample[property]?.[0] as object | undefined)?.constructor
+  return constructor === Object ? undefined : (constructor as DtoClass | undefined)
+}
+
+/**
+ * Maps the validators that change a property's shape rather than bound a string: an array, its size
+ * and an enumeration. Kept apart from {@link applyValidator} so that function, already over the
+ * length budget, does not grow.
+ */
+function applyShape(schema: DerivedPropertySchema, name: string, constraints: unknown[]): void {
+  const [first] = constraints
+  switch (name) {
+    case 'isArray':
+      schema.type = 'array'
+      break
+    case 'arrayMaxSize':
+      if (typeof first === 'number') schema.maxItems = first
+      break
+    case 'isIn':
+      if (Array.isArray(first) && first.every((value) => typeof value === 'string')) {
+        schema.enum = first as string[]
+      }
+      break
+  }
+}
+
 /**
  * Applies one validator to the property schema being built.
  *
@@ -180,6 +231,38 @@ function applyValidator(
   // reader can never test. Omitting it says the same thing and leaves nothing unfalsifiable.
 }
 
+/** Applies one validator to a property: its shape first, then the string bounds. */
+function applyConstraint(
+  schema: DerivedPropertySchema,
+  name: string,
+  constraints: unknown[]
+): void {
+  applyShape(schema, name, constraints)
+  applyValidator(schema, name, constraints)
+}
+
+/**
+ * The element schema of a nested property, derived from the class `@Type()` declared for it.
+ *
+ * @throws `Error` when no element class is declared: a bare array would say nothing about what each
+ *   element must carry, so the gap is refused at authorship.
+ */
+function nestedSchema(
+  dto: DtoClass,
+  property: string,
+  read: MetadataReader,
+  elementOf: ElementReader
+): DerivedObjectSchema {
+  const element = elementOf(dto, property)
+  if (element === undefined) {
+    throw new Error(
+      `[openapi] ${dto.name}.${property} is validated as nested but declares no @Type(), so ` +
+        'its element schema cannot be derived.'
+    )
+  }
+  return deriveRequestSchema(element, read, elementOf)
+}
+
 /**
  * Derives the 3.0 object schema for one DTO from its live class-validator metadata.
  *
@@ -196,13 +279,14 @@ function applyValidator(
  *   without `required` when every property is optional, because OpenAPI 3.0 adopts Wright Draft 00,
  *   whose `required` MUST have at least one element.
  * @throws `Error` when a mapped `@Matches()` carries regex flags, which OpenAPI 3.0 `pattern`
- *   cannot express — see `applyValidator`. A DTO with no metadata does NOT throw: it yields an
+ *   cannot express — see `applyValidator` — and when a nested property declares no `@Type()`. A DTO with no metadata does NOT throw: it yields an
  *   empty schema, which the conformance suite surfaces as a mismatch against the committed
  *   artifact rather than silently accepting.
  */
 export function deriveRequestSchema(
   dto: DtoClass,
-  read: MetadataReader = readValidationMetadata
+  read: MetadataReader = readValidationMetadata,
+  elementOf: ElementReader = readElementClass
 ): DerivedObjectSchema {
   const entries = read(dto)
 
@@ -218,12 +302,17 @@ export function deriveRequestSchema(
       continue
     }
 
+    if (entry.type === NESTED) {
+      properties[property].items = nestedSchema(dto, property, read, elementOf)
+      continue
+    }
+
     if (entry.name !== undefined) {
       // Stryker disable next-line ArrayDeclaration: equivalent. Every mapped validator reads
       // `constraints[0]`/`[1]` behind a `typeof === 'number'` or `instanceof RegExp` guard, so a
       // non-empty stand-in for the missing array is rejected by the same guard an empty one is —
       // no mapped name can produce a different schema from it, and an unmapped name reads nothing.
-      applyValidator(properties[property], entry.name, entry.constraints ?? [])
+      applyConstraint(properties[property], entry.name, entry.constraints ?? [])
     }
   }
 

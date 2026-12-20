@@ -10,7 +10,8 @@ import {
   AUTH_ACCOUNT_ROUTES,
   AUTH_EMAIL_CHANGE_ROUTES,
   type AccountDeletionStatus,
-  type PendingEmailChange
+  type PendingEmailChange,
+  type WorkspaceResolution
 } from '@bymax-one/nest-auth/shared'
 
 import {
@@ -77,8 +78,14 @@ export interface AccountClient {
    * Deletes the signed-in account. Resolves with nothing (204).
    *
    * @param input - `password`, for an account that has one; an OAuth-only account sends none.
+   *   `workspaces` settles each workspace the caller solely owns: `transfer` hands it to `toUserId`,
+   *   `delete` schedules its deletion. Every sole-owned workspace must be named, or the server
+   *   answers 409 `auth.last_owner` and changes nothing.
    */
-  deleteAccount(input?: { password?: string }): Promise<void>
+  deleteAccount(input?: {
+    password?: string
+    workspaces?: readonly WorkspaceResolution[]
+  }): Promise<void>
 }
 
 /**
@@ -120,6 +127,10 @@ export function createAccountClient(config: AuthClientConfig): AccountClient {
           signal: init?.signal ?? null
         })
       ),
-    deleteAccount: (input) => send(AUTH_ACCOUNT_ROUTES.delete, { password: input?.password })
+    deleteAccount: (input) =>
+      send(AUTH_ACCOUNT_ROUTES.delete, {
+        password: input?.password,
+        workspaces: input?.workspaces
+      })
   }
 }

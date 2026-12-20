@@ -45,6 +45,26 @@ in one transaction together with the audit rows.
 - **It refuses while the account is the only owner of an active or suspended workspace:** `409
 auth.last_owner` with `details.workspaces` (`{ id, name, status }`, at most 100; `{ id }` alone for one the repository found during the write), and nothing is
   removed. Transfer ownership or schedule the workspace's deletion first.
+- **The request can settle them itself.** A `workspaces` array in the body of `POST /account/delete`
+  (`[{ workspaceId, action: 'transfer' | 'delete', toUserId? }]`, at most 100) transfers ownership or
+  schedules deletion for the named workspaces before the memberships are removed. Every sole-owned
+  workspace must be named, or the answer is the same `409 auth.last_owner` and nothing is written.
+  A request with a non-empty `workspaces` array from an account that solely owns more than 100 is refused that way, with `details.more: true`,
+  because the list cannot name them all: settle some first, then send the request again.
+  The same refusal answers an account whose blocking workspaces the read could not reach the end of
+  (it takes at most `MAX_SOLE_OWNED_PAGES` pages from the store, and a page of workspaces that are
+  already pending deletion counts like any other): nothing is written, because the rest cannot be known.
+  The targets and rights are judged first. A transfer keeps both users as owners, so a later failure
+  leaves the caller a co-owner and a retry completes.
+- **A change between the check and the write can still refuse an entry.** The caller then sees
+  `auth.validation` (a transfer target no longer an active member), `auth.insufficient_workspace_role`
+  (the caller is no longer an owner), `auth.workspace_not_found` (the workspace is gone or no longer
+  active) or `auth.workspace_pending_deletion` (it was scheduled meanwhile). Entries applied before it
+  stay applied; send the same request again and they are skipped.
+- **A suspended workspace can be handed over, not deleted.** Only an active workspace can be scheduled
+  for deletion, so a `delete` entry for a suspended one is refused with `403 auth.workspace_suspended`
+  before anything is written. A `transfer` entry for it is accepted. If no active member can receive
+  it, the account stays undeletable until whoever suspended the workspace restores it.
 - **A workspace pending deletion does not block.** No one can finalize a pending deletion before
   its grace period ends, so an owner who scheduled one would otherwise be unable to delete their own
   account for the whole period. Their membership there is removed with the rest, the workspace can no
