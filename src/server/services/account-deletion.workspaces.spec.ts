@@ -346,6 +346,34 @@ describe('AccountDeletionService workspace resolutions', () => {
         error: { details: [{ field: 'workspaces.1.workspaceId' }] }
       })
     })
+
+    // Each refusal names its entry and says what is wrong with it, and an entry is refused once
+    // for each rule it breaks, so a delete naming the caller is not also called a self-transfer.
+    it.each([
+      [
+        [
+          { workspaceId: 'w1', action: 'delete' },
+          { workspaceId: 'w1', action: 'delete' }
+        ],
+        [{ field: 'workspaces.1.workspaceId', message: 'workspaceId is named more than once' }]
+      ],
+      [
+        [{ workspaceId: 'w1', action: 'delete', toUserId: 'user-1' }],
+        [{ field: 'workspaces.0.toUserId', message: 'toUserId applies to a transfer only' }]
+      ],
+      [
+        [{ workspaceId: 'w1', action: 'transfer' }],
+        [{ field: 'workspaces.0.toUserId', message: 'toUserId is required for a transfer' }]
+      ],
+      [
+        [{ workspaceId: 'w1', action: 'transfer', toUserId: 'user-1' }],
+        [{ field: 'workspaces.0.toUserId', message: 'ownership cannot be handed to oneself' }]
+      ]
+    ] as const)('states the problem with %j', async (entries, problems) => {
+      const failure = build().deleteAccount(CALLER, 'pw', CONTEXT, entries)
+
+      await expect(bodyOf(failure)).resolves.toMatchObject({ error: { details: problems } })
+    })
   })
 
   it('does nothing about workspaces when memberships are not registered', async () => {

@@ -243,7 +243,7 @@ describe('deriveRequestSchema arrays and enumerations', () => {
     const nested: ValidationEntry = { propertyName: 'items', type: 'nestedValidation' }
 
     expect(() => deriveRequestSchema(Holder, reader(nested))).toThrow(
-      '[openapi] Holder.items is validated as nested but declares no @Type()'
+      '[openapi] Holder.items is validated as nested but declares no @Type(), so its element schema cannot be derived.'
     )
   })
 
