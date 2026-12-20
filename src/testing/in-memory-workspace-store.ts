@@ -23,7 +23,8 @@ import type {
 import type {
   AuthWorkspace,
   IWorkspaceRepository,
-  WorkspaceRef
+  WorkspaceRef,
+  WorkspaceStatus
 } from '../server/interfaces/workspace-repository.interface'
 
 /** What a port method returns, for the explicit return types of the object literals below. */
@@ -225,11 +226,12 @@ function soleOwnedPage(
   s: State,
   p: Parameters<IMembershipRepository['listSoleOwned']>[0]
 ): Awaited<ReturnType<IMembershipRepository['listSoleOwned']>> {
+  const left = new Set<WorkspaceStatus>(['deleted', ...(p.excludeStatuses ?? [])])
   const sole = membershipsOf(s, p.tenantId, p.userId).flatMap((m) => {
     const workspace = s.workspaces.get(workspaceKey(m))
     const mine = m.status === 'active' && m.role === p.ownerRole
-    const only = workspace !== undefined && activeOwners(s, m, p.ownerRole).length === 1
-    return mine && only && workspace.status !== 'deleted' ? [copyWorkspace(workspace)] : []
+    if (workspace === undefined || !mine || left.has(workspace.status)) return []
+    return activeOwners(s, m, p.ownerRole).length === 1 ? [copyWorkspace(workspace)] : []
   })
   const scope = scopeOf('listSoleOwned', p.tenantId, p.userId)
   return pageOf(sole, (w) => [w.createdAt.getTime(), w.id], scope, p.cursor, p.limit)

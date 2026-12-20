@@ -660,7 +660,8 @@ export class MembershipService {
           userId,
           ownerRole: this.group.roles.ownerRole,
           ...(cursor === undefined ? {} : { cursor }),
-          limit: MAX_PAGE_SIZE
+          limit: MAX_PAGE_SIZE,
+          excludeStatuses: ['pending_deletion']
         })
       )
       for (const workspace of page.items) {

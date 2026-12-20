@@ -31,6 +31,16 @@ describe('MembershipService.soleOwnedBlocking bound', () => {
     expect(memberships['listSoleOwned']).toHaveBeenCalledTimes(MAX_SOLE_OWNED_PAGES)
   })
 
+  it('asks the store to leave workspaces pending deletion out, so the pages it reads are not spent on them', async () => {
+    const { service, memberships } = build()
+
+    await service.soleOwnedBlocking('t1', 'u9')
+
+    expect(memberships['listSoleOwned']).toHaveBeenCalledWith(
+      expect.objectContaining({ excludeStatuses: ['pending_deletion'] })
+    )
+  })
+
   it('keeps what it collected when the page limit ends the read', async () => {
     const { service, memberships } = build()
     let page = 0

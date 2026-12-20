@@ -23,6 +23,13 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - `POST /platform/mfa/challenge` answers `auth.mfa_temp_token_invalid` to `{"mfaTempToken":null}`; it
   answered `500 auth.internal`. A spec now posts `null` into every optional field of every body DTO.
   **Apply to a derived backend:** none.
+- Account deletion no longer fails with `409 auth.last_owner` and `details.more: true` for an account
+  that solely owns thousands of workspaces already pending deletion. `listSoleOwned` takes an optional
+  `excludeStatuses`, and the sole-owner read passes `['pending_deletion']`, so the store skips those
+  rows before it pages and the read reaches the last page. **Apply to a derived backend:** apply
+  `excludeStatuses` in your `listSoleOwned` query (a status in the list is left out, `deleted` always
+  is); a store that ignores it still works, but keeps the old limit. `@bymax-one/nest-auth/testing`
+  now checks it.
 
 ### Changed
 

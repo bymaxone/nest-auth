@@ -7,7 +7,7 @@
 
 import type { ActingMember } from './acting-member.interface'
 import type { WorkspaceAuditEvent } from './workspace-audit.interface'
-import type { AuthWorkspace, WorkspaceRef } from './workspace-repository.interface'
+import type { AuthWorkspace, WorkspaceRef, WorkspaceStatus } from './workspace-repository.interface'
 
 /**
  * Names one member of a workspace. ALL THREE parts are always required: the tenant and workspace
@@ -147,6 +147,12 @@ export interface ListSoleOwnedParams extends CountOwnedParams {
   cursor?: string
   /** Page size. */
   limit: number
+  /**
+   * Workspace statuses to leave out of the list, applied by the store before it pages, so a page is
+   * never spent on a row the caller discards. A `deleted` workspace is left out whatever this holds.
+   * Absent or empty: every status but `deleted`.
+   */
+  excludeStatuses?: readonly WorkspaceStatus[]
 }
 
 /** Input to {@link IMembershipRepository.getLastActiveWorkspaceId}. */
@@ -379,7 +385,9 @@ export interface IMembershipRepository {
    * Lists the workspaces whose ONLY active `ownerRole` holder is this member, so a host can block or
    * route an account deletion that would orphan them.
    *
-   * Excludes `deleted` workspaces. Ordered by workspace creation instant and then workspace id,
+   * Excludes `deleted` workspaces, and those whose status is in `excludeStatuses`; a store that
+   * ignores the filter lists them, which a caller that needs a complete read answers with pages it
+   * must then spend. Ordered by workspace creation instant and then workspace id,
    * ascending. The cursor is opaque to the library and valid only for the same tenant and member; a
    * malformed cursor, or one issued for another query, restarts from the first page and never widens
    * the scope. The library bounds `limit` to 1 through 100.

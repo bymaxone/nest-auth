@@ -52,8 +52,9 @@ auth.last_owner` with `details.workspaces` (`{ id, name, status }`, at most 100;
   A request with a non-empty `workspaces` array from an account that solely owns more than 100 is refused that way, with `details.more: true`,
   because the list cannot name them all: settle some first, then send the request again.
   The same refusal answers an account whose blocking workspaces the read could not reach the end of
-  (it takes at most `MAX_SOLE_OWNED_PAGES` pages from the store, and a page of workspaces that are
-  already pending deletion counts like any other): nothing is written, because the rest cannot be known.
+  (it takes at most `MAX_SOLE_OWNED_PAGES` pages from the store, and the store leaves workspaces
+  pending deletion out through `excludeStatuses`; a store that ignores that filter spends pages on
+  them): nothing is written, because the rest cannot be known.
   The targets and rights are judged first. A transfer keeps both users as owners, so a later failure
   leaves the caller a co-owner and a retry completes.
 - **A change between the check and the write can still refuse an entry.** The caller then sees

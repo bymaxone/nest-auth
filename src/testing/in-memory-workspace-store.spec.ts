@@ -249,6 +249,38 @@ describe('the membership writes', () => {
 })
 
 describe('the reads', () => {
+  it('leaves the statuses it is told to exclude out of the sole ownerships, and a deleted one always', async () => {
+    // Arrange
+    const { store, k } = fresh()
+    const userId = await k.user()
+    const live = await k.workspace({ ownerId: userId })
+    const pending = await k.workspace({ ownerId: userId })
+    const gone = await k.workspace({ ownerId: userId })
+    const at = new Date('2026-01-01T00:00:00Z')
+    await k.setStatus(pending.ref, 'active', 'pending_deletion', at)
+    await k.setStatus(gone.ref, 'active', 'deleted', at)
+    const list = (excludeStatuses?: Array<'pending_deletion' | 'suspended'>) =>
+      store.memberships.listSoleOwned({
+        tenantId: k.tenantId,
+        userId,
+        ownerRole: OWNER,
+        limit: 10,
+        ...(excludeStatuses === undefined ? {} : { excludeStatuses })
+      })
+
+    // Act
+    const [all, withoutPending, none] = await Promise.all([
+      list(),
+      list(['pending_deletion']),
+      list([])
+    ])
+
+    // Assert
+    expect(all.items.map((w) => w.id)).toEqual([live.ref.workspaceId, pending.ref.workspaceId])
+    expect(withoutPending.items.map((w) => w.id)).toEqual([live.ref.workspaceId])
+    expect(none.items.map((w) => w.id)).toEqual(all.items.map((w) => w.id))
+  })
+
   it('leaves a workspace out of the sole ownerships while the owner is suspended in it', async () => {
     // Arrange
     const { store, k } = fresh()
