@@ -88,7 +88,9 @@ export const DEFAULT_OPTIONS = {
   rateLimit: {
     // On by default: the numbers existed before this and did nothing unless the host wired a
     // throttler, which is the kind of default that reads as protection and is not.
-    enabled: true
+    enabled: true,
+    // Off: the answer is per application, through the external-limiter port.
+    writeExternalMarker: false
     // No default for `clientIpSource`, deliberately — see `validateClientIpSource`. Neither
     // value is safe in the wrong deployment shape and neither failure is visible at runtime,
     // so the deployment states it and a deployment that has not thought about it fails at

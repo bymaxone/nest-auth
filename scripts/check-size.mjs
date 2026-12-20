@@ -332,10 +332,10 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // with the registration, and its provider token for the admin subpath. So are the external-limiter marker,
 // the predicate and the startup check that refuses a declared limit no guard enforces It also carries the timer-bound check of the breach checker, the rate-limit identity and the key inspection it reads.
 // It also carries the per-application external-limiter provider (`AuthRateLimitExternalLimiter`, a class over
-// the predicate above) and the `rateLimit.writeExternalMarker` resolution, 259 B together.
-// The server line holds 233,430 B: the 233,400 B the entry measures, plus 30 B of headroom.
+// the predicate above) and the `rateLimit.writeExternalMarker` resolution, 274 B together.
+// The server line holds 233,445 B: the 233,415 B the entry measures, plus 30 B of headroom.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 233_430 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 233_445 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, the account actions with the protected-role and actor-reach rules, the address mask and the module,

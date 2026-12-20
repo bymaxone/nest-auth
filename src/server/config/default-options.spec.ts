@@ -36,7 +36,7 @@ const EXPECTED_DEFAULTS = {
     sameSite: 'lax',
     trustedOrigins: []
   },
-  rateLimit: { enabled: true },
+  rateLimit: { enabled: true, writeExternalMarker: false },
   mfa: { recoveryCodeCount: 8, totpWindow: 1 },
   sessions: { enabled: false, defaultMaxSessions: 5 },
   bruteForce: { maxAttempts: 5, windowSeconds: 900 },

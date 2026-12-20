@@ -192,7 +192,8 @@ describe('the option interfaces', () => {
       'auth-module-options',
       'workspace-options',
       'api-key-options',
-      'controller-flags'
+      'controller-flags',
+      'rate-limit-options'
     ].map((name) => join(__dirname, '..', 'interfaces', `${name}.interface.ts`))
     for (const file of files) {
       const source = ts.createSourceFile(
