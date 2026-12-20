@@ -1391,7 +1391,7 @@ It runs after the store has deleted the sessions and is not awaited. It also run
 
 ### Deleting an account
 
-`controllers.accountDeletion: true` mounts `POST /account/delete`, through which a signed-in caller deletes their own account. It is opt-in, and the module refuses to boot unless your `IUserRepository` implements `delete`. The account and its tenant come from the access token, never the body.
+`controllers.accountDeletion: true` mounts `POST /account/delete`, through which a signed-in caller deletes their own account. It is opt-in, and the module refuses to boot unless your `IUserRepository` implements `delete`. The account and its tenant come from the access token, never the body. A suspended workspace the caller solely owns can be transferred but not deleted by the request: see `docs/workspaces.md`.
 
 The caller re-proves who they are: with `{ password }`, which counts toward the same lockout as the other re-proof routes, or, for an account with no password, by a sign-in moments ago (`auth.reauthentication_required` otherwise). Then the steps run in this order, and each refusal stops the ones after it:
 

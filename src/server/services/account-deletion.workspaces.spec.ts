@@ -17,6 +17,7 @@ const CALLER = { sub: 'user-1', tenantId: 'tenant-1', sid: 'sid-1' }
 const CONTEXT = { plane: 'dashboard', userId: 'user-1', tenantId: 'tenant-1' } as HookContext
 const OWNER = { userId: 'user-1', role: 'owner' }
 
+type WorkspaceResolutionList = Parameters<AccountDeletionService['deleteAccount']>[3]
 const W1 = { id: 'w1', name: 'Acme', status: 'active' }
 const W2 = { id: 'w2', name: 'Beta', status: 'active' }
 
@@ -197,6 +198,70 @@ describe('AccountDeletionService workspace resolutions', () => {
     await expect(codeOf(failure)).resolves.toBe(AUTH_ERROR_CODES.WORKSPACE_SUSPENDED)
     expect(workspaces.scheduleDeletion).not.toHaveBeenCalled()
     expect(calls).toEqual(['reauth'])
+  })
+
+  describe('a refusal on the second entry leaves the first unwritten', () => {
+    const failures: Array<[string, () => void, WorkspaceResolutionList, string]> = [
+      [
+        'a transfer target that is not an active member',
+        () =>
+          memberships['assertTransferTarget']?.mockRejectedValueOnce(
+            new AuthException(AUTH_ERROR_CODES.VALIDATION)
+          ),
+        [
+          { workspaceId: 'w1', action: 'delete' },
+          { workspaceId: 'w2', action: 'transfer', toUserId: 'user-2' }
+        ],
+        AUTH_ERROR_CODES.VALIDATION
+      ],
+      [
+        'a transfer to oneself',
+        () =>
+          memberships['assertMayTransfer']
+            ?.mockImplementationOnce(() => undefined)
+            .mockImplementationOnce(() => {
+              throw new AuthException(AUTH_ERROR_CODES.VALIDATION)
+            }),
+        [
+          { workspaceId: 'w1', action: 'transfer', toUserId: 'user-2' },
+          { workspaceId: 'w2', action: 'transfer', toUserId: 'user-1' }
+        ],
+        AUTH_ERROR_CODES.VALIDATION
+      ],
+      [
+        'a suspended workspace named for deletion after a transfer',
+        () =>
+          memberships['soleOwnedBlocking']?.mockResolvedValue([W1, { ...W2, status: 'suspended' }]),
+        [
+          { workspaceId: 'w1', action: 'transfer', toUserId: 'user-2' },
+          { workspaceId: 'w2', action: 'delete' }
+        ],
+        AUTH_ERROR_CODES.WORKSPACE_SUSPENDED
+      ]
+    ]
+
+    it.each(failures)('%s', async (_name, arrange, entries, code) => {
+      arrange()
+
+      await expect(codeOf(build().deleteAccount(CALLER, 'pw', CONTEXT, entries))).resolves.toBe(
+        code
+      )
+
+      expect(memberships['transferOwnership']).not.toHaveBeenCalled()
+      expect(workspaces.scheduleDeletion).not.toHaveBeenCalled()
+      expect(calls).not.toContain('deleteRow')
+    })
+  })
+
+  it('still lets a suspended workspace be handed over, so the account is not stuck', async () => {
+    memberships['soleOwnedBlocking']?.mockResolvedValue([{ ...W1, status: 'suspended' }])
+
+    await build().deleteAccount(CALLER, 'pw', CONTEXT, [
+      { workspaceId: 'w1', action: 'transfer', toUserId: 'user-2' }
+    ])
+
+    expect(memberships['transferOwnership']).toHaveBeenCalledTimes(1)
+    expect(calls).toContain('deleteRow')
   })
 
   it('accepts a delete when the configured list names a role the owner includes', async () => {

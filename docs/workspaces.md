@@ -51,6 +51,11 @@ auth.last_owner` with `details.workspaces` (`{ id, name, status }`, at most 100;
   workspace must be named, or the answer is the same `409 auth.last_owner` and nothing is written.
   The targets and rights are judged first. A transfer keeps both users as owners, so a later failure
   leaves the caller a co-owner and a retry completes.
+- **A suspended workspace can be handed over, not deleted.** Only an active workspace can be scheduled
+  for deletion, so a `delete` entry for a suspended one is refused with `409 auth.workspace_suspended`
+  before anything is written. A `transfer` entry for it is accepted, so the account is never stuck. If
+  no active member can receive it, the account stays undeletable until whoever suspended the workspace
+  restores it.
 - **A workspace pending deletion does not block.** No one can finalize a pending deletion before
   its grace period ends, so an owner who scheduled one would otherwise be unable to delete their own
   account for the whole period. Their membership there is removed with the rest, the workspace can no
