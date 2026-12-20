@@ -5,6 +5,7 @@
  */
 import { AUTH_ERROR_CODES } from '../../errors/auth-error-codes'
 import { AuthException } from '../../errors/auth-exception'
+import { MAX_IDENTIFIER_LENGTH, hasControlCharacter } from '../../utils/identifier-text'
 import { hasUnpairedSurrogate } from '../../utils/unpaired-surrogate'
 
 /**
@@ -67,7 +68,7 @@ export function assertValidJti(jti: unknown): asserts jti is string {
  * comfortably accommodates UUIDs, ULIDs, numeric IDs, and composite
  * `tenant:user` strings while rejecting the obvious-abuse shapes.
  */
-const MAX_SUBJECT_LENGTH = 256
+const MAX_SUBJECT_LENGTH = MAX_IDENTIFIER_LENGTH
 
 /**
  * Asserts that a JWT `sub` (subject) claim is a non-empty string within
@@ -75,21 +76,23 @@ const MAX_SUBJECT_LENGTH = 256
  *
  * Unlike `jti`, `sub` does not have a single canonical format (UUID,
  * ULID, database ID, composite tenant/user strings are all common), so
- * the guard is intentionally permissive on content but strict on shape.
+ * the guard is intentionally permissive on content but strict on shape and on control characters.
  * Rejecting empty strings, non-strings, and pathological lengths prevents
  * the `sub` value from producing degenerate Redis key patterns.
  *
  * @param sub - The raw value of the `sub` claim from the decoded payload.
  * @throws {@link AuthException} with `TOKEN_INVALID` (HTTP 401) when the
- *   value is not a string, is empty, exceeds {@link MAX_SUBJECT_LENGTH} or holds an unpaired
- *   surrogate, which has no UTF-8 form and would share a key with U+FFFD.
+ *   value is not a string, is empty, exceeds {@link MAX_SUBJECT_LENGTH}, holds an unpaired
+ *   surrogate, which has no UTF-8 form and would share a key with U+FFFD, or holds a C0 or C1
+ *   control character or DEL, which the workspace cursor codec refuses in a member id.
  */
 export function assertValidSub(sub: unknown): asserts sub is string {
   if (
     typeof sub !== 'string' ||
     sub.length === 0 ||
     sub.length > MAX_SUBJECT_LENGTH ||
-    hasUnpairedSurrogate(sub)
+    hasUnpairedSurrogate(sub) ||
+    hasControlCharacter(sub)
   ) {
     throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
   }
@@ -104,18 +107,21 @@ export function assertValidSub(sub: unknown): asserts sub is string {
  * value drives both the tenant-binding comparison and the tenant-scoped status keys
  * (the tenant-scoped status cache keys), so an absent or non-string tenant must be refused rather than
  * slipping through an `undefined === undefined` binding comparison or producing a degenerate
- * key. Content is unconstrained for the same reason as `sub`; only the shape is enforced.
+ * key. Content is otherwise unconstrained, as for `sub`.
  *
  * @param tenantId - The raw value of the `tenantId` claim from the decoded payload.
  * @throws {@link AuthException} with `TOKEN_INVALID` (HTTP 401) when the value is not a
- *   string, is empty, exceeds {@link MAX_SUBJECT_LENGTH} or holds an unpaired surrogate.
+ *   string, is empty, exceeds {@link MAX_SUBJECT_LENGTH}, holds an unpaired surrogate or holds a C0
+ *   or C1 control character or DEL (a carrier of log and header injection, and a value the workspace
+ *   cursor codec refuses as a tie-break).
  */
 export function assertValidTenantId(tenantId: unknown): asserts tenantId is string {
   if (
     typeof tenantId !== 'string' ||
     tenantId.length === 0 ||
     tenantId.length > MAX_SUBJECT_LENGTH ||
-    hasUnpairedSurrogate(tenantId)
+    hasUnpairedSurrogate(tenantId) ||
+    hasControlCharacter(tenantId)
   ) {
     throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
   }

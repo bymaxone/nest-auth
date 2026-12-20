@@ -600,6 +600,7 @@ export { decodeWorkspaceScopedName, workspaceScopedName } from './utils/workspac
 export {
   WORKSPACE_CURSOR_MAX_LENGTH,
   WORKSPACE_CURSOR_PART_MAX_LENGTH,
+  WORKSPACE_CURSOR_TENANT_MAX_LENGTH,
   WORKSPACE_OWNER_ROLE_MAX_LENGTH,
   decodeWorkspaceCursor,
   encodeWorkspaceCursor,

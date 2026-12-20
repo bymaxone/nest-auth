@@ -33,6 +33,7 @@ import { ROTATE_SESSION_DETAIL_LUA } from '../redis/session-detail-script'
 import { jwtSignOptions } from '../utils/dependency-options'
 import { endReusedFamily } from '../utils/end-reused-family'
 import { admitRecovery, readGraceEpoch } from '../utils/grace-recovery'
+import { mintJti } from '../utils/mint-jti'
 import { refusedOr } from '../utils/object-prototype-guard'
 import type { RefreshSession } from '../utils/refresh-session'
 import { buildRefreshSession, parseRefreshSession } from '../utils/refresh-session'
@@ -94,7 +95,7 @@ export class TokenManagerService {
    * @returns Signed JWT string.
    */
   issueAccess(payload: Omit<DashboardJwtPayload, 'jti' | 'iat' | 'exp'>): string {
-    const jti = randomUUID()
+    const jti = mintJti(payload.sub, payload.tenantId)
     return this.jwtService.sign({ ...payload, jti }, this.accessSignOptions())
   }
 
@@ -105,7 +106,7 @@ export class TokenManagerService {
    * @returns Signed JWT string.
    */
   private issuePlatformAccess(payload: Omit<PlatformJwtPayload, 'jti' | 'iat' | 'exp'>): string {
-    const jti = randomUUID()
+    const jti = mintJti(payload.sub)
     return this.jwtService.sign({ ...payload, jti }, this.accessSignOptions())
   }
 
@@ -1001,7 +1002,7 @@ export class TokenManagerService {
     expectedEpoch: number,
     tenantId?: string
   ): Promise<string> {
-    const jti = randomUUID()
+    const jti = mintJti(userId, tenantId)
     const payload: Omit<MfaTempPayload, 'iat' | 'exp'> = {
       jti,
       sub: userId,
@@ -1010,8 +1011,7 @@ export class TokenManagerService {
       // Present only on the dashboard plane; a platform token carries no tenant claim, exactly
       // as the platform arm of every other MFA key stays tenant-free.
       ...(tenantId !== undefined ? { tenantId } : {}),
-      // Stamped so the challenge token dies with the rest of the account's credentials. See
-      // the claim's own documentation for what it was surviving.
+      // Stamped so the challenge token dies with the account's other credentials (see the claim).
       epoch: expectedEpoch
     }
 

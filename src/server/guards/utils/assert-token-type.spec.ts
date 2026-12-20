@@ -1,3 +1,4 @@
+import { AUTH_ERROR_CODES } from '../../errors/auth-error-codes'
 import { AuthException } from '../../errors/auth-exception'
 import {
   assertTokenType,
@@ -5,6 +6,16 @@ import {
   assertValidSub,
   assertValidTenantId
 } from './assert-token-type'
+
+/** The error code an `AuthException` carries, or `undefined` when the call does not throw one. */
+function thrownCode(call: () => unknown): unknown {
+  try {
+    call()
+  } catch (error) {
+    return (error as AuthException).getResponse()
+  }
+  return undefined
+}
 
 describe('assertTokenType', () => {
   // Verifies that no exception is thrown when the payload type matches the expected type exactly.
@@ -74,6 +85,28 @@ describe('assertValidSub', () => {
   it('should accept sub at exactly the 256-character upper bound', () => {
     expect(() => assertValidSub('a'.repeat(256))).not.toThrow()
   })
+
+  // A subject is the member id of a workspace cursor, which refuses a control character, and the
+  // value of a log field: the same refusal a tenant id has, through the same predicate.
+  it.each([
+    ['NUL', '\u0000'],
+    ['LF', '\n'],
+    ['DEL', '\u007f'],
+    ['the first C1 character', '\u0080'],
+    ['the last C1 character', '\u009f']
+  ])('should throw TOKEN_INVALID when sub holds %s', (_name, character) => {
+    expect(thrownCode(() => assertValidSub(`user${character}1`))).toMatchObject({
+      error: { code: AUTH_ERROR_CODES.TOKEN_INVALID }
+    })
+  })
+
+  // The neighbours of the refused set are ordinary text.
+  it.each(['\u0020', '\u007e', '\u00a0'])(
+    'should accept sub holding the neighbour of a control character %j',
+    (character) => {
+      expect(() => assertValidSub(`user${character}1`)).not.toThrow()
+    }
+  )
 })
 
 describe('assertValidTenantId', () => {
@@ -108,6 +141,30 @@ describe('assertValidTenantId', () => {
   it('should accept tenantId at exactly the 256-character upper bound', () => {
     expect(() => assertValidTenantId('a'.repeat(256))).not.toThrow()
   })
+
+  // A control character in a tenant id carries a forged log record or a split header, and the
+  // cursor codec refuses it as a tie-break, so a tenant the guard admitted could not page.
+  it.each([
+    ['NUL', '\u0000'],
+    ['LF', '\n'],
+    ['CR', '\r'],
+    ['the last C0 character', '\u001f'],
+    ['DEL', '\u007f'],
+    ['the first C1 character', '\u0080'],
+    ['the last C1 character', '\u009f']
+  ])('should throw TOKEN_INVALID when tenantId holds %s', (_name, character) => {
+    expect(thrownCode(() => assertValidTenantId(`acme${character}tenant`))).toMatchObject({
+      error: { code: AUTH_ERROR_CODES.TOKEN_INVALID }
+    })
+  })
+
+  // The refused set ends at U+009F and starts at U+0020: its neighbours are ordinary text.
+  it.each(['\u0020', '\u007e', '\u00a0', '\u{1F600}'])(
+    'should accept tenantId holding the neighbour of a control character %j',
+    (character) => {
+      expect(() => assertValidTenantId(`acme${character}tenant`)).not.toThrow()
+    }
+  )
 })
 
 describe('assertValidJti', () => {

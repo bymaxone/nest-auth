@@ -387,7 +387,17 @@ describe('the length bound', () => {
     const key = workspaceQueryKey('listForUser', 'x'.repeat(4000), 'u')
 
     expect(messageOf(() => encodeWorkspaceCursor(key, POSITION))).toMatch(
-      /over the 4096 maximum.*query key part 2 is 4000 code points, over 128/
+      /over the 4096 maximum.*query key part 2 is 4000 code points, over 256/
+    )
+  })
+
+  // Scenario: a part at exactly the bound ahead of one over it. Expected: the message names the
+  // one over, since a part at the bound is allowed and is not what made the cursor too long.
+  it('does not name a key part that is at the bound', () => {
+    const key = workspaceQueryKey('listForUser', 'x'.repeat(256), 'y'.repeat(4000))
+
+    expect(messageOf(() => encodeWorkspaceCursor(key, POSITION))).toMatch(
+      /query key part 3 is 4000 code points, over 256/
     )
   })
 

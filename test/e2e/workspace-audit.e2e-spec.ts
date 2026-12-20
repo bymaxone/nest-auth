@@ -20,6 +20,7 @@ import {
 import { AUTH_ERROR_CODES } from '../../src/server/errors/auth-error-codes'
 import type { HookContext } from '../../src/server/interfaces/auth-hooks.interface'
 import type { SafeAuthUser } from '../../src/server/interfaces/user-repository.interface'
+import { TokenManagerService } from '../../src/server/services/token-manager.service'
 import { WorkspaceAccessService } from '../../src/server/services/workspace-access.service'
 import { WorkspaceService } from '../../src/server/services/workspace.service'
 import { bootstrapTestApp, expectAuthError, type BootstrappedTestApp } from './setup'
@@ -265,5 +266,65 @@ describe('workspace audit read (E2E)', () => {
     expect(subjects(page)).toEqual(['a1'])
     expect(subjects(resumed)).toEqual(['a2'])
     expect(subjects(replayed)).toEqual(['b1'])
+  })
+
+  /** A signed-in account whose tenant is `tenantId`, with a token minted through the real service. */
+  async function accountInTenant(tenantId: string): Promise<Account> {
+    const stored = await boot.repo.create({
+      email: 'long-tenant@example.com',
+      name: 'Long Tenant',
+      passwordHash: 'x',
+      tenantId,
+      emailVerified: true
+    })
+    const accessToken = app.get(TokenManagerService, { strict: false }).issueAccess({
+      sub: stored.id,
+      tenantId,
+      role: stored.role,
+      type: 'dashboard',
+      status: 'active',
+      mfaEnabled: false,
+      mfaVerified: false,
+      epoch: 0
+    })
+    return {
+      id: stored.id,
+      user: { id: stored.id, tenantId, email: stored.email } as SafeAuthUser,
+      authorization: `Bearer ${accessToken}`
+    }
+  }
+
+  // A cursor binds its tenant, so pagination must round-trip the cursor of a tenant whose id is as
+  // long as the guard admits (256 UTF-16 units); quotes are the costliest character to carry.
+  it('pages the audit trail of a tenant at the longest id the guard admits', async () => {
+    const tenantId = '"'.repeat(256)
+    const owner = await accountInTenant(tenantId)
+    const workspaceId = await createWorkspace(owner)
+    for (let day = 1; day <= 3; day += 1) {
+      await audit.append({
+        tenantId,
+        workspaceId,
+        actorUserId: owner.id,
+        at: new Date(Date.now() - day * 86_400_000).toISOString(),
+        type: 'member.left',
+        userId: `m${day}`
+      } as never)
+    }
+
+    const seen: string[] = []
+    let cursor: string | undefined
+    for (let page = 0; page < 3; page += 1) {
+      const suffix = cursor === undefined ? '' : `&cursor=${cursor}`
+      const res = await read(`/workspaces/${workspaceId}/audit?limit=1${suffix}`, owner).expect(200)
+      const body = res.body as {
+        items: Array<{ subject: { userId: string } }>
+        nextCursor: string | null
+      }
+      seen.push(...body.items.map((row) => row.subject.userId))
+      cursor = body.nextCursor ?? undefined
+    }
+
+    expect(seen).toEqual(['m1', 'm2', 'm3'])
+    expect(cursor).toBeUndefined()
   })
 })

@@ -1,4 +1,5 @@
 import { parseJson, stringifyJson } from './captured-builtins'
+import { MAX_IDENTIFIER_LENGTH, hasControlCharacter } from './identifier-text'
 /**
  * @fileoverview The keyset cursor codec of the workspace lists: the key a cursor is bound to, the
  * position of a row in a list's order, and the opaque cursor that carries both between pages.
@@ -14,14 +15,14 @@ import { parseJson, stringifyJson } from './captured-builtins'
 /**
  * The longest cursor, in characters.
  *
- * Sized for the longest cursor a listing can issue from the ids the library admits: a tenant, a
- * member and a row id of up to {@link WORKSPACE_CURSOR_PART_MAX_LENGTH} code points each, whatever
- * non-control characters they hold (JSON escapes a quote twice, which is the costliest of them), and
- * an owner role of up to {@link WORKSPACE_OWNER_ROLE_MAX_LENGTH} code points: 2306 characters at
- * most. A tenant and a member a host builds from control characters or unpaired surrogates, which
- * JSON escapes at six or seven bytes each, still fit: the longest such cursor is 3330 characters.
- * The HTTP page query and the decoder both use this value, so a cursor the library issues is
- * always one it accepts.
+ * Sized for the longest cursor a listing can issue from the ids the library admits: a tenant and a
+ * member of up to {@link MAX_IDENTIFIER_LENGTH} UTF-16 code units each (what the token guards admit,
+ * and with no control character, which they refuse), a row id of up to
+ * {@link WORKSPACE_CURSOR_PART_MAX_LENGTH} code points, whatever non-control characters they hold
+ * (JSON escapes a quote twice, which is the costliest of them), and an owner role of up to
+ * {@link WORKSPACE_OWNER_ROLE_MAX_LENGTH} code points. The costliest cursor is `listSoleOwned`'s, at
+ * 3330 characters; the audit reads reach 2464, and a tie-break cursor 1094. The HTTP page query and
+ * the decoder both use this value, so a cursor the library issues is always one it accepts.
  */
 export const WORKSPACE_CURSOR_MAX_LENGTH = 4096
 
@@ -32,11 +33,19 @@ export const WORKSPACE_CURSOR_MAX_LENGTH = 4096
 export const WORKSPACE_CURSOR_PART_MAX_LENGTH = 128
 
 /**
+ * The longest tenant id a cursor carries, in code points: what the token guards admit, which counts
+ * UTF-16 code units, so a code point never counts for more here than there. A tenant is the tie-break
+ * of a read that crosses tenants and a part of the key of every other read.
+ */
+export const WORKSPACE_CURSOR_TENANT_MAX_LENGTH = MAX_IDENTIFIER_LENGTH
+
+/**
  * The longest owner role name, in code points; the role is part of the key of `listSoleOwned`.
  *
  * The bound is what keeps that cursor under {@link WORKSPACE_CURSOR_MAX_LENGTH} whatever characters the
- * role holds. It needs no charset: the costliest role, 32 quote characters or 32 emoji, gives 2306
- * characters beside a tenant, a member and a row id of 128 well-formed code points.
+ * role holds. It needs no charset: the costliest role, 32 quote characters or 32 emoji, gives 3330
+ * characters beside a tenant and a member of 256 code units and a row id of 128 well-formed code
+ * points.
  */
 export const WORKSPACE_OWNER_ROLE_MAX_LENGTH = 32
 
@@ -45,19 +54,6 @@ const INSTANT_LENGTH = 24
 
 /** A high surrogate without its low one, or a low one without its high: no UTF-8 form. */
 const UNPAIRED_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
-
-/**
- * Whether a text holds a C0 or C1 control character or DEL, none of which may appear in an id.
- *
- * @param text - The text.
- * @returns `true` for the first such character found.
- */
-function hasControlCharacter(text: string): boolean {
-  for (const character of text) {
-    if (character <= '\u001f' || (character >= '\u007f' && character <= '\u009f')) return true
-  }
-  return false
-}
 
 /**
  * Whether a name may be the owner role: 1 to {@link WORKSPACE_OWNER_ROLE_MAX_LENGTH} code points of
@@ -126,12 +122,12 @@ export function readWorkspacePosition(position: string): { at: Date; id: string 
  *
  * @param query - The key the cursor is bound to.
  * @param position - The position it carries.
- * @returns The first key part over the id bound, or the sizes of the key and the position.
+ * @returns The first key part over the longest bound of any part, or the sizes of the key and the position.
  */
 function describeOverflow(query: string, position: string): string {
-  const part = keyParts(query).find(({ length }) => length > WORKSPACE_CURSOR_PART_MAX_LENGTH)
+  const part = keyParts(query).find(({ length }) => length > WORKSPACE_CURSOR_TENANT_MAX_LENGTH)
   if (part !== undefined) {
-    return `query key part ${part.index} is ${part.length} code points, over ${WORKSPACE_CURSOR_PART_MAX_LENGTH}`
+    return `query key part ${part.index} is ${part.length} code points, over ${WORKSPACE_CURSOR_TENANT_MAX_LENGTH}`
   }
   return `the query key is ${query.length} characters and the position ${position.length}`
 }
@@ -165,7 +161,7 @@ function whyUnreadable(position: string): string | undefined {
 
 /**
  * Why a tie-break part cannot be read back, or `undefined` for a readable one: 1 to
- * {@link WORKSPACE_CURSOR_PART_MAX_LENGTH} code points of well-formed text with no control character.
+ * {@link WORKSPACE_CURSOR_TENANT_MAX_LENGTH} code points of well-formed text with no control character.
  *
  * @param tie - The part.
  * @returns The reason, or `undefined`.
@@ -173,8 +169,8 @@ function whyUnreadable(position: string): string | undefined {
 function whyTieUnreadable(tie: string): string | undefined {
   if (tie === '') return 'its tie-break is empty'
   const length = Array.from(tie).length
-  if (length > WORKSPACE_CURSOR_PART_MAX_LENGTH) {
-    return `tie-break is ${length} code points, over ${WORKSPACE_CURSOR_PART_MAX_LENGTH}`
+  if (length > WORKSPACE_CURSOR_TENANT_MAX_LENGTH) {
+    return `tie-break is ${length} code points, over ${WORKSPACE_CURSOR_TENANT_MAX_LENGTH}`
   }
   if (hasControlCharacter(tie) || UNPAIRED_SURROGATE.test(tie)) {
     return 'its tie-break holds a control character or an unpaired surrogate'
@@ -211,7 +207,7 @@ function keyParts(query: string): { index: number; length: number }[] {
  * @returns The cursor.
  * @throws {RangeError} For a position the decoder would read as none, an empty one or one with an
  *   unpaired surrogate, and when the cursor would be longer than {@link WORKSPACE_CURSOR_MAX_LENGTH},
- *   which only an id, tenant or key part over {@link WORKSPACE_CURSOR_PART_MAX_LENGTH} code points
+ *   which only a key part over {@link WORKSPACE_CURSOR_TENANT_MAX_LENGTH} code points
  *   can cause: the message names the part. It fails loudly because a cursor the page query would
  *   refuse makes the next page unreachable.
  */
@@ -282,7 +278,7 @@ export function decodeWorkspaceCursor(cursor: unknown, query: string): string | 
  *
  * @param query - The key the cursor is valid for, from {@link workspaceQueryKey}.
  * @param position - The last row's position, from {@link workspacePositionOf}.
- * @param tie - The third key of the last row, 1 to {@link WORKSPACE_CURSOR_PART_MAX_LENGTH} code points.
+ * @param tie - The third key of the last row, 1 to {@link WORKSPACE_CURSOR_TENANT_MAX_LENGTH} code points.
  * @returns The cursor.
  * @throws {RangeError} For a position or tie-break the decoder would read as none, or a cursor over
  *   {@link WORKSPACE_CURSOR_MAX_LENGTH}.
