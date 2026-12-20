@@ -33,7 +33,7 @@ export class UserDirectoryCaseSkipped extends Error {
 }
 
 /** Rejects with a message naming the rule when the condition does not hold. */
-export function expectThat(condition: boolean, message: string): void {
+export function expectThat(condition: boolean, message: string): asserts condition {
   if (!condition) throw new Error(message)
 }
 
@@ -52,8 +52,8 @@ export interface DirectoryKit {
   seed: (tenantId: string, over?: Partial<UserDirectorySeed>) => Promise<SafeAuthUser>
   /** Every row a query returns, following the cursor to the end. */
   collect: (query: CollectQuery) => Promise<SafeAuthUser[]>
-  /** The row of one account as the directory lists it, or `undefined`. */
-  rowOf: (tenantId: string, id: string) => Promise<SafeAuthUser | undefined>
+  /** The row of one account as the directory lists it; the case fails when the directory does not list it. */
+  rowOf: (tenantId: string, id: string) => Promise<SafeAuthUser>
   /** The ids of the tenant's accounts that hold the admin role in a status that is not blocked. */
   admins: (tenantId: string) => Promise<string[]>
   /** The optional role write, or the skip. */
@@ -65,6 +65,33 @@ export interface DirectoryKit {
 /** The ids of rows, sorted. */
 export const sortedIds = (rows: readonly SafeAuthUser[]): string[] =>
   rows.map((row) => row.id).sort()
+
+/** Every row a query returns, following the cursor to the end. */
+async function collectRows(
+  directory: IUserDirectoryRepository,
+  query: CollectQuery
+): Promise<SafeAuthUser[]> {
+  const rows: SafeAuthUser[] = []
+  let cursor: string | undefined
+  for (let pages = 0; pages < MAX_PAGES; pages += 1) {
+    const answer = await directory.list({
+      limit: 100,
+      ...query,
+      ...(cursor === undefined ? {} : { cursor })
+    })
+    rows.push(...answer.items)
+    if (answer.nextCursor === null) return rows
+    cursor = answer.nextCursor
+  }
+  throw new Error(`the cursor did not end within ${MAX_PAGES} pages`)
+}
+
+/** The optional method the adapter has, or the skip (a failure under `requireAll`). */
+function needMethod<T>(requireAll: boolean, method: string, found: T | undefined): T {
+  if (found !== undefined) return found
+  if (requireAll) throw new Error(`the adapter has no \`${method}\`, and requireAll is set`)
+  throw new UserDirectoryCaseSkipped(method)
+}
 
 /** Builds the kit of one case over the adapter. */
 export function makeDirectoryKit(
@@ -90,33 +117,21 @@ export function makeDirectoryKit(
       ...over
     })
   }
-  const collect = async (query: CollectQuery): Promise<SafeAuthUser[]> => {
-    const rows: SafeAuthUser[] = []
-    let cursor: string | undefined
-    for (let pages = 0; pages < MAX_PAGES; pages += 1) {
-      const answer = await directory.list({
-        limit: 100,
-        ...query,
-        ...(cursor === undefined ? {} : { cursor })
-      })
-      rows.push(...answer.items)
-      if (answer.nextCursor === null) return rows
-      cursor = answer.nextCursor
-    }
-    throw new Error(`the cursor did not end within ${MAX_PAGES} pages`)
-  }
-  const needs = <T>(method: string, found: T | undefined): T => {
-    if (found !== undefined) return found
-    if (requireAll) throw new Error(`the adapter has no \`${method}\`, and requireAll is set`)
-    throw new UserDirectoryCaseSkipped(method)
-  }
+  const collect = async (query: CollectQuery): Promise<SafeAuthUser[]> =>
+    await collectRows(directory, query)
+  const needs = <T>(method: string, found: T | undefined): T =>
+    needMethod(requireAll, method, found)
   return {
     adapter,
     directory,
     freshTenant: () => `conformance-${randomUUID()}`,
     seed,
     collect,
-    rowOf: async (tenantId, id) => (await collect({ tenantId })).find((row) => row.id === id),
+    rowOf: async (tenantId, id): Promise<SafeAuthUser> => {
+      const found = (await collect({ tenantId })).find((row) => row.id === id)
+      expectThat(found !== undefined, 'list must return an account that was seeded')
+      return found
+    },
     admins: async (tenantId) =>
       sortedIds(
         (await collect({ tenantId, roles: [vocabulary.adminRole] })).filter(

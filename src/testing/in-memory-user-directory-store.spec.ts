@@ -176,4 +176,78 @@ describe('in-memory user directory store', () => {
 
     expect(answer).toBe('ok')
   })
+
+  it('names its vocabulary admin, member, active and suspended', () => {
+    const store = createInMemoryUserDirectoryStore()
+
+    expect(store.adapter.vocabulary).toEqual({
+      adminRole: 'admin',
+      memberRole: 'member',
+      activeStatus: 'active',
+      blockedStatus: 'suspended'
+    })
+  })
+
+  it.each([
+    ['a JSON object', { a: 1 }],
+    ['a JSON null', null],
+    ['a JSON number', 7],
+    ['a tenant that is not the caller', ['other', 1, 'x']],
+    ['an instant that is not a number', ['t1', '1', 'x']],
+    ['an id that is not text', ['t1', 1, 2]]
+  ])('restarts from the first page on a cursor that is %s', async (_what, body) => {
+    const store = createInMemoryUserDirectoryStore()
+    await store.seed(seedOf({ createdAt: new Date(Date.UTC(2020, 0, 1)) }))
+    const cursor = Buffer.from(JSON.stringify(body)).toString('base64url')
+
+    const page = await store.directory.list({ tenantId: 't1', limit: 10, cursor })
+
+    expect(page.items).toHaveLength(1)
+  })
+
+  it('resumes after the position of its own cursor, and not after a cursor of another tenant', async () => {
+    const store = createInMemoryUserDirectoryStore()
+    await store.seed(seedOf({ createdAt: new Date(Date.UTC(2030, 0, 1)) }))
+    await store.seed(seedOf({ tenantId: 't2', createdAt: new Date(Date.UTC(2020, 0, 1)) }))
+    await store.seed(seedOf({ tenantId: 't2', createdAt: new Date(Date.UTC(2019, 0, 1)) }))
+    const foreign = (await store.directory.list({ tenantId: 't2', limit: 1 })).nextCursor
+
+    const page = await store.directory.list({ tenantId: 't1', limit: 10, cursor: foreign ?? '' })
+
+    expect(page.items).toHaveLength(1)
+  })
+
+  it('writes a role that is not the protected one without looking for another holder', async () => {
+    const store = createInMemoryUserDirectoryStore()
+    const user = await store.seed(seedOf())
+
+    const answer = await store.directory.updateRole?.({
+      tenantId: 't1',
+      userId: user.id,
+      expectedRole: 'member',
+      expectedStatus: 'active',
+      role: 'editor',
+      protectedRole: 'admin',
+      blockedStatuses: ['suspended']
+    })
+
+    expect(answer).toBe('ok')
+  })
+
+  it('blocks an account that does not hold the protected role without looking for another holder', async () => {
+    const store = createInMemoryUserDirectoryStore()
+    const user = await store.seed(seedOf())
+
+    const answer = await store.directory.updateStatusGuarded?.({
+      tenantId: 't1',
+      userId: user.id,
+      expectedStatus: 'active',
+      expectedRole: 'member',
+      status: 'suspended',
+      protectedRole: 'admin',
+      blockedStatuses: ['suspended']
+    })
+
+    expect(answer).toBe('ok')
+  })
 })

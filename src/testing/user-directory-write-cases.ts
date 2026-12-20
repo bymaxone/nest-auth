@@ -64,13 +64,16 @@ async function roleWritesAndMisses(kit: DirectoryKit): Promise<void> {
     'a matching role write must answer ok'
   )
   expectThat(
-    (await kit.rowOf(tenantId, user.id))?.role === v.memberRole,
+    (await kit.rowOf(tenantId, user.id)).role === v.memberRole,
     'ok must have written the role'
   )
   expectThat(
-    (await demote(kit, other, user.id)) === 'not_found' &&
-      (await demote(kit, tenantId, 'missing')) === 'not_found',
-    'an account of another tenant, or none, must answer not_found'
+    (await demote(kit, other, user.id)) === 'not_found',
+    "a role write must not reach another tenant's account"
+  )
+  expectThat(
+    (await demote(kit, tenantId, 'missing')) === 'not_found',
+    'a role write on an account that does not exist must answer not_found'
   )
 }
 
@@ -79,20 +82,22 @@ async function rolePairCompare(kit: DirectoryKit): Promise<void> {
   const v = vocab(kit)
   const user = await kit.seed(tenantId, { role: v.adminRole, status: v.blockedStatus })
   await kit.seed(tenantId, { role: v.adminRole })
-  const wrongStatus = await demote(kit, tenantId, user.id, { expectedStatus: v.activeStatus })
+  const wrongStatus = await demote(kit, tenantId, user.id)
   const wrongRole = await demote(kit, tenantId, user.id, {
     expectedRole: v.memberRole,
     expectedStatus: v.blockedStatus
   })
   expectThat(
-    wrongStatus === 'role_changed' && wrongRole === 'role_changed',
-    'a role write whose expected role or expected status is stale must answer role_changed'
+    wrongStatus === 'role_changed',
+    'a role write whose expected status is stale must answer role_changed'
+  )
+  expectThat(
+    wrongRole === 'role_changed',
+    'a role write whose expected role is stale must answer role_changed'
   )
   const row = await kit.rowOf(tenantId, user.id)
-  expectThat(
-    row?.role === v.adminRole && row.status === v.blockedStatus,
-    'a stale write must change nothing'
-  )
+  expectThat(row.role === v.adminRole, 'a stale role write must not change the role')
+  expectThat(row.status === v.blockedStatus, 'a stale role write must not change the status')
 }
 
 async function roleLastAdmin(kit: DirectoryKit): Promise<void> {
@@ -121,13 +126,16 @@ async function statusWritesAndMisses(kit: DirectoryKit): Promise<void> {
     'a matching status write must answer ok'
   )
   expectThat(
-    (await kit.rowOf(tenantId, user.id))?.status === v.blockedStatus,
+    (await kit.rowOf(tenantId, user.id)).status === v.blockedStatus,
     'ok must have written the status'
   )
   expectThat(
-    (await block(kit, other, user.id)) === 'not_found' &&
-      (await block(kit, tenantId, 'missing')) === 'not_found',
-    'an account of another tenant, or none, must answer not_found'
+    (await block(kit, other, user.id)) === 'not_found',
+    "a status write must not reach another tenant's account"
+  )
+  expectThat(
+    (await block(kit, tenantId, 'missing')) === 'not_found',
+    'a status write on an account that does not exist must answer not_found'
   )
 }
 
@@ -139,13 +147,16 @@ async function statusPairCompare(kit: DirectoryKit): Promise<void> {
   const wrongStatus = await block(kit, tenantId, user.id, { expectedStatus: v.blockedStatus })
   const wrongRole = await block(kit, tenantId, user.id, { expectedRole: v.memberRole })
   expectThat(
-    wrongStatus === 'status_changed' && wrongRole === 'status_changed',
-    'a status write whose expected status or expected role is stale must answer status_changed'
+    wrongStatus === 'status_changed',
+    'a status write whose expected status is stale must answer status_changed'
   )
   expectThat(
-    (await kit.rowOf(tenantId, user.id))?.status === v.activeStatus,
-    'a stale write must change nothing'
+    wrongRole === 'status_changed',
+    'a status write whose expected role is stale must answer status_changed'
   )
+  const row = await kit.rowOf(tenantId, user.id)
+  expectThat(row.status === v.activeStatus, 'a stale status write must not change the status')
+  expectThat(row.role === v.adminRole, 'a stale status write must not change the role')
 }
 
 async function statusLastAdmin(kit: DirectoryKit): Promise<void> {
@@ -157,7 +168,7 @@ async function statusLastAdmin(kit: DirectoryKit): Promise<void> {
     (await block(kit, tenantId, sole.id)) === 'last_admin',
     'blocking the only admin outside a blocked status must answer last_admin'
   )
-  const member = await kit.seed(tenantId, { role: v.memberRole })
+  const member = await kit.seed(tenantId)
   expectThat(
     (await block(kit, tenantId, member.id, { expectedRole: v.memberRole })) === 'ok',
     'blocking a non-admin is never the last admin'
@@ -178,7 +189,7 @@ async function racingWrites(
   ]
   const answers = await together([write(tenantId, a.id), write(tenantId, b.id)])
   expectThat(
-    answers.slice().sort().join() === 'last_admin,ok',
+    [...answers].sort().join() === 'last_admin,ok',
     `${what}: one write must apply and the other must answer last_admin, got ${answers.join()}`
   )
   expectThat((await kit.admins(tenantId)).length === 1, `${what}: exactly one admin must remain`)
