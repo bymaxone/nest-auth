@@ -1144,13 +1144,8 @@ export class TokenManagerService {
     // the caller has confirmed the code is valid.
     const storedUserId = await pinned(this.redis.get(`mfa:${sha256(payload.jti)}`))
 
-    if (storedUserId === null) {
-      throw new AuthException(AUTH_ERROR_CODES.MFA_TEMP_TOKEN_INVALID)
-    }
-
-    // Defence-in-depth: cross-check the Redis-stored userId against the JWT sub claim.
-    // In the current threat model this requires a forged JWT (which requires the secret),
-    // but an explicit comparison makes the relationship between the two values auditable.
+    // A missing entry reads `null`, which never equals the `sub`: the binding check has already refused any `sub`
+    // that is not a non-empty string. The comparison also cross-checks the stored userId against the JWT claim.
     if (storedUserId !== payload.sub) {
       throw new AuthException(AUTH_ERROR_CODES.MFA_TEMP_TOKEN_INVALID)
     }
