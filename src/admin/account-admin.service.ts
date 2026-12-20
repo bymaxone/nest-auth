@@ -25,6 +25,7 @@ import type {
   UserDirectoryCounts
 } from '@bymax-one/nest-auth'
 
+import type { AccountRef } from './account-action-support'
 import { AccountActions } from './account-actions'
 import {
   DEFAULT_PAGE_SIZE,
@@ -43,6 +44,8 @@ import type {
   AdminUserPage,
   AdminUserSummary
 } from './account-admin.types'
+import { AccountSecurityActions } from './account-security-actions'
+import { AccountSessionActions } from './account-session-actions'
 import { assertActor } from './admin-actor'
 import type { AdminActorInput } from './admin-actor'
 import { AdminAuditRunner } from './admin-audit-runner'
@@ -80,6 +83,8 @@ export class AuthAccountAdminService {
     @Inject(BYMAX_AUTH_ADMIN_USERS) private readonly users: IUserRepository,
     @Inject(BYMAX_AUTH_ADMIN_STATUSES) private readonly statuses: AdminStatuses,
     private readonly actions: AccountActions,
+    private readonly sessionActions: AccountSessionActions,
+    private readonly securityActions: AccountSecurityActions,
     @Optional()
     @Inject(BYMAX_AUTH_ADMIN_DIRECTORY)
     private readonly directory?: IUserDirectoryRepository,
@@ -263,6 +268,84 @@ export class AuthAccountAdminService {
     input: { role: unknown }
   ): Promise<AdminUserSummary> {
     return await this.actions.changeRole(ref, actor, input)
+  }
+
+  /**
+   * Clears an account's brute-force lockout.
+   *
+   * @param ref - The tenant and the account.
+   * @param actor - The caller, who must outrank the account's role.
+   * @returns The account as it stands afterwards.
+   */
+  async unlockUser(ref: AccountRef, actor: AdminActorInput): Promise<AdminUserSummary> {
+    return await this.sessionActions.unlock(ref, actor)
+  }
+
+  /**
+   * Ends every session of an account and every access token it holds.
+   *
+   * @param ref - The tenant and the account.
+   * @param actor - The caller, who must outrank the account's role.
+   * @returns The account as it stands afterwards.
+   */
+  async revokeUserSessions(ref: AccountRef, actor: AdminActorInput): Promise<AdminUserSummary> {
+    return await this.sessionActions.revokeAll(ref, actor)
+  }
+
+  /**
+   * Ends one session of an account.
+   *
+   * @param ref - The tenant and the account.
+   * @param actor - The caller, who must outrank the account's role.
+   * @param input - The `sessionHash` a session listing reports.
+   * @returns The account as it stands afterwards.
+   * @throws {@link AuthException} `auth.session_not_found` when the account owns no such session.
+   */
+  async revokeUserSession(
+    ref: AccountRef,
+    actor: AdminActorInput,
+    input: { sessionHash: unknown }
+  ): Promise<AdminUserSummary> {
+    return await this.sessionActions.revokeOne(ref, actor, input)
+  }
+
+  /**
+   * Removes an account's second factor and ends its sessions and access tokens.
+   *
+   * @param ref - The tenant and the account.
+   * @param actor - The caller, who must outrank the account's role and may not name itself.
+   * @returns The account as it stands afterwards.
+   * @throws {@link AuthException} `auth.feature_not_configured` when MFA is not configured.
+   */
+  async resetUserMfa(ref: AccountRef, actor: AdminActorInput): Promise<AdminUserSummary> {
+    return await this.securityActions.resetMfa(ref, actor)
+  }
+
+  /**
+   * Marks an account's address unverified and ends its access tokens, so the next sign-in asks for it again.
+   *
+   * @param ref - The tenant and the account.
+   * @param actor - The caller, who must outrank the account's role and may not name itself.
+   * @returns The account as it stands afterwards.
+   * @throws {@link AuthException} `auth.feature_not_configured` when `emailVerification.required` is off.
+   */
+  async requireEmailReverification(
+    ref: AccountRef,
+    actor: AdminActorInput
+  ): Promise<AdminUserSummary> {
+    return await this.securityActions.requireReverification(ref, actor)
+  }
+
+  /**
+   * Sends an account a verification code again.
+   *
+   * @param ref - The tenant and the account.
+   * @param actor - The caller, who must outrank the account's role.
+   * @returns The account as it stands afterwards.
+   * @throws {@link AuthException} `auth.account_state_conflict` when the address is already verified.
+   */
+  async resendVerification(ref: AccountRef, actor: AdminActorInput): Promise<AdminUserSummary> {
+    return await this.securityActions.resendVerification(ref, actor)
   }
 
   /** The tenant a call names, after the caller was checked against it. */

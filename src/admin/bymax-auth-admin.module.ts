@@ -22,6 +22,8 @@ import type {
 
 import { AccountActions } from './account-actions'
 import { AuthAccountAdminService } from './account-admin.service'
+import { AccountSecurityActions } from './account-security-actions'
+import { AccountSessionActions } from './account-session-actions'
 import { AdminAuditRunner } from './admin-audit-runner'
 import {
   BYMAX_AUTH_ADMIN_DIRECTORY,
@@ -80,6 +82,8 @@ export class BymaxAuthAdminModule {
         AuthAdminService,
         AuthAccountAdminService,
         AccountActions,
+        AccountSessionActions,
+        AccountSecurityActions,
         {
           provide: BYMAX_AUTH_ADMIN_PROTECTED_ROLE,
           inject: [BYMAX_AUTH_OPTIONS],

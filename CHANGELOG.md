@@ -20,6 +20,11 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Changed
 
+- Suspend, reactivate and role change answer `409 auth.account_state_conflict` when three compare-and-set
+  attempts in a row lose to a concurrent write; they answered `500 auth.internal`. **Apply to a derived
+  backend:** none, unless a client treats that 500 as a retry signal.
+- The masked form of an address no longer treats an IPv4 octet above 255, or one with a leading zero, as an
+  address: `256.1.1.1` is masked as an unknown address. **Apply to a derived backend:** none.
 - The masked form of an address in `AuthAccountAdminService` rows and audit events shows less of an address that
   leaked a host group. `fe80::1` is now `fe80::x` (it was `fe80:1:…:x`), an address that begins with `::`
   (`::1`, `::c000:201`) is `::x`, one with fewer than three explicit groups keeps only its first group, and a
@@ -57,6 +62,16 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   reactivated, otherwise `409 auth.account_state_conflict`, re-checked after every re-read.
   **Apply to a derived backend:** additive; the three actions answer `501` until the directory repository
   implements `updateRole` and `updateStatusGuarded`.
+- `AuthAccountAdminService.unlockUser`, `revokeUserSessions`, `revokeUserSession`, `resetUserMfa`,
+  `requireEmailReverification` and `resendVerification`, audited as `auth.user.unlocked`,
+  `auth.user.sessions_revoked`, `auth.user.session_revoked`, `auth.user.mfa_reset`,
+  `auth.user.email_reverification_required` and `auth.user.verification_resent`, taking `ref`, `actor` and
+  `input` in that order. `resetUserMfa` ends the account's sessions and access tokens, as the account's own reset
+  does. `requireEmailReverification` is refused with `501` unless `emailVerification.required` is on, and writes
+  `emailVerified: false` through `updateEmailVerified`, which has no compare-and-set. `resendVerification`
+  answers `409 auth.account_state_conflict` for an address that is already verified, and `501` when a
+  `tenantIdResolver` is configured, since the tenant is then read from a request an administrative call does not
+  have. **Apply to a derived backend:** additive.
 - The library now calls `IWorkspaceAuditRepository.append` for `member.invited`, `invitation.resent` and `invitation.revoked`.
   The call follows the hook and is not awaited, so a slow or failing port never changes
   the answer; a failure is logged as the new `AUTH_WORKSPACE_AUDIT_APPEND_FAILED` (`type`, `code`). `access.denied` and `workspace.switched` stay hook-only.
