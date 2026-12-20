@@ -1121,14 +1121,10 @@ export class TokenManagerService {
     // path an attacker would reach by dropping the field, so it is refused rather than degraded to.
     // (RFC 8725 §3.9/§3.12; ASVS 6.6.2 — the out-of-band token must be bound to its originating
     // request.) A token minted before the claim existed is refused, and the user redoes login.
-    // Blank counts as missing. `''` passes `!== undefined` and then names `dashboard:0::{userId}`,
-    // an epoch nobody has ever bumped — so the revocation gate below would read 0 and accept a
-    // challenge that a password or MFA reset had revoked. That is the tenant-blind lookup this
-    // comment refuses, reached through the one shape the check did not cover.
+    // Blank counts as missing: `''` names `dashboard:0::{userId}`, an epoch nobody bumped, so a revoked challenge would pass.
     if (
       (payload.context === 'dashboard' && (payload.tenantId ?? '') === '') ||
       (payload.context === 'platform' && payload.tenantId !== undefined) ||
-      // The ids are held to the guards' rule, answering this token's own code.
       !isValidIdentifier(payload.sub) ||
       (payload.tenantId !== undefined && !isValidIdentifier(payload.tenantId))
     ) {
