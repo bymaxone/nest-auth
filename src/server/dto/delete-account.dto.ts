@@ -4,7 +4,56 @@
  * @layer DTO
  */
 
-import { IsOptional, IsString, MaxLength, MinLength } from 'class-validator'
+import 'reflect-metadata'
+
+import { Type } from 'class-transformer'
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsIn,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  Matches,
+  MaxLength,
+  MinLength,
+  ValidateNested
+} from 'class-validator'
+
+import { NO_CONTROL_CHARACTERS } from './no-control-characters'
+
+/** How many workspaces one deletion request may resolve: the most the status read ever lists. */
+export const MAX_WORKSPACE_RESOLUTIONS = 100
+
+/** What the account does with a workspace it solely owns before it is deleted. */
+export const WORKSPACE_RESOLUTION_ACTIONS = ['transfer', 'delete'] as const
+
+/**
+ * What to do with one workspace the account solely owns.
+ *
+ * Only shapes are checked here: that the workspace is one the account solely owns, that the
+ * receiver is an active member of it and that the caller may delete it are decided by the service.
+ */
+export class WorkspaceResolutionDto {
+  /** The workspace, 1 to 128 characters with no control character. */
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(128)
+  @Matches(NO_CONTROL_CHARACTERS, { message: 'workspaceId must not contain control characters' })
+  workspaceId!: string
+
+  /** `transfer` hands the workspace to `toUserId`; `delete` schedules it for deletion. */
+  @IsIn(WORKSPACE_RESOLUTION_ACTIONS)
+  action!: (typeof WORKSPACE_RESOLUTION_ACTIONS)[number]
+
+  /** The member who becomes an owner, with `transfer` only; 1 to 128 characters, no control character. */
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(128)
+  @Matches(NO_CONTROL_CHARACTERS, { message: 'toUserId must not contain control characters' })
+  toUserId?: string
+}
 
 /**
  * Re-proves the caller before their account is deleted.
@@ -27,4 +76,18 @@ export class DeleteAccountDto {
   @MinLength(1)
   @MaxLength(128)
   password?: string
+
+  /**
+   * What to do with each workspace the account solely owns, at most {@link MAX_WORKSPACE_RESOLUTIONS}.
+   *
+   * Absent, the deletion is refused with `auth.last_owner` while any such workspace exists. A
+   * workspace that no longer blocks (already handed over, scheduled or deleted) is skipped, so the
+   * same body can be sent again after a partial failure.
+   */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_WORKSPACE_RESOLUTIONS)
+  @ValidateNested({ each: true })
+  @Type(() => WorkspaceResolutionDto)
+  workspaces?: WorkspaceResolutionDto[]
 }

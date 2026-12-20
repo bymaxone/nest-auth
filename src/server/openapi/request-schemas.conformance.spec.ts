@@ -60,6 +60,8 @@ function renderModule(schemas: Record<string, DerivedObjectSchema>): string {
  * a collection nothing pins lets the checks over it pass while covering less than they claim.
  */
 const KNOWN_VALIDATORS = [
+  'arrayMaxSize',
+  'isArray',
   'isEmail',
   'isLength',
   'isNotEmpty',

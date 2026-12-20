@@ -83,6 +83,19 @@ describe('AccountDeletionController', () => {
     expect(mockService.deleteAccount).toHaveBeenCalledWith(CALLER, undefined, expect.any(Object))
   })
 
+  it('hands the named workspaces to the service as a fourth argument', async () => {
+    const workspaces = [{ workspaceId: 'w1', action: 'delete' as const }]
+
+    await controller.deleteAccount({ password: 'right', workspaces }, CALLER, REQUEST, RESPONSE)
+
+    expect(mockService.deleteAccount).toHaveBeenCalledWith(
+      CALLER,
+      'right',
+      expect.any(Object),
+      workspaces
+    )
+  })
+
   it('clears the auth cookies after the deletion and answers undefined (HTTP 204)', async () => {
     await expect(
       controller.deleteAccount({ password: 'right' }, CALLER, REQUEST, RESPONSE)

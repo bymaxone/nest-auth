@@ -184,6 +184,32 @@
           "type": "string",
           "maxLength": 128,
           "minLength": 1
+        },
+        "workspaces": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "workspaceId": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              "action": {
+                "type": "string",
+                "enum": ["transfer", "delete"]
+              },
+              "toUserId": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+                "maxLength": 128,
+                "minLength": 1
+              }
+            },
+            "required": ["action", "workspaceId"]
+          },
+          "maxItems": 100
         }
       }
     },

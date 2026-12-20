@@ -62,7 +62,7 @@ export class AccountDeletionController {
    * `UserStatusGuard` stands beside the JWT guard so a suspended account cannot delete itself out
    * from under the suspension.
    *
-   * @param dto - The caller's proof.
+   * @param dto - The caller's proof, and what to do with each workspace the account solely owns.
    * @param user - Verified JWT payload from the access token.
    * @param req - Incoming request, for the hook context and the cookie domain.
    * @param res - Response object (passthrough — used to clear cookies).
@@ -79,7 +79,12 @@ export class AccountDeletionController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response
   ): Promise<void> {
-    await pinned(this.deletion.deleteAccount(user, dto.password, dashboardHookContext(req, user)))
+    const context = dashboardHookContext(req, user)
+    await pinned(
+      dto.workspaces === undefined
+        ? this.deletion.deleteAccount(user, dto.password, context)
+        : this.deletion.deleteAccount(user, dto.password, context, dto.workspaces)
+    )
     this.tokenDelivery.clearAuthSession(res, req)
   }
 

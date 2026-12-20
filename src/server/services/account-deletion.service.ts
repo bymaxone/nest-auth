@@ -8,7 +8,11 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 import type { OnModuleInit } from '@nestjs/common'
 
-import type { AccountDeletionStatus } from '../../shared/types/account-deletion.types'
+import type {
+  AccountDeletionStatus,
+  BlockingWorkspace,
+  WorkspaceResolution
+} from '../../shared/types/account-deletion.types'
 import {
   BYMAX_AUTH_HOOKS,
   BYMAX_AUTH_OPTIONS,
@@ -30,11 +34,13 @@ import { runDetached } from '../utils/run-detached'
 import { revokeEverySession } from '../utils/session-revocation'
 import { checked, pinned, PinnedAll } from '../utils/settle'
 import { raiseFirst, settleWrites } from '../utils/settle-writes'
+import { acceptsWorkspaceRole } from '../utils/workspace-access-decision'
 import { AccountStatusService } from './account-status.service'
 import { MembershipService } from './membership.service'
 import { MfaService } from './mfa.service'
 import { OtpService } from './otp.service'
 import { ReauthenticationService } from './reauthentication.service'
+import { WorkspaceService } from './workspace.service'
 
 /** The caller, from the verified access token: never from the body. */
 export type AccountDeletionCaller = Pick<DashboardJwtPayload, 'sub' | 'tenantId' | 'sid'>
@@ -78,7 +84,9 @@ export class AccountDeletionService implements OnModuleInit {
     @Inject(BYMAX_AUTH_HOOKS) @Optional() private readonly hooks: IAuthHooks | null,
     @Optional() @Inject(MembershipService) private readonly memberships?: MembershipService,
     // Registered only when MFA is on; with it off no enrolment is ever stored, so there is none to drop.
-    @Optional() @Inject(MfaService) private readonly mfa?: MfaService
+    @Optional() @Inject(MfaService) private readonly mfa?: MfaService,
+    // Registered with the workspaces; without them an account owns none, so none needs resolving.
+    @Optional() @Inject(WorkspaceService) private readonly workspaces?: WorkspaceService
   ) {}
 
   /**
@@ -107,7 +115,13 @@ export class AccountDeletionService implements OnModuleInit {
    * @param caller - The verified token's subject, tenant and session.
    * @param password - The password the caller submitted, if any.
    * @param context - Request metadata for the hooks.
-   * @throws {AuthException} `auth.token_invalid` when the account no longer exists,
+   * @param resolutions - What to do with each workspace the account solely owns. Every entry is
+   *   judged, and any workspace left unnamed refuses the request, before anything is written. An
+   *   entry for a workspace that no longer blocks is skipped, so the same list can be sent again
+   *   after a failure.
+   * @throws {AuthException} `auth.validation` for a list that contradicts itself or a receiver who
+   *   is not an active member, `auth.insufficient_workspace_role` for a delete the owner role may
+   *   not perform, `auth.token_invalid` when the account no longer exists,
    *   `auth.invalid_credentials`, `auth.account_locked` or `auth.reauthentication_required` when
    *   the re-proof fails, `auth.forbidden` when `beforeAccountDeletion` refuses, and
    *   `auth.last_owner` while the account is the only owner of a workspace.
@@ -115,8 +129,10 @@ export class AccountDeletionService implements OnModuleInit {
   async deleteAccount(
     caller: AccountDeletionCaller,
     password: string | undefined,
-    context: HookContext
+    context: HookContext,
+    resolutions?: readonly WorkspaceResolution[]
   ): Promise<void> {
+    assertResolutionsConsistent(caller.sub, resolutions)
     const ref = { id: caller.sub, tenantId: caller.tenantId }
     const user = await pinned(this.userRepo.findById(ref))
     if (user === null) throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
@@ -130,7 +146,9 @@ export class AccountDeletionService implements OnModuleInit {
         caller.sid
       )
     )
+    const applyResolutions = await pinned(this.planResolutions(caller, resolutions))
     await pinned(this.assertAllowed(user, context))
+    await pinned(applyResolutions(context))
 
     await pinned(this.memberships?.removeAllForUser(ref.tenantId, user.id, user.id, context))
     await pinned(
@@ -153,7 +171,6 @@ export class AccountDeletionService implements OnModuleInit {
     }
   }
 
-  /** Asks the host's `beforeAccountDeletion`; a refusal or a throw stops the deletion. */
   /**
    * Reads what a deletion would meet, for the account's own session: whether one is pending and
    * which workspaces the account solely owns, so a screen shows what blocks it before the user tries.
@@ -170,6 +187,7 @@ export class AccountDeletionService implements OnModuleInit {
     return checked({ status: 'none', deleteAfter: null, graceDays: 0, blockingWorkspaces })
   }
 
+  /** Asks the host's `beforeAccountDeletion`; a refusal or a throw stops the deletion. */
   private async assertAllowed(user: AuthUser, context: HookContext): Promise<void> {
     const verdict = await pinned(this.hooks?.beforeAccountDeletion?.(toSafeUser(user), context))
     if (verdict !== undefined && !verdict.allowed) {
@@ -177,6 +195,60 @@ export class AccountDeletionService implements OnModuleInit {
         { field: 'account', message: verdict.reason ?? 'Account deletion was refused' }
       ])
     }
+  }
+
+  /**
+   * Judges every named workspace and refuses the unnamed ones, writing nothing.
+   *
+   * @returns The step that carries out the entries that still apply (those naming a workspace the
+   *   account solely owns now), as the caller. A transfer keeps the caller a co-owner, so a later
+   *   failure leaves the workspace owned and a retry completes. Nothing to carry out is a step that
+   *   does nothing.
+   */
+  private async planResolutions(
+    caller: AccountDeletionCaller,
+    resolutions: readonly WorkspaceResolution[] | undefined
+  ): Promise<(context: HookContext) => Promise<void>> {
+    const group = this.options.workspaces
+    const { memberships, workspaces } = this
+    // The three are registered together: without the workspaces an account owns none to resolve.
+    if (group === undefined || memberships === undefined || workspaces === undefined) {
+      return checked(NOTHING)
+    }
+    if (resolutions === undefined || resolutions.length === 0) return checked(NOTHING)
+    const blocking = await pinned(memberships.soleOwnedBlocking(caller.tenantId, caller.sub))
+    const named = new Set(resolutions.map((entry) => entry.workspaceId))
+    const unnamed = blocking.filter((workspace) => !named.has(workspace.id))
+    if (unnamed.length > 0) throw lastOwner(unnamed)
+
+    const owning = new Set(blocking.map((workspace) => workspace.id))
+    const applicable = resolutions.filter((entry) => owning.has(entry.workspaceId))
+    const actor = { userId: caller.sub, role: group.roles.ownerRole }
+    for (const entry of applicable) {
+      if (entry.action === 'transfer') {
+        const ref = { tenantId: caller.tenantId, workspaceId: entry.workspaceId }
+        // `assertResolutionsConsistent` refused a transfer without a receiver before this ran.
+        const toUserId = entry.toUserId as string
+        memberships.assertMayTransfer(actor, toUserId, null)
+        await pinned(memberships.assertTransferTarget(ref, toUserId))
+      } else if (
+        !acceptsWorkspaceRole(group.permissions.deleteWorkspace, actor.role, group.roles.hierarchy)
+      ) {
+        throw new AuthException(AUTH_ERROR_CODES.INSUFFICIENT_WORKSPACE_ROLE)
+      }
+    }
+    return checked(async (context: HookContext) => {
+      for (const entry of applicable) {
+        const ref = { tenantId: caller.tenantId, workspaceId: entry.workspaceId }
+        if (entry.action === 'transfer') {
+          await pinned(
+            memberships.transferOwnership(ref, actor, entry.toUserId as string, null, context)
+          )
+        } else {
+          await pinned(workspaces.scheduleDeletion(ref, actor, context))
+        }
+      }
+    })
   }
 
   /**
@@ -217,4 +289,42 @@ export class AccountDeletionService implements OnModuleInit {
       logStore(this.logger, 'AUTH_STORE_FAILED', 'cache_invalidation', err)
     }
   }
+}
+
+/** The step of a deletion that has no workspace to resolve. */
+const NOTHING = async (): Promise<void> => undefined
+
+/** The `409` for workspaces the account would leave without an owner. */
+function lastOwner(workspaces: BlockingWorkspace[]): AuthException {
+  return new AuthException(AUTH_ERROR_CODES.LAST_OWNER, { workspaces })
+}
+
+/**
+ * Refuses, from the body alone, a list that contradicts itself: a workspace named twice, a transfer
+ * with no receiver or to the caller, a delete that names a receiver. Spends nothing, so it runs
+ * before the password is checked.
+ */
+function assertResolutionsConsistent(
+  callerId: string,
+  resolutions: readonly WorkspaceResolution[] | undefined
+): void {
+  const seen = new Set<string>()
+  const problems: Array<{ field: string; message: string }> = []
+  resolutions?.forEach((entry, index) => {
+    const at = `workspaces.${index}`
+    if (seen.has(entry.workspaceId)) {
+      problems.push({ field: `${at}.workspaceId`, message: 'workspaceId is named more than once' })
+    }
+    seen.add(entry.workspaceId)
+    if (entry.action === 'delete' && entry.toUserId !== undefined) {
+      problems.push({ field: `${at}.toUserId`, message: 'toUserId applies to a transfer only' })
+    }
+    if (entry.action === 'transfer' && entry.toUserId === undefined) {
+      problems.push({ field: `${at}.toUserId`, message: 'toUserId is required for a transfer' })
+    }
+    if (entry.action === 'transfer' && entry.toUserId === callerId) {
+      problems.push({ field: `${at}.toUserId`, message: 'ownership cannot be handed to oneself' })
+    }
+  })
+  if (problems.length > 0) throw new AuthException(AUTH_ERROR_CODES.VALIDATION, problems)
 }

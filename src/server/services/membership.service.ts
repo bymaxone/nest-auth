@@ -37,6 +37,13 @@ import { WorkspaceEventsService } from './workspace-events.service'
 /** The most rows one page may hold. */
 export const MAX_PAGE_SIZE = 100
 
+/**
+ * The most pages the sole-owner read takes from the store: 20 pages of up to {@link MAX_PAGE_SIZE}
+ * workspaces, so 2,000 rows. A store that keeps answering a cursor with nothing but filtered rows
+ * (another tenant, pending deletion, deleted) would otherwise hold a request open without end.
+ */
+export const MAX_SOLE_OWNED_PAGES = 20
+
 /** Rows per page when the caller names none. */
 export const DEFAULT_PAGE_SIZE = 50
 
@@ -609,11 +616,13 @@ export class MembershipService {
 
   /**
    * The workspaces that stop an account deletion: those the account alone owns, except the ones
-   * pending deletion or deleted. Stops reading pages once a full page of them is known.
+   * pending deletion or deleted. Stops reading pages once a full page of them is known, or after
+   * {@link MAX_SOLE_OWNED_PAGES} pages, and refuses a cursor the store already returned.
    *
    * @param tenantId - The account's tenant.
    * @param userId - The account.
    * @returns At most {@link MAX_PAGE_SIZE} workspaces, each with its id, name and status.
+   * @throws {AuthException} `auth.internal` when the store repeats a cursor.
    */
   async soleOwnedBlocking(
     tenantId: string,
@@ -621,7 +630,8 @@ export class MembershipService {
   ): Promise<Array<{ id: string; name: string; status: AuthWorkspace['status'] }>> {
     const blocking: Array<{ id: string; name: string; status: AuthWorkspace['status'] }> = []
     let cursor: string | undefined
-    do {
+    const seen = new Set<string>()
+    for (let read = 0; read < MAX_SOLE_OWNED_PAGES; read += 1) {
       const page = await pinned(
         this.memberships.listSoleOwned({
           tenantId,
@@ -637,7 +647,11 @@ export class MembershipService {
         blocking.push({ id: workspace.id, name: workspace.name, status: workspace.status })
       }
       cursor = page.nextCursor ?? undefined
-    } while (cursor !== undefined && blocking.length < MAX_PAGE_SIZE)
+      if (cursor === undefined || blocking.length >= MAX_PAGE_SIZE) break
+      // A store that answers a cursor it already gave would read the same page again, without end.
+      if (seen.has(cursor)) throw new AuthException(AUTH_ERROR_CODES.INTERNAL)
+      seen.add(cursor)
+    }
     return checked(blocking.slice(0, MAX_PAGE_SIZE))
   }
 

@@ -45,6 +45,12 @@ in one transaction together with the audit rows.
 - **It refuses while the account is the only owner of an active or suspended workspace:** `409
 auth.last_owner` with `details.workspaces` (`{ id, name, status }`, at most 100; `{ id }` alone for one the repository found during the write), and nothing is
   removed. Transfer ownership or schedule the workspace's deletion first.
+- **The request can settle them itself.** A `workspaces` array in the body of `POST /account/delete`
+  (`[{ workspaceId, action: 'transfer' | 'delete', toUserId? }]`, at most 100) transfers ownership or
+  schedules deletion for the named workspaces before the memberships are removed. Every sole-owned
+  workspace must be named, or the answer is the same `409 auth.last_owner` and nothing is written.
+  The targets and rights are judged first. A transfer keeps both users as owners, so a later failure
+  leaves the caller a co-owner and a retry completes.
 - **A workspace pending deletion does not block.** No one can finalize a pending deletion before
   its grace period ends, so an owner who scheduled one would otherwise be unable to delete their own
   account for the whole period. Their membership there is removed with the rest, the workspace can no
