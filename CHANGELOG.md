@@ -34,6 +34,11 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Added
 
+- `@bymax-one/nest-auth/testing` gains `runUserDirectoryPortConformance`, `userDirectoryPortConformanceCases`,
+  `userDirectoryConformanceCaseNames`, `UserDirectoryCaseSkipped` and `createInMemoryUserDirectoryStore`: a
+  conformance kit for `IUserDirectoryRepository` with a reference store. It covers tenant isolation, the safe
+  projection, order, paging, filters, counts and the guarded role and status writes, including two writes racing for
+  the last administrator. **Apply to a derived backend:** none; the kit only reads the port.
 - `GET account/deletion` (`controllers.accountDeletion: true`) reads what a deletion would meet:
   `{ status, deleteAfter, graceDays, blockingWorkspaces }`, with `blockingWorkspaces` the workspaces the account
   solely owns (`{ id, name, status }`, at most 100, the same list `POST account/delete` refuses with
