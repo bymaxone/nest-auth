@@ -183,9 +183,8 @@ export class AccountDeletionService implements OnModuleInit {
    * @returns The status, with at most 100 blocking workspaces.
    */
   async readStatus(caller: AccountDeletionCaller): Promise<AccountDeletionStatus> {
-    const listed =
-      (await pinned(this.memberships?.soleOwnedBlocking(caller.tenantId, caller.sub))) ?? []
-    const blockingWorkspaces = listed.slice(0, MAX_PAGE_SIZE)
+    const scan = await pinned(this.memberships?.soleOwnedBlocking(caller.tenantId, caller.sub))
+    const blockingWorkspaces = (scan?.rows ?? []).slice(0, MAX_PAGE_SIZE)
     return checked({ status: 'none', deleteAfter: null, graceDays: 0, blockingWorkspaces })
   }
 
@@ -220,12 +219,15 @@ export class AccountDeletionService implements OnModuleInit {
     // A JSON `null` passes `@IsOptional()` and reaches here as no list at all.
     const entries = resolutions ?? []
     if (entries.length === 0) return checked(NOTHING)
-    const blocking = await pinned(memberships.soleOwnedBlocking(caller.tenantId, caller.sub))
+    const { rows: blocking, complete } = await pinned(
+      memberships.soleOwnedBlocking(caller.tenantId, caller.sub)
+    )
     const named = new Set(entries.map((entry) => entry.workspaceId))
     const unnamed = blocking.filter((workspace) => !named.has(workspace.id))
-    // A read that holds more than one page of them cannot say which of the rest are named, so
-    // nothing is applied: the entries are judged against a set that is known to be incomplete.
-    const more = blocking.length > MAX_PAGE_SIZE
+    // A read that holds more than one page of them, or that ended before the store's last page,
+    // cannot say which of the rest are named, so nothing is applied: the entries would be judged
+    // against a set that is known to be incomplete.
+    const more = blocking.length > MAX_PAGE_SIZE || !complete
     if (unnamed.length > 0 || more) {
       throw lastOwner(unnamed.slice(0, MAX_PAGE_SIZE), more)
     }

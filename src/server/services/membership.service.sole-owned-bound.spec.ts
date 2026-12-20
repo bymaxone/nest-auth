@@ -23,7 +23,10 @@ describe('MembershipService.soleOwnedBlocking bound', () => {
       }
     })
 
-    await expect(service.soleOwnedBlocking('t1', 'u9')).resolves.toEqual([])
+    await expect(service.soleOwnedBlocking('t1', 'u9')).resolves.toEqual({
+      rows: [],
+      complete: false
+    })
 
     expect(memberships['listSoleOwned']).toHaveBeenCalledTimes(MAX_SOLE_OWNED_PAGES)
   })
@@ -43,7 +46,8 @@ describe('MembershipService.soleOwnedBlocking bound', () => {
 
     const blocking = await service.soleOwnedBlocking('t1', 'u9')
 
-    expect(blocking.map((workspace) => workspace.id)).toEqual(['w2'])
+    expect(blocking.rows.map((workspace) => workspace.id)).toEqual(['w2'])
+    expect(blocking.complete).toBe(false)
   })
 
   it('refuses a cursor the store already returned', async () => {
@@ -70,7 +74,10 @@ describe('MembershipService.soleOwnedBlocking bound', () => {
       }
     })
 
-    await expect(service.soleOwnedBlocking('t1', 'u9')).resolves.toEqual([])
+    await expect(service.soleOwnedBlocking('t1', 'u9')).resolves.toEqual({
+      rows: [],
+      complete: true
+    })
 
     expect(memberships['listSoleOwned']).toHaveBeenCalledTimes(MAX_SOLE_OWNED_PAGES)
   })
@@ -90,8 +97,8 @@ describe('MembershipService.soleOwnedBlocking bound', () => {
 
     const blocking = await service.soleOwnedBlocking('t1', 'u9')
 
-    expect(blocking).toHaveLength(MAX_PAGE_SIZE + 1)
-    expect(blocking[MAX_PAGE_SIZE]?.id).toBe('w2-0')
+    expect(blocking.rows).toHaveLength(MAX_PAGE_SIZE + 1)
+    expect(blocking.rows[MAX_PAGE_SIZE]?.id).toBe('w2-0')
     expect(memberships['listSoleOwned']).toHaveBeenCalledTimes(2)
   })
 
@@ -104,7 +111,10 @@ describe('MembershipService.soleOwnedBlocking bound', () => {
       nextCursor: null
     })
 
-    await expect(service.soleOwnedBlocking('t1', 'u9')).resolves.toHaveLength(MAX_PAGE_SIZE)
+    const blocking = await service.soleOwnedBlocking('t1', 'u9')
+
+    expect(blocking.rows).toHaveLength(MAX_PAGE_SIZE)
+    expect(blocking.complete).toBe(true)
   })
 
   it('names at most a full page of workspaces when a removal is refused for owning more', async () => {

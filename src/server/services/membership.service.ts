@@ -44,6 +44,18 @@ export const MAX_PAGE_SIZE = 100
  */
 export const MAX_SOLE_OWNED_PAGES = 20
 
+/**
+ * What the sole-owner read found: the workspaces the account alone owns, and whether the read
+ * reached the end of the store's pages. A read that stopped with a page still to come cannot say
+ * the rows are all there are.
+ */
+export interface SoleOwnedScan {
+  /** The blocking workspaces, one more than a page at most. */
+  rows: Array<{ id: string; name: string; status: AuthWorkspace['status'] }>
+  /** `false` when the read ended before the last page. */
+  complete: boolean
+}
+
 /** Rows per page when the caller names none. */
 export const DEFAULT_PAGE_SIZE = 50
 
@@ -614,10 +626,10 @@ export class MembershipService {
 
   /** Refuses with the first page of the workspaces the account alone owns, when there are any. */
   private async assertNoSoleOwned(tenantId: string, userId: string): Promise<void> {
-    const blocking = await pinned(this.soleOwnedBlocking(tenantId, userId))
-    if (blocking.length > 0) {
+    const { rows } = await pinned(this.soleOwnedBlocking(tenantId, userId))
+    if (rows.length > 0) {
       throw new AuthException(AUTH_ERROR_CODES.LAST_OWNER, {
-        workspaces: blocking.slice(0, MAX_PAGE_SIZE)
+        workspaces: rows.slice(0, MAX_PAGE_SIZE)
       })
     }
   }
@@ -630,16 +642,14 @@ export class MembershipService {
    *
    * @param tenantId - The account's tenant.
    * @param userId - The account.
-   * @returns At most one more than {@link MAX_PAGE_SIZE} workspaces, each with its id, name and
-   *   status. More than {@link MAX_PAGE_SIZE} rows means the account owns more than a page lists:
-   *   a caller that shows or reports them keeps the first page, and a caller that must know the
-   *   whole set reads the extra row as "more exist".
+   * @returns `rows`: at most one more than {@link MAX_PAGE_SIZE} workspaces, each with its id, name
+   *   and status. More than {@link MAX_PAGE_SIZE} rows means the account owns more than a page
+   *   lists: a caller that shows or reports them keeps the first page, and a caller that must know
+   *   the whole set reads the extra row as "more exist". `complete` is `false` when the read ended
+   *   with a page still to come, so `rows` may be missing workspaces the account alone owns.
    * @throws {AuthException} `auth.internal` when the store repeats a cursor.
    */
-  async soleOwnedBlocking(
-    tenantId: string,
-    userId: string
-  ): Promise<Array<{ id: string; name: string; status: AuthWorkspace['status'] }>> {
+  async soleOwnedBlocking(tenantId: string, userId: string): Promise<SoleOwnedScan> {
     const blocking: Array<{ id: string; name: string; status: AuthWorkspace['status'] }> = []
     let cursor: string | undefined
     const seen = new Set<string>()
@@ -664,7 +674,7 @@ export class MembershipService {
       if (seen.has(cursor)) throw new AuthException(AUTH_ERROR_CODES.INTERNAL)
       seen.add(cursor)
     }
-    return checked(blocking.slice(0, MAX_PAGE_SIZE + 1))
+    return checked({ rows: blocking.slice(0, MAX_PAGE_SIZE + 1), complete: cursor === undefined })
   }
 
   private async removeWith(

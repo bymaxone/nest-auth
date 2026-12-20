@@ -11,6 +11,11 @@ import { AccountDeletionService } from './account-deletion.service'
 
 const CALLER = { sub: 'user-1', tenantId: 'tenant-1', sid: 'sid-1' }
 
+/** What the sole-owner read answers: the rows, and whether it reached the store's last page. */
+function scan<T>(rows: T[], complete = true): { rows: T[]; complete: boolean } {
+  return { rows, complete }
+}
+
 const BLOCKING = [
   { id: 'ws-1', name: 'Acme', status: 'active' as const },
   { id: 'ws-2', name: 'Side project', status: 'suspended' as const }
@@ -43,7 +48,7 @@ describe('AccountDeletionService.readStatus', () => {
   // status, the status is `none` and no date is held. Why: a screen shows what blocks a deletion
   // before the user tries, and no scheduled state exists to report.
   it('lists the workspaces that would refuse the deletion', async () => {
-    const memberships = { soleOwnedBlocking: jest.fn(async () => BLOCKING) }
+    const memberships = { soleOwnedBlocking: jest.fn(async () => scan(BLOCKING)) }
     const { service } = build(memberships)
 
     await expect(service.readStatus(CALLER)).resolves.toEqual({
@@ -63,7 +68,7 @@ describe('AccountDeletionService.readStatus', () => {
       name: `Workspace ${index}`,
       status: 'active' as const
     }))
-    const { service } = build({ soleOwnedBlocking: jest.fn(async () => owned) })
+    const { service } = build({ soleOwnedBlocking: jest.fn(async () => scan(owned)) })
 
     const status = await service.readStatus(CALLER)
 
@@ -74,7 +79,7 @@ describe('AccountDeletionService.readStatus', () => {
   // own tenant and account. Why: nothing in the request names an account, so a swapped pair would
   // list another account's workspaces.
   it("asks about the token's own tenant and account", async () => {
-    const memberships = { soleOwnedBlocking: jest.fn(async () => []) }
+    const memberships = { soleOwnedBlocking: jest.fn(async () => scan([])) }
     const { service } = build(memberships)
 
     await service.readStatus(CALLER)
@@ -99,7 +104,7 @@ describe('AccountDeletionService.readStatus', () => {
   // Scenario: a read. Expected: no re-proof, no hook, no row read or written. Why: the route is a
   // plain GET behind the session, and a read that runs the deletion's steps would not be one.
   it('changes nothing and re-proves nothing', async () => {
-    const memberships = { soleOwnedBlocking: jest.fn(async () => BLOCKING) }
+    const memberships = { soleOwnedBlocking: jest.fn(async () => scan(BLOCKING)) }
     const { service, userRepo, reauthentication, hooks } = build(memberships)
 
     await service.readStatus(CALLER)

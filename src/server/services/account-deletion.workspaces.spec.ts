@@ -18,6 +18,11 @@ const CONTEXT = { plane: 'dashboard', userId: 'user-1', tenantId: 'tenant-1' } a
 const OWNER = { userId: 'user-1', role: 'owner' }
 
 type WorkspaceResolutionList = Parameters<AccountDeletionService['deleteAccount']>[3]
+/** What the sole-owner read answers: the rows, and whether it reached the store's last page. */
+function scan<T>(rows: T[], complete = true): { rows: T[]; complete: boolean } {
+  return { rows, complete }
+}
+
 const W1 = { id: 'w1', name: 'Acme', status: 'active' }
 const W2 = { id: 'w2', name: 'Beta', status: 'active' }
 
@@ -95,7 +100,7 @@ describe('AccountDeletionService workspace resolutions', () => {
       })
     }
     memberships = {
-      soleOwnedBlocking: jest.fn(async () => [W1, W2]),
+      soleOwnedBlocking: jest.fn(async () => scan([W1, W2])),
       assertMayTransfer: jest.fn(),
       assertTransferTarget: jest.fn(async () => undefined),
       transferOwnership: jest.fn(async (ref: { workspaceId: string }) => {
@@ -176,7 +181,7 @@ describe('AccountDeletionService workspace resolutions', () => {
 
   it('refuses a delete the caller may not perform, before anything is written', async () => {
     deleteList = ['admin-only']
-    memberships['soleOwnedBlocking']?.mockResolvedValue([W1])
+    memberships['soleOwnedBlocking']?.mockResolvedValue(scan([W1]))
     const build2 = build()
     // The configured list names a role the owner does not include.
     const failure = build2.deleteAccount(CALLER, 'pw', CONTEXT, [
@@ -188,7 +193,7 @@ describe('AccountDeletionService workspace resolutions', () => {
   })
 
   it('refuses to schedule a suspended workspace before the first write, so no entry is left half applied', async () => {
-    memberships['soleOwnedBlocking']?.mockResolvedValue([W1, { ...W2, status: 'suspended' }])
+    memberships['soleOwnedBlocking']?.mockResolvedValue(scan([W1, { ...W2, status: 'suspended' }]))
 
     const failure = build().deleteAccount(CALLER, 'pw', CONTEXT, [
       { workspaceId: 'w1', action: 'delete' },
@@ -231,7 +236,9 @@ describe('AccountDeletionService workspace resolutions', () => {
       [
         'a suspended workspace named for deletion after a transfer',
         () =>
-          memberships['soleOwnedBlocking']?.mockResolvedValue([W1, { ...W2, status: 'suspended' }]),
+          memberships['soleOwnedBlocking']?.mockResolvedValue(
+            scan([W1, { ...W2, status: 'suspended' }])
+          ),
         [
           { workspaceId: 'w1', action: 'transfer', toUserId: 'user-2' },
           { workspaceId: 'w2', action: 'delete' }
@@ -254,7 +261,7 @@ describe('AccountDeletionService workspace resolutions', () => {
   })
 
   it('still lets a suspended workspace be handed over, so the account is not stuck', async () => {
-    memberships['soleOwnedBlocking']?.mockResolvedValue([{ ...W1, status: 'suspended' }])
+    memberships['soleOwnedBlocking']?.mockResolvedValue(scan([{ ...W1, status: 'suspended' }]))
 
     await build().deleteAccount(CALLER, 'pw', CONTEXT, [
       { workspaceId: 'w1', action: 'transfer', toUserId: 'user-2' }
@@ -266,7 +273,7 @@ describe('AccountDeletionService workspace resolutions', () => {
 
   it('accepts a delete when the configured list names a role the owner includes', async () => {
     deleteList = ['admin']
-    memberships['soleOwnedBlocking']?.mockResolvedValue([W1])
+    memberships['soleOwnedBlocking']?.mockResolvedValue(scan([W1]))
 
     await build().deleteAccount(CALLER, 'pw', CONTEXT, [{ workspaceId: 'w1', action: 'delete' }])
 
@@ -274,7 +281,7 @@ describe('AccountDeletionService workspace resolutions', () => {
   })
 
   it('skips an entry that no longer blocks, so a retry completes', async () => {
-    memberships['soleOwnedBlocking']?.mockResolvedValue([W2])
+    memberships['soleOwnedBlocking']?.mockResolvedValue(scan([W2]))
 
     await build().deleteAccount(CALLER, 'pw', CONTEXT, [
       { workspaceId: 'w1', action: 'transfer', toUserId: 'user-2' },
@@ -303,7 +310,7 @@ describe('AccountDeletionService workspace resolutions', () => {
   })
 
   it('keeps the unchanged path when no entries are named', async () => {
-    memberships['soleOwnedBlocking']?.mockResolvedValue([W1])
+    memberships['soleOwnedBlocking']?.mockResolvedValue(scan([W1]))
 
     await build().deleteAccount(CALLER, 'pw', CONTEXT)
 
@@ -326,7 +333,7 @@ describe('AccountDeletionService workspace resolutions', () => {
     }))
 
     it('refuses before any write when the first 100 are named and a 101st is not', async () => {
-      memberships['soleOwnedBlocking']?.mockResolvedValue(OWNED)
+      memberships['soleOwnedBlocking']?.mockResolvedValue(scan(OWNED))
       const named = OWNED.slice(0, 100).map((workspace) => ({
         workspaceId: workspace.id,
         action: 'delete' as const
@@ -348,7 +355,7 @@ describe('AccountDeletionService workspace resolutions', () => {
     })
 
     it('lists the first 100 that are not named and says more exist', async () => {
-      memberships['soleOwnedBlocking']?.mockResolvedValue(OWNED)
+      memberships['soleOwnedBlocking']?.mockResolvedValue(scan(OWNED))
 
       const failure = build().deleteAccount(CALLER, 'pw', CONTEXT, [
         { workspaceId: 'w101', action: 'delete' }
@@ -365,7 +372,7 @@ describe('AccountDeletionService workspace resolutions', () => {
     })
 
     it('names at most 100 when the request names none of the 101 the account owns', async () => {
-      memberships['soleOwnedBlocking']?.mockResolvedValue(OWNED)
+      memberships['soleOwnedBlocking']?.mockResolvedValue(scan(OWNED))
 
       const failure = build().deleteAccount(CALLER, 'pw', CONTEXT, [
         { workspaceId: 'not-owned', action: 'delete' }
@@ -378,9 +385,24 @@ describe('AccountDeletionService workspace resolutions', () => {
       expect(body.error.details.more).toBe(true)
     })
 
+    it('refuses before any write when the read ended with a page still to come', async () => {
+      memberships['soleOwnedBlocking']?.mockResolvedValue(scan([W1], false))
+
+      const failure = build().deleteAccount(CALLER, 'pw', CONTEXT, [
+        { workspaceId: 'w1', action: 'delete' }
+      ])
+
+      const body = (await bodyOf(failure)) as { error: { code: string; details: unknown } }
+      expect(body.error.code).toBe(AUTH_ERROR_CODES.LAST_OWNER)
+      expect(body.error.details).toEqual({ workspaces: [], more: true })
+      expect(workspaces.scheduleDeletion).not.toHaveBeenCalled()
+      expect(memberships.transferOwnership).not.toHaveBeenCalled()
+      expect(memberships.removeAllForUser).not.toHaveBeenCalled()
+    })
+
     it('treats exactly 100 owned workspaces as a complete set: no `more`, and all named applies', async () => {
       const exactly = OWNED.slice(0, 100)
-      memberships['soleOwnedBlocking']?.mockResolvedValue(exactly)
+      memberships['soleOwnedBlocking']?.mockResolvedValue(scan(exactly))
 
       const refused = build().deleteAccount(CALLER, 'pw', CONTEXT, [
         { workspaceId: 'w1', action: 'delete' }
@@ -399,7 +421,7 @@ describe('AccountDeletionService workspace resolutions', () => {
     })
 
     it('does not mark the refusal as having more when the unnamed ones fit in one page', async () => {
-      memberships['soleOwnedBlocking']?.mockResolvedValue([W1, W2])
+      memberships['soleOwnedBlocking']?.mockResolvedValue(scan([W1, W2]))
 
       const failure = build().deleteAccount(CALLER, 'pw', CONTEXT, [
         { workspaceId: 'w1', action: 'delete' }

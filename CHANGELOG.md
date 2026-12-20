@@ -39,7 +39,8 @@ auth.last_owner` with `details.workspaces` and nothing is written. The target an
   before anything is written, because the request cannot name them all: settle the rest first, then send it again.
   A transfer keeps both users as owners, so if a later step fails the caller stays co-owner and a retry completes.
   The sole-owned read stops after `MAX_SOLE_OWNED_PAGES` pages and answers `auth.internal` for a cursor the
-  store repeats. `WorkspaceResolution`, `AccountClient.deleteAccount({ workspaces })` and the OpenAPI request
+  store repeats. A read that stops with a page still to come cannot say that every blocking workspace is
+  named, so a request with a non-empty `workspaces` array is refused the same way, with `details.more: true`. `WorkspaceResolution`, `AccountClient.deleteAccount({ workspaces })` and the OpenAPI request
   schema (which now describes arrays, `maxItems` and string enumerations) ship with it. **Apply to a derived
   backend:** additive; not in the wire contract (`CONTRACT_SHA256` is unchanged).
 - `GET account/deletion` (`controllers.accountDeletion: true`) reads what a deletion would meet:
