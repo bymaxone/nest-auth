@@ -37,7 +37,7 @@ import { checked, pinned, PinnedAll } from '../utils/settle'
 import { raiseFirst, settleWrites } from '../utils/settle-writes'
 import { acceptsWorkspaceRole } from '../utils/workspace-access-decision'
 import { AccountStatusService } from './account-status.service'
-import { MembershipService } from './membership.service'
+import { MAX_PAGE_SIZE, MembershipService } from './membership.service'
 import { MfaService } from './mfa.service'
 import { OtpService } from './otp.service'
 import { ReauthenticationService } from './reauthentication.service'
@@ -183,8 +183,9 @@ export class AccountDeletionService implements OnModuleInit {
    * @returns The status, with at most 100 blocking workspaces.
    */
   async readStatus(caller: AccountDeletionCaller): Promise<AccountDeletionStatus> {
-    const blockingWorkspaces =
+    const listed =
       (await pinned(this.memberships?.soleOwnedBlocking(caller.tenantId, caller.sub))) ?? []
+    const blockingWorkspaces = listed.slice(0, MAX_PAGE_SIZE)
     return checked({ status: 'none', deleteAfter: null, graceDays: 0, blockingWorkspaces })
   }
 
@@ -222,7 +223,12 @@ export class AccountDeletionService implements OnModuleInit {
     const blocking = await pinned(memberships.soleOwnedBlocking(caller.tenantId, caller.sub))
     const named = new Set(entries.map((entry) => entry.workspaceId))
     const unnamed = blocking.filter((workspace) => !named.has(workspace.id))
-    if (unnamed.length > 0) throw lastOwner(unnamed)
+    // A read that holds more than one page of them cannot say which of the rest are named, so
+    // nothing is applied: the entries are judged against a set that is known to be incomplete.
+    const more = blocking.length > MAX_PAGE_SIZE
+    if (unnamed.length > 0 || more) {
+      throw lastOwner(unnamed.slice(0, MAX_PAGE_SIZE), more)
+    }
 
     const owning = new Map(blocking.map((workspace) => [workspace.id, workspace.status]))
     const applicable = entries.filter((entry) => owning.has(entry.workspaceId))
@@ -326,8 +332,8 @@ async function judgeEntry(
 const NOTHING = async (): Promise<void> => undefined
 
 /** The `409` for workspaces the account would leave without an owner. */
-function lastOwner(workspaces: BlockingWorkspace[]): AuthException {
-  return new AuthException(AUTH_ERROR_CODES.LAST_OWNER, { workspaces })
+function lastOwner(workspaces: BlockingWorkspace[], more: boolean): AuthException {
+  return new AuthException(AUTH_ERROR_CODES.LAST_OWNER, { workspaces, ...(more && { more }) })
 }
 
 /**

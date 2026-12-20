@@ -286,8 +286,11 @@ export class MembershipService {
     context: HookContext
   ): Promise<RemovedMembership[]> {
     const blocking = await pinned(this.soleOwnedBlocking(tenantId, userId))
-    if (blocking.length > 0)
-      throw new AuthException(AUTH_ERROR_CODES.LAST_OWNER, { workspaces: blocking })
+    if (blocking.length > 0) {
+      throw new AuthException(AUTH_ERROR_CODES.LAST_OWNER, {
+        workspaces: blocking.slice(0, MAX_PAGE_SIZE)
+      })
+    }
     const at = now()
     const outcome = await pinned(
       this.memberships.removeAllForUser({
@@ -616,12 +619,16 @@ export class MembershipService {
 
   /**
    * The workspaces that stop an account deletion: those the account alone owns, except the ones
-   * pending deletion or deleted. Stops reading pages once a full page of them is known, or after
-   * {@link MAX_SOLE_OWNED_PAGES} pages, and refuses a cursor the store already returned.
+   * pending deletion or deleted. Stops reading pages once one more than a full page of them is
+   * known, or after {@link MAX_SOLE_OWNED_PAGES} pages, and refuses a cursor the store already
+   * returned.
    *
    * @param tenantId - The account's tenant.
    * @param userId - The account.
-   * @returns At most {@link MAX_PAGE_SIZE} workspaces, each with its id, name and status.
+   * @returns At most one more than {@link MAX_PAGE_SIZE} workspaces, each with its id, name and
+   *   status. More than {@link MAX_PAGE_SIZE} rows means the account owns more than a page lists:
+   *   a caller that shows or reports them keeps the first page, and a caller that must know the
+   *   whole set reads the extra row as "more exist".
    * @throws {AuthException} `auth.internal` when the store repeats a cursor.
    */
   async soleOwnedBlocking(
@@ -647,12 +654,12 @@ export class MembershipService {
         blocking.push({ id: workspace.id, name: workspace.name, status: workspace.status })
       }
       cursor = page.nextCursor ?? undefined
-      if (cursor === undefined || blocking.length >= MAX_PAGE_SIZE) break
+      if (cursor === undefined || blocking.length > MAX_PAGE_SIZE) break
       // A store that answers a cursor it already gave would read the same page again, without end.
       if (seen.has(cursor)) throw new AuthException(AUTH_ERROR_CODES.INTERNAL)
       seen.add(cursor)
     }
-    return checked(blocking.slice(0, MAX_PAGE_SIZE))
+    return checked(blocking.slice(0, MAX_PAGE_SIZE + 1))
   }
 
   private async removeWith(

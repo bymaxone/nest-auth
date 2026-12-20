@@ -318,6 +318,64 @@ describe('AccountDeletionService workspace resolutions', () => {
   })
 
   // `@IsOptional()` lets a JSON null through to the service, where it has to mean "not given".
+  describe('an account that solely owns more workspaces than one page lists', () => {
+    const OWNED = Array.from({ length: 101 }, (_, index) => ({
+      id: `w${index + 1}`,
+      name: `Workspace ${index + 1}`,
+      status: 'active'
+    }))
+
+    it('refuses before any write when the first 100 are named and a 101st is not', async () => {
+      memberships['soleOwnedBlocking']?.mockResolvedValue(OWNED)
+      const named = OWNED.slice(0, 100).map((workspace) => ({
+        workspaceId: workspace.id,
+        action: 'delete' as const
+      }))
+
+      const failure = build().deleteAccount(CALLER, 'pw', CONTEXT, named)
+
+      await expect(bodyOf(failure)).resolves.toMatchObject({
+        error: {
+          code: AUTH_ERROR_CODES.LAST_OWNER,
+          details: { workspaces: [{ id: 'w101' }], more: true }
+        }
+      })
+      expect(workspaces.scheduleDeletion).not.toHaveBeenCalled()
+      expect(memberships['transferOwnership']).not.toHaveBeenCalled()
+      expect(memberships['removeAllForUser']).not.toHaveBeenCalled()
+      expect(deleteRow).not.toHaveBeenCalled()
+      expect(calls).toEqual(['reauth'])
+    })
+
+    it('lists the first 100 that are not named and says more exist', async () => {
+      memberships['soleOwnedBlocking']?.mockResolvedValue(OWNED)
+
+      const failure = build().deleteAccount(CALLER, 'pw', CONTEXT, [
+        { workspaceId: 'w101', action: 'delete' }
+      ])
+
+      const body = (await bodyOf(failure)) as {
+        error: { details: { workspaces: { id: string }[]; more: boolean } }
+      }
+      expect(body.error.details.workspaces.map((workspace) => workspace.id)).toEqual(
+        OWNED.slice(0, 100).map((workspace) => workspace.id)
+      )
+      expect(body.error.details.more).toBe(true)
+      expect(calls).toEqual(['reauth'])
+    })
+
+    it('does not mark the refusal as having more when the unnamed ones fit in one page', async () => {
+      memberships['soleOwnedBlocking']?.mockResolvedValue([W1, W2])
+
+      const failure = build().deleteAccount(CALLER, 'pw', CONTEXT, [
+        { workspaceId: 'w1', action: 'delete' }
+      ])
+
+      const body = (await bodyOf(failure)) as { error: { details: Record<string, unknown> } }
+      expect(body.error.details).toEqual({ workspaces: [W2] })
+    })
+  })
+
   describe('a null where a value is optional', () => {
     const NULL = null as never
 

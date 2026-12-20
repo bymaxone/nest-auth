@@ -35,6 +35,8 @@ toUserId? }]` (at most 100), that settles the workspaces the caller solely owns 
   schedules its deletion. Every sole-owned workspace must be named: if one is not, the answer is `409
 auth.last_owner` with `details.workspaces` and nothing is written. The target and the caller's right to delete are
   judged for every entry before any is applied, and an entry naming a workspace that no longer blocks is skipped.
+  An account that solely owns more than 100 workspaces is always refused with `409 auth.last_owner` and `details.more: true`
+  before anything is written, because the request cannot name them all: settle the rest first, then send it again.
   A transfer keeps both users as owners, so if a later step fails the caller stays co-owner and a retry completes.
   The sole-owned read stops after `MAX_SOLE_OWNED_PAGES` pages and answers `auth.internal` for a cursor the
   store repeats. `WorkspaceResolution`, `AccountClient.deleteAccount({ workspaces })` and the OpenAPI request

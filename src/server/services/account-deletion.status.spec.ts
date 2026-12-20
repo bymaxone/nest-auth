@@ -54,6 +54,22 @@ describe('AccountDeletionService.readStatus', () => {
     })
   })
 
+  // Scenario: the account solely owns one more workspace than a page lists. Expected: the listing
+  // holds the first 100 and no more. Why: the read the status shares with the deletion plan keeps
+  // one extra row to know that more exist, and the screen must not show it.
+  it('lists at most 100 blocking workspaces', async () => {
+    const owned = Array.from({ length: 101 }, (_, index) => ({
+      id: `ws-${index}`,
+      name: `Workspace ${index}`,
+      status: 'active' as const
+    }))
+    const { service } = build({ soleOwnedBlocking: jest.fn(async () => owned) })
+
+    const status = await service.readStatus(CALLER)
+
+    expect(status.blockingWorkspaces).toEqual(owned.slice(0, 100))
+  })
+
   // Scenario: the read is made for the caller. Expected: the listing is asked about the caller's
   // own tenant and account. Why: nothing in the request names an account, so a swapped pair would
   // list another account's workspaces.
