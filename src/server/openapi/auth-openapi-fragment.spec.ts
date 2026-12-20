@@ -59,6 +59,13 @@ const ACCESS_WITH_OPTIONAL_REFRESH = [
   },
   { [AUTH_SECURITY_SCHEMES.accessCookie]: [] }
 ]
+// Access and refresh both required: one AND-entry with no access-alone entry beside it.
+const ACCESS_AND_REFRESH = [
+  {
+    [AUTH_SECURITY_SCHEMES.accessCookie]: [],
+    [AUTH_SECURITY_SCHEMES.refreshCookie]: []
+  }
+]
 const PLATFORM = [{ [AUTH_SECURITY_SCHEMES.platformBearer]: [] }]
 
 /** The credential each operation of a fragment declares, by operation name. */
@@ -225,12 +232,7 @@ describe('buildAuthOpenApiFragment', () => {
       'MfaController.disable': ACCESS,
       'MfaController.regenerateRecoveryCodes': ACCESS,
       'SessionController.listSessions': ACCESS_WITH_OPTIONAL_REFRESH,
-      'SessionController.revokeAllSessions': [
-        {
-          [AUTH_SECURITY_SCHEMES.accessCookie]: [],
-          [AUTH_SECURITY_SCHEMES.refreshCookie]: []
-        }
-      ],
+      'SessionController.revokeAllSessions': ACCESS_AND_REFRESH,
       'SessionController.revokeSession': ACCESS,
       'PlatformAuthController.login': PUBLIC,
       'PlatformAuthController.mfaChallenge': PUBLIC,
@@ -272,6 +274,7 @@ describe('buildAuthOpenApiFragment', () => {
       'EmailChangeController.confirmChange': PUBLIC,
       'EmailChangePendingController.read': ACCESS,
       'AccountDeletionController.deleteAccount': ACCESS,
+      'AccountDeletionController.readStatus': ACCESS,
       'ProfileController.update': ACCESS,
       'OAuthController.initiate': PUBLIC,
       'OAuthController.callback': PUBLIC,

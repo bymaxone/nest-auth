@@ -1393,6 +1393,7 @@
     "emailChangeConfirm": "5/60",
     "accountDeletion": "3/300",
     "emailChangePending": "30/60",
+    "accountDeletionStatus": "30/60",
     "emailChangeCancel": "10/60",
     "profileUpdate": "10/60",
     "listSessions": "30/60",

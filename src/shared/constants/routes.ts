@@ -187,7 +187,9 @@ export const AUTH_ACCOUNT_ROUTES = {
    * POST rather than DELETE because the password travels in the body, and a payload on DELETE has
    * no defined semantics (RFC 9110), so an intermediary or a generated client may drop it.
    */
-  delete: 'account/delete'
+  delete: 'account/delete',
+  /** GET — what a deletion would meet: whether one is pending and the workspaces that block it. */
+  status: 'account/deletion'
 } as const
 
 /**

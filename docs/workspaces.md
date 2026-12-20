@@ -25,6 +25,10 @@ afterwards fails; the call still fails.
 
 ## Deleting an account
 
+`GET /account/deletion` lists the workspaces the account solely owns before the user tries to delete
+(`{ id, name, status }`, at most 100): the same ones that make the deletion answer `409
+auth.last_owner`.
+
 `POST /account/delete` (`controllers.accountDeletion: true`) removes the caller's memberships
 before it deletes the account, as described in the README. A host that deletes or anonymises a user
 row through its own flow must remove that user's memberships first, or the rows stay behind, still

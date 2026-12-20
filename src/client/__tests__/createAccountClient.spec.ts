@@ -97,6 +97,33 @@ describe('createAccountClient', () => {
     await expect(client.getPendingEmailChange()).rejects.toBeInstanceOf(AuthClientError)
   })
 
+  it('reads the deletion status with GET, no body, and the signal it was given', async () => {
+    const status = {
+      status: 'none',
+      deleteAfter: null,
+      graceDays: 0,
+      blockingWorkspaces: [{ id: 'ws-1', name: 'Acme', status: 'active' }]
+    }
+    const controller = new AbortController()
+    const authFetch = jest.fn<ReturnType<AuthFetch>, Parameters<AuthFetch>>(() =>
+      Promise.resolve(Response.json(status))
+    )
+    const client = createAccountClient({ baseUrl: BASE, authFetch })
+    await expect(client.getAccountDeletion({ signal: controller.signal })).resolves.toEqual(status)
+    await client.getAccountDeletion()
+    expect(
+      authFetch.mock.calls.map(([url, init]) => [url, init?.method, init?.body, init?.signal])
+    ).toEqual([
+      [`${BASE}/auth/account/deletion`, 'GET', undefined, controller.signal],
+      [`${BASE}/auth/account/deletion`, 'GET', undefined, null]
+    ])
+  })
+
+  it('rejects the deletion status read with an AuthClientError on a refusal', async () => {
+    const { client } = build(() => new Response('{}', { status: 403 }))
+    await expect(client.getAccountDeletion()).rejects.toBeInstanceOf(AuthClientError)
+  })
+
   it('deletes the account with the password, and sends an empty body when there is none', async () => {
     const { client, sent } = build()
     await client.deleteAccount({ password: 'pw' })

@@ -35,6 +35,7 @@ const EXPECTED_THROTTLE_CONFIGS = {
   invitationAccept: { default: { limit: 5, ttl: 60000 } },
   invitationRevoke: { default: { limit: 10, ttl: 3600000 } },
   emailChangeRequest: { default: { limit: 3, ttl: 300000 } },
+  accountDeletionStatus: { default: { limit: 30, ttl: 60000 } },
   emailChangePending: { default: { limit: 30, ttl: 60000 } },
   emailChangeCancel: { default: { limit: 10, ttl: 60000 } },
   profileUpdate: { default: { limit: 10, ttl: 60000 } },

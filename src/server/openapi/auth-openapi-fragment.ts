@@ -294,7 +294,8 @@ export const OPERATIONS: Readonly<
     'EmailChangePendingController.read': 'access'
   },
   accountDeletion: {
-    'AccountDeletionController.deleteAccount': 'access'
+    'AccountDeletionController.deleteAccount': 'access',
+    'AccountDeletionController.readStatus': 'access'
   },
   profile: {
     'ProfileController.update': 'access'
@@ -791,8 +792,7 @@ function schemesFor(
       scheme: 'bearer',
       bearerFormat: 'JWT',
       description:
-        'Platform administrator access token, always delivered in the Authorization header ' +
-        'regardless of tokenDelivery.'
+        'Platform administrator access token, always delivered in the Authorization header regardless of tokenDelivery.'
     }
   }
 

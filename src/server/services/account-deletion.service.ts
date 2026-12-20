@@ -8,6 +8,7 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 import type { OnModuleInit } from '@nestjs/common'
 
+import type { AccountDeletionStatus } from '../../shared/types/account-deletion.types'
 import {
   BYMAX_AUTH_HOOKS,
   BYMAX_AUTH_OPTIONS,
@@ -27,7 +28,7 @@ import { toSafeUser } from '../utils/mfa-safe-user'
 import { normalizeEmail } from '../utils/normalize-email'
 import { runDetached } from '../utils/run-detached'
 import { revokeEverySession } from '../utils/session-revocation'
-import { pinned, PinnedAll } from '../utils/settle'
+import { checked, pinned, PinnedAll } from '../utils/settle'
 import { raiseFirst, settleWrites } from '../utils/settle-writes'
 import { AccountStatusService } from './account-status.service'
 import { MembershipService } from './membership.service'
@@ -153,6 +154,22 @@ export class AccountDeletionService implements OnModuleInit {
   }
 
   /** Asks the host's `beforeAccountDeletion`; a refusal or a throw stops the deletion. */
+  /**
+   * Reads what a deletion would meet, for the account's own session: whether one is pending and
+   * which workspaces the account solely owns, so a screen shows what blocks it before the user tries.
+   *
+   * Changes nothing and asks for no re-proof. No scheduled state exists yet, so the answer is
+   * always `none` with no date and a grace period of `0`.
+   *
+   * @param caller - The session's account.
+   * @returns The status, with at most 100 blocking workspaces.
+   */
+  async readStatus(caller: AccountDeletionCaller): Promise<AccountDeletionStatus> {
+    const blockingWorkspaces =
+      (await pinned(this.memberships?.soleOwnedBlocking(caller.tenantId, caller.sub))) ?? []
+    return checked({ status: 'none', deleteAfter: null, graceDays: 0, blockingWorkspaces })
+  }
+
   private async assertAllowed(user: AuthUser, context: HookContext): Promise<void> {
     const verdict = await pinned(this.hooks?.beforeAccountDeletion?.(toSafeUser(user), context))
     if (verdict !== undefined && !verdict.allowed) {
