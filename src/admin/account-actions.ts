@@ -24,12 +24,12 @@ import type {
   ResolvedOptions
 } from '@bymax-one/nest-auth'
 
+import { auditedRun, readSummary, readTargetRow, scopeOf } from './account-action-support'
+import type { AccountRef, ScopedAccount } from './account-action-support'
 import { invalid, text } from './account-admin-input'
-import { readRow } from './account-admin-rows'
 import type { UnlockedRow } from './account-admin-rows'
 import type { AdminUserSummary } from './account-admin.types'
 import { assertMayGrant, assertNotSelf, assertOutranks } from './actor-reach'
-import { assertActor } from './admin-actor'
 import type { AdminActorInput } from './admin-actor'
 import { AdminAuditRunner } from './admin-audit-runner'
 import {
@@ -48,11 +48,7 @@ const WRITE_ATTEMPTS = 3
 /** What the actions read of the authentication module's options. */
 type ActionOptions = Pick<ResolvedOptions, 'roles' | 'blockedStatuses'>
 
-/** The tenant and the account an action names. */
-export interface AccountRef {
-  tenantId: string
-  userId: string
-}
+export type { AccountRef }
 
 /** The administrative writes on one account's status and role. */
 @Injectable()
@@ -166,10 +162,8 @@ export class AccountActions {
     )
   }
 
-  private scope(ref: AccountRef, actor: AdminActorInput): AccountRef & { caller: AdminAuditActor } {
-    const tenantId = text(Reflect.get(Object(ref), 'tenantId'))
-    const caller = assertActor(actor, { tenantId })
-    return { tenantId, userId: text(Reflect.get(Object(ref), 'userId')), caller }
+  private scope(ref: AccountRef, actor: AdminActorInput): ScopedAccount {
+    return scopeOf(ref, actor)
   }
 
   private readRole(input: { role: unknown }): string {
@@ -185,15 +179,7 @@ export class AccountActions {
     details: Record<string, string> | undefined,
     run: () => Promise<T>
   ): Promise<T> {
-    return this.audit.run(
-      {
-        action,
-        actor,
-        target: { type: 'user', id: target.userId, tenantId: target.tenantId },
-        details
-      },
-      run
-    )
+    return auditedRun(this.audit, action, actor, target, details, run)
   }
 
   private requireWrites(): IUserDirectoryRepository {
@@ -209,12 +195,7 @@ export class AccountActions {
   }
 
   private async readTarget(tenantId: string, userId: string): Promise<UnlockedRow> {
-    const found = await this.users.findById({ id: userId, tenantId })
-    if (found === null || found === undefined)
-      throw new AuthException(AUTH_ERROR_CODES.USER_NOT_FOUND)
-    const row = readRow(found, tenantId, this.options.blockedStatuses)
-    if (row.id !== userId) throw new AuthException(AUTH_ERROR_CODES.USER_NOT_FOUND)
-    return row
+    return await readTargetRow(this.users, this.options.blockedStatuses, tenantId, userId)
   }
 
   /**
@@ -247,7 +228,7 @@ export class AccountActions {
       row = await this.readTarget(row.tenantId, row.id)
       assertOutranks(actor, row.role, this.options.roles.hierarchy)
     }
-    throw new AuthException(AUTH_ERROR_CODES.INTERNAL)
+    throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT)
   }
 
   /**
@@ -273,13 +254,11 @@ export class AccountActions {
       row = await this.readTarget(row.tenantId, row.id)
       assertOutranks(actor, row.role, this.options.roles.hierarchy)
     }
-    throw new AuthException(AUTH_ERROR_CODES.INTERNAL)
+    throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT)
   }
 
   private async summary(tenantId: string, userId: string): Promise<AdminUserSummary> {
-    const row = await this.readTarget(tenantId, userId)
-    const seconds = await this.auth.getAccountLockoutSeconds(row.email, tenantId)
-    return { ...row, lockout: { isLocked: seconds > 0, retryAfterSeconds: Math.max(0, seconds) } }
+    return await readSummary(this.users, this.auth, this.options.blockedStatuses, tenantId, userId)
   }
 }
 

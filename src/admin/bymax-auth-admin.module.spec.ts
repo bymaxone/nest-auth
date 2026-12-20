@@ -22,6 +22,8 @@ import {
 import { completeEmailProvider } from '../server/__tests__/complete-email-provider'
 
 import { AccountActions } from './account-actions'
+import { AccountSecurityActions } from './account-security-actions'
+import { AccountSessionActions } from './account-session-actions'
 import { AuthAccountAdminService } from './account-admin.service'
 import { AdminAuditRunner } from './admin-audit-runner'
 import {
@@ -92,6 +94,8 @@ describe('BymaxAuthAdminModule', () => {
         AuthAdminService,
         AuthAccountAdminService,
         AccountActions,
+        AccountSessionActions,
+        AccountSecurityActions,
         {
           provide: BYMAX_AUTH_ADMIN_PROTECTED_ROLE,
           inject: [BYMAX_AUTH_OPTIONS],

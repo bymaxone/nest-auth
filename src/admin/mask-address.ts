@@ -4,8 +4,9 @@
  * @layer Admin
  */
 
-const IPV4 = /^(\d{1,3}\.\d{1,3}\.\d{1,3})\.\d{1,3}$/
-const IPV4_MAPPED = /^(::ffff:\d{1,3}\.\d{1,3}\.\d{1,3})\.\d{1,3}$/i
+const OCTET = '(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)'
+const IPV4 = new RegExp(`^(${OCTET}\\.${OCTET}\\.${OCTET})\\.${OCTET}$`)
+const IPV4_MAPPED = new RegExp(`^(::ffff:${OCTET}\\.${OCTET}\\.${OCTET})\\.${OCTET}$`, 'i')
 const IPV4_MAPPED_HEX = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i
 const IPV6 = /^[0-9a-f:]+$/i
 
