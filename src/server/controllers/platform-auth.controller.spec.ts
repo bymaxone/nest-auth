@@ -383,6 +383,20 @@ describe('PlatformAuthController', () => {
       })
       expect(mockMfaService.challengePlatformOnly).not.toHaveBeenCalled()
     })
+
+    // Verifies a `null` token, which `@IsOptional()` lets through validation, is refused with the
+    // same code as a missing one instead of being read for its length.
+    it('should reject with MFA_TEMP_TOKEN_INVALID when mfaTempToken is null', async () => {
+      const nullDto: MfaChallengeDto = Object.assign(
+        { ...MFA_CHALLENGE_DTO },
+        { mfaTempToken: null }
+      )
+
+      await expect(controller.mfaChallenge(nullDto, makeReq())).rejects.toMatchObject({
+        response: { error: { code: AUTH_ERROR_CODES.MFA_TEMP_TOKEN_INVALID } }
+      })
+      expect(mockMfaService.challengePlatformOnly).not.toHaveBeenCalled()
+    })
   })
 
   // ---------------------------------------------------------------------------
