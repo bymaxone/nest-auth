@@ -93,6 +93,36 @@ const membershipsDouble = () => ({
   })
 })
 
+/** The action classes as doubles that answer with the fixture row. */
+function actionDoubles() {
+  return {
+    actions: {
+      suspend: jest.fn().mockResolvedValue(ROW),
+      reactivate: jest.fn().mockResolvedValue(ROW),
+      changeRole: jest.fn().mockResolvedValue(ROW)
+    },
+    sessionActions: {
+      unlock: jest.fn().mockResolvedValue(ROW),
+      revokeAll: jest.fn().mockResolvedValue(ROW),
+      revokeOne: jest.fn().mockResolvedValue(ROW)
+    },
+    securityActions: {
+      resetMfa: jest.fn().mockResolvedValue(ROW),
+      requireReverification: jest.fn().mockResolvedValue(ROW),
+      resendVerification: jest.fn().mockResolvedValue(ROW)
+    }
+  }
+}
+
+function optionsFor(setup: Setup) {
+  return {
+    roles: { hierarchy: { OWNER: ['MEMBER'], MEMBER: [] } },
+    blockedStatuses: setup.blocked ?? ['SUSPENDED'],
+    sessions: { enabled: setup.sessionsEnabled ?? true },
+    ...(setup.workspaces === false ? {} : { workspaces: {} })
+  }
+}
+
 function build(setup: Setup = {}) {
   const events: AdminAuditEvent[] = []
   const runner = new AdminAuditRunner(
@@ -113,17 +143,8 @@ function build(setup: Setup = {}) {
     findById: jest.fn().mockResolvedValue(setup.found === undefined ? ROW : setup.found),
     delete: jest.fn()
   }
-  const options = {
-    roles: { hierarchy: { OWNER: ['MEMBER'], MEMBER: [] } },
-    blockedStatuses: setup.blocked ?? ['SUSPENDED'],
-    sessions: { enabled: setup.sessionsEnabled ?? true },
-    ...(setup.workspaces === false ? {} : { workspaces: {} })
-  }
-  const actions = {
-    suspend: jest.fn().mockResolvedValue(ROW),
-    reactivate: jest.fn().mockResolvedValue(ROW),
-    changeRole: jest.fn().mockResolvedValue(ROW)
-  }
+  const options = optionsFor(setup)
+  const doubles = actionDoubles()
   const service = new AuthAccountAdminService(
     runner,
     auth as never,
@@ -131,11 +152,23 @@ function build(setup: Setup = {}) {
     options as never,
     users as never,
     STATUSES,
-    actions as never,
+    doubles.actions as never,
+    doubles.sessionActions as never,
+    doubles.securityActions as never,
     directory,
     setup.workspaces === false ? undefined : (memberships as never)
   )
-  return { service, actions, events, directory, auth, sessions, memberships, users, options }
+  return {
+    service,
+    ...doubles,
+    events,
+    directory,
+    auth,
+    sessions,
+    memberships,
+    users,
+    options
+  }
 }
 
 async function codeOf(call: Promise<unknown>): Promise<unknown> {
@@ -616,5 +649,26 @@ describe('AuthAccountAdminService edge answers', () => {
     expect(actions.suspend).toHaveBeenCalledWith(ref, DASH, { reason: 'abuse' })
     expect(actions.reactivate).toHaveBeenCalledWith(ref, DASH)
     expect(actions.changeRole).toHaveBeenCalledWith(ref, DASH, { role: 'MEMBER' })
+  })
+
+  // Scenario: the six session and security actions called on the service. Expected: each reaches its action with the same arguments.
+  it('hands the session and security actions their arguments unchanged', async () => {
+    const { service, sessionActions, securityActions } = build()
+    const ref = { tenantId: 't1', userId: 'u1' }
+    const input = { sessionHash: 'a'.repeat(64) }
+
+    expect(await service.unlockUser(ref, DASH)).toBe(ROW)
+    expect(await service.revokeUserSessions(ref, DASH)).toBe(ROW)
+    expect(await service.revokeUserSession(ref, DASH, input)).toBe(ROW)
+    expect(await service.resetUserMfa(ref, DASH)).toBe(ROW)
+    expect(await service.requireEmailReverification(ref, DASH)).toBe(ROW)
+    expect(await service.resendVerification(ref, DASH)).toBe(ROW)
+
+    expect(sessionActions.unlock).toHaveBeenCalledWith(ref, DASH)
+    expect(sessionActions.revokeAll).toHaveBeenCalledWith(ref, DASH)
+    expect(sessionActions.revokeOne).toHaveBeenCalledWith(ref, DASH, input)
+    expect(securityActions.resetMfa).toHaveBeenCalledWith(ref, DASH)
+    expect(securityActions.requireReverification).toHaveBeenCalledWith(ref, DASH)
+    expect(securityActions.resendVerification).toHaveBeenCalledWith(ref, DASH)
   })
 })

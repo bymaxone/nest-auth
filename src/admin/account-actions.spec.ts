@@ -237,7 +237,9 @@ describe('suspend', () => {
   it('gives up after three lost races', async () => {
     const updateStatusGuarded = jest.fn().mockResolvedValue('status_changed')
     const s = build({ directory: { updateStatusGuarded } })
-    expect(codeOf(await code(s.actions.suspend(REF, DASH)))).toBe(AUTH_ERROR_CODES.INTERNAL)
+    expect(codeOf(await code(s.actions.suspend(REF, DASH)))).toBe(
+      AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT
+    )
     expect(updateStatusGuarded).toHaveBeenCalledTimes(3)
   })
 
@@ -330,7 +332,7 @@ describe('changeRole', () => {
     const updateRole = jest.fn().mockResolvedValue('role_changed')
     const s = build({ directory: { updateRole } })
     expect(codeOf(await code(s.actions.changeRole(REF, OWNER, { role: 'MEMBER' })))).toBe(
-      AUTH_ERROR_CODES.INTERNAL
+      AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT
     )
     expect(updateRole).toHaveBeenCalledTimes(3)
   })
