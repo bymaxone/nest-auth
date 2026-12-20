@@ -457,6 +457,12 @@ max-age=300`, an `ETag`, `304` to a matching `If-None-Match`, 60 requests a minu
 
 ### Fixed
 
+- An MFA temp token whose `sub` or tenant id the access-token guards would refuse is now refused by
+  `verifyMfaTempToken` with `auth.mfa_temp_token_invalid`, before the Redis entry is read. It used to be
+  accepted if the signature held. A host that issued such a token has its users redo the login step.
+  **Apply to a derived backend:** `verifyMfaTempToken` applies the same `sub` and tenant id checks as the
+  access-token guards, answering with the temp token's own code.
+
 - `@bymax-one/nest-auth/react`: a host retrying after `onWorkspaceAccessLost` must not pass the same
   refusal to `handleWorkspaceError` twice, since each call for the active workspace calls the callback
   and reloads the list again.

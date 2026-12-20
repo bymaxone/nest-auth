@@ -71,6 +71,26 @@ export function assertValidJti(jti: unknown): asserts jti is string {
 const MAX_SUBJECT_LENGTH = MAX_IDENTIFIER_LENGTH
 
 /**
+ * Whether a value is an identifier a token may name: a non-empty string within the
+ * {@link MAX_SUBJECT_LENGTH} bound, with no unpaired surrogate and no C0 or C1 control character or DEL.
+ *
+ * The one rule behind a `sub` and a tenant id, so a caller that must answer with a code of its own
+ * (the MFA temp token) holds an id to exactly what the guards do.
+ *
+ * @param value - The raw claim.
+ * @returns `true` when the guards admit it.
+ */
+export function isValidIdentifier(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= MAX_SUBJECT_LENGTH &&
+    !hasUnpairedSurrogate(value) &&
+    !hasControlCharacter(value)
+  )
+}
+
+/**
  * Asserts that a JWT `sub` (subject) claim is a non-empty string within
  * the configured upper bound.
  *
@@ -87,15 +107,7 @@ const MAX_SUBJECT_LENGTH = MAX_IDENTIFIER_LENGTH
  *   control character or DEL, which the workspace cursor codec refuses in a member id.
  */
 export function assertValidSub(sub: unknown): asserts sub is string {
-  if (
-    typeof sub !== 'string' ||
-    sub.length === 0 ||
-    sub.length > MAX_SUBJECT_LENGTH ||
-    hasUnpairedSurrogate(sub) ||
-    hasControlCharacter(sub)
-  ) {
-    throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
-  }
+  if (!isValidIdentifier(sub)) throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
 }
 
 /**
@@ -116,13 +128,5 @@ export function assertValidSub(sub: unknown): asserts sub is string {
  *   cursor codec refuses as a tie-break).
  */
 export function assertValidTenantId(tenantId: unknown): asserts tenantId is string {
-  if (
-    typeof tenantId !== 'string' ||
-    tenantId.length === 0 ||
-    tenantId.length > MAX_SUBJECT_LENGTH ||
-    hasUnpairedSurrogate(tenantId) ||
-    hasControlCharacter(tenantId)
-  ) {
-    throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
-  }
+  if (!isValidIdentifier(tenantId)) throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
 }

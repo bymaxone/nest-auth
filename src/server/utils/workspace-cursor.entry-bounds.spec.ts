@@ -12,7 +12,7 @@ import {
   workspacePositionOf,
   workspaceQueryKey
 } from './workspace-cursor'
-import { WORKSPACE_ID_MAX_LENGTH } from './resolve-request-workspace'
+import { assertWorkspaceId, WORKSPACE_ID_MAX_LENGTH } from './resolve-request-workspace'
 
 /**
  * The family test of the cursor bounds: every part of every cursor, at the bound where it ENTERS the
@@ -43,12 +43,15 @@ describe.each(FILLERS)('every read at its entry bounds, built of %s', (_name, ch
   const role = character.repeat(WORKSPACE_OWNER_ROLE_MAX_LENGTH)
   const row = workspacePositionOf(AT, character.repeat(WORKSPACE_CURSOR_PART_MAX_LENGTH))
 
-  // Scenario: the longest value each entry admits is really admitted there. Expected: the guards and
-  // the role rule accept it, and one more unit is refused, so the values below are the worst case.
+  // Scenario: the longest value each entry admits is really admitted there. Expected: the guards, the
+  // workspace resolver and the role rule accept it, and one more unit is refused, so the values
+  // below are the worst case.
   it('builds each part at the longest value its entry admits', () => {
     expect(() => assertValidTenantId(tenant)).not.toThrow()
     expect(() => assertValidSub(member)).not.toThrow()
     expect(() => assertValidTenantId(tenant + 'a'.repeat(units))).toThrow()
+    expect(assertWorkspaceId(workspace)).toBe(workspace)
+    expect(() => assertWorkspaceId(workspace + character)).toThrow()
     expect(isWorkspaceOwnerRole(role)).toBe(true)
     expect(isWorkspaceOwnerRole(role + character)).toBe(false)
   })

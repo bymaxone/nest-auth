@@ -12,6 +12,7 @@ import { generateSecureToken, sha256 } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import type { AuthErrorCode } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
+import { isValidIdentifier } from '../guards/utils/assert-token-type'
 import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
 import type {
   AuthResult,
@@ -1120,13 +1121,12 @@ export class TokenManagerService {
     // path an attacker would reach by dropping the field, so it is refused rather than degraded to.
     // (RFC 8725 §3.9/§3.12; ASVS 6.6.2 — the out-of-band token must be bound to its originating
     // request.) A token minted before the claim existed is refused, and the user redoes login.
-    // Blank counts as missing. `''` passes `!== undefined` and then names `dashboard:0::{userId}`,
-    // an epoch nobody has ever bumped — so the revocation gate below would read 0 and accept a
-    // challenge that a password or MFA reset had revoked. That is the tenant-blind lookup this
-    // comment refuses, reached through the one shape the check did not cover.
+    // Blank counts as missing: `''` names `dashboard:0::{userId}`, an epoch nobody bumped, so a revoked challenge would pass.
     if (
       (payload.context === 'dashboard' && (payload.tenantId ?? '') === '') ||
-      (payload.context === 'platform' && payload.tenantId !== undefined)
+      (payload.context === 'platform' && payload.tenantId !== undefined) ||
+      !isValidIdentifier(payload.sub) ||
+      (payload.tenantId !== undefined && !isValidIdentifier(payload.tenantId))
     ) {
       throw new AuthException(AUTH_ERROR_CODES.MFA_TEMP_TOKEN_INVALID)
     }
@@ -1144,13 +1144,8 @@ export class TokenManagerService {
     // the caller has confirmed the code is valid.
     const storedUserId = await pinned(this.redis.get(`mfa:${sha256(payload.jti)}`))
 
-    if (storedUserId === null) {
-      throw new AuthException(AUTH_ERROR_CODES.MFA_TEMP_TOKEN_INVALID)
-    }
-
-    // Defence-in-depth: cross-check the Redis-stored userId against the JWT sub claim.
-    // In the current threat model this requires a forged JWT (which requires the secret),
-    // but an explicit comparison makes the relationship between the two values auditable.
+    // A missing entry reads `null`, which never equals the `sub`: the binding check has already refused any `sub`
+    // that is not a non-empty string. The comparison also cross-checks the stored userId against the JWT claim.
     if (storedUserId !== payload.sub) {
       throw new AuthException(AUTH_ERROR_CODES.MFA_TEMP_TOKEN_INVALID)
     }
