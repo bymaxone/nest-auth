@@ -27,3 +27,13 @@ export interface AccountDeletionStatus {
   /** The workspaces the account solely owns, at most 100. Each refuses a deletion until resolved. */
   blockingWorkspaces: BlockingWorkspace[]
 }
+
+/** What the account does with one workspace it solely owns before it is deleted. */
+export interface WorkspaceResolution {
+  /** The workspace. */
+  workspaceId: string
+  /** `transfer` hands it to `toUserId`; `delete` schedules it for deletion. */
+  action: 'transfer' | 'delete'
+  /** The member who becomes an owner. Required with `transfer`, refused with `delete`. */
+  toUserId?: string
+}

@@ -134,6 +134,26 @@ describe('createAccountClient', () => {
     ])
   })
 
+  it('sends the named workspace resolutions with the deletion', async () => {
+    const { client, sent } = build()
+    await client.deleteAccount({
+      password: 'pw',
+      workspaces: [
+        { workspaceId: 'w1', action: 'transfer', toUserId: 'u2' },
+        { workspaceId: 'w2', action: 'delete' }
+      ]
+    })
+    expect(sent.map((s) => s.body)).toEqual([
+      {
+        password: 'pw',
+        workspaces: [
+          { workspaceId: 'w1', action: 'transfer', toUserId: 'u2' },
+          { workspaceId: 'w2', action: 'delete' }
+        ]
+      }
+    ])
+  })
+
   it('withdraws the pending change with DELETE and no body', async () => {
     const { client, sent } = build()
     await expect(client.cancelEmailChange()).resolves.toBeUndefined()

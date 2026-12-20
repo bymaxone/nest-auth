@@ -83,6 +83,30 @@ describe('AccountDeletionController', () => {
     expect(mockService.deleteAccount).toHaveBeenCalledWith(CALLER, undefined, expect.any(Object))
   })
 
+  it('hands the named workspaces to the service as a fourth argument', async () => {
+    const workspaces = [{ workspaceId: 'w1', action: 'delete' as const }]
+
+    await controller.deleteAccount({ password: 'right', workspaces }, CALLER, REQUEST, RESPONSE)
+
+    expect(mockService.deleteAccount).toHaveBeenCalledWith(
+      CALLER,
+      'right',
+      expect.any(Object),
+      workspaces
+    )
+  })
+
+  // A body of `"workspaces": null` passes `@IsOptional()`, so the controller sees it: it means the
+  // same as leaving the field out, and must not reach the service as a fourth argument.
+  it('treats a null workspaces list as an absent one', async () => {
+    // Parsed, as the body is: a JSON `null` is what the pipe hands the controller.
+    const body: { password: string } = JSON.parse('{"password":"right","workspaces":null}')
+
+    await controller.deleteAccount(body, CALLER, REQUEST, RESPONSE)
+
+    expect(mockService.deleteAccount.mock.calls[0]).toHaveLength(3)
+  })
+
   it('clears the auth cookies after the deletion and answers undefined (HTTP 204)', async () => {
     await expect(
       controller.deleteAccount({ password: 'right' }, CALLER, REQUEST, RESPONSE)

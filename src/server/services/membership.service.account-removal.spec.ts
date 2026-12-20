@@ -196,7 +196,7 @@ describe('MembershipService.removeAllForUser', () => {
   const blockers = (count: number, from = 0) =>
     Array.from({ length: count }, (_, index) => workspaceRow({ id: `w${from + index}` }))
 
-  it('stops reading pages once a full page of blocking workspaces is known', async () => {
+  it('stops reading pages once a full page and one more blocking workspace are known', async () => {
     const { service, memberships } = build()
     memberships['listSoleOwned']?.mockResolvedValue({ items: blockers(100), nextCursor: 'more' })
 
@@ -205,7 +205,7 @@ describe('MembershipService.removeAllForUser', () => {
     }
 
     expect(details.workspaces).toHaveLength(100)
-    expect(memberships['listSoleOwned']).toHaveBeenCalledTimes(1)
+    expect(memberships['listSoleOwned']).toHaveBeenCalledTimes(2)
   })
 
   it('names at most one page of blocking workspaces, however many pages held them', async () => {

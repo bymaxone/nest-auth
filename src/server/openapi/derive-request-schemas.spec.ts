@@ -1,7 +1,13 @@
+import { Type } from 'class-transformer'
 import { IsString, MaxLength } from 'class-validator'
 
-import { deriveRequestSchema, readValidationMetadata } from './derive-request-schemas'
+import {
+  deriveRequestSchema,
+  readElementClass,
+  readValidationMetadata
+} from './derive-request-schemas'
 import type { ValidationEntry } from './derive-request-schemas'
+import { DeleteAccountDto, WorkspaceResolutionDto } from '../dto/delete-account.dto'
 import { RegisterDto } from '../dto/register.dto'
 import { VerifyEmailDto } from '../dto/verify-email.dto'
 
@@ -194,5 +200,72 @@ describe('deriveRequestSchema', () => {
 
     expect(Object.keys(schema.properties)).toEqual(['a'])
     expect(schema).not.toHaveProperty('required')
+  })
+})
+
+describe('deriveRequestSchema arrays and enumerations', () => {
+  it('reads an array, its size bound and its element class from a real DTO', () => {
+    const schema = deriveRequestSchema(DeleteAccountDto)
+
+    expect(schema.properties['workspaces']).toMatchObject({ type: 'array', maxItems: 100 })
+    expect(schema.properties['workspaces']?.items?.properties['action']).toEqual({
+      type: 'string',
+      enum: ['transfer', 'delete']
+    })
+    expect(schema.properties['workspaces']?.items?.required).toEqual(['action', 'workspaceId'])
+  })
+
+  it('finds the class the pipe turns an element into, and none for a plain property', () => {
+    expect(readElementClass(DeleteAccountDto, 'workspaces')).toBe(WorkspaceResolutionDto)
+    expect(readElementClass(DeleteAccountDto, 'password')).toBeUndefined()
+  })
+
+  it('does not read a size from an array validator without a number', () => {
+    const schema = deriveRequestSchema(class {}, reader(validator('list', 'arrayMaxSize', 'x')))
+
+    expect(schema.properties['list']).toEqual({ type: 'string' })
+  })
+
+  it('reads an enumeration only when every member is a string', () => {
+    const strings = deriveRequestSchema(class {}, reader(validator('kind', 'isIn', ['a', 'b'])))
+    const mixed = deriveRequestSchema(class {}, reader(validator('kind', 'isIn', ['a', 1])))
+    const notAList = deriveRequestSchema(class {}, reader(validator('kind', 'isIn', 'a')))
+
+    expect(strings.properties['kind']).toEqual({ type: 'string', enum: ['a', 'b'] })
+    expect(mixed.properties['kind']).toEqual({ type: 'string' })
+    expect(notAList.properties['kind']).toEqual({ type: 'string' })
+  })
+
+  it('refuses a nested property that declares no element class', () => {
+    class Holder {
+      items!: unknown[]
+    }
+    const nested: ValidationEntry = { propertyName: 'items', type: 'nestedValidation' }
+
+    expect(() => deriveRequestSchema(Holder, reader(nested))).toThrow(
+      '[openapi] Holder.items is validated as nested but declares no @Type(), so its element schema cannot be derived.'
+    )
+  })
+
+  it('derives an element class through the element reader it is given', () => {
+    class Item {
+      @IsString()
+      @MaxLength(5)
+      label!: string
+    }
+    class Holder {
+      @Type(() => Item)
+      items!: Item[]
+    }
+    const nested: ValidationEntry = { propertyName: 'items', type: 'nestedValidation' }
+    const read = (dto: object): readonly ValidationEntry[] =>
+      dto === Holder ? [nested] : readValidationMetadata(dto as never)
+
+    const schema = deriveRequestSchema(Holder, read, () => Item)
+
+    expect(schema.properties['items']?.items?.properties['label']).toEqual({
+      type: 'string',
+      maxLength: 5
+    })
   })
 })
