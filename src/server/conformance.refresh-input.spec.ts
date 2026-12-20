@@ -97,7 +97,9 @@ describe('the field a validation error names', () => {
       const fields = await reportedFields(dto, properties)
 
       expect(fields.length).toBeGreaterThan(0)
-      expect(fields.filter((field) => !properties.includes(field))).toEqual([])
+      // A nested element reports a dotted path; its first segment is the wire property it sits under.
+      const outside = fields.filter((field) => !properties.includes(field.split('.')[0] ?? field))
+      expect(outside).toEqual([])
     }
   )
 })

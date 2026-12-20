@@ -1391,7 +1391,7 @@ It runs after the store has deleted the sessions and is not awaited. It also run
 
 ### Deleting an account
 
-`controllers.accountDeletion: true` mounts `POST /account/delete`, through which a signed-in caller deletes their own account. It is opt-in, and the module refuses to boot unless your `IUserRepository` implements `delete`. The account and its tenant come from the access token, never the body.
+`controllers.accountDeletion: true` mounts `POST /account/delete`, through which a signed-in caller deletes their own account. It is opt-in, and the module refuses to boot unless your `IUserRepository` implements `delete`. The account and its tenant come from the access token, never the body. A suspended workspace the caller solely owns can be transferred but not deleted by the request: see `docs/workspaces.md`.
 
 The caller re-proves who they are: with `{ password }`, which counts toward the same lockout as the other re-proof routes, or, for an account with no password, by a sign-in moments ago (`auth.reauthentication_required` otherwise). Then the steps run in this order, and each refusal stops the ones after it:
 
@@ -1403,6 +1403,8 @@ The caller re-proves who they are: with `{ password }`, which counts toward the 
 6. The answer is `204` with the auth cookies cleared, and `afterAccountDeletion` is told, without being awaited.
 
 `GET /account/deletion` answers what a deletion would meet, for a screen that shows it before the user tries: `{ "status": "none", "deleteAfter": null, "graceDays": 0, "blockingWorkspaces": [{ "id", "name", "status" }] }`. `blockingWorkspaces` lists the workspaces the account solely owns, at most 100: the ones step 2 would refuse with `auth.last_owner`. A workspace already pending deletion does not block and is not listed. With workspaces disabled the list is empty. The read changes nothing and asks for no re-proof.
+
+To settle the workspaces step 2 would refuse, send them in the same request: `{ "password": "...", "workspaces": [{ "workspaceId": "w1", "action": "transfer", "toUserId": "u2" }, { "workspaceId": "w2", "action": "delete" }] }` (at most 100 entries). `transfer` makes `toUserId`, who must be an active member of that workspace, an owner next to the caller; `delete` schedules the workspace's deletion, which needs the right to delete it. Every workspace in `blockingWorkspaces` must be named: if one is missing the answer is `409 auth.last_owner` with `details.workspaces` listing the unnamed ones, and nothing is changed, not even the entries that were named. The targets and rights of all entries are checked before the first one is applied, and an entry naming a workspace that no longer blocks is skipped. A transfer keeps both users as owners, so if a later step fails the caller is still a co-owner and a retry completes. The list of blocking workspaces is read through a bounded number of pages; a store that keeps answering with filtered-out rows ends the read there, and one that repeats a cursor is refused with `auth.internal`.
 
 A deletion that fails part-way leaves the account in place, and a retry completes it. The deletion does not revoke the API keys the account created; revoke them in your own flow.
 
