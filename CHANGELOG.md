@@ -36,7 +36,7 @@ toUserId? }]` (at most 100), that settles the workspaces the caller solely owns 
 auth.last_owner` with `details.workspaces` and nothing is written. The target and the caller's right to delete are
   judged for every entry before any is applied, and an entry naming a workspace that no longer blocks is skipped.
   A transfer keeps both users as owners, so if a later step fails the caller stays co-owner and a retry completes.
-  The sole-owned read stops after `MAX_SOLE_OWNED_PAGES` (20) pages and answers `auth.internal` for a cursor the
+  The sole-owned read stops after `MAX_SOLE_OWNED_PAGES` pages and answers `auth.internal` for a cursor the
   store repeats. `WorkspaceResolution`, `AccountClient.deleteAccount({ workspaces })` and the OpenAPI request
   schema (which now describes arrays, `maxItems` and string enumerations) ship with it. **Apply to a derived
   backend:** additive; not in the wire contract (`CONTRACT_SHA256` is unchanged).
