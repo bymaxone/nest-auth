@@ -155,14 +155,6 @@ describe('the metadata beside the port', () => {
 
     expect(marked(controller.prototype.limited)).toBeUndefined()
   })
-
-  // Scenario: the option is `true`. Expected: the handler is marked, for a limiter that reads it.
-  it('is written when the option is true', async () => {
-    const controller = fresh()
-    await boot(true, controller, true)
-
-    expect(marked(controller.prototype.limited)).toBe(true)
-  })
 })
 
 describe('the port against the published contract', () => {

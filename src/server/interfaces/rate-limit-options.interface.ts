@@ -83,8 +83,10 @@ export interface BymaxAuthRateLimitMarkerOption {
    * the same controller classes shares, so it cannot say which application enforces the limit. It
    * therefore fails closed: it reads `true` only while every such application enforces the limit,
    * and one application with `rateLimit.enabled: false` makes it `false` for the rest of the
-   * process, so the enforcing application's routes are then counted twice. A process with one
-   * application is not affected.
+   * process, so the enforcing application's routes are then counted twice. Applications that share a
+   * controller class must set this the same: a mix is refused at startup, in either start order,
+   * because the shared value would make a limiter skip the application that left it unset. A process
+   * with one application is not affected.
    */
   readonly writeExternalMarker?: boolean
 }

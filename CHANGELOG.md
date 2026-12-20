@@ -29,7 +29,8 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   port; do not bind your own provider under `BYMAX_RATE_LIMIT_EXTERNAL_LIMITER`, because core refuses to
   start with two. A limiter that is not core's and skips a route by reading the metadata must set
   `rateLimit.writeExternalMarker: true`, which writes it as before, with the caveat that it is shared by every
-  application of the process and fails closed. An application that runs no core limiter changes nothing.
+  application of the process and fails closed; applications that share a controller class must set it the
+  same, and a mix is refused at startup. An application that runs no core limiter changes nothing.
 
 ### Changed
 
@@ -47,6 +48,20 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Added
 
+- `POST account/delete` takes an optional `workspaces` array, `[{ workspaceId, action: 'transfer' | 'delete',
+toUserId? }]` (at most 100), that settles the workspaces the caller solely owns in the same request: `transfer`
+  hands one to `toUserId` (an active member of that workspace, which keeps the caller as co-owner), `delete`
+  schedules its deletion. Every sole-owned workspace must be named: if one is not, the answer is `409
+auth.last_owner` with `details.workspaces` and nothing is written. The target and the caller's right to delete are
+  judged for every entry before any is applied, and an entry naming a workspace that no longer blocks is skipped.
+  A request with a non-empty `workspaces` array from an account that solely owns more than 100 workspaces is refused with `409 auth.last_owner` and `details.more: true`
+  before anything is written, because the request cannot name them all: settle the rest first, then send it again.
+  A transfer keeps both users as owners, so if a later step fails the caller stays co-owner and a retry completes.
+  The sole-owned read stops after `MAX_SOLE_OWNED_PAGES` pages and answers `auth.internal` for a cursor the
+  store repeats. A read that stops with a page still to come cannot say that every blocking workspace is
+  named, so a request with a non-empty `workspaces` array is refused the same way, with `details.more: true`. `WorkspaceResolution`, `AccountClient.deleteAccount({ workspaces })` and the OpenAPI request
+  schema (which now describes arrays, `maxItems` and string enumerations) ship with it. **Apply to a derived
+  backend:** additive; not in the wire contract (`CONTRACT_SHA256` is unchanged).
 - `rateLimit.writeExternalMarker` (default `false`): writes the handler metadata for a limiter that is not
   core's. `AUTH_RATE_LIMIT_MARKER_MIXED` is logged only while it is set.
 - `GET account/deletion` (`controllers.accountDeletion: true`) reads what a deletion would meet:
