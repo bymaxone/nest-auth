@@ -250,4 +250,5 @@ const raceRows: Row[] = RACES.flatMap(([what, name]): Row[] => [
   }
 ])
 
+/** The rows that break the write cases: one per assertion and per way a directory can fail it. */
 export const writeRows: readonly Row[] = [...roleRows, ...statusRows, ...raceRows, ...tolerated]

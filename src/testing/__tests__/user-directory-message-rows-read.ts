@@ -217,6 +217,7 @@ const counts: Row[] = [
   }
 ]
 
+/** The rows that break the read cases: one per assertion and per way a directory can fail it. */
 export const readRows: readonly Row[] = [
   ...lastIsolated,
   ...paging,

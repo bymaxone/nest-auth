@@ -13,8 +13,11 @@ import type {
 } from '../../server/interfaces/user-directory-repository.interface'
 import type { SafeAuthUser } from '../../server/interfaces/user-repository.interface'
 
+/** The correct directory a row breaks one method of. */
 export type Base = IUserDirectoryRepository
+/** The optional role write of the port, present on the directory the rows start from. */
 export type Role = NonNullable<Base['updateRole']>
+/** The optional guarded status write of the port, present on the directory the rows start from. */
 export type Status = NonNullable<Base['updateStatusGuarded']>
 
 /** What a row changes: the methods it replaces, given the correct directory and the tenants seen. */
@@ -28,9 +31,12 @@ export interface Row {
   readonly mutate: Mutation
 }
 
+/** The role write of a directory that is known to implement it. */
 export const roleOf = (base: Base): Role => base.updateRole as Role
+/** The guarded status write of a directory that is known to implement it. */
 export const statusOf = (base: Base): Status => base.updateStatusGuarded as Status
 
+/** The same value with one key removed, typed as the value without it. */
 export const withoutKey = <T extends object, K extends keyof T>(value: T, key: K): Omit<T, K> => {
   const { [key]: _dropped, ...rest } = value
   return rest
