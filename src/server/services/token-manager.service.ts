@@ -12,6 +12,7 @@ import { generateSecureToken, sha256 } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import type { AuthErrorCode } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
+import { assertValidSub, assertValidTenantId } from '../guards/utils/assert-token-type'
 import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
 import type {
   AuthResult,
@@ -1128,6 +1129,16 @@ export class TokenManagerService {
       (payload.context === 'dashboard' && (payload.tenantId ?? '') === '') ||
       (payload.context === 'platform' && payload.tenantId !== undefined)
     ) {
+      throw new AuthException(AUTH_ERROR_CODES.MFA_TEMP_TOKEN_INVALID)
+    }
+    // The ids a token names are held to the rule every other token's ids are: a `sub` or a tenant the
+    // guards would refuse (over the bound, a control character, an unpaired surrogate, not a string)
+    // would otherwise reach the keys and the session this challenge completes. The guards answer
+    // `TOKEN_INVALID`; this token's refusal is its own code.
+    try {
+      assertValidSub(payload.sub)
+      if (payload.tenantId !== undefined) assertValidTenantId(payload.tenantId)
+    } catch {
       throw new AuthException(AUTH_ERROR_CODES.MFA_TEMP_TOKEN_INVALID)
     }
   }
