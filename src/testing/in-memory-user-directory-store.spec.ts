@@ -51,6 +51,22 @@ describe('in-memory user directory store', () => {
     )
   })
 
+  it('keeps only the safe fields of a seed and a copy of its date', async () => {
+    const store = createInMemoryUserDirectoryStore()
+    const input = {
+      ...seedOf({ createdAt: new Date(Date.UTC(2020, 0, 1)) }),
+      passwordHash: 'fixture-secret'
+    }
+
+    const row = await store.seed(input)
+    input.createdAt.setUTCFullYear(1999)
+    const [listed] = (await store.directory.list({ tenantId: 't1', limit: 10 })).items
+
+    expect(Object.keys(listed ?? {}).sort()).toEqual(Object.keys(row).sort())
+    expect(Object.keys(row)).not.toContain('passwordHash')
+    expect(listed?.createdAt.getUTCFullYear()).toBe(2020)
+  })
+
   it('forgets every account on reset', async () => {
     const store = createInMemoryUserDirectoryStore()
     await store.seed(seedOf())

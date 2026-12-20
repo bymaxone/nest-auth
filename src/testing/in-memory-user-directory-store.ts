@@ -26,7 +26,7 @@ import type {
 export interface InMemoryUserDirectoryStore {
   /** The directory port, including the guarded writes. */
   directory: IUserDirectoryRepository
-  /** Stores an account as given and returns the row. */
+  /** Stores the safe fields of an account, with its date copied, and returns the row. */
   seed: (account: UserDirectorySeed) => Promise<SafeAuthUser>
   /** Forgets every account. */
   reset: () => Promise<void>
@@ -199,7 +199,18 @@ export function createInMemoryUserDirectoryStore(): InMemoryUserDirectoryStore {
     updateStatusGuarded: makeUpdateStatus(rows)
   }
   const seed = async (account: UserDirectorySeed): Promise<SafeAuthUser> => {
-    const row: SafeAuthUser = { ...account, id: randomUUID(), lastLoginAt: null }
+    const row: SafeAuthUser = {
+      id: randomUUID(),
+      tenantId: account.tenantId,
+      email: account.email,
+      name: account.name,
+      role: account.role,
+      status: account.status,
+      emailVerified: account.emailVerified,
+      mfaEnabled: account.mfaEnabled,
+      lastLoginAt: null,
+      createdAt: new Date(account.createdAt.getTime())
+    }
     rows.set(row.id, row)
     return copy(row)
   }
