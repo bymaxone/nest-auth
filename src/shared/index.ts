@@ -52,6 +52,7 @@ export type { AuthPlatformUserClient, AuthUserClient } from './types/auth-user.t
 
 export type { AuthCapabilities, AuthWorkspaceCapabilities } from './types/capabilities.types'
 export type { PendingEmailChange } from './types/pending-email-change.types'
+export type { AccountDeletionStatus, BlockingWorkspace } from './types/account-deletion.types'
 
 export type { CodeDelivery, CodeDeliveryFlow } from './types/code-delivery.types'
 

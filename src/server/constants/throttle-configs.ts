@@ -144,6 +144,9 @@ export const AUTH_THROTTLE_CONFIGS = {
    */
   accountDeletion: { default: { limit: 3, ttl: 300_000 } },
 
+  /** GET /auth/account/deletion — 30 requests per minute per IP. A read an account screen makes on mount. */
+  accountDeletionStatus: { default: { limit: 30, ttl: 60_000 } },
+
   /** GET /auth/email/change — 30 requests per minute per IP. A read an account screen makes on mount. */
   emailChangePending: { default: { limit: 30, ttl: 60_000 } },
 

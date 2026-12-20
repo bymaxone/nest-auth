@@ -494,7 +494,8 @@ export const OPERATION_ERRORS: Readonly<
       'auth.reauthentication_required',
       'auth.forbidden',
       'auth.last_owner'
-    ]
+    ],
+    'AccountDeletionController.readStatus': ['throttle', 'jwt', 'accountStatus']
   },
   profile: {
     'ProfileController.update': ['origin', 'encoding', 'dto', 'throttle', 'jwt', 'accountStatus']

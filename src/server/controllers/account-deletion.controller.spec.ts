@@ -20,7 +20,7 @@ import type { DashboardJwtPayload } from '../interfaces/jwt-payload.interface'
 import { AccountDeletionService } from '../services/account-deletion.service'
 import { TokenDeliveryService } from '../services/token-delivery.service'
 
-const mockService = { deleteAccount: jest.fn() }
+const mockService = { deleteAccount: jest.fn(), readStatus: jest.fn() }
 const mockTokenDelivery = { clearAuthSession: jest.fn() }
 
 const CALLER = { sub: 'user-1', tenantId: 'tenant-1', sid: 'sid-1' } as DashboardJwtPayload
@@ -100,5 +100,15 @@ describe('AccountDeletionController', () => {
       controller.deleteAccount({ password: 'wrong' }, CALLER, REQUEST, RESPONSE)
     ).rejects.toBe(refusal)
     expect(mockTokenDelivery.clearAuthSession).not.toHaveBeenCalled()
+  })
+
+  // Scenario: a status read. Expected: the service is asked about the account and tenant in the
+  // token, and its answer is returned as it is. Why: nothing in the request names an account.
+  it('reads the status of the account in the token', async () => {
+    const status = { status: 'none', deleteAfter: null, graceDays: 0, blockingWorkspaces: [] }
+    mockService.readStatus.mockResolvedValue(status)
+
+    await expect(controller.readStatus(CALLER)).resolves.toBe(status)
+    expect(mockService.readStatus).toHaveBeenCalledWith(CALLER)
   })
 })

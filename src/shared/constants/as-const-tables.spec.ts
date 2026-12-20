@@ -26,8 +26,11 @@ describe('the cookie constants', () => {
 })
 
 describe('AUTH_ACCOUNT_ROUTES', () => {
-  it('holds the one account route', () => {
-    expect(AUTH_ACCOUNT_ROUTES).toStrictEqual({ delete: 'account/delete' })
+  it('holds the two account routes', () => {
+    expect(AUTH_ACCOUNT_ROUTES).toStrictEqual({
+      delete: 'account/delete',
+      status: 'account/deletion'
+    })
   })
 })
 

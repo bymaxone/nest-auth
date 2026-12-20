@@ -7,6 +7,7 @@
 import {
   Body,
   Controller,
+  Get,
   HttpCode,
   HttpStatus,
   Inject,
@@ -19,6 +20,7 @@ import {
 } from '@nestjs/common'
 import type { Request, Response } from 'express'
 
+import type { AccountDeletionStatus } from '../../shared/types/account-deletion.types'
 import { AUTH_THROTTLE_CONFIGS } from '../constants/throttle-configs'
 import { AuthRateLimit } from '../decorators/auth-rate-limit.decorator'
 import { CurrentUser } from '../decorators/current-user.decorator'
@@ -79,5 +81,21 @@ export class AccountDeletionController {
   ): Promise<void> {
     await pinned(this.deletion.deleteAccount(user, dto.password, dashboardHookContext(req, user)))
     this.tokenDelivery.clearAuthSession(res, req)
+  }
+
+  /**
+   * Reads what a deletion would meet: whether one is pending and the workspaces that block it.
+   *
+   * @param user - The session's account; nothing in the request names another.
+   * @returns The status.
+   */
+  @UseGuards(JwtAuthGuard, UserStatusGuard)
+  @Throttle(AUTH_THROTTLE_CONFIGS.accountDeletionStatus)
+  @AuthRateLimit(AUTH_THROTTLE_CONFIGS.accountDeletionStatus)
+  @HttpCode(HttpStatus.OK)
+  @Get('deletion')
+  @Pinned()
+  async readStatus(@CurrentUser() user: DashboardJwtPayload): Promise<AccountDeletionStatus> {
+    return await pinned(this.deletion.readStatus(user))
   }
 }

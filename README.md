@@ -1402,6 +1402,8 @@ The caller re-proves who they are: with `{ password }`, which counts toward the 
 5. `IUserRepository.delete` removes the row, or anonymises it. A hard delete frees the address for a new registration; an anonymised row that keeps the address keeps it taken. Either way `findById` and `findByEmail` must stop returning the account.
 6. The answer is `204` with the auth cookies cleared, and `afterAccountDeletion` is told, without being awaited.
 
+`GET /account/deletion` answers what a deletion would meet, for a screen that shows it before the user tries: `{ "status": "none", "deleteAfter": null, "graceDays": 0, "blockingWorkspaces": [{ "id", "name", "status" }] }`. `blockingWorkspaces` lists the workspaces the account solely owns, at most 100: the ones step 2 would refuse with `auth.last_owner`. A workspace already pending deletion does not block and is not listed. With workspaces disabled the list is empty. The read changes nothing and asks for no re-proof.
+
 A deletion that fails part-way leaves the account in place, and a retry completes it. The deletion does not revoke the API keys the account created; revoke them in your own flow.
 
 ### Changing the display name
@@ -2446,6 +2448,7 @@ Conditionally registered controllers (mfa, sessions, platform, invitations, oaut
 | POST   | `/email/change/confirm`        | Public                             | Confirm it with the token mailed to the new address          |
 | POST   | `/email/change/resend`         | `JwtAuthGuard`, `UserStatusGuard`  | Mail the pending change again, with a new token              |
 | DELETE | `/email/change`                | `JwtAuthGuard`, `UserStatusGuard`  | Withdraw the pending address change                          |
+| GET    | `/account/deletion`            | `JwtAuthGuard`, `UserStatusGuard`  | What a deletion would meet: the workspaces that block it     |
 | POST   | `/account/delete`              | `JwtAuthGuard`, `UserStatusGuard`  | Delete the caller's own account (re-proves the caller)       |
 | POST   | `/platform/login`              | Public                             | Platform admin login (separate token context)                |
 | POST   | `/platform/mfa/challenge`      | Public                             | Platform admin MFA challenge                                 |

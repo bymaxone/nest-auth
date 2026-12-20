@@ -166,6 +166,7 @@ const MEMBERSHIP_METHODS: Record<string, Entry> = {
   listMineCounted: { kind: 'read' },
   listMembers: { kind: 'read' },
   listSoleOwnedWorkspaces: { kind: 'read' },
+  soleOwnedBlocking: { kind: 'read' },
   countMembers: { kind: 'read' },
   countMembersOf: { kind: 'read' },
   getMember: { kind: 'read' },

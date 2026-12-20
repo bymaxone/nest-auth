@@ -179,7 +179,7 @@ const EXPECTED_ROUTES = {
     cancel: 'email/change',
     resend: 'email/change/resend'
   },
-  account: { delete: 'account/delete' },
+  account: { delete: 'account/delete', status: 'account/deletion' },
   oauth: {
     initiate: 'oauth/:provider',
     callback: 'oauth/:provider/callback',

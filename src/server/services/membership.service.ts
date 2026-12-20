@@ -610,8 +610,12 @@ export class MembershipService {
   /**
    * The workspaces that stop an account deletion: those the account alone owns, except the ones
    * pending deletion or deleted. Stops reading pages once a full page of them is known.
+   *
+   * @param tenantId - The account's tenant.
+   * @param userId - The account.
+   * @returns At most {@link MAX_PAGE_SIZE} workspaces, each with its id, name and status.
    */
-  private async soleOwnedBlocking(
+  async soleOwnedBlocking(
     tenantId: string,
     userId: string
   ): Promise<Array<{ id: string; name: string; status: AuthWorkspace['status'] }>> {

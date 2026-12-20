@@ -29,6 +29,14 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Added
 
+- `GET account/deletion` (`controllers.accountDeletion: true`) reads what a deletion would meet:
+  `{ status, deleteAfter, graceDays, blockingWorkspaces }`, with `blockingWorkspaces` the workspaces the account
+  solely owns (`{ id, name, status }`, at most 100, the same list `POST account/delete` refuses with
+  `auth.last_owner`), so a screen can show what blocks a deletion before the user tries. No scheduled state exists
+  yet, so the answer is always `status: 'none'`, `deleteAfter: null` and `graceDays: 0`. `AUTH_ACCOUNT_ROUTES.status`,
+  `AccountDeletionStatus`, `BlockingWorkspace`, `AccountClient.getAccountDeletion`, the OpenAPI operation and the
+  throttle `accountDeletionStatus` (30 per minute) ship with it. **Apply to a derived backend:** additive; the
+  conformance wire contract gains the `accountDeletionStatus` throttle row.
 - `auth.last_admin` (409), raised when an administrative write would leave a tenant without an active holder of
   its protected role. `IUserDirectoryRepository` gains the optional guarded writes `updateRole` and
   `updateStatusGuarded`, with the types `UpdateUserRoleParams`, `UpdateUserRoleResult`,

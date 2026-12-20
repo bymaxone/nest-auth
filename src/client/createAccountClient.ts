@@ -9,6 +9,7 @@
 import {
   AUTH_ACCOUNT_ROUTES,
   AUTH_EMAIL_CHANGE_ROUTES,
+  type AccountDeletionStatus,
   type PendingEmailChange
 } from '@bymax-one/nest-auth/shared'
 
@@ -64,6 +65,15 @@ export interface AccountClient {
    */
   getPendingEmailChange(init?: { signal?: AbortSignal }): Promise<PendingEmailChange | null>
   /**
+   * Reads what deleting the signed-in account would meet: whether a deletion is pending, the grace
+   * period, and the workspaces the account solely owns, each of which refuses a deletion until it
+   * is resolved.
+   *
+   * @param init - An aborted `signal` cancels the request.
+   * @returns The status; `blockingWorkspaces` holds at most 100 entries.
+   */
+  getAccountDeletion(init?: { signal?: AbortSignal }): Promise<AccountDeletionStatus>
+  /**
    * Deletes the signed-in account. Resolves with nothing (204).
    *
    * @param input - `password`, for an account that has one; an OAuth-only account sends none.
@@ -103,6 +113,13 @@ export function createAccountClient(config: AuthClientConfig): AccountClient {
           })
         )
       ).pending,
+    getAccountDeletion: async (init) =>
+      parseJsonOrThrow<AccountDeletionStatus>(
+        await authFetch(url(AUTH_ACCOUNT_ROUTES.status), {
+          method: 'GET',
+          signal: init?.signal ?? null
+        })
+      ),
     deleteAccount: (input) => send(AUTH_ACCOUNT_ROUTES.delete, { password: input?.password })
   }
 }
