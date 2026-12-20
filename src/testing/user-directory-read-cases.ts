@@ -52,6 +52,7 @@ async function orderAndPaging(kit: DirectoryKit): Promise<void> {
   const tenantId = kit.freshTenant()
   const same = new Date(Date.UTC(2031, 5, 1))
   const rows = [
+    await kit.seed(tenantId, { createdAt: new Date(Date.UTC(2031, 5, 2)) }),
     await kit.seed(tenantId, { createdAt: same }),
     await kit.seed(tenantId, { createdAt: same }),
     await kit.seed(tenantId)
