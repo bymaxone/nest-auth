@@ -49,7 +49,9 @@ const verifiedKeyFor = (tenantId: string, userId: string): string =>
 const mockRedis = {
   get: jest.fn(),
   set: jest.fn(),
-  del: jest.fn()
+  del: jest.fn(),
+  bumpUserTokenEpoch: jest.fn(),
+  revokeSessionsAndBumpEpoch: jest.fn()
 }
 
 const mockUserRepo = {
@@ -477,5 +479,40 @@ describe('AccountStatusService — platform', () => {
     const service = await buildService({ emailVerification: { required: true } })
     mockPlatformRepo.findById.mockResolvedValue({ id: 'admin-1', status: 'active' })
     await expect(service.assertPlatformAccountUsable('admin-1')).resolves.toBeUndefined()
+  })
+})
+
+describe('AccountStatusService — invalidateAccessTokens', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+  })
+
+  it('refuses a blank tenant and bumps nothing', async () => {
+    const service = await buildService()
+
+    await expect(
+      service.invalidateAccessTokens({ userId: 'user-1', tenantId: '' })
+    ).rejects.toMatchObject({
+      response: {
+        error: {
+          code: AUTH_ERROR_CODES.VALIDATION,
+          details: [
+            { field: 'tenantId', message: "tenantId is required to invalidate a user's tokens" }
+          ]
+        }
+      }
+    })
+
+    expect(mockRedis.bumpUserTokenEpoch).not.toHaveBeenCalled()
+  })
+
+  it('advances the epoch of one account and leaves its sessions in place', async () => {
+    const service = await buildService()
+    mockRedis.bumpUserTokenEpoch.mockResolvedValue(undefined)
+
+    await service.invalidateAccessTokens({ userId: 'user-1', tenantId: 'tenant-1' })
+
+    expect(mockRedis.bumpUserTokenEpoch).toHaveBeenCalledWith('user-1', 'tenant-1', 'dashboard')
+    expect(mockRedis.revokeSessionsAndBumpEpoch).not.toHaveBeenCalled()
   })
 })

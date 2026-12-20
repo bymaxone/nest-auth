@@ -70,7 +70,9 @@ const EXPECTED_ERROR_CODES = {
   INTERNAL: 'auth.internal',
   SERVICE_UNAVAILABLE: 'auth.service_unavailable',
   FEATURE_NOT_CONFIGURED: 'auth.feature_not_configured',
-  USER_NOT_FOUND: 'auth.user_not_found'
+  USER_NOT_FOUND: 'auth.user_not_found',
+  LAST_ADMIN: 'auth.last_admin',
+  ACCOUNT_STATE_CONFLICT: 'auth.account_state_conflict'
 }
 
 describe('auth-error-codes', () => {

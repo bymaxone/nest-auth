@@ -18,8 +18,37 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ## [Unreleased]
 
+### Changed
+
+- The masked form of an address in `AuthAccountAdminService` rows and audit events shows less of an address that
+  leaked a host group. `fe80::1` is now `fe80::x` (it was `fe80:1:…:x`), an address that begins with `::`
+  (`::1`, `::c000:201`) is `::x`, one with fewer than three explicit groups keeps only its first group, and a
+  mapped address written in hex (`::ffff:cb00:7105`) is masked as the IPv4 address it carries
+  (`::ffff:203.0.113.x`). **Apply to a derived backend:** none, unless a log or audit consumer matches the old
+  masked text.
+
 ### Added
 
+- `auth.last_admin` (409), raised when an administrative write would leave a tenant without an active holder of
+  its protected role. `IUserDirectoryRepository` gains the optional guarded writes `updateRole` and
+  `updateStatusGuarded`, with the types `UpdateUserRoleParams`, `UpdateUserRoleResult`,
+  `UpdateUserStatusGuardedParams` and `UpdateUserStatusGuardedResult`; the conformance wire contract gains the code,
+  and `auth.account_state_conflict` (409), raised when a suspension or a reactivation finds a status the host owns.
+  Each write is a compare-and-set on the role and the status together (`expectedRole` with `expectedStatus`), so
+  an account promoted or changed between the read and the write is left untouched and the action re-reads.
+  **Apply to a derived backend:** additive; a repository that implements neither method is unchanged.
+- `AccountStatusService.invalidateAccessTokens({ userId, tenantId })` kills the access tokens already issued for one
+  dashboard account and leaves its refresh sessions in place, so the next refresh stamps the account's current
+  role. `revokeAllSessions` is unchanged and still ends the sessions too.
+  **Apply to a derived backend:** additive.
+- `AuthAccountAdminService.suspendUser`, `reactivateUser` and `changeUserRole`, each audited as
+  `auth.user.suspended`, `auth.user.reactivated` and `auth.user.role_changed`, taking `ref` and `actor`
+  first, as the reads do. `BymaxAuthAdminModule` gains the optional `protectedRole` option; without
+  it the role that includes every other is used, and a hierarchy with no such role refuses to boot.
+  A status the host set is never overwritten: only an active or suspended account is suspended or
+  reactivated, otherwise `409 auth.account_state_conflict`, re-checked after every re-read.
+  **Apply to a derived backend:** additive; the three actions answer `501` until the directory repository
+  implements `updateRole` and `updateStatusGuarded`.
 - The library now calls `IWorkspaceAuditRepository.append` for `member.invited`, `invitation.resent` and `invitation.revoked`.
   The call follows the hook and is not awaited, so a slow or failing port never changes
   the answer; a failure is logged as the new `AUTH_WORKSPACE_AUDIT_APPEND_FAILED` (`type`, `code`). `access.denied` and `workspace.switched` stay hook-only.

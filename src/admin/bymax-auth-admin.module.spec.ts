@@ -12,6 +12,7 @@ import {
   AuthException,
   BYMAX_AUTH_EMAIL_PROVIDER,
   BYMAX_AUTH_HOOKS,
+  BYMAX_AUTH_OPTIONS,
   BYMAX_AUTH_REDIS_CLIENT,
   BYMAX_AUTH_USER_DIRECTORY_REPOSITORY,
   BYMAX_AUTH_USER_REPOSITORY,
@@ -20,6 +21,7 @@ import {
 
 import { completeEmailProvider } from '../server/__tests__/complete-email-provider'
 
+import { AccountActions } from './account-actions'
 import { AuthAccountAdminService } from './account-admin.service'
 import { AdminAuditRunner } from './admin-audit-runner'
 import {
@@ -29,6 +31,7 @@ import {
 } from './admin-options'
 import { AuthAdminService } from './auth-admin.service'
 import { BymaxAuthAdminModule } from './bymax-auth-admin.module'
+import { BYMAX_AUTH_ADMIN_PROTECTED_ROLE } from './protected-role'
 
 @Module({})
 class FakeAuthModule {}
@@ -88,6 +91,12 @@ describe('BymaxAuthAdminModule', () => {
         AdminAuditRunner,
         AuthAdminService,
         AuthAccountAdminService,
+        AccountActions,
+        {
+          provide: BYMAX_AUTH_ADMIN_PROTECTED_ROLE,
+          inject: [BYMAX_AUTH_OPTIONS],
+          useFactory: expect.any(Function)
+        },
         {
           provide: BYMAX_AUTH_ADMIN_STATUSES,
           useValue: { active: 'active', suspended: 'suspended' }
@@ -409,5 +418,63 @@ describe('BymaxAuthAdminModule', () => {
         }
       )
     })
+  })
+
+  // Scenario: the protected role is derived from the hierarchy, named by the host, or cannot be settled.
+  // Expected: the first two resolve to the role; the third refuses to boot.
+  it.each([
+    [
+      'takes the role that includes every other',
+      { OWNER: ['ADMIN'], ADMIN: [] },
+      undefined,
+      'OWNER',
+      null
+    ],
+    ['takes the named role', { OWNER: ['ADMIN'], ADMIN: [] }, 'ADMIN', 'ADMIN', null],
+    [
+      'refuses to boot when no single role includes the others',
+      { A: [], B: [] },
+      undefined,
+      null,
+      /protectedRole is not set/
+    ],
+    [
+      'refuses to boot for a role outside the hierarchy',
+      { OWNER: ['ADMIN'], ADMIN: [] },
+      'ROOT',
+      null,
+      /not a role of roles.hierarchy/
+    ]
+  ])('%s', async (_name, hierarchy, given, expected, refusal) => {
+    const auth = BymaxAuthModule.registerAsync({
+      useFactory: () => ({
+        jwt: { secret: 'xY9!kL2@mN5#pQ8$rS1%tU4^vW7&zA0B' },
+        roles: { hierarchy },
+        rateLimit: { enabled: false }
+      }),
+      extraProviders: [
+        { provide: BYMAX_AUTH_REDIS_CLIENT, useValue: {} },
+        { provide: BYMAX_AUTH_USER_REPOSITORY, useValue: {} },
+        { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: completeEmailProvider() },
+        { provide: BYMAX_AUTH_HOOKS, useValue: {} }
+      ]
+    })
+    const booted = Test.createTestingModule({
+      imports: [
+        auth,
+        BymaxAuthAdminModule.forRoot({
+          auth,
+          ...(given === undefined ? {} : { protectedRole: given })
+        })
+      ]
+    }).compile()
+    if (refusal !== null) {
+      await expect(booted).rejects.toThrow(refusal)
+      return
+    }
+    const moduleRef = await booted
+    expect(moduleRef.get(BYMAX_AUTH_ADMIN_PROTECTED_ROLE)).toBe(expected)
+    expect(moduleRef.get(AccountActions)).toBeInstanceOf(AccountActions)
+    await moduleRef.close()
   })
 })

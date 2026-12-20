@@ -6,6 +6,7 @@
 
 const IPV4 = /^(\d{1,3}\.\d{1,3}\.\d{1,3})\.\d{1,3}$/
 const IPV4_MAPPED = /^(::ffff:\d{1,3}\.\d{1,3}\.\d{1,3})\.\d{1,3}$/i
+const IPV4_MAPPED_HEX = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i
 const IPV6 = /^[0-9a-f:]+$/i
 
 /** What a view shows for an address that is neither an IPv4 nor an IPv6 address. */
@@ -23,6 +24,12 @@ export function maskAddress(address: string): string {
   const v4 = IPV4.exec(address) ?? IPV4_MAPPED.exec(address)
   if (v4?.[1] !== undefined) return `${v4[1]}.x`
   if (!address.includes(':') || !IPV6.test(address)) return UNKNOWN_ADDRESS
+  const hex = IPV4_MAPPED_HEX.exec(address)
+  if (hex?.[1] !== undefined && hex[2] !== undefined) {
+    const high = parseInt(hex[1], 16)
+    return `::ffff:${high >> 8}.${high & 0xff}.${parseInt(hex[2], 16) >> 8}.x`
+  }
   const groups = address.split(':').filter((group) => group !== '')
-  return groups.length === 0 ? '::x' : `${groups.slice(0, 2).join(':')}:…:x`
+  if (address.startsWith('::') || groups.length === 0) return '::x'
+  return groups.length < 3 ? `${groups[0]}::x` : `${groups.slice(0, 2).join(':')}:…:x`
 }

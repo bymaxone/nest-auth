@@ -150,6 +150,30 @@ export class AccountStatusService {
   }
 
   /**
+   * Kills the access tokens already issued for one dashboard account and leaves its refresh sessions alone.
+   *
+   * For a change a token carries, such as the role: the old token answers 401, and the next refresh
+   * issues one stamped with the account's current values. Revoking the sessions ends those too.
+   *
+   * @param ref - The account whose tokens are now stale.
+   * @throws {@link AuthException} `VALIDATION` when the tenant is blank.
+   */
+  async invalidateAccessTokens({
+    userId,
+    tenantId
+  }: {
+    readonly userId: string
+    readonly tenantId: string
+  }): Promise<void> {
+    if (tenantId === '') {
+      throw new AuthException(AUTH_ERROR_CODES.VALIDATION, [
+        { field: 'tenantId', message: "tenantId is required to invalidate a user's tokens" }
+      ])
+    }
+    await pinned(this.redis.bumpUserTokenEpoch(userId, tenantId, 'dashboard'))
+  }
+
+  /**
    * Refuses a dashboard account that is blocked, deleted, or unverified where verification gates
    * API access.
    *

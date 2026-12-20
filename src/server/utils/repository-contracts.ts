@@ -482,5 +482,7 @@ export const USER_DIRECTORY_REPOSITORY_CONTRACT: RepositoryContract<IUserDirecto
   countAcrossTenants: {
     fields: { ...COUNTS.fields, tenants: 'number' },
     nested: COUNTS.nested
-  }
+  },
+  updateRole: 'string',
+  updateStatusGuarded: 'string'
 }
