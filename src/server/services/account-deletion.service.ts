@@ -19,6 +19,7 @@ import {
   GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
+import type { ResolvedWorkspaceOptions } from '../config/workspace-options'
 import { otpRecordSubject } from '../constants/tenant-email-subjects'
 import { hmacSha256 } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
@@ -221,21 +222,14 @@ export class AccountDeletionService implements OnModuleInit {
     const unnamed = blocking.filter((workspace) => !named.has(workspace.id))
     if (unnamed.length > 0) throw lastOwner(unnamed)
 
-    const owning = new Set(blocking.map((workspace) => workspace.id))
+    const owning = new Map(blocking.map((workspace) => [workspace.id, workspace.status]))
     const applicable = resolutions.filter((entry) => owning.has(entry.workspaceId))
     const actor = { userId: caller.sub, role: group.roles.ownerRole }
     for (const entry of applicable) {
-      if (entry.action === 'transfer') {
-        const ref = { tenantId: caller.tenantId, workspaceId: entry.workspaceId }
-        // `assertResolutionsConsistent` refused a transfer without a receiver before this ran.
-        const toUserId = entry.toUserId as string
-        memberships.assertMayTransfer(actor, toUserId, null)
-        await pinned(memberships.assertTransferTarget(ref, toUserId))
-      } else if (
-        !acceptsWorkspaceRole(group.permissions.deleteWorkspace, actor.role, group.roles.hierarchy)
-      ) {
-        throw new AuthException(AUTH_ERROR_CODES.INSUFFICIENT_WORKSPACE_ROLE)
-      }
+      const status = owning.get(entry.workspaceId)
+      await pinned(
+        judgeEntry(entry, status, { memberships, group, tenantId: caller.tenantId, actor })
+      )
     }
     return checked(async (context: HookContext) => {
       for (const entry of applicable) {
@@ -292,6 +286,41 @@ export class AccountDeletionService implements OnModuleInit {
 }
 
 /** The step of a deletion that has no workspace to resolve. */
+/** What judging one entry needs: the services that will perform it and who performs it. */
+interface EntryJudgment {
+  memberships: MembershipService
+  group: ResolvedWorkspaceOptions
+  tenantId: string
+  actor: { userId: string; role: string }
+}
+
+/**
+ * Judges one entry against what its write will need, so a refusal comes before any write.
+ *
+ * @throws {AuthException} The refusal the write would have met: an invalid transfer target, a
+ *   delete the role may not perform, or a workspace that is not active.
+ */
+async function judgeEntry(
+  entry: WorkspaceResolution,
+  status: string | undefined,
+  { memberships, group, tenantId, actor }: EntryJudgment
+): Promise<void> {
+  if (entry.action === 'transfer') {
+    const ref = { tenantId, workspaceId: entry.workspaceId }
+    // `assertResolutionsConsistent` refused a transfer without a receiver before this ran.
+    const toUserId = entry.toUserId as string
+    memberships.assertMayTransfer(actor, toUserId, null)
+    await pinned(memberships.assertTransferTarget(ref, toUserId))
+    return
+  }
+  if (!acceptsWorkspaceRole(group.permissions.deleteWorkspace, actor.role, group.roles.hierarchy)) {
+    throw new AuthException(AUTH_ERROR_CODES.INSUFFICIENT_WORKSPACE_ROLE)
+  }
+  // Only an active workspace can be scheduled; refusing here keeps the write from failing
+  // part-way through the entries.
+  if (status !== 'active') throw new AuthException(AUTH_ERROR_CODES.WORKSPACE_SUSPENDED)
+}
+
 const NOTHING = async (): Promise<void> => undefined
 
 /** The `409` for workspaces the account would leave without an owner. */

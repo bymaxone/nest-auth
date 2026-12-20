@@ -186,6 +186,19 @@ describe('AccountDeletionService workspace resolutions', () => {
     expect(workspaces.scheduleDeletion).not.toHaveBeenCalled()
   })
 
+  it('refuses to schedule a suspended workspace before the first write, so no entry is left half applied', async () => {
+    memberships['soleOwnedBlocking']?.mockResolvedValue([W1, { ...W2, status: 'suspended' }])
+
+    const failure = build().deleteAccount(CALLER, 'pw', CONTEXT, [
+      { workspaceId: 'w1', action: 'delete' },
+      { workspaceId: 'w2', action: 'delete' }
+    ])
+
+    await expect(codeOf(failure)).resolves.toBe(AUTH_ERROR_CODES.WORKSPACE_SUSPENDED)
+    expect(workspaces.scheduleDeletion).not.toHaveBeenCalled()
+    expect(calls).toEqual(['reauth'])
+  })
+
   it('accepts a delete when the configured list names a role the owner includes', async () => {
     deleteList = ['admin']
     memberships['soleOwnedBlocking']?.mockResolvedValue([W1])
