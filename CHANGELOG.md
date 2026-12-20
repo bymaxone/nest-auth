@@ -65,9 +65,8 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - `AuthAccountAdminService.unlockUser`, `revokeUserSessions`, `revokeUserSession`, `resetUserMfa`,
   `requireEmailReverification` and `resendVerification`, audited as `auth.user.unlocked`,
   `auth.user.sessions_revoked`, `auth.user.session_revoked`, `auth.user.mfa_reset`,
-  `auth.user.email_reverification_required` and `auth.user.verification_resent`, taking `ref`, `actor` and
-  `input` in that order. `resetUserMfa` ends the account's sessions and access tokens, as the account's own reset
-  does. `requireEmailReverification` is refused with `501` unless `emailVerification.required` is on, and writes
+  `auth.user.email_reverification_required` and `auth.user.verification_resent`. `resetUserMfa` ends the
+  account's sessions and access tokens. `requireEmailReverification` is refused with `501` unless `emailVerification.required` is on, and writes
   `emailVerified: false` through `updateEmailVerified`, which has no compare-and-set. `resendVerification`
   answers `409 auth.account_state_conflict` for an address that is already verified, and `501` when a
   `tenantIdResolver` is configured, since the tenant is then read from a request an administrative call does not
