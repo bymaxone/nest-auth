@@ -66,6 +66,27 @@ import type { RegistrationMode, WorkspaceOptions } from './workspace-options.int
  */
 export type ClientIpSource = 'peer' | 'trusted-proxy'
 
+/** How this library tells another limiter which routes it already limits. */
+interface BymaxAuthRateLimitMarkerOption {
+  /**
+   * Also write the handler metadata `bymax-one:rate-limit:external` on every route this library
+   * limits. Default: `false`.
+   *
+   * By default the library answers per application through `BYMAX_RATE_LIMIT_EXTERNAL_LIMITER`, the
+   * port of `@bymax-one/nest-core` (1.9.1 or later), which the core limiter reads from the
+   * application it runs in. Set this to `true` only when the host's limiter is not that one and
+   * skips routes by reading the metadata.
+   *
+   * The metadata sits on the handler function, which every application of the process built from
+   * the same controller classes shares, so it cannot say which application enforces the limit. It
+   * therefore fails closed: it reads `true` only while every such application enforces the limit,
+   * and one application with `rateLimit.enabled: false` makes it `false` for the rest of the
+   * process, so the enforcing application's routes are then counted twice. A process with one
+   * application is not affected.
+   */
+  readonly writeExternalMarker?: boolean
+}
+
 /**
  * Per-IP rate limiting, as a discriminated union on `enabled`.
  *
@@ -82,30 +103,32 @@ export type ClientIpSource = 'peer' | 'trusted-proxy'
  * still checks it — the type binds a TypeScript consumer and nobody else, and this is a
  * published package that is also called from JavaScript and configured from JSON.
  */
-export type BymaxAuthRateLimitOptions =
-  | {
-      /**
-       * Whether the library enforces the per-route limits in `AUTH_THROTTLE_CONFIGS`.
-       * Default: `true`.
-       *
-       * Those numbers used to be advisory — they took effect only if the host wired
-       * `ThrottlerModule` and registered its guard, and a deployment that did not ran every auth
-       * route unlimited without being told. The library now enforces them itself, backed by the
-       * same Redis counter as the brute-force lockout, so the limit also holds across instances.
-       */
-      readonly enabled?: true
-      /** Required while the limiter is on. See {@link ClientIpSource}. */
-      readonly clientIpSource: ClientIpSource
-    }
-  | {
-      /**
-       * Set `false` when the same limits are already enforced at the edge (an API gateway, a
-       * WAF, or a host-side `ThrottlerModule`) and counting twice is not wanted.
-       */
-      readonly enabled: false
-      /** Never read while the limiter is off, so it need not be stated. */
-      readonly clientIpSource?: ClientIpSource
-    }
+export type BymaxAuthRateLimitOptions = BymaxAuthRateLimitMarkerOption &
+  (
+    | {
+        /**
+         * Whether the library enforces the per-route limits in `AUTH_THROTTLE_CONFIGS`.
+         * Default: `true`.
+         *
+         * Those numbers used to be advisory — they took effect only if the host wired
+         * `ThrottlerModule` and registered its guard, and a deployment that did not ran every auth
+         * route unlimited without being told. The library now enforces them itself, backed by the
+         * same Redis counter as the brute-force lockout, so the limit also holds across instances.
+         */
+        readonly enabled?: true
+        /** Required while the limiter is on. See {@link ClientIpSource}. */
+        readonly clientIpSource: ClientIpSource
+      }
+    | {
+        /**
+         * Set `false` when the same limits are already enforced at the edge (an API gateway, a
+         * WAF, or a host-side `ThrottlerModule`) and counting twice is not wanted.
+         */
+        readonly enabled: false
+        /** Never read while the limiter is off, so it need not be stated. */
+        readonly clientIpSource?: ClientIpSource
+      }
+  )
 
 /**
  * What a {@link BymaxAuthModuleOptions.tenantIdResolver} may rely on, on every transport.

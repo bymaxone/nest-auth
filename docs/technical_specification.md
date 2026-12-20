@@ -667,10 +667,13 @@ export interface BymaxAuthModuleOptions {
    * must name how the client IP is derived: 'peer' (socket address) or
    * 'trusted-proxy' (Express `req.ip`, honouring the app's `trust proxy` setting; an entry that is
    * not an address resolves to the nearest trusted hop, never to the string itself).
+   * `writeExternalMarker` (default `false`) also writes the process-wide handler metadata for a limiter
+   * that is not `@bymax-one/nest-core`'s; by default the answer is per application, through core's port.
    */
-  rateLimit:
+  rateLimit: { writeExternalMarker?: boolean } & (
     | { enabled?: true; clientIpSource: 'peer' | 'trusted-proxy' }
     | { enabled: false; clientIpSource?: 'peer' | 'trusted-proxy' }
+  )
 
   /**
    * Multi-factor authentication (MFA) configuration.
@@ -913,6 +916,7 @@ export interface BymaxAuthModuleOptions {
 | `environment`                     | `'production' \| 'development' \| 'test'` | No          | `'production'`                        | Decides whether the deployment is production; the library never reads `NODE_ENV`                                                                                                                                        |
 | `secureCookies`                   | `boolean`                                 | No          | `true`                                | `true` unless `environment` is `'development'` or `'test'`                                                                                                                                                              |
 | `rateLimit.clientIpSource`        | `'peer' \| 'trusted-proxy'`               | Conditional | —                                     | Source of the client IP; required while `rateLimit.enabled` is `true`                                                                                                                                                   |
+| `rateLimit.writeExternalMarker`   | `boolean`                                 | No          | `false`                               | Also write the handler metadata `bymax-one:rate-limit:external` for a limiter that is not `@bymax-one/nest-core`'s; shared by every application of a process, so it fails closed                                        |
 | `tokenDelivery`                   | `'cookie' \| 'bearer' \| 'both'`          | No          | `'cookie'`                            | Token delivery mode (web, mobile, or both)                                                                                                                                                                              |
 | `jwt.secret`                      | `string`                                  | Yes         | —                                     | JWT secret key, min 32 characters                                                                                                                                                                                       |
 | `jwt.previousSecrets`             | `string[]`                                | No          | `[]`                                  | Retired secrets, accepted for verification only                                                                                                                                                                         |

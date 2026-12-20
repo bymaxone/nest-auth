@@ -15,6 +15,10 @@ import type { AuthRateLimitWindow } from '../decorators/auth-rate-limit.decorato
 import { AuthRateLimitGuard } from '../guards/auth-rate-limit.guard'
 import { logEvent } from '../observability/log-event'
 import { isMarkedExternal, recordMarkerDecision } from './auth-rate-limit-decision'
+import {
+  AuthRateLimitExternalLimiter,
+  BYMAX_RATE_LIMIT_EXTERNAL_LIMITER_TOKEN
+} from './auth-rate-limit-external-limiter'
 import { declaresUnboundLimit, isLimitedByAuthRateLimit } from './auth-rate-limit-marker'
 
 /** Milliseconds in one second, for the window conversion. */
@@ -30,7 +34,10 @@ export interface AuthRateLimitRoute {
   readonly windowSeconds: number
   /** Whether this library's limiter enforces the limit in this deployment. */
   readonly isEnforced: boolean
-  /** Whether the handler carries the external-limiter marker, so another limiter skips it. */
+  /**
+   * Whether a limiter that honours this library's declaration skips the handler: this application's own
+   * answer, or, with `rateLimit.writeExternalMarker`, whether the shared marker reads `true`.
+   */
   readonly isSkippedByGlobalLimiter: boolean
 }
 
@@ -38,17 +45,18 @@ type Handler = (...args: never[]) => unknown
 type Controller = abstract new (...args: never[]) => unknown
 
 /**
- * Writes the external-limiter marker on every handler this library limits and keeps the table that
- * `AuthRateLimitDescriptionService` reads.
+ * Keeps the table that `AuthRateLimitDescriptionService` reads and, with `rateLimit.writeExternalMarker`,
+ * writes the external-limiter marker on every handler this library limits.
  *
  * @remarks
- * The marker is decided at module initialisation, not by a decorator, because whether a route is really
- * limited depends on `rateLimit.enabled` and on the guard being bound. With the limiter off no handler is
- * marked, so a global limiter counts the routes this library would otherwise have counted.
+ * Which routes this library limits depends on `rateLimit.enabled` and on the guard being bound, so it is
+ * decided at module initialisation, not by a decorator. By default another limiter learns it per
+ * application from `AuthRateLimitExternalLimiter`, and no metadata is written.
  *
- * The marker is one value on the handler function, shared by every application of the process that is built
- * from the same controller classes, so it fails closed: it reads `true` only while every such application
- * enforces the limit. A process that mixes the two settings counts the enforcing application's route twice.
+ * With `writeExternalMarker` the value is one metadata entry on the handler function, shared by every
+ * application of the process built from the same controller classes, so it fails closed: it reads `true`
+ * only while every such application enforces the limit, and a process that mixes the two settings counts
+ * the enforcing application's route twice.
  */
 @Injectable()
 export class AuthRateLimitMarkerService implements OnModuleInit {
@@ -80,15 +88,17 @@ export class AuthRateLimitMarkerService implements OnModuleInit {
         const label = `${controller.name}.${name}`
         if (declaresUnboundLimit(handler, controller)) inert.push(label)
         const isEnforced = isLimitedByAuthRateLimit(handler, controller, this.options)
-        const isNewlyMixed = recordMarkerDecision(handler, isEnforced)
-        if (isNewlyMixed) logEvent(this.logger, 'AUTH_RATE_LIMIT_MARKER_MIXED', { handler: label })
+        const writesMarker = this.options.rateLimit.writeExternalMarker
+        if (writesMarker && recordMarkerDecision(handler, isEnforced)) {
+          logEvent(this.logger, 'AUTH_RATE_LIMIT_MARKER_MIXED', { handler: label })
+        }
         routes.push({
           handler: label,
           limit: window.limit,
           windowSeconds: Math.max(1, Math.ceil(window.ttl / MS_PER_SECOND)),
           isEnforced,
           get isSkippedByGlobalLimiter() {
-            return isMarkedExternal(handler)
+            return writesMarker ? isMarkedExternal(handler) : isEnforced
           }
         })
       }
@@ -114,4 +124,8 @@ export class AuthRateLimitMarkerService implements OnModuleInit {
  * The guard and the service that marks what it limits. Registered, and exported, together: the guard
  * is what a host binds, and the marker is what reads that binding at startup.
  */
-export const RATE_LIMIT_PROVIDERS = [AuthRateLimitGuard, AuthRateLimitMarkerService]
+export const RATE_LIMIT_PROVIDERS = [
+  AuthRateLimitGuard,
+  AuthRateLimitMarkerService,
+  { provide: BYMAX_RATE_LIMIT_EXTERNAL_LIMITER_TOKEN, useClass: AuthRateLimitExternalLimiter }
+]

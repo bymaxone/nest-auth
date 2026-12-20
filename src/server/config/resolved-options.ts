@@ -111,7 +111,7 @@ export type ResolvedOptions = Omit<
   // validation has run, so the discrimination that forces a consumer to name the source has
   // done its job and the resolved value is simply both fields, always present. The source's own
   // type still comes from the contract, so the two cannot drift apart.
-  rateLimit: { enabled: boolean; clientIpSource: ClientIpSource }
+  rateLimit: { enabled: boolean; clientIpSource: ClientIpSource; writeExternalMarker: boolean }
   controllers: Required<NonNullable<BymaxAuthModuleOptions['controllers']>>
   blockedStatuses: string[]
   redisNamespace: string
@@ -187,11 +187,15 @@ function isProductionDeployment(userOptions: BymaxAuthModuleOptions): boolean {
   return (userOptions.environment ?? 'production') === 'production'
 }
 
-/** Fills `clientIpSource`, the one `rateLimit` field with no default; `'peer'` reads no request header. */
+/** Fills `clientIpSource`, which has no default (`'peer'` reads no request header), and `writeExternalMarker`. */
 function withClientIpSource(
   merged: Partial<ResolvedOptions['rateLimit']> & { enabled: boolean }
 ): ResolvedOptions['rateLimit'] {
-  return { ...merged, clientIpSource: merged.clientIpSource ?? 'peer' }
+  return {
+    ...merged,
+    clientIpSource: merged.clientIpSource ?? 'peer',
+    writeExternalMarker: merged.writeExternalMarker ?? false
+  }
 }
 
 // ---------------------------------------------------------------------------

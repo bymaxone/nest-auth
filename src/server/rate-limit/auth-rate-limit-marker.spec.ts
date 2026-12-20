@@ -104,7 +104,11 @@ const REDIS = {
 }
 const USERS = { provide: BYMAX_AUTH_USER_REPOSITORY, useValue: {} }
 
-function compile(enabled: boolean, controllers: Array<new () => object>) {
+function compile(
+  enabled: boolean,
+  controllers: Array<new () => object>,
+  writeExternalMarker = true
+) {
   @Module({
     imports: [
       BymaxAuthModule.registerAsync({
@@ -112,7 +116,7 @@ function compile(enabled: boolean, controllers: Array<new () => object>) {
           ({
             jwt: { secret: 'xY9!kL2@mN5#pQ8$rS1%tU4^vW7&zA0B' },
             roles: { hierarchy: { ADMIN: ['MEMBER'], MEMBER: [] } },
-            rateLimit: { enabled, clientIpSource: 'peer' }
+            rateLimit: { enabled, clientIpSource: 'peer', writeExternalMarker }
           }) as never,
         extraProviders: [REDIS, USERS] as never
       })

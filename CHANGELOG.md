@@ -18,6 +18,19 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ## [Unreleased]
 
+### Breaking
+
+- The module binds `BYMAX_RATE_LIMIT_EXTERNAL_LIMITER` of `@bymax-one/nest-core` and no longer writes the
+  handler metadata `bymax-one:rate-limit:external` by default. The metadata is one value on a handler
+  function, shared by every application built from the same controller classes in one process, so an
+  application with `rateLimit.enabled: false` left its auth routes skipped by core's limiter and counted by
+  nothing. The port is asked from the application that serves the request, so each answers for itself.
+  **Apply to a derived backend:** raise `@bymax-one/nest-core` to `^1.9.1`, the first release that reads the
+  port; do not bind your own provider under `BYMAX_RATE_LIMIT_EXTERNAL_LIMITER`, because core refuses to
+  start with two. A limiter that is not core's and skips a route by reading the metadata must set
+  `rateLimit.writeExternalMarker: true`, which writes it as before, with the caveat that it is shared by every
+  application of the process and fails closed. An application that runs no core limiter changes nothing.
+
 ### Changed
 
 - Suspend, reactivate and role change answer `409 auth.account_state_conflict` when three compare-and-set
@@ -34,6 +47,8 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Added
 
+- `rateLimit.writeExternalMarker` (default `false`): writes the handler metadata for a limiter that is not
+  core's. `AUTH_RATE_LIMIT_MARKER_MIXED` is logged only while it is set.
 - `GET account/deletion` (`controllers.accountDeletion: true`) reads what a deletion would meet:
   `{ status, deleteAfter, graceDays, blockingWorkspaces }`, with `blockingWorkspaces` the workspaces the account
   solely owns (`{ id, name, status }`, at most 100, the same list `POST account/delete` refuses with
