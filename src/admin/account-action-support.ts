@@ -83,7 +83,9 @@ export function auditedRun<T>(
  * @param tenantId - The tenant.
  * @param userId - The account.
  * @returns The row.
- * @throws {@link AuthException} `auth.user_not_found` when the account is absent or belongs elsewhere.
+ * @throws {@link AuthException} `auth.user_not_found` when the account is absent or the row's id is not
+ * the one asked for; `auth.internal` for a row of another tenant, which is a repository fault because
+ * `findById` is scoped to the tenant.
  */
 export async function readTargetRow(
   users: IUserRepository,
