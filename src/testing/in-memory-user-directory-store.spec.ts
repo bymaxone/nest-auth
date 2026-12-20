@@ -33,6 +33,24 @@ describe('in-memory user directory store', () => {
     expect(again?.lastLoginAt).toBeNull()
   })
 
+  it('breaks a tie of createdAt by the larger id first, whatever the order of insertion', async () => {
+    const store = createInMemoryUserDirectoryStore()
+    const seeded = []
+    for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      seeded.push(await store.seed(seedOf({ email: `${n}@x.test` })))
+    }
+    const listed = (await store.directory.list({ tenantId: 't1', limit: 20 })).items.map(
+      (r) => r.id
+    )
+
+    expect(listed).toEqual(
+      seeded
+        .map((r) => r.id)
+        .sort()
+        .reverse()
+    )
+  })
+
   it('forgets every account on reset', async () => {
     const store = createInMemoryUserDirectoryStore()
     await store.seed(seedOf())

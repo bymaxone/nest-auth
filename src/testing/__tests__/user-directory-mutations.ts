@@ -363,3 +363,19 @@ export const honorsForeignCursor: Mutation = (base) => ({
     }
   }
 })
+
+/** A directory whose cursor skips the rows tied with the last row of the previous page. */
+export const dropsTiesAfterCursor: Mutation = (base) => {
+  let lastAt: number | undefined
+  return {
+    list: async (p) => {
+      const page = await base.list(p)
+      const skipped = p.cursor === undefined ? undefined : lastAt
+      lastAt = page.items.at(-1)?.createdAt.getTime() ?? lastAt
+      return {
+        ...page,
+        items: page.items.filter((r) => r.createdAt.getTime() !== skipped)
+      }
+    }
+  }
+}

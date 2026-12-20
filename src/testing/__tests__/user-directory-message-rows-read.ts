@@ -8,6 +8,7 @@ import {
   acrossTenants,
   afterCount,
   afterList,
+  dropsTiesAfterCursor,
   honorsForeignCursor,
   ignoring,
   pagedBy,
@@ -77,6 +78,13 @@ const paging: Row[] = [
     mutate: pagedBy(
       (a, b) => b.createdAt.getTime() - a.createdAt.getTime() || a.id.localeCompare(b.id)
     )
+  },
+  {
+    name: 'read.list-order-and-paging',
+    why: 'a cursor skips the rows tied with its row',
+    message:
+      'rows must come in (createdAt DESC, id DESC) order, each exactly once across the pages',
+    mutate: dropsTiesAfterCursor
   }
 ]
 
