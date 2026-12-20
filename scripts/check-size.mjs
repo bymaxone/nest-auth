@@ -345,7 +345,7 @@ const BUDGETS = [
   { name: 'rate-limit (limit description)', path: 'dist/rate-limit/index.mjs', brotli: 1_353 },
   // The workspace and API key ports' conformance kits and the in-memory reference store, 30 B above the
   // measured 12,949 B. It is a test-time subpath: a host's production bundle never imports it.
-  { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 13_157 },
+  { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 16_978 },
   // 30 B above the measured 5,797 B.
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_827 },
   // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of

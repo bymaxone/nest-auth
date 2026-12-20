@@ -312,3 +312,54 @@ export const answeringOneLast: Mutation = (base) => {
     }
   }
 }
+
+/** A directory that refuses the only holder of the protected role before it compares the expected pair. */
+export const lastHolderFirst =
+  (kind: 'role' | 'status'): Mutation =>
+  (base) => {
+    const refuses = async (p: {
+      tenantId: string
+      userId: string
+      protectedRole?: string | undefined
+    }): Promise<boolean> => {
+      if (p.protectedRole === undefined) return false
+      const rows = (await base.list({ tenantId: p.tenantId, limit: 100 })).items
+      const target = rows.find((r) => r.id === p.userId)
+      return (
+        target?.role === p.protectedRole &&
+        !rows.some((r) => r.id !== p.userId && r.role === p.protectedRole)
+      )
+    }
+    return kind === 'role'
+      ? {
+          updateRole: async (p) => ((await refuses(p)) ? 'last_admin' : await roleOf(base)(p))
+        }
+      : {
+          updateStatusGuarded: async (p) =>
+            (await refuses(p)) ? 'last_admin' : await statusOf(base)(p)
+        }
+  }
+
+/** A directory that treats an empty account id as one it can write. */
+export const emptyIdWrites: Mutation = (base) => ({
+  updateRole: async (p) => (p.userId === '' ? 'ok' : await roleOf(base)(p)),
+  updateStatusGuarded: async (p) => (p.userId === '' ? 'ok' : await statusOf(base)(p))
+})
+
+/** A directory that resumes from the position of a cursor minted for another tenant. */
+export const honorsForeignCursor: Mutation = (base) => ({
+  list: async (p) => {
+    if (p.cursor === undefined) return await base.list(p)
+    try {
+      const [, at, id] = JSON.parse(Buffer.from(p.cursor, 'base64url').toString()) as [
+        string,
+        number,
+        string
+      ]
+      const cursor = Buffer.from(JSON.stringify([p.tenantId, at, id])).toString('base64url')
+      return await base.list({ ...p, cursor })
+    } catch {
+      return await base.list(p)
+    }
+  }
+})

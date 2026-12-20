@@ -154,12 +154,10 @@ const makeUpdateRole =
     const user = find(rows, p.tenantId, p.userId)
     if (user === undefined) return 'not_found'
     if (user.role !== p.expectedRole || user.status !== p.expectedStatus) return 'role_changed'
-    const { protectedRole } = p
     if (
-      protectedRole !== undefined &&
-      user.role === protectedRole &&
-      p.role !== protectedRole &&
-      !hasOtherHolder(rows.values(), user, protectedRole, p.blockedStatuses)
+      user.role === p.protectedRole &&
+      p.role !== user.role &&
+      !hasOtherHolder(rows.values(), user, user.role, p.blockedStatuses)
     ) {
       return 'last_admin'
     }
@@ -173,12 +171,10 @@ const makeUpdateStatus =
     const user = find(rows, p.tenantId, p.userId)
     if (user === undefined) return 'not_found'
     if (user.status !== p.expectedStatus || user.role !== p.expectedRole) return 'status_changed'
-    const { protectedRole } = p
     if (
-      protectedRole !== undefined &&
-      user.role === protectedRole &&
+      user.role === p.protectedRole &&
       p.blockedStatuses?.includes(p.status) === true &&
-      !hasOtherHolder(rows.values(), user, protectedRole, p.blockedStatuses)
+      !hasOtherHolder(rows.values(), user, user.role, p.blockedStatuses)
     ) {
       return 'last_admin'
     }

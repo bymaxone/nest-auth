@@ -8,6 +8,7 @@ import {
   acrossTenants,
   afterCount,
   afterList,
+  honorsForeignCursor,
   ignoring,
   pagedBy,
   queryOn,
@@ -143,6 +144,12 @@ const cursors: Row[] = [
           ? { items: [], nextCursor: null }
           : await base.list(p)
     })
+  },
+  {
+    name: 'read.list-cursor-restarts',
+    why: 'a foreign cursor position is honored',
+    message: 'a malformed or foreign cursor must restart from the first page',
+    mutate: honorsForeignCursor
   },
   {
     name: 'read.list-cursor-restarts',

@@ -54,7 +54,7 @@ async function orderAndPaging(kit: DirectoryKit): Promise<void> {
   const rows = [
     await kit.seed(tenantId, { createdAt: same }),
     await kit.seed(tenantId, { createdAt: same }),
-    await kit.seed(tenantId, { createdAt: new Date(Date.UTC(2031, 5, 2)) })
+    await kit.seed(tenantId)
   ]
   const first = await kit.directory.list({ tenantId, limit: PAGE_LIMIT })
   expectThat(first.items.length <= PAGE_LIMIT, 'a page must hold at most `limit` rows')

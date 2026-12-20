@@ -7,7 +7,9 @@
 import {
   answeringOneLast,
   countsBlockedHolders,
+  lastHolderFirst,
   crossTenant,
+  emptyIdWrites,
   racy,
   roleIgnoring,
   roleOf,
@@ -190,6 +192,32 @@ const statusRows: Row[] = [
   }
 ]
 
+const PASSES = 'the case passed'
+
+/** Conformant directories the kit must not fail on: its probes hold no assumption the port leaves open. */
+const tolerated: Row[] = [
+  ...(['role', 'status'] as const).flatMap((kind): Row[] => [
+    {
+      name: `write.${kind}.pair-compare`,
+      why: 'the last holder is checked before the pair, so a stale write needs a second admin',
+      message: PASSES,
+      mutate: lastHolderFirst(kind)
+    }
+  ]),
+  {
+    name: 'write.role.ok-and-not-found',
+    why: 'an empty id is writable, so the missing id must not be empty',
+    message: PASSES,
+    mutate: emptyIdWrites
+  },
+  {
+    name: 'write.status.ok-and-not-found',
+    why: 'an empty id is writable, so the missing id must not be empty',
+    message: PASSES,
+    mutate: emptyIdWrites
+  }
+]
+
 const RACES: [string, string][] = [
   ['two demotions', 'write.concurrent.two-demotions-keep-an-admin'],
   ['two blocks', 'write.concurrent.two-blocks-keep-an-admin']
@@ -210,4 +238,4 @@ const raceRows: Row[] = RACES.flatMap(([what, name]): Row[] => [
   }
 ])
 
-export const writeRows: readonly Row[] = [...roleRows, ...statusRows, ...raceRows]
+export const writeRows: readonly Row[] = [...roleRows, ...statusRows, ...raceRows, ...tolerated]
