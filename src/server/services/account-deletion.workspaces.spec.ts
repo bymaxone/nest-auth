@@ -364,6 +364,40 @@ describe('AccountDeletionService workspace resolutions', () => {
       expect(calls).toEqual(['reauth'])
     })
 
+    it('names at most 100 when the request names none of the 101 the account owns', async () => {
+      memberships['soleOwnedBlocking']?.mockResolvedValue(OWNED)
+
+      const failure = build().deleteAccount(CALLER, 'pw', CONTEXT, [
+        { workspaceId: 'not-owned', action: 'delete' }
+      ])
+
+      const body = (await bodyOf(failure)) as {
+        error: { details: { workspaces: unknown[]; more: boolean } }
+      }
+      expect(body.error.details.workspaces).toHaveLength(100)
+      expect(body.error.details.more).toBe(true)
+    })
+
+    it('treats exactly 100 owned workspaces as a complete set: no `more`, and all named applies', async () => {
+      const exactly = OWNED.slice(0, 100)
+      memberships['soleOwnedBlocking']?.mockResolvedValue(exactly)
+
+      const refused = build().deleteAccount(CALLER, 'pw', CONTEXT, [
+        { workspaceId: 'w1', action: 'delete' }
+      ])
+      const body = (await bodyOf(refused)) as { error: { details: Record<string, unknown> } }
+      expect(body.error.details).not.toHaveProperty('more')
+      expect(body.error.details.workspaces).toHaveLength(99)
+
+      await build().deleteAccount(
+        CALLER,
+        'pw',
+        CONTEXT,
+        exactly.map((workspace) => ({ workspaceId: workspace.id, action: 'delete' as const }))
+      )
+      expect(workspaces.scheduleDeletion).toHaveBeenCalledTimes(100)
+    })
+
     it('does not mark the refusal as having more when the unnamed ones fit in one page', async () => {
       memberships['soleOwnedBlocking']?.mockResolvedValue([W1, W2])
 
