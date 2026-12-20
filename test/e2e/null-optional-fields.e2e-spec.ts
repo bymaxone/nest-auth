@@ -1,6 +1,6 @@
 /**
- * @fileoverview Proves that a `null` in an optional body field is answered as a client error,
- * never as a 500.
+ * @fileoverview Proves that a `null` in an optional body field never makes a handler fail with a
+ * server error: the route either accepts it as absent or refuses it as a bad request.
  *
  * `@IsOptional()` lets `null` through validation as well as `undefined`, so a handler that
  * guards an optional field with `=== undefined` and then reads `.length` or calls a method on
@@ -269,7 +269,7 @@ async function dtoClasses(): Promise<Map<string, new () => object>> {
   return found
 }
 
-describe('A null in an optional body field is a client error, never a 500 (E2E)', () => {
+describe('A null in an optional body field never fails the server (E2E)', () => {
   let classes: Map<string, new () => object>
 
   beforeAll(async () => {
@@ -389,8 +389,8 @@ function drive(rows: Row[], boot: () => Promise<INestApplication>): void {
     return res.body.accessToken as string
   }
 
-  // Verifies each optional field answers a client error when it is null, and that an empty
-  // object and an array in place of the body do too.
+  // Verifies a null optional field, an empty object and an array in place of the body each answer
+  // below 500. Accepting or refusing the null is each route's own contract.
   it.each(cases)('$row.method $row.dto.name with $what', async ({ row, field, what }) => {
     const token = row.auth === 'bearer' ? await signUp() : ''
     let workspaceId = ''
@@ -408,6 +408,8 @@ function drive(rows: Row[], boot: () => Promise<INestApplication>): void {
 
     const res = await req.send(sent as object)
 
-    expect({ status: res.status, code: res.body?.error?.code }).not.toMatchObject({ status: 500 })
+    expect({ status: res.status < 500, code: res.body?.error?.code }).toMatchObject({
+      status: true
+    })
   })
 }
