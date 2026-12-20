@@ -1875,8 +1875,8 @@ from the same entry point. The adapter is `{ directory, seed, vocabulary, reset?
 then holds, and `vocabulary` names the host's admin and member roles and its active and blocked statuses. The kit checks
 tenant isolation and the safe projection of `list`, its order, paging, filters and cursor rules, the `count` tallies, and
 the guarded `updateRole` and `updateStatusGuarded` writes: the compare-and-set pair, the blocked-status guard and the
-last-administrator check, including two writes racing to remove the last administrator. A case that needs the optional
-`list`, `count` or write is skipped and counted without it, and `requireAll` turns the skip into a failure.
+last-administrator check, including two writes racing to remove the last administrator. A case that needs an optional
+write is skipped and counted without it, and `requireAll` turns the skip into a failure.
 `userDirectoryPortConformanceCases(adapter)` returns `{ name, run }` pairs, and `createInMemoryUserDirectoryStore()` is the
 reference store the kit is verified against. **It is not for production.**
 
