@@ -285,12 +285,7 @@ export class MembershipService {
     actorUserId: string | null,
     context: HookContext
   ): Promise<RemovedMembership[]> {
-    const blocking = await pinned(this.soleOwnedBlocking(tenantId, userId))
-    if (blocking.length > 0) {
-      throw new AuthException(AUTH_ERROR_CODES.LAST_OWNER, {
-        workspaces: blocking.slice(0, MAX_PAGE_SIZE)
-      })
-    }
+    await pinned(this.assertNoSoleOwned(tenantId, userId))
     const at = now()
     const outcome = await pinned(
       this.memberships.removeAllForUser({
@@ -615,6 +610,16 @@ export class MembershipService {
       actorRole === ownerRole ||
       (actorRole !== otherRole && hasRole(actorRole, otherRole, hierarchy))
     )
+  }
+
+  /** Refuses with the first page of the workspaces the account alone owns, when there are any. */
+  private async assertNoSoleOwned(tenantId: string, userId: string): Promise<void> {
+    const blocking = await pinned(this.soleOwnedBlocking(tenantId, userId))
+    if (blocking.length > 0) {
+      throw new AuthException(AUTH_ERROR_CODES.LAST_OWNER, {
+        workspaces: blocking.slice(0, MAX_PAGE_SIZE)
+      })
+    }
   }
 
   /**
