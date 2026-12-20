@@ -1,0 +1,211 @@
+/**
+ * @fileoverview The write cases of the user directory conformance kit: the compare-and-set on the
+ * role and the status together, the blocked-status guard, the last-holder check and the two writes
+ * that race to remove the last holder.
+ *
+ * @layer Testing
+ */
+
+import { together } from './case-kit'
+import { expectThat, type DirectoryKit, type DirectoryKitCase } from './user-directory-case-kit'
+
+/** The answers of a role write and of a guarded status write, for the shared assertions. */
+type Answer = string
+
+/** The tenant's roles and statuses as the kit's vocabulary names them. */
+const vocab = (kit: DirectoryKit): DirectoryKit['adapter']['vocabulary'] => kit.adapter.vocabulary
+
+/** Demotes `userId`, judged on the role and the status the account holds now. */
+async function demote(
+  kit: DirectoryKit,
+  tenantId: string,
+  userId: string,
+  over: { expectedRole?: string; expectedStatus?: string; guarded?: boolean } = {}
+): Promise<Answer> {
+  const v = vocab(kit)
+  return await kit.roleWrite()({
+    tenantId,
+    userId,
+    expectedRole: over.expectedRole ?? v.adminRole,
+    expectedStatus: over.expectedStatus ?? v.activeStatus,
+    role: v.memberRole,
+    ...(over.guarded === false
+      ? {}
+      : { protectedRole: v.adminRole, blockedStatuses: [v.blockedStatus] })
+  })
+}
+
+/** Blocks `userId`, judged on the status and the role the account holds now. */
+async function block(
+  kit: DirectoryKit,
+  tenantId: string,
+  userId: string,
+  over: { expectedRole?: string; expectedStatus?: string } = {}
+): Promise<Answer> {
+  const v = vocab(kit)
+  return await kit.statusWrite()({
+    tenantId,
+    userId,
+    expectedStatus: over.expectedStatus ?? v.activeStatus,
+    expectedRole: over.expectedRole ?? v.adminRole,
+    status: v.blockedStatus,
+    protectedRole: v.adminRole,
+    blockedStatuses: [v.blockedStatus]
+  })
+}
+
+async function roleWritesAndMisses(kit: DirectoryKit): Promise<void> {
+  const [tenantId, other] = [kit.freshTenant(), kit.freshTenant()]
+  const v = vocab(kit)
+  const user = await kit.seed(tenantId, { role: v.adminRole })
+  await kit.seed(tenantId, { role: v.adminRole })
+  expectThat(
+    (await demote(kit, tenantId, user.id)) === 'ok',
+    'a matching role write must answer ok'
+  )
+  expectThat(
+    (await kit.rowOf(tenantId, user.id))?.role === v.memberRole,
+    'ok must have written the role'
+  )
+  expectThat(
+    (await demote(kit, other, user.id)) === 'not_found' &&
+      (await demote(kit, tenantId, 'missing')) === 'not_found',
+    'an account of another tenant, or none, must answer not_found'
+  )
+}
+
+async function rolePairCompare(kit: DirectoryKit): Promise<void> {
+  const tenantId = kit.freshTenant()
+  const v = vocab(kit)
+  const user = await kit.seed(tenantId, { role: v.adminRole, status: v.blockedStatus })
+  await kit.seed(tenantId, { role: v.adminRole })
+  const wrongStatus = await demote(kit, tenantId, user.id, { expectedStatus: v.activeStatus })
+  const wrongRole = await demote(kit, tenantId, user.id, {
+    expectedRole: v.memberRole,
+    expectedStatus: v.blockedStatus
+  })
+  expectThat(
+    wrongStatus === 'role_changed' && wrongRole === 'role_changed',
+    'a role write whose expected role or expected status is stale must answer role_changed'
+  )
+  const row = await kit.rowOf(tenantId, user.id)
+  expectThat(
+    row?.role === v.adminRole && row.status === v.blockedStatus,
+    'a stale write must change nothing'
+  )
+}
+
+async function roleLastAdmin(kit: DirectoryKit): Promise<void> {
+  const tenantId = kit.freshTenant()
+  const v = vocab(kit)
+  const sole = await kit.seed(tenantId, { role: v.adminRole })
+  await kit.seed(tenantId, { role: v.adminRole, status: v.blockedStatus })
+  expectThat(
+    (await demote(kit, tenantId, sole.id)) === 'last_admin',
+    'demoting the only admin outside a blocked status must answer last_admin, a blocked admin does not count'
+  )
+  expectThat((await kit.admins(tenantId)).join() === sole.id, 'last_admin must write nothing')
+  expectThat(
+    (await demote(kit, tenantId, sole.id, { guarded: false })) === 'ok',
+    'without a protectedRole there is no last-holder check'
+  )
+}
+
+async function statusWritesAndMisses(kit: DirectoryKit): Promise<void> {
+  const [tenantId, other] = [kit.freshTenant(), kit.freshTenant()]
+  const v = vocab(kit)
+  const user = await kit.seed(tenantId, { role: v.adminRole })
+  await kit.seed(tenantId, { role: v.adminRole })
+  expectThat(
+    (await block(kit, tenantId, user.id)) === 'ok',
+    'a matching status write must answer ok'
+  )
+  expectThat(
+    (await kit.rowOf(tenantId, user.id))?.status === v.blockedStatus,
+    'ok must have written the status'
+  )
+  expectThat(
+    (await block(kit, other, user.id)) === 'not_found' &&
+      (await block(kit, tenantId, 'missing')) === 'not_found',
+    'an account of another tenant, or none, must answer not_found'
+  )
+}
+
+async function statusPairCompare(kit: DirectoryKit): Promise<void> {
+  const tenantId = kit.freshTenant()
+  const v = vocab(kit)
+  const user = await kit.seed(tenantId, { role: v.adminRole })
+  await kit.seed(tenantId, { role: v.adminRole })
+  const wrongStatus = await block(kit, tenantId, user.id, { expectedStatus: v.blockedStatus })
+  const wrongRole = await block(kit, tenantId, user.id, { expectedRole: v.memberRole })
+  expectThat(
+    wrongStatus === 'status_changed' && wrongRole === 'status_changed',
+    'a status write whose expected status or expected role is stale must answer status_changed'
+  )
+  expectThat(
+    (await kit.rowOf(tenantId, user.id))?.status === v.activeStatus,
+    'a stale write must change nothing'
+  )
+}
+
+async function statusLastAdmin(kit: DirectoryKit): Promise<void> {
+  const tenantId = kit.freshTenant()
+  const v = vocab(kit)
+  const sole = await kit.seed(tenantId, { role: v.adminRole })
+  await kit.seed(tenantId, { role: v.adminRole, status: v.blockedStatus })
+  expectThat(
+    (await block(kit, tenantId, sole.id)) === 'last_admin',
+    'blocking the only admin outside a blocked status must answer last_admin'
+  )
+  const member = await kit.seed(tenantId, { role: v.memberRole })
+  expectThat(
+    (await block(kit, tenantId, member.id, { expectedRole: v.memberRole })) === 'ok',
+    'blocking a non-admin is never the last admin'
+  )
+}
+
+/** Two admins removing each other's admin standing at once leave exactly one admin. */
+async function racingWrites(
+  kit: DirectoryKit,
+  write: (tenantId: string, userId: string) => Promise<Answer>,
+  what: string
+): Promise<void> {
+  const tenantId = kit.freshTenant()
+  const v = vocab(kit)
+  const [a, b] = [
+    await kit.seed(tenantId, { role: v.adminRole }),
+    await kit.seed(tenantId, { role: v.adminRole })
+  ]
+  const answers = await together([write(tenantId, a.id), write(tenantId, b.id)])
+  expectThat(
+    answers.slice().sort().join() === 'last_admin,ok',
+    `${what}: one write must apply and the other must answer last_admin, got ${answers.join()}`
+  )
+  expectThat((await kit.admins(tenantId)).length === 1, `${what}: exactly one admin must remain`)
+}
+
+async function racingDemotions(kit: DirectoryKit): Promise<void> {
+  await racingWrites(kit, (t, u) => demote(kit, t, u), 'two demotions')
+}
+
+async function racingBlocks(kit: DirectoryKit): Promise<void> {
+  await racingWrites(kit, (t, u) => block(kit, t, u), 'two blocks')
+}
+
+/** The write cases. */
+export const writeCases: DirectoryKitCase[] = [
+  { name: 'write.role.ok-and-not-found', run: roleWritesAndMisses },
+  { name: 'write.role.pair-compare', run: rolePairCompare },
+  { name: 'write.role.last-admin', run: roleLastAdmin },
+  { name: 'write.status.ok-and-not-found', run: statusWritesAndMisses },
+  { name: 'write.status.pair-compare', run: statusPairCompare },
+  { name: 'write.status.last-admin', run: statusLastAdmin },
+  {
+    name: 'write.concurrent.two-demotions-keep-an-admin',
+    run: racingDemotions
+  },
+  {
+    name: 'write.concurrent.two-blocks-keep-an-admin',
+    run: racingBlocks
+  }
+]

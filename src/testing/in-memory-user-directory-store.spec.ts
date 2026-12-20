@@ -1,0 +1,179 @@
+/**
+ * @fileoverview The in-memory user directory store, exercised directly: what it answers for each
+ * port method, apart from the conformance kit that runs over it.
+ *
+ * @layer Testing
+ */
+
+import { createInMemoryUserDirectoryStore } from './in-memory-user-directory-store'
+import type { UserDirectorySeed } from './user-directory-conformance.types'
+
+const seedOf = (over: Partial<UserDirectorySeed> = {}): UserDirectorySeed => ({
+  tenantId: 't1',
+  email: 'a@x.test',
+  name: 'Ada',
+  role: 'member',
+  status: 'active',
+  emailVerified: true,
+  mfaEnabled: false,
+  createdAt: new Date('2030-01-01T00:00:00Z'),
+  ...over
+})
+
+describe('in-memory user directory store', () => {
+  it('returns copies, so a caller cannot change a stored account', async () => {
+    const store = createInMemoryUserDirectoryStore()
+    const seeded = await store.seed(seedOf())
+    seeded.createdAt.setUTCFullYear(1999)
+    const [row] = (await store.directory.list({ tenantId: 't1', limit: 10 })).items
+    row?.createdAt.setUTCFullYear(1998)
+    const [again] = (await store.directory.list({ tenantId: 't1', limit: 10 })).items
+
+    expect(again?.createdAt.toISOString()).toBe('2030-01-01T00:00:00.000Z')
+    expect(again?.lastLoginAt).toBeNull()
+  })
+
+  it('forgets every account on reset', async () => {
+    const store = createInMemoryUserDirectoryStore()
+    await store.seed(seedOf())
+    await store.reset()
+
+    expect((await store.directory.list({ tenantId: 't1', limit: 10 })).items).toEqual([])
+    expect((await store.directory.count({ tenantId: 't1' })).total).toBe(0)
+  })
+
+  it('pages newest first and ends the cursor on the last page', async () => {
+    const store = createInMemoryUserDirectoryStore()
+    for (const day of [1, 2, 3]) {
+      await store.seed(
+        seedOf({ email: `${day}@x.test`, createdAt: new Date(Date.UTC(2030, 0, day)) })
+      )
+    }
+    const first = await store.directory.list({ tenantId: 't1', limit: 2 })
+    const second = await store.directory.list({
+      tenantId: 't1',
+      limit: 2,
+      cursor: first.nextCursor ?? ''
+    })
+
+    expect(first.items.map((r) => r.email)).toEqual(['3@x.test', '2@x.test'])
+    expect(second.items.map((r) => r.email)).toEqual(['1@x.test'])
+    expect(second.nextCursor).toBeNull()
+  })
+
+  it('restarts from the first page for a cursor that is not a position of this tenant', async () => {
+    const store = createInMemoryUserDirectoryStore()
+    await store.seed(seedOf())
+    await store.seed(seedOf({ tenantId: 't2' }))
+    await store.seed(seedOf({ tenantId: 't2' }))
+    const foreign = (await store.directory.list({ tenantId: 't2', limit: 1 })).nextCursor ?? ''
+    const encode = (value: unknown): string =>
+      Buffer.from(JSON.stringify(value)).toString('base64url')
+    const cursors = [
+      'not-base64-json',
+      encode({}),
+      encode(['t1', 1]),
+      encode(['t1', 'x', 'id']),
+      encode(['t1', 1, 2]),
+      foreign
+    ]
+
+    for (const cursor of cursors) {
+      const page = await store.directory.list({ tenantId: 't1', limit: 10, cursor })
+      expect(page.items).toHaveLength(1)
+    }
+  })
+
+  it('counts by status and role, and narrows by the text filter', async () => {
+    const store = createInMemoryUserDirectoryStore()
+    await store.seed(seedOf({ name: 'Ada', role: 'admin' }))
+    await store.seed(
+      seedOf({ name: 'Bob', status: 'suspended', emailVerified: false, mfaEnabled: true })
+    )
+
+    expect(await store.directory.count({ tenantId: 't1' })).toEqual({
+      total: 2,
+      byStatus: { active: 1, suspended: 1 },
+      byRole: { admin: 1, member: 1 },
+      emailUnverified: 1,
+      mfaEnabled: 1
+    })
+    expect((await store.directory.count({ tenantId: 't1', query: 'bob' })).total).toBe(1)
+  })
+
+  it('answers not_found for an account of another tenant on both writes', async () => {
+    const store = createInMemoryUserDirectoryStore()
+    const row = await store.seed(seedOf())
+    const write = {
+      tenantId: 't2',
+      userId: row.id,
+      expectedRole: 'member',
+      expectedStatus: 'active'
+    }
+
+    expect(await store.directory.updateRole?.({ ...write, role: 'admin' })).toBe('not_found')
+    expect(await store.directory.updateStatusGuarded?.({ ...write, status: 'suspended' })).toBe(
+      'not_found'
+    )
+  })
+
+  it('writes without a last-holder check when no protected role is given', async () => {
+    const store = createInMemoryUserDirectoryStore()
+    const row = await store.seed(seedOf({ role: 'admin' }))
+    const base = { tenantId: 't1', userId: row.id, expectedRole: 'admin', expectedStatus: 'active' }
+
+    expect(await store.directory.updateStatusGuarded?.({ ...base, status: 'suspended' })).toBe('ok')
+    expect(
+      await store.directory.updateRole?.({ ...base, expectedStatus: 'suspended', role: 'member' })
+    ).toBe('ok')
+  })
+
+  it('lets the last admin keep the protected role and change to a status that is not blocked', async () => {
+    const store = createInMemoryUserDirectoryStore()
+    const row = await store.seed(seedOf({ role: 'admin' }))
+    const base = {
+      tenantId: 't1',
+      userId: row.id,
+      expectedRole: 'admin',
+      expectedStatus: 'active',
+      protectedRole: 'admin',
+      blockedStatuses: ['suspended']
+    }
+
+    expect(await store.directory.updateRole?.({ ...base, role: 'admin' })).toBe('ok')
+    expect(await store.directory.updateStatusGuarded?.({ ...base, status: 'pending' })).toBe('ok')
+  })
+
+  it('does not count an admin of another tenant as a holder', async () => {
+    const store = createInMemoryUserDirectoryStore()
+    const row = await store.seed(seedOf({ role: 'admin' }))
+    await store.seed(seedOf({ tenantId: 't2', role: 'admin' }))
+    const answer = await store.directory.updateRole?.({
+      tenantId: 't1',
+      userId: row.id,
+      expectedRole: 'admin',
+      expectedStatus: 'active',
+      role: 'member',
+      protectedRole: 'admin',
+      blockedStatuses: ['suspended']
+    })
+
+    expect(answer).toBe('last_admin')
+  })
+
+  it('counts a holder when no blocked status is given', async () => {
+    const store = createInMemoryUserDirectoryStore()
+    const row = await store.seed(seedOf({ role: 'admin' }))
+    await store.seed(seedOf({ role: 'admin', status: 'suspended' }))
+    const answer = await store.directory.updateRole?.({
+      tenantId: 't1',
+      userId: row.id,
+      expectedRole: 'admin',
+      expectedStatus: 'active',
+      role: 'member',
+      protectedRole: 'admin'
+    })
+
+    expect(answer).toBe('ok')
+  })
+})
