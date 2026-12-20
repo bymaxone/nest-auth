@@ -101,8 +101,8 @@ describe('the ids of an MFA temp token', () => {
     expect(mockRedis.get).not.toHaveBeenCalled()
   })
 
-  // Scenario: the longest ids the guards admit. Expected: the token is accepted, so the new refusal
-  // is no stricter than the guards it borrows.
+  // Scenario: the longest ids the guards admit. Expected: the token is accepted, because the temp
+  // token admits identifiers up to the same bound as the guards.
   it('admits a sub and a tenant at exactly the bound', async () => {
     const edge = 'a'.repeat(MAX_IDENTIFIER_LENGTH)
     mockJwtService.verify.mockReturnValue(claims({ sub: edge, tenantId: edge }))
