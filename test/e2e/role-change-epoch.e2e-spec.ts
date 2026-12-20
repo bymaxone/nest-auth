@@ -3,7 +3,7 @@
  * session, and stamps the new role on the next refresh.
  *
  * The role is changed the way the administrative action does it: the directory row is rewritten, then
- * `AuthService.invalidateAccessTokens` advances the token epoch.
+ * `AccountStatusService.invalidateAccessTokens` advances the token epoch.
  *
  * @layer Test
  */
@@ -11,7 +11,7 @@
 import request from 'supertest'
 
 import { PasswordService } from '../../src/server/services/password.service'
-import { AuthService } from '../../src/server/services/auth.service'
+import { AccountStatusService } from '../../src/server/services/account-status.service'
 import { bootstrapTestApp } from './setup'
 import type { BootstrappedTestApp } from './setup'
 
@@ -69,7 +69,7 @@ describe('role change and the token epoch (E2E)', () => {
 
     storeRole(account, 'ADMIN')
     await boot.app
-      .get(AuthService)
+      .get(AccountStatusService)
       .invalidateAccessTokens({ userId: account.userId, tenantId: account.tenantId })
 
     await me(account.accessToken).expect(401)
@@ -88,7 +88,7 @@ describe('role change and the token epoch (E2E)', () => {
     const stranger = await register('tenant-2')
 
     await boot.app
-      .get(AuthService)
+      .get(AccountStatusService)
       .invalidateAccessTokens({ userId: target.userId, tenantId: target.tenantId })
 
     await me(target.accessToken).expect(401)
@@ -100,7 +100,7 @@ describe('role change and the token epoch (E2E)', () => {
     const stranger = await register('tenant-2')
 
     await boot.app
-      .get(AuthService)
+      .get(AccountStatusService)
       .invalidateAccessTokens({ userId: stranger.userId, tenantId: 'tenant-1' })
 
     await me(stranger.accessToken).expect(200)
@@ -131,7 +131,7 @@ describe('role change and the token epoch (E2E)', () => {
     const token = (login.body as { accessToken: string }).accessToken
 
     await boot.app
-      .get(AuthService)
+      .get(AccountStatusService)
       .invalidateAccessTokens({ userId: 'platform-epoch', tenantId: 'tenant-1' })
 
     await request(boot.app.getHttpServer())
