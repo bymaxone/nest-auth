@@ -69,7 +69,7 @@ describe('encodeWorkspaceTieCursor and decodeWorkspaceTieCursor', () => {
     ['a tie-break that is a number', () => bytes([QUERY, POSITION, 2])],
     ['a tie-break that is null', () => bytes([QUERY, POSITION, null])],
     ['an empty tie-break', () => bytes([QUERY, POSITION, ''])],
-    ['a tie-break of 129 code points', () => bytes([QUERY, POSITION, 'x'.repeat(129)])],
+    ['a tie-break of 257 code points', () => bytes([QUERY, POSITION, 'x'.repeat(257)])],
     ['a tie-break with a NUL', () => bytes([QUERY, POSITION, 'a\u0000b'])],
     ['a tie-break with an unpaired surrogate', () => bytes([QUERY, POSITION, 'a\uD800'])],
     ['a position that is not an instant', () => bytes([QUERY, 'whatever', 't2'])],
@@ -98,7 +98,7 @@ describe('what encodeWorkspaceTieCursor refuses', () => {
   // client following nextCursor is never sent back to the first page by a cursor the library wrote.
   it.each([
     ['an empty tie-break', '', /tie-break is empty/],
-    ['a tie-break of 129 code points', 'x'.repeat(129), /tie-break is 129 code points, over 128/],
+    ['a tie-break of 257 code points', 'x'.repeat(257), /tie-break is 257 code points, over 256/],
     ['a NUL in the tie-break', 'a\u0000b', /control character or an unpaired surrogate/],
     ['a lone surrogate in the tie-break', 'a\uD800', /control character or an unpaired surrogate/]
   ])('refuses %s', (_label, tie, message) => {
