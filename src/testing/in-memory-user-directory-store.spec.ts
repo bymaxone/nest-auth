@@ -225,14 +225,22 @@ describe('in-memory user directory store', () => {
 
   it('resumes after the position of its own cursor, and not after a cursor of another tenant', async () => {
     const store = createInMemoryUserDirectoryStore()
-    await store.seed(seedOf({ createdAt: new Date(Date.UTC(2030, 0, 1)) }))
+    const newest = await store.seed(seedOf({ createdAt: new Date(Date.UTC(2030, 0, 1)) }))
+    const oldest = await store.seed(seedOf({ createdAt: new Date(Date.UTC(2029, 0, 1)) }))
     await store.seed(seedOf({ tenantId: 't2', createdAt: new Date(Date.UTC(2020, 0, 1)) }))
     await store.seed(seedOf({ tenantId: 't2', createdAt: new Date(Date.UTC(2019, 0, 1)) }))
+    const own = (await store.directory.list({ tenantId: 't1', limit: 1 })).nextCursor
     const foreign = (await store.directory.list({ tenantId: 't2', limit: 1 })).nextCursor
 
-    const page = await store.directory.list({ tenantId: 't1', limit: 10, cursor: foreign ?? '' })
+    const resumed = await store.directory.list({ tenantId: 't1', limit: 10, cursor: own ?? '' })
+    const restarted = await store.directory.list({
+      tenantId: 't1',
+      limit: 10,
+      cursor: foreign ?? ''
+    })
 
-    expect(page.items).toHaveLength(1)
+    expect(resumed.items.map((r) => r.id)).toEqual([oldest.id])
+    expect(restarted.items.map((r) => r.id)).toEqual([newest.id, oldest.id])
   })
 
   it('writes a role that is not the protected one without looking for another holder', async () => {
