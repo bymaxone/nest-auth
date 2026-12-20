@@ -147,6 +147,10 @@ describe('revokeOne', () => {
       tenantId: 't1',
       sessionHash: HASH
     })
+    expect(s.events.map((e) => [e.action, e.outcome])).toEqual([
+      ['auth.user.session_revoked', 'requested'],
+      ['auth.user.session_revoked', 'succeeded']
+    ])
   })
 
   it.each([[undefined], [7], ['short'], ['A'.repeat(64)], ['a'.repeat(65)]])(

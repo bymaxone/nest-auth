@@ -139,6 +139,10 @@ describe('requireReverification', () => {
       verified: false
     })
     expect(s.calls).toEqual(['write', 'bump'])
+    expect(s.events.map((e) => [e.action, e.outcome])).toEqual([
+      ['auth.user.email_reverification_required', 'requested'],
+      ['auth.user.email_reverification_required', 'succeeded']
+    ])
   })
 
   it('refuses a deployment that does not require verification before reading the account', async () => {
@@ -179,6 +183,10 @@ describe('resendVerification', () => {
     const s = build()
     await s.actions.resendVerification(REF, DASH)
     expect(s.auth.resendVerificationEmail).toHaveBeenCalledWith('t1', 'ann@example.com', {})
+    expect(s.events.map((e) => [e.action, e.outcome])).toEqual([
+      ['auth.user.verification_resent', 'requested'],
+      ['auth.user.verification_resent', 'succeeded']
+    ])
   })
 
   it('answers account_state_conflict for an already verified account and sends nothing', async () => {
