@@ -216,14 +216,16 @@ export class AccountDeletionService implements OnModuleInit {
     if (group === undefined || memberships === undefined || workspaces === undefined) {
       return checked(NOTHING)
     }
-    if (resolutions === undefined || resolutions.length === 0) return checked(NOTHING)
+    // A JSON `null` passes `@IsOptional()` and reaches here as no list at all.
+    const entries = resolutions ?? []
+    if (entries.length === 0) return checked(NOTHING)
     const blocking = await pinned(memberships.soleOwnedBlocking(caller.tenantId, caller.sub))
-    const named = new Set(resolutions.map((entry) => entry.workspaceId))
+    const named = new Set(entries.map((entry) => entry.workspaceId))
     const unnamed = blocking.filter((workspace) => !named.has(workspace.id))
     if (unnamed.length > 0) throw lastOwner(unnamed)
 
     const owning = new Map(blocking.map((workspace) => [workspace.id, workspace.status]))
-    const applicable = resolutions.filter((entry) => owning.has(entry.workspaceId))
+    const applicable = entries.filter((entry) => owning.has(entry.workspaceId))
     const actor = { userId: caller.sub, role: group.roles.ownerRole }
     for (const entry of applicable) {
       const status = owning.get(entry.workspaceId)
@@ -341,17 +343,19 @@ function assertResolutionsConsistent(
   const problems: Array<{ field: string; message: string }> = []
   resolutions?.forEach((entry, index) => {
     const at = `workspaces.${index}`
+    // A JSON `null` passes `@IsOptional()`; as a receiver it means none was given.
+    const receiver = entry.toUserId ?? undefined
     if (seen.has(entry.workspaceId)) {
       problems.push({ field: `${at}.workspaceId`, message: 'workspaceId is named more than once' })
     }
     seen.add(entry.workspaceId)
-    if (entry.action === 'delete' && entry.toUserId !== undefined) {
+    if (entry.action === 'delete' && receiver !== undefined) {
       problems.push({ field: `${at}.toUserId`, message: 'toUserId applies to a transfer only' })
     }
-    if (entry.action === 'transfer' && entry.toUserId === undefined) {
+    if (entry.action === 'transfer' && receiver === undefined) {
       problems.push({ field: `${at}.toUserId`, message: 'toUserId is required for a transfer' })
     }
-    if (entry.action === 'transfer' && entry.toUserId === callerId) {
+    if (entry.action === 'transfer' && receiver === callerId) {
       problems.push({ field: `${at}.toUserId`, message: 'ownership cannot be handed to oneself' })
     }
   })

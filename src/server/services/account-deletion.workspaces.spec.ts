@@ -317,6 +317,45 @@ describe('AccountDeletionService workspace resolutions', () => {
     expect(memberships['soleOwnedBlocking']).not.toHaveBeenCalled()
   })
 
+  // `@IsOptional()` lets a JSON null through to the service, where it has to mean "not given".
+  describe('a null where a value is optional', () => {
+    const NULL = null as never
+
+    it('reads a null resolution list as an absent one', async () => {
+      await build().deleteAccount(CALLER, 'pw', CONTEXT, undefined)
+      const absent = [...calls]
+      calls.length = 0
+
+      await build().deleteAccount(CALLER, 'pw', CONTEXT, NULL)
+
+      expect(calls).toEqual(absent)
+    })
+
+    it('refuses a transfer whose receiver is null, as one that has none', async () => {
+      const failure = build().deleteAccount(CALLER, 'pw', CONTEXT, [
+        { workspaceId: 'w1', action: 'transfer', toUserId: NULL }
+      ])
+
+      await expect(bodyOf(failure)).resolves.toMatchObject({
+        error: {
+          code: AUTH_ERROR_CODES.VALIDATION,
+          details: [
+            { field: 'workspaces.0.toUserId', message: 'toUserId is required for a transfer' }
+          ]
+        }
+      })
+    })
+
+    it('accepts a delete whose receiver is null, as one that has none', async () => {
+      await build().deleteAccount(CALLER, 'pw', CONTEXT, [
+        { workspaceId: 'w1', action: 'delete', toUserId: NULL },
+        { workspaceId: 'w2', action: 'delete' }
+      ])
+
+      expect(calls).toContain('schedule w1')
+    })
+  })
+
   describe('shape refusals, before the password is checked', () => {
     it.each([
       [

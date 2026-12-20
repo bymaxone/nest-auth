@@ -80,10 +80,12 @@ export class AccountDeletionController {
     @Res({ passthrough: true }) res: Response
   ): Promise<void> {
     const context = dashboardHookContext(req, user)
+    // `@IsOptional()` lets a JSON `null` through; it means the same as leaving the field out.
+    const workspaces = dto.workspaces ?? undefined
     await pinned(
-      dto.workspaces === undefined
+      workspaces === undefined
         ? this.deletion.deleteAccount(user, dto.password, context)
-        : this.deletion.deleteAccount(user, dto.password, context, dto.workspaces)
+        : this.deletion.deleteAccount(user, dto.password, context, workspaces)
     )
     this.tokenDelivery.clearAuthSession(res, req)
   }
