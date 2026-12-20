@@ -177,6 +177,18 @@ const statusRows: Row[] = [
   },
   {
     name: 'write.status.last-admin',
+    why: 'last_admin writes anyway',
+    message: 'last_admin must write nothing',
+    mutate: (base) => ({
+      updateStatusGuarded: async (p) => {
+        const answer = await statusOf(base)(p)
+        if (answer === 'last_admin') await statusOf(base)(withoutKey(p, 'protectedRole'))
+        return answer
+      }
+    })
+  },
+  {
+    name: 'write.status.last-admin',
     why: 'a blocked admin counts as a holder',
     message: 'blocking the only admin outside a blocked status must answer last_admin',
     mutate: countsBlockedHolders('status')

@@ -168,6 +168,10 @@ async function statusLastAdmin(kit: DirectoryKit): Promise<void> {
     (await block(kit, tenantId, sole.id)) === 'last_admin',
     'blocking the only admin outside a blocked status must answer last_admin'
   )
+  expectThat(
+    (await kit.rowOf(tenantId, sole.id)).status === v.activeStatus,
+    'last_admin must write nothing'
+  )
   const member = await kit.seed(tenantId)
   expectThat(
     (await block(kit, tenantId, member.id, { expectedRole: v.memberRole })) === 'ok',
