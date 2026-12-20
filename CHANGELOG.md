@@ -327,6 +327,8 @@ max-age=300`, an `ETag`, `304` to a matching `If-None-Match`, 60 requests a minu
   tenant id the host returned would fail the guards.
   **Apply to a derived backend:** a host whose user ids hold a control character must stop issuing them;
   a sign-in for such a user answers `auth.internal` where it used to succeed and fail on the first request.
+  Existing sessions whose user or tenant id has a control character end at their next refresh: the refresh
+  token is consumed, the answer is `auth.internal`, and such users sign in again.
   Ships in the next `1.x` minor.
 
 - Issuing a service key, directly or through `forTenant`, with a `tenantId` that starts with `~` now answers `400 auth.validation`: the

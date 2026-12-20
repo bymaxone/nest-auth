@@ -1,3 +1,9 @@
+/**
+ * @fileoverview Draws the `jti` of a token and refuses to mint one for an identifier the guards
+ * would refuse when the token came back.
+ * @layer Utility
+ */
+
 import { randomUUID } from '../crypto/captured-crypto'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'

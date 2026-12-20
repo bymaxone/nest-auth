@@ -1,3 +1,4 @@
+import { AUTH_ERROR_CODES } from '../../errors/auth-error-codes'
 import { AuthException } from '../../errors/auth-exception'
 import {
   assertTokenType,
@@ -5,6 +6,16 @@ import {
   assertValidSub,
   assertValidTenantId
 } from './assert-token-type'
+
+/** The error code an `AuthException` carries, or `undefined` when the call does not throw one. */
+function thrownCode(call: () => unknown): unknown {
+  try {
+    call()
+  } catch (error) {
+    return (error as AuthException).getResponse()
+  }
+  return undefined
+}
 
 describe('assertTokenType', () => {
   // Verifies that no exception is thrown when the payload type matches the expected type exactly.
@@ -84,7 +95,9 @@ describe('assertValidSub', () => {
     ['the first C1 character', '\u0080'],
     ['the last C1 character', '\u009f']
   ])('should throw TOKEN_INVALID when sub holds %s', (_name, character) => {
-    expect(() => assertValidSub(`user${character}1`)).toThrow(AuthException)
+    expect(thrownCode(() => assertValidSub(`user${character}1`))).toMatchObject({
+      error: { code: AUTH_ERROR_CODES.TOKEN_INVALID }
+    })
   })
 
   // The neighbours of the refused set are ordinary text.
@@ -140,7 +153,9 @@ describe('assertValidTenantId', () => {
     ['the first C1 character', '\u0080'],
     ['the last C1 character', '\u009f']
   ])('should throw TOKEN_INVALID when tenantId holds %s', (_name, character) => {
-    expect(() => assertValidTenantId(`acme${character}tenant`)).toThrow(AuthException)
+    expect(thrownCode(() => assertValidTenantId(`acme${character}tenant`))).toMatchObject({
+      error: { code: AUTH_ERROR_CODES.TOKEN_INVALID }
+    })
   })
 
   // The refused set ends at U+009F and starts at U+0020: its neighbours are ordinary text.

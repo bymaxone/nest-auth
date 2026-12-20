@@ -268,9 +268,6 @@ describe('workspace audit read (E2E)', () => {
     expect(subjects(replayed)).toEqual(['b1'])
   })
 
-  // The guard admits a tenant id of 256 UTF-16 units (the request DTOs bound it at 128, a host's own
-  // token is bounded here), and a cursor binds the tenant: a non-final page of such a tenant used to
-  // throw from the cursor codec, which only a single page hid. Quotes are the costliest character.
   /** A signed-in account whose tenant is `tenantId`, with a token minted through the real service. */
   async function accountInTenant(tenantId: string): Promise<Account> {
     const stored = await boot.repo.create({
@@ -297,6 +294,8 @@ describe('workspace audit read (E2E)', () => {
     }
   }
 
+  // A cursor binds its tenant, so pagination must round-trip the cursor of a tenant whose id is as
+  // long as the guard admits (256 UTF-16 units); quotes are the costliest character to carry.
   it('pages the audit trail of a tenant at the longest id the guard admits', async () => {
     const tenantId = '"'.repeat(256)
     const owner = await accountInTenant(tenantId)
