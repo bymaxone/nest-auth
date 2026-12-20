@@ -51,6 +51,11 @@ auth.last_owner` with `details.workspaces` (`{ id, name, status }`, at most 100;
   workspace must be named, or the answer is the same `409 auth.last_owner` and nothing is written.
   The targets and rights are judged first. A transfer keeps both users as owners, so a later failure
   leaves the caller a co-owner and a retry completes.
+- **A change between the check and the write can still refuse an entry.** The caller then sees
+  `auth.validation` (a transfer target no longer an active member), `auth.insufficient_workspace_role`
+  (the caller is no longer an owner), `auth.workspace_not_found` (the workspace is gone or no longer
+  active) or `auth.workspace_pending_deletion` (it was scheduled meanwhile). Entries applied before it
+  stay applied; send the same request again and they are skipped.
 - **A suspended workspace can be handed over, not deleted.** Only an active workspace can be scheduled
   for deletion, so a `delete` entry for a suspended one is refused with `403 auth.workspace_suspended`
   before anything is written. A `transfer` entry for it is accepted. If no active member can receive
