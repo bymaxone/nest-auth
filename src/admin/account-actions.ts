@@ -160,7 +160,7 @@ export class AccountActions {
         const row = await this.readTarget(tenantId, userId)
         assertOutranks(actor, row.role, this.options.roles.hierarchy)
         await this.writeRole(actor, row, role)
-        await this.auth.invalidateAccessTokens({ userId, tenantId })
+        await this.accountStatus.invalidateAccessTokens({ userId, tenantId })
         return await this.summary(tenantId, userId)
       }
     )

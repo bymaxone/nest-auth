@@ -61,15 +61,13 @@ function build(setup: Setup = {}) {
         } as IUserDirectoryRepository)
   const auth = {
     getAccountLockoutSeconds: jest.fn().mockResolvedValue(0),
-    revokeAllSessions: jest
-      .fn()
-      .mockImplementation(() => (calls.push('revoke'), Promise.resolve())),
+    revokeAllSessions: jest.fn().mockImplementation(() => (calls.push('revoke'), Promise.resolve()))
+  }
+  const accountStatus = {
+    invalidate: jest.fn().mockImplementation(() => (calls.push('invalidate'), Promise.resolve())),
     invalidateAccessTokens: jest
       .fn()
       .mockImplementation(() => (calls.push('bump'), Promise.resolve()))
-  }
-  const accountStatus = {
-    invalidate: jest.fn().mockImplementation(() => (calls.push('invalidate'), Promise.resolve()))
   }
   const users = {
     findById: jest.fn().mockResolvedValue(setup.found === undefined ? row() : setup.found)
@@ -208,7 +206,7 @@ describe('suspend', () => {
       AUTH_ERROR_CODES.INSUFFICIENT_ROLE
     )
     expect(updateRole).toHaveBeenCalledTimes(1)
-    expect(s.auth.invalidateAccessTokens).not.toHaveBeenCalled()
+    expect(s.accountStatus.invalidateAccessTokens).not.toHaveBeenCalled()
   })
 
   // Scenario: the account is re-read after a lost race and the second write still carries the protected role.
@@ -266,7 +264,10 @@ describe('changeRole', () => {
     const s = build()
     await s.actions.changeRole(REF, OWNER, { role: 'ADMIN' })
     expect(s.calls).toEqual(['write', 'bump'])
-    expect(s.auth.invalidateAccessTokens).toHaveBeenCalledWith({ userId: 'u1', tenantId: 't1' })
+    expect(s.accountStatus.invalidateAccessTokens).toHaveBeenCalledWith({
+      userId: 'u1',
+      tenantId: 't1'
+    })
     expect(s.auth.revokeAllSessions).not.toHaveBeenCalled()
     expect(s.events[0]?.details).toEqual({ to: 'ADMIN' })
   })
@@ -279,7 +280,7 @@ describe('changeRole', () => {
     })
     const s = build({ directory: { updateRole } })
     const seenAtBump: string[] = []
-    s.auth.invalidateAccessTokens.mockImplementation(async () => {
+    s.accountStatus.invalidateAccessTokens.mockImplementation(async () => {
       seenAtBump.push(stored)
     })
     await s.actions.changeRole(REF, OWNER, { role: 'ADMIN' })
@@ -288,7 +289,7 @@ describe('changeRole', () => {
 
   it('surfaces a failed bump, leaves the write standing and audits the failure', async () => {
     const s = build()
-    s.auth.invalidateAccessTokens.mockRejectedValue(new Error('redis down'))
+    s.accountStatus.invalidateAccessTokens.mockRejectedValue(new Error('redis down'))
     await expect(s.actions.changeRole(REF, OWNER, { role: 'ADMIN' })).rejects.toThrow('redis down')
     expect(s.directory?.updateRole).toHaveBeenCalledTimes(1)
     expect(s.events.map((e) => e.outcome)).toEqual(['requested', 'failed'])
@@ -298,7 +299,7 @@ describe('changeRole', () => {
     const s = build({ directory: { updateRole: jest.fn().mockResolvedValue('last_admin') } })
     const answer = await code(s.actions.changeRole(REF, OWNER, { role: 'MEMBER' }))
     expect(codeOf(answer)).toBe(AUTH_ERROR_CODES.LAST_ADMIN)
-    expect(s.auth.invalidateAccessTokens).not.toHaveBeenCalled()
+    expect(s.accountStatus.invalidateAccessTokens).not.toHaveBeenCalled()
   })
 
   it('refuses a role the actor does not include, and a role outside the hierarchy', async () => {
@@ -338,7 +339,7 @@ describe('changeRole', () => {
   ])('maps the port answer %s to its code on a role change', async (answer, expected) => {
     const s = build({ directory: { updateRole: jest.fn().mockResolvedValue(answer) } })
     expect(codeOf(await code(s.actions.changeRole(REF, OWNER, { role: 'MEMBER' })))).toBe(expected)
-    expect(s.auth.invalidateAccessTokens).not.toHaveBeenCalled()
+    expect(s.accountStatus.invalidateAccessTokens).not.toHaveBeenCalled()
   })
 
   it('answers user_not_found when the stored row names another account', async () => {
@@ -354,7 +355,7 @@ describe('changeRole', () => {
     expect(codeOf(await code(s.actions.changeRole(REF, OWNER, { role: 'MEMBER' })))).toBe(
       AUTH_ERROR_CODES.INTERNAL
     )
-    expect(s.auth.invalidateAccessTokens).not.toHaveBeenCalled()
+    expect(s.accountStatus.invalidateAccessTokens).not.toHaveBeenCalled()
   })
 
   it('retries with the role the other write left', async () => {
@@ -367,7 +368,7 @@ describe('changeRole', () => {
 
   // Scenario: the host's row has a getter that throws, read through the guarded port. Expected: auth.internal, no write, no bump.
   it('answers auth.internal when the stored row has a throwing getter', async () => {
-    const { actions, auth, directory } = build()
+    const { actions, accountStatus, directory } = build()
     const hostile = row()
     Object.defineProperty(hostile, 'email', {
       get(): never {
@@ -382,7 +383,7 @@ describe('changeRole', () => {
       AUTH_ERROR_CODES.INTERNAL
     )
     expect(directory?.updateRole).not.toHaveBeenCalled()
-    expect(auth.invalidateAccessTokens).not.toHaveBeenCalled()
+    expect(accountStatus.invalidateAccessTokens).not.toHaveBeenCalled()
   })
 })
 
