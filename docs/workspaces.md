@@ -49,7 +49,7 @@ auth.last_owner` with `details.workspaces` (`{ id, name, status }`, at most 100;
   (`[{ workspaceId, action: 'transfer' | 'delete', toUserId? }]`, at most 100) transfers ownership or
   schedules deletion for the named workspaces before the memberships are removed. Every sole-owned
   workspace must be named, or the answer is the same `409 auth.last_owner` and nothing is written.
-  An account that solely owns more than 100 is always refused that way, with `details.more: true`,
+  A request with a non-empty `workspaces` array from an account that solely owns more than 100 is refused that way, with `details.more: true`,
   because the list cannot name them all: settle some first, then send the request again.
   The targets and rights are judged first. A transfer keeps both users as owners, so a later failure
   leaves the caller a co-owner and a retry completes.
