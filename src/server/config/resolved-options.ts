@@ -100,7 +100,9 @@ export type ResolvedOptions = Omit<
   passwordReset: Required<NonNullable<BymaxAuthModuleOptions['passwordReset']>>
   emailVerification: Required<NonNullable<BymaxAuthModuleOptions['emailVerification']>>
   platform: Required<NonNullable<BymaxAuthModuleOptions['platform']>>
-  invitations: Required<NonNullable<BymaxAuthModuleOptions['invitations']>>
+  // `requiredRole` stays optional: its absence is the default and means "no extra gate".
+  invitations: Required<Omit<NonNullable<BymaxAuthModuleOptions['invitations']>, 'requiredRole'>> &
+    Pick<NonNullable<BymaxAuthModuleOptions['invitations']>, 'requiredRole'>
   apiKeys: Required<NonNullable<BymaxAuthModuleOptions['apiKeys']>>
   /** The workspace group with defaults applied; absent while the feature is off. */
   workspaces?: ResolvedWorkspaceOptions

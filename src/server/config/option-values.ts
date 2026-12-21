@@ -7,6 +7,7 @@
 
 import type { BymaxAuthModuleOptions } from '../interfaces/auth-module-options.interface'
 import { validateEnumAndBooleanOptions } from './enum-boolean-options'
+import { validateInvitationRequiredRole } from './invitation-options'
 import { validateNumericOptions } from './numeric-options'
 import { validateTextOptions } from './text-options'
 import { dropUnset } from './unset-options'
@@ -87,4 +88,5 @@ function pinCopied(options: BymaxAuthModuleOptions): BymaxAuthModuleOptions {
 export function validateOptionValues(userOptions: BymaxAuthModuleOptions): void {
   validateNumericOptions(userOptions)
   validateEnumAndBooleanOptions(userOptions)
+  validateInvitationRequiredRole(userOptions.invitations, userOptions.roles)
 }

@@ -731,6 +731,17 @@ export interface BymaxAuthModuleOptions extends OpenApiOptionGroup {
      * Default: `172800` (48 hours)
      */
     tokenTtlSeconds?: number
+
+    /**
+     * Lowest role allowed to create or revoke an invitation, judged by `roles.hierarchy`: a caller
+     * holding it, or a role that includes it, passes. Must name a role the hierarchy declares.
+     * Accepting an invitation is public and is not affected.
+     *
+     * Unset by default, which leaves both routes open to every signed-in account of the tenant,
+     * subject only to the rule that an inviter cannot grant a role above their own. Set it when
+     * registration is invitation-only, so that an ordinary account cannot mint accounts.
+     */
+    requiredRole?: string
   }
 
   /**

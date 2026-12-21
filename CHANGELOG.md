@@ -18,6 +18,14 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ## [Unreleased]
 
+### Added
+
+- `invitations.requiredRole`: the lowest role allowed to call `POST /invitations` and
+  `POST /invitations/revoke`, judged by `roles.hierarchy`. A caller below it gets
+  `403 auth.insufficient_role`; accepting stays public. Unset by default, which changes nothing, and a
+  value outside `roles.hierarchy` fails at boot. Set it when registration is invitation-only.
+  **Apply to a derived backend:** none unless you want the gate.
+
 ## [1.10.0] - 2026-12-20
 
 ### Fixed

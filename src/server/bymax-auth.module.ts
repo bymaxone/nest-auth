@@ -51,6 +51,7 @@ import { WorkspaceInvitationController } from './controllers/workspace-invitatio
 import { WorkspaceController } from './controllers/workspace.controller'
 import { FLOW_SERVICES } from './flow-services'
 import { ApiKeyGuard } from './guards/api-key.guard'
+import { InvitationRoleGuard } from './guards/invitation-role.guard'
 import { JwtAuthGuard } from './guards/jwt-auth.guard'
 import { JwtPlatformGuard } from './guards/jwt-platform.guard'
 import { MfaRequiredGuard } from './guards/mfa-required.guard'
@@ -558,7 +559,9 @@ export class BymaxAuthModule {
     // is registered as a class provider alongside them.
     const oauthProviders: Provider[] = includeOAuth ? [...oauthOptionFactories(), OAuthService] : []
 
-    const invitationProviders: Provider[] = includeInvitations ? [InvitationService] : []
+    const invitationProviders: Provider[] = includeInvitations
+      ? [InvitationService, InvitationRoleGuard]
+      : []
 
     const emailChangeProviders: Provider[] = includeEmailChange ? [EmailChangeService] : []
 
