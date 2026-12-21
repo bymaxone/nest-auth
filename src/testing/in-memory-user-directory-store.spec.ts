@@ -292,4 +292,57 @@ describe('in-memory user directory store', () => {
 
     expect(answer).toBe('ok')
   })
+
+  it('lists across tenants, narrowed to the named ones, in pages of its own cursor', async () => {
+    const store = createInMemoryUserDirectoryStore()
+    const a = await store.seed(seedOf({ tenantId: 'a', createdAt: new Date('2030-01-03Z') }))
+    const b = await store.seed(seedOf({ tenantId: 'b', createdAt: new Date('2030-01-02Z') }))
+    await store.seed(seedOf({ tenantId: 'c', createdAt: new Date('2030-01-01Z') }))
+    const list = store.directory.listAcrossTenants?.bind(store.directory)
+
+    const first = await list?.({ tenantIds: ['a', 'b'], limit: 1 })
+    const second = await list?.({
+      tenantIds: ['a', 'b'],
+      limit: 1,
+      cursor: first?.nextCursor ?? ''
+    })
+    const every = await list?.({ limit: 10 })
+
+    expect(first?.items.map((r) => r.id)).toEqual([a.id])
+    expect(second?.items.map((r) => r.id)).toEqual([b.id])
+    expect(second?.nextCursor).toBeNull()
+    expect(every?.items.map((r) => r.tenantId)).toEqual(['a', 'b', 'c'])
+  })
+
+  it('does not resume an across-tenants list from the cursor of one tenant', async () => {
+    const store = createInMemoryUserDirectoryStore()
+    await store.seed(seedOf({ tenantId: 'a', createdAt: new Date('2030-01-02Z') }))
+    await store.seed(seedOf({ tenantId: 'a', createdAt: new Date('2030-01-01Z') }))
+    const cursor = (await store.directory.list({ tenantId: 'a', limit: 1 })).nextCursor ?? ''
+
+    const page = await store.directory.listAcrossTenants?.({ limit: 10, cursor })
+
+    expect(page?.items).toHaveLength(2)
+  })
+
+  it('counts across tenants with the text filter, and the tenants that hold a match', async () => {
+    const store = createInMemoryUserDirectoryStore()
+    await store.seed(seedOf({ tenantId: 'a', name: 'Match One', role: 'admin' }))
+    await store.seed(seedOf({ tenantId: 'a', name: 'Match Two', mfaEnabled: true }))
+    await store.seed(seedOf({ tenantId: 'b', name: 'Match Three', emailVerified: false }))
+    await store.seed(seedOf({ tenantId: 'c', name: 'Other' }))
+
+    const counted = await store.directory.countAcrossTenants?.({ query: 'match' })
+    const all = await store.directory.countAcrossTenants?.({})
+
+    expect(counted).toEqual({
+      total: 3,
+      byStatus: { active: 3 },
+      byRole: { admin: 1, member: 2 },
+      emailUnverified: 1,
+      mfaEnabled: 1,
+      tenants: 2
+    })
+    expect(all).toMatchObject({ total: 4, tenants: 3 })
+  })
 })

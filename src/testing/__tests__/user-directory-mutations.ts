@@ -12,6 +12,7 @@ import type {
   UserDirectoryPage
 } from '../../server/interfaces/user-directory-repository.interface'
 import type { SafeAuthUser } from '../../server/interfaces/user-repository.interface'
+import type { UserDirectorySeed } from '../user-directory-conformance.types'
 
 /** The correct directory a row breaks one method of. */
 export type Base = IUserDirectoryRepository
@@ -20,8 +21,11 @@ export type Role = NonNullable<Base['updateRole']>
 /** The optional guarded status write of the port, present on the directory the rows start from. */
 export type Status = NonNullable<Base['updateStatusGuarded']>
 
-/** What a row changes: the methods it replaces, given the correct directory and the tenants seen. */
-export type Mutation = (base: Base, tenants: () => string[]) => Partial<Base>
+/** The accounts the case seeded, by the id the store gave each. */
+export type Seeded = () => ReadonlyMap<string, UserDirectorySeed>
+
+/** What a row changes: the methods it replaces, given the correct directory, the tenants seen and the seeds. */
+export type Mutation = (base: Base, tenants: () => string[], seeded: Seeded) => Partial<Base>
 
 /** One broken directory, the case it must fail, why, and the exact failure message. */
 export interface Row {
@@ -385,3 +389,151 @@ export const dropsTiesAfterCursor: Mutation = (base) => {
     }
   }
 }
+
+type Across = NonNullable<Base['listAcrossTenants']>
+type AcrossCount = NonNullable<Base['countAcrossTenants']>
+
+/** The row as a store that returns what it holds would: the secrets that were seeded come back. */
+const rawRow = (row: SafeAuthUser, seeded: Seeded): SafeAuthUser => {
+  const { passwordHash, mfaSecret, mfaRecoveryCodes } = seeded().get(row.id) ?? {}
+  return {
+    ...row,
+    ...(passwordHash === undefined ? {} : { passwordHash }),
+    ...(mfaSecret === undefined ? {} : { mfaSecret }),
+    ...(mfaRecoveryCodes === undefined ? {} : { mfaRecoveryCodes })
+  }
+}
+
+const mapPage = (
+  page: UserDirectoryPage,
+  change: (row: SafeAuthUser) => SafeAuthUser
+): UserDirectoryPage => ({ ...page, items: page.items.map(change) })
+
+/** A list and an across-tenants list that return the secrets that were seeded, as raw rows do. */
+export const rawRows: Mutation = (base, _tenants, seeded) => ({
+  list: async (p) => mapPage(await base.list(p), (r) => rawRow(r, seeded)),
+  listAcrossTenants: async (p) =>
+    mapPage(await (base.listAcrossTenants as Across)(p), (r) => rawRow(r, seeded))
+})
+
+/** A list and an across-tenants list that put a seeded secret into a safe field. */
+export const secretInName: Mutation = (base, _tenants, seeded) => {
+  const hide = (r: SafeAuthUser): SafeAuthUser => ({
+    ...r,
+    name: seeded().get(r.id)?.passwordHash ?? r.name
+  })
+  return {
+    list: async (p) => mapPage(await base.list(p), hide),
+    listAcrossTenants: async (p) => mapPage(await (base.listAcrossTenants as Across)(p), hide)
+  }
+}
+
+/** An across-tenants list whose page is changed after the correct directory answers. */
+export const afterAcross =
+  (change: (page: UserDirectoryPage, p: Parameters<Across>[0]) => UserDirectoryPage): Mutation =>
+  (base) => ({
+    listAcrossTenants: async (p) => change(await (base.listAcrossTenants as Across)(p), p)
+  })
+
+/** An across-tenants list that ignores `tenantIds`. */
+export const acrossIgnoringTenantIds: Mutation = (base) => ({
+  listAcrossTenants: async (p) =>
+    await (base.listAcrossTenants as Across)(withoutKey(p, 'tenantIds'))
+})
+
+/** An across-tenants count whose answer is changed after the correct directory answers. */
+export const afterAcrossCount =
+  (change: (c: Awaited<ReturnType<AcrossCount>>) => Awaited<ReturnType<AcrossCount>>): Mutation =>
+  (base) => ({
+    countAcrossTenants: async (p) => change(await (base.countAcrossTenants as AcrossCount)(p))
+  })
+
+/** A list whose last page answers a cursor, minted the way the store mints them, when it fills the limit. */
+export const fullPageAnswersCursor: Mutation = (base) => ({
+  list: async (p) => {
+    const page = await base.list(p)
+    const last = page.items.at(-1)
+    if (page.nextCursor !== null || page.items.length !== p.limit || last === undefined) return page
+    const at = last.createdAt.getTime()
+    return {
+      ...page,
+      nextCursor: Buffer.from(JSON.stringify([p.tenantId, at, last.id])).toString('base64url')
+    }
+  }
+})
+
+/** A list that gives a limit of 1 two rows, and one of 100 only two. */
+export const limitsMisread =
+  (which: 'one' | 'hundred'): Mutation =>
+  (base) => ({
+    list: async (p) =>
+      await base.list({
+        ...p,
+        limit: which === 'one' ? (p.limit === 1 ? 2 : p.limit) : Math.min(p.limit, 2)
+      })
+  })
+
+/** A list that answers one row and a cursor for a limit of 1, then nothing after it. */
+export const limitOneStops: Mutation = (base) => ({
+  list: async (p) =>
+    p.limit === 1 && p.cursor !== undefined ? { items: [], nextCursor: null } : await base.list(p)
+})
+
+/** A last-holder check that counts the holders of every tenant seen. */
+export const holdersAcrossTenants =
+  (kind: 'role' | 'status'): Mutation =>
+  (base, tenants) => {
+    const refuses = async (p: {
+      tenantId: string
+      userId: string
+      protectedRole?: string | undefined
+    }): Promise<boolean> => {
+      if (p.protectedRole === undefined) return false
+      const pages = await Promise.all(
+        tenants().map(
+          async (tenantId) =>
+            await base.list({ tenantId, roles: [p.protectedRole as string], limit: 100 })
+        )
+      )
+      return !pages
+        .flatMap((page) => page.items)
+        .some((r) => r.id !== p.userId && r.status !== 'suspended')
+    }
+    return kind === 'role'
+      ? {
+          updateRole: async (p) =>
+            (await refuses(p)) ? 'last_admin' : await roleOf(base)(withoutKey(p, 'protectedRole'))
+        }
+      : {
+          updateStatusGuarded: async (p) =>
+            (await refuses(p)) ? 'last_admin' : await statusOf(base)(withoutKey(p, 'protectedRole'))
+        }
+  }
+
+/** A role write that refuses every guarded write while the tenant has one admin outside a blocked status. */
+export const refusesWhileOneAdmin: Mutation = (base) => ({
+  updateRole: async (p) => {
+    const admins = (
+      await base.list({ tenantId: p.tenantId, roles: [p.protectedRole ?? ''], limit: 100 })
+    ).items.filter((r) => r.status !== 'suspended')
+    return p.protectedRole !== undefined && admins.length <= 1
+      ? 'last_admin'
+      : await roleOf(base)(p)
+  }
+})
+
+/** A write that finds the account in another tenant, applies it, and answers `not_found`. */
+export const appliesButMisses =
+  (kind: 'role' | 'status'): Mutation =>
+  (base, tenants) => {
+    const write = async (p: Parameters<Role>[0] & Parameters<Status>[0]): Promise<string> => {
+      const call = kind === 'role' ? roleOf(base) : statusOf(base)
+      const first = await call(p)
+      if (first !== 'not_found') return first
+      for (const tenantId of tenants()) await call({ ...p, tenantId })
+      return first
+    }
+    return kind === 'role'
+      ? { updateRole: write as Role }
+      : { updateStatusGuarded: write as Status }
+  }

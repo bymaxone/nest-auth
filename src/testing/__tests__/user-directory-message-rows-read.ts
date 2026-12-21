@@ -5,14 +5,22 @@
  */
 
 import {
+  acrossIgnoringTenantIds,
   acrossTenants,
+  afterAcross,
+  afterAcrossCount,
   afterCount,
   afterList,
   dropsTiesAfterCursor,
+  fullPageAnswersCursor,
   honorsForeignCursor,
   ignoring,
+  limitOneStops,
+  limitsMisread,
   pagedBy,
   queryOn,
+  rawRows,
+  secretInName,
   withoutKey,
   type Row
 } from './user-directory-mutations'
@@ -42,12 +50,35 @@ const lastIsolated: Row[] = [
     name: 'read.list-safe-projection',
     why: field,
     message:
-      'a listed row must not carry passwordHash, mfaSecret or mfaRecoveryCodes, not even as undefined',
+      'a listed row must carry only the safe fields of an account, not even a secret key as undefined',
     mutate: afterList((page) => ({
       ...page,
       items: page.items.map((r, i) => (i === 0 ? { ...r, [field]: undefined } : r))
     }))
-  }))
+  })),
+  {
+    name: 'read.list-safe-projection',
+    why: 'the seeded secrets come back as a raw row holds them',
+    message:
+      'a listed row must carry only the safe fields of an account, not even a secret key as undefined',
+    mutate: rawRows
+  },
+  {
+    name: 'read.list-safe-projection',
+    why: 'an extra field',
+    message:
+      'a listed row must carry only the safe fields of an account, not even a secret key as undefined',
+    mutate: afterList((page) => ({
+      ...page,
+      items: page.items.map((r) => ({ ...r, internalNote: 'x' }))
+    }))
+  },
+  {
+    name: 'read.list-safe-projection',
+    why: 'a secret value in a safe field',
+    message: 'a listed row must not carry the value of a secret field',
+    mutate: secretInName
+  }
 ]
 
 const paging: Row[] = [
@@ -87,6 +118,111 @@ const paging: Row[] = [
     mutate: dropsTiesAfterCursor
   }
 ]
+
+const limits: Row[] = [
+  {
+    name: 'read.list-order-and-paging',
+    why: 'a final page that fills the limit answers a cursor',
+    message: 'a final page that exactly fills the limit must answer a null cursor',
+    mutate: fullPageAnswersCursor
+  },
+  {
+    name: 'read.list-limit-bounds',
+    why: 'a limit of 1 returns two rows',
+    message: 'a limit of 1 must return one row and a cursor',
+    mutate: limitsMisread('one')
+  },
+  {
+    name: 'read.list-limit-bounds',
+    why: 'a limit of 1 stops after the first row',
+    message: 'a limit of 1 must walk every account exactly once',
+    mutate: limitOneStops
+  },
+  {
+    name: 'read.list-limit-bounds',
+    why: 'a limit of 100 is cut to 2',
+    message: 'a limit of 100 must be honored and return every account when fewer exist',
+    mutate: limitsMisread('hundred')
+  }
+]
+
+const across: Row[] = [
+  {
+    name: 'read.across-tenants-list',
+    why: 'tenantIds is ignored',
+    message:
+      "listAcrossTenants must return exactly the named tenants' accounts, each once across the pages",
+    mutate: acrossIgnoringTenantIds
+  },
+  {
+    name: 'read.across-tenants-list',
+    why: 'no tenantIds reads nothing',
+    message: 'listAcrossTenants must read every tenant when no tenantIds is given',
+    mutate: (base) => ({
+      listAcrossTenants: async (p) =>
+        p.tenantIds === undefined
+          ? { items: [], nextCursor: null }
+          : await base.listAcrossTenants!(p)
+    })
+  },
+  {
+    name: 'read.across-tenants-list',
+    why: 'the seeded secrets come back as a raw row holds them',
+    message:
+      'an across-tenants row must carry only the safe fields of an account, not even a secret key as undefined',
+    mutate: rawRows
+  },
+  {
+    name: 'read.across-tenants-list',
+    why: 'a secret value in a safe field',
+    message: 'an across-tenants row must not carry the value of a secret field',
+    mutate: secretInName
+  },
+  {
+    name: 'read.across-tenants-list',
+    why: 'a page repeats a row',
+    message:
+      "listAcrossTenants must return exactly the named tenants' accounts, each once across the pages",
+    mutate: afterAcross((page) => ({ ...page, items: [...page.items, ...page.items.slice(0, 1)] }))
+  }
+]
+
+type CountChange = Parameters<typeof afterAcrossCount>[0]
+
+const acrossCounts: Row[] = (
+  [
+    [
+      'total',
+      'countAcrossTenants must total the matching accounts of every tenant',
+      (c) => ({ ...c, total: 99 })
+    ],
+    [
+      'roles',
+      'countAcrossTenants must tally the roles',
+      (c) => ({ ...c, byRole: { ...c.byRole, admin: 99 } })
+    ],
+    [
+      'unverified',
+      'countAcrossTenants must tally the unverified and the MFA accounts',
+      (c) => ({ ...c, emailUnverified: 99 })
+    ],
+    [
+      'mfa',
+      'countAcrossTenants must tally the unverified and the MFA accounts',
+      (c) => ({ ...c, mfaEnabled: 99 })
+    ],
+    [
+      'tenants',
+      'countAcrossTenants must count the tenants that hold a match',
+      (c) => ({ ...c, tenants: 1 })
+    ]
+  ] as [string, string, CountChange][]
+).map(([why, message, change]) => ({
+  name: 'read.across-tenants-count',
+  why,
+  message,
+  mutate: afterAcrossCount(change)
+}))
 
 const filters: Row[] = [
   ['statuses', 'the statuses filter must select exactly the named statuses'],
@@ -163,9 +299,11 @@ const cursors: Row[] = [
     name: 'read.list-cursor-restarts',
     why: 'a cursor widens the tenant',
     message: 'a malformed or foreign cursor must never widen the tenant',
-    mutate: (base, tenants) => ({
+    mutate: (base, tenants, seeded) => ({
       list: async (p) =>
-        p.cursor === undefined ? await base.list(p) : await acrossTenants(base, tenants).list!(p)
+        p.cursor === undefined
+          ? await base.list(p)
+          : await acrossTenants(base, tenants, seeded).list!(p)
     })
   }
 ]
@@ -221,6 +359,9 @@ const counts: Row[] = [
 export const readRows: readonly Row[] = [
   ...lastIsolated,
   ...paging,
+  ...limits,
+  ...across,
+  ...acrossCounts,
   ...filters,
   ...textAndCombine,
   ...cursors,

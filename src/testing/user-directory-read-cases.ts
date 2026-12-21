@@ -5,14 +5,51 @@
  * @layer Testing
  */
 
+import { randomUUID } from 'node:crypto'
+
+import type { SafeAuthUser } from '../server/interfaces/user-repository.interface'
 import {
   expectThat,
   sortedIds,
   type DirectoryKit,
   type DirectoryKitCase
 } from './user-directory-case-kit'
+import type { UserDirectorySeed } from './user-directory-conformance.types'
 
-const SECRET_FIELDS = ['passwordHash', 'mfaSecret', 'mfaRecoveryCodes'] as const
+/** Every key a `SafeAuthUser` may carry: a row with any other key leaks. */
+const SAFE_KEYS: ReadonlySet<string> = new Set([
+  'id',
+  'email',
+  'name',
+  'role',
+  'status',
+  'tenantId',
+  'emailVerified',
+  'mfaEnabled',
+  'oauthProvider',
+  'oauthProviderId',
+  'lastLoginAt',
+  'createdAt'
+])
+
+/** Secret fields with values no safe field can hold, so a leak is found by key and by value. */
+const secretsOf = (token: string): Partial<UserDirectorySeed> => ({
+  passwordHash: `hash-${token}`,
+  mfaSecret: `mfa-${token}`,
+  mfaRecoveryCodes: [`code-${token}`]
+})
+
+/** Asserts that no row carries a key outside the safe set, nor the value of a seeded secret. */
+function expectSafeRows(rows: readonly SafeAuthUser[], token: string, what: string): void {
+  expectThat(
+    rows.every((row) => Object.keys(row).every((key) => SAFE_KEYS.has(key))),
+    `${what} must carry only the safe fields of an account, not even a secret key as undefined`
+  )
+  expectThat(
+    rows.every((row) => !JSON.stringify(row).includes(token)),
+    `${what} must not carry the value of a secret field`
+  )
+}
 
 /** A page of two over three accounts, to force a second page. */
 const PAGE_LIMIT = 2
@@ -38,14 +75,12 @@ async function tenantIsolation(kit: DirectoryKit): Promise<void> {
 
 async function safeProjection(kit: DirectoryKit): Promise<void> {
   const tenantId = kit.freshTenant()
-  await kit.seed(tenantId)
-  await kit.seed(tenantId)
+  const token = randomUUID()
+  await kit.seed(tenantId, secretsOf(token))
+  await kit.seed(tenantId, secretsOf(token))
   const found = await kit.collect({ tenantId })
   expectThat(found.length === 2, 'list must return the accounts that were seeded')
-  expectThat(
-    found.every((row) => SECRET_FIELDS.every((field) => !(field in row))),
-    'a listed row must not carry passwordHash, mfaSecret or mfaRecoveryCodes, not even as undefined'
-  )
+  expectSafeRows(found, token, 'a listed row')
 }
 
 async function orderAndPaging(kit: DirectoryKit): Promise<void> {
@@ -73,6 +108,35 @@ async function orderAndPaging(kit: DirectoryKit): Promise<void> {
   expectThat(
     walked.map((row) => row.id).join() === expected.map((row) => row.id).join(),
     'rows must come in (createdAt DESC, id DESC) order, each exactly once across the pages'
+  )
+  const second = await kit.directory.list({
+    tenantId,
+    limit: PAGE_LIMIT,
+    cursor: first.nextCursor
+  })
+  expectThat(
+    second.items.length === PAGE_LIMIT && second.nextCursor === null,
+    'a final page that exactly fills the limit must answer a null cursor'
+  )
+}
+
+async function limitBounds(kit: DirectoryKit): Promise<void> {
+  const tenantId = kit.freshTenant()
+  const rows = [await kit.seed(tenantId), await kit.seed(tenantId), await kit.seed(tenantId)]
+  const one = await kit.directory.list({ tenantId, limit: 1 })
+  expectThat(
+    one.items.length === 1 && one.nextCursor !== null,
+    'a limit of 1 must return one row and a cursor'
+  )
+  const stepped = await kit.collect({ tenantId, limit: 1 })
+  expectThat(
+    sortedIds(stepped).join() === sortedIds(rows).join(),
+    'a limit of 1 must walk every account exactly once'
+  )
+  const widest = await kit.directory.list({ tenantId, limit: 100 })
+  expectThat(
+    sortedIds(widest.items).join() === sortedIds(rows).join() && widest.nextCursor === null,
+    'a limit of 100 must be honored and return every account when fewer exist'
   )
 }
 
@@ -159,12 +223,57 @@ async function counts(kit: DirectoryKit): Promise<void> {
   expectThat(named.total === 1, 'count must apply the same text filter list applies')
 }
 
+async function acrossTenantsList(kit: DirectoryKit): Promise<void> {
+  const [a, b, c] = [kit.freshTenant(), kit.freshTenant(), kit.freshTenant()]
+  const [token, secret] = [randomUUID(), randomUUID()]
+  const named = { name: `Across ${token}`, ...secretsOf(secret) }
+  const inA = [await kit.seed(a, named), await kit.seed(a, named)]
+  const inB = await kit.seed(b, named)
+  const inC = await kit.seed(c, named)
+  const narrowed = await kit.collectAcross({ tenantIds: [a, b], query: token, limit: 2 })
+  expectThat(
+    sortedIds(narrowed).join() === sortedIds([...inA, inB]).join(),
+    "listAcrossTenants must return exactly the named tenants' accounts, each once across the pages"
+  )
+  const every = await kit.collectAcross({ query: token })
+  expectThat(
+    sortedIds(every).join() === sortedIds([...inA, inB, inC]).join(),
+    'listAcrossTenants must read every tenant when no tenantIds is given'
+  )
+  expectSafeRows(every, secret, 'an across-tenants row')
+}
+
+async function acrossTenantsCount(kit: DirectoryKit): Promise<void> {
+  const [a, b, c] = [kit.freshTenant(), kit.freshTenant(), kit.freshTenant()]
+  const { adminRole, memberRole } = kit.adapter.vocabulary
+  const token = randomUUID()
+  const named = { name: `Counted ${token}` }
+  await kit.seed(a, { ...named, role: adminRole })
+  await kit.seed(a, { ...named, mfaEnabled: true })
+  await kit.seed(b, { ...named, emailVerified: false })
+  await kit.seed(c)
+  const all = await kit.countAcross()({ query: token })
+  expectThat(all.total === 3, 'countAcrossTenants must total the matching accounts of every tenant')
+  expectThat(
+    countOf(all.byRole, adminRole) === 1 && countOf(all.byRole, memberRole) === 2,
+    'countAcrossTenants must tally the roles'
+  )
+  expectThat(
+    all.emailUnverified === 1 && all.mfaEnabled === 1,
+    'countAcrossTenants must tally the unverified and the MFA accounts'
+  )
+  expectThat(all.tenants >= 2, 'countAcrossTenants must count the tenants that hold a match')
+}
+
 /** The read cases. */
 export const readCases: DirectoryKitCase[] = [
   { name: 'read.list-tenant-isolation', run: tenantIsolation },
   { name: 'read.list-safe-projection', run: safeProjection },
   { name: 'read.list-order-and-paging', run: orderAndPaging },
+  { name: 'read.list-limit-bounds', run: limitBounds },
   { name: 'read.list-filters', run: filters },
   { name: 'read.list-cursor-restarts', run: cursorRestarts },
-  { name: 'read.count-tallies', run: counts }
+  { name: 'read.count-tallies', run: counts },
+  { name: 'read.across-tenants-list', run: acrossTenantsList },
+  { name: 'read.across-tenants-count', run: acrossTenantsCount }
 ]

@@ -6,6 +6,9 @@
 
 import {
   answeringOneLast,
+  appliesButMisses,
+  holdersAcrossTenants,
+  refusesWhileOneAdmin,
   countsBlockedHolders,
   lastHolderFirst,
   crossTenant,
@@ -23,6 +26,41 @@ import {
   withoutKey,
   type Row
 } from './user-directory-mutations'
+
+const foreignTenantRows: Row[] = [
+  {
+    name: 'write.role.ok-and-not-found',
+    why: 'a foreign write changes the account and answers not_found',
+    message: "a role write must not change another tenant's account",
+    mutate: appliesButMisses('role')
+  },
+  {
+    name: 'write.status.ok-and-not-found',
+    why: 'a foreign write changes the account and answers not_found',
+    message: "a status write must not change another tenant's account",
+    mutate: appliesButMisses('status')
+  },
+  {
+    name: 'write.role.last-admin',
+    why: 'an admin of another tenant counts as a holder',
+    message:
+      'demoting the only admin of the tenant outside a blocked status must answer last_admin, a blocked admin and an admin of another tenant do not count',
+    mutate: holdersAcrossTenants('role')
+  },
+  {
+    name: 'write.status.last-admin',
+    why: 'an admin of another tenant counts as a holder',
+    message:
+      'blocking the only admin of the tenant outside a blocked status must answer last_admin, an admin of another tenant does not count',
+    mutate: holdersAcrossTenants('status')
+  },
+  {
+    name: 'write.role.last-admin',
+    why: 'a non-holder is refused while one admin remains',
+    message: 'a role write on an account that is not a holder is never last_admin',
+    mutate: refusesWhileOneAdmin
+  }
+]
 
 const roleRows: Row[] = [
   {
@@ -83,7 +121,7 @@ const roleRows: Row[] = [
     name: 'write.role.last-admin',
     why: 'the last admin is demoted',
     message:
-      'demoting the only admin outside a blocked status must answer last_admin, a blocked admin does not count',
+      'demoting the only admin of the tenant outside a blocked status must answer last_admin, a blocked admin and an admin of another tenant do not count',
     mutate: (base) => ({
       updateRole: async (p) => await roleOf(base)(withoutKey(p, 'protectedRole'))
     })
@@ -92,7 +130,7 @@ const roleRows: Row[] = [
     name: 'write.role.last-admin',
     why: 'a blocked admin counts as a holder',
     message:
-      'demoting the only admin outside a blocked status must answer last_admin, a blocked admin does not count',
+      'demoting the only admin of the tenant outside a blocked status must answer last_admin, a blocked admin and an admin of another tenant do not count',
     mutate: countsBlockedHolders('role')
   },
   {
@@ -170,7 +208,8 @@ const statusRows: Row[] = [
   {
     name: 'write.status.last-admin',
     why: 'the last admin is blocked',
-    message: 'blocking the only admin outside a blocked status must answer last_admin',
+    message:
+      'blocking the only admin of the tenant outside a blocked status must answer last_admin, an admin of another tenant does not count',
     mutate: (base) => ({
       updateStatusGuarded: async (p) => await statusOf(base)(withoutKey(p, 'protectedRole'))
     })
@@ -190,7 +229,8 @@ const statusRows: Row[] = [
   {
     name: 'write.status.last-admin',
     why: 'a blocked admin counts as a holder',
-    message: 'blocking the only admin outside a blocked status must answer last_admin',
+    message:
+      'blocking the only admin of the tenant outside a blocked status must answer last_admin, an admin of another tenant does not count',
     mutate: countsBlockedHolders('status')
   },
   {
@@ -251,4 +291,10 @@ const raceRows: Row[] = RACES.flatMap(([what, name]): Row[] => [
 ])
 
 /** The rows of the write cases: the ways a directory can break an assertion, then the conformant ones the kit must pass. */
-export const writeRows: readonly Row[] = [...roleRows, ...statusRows, ...raceRows, ...tolerated]
+export const writeRows: readonly Row[] = [
+  ...foreignTenantRows,
+  ...roleRows,
+  ...statusRows,
+  ...raceRows,
+  ...tolerated
+]

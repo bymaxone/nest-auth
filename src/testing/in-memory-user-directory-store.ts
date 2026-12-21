@@ -14,7 +14,8 @@ import { randomUUID } from 'node:crypto'
 import type {
   IUserDirectoryRepository,
   ListUsersParams,
-  UserDirectoryCounts
+  UserDirectoryCounts,
+  UserDirectoryPage
 } from '../server/interfaces/user-directory-repository.interface'
 import type { SafeAuthUser } from '../server/interfaces/user-repository.interface'
 import type {
@@ -49,10 +50,13 @@ function newestFirst(rows: SafeAuthUser[]): SafeAuthUser[] {
   )
 }
 
-const encodeCursor = (row: SafeAuthUser): string =>
-  Buffer.from(JSON.stringify([row.tenantId, row.createdAt.getTime(), row.id])).toString('base64url')
+/** The owner a cursor of the across-tenants list carries, which no tenant id can equal. */
+const ACROSS_OWNER = '*'
 
-/** The position a cursor names, or `null` for a malformed one or one minted for another tenant. */
+const encodeCursor = (row: SafeAuthUser, owner: string): string =>
+  Buffer.from(JSON.stringify([owner, row.createdAt.getTime(), row.id])).toString('base64url')
+
+/** The position a cursor names, or `null` for a malformed one or one minted for another scope. */
 function decodeCursor(cursor: string, tenantId: string): { at: number; id: string } | null {
   try {
     const parsed: unknown = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'))
@@ -70,8 +74,7 @@ const matchesText = (row: SafeAuthUser, query: string | undefined): boolean => {
   return row.name.toLowerCase().includes(needle) || row.email.toLowerCase().includes(needle)
 }
 
-const matchesFilters = (row: SafeAuthUser, p: ListUsersParams): boolean =>
-  row.tenantId === p.tenantId &&
+const matchesFilters = (row: SafeAuthUser, p: Omit<ListUsersParams, 'tenantId'>): boolean =>
   matchesText(row, p.query) &&
   (p.statuses === undefined || p.statuses.includes(row.status)) &&
   (p.roles === undefined || p.roles.includes(row.role)) &&
@@ -110,42 +113,66 @@ const find = (rows: Rows, tenantId: string, userId: string): SafeAuthUser | unde
   return row?.tenantId === tenantId ? row : undefined
 }
 
+/** One keyset page over the rows that pass `inScope` and the filters, its cursor minted for `owner`. */
+function pageOf(
+  rows: Rows,
+  inScope: (row: SafeAuthUser) => boolean,
+  owner: string,
+  params: Omit<ListUsersParams, 'tenantId'>
+): UserDirectoryPage {
+  const position = params.cursor === undefined ? null : decodeCursor(params.cursor, owner)
+  const ordered = newestFirst(
+    [...rows.values()].filter((r) => inScope(r) && matchesFilters(r, params))
+  )
+  const after =
+    position === null
+      ? ordered
+      : ordered.filter(
+          (r) =>
+            r.createdAt.getTime() < position.at ||
+            (r.createdAt.getTime() === position.at && r.id < position.id)
+        )
+  const items = after.slice(0, params.limit)
+  const last = items[items.length - 1]
+  return {
+    items: items.map(copy),
+    nextCursor: after.length > items.length && last !== undefined ? encodeCursor(last, owner) : null
+  }
+}
+
+const countsOf = (matching: SafeAuthUser[]): UserDirectoryCounts => ({
+  total: matching.length,
+  byStatus: tally(matching.map((r) => r.status)),
+  byRole: tally(matching.map((r) => r.role)),
+  emailUnverified: matching.filter((r) => !r.emailVerified).length,
+  mfaEnabled: matching.filter((r) => r.mfaEnabled).length
+})
+
 const makeList =
   (rows: Rows): IUserDirectoryRepository['list'] =>
-  async (params) => {
-    const position =
-      params.cursor === undefined ? null : decodeCursor(params.cursor, params.tenantId)
-    const ordered = newestFirst([...rows.values()].filter((r) => matchesFilters(r, params)))
-    const after =
-      position === null
-        ? ordered
-        : ordered.filter(
-            (r) =>
-              r.createdAt.getTime() < position.at ||
-              (r.createdAt.getTime() === position.at && r.id < position.id)
-          )
-    const items = after.slice(0, params.limit)
-    const last = items[items.length - 1]
-    return {
-      items: items.map(copy),
-      nextCursor: after.length > items.length && last !== undefined ? encodeCursor(last) : null
-    }
-  }
+  async (params) =>
+    pageOf(rows, (r) => r.tenantId === params.tenantId, params.tenantId, params)
+
+const makeListAcross =
+  (rows: Rows): NonNullable<IUserDirectoryRepository['listAcrossTenants']> =>
+  async (params) =>
+    pageOf(
+      rows,
+      (r) => params.tenantIds === undefined || params.tenantIds.includes(r.tenantId),
+      ACROSS_OWNER,
+      params
+    )
 
 const makeCount =
   (rows: Rows): IUserDirectoryRepository['count'] =>
-  async ({ tenantId, query }) => {
-    const matching = [...rows.values()].filter(
-      (r) => r.tenantId === tenantId && matchesText(r, query)
-    )
-    const out: UserDirectoryCounts = {
-      total: matching.length,
-      byStatus: tally(matching.map((r) => r.status)),
-      byRole: tally(matching.map((r) => r.role)),
-      emailUnverified: matching.filter((r) => !r.emailVerified).length,
-      mfaEnabled: matching.filter((r) => r.mfaEnabled).length
-    }
-    return out
+  async ({ tenantId, query }) =>
+    countsOf([...rows.values()].filter((r) => r.tenantId === tenantId && matchesText(r, query)))
+
+const makeCountAcross =
+  (rows: Rows): NonNullable<IUserDirectoryRepository['countAcrossTenants']> =>
+  async ({ query }) => {
+    const matching = [...rows.values()].filter((r) => matchesText(r, query))
+    return { ...countsOf(matching), tenants: new Set(matching.map((r) => r.tenantId)).size }
   }
 
 const makeUpdateRole =
@@ -195,6 +222,8 @@ export function createInMemoryUserDirectoryStore(): InMemoryUserDirectoryStore {
   const directory: IUserDirectoryRepository = {
     list: makeList(rows),
     count: makeCount(rows),
+    listAcrossTenants: makeListAcross(rows),
+    countAcrossTenants: makeCountAcross(rows),
     updateRole: makeUpdateRole(rows),
     updateStatusGuarded: makeUpdateStatus(rows)
   }

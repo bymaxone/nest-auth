@@ -26,6 +26,15 @@ export interface UserDirectorySeed {
   mfaEnabled: boolean
   /** When the account was created; the list order is built on it. */
   createdAt: Date
+  /**
+   * Secret fields the safe-projection cases seed so a store that selects them has something to leak.
+   * A host whose rows have these columns MUST store them as given; the reads must never return them.
+   */
+  passwordHash?: string | null
+  /** See {@link UserDirectorySeed.passwordHash}. */
+  mfaSecret?: string
+  /** See {@link UserDirectorySeed.passwordHash}. */
+  mfaRecoveryCodes?: string[]
 }
 
 /** The vocabulary the kit writes with; the port is generic over role and status values. */

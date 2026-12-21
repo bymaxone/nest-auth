@@ -8,17 +8,28 @@
 
 import { createInMemoryUserDirectoryStore } from './in-memory-user-directory-store'
 import { userDirectoryPortConformanceCases } from './user-directory-conformance'
+import type { UserDirectorySeed } from './user-directory-conformance.types'
 import { ROWS, type Row } from './__tests__/user-directory-message-rows'
 
 /** Runs the named case against the directory the row builds, and answers how it failed. */
 async function failureOf(row: Row): Promise<string> {
   const store = createInMemoryUserDirectoryStore()
   const seen = new Set<string>()
+  const seeded = new Map<string, UserDirectorySeed>()
   const seed: typeof store.adapter.seed = async (account) => {
     seen.add(account.tenantId)
-    return await store.adapter.seed(account)
+    const stored = await store.adapter.seed(account)
+    seeded.set(stored.id, account)
+    return stored
   }
-  const directory = { ...store.directory, ...row.mutate(store.directory, () => [...seen]) }
+  const directory = {
+    ...store.directory,
+    ...row.mutate(
+      store.directory,
+      () => [...seen],
+      () => seeded
+    )
+  }
   const found = userDirectoryPortConformanceCases(
     { ...store.adapter, seed, directory },
     { requireAll: true }

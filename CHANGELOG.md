@@ -43,8 +43,13 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - `@bymax-one/nest-auth/testing` gains `runUserDirectoryPortConformance`, `userDirectoryPortConformanceCases`,
   `userDirectoryConformanceCaseNames`, `UserDirectoryCaseSkipped` and `createInMemoryUserDirectoryStore`: a
   conformance kit for `IUserDirectoryRepository` with a reference store. It covers tenant isolation, the safe
-  projection, order, paging, filters, counts and the guarded role and status writes, including two writes racing for
-  the last administrator. **Apply to a derived backend:** none; the kit only reads the port.
+  projection, order, paging, filters, counts, the across-tenants list and count, and the guarded role and status
+  writes, including two writes racing for the last administrator. **Apply to a derived backend:** the adapter's `seed`
+  MUST store `passwordHash`, `mfaSecret` and `mfaRecoveryCodes` as given when the account has them (they are optional
+  fields of `UserDirectorySeed`), because the projection check only proves something when the store holds secrets to
+  hide. The kit also compares every listed row's keys to the `SafeAuthUser` set exactly and covers
+  `listAcrossTenants` and `countAcrossTenants`, so a store that returned an extra field or leaked across tenants
+  now fails where an earlier draft of the kit passed it: breaking for a host that ran that draft.
 - `POST account/delete` takes an optional `workspaces` array, `[{ workspaceId, action: 'transfer' | 'delete',
 toUserId? }]` (at most 100), that settles the workspaces the caller solely owns in the same request: `transfer`
   hands one to `toUserId` (an active member of that workspace, which keeps the caller as co-owner), `delete`

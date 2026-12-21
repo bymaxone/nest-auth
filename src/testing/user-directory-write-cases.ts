@@ -67,9 +67,14 @@ async function roleWritesAndMisses(kit: DirectoryKit): Promise<void> {
     (await kit.rowOf(tenantId, user.id)).role === v.memberRole,
     'ok must have written the role'
   )
+  const victim = await kit.seed(tenantId, { role: v.adminRole })
   expectThat(
-    (await demote(kit, other, user.id)) === 'not_found',
+    (await demote(kit, other, victim.id)) === 'not_found',
     "a role write must not reach another tenant's account"
+  )
+  expectThat(
+    (await kit.rowOf(tenantId, victim.id)).role === v.adminRole,
+    "a role write must not change another tenant's account"
   )
   expectThat(
     (await demote(kit, tenantId, 'missing')) === 'not_found',
@@ -105,14 +110,29 @@ async function roleLastAdmin(kit: DirectoryKit): Promise<void> {
   const v = vocab(kit)
   const sole = await kit.seed(tenantId, { role: v.adminRole })
   await kit.seed(tenantId, { role: v.adminRole, status: v.blockedStatus })
+  await kit.seed(kit.freshTenant(), { role: v.adminRole })
   expectThat(
     (await demote(kit, tenantId, sole.id)) === 'last_admin',
-    'demoting the only admin outside a blocked status must answer last_admin, a blocked admin does not count'
+    'demoting the only admin of the tenant outside a blocked status must answer last_admin, a blocked admin and an admin of another tenant do not count'
   )
   expectThat((await kit.admins(tenantId)).join() === sole.id, 'last_admin must write nothing')
   expectThat(
     (await demote(kit, tenantId, sole.id, { guarded: false })) === 'ok',
     'without a protectedRole there is no last-holder check'
+  )
+  const member = await kit.seed(tenantId)
+  const promoted = await kit.roleWrite()({
+    tenantId,
+    userId: member.id,
+    expectedRole: v.memberRole,
+    expectedStatus: v.activeStatus,
+    role: v.adminRole,
+    protectedRole: v.adminRole,
+    blockedStatuses: [v.blockedStatus]
+  })
+  expectThat(
+    promoted === 'ok',
+    'a role write on an account that is not a holder is never last_admin'
   )
 }
 
@@ -129,9 +149,14 @@ async function statusWritesAndMisses(kit: DirectoryKit): Promise<void> {
     (await kit.rowOf(tenantId, user.id)).status === v.blockedStatus,
     'ok must have written the status'
   )
+  const victim = await kit.seed(tenantId, { role: v.adminRole })
   expectThat(
-    (await block(kit, other, user.id)) === 'not_found',
+    (await block(kit, other, victim.id)) === 'not_found',
     "a status write must not reach another tenant's account"
+  )
+  expectThat(
+    (await kit.rowOf(tenantId, victim.id)).status === v.activeStatus,
+    "a status write must not change another tenant's account"
   )
   expectThat(
     (await block(kit, tenantId, 'missing')) === 'not_found',
@@ -164,9 +189,10 @@ async function statusLastAdmin(kit: DirectoryKit): Promise<void> {
   const v = vocab(kit)
   const sole = await kit.seed(tenantId, { role: v.adminRole })
   await kit.seed(tenantId, { role: v.adminRole, status: v.blockedStatus })
+  await kit.seed(kit.freshTenant(), { role: v.adminRole })
   expectThat(
     (await block(kit, tenantId, sole.id)) === 'last_admin',
-    'blocking the only admin outside a blocked status must answer last_admin'
+    'blocking the only admin of the tenant outside a blocked status must answer last_admin, an admin of another tenant does not count'
   )
   expectThat(
     (await kit.rowOf(tenantId, sole.id)).status === v.activeStatus,

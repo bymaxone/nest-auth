@@ -64,6 +64,27 @@ describe('user directory conformance kit', () => {
     })
   })
 
+  it('skips the across-tenants read cases for an adapter without those methods', async () => {
+    const { adapter } = createInMemoryUserDirectoryStore()
+    const { listAcrossTenants: _list, countAcrossTenants: _count, ...rest } = adapter.directory
+
+    const report = await runUserDirectoryPortConformance({ ...adapter, directory: rest })
+
+    expect(report.results.filter((r) => r.status === 'skipped')).toEqual([
+      {
+        name: 'read.across-tenants-list',
+        status: 'skipped',
+        error: 'needs the optional `listAcrossTenants`'
+      },
+      {
+        name: 'read.across-tenants-count',
+        status: 'skipped',
+        error: 'needs the optional `countAcrossTenants`'
+      }
+    ])
+    expect(report.failed).toBe(0)
+  })
+
   it('fails instead of skipping when requireAll is set', async () => {
     const report = await runUserDirectoryPortConformance(withoutWrites(), { requireAll: true })
 

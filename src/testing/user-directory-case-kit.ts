@@ -9,7 +9,9 @@ import { randomUUID } from 'node:crypto'
 
 import type {
   IUserDirectoryRepository,
-  ListUsersParams
+  ListUsersAcrossTenantsParams,
+  ListUsersParams,
+  UserDirectoryPage
 } from '../server/interfaces/user-directory-repository.interface'
 import type { SafeAuthUser } from '../server/interfaces/user-repository.interface'
 import type {
@@ -40,6 +42,11 @@ export function expectThat(condition: boolean, message: string): asserts conditi
 /** The filters of a collected read: every list parameter but the paging ones. */
 export type CollectQuery = Omit<ListUsersParams, 'cursor' | 'limit'> & { limit?: number }
 
+/** The filters of a collected across-tenants read. */
+export type CollectAcrossQuery = Omit<ListUsersAcrossTenantsParams, 'cursor' | 'limit'> & {
+  limit?: number
+}
+
 /** What a case arranges with and asserts through. */
 export interface DirectoryKit {
   /** The adapter under test. */
@@ -52,6 +59,10 @@ export interface DirectoryKit {
   seed: (tenantId: string, over?: Partial<UserDirectorySeed>) => Promise<SafeAuthUser>
   /** Every row a query returns, following the cursor to the end. */
   collect: (query: CollectQuery) => Promise<SafeAuthUser[]>
+  /** Every row an across-tenants query returns, following the cursor to the end, or the skip. */
+  collectAcross: (query: CollectAcrossQuery) => Promise<SafeAuthUser[]>
+  /** The optional across-tenants count, or the skip. */
+  countAcross: () => NonNullable<IUserDirectoryRepository['countAcrossTenants']>
   /** The row of one account as the directory lists it; the case fails when the directory does not list it. */
   rowOf: (tenantId: string, id: string) => Promise<SafeAuthUser>
   /** The ids of the tenant's accounts that hold the admin role in a status that is not blocked. */
@@ -66,19 +77,14 @@ export interface DirectoryKit {
 export const sortedIds = (rows: readonly SafeAuthUser[]): string[] =>
   rows.map((row) => row.id).sort()
 
-/** Every row a query returns, following the cursor to the end. */
-async function collectRows(
-  directory: IUserDirectoryRepository,
-  query: CollectQuery
+/** Every row a paged read returns, following the cursor to the end. */
+async function collectPages(
+  read: (cursor: string | undefined) => Promise<UserDirectoryPage>
 ): Promise<SafeAuthUser[]> {
   const rows: SafeAuthUser[] = []
   let cursor: string | undefined
   for (let pages = 0; pages < MAX_PAGES; pages += 1) {
-    const answer = await directory.list({
-      limit: 100,
-      ...query,
-      ...(cursor === undefined ? {} : { cursor })
-    })
+    const answer = await read(cursor)
     rows.push(...answer.items)
     if (answer.nextCursor === null) return rows
     cursor = answer.nextCursor
@@ -93,17 +99,11 @@ function needMethod<T>(requireAll: boolean, method: string, found: T | undefined
   throw new UserDirectoryCaseSkipped(method)
 }
 
-/** Builds the kit of one case over the adapter. */
-export function makeDirectoryKit(
-  adapter: UserDirectoryPortAdapter,
-  requireAll: boolean
-): DirectoryKit {
-  const { directory, vocabulary } = adapter
+/** Stores a fresh account of a tenant through the adapter, numbered and created a second after the last. */
+function seedFactory(adapter: UserDirectoryPortAdapter): DirectoryKit['seed'] {
+  const { vocabulary } = adapter
   let sequence = 0
-  const seed = async (
-    tenantId: string,
-    over: Partial<UserDirectorySeed> = {}
-  ): Promise<SafeAuthUser> => {
+  return async (tenantId, over = {}) => {
     sequence += 1
     return await adapter.seed({
       tenantId,
@@ -117,8 +117,20 @@ export function makeDirectoryKit(
       ...over
     })
   }
+}
+
+/** Builds the kit of one case over the adapter. */
+export function makeDirectoryKit(
+  adapter: UserDirectoryPortAdapter,
+  requireAll: boolean
+): DirectoryKit {
+  const { directory, vocabulary } = adapter
+  const seed = seedFactory(adapter)
   const collect = async (query: CollectQuery): Promise<SafeAuthUser[]> =>
-    await collectRows(directory, query)
+    await collectPages(
+      async (cursor) =>
+        await directory.list({ limit: 100, ...query, ...(cursor === undefined ? {} : { cursor }) })
+    )
   const needs = <T>(method: string, found: T | undefined): T =>
     needMethod(requireAll, method, found)
   return {
@@ -127,6 +139,14 @@ export function makeDirectoryKit(
     freshTenant: () => `conformance-${randomUUID()}`,
     seed,
     collect,
+    collectAcross: async (query): Promise<SafeAuthUser[]> => {
+      const list = needs('listAcrossTenants', directory.listAcrossTenants?.bind(directory))
+      return await collectPages(
+        async (cursor) =>
+          await list({ limit: 100, ...query, ...(cursor === undefined ? {} : { cursor }) })
+      )
+    },
+    countAcross: () => needs('countAcrossTenants', directory.countAcrossTenants?.bind(directory)),
     rowOf: async (tenantId, id): Promise<SafeAuthUser> => {
       const found = (await collect({ tenantId })).find((row) => row.id === id)
       expectThat(found !== undefined, 'list must return an account that was seeded')
