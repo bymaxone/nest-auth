@@ -232,7 +232,7 @@ async function arrangeSoleOwned(k: CaseKit, userId: string): Promise<string[]> {
   return expected
 }
 
-/** `listSoleOwned` lists only the live workspaces the account alone owns. */
+/** `listSoleOwned` lists only the live workspaces the account alone owns, less any status it is told to leave out. */
 async function soleOwnedExcludes(k: CaseKit): Promise<void> {
   const userId = await k.user()
   const expected = await arrangeSoleOwned(k, userId)
@@ -251,6 +251,19 @@ async function soleOwnedExcludes(k: CaseKit): Promise<void> {
     page.items.map((w) => w.id).sort(),
     [...expected].sort(),
     'the sole ownerships of live workspaces, whatever their order'
+  )
+  const [, pending] = expected
+  const withoutPending = await k.ms.listSoleOwned({
+    tenantId: k.tenantId,
+    userId,
+    ownerRole: k.ownerRole,
+    limit: 100,
+    excludeStatuses: ['pending_deletion']
+  })
+  expectEqual(
+    withoutPending.items.map((w) => w.id).sort(),
+    expected.filter((id) => id !== pending).sort(),
+    'a status named in excludeStatuses is left out of the list'
   )
 }
 
