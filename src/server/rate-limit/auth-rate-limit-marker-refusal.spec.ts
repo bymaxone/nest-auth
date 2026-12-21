@@ -71,7 +71,7 @@ describe('applications that disagree about the marker', () => {
     await expect(two.init()).rejects.toThrow(
       new RegExp(
         'rateLimit\\.writeExternalMarker differs between applications of this process that share ' +
-          'OptIn\\.limited[^]*\\. The marker is one value on the handler function, so an application that ' +
+          'OptIn\\.limited[^]*\\w+\\.\\w+, \\w+\\.\\w+\\. The marker is one value on the handler function, so an application that ' +
           "writes it makes another one's route uncounted by a limiter that reads it\\. Set it the same " +
           'in every application\\.'
       )
