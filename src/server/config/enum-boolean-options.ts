@@ -26,6 +26,7 @@ export const BOOLEAN_OPTIONS: readonly string[] = [
   'platform.enabled',
   'invitations.enabled',
   'rateLimit.enabled',
+  'rateLimit.writeExternalMarker',
   'workspaces.enabled',
   'apiKeys.enabled'
 ]

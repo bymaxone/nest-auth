@@ -14,7 +14,15 @@ import { AUTH_RATE_LIMIT_KEY } from '../decorators/auth-rate-limit.decorator'
 import type { AuthRateLimitWindow } from '../decorators/auth-rate-limit.decorator'
 import { AuthRateLimitGuard } from '../guards/auth-rate-limit.guard'
 import { logEvent } from '../observability/log-event'
-import { isMarkedExternal, recordMarkerDecision } from './auth-rate-limit-decision'
+import {
+  isMarkedExternal,
+  recordMarkerDecision,
+  recordMarkerMode
+} from './auth-rate-limit-decision'
+import {
+  AuthRateLimitExternalLimiter,
+  BYMAX_RATE_LIMIT_EXTERNAL_LIMITER_TOKEN
+} from './auth-rate-limit-external-limiter'
 import { declaresUnboundLimit, isLimitedByAuthRateLimit } from './auth-rate-limit-marker'
 
 /** Milliseconds in one second, for the window conversion. */
@@ -30,25 +38,48 @@ export interface AuthRateLimitRoute {
   readonly windowSeconds: number
   /** Whether this library's limiter enforces the limit in this deployment. */
   readonly isEnforced: boolean
-  /** Whether the handler carries the external-limiter marker, so another limiter skips it. */
+  /**
+   * Whether a limiter that honours this library's declaration skips the handler: this application's own
+   * answer, or, with `rateLimit.writeExternalMarker`, whether the shared marker reads `true`.
+   */
   readonly isSkippedByGlobalLimiter: boolean
 }
 
 type Handler = (...args: never[]) => unknown
 type Controller = abstract new (...args: never[]) => unknown
 
+/** Throws for a declared limit no guard enforces, or for applications that disagree about the marker. */
+function refuseUnsound(inert: readonly string[], disagreed: readonly string[]): void {
+  if (inert.length > 0) {
+    throw new Error(
+      `@AuthRateLimit is declared without AuthRateLimitGuard bound on the handler or its controller, ` +
+        `so the limit would never be enforced: ${inert.join(', ')}.`
+    )
+  }
+  if (disagreed.length > 0) {
+    throw new Error(
+      `rateLimit.writeExternalMarker differs between applications of this process that share ` +
+        `${disagreed.join(', ')}. The marker is one value on the handler function, so an application that ` +
+        `writes it makes another one's route uncounted by a limiter that reads it. Set it the same in every ` +
+        `application.`
+    )
+  }
+}
+
 /**
- * Writes the external-limiter marker on every handler this library limits and keeps the table that
- * `AuthRateLimitDescriptionService` reads.
+ * Keeps the table that `AuthRateLimitDescriptionService` reads and, with `rateLimit.writeExternalMarker`,
+ * writes the external-limiter marker on every handler this library limits.
  *
  * @remarks
- * The marker is decided at module initialisation, not by a decorator, because whether a route is really
- * limited depends on `rateLimit.enabled` and on the guard being bound. With the limiter off no handler is
- * marked, so a global limiter counts the routes this library would otherwise have counted.
+ * Which routes this library limits depends on `rateLimit.enabled` and on the guard being bound, so it is
+ * decided at module initialisation, not by a decorator. By default another limiter learns it per
+ * application from `AuthRateLimitExternalLimiter`, and no metadata is written.
  *
- * The marker is one value on the handler function, shared by every application of the process that is built
- * from the same controller classes, so it fails closed: it reads `true` only while every such application
- * enforces the limit. A process that mixes the two settings counts the enforcing application's route twice.
+ * With `writeExternalMarker` the value is one metadata entry on the handler function, shared by every
+ * application of the process built from the same controller classes, so it fails closed: it reads `true`
+ * only while every such application enforces the limit, and a process where some enforce it and some do
+ * not counts the enforcing application's route twice. An application that leaves the option unset beside
+ * one that sets it is refused at startup, because the marker would make a limiter skip its routes.
  */
 @Injectable()
 export class AuthRateLimitMarkerService implements OnModuleInit {
@@ -66,6 +97,7 @@ export class AuthRateLimitMarkerService implements OnModuleInit {
   onModuleInit(): void {
     const routes: AuthRateLimitRoute[] = []
     const inert: string[] = []
+    const disagreed: string[] = []
     for (const { metatype } of this.discovery.getControllers()) {
       // Read from the class, not from an instance: a request-scoped controller has none at startup.
       const controller = metatype as Controller
@@ -80,25 +112,23 @@ export class AuthRateLimitMarkerService implements OnModuleInit {
         const label = `${controller.name}.${name}`
         if (declaresUnboundLimit(handler, controller)) inert.push(label)
         const isEnforced = isLimitedByAuthRateLimit(handler, controller, this.options)
-        const isNewlyMixed = recordMarkerDecision(handler, isEnforced)
-        if (isNewlyMixed) logEvent(this.logger, 'AUTH_RATE_LIMIT_MARKER_MIXED', { handler: label })
+        const writesMarker = this.options.rateLimit.writeExternalMarker
+        if (recordMarkerMode(handler, writesMarker)) disagreed.push(label)
+        else if (writesMarker && recordMarkerDecision(handler, isEnforced)) {
+          logEvent(this.logger, 'AUTH_RATE_LIMIT_MARKER_MIXED', { handler: label })
+        }
         routes.push({
           handler: label,
           limit: window.limit,
           windowSeconds: Math.max(1, Math.ceil(window.ttl / MS_PER_SECOND)),
           isEnforced,
           get isSkippedByGlobalLimiter() {
-            return isMarkedExternal(handler)
+            return writesMarker ? isMarkedExternal(handler) : isEnforced
           }
         })
       }
     }
-    if (inert.length > 0) {
-      throw new Error(
-        `@AuthRateLimit is declared without AuthRateLimitGuard bound on the handler or its controller, ` +
-          `so the limit would never be enforced: ${inert.join(', ')}.`
-      )
-    }
+    refuseUnsound(inert, disagreed)
     // `localeCompare` returns 0 for equal labels, so same-named controllers keep one row each.
     routes.sort((a, b) => a.handler.localeCompare(b.handler, 'en'))
     this.table = Object.freeze(routes.map((route) => Object.freeze(route)))
@@ -114,4 +144,8 @@ export class AuthRateLimitMarkerService implements OnModuleInit {
  * The guard and the service that marks what it limits. Registered, and exported, together: the guard
  * is what a host binds, and the marker is what reads that binding at startup.
  */
-export const RATE_LIMIT_PROVIDERS = [AuthRateLimitGuard, AuthRateLimitMarkerService]
+export const RATE_LIMIT_PROVIDERS = [
+  AuthRateLimitGuard,
+  AuthRateLimitMarkerService,
+  { provide: BYMAX_RATE_LIMIT_EXTERNAL_LIMITER_TOKEN, useClass: AuthRateLimitExternalLimiter }
+]
