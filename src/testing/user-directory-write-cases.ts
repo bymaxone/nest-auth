@@ -250,7 +250,7 @@ async function setVerified(
 
 async function emailWritesAndMisses(kit: DirectoryKit): Promise<void> {
   const [tenantId, other] = [kit.freshTenant(), kit.freshTenant()]
-  const user = await kit.seed(tenantId, { emailVerified: true })
+  const user = await kit.seed(tenantId)
   expectThat(
     (await setVerified(kit, tenantId, user.id, true)) === 'ok',
     'a matching verified-flag write must answer ok'
@@ -259,7 +259,7 @@ async function emailWritesAndMisses(kit: DirectoryKit): Promise<void> {
     !(await kit.rowOf(tenantId, user.id)).emailVerified,
     'ok must have written the verified flag'
   )
-  const victim = await kit.seed(tenantId, { emailVerified: true })
+  const victim = await kit.seed(tenantId)
   expectThat(
     (await setVerified(kit, other, victim.id, true)) === 'not_found',
     "a verified-flag write must not reach another tenant's account"
@@ -277,7 +277,7 @@ async function emailWritesAndMisses(kit: DirectoryKit): Promise<void> {
 async function emailCompare(kit: DirectoryKit): Promise<void> {
   const tenantId = kit.freshTenant()
   const [verified, unverified] = [
-    await kit.seed(tenantId, { emailVerified: true }),
+    await kit.seed(tenantId),
     await kit.seed(tenantId, { emailVerified: false })
   ]
   expectThat(
@@ -285,7 +285,7 @@ async function emailCompare(kit: DirectoryKit): Promise<void> {
     'a verified-flag write whose expected flag is stale must answer email_verified_changed'
   )
   expectThat(
-    (await setVerified(kit, tenantId, unverified.id, true, false)) === 'email_verified_changed',
+    (await setVerified(kit, tenantId, unverified.id, true)) === 'email_verified_changed',
     'a verified-flag write expecting a verified account must answer email_verified_changed when it is not'
   )
   expectThat(
@@ -300,10 +300,10 @@ async function emailCompare(kit: DirectoryKit): Promise<void> {
 
 async function racingVerifiedWrites(kit: DirectoryKit): Promise<void> {
   const tenantId = kit.freshTenant()
-  const user = await kit.seed(tenantId, { emailVerified: true })
+  const user = await kit.seed(tenantId)
   const answers = await together([
-    setVerified(kit, tenantId, user.id, true, false),
-    setVerified(kit, tenantId, user.id, true, false)
+    setVerified(kit, tenantId, user.id, true),
+    setVerified(kit, tenantId, user.id, true)
   ])
   expectThat(
     [...answers].sort().join() === 'email_verified_changed,ok',

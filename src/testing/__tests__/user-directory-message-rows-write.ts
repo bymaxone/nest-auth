@@ -13,7 +13,9 @@ import {
   lastHolderFirst,
   crossTenant,
   emailAppliesButMisses,
+  emailAbsentIsUnverified,
   emailCrossTenant,
+  emailEmptyIdWrites,
   emailIgnoringExpected,
   emailRacy,
   emailSecondMissIs,
@@ -33,6 +35,8 @@ import {
   withoutKey,
   type Row
 } from './user-directory-mutations'
+
+const E = 'write.email-verified'
 
 const foreignTenantRows: Row[] = [
   {
@@ -264,6 +268,18 @@ const tolerated: Row[] = [
     }
   ]),
   {
+    name: `${E}.ok-and-not-found`,
+    why: 'an empty id is writable, so the missing id must not be empty',
+    message: PASSES,
+    mutate: emailEmptyIdWrites
+  },
+  {
+    name: `${E}.ok-and-not-found`,
+    why: 'an absent account answers on the expected flag, so the missing id is written with a verified one',
+    message: PASSES,
+    mutate: emailAbsentIsUnverified
+  },
+  {
     name: 'write.role.ok-and-not-found',
     why: 'an empty id is writable, so the missing id must not be empty',
     message: PASSES,
@@ -276,8 +292,6 @@ const tolerated: Row[] = [
     mutate: emptyIdWrites
   }
 ]
-
-const E = 'write.email-verified'
 
 const emailRows: Row[] = [
   {

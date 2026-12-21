@@ -643,3 +643,16 @@ export const emailRacy: Mutation = (base) => ({
     return await emailOf(base)({ ...p, expectedEmailVerified: !p.expectedEmailVerified })
   }
 })
+
+/** A directory that treats an empty account id as one it can write the verified flag of. */
+export const emailEmptyIdWrites: Mutation = (base) => ({
+  updateEmailVerifiedGuarded: async (p) => (p.userId === '' ? 'ok' : await emailOf(base)(p))
+})
+
+/** A verified-flag write that judges an absent account as unverified, so it answers on the flag first. */
+export const emailAbsentIsUnverified: Mutation = (base) => ({
+  updateEmailVerifiedGuarded: async (p) => {
+    const answer = await emailOf(base)(p)
+    return answer === 'not_found' && !p.expectedEmailVerified ? 'email_verified_changed' : answer
+  }
+})
