@@ -17,6 +17,32 @@ type Seen = 'enforced' | 'disabled' | 'mixed'
 /** The handlers some application declared, keyed by the function itself so a dropped class frees its entry. */
 const DECLARED = new WeakMap<Handler, Seen>()
 
+/** Which way the applications of this process hand a handler to another limiter. */
+type Mode = 'marker' | 'port' | 'conflict'
+
+/** How each handler is handed over, keyed by the function itself for the same reason as `DECLARED`. */
+const MODES = new WeakMap<Handler, Mode>()
+
+/**
+ * Records whether an application writes the marker (`rateLimit.writeExternalMarker`) or leaves the answer to
+ * its own port, and reports a disagreement.
+ *
+ * A limiter reads the marker from the handler function, which every application of the process shares, so
+ * one application that writes `true` makes another application's route uncounted whatever its own port says.
+ * Two applications that disagree are therefore refused, in either start order, rather than left to leak.
+ *
+ * @param handler - The handler function that declares `@AuthRateLimit`.
+ * @param writesMarker - Whether this application writes the marker.
+ * @returns `true` when another application of the process handed this handler over the other way.
+ */
+export function recordMarkerMode(handler: Handler, writesMarker: boolean): boolean {
+  const before = MODES.get(handler)
+  const own: Mode = writesMarker ? 'marker' : 'port'
+  const after: Mode = before === undefined || before === own ? own : 'conflict'
+  MODES.set(handler, after)
+  return after === 'conflict'
+}
+
 /**
  * Records that an application enforces, or does not enforce, the limit of `handler`, and writes the marker.
  *
