@@ -263,6 +263,12 @@ export const messageRows3: readonly MessageRow[] = [
       'the sole ownerships of live workspaces, whatever their order: expected ["<id>","<id>","<id>","<id>"], got []'
   },
   {
+    name: 'm.listSoleOwned.excludes-co-owned-and-deleted',
+    at: { call: 22, kind: 'field:items:empty' },
+    message:
+      'a status named in excludeStatuses is left out of the list: expected ["<id>","<id>","<id>"], got []'
+  },
+  {
     name: 'm.listSoleOwned.order-and-pages',
     at: { call: 0, kind: 'text' },
     message: 'arranging a workspace: limit_reached'
