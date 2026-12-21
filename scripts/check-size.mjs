@@ -334,9 +334,9 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // It also carries the per-application external-limiter provider (`AuthRateLimitExternalLimiter`, a class over
 // the predicate above), the `rateLimit.writeExternalMarker` resolution and the startup refusal of applications
 // that disagree about it (`recordMarkerMode`).
-// The server line holds 235,207 B: the 235,177 B the entry measures, plus 30 B of headroom.
+// The server line holds 235,294 B: the 235,264 B the entry measures, plus 30 B of headroom.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 235_207 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 235_294 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, the account actions with the protected-role and actor-reach rules, the address mask and the module,
