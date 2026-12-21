@@ -1465,7 +1465,7 @@ With the core capabilities enabled (`BymaxCoreModule.forRoot({ capabilities: { e
 | `auth.rateLimit`              | `rateLimit.enabled` is `true`                                         | no                     |
 | `auth.emailVerification`      | the auth controller is mounted and `emailVerification.required` is on | no                     |
 
-The core document is assembled for any reader, so it does not advertise a missing security control: `auth.mfa`, `auth.sessions` and `auth.emailVerification` reach an administrator's runtime description only. This package's own `GET /capabilities` route is a separate opt-in that the host chose with `controllers.capabilities`, and it can say what the core document leaves out. The contribution does not depend on that route.
+The core document is assembled for any reader, so a name marked "no" in the table reaches an administrator's runtime description only. This package's own `GET /capabilities` route is a separate opt-in that the host chose with `controllers.capabilities`, and it can say what the core document leaves out. The contribution does not depend on that route.
 
 ## 🔑 Service API keys (machine callers)
 

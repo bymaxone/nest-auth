@@ -34,10 +34,10 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Added
 
-- The module reports what it has on to `@bymax-one/nest-core`'s capability registry, with sixteen names
+- The module reports what it has on to `@bymax-one/nest-core`'s capability registry, with names
   under `auth` (`BYMAX_AUTH_CAPABILITIES`, type `BymaxAuthCapabilityName`, both from the server entry). It
   needs no option and does not depend on `controllers.capabilities`; a host that does not enable the core
-  capabilities never reads it. `auth.mfa`, `auth.sessions` and `auth.emailVerification` are withheld from the
+  capabilities never reads it. Names that would advertise a missing security control are withheld from the
   core's public document and shown to an administrator only. No migration.
 - `IUserDirectoryRepository` gains the optional `updateEmailVerifiedGuarded`, a compare-and-set on the verified flag
   (`expectedEmailVerified` against the flag the account holds now; a mismatch writes nothing and answers
