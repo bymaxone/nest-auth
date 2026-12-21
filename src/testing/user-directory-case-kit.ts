@@ -71,6 +71,8 @@ export interface DirectoryKit {
   roleWrite: () => NonNullable<IUserDirectoryRepository['updateRole']>
   /** The optional guarded status write, or the skip. */
   statusWrite: () => NonNullable<IUserDirectoryRepository['updateStatusGuarded']>
+  /** The optional guarded verified-flag write, or the skip. */
+  emailWrite: () => NonNullable<IUserDirectoryRepository['updateEmailVerifiedGuarded']>
 }
 
 /** The ids of rows, sorted. */
@@ -159,7 +161,9 @@ export function makeDirectoryKit(
         )
       ),
     roleWrite: () => needs('updateRole', directory.updateRole?.bind(directory)),
-    statusWrite: () => needs('updateStatusGuarded', directory.updateStatusGuarded?.bind(directory))
+    statusWrite: () => needs('updateStatusGuarded', directory.updateStatusGuarded?.bind(directory)),
+    emailWrite: () =>
+      needs('updateEmailVerifiedGuarded', directory.updateEmailVerifiedGuarded?.bind(directory))
   }
 }
 

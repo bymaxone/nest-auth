@@ -16,7 +16,12 @@ import type { UserDirectoryPortAdapter } from './user-directory-conformance.type
 
 const withoutWrites = (): UserDirectoryPortAdapter => {
   const { adapter } = createInMemoryUserDirectoryStore()
-  const { updateRole: _r, updateStatusGuarded: _s, ...readOnly } = adapter.directory
+  const {
+    updateRole: _r,
+    updateStatusGuarded: _s,
+    updateEmailVerifiedGuarded: _e,
+    ...readOnly
+  } = adapter.directory
   return { ...adapter, directory: readOnly }
 }
 
@@ -53,9 +58,11 @@ describe('user directory conformance kit', () => {
     )
     expect(skipped.map((r) => r.error)).toEqual(
       skipped.map((r) =>
-        r.name.startsWith('write.status') || r.name.endsWith('two-blocks-keep-an-admin')
-          ? 'needs the optional `updateStatusGuarded`'
-          : 'needs the optional `updateRole`'
+        r.name.startsWith('write.email-verified') || r.name.endsWith('two-verified-writes-one-wins')
+          ? 'needs the optional `updateEmailVerifiedGuarded`'
+          : r.name.startsWith('write.status') || r.name.endsWith('two-blocks-keep-an-admin')
+            ? 'needs the optional `updateStatusGuarded`'
+            : 'needs the optional `updateRole`'
       )
     )
     expect(report).toMatchObject({
@@ -118,6 +125,9 @@ describe('user directory conformance kit', () => {
     )
     expect(failed.map((r) => r.error)).toContain(
       'the adapter has no `updateStatusGuarded`, and requireAll is set'
+    )
+    expect(failed.map((r) => r.error)).toContain(
+      'the adapter has no `updateEmailVerifiedGuarded`, and requireAll is set'
     )
     expect(report.skipped).toBe(0)
   })
