@@ -125,10 +125,13 @@ export type {
 export type {
   BymaxAuthModuleOptions,
   AuthModuleAsyncOptions,
-  BymaxAuthRateLimitOptions,
-  ClientIpSource,
   TenantResolverRequest
 } from './interfaces/auth-module-options.interface'
+export type {
+  BymaxAuthRateLimitMarkerOption,
+  BymaxAuthRateLimitOptions,
+  ClientIpSource
+} from './interfaces/rate-limit-options.interface'
 export type {
   AuthResult,
   MfaChallengeResult,

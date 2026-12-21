@@ -18,6 +18,20 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ## [Unreleased]
 
+### Breaking
+
+- The module binds `BYMAX_RATE_LIMIT_EXTERNAL_LIMITER` of `@bymax-one/nest-core` and no longer writes the
+  handler metadata `bymax-one:rate-limit:external` by default. The metadata is one value on a handler
+  function, shared by every application built from the same controller classes in one process, so an
+  application with `rateLimit.enabled: false` left its auth routes skipped by core's limiter and counted by
+  nothing. The port is asked from the application that serves the request, so each answers for itself.
+  **Apply to a derived backend:** raise the `@bymax-one/nest-core` peer from `^1.8.0` to `^1.9.1`, the first
+  release that reads the port; do not bind your own provider under `BYMAX_RATE_LIMIT_EXTERNAL_LIMITER`,
+  because core refuses to start with two. A limiter that is not core's and skips a route by reading the metadata must set
+  `rateLimit.writeExternalMarker: true`, which writes it as before, with the caveat that it is shared by every
+  application of the process and fails closed; applications that share a controller class must set it the
+  same, and a mix is refused at startup. An application that runs no core limiter changes nothing.
+
 ### Added
 
 - `@bymax-one/nest-auth/testing` gains `runUserDirectoryPortConformance`, `userDirectoryPortConformanceCases`,
@@ -28,6 +42,8 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   MUST store `passwordHash`, `mfaSecret` and `mfaRecoveryCodes` as given when the account has them (they are optional
   fields of `UserDirectorySeed`), because the projection check only proves something when the store holds secrets to
   hide. The kit also fails a listed row that carries a key outside the `SafeAuthUser` fields.
+- `rateLimit.writeExternalMarker` (default `false`): writes the handler metadata for a limiter that is not
+  core's. `AUTH_RATE_LIMIT_MARKER_MIXED` is logged only while it is set.
 
 ## [1.10.0] - 2026-12-20
 
