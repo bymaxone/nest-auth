@@ -178,10 +178,9 @@ export class PlatformAuthController {
     // admins never participate in the OAuth + MFA flow (no platform OAuth callback),
     // so the token must come from the body — reject missing values explicitly so the
     // underlying service receives a non-empty string.
-    // Use the explicit length check (mirroring `mfa.controller.ts`'s dashboard
-    // counterpart) rather than `!dto.mfaTempToken` so the missing-vs-empty
-    // distinction stays clear to future readers.
-    if (dto.mfaTempToken === undefined || dto.mfaTempToken.length === 0) {
+    // `@IsOptional()` lets `null` through as well as `undefined`, so the type test comes
+    // first: a `null` must be refused here, not read for its length.
+    if (typeof dto.mfaTempToken !== 'string' || dto.mfaTempToken.length === 0) {
       throw new AuthException(AUTH_ERROR_CODES.MFA_TEMP_TOKEN_INVALID)
     }
     return this.tokenDelivery.deliverPlatformAuthResponse(

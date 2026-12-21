@@ -32,6 +32,12 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   application of the process and fails closed; applications that share a controller class must set it the
   same, and a mix is refused at startup. An application that runs no core limiter changes nothing.
 
+### Fixed
+
+- `POST /platform/mfa/challenge` answers `auth.mfa_temp_token_invalid` to `{"mfaTempToken":null}`; it
+  answered `500 auth.internal`. A spec now posts `null` into every optional field of every body DTO.
+  **Apply to a derived backend:** none.
+
 ### Changed
 
 - Suspend, reactivate and role change answer `409 auth.account_state_conflict` when three compare-and-set
