@@ -259,7 +259,7 @@ describe('requireReverification on a directory with the guarded write', () => {
     expect(s.accountStatus.invalidateAccessTokens).not.toHaveBeenCalled()
   })
 
-  // Scenario: no guarded write, or no directory. Expected: the unguarded write, as before.
+  // Scenario: no guarded write, or no directory. Expected: the unguarded write.
   it.each([
     ['a directory without the guarded write', {}],
     ['no directory', { noDirectory: true }]
