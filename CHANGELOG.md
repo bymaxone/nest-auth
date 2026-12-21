@@ -26,13 +26,17 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - Account deletion no longer fails with `409 auth.last_owner` and `details.more: true` for an account
   that solely owns thousands of workspaces already pending deletion. `listSoleOwned` takes an optional
   `excludeStatuses`, and the sole-owner read passes `['pending_deletion']`, so the store skips those
-  rows before it pages and the read reaches the last page. **Apply to a derived backend:** apply
-  `excludeStatuses` in your `listSoleOwned` query (a status in the list is left out, `deleted` always
-  is); a store that ignores it still works, but keeps the old limit. `@bymax-one/nest-auth/testing`
-  now checks it.
+  rows before it pages and the read reaches the last page. The service stays correct on a store that
+  ignores the filter (it drops those rows itself), but then keeps the old page limit. **Apply to a
+  derived backend:** see the **Breaking** entry under Changed.
 
 ### Changed
 
+- **Breaking:** the conformance kit of `@bymax-one/nest-auth/testing` now requires a store to honour
+  `excludeStatuses` in `listSoleOwned`, so a host that runs the kit in CI fails until its store does.
+  **Apply to a derived backend:** in your `listSoleOwned` query, leave out every workspace whose status
+  is in `excludeStatuses` (and `deleted`, always) before you page; an absent or empty list leaves out
+  only `deleted`.
 - Suspend, reactivate and role change answer `409 auth.account_state_conflict` when three compare-and-set
   attempts in a row lose to a concurrent write; they answered `500 auth.internal`. **Apply to a derived
   backend:** none, unless a client treats that 500 as a retry signal.

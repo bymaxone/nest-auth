@@ -385,9 +385,9 @@ export interface IMembershipRepository {
    * Lists the workspaces whose ONLY active `ownerRole` holder is this member, so a host can block or
    * route an account deletion that would orphan them.
    *
-   * Excludes `deleted` workspaces, and those whose status is in `excludeStatuses`; a store that
-   * ignores the filter lists them, which a caller that needs a complete read answers with pages it
-   * must then spend. Ordered by workspace creation instant and then workspace id,
+   * Excludes `deleted` workspaces, and those whose status is in `excludeStatuses`. The conformance
+   * kit requires a store to honour the filter; the service drops those rows itself when a store does
+   * not, but then spends pages on them and keeps the old page limit. Ordered by workspace creation instant and then workspace id,
    * ascending. The cursor is opaque to the library and valid only for the same tenant and member; a
    * malformed cursor, or one issued for another query, restarts from the first page and never widens
    * the scope. The library bounds `limit` to 1 through 100.
