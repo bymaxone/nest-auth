@@ -387,8 +387,8 @@ export interface IMembershipRepository {
    *
    * Excludes `deleted` workspaces, and those whose status is in `excludeStatuses`. The conformance
    * kit requires a store to honour the filter; the service drops those rows itself when a store does
-   * not, but then spends pages on them and keeps the old page limit. Ordered by workspace creation instant and then workspace id,
-   * ascending. The cursor is opaque to the library and valid only for the same tenant and member; a
+   * not, but then spends pages on them, within the `MAX_SOLE_OWNED_PAGES` bound of its read. Ordered
+   * by workspace creation instant and then workspace id, ascending. The cursor is opaque to the library and valid only for the same tenant and member; a
    * malformed cursor, or one issued for another query, restarts from the first page and never widens
    * the scope. The library bounds `limit` to 1 through 100.
    *
