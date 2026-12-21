@@ -233,7 +233,7 @@ function soleOwnedPage(
     if (workspace === undefined || !mine || left.has(workspace.status)) return []
     return activeOwners(s, m, p.ownerRole).length === 1 ? [copyWorkspace(workspace)] : []
   })
-  const scope = scopeOf('listSoleOwned', p.tenantId, p.userId)
+  const scope = scopeOf('listSoleOwned', p.tenantId, p.userId, [...left].sort().join(','))
   return pageOf(sole, (w) => [w.createdAt.getTime(), w.id], scope, p.cursor, p.limit)
 }
 

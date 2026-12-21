@@ -281,6 +281,39 @@ describe('the reads', () => {
     expect(none.items.map((w) => w.id)).toEqual(all.items.map((w) => w.id))
   })
 
+  it('restarts a sole-ownership cursor read under another exclusion, and keeps it under the same one', async () => {
+    // Arrange
+    const { store, k } = fresh()
+    const userId = await k.user()
+    const ids = [
+      (await k.workspace({ ownerId: userId })).ref.workspaceId,
+      (await k.workspace({ ownerId: userId })).ref.workspaceId,
+      (await k.workspace({ ownerId: userId })).ref.workspaceId
+    ]
+    const list = (
+      excludeStatuses: Array<'deleted' | 'pending_deletion' | 'suspended'>,
+      cursor?: string
+    ) =>
+      store.memberships.listSoleOwned({
+        tenantId: k.tenantId,
+        userId,
+        ownerRole: OWNER,
+        limit: 1,
+        excludeStatuses,
+        ...(cursor === undefined ? {} : { cursor })
+      })
+    const issued = (await list(['suspended'])).nextCursor
+    if (issued === null) throw new Error('the member has a second page')
+
+    // Act
+    const sameSet = await list(['deleted', 'suspended', 'suspended'], issued)
+    const otherSet = await list(['pending_deletion'], issued)
+
+    // Assert
+    expect(sameSet.items.map((w) => w.id)).toEqual([ids[1]])
+    expect(otherSet.items.map((w) => w.id)).toEqual([ids[0]])
+  })
+
   it('leaves a workspace out of the sole ownerships while the owner is suspended in it', async () => {
     // Arrange
     const { store, k } = fresh()
