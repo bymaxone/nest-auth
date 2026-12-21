@@ -18,6 +18,17 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ## [Unreleased]
 
+### Added
+
+- `@bymax-one/nest-auth/testing` gains `runUserDirectoryPortConformance`, `userDirectoryPortConformanceCases`,
+  `userDirectoryConformanceCaseNames`, `UserDirectoryCaseSkipped` and `createInMemoryUserDirectoryStore`: a
+  conformance kit for `IUserDirectoryRepository` with a reference store. It covers tenant isolation, the safe
+  projection, order, paging, filters, counts, the across-tenants list and count, and the guarded role and status
+  writes, including two writes racing for the last administrator. **Apply to a derived backend:** the adapter's `seed`
+  MUST store `passwordHash`, `mfaSecret` and `mfaRecoveryCodes` as given when the account has them (they are optional
+  fields of `UserDirectorySeed`), because the projection check only proves something when the store holds secrets to
+  hide. The kit also fails a listed row that carries a key outside the `SafeAuthUser` fields.
+
 ## [1.10.0] - 2026-12-20
 
 ### Fixed
@@ -42,14 +53,6 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Added
 
-- `@bymax-one/nest-auth/testing` gains `runUserDirectoryPortConformance`, `userDirectoryPortConformanceCases`,
-  `userDirectoryConformanceCaseNames`, `UserDirectoryCaseSkipped` and `createInMemoryUserDirectoryStore`: a
-  conformance kit for `IUserDirectoryRepository` with a reference store. It covers tenant isolation, the safe
-  projection, order, paging, filters, counts, the across-tenants list and count, and the guarded role and status
-  writes, including two writes racing for the last administrator. **Apply to a derived backend:** the adapter's `seed`
-  MUST store `passwordHash`, `mfaSecret` and `mfaRecoveryCodes` as given when the account has them (they are optional
-  fields of `UserDirectorySeed`), because the projection check only proves something when the store holds secrets to
-  hide. The kit also fails a listed row that carries a key outside the `SafeAuthUser` fields.
 - `POST account/delete` takes an optional `workspaces` array, `[{ workspaceId, action: 'transfer' | 'delete',
 toUserId? }]` (at most 100), that settles the workspaces the caller solely owns in the same request: `transfer`
   hands one to `toUserId` (an active member of that workspace, which keeps the caller as co-owner), `delete`
