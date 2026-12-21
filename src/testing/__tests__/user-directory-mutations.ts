@@ -35,10 +35,16 @@ export interface Row {
   readonly mutate: Mutation
 }
 
+/** The optional guarded verified-flag write of the port, present on the directory the rows start from. */
+export type Email = NonNullable<Base['updateEmailVerifiedGuarded']>
+
 /** The role write of a directory that is known to implement it. */
 export const roleOf = (base: Base): Role => base.updateRole as Role
 /** The guarded status write of a directory that is known to implement it. */
 export const statusOf = (base: Base): Status => base.updateStatusGuarded as Status
+
+/** The guarded verified-flag write of a directory that is known to implement it. */
+export const emailOf = (base: Base): Email => base.updateEmailVerifiedGuarded as Email
 
 /** The same value with one key removed, typed as the value without it. */
 export const withoutKey = <T extends object, K extends keyof T>(value: T, key: K): Omit<T, K> => {
@@ -573,3 +579,115 @@ export const appliesButMisses =
       ? { updateRole: write as Role }
       : { updateStatusGuarded: write as Status }
   }
+
+/** A verified-flag write that changes the account in `tenants` the case did not name, when its own has none. */
+export const emailAppliesButMisses: Mutation = (base, tenants) => ({
+  updateEmailVerifiedGuarded: async (p) => {
+    const first = await emailOf(base)(p)
+    if (first !== 'not_found') return first
+    for (const tenantId of tenants()) await emailOf(base)({ ...p, tenantId })
+    return first
+  }
+})
+
+/** A verified-flag write that finds the account in another tenant. */
+export const emailCrossTenant: Mutation = (base, tenants) => ({
+  updateEmailVerifiedGuarded: async (p) => {
+    const first = await emailOf(base)(p)
+    if (first !== 'not_found') return first
+    for (const tenantId of tenants()) {
+      const answer = await emailOf(base)({ ...p, tenantId })
+      if (answer !== 'not_found') return answer
+    }
+    return first
+  }
+})
+
+/** A verified-flag write judged on the flag the account holds now, never on the one expected. */
+export const emailIgnoringExpected: Mutation = (base) => ({
+  updateEmailVerifiedGuarded: async (p) => {
+    const row = await current(base, p.tenantId, p.userId)
+    return await emailOf(base)({ ...p, expectedEmailVerified: row.emailVerified })
+  }
+})
+
+/** A verified-flag write that answers email_verified_changed for a stale flag and writes it anyway. */
+export const emailStaleWrites: Mutation = (base) => ({
+  updateEmailVerifiedGuarded: async (p) => {
+    const answer = await emailOf(base)(p)
+    if (answer !== 'email_verified_changed') return answer
+    const row = await current(base, p.tenantId, p.userId)
+    await emailOf(base)({ ...p, expectedEmailVerified: row.emailVerified })
+    return answer
+  }
+})
+
+/** A verified-flag write that answers `email_verified_changed` for the second miss of a case. */
+export const emailSecondMissIs: Mutation = (base) => {
+  let misses = 0
+  return {
+    updateEmailVerifiedGuarded: async (p) => {
+      const answer = await emailOf(base)(p)
+      if (answer !== 'not_found') return answer
+      misses += 1
+      return misses === 2 ? 'email_verified_changed' : answer
+    }
+  }
+}
+
+/** A verified-flag write with no compare: it writes whatever flag the account holds and answers ok. */
+export const emailRacy: Mutation = (base) => ({
+  updateEmailVerifiedGuarded: async (p) => {
+    const first = await emailOf(base)(p)
+    if (first !== 'email_verified_changed') return first
+    return await emailOf(base)({ ...p, expectedEmailVerified: !p.expectedEmailVerified })
+  }
+})
+
+/** A verified-flag write that reads a write of the flag it already holds as a miss, as a row count of 0 does. */
+export const emailNoopIsAMiss =
+  (answer: 'email_verified_changed' | 'not_found', held: boolean): Mutation =>
+  (base) => ({
+    updateEmailVerifiedGuarded: async (p) =>
+      p.expectedEmailVerified === p.emailVerified && p.emailVerified === held
+        ? answer
+        : await emailOf(base)(p)
+  })
+
+/** A verified-flag write that answers ok for the `held` flag it already holds and then flips it. */
+export const emailNoopFlips =
+  (held: boolean): Mutation =>
+  (base) => ({
+    updateEmailVerifiedGuarded: async (p) => {
+      const answer = await emailOf(base)(p)
+      if (
+        answer === 'ok' &&
+        p.expectedEmailVerified === p.emailVerified &&
+        p.emailVerified === held
+      ) {
+        await emailOf(base)({ ...p, emailVerified: !p.emailVerified })
+      }
+      return answer
+    }
+  })
+
+/** A verified-flag write that answers ok for a raise to verified and writes the account as unverified. */
+export const emailAlwaysWritesUnverified: Mutation = (base) => ({
+  updateEmailVerifiedGuarded: async (p) =>
+    p.emailVerified && !p.expectedEmailVerified
+      ? await emailOf(base)({ ...p, emailVerified: false })
+      : await emailOf(base)(p)
+})
+
+/** A directory that treats an empty account id as one it can write the verified flag of. */
+export const emailEmptyIdWrites: Mutation = (base) => ({
+  updateEmailVerifiedGuarded: async (p) => (p.userId === '' ? 'ok' : await emailOf(base)(p))
+})
+
+/** A verified-flag write that judges an absent account as unverified, so it answers on the flag first. */
+export const emailAbsentIsUnverified: Mutation = (base) => ({
+  updateEmailVerifiedGuarded: async (p) => {
+    const answer = await emailOf(base)(p)
+    return answer === 'not_found' && !p.expectedEmailVerified ? 'email_verified_changed' : answer
+  }
+})

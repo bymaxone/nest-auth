@@ -238,6 +238,8 @@ export type {
   IUserDirectoryRepository,
   ListUsersAcrossTenantsParams,
   ListUsersParams,
+  UpdateEmailVerifiedGuardedParams,
+  UpdateEmailVerifiedGuardedResult,
   UpdateUserRoleParams,
   UpdateUserRoleResult,
   UpdateUserStatusGuardedParams,

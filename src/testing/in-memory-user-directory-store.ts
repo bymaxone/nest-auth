@@ -209,6 +209,16 @@ const makeUpdateStatus =
     return 'ok'
   }
 
+const makeUpdateEmailVerified =
+  (rows: Rows): NonNullable<IUserDirectoryRepository['updateEmailVerifiedGuarded']> =>
+  async (p) => {
+    const user = find(rows, p.tenantId, p.userId)
+    if (user === undefined) return 'not_found'
+    if (user.emailVerified !== p.expectedEmailVerified) return 'email_verified_changed'
+    user.emailVerified = p.emailVerified
+    return 'ok'
+  }
+
 /**
  * Creates an empty in-memory user directory.
  *
@@ -225,7 +235,8 @@ export function createInMemoryUserDirectoryStore(): InMemoryUserDirectoryStore {
     listAcrossTenants: makeListAcross(rows),
     countAcrossTenants: makeCountAcross(rows),
     updateRole: makeUpdateRole(rows),
-    updateStatusGuarded: makeUpdateStatus(rows)
+    updateStatusGuarded: makeUpdateStatus(rows),
+    updateEmailVerifiedGuarded: makeUpdateEmailVerified(rows)
   }
   const seed = async (account: UserDirectorySeed): Promise<SafeAuthUser> => {
     const row: SafeAuthUser = {

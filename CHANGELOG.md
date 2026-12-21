@@ -39,6 +39,16 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   needs no option and does not depend on `controllers.capabilities`; a host that does not enable the core
   capabilities never reads it. `auth.mfa`, `auth.sessions` and `auth.emailVerification` are withheld from the
   core's public document and shown to an administrator only. No migration.
+- `IUserDirectoryRepository` gains the optional `updateEmailVerifiedGuarded`, a compare-and-set on the verified flag
+  (`expectedEmailVerified` against the flag the account holds now; a mismatch writes nothing and answers
+  `'email_verified_changed'`), with the types `UpdateEmailVerifiedGuardedParams` and `UpdateEmailVerifiedGuardedResult`.
+  `requireReverification` uses it, re-reads and retries, then answers `409 auth.account_state_conflict`,
+  so it never writes on a flag it did not read; a verification that completes before a retry is followed by the
+  unverified write it was asked for. The conformance kit and
+  `createInMemoryUserDirectoryStore` cover it. **Apply to a derived backend:** implement it, in one statement that
+  judges the flag and writes it, to close the race. A host without it keeps the unguarded
+  `IUserRepository.updateEmailVerified`, and with it last write wins.
+
 - `@bymax-one/nest-auth/testing` gains `runUserDirectoryPortConformance`, `userDirectoryPortConformanceCases`,
   `userDirectoryConformanceCaseNames`, `UserDirectoryCaseSkipped` and `createInMemoryUserDirectoryStore`: a
   conformance kit for `IUserDirectoryRepository` with a reference store. It covers tenant isolation, the safe
