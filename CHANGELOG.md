@@ -38,7 +38,8 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   (`expectedEmailVerified` against the flag the account holds now; a mismatch writes nothing and answers
   `'email_verified_changed'`), with the types `UpdateEmailVerifiedGuardedParams` and `UpdateEmailVerifiedGuardedResult`.
   `requireReverification` uses it, re-reads and retries, then answers `409 auth.account_state_conflict`,
-  so a verification that completes between the read and the write is no longer overwritten. The conformance kit and
+  so it never writes on a flag it did not read; a verification that completes before a retry is followed by the
+  unverified write it was asked for. The conformance kit and
   `createInMemoryUserDirectoryStore` cover it. **Apply to a derived backend:** implement it, in one statement that
   judges the flag and writes it, to close the race. A host without it keeps the unguarded
   `IUserRepository.updateEmailVerified`, and with it last write wins.
