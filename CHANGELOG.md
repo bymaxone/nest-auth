@@ -47,9 +47,8 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   writes, including two writes racing for the last administrator. **Apply to a derived backend:** the adapter's `seed`
   MUST store `passwordHash`, `mfaSecret` and `mfaRecoveryCodes` as given when the account has them (they are optional
   fields of `UserDirectorySeed`), because the projection check only proves something when the store holds secrets to
-  hide. The kit also compares every listed row's keys to the `SafeAuthUser` set exactly and covers
-  `listAcrossTenants` and `countAcrossTenants`, so a store that returned an extra field or leaked across tenants
-  now fails where an earlier draft of the kit passed it: breaking for a host that ran that draft.
+  hide. The kit also fails a listed row that carries a key outside the `SafeAuthUser` fields, and covers
+  `listAcrossTenants` and `countAcrossTenants`.
 - `POST account/delete` takes an optional `workspaces` array, `[{ workspaceId, action: 'transfer' | 'delete',
 toUserId? }]` (at most 100), that settles the workspaces the caller solely owns in the same request: `transfer`
   hands one to `toUserId` (an active member of that workspace, which keeps the caller as co-owner), `delete`
