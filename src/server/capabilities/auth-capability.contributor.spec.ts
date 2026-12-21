@@ -278,6 +278,22 @@ describe('AuthCapabilityContributor', () => {
 
     expect(reportOf(optionsOf({ oauth: {} }), mounted)['auth.oauth']).toBe(false)
     expect(reportOf(optionsOf({ oauth: { google: GOOGLE } }), mounted)['auth.oauth']).toBe(true)
+
+    // Only an id-token flow, then a redirect flow beside two id-token providers: each counts once.
+    expect(
+      reportOf(optionsOf({ oauth: { apple: { audiences: ['aud'] } } }), mounted)['auth.oauth']
+    ).toBe(true)
+    expect(
+      reportOf(
+        optionsOf({
+          oauth: {
+            google: { ...GOOGLE, idTokenAudiences: ['aud'] },
+            apple: { audiences: ['aud'] }
+          }
+        }),
+        mounted
+      )['auth.oauth']
+    ).toBe(true)
   })
 
   // Scenario: a read that throws. Expected: the contribution still comes back, with the name off.
