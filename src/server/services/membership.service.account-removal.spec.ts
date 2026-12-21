@@ -73,14 +73,16 @@ describe('MembershipService.removeAllForUser', () => {
       tenantId: 't1',
       userId: 'u9',
       ownerRole: 'owner',
-      limit: 100
+      limit: 100,
+      excludeStatuses: ['pending_deletion']
     })
     expect(memberships['listSoleOwned']).toHaveBeenNthCalledWith(2, {
       tenantId: 't1',
       userId: 'u9',
       ownerRole: 'owner',
       cursor: 'c1',
-      limit: 100
+      limit: 100,
+      excludeStatuses: ['pending_deletion']
     })
   })
 

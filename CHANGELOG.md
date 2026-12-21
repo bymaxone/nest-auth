@@ -18,6 +18,20 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ## [Unreleased]
 
+### Breaking
+
+- The module binds `BYMAX_RATE_LIMIT_EXTERNAL_LIMITER` of `@bymax-one/nest-core` and no longer writes the
+  handler metadata `bymax-one:rate-limit:external` by default. The metadata is one value on a handler
+  function, shared by every application built from the same controller classes in one process, so an
+  application with `rateLimit.enabled: false` left its auth routes skipped by core's limiter and counted by
+  nothing. The port is asked from the application that serves the request, so each answers for itself.
+  **Apply to a derived backend:** raise the `@bymax-one/nest-core` peer from `^1.8.0` to `^1.9.1`, the first
+  release that reads the port; do not bind your own provider under `BYMAX_RATE_LIMIT_EXTERNAL_LIMITER`,
+  because core refuses to start with two. A limiter that is not core's and skips a route by reading the metadata must set
+  `rateLimit.writeExternalMarker: true`, which writes it as before, with the caveat that it is shared by every
+  application of the process and fails closed; applications that share a controller class must set it the
+  same, and a mix is refused at startup. An application that runs no core limiter changes nothing.
+
 ### Added
 
 - `invitations.requiredRole`: the lowest role allowed to call `POST /invitations` and
@@ -33,6 +47,8 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   MUST store `passwordHash`, `mfaSecret` and `mfaRecoveryCodes` as given when the account has them (they are optional
   fields of `UserDirectorySeed`), because the projection check only proves something when the store holds secrets to
   hide. The kit also fails a listed row that carries a key outside the `SafeAuthUser` fields.
+- `rateLimit.writeExternalMarker` (default `false`): writes the handler metadata for a limiter that is not
+  core's. `AUTH_RATE_LIMIT_MARKER_MIXED` is logged only while it is set.
 
 ## [1.10.0] - 2026-12-20
 
@@ -41,9 +57,20 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - `POST /platform/mfa/challenge` answers `auth.mfa_temp_token_invalid` to `{"mfaTempToken":null}`; it
   answered `500 auth.internal`. A spec now posts `null` into every optional field of every body DTO.
   **Apply to a derived backend:** none.
+- Account deletion no longer fails with `409 auth.last_owner` and `details.more: true` for an account
+  that solely owns thousands of workspaces already pending deletion. `listSoleOwned` takes an optional
+  `excludeStatuses`, and the sole-owner read passes `['pending_deletion']`, so the store skips those
+  rows before it pages and the read reaches the last page. The service stays correct on a store that
+  ignores the filter (it drops those rows itself), but then keeps the old page limit. **Apply to a
+  derived backend:** see the **Breaking** entry under Changed.
 
 ### Changed
 
+- **Breaking:** the conformance kit of `@bymax-one/nest-auth/testing` now requires a store to honour
+  `excludeStatuses` in `listSoleOwned`, so a host that runs the kit in CI fails until its store does.
+  **Apply to a derived backend:** in your `listSoleOwned` query, leave out every workspace whose status
+  is in `excludeStatuses` (and `deleted`, always) before you page; an absent or empty list leaves out
+  only `deleted`.
 - Suspend, reactivate and role change answer `409 auth.account_state_conflict` when three compare-and-set
   attempts in a row lose to a concurrent write; they answered `500 auth.internal`. **Apply to a derived
   backend:** none, unless a client treats that 500 as a retry signal.
