@@ -5,6 +5,8 @@ const config: Config = {
   testEnvironment: 'node',
   rootDir: 'src',
   testMatch: ['**/*.spec.ts', '**/*.spec.tsx', '**/*.test.ts'],
+  // The version the build writes into the server bundle.
+  setupFiles: ['<rootDir>/../test/jest.build-version.ts'],
   moduleFileExtensions: ['ts', 'tsx', 'js', 'json'],
   // Mirror the subpath aliases declared in tsconfig.json "paths" so that tests
   // exercise the exact same import specifiers that consumers and the tsup

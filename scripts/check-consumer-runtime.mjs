@@ -141,6 +141,36 @@ if (failures.length) {
 console.log('  ✓ admin: bundled without the error table, throws the server entry exception')
 `
 
+/**
+ * The capability contribution carries the version the build wrote into the server bundle. The
+ * identifier is a build-time constant: a bundle that still names it throws when the contribution
+ * is read, and a unit run never sees that because the test setup defines it.
+ */
+const VERSION_PROBE = `
+import { readFileSync, readdirSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+
+const root = dirname(new URL(import.meta.resolve('${packageName}/package.json')).pathname)
+const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+const files = (dir) =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? files(join(dir, e.name)) : /\\.(mjs|cjs|js)$/.test(e.name) ? [join(dir, e.name)] : []
+  )
+const built = files(join(root, 'dist')).map((file) => [file, readFileSync(file, 'utf8')])
+const failures = []
+for (const [file, text] of built) {
+  if (text.includes('__BYMAX_AUTH_VERSION__')) failures.push(file + ' still names __BYMAX_AUTH_VERSION__')
+}
+if (!built.some(([, text]) => text.includes('version: ' + JSON.stringify(version)))) {
+  failures.push('no bundle carries the package version ' + version)
+}
+if (failures.length) {
+  for (const failure of failures) console.error('  ✗ ' + failure)
+  process.exit(1)
+}
+console.log('  ✓ capabilities: the build wrote the package version into the server bundle')
+`
+
 /** Each probe file, its program, and the flags `node` runs it with. */
 const PROBES = [
   ['probe.mjs', probeFor(SUBPATHS, 'import'), []],
@@ -151,7 +181,8 @@ const PROBES = [
   ['no-core.cjs', probeFor(ABSENT_SUBPATHS, 'require'), CORE_FLAGS],
   ['server.mjs', probeFor(SERVER_SUBPATHS, 'import'), ['--conditions=react-server']],
   ['server.cjs', probeFor(SERVER_SUBPATHS, 'require'), ['--conditions=react-server']],
-  ['admin.mjs', ADMIN_PROBE, []]
+  ['admin.mjs', ADMIN_PROBE, []],
+  ['version.mjs', VERSION_PROBE, []]
 ]
 
 function run(command, args, options = {}) {

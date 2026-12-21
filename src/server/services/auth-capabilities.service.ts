@@ -91,8 +91,8 @@ function describePasswordReset(
   }
 }
 
-/** The block of {@link AuthCapabilities} that describes the social sign-in flows. */
-function describeOAuth(
+/** The social sign-in block of {@link AuthCapabilities}; the capability contributor reads it too. */
+export function describeOAuth(
   options: ResolvedOptions,
   mounted: RegisteredControllers
 ): AuthCapabilities['oauth'] {

@@ -34,6 +34,11 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Added
 
+- The module reports what it has on to `@bymax-one/nest-core`'s capability registry, with sixteen names
+  under `auth` (`BYMAX_AUTH_CAPABILITIES`, type `BymaxAuthCapabilityName`, both from the server entry). It
+  needs no option and does not depend on `controllers.capabilities`; a host that does not enable the core
+  capabilities never reads it. `auth.mfa`, `auth.sessions` and `auth.emailVerification` are withheld from the
+  core's public document and shown to an administrator only. No migration.
 - `@bymax-one/nest-auth/testing` gains `runUserDirectoryPortConformance`, `userDirectoryPortConformanceCases`,
   `userDirectoryConformanceCaseNames`, `UserDirectoryCaseSkipped` and `createInMemoryUserDirectoryStore`: a
   conformance kit for `IUserDirectoryRepository` with a reference store. It covers tenant isolation, the safe
