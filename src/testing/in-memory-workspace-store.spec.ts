@@ -302,11 +302,11 @@ describe('the reads', () => {
         excludeStatuses,
         ...(cursor === undefined ? {} : { cursor })
       })
-    const issued = (await list(['suspended'])).nextCursor
+    const issued = (await list(['suspended', 'pending_deletion'])).nextCursor
     if (issued === null) throw new Error('the member has a second page')
 
     // Act
-    const sameSet = await list(['deleted', 'suspended', 'suspended'], issued)
+    const sameSet = await list(['deleted', 'pending_deletion', 'suspended', 'suspended'], issued)
     const otherSet = await list(['pending_deletion'], issued)
 
     // Assert
