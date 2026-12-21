@@ -644,6 +644,35 @@ export const emailRacy: Mutation = (base) => ({
   }
 })
 
+/** A verified-flag write that reads a write of the flag it already holds as a miss, as a row count of 0 does. */
+export const emailNoopIsAMiss =
+  (answer: 'email_verified_changed' | 'not_found', held: boolean): Mutation =>
+  (base) => ({
+    updateEmailVerifiedGuarded: async (p) =>
+      p.expectedEmailVerified === p.emailVerified && p.emailVerified === held
+        ? answer
+        : await emailOf(base)(p)
+  })
+
+/** A verified-flag write that answers ok for the flag it already holds and then flips it. */
+export const emailNoopFlips: Mutation = (base) => ({
+  updateEmailVerifiedGuarded: async (p) => {
+    const answer = await emailOf(base)(p)
+    if (answer === 'ok' && p.expectedEmailVerified === p.emailVerified) {
+      await emailOf(base)({ ...p, emailVerified: !p.emailVerified })
+    }
+    return answer
+  }
+})
+
+/** A verified-flag write that answers ok for a raise to verified and writes the account as unverified. */
+export const emailAlwaysWritesUnverified: Mutation = (base) => ({
+  updateEmailVerifiedGuarded: async (p) =>
+    p.emailVerified && !p.expectedEmailVerified
+      ? await emailOf(base)({ ...p, emailVerified: false })
+      : await emailOf(base)(p)
+})
+
 /** A directory that treats an empty account id as one it can write the verified flag of. */
 export const emailEmptyIdWrites: Mutation = (base) => ({
   updateEmailVerifiedGuarded: async (p) => (p.userId === '' ? 'ok' : await emailOf(base)(p))

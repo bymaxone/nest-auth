@@ -298,6 +298,33 @@ async function emailCompare(kit: DirectoryKit): Promise<void> {
   )
 }
 
+async function emailNoopAndRaise(kit: DirectoryKit): Promise<void> {
+  const tenantId = kit.freshTenant()
+  const [verified, unverified, raised] = [
+    await kit.seed(tenantId),
+    await kit.seed(tenantId, { emailVerified: false }),
+    await kit.seed(tenantId, { emailVerified: false })
+  ]
+  expectThat(
+    (await setVerified(kit, tenantId, verified.id, true, true)) === 'ok',
+    'a verified-flag write that leaves a verified flag as it is must answer ok'
+  )
+  expectThat(
+    (await setVerified(kit, tenantId, unverified.id, false, false)) === 'ok',
+    'a verified-flag write that leaves an unverified flag as it is must answer ok'
+  )
+  expectThat(
+    (await kit.rowOf(tenantId, verified.id)).emailVerified &&
+      !(await kit.rowOf(tenantId, unverified.id)).emailVerified,
+    'a verified-flag write that leaves the flag as it is must not change it'
+  )
+  expectThat(
+    (await setVerified(kit, tenantId, raised.id, false, true)) === 'ok' &&
+      (await kit.rowOf(tenantId, raised.id)).emailVerified,
+    'ok must have written the verified flag toward verified'
+  )
+}
+
 async function racingVerifiedWrites(kit: DirectoryKit): Promise<void> {
   const tenantId = kit.freshTenant()
   const user = await kit.seed(tenantId)
@@ -321,6 +348,7 @@ export const writeCases: DirectoryKitCase[] = [
   { name: 'write.status.last-admin', run: statusLastAdmin },
   { name: 'write.email-verified.ok-and-not-found', run: emailWritesAndMisses },
   { name: 'write.email-verified.compare', run: emailCompare },
+  { name: 'write.email-verified.noop-and-raise', run: emailNoopAndRaise },
   { name: 'write.concurrent.two-verified-writes-one-wins', run: racingVerifiedWrites },
   {
     name: 'write.concurrent.two-demotions-keep-an-admin',

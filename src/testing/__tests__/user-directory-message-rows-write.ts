@@ -12,11 +12,14 @@ import {
   countsBlockedHolders,
   lastHolderFirst,
   crossTenant,
+  emailAlwaysWritesUnverified,
   emailAppliesButMisses,
   emailAbsentIsUnverified,
   emailCrossTenant,
   emailEmptyIdWrites,
   emailIgnoringExpected,
+  emailNoopFlips,
+  emailNoopIsAMiss,
   emailRacy,
   emailSecondMissIs,
   emailStaleWrites,
@@ -360,6 +363,30 @@ const emailRows: Row[] = [
         return answer
       }
     })
+  },
+  {
+    name: `${E}.noop-and-raise`,
+    why: 'a write of a verified flag the account already holds answers a miss',
+    message: 'a verified-flag write that leaves a verified flag as it is must answer ok',
+    mutate: emailNoopIsAMiss('email_verified_changed', true)
+  },
+  {
+    name: `${E}.noop-and-raise`,
+    why: 'a write of an unverified flag the account already holds answers a miss',
+    message: 'a verified-flag write that leaves an unverified flag as it is must answer ok',
+    mutate: emailNoopIsAMiss('not_found', false)
+  },
+  {
+    name: `${E}.noop-and-raise`,
+    why: 'a write of the flag the account holds flips it',
+    message: 'a verified-flag write that leaves the flag as it is must not change it',
+    mutate: emailNoopFlips
+  },
+  {
+    name: `${E}.noop-and-raise`,
+    why: 'ok always writes the account as unverified',
+    message: 'ok must have written the verified flag toward verified',
+    mutate: emailAlwaysWritesUnverified
   },
   {
     name: 'write.concurrent.two-verified-writes-one-wins',
