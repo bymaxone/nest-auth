@@ -50,18 +50,18 @@ function newestFirst(rows: SafeAuthUser[]): SafeAuthUser[] {
   )
 }
 
-/** The owner a cursor of the across-tenants list carries, which no tenant id can equal. */
-const ACROSS_OWNER = '*'
+/** The scope a cursor is minted for: a tenant id, or `null` for the across-tenants list, which no tenant id equals. */
+type CursorScope = string | null
 
-const encodeCursor = (row: SafeAuthUser, owner: string): string =>
+const encodeCursor = (row: SafeAuthUser, owner: CursorScope): string =>
   Buffer.from(JSON.stringify([owner, row.createdAt.getTime(), row.id])).toString('base64url')
 
 /** The position a cursor names, or `null` for a malformed one or one minted for another scope. */
-function decodeCursor(cursor: string, tenantId: string): { at: number; id: string } | null {
+function decodeCursor(cursor: string, scope: CursorScope): { at: number; id: string } | null {
   try {
     const parsed: unknown = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'))
     const [owner, at, id] = parsed as unknown[]
-    if (owner !== tenantId || typeof at !== 'number' || typeof id !== 'string') return null
+    if (owner !== scope || typeof at !== 'number' || typeof id !== 'string') return null
     return { at, id }
   } catch {
     return null
@@ -117,7 +117,7 @@ const find = (rows: Rows, tenantId: string, userId: string): SafeAuthUser | unde
 function pageOf(
   rows: Rows,
   inScope: (row: SafeAuthUser) => boolean,
-  owner: string,
+  owner: CursorScope,
   params: Omit<ListUsersParams, 'tenantId'>
 ): UserDirectoryPage {
   const position = params.cursor === undefined ? null : decodeCursor(params.cursor, owner)
@@ -159,7 +159,7 @@ const makeListAcross =
     pageOf(
       rows,
       (r) => params.tenantIds === undefined || params.tenantIds.includes(r.tenantId),
-      ACROSS_OWNER,
+      null,
       params
     )
 

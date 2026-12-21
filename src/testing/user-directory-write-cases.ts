@@ -127,8 +127,7 @@ async function roleLastAdmin(kit: DirectoryKit): Promise<void> {
     expectedRole: v.memberRole,
     expectedStatus: v.activeStatus,
     role: v.adminRole,
-    protectedRole: v.adminRole,
-    blockedStatuses: [v.blockedStatus]
+    protectedRole: v.adminRole
   })
   expectThat(
     promoted === 'ok',

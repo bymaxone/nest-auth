@@ -404,6 +404,10 @@ const rawRow = (row: SafeAuthUser, seeded: Seeded): SafeAuthUser => {
   }
 }
 
+/** A cursor in the form the reference store mints for a tenant's list. */
+const encodeCursorLike = (tenantId: string, row: SafeAuthUser): string =>
+  Buffer.from(JSON.stringify([tenantId, row.createdAt.getTime(), row.id])).toString('base64url')
+
 const mapPage = (
   page: UserDirectoryPage,
   change: (row: SafeAuthUser) => SafeAuthUser
@@ -416,17 +420,31 @@ export const rawRows: Mutation = (base, _tenants, seeded) => ({
     mapPage(await (base.listAcrossTenants as Across)(p), (r) => rawRow(r, seeded))
 })
 
-/** A list and an across-tenants list that put a seeded secret into a safe field. */
-export const secretInName: Mutation = (base, _tenants, seeded) => {
-  const hide = (r: SafeAuthUser): SafeAuthUser => ({
-    ...r,
-    name: seeded().get(r.id)?.passwordHash ?? r.name
-  })
-  return {
-    list: async (p) => mapPage(await base.list(p), hide),
-    listAcrossTenants: async (p) => mapPage(await (base.listAcrossTenants as Across)(p), hide)
+/** The seeded value of a secret field, as a string a safe field can carry. */
+const secretValue = (
+  seed: UserDirectorySeed | undefined,
+  field: SecretField
+): string | undefined =>
+  field === 'mfaRecoveryCodes' ? seed?.mfaRecoveryCodes?.[0] : seed?.[field]?.toString()
+
+/** The fields of a seed that hold a secret. */
+export type SecretField = 'passwordHash' | 'mfaSecret' | 'mfaRecoveryCodes'
+
+/** A list and an across-tenants list whose first row puts a seeded secret into a safe field. */
+export const secretInName =
+  (field: SecretField): Mutation =>
+  (base, _tenants, seeded) => {
+    const hide = (page: UserDirectoryPage): UserDirectoryPage => ({
+      ...page,
+      items: page.items.map((r, at) =>
+        at === 0 ? { ...r, name: secretValue(seeded().get(r.id), field) ?? r.name } : r
+      )
+    })
+    return {
+      list: async (p) => hide(await base.list(p)),
+      listAcrossTenants: async (p) => hide(await (base.listAcrossTenants as Across)(p))
+    }
   }
-}
 
 /** An across-tenants list whose page is changed after the correct directory answers. */
 export const afterAcross =
@@ -457,7 +475,7 @@ export const fullPageAnswersCursor: Mutation = (base) => ({
     const at = last.createdAt.getTime()
     return {
       ...page,
-      nextCursor: Buffer.from(JSON.stringify([p.tenantId, at, last.id])).toString('base64url')
+      nextCursor: encodeCursorLike(p.tenantId, last)
     }
   }
 })
@@ -472,6 +490,24 @@ export const limitsMisread =
         limit: which === 'one' ? (p.limit === 1 ? 2 : p.limit) : Math.min(p.limit, 2)
       })
   })
+
+/** A list that answers one row and no cursor for a limit of 1. */
+export const limitOneNoCursor: Mutation = (base) => ({
+  list: async (p) => {
+    const page = await base.list(p)
+    return p.limit === 1 ? { ...page, nextCursor: null } : page
+  }
+})
+
+/** A list that answers a cursor for a limit of 100 although fewer accounts exist. */
+export const limitHundredCursor: Mutation = (base) => ({
+  list: async (p) => {
+    const page = await base.list(p)
+    const last = page.items.at(-1)
+    if (p.limit !== 100 || last === undefined) return page
+    return { ...page, nextCursor: encodeCursorLike(p.tenantId, last) }
+  }
+})
 
 /** A list that answers one row and a cursor for a limit of 1, then nothing after it. */
 export const limitOneStops: Mutation = (base) => ({

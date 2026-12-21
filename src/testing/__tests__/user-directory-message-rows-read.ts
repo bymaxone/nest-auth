@@ -16,6 +16,8 @@ import {
   honorsForeignCursor,
   ignoring,
   limitOneStops,
+  limitHundredCursor,
+  limitOneNoCursor,
   limitsMisread,
   pagedBy,
   queryOn,
@@ -24,8 +26,11 @@ import {
   withoutKey,
   type Row
 } from './user-directory-mutations'
+import type { SecretField } from './user-directory-mutations'
 
 const SECRETS = ['passwordHash', 'mfaSecret', 'mfaRecoveryCodes'] as const
+
+const secretFields: SecretField[] = ['passwordHash', 'mfaSecret', 'mfaRecoveryCodes']
 
 const lastIsolated: Row[] = [
   {
@@ -73,12 +78,12 @@ const lastIsolated: Row[] = [
       items: page.items.map((r) => ({ ...r, internalNote: 'x' }))
     }))
   },
-  {
+  ...secretFields.map((field) => ({
     name: 'read.list-safe-projection',
-    why: 'a secret value in a safe field',
+    why: `the ${field} value in a safe field`,
     message: 'a listed row must not carry the value of a secret field',
-    mutate: secretInName
-  }
+    mutate: secretInName(field)
+  }))
 ]
 
 const paging: Row[] = [
@@ -129,8 +134,20 @@ const limits: Row[] = [
   {
     name: 'read.list-limit-bounds',
     why: 'a limit of 1 returns two rows',
-    message: 'a limit of 1 must return one row and a cursor',
+    message: 'a limit of 1 must return one row',
     mutate: limitsMisread('one')
+  },
+  {
+    name: 'read.list-limit-bounds',
+    why: 'a limit of 1 answers no cursor',
+    message: 'a limit of 1 over several accounts must answer a cursor',
+    mutate: limitOneNoCursor
+  },
+  {
+    name: 'read.list-limit-bounds',
+    why: 'a limit of 100 answers a cursor over fewer accounts',
+    message: 'a limit of 100 over fewer accounts must answer no cursor',
+    mutate: limitHundredCursor
   },
   {
     name: 'read.list-limit-bounds',
@@ -172,12 +189,12 @@ const across: Row[] = [
       'an across-tenants row must carry only the safe fields of an account, not even a secret key as undefined',
     mutate: rawRows
   },
-  {
+  ...secretFields.map((field) => ({
     name: 'read.across-tenants-list',
-    why: 'a secret value in a safe field',
+    why: `the ${field} value in a safe field`,
     message: 'an across-tenants row must not carry the value of a secret field',
-    mutate: secretInName
-  },
+    mutate: secretInName(field)
+  })),
   {
     name: 'read.across-tenants-list',
     why: 'a page repeats a row',
@@ -197,9 +214,14 @@ const acrossCounts: Row[] = (
       (c) => ({ ...c, total: 99 })
     ],
     [
-      'roles',
-      'countAcrossTenants must tally the roles',
+      'admins',
+      'countAcrossTenants must tally the admins',
       (c) => ({ ...c, byRole: { ...c.byRole, admin: 99 } })
+    ],
+    [
+      'members',
+      'countAcrossTenants must tally the members',
+      (c) => ({ ...c, byRole: { ...c.byRole, member: 99 } })
     ],
     [
       'unverified',

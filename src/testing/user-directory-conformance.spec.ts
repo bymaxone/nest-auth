@@ -64,6 +64,29 @@ describe('user directory conformance kit', () => {
     })
   })
 
+  it('accepts rows that carry every optional safe field of an account', async () => {
+    const { adapter } = createInMemoryUserDirectoryStore()
+    const extra = { oauthProvider: 'google', oauthProviderId: 'g-1', lastLoginAt: new Date(0) }
+    const { list, listAcrossTenants } = adapter.directory
+    const widen = (page: Awaited<ReturnType<typeof list>>): typeof page => ({
+      ...page,
+      items: page.items.map((row) => ({ ...row, ...extra }))
+    })
+    const directory = {
+      ...adapter.directory,
+      list: async (p: Parameters<typeof list>[0]) => widen(await list(p)),
+      listAcrossTenants: async (p: Parameters<NonNullable<typeof listAcrossTenants>>[0]) =>
+        widen(await (listAcrossTenants as NonNullable<typeof listAcrossTenants>)(p))
+    }
+
+    const report = await runUserDirectoryPortConformance(
+      { ...adapter, directory },
+      { requireAll: true }
+    )
+
+    expect(report.failed).toBe(0)
+  })
+
   it('skips the across-tenants read cases for an adapter without those methods', async () => {
     const { adapter } = createInMemoryUserDirectoryStore()
     const { listAcrossTenants: _list, countAcrossTenants: _count, ...rest } = adapter.directory
