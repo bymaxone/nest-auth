@@ -32,6 +32,13 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   application of the process and fails closed; applications that share a controller class must set it the
   same, and a mix is refused at startup. An application that runs no core limiter changes nothing.
 
+### Added
+
+- `rateLimit.writeExternalMarker` (default `false`): writes the handler metadata for a limiter that is not
+  core's. `AUTH_RATE_LIMIT_MARKER_MIXED` is logged only while it is set.
+
+## [1.10.0] - 2026-12-20
+
 ### Fixed
 
 - `POST /platform/mfa/challenge` answers `auth.mfa_temp_token_invalid` to `{"mfaTempToken":null}`; it
@@ -68,8 +75,6 @@ auth.last_owner` with `details.workspaces` and nothing is written. The target an
   named, so a request with a non-empty `workspaces` array is refused the same way, with `details.more: true`. `WorkspaceResolution`, `AccountClient.deleteAccount({ workspaces })` and the OpenAPI request
   schema (which now describes arrays, `maxItems` and string enumerations) ship with it. **Apply to a derived
   backend:** additive; not in the wire contract (`CONTRACT_SHA256` is unchanged).
-- `rateLimit.writeExternalMarker` (default `false`): writes the handler metadata for a limiter that is not
-  core's. `AUTH_RATE_LIMIT_MARKER_MIXED` is logged only while it is set.
 - `GET account/deletion` (`controllers.accountDeletion: true`) reads what a deletion would meet:
   `{ status, deleteAfter, graceDays, blockingWorkspaces }`, with `blockingWorkspaces` the workspaces the account
   solely owns (`{ id, name, status }`, at most 100, the same list `POST account/delete` refuses with
@@ -7035,7 +7040,8 @@ ever installable.
 - Phase 4 password-reset tests cover: both `token` and `otp` flows, mutual exclusivity validation, `verifiedToken` exchange, resend cooldown, anti-enumeration (no error on unknown email), and session invalidation on reset
 - Phase 5 tests cover: platform login with MFA path and brute-force lockout, `JwtPlatformGuard` cross-context rejection, `PlatformRolesGuard` hierarchy enforcement, OAuth CSRF state lifecycle, `onOAuthLogin` hook resolution strategies, and invitation role-authorization + acceptance single-use enforcement
 
-[Unreleased]: https://github.com/bymaxone/nest-auth/compare/v1.9.0...HEAD
+[Unreleased]: https://github.com/bymaxone/nest-auth/compare/v1.10.0...HEAD
+[1.10.0]: https://github.com/bymaxone/nest-auth/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/bymaxone/nest-auth/compare/v1.8.4...v1.9.0
 [1.8.4]: https://github.com/bymaxone/nest-auth/compare/v1.8.3...v1.8.4
 [1.8.3]: https://github.com/bymaxone/nest-auth/compare/v1.8.2...v1.8.3
