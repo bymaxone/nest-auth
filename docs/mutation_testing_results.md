@@ -685,6 +685,47 @@ was recorded before any host code ran.
 | `server/utils/settle.ts:296:46`                  | AssignmentOperator    | error outside a test | recurring   |
 | `server/utils/settle.ts:299:11`                  | ConditionalExpression | runner crashed       | recurring   |
 
+### The cold run on 1.10.0
+
+The cold full run on the 1.10.0 release reported 277 `RuntimeError` mutants. The table above is the
+1.9.0 set; this one is classified by file and by cause, because the cause is what decides whether a
+test is missing.
+
+- **fixture at collection time**: a spec that is not the one covering the mutant builds its fixture
+  while Jest collects it (a module-level `resolveOptions(...)`, an `it.each(<call>)`). The mutant
+  makes that call throw, the whole suite fails to load, and the runner reports a `RuntimeError`
+  instead of a kill. The module's own specs fail on the same mutant.
+- **import time**: the module records its property when it is imported, so a mutant in it fails every
+  suite that imports it.
+- **runner crashed**: the runner died twice on the mutant, which proves nothing about it.
+
+Each class was checked by applying mutants by hand against the covering specs: one per file and
+mutator across `server/config`, `server/constants/token-epoch.ts` and the three `server/utils`
+files named below, 67 in all. 65 failed individual tests (the `server/config` ones 440 or more of
+1431). The other two, `host-read.ts:476`, failed 138 suites at load and no individual test, which is
+the import-time class.
+
+| File (`src/`)                                | Rows | Class                         | Evidence                                                   |
+| -------------------------------------------- | ---- | ----------------------------- | ---------------------------------------------------------- |
+| `admin/account-admin-rows.ts`                | 10   | runner crashed                | Killed: the spec's field list is now a constant            |
+| `server/utils/settle.ts`                     | 3    | import time (2), crashed (1)  | The crashed row is killed by `settle.survivors.spec.ts`    |
+| `server/config/*` except `no-inherited-keys` | 168  | fixture at collection time    | Killed by the `server/config` specs on the sampled mutants |
+| `server/config/no-inherited-keys.ts`         | 11   | import time                   | Applied by hand: fails the suites that import it           |
+| `server/config/unset-options.ts`             | 6    | import time (inside the 168)  | Same                                                       |
+| `server/constants/token-epoch.ts`            | 2    | fixture at collection time    | Sampled, killed                                            |
+| `server/utils/own-or-class.ts`               | 2    | fixture at collection time    | Sampled, killed                                            |
+| `server/utils/captured-builtins.ts`          | 5    | fixture at collection time    | Sampled, killed                                            |
+| `server/utils/host-read.ts`                  | 2    | import time                   | Applied by hand: 138 suites fail to load                   |
+| `server/utils/builtin-baseline.ts`           | 26   | import time                   | As in the 1.9.0 rows                                       |
+| `server/utils/object-prototype-guard.ts`     | 39   | import time                   | The guard runs at import                                   |
+| `server/crypto/secure-token.ts`              | 2    | import time                   | As in the 1.9.0 rows                                       |
+| `server/redis/redis-readiness.service.ts`    | 3    | runner crashed (2), error (1) | As in the 1.9.0 rows                                       |
+| `react/AuthProvider.tsx`                     | 4    | runner crashed                | As in the 1.9.0 rows                                       |
+
+`account-admin-rows.ts` is the one that hid a testable path: its spec called `readRow` inside
+`it.each(...)`, so a mutant in the row mapping failed the file instead of a test. The list is a
+constant now and its own test pins it.
+
 ---
 
 ## How to reproduce
