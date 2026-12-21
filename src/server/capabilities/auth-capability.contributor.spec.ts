@@ -141,6 +141,13 @@ describe('AuthCapabilityContributor', () => {
     )
   })
 
+  // Scenario: the marker key and revision the core scans for. Expected: the literal values of the
+  // contract, which the e2e drift spec compares with the installed core.
+  it('uses the marker key and the revision of the core contract', () => {
+    expect(CAPABILITY_CONTRIBUTOR_METADATA).toBe('bymax-one:capability-contributor')
+    expect(CAPABILITY_CONTRACT_VERSION).toBe(1)
+  })
+
   // Scenario: every controller mounted and every option on. Expected: every name enabled, and the
   // public flag present on exactly the public names and absent on the others.
   it('reports every name enabled and marks exactly the public names', () => {
