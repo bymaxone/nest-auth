@@ -1,6 +1,6 @@
 /**
- * @fileoverview Public entry of `@bymax-one/nest-auth/testing`: the workspace port conformance kit
- * and its in-memory reference store (not for production).
+ * @fileoverview Public entry of `@bymax-one/nest-auth/testing`: the workspace, API key and user directory
+ * conformance kits and their in-memory reference stores (not for production).
  *
  * @layer Testing
  */
@@ -24,6 +24,24 @@ export type {
   ApiKeyConformanceReport,
   ApiKeyPortAdapter
 } from './api-key-conformance'
+export {
+  runUserDirectoryPortConformance,
+  userDirectoryConformanceCaseNames,
+  userDirectoryPortConformanceCases
+} from './user-directory-conformance'
+export { UserDirectoryCaseSkipped } from './user-directory-case-kit'
+export { createInMemoryUserDirectoryStore } from './in-memory-user-directory-store'
+export type { InMemoryUserDirectoryStore } from './in-memory-user-directory-store'
+export type {
+  UserDirectoryCaseResult,
+  UserDirectoryCaseStatus,
+  UserDirectoryConformanceCase,
+  UserDirectoryConformanceOptions,
+  UserDirectoryConformanceReport,
+  UserDirectoryPortAdapter,
+  UserDirectorySeed,
+  UserDirectoryVocabulary
+} from './user-directory-conformance.types'
 export { WorkspaceCaseSkipped } from './case-kit'
 export { createInMemoryWorkspaceStore } from './in-memory-workspace-store'
 export type { InMemoryWorkspaceStore } from './in-memory-workspace-store'
