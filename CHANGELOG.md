@@ -25,8 +25,8 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   function, shared by every application built from the same controller classes in one process, so an
   application with `rateLimit.enabled: false` left its auth routes skipped by core's limiter and counted by
   nothing. The port is asked from the application that serves the request, so each answers for itself.
-  **Apply to a derived backend:** raise `@bymax-one/nest-core` to `^1.9.1`, the first release that reads the
-  port; do not bind your own provider under `BYMAX_RATE_LIMIT_EXTERNAL_LIMITER`, because core refuses to
+  **Apply to a derived backend:** raise the `@bymax-one/nest-core` peer from `^1.8.0` to `^1.9.1`, the first
+  release that reads the port; do not bind your own provider under `BYMAX_RATE_LIMIT_EXTERNAL_LIMITER`, because core refuses to
   start with two. A limiter that is not core's and skips a route by reading the metadata must set
   `rateLimit.writeExternalMarker: true`, which writes it as before, with the caveat that it is shared by every
   application of the process and fails closed; applications that share a controller class must set it the
