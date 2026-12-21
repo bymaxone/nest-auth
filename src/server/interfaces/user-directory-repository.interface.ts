@@ -121,6 +121,24 @@ export interface UpdateUserStatusGuardedParams {
 export type UpdateUserStatusGuardedResult = 'ok' | 'not_found' | 'status_changed' | 'last_admin'
 
 /**
+ * What `updateEmailVerifiedGuarded` takes: one account, the verified flag it must still hold, and the flag to
+ * give it.
+ */
+export interface UpdateEmailVerifiedGuardedParams {
+  /** The tenant the account belongs to. An account of another tenant answers `'not_found'`. */
+  tenantId: string
+  /** The account to change. */
+  userId: string
+  /** The flag the account must hold now; any other value leaves it untouched and answers `'email_verified_changed'`. */
+  expectedEmailVerified: boolean
+  /** The flag to write. */
+  emailVerified: boolean
+}
+
+/** How `updateEmailVerifiedGuarded` ended. */
+export type UpdateEmailVerifiedGuardedResult = 'ok' | 'not_found' | 'email_verified_changed'
+
+/**
  * The directory the administrative surface reads.
  *
  * @remarks
@@ -164,4 +182,14 @@ export interface IUserDirectoryRepository {
   updateStatusGuarded?(
     params: UpdateUserStatusGuardedParams
   ): Promise<UpdateUserStatusGuardedResult>
+
+  /**
+   * Optional. Compare-and-set on the verified flag, so a verification that completes between the
+   * administrative read and the write is never overwritten. Known limit: when it is absent the
+   * administrative action that marks an address unverified falls back to the unguarded
+   * `IUserRepository.updateEmailVerified`, and that write keeps last-write-wins.
+   */
+  updateEmailVerifiedGuarded?(
+    params: UpdateEmailVerifiedGuardedParams
+  ): Promise<UpdateEmailVerifiedGuardedResult>
 }

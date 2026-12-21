@@ -484,5 +484,6 @@ export const USER_DIRECTORY_REPOSITORY_CONTRACT: RepositoryContract<IUserDirecto
     nested: COUNTS.nested
   },
   updateRole: 'string',
-  updateStatusGuarded: 'string'
+  updateStatusGuarded: 'string',
+  updateEmailVerifiedGuarded: 'string'
 }

@@ -38,6 +38,12 @@ interface Setup {
   resolver?: boolean
   mfa?: boolean
   hook?: boolean
+  /** The answers of the guarded verified-flag write, in order; absent builds a directory without it. */
+  guarded?: string[]
+  /** The rows each read after the first returns, in order. */
+  reads?: Record<string, unknown>[]
+  /** Builds the module without a user directory at all. */
+  noDirectory?: boolean
 }
 
 function build(setup: Setup = {}) {
@@ -61,6 +67,13 @@ function build(setup: Setup = {}) {
       .fn()
       .mockImplementation(() => (calls.push('write'), Promise.resolve()))
   }
+  for (const next of setup.reads ?? []) users.findById.mockResolvedValueOnce(next)
+  const answers = [...(setup.guarded ?? [])]
+  const guarded = jest.fn().mockImplementation(() => {
+    calls.push('guarded')
+    return Promise.resolve(answers.shift() ?? 'ok')
+  })
+  const directory = setup.guarded === undefined ? {} : { updateEmailVerifiedGuarded: guarded }
   const mfa = { resetMfa: jest.fn().mockResolvedValue(undefined) }
   const options = {
     roles: { hierarchy: HIERARCHY },
@@ -74,9 +87,10 @@ function build(setup: Setup = {}) {
     accountStatus as never,
     options as never,
     users as never,
-    setup.mfa === false ? undefined : (mfa as never)
+    setup.mfa === false ? undefined : (mfa as never),
+    setup.noDirectory === true ? undefined : (directory as never)
   )
-  return { actions, events, calls, auth, accountStatus, users, mfa }
+  return { actions, events, calls, auth, accountStatus, users, mfa, guarded }
 }
 
 async function code(promise: Promise<unknown>): Promise<unknown> {
@@ -175,6 +189,89 @@ describe('requireReverification', () => {
     await expect(s.actions.requireReverification(REF, DASH)).rejects.toThrow('redis down')
     expect(s.users.updateEmailVerified).toHaveBeenCalledTimes(1)
     expect(s.events.at(-1)?.outcome).toBe('failed')
+  })
+})
+
+describe('requireReverification on a directory with the guarded write', () => {
+  const GUARDED = { tenantId: 't1', userId: 'u1', emailVerified: false }
+
+  // Scenario: the directory implements the guarded write. Expected: it is judged on the flag the actor read, and the
+  // unguarded write is not used.
+  it('writes through the guarded write on the flag it read', async () => {
+    const s = build({ found: row({ emailVerified: true }), guarded: ['ok'] })
+    await s.actions.requireReverification(REF, DASH)
+    expect(s.guarded).toHaveBeenCalledTimes(1)
+    expect(s.guarded).toHaveBeenCalledWith({ ...GUARDED, expectedEmailVerified: true })
+    expect(s.users.updateEmailVerified).not.toHaveBeenCalled()
+    expect(s.calls).toEqual(['guarded', 'bump'])
+  })
+
+  // Scenario: a verification completes between the read and the write. Expected: the write that lost is not
+  // repeated on the stale flag; the account is read again and written on the flag it holds now.
+  it('writes again on the flag it re-reads when a verification got there first', async () => {
+    const s = build({
+      found: row({ emailVerified: false }),
+      guarded: ['email_verified_changed', 'ok'],
+      reads: [row({ emailVerified: false }), row({ emailVerified: true })]
+    })
+    await s.actions.requireReverification(REF, DASH)
+    expect(s.guarded.mock.calls.map(([p]) => p.expectedEmailVerified)).toEqual([false, true])
+    expect(s.calls).toEqual(['guarded', 'guarded', 'bump'])
+  })
+
+  // Scenario: the account is checked against the actor again after a lost write. Expected: a role the actor no
+  // longer outranks stops the action before another write.
+  it('checks the actor against the re-read row', async () => {
+    const s = build({
+      guarded: ['email_verified_changed', 'ok'],
+      reads: [row(), row({ role: 'OWNER' })]
+    })
+    expect(await code(s.actions.requireReverification(REF, DASH))).toBe(
+      AUTH_ERROR_CODES.INSUFFICIENT_ROLE
+    )
+    expect(s.guarded).toHaveBeenCalledTimes(1)
+  })
+
+  // Scenario: every attempt loses. Expected: three attempts, then a conflict, and nothing after the write.
+  it('answers a conflict after three lost attempts and ends no token', async () => {
+    const s = build({ guarded: Array(3).fill('email_verified_changed') })
+    expect(await code(s.actions.requireReverification(REF, DASH))).toBe(
+      AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT
+    )
+    expect(s.guarded).toHaveBeenCalledTimes(3)
+    expect(s.accountStatus.invalidateAccessTokens).not.toHaveBeenCalled()
+    expect(s.events.at(-1)?.outcome).toBe('failed')
+  })
+
+  // Scenario: the directory no longer holds the account. Expected: not found, no token ended.
+  it('answers not found when the directory has no such account', async () => {
+    const s = build({ guarded: ['not_found'] })
+    expect(await code(s.actions.requireReverification(REF, DASH))).toBe(
+      AUTH_ERROR_CODES.USER_NOT_FOUND
+    )
+    expect(s.accountStatus.invalidateAccessTokens).not.toHaveBeenCalled()
+  })
+
+  // Scenario: the directory answers something the port does not define. Expected: an internal error, no token ended.
+  it('answers internal on an answer the port does not define', async () => {
+    const s = build({ guarded: ['bogus'] })
+    expect(await code(s.actions.requireReverification(REF, DASH))).toBe(AUTH_ERROR_CODES.INTERNAL)
+    expect(s.accountStatus.invalidateAccessTokens).not.toHaveBeenCalled()
+  })
+
+  // Scenario: no guarded write, or no directory. Expected: the unguarded write, as before.
+  it.each([
+    ['a directory without the guarded write', {}],
+    ['no directory', { noDirectory: true }]
+  ])('falls back to the unguarded write with %s', async (_label, over) => {
+    const s = build({ found: row({ emailVerified: true }), ...over })
+    await s.actions.requireReverification(REF, DASH)
+    expect(s.users.updateEmailVerified).toHaveBeenCalledWith({
+      id: 'u1',
+      tenantId: 't1',
+      verified: false
+    })
+    expect(s.calls).toEqual(['write', 'bump'])
   })
 })
 

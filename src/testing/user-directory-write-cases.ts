@@ -232,6 +232,85 @@ async function racingBlocks(kit: DirectoryKit): Promise<void> {
   await racingWrites(kit, (t, u) => block(kit, t, u), 'two blocks')
 }
 
+/** Writes the verified flag of `userId` to `to`, judged on the flag the account holds now. */
+async function setVerified(
+  kit: DirectoryKit,
+  tenantId: string,
+  userId: string,
+  expected: boolean,
+  to = !expected
+): Promise<Answer> {
+  return await kit.emailWrite()({
+    tenantId,
+    userId,
+    expectedEmailVerified: expected,
+    emailVerified: to
+  })
+}
+
+async function emailWritesAndMisses(kit: DirectoryKit): Promise<void> {
+  const [tenantId, other] = [kit.freshTenant(), kit.freshTenant()]
+  const user = await kit.seed(tenantId, { emailVerified: true })
+  expectThat(
+    (await setVerified(kit, tenantId, user.id, true)) === 'ok',
+    'a matching verified-flag write must answer ok'
+  )
+  expectThat(
+    !(await kit.rowOf(tenantId, user.id)).emailVerified,
+    'ok must have written the verified flag'
+  )
+  const victim = await kit.seed(tenantId, { emailVerified: true })
+  expectThat(
+    (await setVerified(kit, other, victim.id, true)) === 'not_found',
+    "a verified-flag write must not reach another tenant's account"
+  )
+  expectThat(
+    (await kit.rowOf(tenantId, victim.id)).emailVerified,
+    "a verified-flag write must not change another tenant's account"
+  )
+  expectThat(
+    (await setVerified(kit, tenantId, 'missing', true)) === 'not_found',
+    'a verified-flag write on an account that does not exist must answer not_found'
+  )
+}
+
+async function emailCompare(kit: DirectoryKit): Promise<void> {
+  const tenantId = kit.freshTenant()
+  const [verified, unverified] = [
+    await kit.seed(tenantId, { emailVerified: true }),
+    await kit.seed(tenantId, { emailVerified: false })
+  ]
+  expectThat(
+    (await setVerified(kit, tenantId, verified.id, false, false)) === 'email_verified_changed',
+    'a verified-flag write whose expected flag is stale must answer email_verified_changed'
+  )
+  expectThat(
+    (await setVerified(kit, tenantId, unverified.id, true, false)) === 'email_verified_changed',
+    'a verified-flag write expecting a verified account must answer email_verified_changed when it is not'
+  )
+  expectThat(
+    (await kit.rowOf(tenantId, verified.id)).emailVerified,
+    'a stale verified-flag write must not change the flag'
+  )
+  expectThat(
+    !(await kit.rowOf(tenantId, unverified.id)).emailVerified,
+    'a stale verified-flag write must not verify the account'
+  )
+}
+
+async function racingVerifiedWrites(kit: DirectoryKit): Promise<void> {
+  const tenantId = kit.freshTenant()
+  const user = await kit.seed(tenantId, { emailVerified: true })
+  const answers = await together([
+    setVerified(kit, tenantId, user.id, true, false),
+    setVerified(kit, tenantId, user.id, true, false)
+  ])
+  expectThat(
+    [...answers].sort().join() === 'email_verified_changed,ok',
+    `two verified-flag writes on one flag: one must apply and the other must answer email_verified_changed, got ${answers.join()}`
+  )
+}
+
 /** The write cases. */
 export const writeCases: DirectoryKitCase[] = [
   { name: 'write.role.ok-and-not-found', run: roleWritesAndMisses },
@@ -240,6 +319,9 @@ export const writeCases: DirectoryKitCase[] = [
   { name: 'write.status.ok-and-not-found', run: statusWritesAndMisses },
   { name: 'write.status.pair-compare', run: statusPairCompare },
   { name: 'write.status.last-admin', run: statusLastAdmin },
+  { name: 'write.email-verified.ok-and-not-found', run: emailWritesAndMisses },
+  { name: 'write.email-verified.compare', run: emailCompare },
+  { name: 'write.concurrent.two-verified-writes-one-wins', run: racingVerifiedWrites },
   {
     name: 'write.concurrent.two-demotions-keep-an-admin',
     run: racingDemotions

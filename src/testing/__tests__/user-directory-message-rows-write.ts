@@ -12,9 +12,16 @@ import {
   countsBlockedHolders,
   lastHolderFirst,
   crossTenant,
+  emailAppliesButMisses,
+  emailCrossTenant,
+  emailIgnoringExpected,
+  emailRacy,
+  emailSecondMissIs,
+  emailStaleWrites,
   emptyIdWrites,
   racy,
   roleIgnoring,
+  emailOf,
   roleOf,
   secondMissIs,
   staleChangesRole,
@@ -270,6 +277,85 @@ const tolerated: Row[] = [
   }
 ]
 
+const E = 'write.email-verified'
+
+const emailRows: Row[] = [
+  {
+    name: `${E}.ok-and-not-found`,
+    why: 'a match answers email_verified_changed',
+    message: 'a matching verified-flag write must answer ok',
+    mutate: () => ({ updateEmailVerifiedGuarded: async () => 'email_verified_changed' })
+  },
+  {
+    name: `${E}.ok-and-not-found`,
+    why: 'ok writes nothing',
+    message: 'ok must have written the verified flag',
+    mutate: () => ({ updateEmailVerifiedGuarded: async () => 'ok' })
+  },
+  {
+    name: `${E}.ok-and-not-found`,
+    why: 'another tenant is reached',
+    message: "a verified-flag write must not reach another tenant's account",
+    mutate: emailCrossTenant
+  },
+  {
+    name: `${E}.ok-and-not-found`,
+    why: 'a foreign write changes the account and answers not_found',
+    message: "a verified-flag write must not change another tenant's account",
+    mutate: emailAppliesButMisses
+  },
+  {
+    name: `${E}.ok-and-not-found`,
+    why: 'a missing account is not not_found',
+    message: 'a verified-flag write on an account that does not exist must answer not_found',
+    mutate: emailSecondMissIs
+  },
+  {
+    name: `${E}.compare`,
+    why: 'the expected flag is ignored',
+    message:
+      'a verified-flag write whose expected flag is stale must answer email_verified_changed',
+    mutate: emailIgnoringExpected
+  },
+  {
+    name: `${E}.compare`,
+    why: 'a stale write answers ok for an unverified account',
+    message:
+      'a verified-flag write expecting a verified account must answer email_verified_changed when it is not',
+    mutate: (base) => ({
+      updateEmailVerifiedGuarded: async (p) =>
+        p.expectedEmailVerified ? 'ok' : await emailOf(base)(p)
+    })
+  },
+  {
+    name: `${E}.compare`,
+    why: 'a stale write changes the flag',
+    message: 'a stale verified-flag write must not change the flag',
+    mutate: emailStaleWrites
+  },
+  {
+    name: `${E}.compare`,
+    why: 'a stale write verifies the account',
+    message: 'a stale verified-flag write must not verify the account',
+    mutate: (base) => ({
+      updateEmailVerifiedGuarded: async (p) => {
+        const answer = await emailOf(base)(p)
+        if (answer === 'email_verified_changed' && p.expectedEmailVerified) {
+          await emailOf(base)({ ...p, expectedEmailVerified: false, emailVerified: true })
+        }
+        return answer
+      }
+    })
+  },
+  {
+    name: 'write.concurrent.two-verified-writes-one-wins',
+    why: 'a write with no compare answers ok to both',
+    message:
+      'two verified-flag writes on one flag: one must apply and the other must answer email_verified_changed, got ok,ok',
+    mutate: emailRacy
+  }
+]
+
 const RACES: [string, string][] = [
   ['two demotions', 'write.concurrent.two-demotions-keep-an-admin'],
   ['two blocks', 'write.concurrent.two-blocks-keep-an-admin']
@@ -295,6 +381,7 @@ export const writeRows: readonly Row[] = [
   ...foreignTenantRows,
   ...roleRows,
   ...statusRows,
+  ...emailRows,
   ...raceRows,
   ...tolerated
 ]
