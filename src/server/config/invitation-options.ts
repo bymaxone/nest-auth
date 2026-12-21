@@ -22,7 +22,7 @@ export function validateInvitationRequiredRole(
 ): void {
   const required = invitations?.requiredRole
   if (required === undefined) return
-  if (typeof required !== 'string' || !Object.keys(roles.hierarchy).includes(required)) {
+  if (!Object.keys(roles.hierarchy).includes(required)) {
     throw new Error(
       `[BymaxAuthModule] invitations.requiredRole must name a role declared in roles.hierarchy.`
     )
