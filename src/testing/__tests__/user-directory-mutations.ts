@@ -654,16 +654,22 @@ export const emailNoopIsAMiss =
         : await emailOf(base)(p)
   })
 
-/** A verified-flag write that answers ok for the flag it already holds and then flips it. */
-export const emailNoopFlips: Mutation = (base) => ({
-  updateEmailVerifiedGuarded: async (p) => {
-    const answer = await emailOf(base)(p)
-    if (answer === 'ok' && p.expectedEmailVerified === p.emailVerified) {
-      await emailOf(base)({ ...p, emailVerified: !p.emailVerified })
+/** A verified-flag write that answers ok for the `held` flag it already holds and then flips it. */
+export const emailNoopFlips =
+  (held: boolean): Mutation =>
+  (base) => ({
+    updateEmailVerifiedGuarded: async (p) => {
+      const answer = await emailOf(base)(p)
+      if (
+        answer === 'ok' &&
+        p.expectedEmailVerified === p.emailVerified &&
+        p.emailVerified === held
+      ) {
+        await emailOf(base)({ ...p, emailVerified: !p.emailVerified })
+      }
+      return answer
     }
-    return answer
-  }
-})
+  })
 
 /** A verified-flag write that answers ok for a raise to verified and writes the account as unverified. */
 export const emailAlwaysWritesUnverified: Mutation = (base) => ({

@@ -314,9 +314,12 @@ async function emailNoopAndRaise(kit: DirectoryKit): Promise<void> {
     'a verified-flag write that leaves an unverified flag as it is must answer ok'
   )
   expectThat(
-    (await kit.rowOf(tenantId, verified.id)).emailVerified &&
-      !(await kit.rowOf(tenantId, unverified.id)).emailVerified,
-    'a verified-flag write that leaves the flag as it is must not change it'
+    (await kit.rowOf(tenantId, verified.id)).emailVerified,
+    'a verified-flag write that leaves a verified flag as it is must not change it'
+  )
+  expectThat(
+    !(await kit.rowOf(tenantId, unverified.id)).emailVerified,
+    'a verified-flag write that leaves an unverified flag as it is must not change it'
   )
   expectThat(
     (await setVerified(kit, tenantId, raised.id, false, true)) === 'ok' &&

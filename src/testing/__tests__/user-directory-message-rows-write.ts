@@ -378,9 +378,15 @@ const emailRows: Row[] = [
   },
   {
     name: `${E}.noop-and-raise`,
-    why: 'a write of the flag the account holds flips it',
-    message: 'a verified-flag write that leaves the flag as it is must not change it',
-    mutate: emailNoopFlips
+    why: 'a write of a verified flag the account holds flips it',
+    message: 'a verified-flag write that leaves a verified flag as it is must not change it',
+    mutate: emailNoopFlips(true)
+  },
+  {
+    name: `${E}.noop-and-raise`,
+    why: 'a write of an unverified flag the account holds flips it',
+    message: 'a verified-flag write that leaves an unverified flag as it is must not change it',
+    mutate: emailNoopFlips(false)
   },
   {
     name: `${E}.noop-and-raise`,
