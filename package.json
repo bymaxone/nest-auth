@@ -210,7 +210,7 @@
     "@stryker-mutator/core": "^10.1.1",
     "@stryker-mutator/jest-runner": "^10.1.1",
     "@stryker-mutator/typescript-checker": "^10.1.1",
-    "@swc/core": "1.16.30",
+    "@swc/core": "1.16.31",
     "@testing-library/react": "^16.3.3",
     "@types/express": "^5.0.6",
     "@types/jest": "^30.0.0",
