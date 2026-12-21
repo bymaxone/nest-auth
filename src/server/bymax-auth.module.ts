@@ -262,6 +262,9 @@ export const AUTH_CONTROLLERS: readonly Type<object>[] = [
  *   admin MFA challenges can resolve the admin identity. Omitting the token causes an
  *   `AUTH_ERROR_CODES.TOKEN_INVALID` response on the first platform MFA challenge.
  */
+/** What the invitation system registers: the service and the guard that holds its routes to `invitations.requiredRole`. */
+const INVITATION_PROVIDERS: Provider[] = [InvitationService, InvitationRoleGuard]
+
 @Module({})
 export class BymaxAuthModule {
   /**
@@ -559,9 +562,7 @@ export class BymaxAuthModule {
     // is registered as a class provider alongside them.
     const oauthProviders: Provider[] = includeOAuth ? [...oauthOptionFactories(), OAuthService] : []
 
-    const invitationProviders: Provider[] = includeInvitations
-      ? [InvitationService, InvitationRoleGuard]
-      : []
+    const invitationProviders: Provider[] = includeInvitations ? INVITATION_PROVIDERS : []
 
     const emailChangeProviders: Provider[] = includeEmailChange ? [EmailChangeService] : []
 
