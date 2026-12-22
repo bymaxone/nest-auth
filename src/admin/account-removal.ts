@@ -1,0 +1,25 @@
+/**
+ * @fileoverview The steps of an account's removal the main entry binds for the `admin` subpath.
+ *
+ * @layer Admin
+ */
+
+/** The tenant and the account a removal step names. */
+interface RemovedAccountRef {
+  userId: string
+  tenantId: string
+}
+
+/** The steps of a removal, as the main entry binds them. */
+export interface AccountRemoval {
+  /** Ends every dashboard session of the account, reporting `account_deleted` to the host's hook. */
+  revokeSessions(ref: RemovedAccountRef): Promise<void>
+  /** Logs `AUTH_ACCOUNT_DELETED` for an account whose row is gone. */
+  logDeleted(ref: RemovedAccountRef): void
+}
+
+/**
+ * Injection token of {@link AccountRemoval}. It is the registered symbol the main entry binds, because
+ * this subpath reaches the main entry only through its package name.
+ */
+export const BYMAX_AUTH_ACCOUNT_REMOVAL = Symbol.for('@bymax-one/nest-auth:account-removal')

@@ -672,7 +672,8 @@ export interface IAuthHooks {
    * Not awaited, and never rolls the deletion back: by the time it runs the identity no longer
    * exists, so a throw or a rejection is logged as `AUTH_HOOK_FAILED` and the caller is still
    * answered as deleted. A host that must not lose this step records the snapshot durably before
-   * doing slow work with it.
+   * doing slow work with it. After an administrative removal whose directory threw, it may run twice
+   * for one account, so the handler must be idempotent.
    *
    * @param account - Who was deleted: the id, the tenant and the address, copied before the row went.
    * @param context - Request metadata (IP, user agent, sanitized headers).

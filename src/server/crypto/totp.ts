@@ -66,9 +66,9 @@ export function toBase32(input: Buffer): string {
   // form. The first byte is always inside the input; the second may sit past its end, where it
   // reads as zero, which pads the last group with zero bits as RFC 4648 requires.
   for (let bit = 0; bit < input.length * 8; bit += 5) {
-    const first = bit >>> 3
+    const first = bit >> 3
     const word = (input.readUInt8(first) << 8) | (input[first + 1] ?? 0)
-    output += BASE32_ALPHABET[(word >>> (11 - (bit & 7))) & 0x1f]
+    output += BASE32_ALPHABET[(word >> (11 - (bit & 7))) & 0x1f]
   }
 
   return output
@@ -104,7 +104,7 @@ export function fromBase32(input: string): Buffer {
 
     if (bits >= 8) {
       bits -= 8
-      output.push((value >>> bits) & 0xff)
+      output.push((value >> bits) & 0xff)
     }
   }
 

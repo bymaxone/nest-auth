@@ -91,7 +91,8 @@ async function adminRemoval(): Promise<string[]> {
   const actions = new AccountDeletionActions(
     new AdminAuditRunner({ onAdminAction: () => undefined }),
     {
-      revokeAllSessions: (p: { userId: string; tenantId: string }) => r.revoke(p.userId, p.tenantId)
+      revokeSessions: (p: { userId: string; tenantId: string }) => r.revoke(p.userId, p.tenantId),
+      logDeleted: jest.fn()
     } as never,
     r.accountStatus as never,
     r.otp.invalidate as never,
