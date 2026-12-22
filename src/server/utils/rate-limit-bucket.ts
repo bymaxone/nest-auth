@@ -76,7 +76,7 @@ function expandIPv6(address: string): number[] {
   // one would be a branch no input can reach.
   if (tail.includes('.')) {
     const packed = tail.split('.').reduce((acc, octet) => (acc << 8) | toNumber(octet), 0)
-    const high = (packed >>> 16) & 0xffff
+    const high = (packed >> 16) & 0xffff
     const low = packed & 0xffff
     text = `${text.slice(0, lastColon + 1)}${high.toString(16)}:${low.toString(16)}`
   }
