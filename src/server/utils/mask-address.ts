@@ -1,6 +1,9 @@
 /**
  * @fileoverview Masks a client address for the administrative views.
  *
+ * A copy of `src/admin/mask-address.ts`: the admin subpath may not import the server tree and the main entry may not
+ * import the admin one. `src/server/utils/mask-address.parity.spec.ts` holds the two to the same output.
+ *
  * @layer Utility
  */
 
