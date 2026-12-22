@@ -25,7 +25,6 @@ const REDIS = {
   useValue: { get: jest.fn(), set: jest.fn(), ping: jest.fn().mockResolvedValue('PONG') }
 }
 const USERS = { provide: BYMAX_AUTH_USER_REPOSITORY, useValue: {} }
-/** What core's limiter module binds once it is wired: its resolved options, under its own key. */
 /** Where the process records that the warning was written. */
 const WARNED = Symbol.for('@bymax-one/nest-auth:rate-limit-marker-unread-warned')
 
