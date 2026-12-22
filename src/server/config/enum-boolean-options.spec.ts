@@ -183,97 +183,115 @@ describe('controller flags', () => {
   })
 })
 
-describe('the option interfaces', () => {
-  const interfacesDir = join(__dirname, '..', 'interfaces')
-  const entryFile = join(interfacesDir, 'auth-module-options.interface.ts')
+const interfacesDir = join(__dirname, '..', 'interfaces')
 
-  /**
-   * Every property typed `boolean`, or a union of string literals, reachable from
-   * `BymaxAuthModuleOptions`, with the dotted path a host writes it at.
-   *
-   * The files are not listed: each group is found through the type its property is declared with, and
-   * that type is looked up in the file that declares it or the interface file it is imported from. A
-   * group moved to a file of its own therefore cannot drop out of this check.
-   */
-  function declaredOptions(): { flags: string[]; sets: string[] } {
-    const flags: string[] = []
-    const sets: string[] = []
-    const sources = new Map<string, ts.SourceFile>()
-    const load = (file: string): ts.SourceFile => {
-      let source = sources.get(file)
-      if (source === undefined) {
-        source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true)
-        sources.set(file, source)
-      }
-      return source
-    }
-    /** The interface file each imported name comes from. */
-    const importsOf = (source: ts.SourceFile): Map<string, string> => {
-      const from = new Map<string, string>()
-      for (const statement of source.statements) {
-        if (!ts.isImportDeclaration(statement)) continue
-        const specifier = (statement.moduleSpecifier as ts.StringLiteral).text
-        const bindings = statement.importClause?.namedBindings
-        if (!/^\.\/.+\.interface$/.test(specifier) || bindings === undefined) continue
-        if (!ts.isNamedImports(bindings)) continue
-        for (const element of bindings.elements) {
-          from.set(element.name.text, join(interfacesDir, `${specifier}.ts`))
-        }
-      }
-      return from
-    }
-    const seen = new Set<string>()
+/**
+ * Collects every property typed `boolean`, or a union of string literals, reachable from
+ * `BymaxAuthModuleOptions`, with the dotted path a host writes it at.
+ *
+ * The files are not listed: each group is found through the type its property is declared with, and
+ * that type is looked up in the file that declares it or the interface file it is imported from. A
+ * group moved to a file of its own therefore cannot drop out of the check.
+ */
+class DeclaredOptionsWalker {
+  readonly flags: string[] = []
+  readonly sets: string[] = []
+  private readonly sources = new Map<string, ts.SourceFile>()
+  private readonly seen = new Set<string>()
 
-    /** Reads the group type named `name`, as the options at `path` hold it. */
-    const resolve = (name: string, source: ts.SourceFile, path: string[]): void => {
-      const key = `${source.fileName}#${name}@${path.join('.')}`
-      if (seen.has(key)) return
-      seen.add(key)
-      const declared = source.statements
-        .filter(
-          (statement): statement is ts.InterfaceDeclaration | ts.TypeAliasDeclaration =>
-            ts.isInterfaceDeclaration(statement) || ts.isTypeAliasDeclaration(statement)
-        )
-        .find((statement) => statement.name.text === name)
-      if (declared === undefined) {
-        const file = importsOf(source).get(name)
-        if (file !== undefined) resolve(name, load(file), path)
-        return
-      }
-      if (ts.isTypeAliasDeclaration(declared)) {
-        walkShape(declared.type, source, path)
-        return
-      }
-      for (const clause of declared.heritageClauses ?? []) {
-        for (const parent of clause.types) resolve(parent.expression.getText(), source, path)
-      }
-      declared.members.forEach((member) => visit(member, source, path))
-    }
-    /** Reads a type that has members of its own: a literal, a named group, or their intersection. */
-    const walkShape = (type: ts.TypeNode, source: ts.SourceFile, path: string[]): void => {
-      if (ts.isTypeLiteralNode(type)) type.members.forEach((member) => visit(member, source, path))
-      else if (ts.isTypeReferenceNode(type)) resolve(type.typeName.getText(), source, path)
-      else if (ts.isIntersectionTypeNode(type)) {
-        type.types.forEach((member) => walkShape(member, source, path))
-      }
-    }
-    const visit = (member: ts.TypeElement, source: ts.SourceFile, path: string[]): void => {
-      if (!ts.isPropertySignature(member) || member.type === undefined) return
-      const here = [...path, member.name.getText()]
-      if (member.type.kind === ts.SyntaxKind.BooleanKeyword) flags.push(here.join('.'))
-      else if (
-        ts.isUnionTypeNode(member.type) &&
-        member.type.types.every(
-          (part) => ts.isLiteralTypeNode(part) && ts.isStringLiteral(part.literal)
-        )
-      ) {
-        sets.push(here.join('.'))
-      } else walkShape(member.type, source, here)
-    }
-
-    resolve('BymaxAuthModuleOptions', load(entryFile), [])
-    return { flags, sets }
+  run(): this {
+    this.resolve('BymaxAuthModuleOptions', this.load('auth-module-options.interface.ts'), [])
+    return this
   }
+
+  private load(file: string): ts.SourceFile {
+    const path = join(interfacesDir, file)
+    let source = this.sources.get(path)
+    if (source === undefined) {
+      source = ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true)
+      this.sources.set(path, source)
+    }
+    return source
+  }
+
+  /** The interface file each imported name comes from. */
+  private importsOf(source: ts.SourceFile): Map<string, string> {
+    const from = new Map<string, string>()
+    for (const statement of source.statements) {
+      if (!ts.isImportDeclaration(statement)) continue
+      const specifier = (statement.moduleSpecifier as ts.StringLiteral).text
+      const bindings = statement.importClause?.namedBindings
+      if (!/^\.\/.+\.interface$/.test(specifier) || bindings === undefined) continue
+      if (!ts.isNamedImports(bindings)) continue
+      for (const element of bindings.elements)
+        from.set(element.name.text, `${specifier.slice(2)}.ts`)
+    }
+    return from
+  }
+
+  private declarationOf(
+    name: string,
+    source: ts.SourceFile
+  ): ts.InterfaceDeclaration | ts.TypeAliasDeclaration | undefined {
+    return source.statements
+      .filter(
+        (statement): statement is ts.InterfaceDeclaration | ts.TypeAliasDeclaration =>
+          ts.isInterfaceDeclaration(statement) || ts.isTypeAliasDeclaration(statement)
+      )
+      .find((statement) => statement.name.text === name)
+  }
+
+  /** Reads the group type named `name`, as the options at `path` hold it. */
+  private resolve(name: string, source: ts.SourceFile, path: string[]): void {
+    const key = `${source.fileName}#${name}@${path.join('.')}`
+    if (this.seen.has(key)) return
+    this.seen.add(key)
+    const declared = this.declarationOf(name, source)
+    if (declared === undefined) {
+      const file = this.importsOf(source).get(name)
+      if (file !== undefined) this.resolve(name, this.load(file), path)
+      return
+    }
+    if (ts.isTypeAliasDeclaration(declared)) {
+      this.walkShape(declared.type, source, path)
+      return
+    }
+    for (const clause of declared.heritageClauses ?? []) {
+      for (const parent of clause.types) this.resolve(parent.expression.getText(), source, path)
+    }
+    declared.members.forEach((member) => this.visit(member, source, path))
+  }
+
+  /** Reads a type that has members of its own: a literal, a named group, or their intersection. */
+  private walkShape(type: ts.TypeNode, source: ts.SourceFile, path: string[]): void {
+    if (ts.isTypeLiteralNode(type)) {
+      type.members.forEach((member) => this.visit(member, source, path))
+    } else if (ts.isTypeReferenceNode(type)) {
+      this.resolve(type.typeName.getText(), source, path)
+    } else if (ts.isIntersectionTypeNode(type)) {
+      type.types.forEach((member) => this.walkShape(member, source, path))
+    }
+  }
+
+  private visit(member: ts.TypeElement, source: ts.SourceFile, path: string[]): void {
+    if (!ts.isPropertySignature(member) || member.type === undefined) return
+    const here = [...path, member.name.getText()]
+    if (member.type.kind === ts.SyntaxKind.BooleanKeyword) this.flags.push(here.join('.'))
+    else if (isStringLiteralUnion(member.type)) this.sets.push(here.join('.'))
+    else this.walkShape(member.type, source, here)
+  }
+}
+
+function isStringLiteralUnion(type: ts.TypeNode): boolean {
+  return (
+    ts.isUnionTypeNode(type) &&
+    type.types.every((part) => ts.isLiteralTypeNode(part) && ts.isStringLiteral(part.literal))
+  )
+}
+
+describe('the option interfaces', () => {
+  const declaredOptions = (): { flags: string[]; sets: string[] } =>
+    new DeclaredOptionsWalker().run()
 
   /** The options an interface declares as a set, that a dedicated validator already checks. */
   const CHECKED_ELSEWHERE = ['apiKeys.auditMode']
