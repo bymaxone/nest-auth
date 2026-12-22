@@ -5,171 +5,28 @@
  * @layer Test
  */
 
-import { AUTH_ERROR_CODES, AuthException, WorkspaceAuditService } from '@bymax-one/nest-auth'
-import type { AdminAuditEvent, IAuthHooks, StoredWorkspaceAuditEvent } from '@bymax-one/nest-auth'
+import { AUTH_ERROR_CODES, AuthException } from '@bymax-one/nest-auth'
+import type { StoredWorkspaceAuditEvent } from '@bymax-one/nest-auth'
 
-import { workspaceOptions } from '../server/services/__tests__/workspace-service-harness'
 import { AdminAuditRunner } from './admin-audit-runner'
 import {
   AUDIT_EXPORT_PAGE_TIMEOUT_MS,
   AuthAuditExportService,
   WORKSPACE_AUDIT_EXPORT_ACTION
 } from './audit-export.service'
-import type { AuditExportResult } from './audit-export.service'
-
-const NOW = new Date('2026-12-22T12:00:00.000Z')
-const MEMBER = { plane: 'dashboard' as const, userId: 'u-admin', role: 'owner', tenantId: 't1' }
-const PLATFORM = { plane: 'platform' as const, userId: 'p1', role: 'root' }
-const SECRET_ADDRESS = 'planted.invitee@example.com'
-
-/** One trail row; ids sort ascending with `n`, times descend with it unless given. */
-function row(
-  n: number,
-  over: Partial<StoredWorkspaceAuditEvent> & { tenantId?: string; workspaceId?: string } = {}
-): StoredWorkspaceAuditEvent {
-  return {
-    tenantId: 't1',
-    workspaceId: 'w1',
-    id: `e${String(n).padStart(5, '0')}`,
-    at: new Date(NOW.getTime() - 60_000 - n * 1000).toISOString(),
-    type: 'member.removed',
-    actorUserId: 'a',
-    userId: 'b',
-    ...over
-  } as StoredWorkspaceAuditEvent
-}
-
-interface Query {
-  tenantId?: string
-  workspaceId?: string
-  from: string
-  to: string
-  after?: { at: string; id: string; tenantId?: string }
-  limit: number
-}
-
-/** An in-memory store that pages by keyset the way the contract says. */
-function store(rows: StoredWorkspaceAuditEvent[], withName = true): Record<string, unknown> {
-  const sorted = (query: Query, scoped: boolean): StoredWorkspaceAuditEvent[] =>
-    rows
-      .filter((r) => r.at >= query.from && r.at < query.to)
-      .filter(
-        (r) => !scoped || (r.tenantId === query.tenantId && r.workspaceId === query.workspaceId)
-      )
-      .filter((r) => query.tenantId === undefined || r.tenantId === query.tenantId)
-      .sort((a, b) => (a.at === b.at ? (a.id < b.id ? 1 : -1) : a.at < b.at ? 1 : -1))
-  const page = (query: Query, scoped: boolean, decorate: boolean): unknown => {
-    const all = sorted(query, scoped)
-    const start =
-      query.after === undefined
-        ? 0
-        : all.findIndex(
-            (r) =>
-              r.at < (query.after as { at: string }).at ||
-              (r.at === (query.after as { at: string }).at &&
-                r.id < (query.after as { id: string }).id)
-          )
-    const from = start < 0 ? all.length : start
-    const items = all.slice(from, from + query.limit)
-    return Promise.resolve({
-      items: decorate ? items.map((r) => ({ ...r, workspaceName: 'Acme' })) : items,
-      nextCursor: from + query.limit < all.length ? 'more' : null
-    })
-  }
-  return {
-    list: jest.fn((q: Query) => page(q, true, false)),
-    ...(withName
-      ? {
-          listForTenant: jest.fn((q: Query) => page(q, false, true)),
-          listAcrossTenants: jest.fn((q: Query) => page(q, false, true))
-        }
-      : {})
-  }
-}
-
-interface Rig {
-  service: AuthAuditExportService
-  repository: Record<string, jest.Mock>
-  events: AdminAuditEvent[]
-  assert: jest.Mock
-  trail: WorkspaceAuditService
-}
-
-interface RigParts {
-  rows?: StoredWorkspaceAuditEvent[]
-  max?: number
-  hook?: IAuthHooks['onAdminAction'] | null
-  tenantPort?: boolean
-  noAudit?: boolean
-  noAccess?: boolean
-  member?: { role: string }
-}
-
-function rig(parts: RigParts = {}): Rig {
-  const repository = store(parts.rows ?? [], parts.tenantPort !== false) as Record<
-    string,
-    jest.Mock
-  >
-  const events: AdminAuditEvent[] = []
-  const hooks: IAuthHooks =
-    parts.hook === null
-      ? {}
-      : {
-          onAdminAction:
-            parts.hook ??
-            ((event: AdminAuditEvent): void => {
-              events.push(event)
-            })
-        }
-  const options = workspaceOptions(parts.max === undefined ? {} : { maxExportRows: parts.max })
-  const users = {
-    findById: jest.fn(({ id, tenantId }: { id: string; tenantId: string }) =>
-      Promise.resolve({ id, tenantId, name: `Name ${id}`, email: `${id}@x.test` })
-    )
-  }
-  const trail = new WorkspaceAuditService(repository as never, users as never, options)
-  const assert = jest.fn().mockResolvedValue({
-    tenantId: 't1',
-    workspaceId: 'w1',
-    userId: 'u-admin',
-    role: parts.member?.role ?? 'owner'
-  })
-  const service = new AuthAuditExportService(
-    new AdminAuditRunner(hooks),
-    options,
-    parts.noAudit === true ? undefined : trail,
-    parts.noAccess === true ? undefined : ({ assertStillAuthorized: assert } as never),
-    parts.noAudit === true ? undefined : (repository as never)
-  )
-  return { service, repository, events, assert, trail }
-}
-
-/** Every row and the returned result of an export. */
-async function drain<R>(
-  iterator: AsyncGenerator<R, AuditExportResult, undefined>
-): Promise<{ rows: R[]; result: AuditExportResult }> {
-  const rows: R[] = []
-  for (;;) {
-    const step = await iterator.next()
-    if (step.done === true) return { rows, result: step.value }
-    rows.push(step.value)
-  }
-}
-
-/** The code of an AuthException thrown now or on the first pull. */
-async function codeOf(make: () => AsyncGenerator<unknown, unknown, undefined>): Promise<string> {
-  try {
-    await make().next()
-  } catch (error) {
-    if (error instanceof AuthException) {
-      return (error.getResponse() as { error: { code: string } }).error.code
-    }
-    throw error
-  }
-  throw new Error('expected a refusal')
-}
-
-const WS = { tenantId: 't1', workspaceId: 'w1', actor: MEMBER }
+import {
+  MEMBER,
+  NOW,
+  PLATFORM,
+  SECRET_ADDRESS,
+  WS,
+  codeOf,
+  drain,
+  rig,
+  row,
+  store
+} from './__tests__/audit-export-harness'
+import type { Query } from './__tests__/audit-export-harness'
 
 describe('AuthAuditExportService', () => {
   beforeEach(() => {

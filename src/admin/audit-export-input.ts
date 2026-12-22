@@ -42,7 +42,12 @@ function malformed(): AuthException {
   return new AuthException(AUTH_ERROR_CODES.VALIDATION)
 }
 
-/** The value of an own data property; an accessor or a name this export does not take is refused. */
+/**
+ * Every property of the input as a name and its value, each read once.
+ *
+ * Refused: a symbol key, a name this export does not take, an accessor, and a name this export takes
+ * that the input only inherits, since an inherited filter would be dropped and widen the export.
+ */
 function entries(input: object, names: ReadonlySet<string>): Map<string, unknown> {
   const read = new Map<string, unknown>()
   for (const key of Reflect.ownKeys(input)) {
@@ -50,6 +55,9 @@ function entries(input: object, names: ReadonlySet<string>): Map<string, unknown
     if (typeof key !== 'string' || !names.has(key) || descriptor === undefined) throw malformed()
     if (!('value' in descriptor)) throw malformed()
     read.set(key, descriptor.value)
+  }
+  for (const name of names) {
+    if (name in input && !read.has(name)) throw malformed()
   }
   return read
 }
@@ -116,7 +124,12 @@ export function readExport(input: unknown, ids: readonly string[]): ReadExport {
   }
 }
 
-/** The names of the filters a call set, comma separated, for the audit event; never their values. */
+/**
+ * The names of the filters a call narrows by, comma separated, for the audit event; never their
+ * values. An empty `types` narrows nothing, as in the list, so it is not named.
+ */
 export function filterNames(read: ReadExport): string {
-  return FILTERS.filter((name) => read[name] !== undefined).join(',')
+  return FILTERS.filter((name) =>
+    name === 'types' ? (read.types?.length ?? 0) > 0 : read[name] !== undefined
+  ).join(',')
 }

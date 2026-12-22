@@ -29,6 +29,7 @@ import type {
   WorkspaceAuditView
 } from '@bymax-one/nest-auth'
 
+import { resolveAuditWindow } from '../server/utils/audit-window'
 import { IntrinsicPromise } from '../server/utils/captured-builtins'
 import { assertActor } from './admin-actor'
 import type { AdminActorInput } from './admin-actor'
@@ -45,9 +46,6 @@ export const AUDIT_EXPORT_PAGE_TIMEOUT_MS = 30_000
 
 /** Most rows the trail answers in one page. */
 const PAGE_SIZE = 100
-
-/** One day, in milliseconds. */
-const DAY_MS = 86_400_000
 
 /** What an export's iterator returns once it is done. */
 export interface AuditExportResult {
@@ -191,7 +189,7 @@ export class AuthAuditExportService {
     if (access === undefined || group === undefined) {
       throw new AuthException(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED)
     }
-    let viewer = { userId: actor.id, role: '' }
+    const viewer = { userId: actor.id, role: '' }
     const span = this.windowOf(read)
     return this.walk({
       actor,
@@ -204,14 +202,19 @@ export class AuthAuditExportService {
           group.permissions.viewAudit,
           { allowPending: true }
         )
-        viewer = { userId: member.userId, role: member.role }
+        viewer.userId = member.userId
+        viewer.role = member.role
       },
       page: (cursor, limit) =>
-        trail.list({ tenantId, workspaceId }, viewer, {
-          ...span,
-          ...this.filterOf(read),
-          ...this.pageOf(cursor, limit)
-        })
+        trail.list(
+          { tenantId, workspaceId },
+          { ...viewer },
+          {
+            ...span,
+            ...this.filterOf(read),
+            ...this.pageOf(cursor, limit)
+          }
+        )
     })
   }
 
@@ -291,15 +294,18 @@ export class AuthAuditExportService {
     return this.trail
   }
 
-  /** The window, resolved once so every page reads the same one. */
+  /**
+   * The window, resolved once by the list's own rules so every page reads the same one, and so the
+   * event holds canonical instants and never the caller's text.
+   */
   private windowOf(read: ReadExport): { from: string; to: string } {
-    const to = read.to ?? new Date().toISOString()
-    const end = Date.parse(to)
-    const from = read.from ?? new Date(end - 30 * DAY_MS).toISOString()
-    if (Number.isNaN(end) || Number.isNaN(Date.parse(from))) {
-      throw new AuthException(AUTH_ERROR_CODES.VALIDATION)
+    const window = resolveAuditWindow(read, Date.now())
+    if ('field' in window) {
+      throw new AuthException(AUTH_ERROR_CODES.VALIDATION, [
+        { field: window.field, message: window.message }
+      ])
     }
-    return { from, to }
+    return window
   }
 
   /** The filters of the call, as the trail's query takes them. */
@@ -333,9 +339,13 @@ export class AuthAuditExportService {
     return this.options.workspaces?.maxExportRows ?? 10_000
   }
 
-  /** The walk: authorize, record `requested`, then page until the trail, the cap or the consumer ends it. */
+  /**
+   * The walk: authorize, record `requested`, then page until the trail, the cap or the consumer ends
+   * it. The caller is authorized again before every page, within the same bounds as the page.
+   */
   private async *walk<R>(plan: ExportPlan<R>): AsyncGenerator<R, AuditExportResult, undefined> {
-    await plan.authorize?.()
+    const authorize = plan.authorize
+    if (authorize !== undefined) await within(authorize, plan.signal)
     const record = await this.audit.open({
       action: WORKSPACE_AUDIT_EXPORT_ACTION,
       actor: plan.actor,
@@ -349,6 +359,7 @@ export class AuthAuditExportService {
     try {
       let cursor: string | undefined
       while (!truncated) {
+        if (authorize !== undefined) await within(authorize, plan.signal)
         const limit = Math.min(PAGE_SIZE, max - rows + 1)
         const page = await within(() => plan.page(cursor, limit), plan.signal)
         for (const row of page.items) {
@@ -365,7 +376,7 @@ export class AuthAuditExportService {
       ended = true
     } catch (error) {
       ended = true
-      await record.close('failed')
+      await record.close('failed', { rows, truncated, completed: false })
       throw error
     } finally {
       if (!ended) await record.close('succeeded', { rows, truncated, completed: false })

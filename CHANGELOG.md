@@ -23,16 +23,18 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - `AuthAuditExportService`, exported by `BymaxAuthAdminModule`, exports the workspace audit trail on the server:
   `exportWorkspaceAudit`, `exportTenantAudit` and `exportPlatformAudit` each return an `AsyncIterable` of the rows
   the read returns, newest first, walking the pages with one fixed window. The workspace method checks the
-  caller against the workspace now (an active member holding `viewAudit`, addresses masked as in the read); the
-  other two check the actor's plane and tenant and leave the decision of who may call to the host. Every
+  caller against the workspace now and again before every page (an active member holding `viewAudit`,
+  addresses masked by the role it returns), so a member removed or demoted midway gets no further page or only
+  masked ones; the other two check the actor's plane and tenant and leave the decision of who may call to the host. Every
   parameter is read once, by name, and the same copies feed the read and the audit event; a name the call does
-  not know is refused with `400 auth.validation` rather than widening the export. The export is audited as
+  not know, or a filter the object only inherits, is refused with `400 auth.validation` rather than widening
+  the export. The window follows the read's own rules at the call, and the event and every page carry its
+  canonical instants. The export is audited as
   `auth.workspace_audit.exported`: `requested` before the first row (without an `onAdminAction` hook it answers
-  `503 auth.audit_unavailable` and reads nothing), then `succeeded` or `failed` with the row count, `truncated`
-  and `completed`, and never a filter value, an address or a name. An optional `signal` ends the export, and one
+  `503 auth.audit_unavailable` and reads nothing), then `succeeded` or `failed`, each with the row count,
+  `truncated` and `completed`, and never a filter value, an address or a name. An optional `signal` ends the export, and one
   page waits at most 30 seconds. The new option `workspaces.maxExportRows` (default `10000`, from 1 to
-  1,000,000) caps the rows; the iterator's return value is `{ rows, truncated }`. `AdminAuditRunner` gains
-  `open`, whose record closes later; `run` behaves as before. No route is mounted.
+  1,000,000) caps the rows; the iterator's return value is `{ rows, truncated }`. No route is mounted.
   **Apply to a derived backend:** nothing is required. A host that wants the export injects the service and
   reads the trail through a repository that already implements `list`, and for the tenant and platform methods
   `listForTenant` and `listAcrossTenants`; with none of them bound the service answers

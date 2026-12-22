@@ -12,11 +12,11 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-/** Every non-spec source file under `directory`, as `[path, text]`. */
+/** Every shipped source file under `directory` (no spec, no test helper), as `[path, text]`. */
 function sources(directory: string): [string, string][] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const path = join(directory, entry.name)
-    if (entry.isDirectory()) return sources(path)
+    if (entry.isDirectory()) return entry.name === '__tests__' ? [] : sources(path)
     return /\.tsx?$/.test(entry.name) && !/\.spec\.tsx?$/.test(entry.name)
       ? [[path, readFileSync(path, 'utf8')] as [string, string]]
       : []
@@ -27,6 +27,12 @@ function sources(directory: string): [string, string][] {
 function specifiers(text: string): string[] {
   return [...text.matchAll(/\bfrom\s+'([^']+)'/g)].map((match) => match[1] as string)
 }
+
+/** The pure helpers of the main entry's directory that the subpath compiles into itself. */
+const PURE_HELPERS: ReadonlySet<string> = new Set([
+  '../server/utils/captured-builtins',
+  '../server/utils/audit-window'
+])
 
 describe('admin subpath isolation', () => {
   const server = sources(join(__dirname, '../server'))
@@ -44,13 +50,14 @@ describe('admin subpath isolation', () => {
     expect(offenders).toEqual([])
   })
 
-  // Scenario: every source file of the subpath. Expected: the only relative path out of its own directory is
-  // the captured built-ins, which the build compiles into this entry; the main entry itself stays
+  // Scenario: every source file of the subpath. Expected: the only relative paths out of its own directory are
+  // the captured built-ins and the audit window resolver, two pure modules that build no exception and
+  // that the build compiles into this entry; the main entry itself stays
   // external, reached through its package name, so a second copy of its services never exists.
-  it('reaches the main entry only through its package name, bar one pure helper', () => {
+  it('reaches the main entry only through its package name, bar two pure helpers', () => {
     const escapes = admin.flatMap(([path, text]) =>
       specifiers(text)
-        .filter((name) => name.startsWith('../') && name !== '../server/utils/captured-builtins')
+        .filter((name) => name.startsWith('../') && !PURE_HELPERS.has(name))
         .map((name) => `${path} -> ${name}`)
     )
 
