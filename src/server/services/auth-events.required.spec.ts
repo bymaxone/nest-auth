@@ -27,8 +27,14 @@ const CONTEXT = {
   plane: 'dashboard'
 } as HookContext
 
-const recorderOver = (append: jest.Mock): AuthEventsRecorder => {
-  const options = { events: resolveEvents({ enabled: true, mode: 'required' }) } as ResolvedOptions
+const recorderOver = (append: jest.Mock, timeoutMs?: number): AuthEventsRecorder => {
+  const options = {
+    events: resolveEvents({
+      enabled: true,
+      mode: 'required',
+      ...(timeoutMs === undefined ? {} : { timeoutMs })
+    })
+  } as ResolvedOptions
   const port = {
     append,
     list: jest.fn(),
@@ -39,7 +45,10 @@ const recorderOver = (append: jest.Mock): AuthEventsRecorder => {
   return new AuthEventsRecorder(port as never, options)
 }
 const failing = (): jest.Mock => jest.fn().mockRejectedValue(new Error('store down'))
+const hanging = (): jest.Mock => jest.fn(() => new Promise<void>(() => undefined))
 const ok = (): jest.Mock => jest.fn().mockResolvedValue(undefined)
+const typesOf = (append: jest.Mock): string[] =>
+  append.mock.calls.map((call) => (call[0] as AuthEventRecord).type)
 const status = async (run: Promise<unknown>): Promise<number> =>
   run.then(
     () => 0,
@@ -71,6 +80,52 @@ describe('events.mode required', () => {
     expect([code, hooks.onLoginFailed.mock.calls.length]).toEqual([503, 1])
   })
 
+  // Scenario: the attempt that crosses the threshold, with the store refusing every append.
+  // Expected: 503 once, and the counter, onLoginFailed, onLockout and both appends all happened.
+  describe('the crossing attempt', () => {
+    function crossing(append: jest.Mock, timeoutMs?: number) {
+      const hooks = { onLoginFailed: jest.fn(), onLockout: jest.fn() }
+      const bruteForce = {
+        recordFailure: jest.fn().mockResolvedValue(undefined),
+        isLockedOut: jest.fn().mockResolvedValue(true),
+        getRemainingLockoutSeconds: jest.fn().mockResolvedValue(60)
+      }
+      const reporter = new LoginFailureReporter(
+        bruteForce as never,
+        hooks as never,
+        { bruteForce: { windowSeconds: 900 } } as never,
+        new Logger('t'),
+        recorderOver(append, timeoutMs)
+      )
+      const record = (): Promise<void> =>
+        reporter.record('bf', { email: 'a@b.co', tenantId: 't1' }, CONTEXT)
+      return { hooks, bruteForce, record }
+    }
+
+    it('announces the lockout and tries both appends when the store refuses', async () => {
+      const append = failing()
+      const { hooks, bruteForce, record } = crossing(append)
+      expect(await status(record())).toBe(503)
+      expect(bruteForce.recordFailure).toHaveBeenCalledTimes(1)
+      expect([hooks.onLoginFailed.mock.calls.length, hooks.onLockout.mock.calls.length]).toEqual([
+        1, 1
+      ])
+      expect(typesOf(append)).toEqual(['login_failed', 'lockout'])
+    })
+
+    it('answers in about one timeoutMs when the store never answers', async () => {
+      const append = hanging()
+      const { hooks, record } = crossing(append, 150)
+      const began = Date.now()
+      expect(await status(record())).toBe(503)
+      const waited = Date.now() - began
+      expect(waited).toBeGreaterThanOrEqual(140)
+      expect(waited).toBeLessThan(260)
+      expect(hooks.onLockout).toHaveBeenCalledTimes(1)
+      expect(typesOf(append)).toEqual(['login_failed', 'lockout'])
+    })
+  })
+
   // Scenario: an unknown and a known administrator, healthy store. Expected: the same awaited
   // shape and the same append count; with a failing store both answer 503 and issue no token.
   describe('platform login', () => {
@@ -88,7 +143,13 @@ describe('events.mode required', () => {
       updatedAt: new Date(0),
       createdAt: new Date(0)
     }
-    function build(known: boolean, matched: boolean, append: jest.Mock) {
+    function build(
+      known: boolean,
+      matched: boolean,
+      append: jest.Mock,
+      timeoutMs?: number,
+      crossed = false
+    ) {
       const issue = jest.fn().mockResolvedValue({ accessToken: 'a' })
       const service = new PlatformAuthService(
         {
@@ -102,7 +163,7 @@ describe('events.mode required', () => {
         } as never,
         { readEpoch: jest.fn().mockResolvedValue(0), issuePlatformTokens: issue } as never,
         {
-          isLockedOut: jest.fn().mockResolvedValue(false),
+          isLockedOut: jest.fn().mockResolvedValueOnce(false).mockResolvedValue(crossed),
           recordFailure: jest.fn().mockResolvedValue(undefined),
           resetFailures: jest.fn().mockResolvedValue(undefined),
           getRemainingLockoutSeconds: jest.fn().mockResolvedValue(30)
@@ -110,7 +171,7 @@ describe('events.mode required', () => {
         {} as never,
         { hmacKey: 'k'.repeat(64), previousHmacKeys: [], blockedStatuses: [] } as never,
         null,
-        recorderOver(append)
+        recorderOver(append, timeoutMs)
       )
       return { service, issue }
     }
@@ -125,6 +186,24 @@ describe('events.mode required', () => {
       ]
       expect(codes).toEqual([503, 503])
       expect([a.mock.calls.length, b.mock.calls.length]).toEqual([1, 1])
+    })
+
+    // Scenario: the wrong password that crosses the threshold, store refusing or hanging.
+    // Expected: 503, and the failure record and the lockout event were both attempted.
+    it('tries the failure record and the lockout event when the store refuses', async () => {
+      const append = failing()
+      expect(await status(login(build(true, false, append, undefined, true).service))).toBe(503)
+      expect(typesOf(append)).toEqual(['login_failed', 'lockout'])
+    })
+
+    it('answers in about one timeoutMs when the store never answers', async () => {
+      const append = hanging()
+      const began = Date.now()
+      expect(await status(login(build(true, false, append, 150, true).service))).toBe(503)
+      const waited = Date.now() - began
+      expect(waited).toBeGreaterThanOrEqual(140)
+      expect(waited).toBeLessThan(260)
+      expect(typesOf(append)).toEqual(['login_failed', 'lockout'])
     })
 
     it('issues no session when the login record fails, and stores one when it works', async () => {

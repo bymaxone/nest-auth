@@ -471,6 +471,11 @@ export class TokenManagerService {
     throw new AuthException(AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID)
   }
 
+  /** Ends the family a replayed token belongs to and records the replay. */
+  private endReused(fam: ReusedFamily): Promise<void> {
+    return endReusedFamily(this.redis, this.hooks, this.logger, this.options.jwt, fam, this.events)
+  }
+
   /**
    * Refuses to rotate a dashboard session whose record names no tenant.
    *
@@ -491,11 +496,6 @@ export class TokenManagerService {
    *   invalid refresh: the remedy is the same and the difference would only tell a token holder
    *   how old the record is.
    */
-  /** Ends the family a replayed token belongs to and records the replay. */
-  private endReused(fam: ReusedFamily): Promise<void> {
-    return endReusedFamily(this.redis, this.hooks, this.logger, this.options.jwt, fam, this.events)
-  }
-
   private assertRotatableTenant(session: RefreshSession): void {
     // Only a record that NAMES a user is judged. `readSeedSession` answers a placeholder with an
     // empty identity when the live key is gone, and that placeholder is how the grace-window path

@@ -40,7 +40,7 @@ import { createEmptyHookContext } from '../utils/sanitize-headers'
 import { logoutAccessWrites, type EndedSessionAccess } from '../utils/session-access'
 import { revokeEverySession } from '../utils/session-revocation'
 import { checked, pinned, PinnedAll } from '../utils/settle'
-import { raiseFirst, settleAfter } from '../utils/settle-writes'
+import { raiseFirst, settleAfter, settleTogether } from '../utils/settle-writes'
 import { AuthEventsRecorder } from './auth-events.recorder'
 import { BruteForceService } from './brute-force.service'
 import { PasswordService } from './password.service'
@@ -195,21 +195,37 @@ export class PlatformAuthService {
   ): Promise<void> {
     await pinned(this.bruteForce.recordFailure(bfId))
     logEvent(this.logger, 'AUTH_LOGIN_INVALID_CREDENTIALS', { plane: 'platform' })
-    await pinned(this.recordFailed(email, 'invalid_credentials', ip, userAgent, userId))
+    // The failure record and the lockout event are both attempted whatever the store answers, and
+    // the first refusal is raised after both; started together, two hung appends cost one deadline.
+    await pinned(
+      settleTogether([
+        this.recordFailed(email, 'invalid_credentials', ip, userAgent, userId),
+        this.recordLockout(bfId, email, ip, userAgent, userId)
+      ])
+    )
+  }
+
+  /** Records the lockout when the failure just counted closed the window. */
+  private async recordLockout(
+    bfId: string,
+    email: string,
+    ip: string,
+    userAgent: string,
+    userId?: string
+  ): Promise<void> {
     if (!this.events?.wants('lockout')) return
-    if (await this.crossedNow(bfId)) {
-      await pinned(
-        this.events.settle({
-          type: 'lockout',
-          plane: 'platform',
-          tenantId: '',
-          userId: userId ?? null,
-          email,
-          ip,
-          userAgent
-        })
-      )
-    }
+    if (!(await this.crossedNow(bfId))) return
+    await pinned(
+      this.events.settle({
+        type: 'lockout',
+        plane: 'platform',
+        tenantId: '',
+        userId: userId ?? null,
+        email,
+        ip,
+        userAgent
+      })
+    )
   }
 
   /** Whether the failure just counted closed the window; an unreadable state costs the event only. */

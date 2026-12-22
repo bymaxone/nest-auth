@@ -14,6 +14,7 @@ import type { AuthEventsRecorder } from '../services/auth-events.recorder'
 import type { BruteForceService } from '../services/brute-force.service'
 import { describeChannelStatus } from './describe-error'
 import { detached, pinned } from './settle'
+import { settleTogether } from './settle-writes'
 
 /** Counts refused password logins and announces them through the host's hooks. */
 export class LoginFailureReporter {
@@ -40,9 +41,16 @@ export class LoginFailureReporter {
     context: HookContext
   ): Promise<void> {
     await pinned(this.bruteForce.recordFailure(bfIdentifier))
-    await pinned(this.emit({ ...who, reason: 'invalid_credentials' }, context))
-
-    await pinned(this.fireLockoutIfCrossed(bfIdentifier, who, context))
+    // Both run, and the login_failed record is handed to the store first. With `events.mode:
+    // 'required'` a refused append is raised only after the hooks and the second append were
+    // attempted, so a store outage cannot swallow the lockout announcement; started together,
+    // two appends that hang cost one `events.timeoutMs`, not two.
+    await pinned(
+      settleTogether([
+        this.emit({ ...who, reason: 'invalid_credentials' }, context),
+        this.fireLockoutIfCrossed(bfIdentifier, who, context)
+      ])
+    )
   }
 
   /**
