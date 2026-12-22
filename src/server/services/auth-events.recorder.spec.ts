@@ -247,6 +247,10 @@ describe('AuthEventsRecorder', () => {
       const error = await recorder.record(INPUT).catch((e: unknown) => e)
       expect((error as AuthException).getStatus()).toBe(503)
       expect(loggerOf(recorder).error).toHaveBeenCalledTimes(1)
+      // The cause is what a host exception filter can log, so it names what happened.
+      expect(((error as AuthException & { cause?: Error }).cause as Error).message).toBe(
+        'the event store did not answer'
+      )
     })
   })
 
