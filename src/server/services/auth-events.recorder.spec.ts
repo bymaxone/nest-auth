@@ -5,8 +5,6 @@
  * @layer Test
  */
 
-import type { Logger } from '@nestjs/common'
-
 import { AUTH_EVENT_TYPES } from '../constants/auth-events'
 import { resolveEvents } from '../config/events-options'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
@@ -318,6 +316,3 @@ describe('AuthEventsRecorder', () => {
     })
   })
 })
-
-// The logger type is only used to keep the double honest about what the recorder calls.
-export type RecorderLogger = Pick<Logger, 'log' | 'warn' | 'error'>
