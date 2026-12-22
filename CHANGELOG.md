@@ -26,7 +26,9 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   `maxWindowMs`, `maxLimit`, `defaultLimit`, `maxExportRows`, `timeoutMs`, `retentionDays`). The log is off
   by default and nothing records into it yet: the option and the provider must agree at boot, so
   `events.enabled: true` without the provider, or the provider without `events.enabled: true`, refuses to
-  start. A failed append is logged as `AUTH_EVENT_APPEND_FAILED` with the event type only.
+  start. `events.enabled`, `events.mode`, `events.storeEmail` and `events.storeIp` are refused at boot when
+  mistyped, also while the log is off. A failed append is logged as `AUTH_EVENT_APPEND_FAILED` with the event
+  type only.
 
 ## [1.11.0] - 2026-12-22
 
