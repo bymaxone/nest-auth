@@ -98,6 +98,140 @@ describe('workspace calls of the typed client', () => {
       })
     })
 
+    describe('the audit trail', () => {
+      const EMPTY = { items: [], nextCursor: null }
+
+      it('reads the trail of one workspace with no query by default', async () => {
+        const { client, sent } = build(json(200, EMPTY))
+
+        await expect(client.listWorkspaceAudit('w1')).resolves.toEqual(EMPTY)
+
+        expect(sent).toEqual([
+          {
+            url: `${BASE}/auth/workspaces/w1/audit`,
+            method: 'GET',
+            body: undefined,
+            hasBody: false
+          }
+        ])
+      })
+
+      it.each([
+        [{ cursor: 'c1' }, '?cursor=c1'],
+        [{ limit: 5 }, '?limit=5'],
+        [{ cursor: 'c1', limit: 5 }, '?cursor=c1&limit=5'],
+        [{ cursor: 'a b&c=d' }, '?cursor=a+b%26c%3Dd'],
+        [{ from: '2026-12-01T00:00:00Z' }, '?from=2026-12-01T00%3A00%3A00Z'],
+        [{ to: '2026-12-02T00:00:00+02:00' }, '?to=2026-12-02T00%3A00%3A00%2B02%3A00'],
+        [{ types: ['member.left'] as const }, '?types=member.left'],
+        [
+          { types: ['member.left', 'member.removed'] as const },
+          '?types=member.left%2Cmember.removed'
+        ],
+        [{ actorUserId: 'u1' }, '?actorUserId=u1'],
+        [{ subjectUserId: 'u 2' }, '?subjectUserId=u+2'],
+        [{}, ''],
+        [{ types: [] as const }, '']
+      ])('puts the parameters %j on the query as %s', async (params, query) => {
+        const { client, sent } = build(json(200, EMPTY))
+
+        await client.listWorkspaceAudit('w1', params)
+
+        expect(sent[0]).toMatchObject({
+          url: `${BASE}/auth/workspaces/w1/audit${query}`,
+          method: 'GET'
+        })
+      })
+
+      it('sends every parameter in one fixed order', async () => {
+        const { client, sent } = build(json(200, EMPTY))
+
+        await client.listWorkspaceAudit('w1', {
+          subjectUserId: 's',
+          actorUserId: 'a',
+          types: ['member.left'],
+          to: '2026-12-02T00:00:00Z',
+          from: '2026-12-01T00:00:00Z',
+          limit: 100,
+          cursor: 'c'
+        })
+
+        expect(sent.map((request) => request.url)).toEqual([
+          `${BASE}/auth/workspaces/w1/audit?cursor=c&limit=100&from=2026-12-01T00%3A00%3A00Z` +
+            '&to=2026-12-02T00%3A00%3A00Z&actorUserId=a&subjectUserId=s&types=member.left'
+        ])
+      })
+
+      it('sends the limit as given, with no clamp: the server refuses what it cannot take', async () => {
+        const { client, sent } = build(json(200, EMPTY))
+
+        await client.listWorkspaceAudit('w1', { limit: 101 })
+        await client.listWorkspaceAudit('w1', { limit: 0 })
+
+        expect(sent.map((request) => request.url)).toEqual([
+          `${BASE}/auth/workspaces/w1/audit?limit=101`,
+          `${BASE}/auth/workspaces/w1/audit?limit=0`
+        ])
+      })
+
+      it('returns a page as the server answers it, rows and cursor untouched', async () => {
+        const page = {
+          items: [
+            {
+              id: 'e1',
+              at: '2026-12-01T10:00:00.000Z',
+              type: 'member.role_changed',
+              actor: { userId: 'u1', name: 'Ana' },
+              subject: { userId: 'u2', name: '' },
+              email: null,
+              role: null,
+              fromRole: 'viewer',
+              toRole: 'editor'
+            }
+          ],
+          nextCursor: 'next'
+        }
+        const { client } = build(json(200, page))
+
+        await expect(client.listWorkspaceAudit('w1')).resolves.toEqual(page)
+      })
+
+      it.each([
+        ['a/b', 'a%2Fb'],
+        ['../x', '..%2Fx'],
+        ['w?x=1', 'w%3Fx%3D1'],
+        ['w#frag', 'w%23frag'],
+        ['a b', 'a%20b']
+      ])('keeps the workspace id %j inside one path segment, as %s', async (id, encoded) => {
+        const { client, sent } = build(json(200, EMPTY))
+
+        await client.listWorkspaceAudit(id, { limit: 1 })
+
+        const url = new URL(sent[0]?.url ?? '')
+        expect(sent[0]?.url).toBe(`${BASE}/auth/workspaces/${encoded}/audit?limit=1`)
+        expect(url.pathname).toBe(`/auth/workspaces/${encoded}/audit`)
+        expect(url.hash).toBe('')
+        expect(url.search).toBe('?limit=1')
+      })
+
+      it.each(['.', '..', ''])('refuses the workspace id %j before any request', async (id) => {
+        const { client, authFetch } = build()
+
+        await expect(client.listWorkspaceAudit(id)).rejects.toThrow(TypeError)
+
+        expect(authFetch).not.toHaveBeenCalled()
+      })
+
+      it('throws the server’s error for a refused read', async () => {
+        const body = { error: { code: 'auth.validation', message: 'x', details: null } }
+        const { client } = build(json(400, body))
+
+        await expect(client.listWorkspaceAudit('w1', { limit: 101 })).rejects.toBeInstanceOf(
+          AuthClientError
+        )
+      })
+    })
+
     it('reads the access of one workspace', async () => {
       const access = { workspace: { id: 'w1' }, role: 'editor' }
       const { client, sent } = build(json(200, access))

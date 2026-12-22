@@ -1711,6 +1711,14 @@ permission does not name; it takes `from`, `to` (ISO-8601, a window of at most 9
 default), `types` (comma-separated), `actorUserId`, `subjectUserId`, `limit` and `cursor`, which is
 bound to the workspace. Each row carries the actor and the subject with their names; an address
 appears only to a reader who may `manageMembers`, and is `null` for anyone else.
+`createWorkspaceClient(...).listWorkspaceAudit(workspaceId, params?)` reads it: `params` takes the
+page (`cursor`, `limit`, the same as the member list), the window (`from`, `to`) and the filters
+(`types` as an array, `actorUserId`, `subjectUserId`), and the answer is
+`{ items, nextCursor }`. The client does not clamp the query: a `limit` the server
+refuses or a window it cannot read is answered with 400. The cursor is bound to the workspace, not to
+the filters: keep the same filters while paging, and drop the cursor when a filter changes. When `to`
+is omitted the server takes the current time again on every request, so send the same `to` (and
+`from`) on every page of one walk.
 `WorkspaceAuditService.listForTenant` and `listAcrossTenants` have no route and take no actor: the
 application must authorize the caller before it calls them. A read the repository does not
 implement answers `auth.feature_not_configured` (501).
