@@ -1,3 +1,10 @@
+/**
+ * @fileoverview `InvitationRoleGuard`: lets a caller through to the routes that mint or withdraw an
+ * invitation only when its role meets `invitations.requiredRole`.
+ *
+ * @layer Guard
+ */
+
 import { Inject, Injectable } from '@nestjs/common'
 import type { CanActivate, ExecutionContext } from '@nestjs/common'
 
