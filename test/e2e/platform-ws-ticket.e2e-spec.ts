@@ -5,12 +5,16 @@
  * is shared between planes, so the redeeming side names the plane it serves and a ticket of the other
  * one is refused. The scenarios: one redemption only; a bare redeem (a dashboard gateway) refused;
  * logout and revoke-all each stop a ticket nobody redeemed yet; `WsJwtGuard`, a dashboard guard,
- * refuses it.
+ * refuses it; the route itself refuses a token of another plane and a platform token whose MFA
+ * challenge was not completed.
  *
  * @layer Test
  */
 
+import { randomUUID } from 'node:crypto'
+
 import { Reflector } from '@nestjs/core'
+import { JwtService } from '@nestjs/jwt'
 import request from 'supertest'
 
 import { BYMAX_AUTH_OPTIONS } from '../../src/server/bymax-auth.constants'
@@ -19,7 +23,7 @@ import { WsJwtGuard } from '../../src/server/guards/ws-jwt.guard'
 import { AuthTokenVerifierService } from '../../src/server/services/auth-token-verifier.service'
 import { PasswordService } from '../../src/server/services/password.service'
 import { WsTicketService } from '../../src/server/services/ws-ticket.service'
-import { bootstrapTestApp } from './setup'
+import { bootstrapTestApp, expectAuthError, JWT_SECRET } from './setup'
 import type { BootstrappedTestApp } from './setup'
 
 const EMAIL = 'ws-admin@platform.test'
@@ -68,6 +72,48 @@ describe('platform WebSocket ticket (E2E)', () => {
     expect(minted.status).toBe(200)
     return { ...tokens, ticket: (minted.body as { ticket: string }).ticket }
   }
+
+  /** Signs an access token with the claims a platform administrator's token carries, then some. */
+  function signed(claims: Record<string, unknown>): string {
+    return boot.app.get(JwtService).sign(
+      {
+        jti: randomUUID(),
+        sub: 'platform-admin-ws',
+        role: 'SUPER_ADMIN',
+        epoch: 0,
+        mfaEnabled: false,
+        mfaVerified: false,
+        ...claims
+      },
+      { secret: JWT_SECRET, expiresIn: '5m' }
+    )
+  }
+
+  // Scenario: the route is called with an access token of another plane (a dashboard token).
+  // Expected: 401 `auth.platform_auth_required`. Why: the platform guard tells a wrong plane from a
+  // malformed token, and no ticket is minted for it.
+  it('refuses a token of another plane with platform_auth_required', async () => {
+    const res = await request(boot.app.getHttpServer())
+      .post('/platform/ws-ticket')
+      .set('Authorization', `Bearer ${signed({ type: 'dashboard', tenantId: 'tenant-1' })}`)
+      .send({})
+
+    expectAuthError(res, 'auth.platform_auth_required')
+  })
+
+  // Scenario: an administrator with MFA enabled holds a token issued before the challenge.
+  // Expected: 403 `auth.mfa_required` and no ticket. Why: a ticket would outlive the challenge it skipped.
+  it('refuses a token whose MFA challenge was not completed', async () => {
+    const res = await request(boot.app.getHttpServer())
+      .post('/platform/ws-ticket')
+      .set(
+        'Authorization',
+        `Bearer ${signed({ type: 'platform', mfaEnabled: true, mfaVerified: false })}`
+      )
+      .send({})
+
+    expectAuthError(res, 'auth.mfa_required')
+  })
 
   // Scenario: the platform gateway redeems what the route minted. Expected: the administrator comes
   // back once, on the platform plane, and the second redemption is refused.

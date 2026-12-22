@@ -294,7 +294,7 @@ export class WsTicketService {
       )
     }
     await pinned(this.assertSessionStands(snapshot, plane))
-    await pinned(this.assertAccountUsable(snapshot, plane))
+    await pinned(this.assertAccountUsable(snapshot))
     return checked(snapshot)
   }
 
@@ -373,12 +373,9 @@ export class WsTicketService {
    * @param snapshot - The redeemed snapshot.
    * @throws {@link AuthException} as {@link redeem} documents.
    */
-  private async assertAccountUsable(
-    snapshot: WsTicketSnapshot,
-    plane: WsTicketPlane
-  ): Promise<void> {
+  private async assertAccountUsable(snapshot: WsTicketSnapshot): Promise<void> {
     const { sub, tenantId } = snapshot
-    if (plane === 'platform' || tenantId === undefined) {
+    if (tenantId === undefined) {
       await pinned(this.accountStatus.assertPlatformAccountUsable(sub))
       return
     }
