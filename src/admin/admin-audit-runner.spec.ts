@@ -6,7 +6,7 @@
 
 import { Logger } from '@nestjs/common'
 
-import { AUTH_ERROR_CODES, AuthException } from '@bymax-one/nest-auth'
+import { AUTH_ERROR_CODES, AuthException, NoOpAuthHooks } from '@bymax-one/nest-auth'
 import type { AdminAuditEvent, IAuthHooks } from '@bymax-one/nest-auth'
 
 import { ADMIN_AUDIT_TIMEOUT_MS, AdminAuditRunner } from './admin-audit-runner'
@@ -62,8 +62,8 @@ describe('AdminAuditRunner', () => {
 
   // Scenario: the host registered no `onAdminAction` hook, or something that is not a function.
   // Expected: 503 auth.audit_unavailable and the action never runs (fail closed).
-  it.each([[{}], [{ onAdminAction: 'audit' }]])(
-    'refuses with audit_unavailable when the hook is %j',
+  it.each([[{}], [{ onAdminAction: 'audit' }], [new NoOpAuthHooks()]])(
+    'refuses with audit_unavailable when the hooks are %j',
     async (hooks) => {
       const action = jest.fn()
       const runner = new AdminAuditRunner(Object.assign<IAuthHooks, object>({}, hooks))
