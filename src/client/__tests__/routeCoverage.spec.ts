@@ -43,8 +43,7 @@ const PLACEHOLDER = 'ab'.repeat(32)
 /** Routes with no client method, keyed `VERB template`, each with the reason. */
 const EXEMPT: Readonly<Record<string, string>> = {
   [`GET ${AUTH_OAUTH_ROUTES.callback}`]:
-    'the provider redirects the browser here; no script calls it',
-  [`GET ${AUTH_WORKSPACE_ROUTES.audit}`]: 'the audit read has no client method yet; tracked in #650'
+    'the provider redirects the browser here; no script calls it'
 }
 
 /** The verbs a template is exempt under. */

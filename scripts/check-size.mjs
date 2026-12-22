@@ -360,11 +360,10 @@ const BUDGETS = [
   { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 18_846 },
   // 30 B above the measured 5,797 B.
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_827 },
-  // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of
-  // 9,095 B, which holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls and the account and invitation clients together. A consumer pays only
+  // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of 9,294 B, which holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls, the workspace audit read and the account and invitation clients together. A consumer pays only
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
   // as a whole.
-  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 9_165 },
+  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 9_324 },
   // The react entry is every provider and hook, compressed as shipped: 30 B above its measurement of
   // 5,541 B.
   { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 5_882 },
@@ -389,12 +388,12 @@ const SURFACES = [
     exports: ['AuthProvider', 'useSession'],
     brotli: 1_571
   },
-  // 30 B above the measured 5,105 B.
+  // The measured 5,210 B plus 29 B of headroom.
   {
     name: 'client  workspace surface (+ createWorkspaceClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient', 'createWorkspaceClient'],
-    brotli: 5_135
+    brotli: 5_239
   },
   // 30 B above the measured 4,684 B: the auth client with the account and the invitation clients.
   {
