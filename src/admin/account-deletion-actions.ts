@@ -143,7 +143,7 @@ export class AccountDeletionActions {
         await this.dropLibraryRecords(row)
         await this.removeRow(actor, directory, row)
         await this.dropCachedStatus(tenantId, userId)
-        this.announce(row, context)
+        await this.announce(row, context)
       }
     )
   }
@@ -296,19 +296,23 @@ export class AccountDeletionActions {
     }
   }
 
-  /** Logs the removal, then tells `afterAccountDeletion` without awaiting it; a failure of the hook changes no outcome. */
-  private announce(row: UnlockedRow, context: HookContext): void {
-    this.removal.logDeleted({ userId: row.id, tenantId: row.tenantId })
+  /**
+   * Tells `afterAccountDeletion` without awaiting it, then logs and records the removal last: a refused
+   * append in `required` mode must not stop the host hearing of a row that is already gone.
+   */
+  private async announce(row: UnlockedRow, context: HookContext): Promise<void> {
     const after = this.hooks?.afterAccountDeletion?.bind(this.hooks)
-    if (after === undefined) return
-    const account = { id: row.id, tenantId: row.tenantId, email: row.email }
-    void (async (): Promise<void> => {
-      try {
-        await after(account, context)
-      } catch {
-        this.logger.warn('AUTH_HOOK_FAILED afterAccountDeletion')
-      }
-    })()
+    if (after !== undefined) {
+      const account = { id: row.id, tenantId: row.tenantId, email: row.email }
+      void (async (): Promise<void> => {
+        try {
+          await after(account, context)
+        } catch {
+          this.logger.warn('AUTH_HOOK_FAILED afterAccountDeletion')
+        }
+      })()
+    }
+    await this.removal.logDeleted({ userId: row.id, tenantId: row.tenantId })
   }
 }
 

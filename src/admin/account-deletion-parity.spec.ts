@@ -73,6 +73,7 @@ async function ownDeletion(): Promise<string[]> {
     { assertReauthenticated: jest.fn().mockResolvedValue(undefined) } as never,
     r.accountStatus as never,
     r.otp as never,
+    { settle: jest.fn(async () => undefined) } as never,
     r.hooks as never,
     r.memberships as never,
     r.mfa as never

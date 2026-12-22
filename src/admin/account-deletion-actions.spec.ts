@@ -635,6 +635,17 @@ describe('deleteUser event of the removal', () => {
     expect(s.calls.slice(-2)).toEqual(['status', 'log'])
   })
 
+  // Scenario: the event store refuses after the row is gone, as it does in required mode. Expected: the host's hook was told first and the refusal reaches the caller.
+  it('tells afterAccountDeletion before a refused append raises', async () => {
+    const after = jest.fn().mockResolvedValue(undefined)
+    const refusal = new Error('event store down')
+    const s = build({ hooks: { afterAccountDeletion: after } })
+    s.removal.logDeleted.mockRejectedValue(refusal)
+    await expect(s.actions.deleteUser(REF, DASH)).rejects.toBe(refusal)
+    expect(after).toHaveBeenCalledTimes(1)
+    expect(s.calls).toContain('delete')
+  })
+
   // Scenario: the directory refuses, the host's hook refuses, and the directory throws while the account is still stored. Expected: nothing is logged.
   it('logs nothing when the removal does not happen', async () => {
     const refusals = [

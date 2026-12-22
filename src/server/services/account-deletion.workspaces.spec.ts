@@ -60,6 +60,7 @@ function build(without?: 'memberships' | 'workspaces'): AccountDeletionService {
     } as never,
     { invalidate: jest.fn(async () => undefined) } as never,
     { invalidate: jest.fn(async () => undefined) } as never,
+    { settle: jest.fn(async () => undefined) } as never,
     hooks as never,
     (without === 'memberships' ? undefined : memberships) as never,
     undefined,
@@ -544,6 +545,7 @@ describe('AccountDeletionService workspace resolutions', () => {
       { assertReauthenticated: jest.fn() } as never,
       { invalidate: jest.fn() } as never,
       { invalidate: jest.fn() } as never,
+      { settle: jest.fn(async () => undefined) } as never,
       null
     )
 
