@@ -14,6 +14,7 @@ import type {
 
 import type { ApiKeyOptions } from './api-key-options.interface'
 import type { ControllerFlags } from './controller-flags.interface'
+import type { InvitationOptions } from './invitation-options.interface'
 import type { OAuthOptions } from './oauth-options.interface'
 import type { OpenApiOptionGroup } from './openapi-options.interface'
 import type { BymaxAuthRateLimitOptions } from './rate-limit-options.interface'
@@ -658,19 +659,7 @@ export interface BymaxAuthModuleOptions extends OpenApiOptionGroup {
   /**
    * User invitation system configuration.
    */
-  invitations?: {
-    /**
-     * Enables the invitation system (send, accept, revoke invitations).
-     * Default: `false`
-     */
-    enabled?: boolean
-
-    /**
-     * TTL for invitation tokens in seconds.
-     * Default: `172800` (48 hours)
-     */
-    tokenTtlSeconds?: number
-  }
+  invitations?: InvitationOptions
 
   /**
    * Scoped service API keys for machine callers.
