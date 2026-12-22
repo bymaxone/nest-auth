@@ -136,6 +136,7 @@ describe('deleteUser order', () => {
     expect(s.directory?.deleteGuarded).toHaveBeenCalledWith({
       tenantId: 't1',
       userId: 'u1',
+      expectedRole: 'MEMBER',
       protectedRole: 'OWNER',
       blockedStatuses: ['BANNED']
     })
@@ -459,6 +460,66 @@ describe('deleteUser afterAccountDeletion', () => {
     const s = build({ hooks: { afterAccountDeletion: after } })
     await expect(s.actions.deleteUser(REF, DASH)).resolves.toBeUndefined()
     await new Promise((r) => setTimeout(r, 5))
+  })
+})
+
+describe('deleteUser against a role that changes', () => {
+  const NOTHING = ['memberships', 'revoke', 'mfa', 'otp', 'status', 'delete']
+
+  // Scenario: the account is promoted past the actor while beforeAccountDeletion runs. Expected: refused as insufficient role with no membership, session, record or row touched.
+  it('refuses a promotion made while beforeAccountDeletion runs, before anything is removed', async () => {
+    const promote: { run: () => void } = { run: () => undefined }
+    const s = build({
+      hooks: {
+        beforeAccountDeletion: () => {
+          promote.run()
+          return { allowed: true }
+        }
+      }
+    })
+    promote.run = () => s.users.findById.mockResolvedValue(row({ role: 'OWNER' }))
+    expect(await code(s.actions.deleteUser(REF, DASH))).toBe(AUTH_ERROR_CODES.INSUFFICIENT_ROLE)
+    expect(s.calls.filter((c) => NOTHING.includes(c))).toEqual([])
+  })
+
+  // Scenario: the account is promoted past the actor after the teardown, so the directory answers role_changed. Expected: refused as insufficient role after one attempt, with no second removal and no cache drop after it.
+  it('refuses a promotion the directory reports at the removal', async () => {
+    const deleteGuarded = jest.fn().mockResolvedValue('role_changed')
+    const s = build({ directory: { deleteGuarded } })
+    deleteGuarded.mockImplementation(() => {
+      s.users.findById.mockResolvedValue(row({ role: 'OWNER' }))
+      return Promise.resolve('role_changed')
+    })
+    expect(await code(s.actions.deleteUser(REF, DASH))).toBe(AUTH_ERROR_CODES.INSUFFICIENT_ROLE)
+    expect(deleteGuarded).toHaveBeenCalledTimes(1)
+    expect(s.calls.filter((c) => c === 'status')).toHaveLength(1)
+  })
+
+  // Scenario: the role changes to one the actor still outranks, at the hook and again at the removal. Expected: each removal is made over the role read last, and the call succeeds.
+  it('removes over the role read last when the actor still outranks it', async () => {
+    const deleteGuarded = jest.fn().mockResolvedValueOnce('role_changed').mockResolvedValue('ok')
+    const hooks = { beforeAccountDeletion: () => ({ allowed: true }) }
+    const s = build({ found: row({ role: 'ADMIN' }), directory: { deleteGuarded }, hooks })
+    s.users.findById
+      .mockResolvedValueOnce(row({ role: 'ADMIN' }))
+      .mockResolvedValueOnce(row({ role: 'MEMBER' }))
+      .mockResolvedValueOnce(row({ role: 'MEMBER' }))
+    await expect(s.actions.deleteUser(REF, OWNER)).resolves.toBeUndefined()
+    expect(
+      deleteGuarded.mock.calls.map(([p]) => (p as { expectedRole: string }).expectedRole)
+    ).toEqual(['MEMBER', 'MEMBER'])
+    expect(s.users.findById).toHaveBeenCalledTimes(3)
+  })
+
+  // Scenario: the directory keeps answering role_changed. Expected: three attempts, then a state conflict, and the status cache is not dropped again.
+  it('gives up with a state conflict after three attempts', async () => {
+    const deleteGuarded = jest.fn().mockResolvedValue('role_changed')
+    const s = build({ directory: { deleteGuarded } })
+    expect(await code(s.actions.deleteUser(REF, DASH))).toBe(
+      AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT
+    )
+    expect(deleteGuarded).toHaveBeenCalledTimes(3)
+    expect(s.users.findById).toHaveBeenCalledTimes(5)
   })
 })
 

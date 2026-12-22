@@ -14,6 +14,7 @@ const deleteOf = (base: Base): Delete => base.deleteGuarded as Delete
 
 const OK = 'write.delete.ok-and-not-found'
 const LAST = 'write.delete.last-admin'
+const STALE = 'write.delete.stale-expected-role'
 const LAST_MESSAGE =
   'removing the only admin of the tenant outside a blocked status must answer last_admin, a blocked admin and an admin of another tenant do not count'
 
@@ -142,6 +143,35 @@ const answeringOneLast: Mutation = (base) => {
   }
 }
 
+/** A removal that decides on the role the account holds now and not on the one it was handed. */
+const ignoresExpectedRole: Mutation = (base) => ({
+  deleteGuarded: async (p) => {
+    const row = await rowOf(base, p.tenantId, p.userId)
+    return await deleteOf(base)({ ...p, expectedRole: row?.role ?? p.expectedRole })
+  }
+})
+
+/** A removal that answers `role_changed` for a stale role, and removes the account all the same. */
+const staleRemoves: Mutation = (base) => ({
+  deleteGuarded: async (p) => {
+    const row = await rowOf(base, p.tenantId, p.userId)
+    const answer = await deleteOf(base)({ ...p, expectedRole: row?.role ?? p.expectedRole })
+    return row !== undefined && row.role !== p.expectedRole ? 'role_changed' : answer
+  }
+})
+
+/** A removal that checks the last holder before the expected role. */
+const lastHolderFirst: Mutation = (base) => ({
+  deleteGuarded: async (p) => {
+    const row = await rowOf(base, p.tenantId, p.userId)
+    if (row?.role !== p.protectedRole || p.protectedRole === undefined) {
+      return await deleteOf(base)(p)
+    }
+    const holders = await base.list({ tenantId: p.tenantId, roles: [p.protectedRole], limit: 100 })
+    return holders.items.length === 1 ? 'last_admin' : await deleteOf(base)(p)
+  }
+})
+
 /** The rows of the guarded removal. */
 export const deleteRows: readonly Row[] = [
   {
@@ -215,6 +245,25 @@ export const deleteRows: readonly Row[] = [
     why: 'a non-holder is refused while one admin remains',
     message: 'removing an account that is not a holder is never last_admin',
     mutate: refusesWhileOneAdmin
+  },
+  {
+    name: STALE,
+    why: 'a stale expected role is ignored',
+    message: 'a removal whose expected role is stale must answer role_changed, got ok',
+    mutate: ignoresExpectedRole
+  },
+  {
+    name: STALE,
+    why: 'role_changed removes anyway',
+    message: 'a stale removal must remove nothing',
+    mutate: staleRemoves
+  },
+  {
+    name: STALE,
+    why: 'the last holder is checked before the expected role',
+    message:
+      'a stale expected role must answer role_changed before the last-holder check, got last_admin',
+    mutate: lastHolderFirst
   },
   {
     name: 'write.concurrent.two-removals-keep-an-admin',

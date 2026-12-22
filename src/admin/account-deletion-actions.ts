@@ -5,7 +5,9 @@
  * The memberships go first, then the sessions, then the library's own records, then the row, which the
  * directory removes only while another holder of the protected role remains. A failure before the row is
  * removed leaves the account in place and repeating the call completes the rest, because every step
- * before the removal can run again without harm. The account is told nothing: no address is mailed.
+ * before the removal can run again without harm. The account is read and authorized again after the host's
+ * hook and whenever the directory reports that its role changed, so a promotion is never removed by a
+ * caller who no longer outranks it. The account is told nothing: no address is mailed.
  *
  * @layer Admin
  */
@@ -42,6 +44,9 @@ import { AdminAuditRunner } from './admin-audit-runner'
 import { BYMAX_AUTH_ADMIN_DIRECTORY, BYMAX_AUTH_ADMIN_USERS } from './admin-options'
 import { BYMAX_AUTH_PENDING_CODE_DROP, type PendingCodeDrop } from './pending-code-drop'
 import { BYMAX_AUTH_ADMIN_PROTECTED_ROLE } from './protected-role'
+
+/** How many times a removal is tried against a role that keeps changing. */
+const WRITE_ATTEMPTS = 3
 
 /** What these actions read of the authentication module's options. */
 type DeletionOptions = Pick<ResolvedOptions, 'roles' | 'blockedStatuses' | 'hmacKey'>
@@ -83,16 +88,19 @@ export class AccountDeletionActions {
    *
    * Nothing is written before the refusals that need no write: the tenant and the actor, the account
    * itself, the actor's rank over its role, and the last holder of the protected role. Then the host's
-   * `beforeAccountDeletion` may refuse, the memberships are removed (a workspace's only owner refuses
-   * with `auth.last_owner`), every session and access token ends, the library's records of the account
-   * are dropped, and the directory removes the row unless it is the last active holder of the protected
-   * role. `afterAccountDeletion` is told without being awaited.
+   * `beforeAccountDeletion` may refuse. The account is then read and authorized again, the memberships
+   * are removed (a workspace's only owner refuses with `auth.last_owner`), every session and access
+   * token ends, the library's records of the account are dropped, and the directory removes the row
+   * unless its role changed meanwhile or it is the last active holder of the protected role.
+   * `afterAccountDeletion` is told without being awaited.
    *
    * @param ref - The tenant and the account.
    * @param actor - The caller, who must outrank the account's role and may not name itself.
    * @throws {@link AuthException} `auth.feature_not_configured` when the directory has no
    *   `deleteGuarded`, `auth.user_not_found`, `auth.last_admin`, `auth.last_owner` with
-   *   `details.workspaces`, and `auth.forbidden` when `beforeAccountDeletion` refuses.
+   *   `details.workspaces`, `auth.forbidden` when `beforeAccountDeletion` refuses,
+   *   `auth.insufficient_role` when the account now holds a role the caller does not outrank, and
+   *   `auth.account_state_conflict` when its role keeps changing.
    */
   async deleteUser(ref: AccountRef, actor: AdminActorInput): Promise<void> {
     const { tenantId, userId, caller } = scopeOf(ref, actor)
@@ -106,21 +114,16 @@ export class AccountDeletionActions {
       undefined,
       async () => {
         const account = await this.readAccount(tenantId, userId)
-        const row = readRow(account, tenantId, this.options.blockedStatuses)
-        assertOutranks(actor, row.role, this.options.roles.hierarchy)
-        await this.assertNotOnlyHolder(directory, row)
-        const context = hookContext(row)
+        const first = readRow(account, tenantId, this.options.blockedStatuses)
+        assertOutranks(actor, first.role, this.options.roles.hierarchy)
+        await this.assertNotOnlyHolder(directory, first)
+        const context = hookContext(first)
         await this.assertAllowed(account as NonNullable<Account>, context)
+        const row = await this.reauthorize(actor, tenantId, userId)
         await this.memberships?.removeAllForUser(tenantId, userId, caller.id, context)
         await this.auth.revokeAllSessions({ userId, tenantId })
         await this.dropLibraryRecords(row)
-        const answer = await directory.deleteGuarded?.({
-          tenantId,
-          userId,
-          protectedRole: this.protectedRole,
-          blockedStatuses: this.options.blockedStatuses
-        })
-        if (answer !== 'ok') throw refusal(answer)
+        await this.removeRow(actor, directory, row)
         await this.dropCachedStatus(tenantId, userId)
         this.announce(row, context)
       }
@@ -133,6 +136,46 @@ export class AccountDeletionActions {
       throw new AuthException(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED)
     }
     return directory
+  }
+
+  /** Reads the account again and checks the actor still outranks the role it holds now. */
+  private async reauthorize(
+    actor: AdminActorInput,
+    tenantId: string,
+    userId: string
+  ): Promise<UnlockedRow> {
+    const row = readRow(
+      await this.readAccount(tenantId, userId),
+      tenantId,
+      this.options.blockedStatuses
+    )
+    assertOutranks(actor, row.role, this.options.roles.hierarchy)
+    return row
+  }
+
+  /**
+   * Removes the row over the role `first` was read with, reading and authorizing again when the role
+   * changed meanwhile, so a promotion the actor does not outrank is never removed.
+   */
+  private async removeRow(
+    actor: AdminActorInput,
+    directory: IUserDirectoryRepository,
+    first: UnlockedRow
+  ): Promise<void> {
+    let row = first
+    for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt += 1) {
+      const answer = await directory.deleteGuarded?.({
+        tenantId: row.tenantId,
+        userId: row.id,
+        expectedRole: row.role,
+        protectedRole: this.protectedRole,
+        blockedStatuses: this.options.blockedStatuses
+      })
+      if (answer === 'ok') return
+      if (answer !== 'role_changed') throw refusal(answer)
+      row = await this.reauthorize(actor, row.tenantId, row.id)
+    }
+    throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT)
   }
 
   private async readAccount(tenantId: string, userId: string): Promise<NonNullable<Account>> {

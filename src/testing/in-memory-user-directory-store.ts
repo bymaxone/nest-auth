@@ -214,6 +214,7 @@ const makeDelete =
   async (p) => {
     const user = find(rows, p.tenantId, p.userId)
     if (user === undefined) return 'not_found'
+    if (user.role !== p.expectedRole) return 'role_changed'
     if (
       user.role === p.protectedRole &&
       p.blockedStatuses?.includes(user.status) !== true &&

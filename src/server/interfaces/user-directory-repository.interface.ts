@@ -130,6 +130,12 @@ export interface DeleteUserGuardedParams {
   /** The account to remove. */
   userId: string
   /**
+   * The role the account must still hold; any other role removes nothing and answers `'role_changed'`,
+   * so a removal is never decided on a role the caller did not read. It is checked before the last-holder
+   * rule, in the same transaction as the removal.
+   */
+  expectedRole: string
+  /**
    * The role the tenant must keep at least one active holder of. When the account holds this role in a
    * status that is not blocked and no other non-blocked account would, nothing is removed and the answer is
    * `'last_admin'`. The check reads the role and the status the account holds at the moment of the removal.
@@ -140,7 +146,7 @@ export interface DeleteUserGuardedParams {
 }
 
 /** How `deleteGuarded` ended. */
-export type DeleteUserGuardedResult = 'ok' | 'not_found' | 'last_admin'
+export type DeleteUserGuardedResult = 'ok' | 'not_found' | 'role_changed' | 'last_admin'
 
 /**
  * What `updateEmailVerifiedGuarded` takes: one account, the verified flag it must still hold, and the flag to
@@ -208,7 +214,8 @@ export interface IUserDirectoryRepository {
   /**
    * Optional. Removes (or anonymises) the account, the way `IUserRepository.delete` does, and decides in the
    * same transaction whether the account is the last non-blocked holder of `protectedRole`, so two
-   * concurrent removals of the last two holders can never leave the tenant without one. Without it the
+   * concurrent removals of the last two holders can never leave the tenant without one. An account that holds
+   * a role other than `expectedRole` is not removed and the answer is `'role_changed'`. Without it the
    * administrative `deleteUser` is not available: a check made apart from the removal would be racy.
    */
   deleteGuarded?(params: DeleteUserGuardedParams): Promise<DeleteUserGuardedResult>
