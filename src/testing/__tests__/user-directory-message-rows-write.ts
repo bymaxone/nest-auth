@@ -18,6 +18,8 @@ import {
   emailCrossTenant,
   emailEmptyIdWrites,
   emailIgnoringExpected,
+  emailIgnoringRole,
+  emailStaleRoleWrites,
   emailNoopFlips,
   emailNoopIsAMiss,
   emailRacy,
@@ -363,6 +365,18 @@ const emailRows: Row[] = [
         return answer
       }
     })
+  },
+  {
+    name: `${E}.role-compare`,
+    why: 'the expected role is ignored',
+    message: 'a verified-flag write whose expected role is stale must answer role_changed',
+    mutate: emailIgnoringRole
+  },
+  {
+    name: `${E}.role-compare`,
+    why: 'a stale role write changes the flag',
+    message: 'a verified-flag write whose expected role is stale must not change the flag',
+    mutate: emailStaleRoleWrites
   },
   {
     name: `${E}.noop-and-raise`,

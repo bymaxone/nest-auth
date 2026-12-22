@@ -27,20 +27,22 @@ import type {
 import { auditedRun, readSummary, readTargetRow, scopeOf } from './account-action-support'
 import type { AccountRef } from './account-action-support'
 import type { UnlockedRow } from './account-admin-rows'
-import type { AdminUserSummary } from './account-admin.types'
+import type {
+  AdminUserSummary,
+  RequireReverificationOptions,
+  ReverificationResult
+} from './account-admin.types'
 import { assertNotSelf, assertOutranks } from './actor-reach'
 import type { AdminActorInput } from './admin-actor'
 import { AdminAuditRunner } from './admin-audit-runner'
 import { BYMAX_AUTH_ADMIN_DIRECTORY, BYMAX_AUTH_ADMIN_USERS } from './admin-options'
+import { BYMAX_AUTH_VERIFICATION_SEND, type VerificationSend } from './verification-send'
 
 /** What these actions read of the authentication module's options. */
 type SecurityActionOptions = Pick<
   ResolvedOptions,
-  'roles' | 'blockedStatuses' | 'emailVerification' | 'tenantIdResolver'
+  'roles' | 'blockedStatuses' | 'emailVerification'
 >
-
-/** The request `resendVerificationEmail` takes; with no tenant resolver configured it reads nothing from it. */
-const NO_REQUEST: Parameters<AuthService['resendVerificationEmail']>[2] = Object.create(null)
 
 /** How many times a write that loses to a concurrent one is repeated before the action gives up. */
 const WRITE_ATTEMPTS = 3
@@ -54,6 +56,7 @@ export class AccountSecurityActions {
     private readonly accountStatus: AccountStatusService,
     @Inject(BYMAX_AUTH_OPTIONS) private readonly options: SecurityActionOptions,
     @Inject(BYMAX_AUTH_ADMIN_USERS) private readonly users: IUserRepository,
+    @Inject(BYMAX_AUTH_VERIFICATION_SEND) private readonly verificationSend: VerificationSend,
     @Optional() private readonly mfa?: MfaService,
     @Optional()
     @Inject(BYMAX_AUTH_ADMIN_DIRECTORY)
@@ -89,20 +92,30 @@ export class AccountSecurityActions {
   }
 
   /**
-   * Marks an account's address unverified, then ends its access tokens so that the next sign-in or
-   * refresh asks for the address to be verified again.
+   * Marks an account's address unverified and, when verification is required, ends its access tokens so
+   * that the next sign-in or refresh asks for the address to be verified again.
+   *
+   * The steps run in this order: the flag is written, the cached account status is dropped, the access
+   * tokens are ended (only when `emailVerification.required` is on), then the code is sent (only with
+   * `send`). A step that fails fails the call and the audit event is `failed`, with the earlier steps
+   * already done; repeating the call is safe, it writes the same flag, drops the same cache, ends the
+   * tokens again and takes the resend cooldown.
    *
    * @param ref - The tenant and the account.
    * @param actor - The caller, who must outrank the account's role and may not name itself.
-   * @returns The account as it stands afterwards.
-   * @throws {@link AuthException} `auth.feature_not_configured` when `emailVerification.required` is off.
+   * @param options - `send` hands the account a verification code after the steps above.
+   * @returns The account as it stands afterwards. `accessChanged` is true when the access tokens were
+   *   ended, which is when `emailVerification.required` is on. `sent` is present only with `send` and is
+   *   true only when a message was handed to the email provider.
    */
-  async requireReverification(ref: AccountRef, actor: AdminActorInput): Promise<AdminUserSummary> {
+  async requireReverification(
+    ref: AccountRef,
+    actor: AdminActorInput,
+    options: RequireReverificationOptions = {}
+  ): Promise<ReverificationResult> {
     const { tenantId, userId, caller } = scopeOf(ref, actor)
     assertNotSelf(actor, userId)
-    if (!this.options.emailVerification.required) {
-      throw new AuthException(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED)
-    }
+    const accessChanged = this.options.emailVerification.required
     return await auditedRun(
       this.audit,
       'auth.user.email_reverification_required',
@@ -111,26 +124,32 @@ export class AccountSecurityActions {
       undefined,
       async () => {
         await this.markUnverified(actor, tenantId, userId)
-        await this.accountStatus.invalidateAccessTokens({ userId, tenantId })
-        return await this.summary(tenantId, userId)
+        await this.accountStatus.invalidate({ userId, tenantId })
+        if (accessChanged) await this.accountStatus.invalidateAccessTokens({ userId, tenantId })
+        const summary = await this.summary(tenantId, userId)
+        if (options.send !== true) return { ...summary, accessChanged }
+        const sent = await this.verificationSend.resend({ tenantId, email: summary.email })
+        return { ...summary, accessChanged, sent }
       }
     )
   }
 
   /**
    * Sends the account a verification code again, under the same cooldown as the account's own request.
+   * The tenant is the one of `ref`; a configured `tenantIdResolver` is not asked.
    *
    * @param ref - The tenant and the account.
    * @param actor - The caller, who must outrank the account's role.
-   * @returns The account as it stands afterwards.
-   * @throws {@link AuthException} `auth.account_state_conflict` when the address is already verified,
-   *   `auth.feature_not_configured` when a `tenantIdResolver` decides the tenant from a request.
+   * @returns The account as it stands afterwards, and `sent`: true only when a message was handed to the
+   *   email provider. A cooldown already taken, no provider and an account verified in the meantime
+   *   answer `sent: false`.
+   * @throws {@link AuthException} `auth.account_state_conflict` when the address is already verified.
    */
-  async resendVerification(ref: AccountRef, actor: AdminActorInput): Promise<AdminUserSummary> {
+  async resendVerification(
+    ref: AccountRef,
+    actor: AdminActorInput
+  ): Promise<AdminUserSummary & { sent: boolean }> {
     const { tenantId, userId, caller } = scopeOf(ref, actor)
-    if (this.options.tenantIdResolver !== undefined) {
-      throw new AuthException(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED)
-    }
     return await auditedRun(
       this.audit,
       'auth.user.verification_resent',
@@ -140,15 +159,16 @@ export class AccountSecurityActions {
       async () => {
         const row = await this.target(actor, tenantId, userId)
         if (row.emailVerified) throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT)
-        await this.auth.resendVerificationEmail(tenantId, row.email, NO_REQUEST)
-        return await this.summary(tenantId, userId)
+        const sent = await this.verificationSend.resend({ tenantId, email: row.email })
+        return { ...(await this.summary(tenantId, userId)), sent }
       }
     )
   }
 
   /**
-   * Writes the unverified flag over the flag the actor read, reading again when a verification got there
-   * first. A directory without `updateEmailVerifiedGuarded` keeps the unguarded write, last write wins.
+   * Writes the unverified flag over the flag and the role the actor read, reading again when a
+   * verification or a role change got there first. A directory without `updateEmailVerifiedGuarded` keeps
+   * the unguarded write, last write wins on both.
    */
   private async markUnverified(
     actor: AdminActorInput,
@@ -167,11 +187,14 @@ export class AccountSecurityActions {
         tenantId,
         userId,
         expectedEmailVerified: row.emailVerified,
+        expectedRole: row.role,
         emailVerified: false
       })
       if (answer === 'ok') return
       if (answer === 'not_found') throw new AuthException(AUTH_ERROR_CODES.USER_NOT_FOUND)
-      if (answer !== 'email_verified_changed') throw new AuthException(AUTH_ERROR_CODES.INTERNAL)
+      if (answer !== 'email_verified_changed' && answer !== 'role_changed') {
+        throw new AuthException(AUTH_ERROR_CODES.INTERNAL)
+      }
       row = await this.target(actor, tenantId, userId)
     }
     throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT)

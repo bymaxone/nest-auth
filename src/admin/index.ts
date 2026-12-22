@@ -17,7 +17,9 @@ export type {
   AdminSessionView,
   AdminUserDetail,
   AdminUserPage,
-  AdminUserSummary
+  AdminUserSummary,
+  RequireReverificationOptions,
+  ReverificationResult
 } from './account-admin.types'
 export type { AdminStatuses } from './admin-options'
 export type { AdminActor, AdminActorInput, SystemActor } from './admin-actor'

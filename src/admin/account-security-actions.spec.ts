@@ -44,23 +44,31 @@ interface Setup {
   reads?: Record<string, unknown>[]
   /** Builds the module without a user directory at all. */
   noDirectory?: boolean
+  /** What the verification send answers, in order; `'throw'` makes it reject. */
+  sends?: (boolean | 'throw')[]
 }
 
-function build(setup: Setup = {}) {
-  const events: AdminAuditEvent[] = []
-  const calls: string[] = []
-  const runner = new AdminAuditRunner(
-    setup.hook === false ? {} : { onAdminAction: (e: AdminAuditEvent): void => void events.push(e) }
-  )
-  const auth = {
-    getAccountLockoutSeconds: jest.fn().mockResolvedValue(0),
-    resendVerificationEmail: jest.fn().mockResolvedValue({ sent: true })
-  }
+/** The mocks of the status cache and of the verification send, which record their calls in order. */
+function ordered(calls: string[], sends: (boolean | 'throw')[] = []) {
   const accountStatus = {
+    invalidate: jest.fn().mockImplementation(() => (calls.push('drop'), Promise.resolve())),
     invalidateAccessTokens: jest
       .fn()
       .mockImplementation(() => (calls.push('bump'), Promise.resolve()))
   }
+  const answersOfSend = [...sends]
+  const verificationSend = {
+    resend: jest.fn().mockImplementation(() => {
+      calls.push('send')
+      const next = answersOfSend.shift() ?? true
+      return next === 'throw' ? Promise.reject(new Error('provider down')) : Promise.resolve(next)
+    })
+  }
+  return { accountStatus, verificationSend }
+}
+
+/** The user repository and the directory with the guarded write the setup asks for. */
+function stores(setup: Setup, calls: string[]) {
   const users = {
     findById: jest.fn().mockResolvedValue(setup.found === undefined ? row() : setup.found),
     updateEmailVerified: jest
@@ -74,23 +82,52 @@ function build(setup: Setup = {}) {
     return Promise.resolve(answers.shift() ?? 'ok')
   })
   const directory = setup.guarded === undefined ? {} : { updateEmailVerifiedGuarded: guarded }
+  return { users, guarded, directory }
+}
+
+function build(setup: Setup = {}) {
+  const events: AdminAuditEvent[] = []
+  const calls: string[] = []
+  const runner = new AdminAuditRunner(
+    setup.hook === false ? {} : { onAdminAction: (e: AdminAuditEvent): void => void events.push(e) }
+  )
+  const auth = {
+    getAccountLockoutSeconds: jest.fn().mockResolvedValue(0),
+    resendVerificationEmail: jest.fn().mockResolvedValue({ sent: true })
+  }
+  const { accountStatus, verificationSend } = ordered(calls, setup.sends)
+  const { users, guarded, directory } = stores(setup, calls)
   const mfa = { resetMfa: jest.fn().mockResolvedValue(undefined) }
+  const resolver = jest.fn()
   const options = {
     roles: { hierarchy: HIERARCHY },
     blockedStatuses: ['BANNED'],
     emailVerification: { required: setup.required ?? true },
-    ...(setup.resolver === true ? { tenantIdResolver: jest.fn() } : {})
+    ...(setup.resolver === true ? { tenantIdResolver: resolver } : {})
   }
+
   const actions = new AccountSecurityActions(
     runner,
     auth as never,
     accountStatus as never,
     options as never,
     users as never,
+    verificationSend as never,
     setup.mfa === false ? undefined : (mfa as never),
     setup.noDirectory === true ? undefined : (directory as never)
   )
-  return { actions, events, calls, auth, accountStatus, users, mfa, guarded }
+  return {
+    actions,
+    events,
+    calls,
+    auth,
+    accountStatus,
+    users,
+    mfa,
+    guarded,
+    verificationSend,
+    resolver
+  }
 }
 
 async function code(promise: Promise<unknown>): Promise<unknown> {
@@ -144,27 +181,30 @@ describe('resetMfa', () => {
 })
 
 describe('requireReverification', () => {
-  it('marks the address unverified, then ends the access tokens', async () => {
+  it('marks the address unverified, drops the cached status, then ends the access tokens', async () => {
     const s = build({ found: row({ emailVerified: true }) })
-    await s.actions.requireReverification(REF, DASH)
+    const result = await s.actions.requireReverification(REF, DASH)
     expect(s.users.updateEmailVerified).toHaveBeenCalledWith({
       id: 'u1',
       tenantId: 't1',
       verified: false
     })
-    expect(s.calls).toEqual(['write', 'bump'])
+    expect(s.accountStatus.invalidate).toHaveBeenCalledWith({ userId: 'u1', tenantId: 't1' })
+    expect(s.calls).toEqual(['write', 'drop', 'bump'])
+    expect(result).toMatchObject({ id: 'u1', accessChanged: true })
+    expect(result).not.toHaveProperty('sent')
     expect(s.events.map((e) => [e.action, e.outcome])).toEqual([
       ['auth.user.email_reverification_required', 'requested'],
       ['auth.user.email_reverification_required', 'succeeded']
     ])
   })
 
-  it('refuses a deployment that does not require verification before reading the account', async () => {
-    const s = build({ required: false })
-    expect(await code(s.actions.requireReverification(REF, DASH))).toBe(
-      AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED
-    )
-    expect(s.users.findById).not.toHaveBeenCalled()
+  it('marks the address and drops the cached status without ending a token when verification is not required', async () => {
+    const s = build({ required: false, found: row({ emailVerified: true }) })
+    const result = await s.actions.requireReverification(REF, DASH)
+    expect(s.calls).toEqual(['write', 'drop'])
+    expect(s.accountStatus.invalidateAccessTokens).not.toHaveBeenCalled()
+    expect(result.accessChanged).toBe(false)
   })
 
   it('refuses a dashboard actor that names itself', async () => {
@@ -186,14 +226,66 @@ describe('requireReverification', () => {
   it('reports a failed bump after the write and audits it as failed', async () => {
     const s = build()
     s.accountStatus.invalidateAccessTokens.mockRejectedValue(new Error('redis down'))
-    await expect(s.actions.requireReverification(REF, DASH)).rejects.toThrow('redis down')
+    await expect(s.actions.requireReverification(REF, DASH, { send: true })).rejects.toThrow(
+      'redis down'
+    )
     expect(s.users.updateEmailVerified).toHaveBeenCalledTimes(1)
+    expect(s.verificationSend.resend).not.toHaveBeenCalled()
     expect(s.events.at(-1)?.outcome).toBe('failed')
+  })
+
+  it('does not send unless asked to', async () => {
+    const s = build()
+    await s.actions.requireReverification(REF, DASH)
+    expect(s.verificationSend.resend).not.toHaveBeenCalled()
+  })
+
+  it('sends last, for the address of the ref tenant, and answers sent', async () => {
+    const s = build()
+    const result = await s.actions.requireReverification(REF, DASH, { send: true })
+    expect(s.calls).toEqual(['write', 'drop', 'bump', 'send'])
+    expect(s.verificationSend.resend).toHaveBeenCalledWith({
+      tenantId: 't1',
+      email: 'ann@example.com'
+    })
+    expect(result.sent).toBe(true)
+  })
+
+  it('answers sent false when the send hands nothing over', async () => {
+    const s = build({ sends: [false] })
+    expect((await s.actions.requireReverification(REF, DASH, { send: true })).sent).toBe(false)
+  })
+
+  it('answers sent false without a send when the option is explicitly off', async () => {
+    const s = build()
+    const result = await s.actions.requireReverification(REF, DASH, { send: false })
+    expect(result).not.toHaveProperty('sent')
+  })
+
+  it('fails and audits a failed send with the flag already written, and a repeat succeeds', async () => {
+    const s = build({ sends: ['throw', true] })
+    await expect(s.actions.requireReverification(REF, DASH, { send: true })).rejects.toThrow(
+      'provider down'
+    )
+    expect(s.calls).toEqual(['write', 'drop', 'bump', 'send'])
+    expect(s.events.at(-1)?.outcome).toBe('failed')
+    const again = await s.actions.requireReverification(REF, DASH, { send: true })
+    expect(again.sent).toBe(true)
+    expect(s.events.at(-1)?.outcome).toBe('succeeded')
+  })
+
+  it('never asks the tenant resolver', async () => {
+    const s = build({ resolver: true })
+    await s.actions.requireReverification(REF, DASH, { send: true })
+    expect(s.resolver).not.toHaveBeenCalled()
+    expect(s.verificationSend.resend).toHaveBeenCalledWith(
+      expect.objectContaining({ tenantId: 't1' })
+    )
   })
 })
 
 describe('requireReverification on a directory with the guarded write', () => {
-  const GUARDED = { tenantId: 't1', userId: 'u1', emailVerified: false }
+  const GUARDED = { tenantId: 't1', userId: 'u1', expectedRole: 'MEMBER', emailVerified: false }
 
   // Scenario: the directory implements the guarded write. Expected: it is judged on the flag the actor read, and the
   // unguarded write is not used.
@@ -203,7 +295,7 @@ describe('requireReverification on a directory with the guarded write', () => {
     expect(s.guarded).toHaveBeenCalledTimes(1)
     expect(s.guarded).toHaveBeenCalledWith({ ...GUARDED, expectedEmailVerified: true })
     expect(s.users.updateEmailVerified).not.toHaveBeenCalled()
-    expect(s.calls).toEqual(['guarded', 'bump'])
+    expect(s.calls).toEqual(['guarded', 'drop', 'bump'])
   })
 
   // Scenario: a verification completes between the read and the write. Expected: the write that lost is not
@@ -216,7 +308,33 @@ describe('requireReverification on a directory with the guarded write', () => {
     })
     await s.actions.requireReverification(REF, DASH)
     expect(s.guarded.mock.calls.map(([p]) => p.expectedEmailVerified)).toEqual([false, true])
-    expect(s.calls).toEqual(['guarded', 'guarded', 'bump'])
+    expect(s.calls).toEqual(['guarded', 'guarded', 'drop', 'bump'])
+  })
+
+  // Scenario: the target is promoted between the read and the write. Expected: the write answers role_changed,
+  // the account is read again, and an actor that no longer outranks it is refused with its flag untouched.
+  it('refuses a target promoted above the actor between the read and the write', async () => {
+    const s = build({
+      guarded: ['role_changed'],
+      reads: [row(), row({ role: 'OWNER' })]
+    })
+    expect(await code(s.actions.requireReverification(REF, DASH))).toBe(
+      AUTH_ERROR_CODES.INSUFFICIENT_ROLE
+    )
+    expect(s.guarded).toHaveBeenCalledTimes(1)
+    expect(s.accountStatus.invalidateAccessTokens).not.toHaveBeenCalled()
+  })
+
+  // Scenario: the role changes to one the actor still outranks. Expected: the write is repeated on the role it
+  // holds now and succeeds.
+  it('writes again on the role it re-reads while the actor still outranks it', async () => {
+    const s = build({
+      guarded: ['role_changed', 'ok'],
+      reads: [row(), row({ role: 'ADMIN' })],
+      found: row({ role: 'MEMBER' })
+    })
+    await s.actions.requireReverification({ ...REF }, { ...DASH, role: 'OWNER' })
+    expect(s.guarded.mock.calls.map(([p]) => p.expectedRole)).toEqual(['MEMBER', 'ADMIN'])
   })
 
   // Scenario: the account is checked against the actor again after a lost write. Expected: a role the actor no
@@ -271,19 +389,29 @@ describe('requireReverification on a directory with the guarded write', () => {
       tenantId: 't1',
       verified: false
     })
-    expect(s.calls).toEqual(['write', 'bump'])
+    expect(s.calls).toEqual(['write', 'drop', 'bump'])
   })
 })
 
 describe('resendVerification', () => {
-  it('sends the code for an unverified account in its tenant', async () => {
+  it('sends the code for an unverified account in the tenant of the ref and answers sent', async () => {
     const s = build()
-    await s.actions.resendVerification(REF, DASH)
-    expect(s.auth.resendVerificationEmail).toHaveBeenCalledWith('t1', 'ann@example.com', {})
+    const result = await s.actions.resendVerification(REF, DASH)
+    expect(s.verificationSend.resend).toHaveBeenCalledWith({
+      tenantId: 't1',
+      email: 'ann@example.com'
+    })
+    expect(s.auth.resendVerificationEmail).not.toHaveBeenCalled()
+    expect(result).toMatchObject({ id: 'u1', sent: true })
     expect(s.events.map((e) => [e.action, e.outcome])).toEqual([
       ['auth.user.verification_resent', 'requested'],
       ['auth.user.verification_resent', 'succeeded']
     ])
+  })
+
+  it('answers sent false when the send hands nothing over', async () => {
+    const s = build({ sends: [false] })
+    expect((await s.actions.resendVerification(REF, DASH)).sent).toBe(false)
   })
 
   it('answers account_state_conflict for an already verified account and sends nothing', async () => {
@@ -291,16 +419,18 @@ describe('resendVerification', () => {
     expect(await code(s.actions.resendVerification(REF, DASH))).toBe(
       AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT
     )
-    expect(s.auth.resendVerificationEmail).not.toHaveBeenCalled()
+    expect(s.verificationSend.resend).not.toHaveBeenCalled()
     expect(s.events.at(-1)?.outcome).toBe('failed')
   })
 
-  it('refuses a deployment whose tenant comes from a request before reading the account', async () => {
+  it('works for a deployment whose tenant comes from a request, without asking the resolver', async () => {
     const s = build({ resolver: true })
-    expect(await code(s.actions.resendVerification(REF, DASH))).toBe(
-      AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED
+    const result = await s.actions.resendVerification(REF, DASH)
+    expect(result.sent).toBe(true)
+    expect(s.resolver).not.toHaveBeenCalled()
+    expect(s.verificationSend.resend).toHaveBeenCalledWith(
+      expect.objectContaining({ tenantId: 't1' })
     )
-    expect(s.users.findById).not.toHaveBeenCalled()
   })
 
   it('refuses an account whose role the actor does not outrank', async () => {
@@ -308,6 +438,12 @@ describe('resendVerification', () => {
     expect(await code(s.actions.resendVerification(REF, DASH))).toBe(
       AUTH_ERROR_CODES.INSUFFICIENT_ROLE
     )
-    expect(s.auth.resendVerificationEmail).not.toHaveBeenCalled()
+    expect(s.verificationSend.resend).not.toHaveBeenCalled()
+  })
+
+  it('audits a failed send as failed', async () => {
+    const s = build({ sends: ['throw'] })
+    await expect(s.actions.resendVerification(REF, DASH)).rejects.toThrow('provider down')
+    expect(s.events.at(-1)?.outcome).toBe('failed')
   })
 })

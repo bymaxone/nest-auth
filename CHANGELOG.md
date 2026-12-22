@@ -55,6 +55,23 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   depends on `deleteGuarded` rather than on the directory alone. The conformance suite gains the delete cases, which a repository without
   `deleteGuarded` skips.
 
+### Changed
+
+- `requireEmailReverification` no longer answers `501` while `emailVerification.required` is off: it writes the
+  flag, drops the cached account status and answers `accessChanged: false`. It takes `{ send?: boolean }` and, when
+  `send` is true, sends a verification code after the access tokens are ended. The result is
+  `AdminUserSummary & { accessChanged: boolean; sent?: boolean }` (`ReverificationResult`,
+  `RequireReverificationOptions`). A send failure fails the call with the flag already written; repeating is safe.
+- `resendVerification` no longer answers `501` when a `tenantIdResolver` is configured: the code belongs to the
+  tenant of the account it is given. It returns `AdminUserSummary & { sent: boolean }`, where `sent` is true only
+  when a message was handed to the email provider, and shares the resend cooldown of the public route.
+- **Apply to a derived backend:** `UpdateEmailVerifiedGuardedParams` has a required `expectedRole`, and
+  `UpdateEmailVerifiedGuardedResult` has `'role_changed'`. A host store compares `expectedRole` in the same write
+  as the flag and answers `'role_changed'` on a mismatch (either answer is valid when both differ). A store that
+  ignores it now fails the conformance kit (`write.email-verified.role-compare`), and a direct call in a host test
+  must pass the field.
+- The users of a page are read together, and their order is kept.
+
 ## [1.11.0] - 2026-12-22
 
 ### Breaking

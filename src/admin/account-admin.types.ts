@@ -66,6 +66,20 @@ export interface AdminUserDetail extends AdminUserSummary {
   soleOwnedWorkspaces: AdminOwnedWorkspaceView[] | null
 }
 
+/** What `requireEmailReverification` can be asked for besides marking the address unverified. */
+export interface RequireReverificationOptions {
+  /** Hand the account a new verification code once the address is marked unverified. */
+  send?: boolean
+}
+
+/** The account after `requireEmailReverification`. */
+export type ReverificationResult = AdminUserSummary & {
+  /** The access tokens of the account were ended, which happens when `emailVerification.required` is on. */
+  accessChanged: boolean
+  /** Present only when a send was asked for; true only when a message was handed to the email provider. */
+  sent?: boolean
+}
+
 /** One page of {@link AdminUserSummary}. */
 export interface AdminUserPage {
   items: AdminUserSummary[]

@@ -232,18 +232,23 @@ async function racingBlocks(kit: DirectoryKit): Promise<void> {
   await racingWrites(kit, (t, u) => block(kit, t, u), 'two blocks')
 }
 
-/** Writes the verified flag of `userId` to `to`, judged on the flag the account holds now. */
+/**
+ * Writes the verified flag of `userId` to `to`, judged on the flag the account holds now and on the role it
+ * holds, which is the member role a seeded account starts with unless `role` says otherwise.
+ */
 async function setVerified(
   kit: DirectoryKit,
   tenantId: string,
   userId: string,
   expected: boolean,
-  to = !expected
+  to = !expected,
+  role = kit.adapter.vocabulary.memberRole
 ): Promise<Answer> {
   return await kit.emailWrite()({
     tenantId,
     userId,
     expectedEmailVerified: expected,
+    expectedRole: role,
     emailVerified: to
   })
 }
@@ -295,6 +300,25 @@ async function emailCompare(kit: DirectoryKit): Promise<void> {
   expectThat(
     !(await kit.rowOf(tenantId, unverified.id)).emailVerified,
     'a stale verified-flag write must not verify the account'
+  )
+}
+
+async function emailRoleCompare(kit: DirectoryKit): Promise<void> {
+  const tenantId = kit.freshTenant()
+  const { adminRole, memberRole } = kit.adapter.vocabulary
+  const user = await kit.seed(tenantId, { role: adminRole })
+  expectThat(
+    (await setVerified(kit, tenantId, user.id, true, false, memberRole)) === 'role_changed',
+    'a verified-flag write whose expected role is stale must answer role_changed'
+  )
+  expectThat(
+    (await kit.rowOf(tenantId, user.id)).emailVerified,
+    'a verified-flag write whose expected role is stale must not change the flag'
+  )
+  expectThat(
+    (await setVerified(kit, tenantId, user.id, true, false, adminRole)) === 'ok' &&
+      !(await kit.rowOf(tenantId, user.id)).emailVerified,
+    'a verified-flag write on the role the account holds must answer ok and write the flag'
   )
 }
 
@@ -351,6 +375,7 @@ export const writeCases: DirectoryKitCase[] = [
   { name: 'write.status.last-admin', run: statusLastAdmin },
   { name: 'write.email-verified.ok-and-not-found', run: emailWritesAndMisses },
   { name: 'write.email-verified.compare', run: emailCompare },
+  { name: 'write.email-verified.role-compare', run: emailRoleCompare },
   { name: 'write.email-verified.noop-and-raise', run: emailNoopAndRaise },
   { name: 'write.concurrent.two-verified-writes-one-wins', run: racingVerifiedWrites },
   {
