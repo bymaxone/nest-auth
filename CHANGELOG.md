@@ -61,7 +61,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   flag, drops the cached account status and answers `accessChanged: false`. It takes `{ send?: boolean }` and, when
   `send` is true, sends a verification code after the access tokens are ended. The result is
   `AdminUserSummary & { accessChanged: boolean; sent?: boolean }` (`ReverificationResult`,
-  `RequireReverificationOptions`). A send failure fails the call with the flag already written; repeating is safe.
+  `RequireReverificationOptions`). A lookup or cooldown-store error during the send fails the call with the flag already written, and repeating is safe; a code that could not be stored answers `sent: false`; a rejection by the email provider happens after the answer, is only logged, and leaves `sent` true.
 - `resendVerification` no longer answers `501` when a `tenantIdResolver` is configured: the code belongs to the
   tenant of the account it is given. It returns `AdminUserSummary & { sent: boolean }`, where `sent` is true only
   when a message was handed to the email provider, and shares the resend cooldown of the public route.

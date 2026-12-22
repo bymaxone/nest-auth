@@ -142,7 +142,8 @@ export class AccountSecurityActions {
    * @param actor - The caller, who must outrank the account's role.
    * @returns The account as it stands afterwards, and `sent`: true only when a message was handed to the
    *   email provider. A cooldown already taken, no provider and an account verified in the meantime
-   *   answer `sent: false`.
+   *   answer `sent: false`; no provider and a code that could not be stored still hold the cooldown, so a
+   *   repeat inside it also answers `sent: false`.
    * @throws {@link AuthException} `auth.account_state_conflict` when the address is already verified.
    */
   async resendVerification(

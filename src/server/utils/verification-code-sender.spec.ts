@@ -5,10 +5,13 @@
  * @layer Test
  */
 
-import type { Logger } from '@nestjs/common'
+import { Logger } from '@nestjs/common'
 
 import { hmacSha256 } from '../crypto/secure-token'
-import type { OtpService } from '../services/otp.service'
+import type { AuthUser, IUserRepository } from '../interfaces/user-repository.interface'
+import type { ResolvedOptions } from '../config/resolved-options'
+import type { AuthRedisService } from '../redis/auth-redis.service'
+import { OtpService } from '../services/otp.service'
 import {
   sendToUnverified,
   sendVerificationCode,
@@ -20,29 +23,28 @@ const HMAC_KEY = 'k'.repeat(32)
 
 function deps(over: { provider?: boolean; storeFails?: boolean; user?: unknown } = {}) {
   const provider = { sendEmailVerificationOtp: jest.fn().mockResolvedValue(undefined) }
-  const otp = {
-    generate: jest.fn().mockReturnValue('654321'),
-    store: over.storeFails
-      ? jest.fn().mockRejectedValue(new Error('down'))
-      : jest.fn().mockResolvedValue(undefined)
-  }
+  const otp = new OtpService({} as AuthRedisService, {} as ResolvedOptions)
+  const generate = jest.spyOn(otp, 'generate').mockReturnValue('654321')
+  const store = jest.spyOn(otp, 'store')
+  if (over.storeFails) store.mockRejectedValue(new Error('down'))
+  else store.mockResolvedValue(undefined)
   const userRepo = {
     findByEmail: jest
-      .fn()
+      .fn<ReturnType<IUserRepository['findByEmail']>, Parameters<IUserRepository['findByEmail']>>()
       .mockResolvedValue(
-        over.user === undefined ? { id: 'u1', tenantId: 't1', emailVerified: false } : over.user
-      ),
-    findById: jest.fn().mockResolvedValue(null)
+        (over.user === undefined
+          ? { id: 'u1', tenantId: 't1', emailVerified: false }
+          : over.user) as AuthUser | null
+      )
   }
-  const logger = { log: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }
-  const all = {
+  const all: VerificationSenderDeps = {
     options: { hmacKey: HMAC_KEY, emailVerification: { otpTtlSeconds: 600 } },
     userRepo,
     emailProvider: over.provider === false ? null : provider,
-    otp: otp as unknown as OtpService,
-    logger: logger as unknown as Logger
-  } as unknown as VerificationSenderDeps
-  return { all, provider, otp, userRepo, logger }
+    otp,
+    logger: new Logger('sender-spec')
+  }
+  return { all, provider, otp: { generate, store }, userRepo }
 }
 
 describe('verification code sender', () => {

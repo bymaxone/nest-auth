@@ -26,8 +26,8 @@ export interface VerificationSenderDeps {
     readonly hmacKey: string
     readonly emailVerification: { readonly otpTtlSeconds: number }
   }
-  readonly userRepo: IUserRepository
-  readonly emailProvider: IEmailProvider | null | undefined
+  readonly userRepo: Pick<IUserRepository, 'findByEmail' | 'getLocale'>
+  readonly emailProvider: Pick<IEmailProvider, 'sendEmailVerificationOtp'> | null | undefined
   readonly otp: OtpService
   readonly logger: Logger
 }
