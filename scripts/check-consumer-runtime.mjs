@@ -144,7 +144,9 @@ console.log('  ✓ admin: bundled without the error table, throws the server ent
 /**
  * The capability contribution carries the version the build wrote into the server bundle. The
  * identifier is a build-time constant: a bundle that still names it throws when the contribution
- * is read, and a unit run never sees that because the test setup defines it.
+ * is read, and a unit run never sees that because the test setup defines it. The injected value is
+ * matched with optional whitespace around the colon and either quote style, since the bundler's
+ * spacing is not part of what the package promises.
  */
 const VERSION_PROBE = `
 import { readFileSync, readdirSync } from 'node:fs'
@@ -161,7 +163,9 @@ const failures = []
 for (const [file, text] of built) {
   if (text.includes('__BYMAX_AUTH_VERSION__')) failures.push(file + ' still names __BYMAX_AUTH_VERSION__')
 }
-if (!built.some(([, text]) => text.includes('version: ' + JSON.stringify(version)))) {
+const escaped = version.replace(/[^0-9A-Za-z]/g, (c) => '\\\\' + c)
+const injected = new RegExp('\\\\bversion\\\\s*:\\\\s*[\\'"]' + escaped + '[\\'"]')
+if (!built.some(([, text]) => injected.test(text))) {
   failures.push('no bundle carries the package version ' + version)
 }
 if (failures.length) {
