@@ -33,14 +33,14 @@ jobs:
   full:
     uses: bymaxone/.github/.github/workflows/mutation-full.yml@v1
     with:
-      # Twenty shards of two workers each, the planner's maximum. In cold run 49183819249, on twelve,
+      # Thirty shards of two workers each. In cold run 49183819249, on twelve,
       # `src/server/config/resolved-options.ts` alone took 350 minutes, another shard 348 and a third
       # was cancelled at 355 minutes. The processes of one shard peaked at about 15 GiB on the 16 GB
       # hosted runner, so the concurrency stays at two.
       # The count and the concurrency are passed here and not written into stryker.config.json,
       # which local runs share.
       node-version: '26'
-      shards: 20
+      shards: 30
       concurrency: 2
       # The ceiling of one shard. Nothing blocks on this job, so a wide ceiling costs only the
       # minutes it uses, while a tight one costs the whole run and leaves the week without a
