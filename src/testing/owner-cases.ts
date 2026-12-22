@@ -354,9 +354,14 @@ async function soleOwnedBadCursor(k: CaseKit): Promise<void> {
  */
 async function soleOwnedCursorExclusion(k: CaseKit): Promise<void> {
   const userId = await k.user()
-  const first = (await ownedIn(k, userId)).workspaceId
-  await ownedIn(k, userId, 'pending_deletion')
-  const last = (await ownedIn(k, userId)).workspaceId
+  const arrange = async (status?: WorkspaceStatus): Promise<string> => {
+    const { workspaceId } = await ownedIn(k, userId, status)
+    await k.pause()
+    return workspaceId
+  }
+  const first = await arrange()
+  await arrange('pending_deletion')
+  const last = await arrange()
   const list = (
     excludeStatuses: WorkspaceStatus[],
     cursor?: string
