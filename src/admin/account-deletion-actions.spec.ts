@@ -43,6 +43,9 @@ function row(over: Record<string, unknown> = {}): Record<string, unknown> {
   }
 }
 
+/** The directory's answer to the holders of the protected role: one other active holder. */
+const OTHER_HOLDER = { items: [row({ id: 'o2', role: 'OWNER' })], nextCursor: null }
+
 interface Setup {
   found?: Record<string, unknown> | null
   /** A method set to `undefined` is one the host's directory does not implement. */
@@ -70,9 +73,7 @@ function build(setup: Setup = {}) {
     setup.directory === null
       ? undefined
       : ({
-          list: jest
-            .fn()
-            .mockResolvedValue({ items: [row({ id: 'o2', role: 'OWNER' })], nextCursor: null }),
+          list: jest.fn().mockResolvedValue(OTHER_HOLDER),
           deleteGuarded: jest.fn().mockImplementation(note('delete', 'ok')),
           ...setup.directory
         } as Partial<IUserDirectoryRepository> as IUserDirectoryRepository)
