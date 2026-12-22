@@ -73,7 +73,7 @@ function build(setup: Setup = {}) {
           count: jest.fn().mockResolvedValue({ byRole: { OWNER: 2 } }),
           deleteGuarded: jest.fn().mockImplementation(note('delete', 'ok')),
           ...setup.directory
-        } as unknown as IUserDirectoryRepository)
+        } as Partial<IUserDirectoryRepository> as IUserDirectoryRepository)
   const auth = {
     revokeAllSessions: jest.fn().mockImplementation(note('revoke', Promise.resolve()))
   }
