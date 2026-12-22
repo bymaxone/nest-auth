@@ -26,6 +26,7 @@ import {
   BYMAX_AUTH_WORKSPACE_AUDIT_REPOSITORY,
   BYMAX_AUTH_WORKSPACE_REPOSITORY
 } from './bymax-auth.constants'
+import { AuthCapabilityContributor } from './capabilities/auth-capability.contributor'
 import { withHiddenConstructor } from './config/no-inherited-keys'
 import { validateRegistrationShapes } from './config/provider-shape'
 import { resolveOptions, type ResolvedOptions } from './config/resolved-options'
@@ -51,6 +52,7 @@ import { WorkspaceInvitationController } from './controllers/workspace-invitatio
 import { WorkspaceController } from './controllers/workspace.controller'
 import { FLOW_SERVICES } from './flow-services'
 import { ApiKeyGuard } from './guards/api-key.guard'
+import { InvitationRoleGuard } from './guards/invitation-role.guard'
 import { JwtAuthGuard } from './guards/jwt-auth.guard'
 import { JwtPlatformGuard } from './guards/jwt-platform.guard'
 import { MfaRequiredGuard } from './guards/mfa-required.guard'
@@ -211,6 +213,9 @@ export const AUTH_CONTROLLERS: readonly Type<object>[] = [
   ProfileController
 ]
 
+/** What this package tells the core about itself: its routes' OpenAPI fragment and the capabilities it has on. */
+const CONTRIBUTORS = [AuthOpenApiContributor, AuthCapabilityContributor]
+
 /**
  * Root authentication module for the @bymax-one/nest-auth library.
  *
@@ -261,6 +266,9 @@ export const AUTH_CONTROLLERS: readonly Type<object>[] = [
  *   admin MFA challenges can resolve the admin identity. Omitting the token causes an
  *   `AUTH_ERROR_CODES.TOKEN_INVALID` response on the first platform MFA challenge.
  */
+/** What the invitation system registers: the service and the guard that holds its routes to `invitations.requiredRole`. */
+const INVITATION_PROVIDERS: Provider[] = [InvitationService, InvitationRoleGuard]
+
 @Module({})
 export class BymaxAuthModule {
   /**
@@ -558,7 +566,7 @@ export class BymaxAuthModule {
     // is registered as a class provider alongside them.
     const oauthProviders: Provider[] = includeOAuth ? [...oauthOptionFactories(), OAuthService] : []
 
-    const invitationProviders: Provider[] = includeInvitations ? [InvitationService] : []
+    const invitationProviders: Provider[] = includeInvitations ? INVITATION_PROVIDERS : []
 
     const emailChangeProviders: Provider[] = includeEmailChange ? [EmailChangeService] : []
 
@@ -616,7 +624,7 @@ export class BymaxAuthModule {
             capabilities: controllerFlags.capabilities === true
           } satisfies RegisteredControllers
         },
-        AuthOpenApiContributor,
+        ...CONTRIBUTORS,
         AuthCapabilitiesService,
         // Fallback NoOp providers (skipped if consumer already supplied them).
         ...emailProviders,

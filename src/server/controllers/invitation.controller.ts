@@ -22,6 +22,7 @@ import { AcceptInvitationDto } from '../dto/accept-invitation.dto'
 import { CreateInvitationDto } from '../dto/create-invitation.dto'
 import { RevokeInvitationDto } from '../dto/revoke-invitation.dto'
 import { AuthRateLimitGuard } from '../guards/auth-rate-limit.guard'
+import { InvitationRoleGuard } from '../guards/invitation-role.guard'
 import { JwtAuthGuard } from '../guards/jwt-auth.guard'
 import { RequestEncodingGuard } from '../guards/request-encoding.guard'
 import { TrustedOriginGuard } from '../guards/trusted-origin.guard'
@@ -91,7 +92,7 @@ export class InvitationController {
   // authority, and a suspended admin still holding a live access token must not be able to
   // delegate what they no longer have. Without it there is a window of one access-token
   // lifetime after a suspension in which the account can still hand out roles.
-  @UseGuards(JwtAuthGuard, UserStatusGuard)
+  @UseGuards(JwtAuthGuard, UserStatusGuard, InvitationRoleGuard)
   @Throttle(AUTH_THROTTLE_CONFIGS.invitationCreate)
   @AuthRateLimit(AUTH_THROTTLE_CONFIGS.invitationCreate)
   @HttpCode(HttpStatus.NO_CONTENT)
@@ -130,7 +131,7 @@ export class InvitationController {
    */
   // Same guards as minting one: withdrawing an invitation is an authority decision, and a
   // suspended admin holding a live access token must not be making it either.
-  @UseGuards(JwtAuthGuard, UserStatusGuard)
+  @UseGuards(JwtAuthGuard, UserStatusGuard, InvitationRoleGuard)
   @Throttle(AUTH_THROTTLE_CONFIGS.invitationRevoke)
   @AuthRateLimit(AUTH_THROTTLE_CONFIGS.invitationRevoke)
   @HttpCode(HttpStatus.NO_CONTENT)

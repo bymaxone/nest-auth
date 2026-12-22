@@ -1,4 +1,8 @@
+import { readFileSync } from 'node:fs'
+
 import { defineConfig } from 'tsup'
+
+const manifest = JSON.parse(readFileSync('./package.json', 'utf8')) as { version: string }
 
 // Decorator metadata is what Nest's dependency injection reads. The browser-facing entries have no
 // decorators, and building them with `emitDecoratorMetadata` makes tsup's
@@ -27,6 +31,8 @@ export default defineConfig([
       '@opentelemetry/api'
     ],
     target: 'node26',
+    // The package's own version, for the capability contribution: the bundle never reads a file for it.
+    define: { __BYMAX_AUTH_VERSION__: JSON.stringify(manifest.version) },
     clean: false,
     splitting: false,
     treeshake: true,

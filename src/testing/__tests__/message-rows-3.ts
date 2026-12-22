@@ -263,6 +263,12 @@ export const messageRows3: readonly MessageRow[] = [
       'the sole ownerships of live workspaces, whatever their order: expected ["<id>","<id>","<id>","<id>"], got []'
   },
   {
+    name: 'm.listSoleOwned.excludes-co-owned-and-deleted',
+    at: { call: 22, kind: 'field:items:empty' },
+    message:
+      'a status named in excludeStatuses is left out of the list: expected ["<id>","<id>","<id>"], got []'
+  },
+  {
     name: 'm.listSoleOwned.order-and-pages',
     at: { call: 0, kind: 'text' },
     message: 'arranging a workspace: limit_reached'
@@ -310,6 +316,27 @@ export const messageRows3: readonly MessageRow[] = [
     at: { call: 6, kind: 'field:items:empty' },
     message:
       'listSoleOwned: a cursor it did not issue restarts from the first page: expected ["<id>"], got []'
+  },
+  {
+    name: 'm.listSoleOwned.cursor-bound-to-exclusion',
+    at: { call: 0, kind: 'text' },
+    message: 'arranging a workspace: limit_reached'
+  },
+  {
+    name: 'm.listSoleOwned.cursor-bound-to-exclusion',
+    at: { call: 10, kind: 'field:nextCursor:null' },
+    message: 'the list has a second page'
+  },
+  {
+    name: 'm.listSoleOwned.cursor-bound-to-exclusion',
+    at: { call: 11, kind: 'field:items:empty' },
+    message:
+      'a cursor issued under another exclusion restarts from the first page: expected ["<id>"], got []'
+  },
+  {
+    name: 'm.listSoleOwned.cursor-bound-to-exclusion',
+    at: { call: 12, kind: 'field:items:empty' },
+    message: 'a cursor issued under the same exclusion resumes the list: expected ["<id>"], got []'
   },
   {
     name: 'm.cursors.another-list-restarts',

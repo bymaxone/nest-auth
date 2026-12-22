@@ -125,10 +125,13 @@ export type {
 export type {
   BymaxAuthModuleOptions,
   AuthModuleAsyncOptions,
-  BymaxAuthRateLimitOptions,
-  ClientIpSource,
   TenantResolverRequest
 } from './interfaces/auth-module-options.interface'
+export type {
+  BymaxAuthRateLimitMarkerOption,
+  BymaxAuthRateLimitOptions,
+  ClientIpSource
+} from './interfaces/rate-limit-options.interface'
 export type {
   AuthResult,
   MfaChallengeResult,
@@ -235,6 +238,8 @@ export type {
   IUserDirectoryRepository,
   ListUsersAcrossTenantsParams,
   ListUsersParams,
+  UpdateEmailVerifiedGuardedParams,
+  UpdateEmailVerifiedGuardedResult,
   UpdateUserRoleParams,
   UpdateUserRoleResult,
   UpdateUserStatusGuardedParams,
@@ -441,6 +446,8 @@ export { PasswordResetService } from './services/password-reset.service'
 // same reason to be driven from consumer code the dashboard one does — a custom console
 // route that issues an operator session without going through the bundled controller.
 export { PlatformAuthService } from './services/platform-auth.service'
+export { BYMAX_AUTH_CAPABILITIES } from './capabilities/capability-names'
+export type { BymaxAuthCapabilityName } from './capabilities/capability-names'
 export { AuthCapabilitiesService } from './services/auth-capabilities.service'
 export { SessionService } from './services/session.service'
 /**

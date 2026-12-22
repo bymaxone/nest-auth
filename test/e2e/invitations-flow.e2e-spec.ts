@@ -509,4 +509,93 @@ describe('invitations flow (E2E)', () => {
       }
     })
   })
+
+  // ---------------------------------------------------------------------------
+  // Scenario — `invitations.requiredRole` set to ADMIN
+  //
+  // The gate sits in front of both routes of the tenant's invitations that need a signed-in
+  // caller. A MEMBER is refused on each with 403, an ADMIN is not, and accepting an invitation
+  // stays public. The unset default is the other describes of this file: a MEMBER there reaches
+  // the handler.
+  // ---------------------------------------------------------------------------
+
+  describe('invitations.requiredRole', () => {
+    let app: INestApplication
+    let adminAccessToken: string
+    let memberAccessToken: string
+    let sentEmails: CapturedEmail[]
+
+    beforeAll(async () => {
+      const bootstrap = await bootstrapTestApp(
+        { invitations: { enabled: true, tokenTtlSeconds: 3_600, requiredRole: 'ADMIN' } },
+        {
+          controllers: {
+            auth: true,
+            mfa: true,
+            passwordReset: true,
+            sessions: true,
+            invitations: true
+          }
+        }
+      )
+      app = bootstrap.app
+      sentEmails = instrumentInvitationEmails(bootstrap.email)
+
+      await registerUser(app, 'gate-admin@example.com', 'AdminSecret123!', 'Gate Admin')
+      promoteToAdmin(bootstrap.repo, 'gate-admin@example.com')
+      adminAccessToken = await loginAccessToken(app, 'gate-admin@example.com', 'AdminSecret123!')
+
+      await registerUser(app, 'gate-member@example.com', 'MemberSecret123!', 'Gate Member')
+      memberAccessToken = await loginAccessToken(app, 'gate-member@example.com', 'MemberSecret123!')
+    })
+
+    afterAll(async () => {
+      await app?.close()
+    })
+
+    // Verifies a role below the required one is refused on the create route, and nothing is sent.
+    it('refuses a MEMBER on POST /invitations and sends no email', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/invitations')
+        .set('Authorization', `Bearer ${memberAccessToken}`)
+        .send({ email: 'never@example.com', role: 'MEMBER' })
+
+      expect(res.status).toBe(403)
+      expect((res.body as { error: { code: string } }).error.code).toBe('auth.insufficient_role')
+      expect(sentEmails.some((mail) => mail.to === 'never@example.com')).toBe(false)
+    })
+
+    // Verifies a role below the required one is refused on the revoke route too.
+    it('refuses a MEMBER on POST /invitations/revoke', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/invitations/revoke')
+        .set('Authorization', `Bearer ${memberAccessToken}`)
+        .send({ email: 'anyone@example.com' })
+
+      expect(res.status).toBe(403)
+      expect((res.body as { error: { code: string } }).error.code).toBe('auth.insufficient_role')
+    })
+
+    // Verifies the required role passes on both routes, and that the invitation it created can
+    // be accepted without any credential.
+    it('lets an ADMIN invite and revoke, and leaves accept public', async () => {
+      const invite = await request(app.getHttpServer())
+        .post('/invitations')
+        .set('Authorization', `Bearer ${adminAccessToken}`)
+        .send({ email: 'gate-invitee@example.com', role: 'MEMBER' })
+      expect(invite.status).toBe(204)
+
+      const token = await readInvitationToken(sentEmails, 'gate-invitee@example.com')
+      const accept = await request(app.getHttpServer())
+        .post('/invitations/accept')
+        .send({ token, name: 'Gate Invitee', password: 'StrongPass123!-xyz' })
+      expect(accept.status).toBe(201)
+
+      const revoke = await request(app.getHttpServer())
+        .post('/invitations/revoke')
+        .set('Authorization', `Bearer ${adminAccessToken}`)
+        .send({ email: 'gate-other@example.com' })
+      expect(revoke.status).toBe(204)
+    })
+  })
 })

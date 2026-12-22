@@ -124,6 +124,7 @@ describe('flags at boot', () => {
   // Scenario: values the readers disagree on. Expected: each is refused at boot, before a reader sees it.
   it.each([
     ['rateLimit.enabled', ''],
+    ['rateLimit.writeExternalMarker', 'true'],
     ['emailVerification.required', ''],
     ['secureCookies', 0],
     ['sessions.enabled', '']
@@ -191,7 +192,8 @@ describe('the option interfaces', () => {
       'auth-module-options',
       'workspace-options',
       'api-key-options',
-      'controller-flags'
+      'controller-flags',
+      'rate-limit-options'
     ].map((name) => join(__dirname, '..', 'interfaces', `${name}.interface.ts`))
     for (const file of files) {
       const source = ts.createSourceFile(
@@ -236,6 +238,7 @@ describe('the option interfaces', () => {
       .replace(/^ControllerFlags\./, 'controllers.')
       .replace(/^WorkspaceOptions\./, 'workspaces.')
       .replace(/^ApiKeyOptions\./, 'apiKeys.')
+      .replace(/^BymaxAuthRateLimitMarkerOption\./, 'rateLimit.')
 
   // Scenario: every boolean and every set of string literals that an option interface declares.
   // Expected: each is in a table of this module, so a new option cannot be added without being checked.

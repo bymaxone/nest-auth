@@ -85,6 +85,26 @@ function positionalCursors<P extends { cursor?: string; limit: number }, T>(
   }
 }
 
+/**
+ * Pages a list whose cursor remembers a position and the member it was issued for, and nothing of
+ * the exclusion, so a cursor read under another exclusion resumes mid-list.
+ */
+function exclusionBlindCursors<P extends { cursor?: string; limit: number; userId: string }, T>(
+  list: (p: P) => Promise<MembershipPage<T>>
+): (p: P) => Promise<MembershipPage<T>> {
+  const issued = new Map<string, { userId: string; from: number }>()
+  return async (p) => {
+    const all = (await list({ ...p, cursor: undefined, limit: 100 })).items
+    const known = p.cursor === undefined ? undefined : issued.get(p.cursor)
+    const from = known?.userId === p.userId ? known.from : 0
+    const end = from + p.limit
+    if (end >= all.length) return { items: all.slice(from, end), nextCursor: null }
+    const cursor = `at-${issued.size}`
+    issued.set(cursor, { userId: p.userId, from: end })
+    return { items: all.slice(from, end), nextCursor: cursor }
+  }
+}
+
 /** One instant every row is given by a store that tells rows apart by instant alone. */
 const TIED_AT = new Date(0)
 
@@ -560,6 +580,9 @@ export const ownerMutants: Record<string, Mutant> = {
   }),
   'm.listSoleOwned.bad-cursor-restarts': ({ ms }) => ({
     ms: { listSoleOwned: strictCursors((p) => ms.listSoleOwned(p)) }
+  }),
+  'm.listSoleOwned.cursor-bound-to-exclusion': ({ ms }) => ({
+    ms: { listSoleOwned: exclusionBlindCursors((p) => ms.listSoleOwned(p)) }
   }),
   'm.lastActive.round-trip': () => ({ ms: { setLastActiveWorkspaceId: async () => undefined } })
 }

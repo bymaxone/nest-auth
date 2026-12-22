@@ -6,7 +6,10 @@
  */
 
 import type { MembershipPage } from '../server/interfaces/membership-repository.interface'
-import type { WorkspaceRef } from '../server/interfaces/workspace-repository.interface'
+import type {
+  WorkspaceRef,
+  WorkspaceStatus
+} from '../server/interfaces/workspace-repository.interface'
 import { audit, cur, expectEqual, freshId, moveTo, ownedIn, type CaseKit } from './case-kit'
 import { expectCursorsRestart, expectTiedRowsPage, readAllPages } from './membership-cases'
 import type { KitCase } from './workspace-cases'
@@ -232,7 +235,7 @@ async function arrangeSoleOwned(k: CaseKit, userId: string): Promise<string[]> {
   return expected
 }
 
-/** `listSoleOwned` lists only the live workspaces the account alone owns. */
+/** `listSoleOwned` lists only the live workspaces the account alone owns, less any status it is told to leave out. */
 async function soleOwnedExcludes(k: CaseKit): Promise<void> {
   const userId = await k.user()
   const expected = await arrangeSoleOwned(k, userId)
@@ -251,6 +254,19 @@ async function soleOwnedExcludes(k: CaseKit): Promise<void> {
     page.items.map((w) => w.id).sort(),
     [...expected].sort(),
     'the sole ownerships of live workspaces, whatever their order'
+  )
+  const [, pending] = expected
+  const withoutPending = await k.ms.listSoleOwned({
+    tenantId: k.tenantId,
+    userId,
+    ownerRole: k.ownerRole,
+    limit: 100,
+    excludeStatuses: ['pending_deletion']
+  })
+  expectEqual(
+    withoutPending.items.map((w) => w.id).sort(),
+    expected.filter((id) => id !== pending).sort(),
+    'a status named in excludeStatuses is left out of the list'
   )
 }
 
@@ -330,6 +346,46 @@ async function soleOwnedBadCursor(k: CaseKit): Promise<void> {
   ).nextCursor
   if (foreign === null) throw new Error('the other member has a second page')
   await expectCursorsRestart(list, foreign, (w) => w.id, 'listSoleOwned')
+}
+
+/**
+ * A `listSoleOwned` cursor belongs to the exclusion it was issued under: another exclusion restarts the
+ * list, and the same one resumes it.
+ */
+async function soleOwnedCursorExclusion(k: CaseKit): Promise<void> {
+  const userId = await k.user()
+  const arrange = async (status?: WorkspaceStatus): Promise<string> => {
+    const { workspaceId } = await ownedIn(k, userId, status)
+    await k.pause()
+    return workspaceId
+  }
+  const first = await arrange()
+  await arrange('pending_deletion')
+  const last = await arrange()
+  const list = (
+    excludeStatuses: WorkspaceStatus[],
+    cursor?: string
+  ): Promise<MembershipPage<{ id: string }>> =>
+    k.ms.listSoleOwned({
+      tenantId: k.tenantId,
+      userId,
+      ownerRole: k.ownerRole,
+      excludeStatuses,
+      ...cur(cursor),
+      limit: 1
+    })
+  const issued = (await list(['pending_deletion'])).nextCursor
+  if (issued === null) throw new Error('the list has a second page')
+  expectEqual(
+    (await list([], issued)).items.map((w) => w.id),
+    [first],
+    'a cursor issued under another exclusion restarts from the first page'
+  )
+  expectEqual(
+    (await list(['pending_deletion'], issued)).items.map((w) => w.id),
+    [last],
+    'a cursor issued under the same exclusion resumes the list'
+  )
 }
 
 /** What a cursor taken from one list is called when another list is given it. */
@@ -413,6 +469,7 @@ export const ownerCases: KitCase[] = [
   { name: 'm.listSoleOwned.order-and-pages', run: soleOwnedOrder },
   { name: 'm.listSoleOwned.same-instant-pages', run: soleOwnedTied },
   { name: 'm.listSoleOwned.bad-cursor-restarts', run: soleOwnedBadCursor },
+  { name: 'm.listSoleOwned.cursor-bound-to-exclusion', run: soleOwnedCursorExclusion },
   { name: 'm.cursors.another-list-restarts', run: cursorsOfAnotherList },
   { name: 'm.lastActive.round-trip', run: lastActiveRoundTrip }
 ]

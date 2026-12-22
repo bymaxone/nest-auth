@@ -18,6 +18,61 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ## [Unreleased]
 
+### Breaking
+
+- The module binds `BYMAX_RATE_LIMIT_EXTERNAL_LIMITER` of `@bymax-one/nest-core` and no longer writes the
+  handler metadata `bymax-one:rate-limit:external` by default. The metadata is one value on a handler
+  function, shared by every application built from the same controller classes in one process, so an
+  application with `rateLimit.enabled: false` left its auth routes skipped by core's limiter and counted by
+  nothing. The port is asked from the application that serves the request, so each answers for itself.
+  **Apply to a derived backend:** raise the `@bymax-one/nest-core` peer from `^1.8.0` to `^1.9.1`, the first
+  release that reads the port; do not bind your own provider under `BYMAX_RATE_LIMIT_EXTERNAL_LIMITER`,
+  because core refuses to start with two. A limiter that is not core's and skips a route by reading the metadata must set
+  `rateLimit.writeExternalMarker: true`, which writes it as before, with the caveat that it is shared by every
+  application of the process and fails closed; applications that share a controller class must set it the
+  same, and a mix is refused at startup. An application that runs no core limiter changes nothing.
+
+### Added
+
+- A startup warning, `AUTH_RATE_LIMIT_MARKER_UNREAD`, for an application that limits a route with `@AuthRateLimit`
+  while `rateLimit.writeExternalMarker` is `false` and no `@bymax-one/nest-core` limiter is wired in it: a limiter
+  that is not core's and skips a route by reading the handler metadata now finds it absent and counts the route a
+  second time. It is written once per process, carries no field, and names the option to set. It stays silent when
+  the marker is written, when the application limits no route, and when core's limiter runs.
+- The module reports what it has on to `@bymax-one/nest-core`'s capability registry, with names
+  under `auth` (`BYMAX_AUTH_CAPABILITIES`, type `BymaxAuthCapabilityName`, both from the server entry). It
+  needs no option and does not depend on `controllers.capabilities`; a host that does not enable the core
+  capabilities never reads it. Names that would advertise a missing security control are withheld from the
+  core's public document and shown to an administrator only. No migration.
+- `IUserDirectoryRepository` gains the optional `updateEmailVerifiedGuarded`, a compare-and-set on the verified flag
+  (`expectedEmailVerified` against the flag the account holds now; a mismatch writes nothing and answers
+  `'email_verified_changed'`), with the types `UpdateEmailVerifiedGuardedParams` and `UpdateEmailVerifiedGuardedResult`.
+  `requireReverification` uses it, re-reads and retries, then answers `409 auth.account_state_conflict`,
+  so it never writes on a flag it did not read; a verification that completes before a retry is followed by the
+  unverified write it was asked for. The conformance kit and
+  `createInMemoryUserDirectoryStore` cover it. **Apply to a derived backend:** implement it, in one statement that
+  judges the flag and writes it, to close the race. A host without it keeps the unguarded
+  `IUserRepository.updateEmailVerified`, and with it last write wins.
+- `invitations.requiredRole`: the lowest role allowed to call `POST /invitations` and
+  `POST /invitations/revoke`, judged by `roles.hierarchy`. A caller below it gets
+  `403 auth.insufficient_role`; accepting stays public. Unset by default, which changes nothing, and a
+  value outside `roles.hierarchy` fails at boot. Set it when registration is invitation-only.
+  **Apply to a derived backend:** none unless you want the gate.
+- `@bymax-one/nest-auth/testing` gains `runUserDirectoryPortConformance`, `userDirectoryPortConformanceCases`,
+  `userDirectoryConformanceCaseNames`, `UserDirectoryCaseSkipped` and `createInMemoryUserDirectoryStore`: a
+  conformance kit for `IUserDirectoryRepository` with a reference store. It covers tenant isolation, the safe
+  projection, order, paging, filters, counts, the across-tenants list and count, and the guarded role and status
+  writes, including two writes racing for the last administrator. **Apply to a derived backend:** the adapter's `seed`
+  MUST store `passwordHash`, `mfaSecret` and `mfaRecoveryCodes` as given when the account has them (they are optional
+  fields of `UserDirectorySeed`), because the projection check only proves something when the store holds secrets to
+  hide. The kit also fails a listed row that carries a key outside the `SafeAuthUser` fields.
+- `rateLimit.writeExternalMarker` (default `false`): writes the handler metadata for a limiter that is not
+  core's. `AUTH_RATE_LIMIT_MARKER_MIXED` is logged only while it is set.
+- The workspace conformance kit gains `m.listSoleOwned.cursor-bound-to-exclusion`: a `listSoleOwned` cursor read
+  under another `excludeStatuses` must restart from the first page, and under the same one must resume. A store
+  whose cursor scope leaves the exclusion out passed the kit before and now fails it. **Apply to a derived
+  backend:** scope the cursor of `listSoleOwned` to the exclusion as well as to the member.
+
 ## [1.10.0] - 2026-12-20
 
 ### Fixed
@@ -25,9 +80,20 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - `POST /platform/mfa/challenge` answers `auth.mfa_temp_token_invalid` to `{"mfaTempToken":null}`; it
   answered `500 auth.internal`. A spec now posts `null` into every optional field of every body DTO.
   **Apply to a derived backend:** none.
+- Account deletion no longer fails with `409 auth.last_owner` and `details.more: true` for an account
+  that solely owns thousands of workspaces already pending deletion. `listSoleOwned` takes an optional
+  `excludeStatuses`, and the sole-owner read passes `['pending_deletion']`, so the store skips those
+  rows before it pages and the read reaches the last page. The service stays correct on a store that
+  ignores the filter (it drops those rows itself), but then keeps the old page limit. **Apply to a
+  derived backend:** see the **Breaking** entry under Changed.
 
 ### Changed
 
+- **Breaking:** the conformance kit of `@bymax-one/nest-auth/testing` now requires a store to honour
+  `excludeStatuses` in `listSoleOwned`, so a host that runs the kit in CI fails until its store does.
+  **Apply to a derived backend:** in your `listSoleOwned` query, leave out every workspace whose status
+  is in `excludeStatuses` (and `deleted`, always) before you page; an absent or empty list leaves out
+  only `deleted`.
 - Suspend, reactivate and role change answer `409 auth.account_state_conflict` when three compare-and-set
   attempts in a row lose to a concurrent write; they answered `500 auth.internal`. **Apply to a derived
   backend:** none, unless a client treats that 500 as a retry signal.

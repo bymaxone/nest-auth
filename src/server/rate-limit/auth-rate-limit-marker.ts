@@ -40,13 +40,13 @@ export function declaresAuthRateLimit(handler: (...args: never[]) => unknown): b
  *
  * @param handler - The route handler function.
  * @param controller - The class that declares it.
- * @param options - The resolved options; only `rateLimit` is read.
+ * @param options - The resolved options; only `rateLimit.enabled` is read.
  * @returns `true` when the limit is enforced.
  */
 export function isLimitedByAuthRateLimit(
   handler: (...args: never[]) => unknown,
   controller: abstract new (...args: never[]) => unknown,
-  options: Pick<ResolvedOptions, 'rateLimit'>
+  options: { readonly rateLimit: Pick<ResolvedOptions['rateLimit'], 'enabled'> }
 ): boolean {
   return (
     options.rateLimit.enabled &&

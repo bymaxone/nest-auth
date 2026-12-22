@@ -106,7 +106,11 @@ const GROUP_KEYS = {
     Group<'emailVerification'>
   >,
   platform: { enabled: true } satisfies Keys<Group<'platform'>>,
-  invitations: { enabled: true, tokenTtlSeconds: true } satisfies Keys<Group<'invitations'>>,
+  invitations: {
+    enabled: true,
+    tokenTtlSeconds: true,
+    requiredRole: true
+  } satisfies Keys<Group<'invitations'>>,
   emailChange: { tokenTtlSeconds: true } satisfies Keys<Group<'emailChange'>>,
   controllers: {
     auth: true,
@@ -123,7 +127,11 @@ const GROUP_KEYS = {
     profile: true,
     capabilities: true
   } satisfies Keys<Group<'controllers'>>,
-  rateLimit: { enabled: true, clientIpSource: true } satisfies Keys<Group<'rateLimit'>>,
+  rateLimit: {
+    enabled: true,
+    clientIpSource: true,
+    writeExternalMarker: true
+  } satisfies Keys<Group<'rateLimit'>>,
   mfa: {
     encryptionKey: true,
     previousEncryptionKeys: true,
