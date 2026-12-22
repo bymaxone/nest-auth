@@ -20,6 +20,15 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Added
 
+- The authentication event port, first part: `IAuthEventRepository`, its token `BYMAX_AUTH_EVENT_REPOSITORY`,
+  the record and filter types, the closed vocabulary (`AUTH_EVENT_VOCABULARY`, `AUTH_EVENT_TYPES`,
+  `AUTH_EVENT_VIAS`) and the `events` module option (`enabled`, `mode`, `types`, `storeEmail`, `storeIp`,
+  `maxWindowMs`, `maxLimit`, `defaultLimit`, `maxExportRows`, `timeoutMs`, `retentionDays`). The log is off
+  by default and nothing records into it yet: the option and the provider must agree at boot, so
+  `events.enabled: true` without the provider, or the provider without `events.enabled: true`, refuses to
+  start. `events.enabled`, `events.mode`, `events.storeEmail` and `events.storeIp` are refused at boot when
+  mistyped, also while the log is off. A failed append is logged as `AUTH_EVENT_APPEND_FAILED` with the event
+  type only.
 - `AuthAccountAdminService.deleteUser(ref, actor)` removes another account of the tenant, audited as
   `auth.user.deleted`. It runs the steps of the account's own deletion without the re-proof only the account can
   give: the host's `beforeAccountDeletion`, the memberships, every session, the MFA enrolment and the one-time

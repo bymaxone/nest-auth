@@ -41,6 +41,7 @@ const TOP_KEYS = {
   emailChange: true,
   invitations: true,
   apiKeys: true,
+  events: true,
   roles: true,
   blockedStatuses: true,
   redisNamespace: true,
@@ -150,6 +151,19 @@ const GROUP_KEYS = {
     installationScopes: true,
     maxActivePerTenant: true
   } satisfies Keys<Group<'apiKeys'>>,
+  events: {
+    enabled: true,
+    mode: true,
+    types: true,
+    storeEmail: true,
+    storeIp: true,
+    maxWindowMs: true,
+    maxLimit: true,
+    defaultLimit: true,
+    maxExportRows: true,
+    timeoutMs: true,
+    retentionDays: true
+  } satisfies Keys<Group<'events'>>,
   workspaces: {
     enabled: true,
     roles: true,

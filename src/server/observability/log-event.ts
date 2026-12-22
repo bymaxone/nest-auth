@@ -6,6 +6,7 @@
 
 import type { LoggerService } from '@nestjs/common'
 
+import type { AuthEventType } from '../constants/auth-events'
 import type { AuthErrorCode } from '../errors/auth-error-codes'
 import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
 import type { WorkspaceAuditEvent } from '../interfaces/workspace-audit.interface'
@@ -115,6 +116,20 @@ export function logAuditAppend(
   code: AuthErrorCode | 'unknown'
 ): void {
   logEvent(logger, 'AUTH_WORKSPACE_AUDIT_APPEND_FAILED', { type, code })
+}
+
+/**
+ * Writes that an authentication event could not be appended. Only the type is named: the event
+ * carries an address and an account, and the failure's own text belongs to the host's store.
+ *
+ * @param logger - The logger of the calling service.
+ * @param type - The event type, a member of the closed vocabulary.
+ */
+export function logEventAppend(
+  logger: Pick<LoggerService, 'log' | 'warn' | 'error'>,
+  type: AuthEventType
+): void {
+  logEvent(logger, 'AUTH_EVENT_APPEND_FAILED', { type })
 }
 
 /**

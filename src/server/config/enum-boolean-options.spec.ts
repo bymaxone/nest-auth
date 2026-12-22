@@ -125,11 +125,21 @@ describe('flags at boot', () => {
   it.each([
     ['rateLimit.enabled', ''],
     ['rateLimit.writeExternalMarker', 'true'],
+    ['events.enabled', 'true'],
     ['emailVerification.required', ''],
     ['secureCookies', 0],
     ['sessions.enabled', '']
   ])('refuses %s set to %p, which a reader would have taken for off', (path, value) => {
     expect(() => resolveOptions(optionsAt(path, value))).toThrow('must be true or false')
+  })
+
+  // Scenario: a mistyped events string option while the log is off. Expected: refused at boot all the same.
+  it.each([
+    ['events.mode', 'sometimes'],
+    ['events.storeEmail', 'hashed'],
+    ['events.storeIp', 'half']
+  ])('refuses %s set to %p although the log is off', (path, value) => {
+    expect(() => resolveOptions(optionsAt(path, value))).toThrow(`${path} must be one of`)
   })
 })
 
