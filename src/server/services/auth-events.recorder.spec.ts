@@ -262,6 +262,7 @@ describe('AuthEventsRecorder', () => {
       expect(JSON.stringify(loggerOf(recorder).error.mock.calls)).toContain(
         'AUTH_EVENT_APPEND_FAILED'
       )
+      expect(loggerOf(recorder).error).toHaveBeenCalledTimes(1)
     })
   })
 

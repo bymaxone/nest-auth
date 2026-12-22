@@ -214,6 +214,17 @@ describe('authentication core events', () => {
       ])
     })
 
+    // Scenario: a logout, whose request context the notice does not hold. Expected: the recorder is
+    // handed an empty address and agent, which it stores as the unknown address.
+    it('hands the recorder no address and no agent for a logout', async () => {
+      const settleEvent = jest.fn().mockResolvedValue(undefined)
+      const ended = { userId: 'u1', tenantId: 't1', sessionHash: 'h' }
+      await logoutNotice(null, new Logger('t'), ended, 'dashboard', {
+        settle: settleEvent
+      } as never).completed()
+      expect(settleEvent).toHaveBeenCalledWith(expect.objectContaining({ ip: '', userAgent: '' }))
+    })
+
     // Scenario: a completed logout whose append fails. Expected: afterLogout and the revocation
     // hook still fire; with a healthy store the record carries the family and no secret.
     it('records a logout and keeps its hooks when the append fails', async () => {
@@ -283,6 +294,27 @@ describe('authentication core events', () => {
       })
     })
 
+    // Scenario: a platform family whose record names no tenant. Expected: an empty tenant.
+    it('records a platform reuse with an empty tenant', async () => {
+      const append = jest.fn().mockResolvedValue(undefined)
+      const redis = {
+        ...store(),
+        revokeFamily: jest.fn(async () => ({ removed: 1, sessionHashes: ['h'], ownerId: 'a1' }))
+      }
+      await endReusedFamily(
+        redis,
+        null,
+        new Logger('t'),
+        { accessExpiresIn: '15m' },
+        { ...family, kind: 'platform' },
+        recorderOver(append)
+      )
+      await settle()
+      expect(appended(append)).toMatchObject([
+        { type: 'refresh_token_reuse', plane: 'platform', tenantId: '', userId: 'a1' }
+      ])
+    })
+
     // Scenario: the append fails. Expected: the family is still revoked and the reuse hook fires.
     it('still ends the family and tells the hook when the append fails', async () => {
       const redis = store()
@@ -324,6 +356,7 @@ describe('authentication core events', () => {
       matched: boolean
       locked: boolean[]
       append: jest.Mock
+      blocked?: boolean
     }) {
       const locks = [...opts.locked]
       return new PlatformAuthService(
@@ -347,7 +380,11 @@ describe('authentication core events', () => {
           getRemainingLockoutSeconds: jest.fn().mockResolvedValue(30)
         } as never,
         {} as never,
-        { hmacKey: 'k'.repeat(64), previousHmacKeys: [], blockedStatuses: [] } as never,
+        {
+          hmacKey: 'k'.repeat(64),
+          previousHmacKeys: [],
+          blockedStatuses: opts.blocked === true ? ['active'] : []
+        } as never,
         null,
         recorderOver(opts.append)
       )
@@ -390,6 +427,17 @@ describe('authentication core events', () => {
       ])
     })
 
+    // Scenario: a correct password for an administrator whose status is blocked. Expected: one
+    // login_failed carrying the reason account_blocked, and no login.
+    it('records a blocked administrator with the account_blocked reason', async () => {
+      const append = jest.fn().mockResolvedValue(undefined)
+      await attempt(build({ known: true, matched: true, locked: [false], append, blocked: true }))
+      await settle()
+      expect(appended(append).map((e) => [e.type, e.reason])).toEqual([
+        ['login_failed', 'account_blocked']
+      ])
+    })
+
     // Scenario: an unknown address that crosses the threshold. Expected: the lockout names no account.
     it('records the lockout of an unknown address without an account', async () => {
       const append = jest.fn().mockResolvedValue(undefined)
@@ -397,7 +445,7 @@ describe('authentication core events', () => {
       await settle()
       expect(appended(append)).toMatchObject([
         { type: 'login_failed' },
-        { type: 'lockout', userId: null }
+        { type: 'lockout', userId: null, plane: 'platform', tenantId: '' }
       ])
     })
 
@@ -427,7 +475,7 @@ describe('authentication core events', () => {
       ).resolves.toMatchObject({ accessToken: 'a' })
       await settle()
       expect(appended(append)).toMatchObject([
-        { type: 'login', via: 'password', userId: 'admin-1' }
+        { type: 'login', via: 'password', userId: 'admin-1', plane: 'platform', tenantId: '' }
       ])
 
       const result = await build({

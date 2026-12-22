@@ -130,24 +130,22 @@ export class AuthEventsRecorder {
    * @param input - What the call site knows.
    */
   emit(input: AuthEventInput): void {
+    // `record` has logged its own failure by type; this only keeps a rejection from escaping.
     detached(
       () => this.record(input),
-      () => {
-        logEventAppend(this.logger, input.type)
-      }
+      () => undefined
     )
   }
 
   /**
-   * Records one event the way `events.mode` asks: detached in best-effort, awaited in required.
-   * A caller awaits the result at the point where a refused append must stop the action.
+   * Records one event the way `events.mode` asks: `record` answers at once in best-effort and
+   * after the store in required. A caller awaits the result where a refused append must stop the action.
    *
    * @param input - What the call site knows.
    * @throws AuthException `auth.service_unavailable` in required mode when the store refuses.
    */
   async settle(input: AuthEventInput): Promise<void> {
-    if (this.options.events.mode === 'required') await pinned(this.record(input))
-    else this.emit(input)
+    await pinned(this.record(input))
   }
 
   /** Builds the stored record, applying `storeEmail`, `storeIp` and the reason vocabulary. */

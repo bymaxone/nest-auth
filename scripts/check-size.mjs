@@ -344,11 +344,11 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // with the API-key one, the guarded repository view and the best-effort recorder, 2,078 B in all. It also
 // carries the sites that record into it: the settle helpers that attempt the writes of one action together and
 // raise the first failure last, the login, logout, register, lockout, reuse and removal sites, and the awaited
-// append of `events.mode: 'required'`, 1,407 B in all (no module entered the bundle).
+// append of `events.mode: 'required'`, 1,323 B in all (no module entered the bundle).
 // The server line holds what the entry measures plus 30 B of headroom. The embedded package version can move
 // the compressed size without changing the raw length.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 240_392 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 240_308 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, the account actions with the protected-role and actor-reach rules, the address mask and the module,
