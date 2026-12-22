@@ -2,6 +2,7 @@ import { HttpStatus } from '@nestjs/common'
 
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
+import { isRefusal } from '../utils/object-prototype-guard'
 import { InvitationRoleGuard } from './invitation-role.guard'
 
 const HIERARCHY = {
@@ -55,5 +56,27 @@ describe('InvitationRoleGuard', () => {
     expect((caught?.getResponse() as { error: { code: string } }).error.code).toBe(
       AUTH_ERROR_CODES.INSUFFICIENT_ROLE
     )
+  })
+
+  // Scenario: a key is planted on `Object.prototype`, with the option unset and with it set. Expected: the guard refuses with the
+  // root refusal and does not pass the caller. Why: the judgement reads the hierarchy and the user by key, which a planted key
+  // would answer for, so the guard asks nothing while the root is not standard.
+  it.each([undefined, 'admin'])('refuses while the root is not standard, option %s', (required) => {
+    Object.defineProperty(Object.prototype, 'plantedForTheGate', {
+      value: 'planted',
+      configurable: true,
+      enumerable: true,
+      writable: true
+    })
+    let caught: unknown
+    try {
+      guardRequiring(required).canActivate(contextOf('owner'))
+    } catch (error) {
+      caught = error
+    } finally {
+      Reflect.deleteProperty(Object.prototype, 'plantedForTheGate')
+    }
+
+    expect(isRefusal(caught)).toBe(true)
   })
 })
