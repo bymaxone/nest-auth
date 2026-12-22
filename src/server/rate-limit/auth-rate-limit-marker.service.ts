@@ -157,7 +157,14 @@ export class AuthRateLimitMarkerService implements OnModuleInit {
     logEvent(this.logger, 'AUTH_RATE_LIMIT_MARKER_UNREAD')
   }
 
-  /** Whether core's limiter is wired in this application, which binds its options under a known key. */
+  /**
+   * Whether core's limiter is wired in this application, which binds its options under a known key.
+   *
+   * Assumes core binds that provider as a singleton: `ModuleRef.get` throws for a request-scoped or
+   * transient provider, and the catch below would read that as "not wired" and log one extra warning.
+   * Core binds it as a singleton today, and `test/e2e/unread-marker-warning-core.e2e-spec.ts` boots
+   * core's real module, so a change of scope turns that test red.
+   */
   private runsCoreLimiter(): boolean {
     try {
       this.moduleRef.get(BYMAX_RATE_LIMIT_OPTIONS_TOKEN, { strict: false })
