@@ -338,21 +338,21 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // local contract constants and the build-time version, 616 B in all (no module entered the bundle).
 // It also carries the startup warning for a marker nothing reads (`AUTH_RATE_LIMIT_MARKER_UNREAD`) and the
 // core options key it looks for.
-// The server line holds 236,245 B: the 236,215 B the entry measures, plus 30 B of headroom.
+// The server line holds 236,281 B: the 236,251 B the entry measures, plus 30 B of headroom.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 236_245 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 236_281 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, the account actions with the protected-role and actor-reach rules, the address mask and the module,
-  // 30 B above the measured 11,105 B. Everything else it needs is read from the
+  // 30 B above the measured 12,668 B. Everything else it needs is read from the
   // server entry, so none of it is bundled.
-  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 11_135 },
+  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 12_698 },
   // The description service, the `planes` check and the module, 30 B above the measured 1,323 B. The marker and the predicate it
   // re-exports live in the server entry, so none of them is bundled.
   { name: 'rate-limit (limit description)', path: 'dist/rate-limit/index.mjs', brotli: 1_353 },
   // The workspace, API key and user directory ports' conformance kits and the in-memory reference stores,
-  // 30 B above the measured 18,675 B. It is a test-time subpath: a host's production bundle never imports it.
-  { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 18_846 },
+  // 30 B above the measured 19,269 B. It is a test-time subpath: a host's production bundle never imports it.
+  { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 19_299 },
   // 30 B above the measured 5,797 B.
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_827 },
   // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of

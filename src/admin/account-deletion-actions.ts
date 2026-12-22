@@ -1,0 +1,222 @@
+/**
+ * @fileoverview The administrative removal of one account: the steps the account's own deletion runs,
+ * in the same order, for a caller who is not the account.
+ *
+ * The memberships go first, then the sessions, then the library's own records, then the row, which the
+ * directory removes only while another holder of the protected role remains. A failure before the row is
+ * removed leaves the account in place and repeating the call completes the rest, because every step
+ * before the removal can run again without harm. The account is told nothing: no address is mailed.
+ *
+ * @layer Admin
+ */
+
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
+
+import {
+  AUTH_ERROR_CODES,
+  AccountStatusService,
+  AuthException,
+  AuthService,
+  BYMAX_AUTH_HOOKS,
+  BYMAX_AUTH_OPTIONS,
+  MembershipService,
+  MfaService,
+  hmacSha256
+} from '@bymax-one/nest-auth'
+import type {
+  HookContext,
+  IAuthHooks,
+  IUserDirectoryRepository,
+  IUserRepository,
+  ResolvedOptions,
+  SafeAuthUser
+} from '@bymax-one/nest-auth'
+
+import { auditedRun, refusal, scopeOf } from './account-action-support'
+import type { AccountRef } from './account-action-support'
+import { readRow } from './account-admin-rows'
+import type { UnlockedRow } from './account-admin-rows'
+import { assertNotSelf, assertOutranks } from './actor-reach'
+import type { AdminActorInput } from './admin-actor'
+import { AdminAuditRunner } from './admin-audit-runner'
+import { BYMAX_AUTH_ADMIN_DIRECTORY, BYMAX_AUTH_ADMIN_USERS } from './admin-options'
+import { BYMAX_AUTH_PENDING_CODE_DROP, type PendingCodeDrop } from './pending-code-drop'
+import { BYMAX_AUTH_ADMIN_PROTECTED_ROLE } from './protected-role'
+
+/** What these actions read of the authentication module's options. */
+type DeletionOptions = Pick<ResolvedOptions, 'roles' | 'blockedStatuses' | 'hmacKey'>
+
+/** An account as the repository answered it, before the credentials are removed. */
+type Account = Awaited<ReturnType<IUserRepository['findById']>>
+
+/**
+ * The subject a one-time code of an address is stored under: the tenant, length-prefixed, then the
+ * normalized address. It must equal the subject the library's own flows derive.
+ */
+function otpSubject(tenantId: string, email: string): string {
+  return `${Buffer.byteLength(tenantId, 'utf8')}:${tenantId}:${email.trim().toLowerCase()}`
+}
+
+/** The administrative removal of one account. */
+@Injectable()
+export class AccountDeletionActions {
+  private readonly logger = new Logger(AccountDeletionActions.name)
+
+  constructor(
+    private readonly audit: AdminAuditRunner,
+    private readonly auth: AuthService,
+    private readonly accountStatus: AccountStatusService,
+    @Inject(BYMAX_AUTH_PENDING_CODE_DROP) private readonly dropCode: PendingCodeDrop,
+    @Inject(BYMAX_AUTH_OPTIONS) private readonly options: DeletionOptions,
+    @Inject(BYMAX_AUTH_ADMIN_USERS) private readonly users: IUserRepository,
+    @Inject(BYMAX_AUTH_ADMIN_PROTECTED_ROLE) private readonly protectedRole: string,
+    @Optional() @Inject(BYMAX_AUTH_HOOKS) private readonly hooks?: IAuthHooks | null,
+    @Optional() private readonly memberships?: MembershipService,
+    @Optional() private readonly mfa?: MfaService,
+    @Optional()
+    @Inject(BYMAX_AUTH_ADMIN_DIRECTORY)
+    private readonly directory?: IUserDirectoryRepository
+  ) {}
+
+  /**
+   * Removes an account, audited as `auth.user.deleted`.
+   *
+   * Nothing is written before the refusals that need no write: the tenant and the actor, the account
+   * itself, the actor's rank over its role, and the last holder of the protected role. Then the host's
+   * `beforeAccountDeletion` may refuse, the memberships are removed (a workspace's only owner refuses
+   * with `auth.last_owner`), every session and access token ends, the library's records of the account
+   * are dropped, and the directory removes the row unless it is the last active holder of the protected
+   * role. `afterAccountDeletion` is told without being awaited.
+   *
+   * @param ref - The tenant and the account.
+   * @param actor - The caller, who must outrank the account's role and may not name itself.
+   * @throws {@link AuthException} `auth.feature_not_configured` when the directory has no
+   *   `deleteGuarded`, `auth.user_not_found`, `auth.last_admin`, `auth.last_owner` with
+   *   `details.workspaces`, and `auth.forbidden` when `beforeAccountDeletion` refuses.
+   */
+  async deleteUser(ref: AccountRef, actor: AdminActorInput): Promise<void> {
+    const { tenantId, userId, caller } = scopeOf(ref, actor)
+    assertNotSelf(actor, userId)
+    const directory = this.requireDeletes()
+    await auditedRun(
+      this.audit,
+      'auth.user.deleted',
+      caller,
+      { tenantId, userId },
+      undefined,
+      async () => {
+        const account = await this.readAccount(tenantId, userId)
+        const row = readRow(account, tenantId, this.options.blockedStatuses)
+        assertOutranks(actor, row.role, this.options.roles.hierarchy)
+        await this.assertNotOnlyHolder(directory, row)
+        const context = hookContext(row)
+        await this.assertAllowed(account as NonNullable<Account>, context)
+        await this.memberships?.removeAllForUser(tenantId, userId, caller.id, context)
+        await this.auth.revokeAllSessions({ userId, tenantId })
+        await this.dropLibraryRecords(row)
+        const answer = await directory.deleteGuarded?.({
+          tenantId,
+          userId,
+          protectedRole: this.protectedRole,
+          blockedStatuses: this.options.blockedStatuses
+        })
+        if (answer !== 'ok') throw refusal(answer)
+        await this.dropCachedStatus(tenantId, userId)
+        this.announce(row, context)
+      }
+    )
+  }
+
+  private requireDeletes(): IUserDirectoryRepository {
+    const directory = this.directory
+    if (directory === undefined || typeof directory.deleteGuarded !== 'function') {
+      throw new AuthException(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED)
+    }
+    return directory
+  }
+
+  private async readAccount(tenantId: string, userId: string): Promise<NonNullable<Account>> {
+    const found = await this.users.findById({ id: userId, tenantId })
+    if (found === null || found === undefined || found.id !== userId) {
+      throw new AuthException(AUTH_ERROR_CODES.USER_NOT_FOUND)
+    }
+    return found
+  }
+
+  /**
+   * Refuses, before anything is removed, an account that is certainly the last holder of the protected
+   * role: the tenant counts one holder at most and this is it. The directory still decides the case this
+   * cannot, a holder that another removal takes in the meantime, inside the write that removes the row.
+   */
+  private async assertNotOnlyHolder(
+    directory: IUserDirectoryRepository,
+    row: UnlockedRow
+  ): Promise<void> {
+    if (row.role !== this.protectedRole || this.options.blockedStatuses.includes(row.status)) return
+    const counts = await directory.count({ tenantId: row.tenantId })
+    if ((counts.byRole[this.protectedRole] ?? 0) <= 1) {
+      throw new AuthException(AUTH_ERROR_CODES.LAST_ADMIN)
+    }
+  }
+
+  /** Asks the host's `beforeAccountDeletion`; a refusal or a throw stops the removal. */
+  private async assertAllowed(account: NonNullable<Account>, context: HookContext): Promise<void> {
+    const { passwordHash: _hash, mfaSecret: _secret, mfaRecoveryCodes: _codes, ...safe } = account
+    const verdict = await this.hooks?.beforeAccountDeletion?.(safe satisfies SafeAuthUser, context)
+    if (verdict !== undefined && !verdict.allowed) {
+      throw new AuthException(AUTH_ERROR_CODES.FORBIDDEN, [
+        { field: 'account', message: verdict.reason ?? 'Account deletion was refused' }
+      ])
+    }
+  }
+
+  /**
+   * Drops what the library keeps about the account outside its sessions: a pending MFA enrolment, the
+   * one-time codes of a pending verification or reset, which are keyed by address and not by account,
+   * and the cached status.
+   */
+  private async dropLibraryRecords(row: UnlockedRow): Promise<void> {
+    const { tenantId } = row
+    const address = hmacSha256(otpSubject(tenantId, row.email), this.options.hmacKey)
+    await this.mfa?.discardSetup(row.id, tenantId)
+    await this.dropCode('email_verification', address)
+    await this.dropCode('password_reset', address)
+    await this.accountStatus.invalidate({ userId: row.id, tenantId })
+  }
+
+  /** Drops the cached status again once the row is gone; the account is deleted, so a failure only logs. */
+  private async dropCachedStatus(tenantId: string, userId: string): Promise<void> {
+    try {
+      await this.accountStatus.invalidate({ userId, tenantId })
+    } catch {
+      this.logger.warn('AUTH_STORE_FAILED cache_invalidation')
+    }
+  }
+
+  /** Tells `afterAccountDeletion` without awaiting it; a failure of the hook changes no outcome. */
+  private announce(row: UnlockedRow, context: HookContext): void {
+    const after = this.hooks?.afterAccountDeletion?.bind(this.hooks)
+    if (after === undefined) return
+    const account = { id: row.id, tenantId: row.tenantId, email: row.email }
+    void (async (): Promise<void> => {
+      try {
+        await after(account, context)
+      } catch {
+        this.logger.warn('AUTH_HOOK_FAILED afterAccountDeletion')
+      }
+    })()
+  }
+}
+
+/** The request metadata a hook receives for a removal no request made: the account, on the dashboard plane. */
+function hookContext(row: UnlockedRow): HookContext {
+  return {
+    userId: row.id,
+    email: row.email,
+    tenantId: row.tenantId,
+    plane: 'dashboard',
+    ip: '',
+    userAgent: '',
+    sanitizedHeaders: {}
+  }
+}

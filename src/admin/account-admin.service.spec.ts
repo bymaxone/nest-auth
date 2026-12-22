@@ -110,7 +110,8 @@ function actionDoubles() {
       resetMfa: jest.fn().mockResolvedValue(ROW),
       requireReverification: jest.fn().mockResolvedValue(ROW),
       resendVerification: jest.fn().mockResolvedValue(ROW)
-    }
+    },
+    deletionActions: { deleteUser: jest.fn().mockResolvedValue(undefined) }
   }
 }
 
@@ -134,6 +135,7 @@ function build(setup: Setup = {}) {
       : ({
           list: jest.fn().mockResolvedValue({ items: [ROW], nextCursor: 'next' }),
           count: jest.fn().mockResolvedValue(COUNTS),
+          deleteGuarded: jest.fn(),
           ...setup.directory
         } as IUserDirectoryRepository)
   const auth = { getAccountLockoutSeconds: jest.fn().mockResolvedValue(setup.lockout ?? 0) }
@@ -155,6 +157,7 @@ function build(setup: Setup = {}) {
     doubles.actions as never,
     doubles.sessionActions as never,
     doubles.securityActions as never,
+    doubles.deletionActions as never,
     directory,
     setup.workspaces === false ? undefined : (memberships as never)
   )
@@ -186,15 +189,27 @@ describe('AuthAccountAdminService construction and config', () => {
 
   // Scenario: a fully wired deployment, and a bare one. Expected: the report names what each can do.
   it.each([
-    [{}, { isDirectoryConfigured: true, isSessionsEnabled: true, isWorkspacesEnabled: true }],
+    [
+      {},
+      {
+        isDirectoryConfigured: true,
+        isSessionsEnabled: true,
+        isWorkspacesEnabled: true,
+        isAccountDeletionConfigured: true
+      }
+    ],
     [
       { directory: null, sessionsEnabled: false, workspaces: false },
-      { isDirectoryConfigured: false, isSessionsEnabled: false, isWorkspacesEnabled: false }
+      {
+        isDirectoryConfigured: false,
+        isSessionsEnabled: false,
+        isWorkspacesEnabled: false,
+        isAccountDeletionConfigured: false
+      }
     ]
   ])('describes the deployment %#', (setup, expected) => {
     expect(build(setup).service.describeConfig()).toEqual({
       ...expected,
-      isAccountDeletionConfigured: true,
       maxPageSize: 100,
       defaultPageSize: 25,
       statuses: STATUSES,
@@ -606,11 +621,11 @@ describe('AuthAccountAdminService memberships of an account', () => {
 })
 
 describe('AuthAccountAdminService edge answers', () => {
-  // Scenario: a user repository that answers undefined, and one without delete. Expected: 404, and deletion reported off.
-  it('treats an undefined row as absent and reports deletion off without delete', async () => {
-    const { service, users } = build()
+  // Scenario: a user repository that answers undefined, and a directory without deleteGuarded. Expected: 404, and deletion reported off.
+  it('treats an undefined row as absent and reports deletion off without deleteGuarded', async () => {
+    const { service, users, directory } = build()
     users.findById.mockResolvedValue(undefined)
-    Reflect.deleteProperty(users, 'delete')
+    Reflect.deleteProperty(directory as object, 'deleteGuarded')
 
     expect(await codeOf(service.getUser({ tenantId: 't1', userId: 'u1' }, DASH))).toBe(
       AUTH_ERROR_CODES.USER_NOT_FOUND
@@ -670,5 +685,14 @@ describe('AuthAccountAdminService edge answers', () => {
     expect(securityActions.resetMfa).toHaveBeenCalledWith(ref, DASH)
     expect(securityActions.requireReverification).toHaveBeenCalledWith(ref, DASH)
     expect(securityActions.resendVerification).toHaveBeenCalledWith(ref, DASH)
+  })
+
+  // Scenario: deleteUser called on the service. Expected: it reaches the deletion action with the same arguments and answers nothing.
+  it('hands deleteUser its arguments unchanged', async () => {
+    const { service, deletionActions } = build()
+    const ref = { tenantId: 't1', userId: 'u1' }
+
+    expect(await service.deleteUser(ref, DASH)).toBeUndefined()
+    expect(deletionActions.deleteUser).toHaveBeenCalledWith(ref, DASH)
   })
 })

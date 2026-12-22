@@ -121,6 +121,28 @@ export interface UpdateUserStatusGuardedParams {
 export type UpdateUserStatusGuardedResult = 'ok' | 'not_found' | 'status_changed' | 'last_admin'
 
 /**
+ * What `deleteGuarded` takes: one account and, when the tenant must keep a holder of a role, which role and
+ * which statuses are blocked.
+ */
+export interface DeleteUserGuardedParams {
+  /** The tenant the account belongs to. An account of another tenant answers `'not_found'`. */
+  tenantId: string
+  /** The account to remove. */
+  userId: string
+  /**
+   * The role the tenant must keep at least one active holder of. When the account holds this role in a
+   * status that is not blocked and no other non-blocked account would, nothing is removed and the answer is
+   * `'last_admin'`. The check reads the role and the status the account holds at the moment of the removal.
+   */
+  protectedRole?: string
+  /** The statuses that count as blocked in the host's vocabulary. */
+  blockedStatuses?: readonly string[]
+}
+
+/** How `deleteGuarded` ended. */
+export type DeleteUserGuardedResult = 'ok' | 'not_found' | 'last_admin'
+
+/**
  * What `updateEmailVerifiedGuarded` takes: one account, the verified flag it must still hold, and the flag to
  * give it.
  */
@@ -182,6 +204,14 @@ export interface IUserDirectoryRepository {
   updateStatusGuarded?(
     params: UpdateUserStatusGuardedParams
   ): Promise<UpdateUserStatusGuardedResult>
+
+  /**
+   * Optional. Removes (or anonymises) the account, the way `IUserRepository.delete` does, and decides in the
+   * same transaction whether the account is the last non-blocked holder of `protectedRole`, so two
+   * concurrent removals of the last two holders can never leave the tenant without one. Without it the
+   * administrative `deleteUser` is not available: a check made apart from the removal would be racy.
+   */
+  deleteGuarded?(params: DeleteUserGuardedParams): Promise<DeleteUserGuardedResult>
 
   /**
    * Optional. Compare-and-set on the verified flag: a write whose `expectedEmailVerified` no longer

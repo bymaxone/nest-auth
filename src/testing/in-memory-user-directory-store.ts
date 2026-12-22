@@ -209,6 +209,22 @@ const makeUpdateStatus =
     return 'ok'
   }
 
+const makeDelete =
+  (rows: Rows): NonNullable<IUserDirectoryRepository['deleteGuarded']> =>
+  async (p) => {
+    const user = find(rows, p.tenantId, p.userId)
+    if (user === undefined) return 'not_found'
+    if (
+      user.role === p.protectedRole &&
+      p.blockedStatuses?.includes(user.status) !== true &&
+      !hasOtherHolder(rows.values(), user, user.role, p.blockedStatuses)
+    ) {
+      return 'last_admin'
+    }
+    rows.delete(user.id)
+    return 'ok'
+  }
+
 const makeUpdateEmailVerified =
   (rows: Rows): NonNullable<IUserDirectoryRepository['updateEmailVerifiedGuarded']> =>
   async (p) => {
@@ -236,6 +252,7 @@ export function createInMemoryUserDirectoryStore(): InMemoryUserDirectoryStore {
     countAcrossTenants: makeCountAcross(rows),
     updateRole: makeUpdateRole(rows),
     updateStatusGuarded: makeUpdateStatus(rows),
+    deleteGuarded: makeDelete(rows),
     updateEmailVerifiedGuarded: makeUpdateEmailVerified(rows)
   }
   const seed = async (account: UserDirectorySeed): Promise<SafeAuthUser> => {

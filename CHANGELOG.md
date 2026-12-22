@@ -34,6 +34,19 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Added
 
+- `AuthAccountAdminService.deleteUser(ref, actor)` removes another account of the tenant, audited as
+  `auth.user.deleted`. It runs the steps of the account's own deletion without the re-proof only the account can
+  give: the host's `beforeAccountDeletion`, the memberships, every session, the MFA enrolment and the one-time
+  codes, the row, then `afterAccountDeletion`. It refuses a foreign tenant, the caller's own account and an
+  account whose role the caller does not outrank, and refuses with `409 auth.last_admin` the last active holder
+  of the protected role. The account holder is not notified. Repeating a call that failed part-way completes it.
+  **Apply to a derived backend:** the call exists only when the directory repository implements the new
+  optional `deleteGuarded(params)` (types `DeleteUserGuardedParams` and `DeleteUserGuardedResult`), which removes
+  the row and answers `'ok'`, `'not_found'` or `'last_admin'` with the last-holder check in the same
+  transaction, as `updateStatusGuarded` does for a status. Without it `deleteUser` answers
+  `501 auth.feature_not_configured` and `describeConfig().isAccountDeletionConfigured` is `false`, which now
+  depends on `deleteGuarded` rather than on the directory alone. The conformance suite gains the delete cases, which a repository without
+  `deleteGuarded` skips.
 - A startup warning, `AUTH_RATE_LIMIT_MARKER_UNREAD`, for an application that limits a route with `@AuthRateLimit`
   while `rateLimit.writeExternalMarker` is `false` and no `@bymax-one/nest-core` limiter is wired in it: a limiter
   that is not core's and skips a route by reading the handler metadata now finds it absent and counts the route a

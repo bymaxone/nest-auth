@@ -18,10 +18,11 @@ import type {
   UserDirectoryConformanceReport,
   UserDirectoryPortAdapter
 } from './user-directory-conformance.types'
+import { deleteCases } from './user-directory-delete-cases'
 import { readCases } from './user-directory-read-cases'
 import { writeCases } from './user-directory-write-cases'
 
-const CASES = [...readCases, ...writeCases]
+const CASES = [...readCases, ...writeCases, ...deleteCases]
 
 /** The rule ids the kit checks, in run order. */
 export const userDirectoryConformanceCaseNames: readonly string[] = CASES.map((c) => c.name)

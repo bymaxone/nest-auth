@@ -107,6 +107,7 @@ import { WsTicketService } from './services/ws-ticket.service'
 import { jwtModuleOptions } from './utils/dependency-options'
 import { hostHasKey, readHostOptions, callFactory, withGuardedViews } from './utils/host-read'
 import { assertRootIsStandardAtBoot } from './utils/object-prototype-guard'
+import { BYMAX_AUTH_PENDING_CODE_DROP, PENDING_CODE_DROP } from './utils/pending-code-drop'
 import { checked, pinned } from './utils/settle'
 import { workspaceProvidersOf } from './workspace-providers'
 
@@ -129,16 +130,17 @@ function hasProviderToken(providers: Provider[], token: symbol): boolean {
 }
 
 /**
- * The user ports the module exports: the host's repository always, and the account directory the
- * `admin` subpath reads only when the host supplied one.
+ * The user ports the module exports: the host's repository always, the account directory the
+ * `admin` subpath reads only when the host supplied one, and that subpath's drop of pending codes.
  *
  * @param providers - The host's `extraProviders`.
  * @returns The tokens to export.
  */
 function userPortExports(providers: Provider[]): symbol[] {
+  const own = [BYMAX_AUTH_USER_REPOSITORY, BYMAX_AUTH_PENDING_CODE_DROP]
   return hasProviderToken(providers, BYMAX_AUTH_USER_DIRECTORY_REPOSITORY)
-    ? [BYMAX_AUTH_USER_REPOSITORY, BYMAX_AUTH_USER_DIRECTORY_REPOSITORY]
-    : [BYMAX_AUTH_USER_REPOSITORY]
+    ? [...own, BYMAX_AUTH_USER_DIRECTORY_REPOSITORY]
+    : own
 }
 
 /**
@@ -626,7 +628,7 @@ export class BymaxAuthModule {
         ...emailProviders,
         ...breachCheckerProviders,
         ...hooksProviders,
-        // Core services.
+        PENDING_CODE_DROP,
         // AuthRedisService is registered directly (not via AuthRedisModule) so that the client and
         // the options provided via extraProviders are visible in the same module scope.
         AuthRedisService,
