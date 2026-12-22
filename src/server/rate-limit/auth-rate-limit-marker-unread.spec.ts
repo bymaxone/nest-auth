@@ -7,7 +7,6 @@
  * @layer Test
  */
 
-import { BymaxRateLimitModule } from '@bymax-one/nest-core/rate-limit'
 import { Controller, Get, Logger, Module, UseGuards } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 
@@ -17,6 +16,9 @@ import { AuthRateLimit } from '../decorators/auth-rate-limit.decorator'
 import { AuthRateLimitGuard } from '../guards/auth-rate-limit.guard'
 import { BYMAX_RATE_LIMIT_OPTIONS_TOKEN } from './auth-rate-limit-external-limiter'
 
+// Stands in for core's limiter module, which this package may not import: what the warning reads is the
+// options key, so a provider under it is what a registered core limiter looks like from here.
+const CORE_LIMITER = { provide: BYMAX_RATE_LIMIT_OPTIONS_TOKEN, useValue: Object.freeze({}) }
 const WINDOW = { default: { limit: 4, ttl: 90_000 } }
 const REDIS = {
   provide: BYMAX_AUTH_REDIS_CLIENT,
@@ -45,7 +47,6 @@ function fresh(): new () => object {
 async function boot(options: { enabled?: boolean; core?: boolean }): Promise<void> {
   @Module({
     imports: [
-      ...(options.core === true ? [BymaxRateLimitModule.forRoot({})] : []),
       BymaxAuthModule.registerAsync({
         useFactory: () =>
           ({
@@ -60,7 +61,8 @@ async function boot(options: { enabled?: boolean; core?: boolean }): Promise<voi
         extraProviders: [REDIS, USERS] as never
       })
     ],
-    controllers: [fresh()]
+    controllers: [fresh()],
+    providers: options.core === true ? [CORE_LIMITER] : []
   })
   class Host {}
   const module = await Test.createTestingModule({ imports: [Host] }).compile()
