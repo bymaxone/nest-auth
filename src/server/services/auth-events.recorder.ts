@@ -51,9 +51,10 @@ export interface AuthEventInput {
 /** Removes control characters, then cuts to the stored length. */
 function cleanUserAgent(value: string): string {
   let out = ''
-  for (let index = 0; index < value.length && out.length < AUTH_EVENT_USER_AGENT_MAX; index += 1) {
-    const code = value.charCodeAt(index)
-    if (code > 0x1f && code !== 0x7f) out += value.charAt(index)
+  for (const char of value) {
+    if (out.length + char.length > AUTH_EVENT_USER_AGENT_MAX) break
+    const code = char.charCodeAt(0)
+    if (code > 0x1f && code !== 0x7f) out += char
   }
   return out
 }

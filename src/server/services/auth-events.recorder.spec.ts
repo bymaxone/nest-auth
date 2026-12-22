@@ -117,6 +117,34 @@ describe('AuthEventsRecorder', () => {
     ).toBe(true)
   })
 
+  // Scenario: the edges of the filter. Expected: the unit separator goes, a space stays, and a
+  // surrogate pair is kept or dropped whole at the length limit.
+  it('filters at the exact edges and never splits a surrogate pair', async () => {
+    const append = jest.fn().mockResolvedValue(undefined)
+    const recorder = build({}, append)
+    await recorder.record({ ...INPUT, userAgent: 'a\u001fb c\u0020' })
+    expect(stored(append).userAgent).toBe('ab c ')
+    append.mockClear()
+    await recorder.record({ ...INPUT, userAgent: `${'z'.repeat(511)}\u{1F600}` })
+    expect(stored(append).userAgent).toBe('z'.repeat(511))
+    append.mockClear()
+    await recorder.record({ ...INPUT, userAgent: `${'z'.repeat(510)}\u{1F600}` })
+    expect(stored(append).userAgent).toHaveLength(512)
+  })
+
+  // Scenario: the log is off, or the port is absent. Expected: no type is wanted.
+  it('wants nothing when the log is off or the port is absent', () => {
+    const append = jest.fn()
+    const off = new AuthEventsRecorder(portOf(append), {
+      events: resolveEvents({ enabled: false })
+    } as ResolvedOptions)
+    const absent = new AuthEventsRecorder(undefined, {
+      events: resolveEvents({ enabled: true })
+    } as ResolvedOptions)
+    expect(off.wants('login')).toBe(false)
+    expect(absent.wants('login')).toBe(false)
+  })
+
   // Scenario: a reason outside the vocabulary of the type. Expected: dropped, never stored as free text.
   it('drops a reason the type does not carry', async () => {
     const append = jest.fn().mockResolvedValue(undefined)
@@ -205,6 +233,10 @@ describe('AuthEventsRecorder', () => {
       expect((error as AuthException & { cause?: unknown }).cause).toBe(failure)
       expect(JSON.stringify((error as AuthException).getResponse())).toContain(
         AUTH_ERROR_CODES.SERVICE_UNAVAILABLE
+      )
+      expect(loggerOf(recorder).error).toHaveBeenCalledTimes(1)
+      expect(JSON.stringify(loggerOf(recorder).error.mock.calls)).toContain(
+        'AUTH_EVENT_APPEND_FAILED'
       )
       expect(JSON.stringify(loggerOf(recorder).error.mock.calls)).not.toContain('disk full')
     })

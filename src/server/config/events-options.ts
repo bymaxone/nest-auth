@@ -86,7 +86,7 @@ function validateTypes(types: unknown): void {
   }
   const seen = new Set<unknown>()
   for (const [index, type] of types.entries()) {
-    if (typeof type !== 'string' || !(AUTH_EVENT_TYPES as readonly string[]).includes(type)) {
+    if (!(AUTH_EVENT_TYPES as readonly unknown[]).includes(type)) {
       throw new Error(
         `[BymaxAuthModule] events.types[${index}] is not an authentication event type.`
       )

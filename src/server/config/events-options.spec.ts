@@ -89,4 +89,63 @@ describe('resolveEvents — validation', () => {
       check({ enabled: true, ...group })
     }).toThrow(message)
   })
+
+  // Scenario: each message states what is allowed. Expected: the whole sentence, so the fix is named.
+  it.each([
+    [{ mode: 'x' }, "[BymaxAuthModule] events.mode must be 'best-effort' or 'required'."],
+    [{ storeEmail: 'x' }, "[BymaxAuthModule] events.storeEmail must be 'full' or 'none'."],
+    [{ storeIp: 'x' }, "[BymaxAuthModule] events.storeIp must be 'full' or 'masked'."],
+    [
+      { types: [] },
+      '[BymaxAuthModule] events.types must be a non-empty array of event types: an empty list ' +
+        'would record nothing while the log looks enabled.'
+    ],
+    [{ types: [5] }, '[BymaxAuthModule] events.types[0] is not an authentication event type.'],
+    [{ maxLimit: 0 }, '[BymaxAuthModule] events.maxLimit must be an integer from 1 to 1000.']
+  ])('words the refusal of %j in full', (group, message) => {
+    expect(() => {
+      check({ enabled: true, ...group })
+    }).toThrow(new Error(message))
+  })
+
+  // Scenario: the limits of a bounded integer. Expected: both ends accepted, one past either refused.
+  it.each([
+    ['maxLimit', 1, 1000],
+    ['maxWindowMs', 1, 366 * 86_400_000],
+    ['maxExportRows', 1, 1_000_000],
+    ['timeoutMs', 1, 120_000],
+    ['retentionDays', 1, 3650]
+  ])('holds %s to its inclusive bounds', (field, min, max) => {
+    const withValue = (value: number): object => ({
+      enabled: true,
+      defaultLimit: 1,
+      [field]: value
+    })
+    expect(() => {
+      check(withValue(min))
+    }).not.toThrow()
+    expect(() => {
+      check(withValue(max))
+    }).not.toThrow()
+    expect(() => {
+      check(withValue(min - 1))
+    }).toThrow(field)
+    expect(() => {
+      check(withValue(max + 1))
+    }).toThrow(field)
+  })
+
+  // Scenario: every allowed choice. Expected: each one is accepted.
+  it.each([
+    [{ mode: 'best-effort' }],
+    [{ mode: 'required' }],
+    [{ storeEmail: 'full' }],
+    [{ storeEmail: 'none' }],
+    [{ storeIp: 'full' }],
+    [{ storeIp: 'masked' }]
+  ])('accepts %j', (group) => {
+    expect(() => {
+      check({ enabled: true, ...group })
+    }).not.toThrow()
+  })
 })
