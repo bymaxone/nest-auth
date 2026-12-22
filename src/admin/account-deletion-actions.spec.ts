@@ -46,6 +46,9 @@ function row(over: Record<string, unknown> = {}): Record<string, unknown> {
 /** The directory's answer to the holders of the protected role: one other active holder. */
 const OTHER_HOLDER = { items: [row({ id: 'o2', role: 'OWNER' })], nextCursor: null }
 
+/** What a step that has nothing to answer resolves to. */
+const DONE = Promise.resolve()
+
 interface Setup {
   found?: Record<string, unknown> | null
   /** A method set to `undefined` is one the host's directory does not implement. */
@@ -77,12 +80,11 @@ function build(setup: Setup = {}) {
           deleteGuarded: jest.fn().mockImplementation(note('delete', 'ok')),
           ...setup.directory
         } as Partial<IUserDirectoryRepository> as IUserDirectoryRepository)
-  const auth = {
-    revokeAllSessions: jest.fn().mockImplementation(note('revoke', Promise.resolve()))
+  const removal = {
+    revokeSessions: jest.fn().mockImplementation(note('revoke', Promise.resolve())),
+    logDeleted: jest.fn().mockImplementation(note('log', undefined))
   }
-  const accountStatus = {
-    invalidate: jest.fn().mockImplementation(note('status', Promise.resolve()))
-  }
+  const accountStatus = { invalidate: jest.fn().mockImplementation(note('status', DONE)) }
   const otp = { invalidate: jest.fn().mockImplementation(note('otp', Promise.resolve())) }
   const memberships = {
     removeAllForUser: jest.fn().mockImplementation(note('memberships', Promise.resolve([])))
@@ -94,7 +96,7 @@ function build(setup: Setup = {}) {
   const hooks = setup.hooks === undefined ? {} : setup.hooks
   const actions = new AccountDeletionActions(
     runner,
-    auth as never,
+    removal as never,
     accountStatus as never,
     otp.invalidate as never,
     { roles: { hierarchy: HIERARCHY }, blockedStatuses: ['BANNED'], hmacKey: HMAC_KEY } as never,
@@ -105,7 +107,7 @@ function build(setup: Setup = {}) {
     setup.mfa === false ? undefined : (mfa as never),
     directory
   )
-  return { actions, events, calls, auth, accountStatus, otp, memberships, mfa, users, directory }
+  return { actions, events, calls, removal, accountStatus, otp, memberships, mfa, users, directory }
 }
 
 async function code(promise: Promise<unknown>): Promise<unknown> {
@@ -134,7 +136,8 @@ describe('deleteUser order', () => {
       'otp',
       'status',
       'delete',
-      'status'
+      'status',
+      'log'
     ])
     expect(s.directory?.deleteGuarded).toHaveBeenCalledWith({
       tenantId: 't1',
@@ -143,7 +146,7 @@ describe('deleteUser order', () => {
       protectedRole: 'OWNER',
       blockedStatuses: ['BANNED']
     })
-    expect(s.auth.revokeAllSessions).toHaveBeenCalledWith({ userId: 'u1', tenantId: 't1' })
+    expect(s.removal.revokeSessions).toHaveBeenCalledWith({ userId: 'u1', tenantId: 't1' })
   })
 
   // Scenario: a removal. Expected: `requested` then `succeeded` for `auth.user.deleted` naming the tenant and the account.
@@ -181,7 +184,7 @@ describe('deleteUser order', () => {
   it('skips the memberships and the MFA enrolment when neither is configured', async () => {
     const s = build({ workspaces: false, mfa: false })
     await s.actions.deleteUser(REF, DASH)
-    expect(s.calls).toEqual(['revoke', 'otp', 'otp', 'status', 'delete', 'status'])
+    expect(s.calls).toEqual(['revoke', 'otp', 'otp', 'status', 'delete', 'status', 'log'])
   })
 
   // Scenario: a dashboard and a platform caller. Expected: the memberships are removed on behalf of the acting account.
@@ -400,7 +403,7 @@ describe('deleteUser after a failure', () => {
     ],
     [
       'the sessions',
-      (s) => s.auth.revokeAllSessions.mockRejectedValueOnce(new Error('x')),
+      (s) => s.removal.revokeSessions.mockRejectedValueOnce(new Error('x')),
       ['memberships']
     ],
     [
@@ -603,7 +606,7 @@ describe('concurrent removals', () => {
     s.users.findById.mockImplementation(({ id }: { id: string }) =>
       Promise.resolve(row({ id, role: 'OWNER', email: `${id}@example.com` }))
     )
-    s.auth.revokeAllSessions.mockImplementation(async () => {
+    s.removal.revokeSessions.mockImplementation(async () => {
       arrived += 1
       if (arrived === 2) release()
       await gate
@@ -619,5 +622,99 @@ describe('concurrent removals', () => {
       codeOf(((refused[0] as PromiseRejectedResult).reason as AuthException).getResponse())
     ).toBe(AUTH_ERROR_CODES.LAST_ADMIN)
     expect((await store.directory.count({ tenantId: 't1' })).byRole).toEqual({ OWNER: 1 })
+  })
+})
+
+describe('deleteUser event of the removal', () => {
+  // Scenario: the host has no afterAccountDeletion. Expected: the removal is still logged once, naming the account, after the cache drop.
+  it('logs the removal when the host has no afterAccountDeletion', async () => {
+    const s = build({ hooks: null })
+    await s.actions.deleteUser(REF, DASH)
+    expect(s.removal.logDeleted).toHaveBeenCalledTimes(1)
+    expect(s.removal.logDeleted).toHaveBeenCalledWith({ userId: 'u1', tenantId: 't1' })
+    expect(s.calls.slice(-2)).toEqual(['status', 'log'])
+  })
+
+  // Scenario: the directory refuses, the host's hook refuses, and the directory throws while the account is still stored. Expected: nothing is logged.
+  it('logs nothing when the removal does not happen', async () => {
+    const refusals = [
+      build({ directory: { deleteGuarded: jest.fn().mockResolvedValue('last_admin') } }),
+      build({ hooks: { beforeAccountDeletion: () => ({ allowed: false }) } }),
+      build({ directory: { deleteGuarded: jest.fn().mockRejectedValue(new Error('x')) } })
+    ]
+    for (const s of refusals) await expect(s.actions.deleteUser(REF, DASH)).rejects.toThrow()
+    expect(refusals.map((s) => s.removal.logDeleted.mock.calls.length)).toEqual([0, 0, 0])
+  })
+
+  // Scenario: a blank tenant. Expected: refused as invalid before the sessions are touched.
+  it('refuses a blank tenant before ending any session', async () => {
+    const s = build()
+    const blank = { tenantId: '', userId: 'u1' }
+    expect(await code(s.actions.deleteUser(blank, PLATFORM))).toBe(AUTH_ERROR_CODES.VALIDATION)
+    expect(s.removal.revokeSessions).not.toHaveBeenCalled()
+  })
+})
+
+describe('deleteUser when the directory throws', () => {
+  const FAILURE = new Error('connection lost')
+
+  /** A directory that throws after `reread` is what the store answers about the account. */
+  function lost(reread: () => Promise<unknown>, after = jest.fn()) {
+    const deleteGuarded = jest.fn().mockImplementation(() => {
+      s.users.findById.mockImplementation(reread)
+      return Promise.reject(FAILURE)
+    })
+    const s = build({ directory: { deleteGuarded }, hooks: { afterAccountDeletion: after } })
+    return { s, after, deleteGuarded }
+  }
+
+  // Scenario: the row is gone when the directory has thrown, as null and as undefined. Expected: the removal counts as done: audited as succeeded, logged, announced.
+  it.each([[null], [undefined]])(
+    'treats an account the store answers %s as removed',
+    async (gone) => {
+      const { s, after } = lost(() => Promise.resolve(gone))
+      await expect(s.actions.deleteUser(REF, DASH)).resolves.toBeUndefined()
+      expect(s.events.map((e) => e.outcome)).toEqual(['requested', 'succeeded'])
+      expect(s.calls.slice(-2)).toEqual(['status', 'log'])
+      await Promise.resolve()
+      expect(after).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  // Scenario: the row is still there, a different row answers, the read throws, and a replica that lags (which answers as the first row, the account still stored). Expected: the directory's own error reaches the caller and nothing is logged or announced.
+  it.each([
+    ['the account is still stored', () => Promise.resolve(row())],
+    ['another account answers', () => Promise.resolve(row({ id: 'u2' }))],
+    ['the read throws', () => Promise.reject(new Error('read failed'))]
+  ])('rethrows the directory error when %s', async (_name, reread) => {
+    const { s, after } = lost(reread)
+    await expect(s.actions.deleteUser(REF, DASH)).rejects.toBe(FAILURE)
+    expect(s.events.map((e) => e.outcome)).toEqual(['requested', 'failed'])
+    expect(s.removal.logDeleted).not.toHaveBeenCalled()
+    await Promise.resolve()
+    expect(after).not.toHaveBeenCalled()
+  })
+
+  // Scenario: the first attempt answers role_changed and the second throws after committing. Expected: the same rule applies on the later attempt.
+  it('applies the same rule on an attempt after role_changed', async () => {
+    const deleteGuarded = jest.fn().mockResolvedValueOnce('role_changed')
+    const s = build({ directory: { deleteGuarded } })
+    deleteGuarded.mockImplementationOnce(() => {
+      s.users.findById.mockResolvedValue(null)
+      return Promise.reject(FAILURE)
+    })
+    await expect(s.actions.deleteUser(REF, DASH)).resolves.toBeUndefined()
+    expect(deleteGuarded).toHaveBeenCalledTimes(2)
+    expect(s.removal.logDeleted).toHaveBeenCalledTimes(1)
+  })
+
+  // Scenario: the first attempt answers role_changed and the second throws with the account still stored. Expected: the directory's error reaches the caller and nothing is logged.
+  it('rethrows the directory error on an attempt after role_changed while the account is stored', async () => {
+    const deleteGuarded = jest.fn().mockResolvedValueOnce('role_changed').mockRejectedValue(FAILURE)
+    const s = build({ directory: { deleteGuarded } })
+    await expect(s.actions.deleteUser(REF, DASH)).rejects.toBe(FAILURE)
+    expect(deleteGuarded).toHaveBeenCalledTimes(2)
+    expect(s.events.map((e) => e.outcome)).toEqual(['requested', 'failed'])
+    expect(s.removal.logDeleted).not.toHaveBeenCalled()
   })
 })

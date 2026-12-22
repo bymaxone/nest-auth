@@ -18,7 +18,6 @@ import {
   AUTH_ERROR_CODES,
   AccountStatusService,
   AuthException,
-  AuthService,
   BYMAX_AUTH_HOOKS,
   BYMAX_AUTH_OPTIONS,
   MembershipService,
@@ -38,6 +37,7 @@ import { auditedRun, refusal, scopeOf } from './account-action-support'
 import type { AccountRef } from './account-action-support'
 import { readPage, readRow } from './account-admin-rows'
 import type { UnlockedRow } from './account-admin-rows'
+import { BYMAX_AUTH_ACCOUNT_REMOVAL, type AccountRemoval } from './account-removal'
 import { assertNotSelf, assertOutranks } from './actor-reach'
 import type { AdminActorInput } from './admin-actor'
 import { AdminAuditRunner } from './admin-audit-runner'
@@ -53,6 +53,10 @@ const HOLDER_PAGE = 100
 
 /** What these actions read of the authentication module's options. */
 type DeletionOptions = Pick<ResolvedOptions, 'roles' | 'blockedStatuses' | 'hmacKey'>
+
+/** What the directory's guarded removal answers; absent only for a directory without one. */
+type DeleteAnswer =
+  Awaited<ReturnType<NonNullable<IUserDirectoryRepository['deleteGuarded']>>> | undefined
 
 /** An account as the repository answered it, before the credentials are removed. */
 type Account = Awaited<ReturnType<IUserRepository['findById']>>
@@ -72,7 +76,7 @@ export class AccountDeletionActions {
 
   constructor(
     private readonly audit: AdminAuditRunner,
-    private readonly auth: AuthService,
+    @Inject(BYMAX_AUTH_ACCOUNT_REMOVAL) private readonly removal: AccountRemoval,
     private readonly accountStatus: AccountStatusService,
     @Inject(BYMAX_AUTH_PENDING_CODE_DROP) private readonly dropCode: PendingCodeDrop,
     @Inject(BYMAX_AUTH_OPTIONS) private readonly options: DeletionOptions,
@@ -96,6 +100,11 @@ export class AccountDeletionActions {
    * are removed (a workspace's only owner refuses with `auth.last_owner`), every session and access
    * token ends, the library's records of the account are dropped, and the directory removes the row
    * unless its role changed meanwhile or it is the last active holder of the protected role.
+   * The sessions end under the reason `account_deleted`, and `AUTH_ACCOUNT_DELETED` is logged once the row
+   * is gone, whether or not the host has an `afterAccountDeletion`. A directory that throws from
+   * `deleteGuarded` may have committed: the account is read again and one the store no longer has counts as
+   * removed, so `afterAccountDeletion` is at-least-once when another removal of it ran at that moment and
+   * the host's handler must be idempotent.
    * `afterAccountDeletion` is told without being awaited. A refusal that comes after the memberships are
    * removed (`auth.last_admin` from the directory, `auth.insufficient_role` or
    * `auth.account_state_conflict` after a role change) leaves the account signed out and without
@@ -130,7 +139,7 @@ export class AccountDeletionActions {
         const row = await this.reauthorize(actor, tenantId, userId)
         await this.assertNotOnlyHolder(directory, row)
         await this.memberships?.removeAllForUser(tenantId, userId, caller.id, context)
-        await this.auth.revokeAllSessions({ userId, tenantId })
+        await this.removal.revokeSessions({ userId, tenantId })
         await this.dropLibraryRecords(row)
         await this.removeRow(actor, directory, row)
         await this.dropCachedStatus(tenantId, userId)
@@ -173,18 +182,49 @@ export class AccountDeletionActions {
   ): Promise<void> {
     let row = first
     for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt += 1) {
-      const answer = await directory.deleteGuarded?.({
+      const answer = await this.deleteOver(directory, row)
+      if (answer === 'ok') return
+      if (answer !== 'role_changed') throw refusal(answer)
+      row = await this.reauthorize(actor, row.tenantId, row.id)
+    }
+    throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT)
+  }
+
+  /**
+   * Asks the directory to remove the row over the role it was read with. A directory that throws may
+   * have committed before it did, so the account is read again: one the store no longer has is a
+   * removal that happened, answered `ok`. An account still there, a row of another id, a read that
+   * throws and a replica that lags all rethrow the directory's own error.
+   *
+   * The read cannot tell this call's commit from another removal of the same account, so in that
+   * case `afterAccountDeletion` may run twice and the host's handler must be idempotent.
+   */
+  private async deleteOver(
+    directory: IUserDirectoryRepository,
+    row: UnlockedRow
+  ): Promise<DeleteAnswer> {
+    try {
+      return await directory.deleteGuarded?.({
         tenantId: row.tenantId,
         userId: row.id,
         expectedRole: row.role,
         protectedRole: this.protectedRole,
         blockedStatuses: this.options.blockedStatuses
       })
-      if (answer === 'ok') return
-      if (answer !== 'role_changed') throw refusal(answer)
-      row = await this.reauthorize(actor, row.tenantId, row.id)
+    } catch (failure: unknown) {
+      if (await this.isGone(row)) return 'ok'
+      throw failure
     }
-    throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT)
+  }
+
+  /** Whether the store answers that the account does not exist; a failed read is not that answer. */
+  private async isGone(row: UnlockedRow): Promise<boolean> {
+    try {
+      const found = await this.users.findById({ id: row.id, tenantId: row.tenantId })
+      return found === null || found === undefined
+    } catch {
+      return false
+    }
   }
 
   private async readAccount(tenantId: string, userId: string): Promise<NonNullable<Account>> {
@@ -256,8 +296,9 @@ export class AccountDeletionActions {
     }
   }
 
-  /** Tells `afterAccountDeletion` without awaiting it; a failure of the hook changes no outcome. */
+  /** Logs the removal, then tells `afterAccountDeletion` without awaiting it; a failure of the hook changes no outcome. */
   private announce(row: UnlockedRow, context: HookContext): void {
+    this.removal.logDeleted({ userId: row.id, tenantId: row.tenantId })
     const after = this.hooks?.afterAccountDeletion?.bind(this.hooks)
     if (after === undefined) return
     const account = { id: row.id, tenantId: row.tenantId, email: row.email }

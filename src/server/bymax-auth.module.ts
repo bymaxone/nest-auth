@@ -108,10 +108,10 @@ import { WorkspaceInvitationAcceptService } from './services/workspace-invitatio
 import { WorkspaceInvitationService } from './services/workspace-invitation.service'
 import { WorkspaceInvitationStore } from './services/workspace-invitation.store'
 import { WsTicketService } from './services/ws-ticket.service'
+import { ADMIN_CAPABILITIES, ADMIN_CAPABILITY_TOKENS } from './utils/admin-capabilities'
 import { jwtModuleOptions } from './utils/dependency-options'
 import { hostHasKey, readHostOptions, callFactory, withGuardedViews } from './utils/host-read'
 import { assertRootIsStandardAtBoot } from './utils/object-prototype-guard'
-import { BYMAX_AUTH_PENDING_CODE_DROP, PENDING_CODE_DROP } from './utils/pending-code-drop'
 import { checked, pinned } from './utils/settle'
 import { workspaceProvidersOf } from './workspace-providers'
 
@@ -138,7 +138,7 @@ function hasProviderToken(providers: Provider[], token: symbol): boolean {
  * @returns The tokens to export.
  */
 function userPortExports(providers: Provider[]): symbol[] {
-  const own = [BYMAX_AUTH_USER_REPOSITORY, BYMAX_AUTH_PENDING_CODE_DROP]
+  const own = [BYMAX_AUTH_USER_REPOSITORY, ...ADMIN_CAPABILITY_TOKENS]
   return hasProviderToken(providers, BYMAX_AUTH_USER_DIRECTORY_REPOSITORY)
     ? [...own, BYMAX_AUTH_USER_DIRECTORY_REPOSITORY]
     : own
@@ -623,7 +623,7 @@ export class BymaxAuthModule {
         ...emailProviders,
         ...breachCheckerProviders,
         ...hooksProviders,
-        PENDING_CODE_DROP,
+        ...ADMIN_CAPABILITIES,
         // AuthRedisService is registered directly (not via AuthRedisModule) so that the client and
         // the options provided via extraProviders are visible in the same module scope.
         AuthRedisService,

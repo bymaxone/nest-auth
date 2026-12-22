@@ -8,6 +8,7 @@
 import type { Provider } from '@nestjs/common'
 
 import { OtpService } from '../services/otp.service'
+import { pinned } from './settle'
 
 /**
  * Injection token of the drop. A registered symbol rather than a private one: the `admin` bundle may
@@ -20,6 +21,6 @@ export const PENDING_CODE_DROP: Provider = {
   provide: BYMAX_AUTH_PENDING_CODE_DROP,
   inject: [OtpService],
   useFactory: (otp: OtpService): ((purpose: string, identifier: string) => Promise<void>) => {
-    return (purpose, identifier) => otp.invalidate(purpose, identifier)
+    return (purpose, identifier) => pinned(otp.invalidate(purpose, identifier))
   }
 }
