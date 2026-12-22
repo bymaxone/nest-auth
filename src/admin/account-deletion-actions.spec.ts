@@ -70,7 +70,9 @@ function build(setup: Setup = {}) {
     setup.directory === null
       ? undefined
       : ({
-          count: jest.fn().mockResolvedValue({ byRole: { OWNER: 2 } }),
+          list: jest
+            .fn()
+            .mockResolvedValue({ items: [row({ id: 'o2', role: 'OWNER' })], nextCursor: null }),
           deleteGuarded: jest.fn().mockImplementation(note('delete', 'ok')),
           ...setup.directory
         } as Partial<IUserDirectoryRepository> as IUserDirectoryRepository)
@@ -297,32 +299,78 @@ describe('deleteUser refusals before any write', () => {
 })
 
 describe('deleteUser last holder of the protected role', () => {
-  // Scenario: the tenant counts one OWNER and it is the target. Expected: refused before any write, and the directory is never asked to remove.
+  const page = (items: Record<string, unknown>[], nextCursor: string | null = null) =>
+    jest.fn().mockResolvedValue({ items, nextCursor })
+  const OTHER = row({ id: 'o2', role: 'OWNER' })
+
+  // Scenario: the tenant lists only the target as an OWNER. Expected: refused before any write, and the directory is asked for the holders of the protected role only.
   it('refuses the only holder before removing anything', async () => {
-    const count = jest.fn().mockResolvedValue({ byRole: { OWNER: 1 } })
-    const s = build({ found: row({ role: 'OWNER' }), directory: { count } })
+    const list = page([row({ role: 'OWNER' })])
+    const s = build({ found: row({ role: 'OWNER' }), directory: { list } })
     expect(await code(s.actions.deleteUser(REF, PLATFORM))).toBe(AUTH_ERROR_CODES.LAST_ADMIN)
     expect(s.calls).toEqual([])
-    expect(count).toHaveBeenCalledWith({ tenantId: 't1' })
+    expect(list).toHaveBeenCalledWith({ tenantId: 't1', roles: ['OWNER'], limit: 100 })
   })
 
-  // Scenario: no OWNER is counted at all. Expected: the missing count reads as zero and the target is refused.
-  it('reads an absent count as the only holder', async () => {
-    const count = jest.fn().mockResolvedValue({ byRole: {} })
-    const s = build({ found: row({ role: 'OWNER' }), directory: { count } })
+  // Scenario: the other OWNER is in a blocked status, in any letter case. Expected: it does not count as a holder, so the target is refused with nothing removed.
+  it.each(['BANNED', 'banned'])('does not count a holder with status %s', async (status) => {
+    const list = page([row({ role: 'OWNER' }), row({ id: 'o2', role: 'OWNER', status })])
+    const s = build({ found: row({ role: 'OWNER' }), directory: { list } })
+    expect(await code(s.actions.deleteUser(REF, PLATFORM))).toBe(AUTH_ERROR_CODES.LAST_ADMIN)
+    expect(s.calls).toEqual([])
+  })
+
+  // Scenario: the listing is empty. Expected: no other holder is read, so the target is refused.
+  it('reads an empty listing as the only holder', async () => {
+    const s = build({ found: row({ role: 'OWNER' }), directory: { list: page([]) } })
     expect(await code(s.actions.deleteUser(REF, PLATFORM))).toBe(AUTH_ERROR_CODES.LAST_ADMIN)
   })
 
-  // Scenario: two OWNERs, a blocked OWNER, and a non-OWNER. Expected: the first proceeds to the directory, the second and third never count.
+  // Scenario: a full page of blocked holders with a next page. Expected: the directory decides, so the removal goes on to deleteGuarded.
+  it('leaves a first page of blocked holders with a next page to the directory', async () => {
+    const blocked = Array.from({ length: 100 }, (_v, i) =>
+      row({ id: `b${i}`, role: 'OWNER', status: 'BANNED' })
+    )
+    const s = build({
+      found: row({ role: 'OWNER' }),
+      directory: { list: page(blocked, 'next') }
+    })
+    await s.actions.deleteUser(REF, PLATFORM)
+    expect(s.calls).toContain('delete')
+  })
+
+  // Scenario: a page longer than the limit asked for. Expected: a fault of the directory, nothing removed.
+  it('refuses a page longer than the limit as a repository fault', async () => {
+    const long = Array.from({ length: 101 }, (_v, i) => row({ id: `b${i}`, role: 'OWNER' }))
+    const s = build({ found: row({ role: 'OWNER' }), directory: { list: page(long) } })
+    expect(await code(s.actions.deleteUser(REF, PLATFORM))).toBe(AUTH_ERROR_CODES.INTERNAL)
+    expect(s.calls).toEqual([])
+  })
+
+  // Scenario: another active OWNER, a blocked OWNER target, and a non-OWNER target. Expected: the first lists the holders before the hook and again after it and proceeds, the second and third never list.
   it.each([
-    ['two holders', row({ role: 'OWNER' }), 1],
+    ['another active holder', row({ role: 'OWNER' }), 2],
     ['a blocked holder', row({ role: 'OWNER', status: 'BANNED' }), 0],
     ['another role', row(), 0]
-  ] as const)('does not refuse %s early', async (_n, found, counted) => {
-    const s = build({ found })
+  ] as const)('does not refuse %s early', async (_n, found, listed) => {
+    const s = build({ found, directory: { list: page([row({ role: 'OWNER' }), OTHER]) } })
     await s.actions.deleteUser(REF, PLATFORM)
-    expect(s.directory?.count).toHaveBeenCalledTimes(counted)
+    expect(s.directory?.list).toHaveBeenCalledTimes(listed)
     expect(s.calls).toContain('delete')
+  })
+
+  // Scenario: the account becomes the only holder of the protected role while beforeAccountDeletion runs. Expected: refused as the last admin with no membership, session, record or row touched.
+  it('checks the last holder again on the account read after the hook', async () => {
+    const list = page([row({ role: 'OWNER' }), OTHER])
+    const hooks = {
+      beforeAccountDeletion: () => {
+        list.mockResolvedValue({ items: [row({ role: 'OWNER' })], nextCursor: null })
+        return { allowed: true }
+      }
+    }
+    const s = build({ found: row({ role: 'OWNER' }), directory: { list }, hooks })
+    expect(await code(s.actions.deleteUser(REF, PLATFORM))).toBe(AUTH_ERROR_CODES.LAST_ADMIN)
+    expect(s.calls).toEqual([])
   })
 
   // Scenario: the directory answers last_admin, not_found and an unknown word at the removal. Expected: the matching refusal, with no cache drop and no hook after it.

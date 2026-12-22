@@ -36,7 +36,7 @@ import type {
 
 import { auditedRun, refusal, scopeOf } from './account-action-support'
 import type { AccountRef } from './account-action-support'
-import { readRow } from './account-admin-rows'
+import { readPage, readRow } from './account-admin-rows'
 import type { UnlockedRow } from './account-admin-rows'
 import { assertNotSelf, assertOutranks } from './actor-reach'
 import type { AdminActorInput } from './admin-actor'
@@ -47,6 +47,9 @@ import { BYMAX_AUTH_ADMIN_PROTECTED_ROLE } from './protected-role'
 
 /** How many times a removal is tried against a role that keeps changing. */
 const WRITE_ATTEMPTS = 3
+
+/** How many holders of the protected role the last-holder check reads at once. */
+const HOLDER_PAGE = 100
 
 /** What these actions read of the authentication module's options. */
 type DeletionOptions = Pick<ResolvedOptions, 'roles' | 'blockedStatuses' | 'hmacKey'>
@@ -88,14 +91,19 @@ export class AccountDeletionActions {
    *
    * Nothing is written before the refusals that need no write: the tenant and the actor, the account
    * itself, the actor's rank over its role, and the last holder of the protected role. Then the host's
-   * `beforeAccountDeletion` may refuse. The account is then read and authorized again, the memberships
+   * `beforeAccountDeletion` may refuse. The account is then read and authorized again, the last-holder
+   * check is repeated on that row, the memberships
    * are removed (a workspace's only owner refuses with `auth.last_owner`), every session and access
    * token ends, the library's records of the account are dropped, and the directory removes the row
    * unless its role changed meanwhile or it is the last active holder of the protected role.
-   * `afterAccountDeletion` is told without being awaited.
+   * `afterAccountDeletion` is told without being awaited. A refusal that comes after the memberships are
+   * removed (`auth.last_admin` from the directory, `auth.insufficient_role` or
+   * `auth.account_state_conflict` after a role change) leaves the account signed out and without
+   * memberships; repeating the call does not undo that.
    *
    * @param ref - The tenant and the account.
-   * @param actor - The caller, who must outrank the account's role and may not name itself.
+   * @param actor - The caller, who may not name itself nor an account whose role includes its own and
+   *   differs from it; a peer of the same role, or an unrelated role, may be removed.
    * @throws {@link AuthException} `auth.feature_not_configured` when the directory has no
    *   `deleteGuarded`, `auth.user_not_found`, `auth.last_admin`, `auth.last_owner` with
    *   `details.workspaces`, `auth.forbidden` when `beforeAccountDeletion` refuses,
@@ -120,6 +128,7 @@ export class AccountDeletionActions {
         const context = hookContext(first)
         await this.assertAllowed(account as NonNullable<Account>, context)
         const row = await this.reauthorize(actor, tenantId, userId)
+        await this.assertNotOnlyHolder(directory, row)
         await this.memberships?.removeAllForUser(tenantId, userId, caller.id, context)
         await this.auth.revokeAllSessions({ userId, tenantId })
         await this.dropLibraryRecords(row)
@@ -187,17 +196,28 @@ export class AccountDeletionActions {
   }
 
   /**
-   * Refuses, before anything is removed, an account that is certainly the last holder of the protected
-   * role: the tenant counts one holder at most and this is it. The directory still decides the case this
-   * cannot, a holder that another removal takes in the meantime, inside the write that removes the row.
+   * Refuses, before anything is removed, an account that is certainly the last active holder of the
+   * protected role: the first page of the tenant's holders names no other account outside a blocked
+   * status and has no next page. A next page leaves the case to the directory, which decides inside the
+   * write that removes the row, as it does for a holder another removal takes in the meantime.
    */
   private async assertNotOnlyHolder(
     directory: IUserDirectoryRepository,
     row: UnlockedRow
   ): Promise<void> {
-    if (row.role !== this.protectedRole || this.options.blockedStatuses.includes(row.status)) return
-    const counts = await directory.count({ tenantId: row.tenantId })
-    if ((counts.byRole[this.protectedRole] ?? 0) <= 1) {
+    if (row.role !== this.protectedRole || row.isBlocked) return
+    const page = readPage(
+      await directory.list({
+        tenantId: row.tenantId,
+        roles: [this.protectedRole],
+        limit: HOLDER_PAGE
+      }),
+      HOLDER_PAGE
+    )
+    const others = page.items
+      .map((item) => readRow(item, row.tenantId, this.options.blockedStatuses))
+      .filter((holder) => holder.id !== row.id && !holder.isBlocked)
+    if (others.length === 0 && page.nextCursor === null) {
       throw new AuthException(AUTH_ERROR_CODES.LAST_ADMIN)
     }
   }
