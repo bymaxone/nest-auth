@@ -114,6 +114,21 @@ export class AuthEventsRecorder {
     )
   }
 
+  /**
+   * Records one event without waiting for the store and without letting it change the caller's
+   * outcome: a failure is logged with the type only, never raised.
+   *
+   * @param input - What the call site knows.
+   */
+  emit(input: AuthEventInput): void {
+    detached(
+      () => this.record(input),
+      () => {
+        logEventAppend(this.logger, input.type)
+      }
+    )
+  }
+
   /** Builds the stored record, applying `storeEmail`, `storeIp` and the reason vocabulary. */
   private build(input: AuthEventInput): AuthEventRecord {
     const { storeEmail, storeIp } = this.options.events

@@ -9,6 +9,7 @@ import type { Logger } from '@nestjs/common'
 import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
 import { logEvent } from '../observability/log-event'
 import type { AuthRedisService } from '../redis/auth-redis.service'
+import type { AuthEventsRecorder } from '../services/auth-events.recorder'
 import { runDetached } from './run-detached'
 import { createEmptyHookContext } from './sanitize-headers'
 import { revokeSessionAccess } from './session-access'
@@ -48,7 +49,8 @@ export async function endReusedFamily(
   hooks: IAuthHooks | null,
   logger: Logger,
   { accessExpiresIn }: { accessExpiresIn: string },
-  { kind, outcome, ip, userAgent }: ReusedFamily
+  { kind, outcome, ip, userAgent }: ReusedFamily,
+  events: AuthEventsRecorder | null = null
 ): Promise<void> {
   const { familyId } = outcome
   const {
@@ -71,18 +73,23 @@ export async function endReusedFamily(
   })
   // Named on both planes: on the platform one this is the highest-privilege identity.
   logEvent(logger, 'AUTH_REFRESH_FAMILY_REVOKED', { plane: kind, familyId: outcome.familyId })
+  events?.emit({
+    type: 'refresh_token_reuse',
+    plane: kind,
+    tenantId: tenantId ?? '',
+    userId: userId || null,
+    ip,
+    userAgent,
+    sessionFamily: familyId
+  })
   // The one moment the library can say "this is not a guess about risk": a token that was already
   // exchanged has been presented again, so one of its two holders is not the owner. Emitted after
   // the revocation, so a consumer that reacts by paging someone is reacting to a lineage that is
   // already dead rather than one still being torn down.
   if (hooks?.onRefreshTokenReuseDetected && userId !== '') {
     const onReuse = hooks.onRefreshTokenReuseDetected.bind(hooks)
-    runDetached(
-      logger,
-      () =>
-        onReuse({ userId, familyId }, { ...createEmptyHookContext(), plane: kind, ip, userAgent }),
-      'onRefreshTokenReuseDetected'
-    )
+    const seen = { ...createEmptyHookContext(), plane: kind, ip, userAgent }
+    runDetached(logger, () => onReuse({ userId, familyId }, seen), 'onRefreshTokenReuseDetected')
   }
   raiseFirst(failures)
 }

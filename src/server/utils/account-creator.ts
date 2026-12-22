@@ -23,6 +23,7 @@ import type {
   SafeAuthUser
 } from '../interfaces/user-repository.interface'
 import { logEvent } from '../observability/log-event'
+import type { AuthEventsRecorder } from '../services/auth-events.recorder'
 import type { PasswordService } from '../services/password.service'
 import { toSafeUser } from './mfa-safe-user'
 import { normalizeEmail } from './normalize-email'
@@ -37,6 +38,8 @@ export interface AccountCreatorDeps {
   readonly hooks: IAuthHooks | null
   readonly passwordService: PasswordService
   readonly logger: Logger
+  /** Where `register` is recorded; absent for an owner that records nothing. */
+  readonly events?: AuthEventsRecorder | null
 }
 
 /** Sends the first verification code of a new account; nothing when none is required. */
@@ -91,14 +94,32 @@ export class AccountCreator {
       )
     )
     const user = toSafeUser(newUser)
-    this.announce(user, input.tenantId, context)
+    this.announce(user, input.tenantId, context, 'admin')
     return checked(emailVerification === undefined ? { user } : { user, emailVerification })
   }
 
-  /** Logs the registration and runs `afterRegister` detached: its failure never reaches the caller. */
-  announce(safeUser: SafeAuthUser, tenantId: string, context: HookContext): void {
-    const { hooks, logger } = this.deps
+  /**
+   * Logs the registration, records it, and runs `afterRegister` detached: a failure of either
+   * never reaches the caller.
+   */
+  announce(
+    safeUser: SafeAuthUser,
+    tenantId: string,
+    context: HookContext,
+    via: 'password' | 'admin' = 'password'
+  ): void {
+    const { hooks, logger, events } = this.deps
     logEvent(logger, 'AUTH_USER_REGISTERED', { userId: safeUser.id, tenantId, via: 'password' })
+    events?.emit({
+      type: 'register',
+      plane: 'dashboard',
+      tenantId,
+      userId: safeUser.id,
+      email: safeUser.email,
+      ip: context.ip,
+      userAgent: context.userAgent,
+      via
+    })
 
     // afterRegister — fire-and-forget; errors must not propagate.
     if (hooks?.afterRegister) {

@@ -11,6 +11,7 @@ import type {
   IAuthHooks,
   SessionsRevokedEvent
 } from '../interfaces/auth-hooks.interface'
+import type { AuthEventsRecorder } from '../services/auth-events.recorder'
 import { runDetached } from './run-detached'
 import { createEmptyHookContext } from './sanitize-headers'
 import { announceSessionsRevoked } from './session-revocation'
@@ -24,6 +25,8 @@ export interface EndedSession {
   tenantId: string | undefined
   /** The hash of the session that ended. */
   sessionHash: string
+  /** The sign-in the session belonged to, when the record named one. */
+  familyId?: string | undefined
 }
 
 /** What one `logout` call tells the host. */
@@ -50,7 +53,8 @@ export function logoutNotice(
   hooks: IAuthHooks | null,
   logger: Logger,
   ended: EndedSession,
-  plane: SessionsRevokedEvent['plane'] = 'dashboard'
+  plane: SessionsRevokedEvent['plane'] = 'dashboard',
+  events: AuthEventsRecorder | null = null
 ): LogoutNotice {
   const { userId, tenantId, sessionHash } = ended
   let told = false
@@ -79,6 +83,15 @@ export function logoutNotice(
     },
     completed: (): void => {
       tell()
+      events?.emit({
+        type: 'logout',
+        plane,
+        tenantId: tenantId ?? '',
+        userId: userId || null,
+        ip: '',
+        userAgent: '',
+        sessionFamily: ended.familyId || null
+      })
       if (plane === 'dashboard') announceLogout(hooks, logger, ended)
     }
   }

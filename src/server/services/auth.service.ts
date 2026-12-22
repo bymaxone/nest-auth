@@ -34,6 +34,7 @@ import type {
 import { logEvent, logStore, logDelivery } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { AccountCreator, bindAccountCreator } from '../utils/account-creator'
+import { announceLoggedIn, announceLogin } from '../utils/announce-login'
 import { logoutNotice } from '../utils/announce-logout'
 import { assertNotBlocked } from '../utils/assert-not-blocked'
 import { resolveClientAddress } from '../utils/client-address'
@@ -59,6 +60,7 @@ import { readStampedEpoch } from '../utils/stamped-epoch'
 import { tenantScoped } from '../utils/tenant-scoped'
 import { answerVerificationResend } from '../utils/verification-resend'
 import { AccountStatusService } from './account-status.service'
+import { AuthEventsRecorder } from './auth-events.recorder'
 import { BruteForceService } from './brute-force.service'
 import { OtpService, storeVerificationCode } from './otp.service'
 import { PasswordService } from './password.service'
@@ -153,11 +155,14 @@ export class AuthService {
     @Inject(AuthRedisService) private readonly redis: AuthRedisService,
     @Inject(OtpService) private readonly otpService: OtpService,
     @Inject(SessionService) private readonly sessionService: SessionService,
-    @Inject(AccountStatusService) private readonly accountStatus: AccountStatusService
+    @Inject(AccountStatusService) private readonly accountStatus: AccountStatusService,
+    @Inject(AuthEventsRecorder)
+    @Optional()
+    private readonly events: AuthEventsRecorder | null = null
   ) {
-    this.failures = new LoginFailureReporter(bruteForce, hooks, options, this.logger)
+    this.failures = new LoginFailureReporter(bruteForce, hooks, options, this.logger, events)
     this.accounts = new AccountCreator(
-      { options, userRepo, hooks, passwordService, logger: this.logger },
+      { options, userRepo, hooks, passwordService, logger: this.logger, events },
       (tenantId, email, userId) => this.sendFirstCode(tenantId, email, userId)
     )
     bindAccountCreator(this, this.accounts)
@@ -420,7 +425,7 @@ export class AuthService {
       const mfaTempToken = await pinned(
         this.tokenManager.issueMfaTempToken(user.id, 'dashboard', expectedEpoch, user.tenantId)
       )
-      this.logLogin('AUTH_LOGIN_MFA_CHALLENGED', user.id, tenantId)
+      announceLogin(this.logger, 'AUTH_LOGIN_MFA_CHALLENGED', user.id, tenantId)
       return checked({ mfaRequired: true, mfaTempToken })
     }
 
@@ -432,7 +437,7 @@ export class AuthService {
       })
     )
 
-    this.logLogin('AUTH_LOGIN_SUCCEEDED', safeUser.id, tenantId)
+    announceLoggedIn(this.logger, this.events, safeUser.id, tenantId, dto.email, ip, userAgent)
 
     // Non-blocking side effects.
     this.touchLastLogin(user.id, tenantId)
@@ -573,7 +578,8 @@ export class AuthService {
     logEvent(this.logger, 'AUTH_LOGOUT', { plane: 'dashboard', ...(userId ? { userId } : {}) })
 
     // A failed attempt keeps what its retry reads; `rp:` goes too, since a grace hit mints.
-    const notice = logoutNotice(this.hooks, this.logger, { userId, tenantId, sessionHash })
+    const ended = { userId, tenantId, sessionHash, familyId }
+    const notice = logoutNotice(this.hooks, this.logger, ended, 'dashboard', this.events)
     const markerTtl = logoutPendingTtlSeconds(this.options.jwt.accessExpiresIn)
     const owner = { userId, tenantId, familyId }
     const marker = { key: markerKey, owner, ttlSeconds: markerTtl }
@@ -1284,15 +1290,6 @@ export class AuthService {
         logStore(this.logger, 'AUTH_STORE_DEGRADED', 'session_detail_rotation', err)
       }
     )
-  }
-
-  /** Writes the event of a password login that reached its end: tokens issued, or an MFA challenge. */
-  private logLogin(
-    event: 'AUTH_LOGIN_SUCCEEDED' | 'AUTH_LOGIN_MFA_CHALLENGED',
-    userId: string,
-    tenantId: string
-  ): void {
-    logEvent(this.logger, event, { plane: 'dashboard', userId, tenantId, via: 'password' })
   }
 
   private assertUserNotBlocked(user: AuthUser): void {

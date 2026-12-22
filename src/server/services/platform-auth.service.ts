@@ -41,6 +41,7 @@ import { logoutAccessWrites, type EndedSessionAccess } from '../utils/session-ac
 import { revokeEverySession } from '../utils/session-revocation'
 import { checked, pinned, PinnedAll } from '../utils/settle'
 import { raiseFirst, settleAfter } from '../utils/settle-writes'
+import { AuthEventsRecorder } from './auth-events.recorder'
 import { BruteForceService } from './brute-force.service'
 import { PasswordService } from './password.service'
 import { TokenManagerService } from './token-manager.service'
@@ -84,7 +85,10 @@ export class PlatformAuthService {
     // API: a parameter without a default is REQUIRED in the generated `.d.ts`, and every existing
     // six-argument construction would stop compiling. The default keeps those callers source-
     // compatible while Nest still injects the provider when one is registered.
-    @Inject(BYMAX_AUTH_HOOKS) @Optional() private readonly hooks: IAuthHooks | null = null
+    @Inject(BYMAX_AUTH_HOOKS) @Optional() private readonly hooks: IAuthHooks | null = null,
+    @Inject(AuthEventsRecorder)
+    @Optional()
+    private readonly events: AuthEventsRecorder | null = null
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -124,6 +128,7 @@ export class PlatformAuthService {
     if (locked) {
       logEvent(this.logger, 'AUTH_LOGIN_LOCKED', { plane: 'platform' })
       const retryAfterSeconds = await pinned(this.bruteForce.getRemainingLockoutSeconds(bfId))
+      this.recordFailed(dto.email, 'locked_out', ip, userAgent)
       throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_LOCKED, { retryAfterSeconds })
     }
 
@@ -136,8 +141,7 @@ export class PlatformAuthService {
     // the same oracle the dashboard login already closes.
     if (!admin) {
       await pinned(this.passwordService.compareDummy(dto.password))
-      await pinned(this.bruteForce.recordFailure(bfId))
-      logEvent(this.logger, 'AUTH_LOGIN_INVALID_CREDENTIALS', { plane: 'platform' })
+      await pinned(this.refuseCredentials(bfId, dto.email, ip, userAgent))
       throw new AuthException(AUTH_ERROR_CODES.INVALID_CREDENTIALS)
     }
 
@@ -149,8 +153,7 @@ export class PlatformAuthService {
     // limiter; the disclosure was bounded by nothing.
     const matched = await pinned(this.passwordService.compare(dto.password, admin.passwordHash))
     if (!matched) {
-      await pinned(this.bruteForce.recordFailure(bfId))
-      logEvent(this.logger, 'AUTH_LOGIN_INVALID_CREDENTIALS', { plane: 'platform' })
+      await pinned(this.refuseCredentials(bfId, dto.email, ip, userAgent, admin.id))
       throw new AuthException(AUTH_ERROR_CODES.INVALID_CREDENTIALS)
     }
 
@@ -162,7 +165,7 @@ export class PlatformAuthService {
     // Only now, with the password proved, is the account's state described. A suspended,
     // inactive, or banned administrator must never authenticate — without this a revoked
     // operator keeps full platform access as long as the password is known.
-    assertNotBlocked(admin.status, this.options.blockedStatuses)
+    this.assertAllowed(admin, dto.email, ip, userAgent)
 
     await pinned(this.bruteForce.resetFailures(bfId))
 
@@ -176,6 +179,74 @@ export class PlatformAuthService {
     }
 
     return checked(await this.completeLogin(admin, ip, userAgent, expectedEpoch))
+  }
+
+  /**
+   * Counts a refused credential, records it, and records the lockout when this attempt closed the
+   * window. An unknown address and a wrong password take this one path, so the store sees the same
+   * writes for both.
+   */
+  private async refuseCredentials(
+    bfId: string,
+    email: string,
+    ip: string,
+    userAgent: string,
+    userId?: string
+  ): Promise<void> {
+    await pinned(this.bruteForce.recordFailure(bfId))
+    logEvent(this.logger, 'AUTH_LOGIN_INVALID_CREDENTIALS', { plane: 'platform' })
+    this.recordFailed(email, 'invalid_credentials', ip, userAgent, userId)
+    if (!this.events?.wants('lockout')) return
+    if (await this.crossedNow(bfId)) {
+      this.events.emit({
+        type: 'lockout',
+        plane: 'platform',
+        tenantId: '',
+        userId: userId ?? null,
+        email,
+        ip,
+        userAgent
+      })
+    }
+  }
+
+  /** Whether the failure just counted closed the window; an unreadable state costs the event only. */
+  private async crossedNow(bfId: string): Promise<boolean> {
+    try {
+      return await pinned(this.bruteForce.isLockedOut(bfId))
+    } catch {
+      return false
+    }
+  }
+
+  /** Refuses a blocked administrator and records the refusal. */
+  private assertAllowed(admin: AuthPlatformUser, email: string, ip: string, ua: string): void {
+    try {
+      assertNotBlocked(admin.status, this.options.blockedStatuses)
+    } catch (err: unknown) {
+      this.recordFailed(email, 'account_blocked', ip, ua, admin.id)
+      throw err
+    }
+  }
+
+  /** Records a refused platform login without waiting for the store. */
+  private recordFailed(
+    email: string,
+    reason: string,
+    ip: string,
+    userAgent: string,
+    userId?: string
+  ): void {
+    this.events?.emit({
+      type: 'login_failed',
+      plane: 'platform',
+      tenantId: '',
+      userId: userId ?? null,
+      email,
+      reason,
+      ip,
+      userAgent
+    })
   }
 
   /**
@@ -241,6 +312,16 @@ export class PlatformAuthService {
   private recordLogin(admin: AuthPlatformUser, ip: string, userAgent: string): void {
     const { id } = admin
     runDetached(this.logger, () => this.platformUserRepo.updateLastLogin(id), 'updateLastLogin')
+    this.events?.emit({
+      type: 'login',
+      plane: 'platform',
+      tenantId: '',
+      userId: id,
+      email: admin.email,
+      ip,
+      userAgent,
+      via: 'password'
+    })
     if (!this.hooks?.afterLogin) return
     const afterLogin = this.hooks.afterLogin.bind(this.hooks)
     const context = { plane: 'platform' as const, userId: id, ip, userAgent, sanitizedHeaders: {} }
@@ -274,7 +355,7 @@ export class PlatformAuthService {
 
     const owner = { userId, tenantId: undefined, familyId }
     const ended = { ...owner, sessionHash: tokenHash }
-    const notice = logoutNotice(this.hooks, this.logger, ended, 'platform')
+    const notice = logoutNotice(this.hooks, this.logger, ended, 'platform', this.events)
     const writes = {
       access: this.blacklistWrites(accessToken, { familyId, ended: notice.signInEnded, unread }),
       ...this.recordWrites(userId, tokenHash, notice)

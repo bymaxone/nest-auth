@@ -10,6 +10,7 @@ import type { Logger } from '@nestjs/common'
 import type { ResolvedOptions } from '../config/resolved-options'
 import type { HookContext, IAuthHooks } from '../interfaces/auth-hooks.interface'
 import { logEvent } from '../observability/log-event'
+import type { AuthEventsRecorder } from '../services/auth-events.recorder'
 import type { BruteForceService } from '../services/brute-force.service'
 import { describeChannelStatus } from './describe-error'
 import { detached, pinned } from './settle'
@@ -20,7 +21,8 @@ export class LoginFailureReporter {
     private readonly bruteForce: BruteForceService,
     private readonly hooks: IAuthHooks | null,
     private readonly options: Pick<ResolvedOptions, 'bruteForce'>,
-    private readonly logger: Logger
+    private readonly logger: Logger,
+    private readonly events: AuthEventsRecorder | null = null
   ) {}
 
   /**
@@ -60,7 +62,7 @@ export class LoginFailureReporter {
     who: { email: string; tenantId: string; userId?: string },
     context: HookContext
   ): Promise<void> {
-    if (!this.hooks?.onLockout) return
+    if (!this.hooks?.onLockout && !this.events?.wants('lockout')) return
 
     let locked = false
     let retryAfterSeconds = this.options.bruteForce.windowSeconds
@@ -74,10 +76,19 @@ export class LoginFailureReporter {
     }
     if (!locked) return
 
+    this.events?.emit({ type: 'lockout', plane: 'dashboard', ...this.subject(who, context) })
     this.fireAndForget(
       () => this.hooks?.onLockout?.({ ...who, retryAfterSeconds }, context),
       'onLockout'
     )
+  }
+
+  /** What an event of this attempt names: the account asked for, and the request that asked. */
+  private subject(
+    who: { email: string; tenantId: string; userId?: string },
+    context: HookContext
+  ): { email: string; tenantId: string; userId?: string; ip: string; userAgent: string } {
+    return { ...who, ip: context.ip, userAgent: context.userAgent }
   }
 
   /** Emits {@link IAuthHooks.onLoginFailed}, fire-and-forget. */
@@ -85,6 +96,12 @@ export class LoginFailureReporter {
     details: Parameters<NonNullable<IAuthHooks['onLoginFailed']>>[0],
     context: HookContext
   ): void {
+    this.events?.emit({
+      type: 'login_failed',
+      plane: 'dashboard',
+      ...this.subject(details, context),
+      reason: details.reason
+    })
     this.fireAndForget(() => this.hooks?.onLoginFailed?.(details, context), 'onLoginFailed')
   }
 
