@@ -341,10 +341,11 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // core options key it looks for.
 // It also carries the authentication event port: the closed vocabulary table (eighteen types and the
 // reason set of each), the `events` option resolution and its validation, the provider cross-check shared
-// with the API-key one, the guarded repository view and the best-effort recorder, 2,150 B in all.
-// The server line holds 238,676 B: the 238,646 B the entry measures, plus 30 B of headroom.
+// with the API-key one, the guarded repository view and the best-effort recorder, 2,078 B in all.
+// The server line holds what the entry measures plus 30 B of headroom. The embedded package version can move
+// the compressed size without changing the raw length.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 238_676 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 238_637 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, the account actions with the protected-role and actor-reach rules, the address mask and the module,
