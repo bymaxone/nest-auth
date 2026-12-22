@@ -42,14 +42,24 @@ describe('workspace conformance kit with ids that sort against the creation orde
   })
 
   it('passes the lost race when the second writer is the one that wins', async () => {
-    // Arrange: the first status write is held back until the second has been answered, so the
-    // answers arrive as ['status_conflict', 'ok'], the order a sorted comparison must not depend on.
+    // Arrange: the first status write waits on a promise that the second write resolves once its
+    // own store call has returned, so the answers reach the case as ['status_conflict', 'ok'] on
+    // every run, the order a comparison that does not sort them cannot pass.
     const store = createInMemoryWorkspaceStore()
+    const answered: string[] = []
+    let releaseFirst: () => void = () => undefined
+    const firstMayAnswer = new Promise<void>((resolve) => {
+      releaseFirst = resolve
+    })
     let calls = 0
     const updateStatus: typeof store.workspaces.updateStatus = async (params) => {
       calls += 1
-      if (calls === 1) await new Promise((resolve) => setTimeout(resolve, 20))
-      return await store.workspaces.updateStatus(params)
+      const isFirst = calls === 1
+      if (isFirst) await firstMayAnswer
+      const result = await store.workspaces.updateStatus(params)
+      answered.push(String(result))
+      if (!isFirst) releaseFirst()
+      return result
     }
     const adapter = {
       workspaces: { ...store.workspaces, updateStatus },
@@ -68,6 +78,6 @@ describe('workspace conformance kit with ids that sort against the creation orde
 
     // Assert
     await expect(run).resolves.toBeUndefined()
-    expect(calls).toBeGreaterThanOrEqual(2)
+    expect(answered).toEqual(['ok', 'status_conflict'])
   })
 })
