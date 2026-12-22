@@ -252,6 +252,8 @@ export type {
 } from './interfaces/membership-repository.interface'
 export type {
   CountUsersParams,
+  DeleteUserGuardedParams,
+  DeleteUserGuardedResult,
   IUserDirectoryRepository,
   ListUsersAcrossTenantsParams,
   ListUsersParams,
