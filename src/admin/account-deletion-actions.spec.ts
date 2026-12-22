@@ -635,7 +635,7 @@ describe('deleteUser event of the removal', () => {
     expect(s.calls.slice(-2)).toEqual(['status', 'log'])
   })
 
-  // Scenario: the directory refuses, the host's hook refuses and an earlier step fails. Expected: nothing is logged.
+  // Scenario: the directory refuses, the host's hook refuses, and the directory throws while the account is still stored. Expected: nothing is logged.
   it('logs nothing when the removal does not happen', async () => {
     const refusals = [
       build({ directory: { deleteGuarded: jest.fn().mockResolvedValue('last_admin') } }),
@@ -706,5 +706,15 @@ describe('deleteUser when the directory throws', () => {
     await expect(s.actions.deleteUser(REF, DASH)).resolves.toBeUndefined()
     expect(deleteGuarded).toHaveBeenCalledTimes(2)
     expect(s.removal.logDeleted).toHaveBeenCalledTimes(1)
+  })
+
+  // Scenario: the first attempt answers role_changed and the second throws with the account still stored. Expected: the directory's error reaches the caller and nothing is logged.
+  it('rethrows the directory error on an attempt after role_changed while the account is stored', async () => {
+    const deleteGuarded = jest.fn().mockResolvedValueOnce('role_changed').mockRejectedValue(FAILURE)
+    const s = build({ directory: { deleteGuarded } })
+    await expect(s.actions.deleteUser(REF, DASH)).rejects.toBe(FAILURE)
+    expect(deleteGuarded).toHaveBeenCalledTimes(2)
+    expect(s.events.map((e) => e.outcome)).toEqual(['requested', 'failed'])
+    expect(s.removal.logDeleted).not.toHaveBeenCalled()
   })
 })
