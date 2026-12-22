@@ -109,8 +109,8 @@ describe('AuthAuditExportService', () => {
   })
 
   describe('the cap', () => {
-    it('should hold a tenant export to 10,000 rows when the host set no workspaces group', async () => {
-      const { repository, trail } = rig({ rows: Array.from({ length: 3 }, (_, n) => row(n)) })
+    it('should refuse an export when the host set no workspaces group', async () => {
+      const { repository, trail } = rig()
       const bare = new AuthAuditExportService(
         new AdminAuditRunner({ onAdminAction: () => undefined }),
         {},
@@ -119,13 +119,12 @@ describe('AuthAuditExportService', () => {
         repository as never
       )
 
-      const { rows, result } = await drain(
-        bare.exportTenantAudit({ actor: PLATFORM, tenantId: 't1' })
+      const code = AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED
+      expect(await codeOf(() => bare.exportTenantAudit({ actor: PLATFORM, tenantId: 't1' }))).toBe(
+        code
       )
-
-      expect(rows).toHaveLength(3)
-      expect(result).toEqual({ rows: 3, truncated: false })
-      expect(repository['listForTenant']?.mock.calls[0]?.[0].limit).toBe(100)
+      expect(await codeOf(() => bare.exportPlatformAudit({ actor: PLATFORM }))).toBe(code)
+      expect(await codeOf(() => bare.exportWorkspaceAudit(WS))).toBe(code)
     })
 
     it('should stop at maxExportRows and say it was cut short', async () => {

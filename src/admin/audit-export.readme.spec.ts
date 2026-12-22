@@ -33,7 +33,8 @@ describe('the README CSV helper', () => {
     ['-', '－'],
     ['@', '＠'],
     ['tab', '\t'],
-    ['carriage return', '\r']
+    ['carriage return', '\r'],
+    ['line feed', '\n']
   ])('should prefix a cell that starts with %s', (_name, lead) => {
     expect(csvCell(`${lead}cmd`)).toBe(`"'${lead}cmd"`)
   })

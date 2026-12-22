@@ -1739,11 +1739,11 @@ as `AUTH_WORKSPACE_AUDIT_APPEND_FAILED`. `access.denied` and `workspace.switched
 - **Every export is audited.** `auth.workspace_audit.exported` is recorded `requested` before the first row (a host without an `onAdminAction` hook answers `503 auth.audit_unavailable` and nothing is read) and `succeeded` or `failed` when the walk ends. The details carry the window, the names of the filters that narrow the read (an empty `types` narrows nothing and is not named), the row count, `truncated` and `completed`, also when the export closes `failed`, where the count shows how many rows left before the error; never a filter value, an address or a name. A consumer that stops early closes `succeeded` with `completed: false`; one that abandons the iterator without closing it leaves only `requested`.
 - **A page is bounded in time.** An optional `signal` ends the export before a page and while one is awaited, and one page waits at most 30 seconds before the export ends with `503 auth.service_unavailable`.
 
-A CSV over the iterator. A cell that starts with `=`, `+`, `-`, `@`, a tab, a carriage return or the full-width form of one of them is read as a formula by a spreadsheet, so it gets a leading quote; every cell is quoted and an embedded quote is doubled.
+A CSV over the iterator. A cell that starts with `=`, `+`, `-`, `@`, a tab, a carriage return, a line feed or the full-width form of one of them is read as a formula by a spreadsheet, so it gets a leading quote; every cell is quoted and an embedded quote is doubled.
 
 ```ts
 // csv-cell
-const FORMULA_START = /^[=+\-@\t\r\uFF1D\uFF0B\uFF0D\uFF20]/u
+const FORMULA_START = /^[=+\-@\t\r\n\uFF1D\uFF0B\uFF0D\uFF20]/u
 
 export function csvCell(value: string | number | boolean | null): string {
   const text = value === null ? '' : String(value)

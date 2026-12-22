@@ -102,6 +102,8 @@ interface ExportPlan<R> {
   actor: AdminAuditActor
   target: { type: string; id?: string; tenantId?: string }
   details: Record<string, string | number | boolean | null>
+  /** The most rows the export yields: `workspaces.maxExportRows`. */
+  maxRows: number
   signal: AbortSignal | undefined
   authorize?: () => Promise<void>
   page: (cursor: string | undefined, limit: number) => Promise<Page<R>>
@@ -182,7 +184,7 @@ export class AuthAuditExportService {
   ): AsyncGenerator<WorkspaceAuditView, AuditExportResult, undefined> {
     const read = readExport(input, ['tenantId', 'workspaceId'])
     const { tenantId, workspaceId } = read.ids as { tenantId: string; workspaceId: string }
-    const trail = this.trailOf()
+    const { trail, max } = this.trailOf()
     const actor = assertActor(read.actor, { tenantId, requireTenant: true })
     if (actor.plane !== 'dashboard') throw new AuthException(AUTH_ERROR_CODES.FORBIDDEN)
     const access = this.access
@@ -195,7 +197,8 @@ export class AuthAuditExportService {
     return this.walk({
       actor,
       target: { type: 'workspace_audit', id: workspaceId, tenantId },
-      details: this.detailsOf(read, span),
+      details: this.detailsOf(read, span, max),
+      maxRows: max,
       signal: read.signal,
       authorize: async () => {
         const member = await access.assertStillAuthorized(
@@ -235,7 +238,7 @@ export class AuthAuditExportService {
   ): AsyncGenerator<TenantWorkspaceAuditView, AuditExportResult, undefined> {
     const read = readExport(input, ['tenantId'])
     const { tenantId } = read.ids as { tenantId: string }
-    const trail = this.trailOf()
+    const { trail, max } = this.trailOf()
     if (this.repository?.listForTenant === undefined) {
       throw new AuthException(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED)
     }
@@ -244,7 +247,8 @@ export class AuthAuditExportService {
     return this.walk({
       actor,
       target: { type: 'workspace_audit', tenantId },
-      details: this.detailsOf(read, span),
+      details: this.detailsOf(read, span, max),
+      maxRows: max,
       signal: read.signal,
       page: (cursor, limit) =>
         trail.listForTenant({
@@ -269,7 +273,7 @@ export class AuthAuditExportService {
     input: PlatformAuditExportInput
   ): AsyncGenerator<PlatformWorkspaceAuditView, AuditExportResult, undefined> {
     const read = readExport(input, [])
-    const trail = this.trailOf()
+    const { trail, max } = this.trailOf()
     if (this.repository?.listAcrossTenants === undefined) {
       throw new AuthException(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED)
     }
@@ -278,7 +282,8 @@ export class AuthAuditExportService {
     return this.walk({
       actor,
       target: { type: 'workspace_audit' },
-      details: this.detailsOf(read, span),
+      details: this.detailsOf(read, span, max),
+      maxRows: max,
       signal: read.signal,
       page: (cursor, limit) =>
         trail.listAcrossTenants({
@@ -289,10 +294,16 @@ export class AuthAuditExportService {
     })
   }
 
-  /** The trail service, or the refusal that none is bound. */
-  private trailOf(): WorkspaceAuditService {
-    if (this.trail === undefined) throw new AuthException(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED)
-    return this.trail
+  /**
+   * The trail service and the row cap, or the refusal that the feature is not configured. A bound
+   * trail implies the `workspaces` group, since the trail's constructor throws without it.
+   */
+  private trailOf(): { trail: WorkspaceAuditService; max: number } {
+    const group = this.options.workspaces
+    if (this.trail === undefined || group === undefined) {
+      throw new AuthException(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED)
+    }
+    return { trail: this.trail, max: group.maxExportRows }
   }
 
   /** The filters of the call, as the trail's query takes them. */
@@ -316,14 +327,10 @@ export class AuthAuditExportService {
   /** What the `requested` event keeps: the window and the names of the filters, never their values. */
   private detailsOf(
     read: ReadExport,
-    span: { from: string; to: string }
+    span: { from: string; to: string },
+    max: number
   ): Record<string, string | number | boolean | null> {
-    return { ...span, filters: filterNames(read), maxRows: this.maxRows() }
-  }
-
-  /** The most rows one export yields. */
-  private maxRows(): number {
-    return this.options.workspaces?.maxExportRows ?? 10_000
+    return { ...span, filters: filterNames(read), maxRows: max }
   }
 
   /**
@@ -339,7 +346,7 @@ export class AuthAuditExportService {
       target: plan.target,
       details: plan.details
     })
-    const max = this.maxRows()
+    const max = plan.maxRows
     let rows = 0
     let truncated = false
     let ended = false
