@@ -855,7 +855,7 @@ All options are configurable via `registerAsync()`. Here are the key configurati
 | **rateLimit**              | `enabled`, `clientIpSource` (`'peer'` \| `'trusted-proxy'`), `writeExternalMarker` — per-IP limits over Redis                                                                                                              | `true`, **required**                                                 |
 | **passwordReset**          | `method` (`'token'` \| `'otp'`), `otpLength`, `otpTtlSeconds`                                                                                                                                                              | `'token'`                                                            |
 | **platform**               | `enabled`                                                                                                                                                                                                                  | `false`                                                              |
-| **invitations**            | `enabled`, `tokenTtlSeconds`                                                                                                                                                                                               | `false`                                                              |
+| **invitations**            | `enabled`, `tokenTtlSeconds`, `requiredRole`                                                                                                                                                                               | `false`                                                              |
 | **apiKeys**                | `enabled`, `pepper` and `scopes` (required when enabled), `header`, `prefix`, `lastUsedFlushSeconds`, `auditMode`, `installationScopes`, `maxActivePerTenant` — see [Service API keys](#-service-api-keys-machine-callers) | `false`, `'x-api-key'`, `'bak'`, `60`, `'best-effort'`, `[]`, `null` |
 | **roles**                  | `hierarchy` (required), `platformHierarchy`                                                                                                                                                                                | —                                                                    |
 | **oauth**                  | `google: { clientId, clientSecret, callbackUrl, scope }`                                                                                                                                                                   | `scope`: `['openid', 'email', 'profile']`                            |
@@ -2462,52 +2462,52 @@ values with `CodeDeliveryService.describe('email_verification' | 'password_reset
 
 Conditionally registered controllers (mfa, sessions, platform, invitations, oauth, password-reset) only mount their endpoints when the corresponding feature is enabled in `BymaxAuthModule.registerAsync()`.
 
-| Method | Path                           | Auth / Guard                       | Description                                                  |
-| ------ | ------------------------------ | ---------------------------------- | ------------------------------------------------------------ |
-| POST   | `/register`                    | Public                             | Register a new dashboard user and issue tokens               |
-| POST   | `/login`                       | Public                             | Authenticate with email/password (may return MFA challenge)  |
-| POST   | `/logout`                      | Public (reads both credentials)    | Revoke the session and its access tokens                     |
-| POST   | `/refresh`                     | Public (refresh cookie or body)    | Rotate refresh token, issue new access token                 |
-| GET    | `/me`                          | `JwtAuthGuard`                     | Current dashboard user payload                               |
-| POST   | `/ws-ticket`                   | `JwtAuthGuard`, `UserStatusGuard`  | Mint a single-use ticket for a WebSocket upgrade             |
-| POST   | `/verify-email`                | Public                             | Verify email with OTP                                        |
-| POST   | `/resend-verification`         | Public                             | Resend email-verification OTP                                |
-| POST   | `/password/forgot-password`    | Public                             | Request password reset (token or OTP)                        |
-| POST   | `/password/reset-password`     | Public                             | Submit new password with reset token                         |
-| POST   | `/password/verify-otp`         | Public                             | Verify password-reset OTP                                    |
-| POST   | `/password/resend-otp`         | Public                             | Resend password-reset OTP                                    |
-| POST   | `/mfa/setup`                   | `JwtAuthGuard`, `UserStatusGuard`  | Generate TOTP secret and recovery codes                      |
-| POST   | `/mfa/verify-enable`           | `JwtAuthGuard`, `UserStatusGuard`  | Confirm setup and enable MFA                                 |
-| POST   | `/mfa/challenge`               | Public + `@SkipMfa()`              | Submit TOTP/recovery code after login                        |
-| POST   | `/mfa/disable`                 | `JwtAuthGuard`, `UserStatusGuard`  | Disable MFA for the current user                             |
-| POST   | `/mfa/recovery-codes`          | `JwtAuthGuard`, `UserStatusGuard`  | Replace the recovery codes, proving a fresh OTP              |
-| GET    | `/sessions`                    | `JwtAuthGuard`, `UserStatusGuard`  | List active sessions for the current user                    |
-| POST   | `/sessions/revoke-all`         | `JwtAuthGuard`, `UserStatusGuard`  | Revoke every session except the caller's                     |
-| DELETE | `/sessions/:id`                | `JwtAuthGuard`, `UserStatusGuard`  | Revoke a specific session                                    |
-| POST   | `/invitations`                 | `JwtAuthGuard`, `UserStatusGuard`  | Create a tenant invitation                                   |
-| POST   | `/invitations/accept`          | Public                             | Accept an invitation and create the user                     |
-| POST   | `/invitations/revoke`          | `JwtAuthGuard`, `UserStatusGuard`  | Withdraw a pending invitation                                |
-| GET    | `/email/change`                | `JwtAuthGuard`, `UserStatusGuard`  | Read the pending address change, or `null` (never the token) |
-| POST   | `/email/change`                | `JwtAuthGuard`, `UserStatusGuard`  | Request an address change (re-proves the current password)   |
-| POST   | `/email/change/confirm`        | Public                             | Confirm it with the token mailed to the new address          |
-| POST   | `/email/change/resend`         | `JwtAuthGuard`, `UserStatusGuard`  | Mail the pending change again, with a new token              |
-| DELETE | `/email/change`                | `JwtAuthGuard`, `UserStatusGuard`  | Withdraw the pending address change                          |
-| GET    | `/account/deletion`            | `JwtAuthGuard`, `UserStatusGuard`  | What a deletion would meet: the workspaces that block it     |
-| POST   | `/account/delete`              | `JwtAuthGuard`, `UserStatusGuard`  | Delete the caller's own account (re-proves the caller)       |
-| POST   | `/platform/login`              | Public                             | Platform admin login (separate token context)                |
-| POST   | `/platform/mfa/challenge`      | Public                             | Platform admin MFA challenge                                 |
-| GET    | `/platform/me`                 | `JwtPlatformGuard`                 | Current platform admin payload                               |
-| POST   | `/platform/logout`             | Public (refresh token in body)     | Revoke the session and its access tokens                     |
-| POST   | `/platform/refresh`            | Public (refresh token in body)     | Rotate the platform refresh token                            |
-| DELETE | `/platform/sessions`           | `JwtPlatformGuard`                 | Revoke all platform sessions                                 |
-| POST   | `/platform/mfa/setup`          | `JwtPlatformGuard`                 | Generate the admin's TOTP secret and recovery codes          |
-| POST   | `/platform/mfa/verify-enable`  | `JwtPlatformGuard`                 | Confirm setup and enable MFA for the admin                   |
-| POST   | `/platform/mfa/disable`        | `JwtPlatformGuard`                 | Disable the admin's MFA, proving a fresh OTP                 |
-| POST   | `/platform/mfa/recovery-codes` | `JwtPlatformGuard`                 | Replace the admin's recovery codes                           |
-| POST   | `/password/change`             | `JwtAuthGuard` + `UserStatusGuard` | Change the password, proving the current one                 |
-| GET    | `/oauth/:provider`             | Public + `@SkipMfa()`              | Initiate OAuth authorization redirect                        |
-| GET    | `/oauth/:provider/callback`    | Public + `@SkipMfa()`              | Handle OAuth callback, exchange code, issue tokens           |
-| POST   | `/oauth/:provider/token`       | Public + `@SkipMfa()`              | Sign a native app in with its Apple or Google ID token       |
+| Method | Path                           | Auth / Guard                                             | Description                                                  |
+| ------ | ------------------------------ | -------------------------------------------------------- | ------------------------------------------------------------ |
+| POST   | `/register`                    | Public                                                   | Register a new dashboard user and issue tokens               |
+| POST   | `/login`                       | Public                                                   | Authenticate with email/password (may return MFA challenge)  |
+| POST   | `/logout`                      | Public (reads both credentials)                          | Revoke the session and its access tokens                     |
+| POST   | `/refresh`                     | Public (refresh cookie or body)                          | Rotate refresh token, issue new access token                 |
+| GET    | `/me`                          | `JwtAuthGuard`                                           | Current dashboard user payload                               |
+| POST   | `/ws-ticket`                   | `JwtAuthGuard`, `UserStatusGuard`                        | Mint a single-use ticket for a WebSocket upgrade             |
+| POST   | `/verify-email`                | Public                                                   | Verify email with OTP                                        |
+| POST   | `/resend-verification`         | Public                                                   | Resend email-verification OTP                                |
+| POST   | `/password/forgot-password`    | Public                                                   | Request password reset (token or OTP)                        |
+| POST   | `/password/reset-password`     | Public                                                   | Submit new password with reset token                         |
+| POST   | `/password/verify-otp`         | Public                                                   | Verify password-reset OTP                                    |
+| POST   | `/password/resend-otp`         | Public                                                   | Resend password-reset OTP                                    |
+| POST   | `/mfa/setup`                   | `JwtAuthGuard`, `UserStatusGuard`                        | Generate TOTP secret and recovery codes                      |
+| POST   | `/mfa/verify-enable`           | `JwtAuthGuard`, `UserStatusGuard`                        | Confirm setup and enable MFA                                 |
+| POST   | `/mfa/challenge`               | Public + `@SkipMfa()`                                    | Submit TOTP/recovery code after login                        |
+| POST   | `/mfa/disable`                 | `JwtAuthGuard`, `UserStatusGuard`                        | Disable MFA for the current user                             |
+| POST   | `/mfa/recovery-codes`          | `JwtAuthGuard`, `UserStatusGuard`                        | Replace the recovery codes, proving a fresh OTP              |
+| GET    | `/sessions`                    | `JwtAuthGuard`, `UserStatusGuard`                        | List active sessions for the current user                    |
+| POST   | `/sessions/revoke-all`         | `JwtAuthGuard`, `UserStatusGuard`                        | Revoke every session except the caller's                     |
+| DELETE | `/sessions/:id`                | `JwtAuthGuard`, `UserStatusGuard`                        | Revoke a specific session                                    |
+| POST   | `/invitations`                 | `JwtAuthGuard`, `UserStatusGuard`, `InvitationRoleGuard` | Create a tenant invitation                                   |
+| POST   | `/invitations/accept`          | Public                                                   | Accept an invitation and create the user                     |
+| POST   | `/invitations/revoke`          | `JwtAuthGuard`, `UserStatusGuard`, `InvitationRoleGuard` | Withdraw a pending invitation                                |
+| GET    | `/email/change`                | `JwtAuthGuard`, `UserStatusGuard`                        | Read the pending address change, or `null` (never the token) |
+| POST   | `/email/change`                | `JwtAuthGuard`, `UserStatusGuard`                        | Request an address change (re-proves the current password)   |
+| POST   | `/email/change/confirm`        | Public                                                   | Confirm it with the token mailed to the new address          |
+| POST   | `/email/change/resend`         | `JwtAuthGuard`, `UserStatusGuard`                        | Mail the pending change again, with a new token              |
+| DELETE | `/email/change`                | `JwtAuthGuard`, `UserStatusGuard`                        | Withdraw the pending address change                          |
+| GET    | `/account/deletion`            | `JwtAuthGuard`, `UserStatusGuard`                        | What a deletion would meet: the workspaces that block it     |
+| POST   | `/account/delete`              | `JwtAuthGuard`, `UserStatusGuard`                        | Delete the caller's own account (re-proves the caller)       |
+| POST   | `/platform/login`              | Public                                                   | Platform admin login (separate token context)                |
+| POST   | `/platform/mfa/challenge`      | Public                                                   | Platform admin MFA challenge                                 |
+| GET    | `/platform/me`                 | `JwtPlatformGuard`                                       | Current platform admin payload                               |
+| POST   | `/platform/logout`             | Public (refresh token in body)                           | Revoke the session and its access tokens                     |
+| POST   | `/platform/refresh`            | Public (refresh token in body)                           | Rotate the platform refresh token                            |
+| DELETE | `/platform/sessions`           | `JwtPlatformGuard`                                       | Revoke all platform sessions                                 |
+| POST   | `/platform/mfa/setup`          | `JwtPlatformGuard`                                       | Generate the admin's TOTP secret and recovery codes          |
+| POST   | `/platform/mfa/verify-enable`  | `JwtPlatformGuard`                                       | Confirm setup and enable MFA for the admin                   |
+| POST   | `/platform/mfa/disable`        | `JwtPlatformGuard`                                       | Disable the admin's MFA, proving a fresh OTP                 |
+| POST   | `/platform/mfa/recovery-codes` | `JwtPlatformGuard`                                       | Replace the admin's recovery codes                           |
+| POST   | `/password/change`             | `JwtAuthGuard` + `UserStatusGuard`                       | Change the password, proving the current one                 |
+| GET    | `/oauth/:provider`             | Public + `@SkipMfa()`                                    | Initiate OAuth authorization redirect                        |
+| GET    | `/oauth/:provider/callback`    | Public + `@SkipMfa()`                                    | Handle OAuth callback, exchange code, issue tokens           |
+| POST   | `/oauth/:provider/token`       | Public + `@SkipMfa()`                                    | Sign a native app in with its Apple or Google ID token       |
 
 > **An account holds one pending address change.** `GET /email/change` reads it (`{ pending: null }`
 > when there is none) and never shows the token. A second `POST /email/change` replaces the first. Both
@@ -2546,6 +2546,22 @@ Conditionally registered controllers (mfa, sessions, platform, invitations, oaut
 > does not send it back — the binding RFC 6749 §10.12 requires, without which an attacker can
 > hand a victim a callback URL and have the victim's browser complete the attacker's login.
 > Mount `app.use(cookieParser())` before the module's routes or every callback answers 401.
+
+#### Restricting who may invite (`invitations.requiredRole`)
+
+By default `POST /invitations` and `POST /invitations/revoke` are open to every signed-in account of
+the tenant; the only limit is that an inviter cannot grant a role above their own. When registration
+is invitation-only, an ordinary account can therefore mint accounts. Set `invitations.requiredRole` to
+the lowest role allowed to invite:
+
+```ts
+invitations: { enabled: true, requiredRole: 'ADMIN' }
+```
+
+A caller holding that role, or a role that includes it in `roles.hierarchy`, passes. Anyone else gets
+`403 auth.insufficient_role` on both routes. `POST /invitations/accept` stays public. The value must
+name a role in `roles.hierarchy`; anything else fails at boot. Unset, which is the default, changes
+nothing.
 
 ### Request bodies
 

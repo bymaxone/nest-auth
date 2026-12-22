@@ -331,6 +331,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // change, with its lifecycle hook, are in as well. So is the account creation `provisionAccount` shares
 // with the registration, and its provider token for the admin subpath. So are the external-limiter marker,
 // the predicate and the startup check that refuses a declared limit no guard enforces It also carries the timer-bound check of the breach checker, the rate-limit identity and the key inspection it reads.
+// The invitation role guard and the check of `invitations.requiredRole` are in the entry too.
 // It also carries the per-application external-limiter provider (`AuthRateLimitExternalLimiter`, a class over
 // the predicate above), the `rateLimit.writeExternalMarker` resolution and the startup refusal of applications
 // that disagree about it (`recordMarkerMode`).
@@ -338,9 +339,9 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // local contract constants and the build-time version, 616 B in all (no module entered the bundle).
 // It also carries the startup warning for a marker nothing reads (`AUTH_RATE_LIMIT_MARKER_UNREAD`) and the
 // core options key it looks for.
-// The server line holds 236,281 B: the 236,251 B the entry measures, plus 30 B of headroom.
+// The server line holds 236,615 B: the 236,585 B the entry measures, plus 30 B of headroom.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 236_281 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 236_615 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, the account actions with the protected-role and actor-reach rules, the address mask and the module,
