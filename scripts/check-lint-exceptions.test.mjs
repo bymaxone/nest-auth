@@ -21,6 +21,19 @@ test('the table has rows', () => {
   assert.ok(rows.length > 0)
 })
 
+test('no row repeats a file, a line and a name', () => {
+  const seen = new Set()
+  const repeated = []
+  for (const [, file, line, cell] of rows) {
+    for (const [, name] of cell.matchAll(/`([^`]+)`/g)) {
+      const key = `${file}:${line} ${name}`
+      if (seen.has(key)) repeated.push(key)
+      seen.add(key)
+    }
+  }
+  assert.deepEqual(repeated, [])
+})
+
 for (const [, file, line, cell] of rows) {
   const names = [...cell.matchAll(/`([^`]+)`/g)].map((match) => match[1])
   test(`${file}:${line} indexes with ${names.join(', ')}`, () => {
