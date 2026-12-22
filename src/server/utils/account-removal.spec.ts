@@ -70,9 +70,14 @@ describe('account removal', () => {
     await expect(refused.removal.revokeSessions(REF)).rejects.toThrow('down')
   })
 
-  // Scenario: the removal is logged. Expected: one AUTH_ACCOUNT_DELETED line with the tenant and the account, as the account's own deletion writes it.
+  // Scenario: the removal is logged. Expected: one AUTH_ACCOUNT_DELETED line with the tenant and the account, under the AccountRemoval logger context.
   it('logs AUTH_ACCOUNT_DELETED with the tenant and the account', () => {
-    const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined)
+    let context: string | undefined
+    const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(function (this: {
+      context?: string
+    }) {
+      context = this.context
+    })
     bind(null).removal.logDeleted(REF)
     expect(log).toHaveBeenCalledTimes(1)
     expect(log.mock.calls[0]?.[0]).toMatchObject({
@@ -80,5 +85,6 @@ describe('account removal', () => {
       tenantId: 't1',
       userId: 'u1'
     })
+    expect(context).toBe('AccountRemoval')
   })
 })
