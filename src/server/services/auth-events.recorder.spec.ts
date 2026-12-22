@@ -1,0 +1,199 @@
+/**
+ * @fileoverview The recorder: what it stores, what it withholds, and what a failing store does to
+ * the action that recorded.
+ *
+ * @layer Test
+ */
+
+import type { Logger } from '@nestjs/common'
+
+import { AUTH_EVENT_TYPES } from '../constants/auth-events'
+import { resolveEvents } from '../config/events-options'
+import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
+import { AuthException } from '../errors/auth-exception'
+import type {
+  AuthEventRecord,
+  IAuthEventRepository
+} from '../interfaces/auth-event-repository.interface'
+import type { ResolvedOptions } from '../config/resolved-options'
+import { AuthEventsRecorder, type AuthEventInput } from './auth-events.recorder'
+
+const INPUT: AuthEventInput = {
+  type: 'login_failed',
+  plane: 'dashboard',
+  tenantId: 'tenant-a',
+  userId: 'user-1',
+  email: 'ana@example.com',
+  reason: 'invalid_credentials',
+  ip: '203.0.113.7',
+  userAgent: 'Mozilla/5.0',
+  sessionFamily: 'fam-1',
+  via: 'password'
+}
+
+function build(events: object, append: jest.Mock): AuthEventsRecorder {
+  const options = { events: resolveEvents({ enabled: true, ...events }) } as ResolvedOptions
+  const recorder = new AuthEventsRecorder({ append } as unknown as IAuthEventRepository, options)
+  const logger = { log: jest.fn(), warn: jest.fn(), error: jest.fn() }
+  Object.defineProperty(recorder, 'logger', { value: logger })
+  return recorder
+}
+
+const stored = (append: jest.Mock): AuthEventRecord => append.mock.calls[0]?.[0] as AuthEventRecord
+const loggerOf = (recorder: AuthEventsRecorder): { error: jest.Mock } =>
+  (recorder as unknown as { logger: { error: jest.Mock } }).logger
+
+describe('AuthEventsRecorder', () => {
+  // Scenario: a complete event. Expected: every field stored, plus a UUID and an ISO instant.
+  it('stores the event with an identifier and an instant', async () => {
+    const append = jest.fn().mockResolvedValue(undefined)
+    await build({}, append).record(INPUT)
+    expect(stored(append)).toMatchObject({ ...INPUT })
+    expect(stored(append).id).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+    )
+    expect(new Date(stored(append).at).toISOString()).toBe(stored(append).at)
+  })
+
+  it('fills the optional parts of an event with null', async () => {
+    const append = jest.fn().mockResolvedValue(undefined)
+    await build({}, append).record({
+      type: 'logout',
+      plane: 'platform',
+      tenantId: '',
+      ip: 'x',
+      userAgent: ''
+    })
+    expect(stored(append)).toMatchObject({
+      userId: null,
+      email: null,
+      reason: null,
+      sessionFamily: null,
+      via: null
+    })
+  })
+
+  // Scenario: storeEmail none. Expected: the address never reaches the store.
+  it('withholds the address when storeEmail is none', async () => {
+    const append = jest.fn().mockResolvedValue(undefined)
+    await build({ storeEmail: 'none' }, append).record(INPUT)
+    expect(JSON.stringify(stored(append))).not.toContain('ana@example.com')
+    expect(stored(append).email).toBeNull()
+  })
+
+  // Scenario: storeIp masked. Expected: the last group is replaced and the raw address is absent.
+  it('masks the address when storeIp is masked', async () => {
+    const append = jest.fn().mockResolvedValue(undefined)
+    await build({ storeIp: 'masked' }, append).record(INPUT)
+    expect(stored(append).ip).toBe('203.0.113.x')
+    expect(JSON.stringify(stored(append))).not.toContain('203.0.113.7')
+  })
+
+  // Scenario: a hostile user agent. Expected: control characters gone and the length bounded.
+  it('strips control characters and truncates the user agent', async () => {
+    const append = jest.fn().mockResolvedValue(undefined)
+    await build({}, append).record({ ...INPUT, userAgent: `a\r\nb\u0000c\u007f${'z'.repeat(600)}` })
+    expect(stored(append).userAgent.startsWith('abc')).toBe(true)
+    expect(stored(append).userAgent).toHaveLength(512)
+    expect(
+      [...stored(append).userAgent].every((c) => (c.codePointAt(0) ?? 0) > 0x1f && c !== '\u007f')
+    ).toBe(true)
+  })
+
+  // Scenario: a reason outside the vocabulary of the type. Expected: dropped, never stored as free text.
+  it('drops a reason the type does not carry', async () => {
+    const append = jest.fn().mockResolvedValue(undefined)
+    await build({}, append).record({ ...INPUT, reason: 'because I said so' })
+    expect(stored(append).reason).toBeNull()
+    await build({}, append).record({ ...INPUT, type: 'login', reason: 'invalid_credentials' })
+    expect((append.mock.calls[1]?.[0] as AuthEventRecord).reason).toBeNull()
+  })
+
+  // Scenario: types narrows the log. Expected: an excluded type is not stored.
+  it('stores only the configured types', async () => {
+    const append = jest.fn().mockResolvedValue(undefined)
+    const recorder = build({ types: ['login'] }, append)
+    await recorder.record(INPUT)
+    expect(append).not.toHaveBeenCalled()
+    expect(recorder.wants('login')).toBe(true)
+    expect(recorder.wants('login_failed')).toBe(false)
+    expect(AUTH_EVENT_TYPES).toContain('login_failed')
+  })
+
+  it('records nothing when events are disabled or the port is absent', async () => {
+    const append = jest.fn()
+    const off = new AuthEventsRecorder(
+      { append } as unknown as IAuthEventRepository,
+      { events: resolveEvents({ enabled: false }) } as ResolvedOptions
+    )
+    await off.record(INPUT)
+    const absent = new AuthEventsRecorder(undefined, {
+      events: resolveEvents({ enabled: true })
+    } as ResolvedOptions)
+    await absent.record(INPUT)
+    expect(append).not.toHaveBeenCalled()
+  })
+
+  describe('best-effort', () => {
+    // Scenario: the store rejects. Expected: record resolves, and the log names the type only.
+    it('does not fail the action when the store rejects, and logs the type only', async () => {
+      const append = jest.fn().mockRejectedValue(new Error('connection to ana@example.com refused'))
+      const recorder = build({}, append)
+      await expect(recorder.record(INPUT)).resolves.toBeUndefined()
+      await new Promise((resolve) => setImmediate(resolve))
+      const calls = loggerOf(recorder).error.mock.calls
+      expect(calls).toHaveLength(1)
+      expect(JSON.stringify(calls)).toContain('AUTH_EVENT_APPEND_FAILED')
+      expect(JSON.stringify(calls)).toContain('login_failed')
+      expect(JSON.stringify(calls)).not.toContain('ana@example.com')
+    })
+
+    it('does not fail the action when the store throws synchronously', async () => {
+      const append = jest.fn(() => {
+        throw new Error('boom')
+      })
+      await expect(build({}, append).record(INPUT)).resolves.toBeUndefined()
+    })
+
+    // Scenario: the store never answers. Expected: record still resolves at once.
+    it('does not wait for a store that never answers', async () => {
+      const append = jest.fn(() => new Promise<void>(() => undefined))
+      await expect(build({}, append).record(INPUT)).resolves.toBeUndefined()
+    })
+  })
+
+  describe('required', () => {
+    it('waits for the store', async () => {
+      let done = false
+      const append = jest.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            setTimeout(() => {
+              done = true
+              resolve()
+            }, 5)
+          })
+      )
+      await build({ mode: 'required' }, append).record(INPUT)
+      expect(done).toBe(true)
+    })
+
+    // Scenario: the store fails while the log is required. Expected: 503, cause kept, type logged only.
+    it('ends the action in auth.service_unavailable when the store fails', async () => {
+      const failure = new Error('disk full')
+      const append = jest.fn().mockRejectedValue(failure)
+      const recorder = build({ mode: 'required' }, append)
+      const error = await recorder.record(INPUT).catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(AuthException)
+      expect((error as AuthException).getStatus()).toBe(503)
+      expect((error as AuthException & { cause?: unknown }).cause).toBe(failure)
+      expect(JSON.stringify((error as AuthException).getResponse())).toContain(
+        AUTH_ERROR_CODES.SERVICE_UNAVAILABLE
+      )
+      expect(JSON.stringify(loggerOf(recorder).error.mock.calls)).not.toContain('disk full')
+    })
+  })
+})
+
+// The logger type is only used to keep the double honest about what the recorder calls.
+export type RecorderLogger = Pick<Logger, 'log' | 'warn' | 'error'>

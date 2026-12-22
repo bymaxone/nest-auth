@@ -13,6 +13,7 @@ import { JwtModule } from '@nestjs/jwt'
 import {
   BYMAX_AUTH_API_KEY_CLOCK,
   BYMAX_AUTH_API_KEY_REPOSITORY,
+  BYMAX_AUTH_EVENT_REPOSITORY,
   BYMAX_AUTH_REGISTERED_CONTROLLERS,
   BYMAX_AUTH_BREACH_CHECKER,
   BYMAX_AUTH_EMAIL_PROVIDER,
@@ -27,6 +28,7 @@ import {
   BYMAX_AUTH_WORKSPACE_REPOSITORY
 } from './bymax-auth.constants'
 import { AuthCapabilityContributor } from './capabilities/auth-capability.contributor'
+import { assertApiKeyProvider, assertEventProvider } from './config/feature-providers'
 import { withHiddenConstructor } from './config/no-inherited-keys'
 import { validateRegistrationShapes } from './config/provider-shape'
 import { resolveOptions, type ResolvedOptions } from './config/resolved-options'
@@ -82,6 +84,7 @@ import { ApiKeyScopeAuditService } from './services/api-key-scope-audit.service'
 import { ApiKeyVerifierService } from './services/api-key-verifier.service'
 import { ApiKeyService } from './services/api-key.service'
 import { AuthCapabilitiesService } from './services/auth-capabilities.service'
+import { AuthEventsRecorder } from './services/auth-events.recorder'
 import { AuthRevocationService } from './services/auth-revocation.service'
 import { AuthTokenVerifierService } from './services/auth-token-verifier.service'
 import { BruteForceService } from './services/brute-force.service'
@@ -353,6 +356,7 @@ export class BymaxAuthModule {
     const includeWorkspaceInvitations = controllerFlags.workspaceInvitations === true
 
     const includeAudit = hasProviderToken(extraProviders, BYMAX_AUTH_WORKSPACE_AUDIT_REPOSITORY)
+    const includeEvents = hasProviderToken(extraProviders, BYMAX_AUTH_EVENT_REPOSITORY)
 
     // Resolved options provider — wraps the consumer's factory with resolveOptions().
     const resolvedOptionsProvider: Provider = {
@@ -444,18 +448,8 @@ export class BymaxAuthModule {
           )
         }
 
-        // Cross-validate: the service-key feature is registered by the repository provider and
-        // configured by `apiKeys.enabled`. One without the other is a half-configured feature
-        // that would either authenticate nothing or crash on first use, so it fails at startup.
-        if (includeApiKeys !== resolved.apiKeys.enabled) {
-          throw new Error(
-            includeApiKeys
-              ? '[BymaxAuthModule] BYMAX_AUTH_API_KEY_REPOSITORY is provided but apiKeys.enabled ' +
-                  'is not true. Enable apiKeys in the useFactory return value, or remove the provider.'
-              : '[BymaxAuthModule] apiKeys.enabled: true requires BYMAX_AUTH_API_KEY_REPOSITORY in ' +
-                  'extraProviders. Provide your IApiKeyRepository implementation.'
-          )
-        }
+        assertApiKeyProvider(resolved, includeApiKeys)
+        assertEventProvider(resolved, includeEvents)
 
         // Cross-validate: workspaces are registered by their two repository providers and
         // configured by `workspaces.enabled`; the flag and the providers must agree.
@@ -678,6 +672,7 @@ export class BymaxAuthModule {
         ...emailChangeProviders,
         // Service API keys — only when the host supplied the repository.
         ...apiKeyProviders,
+        AuthEventsRecorder,
         ...workspaceProviders,
         ...workspaceInvitationProviders
       ],

@@ -34,6 +34,13 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Added
 
+- The authentication event port, first part: `IAuthEventRepository`, its token `BYMAX_AUTH_EVENT_REPOSITORY`,
+  the record and filter types, the closed vocabulary (`AUTH_EVENT_VOCABULARY`, `AUTH_EVENT_TYPES`,
+  `AUTH_EVENT_VIAS`) and the `events` module option (`enabled`, `mode`, `types`, `storeEmail`, `storeIp`,
+  `maxWindowMs`, `maxLimit`, `defaultLimit`, `maxExportRows`, `timeoutMs`, `retentionDays`). The log is off
+  by default and nothing records into it yet: the option and the provider must agree at boot, so
+  `events.enabled: true` without the provider, or the provider without `events.enabled: true`, refuses to
+  start. A failed append is logged as `AUTH_EVENT_APPEND_FAILED` with the event type only.
 - A startup warning, `AUTH_RATE_LIMIT_MARKER_UNREAD`, for an application that limits a route with `@AuthRateLimit`
   while `rateLimit.writeExternalMarker` is `false` and no `@bymax-one/nest-core` limiter is wired in it: a limiter
   that is not core's and skips a route by reading the handler metadata now finds it absent and counts the route a
