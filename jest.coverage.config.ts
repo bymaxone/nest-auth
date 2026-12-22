@@ -29,7 +29,7 @@ const config: Config = {
   // `test/e2e/real-redis/` needs a container runtime and runs under `jest.e2e.redis.config.ts`.
   testPathIgnorePatterns: ['/node_modules/', '<rootDir>/test/e2e/real-redis/'],
   // The e2e specs of this run bind their listeners to 127.0.0.1 (see `jest.e2e.config.ts`).
-  setupFiles: ['<rootDir>/test/jest.loopback-listen.ts'],
+  setupFiles: ['<rootDir>/test/jest.loopback-listen.ts', '<rootDir>/test/jest.build-version.ts'],
   // The wire-error check of `jest.e2e.config.ts`, on the e2e specs of this run.
   setupFilesAfterEnv: ['<rootDir>/test/jest.wire-errors.setup.ts'],
   globalSetup: '<rootDir>/test/jest.wire-errors.global-setup.ts',
