@@ -2082,8 +2082,15 @@ export class BackOfficeUsersController {
 ```
 
 ```ts
-import { JwtPlatformGuard, PlatformRoles, PlatformRolesGuard } from '@bymax-one/nest-auth'
+import { Controller, Param, Patch, UseGuards } from '@nestjs/common'
+import {
+  CurrentUser,
+  JwtPlatformGuard,
+  PlatformRoles,
+  PlatformRolesGuard
+} from '@bymax-one/nest-auth'
 import type { PlatformJwtPayload } from '@bymax-one/nest-auth'
+import { AuthAccountAdminService } from '@bymax-one/nest-auth/admin'
 
 @Controller('platform/tenants/:tenantId/users')
 @UseGuards(JwtPlatformGuard, PlatformRolesGuard)
