@@ -105,18 +105,28 @@ async function racingRemovals(kit: DirectoryKit): Promise<void> {
   )
 }
 
+/** Removes the account over `expectedRole`, with the last-holder check on. */
+function removeStale(
+  kit: DirectoryKit,
+  tenantId: string,
+  account: { id: string; role: string },
+  expectedRole: string
+): Promise<string> {
+  return remove(kit, tenantId, account, true, expectedRole)
+}
+
 async function refusesStaleRole(kit: DirectoryKit): Promise<void> {
   const tenantId = kit.freshTenant()
   const v = kit.adapter.vocabulary
   const member = await kit.seed(tenantId)
-  const stale = await remove(kit, tenantId, member, true, v.adminRole)
+  const stale = await removeStale(kit, tenantId, member, v.adminRole)
   expectThat(
     stale === 'role_changed',
     `a removal whose expected role is stale must answer role_changed, got ${stale}`
   )
   expectThat(await kit.exists(tenantId, member.id), 'a stale removal must remove nothing')
   const sole = await kit.seed(tenantId, { role: v.adminRole })
-  const first = await remove(kit, tenantId, sole, true, v.memberRole)
+  const first = await removeStale(kit, tenantId, sole, v.memberRole)
   expectThat(
     first === 'role_changed',
     `a stale expected role must answer role_changed before the last-holder check, got ${first}`

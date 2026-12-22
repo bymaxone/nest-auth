@@ -256,6 +256,14 @@ describe('deleteUser refusals before any write', () => {
     untouched(s)
   })
 
+  // Scenario: an administrator names an account whose role outranks it, and the host has a hook. Expected: refused before the hook is asked.
+  it('does not ask beforeAccountDeletion about an account the actor does not outrank', async () => {
+    const before = jest.fn().mockReturnValue({ allowed: true })
+    const s = build({ found: row({ role: 'OWNER' }), hooks: { beforeAccountDeletion: before } })
+    expect(await code(s.actions.deleteUser(REF, DASH))).toBe(AUTH_ERROR_CODES.INSUFFICIENT_ROLE)
+    expect(before).not.toHaveBeenCalled()
+  })
+
   // Scenario: the directory answers with nothing at all. Expected: the account is not found and nothing is written.
   it('refuses a lookup that answers undefined', async () => {
     const s = build()

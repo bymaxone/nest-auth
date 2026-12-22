@@ -160,6 +160,18 @@ const staleRemoves: Mutation = (base) => ({
   }
 })
 
+/** A removal that answers `role_changed` for a stale role, and removes the account when it holds the protected role. */
+const staleRemovesProtected: Mutation = (base) => ({
+  deleteGuarded: async (p) => {
+    const row = await rowOf(base, p.tenantId, p.userId)
+    if (row === undefined || row.role === p.expectedRole) return await deleteOf(base)(p)
+    if (row.role === p.protectedRole) {
+      await deleteOf(base)({ ...withoutKey(p, 'protectedRole'), expectedRole: row.role })
+    }
+    return 'role_changed'
+  }
+})
+
 /** A removal that checks the last holder before the expected role. */
 const lastHolderFirst: Mutation = (base) => ({
   deleteGuarded: async (p) => {
@@ -257,6 +269,12 @@ export const deleteRows: readonly Row[] = [
     why: 'role_changed removes anyway',
     message: 'a stale removal must remove nothing',
     mutate: staleRemoves
+  },
+  {
+    name: STALE,
+    why: 'role_changed removes the only admin anyway',
+    message: 'a stale removal of the only admin must remove nothing',
+    mutate: staleRemovesProtected
   },
   {
     name: STALE,
