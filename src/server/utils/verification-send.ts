@@ -16,6 +16,7 @@ import {
 } from '../bymax-auth.constants'
 import type { IEmailProvider } from '../interfaces/email-provider.interface'
 import type { IUserRepository } from '../interfaces/user-repository.interface'
+import { NoOpEmailProvider } from '../providers/no-op-email.provider'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { OtpService } from '../services/otp.service'
 import { normalizeEmail } from './normalize-email'
@@ -35,7 +36,8 @@ export interface VerificationSend {
   /**
    * Takes the address's resend cooldown and, when it was free and the account is still unverified, hands a
    * fresh code to the email provider. Answers whether a message was handed over: `false` for a cooldown
-   * already taken, an account that is gone or verified, no provider and a code that could not be stored.
+   * already taken, an account that is gone or verified, no provider (the built-in no-operation provider counts
+   * as none) and a code that could not be stored.
    * A send that throws releases the cooldown it took.
    */
   resend(ref: VerificationSendRef): Promise<boolean>
@@ -79,7 +81,10 @@ export const VERIFICATION_SEND: Provider = {
             outcome = await pinned(sendToUnverified(deps, tenantId, email))
           })
         )
-        return claimed && outcome === 'handed'
+        // The built-in no-operation provider only logs: the code is stored and the cooldown held as for any
+        // provider, but nothing reached the account. A subclass is a host's own and counts as delivering.
+        const logsOnly = emailProvider?.constructor === NoOpEmailProvider
+        return claimed && outcome === 'handed' && !logsOnly
       }
     }
   }

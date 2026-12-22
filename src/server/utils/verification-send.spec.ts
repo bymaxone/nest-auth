@@ -9,6 +9,7 @@
 import { BYMAX_AUTH_VERIFICATION_SEND as ADMIN_TOKEN } from '../../admin/verification-send'
 import { ADMIN_CAPABILITIES, ADMIN_CAPABILITY_TOKENS } from './admin-capabilities'
 import { hmacSha256 } from '../crypto/secure-token'
+import { NoOpEmailProvider } from '../providers/no-op-email.provider'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { OtpService } from '../services/otp.service'
 import { BYMAX_AUTH_VERIFICATION_SEND, VERIFICATION_SEND } from './verification-send'
@@ -21,7 +22,7 @@ const cooldownOf = (tenantId: string, email: string): string =>
 interface Setup {
   held?: boolean
   user?: Record<string, unknown> | null
-  provider?: boolean
+  provider?: boolean | 'noop' | 'noop-subclass'
   stored?: boolean
   lookup?: 'throw'
 }
@@ -41,6 +42,13 @@ function build(setup: Setup = {}) {
     findById: jest.fn().mockResolvedValue(null)
   }
   const emailProvider = { sendEmailVerificationOtp: jest.fn().mockResolvedValue(undefined) }
+  class Subclass extends NoOpEmailProvider {}
+  const given =
+    setup.provider === 'noop'
+      ? new NoOpEmailProvider()
+      : setup.provider === 'noop-subclass'
+        ? new Subclass()
+        : emailProvider
   const otp = {
     generate: jest.fn().mockReturnValue('123456'),
     store:
@@ -51,13 +59,7 @@ function build(setup: Setup = {}) {
   const options = { hmacKey: HMAC_KEY, emailVerification: { otpTtlSeconds: 600 } }
   const factory = (VERIFICATION_SEND as { useFactory: (...a: unknown[]) => VerificationSend })
     .useFactory
-  const send = factory(
-    options,
-    userRepo,
-    setup.provider === false ? null : emailProvider,
-    redis,
-    otp
-  )
+  const send = factory(options, userRepo, setup.provider === false ? null : given, redis, otp)
   return { send, redis, userRepo, emailProvider, otp }
 }
 
@@ -79,6 +81,21 @@ describe('verification send', () => {
   it('is registered with the admin capabilities', () => {
     expect(ADMIN_CAPABILITIES).toContain(VERIFICATION_SEND)
     expect(ADMIN_CAPABILITY_TOKENS).toContain(BYMAX_AUTH_VERIFICATION_SEND)
+  })
+
+  // Scenario: the module's default provider, which only logs. Expected: false, with the code stored and the
+  // cooldown held as for any provider.
+  it('answers false for the built-in no-operation provider and still holds the cooldown', async () => {
+    const s = build({ provider: 'noop' })
+    expect(await s.send.resend({ tenantId: 't1', email: 'ann@example.com' })).toBe(false)
+    expect(s.otp.store).toHaveBeenCalledTimes(1)
+    expect(s.redis.del).not.toHaveBeenCalled()
+  })
+
+  // Scenario: a host provider that extends the built-in one. Expected: it counts as delivering.
+  it('answers true for a subclass of the built-in provider', async () => {
+    const s = build({ provider: 'noop-subclass' })
+    expect(await s.send.resend({ tenantId: 't1', email: 'ann@example.com' })).toBe(true)
   })
 
   // Scenario: an unverified account of the tenant, a free cooldown. Expected: the code is stored under the

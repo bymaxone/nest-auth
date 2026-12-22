@@ -95,9 +95,9 @@ export class AccountSecurityActions {
    * Marks an account's address unverified and, when verification is required, ends its access tokens so
    * that the next sign-in or refresh asks for the address to be verified again.
    *
-   * The steps run in this order: the flag is written, the cached account status is dropped, the access
-   * tokens are ended (only when `emailVerification.required` is on), then the code is sent (only with
-   * `send`). A step that fails fails the call and the audit event is `failed`, with the earlier steps
+   * The steps run in this order: the flag is written, the access tokens are ended (only when
+   * `emailVerification.required` is on), the cached account status is dropped, then the code is sent (only
+   * with `send`). The tokens go first so that a failing cache drop cannot leave them live. A step that fails fails the call and the audit event is `failed`, with the earlier steps
    * already done; repeating the call is safe, it writes the same flag, drops the same cache, ends the
    * tokens again and takes the resend cooldown.
    *
@@ -124,8 +124,8 @@ export class AccountSecurityActions {
       undefined,
       async () => {
         await this.markUnverified(actor, tenantId, userId)
-        await this.accountStatus.invalidate({ userId, tenantId })
         if (accessChanged) await this.accountStatus.invalidateAccessTokens({ userId, tenantId })
+        await this.accountStatus.invalidate({ userId, tenantId })
         const summary = await this.summary(tenantId, userId)
         if (options.send !== true) return { ...summary, accessChanged }
         const sent = await this.verificationSend.resend({ tenantId, email: summary.email })

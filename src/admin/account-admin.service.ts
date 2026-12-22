@@ -329,8 +329,8 @@ export class AuthAccountAdminService {
    * Marks an account's address unverified and, when `emailVerification.required` is on, ends its access
    * tokens, so the next sign-in asks for it again. With `send` it then hands the account a new code.
    *
-   * The flag is written first, the cached account status dropped, the access tokens ended, then the code
-   * sent. A step that fails fails the call and audits it as failed with the earlier steps done; calling
+   * The flag is written first, the access tokens ended (so a failing cache drop cannot leave them live), the
+   * cached account status dropped, then the code sent. A step that fails fails the call and audits it as failed with the earlier steps done; calling
    * again is safe.
    *
    * @param ref - The tenant and the account.

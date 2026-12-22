@@ -181,7 +181,7 @@ describe('resetMfa', () => {
 })
 
 describe('requireReverification', () => {
-  it('marks the address unverified, drops the cached status, then ends the access tokens', async () => {
+  it('marks the address unverified, ends the access tokens, then drops the cached status', async () => {
     const s = build({ found: row({ emailVerified: true }) })
     const result = await s.actions.requireReverification(REF, DASH)
     expect(s.users.updateEmailVerified).toHaveBeenCalledWith({
@@ -190,7 +190,7 @@ describe('requireReverification', () => {
       verified: false
     })
     expect(s.accountStatus.invalidate).toHaveBeenCalledWith({ userId: 'u1', tenantId: 't1' })
-    expect(s.calls).toEqual(['write', 'drop', 'bump'])
+    expect(s.calls).toEqual(['write', 'bump', 'drop'])
     expect(result).toMatchObject({ id: 'u1', accessChanged: true })
     expect(result).not.toHaveProperty('sent')
     expect(s.events.map((e) => [e.action, e.outcome])).toEqual([
@@ -234,6 +234,17 @@ describe('requireReverification', () => {
     expect(s.events.at(-1)?.outcome).toBe('failed')
   })
 
+  it('ends the access tokens even when dropping the cached status fails, and audits the failure', async () => {
+    const s = build()
+    s.accountStatus.invalidate.mockRejectedValue(new Error('redis down'))
+    await expect(s.actions.requireReverification(REF, DASH, { send: true })).rejects.toThrow(
+      'redis down'
+    )
+    expect(s.accountStatus.invalidateAccessTokens).toHaveBeenCalledTimes(1)
+    expect(s.verificationSend.resend).not.toHaveBeenCalled()
+    expect(s.events.at(-1)?.outcome).toBe('failed')
+  })
+
   it('does not send unless asked to', async () => {
     const s = build()
     await s.actions.requireReverification(REF, DASH)
@@ -243,7 +254,7 @@ describe('requireReverification', () => {
   it('sends last, for the address of the ref tenant, and answers sent', async () => {
     const s = build()
     const result = await s.actions.requireReverification(REF, DASH, { send: true })
-    expect(s.calls).toEqual(['write', 'drop', 'bump', 'send'])
+    expect(s.calls).toEqual(['write', 'bump', 'drop', 'send'])
     expect(s.verificationSend.resend).toHaveBeenCalledWith({
       tenantId: 't1',
       email: 'ann@example.com'
@@ -267,7 +278,7 @@ describe('requireReverification', () => {
     await expect(s.actions.requireReverification(REF, DASH, { send: true })).rejects.toThrow(
       'provider down'
     )
-    expect(s.calls).toEqual(['write', 'drop', 'bump', 'send'])
+    expect(s.calls).toEqual(['write', 'bump', 'drop', 'send'])
     expect(s.events.at(-1)?.outcome).toBe('failed')
     const again = await s.actions.requireReverification(REF, DASH, { send: true })
     expect(again.sent).toBe(true)
@@ -295,7 +306,7 @@ describe('requireReverification on a directory with the guarded write', () => {
     expect(s.guarded).toHaveBeenCalledTimes(1)
     expect(s.guarded).toHaveBeenCalledWith({ ...GUARDED, expectedEmailVerified: true })
     expect(s.users.updateEmailVerified).not.toHaveBeenCalled()
-    expect(s.calls).toEqual(['guarded', 'drop', 'bump'])
+    expect(s.calls).toEqual(['guarded', 'bump', 'drop'])
   })
 
   // Scenario: a verification completes between the read and the write. Expected: the write that lost is not
@@ -308,7 +319,7 @@ describe('requireReverification on a directory with the guarded write', () => {
     })
     await s.actions.requireReverification(REF, DASH)
     expect(s.guarded.mock.calls.map(([p]) => p.expectedEmailVerified)).toEqual([false, true])
-    expect(s.calls).toEqual(['guarded', 'guarded', 'drop', 'bump'])
+    expect(s.calls).toEqual(['guarded', 'guarded', 'bump', 'drop'])
   })
 
   // Scenario: the target is promoted between the read and the write. Expected: the write answers role_changed,
@@ -389,7 +400,7 @@ describe('requireReverification on a directory with the guarded write', () => {
       tenantId: 't1',
       verified: false
     })
-    expect(s.calls).toEqual(['write', 'drop', 'bump'])
+    expect(s.calls).toEqual(['write', 'bump', 'drop'])
   })
 })
 
