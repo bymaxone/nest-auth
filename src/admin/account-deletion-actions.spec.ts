@@ -251,6 +251,7 @@ describe('deleteUser refusals before any write', () => {
     const error = await s.actions.deleteUser(REF, DASH).catch((e: unknown) => e)
     expect(codeOf((error as AuthException).getResponse())).toBe(AUTH_ERROR_CODES.FORBIDDEN)
     expect(JSON.stringify((error as AuthException).getResponse())).toContain(message)
+    expect(JSON.stringify((error as AuthException).getResponse())).toContain('"field":"account"')
     untouched(s)
   })
 
