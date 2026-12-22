@@ -1714,12 +1714,12 @@ appears only to a reader who may `manageMembers`, and is `null` for anyone else.
 `createWorkspaceClient(...).listWorkspaceAudit(workspaceId, params?)` reads it: `params` takes the
 page (`cursor`, `limit`, the same as the member list), the window (`from`, `to`) and the filters
 (`types` as an array, `actorUserId`, `subjectUserId`), and the answer is
-`{ items, nextCursor }`. The client does not clamp or check anything: a `limit` outside 1 to 100 or a
+`{ items, nextCursor }`. The client does not clamp the query: a `limit outside 1 to 100 or a
 window the server cannot read is answered with 400. Send the same filters with a `cursor`, or the
 read starts again from the first page.
-`WorkspaceAuditService.listForTenant` and `listAcrossTenants` have no route and take no actor: the
+`WorkspaceAuditService.listForTenant`and`listAcrossTenants`have no route and take no actor: the
 application must authorize the caller before it calls them. A read the repository does not
-implement answers `auth.feature_not_configured` (501).
+implement answers`auth.feature_not_configured` (501).
 
 The library calls `append` itself for `member.invited`, `invitation.resent` and `invitation.revoked`. It does so after the hook has been told,
 without waiting for the port, so a slow or failing port never changes the answer; a failure is logged
