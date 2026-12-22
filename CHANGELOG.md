@@ -26,6 +26,12 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   codes, the row, then `afterAccountDeletion`. It refuses a foreign tenant, the caller's own account and an
   account whose role includes the caller's own and is not its own, and refuses with `409 auth.last_admin` the
   last active holder of the protected role (a holder in a blocked status does not count). The account holder is not notified. Repeating a call that failed part-way completes it.
+  `onSessionsRevoked` hears `account_deleted`, as in the account's own deletion, and `AUTH_ACCOUNT_DELETED` is
+  logged once the row is gone, with or without an `afterAccountDeletion`. A `deleteGuarded` that throws is not
+  final: the account is read again, and one the store no longer has counts as removed. An account still there,
+  another row, a failed read or a lagging replica rethrow the directory's own error. That read cannot tell
+  this call's commit from another removal of the same account, so `afterAccountDeletion` is at-least-once in
+  that case and the host's handler must be idempotent.
   **Apply to a derived backend:** the call exists only when the directory repository implements the new
   optional `deleteGuarded(params)` (types `DeleteUserGuardedParams` and `DeleteUserGuardedResult`), which removes
   the row and answers `'ok'`, `'not_found'`, `'role_changed'` or `'last_admin'`. The params carry a required

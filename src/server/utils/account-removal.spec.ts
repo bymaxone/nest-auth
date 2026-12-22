@@ -1,0 +1,84 @@
+/**
+ * @fileoverview The removal steps the main entry binds for the `admin` subpath: one token for both
+ * bundles, sessions ended under the reason the account's own deletion reports, and the removal logged
+ * with the fields of that deletion.
+ *
+ * @layer Test
+ */
+
+import { Logger } from '@nestjs/common'
+
+import { BYMAX_AUTH_ACCOUNT_REMOVAL as ADMIN_TOKEN } from '../../admin/account-removal'
+import { BYMAX_AUTH_HOOKS } from '../bymax-auth.constants'
+import { AuthRedisService } from '../redis/auth-redis.service'
+import { ACCOUNT_REMOVAL, BYMAX_AUTH_ACCOUNT_REMOVAL, type AccountRemoval } from './account-removal'
+import { ADMIN_CAPABILITIES, ADMIN_CAPABILITY_TOKENS } from './admin-capabilities'
+
+const REF = { userId: 'u1', tenantId: 't1' }
+
+function bind(hooks: unknown): {
+  removal: AccountRemoval
+  redis: { revokeSessionsAndBumpEpoch: jest.Mock; bumpUserTokenEpoch: jest.Mock }
+} {
+  const redis = {
+    revokeSessionsAndBumpEpoch: jest.fn().mockResolvedValue({ epoch: 1, revoked: [] }),
+    bumpUserTokenEpoch: jest.fn().mockResolvedValue(1)
+  }
+  const factory = (ACCOUNT_REMOVAL as { useFactory: (r: unknown, h: unknown) => AccountRemoval })
+    .useFactory
+  return { removal: factory(redis, hooks), redis }
+}
+
+describe('account removal', () => {
+  afterEach(() => jest.restoreAllMocks())
+
+  // Scenario: both bundles declare the token. Expected: they are the same symbol, bound and exported by the main entry.
+  it('is one token for the main entry and the admin subpath', () => {
+    expect(ADMIN_TOKEN).toBe(BYMAX_AUTH_ACCOUNT_REMOVAL)
+    expect(ADMIN_CAPABILITY_TOKENS).toContain(BYMAX_AUTH_ACCOUNT_REMOVAL)
+    expect(ADMIN_CAPABILITIES).toContain(ACCOUNT_REMOVAL)
+  })
+
+  // Scenario: the provider is registered. Expected: it asks the container for the store and the optional hooks.
+  it('is injected with the store and the optional hooks', () => {
+    const provider = ACCOUNT_REMOVAL as { inject: unknown }
+    expect(provider.inject).toEqual([AuthRedisService, { token: BYMAX_AUTH_HOOKS, optional: true }])
+  })
+
+  // Scenario: sessions ended for a removal. Expected: the dashboard sessions of that account go, and onSessionsRevoked hears account_deleted, never all_sessions_revoked.
+  it('ends the sessions and reports account_deleted', async () => {
+    const onSessionsRevoked = jest.fn()
+    const { removal, redis } = bind({ onSessionsRevoked })
+    await removal.revokeSessions(REF)
+    expect(redis.revokeSessionsAndBumpEpoch).toHaveBeenCalledWith('u1', 't1', 'dashboard')
+    await Promise.resolve()
+    expect(onSessionsRevoked).toHaveBeenCalledTimes(1)
+    expect(onSessionsRevoked).toHaveBeenCalledWith({
+      userId: 'u1',
+      tenantId: 't1',
+      plane: 'dashboard',
+      reason: 'account_deleted'
+    })
+  })
+
+  // Scenario: the host has no hooks, and the store refuses the sweep. Expected: no hook is needed, and the refusal reaches the caller.
+  it('needs no hooks and surfaces the store refusal', async () => {
+    const quiet = bind(undefined)
+    await expect(quiet.removal.revokeSessions(REF)).resolves.toBeUndefined()
+    const refused = bind(null)
+    refused.redis.revokeSessionsAndBumpEpoch.mockRejectedValue(new Error('down'))
+    await expect(refused.removal.revokeSessions(REF)).rejects.toThrow('down')
+  })
+
+  // Scenario: the removal is logged. Expected: one AUTH_ACCOUNT_DELETED line with the tenant and the account, as the account's own deletion writes it.
+  it('logs AUTH_ACCOUNT_DELETED with the tenant and the account', () => {
+    const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined)
+    bind(null).removal.logDeleted(REF)
+    expect(log).toHaveBeenCalledTimes(1)
+    expect(log.mock.calls[0]?.[0]).toMatchObject({
+      event: 'AUTH_ACCOUNT_DELETED',
+      tenantId: 't1',
+      userId: 'u1'
+    })
+  })
+})

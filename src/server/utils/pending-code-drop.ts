@@ -8,6 +8,7 @@
 import type { Provider } from '@nestjs/common'
 
 import { OtpService } from '../services/otp.service'
+import { pinned } from './settle'
 
 /**
  * Injection token of the drop. A registered symbol rather than a private one: the `admin` bundle may
