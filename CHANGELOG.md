@@ -34,6 +34,25 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Added
 
+- A startup warning, `AUTH_RATE_LIMIT_MARKER_UNREAD`, for an application that limits a route with `@AuthRateLimit`
+  while `rateLimit.writeExternalMarker` is `false` and no `@bymax-one/nest-core` limiter is wired in it: a limiter
+  that is not core's and skips a route by reading the handler metadata now finds it absent and counts the route a
+  second time. It is written once per process, carries no field, and names the option to set. It stays silent when
+  the marker is written, when the application limits no route, and when core's limiter runs.
+- The module reports what it has on to `@bymax-one/nest-core`'s capability registry, with names
+  under `auth` (`BYMAX_AUTH_CAPABILITIES`, type `BymaxAuthCapabilityName`, both from the server entry). It
+  needs no option and does not depend on `controllers.capabilities`; a host that does not enable the core
+  capabilities never reads it. Names that would advertise a missing security control are withheld from the
+  core's public document and shown to an administrator only. No migration.
+- `IUserDirectoryRepository` gains the optional `updateEmailVerifiedGuarded`, a compare-and-set on the verified flag
+  (`expectedEmailVerified` against the flag the account holds now; a mismatch writes nothing and answers
+  `'email_verified_changed'`), with the types `UpdateEmailVerifiedGuardedParams` and `UpdateEmailVerifiedGuardedResult`.
+  `requireReverification` uses it, re-reads and retries, then answers `409 auth.account_state_conflict`,
+  so it never writes on a flag it did not read; a verification that completes before a retry is followed by the
+  unverified write it was asked for. The conformance kit and
+  `createInMemoryUserDirectoryStore` cover it. **Apply to a derived backend:** implement it, in one statement that
+  judges the flag and writes it, to close the race. A host without it keeps the unguarded
+  `IUserRepository.updateEmailVerified`, and with it last write wins.
 - `invitations.requiredRole`: the lowest role allowed to call `POST /invitations` and
   `POST /invitations/revoke`, judged by `roles.hierarchy`. A caller below it gets
   `403 auth.insufficient_role`; accepting stays public. Unset by default, which changes nothing, and a

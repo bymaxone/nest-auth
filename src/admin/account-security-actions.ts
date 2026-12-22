@@ -18,7 +18,11 @@ import {
   BYMAX_AUTH_OPTIONS,
   MfaService
 } from '@bymax-one/nest-auth'
-import type { IUserRepository, ResolvedOptions } from '@bymax-one/nest-auth'
+import type {
+  IUserDirectoryRepository,
+  IUserRepository,
+  ResolvedOptions
+} from '@bymax-one/nest-auth'
 
 import { auditedRun, readSummary, readTargetRow, scopeOf } from './account-action-support'
 import type { AccountRef } from './account-action-support'
@@ -27,7 +31,7 @@ import type { AdminUserSummary } from './account-admin.types'
 import { assertNotSelf, assertOutranks } from './actor-reach'
 import type { AdminActorInput } from './admin-actor'
 import { AdminAuditRunner } from './admin-audit-runner'
-import { BYMAX_AUTH_ADMIN_USERS } from './admin-options'
+import { BYMAX_AUTH_ADMIN_DIRECTORY, BYMAX_AUTH_ADMIN_USERS } from './admin-options'
 
 /** What these actions read of the authentication module's options. */
 type SecurityActionOptions = Pick<
@@ -38,6 +42,9 @@ type SecurityActionOptions = Pick<
 /** The request `resendVerificationEmail` takes; with no tenant resolver configured it reads nothing from it. */
 const NO_REQUEST: Parameters<AuthService['resendVerificationEmail']>[2] = Object.create(null)
 
+/** How many times a write that loses to a concurrent one is repeated before the action gives up. */
+const WRITE_ATTEMPTS = 3
+
 /** The administrative actions on a second factor and a verified address. */
 @Injectable()
 export class AccountSecurityActions {
@@ -47,7 +54,10 @@ export class AccountSecurityActions {
     private readonly accountStatus: AccountStatusService,
     @Inject(BYMAX_AUTH_OPTIONS) private readonly options: SecurityActionOptions,
     @Inject(BYMAX_AUTH_ADMIN_USERS) private readonly users: IUserRepository,
-    @Optional() private readonly mfa?: MfaService
+    @Optional() private readonly mfa?: MfaService,
+    @Optional()
+    @Inject(BYMAX_AUTH_ADMIN_DIRECTORY)
+    private readonly directory?: IUserDirectoryRepository
   ) {}
 
   /**
@@ -100,8 +110,7 @@ export class AccountSecurityActions {
       { tenantId, userId },
       undefined,
       async () => {
-        await this.target(actor, tenantId, userId)
-        await this.users.updateEmailVerified({ id: userId, tenantId, verified: false })
+        await this.markUnverified(actor, tenantId, userId)
         await this.accountStatus.invalidateAccessTokens({ userId, tenantId })
         return await this.summary(tenantId, userId)
       }
@@ -135,6 +144,37 @@ export class AccountSecurityActions {
         return await this.summary(tenantId, userId)
       }
     )
+  }
+
+  /**
+   * Writes the unverified flag over the flag the actor read, reading again when a verification got there
+   * first. A directory without `updateEmailVerifiedGuarded` keeps the unguarded write, last write wins.
+   */
+  private async markUnverified(
+    actor: AdminActorInput,
+    tenantId: string,
+    userId: string
+  ): Promise<void> {
+    const guarded = this.directory?.updateEmailVerifiedGuarded?.bind(this.directory)
+    if (guarded === undefined) {
+      await this.target(actor, tenantId, userId)
+      await this.users.updateEmailVerified({ id: userId, tenantId, verified: false })
+      return
+    }
+    let row = await this.target(actor, tenantId, userId)
+    for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt += 1) {
+      const answer = await guarded({
+        tenantId,
+        userId,
+        expectedEmailVerified: row.emailVerified,
+        emailVerified: false
+      })
+      if (answer === 'ok') return
+      if (answer === 'not_found') throw new AuthException(AUTH_ERROR_CODES.USER_NOT_FOUND)
+      if (answer !== 'email_verified_changed') throw new AuthException(AUTH_ERROR_CODES.INTERNAL)
+      row = await this.target(actor, tenantId, userId)
+    }
+    throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT)
   }
 
   private async target(

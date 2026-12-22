@@ -292,6 +292,12 @@ const EXPECTED_LOG_EVENTS = {
     message: 'rate limit: two applications disagree on a limit, so a global limiter counts it',
     fields: ['handler']
   },
+  AUTH_RATE_LIMIT_MARKER_UNREAD: {
+    level: 'warn',
+    message:
+      "rate limit: the marker is off and no core limiter reads the port; a limiter that is not core's counts these routes again, set rateLimit.writeExternalMarker",
+    fields: []
+  },
   AUTH_RATE_LIMIT_IDENTITY_UNAVAILABLE: {
     level: 'warn',
     message: 'rate limit: the caller could not be named, so the client address is counted',

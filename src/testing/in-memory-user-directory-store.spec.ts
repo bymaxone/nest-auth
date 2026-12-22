@@ -151,6 +151,20 @@ describe('in-memory user directory store', () => {
     )
   })
 
+  it('answers not_found for an account of another tenant on the verified-flag write', async () => {
+    const store = createInMemoryUserDirectoryStore()
+    const row = await store.seed(seedOf({ emailVerified: true }))
+
+    expect(
+      await store.directory.updateEmailVerifiedGuarded?.({
+        tenantId: 't2',
+        userId: row.id,
+        expectedEmailVerified: true,
+        emailVerified: false
+      })
+    ).toBe('not_found')
+  })
+
   it('writes without a last-holder check when no protected role is given', async () => {
     const store = createInMemoryUserDirectoryStore()
     const row = await store.seed(seedOf({ role: 'admin' }))

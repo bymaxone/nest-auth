@@ -6,7 +6,7 @@
  */
 import { Inject, Injectable, Logger } from '@nestjs/common'
 import type { OnModuleInit } from '@nestjs/common'
-import { DiscoveryService, MetadataScanner, Reflector } from '@nestjs/core'
+import { DiscoveryService, MetadataScanner, ModuleRef, Reflector } from '@nestjs/core'
 
 import { BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
@@ -21,12 +21,19 @@ import {
 } from './auth-rate-limit-decision'
 import {
   AuthRateLimitExternalLimiter,
-  BYMAX_RATE_LIMIT_EXTERNAL_LIMITER_TOKEN
+  BYMAX_RATE_LIMIT_EXTERNAL_LIMITER_TOKEN,
+  BYMAX_RATE_LIMIT_OPTIONS_TOKEN
 } from './auth-rate-limit-external-limiter'
 import { declaresUnboundLimit, isLimitedByAuthRateLimit } from './auth-rate-limit-marker'
 
 /** Milliseconds in one second, for the window conversion. */
 const MS_PER_SECOND = 1_000
+
+/**
+ * Where the process records that the unread-marker warning was written. A key on `globalThis` rather than a
+ * module variable, so a second copy of this package in the process does not write it again.
+ */
+const UNREAD_WARNED = Symbol.for('@bymax-one/nest-auth:rate-limit-marker-unread-warned')
 
 /** One handler that declares `@AuthRateLimit`, as the deployment enforces it. */
 export interface AuthRateLimitRoute {
@@ -90,6 +97,7 @@ export class AuthRateLimitMarkerService implements OnModuleInit {
     @Inject(DiscoveryService) private readonly discovery: DiscoveryService,
     @Inject(MetadataScanner) private readonly scanner: MetadataScanner,
     @Inject(Reflector) private readonly reflector: Reflector,
+    @Inject(ModuleRef) private readonly moduleRef: ModuleRef,
     @Inject(BYMAX_AUTH_OPTIONS) private readonly options: ResolvedOptions
   ) {}
 
@@ -132,6 +140,32 @@ export class AuthRateLimitMarkerService implements OnModuleInit {
     // `localeCompare` returns 0 for equal labels, so same-named controllers keep one row each.
     routes.sort((a, b) => a.handler.localeCompare(b.handler, 'en'))
     this.table = Object.freeze(routes.map((route) => Object.freeze(route)))
+    this.warnWhenMarkerGoesUnread()
+  }
+
+  /**
+   * Logs, once per process, that routes this library limits carry no marker and no core limiter of this
+   * application asks the port, so a limiter that is not core's and reads the marker counts them again.
+   * Silent when the marker is written, when nothing is limited here, and when core's limiter is wired.
+   */
+  private warnWhenMarkerGoesUnread(): void {
+    if (Reflect.get(globalThis, UNREAD_WARNED) === true) return
+    if (this.options.rateLimit.writeExternalMarker) return
+    if (!this.table.some((route) => route.isEnforced)) return
+    if (this.runsCoreLimiter()) return
+    Reflect.set(globalThis, UNREAD_WARNED, true)
+    logEvent(this.logger, 'AUTH_RATE_LIMIT_MARKER_UNREAD')
+  }
+
+  /** Whether core's limiter is wired in this application, which binds its options under a known key. */
+  private runsCoreLimiter(): boolean {
+    try {
+      this.moduleRef.get(BYMAX_RATE_LIMIT_OPTIONS_TOKEN, { strict: false })
+      return true
+    } catch {
+      // Nest throws for a key nothing binds, which is the answer here.
+      return false
+    }
   }
 
   /** The handlers that declare a limit, sorted by name and frozen. Empty before initialisation. */
