@@ -260,6 +260,26 @@ describe('AuthAccountAdminService.listUsers', () => {
     expect((await page).items.map((item) => item.id)).toEqual(['u1', 'u2', 'u3'])
   })
 
+  // Scenario: two lockout reads of one page fail. Expected: the page fails with the error of the first row in order, and the
+  // later failure is held rather than left unhandled.
+  it('fails a page with the error of its first failing row', async () => {
+    const { service, auth } = build({
+      directory: {
+        list: jest.fn().mockResolvedValue({
+          items: [ROW, { ...ROW, id: 'u2' }, { ...ROW, id: 'u3' }],
+          nextCursor: null
+        })
+      }
+    })
+    auth.getAccountLockoutSeconds.mockReset()
+    auth.getAccountLockoutSeconds
+      .mockResolvedValueOnce(0)
+      .mockRejectedValueOnce(new Error('first'))
+      .mockRejectedValueOnce(new Error('second'))
+
+    await expect(service.listUsers({ tenantId: 't1', limit: 10 }, DASH)).rejects.toThrow('first')
+  })
+
   // Scenario: a platform admin names a tenant. Expected: allowed.
   it('lets a platform admin read any tenant', async () => {
     const { service } = build()
