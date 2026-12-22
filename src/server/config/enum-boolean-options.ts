@@ -28,7 +28,8 @@ export const BOOLEAN_OPTIONS: readonly string[] = [
   'rateLimit.enabled',
   'rateLimit.writeExternalMarker',
   'workspaces.enabled',
-  'apiKeys.enabled'
+  'apiKeys.enabled',
+  'events.enabled'
 ]
 
 /** The dotted path of every option that is `true`, `false` or a function. */
@@ -59,7 +60,10 @@ export const ENUM_OPTIONS: Readonly<Record<string, readonly string[]>> = {
   'passwordReset.method': ['token', 'otp'],
   'oauth.idTokenNonce': ['server', 'client'],
   'openapi.errorBodies': ['nested', 'none'],
-  'workspaces.memberEmailVisibility': ['managers', 'members']
+  'workspaces.memberEmailVisibility': ['managers', 'members'],
+  'events.mode': ['best-effort', 'required'],
+  'events.storeEmail': ['full', 'none'],
+  'events.storeIp': ['full', 'masked']
 }
 
 /** The value at a dotted path, or `undefined` when a step is missing. */

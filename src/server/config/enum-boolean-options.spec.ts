@@ -125,6 +125,7 @@ describe('flags at boot', () => {
   it.each([
     ['rateLimit.enabled', ''],
     ['rateLimit.writeExternalMarker', 'true'],
+    ['events.enabled', 'true'],
     ['emailVerification.required', ''],
     ['secureCookies', 0],
     ['sessions.enabled', '']
