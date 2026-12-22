@@ -20,9 +20,16 @@ export interface AuthEventsOptions {
    * - `'best-effort'`: the append is not awaited and its failure is logged as
    *   `AUTH_EVENT_APPEND_FAILED` with the event type only. An event store outage never changes an
    *   answer.
-   * - `'required'`: the append is awaited, and a failure refuses the operation with
-   *   `503 auth.service_unavailable`. For hosts whose log is a record they must have. A store
-   *   outage then becomes an outage of every action that records an event, login included.
+   * - `'required'`: the append is awaited, and a failure answers
+   *   `503 auth.service_unavailable`. For hosts whose log is a record they must have. A login
+   *   is refused, because its event is stored before the session opens (a session refused after
+   *   that leaves a `login` event with no session, in both modes). Register, logout,
+   *   refresh-token reuse, the account's own deletion and an administrator's removal store
+   *   their event last, so the `503` answers an action that is already done: the account and
+   *   session of a registration exist, the sessions of a logout and of a reuse are revoked, and
+   *   a removed account is gone (a retry of an administrator's removal answers
+   *   `404 auth.user_not_found`, and its audit closes `succeeded`). A store outage is an
+   *   outage of every action that records an event.
    *   `timeoutMs` stops the wait, not the write: after a timeout the store may still accept the
    *   event of an action that was answered `503`.
    *

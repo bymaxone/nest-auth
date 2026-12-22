@@ -13,6 +13,7 @@ import type { INestApplication } from '@nestjs/common'
 import request from 'supertest'
 
 import {
+  BYMAX_AUTH_EVENT_REPOSITORY,
   BYMAX_AUTH_HOOKS,
   BYMAX_AUTH_MEMBERSHIP_REPOSITORY,
   BYMAX_AUTH_USER_REPOSITORY,
@@ -199,6 +200,55 @@ describe('account deletion (E2E)', () => {
     // Runs last in this block: the new registration would otherwise answer the logins above.
     it('lets the same address register again', async () => {
       expect((await register(target.app)).status).toBe(201)
+    })
+  })
+
+  // Scenario: events.mode is required and the store refuses the account_deleted append. Expected: the row is gone
+  // when 503 is answered and a retry with the same access token is refused as invalid.
+  describe('when a required event store refuses the account_deleted append', () => {
+    let target: BootstrappedTestApp
+    let repo: MockUserRepository
+    let account: Account
+    let response: request.Response
+    const stored: string[] = []
+
+    beforeAll(async () => {
+      repo = deletingRepository('hard')
+      const events = {
+        append: async (record: { type: string }): Promise<void> => {
+          if (record.type === 'account_deleted') throw new Error('event store down')
+          stored.push(record.type)
+        }
+      }
+      target = await bootstrapTestApp(
+        { events: { enabled: true, mode: 'required' } },
+        {
+          controllers: { auth: true, accountDeletion: true },
+          extraModuleProviders: [
+            { provide: BYMAX_AUTH_USER_REPOSITORY, useValue: repo },
+            { provide: BYMAX_AUTH_EVENT_REPOSITORY, useValue: events }
+          ]
+        }
+      )
+      account = await signUp(target.app)
+      response = await deleteAccount(target.app, account, { password: PASSWORD })
+    })
+
+    afterAll(async () => {
+      await target.app.close()
+    })
+
+    it('answers 503 for a row that is already gone', () => {
+      expectAuthError(response, 'auth.service_unavailable')
+      expect(repo.users.has(account.id)).toBe(false)
+      expect(stored).toContain('register')
+    })
+
+    it('refuses a retry with the same access token as invalid', async () => {
+      expectAuthError(
+        await deleteAccount(target.app, account, { password: PASSWORD }),
+        'auth.token_invalid'
+      )
     })
   })
 

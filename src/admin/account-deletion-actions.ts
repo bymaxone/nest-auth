@@ -123,7 +123,7 @@ export class AccountDeletionActions {
     const { tenantId, userId, caller } = scopeOf(ref, actor)
     assertNotSelf(actor, userId)
     const directory = this.requireDeletes()
-    await auditedRun(
+    const refused = await auditedRun(
       this.audit,
       'auth.user.deleted',
       caller,
@@ -143,9 +143,10 @@ export class AccountDeletionActions {
         await this.dropLibraryRecords(row)
         await this.removeRow(actor, directory, row)
         await this.dropCachedStatus(tenantId, userId)
-        await this.announce(row, context)
+        return this.announce(row, context)
       }
     )
+    if (refused !== undefined) throw refused.error
   }
 
   private requireDeletes(): IUserDirectoryRepository {
@@ -297,10 +298,14 @@ export class AccountDeletionActions {
   }
 
   /**
-   * Tells `afterAccountDeletion` without awaiting it, then logs and records the removal last: a refused
-   * append in `required` mode must not stop the host hearing of a row that is already gone.
+   * Tells `afterAccountDeletion` without awaiting it, then logs and records the removal last. A refused
+   * append in `required` mode comes back instead of being raised, so the audit still closes `succeeded`
+   * for a row that is gone, and `deleteUser` raises it once the audit has closed.
    */
-  private async announce(row: UnlockedRow, context: HookContext): Promise<void> {
+  private async announce(
+    row: UnlockedRow,
+    context: HookContext
+  ): Promise<{ error: unknown } | undefined> {
     const after = this.hooks?.afterAccountDeletion?.bind(this.hooks)
     if (after !== undefined) {
       const account = { id: row.id, tenantId: row.tenantId, email: row.email }
@@ -312,7 +317,12 @@ export class AccountDeletionActions {
         }
       })()
     }
-    await this.removal.logDeleted({ userId: row.id, tenantId: row.tenantId })
+    try {
+      await this.removal.logDeleted({ userId: row.id, tenantId: row.tenantId })
+      return undefined
+    } catch (error: unknown) {
+      return { error }
+    }
   }
 }
 
