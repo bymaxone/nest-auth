@@ -21,7 +21,10 @@ export interface AuthEventsOptions {
    *   `AUTH_EVENT_APPEND_FAILED` with the event type only. An event store outage never changes an
    *   answer.
    * - `'required'`: the append is awaited, and a failure refuses the operation with
-   *   `503 auth.service_unavailable`. For hosts whose log is a record they must have.
+   *   `503 auth.service_unavailable`. For hosts whose log is a record they must have. A store
+   *   outage then becomes an outage of every action that records an event, login included.
+   *   `timeoutMs` stops the wait, not the write: after a timeout the store may still accept the
+   *   event of an action that was answered `503`.
    *
    * Default: `'best-effort'`.
    */
@@ -56,7 +59,10 @@ export interface AuthEventsOptions {
   /** The most rows one export yields. Default: `10_000`. */
   maxExportRows?: number
 
-  /** How long one repository read, and the append of `mode: 'required'`, may take, in milliseconds. Default: `5_000`. */
+  /**
+   * How long one repository read, and the append of `mode: 'required'`, may take, in milliseconds.
+   * The deadline abandons the wait and does not cancel the work in flight. Default: `5_000`.
+   */
   timeoutMs?: number
 
   /**
