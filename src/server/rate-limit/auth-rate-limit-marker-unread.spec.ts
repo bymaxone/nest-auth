@@ -44,10 +44,15 @@ function fresh(): new () => object {
   return Limited
 }
 
-async function boot(options: { enabled?: boolean; core?: boolean }): Promise<void> {
+async function boot(options: {
+  enabled?: boolean
+  core?: boolean
+  routes?: boolean
+}): Promise<void> {
   @Module({
     imports: [
       BymaxAuthModule.registerAsync({
+        controllers: options.routes === false ? { auth: false, passwordReset: false } : undefined,
         useFactory: () =>
           ({
             jwt: { secret: 'xY9!kL2@mN5#pQ8$rS1%tU4^vW7&zA0B' },
@@ -61,7 +66,7 @@ async function boot(options: { enabled?: boolean; core?: boolean }): Promise<voi
         extraProviders: [REDIS, USERS] as never
       })
     ],
-    controllers: [fresh()],
+    controllers: options.routes === false ? [] : [fresh()],
     providers: options.core === true ? [CORE_LIMITER] : []
   })
   class Host {}
@@ -123,5 +128,21 @@ describe('unread external-limiter marker warning', () => {
     await boot({})
 
     expect(unread()).toHaveLength(1)
+  })
+
+  // Scenario: no controller of the library or of the host declares a limit. Expected: no warning, since
+  // nothing is counted twice.
+  it('stays silent when the application declares no limit', async () => {
+    await boot({ routes: false })
+
+    expect(unread()).toHaveLength(0)
+  })
+
+  // Scenario: the key is spelled out here because core is an optional peer. Expected: it is the key core's
+  // limiter module binds its options under.
+  it('looks for core limiter options under the key core publishes', () => {
+    expect(BYMAX_RATE_LIMIT_OPTIONS_TOKEN).toBe(
+      Symbol.for('@bymax-one/nest-core:rate-limit-options')
+    )
   })
 })
