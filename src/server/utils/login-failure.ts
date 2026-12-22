@@ -40,7 +40,7 @@ export class LoginFailureReporter {
     context: HookContext
   ): Promise<void> {
     await pinned(this.bruteForce.recordFailure(bfIdentifier))
-    this.emit({ ...who, reason: 'invalid_credentials' }, context)
+    await pinned(this.emit({ ...who, reason: 'invalid_credentials' }, context))
 
     await pinned(this.fireLockoutIfCrossed(bfIdentifier, who, context))
   }
@@ -76,11 +76,11 @@ export class LoginFailureReporter {
     }
     if (!locked) return
 
-    this.events?.emit({ type: 'lockout', plane: 'dashboard', ...this.subject(who, context) })
     this.fireAndForget(
       () => this.hooks?.onLockout?.({ ...who, retryAfterSeconds }, context),
       'onLockout'
     )
+    await pinned(this.store({ type: 'lockout', plane: 'dashboard', ...this.subject(who, context) }))
   }
 
   /** What an event of this attempt names: the account asked for, and the request that asked. */
@@ -91,18 +91,28 @@ export class LoginFailureReporter {
     return { ...who, ip: context.ip, userAgent: context.userAgent }
   }
 
-  /** Emits {@link IAuthHooks.onLoginFailed}, fire-and-forget. */
-  emit(
+  /**
+   * Emits {@link IAuthHooks.onLoginFailed}, fire-and-forget, then records the failure. The hook
+   * fires first, so a refused append in required mode still finds it told.
+   */
+  async emit(
     details: Parameters<NonNullable<IAuthHooks['onLoginFailed']>>[0],
     context: HookContext
-  ): void {
-    this.events?.emit({
-      type: 'login_failed',
-      plane: 'dashboard',
-      ...this.subject(details, context),
-      reason: details.reason
-    })
+  ): Promise<void> {
     this.fireAndForget(() => this.hooks?.onLoginFailed?.(details, context), 'onLoginFailed')
+    await pinned(
+      this.store({
+        type: 'login_failed',
+        plane: 'dashboard',
+        ...this.subject(details, context),
+        reason: details.reason
+      })
+    )
+  }
+
+  /** Records one event: detached in best-effort, awaited in required. */
+  private async store(input: Parameters<AuthEventsRecorder['settle']>[0]): Promise<void> {
+    if (this.events) await pinned(this.events.settle(input))
   }
 
   /**

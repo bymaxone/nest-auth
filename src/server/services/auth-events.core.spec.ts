@@ -14,7 +14,7 @@ import type { AuthEventRecord } from '../interfaces/auth-event-repository.interf
 import type { HookContext } from '../interfaces/auth-hooks.interface'
 import type { AuthRedisService } from '../redis/auth-redis.service'
 import { AccountCreator } from '../utils/account-creator'
-import { announceLoggedIn } from '../utils/announce-login'
+import { recordLogin } from '../utils/announce-login'
 import { logoutNotice } from '../utils/announce-logout'
 import { endReusedFamily } from '../utils/end-reused-family'
 import { LoginFailureReporter } from '../utils/login-failure'
@@ -45,8 +45,11 @@ const RECORD_KEYS = [
 ]
 
 /** A recorder over a store whose append is `append`. */
-function recorderOver(append: jest.Mock): AuthEventsRecorder {
-  const options = { events: resolveEvents({ enabled: true }) } as ResolvedOptions
+function recorderOver(
+  append: jest.Mock,
+  mode: 'best-effort' | 'required' = 'best-effort'
+): AuthEventsRecorder {
+  const options = { events: resolveEvents({ enabled: true, mode }) } as ResolvedOptions
   const port = {
     append,
     list: jest.fn(),
@@ -120,7 +123,7 @@ describe('authentication core events', () => {
       await r.record('bf', { email: 'a@b.co', tenantId: 't1', userId: 'u1' }, CONTEXT)
       await settle()
       expect(appended(append).map((e) => e.type)).toEqual(['login_failed', 'lockout'])
-      r.emit({ email: 'a@b.co', tenantId: 't1', userId: 'u1', reason: 'locked_out' }, CONTEXT)
+      await r.emit({ email: 'a@b.co', tenantId: 't1', userId: 'u1', reason: 'locked_out' }, CONTEXT)
       await settle()
       expect(appended(append).map((e) => e.type)).toEqual([
         'login_failed',
@@ -160,15 +163,7 @@ describe('authentication core events', () => {
     // Scenario: a password login. Expected: one record of the declared fields, no secret field.
     it('records a login with the declared fields only', async () => {
       const append = jest.fn().mockResolvedValue(undefined)
-      announceLoggedIn(
-        new Logger('t'),
-        recorderOver(append),
-        'u1',
-        't1',
-        'a@b.co',
-        '203.0.113.7',
-        'ua'
-      )
+      await recordLogin(recorderOver(append), 'u1', 't1', 'a@b.co', '203.0.113.7', 'ua')
       await settle()
       const [event] = appended(append)
       expect(Object.keys(event!).sort()).toEqual(RECORD_KEYS)
@@ -177,9 +172,9 @@ describe('authentication core events', () => {
 
     // Scenario: the store fails during login. Expected: the call returns and nothing is raised.
     it('does not raise when the login append fails', async () => {
-      expect(() =>
-        announceLoggedIn(new Logger('t'), recorderOver(failing()), 'u1', 't1', 'a@b.co', 'ip', 'ua')
-      ).not.toThrow()
+      await expect(
+        recordLogin(recorderOver(failing()), 'u1', 't1', 'a@b.co', 'ip', 'ua')
+      ).resolves.toBeUndefined()
       await settle()
     })
 
@@ -197,8 +192,8 @@ describe('authentication core events', () => {
         jest.fn()
       )
       const user = { id: 'u1', email: 'a@b.co', tenantId: 't1' } as never
-      creator.announce(user, 't1', CONTEXT)
-      creator.announce(user, 't1', CONTEXT, 'admin')
+      await creator.announce(user, 't1', CONTEXT)
+      await creator.announce(user, 't1', CONTEXT, 'admin')
       await settle()
       expect(afterRegister).toHaveBeenCalledTimes(2)
       expect(appended(append).map((e) => [e.type, e.via])).toEqual([
@@ -212,7 +207,7 @@ describe('authentication core events', () => {
     it('records an anonymous platform logout without an owner', async () => {
       const append = jest.fn().mockResolvedValue(undefined)
       const ended = { userId: '', tenantId: undefined, sessionHash: 'h' }
-      logoutNotice(null, new Logger('t'), ended, 'platform', recorderOver(append)).completed()
+      await logoutNotice(null, new Logger('t'), ended, 'platform', recorderOver(append)).completed()
       await settle()
       expect(appended(append)).toMatchObject([
         { type: 'logout', plane: 'platform', tenantId: '', userId: null, sessionFamily: null }
@@ -224,7 +219,7 @@ describe('authentication core events', () => {
     it('records a logout and keeps its hooks when the append fails', async () => {
       const hooks = { afterLogout: jest.fn(), onSessionsRevoked: jest.fn() }
       const ended = { userId: 'u1', tenantId: 't1', sessionHash: 'h', familyId: 'fam-1' }
-      logoutNotice(
+      await logoutNotice(
         hooks as never,
         new Logger('t'),
         ended,
@@ -236,7 +231,13 @@ describe('authentication core events', () => {
       expect(hooks.onSessionsRevoked).toHaveBeenCalledTimes(1)
 
       const append = jest.fn().mockResolvedValue(undefined)
-      logoutNotice(null, new Logger('t'), ended, 'dashboard', recorderOver(append)).completed()
+      await logoutNotice(
+        null,
+        new Logger('t'),
+        ended,
+        'dashboard',
+        recorderOver(append)
+      ).completed()
       await settle()
       const [event] = appended(append)
       expect(Object.keys(event!).sort()).toEqual(RECORD_KEYS)

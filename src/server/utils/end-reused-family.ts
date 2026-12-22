@@ -73,23 +73,53 @@ export async function endReusedFamily(
   })
   // Named on both planes: on the platform one this is the highest-privilege identity.
   logEvent(logger, 'AUTH_REFRESH_FAMILY_REVOKED', { plane: kind, familyId: outcome.familyId })
-  events?.emit({
-    type: 'refresh_token_reuse',
-    plane: kind,
-    tenantId: tenantId ?? '',
-    userId: userId || null,
-    ip,
-    userAgent,
-    sessionFamily: familyId
-  })
-  // The one moment the library can say "this is not a guess about risk": a token that was already
-  // exchanged has been presented again, so one of its two holders is not the owner. Emitted after
-  // the revocation, so a consumer that reacts by paging someone is reacting to a lineage that is
-  // already dead rather than one still being torn down.
+  announceReuse(hooks, logger, kind, { userId, familyId }, { ip, userAgent })
+  const refused = await pinned(
+    storeReuse(events, {
+      type: 'refresh_token_reuse',
+      plane: kind,
+      tenantId: tenantId ?? '',
+      userId: userId || null,
+      ip,
+      userAgent,
+      sessionFamily: familyId
+    })
+  )
+  raiseFirst(refused === undefined ? failures : [...failures, refused])
+}
+
+/**
+ * Records the reuse after the family is gone and the hook is told. A refused append in required
+ * mode comes back as an error to raise after the revocation's own failures, so it never stops the
+ * revocation and never hides one.
+ */
+async function storeReuse(
+  events: AuthEventsRecorder | null,
+  input: Parameters<AuthEventsRecorder['settle']>[0]
+): Promise<unknown> {
+  if (!events) return undefined
+  try {
+    await pinned(events.settle(input))
+    return undefined
+  } catch (error: unknown) {
+    return error
+  }
+}
+
+/**
+ * Tells the host a replay happened, after the revocation, so a consumer that reacts by paging
+ * someone is reacting to a lineage that is already dead. Skipped when no owner could be read.
+ */
+function announceReuse(
+  hooks: IAuthHooks | null,
+  logger: Logger,
+  kind: 'dashboard' | 'platform',
+  { userId, familyId }: { userId: string; familyId: string },
+  { ip, userAgent }: { ip: string; userAgent: string }
+): void {
   if (hooks?.onRefreshTokenReuseDetected && userId !== '') {
     const onReuse = hooks.onRefreshTokenReuseDetected.bind(hooks)
     const seen = { ...createEmptyHookContext(), plane: kind, ip, userAgent }
     runDetached(logger, () => onReuse({ userId, familyId }, seen), 'onRefreshTokenReuseDetected')
   }
-  raiseFirst(failures)
 }

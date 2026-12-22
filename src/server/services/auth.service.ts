@@ -34,7 +34,7 @@ import type {
 import { logEvent, logStore, logDelivery } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { AccountCreator, bindAccountCreator } from '../utils/account-creator'
-import { announceLoggedIn, announceLogin } from '../utils/announce-login'
+import { announceLogin, recordLogin } from '../utils/announce-login'
 import { logoutNotice } from '../utils/announce-logout'
 import { assertNotBlocked } from '../utils/assert-not-blocked'
 import { resolveClientAddress } from '../utils/client-address'
@@ -42,6 +42,7 @@ import { sendDetached } from '../utils/detached-send'
 import { sendWithLocale } from '../utils/email-locale'
 import { heldCredential } from '../utils/held-credential'
 import { LoginFailureReporter } from '../utils/login-failure'
+import { assertMayLogin } from '../utils/login-gate'
 import { readLogoutOwner } from '../utils/logout-owner'
 import { toSafeUser } from '../utils/mfa-safe-user'
 import { normalizeEmail } from '../utils/normalize-email'
@@ -275,7 +276,7 @@ export class AuthService {
     const safeUser = toSafeUser(newUser)
     const result = await pinned(this.openNewAccount(safeUser, ip, userAgent))
 
-    this.accounts.announce(safeUser, tenantId, context)
+    await pinned(this.accounts.announce(safeUser, tenantId, context))
 
     return checked(emailVerification === undefined ? result : { ...result, emailVerification })
   }
@@ -338,7 +339,9 @@ export class AuthService {
       const remainingSeconds = await pinned(
         this.bruteForce.getRemainingLockoutSeconds(bfIdentifier)
       )
-      this.failures.emit({ email: dto.email, tenantId, reason: 'locked_out' }, context)
+      await pinned(
+        this.failures.emit({ email: dto.email, tenantId, reason: 'locked_out' }, context)
+      )
       throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_LOCKED, {
         retryAfterSeconds: remainingSeconds
       })
@@ -387,23 +390,7 @@ export class AuthService {
     // Only now, with the password proved, may the account's own state be described. The
     // holder of the credential is not the attacker this hides from, and telling them "your
     // address is unverified" is the whole point of the flow.
-    try {
-      this.assertUserNotBlocked(user)
-    } catch (err: unknown) {
-      this.failures.emit(
-        { email: dto.email, tenantId, userId: user.id, reason: 'account_blocked' },
-        context
-      )
-      throw err
-    }
-
-    if (this.options.emailVerification.required && !user.emailVerified) {
-      this.failures.emit(
-        { email: dto.email, tenantId, userId: user.id, reason: 'email_not_verified' },
-        context
-      )
-      throw new AuthException(AUTH_ERROR_CODES.EMAIL_NOT_VERIFIED)
-    }
+    await pinned(assertMayLogin(this.failures, this.options, user, tenantId, dto.email, context))
 
     // Reset brute-force counter on success.
     await pinned(this.bruteForce.resetFailures(bfIdentifier))
@@ -430,6 +417,7 @@ export class AuthService {
     }
 
     const safeUser = toSafeUser(user)
+    await pinned(recordLogin(this.events, safeUser.id, tenantId, dto.email, ip, userAgent))
     const result = await pinned(
       this.openSession(safeUser, ip, userAgent, expectedEpoch, {
         ...CREDENTIAL_PROVED,
@@ -437,7 +425,7 @@ export class AuthService {
       })
     )
 
-    announceLoggedIn(this.logger, this.events, safeUser.id, tenantId, dto.email, ip, userAgent)
+    announceLogin(this.logger, 'AUTH_LOGIN_SUCCEEDED', safeUser.id, tenantId)
 
     // Non-blocking side effects.
     this.touchLastLogin(user.id, tenantId)
@@ -603,7 +591,7 @@ export class AuthService {
         settlePendingLogout(this.redis, markerKey, fromSession, owner, markerTtl, this.logger)
       ))
     ) {
-      notice.completed()
+      await pinned(notice.completed())
     }
 
     return userId

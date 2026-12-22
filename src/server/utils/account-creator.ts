@@ -94,38 +94,41 @@ export class AccountCreator {
       )
     )
     const user = toSafeUser(newUser)
-    this.announce(user, input.tenantId, context, 'admin')
+    await pinned(this.announce(user, input.tenantId, context, 'admin'))
     return checked(emailVerification === undefined ? { user } : { user, emailVerification })
   }
 
   /**
-   * Logs the registration, records it, and runs `afterRegister` detached: a failure of either
-   * never reaches the caller.
+   * Logs the registration, runs `afterRegister` detached, then records it: a hook failure never
+   * reaches the caller, and a refused append does only in required mode, after the hook was told.
    */
-  announce(
+  async announce(
     safeUser: SafeAuthUser,
     tenantId: string,
     context: HookContext,
     via: 'password' | 'admin' = 'password'
-  ): void {
+  ): Promise<void> {
     const { hooks, logger, events } = this.deps
     logEvent(logger, 'AUTH_USER_REGISTERED', { userId: safeUser.id, tenantId, via: 'password' })
-    events?.emit({
-      type: 'register',
-      plane: 'dashboard',
-      tenantId,
-      userId: safeUser.id,
-      email: safeUser.email,
-      ip: context.ip,
-      userAgent: context.userAgent,
-      via
-    })
 
     // afterRegister — fire-and-forget; errors must not propagate.
     if (hooks?.afterRegister) {
       const afterRegister = hooks.afterRegister.bind(hooks)
       runDetached(logger, () => afterRegister(safeUser, context), 'afterRegister')
     }
+    if (!events) return
+    await pinned(
+      events.settle({
+        type: 'register',
+        plane: 'dashboard',
+        tenantId,
+        userId: safeUser.id,
+        email: safeUser.email,
+        ip: context.ip,
+        userAgent: context.userAgent,
+        via
+      })
+    )
   }
 
   /**

@@ -37,9 +37,10 @@ export interface LogoutNotice {
   readonly signInEnded: (sessionHashes: string[]) => void
   /**
    * For a completed logout: tells `onSessionsRevoked` unless this call already did, then
-   * `afterLogout` on the dashboard plane.
+   * `afterLogout` on the dashboard plane, then records the logout: detached in best-effort,
+   * awaited in required, where a refused append answers after the hooks were told.
    */
-  completed(): void
+  completed(): Promise<void>
 }
 
 /**
@@ -81,18 +82,21 @@ export function logoutNotice(
       const rest = sessionHashes.filter((hash) => hash !== sessionHash)
       if (rest.length > 0) announce(rest)
     },
-    completed: (): void => {
+    completed: async (): Promise<void> => {
       tell()
-      events?.emit({
-        type: 'logout',
-        plane,
-        tenantId: tenantId ?? '',
-        userId: userId || null,
-        ip: '',
-        userAgent: '',
-        sessionFamily: ended.familyId || null
-      })
       if (plane === 'dashboard') announceLogout(hooks, logger, ended)
+      if (!events) return
+      await pinned(
+        events.settle({
+          type: 'logout',
+          plane,
+          tenantId: tenantId ?? '',
+          userId: userId || null,
+          ip: '',
+          userAgent: '',
+          sessionFamily: ended.familyId || null
+        })
+      )
     }
   }
 }

@@ -128,7 +128,7 @@ export class PlatformAuthService {
     if (locked) {
       logEvent(this.logger, 'AUTH_LOGIN_LOCKED', { plane: 'platform' })
       const retryAfterSeconds = await pinned(this.bruteForce.getRemainingLockoutSeconds(bfId))
-      this.recordFailed(dto.email, 'locked_out', ip, userAgent)
+      await pinned(this.recordFailed(dto.email, 'locked_out', ip, userAgent))
       throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_LOCKED, { retryAfterSeconds })
     }
 
@@ -165,7 +165,7 @@ export class PlatformAuthService {
     // Only now, with the password proved, is the account's state described. A suspended,
     // inactive, or banned administrator must never authenticate — without this a revoked
     // operator keeps full platform access as long as the password is known.
-    this.assertAllowed(admin, dto.email, ip, userAgent)
+    await pinned(this.assertAllowed(admin, dto.email, ip, userAgent))
 
     await pinned(this.bruteForce.resetFailures(bfId))
 
@@ -195,18 +195,20 @@ export class PlatformAuthService {
   ): Promise<void> {
     await pinned(this.bruteForce.recordFailure(bfId))
     logEvent(this.logger, 'AUTH_LOGIN_INVALID_CREDENTIALS', { plane: 'platform' })
-    this.recordFailed(email, 'invalid_credentials', ip, userAgent, userId)
+    await pinned(this.recordFailed(email, 'invalid_credentials', ip, userAgent, userId))
     if (!this.events?.wants('lockout')) return
     if (await this.crossedNow(bfId)) {
-      this.events.emit({
-        type: 'lockout',
-        plane: 'platform',
-        tenantId: '',
-        userId: userId ?? null,
-        email,
-        ip,
-        userAgent
-      })
+      await pinned(
+        this.events.settle({
+          type: 'lockout',
+          plane: 'platform',
+          tenantId: '',
+          userId: userId ?? null,
+          email,
+          ip,
+          userAgent
+        })
+      )
     }
   }
 
@@ -220,33 +222,41 @@ export class PlatformAuthService {
   }
 
   /** Refuses a blocked administrator and records the refusal. */
-  private assertAllowed(admin: AuthPlatformUser, email: string, ip: string, ua: string): void {
+  private async assertAllowed(
+    admin: AuthPlatformUser,
+    email: string,
+    ip: string,
+    ua: string
+  ): Promise<void> {
     try {
       assertNotBlocked(admin.status, this.options.blockedStatuses)
     } catch (err: unknown) {
-      this.recordFailed(email, 'account_blocked', ip, ua, admin.id)
+      await pinned(this.recordFailed(email, 'account_blocked', ip, ua, admin.id))
       throw err
     }
   }
 
-  /** Records a refused platform login without waiting for the store. */
-  private recordFailed(
+  /** Records a refused platform login: detached in best-effort, awaited in required. */
+  private async recordFailed(
     email: string,
     reason: string,
     ip: string,
     userAgent: string,
     userId?: string
-  ): void {
-    this.events?.emit({
-      type: 'login_failed',
-      plane: 'platform',
-      tenantId: '',
-      userId: userId ?? null,
-      email,
-      reason,
-      ip,
-      userAgent
-    })
+  ): Promise<void> {
+    if (!this.events) return
+    await pinned(
+      this.events.settle({
+        type: 'login_failed',
+        plane: 'platform',
+        tenantId: '',
+        userId: userId ?? null,
+        email,
+        reason,
+        ip,
+        userAgent
+      })
+    )
   }
 
   /**
@@ -269,6 +279,7 @@ export class PlatformAuthService {
       ...safeAdmin
     } = admin
 
+    await pinned(this.recordSignIn(admin, ip, userAgent))
     const result = await pinned(
       this.tokenManager.issuePlatformTokens(safeAdmin, ip, userAgent, expectedEpoch, {
         refusedWith: AUTH_ERROR_CODES.INVALID_CREDENTIALS
@@ -305,6 +316,27 @@ export class PlatformAuthService {
     return checked(fresh)
   }
 
+  /** Records the login for the event store before its session exists, so a refusal leaves none. */
+  private async recordSignIn(
+    admin: AuthPlatformUser,
+    ip: string,
+    userAgent: string
+  ): Promise<void> {
+    if (!this.events) return
+    await pinned(
+      this.events.settle({
+        type: 'login',
+        plane: 'platform',
+        tenantId: '',
+        userId: admin.id,
+        email: admin.email,
+        ip,
+        userAgent,
+        via: 'password'
+      })
+    )
+  }
+
   /**
    * Records a sign-in that needed no second factor: the time of the login, and the host's
    * `afterLogin`. The login waits for neither; a failure is logged, never raised.
@@ -312,16 +344,6 @@ export class PlatformAuthService {
   private recordLogin(admin: AuthPlatformUser, ip: string, userAgent: string): void {
     const { id } = admin
     runDetached(this.logger, () => this.platformUserRepo.updateLastLogin(id), 'updateLastLogin')
-    this.events?.emit({
-      type: 'login',
-      plane: 'platform',
-      tenantId: '',
-      userId: id,
-      email: admin.email,
-      ip,
-      userAgent,
-      via: 'password'
-    })
     if (!this.hooks?.afterLogin) return
     const afterLogin = this.hooks.afterLogin.bind(this.hooks)
     const context = { plane: 'platform' as const, userId: id, ip, userAgent, sanitizedHeaders: {} }
@@ -374,8 +396,9 @@ export class PlatformAuthService {
         settlePendingLogout(this.redis, markerKey, fromSession, owner, markerTtl, this.logger)
       ))
     ) {
-      notice.completed()
+      const noted = notice.completed()
       this.emitPlatformLogout(userId)
+      await pinned(noted)
     }
 
     return userId
