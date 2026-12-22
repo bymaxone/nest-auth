@@ -18,19 +18,6 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ## [Unreleased]
 
-### Added
-
-- `createWorkspaceClient` gains `listWorkspaceAudit(workspaceId, params?)`, the client call for
-  `GET workspaces/:workspaceId/audit`, with the shared types `WorkspaceAuditPage`,
-  `WorkspaceAuditEntryClient`, `WorkspaceAuditPersonClient`, `WorkspaceAuditParams` and
-  `WorkspaceAuditType`. It pages like the member list (`cursor`, `limit`) and adds the window and the
-  filters the route takes.
-
-### Fixed
-
-- The `limit` of `WorkspacePageParams` was documented as clamped by the server. The HTTP routes
-  answer 400 for a value outside 1 to 100; the comment now says so. No behavior changes.
-
 ## [1.11.0] - 2026-12-22
 
 ### Breaking
@@ -87,6 +74,16 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   under another `excludeStatuses` must restart from the first page, and under the same one must resume. A store
   whose cursor scope leaves the exclusion out passed the kit before and now fails it. **Apply to a derived
   backend:** scope the cursor of `listSoleOwned` to the exclusion as well as to the member.
+- `createWorkspaceClient` gains `listWorkspaceAudit(workspaceId, params?)`, the client call for
+  `GET workspaces/:workspaceId/audit`, with the shared types `WorkspaceAuditPage`,
+  `WorkspaceAuditEntryClient`, `WorkspaceAuditPersonClient`, `WorkspaceAuditParams` and
+  `WorkspaceAuditType`. It pages like the member list (`cursor`, `limit`) and adds the window and the
+  filters the route takes.
+
+### Fixed
+
+- The `limit` of `WorkspacePageParams` was documented as clamped by the server. The HTTP routes
+  answer 400 for a value outside 1 to 100; the comment now says so. No behavior changes.
 
 ## [1.10.0] - 2026-12-20
 
