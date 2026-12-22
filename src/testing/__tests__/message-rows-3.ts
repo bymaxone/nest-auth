@@ -318,6 +318,27 @@ export const messageRows3: readonly MessageRow[] = [
       'listSoleOwned: a cursor it did not issue restarts from the first page: expected ["<id>"], got []'
   },
   {
+    name: 'm.listSoleOwned.cursor-bound-to-exclusion',
+    at: { call: 0, kind: 'text' },
+    message: 'arranging a workspace: limit_reached'
+  },
+  {
+    name: 'm.listSoleOwned.cursor-bound-to-exclusion',
+    at: { call: 10, kind: 'field:nextCursor:null' },
+    message: 'the list has a second page'
+  },
+  {
+    name: 'm.listSoleOwned.cursor-bound-to-exclusion',
+    at: { call: 11, kind: 'field:items:empty' },
+    message:
+      'a cursor issued under another exclusion restarts from the first page: expected ["<id>"], got []'
+  },
+  {
+    name: 'm.listSoleOwned.cursor-bound-to-exclusion',
+    at: { call: 12, kind: 'field:items:empty' },
+    message: 'a cursor issued under the same exclusion resumes the list: expected ["<id>"], got []'
+  },
+  {
     name: 'm.cursors.another-list-restarts',
     at: { call: 6, kind: 'field:nextCursor:null' },
     message: 'the member has a second page'

@@ -43,6 +43,21 @@ function codeOf(call: () => unknown): unknown {
   return undefined
 }
 
+/** The fields `readRow` hands on, less the one computed from the others. */
+const HANDED_ON_FIELDS = [
+  'id',
+  'tenantId',
+  'email',
+  'name',
+  'role',
+  'status',
+  'emailVerified',
+  'mfaEnabled',
+  'oauthProvider',
+  'lastLoginAt',
+  'createdAt'
+]
+
 describe('readRow', () => {
   // Scenario: a row carrying credentials. Expected: only the listed fields come out, dates as ISO strings.
   it('keeps only the view fields and marks a blocked status regardless of case', () => {
@@ -103,19 +118,24 @@ describe('readRow', () => {
     expect(codeOf(() => readRow(hostile, 't1', []))).toBe(AUTH_ERROR_CODES.INTERNAL)
   })
 
-  // Scenario: a getter that throws on each field the row hands on, taken from what readRow returns. Expected:
-  // auth.internal for every one, so a field added to the row is covered by the next run.
-  it.each(Object.keys(readRow(ROW, 't1', [])).filter((field) => field !== 'isBlocked'))(
-    'turns a throwing %s getter into auth.internal',
-    (field) => {
-      const hostile = Object.defineProperty({ ...ROW }, field, {
-        get: () => {
-          throw new Error('boom')
-        }
-      })
-      expect(codeOf(() => readRow(hostile, 't1', []))).toBe(AUTH_ERROR_CODES.INTERNAL)
-    }
-  )
+  // Scenario: the fields the row hands on. Expected: exactly the list the next case walks. Why: a field added to the
+  // row fails here until it is listed, so it never escapes the getter case; the list is a constant because `readRow`
+  // run while the cases are collected would fail the whole file, not one case, under a fault in it.
+  it('lists every field the row hands on', () => {
+    expect(Object.keys(readRow(ROW, 't1', [])).filter((field) => field !== 'isBlocked')).toEqual([
+      ...HANDED_ON_FIELDS
+    ])
+  })
+
+  // Scenario: a getter that throws on each field the row hands on. Expected: auth.internal for every one.
+  it.each(HANDED_ON_FIELDS)('turns a throwing %s getter into auth.internal', (field) => {
+    const hostile = Object.defineProperty({ ...ROW }, field, {
+      get: () => {
+        throw new Error('boom')
+      }
+    })
+    expect(codeOf(() => readRow(hostile, 't1', []))).toBe(AUTH_ERROR_CODES.INTERNAL)
+  })
 
   // Scenario: a row whose getter throws. Expected: the original error is kept as the cause.
   it('keeps the cause of a throwing getter', () => {

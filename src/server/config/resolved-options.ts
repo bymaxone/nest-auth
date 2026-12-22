@@ -11,6 +11,7 @@
 import { TOKEN_EPOCH_RETENTION_SECONDS } from '../constants/token-epoch'
 import { createHash } from '../crypto/captured-crypto'
 import type { BymaxAuthModuleOptions } from '../interfaces/auth-module-options.interface'
+import type { ResolvedInvitationOptions } from '../interfaces/invitation-options.interface'
 import type { ClientIpSource } from '../interfaces/rate-limit-options.interface'
 import type { RegistrationMode } from '../interfaces/workspace-options.interface'
 import { hasOwn } from '../utils/captured-builtins'
@@ -82,10 +83,9 @@ export type ResolvedOptions = Omit<
 > & {
   // `previousSecrets` stays optional: it is absent unless a rotation is in progress, and
   // `Required` would force every consumer to declare an empty array to mean "not rotating".
-  // `issuer` and `audience` stay OPTIONAL through the resolution, unlike every other jwt
-  // field: their absence is the default and it is meaningful. Defaulting them to a string
-  // would make every deployment stamp and require a value nobody chose, and turning the check
-  // on by accident is exactly the failure mode that splits two backends apart.
+  // `issuer` and `audience` stay OPTIONAL through the resolution, unlike every other jwt field:
+  // their absence is the default and it is meaningful. A default string would make every
+  // deployment stamp and require a value nobody chose, splitting two backends apart.
   jwt: Required<Omit<BymaxAuthModuleOptions['jwt'], 'previousSecrets' | 'issuer' | 'audience'>> &
     Pick<BymaxAuthModuleOptions['jwt'], 'previousSecrets' | 'issuer' | 'audience'>
   password: Required<NonNullable<BymaxAuthModuleOptions['password']>>
@@ -98,7 +98,7 @@ export type ResolvedOptions = Omit<
   passwordReset: Required<NonNullable<BymaxAuthModuleOptions['passwordReset']>>
   emailVerification: Required<NonNullable<BymaxAuthModuleOptions['emailVerification']>>
   platform: Required<NonNullable<BymaxAuthModuleOptions['platform']>>
-  invitations: Required<NonNullable<BymaxAuthModuleOptions['invitations']>>
+  invitations: ResolvedInvitationOptions
   apiKeys: Required<NonNullable<BymaxAuthModuleOptions['apiKeys']>>
   events: ResolvedEventsOptions
   /** The workspace group with defaults applied; absent while the feature is off. */

@@ -54,6 +54,7 @@ import { WorkspaceInvitationController } from './controllers/workspace-invitatio
 import { WorkspaceController } from './controllers/workspace.controller'
 import { FLOW_SERVICES } from './flow-services'
 import { ApiKeyGuard } from './guards/api-key.guard'
+import { InvitationRoleGuard } from './guards/invitation-role.guard'
 import { JwtAuthGuard } from './guards/jwt-auth.guard'
 import { JwtPlatformGuard } from './guards/jwt-platform.guard'
 import { MfaRequiredGuard } from './guards/mfa-required.guard'
@@ -268,6 +269,9 @@ const CONTRIBUTORS = [AuthOpenApiContributor, AuthCapabilityContributor]
  *   admin MFA challenges can resolve the admin identity. Omitting the token causes an
  *   `AUTH_ERROR_CODES.TOKEN_INVALID` response on the first platform MFA challenge.
  */
+/** What the invitation system registers: the service and the guard that holds its routes to `invitations.requiredRole`. */
+const INVITATION_PROVIDERS: Provider[] = [InvitationService, InvitationRoleGuard]
+
 @Module({})
 export class BymaxAuthModule {
   /**
@@ -556,7 +560,7 @@ export class BymaxAuthModule {
     // is registered as a class provider alongside them.
     const oauthProviders: Provider[] = includeOAuth ? [...oauthOptionFactories(), OAuthService] : []
 
-    const invitationProviders: Provider[] = includeInvitations ? [InvitationService] : []
+    const invitationProviders: Provider[] = includeInvitations ? INVITATION_PROVIDERS : []
 
     const emailChangeProviders: Provider[] = includeEmailChange ? [EmailChangeService] : []
 

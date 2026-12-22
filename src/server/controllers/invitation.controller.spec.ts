@@ -19,6 +19,7 @@ import type { Request, Response } from 'express'
 import type { CreateInvitationDto } from '../dto/create-invitation.dto'
 import type { RevokeInvitationDto } from '../dto/revoke-invitation.dto'
 import { JwtAuthGuard } from '../guards/jwt-auth.guard'
+import { InvitationRoleGuard } from '../guards/invitation-role.guard'
 import { UserStatusGuard } from '../guards/user-status.guard'
 import type { AuthResult } from '../interfaces/auth-result.interface'
 import type { DashboardJwtPayload } from '../interfaces/jwt-payload.interface'
@@ -106,6 +107,8 @@ describe('InvitationController', () => {
       .overrideGuard(JwtAuthGuard)
       .useValue({ canActivate: () => true })
       .overrideGuard(UserStatusGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(InvitationRoleGuard)
       .useValue({ canActivate: () => true })
       .overrideGuard(TrustedOriginGuard)
       .useValue({ canActivate: () => true })
@@ -297,6 +300,30 @@ describe('InvitationController', () => {
         unknown
       ]
       expect(agentArg).toBe('')
+    })
+  })
+
+  // Scenario: the guards on each handler. Expected: invite and revoke carry InvitationRoleGuard, after
+  // the two that establish who the caller is, and accept carries none of the three. Why: the gate of
+  // `invitations.requiredRole` is only as good as the routes that name it, and a public route must
+  // never gain a credential guard.
+  describe('guards', () => {
+    const guardsOf = (handler: object): unknown[] =>
+      (Reflect.getMetadata('__guards__', handler) as unknown[] | undefined) ?? []
+
+    it.each(['invite', 'revoke'] as const)(
+      'puts the role gate on %s, after the caller guards',
+      (name) => {
+        expect(guardsOf(InvitationController.prototype[name])).toEqual([
+          JwtAuthGuard,
+          UserStatusGuard,
+          InvitationRoleGuard
+        ])
+      }
+    )
+
+    it('puts none of them on accept', () => {
+      expect(guardsOf(InvitationController.prototype.accept)).toEqual([])
     })
   })
 })

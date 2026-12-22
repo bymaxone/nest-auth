@@ -60,7 +60,11 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   `createInMemoryUserDirectoryStore` cover it. **Apply to a derived backend:** implement it, in one statement that
   judges the flag and writes it, to close the race. A host without it keeps the unguarded
   `IUserRepository.updateEmailVerified`, and with it last write wins.
-
+- `invitations.requiredRole`: the lowest role allowed to call `POST /invitations` and
+  `POST /invitations/revoke`, judged by `roles.hierarchy`. A caller below it gets
+  `403 auth.insufficient_role`; accepting stays public. Unset by default, which changes nothing, and a
+  value outside `roles.hierarchy` fails at boot. Set it when registration is invitation-only.
+  **Apply to a derived backend:** none unless you want the gate.
 - `@bymax-one/nest-auth/testing` gains `runUserDirectoryPortConformance`, `userDirectoryPortConformanceCases`,
   `userDirectoryConformanceCaseNames`, `UserDirectoryCaseSkipped` and `createInMemoryUserDirectoryStore`: a
   conformance kit for `IUserDirectoryRepository` with a reference store. It covers tenant isolation, the safe
@@ -71,6 +75,10 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   hide. The kit also fails a listed row that carries a key outside the `SafeAuthUser` fields.
 - `rateLimit.writeExternalMarker` (default `false`): writes the handler metadata for a limiter that is not
   core's. `AUTH_RATE_LIMIT_MARKER_MIXED` is logged only while it is set.
+- The workspace conformance kit gains `m.listSoleOwned.cursor-bound-to-exclusion`: a `listSoleOwned` cursor read
+  under another `excludeStatuses` must restart from the first page, and under the same one must resume. A store
+  whose cursor scope leaves the exclusion out passed the kit before and now fails it. **Apply to a derived
+  backend:** scope the cursor of `listSoleOwned` to the exclusion as well as to the member.
 
 ## [1.10.0] - 2026-12-20
 
