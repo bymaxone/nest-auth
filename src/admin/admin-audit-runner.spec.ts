@@ -244,4 +244,59 @@ describe('AdminAuditRunner', () => {
     await expect(pending).resolves.toBe('ok')
     expect(warn).toHaveBeenCalledWith('AUTH_ADMIN_AUDIT_WRITE_FAILED outcome=succeeded')
   })
+
+  // Scenario: a record opened and closed later. Expected: `requested` at open, the closing event at
+  // close, with the details the close adds merged over the ones the open named.
+  it('closes a record later with the details of the close merged over the open', async () => {
+    const { runner, seen } = runnerWith()
+
+    const record = await runner.open({ ...AUDITED, details: { a: 1, b: 2 } })
+    expect(seen.map((event) => event.outcome)).toEqual(['requested'])
+    jest.setSystemTime(new Date('2026-12-17T10:00:09.000Z'))
+    await record.close('succeeded', { b: 3, c: 4 })
+
+    expect(seen[1]).toEqual({
+      ...AUDITED,
+      outcome: 'succeeded',
+      at: '2026-12-17T10:00:09.000Z',
+      details: { a: 1, b: 3, c: 4 }
+    })
+  })
+
+  // Scenario: a record with neither open details nor close details. Expected: no `details` key.
+  it('adds no details when neither step names any', async () => {
+    const { runner, seen } = runnerWith()
+
+    await (await runner.open(AUDITED)).close('failed')
+
+    expect(seen[1]).not.toHaveProperty('details')
+  })
+
+  // Scenario: open with no hook, or a hook that refuses the first event. Expected: no record is returned.
+  it('refuses to open without a hook and when the requested write fails', async () => {
+    const none = await refusal(new AdminAuditRunner({}).open(AUDITED))
+    const failing = await refusal(
+      new AdminAuditRunner({
+        onAdminAction: () => Promise.reject(new Error('down'))
+      }).open(AUDITED)
+    )
+
+    expect(none.code).toBe(AUTH_ERROR_CODES.AUDIT_UNAVAILABLE)
+    expect(failing.code).toBe(AUTH_ERROR_CODES.AUDIT_FAILED)
+  })
+
+  // Scenario: the closing write of a record fails. Expected: the close resolves, the outcome is logged.
+  it.each(['succeeded', 'failed'] as const)(
+    'resolves a %s close whose write fails and logs the outcome only',
+    async (outcome) => {
+      const record = await new AdminAuditRunner({
+        onAdminAction: (event: AdminAuditEvent) =>
+          event.outcome === 'requested' ? undefined : Promise.reject(new Error('secret'))
+      }).open(AUDITED)
+
+      await expect(record.close(outcome)).resolves.toBeUndefined()
+
+      expect(warn).toHaveBeenCalledWith(`AUTH_ADMIN_AUDIT_WRITE_FAILED outcome=${outcome}`)
+    }
+  )
 })

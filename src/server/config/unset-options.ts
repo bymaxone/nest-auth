@@ -175,6 +175,7 @@ const GROUP_KEYS = {
     maxPendingInvitationsPerWorkspace: true,
     membershipCacheTtlSeconds: true,
     deletionGraceDays: true,
+    maxExportRows: true,
     accessDeniedEvents: true,
     resolveRequestWorkspace: true,
     resolveWsWorkspace: true

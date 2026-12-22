@@ -10,6 +10,14 @@ export { AuthAdminService } from './auth-admin.service'
 export type { CreateUserInput } from './auth-admin.service'
 export { AuthAccountAdminService } from './account-admin.service'
 export type { ListUsersInput } from './account-admin.service'
+export { AuthAuditExportService, WORKSPACE_AUDIT_EXPORT_ACTION } from './audit-export.service'
+export type {
+  AuditExportFilter,
+  AuditExportResult,
+  PlatformAuditExportInput,
+  TenantAuditExportInput,
+  WorkspaceAuditExportInput
+} from './audit-export.service'
 export type {
   AdminAccountConfig,
   AdminMembershipView,
