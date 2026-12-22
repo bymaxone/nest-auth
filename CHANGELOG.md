@@ -21,15 +21,15 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 ### Added
 
 - The authentication event port, second part: the module now records `login`, `login_failed`, `lockout`,
-  `logout`, `refresh_token_reuse` and `account_deleted`, on the dashboard and the platform plane, and `register`
-  on the dashboard plane, into the repository bound to `BYMAX_AUTH_EVENT_REPOSITORY` when `events.enabled` is
+  `logout` and `refresh_token_reuse`, on the dashboard and the platform plane, and `register` and
+  `account_deleted` on the dashboard plane, into the repository bound to `BYMAX_AUTH_EVENT_REPOSITORY` when `events.enabled` is
   `true` (`events.types` narrows them). `account_deleted` is recorded once per removal, by the account's own
   deletion and by `AuthAccountAdminService.deleteUser`. A `login_failed` event carries the reason `onLoginFailed`
   reports, and no event holds a secret. With `events.mode: 'best-effort'` a failed append is logged and changes no
   answer. With `'required'` a login is refused with `503 auth.service_unavailable`, because its event is stored
   before the session opens; register, logout, refresh-token reuse and both deletions store the event last, so
-  they answer `503` with the action already done. A retry of an administrator's removal answers
-  `404 auth.user_not_found` and its audit closes `succeeded`; after the account's own deletion the browser keeps
+  they answer `503` with the action already done. The audit of an administrator's removal that answers `503`
+  closes `succeeded`, and its retry answers `404 auth.user_not_found`; after the account's own deletion the browser keeps
   cookies whose sessions are revoked, and a retry with the same access token answers `401 auth.token_invalid`.
   Every other failure of a deletion or a registration answers as it did.
 - The authentication event port, first part: `IAuthEventRepository`, its token `BYMAX_AUTH_EVENT_REPOSITORY`,
