@@ -339,9 +339,10 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // local contract constants and the build-time version, 616 B in all (no module entered the bundle).
 // It also carries the startup warning for a marker nothing reads (`AUTH_RATE_LIMIT_MARKER_UNREAD`) and the
 // core options key it looks for.
-// The server line holds 236,615 B: the 236,585 B the entry measures, plus 30 B of headroom.
+// The server line holds what the entry measures plus 30 B of headroom. The embedded package version can move
+// the compressed size without changing the raw length.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 236_615 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 236_559 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, the account actions with the protected-role and actor-reach rules, the address mask and the module,

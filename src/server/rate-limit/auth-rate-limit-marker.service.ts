@@ -159,6 +159,9 @@ export class AuthRateLimitMarkerService implements OnModuleInit {
 
   /** Whether core's limiter is wired in this application, which binds its options under a known key. */
   private runsCoreLimiter(): boolean {
+    // Assumes core binds that provider as a singleton: `get` throws for a scoped one, and the catch below
+    // would read that as not wired and log one extra warning. test/e2e/unread-marker-warning-core.e2e-spec.ts
+    // boots core's real module, so a change of scope turns it red.
     try {
       this.moduleRef.get(BYMAX_RATE_LIMIT_OPTIONS_TOKEN, { strict: false })
       return true
