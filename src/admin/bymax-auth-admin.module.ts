@@ -5,7 +5,13 @@
  */
 
 import { Module } from '@nestjs/common'
-import type { DynamicModule, InjectionToken, ModuleMetadata, Provider } from '@nestjs/common'
+import type {
+  DynamicModule,
+  InjectionToken,
+  ModuleMetadata,
+  OptionalFactoryDependency,
+  Provider
+} from '@nestjs/common'
 
 import {
   BYMAX_AUTH_OPTIONS,
@@ -72,8 +78,12 @@ export type BymaxAuthAdminResolvedOptions = Pick<
 export interface BymaxAuthAdminModuleAsyncOptions
   extends Pick<BymaxAuthAdminModuleOptions, 'auth' | 'isGlobal'>, Pick<ModuleMetadata, 'imports'> {
   /** The providers `useFactory` receives, in order. */
-  inject?: InjectionToken[]
-  /** Returns `statuses` and `protectedRole`, as `forRoot` takes them; it is held to the same boot checks. */
+  inject?: (InjectionToken | OptionalFactoryDependency)[]
+  /**
+   * Returns `statuses` and `protectedRole`, as `forRoot` takes them; it is held to the same boot checks.
+   * The parameters are typed `never[]` so a factory may declare the types of what it injects,
+   * `(config: ConfigService) => ...`: Nest supplies the values.
+   */
   useFactory: (
     ...args: never[]
   ) => BymaxAuthAdminResolvedOptions | Promise<BymaxAuthAdminResolvedOptions>
