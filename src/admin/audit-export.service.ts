@@ -29,7 +29,6 @@ import type {
   WorkspaceAuditView
 } from '@bymax-one/nest-auth'
 
-import { resolveAuditWindow } from '../server/utils/audit-window'
 import { IntrinsicPromise } from '../server/utils/captured-builtins'
 import { assertActor } from './admin-actor'
 import type { AdminActorInput } from './admin-actor'
@@ -160,7 +159,9 @@ export class AuthAuditExportService {
    *
    * The caller must be a dashboard administrator of the tenant, and a member of the workspace who
    * holds `permissions.viewAudit` now: the same refusals the route's guard gives, read from the
-   * repositories and not the cache. Invited addresses are masked exactly as in the list. A workspace
+   * repositories and not the cache. The check repeats before every page, and the masking follows the
+   * role it returns; a refusal midway ends the export and closes it `failed`. Invited addresses are
+   * masked exactly as in the list. A workspace
    * pending deletion can be exported.
    *
    * Pulling the first row records `requested`; a closing event follows when the walk ends. A consumer
@@ -190,7 +191,7 @@ export class AuthAuditExportService {
       throw new AuthException(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED)
     }
     const viewer = { userId: actor.id, role: '' }
-    const span = this.windowOf(read)
+    const span = trail.resolveWindow(read)
     return this.walk({
       actor,
       target: { type: 'workspace_audit', id: workspaceId, tenantId },
@@ -239,7 +240,7 @@ export class AuthAuditExportService {
       throw new AuthException(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED)
     }
     const actor = assertActor(read.actor, { tenantId, requireTenant: true })
-    const span = this.windowOf(read)
+    const span = trail.resolveWindow(read)
     return this.walk({
       actor,
       target: { type: 'workspace_audit', tenantId },
@@ -273,7 +274,7 @@ export class AuthAuditExportService {
       throw new AuthException(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED)
     }
     const actor = assertActor(read.actor, { platformOnly: true })
-    const span = this.windowOf(read)
+    const span = trail.resolveWindow(read)
     return this.walk({
       actor,
       target: { type: 'workspace_audit' },
@@ -292,20 +293,6 @@ export class AuthAuditExportService {
   private trailOf(): WorkspaceAuditService {
     if (this.trail === undefined) throw new AuthException(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED)
     return this.trail
-  }
-
-  /**
-   * The window, resolved once by the list's own rules so every page reads the same one, and so the
-   * event holds canonical instants and never the caller's text.
-   */
-  private windowOf(read: ReadExport): { from: string; to: string } {
-    const window = resolveAuditWindow(read, Date.now())
-    if ('field' in window) {
-      throw new AuthException(AUTH_ERROR_CODES.VALIDATION, [
-        { field: window.field, message: window.message }
-      ])
-    }
-    return window
   }
 
   /** The filters of the call, as the trail's query takes them. */

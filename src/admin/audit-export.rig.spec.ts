@@ -8,10 +8,10 @@
 import { AuthException, WorkspaceAuditService } from '@bymax-one/nest-auth'
 import type { AdminAuditEvent, IAuthHooks, StoredWorkspaceAuditEvent } from '@bymax-one/nest-auth'
 
-import { workspaceOptions } from '../../server/services/__tests__/workspace-service-harness'
-import { AdminAuditRunner } from '../admin-audit-runner'
-import { AuthAuditExportService } from '../audit-export.service'
-import type { AuditExportResult } from '../audit-export.service'
+import { workspaceOptions } from '../server/services/__tests__/workspace-service-harness'
+import { AdminAuditRunner } from './admin-audit-runner'
+import { AuthAuditExportService } from './audit-export.service'
+import type { AuditExportResult } from './audit-export.service'
 
 export const NOW = new Date('2026-12-22T12:00:00.000Z')
 export const MEMBER = {
@@ -173,3 +173,13 @@ export async function codeOf(
 }
 
 export const WS = { tenantId: 't1', workspaceId: 'w1', actor: MEMBER }
+
+describe('the audit export rig', () => {
+  it('should page its rows newest first by keyset', async () => {
+    const { service } = rig({ rows: [row(1), row(2), row(3)] })
+
+    const { rows } = await drain(service.exportWorkspaceAudit(WS))
+
+    expect(rows.map((r) => r.id)).toEqual(['e00001', 'e00002', 'e00003'])
+  })
+})

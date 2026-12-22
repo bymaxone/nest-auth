@@ -25,8 +25,8 @@ import {
   rig,
   row,
   store
-} from './__tests__/audit-export-harness'
-import type { Query } from './__tests__/audit-export-harness'
+} from './audit-export.rig.spec'
+import type { Query } from './audit-export.rig.spec'
 
 describe('AuthAuditExportService', () => {
   beforeEach(() => {

@@ -9,17 +9,8 @@ import { AUTH_ERROR_CODES, AuthException } from '@bymax-one/nest-auth'
 import type { StoredWorkspaceAuditEvent } from '@bymax-one/nest-auth'
 
 import { AUDIT_EXPORT_PAGE_TIMEOUT_MS } from './audit-export.service'
-import {
-  MEMBER,
-  NOW,
-  SECRET_ADDRESS,
-  WS,
-  codeOf,
-  drain,
-  rig,
-  row
-} from './__tests__/audit-export-harness'
-import type { Query } from './__tests__/audit-export-harness'
+import { MEMBER, NOW, SECRET_ADDRESS, WS, codeOf, drain, rig, row } from './audit-export.rig.spec'
+import type { Query } from './audit-export.rig.spec'
 
 describe('AuthAuditExportService checks', () => {
   beforeEach(() => {
