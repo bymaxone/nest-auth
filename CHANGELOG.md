@@ -34,6 +34,12 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Added
 
+- A startup warning, `AUTH_RATE_LIMIT_MARKER_UNREAD`, for an application that limits a route with `@AuthRateLimit`
+  while `rateLimit.writeExternalMarker` is `false` and no `@bymax-one/nest-core` limiter is wired in it: a limiter
+  that is not core's and skips a route by reading the handler metadata now finds it absent and counts the route a
+  second time. It is written once per process, carries no field, and names the option to set. It stays silent when
+  the marker is written, when the application limits no route, and when core's limiter runs.
+
 - `IUserDirectoryRepository` gains the optional `updateEmailVerifiedGuarded`, a compare-and-set on the verified flag
   (`expectedEmailVerified` against the flag the account holds now; a mismatch writes nothing and answers
   `'email_verified_changed'`), with the types `UpdateEmailVerifiedGuardedParams` and `UpdateEmailVerifiedGuardedResult`.
