@@ -22,6 +22,7 @@ import type {
 
 import { AccountActions } from './account-actions'
 import { AuthAccountAdminService } from './account-admin.service'
+import { AccountDeletionActions } from './account-deletion-actions'
 import { AccountSecurityActions } from './account-security-actions'
 import { AccountSessionActions } from './account-session-actions'
 import { AdminAuditRunner } from './admin-audit-runner'
@@ -84,6 +85,7 @@ export class BymaxAuthAdminModule {
         AccountActions,
         AccountSessionActions,
         AccountSecurityActions,
+        AccountDeletionActions,
         {
           provide: BYMAX_AUTH_ADMIN_PROTECTED_ROLE,
           inject: [BYMAX_AUTH_OPTIONS],

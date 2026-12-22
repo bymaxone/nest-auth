@@ -44,6 +44,7 @@ import type {
   AdminUserPage,
   AdminUserSummary
 } from './account-admin.types'
+import { AccountDeletionActions } from './account-deletion-actions'
 import { AccountSecurityActions } from './account-security-actions'
 import { AccountSessionActions } from './account-session-actions'
 import { assertActor } from './admin-actor'
@@ -85,6 +86,7 @@ export class AuthAccountAdminService {
     private readonly actions: AccountActions,
     private readonly sessionActions: AccountSessionActions,
     private readonly securityActions: AccountSecurityActions,
+    private readonly deletionActions: AccountDeletionActions,
     @Optional()
     @Inject(BYMAX_AUTH_ADMIN_DIRECTORY)
     private readonly directory?: IUserDirectoryRepository,
@@ -104,7 +106,7 @@ export class AuthAccountAdminService {
       isDirectoryConfigured: this.directory !== undefined,
       isSessionsEnabled: this.options.sessions.enabled,
       isWorkspacesEnabled: this.options.workspaces !== undefined,
-      isAccountDeletionConfigured: typeof this.users.delete === 'function',
+      isAccountDeletionConfigured: typeof this.directory?.deleteGuarded === 'function',
       maxPageSize: MAX_PAGE_SIZE,
       defaultPageSize: DEFAULT_PAGE_SIZE,
       statuses: { ...this.statuses },
@@ -346,6 +348,20 @@ export class AuthAccountAdminService {
    */
   async resendVerification(ref: AccountRef, actor: AdminActorInput): Promise<AdminUserSummary> {
     return await this.securityActions.resendVerification(ref, actor)
+  }
+
+  /**
+   * Removes an account: its memberships, its sessions, the library's records of it and the row, in the
+   * order the account's own deletion runs them. The account is not notified.
+   *
+   * @param ref - The tenant and the account.
+   * @param actor - The caller, who must outrank the account's role and may not name itself.
+   * @throws {@link AuthException} `auth.feature_not_configured` when the directory has no `deleteGuarded`,
+   *   `auth.last_admin` for the last active holder of the protected role, `auth.last_owner` while the
+   *   account is the only owner of a workspace, and `auth.forbidden` when `beforeAccountDeletion` refuses.
+   */
+  async deleteUser(ref: AccountRef, actor: AdminActorInput): Promise<void> {
+    await this.deletionActions.deleteUser(ref, actor)
   }
 
   /** The tenant a call names, after the caller was checked against it. */
