@@ -7,6 +7,7 @@
  * @layer Test
  */
 
+import { BymaxRateLimitModule } from '@bymax-one/nest-core/rate-limit'
 import { Controller, Get, Logger, Module, UseGuards } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 
@@ -23,7 +24,6 @@ const REDIS = {
 }
 const USERS = { provide: BYMAX_AUTH_USER_REPOSITORY, useValue: {} }
 /** What core's limiter module binds once it is wired: its resolved options, under its own key. */
-const CORE_LIMITER = { provide: BYMAX_RATE_LIMIT_OPTIONS_TOKEN, useValue: Object.freeze({}) }
 /** Where the process records that the warning was written. */
 const WARNED = Symbol.for('@bymax-one/nest-auth:rate-limit-marker-unread-warned')
 
@@ -45,6 +45,7 @@ function fresh(): new () => object {
 async function boot(options: { enabled?: boolean; core?: boolean }): Promise<void> {
   @Module({
     imports: [
+      ...(options.core === true ? [BymaxRateLimitModule.forRoot({})] : []),
       BymaxAuthModule.registerAsync({
         useFactory: () =>
           ({
@@ -59,8 +60,7 @@ async function boot(options: { enabled?: boolean; core?: boolean }): Promise<voi
         extraProviders: [REDIS, USERS] as never
       })
     ],
-    controllers: [fresh()],
-    providers: options.core === true ? [CORE_LIMITER] : []
+    controllers: [fresh()]
   })
   class Host {}
   const module = await Test.createTestingModule({ imports: [Host] }).compile()

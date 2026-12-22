@@ -7,6 +7,7 @@
  * @layer Test
  */
 
+import { BymaxRateLimitModule } from '@bymax-one/nest-core/rate-limit'
 import { Controller, Get, Logger, Module, UseGuards } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 
@@ -14,7 +15,6 @@ import { BYMAX_AUTH_REDIS_CLIENT, BYMAX_AUTH_USER_REPOSITORY } from '../bymax-au
 import { BymaxAuthModule } from '../bymax-auth.module'
 import { AuthRateLimit } from '../decorators/auth-rate-limit.decorator'
 import { AuthRateLimitGuard } from '../guards/auth-rate-limit.guard'
-import { BYMAX_RATE_LIMIT_OPTIONS_TOKEN } from './auth-rate-limit-external-limiter'
 
 const WINDOW = { default: { limit: 4, ttl: 90_000 } }
 const REDIS = {
@@ -22,7 +22,6 @@ const REDIS = {
   useValue: { get: jest.fn(), set: jest.fn(), ping: jest.fn().mockResolvedValue('PONG') }
 }
 const USERS = { provide: BYMAX_AUTH_USER_REPOSITORY, useValue: {} }
-const CORE_LIMITER = { provide: BYMAX_RATE_LIMIT_OPTIONS_TOKEN, useValue: Object.freeze({}) }
 const WARNED = Symbol.for('@bymax-one/nest-auth:rate-limit-marker-unread-warned')
 
 function fresh(): new () => object {
@@ -41,6 +40,7 @@ function fresh(): new () => object {
 async function boot(core: boolean): Promise<void> {
   @Module({
     imports: [
+      ...(core ? [BymaxRateLimitModule.forRoot({})] : []),
       BymaxAuthModule.registerAsync({
         useFactory: () =>
           ({
@@ -51,8 +51,7 @@ async function boot(core: boolean): Promise<void> {
         extraProviders: [REDIS, USERS] as never
       })
     ],
-    controllers: [fresh()],
-    providers: core ? [CORE_LIMITER] : []
+    controllers: [fresh()]
   })
   class Host {}
   const module = await Test.createTestingModule({ imports: [Host] }).compile()
