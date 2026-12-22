@@ -2563,6 +2563,9 @@ A caller holding that role, or a role that includes it in `roles.hierarchy`, pas
 name a role in `roles.hierarchy`; anything else fails at boot. Unset, which is the default, changes
 nothing.
 
+The gate judges the role claim of the access token, for as long as that token lives, the same as `RolesGuard`.
+A role change therefore reaches it when the token is refreshed, not before.
+
 ### Request bodies
 
 Validated by `createAuthValidationPipe()` with `whitelist` and `forbidNonWhitelisted`, so an
