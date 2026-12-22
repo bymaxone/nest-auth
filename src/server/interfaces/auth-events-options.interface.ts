@@ -27,8 +27,8 @@ export interface AuthEventsOptions {
    *   refresh-token reuse, the account's own deletion and an administrator's removal store
    *   their event last, so the `503` answers an action that is already done: the account and
    *   session of a registration exist, the sessions of a logout and of a reuse are revoked, and
-   *   a removed account is gone (a retry of an administrator's removal answers
-   *   `404 auth.user_not_found`, and its audit closes `succeeded`). A store outage is an
+   *   a removed account is gone (the audit of an administrator's removal closes `succeeded`,
+   *   and a retry answers `404 auth.user_not_found`). A store outage is an
    *   outage of every action that records an event.
    *   `timeoutMs` stops the wait, not the write: after a timeout the store may still accept the
    *   event of an action that was answered `503`.
