@@ -17,6 +17,12 @@ import type {
   IApiKeyRepository
 } from '../interfaces/api-key-repository.interface'
 import type {
+  AuthEventIpCount,
+  AuthEventReasonCount,
+  AuthEventRecord,
+  IAuthEventRepository
+} from '../interfaces/auth-event-repository.interface'
+import type {
   AuthMembership,
   IMembershipRepository,
   MembershipPage,
@@ -487,4 +493,45 @@ export const USER_DIRECTORY_REPOSITORY_CONTRACT: RepositoryContract<IUserDirecto
   updateStatusGuarded: 'string',
   deleteGuarded: 'string',
   updateEmailVerifiedGuarded: 'string'
+}
+
+/** One stored event. The platform plane has the empty tenant, so `tenantId` is read as a plain string. */
+const AUTH_EVENT = {
+  fields: {
+    id: 'id',
+    at: 'string',
+    type: 'string',
+    plane: 'string',
+    tenantId: 'string',
+    userId: 'string|null',
+    email: 'string|null',
+    reason: 'string|null',
+    ip: 'string',
+    userAgent: 'string',
+    sessionFamily: 'string|null',
+    via: 'string|null'
+  },
+  nested: {}
+} as const satisfies Contract<AuthEventRecord>
+
+/** What is read from each answer of the authentication event repository. */
+export const AUTH_EVENT_REPOSITORY_CONTRACT: RepositoryContract<IAuthEventRepository> = {
+  append: 'void',
+  list: {
+    fields: { items: 'nested', nextCursor: '~string' },
+    nested: { items: { list: AUTH_EVENT } }
+  },
+  countByReason: {
+    list: {
+      fields: { type: 'string', reason: 'string|null', count: 'number' },
+      nested: {}
+    } satisfies Contract<AuthEventReasonCount>
+  },
+  countByIp: {
+    list: {
+      fields: { ip: 'string', count: 'number', distinctUsers: 'number' },
+      nested: {}
+    } satisfies Contract<AuthEventIpCount>
+  },
+  purge: 'number'
 }
