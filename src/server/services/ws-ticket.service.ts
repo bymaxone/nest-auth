@@ -271,16 +271,12 @@ export class WsTicketService {
       logEvent(this.logger, 'AUTH_WS_TICKET_REFUSED', { reason: 'tenant_mismatch' })
       throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
     }
-    // The plane the record was minted for decides every read below; a record that cannot say, or that
-    // contradicts itself, is refused before any of them.
+    // The plane the record was minted for decides every read below. A record that cannot say, or that
+    // contradicts itself, has no plane and so matches no request.
     const plane = wsTicketPlane(snapshot)
-    if (plane === undefined) {
-      logEvent(this.logger, 'AUTH_WS_TICKET_REFUSED', { reason: 'plane' })
-      throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
-    }
     // Fail closed: a caller that names no plane serves the dashboard, so a platform ticket redeems only
     // where the host asked for it, and a contradictory request (a tenant required of a platform socket)
-    // or an unknown plane matches no record.
+    // or a record with no plane matches nothing.
     const wanted = options?.plane ?? 'dashboard'
     if (wanted !== plane || (options?.requireTenant === true && plane !== 'dashboard')) {
       logEvent(this.logger, 'AUTH_WS_TICKET_REFUSED', { reason: 'plane' })
