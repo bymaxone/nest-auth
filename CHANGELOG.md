@@ -28,6 +28,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Added
 
+- `BymaxAuthAdminModule.forRootAsync({ auth, imports, inject, useFactory })`, which reads `statuses` and `protectedRole` from a factory under the same boot checks as `forRoot`, and the exports `BymaxAuthAdminModuleAsyncOptions` and `BymaxAuthAdminResolvedOptions`. `@bymax-one/nest-auth/admin` also re-exports `BYMAX_AUTH_USER_DIRECTORY_REPOSITORY`, `IUserDirectoryRepository` and the directory parameter and result types from the main entry, so the token keeps one identity.
 - The authentication event port, first part: `IAuthEventRepository`, its token `BYMAX_AUTH_EVENT_REPOSITORY`,
   the record and filter types, the closed vocabulary (`AUTH_EVENT_VOCABULARY`, `AUTH_EVENT_TYPES`,
   `AUTH_EVENT_VIAS`) and the `events` module option (`enabled`, `mode`, `types`, `storeEmail`, `storeIp`,
