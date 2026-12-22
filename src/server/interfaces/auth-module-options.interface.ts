@@ -570,9 +570,7 @@ export interface BymaxAuthModuleOptions extends OpenApiOptionGroup, WithAuthEven
     windowSeconds?: number
   }
 
-  /**
-   * Password reset flow configuration.
-   */
+  /** Password reset flow configuration. */
   passwordReset?: {
     /**
      * Reset method.

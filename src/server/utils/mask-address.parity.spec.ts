@@ -23,7 +23,11 @@ describe('the address mask copies', () => {
     'garbage',
     'not an address:::',
     '1.2.3',
-    '1.2.3.4.5'
+    '1.2.3.4.5',
+    `${'a'.repeat(5000)}:b`,
+    `${'f'.repeat(300)}::1`,
+    'user@example.com',
+    'ab:cd:'.repeat(40)
   ]
 
   it.each(INPUTS)('masks %j the same way in both copies', (input) => {
