@@ -433,9 +433,15 @@ describe('AuthCapabilitiesService', () => {
   })
 
   describe('the conditional answer', () => {
-    const service = new AuthCapabilitiesService(optionsOf(), { ...NOTHING, auth: true })
-    const value = service.describeCapabilities()
-    const tag = `"${value.etag}"`
+    let service: AuthCapabilitiesService
+    let value: ReturnType<AuthCapabilitiesService['describeCapabilities']>
+    let tag: string
+
+    beforeAll(() => {
+      service = new AuthCapabilitiesService(optionsOf(), { ...NOTHING, auth: true })
+      value = service.describeCapabilities()
+      tag = `"${value.etag}"`
+    })
 
     function respond(header?: string): {
       result: ReturnType<AuthCapabilitiesService['respond']>
@@ -458,13 +464,13 @@ describe('AuthCapabilitiesService', () => {
     })
 
     it.each([
-      ['the strong tag', tag],
-      ['the weak tag', `W/${tag}`],
-      ['a list holding it', `"x",${tag}`],
-      ['a list holding its weak form, with spaces', `"x" ,  W/${tag}`],
-      ['the wildcard', '*']
-    ])('answers 304 with no body to %s, and still sends the headers', (_name, header) => {
-      const { result, res } = respond(header)
+      ['the strong tag', (t: string) => t],
+      ['the weak tag', (t: string) => `W/${t}`],
+      ['a list holding it', (t: string) => `"x",${t}`],
+      ['a list holding its weak form, with spaces', (t: string) => `"x" ,  W/${t}`],
+      ['the wildcard', () => '*']
+    ])('answers 304 with no body to %s, and still sends the headers', (_name, headerOf) => {
+      const { result, res } = respond(headerOf(tag))
 
       expect(result).toBeUndefined()
       expect(res.status).toHaveBeenCalledWith(304)
@@ -473,14 +479,14 @@ describe('AuthCapabilitiesService', () => {
     })
 
     it.each([
-      ['a stale tag', '"stale"'],
-      ['a list of stale tags', '"a", "b"'],
-      ['the tag without its quotes', value.etag],
-      ['a lowercase weak marker', `w/${tag}`],
-      ['a weak marker inside the quotes', `"W/${value.etag}"`],
-      ['an empty header', '']
-    ])('answers the value to %s', (_name, header) => {
-      const { result, res } = respond(header)
+      ['a stale tag', () => '"stale"'],
+      ['a list of stale tags', () => '"a", "b"'],
+      ['the tag without its quotes', (t: string) => t.slice(1, -1)],
+      ['a lowercase weak marker', (t: string) => `w/${t}`],
+      ['a weak marker inside the quotes', (t: string) => `"W/${t.slice(1, -1)}"`],
+      ['an empty header', () => '']
+    ])('answers the value to %s', (_name, headerOf) => {
+      const { result, res } = respond(headerOf(tag))
 
       expect(result).toBe(value)
       expect(res.status).not.toHaveBeenCalled()

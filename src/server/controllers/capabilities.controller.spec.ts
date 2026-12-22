@@ -23,40 +23,41 @@ import { resolveOptions } from '../config/resolved-options'
 import { AuthCapabilitiesService } from '../services/auth-capabilities.service'
 import { CapabilitiesController } from './capabilities.controller'
 
-const SERVICE = new AuthCapabilitiesService(
-  resolveOptions({
-    jwt: { secret: 'xY9!kL2@mN5#pQ8$rS1%tU4^vW7&zA0B' },
-    roles: { hierarchy: { ADMIN: ['MEMBER'], MEMBER: [] } },
-    rateLimit: { clientIpSource: 'peer' }
-  }),
-  {
-    auth: true,
-    passwordReset: false,
-    mfa: false,
-    sessions: false,
-    platform: false,
-    platformMfa: false,
-    invitations: false,
-    emailChange: false,
-    oauth: false,
-    workspaces: false,
-    workspaceInvitations: false,
-    workspaceAudit: false,
-    accountDeletion: false,
-    profile: false,
-    capabilities: true
-  }
-)
-const VALUE = SERVICE.describeCapabilities()
-const TAG = `"${VALUE.etag}"`
+/** The service the controller answers from, built when a test asks for it. */
+function serviceOf(): AuthCapabilitiesService {
+  return new AuthCapabilitiesService(
+    resolveOptions({
+      jwt: { secret: 'xY9!kL2@mN5#pQ8$rS1%tU4^vW7&zA0B' },
+      roles: { hierarchy: { ADMIN: ['MEMBER'], MEMBER: [] } },
+      rateLimit: { clientIpSource: 'peer' }
+    }),
+    {
+      auth: true,
+      passwordReset: false,
+      mfa: false,
+      sessions: false,
+      platform: false,
+      platformMfa: false,
+      invitations: false,
+      emailChange: false,
+      oauth: false,
+      workspaces: false,
+      workspaceInvitations: false,
+      workspaceAudit: false,
+      accountDeletion: false,
+      profile: false,
+      capabilities: true
+    }
+  )
+}
 
-function build(): {
+function build(service: AuthCapabilitiesService): {
   describe: (header?: string) => {
     result: AuthCapabilities | undefined
     res: jest.Mocked<Pick<Response, 'setHeader' | 'status'>>
   }
 } {
-  const controller = new CapabilitiesController(SERVICE)
+  const controller = new CapabilitiesController(service)
   return {
     describe: (header) => {
       const req = { headers: header === undefined ? {} : { 'if-none-match': header } } as Request
@@ -70,41 +71,51 @@ function build(): {
 }
 
 describe('CapabilitiesController', () => {
-  it('answers the value with its cache headers when the request is not conditional', () => {
-    const { result, res } = build().describe()
+  let service: AuthCapabilitiesService
+  let value: AuthCapabilities
+  let tag: string
 
-    expect(result).toBe(VALUE)
+  beforeAll(() => {
+    service = serviceOf()
+    value = service.describeCapabilities()
+    tag = `"${value.etag}"`
+  })
+
+  it('answers the value with its cache headers when the request is not conditional', () => {
+    const { result, res } = build(service).describe()
+
+    expect(result).toBe(value)
     expect(res.setHeader).toHaveBeenCalledWith('Cache-Control', 'public, max-age=300')
-    expect(res.setHeader).toHaveBeenCalledWith('ETag', TAG)
+    expect(res.setHeader).toHaveBeenCalledWith('ETag', tag)
     expect(res.status).not.toHaveBeenCalled()
   })
 
   it.each([
-    ['the strong tag', TAG],
-    ['the weak tag', `W/${TAG}`],
-    ['a list holding it', `"x",${TAG}`],
-    ['a list holding it, with spaces', `"x" ,  ${TAG}`],
-    ['a list holding its weak form', `"x", W/${TAG}`],
-    ['the wildcard', '*']
-  ])('answers 304 with no body to %s', (_name, header) => {
-    const { result, res } = build().describe(header)
+    ['the strong tag', (t: string) => t],
+    ['the weak tag', (t: string) => `W/${t}`],
+    ['a list holding it', (t: string) => `"x",${t}`],
+    ['a list holding it, with spaces', (t: string) => `"x" ,  ${t}`],
+    ['a list holding its weak form', (t: string) => `"x", W/${t}`],
+    ['the wildcard', () => '*']
+  ])('answers 304 with no body to %s', (_name, headerOf) => {
+    const { result, res } = build(service).describe(headerOf(tag))
 
     expect(result).toBeUndefined()
     expect(res.status).toHaveBeenCalledWith(304)
-    expect(res.setHeader).toHaveBeenCalledWith('ETag', TAG)
+    expect(res.setHeader).toHaveBeenCalledWith('ETag', tag)
     expect(res.setHeader).toHaveBeenCalledWith('Cache-Control', 'public, max-age=300')
   })
 
   it.each([
-    ['a stale tag', '"stale"'],
-    ['the tag without its quotes', 'abc123'],
-    ['a weak marker in the middle', `"x"W/${TAG}`],
-    ['an empty header', ''],
-    ['a lowercase weak marker', `w/${TAG}`]
-  ])('answers the value to %s', (_name, header) => {
-    const { result, res } = build().describe(header)
+    ['a stale tag', () => '"stale"'],
+    ['the tag without its quotes', () => 'abc123'],
+    ['a weak marker in the middle', (t: string) => `"x"W/${t}`],
+    ['an empty header', () => ''],
+    ['a lowercase weak marker', (t: string) => `w/${t}`]
+  ])('answers the value to %s', (_name, headerOf) => {
+    const { result, res } = build(service).describe(headerOf(tag))
 
-    expect(result).toBe(VALUE)
+    expect(result).toBe(value)
     expect(res.status).not.toHaveBeenCalled()
   })
 
