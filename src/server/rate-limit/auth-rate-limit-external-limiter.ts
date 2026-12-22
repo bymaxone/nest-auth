@@ -20,6 +20,15 @@ export const BYMAX_RATE_LIMIT_EXTERNAL_LIMITER_TOKEN: unique symbol = Symbol.for
 )
 
 /**
+ * The registry key `BYMAX_RATE_LIMIT_OPTIONS` of `@bymax-one/nest-core` is minted with. Core binds it once
+ * its limiter is wired, so a provider under it tells this library a core limiter runs in the application.
+ * Spelled out for the same reason as the key above.
+ */
+export const BYMAX_RATE_LIMIT_OPTIONS_TOKEN: unique symbol = Symbol.for(
+  '@bymax-one/nest-core:rate-limit-options'
+)
+
+/**
  * Answers, for the application that owns it, whether this library limits a route itself, so the core
  * limiter of that same application skips it. Reads this application's options, not a value shared with
  * other applications built from the same controller classes.
