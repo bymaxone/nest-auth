@@ -71,6 +71,10 @@ export interface DirectoryKit {
   roleWrite: () => NonNullable<IUserDirectoryRepository['updateRole']>
   /** The optional guarded status write, or the skip. */
   statusWrite: () => NonNullable<IUserDirectoryRepository['updateStatusGuarded']>
+  /** The optional guarded removal, or the skip. */
+  deleteWrite: () => NonNullable<IUserDirectoryRepository['deleteGuarded']>
+  /** Whether the directory still lists the account. */
+  exists: (tenantId: string, id: string) => Promise<boolean>
   /** The optional guarded verified-flag write, or the skip. */
   emailWrite: () => NonNullable<IUserDirectoryRepository['updateEmailVerifiedGuarded']>
 }
@@ -162,6 +166,9 @@ export function makeDirectoryKit(
       ),
     roleWrite: () => needs('updateRole', directory.updateRole?.bind(directory)),
     statusWrite: () => needs('updateStatusGuarded', directory.updateStatusGuarded?.bind(directory)),
+    deleteWrite: () => needs('deleteGuarded', directory.deleteGuarded?.bind(directory)),
+    exists: async (tenantId, id): Promise<boolean> =>
+      (await collect({ tenantId })).some((row) => row.id === id),
     emailWrite: () =>
       needs('updateEmailVerifiedGuarded', directory.updateEmailVerifiedGuarded?.bind(directory))
   }

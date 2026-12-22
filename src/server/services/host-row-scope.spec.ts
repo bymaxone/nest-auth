@@ -207,7 +207,7 @@ describe('a row outside the request is dropped', () => {
     'WORKSPACE_AUDIT_REPOSITORY_CONTRACT.listAcrossTenants':
       "reads every tenant by design; each name is read inside the event's own tenant",
     'AUTH_EVENT_REPOSITORY_CONTRACT.list':
-      'the event log is read by the admin service (S4), which applies the scope to every row it returns',
+      'no production code reads this port yet: a reader must scope every row it returns',
     'AUTH_EVENT_REPOSITORY_CONTRACT.countByReason': 'an aggregate: no row is returned',
     'AUTH_EVENT_REPOSITORY_CONTRACT.countByIp': 'an aggregate: no row is returned',
     'MEMBERSHIP_REPOSITORY_CONTRACT.removeAllForUser':

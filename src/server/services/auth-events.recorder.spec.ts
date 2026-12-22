@@ -5,8 +5,6 @@
  * @layer Test
  */
 
-import type { Logger } from '@nestjs/common'
-
 import { AUTH_EVENT_TYPES } from '../constants/auth-events'
 import { resolveEvents } from '../config/events-options'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
@@ -178,6 +176,95 @@ describe('AuthEventsRecorder', () => {
     expect(append).not.toHaveBeenCalled()
   })
 
+  describe('what the request can make it store', () => {
+    const LONG = `${'a'.repeat(100_000)}:b`
+
+    // Scenario: a value that is not one address, in each storeIp mode. Expected: the stored address
+    // is the placeholder, never the value, so an unbounded string cannot reach the store.
+    it.each(['full', 'masked'] as const)('stores no non-address under storeIp %s', async (mode) => {
+      for (const ip of [LONG, 'fe80::1%' + 'e'.repeat(100_000), 'not an address', '']) {
+        const append = jest.fn().mockResolvedValue(undefined)
+        await build({ storeIp: mode }, append).record({ ...INPUT, ip })
+        expect(stored(append).ip).toBe('unknown')
+      }
+    })
+
+    it('keeps an address as given under full and masks it under masked', async () => {
+      const full = jest.fn().mockResolvedValue(undefined)
+      const masked = jest.fn().mockResolvedValue(undefined)
+      await build({ storeIp: 'full' }, full).record({ ...INPUT, ip: '2001:db8::1' })
+      await build({ storeIp: 'masked' }, masked).record({ ...INPUT, ip: '2001:db8::1' })
+      expect([stored(full).ip, stored(masked).ip]).toEqual(['2001:db8::1', '2001:db8:…:x'])
+    })
+
+    // Scenario: C1 controls and the line and paragraph separators in a user agent. Expected: gone.
+    it('drops C1 controls and U+2028 and U+2029 from the user agent', async () => {
+      const append = jest.fn().mockResolvedValue(undefined)
+      await build({}, append).record({
+        ...INPUT,
+        userAgent: 'a\u0080b\u009fc\u2028d\u2029e\u00a0f'
+      })
+      expect(stored(append).userAgent).toBe('abcde\u00a0f')
+    })
+  })
+
+  describe('a record that cannot be built', () => {
+    const hostile = {
+      ...INPUT,
+      get userAgent(): string {
+        throw new Error('getter of the request')
+      }
+    } as AuthEventInput
+
+    // Scenario: building the record throws, in best-effort mode. Expected: record() resolves, nothing
+    // is appended, and the failure is logged with the type only.
+    it('never fails the caller in best-effort', async () => {
+      const append = jest.fn().mockResolvedValue(undefined)
+      const recorder = build({}, append)
+      await expect(recorder.record(hostile)).resolves.toBeUndefined()
+      await new Promise((resolve) => setImmediate(resolve))
+      expect(append).not.toHaveBeenCalled()
+      expect(loggerOf(recorder).error).toHaveBeenCalledTimes(1)
+    })
+
+    // Scenario: the same failure in required mode. Expected: 503, as for a store failure.
+    it('answers 503 in required mode', async () => {
+      const recorder = build({ mode: 'required' }, jest.fn())
+      await expect(recorder.record(hostile)).rejects.toBeInstanceOf(AuthException)
+    })
+  })
+
+  describe('a store that never answers', () => {
+    // Scenario: required mode and an append that hangs. Expected: 503 once events.timeoutMs passes,
+    // with the type alone logged.
+    it('is cut at events.timeoutMs', async () => {
+      const recorder = build(
+        { mode: 'required', timeoutMs: 20 },
+        jest.fn(() => new Promise(() => undefined))
+      )
+      const error = await recorder.record(INPUT).catch((e: unknown) => e)
+      expect((error as AuthException).getStatus()).toBe(503)
+      expect(loggerOf(recorder).error).toHaveBeenCalledTimes(1)
+      // The cause is what a host exception filter can log, so it names what happened.
+      expect(((error as AuthException & { cause?: Error }).cause as Error).message).toBe(
+        'the event store did not answer'
+      )
+    })
+  })
+
+  describe('emit', () => {
+    // Scenario: emit() over a required log whose store fails. Expected: nothing is raised to the
+    // caller and the failure is logged by type, so a detached site never leaks a rejection.
+    it('never raises from emit', async () => {
+      const recorder = build({ mode: 'required' }, jest.fn().mockRejectedValue(new Error('down')))
+      expect(() => recorder.emit(INPUT)).not.toThrow()
+      await new Promise((resolve) => setImmediate(resolve))
+      expect(JSON.stringify(loggerOf(recorder).error.mock.calls)).toContain(
+        'AUTH_EVENT_APPEND_FAILED'
+      )
+    })
+  })
+
   describe('best-effort', () => {
     // Scenario: the store rejects. Expected: record resolves, and the log names the type only.
     it('does not fail the action when the store rejects, and logs the type only', async () => {
@@ -240,19 +327,5 @@ describe('AuthEventsRecorder', () => {
       )
       expect(JSON.stringify(loggerOf(recorder).error.mock.calls)).not.toContain('disk full')
     })
-
-    // Scenario: emit() over a required log whose store fails. Expected: nothing is raised to the
-    // caller and the failure is logged by type, so a detached site never leaks a rejection.
-    it('never raises from emit', async () => {
-      const recorder = build({ mode: 'required' }, jest.fn().mockRejectedValue(new Error('down')))
-      expect(() => recorder.emit(INPUT)).not.toThrow()
-      await new Promise((resolve) => setImmediate(resolve))
-      expect(JSON.stringify(loggerOf(recorder).error.mock.calls)).toContain(
-        'AUTH_EVENT_APPEND_FAILED'
-      )
-    })
   })
 })
-
-// The logger type is only used to keep the double honest about what the recorder calls.
-export type RecorderLogger = Pick<Logger, 'log' | 'warn' | 'error'>

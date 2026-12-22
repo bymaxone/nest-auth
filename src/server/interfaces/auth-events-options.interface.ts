@@ -56,7 +56,7 @@ export interface AuthEventsOptions {
   /** The most rows one export yields. Default: `10_000`. */
   maxExportRows?: number
 
-  /** How long one repository read may take, in milliseconds. Default: `5_000`. */
+  /** How long one repository read, and the append of `mode: 'required'`, may take, in milliseconds. Default: `5_000`. */
   timeoutMs?: number
 
   /**

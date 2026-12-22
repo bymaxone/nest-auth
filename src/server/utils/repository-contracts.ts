@@ -491,6 +491,7 @@ export const USER_DIRECTORY_REPOSITORY_CONTRACT: RepositoryContract<IUserDirecto
   },
   updateRole: 'string',
   updateStatusGuarded: 'string',
+  deleteGuarded: 'string',
   updateEmailVerifiedGuarded: 'string'
 }
 

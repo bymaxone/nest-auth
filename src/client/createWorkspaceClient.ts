@@ -13,6 +13,8 @@ import {
   type AcceptedWorkspaceInvitation,
   type AuthResult,
   type WorkspaceAccessClient,
+  type WorkspaceAuditPage,
+  type WorkspaceAuditParams,
   type WorkspaceClient,
   type WorkspaceInvitationPage,
   type WorkspaceInvitationPreview,
@@ -111,6 +113,14 @@ export interface WorkspaceClientMethods {
     workspaceId: string,
     page?: WorkspacePageParams
   ): Promise<WorkspaceInvitationPage>
+  /**
+   * Reads one page of a workspace's audit trail, newest first. Needs the `viewAudit` permission, and
+   * a host that records an audit trail; the server answers 400 for a window or a page it cannot read.
+   */
+  listWorkspaceAudit(
+    workspaceId: string,
+    params?: WorkspaceAuditParams
+  ): Promise<WorkspaceAuditPage>
   /** Sends a pending invitation again under a new token. */
   resendWorkspaceInvitation(workspaceId: string, email: string): Promise<void>
   /** Withdraws a pending invitation. */
@@ -131,6 +141,22 @@ function paged(path: string, page: WorkspaceListParams | undefined): string {
   if (page?.include !== undefined) query.set('include', page.include)
   if (page?.cursor !== undefined) query.set('cursor', page.cursor)
   if (page?.limit !== undefined) query.set('limit', String(page.limit))
+  const text = query.toString()
+  return text === '' ? path : `${path}?${text}`
+}
+
+/** Appends the page, the window and the filters of an audit read as a query string. */
+function auditQuery(path: string, params: WorkspaceAuditParams | undefined): string {
+  const query = new URLSearchParams()
+  if (params?.cursor !== undefined) query.set('cursor', params.cursor)
+  if (params?.limit !== undefined) query.set('limit', String(params.limit))
+  if (params?.from !== undefined) query.set('from', params.from)
+  if (params?.to !== undefined) query.set('to', params.to)
+  if (params?.actorUserId !== undefined) query.set('actorUserId', params.actorUserId)
+  if (params?.subjectUserId !== undefined) query.set('subjectUserId', params.subjectUserId)
+  if (params?.types !== undefined && params.types.length > 0) {
+    query.set('types', params.types.join(','))
+  }
   const text = query.toString()
   return text === '' ? path : `${path}?${text}`
 }
@@ -202,6 +228,14 @@ function memberCalls({
   }
 }
 
+/** The call on a workspace's audit trail. */
+function auditCalls({ json }: Requests): Pick<WorkspaceClientMethods, 'listWorkspaceAudit'> {
+  return {
+    listWorkspaceAudit: async (id, params) =>
+      json('GET', auditQuery(inWorkspace(ROUTES.audit, id), params))
+  }
+}
+
 /** The calls on invitations: a workspace's own, and the token-based ones. */
 function invitationCalls({
   json,
@@ -263,5 +297,10 @@ export function createWorkspaceClient(config: AuthClientConfig): WorkspaceClient
       parseJsonOrThrow<T>(await send(method, path, body, signal)),
     none: async (method, path, body) => expectNoContent(await send(method, path, body))
   }
-  return { ...workspaceCalls(requests), ...memberCalls(requests), ...invitationCalls(requests) }
+  return {
+    ...workspaceCalls(requests),
+    ...memberCalls(requests),
+    ...auditCalls(requests),
+    ...invitationCalls(requests)
+  }
 }

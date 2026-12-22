@@ -1,6 +1,8 @@
 /**
  * @fileoverview Wiring of the authentication event log in BymaxAuthModule: the recorder is always
  * there, and the flag and the repository provider must agree at startup.
+ *
+ * @layer Test
  */
 
 import { Module } from '@nestjs/common'

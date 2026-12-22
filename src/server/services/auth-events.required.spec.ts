@@ -16,6 +16,7 @@ import { AccountCreator } from '../utils/account-creator'
 import { logoutNotice } from '../utils/announce-logout'
 import { endReusedFamily } from '../utils/end-reused-family'
 import { LoginFailureReporter } from '../utils/login-failure'
+import { UNKNOWN_ADDRESS } from '../utils/mask-address'
 import { AuthEventsRecorder } from './auth-events.recorder'
 import { PlatformAuthService } from './platform-auth.service'
 
@@ -167,7 +168,7 @@ describe('events.mode required', () => {
 
   // Scenario: a logout whose append fails. Expected: the hooks fire, then 503; a healthy store gets
   // ip and userAgent as empty strings, which the vocabulary allows.
-  it('fires the logout hooks before the 503 and stores empty ip and userAgent', async () => {
+  it('fires the logout hooks before the 503 and stores the unknown address and an empty userAgent', async () => {
     const hooks = { afterLogout: jest.fn(), onSessionsRevoked: jest.fn() }
     const ended = { userId: 'u1', tenantId: 't1', sessionHash: 'h', familyId: 'fam-1' }
     const code = await status(
@@ -182,7 +183,11 @@ describe('events.mode required', () => {
     expect([code, hooks.afterLogout.mock.calls.length]).toEqual([503, 1])
     const append = ok()
     await logoutNotice(null, new Logger('t'), ended, 'dashboard', recorderOver(append)).completed()
-    expect(append.mock.calls[0]![0]).toMatchObject({ type: 'logout', ip: '', userAgent: '' })
+    expect(append.mock.calls[0]![0]).toMatchObject({
+      type: 'logout',
+      ip: UNKNOWN_ADDRESS,
+      userAgent: ''
+    })
   })
 
   // Scenario: a registration whose append fails. Expected: afterRegister fired, then 503.

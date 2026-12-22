@@ -18,6 +18,35 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ## [Unreleased]
 
+### Added
+
+- The authentication event port, first part: `IAuthEventRepository`, its token `BYMAX_AUTH_EVENT_REPOSITORY`,
+  the record and filter types, the closed vocabulary (`AUTH_EVENT_VOCABULARY`, `AUTH_EVENT_TYPES`,
+  `AUTH_EVENT_VIAS`) and the `events` module option (`enabled`, `mode`, `types`, `storeEmail`, `storeIp`,
+  `maxWindowMs`, `maxLimit`, `defaultLimit`, `maxExportRows`, `timeoutMs`, `retentionDays`). The log is off
+  by default and nothing records into it yet: the option and the provider must agree at boot, so
+  `events.enabled: true` without the provider, or the provider without `events.enabled: true`, refuses to
+  start. `events.enabled`, `events.mode`, `events.storeEmail` and `events.storeIp` are refused at boot when
+  mistyped, also while the log is off. A failed append is logged as `AUTH_EVENT_APPEND_FAILED` with the event
+  type only.
+- `AuthAccountAdminService.deleteUser(ref, actor)` removes another account of the tenant, audited as
+  `auth.user.deleted`. It runs the steps of the account's own deletion without the re-proof only the account can
+  give: the host's `beforeAccountDeletion`, the memberships, every session, the MFA enrolment and the one-time
+  codes, the row, then `afterAccountDeletion`. It refuses a foreign tenant, the caller's own account and an
+  account whose role includes the caller's own and is not its own, and refuses with `409 auth.last_admin` the
+  last active holder of the protected role (a holder in a blocked status does not count). The account holder is not notified. Repeating a call that failed part-way completes it.
+  **Apply to a derived backend:** the call exists only when the directory repository implements the new
+  optional `deleteGuarded(params)` (types `DeleteUserGuardedParams` and `DeleteUserGuardedResult`), which removes
+  the row and answers `'ok'`, `'not_found'`, `'role_changed'` or `'last_admin'`. The params carry a required
+  `expectedRole`: an account holding any other role is not removed and the answer is `'role_changed'`, checked
+  before the last-holder rule in the same transaction, as `updateRole` does for a role. `deleteUser` then reads
+  and authorizes the account again, and answers `409 auth.account_state_conflict` when the role keeps changing. Without it `deleteUser` answers
+  `501 auth.feature_not_configured` and `describeConfig().isAccountDeletionConfigured` is `false`, which now
+  depends on `deleteGuarded` rather than on the directory alone. The conformance suite gains the delete cases, which a repository without
+  `deleteGuarded` skips.
+
+## [1.11.0] - 2026-12-22
+
 ### Breaking
 
 - The module binds `BYMAX_RATE_LIMIT_EXTERNAL_LIMITER` of `@bymax-one/nest-core` and no longer writes the
@@ -79,6 +108,16 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   under another `excludeStatuses` must restart from the first page, and under the same one must resume. A store
   whose cursor scope leaves the exclusion out passed the kit before and now fails it. **Apply to a derived
   backend:** scope the cursor of `listSoleOwned` to the exclusion as well as to the member.
+- `createWorkspaceClient` gains `listWorkspaceAudit(workspaceId, params?)`, the client call for
+  `GET workspaces/:workspaceId/audit`, with the shared types `WorkspaceAuditPage`,
+  `WorkspaceAuditEntryClient`, `WorkspaceAuditPersonClient`, `WorkspaceAuditParams` and
+  `WorkspaceAuditType`. It pages like the member list (`cursor`, `limit`) and adds the window and the
+  filters the route takes.
+
+### Fixed
+
+- The `limit` of `WorkspacePageParams` was documented as clamped by the server. The HTTP routes
+  answer 400 for a value outside 1 to 100; the comment now says so. No behavior changes.
 
 ## [1.10.0] - 2026-12-20
 
@@ -7094,7 +7133,8 @@ ever installable.
 - Phase 4 password-reset tests cover: both `token` and `otp` flows, mutual exclusivity validation, `verifiedToken` exchange, resend cooldown, anti-enumeration (no error on unknown email), and session invalidation on reset
 - Phase 5 tests cover: platform login with MFA path and brute-force lockout, `JwtPlatformGuard` cross-context rejection, `PlatformRolesGuard` hierarchy enforcement, OAuth CSRF state lifecycle, `onOAuthLogin` hook resolution strategies, and invitation role-authorization + acceptance single-use enforcement
 
-[Unreleased]: https://github.com/bymaxone/nest-auth/compare/v1.10.0...HEAD
+[Unreleased]: https://github.com/bymaxone/nest-auth/compare/v1.11.0...HEAD
+[1.11.0]: https://github.com/bymaxone/nest-auth/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/bymaxone/nest-auth/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/bymaxone/nest-auth/compare/v1.8.4...v1.9.0
 [1.8.4]: https://github.com/bymaxone/nest-auth/compare/v1.8.3...v1.8.4

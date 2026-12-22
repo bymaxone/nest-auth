@@ -4,7 +4,8 @@
  * Every authentication path calls {@link AuthEventsRecorder.record} once, where the action
  * completes. With `events.mode: 'best-effort'` the append is detached: a store that is slow,
  * throws or never answers cannot delay or fail the action. With `'required'` the append is awaited
- * and a failure ends the action in `auth.service_unavailable`.
+ * and a failure, or a store that does not answer within `events.timeoutMs`, ends the action in
+ * `auth.service_unavailable`.
  *
  * @layer Service
  */
@@ -28,8 +29,9 @@ import type {
   IAuthEventRepository
 } from '../interfaces/auth-event-repository.interface'
 import { logEventAppend } from '../observability/log-event'
-import { maskAddress } from '../utils/mask-address'
-import { PinnedAll, detached, pinned } from '../utils/settle'
+import { isIP } from '../utils/captured-builtins'
+import { UNKNOWN_ADDRESS, maskAddress } from '../utils/mask-address'
+import { PinnedAll, detached, pinned, withDeadline } from '../utils/settle'
 
 /** What a call site knows about an event; the recorder adds the identifier and the instant. */
 export interface AuthEventInput {
@@ -48,13 +50,19 @@ export interface AuthEventInput {
   via?: AuthEventVia | null
 }
 
-/** Removes control characters, then cuts to the stored length. */
+/** Whether `value` is one address; a zone index is refused because `isIP` accepts one of any length. */
+function isAddress(value: string): boolean {
+  return !value.includes('%') && isIP(value) !== 0
+}
+
+/** Removes control characters, line and paragraph separators, then cuts to the stored length. */
 function cleanUserAgent(value: string): string {
   let out = ''
   for (const char of value) {
     if (out.length + char.length > AUTH_EVENT_USER_AGENT_MAX) break
     const code = char.charCodeAt(0)
-    if (code > 0x1f && code !== 0x7f) out += char
+    const control = code <= 0x1f || (code >= 0x7f && code <= 0x9f)
+    if (!control && code !== 0x2028 && code !== 0x2029) out += char
   }
   return out
 }
@@ -96,22 +104,23 @@ export class AuthEventsRecorder {
   async record(input: AuthEventInput): Promise<void> {
     const repository = this.repository
     if (repository === undefined || !this.wants(input.type)) return
-    const event = this.build(input)
+    const store = (): Promise<void> => repository.append(this.build(input))
     if (this.options.events.mode === 'required') {
       try {
-        await pinned(repository.append(event))
+        const { timeoutMs } = this.options.events
+        const answer = await pinned(
+          withDeadline(store, timeoutMs, 'the event store did not answer')
+        )
+        answer.value
       } catch (error: unknown) {
-        logEventAppend(this.logger, event.type)
+        logEventAppend(this.logger, input.type)
         throw new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE, undefined, { cause: error })
       }
       return
     }
-    detached(
-      () => repository.append(event),
-      () => {
-        logEventAppend(this.logger, event.type)
-      }
-    )
+    detached(store, () => {
+      logEventAppend(this.logger, input.type)
+    })
   }
 
   /**
@@ -144,6 +153,7 @@ export class AuthEventsRecorder {
   /** Builds the stored record, applying `storeEmail`, `storeIp` and the reason vocabulary. */
   private build(input: AuthEventInput): AuthEventRecord {
     const { storeEmail, storeIp } = this.options.events
+    const address = isAddress(input.ip) ? input.ip : UNKNOWN_ADDRESS
     const reasons: readonly string[] = AUTH_EVENT_VOCABULARY[input.type]
     const reason = input.reason ?? null
     return {
@@ -155,7 +165,7 @@ export class AuthEventsRecorder {
       userId: input.userId ?? null,
       email: storeEmail === 'none' ? null : (input.email ?? null),
       reason: reason !== null && reasons.includes(reason) ? reason : null,
-      ip: storeIp === 'masked' ? maskAddress(input.ip) : input.ip,
+      ip: storeIp === 'masked' ? maskAddress(address) : address,
       userAgent: cleanUserAgent(input.userAgent),
       sessionFamily: input.sessionFamily ?? null,
       via: input.via ?? null
