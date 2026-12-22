@@ -34,6 +34,11 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Added
 
+- A startup warning, `AUTH_RATE_LIMIT_MARKER_UNREAD`, for an application that limits a route with `@AuthRateLimit`
+  while `rateLimit.writeExternalMarker` is `false` and no `@bymax-one/nest-core` limiter is wired in it: a limiter
+  that is not core's and skips a route by reading the handler metadata now finds it absent and counts the route a
+  second time. It is written once per process, carries no field, and names the option to set. It stays silent when
+  the marker is written, when the application limits no route, and when core's limiter runs.
 - The module reports what it has on to `@bymax-one/nest-core`'s capability registry, with names
   under `auth` (`BYMAX_AUTH_CAPABILITIES`, type `BymaxAuthCapabilityName`, both from the server entry). It
   needs no option and does not depend on `controllers.capabilities`; a host that does not enable the core
