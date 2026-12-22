@@ -6,6 +6,7 @@
  * @layer Test
  */
 
+import { Logger } from '@nestjs/common'
 import { AUTH_ERROR_CODES, AuthException, hmacSha256 } from '@bymax-one/nest-auth'
 import type { AdminAuditEvent, IUserDirectoryRepository } from '@bymax-one/nest-auth'
 
@@ -164,6 +165,14 @@ describe('deleteUser order', () => {
     ])
   })
 
+  // Scenario: the stored address carries surrounding spaces. Expected: the codes are dropped under the trimmed, lower-cased address.
+  it('trims the stored address before it derives the subject', async () => {
+    const s = build({ found: row({ email: '  Ann@Example.com ' }) })
+    await s.actions.deleteUser(REF, DASH)
+    const address = hmacSha256(otpRecordSubject('t1', 'ann@example.com'), HMAC_KEY)
+    expect(s.otp.invalidate.mock.calls[0]).toEqual(['email_verification', address])
+  })
+
   // Scenario: no workspaces and no MFA configured. Expected: those steps are skipped and the rest runs.
   it('skips the memberships and the MFA enrolment when neither is configured', async () => {
     const s = build({ workspaces: false, mfa: false })
@@ -245,6 +254,14 @@ describe('deleteUser refusals before any write', () => {
     untouched(s)
   })
 
+  // Scenario: the directory answers with nothing at all. Expected: the account is not found and nothing is written.
+  it('refuses a lookup that answers undefined', async () => {
+    const s = build({ found: undefined as never })
+    s.users.findById.mockResolvedValue(undefined)
+    expect(await code(s.actions.deleteUser(REF, DASH))).toBe(AUTH_ERROR_CODES.USER_NOT_FOUND)
+    untouched(s)
+  })
+
   // Scenario: the hook is asked about the account. Expected: it receives the account without credentials and a dashboard-plane context.
   it('hands beforeAccountDeletion the account without credentials', async () => {
     const before = jest.fn().mockReturnValue({ allowed: true })
@@ -257,7 +274,15 @@ describe('deleteUser refusals before any write', () => {
     expect(Object.keys(user)).not.toEqual(
       expect.arrayContaining(['passwordHash', 'mfaSecret', 'mfaRecoveryCodes'])
     )
-    expect(context).toMatchObject({ userId: 'u1', tenantId: 't1', plane: 'dashboard' })
+    expect(context).toEqual({
+      userId: 'u1',
+      email: 'Ann@Example.com',
+      tenantId: 't1',
+      plane: 'dashboard',
+      ip: '',
+      userAgent: '',
+      sanitizedHeaders: {}
+    })
   })
 })
 
@@ -375,6 +400,30 @@ describe('deleteUser after a failure', () => {
     await Promise.resolve()
     await Promise.resolve()
     expect(after).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('deleteUser warnings', () => {
+  afterEach(() => jest.restoreAllMocks())
+
+  // Scenario: the final cache drop fails. Expected: one warning names the store failure and carries no error detail.
+  it('warns once when the final cache drop fails', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+    const s = build()
+    s.accountStatus.invalidate
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('secret detail'))
+    await s.actions.deleteUser(REF, DASH)
+    expect(warn.mock.calls).toEqual([['AUTH_STORE_FAILED cache_invalidation']])
+  })
+
+  // Scenario: afterAccountDeletion throws. Expected: one warning names the hook and carries no error detail.
+  it('warns once when afterAccountDeletion fails', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+    const s = build({ hooks: { afterAccountDeletion: () => Promise.reject(new Error('secret')) } })
+    await s.actions.deleteUser(REF, DASH)
+    await new Promise((r) => setTimeout(r, 5))
+    expect(warn.mock.calls).toEqual([['AUTH_HOOK_FAILED afterAccountDeletion']])
   })
 })
 
