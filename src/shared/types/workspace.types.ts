@@ -188,8 +188,9 @@ export interface WorkspaceAuditPage {
  *
  * The server's bounds are its own and are not repeated here: the window is the last 30 days ending
  * at `to` unless `from` says otherwise and is at most 90 days wide, and a value it cannot read is
- * answered with 400. A cursor is bound to the filters it was issued under; send the same ones with
- * it, or the read starts again from the first page.
+ * answered with 400. A cursor is bound to the workspace, not to the filters: keep the same filters
+ * while paging, and drop the cursor when a filter changes. When `to` is omitted the server takes the
+ * current time again on every request, so send the same `to` (and `from`) on every page of one walk.
  */
 export interface WorkspaceAuditParams extends WorkspacePageParams {
   /** Inclusive lower bound, an ISO-8601 instant with seconds and an offset: `2026-12-01T00:00:00Z`. */
