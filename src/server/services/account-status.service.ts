@@ -21,7 +21,7 @@ import type { IUserRepository } from '../interfaces/user-repository.interface'
 import { logStore } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { assertNotBlocked } from '../utils/assert-not-blocked'
-import { pinned, PinnedAll } from '../utils/settle'
+import { checked, pinned, PinnedAll } from '../utils/settle'
 
 /**
  * The two cache keys naming one dashboard account.
@@ -281,11 +281,12 @@ export class AccountStatusService {
    * and a platform administrator is provisioned rather than self-registered.
    *
    * @param userId - The administrator's identifier, the token's `sub`.
+   * @returns The administrator's current role and status, for a caller that records them.
    * @throws {@link AuthException} with `TOKEN_INVALID` when no platform repository is registered
    *   or no such administrator exists, or the matching `ACCOUNT_*` code when the status is
    *   blocked.
    */
-  async assertPlatformAccountUsable(userId: string): Promise<void> {
+  async assertPlatformAccountUsable(userId: string): Promise<{ role: string; status: string }> {
     // Refused rather than skipped. A deployment without `controllers.platform` registers no
     // repository AND mints no platform token, so this branch answers a token that cannot have
     // been issued here — which is exactly the case that must not be waved through. Skipping the
@@ -300,5 +301,6 @@ export class AccountStatusService {
     }
 
     assertNotBlocked(admin.status, this.options.blockedStatuses)
+    return checked({ role: admin.role, status: admin.status })
   }
 }

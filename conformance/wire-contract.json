@@ -1218,10 +1218,11 @@
         "epoch",
         "exp"
       ],
-      "optionalFields": ["sid"],
+      "optionalFields": ["sid", "plane"],
+      "plane": "optional on read, always written by nest-auth: `dashboard` or `platform`, the identity plane the ticket was minted for (POST ws-ticket, POST platform/ws-ticket). A record with a `plane` is held to it: `dashboard` names a non-empty tenantId and `platform` omits tenantId, and a record that contradicts itself is refused. A record without one, as rust-auth writes today, is a dashboard ticket when it names a non-empty tenantId and is refused when it names none, because a missing tenant alone does not say a ticket was minted for the platform. A reader takes any other value of `plane` as a record that is not a ticket. Redemption reads revocation and the account on the plane the record names",
       "sid": "optional; the conforming sid of the minting access token (accessTokenClaims.sessionClaim), omitted from the record when that token carries none; redemption is refused once the entry of that session exists (recordEncodings.sessionRevocation). A reader takes a present value that does not conform, null and non-strings included, as absent: the record stays a ticket and no entry is read for it",
       "exp": "optional; when present a non-negative integer no greater than 2^53-1 (null is refused), the expiry of the minting access token in seconds since the Unix epoch, and a record is not redeemed from that instant on; a record without it is accepted",
-      "tenantId": "omitted from the record entirely when the ticket is not tenant-scoped",
+      "tenantId": "omitted from the record entirely on the platform plane, a non-empty string on the dashboard plane",
       "jti": "string, non-empty; the jti of the access token that minted the ticket — the key of the per-token blacklist rv:{jti}",
       "epoch": "non-negative integer; the token epoch stamped on the minting access token, 0 when it carried none",
       "$comment": "A verified-identity SNAPSHOT, never a token: no signature, no lifetime of its own beyond the TTL of its key. The socket it authorizes cannot be turned back into a session. Redemption is a single-use GETDEL, so a captured upgrade URL is worthless once the socket opens. jti, sid and epoch are identifiers, not credentials: they are the keys the revocation channels are read by, so redemption is refused exactly when the minting token would be — blacklisted, its session ended, or stamped below the user's current epoch. A record missing jti or epoch, or carrying either malformed, is not a ticket, and neither is one carrying a malformed exp."
@@ -2024,6 +2025,7 @@
       "POST logout",
       "POST refresh",
       "POST ws-ticket",
+      "POST platform/ws-ticket",
       "POST platform/logout",
       "POST platform/refresh",
       "POST sessions/revoke-all"

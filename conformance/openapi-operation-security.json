@@ -75,6 +75,7 @@
     "POST /platform/mfa/setup": "platform",
     "POST /platform/mfa/verify-enable": "platform",
     "POST /platform/refresh": "platformRefresh",
+    "POST /platform/ws-ticket": "platform",
     "POST /refresh": "refreshRequired",
     "POST /register": "none",
     "POST /resend-verification": "none",

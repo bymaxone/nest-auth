@@ -400,6 +400,13 @@ export const OPERATION_ERRORS: Readonly<
       'auth.platform_auth_required'
     ],
     'PlatformAuthController.me': ['platformJwt'],
+    'PlatformAuthController.wsTicket': [
+      'origin',
+      'throttle',
+      'platformJwt',
+      'auth.mfa_required',
+      ...BLOCKED
+    ],
     'PlatformAuthController.logout': ['origin', 'throttle', 'auth.validation'],
     'PlatformAuthController.refresh': [
       'origin',

@@ -24,6 +24,7 @@ import type { PlatformJwtPayload } from '../interfaces/jwt-payload.interface'
 import type { SafeAuthPlatformUser } from '../interfaces/platform-user-repository.interface'
 import { MfaService } from '../services/mfa.service'
 import { PlatformAuthService } from '../services/platform-auth.service'
+import { WsTicketService } from '../services/ws-ticket.service'
 import type { PlatformBearerAuthResponse } from '../services/token-delivery.service'
 import { TokenDeliveryService } from '../services/token-delivery.service'
 import { PlatformAuthController } from './platform-auth.controller'
@@ -96,6 +97,10 @@ const mockPlatformAuthService = {
   revokeAllPlatformSessions: jest.fn()
 }
 
+const mockWsTicketService = {
+  issuePlatform: jest.fn()
+}
+
 const mockMfaService = {
   challengePlatformOnly: jest.fn()
 }
@@ -117,7 +122,8 @@ async function buildModule(): Promise<TestingModule> {
       providers: [
         { provide: PlatformAuthService, useValue: mockPlatformAuthService },
         { provide: MfaService, useValue: mockMfaService },
-        { provide: TokenDeliveryService, useValue: mockTokenDelivery }
+        { provide: TokenDeliveryService, useValue: mockTokenDelivery },
+        { provide: WsTicketService, useValue: mockWsTicketService }
       ]
     })
       // Override guard to avoid instantiating JwtService / Redis / Reflector.
@@ -420,6 +426,33 @@ describe('PlatformAuthController', () => {
       mockPlatformAuthService.getMe.mockRejectedValue(error)
 
       await expect(controller.me(JWT_PAYLOAD)).rejects.toThrow(error)
+    })
+  })
+
+  // ---------------------------------------------------------------------------
+  // wsTicket — POST /platform/ws-ticket
+  // ---------------------------------------------------------------------------
+
+  describe('wsTicket', () => {
+    // Scenario: an authenticated administrator asks for a ticket.
+    // Expected: the verified payload goes to issuePlatform and its answer is returned unchanged.
+    it('should mint the ticket from the verified platform payload', async () => {
+      const minted = { ticket: 'a'.repeat(64), expiresIn: 30 }
+      mockWsTicketService.issuePlatform.mockResolvedValue(minted)
+
+      const result = await controller.wsTicket(JWT_PAYLOAD)
+
+      expect(mockWsTicketService.issuePlatform).toHaveBeenCalledWith(JWT_PAYLOAD)
+      expect(result).toBe(minted)
+    })
+
+    // Scenario: the service refuses (second factor unmet, account blocked, token spent).
+    // Expected: the refusal propagates untouched.
+    it('should propagate a refusal from issuePlatform', async () => {
+      const error = new AuthException(AUTH_ERROR_CODES.MFA_REQUIRED)
+      mockWsTicketService.issuePlatform.mockRejectedValue(error)
+
+      await expect(controller.wsTicket(JWT_PAYLOAD)).rejects.toThrow(error)
     })
   })
 

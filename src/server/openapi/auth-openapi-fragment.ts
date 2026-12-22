@@ -265,6 +265,7 @@ export const OPERATIONS: Readonly<
     'PlatformAuthController.login': 'none',
     'PlatformAuthController.mfaChallenge': 'none',
     'PlatformAuthController.me': 'platform',
+    'PlatformAuthController.wsTicket': 'platform',
     // The access token authorises the logout; the refresh token in the body names the session
     // to end. Both are read, so both are described.
     'PlatformAuthController.logout': 'platformLogout',
