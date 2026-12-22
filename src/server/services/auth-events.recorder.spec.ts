@@ -31,17 +31,34 @@ const INPUT: AuthEventInput = {
   via: 'password'
 }
 
+/** A full port whose only live method is the given `append`. */
+function portOf(append: jest.Mock): IAuthEventRepository {
+  return {
+    append,
+    list: jest.fn(),
+    countByReason: jest.fn(),
+    countByIp: jest.fn(),
+    purge: jest.fn()
+  }
+}
+
+const loggers = new WeakMap<AuthEventsRecorder, { error: jest.Mock }>()
+
 function build(events: object, append: jest.Mock): AuthEventsRecorder {
   const options = { events: resolveEvents({ enabled: true, ...events }) } as ResolvedOptions
-  const recorder = new AuthEventsRecorder({ append } as unknown as IAuthEventRepository, options)
+  const recorder = new AuthEventsRecorder(portOf(append), options)
   const logger = { log: jest.fn(), warn: jest.fn(), error: jest.fn() }
   Object.defineProperty(recorder, 'logger', { value: logger })
+  loggers.set(recorder, logger)
   return recorder
 }
 
 const stored = (append: jest.Mock): AuthEventRecord => append.mock.calls[0]?.[0] as AuthEventRecord
-const loggerOf = (recorder: AuthEventsRecorder): { error: jest.Mock } =>
-  (recorder as unknown as { logger: { error: jest.Mock } }).logger
+const loggerOf = (recorder: AuthEventsRecorder): { error: jest.Mock } => {
+  const logger = loggers.get(recorder)
+  if (logger === undefined) throw new Error('recorder was not built by build()')
+  return logger
+}
 
 describe('AuthEventsRecorder', () => {
   // Scenario: a complete event. Expected: every field stored, plus a UUID and an ISO instant.
@@ -122,10 +139,9 @@ describe('AuthEventsRecorder', () => {
 
   it('records nothing when events are disabled or the port is absent', async () => {
     const append = jest.fn()
-    const off = new AuthEventsRecorder(
-      { append } as unknown as IAuthEventRepository,
-      { events: resolveEvents({ enabled: false }) } as ResolvedOptions
-    )
+    const off = new AuthEventsRecorder(portOf(append), {
+      events: resolveEvents({ enabled: false })
+    } as ResolvedOptions)
     await off.record(INPUT)
     const absent = new AuthEventsRecorder(undefined, {
       events: resolveEvents({ enabled: true })
