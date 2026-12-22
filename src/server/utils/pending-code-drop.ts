@@ -21,6 +21,6 @@ export const PENDING_CODE_DROP: Provider = {
   provide: BYMAX_AUTH_PENDING_CODE_DROP,
   inject: [OtpService],
   useFactory: (otp: OtpService): ((purpose: string, identifier: string) => Promise<void>) => {
-    return (purpose, identifier) => otp.invalidate(purpose, identifier)
+    return (purpose, identifier) => pinned(otp.invalidate(purpose, identifier))
   }
 }
