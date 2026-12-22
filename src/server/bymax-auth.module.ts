@@ -117,11 +117,8 @@ import { workspaceProvidersOf } from './workspace-providers'
 // ---------------------------------------------------------------------------
 
 /**
- * Checks whether a given injection token is already declared in a providers array.
- *
- * Used to determine whether NoOp fallback providers should be registered.
- * Only checks object-form providers with an explicit `provide` field — class
- * shorthand providers do not carry an injection token and are skipped.
+ * Whether an injection token is already declared in a providers array, which decides the NoOp
+ * fallbacks. Only object-form providers carry a `provide` token; class shorthand ones are skipped.
  */
 function hasProviderToken(providers: Provider[], token: symbol): boolean {
   return providers.some((p) => {

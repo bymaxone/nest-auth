@@ -257,7 +257,7 @@ describe('deleteUser refusals before any write', () => {
 
   // Scenario: the directory answers with nothing at all. Expected: the account is not found and nothing is written.
   it('refuses a lookup that answers undefined', async () => {
-    const s = build({ found: undefined as never })
+    const s = build()
     s.users.findById.mockResolvedValue(undefined)
     expect(await code(s.actions.deleteUser(REF, DASH))).toBe(AUTH_ERROR_CODES.USER_NOT_FOUND)
     untouched(s)
