@@ -377,12 +377,12 @@ const BUDGETS = [
  * bundled and minified, then brotli-compressed. `react` stays external, as it is a peer dependency.
  */
 const SURFACES = [
-  // 30 B above the measured 4,365 B.
+  // 30 B above the measured 4,449 B.
   {
     name: 'client  auth surface (createAuthClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient'],
-    brotli: 4_439
+    brotli: 4_479
   },
   {
     name: 'react   auth surface (AuthProvider, useSession)',
@@ -450,12 +450,12 @@ const SURFACES = [
     exports: ['persistAuthResult'],
     brotli: 1_729
   },
-  // 3,371 B (budget 3,401 B), which includes the shared error reader that reads the flat envelope.
+  // 3,485 B (budget 3,515 B), which includes the shared error reader that reads the flat envelope.
   {
     name: 'client  native sign-in surface (createIdTokenClient)',
     from: 'dist/client/index.mjs',
     exports: ['createIdTokenClient'],
-    brotli: 3_476
+    brotli: 3_515
   },
   // The MFA and sessions clients are separate factories on purpose: a frontend with no MFA screen or
   // no session list imports neither. Each line holds its measurement with 30 B of headroom.

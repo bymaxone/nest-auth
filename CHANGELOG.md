@@ -47,6 +47,10 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   when the code was stored and its send started, which is not a delivery: the provider may not have been called, or have accepted it, yet, and shares the resend cooldown of the public route.
 - The users of a page are read together, and their order is kept.
 
+### Fixed
+
+- The client's skip match ignores one trailing slash: `/auth/platform/ws-ticket/` is the route the server serves for `/auth/platform/ws-ticket`, so a tenant wrapper no longer sends its token to it or refreshes on its 401, and a platform wrapper skips `/auth/platform/login/` as it skips `/auth/platform/login`.
+
 ## [1.11.0] - 2026-12-22
 
 ### Breaking
