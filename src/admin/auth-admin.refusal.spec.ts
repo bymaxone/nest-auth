@@ -102,7 +102,7 @@ describe('AuthAdminService.createUser with a refused event append', () => {
     )
   })
 
-  // Scenario: a provisioner of the host's own that has only provisionAccount. Expected: it is used as before.
+  // Scenario: a provisioner of the host's own that has only provisionAccount. Expected: the account is provisioned through provisionAccount.
   it('falls back to provisionAccount for a provisioner without the variant', async () => {
     const provisioner = { provisionAccount: jest.fn().mockResolvedValue(ACCOUNT) }
     const { service, outcomes } = build(provisioner)

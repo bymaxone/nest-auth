@@ -178,7 +178,7 @@ export class PlatformAuthService {
       return checked({ mfaRequired: true, mfaTempToken })
     }
 
-    return checked(await this.completeLogin(admin, ip, userAgent, expectedEpoch))
+    return checked(await this.completeLogin(admin, dto.email, ip, userAgent, expectedEpoch))
   }
 
   /**
@@ -269,10 +269,12 @@ export class PlatformAuthService {
    * Issues the session of an administrator whose password was proved and who needs no second
    * factor, and records the sign-in.
    *
+   * @param email - The address as `login` normalizes it, which is what the event stores.
    * @param expectedEpoch - The epoch read before the administrator was loaded.
    */
   private async completeLogin(
     admin: AuthPlatformUser,
+    email: string,
     ip: string,
     userAgent: string,
     expectedEpoch: number
@@ -285,7 +287,7 @@ export class PlatformAuthService {
       ...safeAdmin
     } = admin
 
-    await pinned(this.recordSignIn(admin, ip, userAgent))
+    await pinned(this.recordSignIn(admin, email, ip, userAgent))
     const result = await pinned(
       this.tokenManager.issuePlatformTokens(safeAdmin, ip, userAgent, expectedEpoch, {
         refusedWith: AUTH_ERROR_CODES.INVALID_CREDENTIALS
@@ -325,6 +327,7 @@ export class PlatformAuthService {
   /** Records the login for the event store before its session exists, so a refusal leaves none. */
   private async recordSignIn(
     admin: AuthPlatformUser,
+    email: string,
     ip: string,
     userAgent: string
   ): Promise<void> {
@@ -335,7 +338,7 @@ export class PlatformAuthService {
         plane: 'platform',
         tenantId: '',
         userId: admin.id,
-        email: admin.email,
+        email,
         ip,
         userAgent,
         via: 'password'

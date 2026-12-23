@@ -389,12 +389,14 @@ describe('authentication core events', () => {
       append: jest.Mock
       blocked?: boolean
       crosses?: boolean
+      stored?: typeof ADMIN
     }) {
       const locks = [...opts.locked]
+      const stored = opts.stored ?? ADMIN
       return new PlatformAuthService(
         {
-          findByEmail: jest.fn().mockResolvedValue(opts.known ? ADMIN : null),
-          findById: jest.fn().mockResolvedValue(ADMIN),
+          findByEmail: jest.fn().mockResolvedValue(opts.known ? stored : null),
+          findById: jest.fn().mockResolvedValue(stored),
           updateLastLogin: jest.fn().mockResolvedValue(undefined)
         } as never,
         {
@@ -503,6 +505,36 @@ describe('authentication core events', () => {
       await attempt(build({ known: true, matched: false, locked: [false], append }))
       await settle()
       expect(appended(append).map((e) => e.type)).toEqual(['login_failed', 'login_failed'])
+    })
+
+    // Scenario: an administrator stored as `Admin@Example.com` signs in, fails a password and
+    // reaches the lockout threshold. Expected: the three events carry the one normalized address
+    // the port documents, so an exact-match filter on it finds the sign-in as well as the failures.
+    it('records the normalized address on the login, the failure and the lockout', async () => {
+      const append = jest.fn().mockResolvedValue(undefined)
+      const stored = { ...ADMIN, email: 'Admin@Example.com' }
+      const credentials = { email: ' ADMIN@example.com ', password: 'pw-under-test' }
+      await build({ known: true, matched: true, locked: [false], append, stored }).login(
+        credentials,
+        '203.0.113.7',
+        'ua'
+      )
+      await build({
+        known: true,
+        matched: false,
+        locked: [false],
+        append,
+        stored,
+        crosses: true
+      })
+        .login(credentials, '203.0.113.7', 'ua')
+        .catch((e: unknown) => e)
+      await settle()
+      expect(appended(append).map((e) => [e.type, e.email])).toEqual([
+        ['login', 'admin@example.com'],
+        ['login_failed', 'admin@example.com'],
+        ['lockout', 'admin@example.com']
+      ])
     })
 
     // Scenario: a good password. Expected: the login is recorded with via password; with a store

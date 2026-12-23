@@ -89,7 +89,7 @@ export class AccountDeletionService implements OnModuleInit {
     @Optional() @Inject(MfaService) private readonly mfa?: MfaService,
     // Registered with the workspaces; without them an account owns none, so none needs resolving.
     @Optional() @Inject(WorkspaceService) private readonly workspaces?: WorkspaceService,
-    // Last and optional, so a host that builds the service with the earlier argument list is unchanged: it records nothing.
+    // Last and optional, so a caller may omit it without shifting any other argument; omitted, nothing is recorded.
     @Optional() @Inject(AuthEventsRecorder) private readonly events?: AuthEventsRecorder
   ) {}
 

@@ -49,6 +49,9 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   longer work, and a retry clears them without a second event. A dashboard session stored without a tenant records
   `tenantId: ''`. The `lockout` event is stored once, for the failure that reaches the threshold, while
   `onLockout` still fires for every failure that finds the account locked.
+  `BruteForceService.recordFailure` resolves to a boolean, `true` for the one failure that reaches the threshold and `false`
+  for every other, where it resolved to nothing; callers are unaffected, but a subclass or a typed mock declared
+  `Promise<void>` must return that boolean.
 
 ### Changed
 
