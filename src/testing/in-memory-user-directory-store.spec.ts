@@ -379,6 +379,26 @@ describe('in-memory user directory store', () => {
     expect(all).toMatchObject({ total: 4, tenants: 3 })
   })
 
+  it.each([
+    ['the larger id inserted first', ['id-b', 'id-a']],
+    ['the smaller id inserted first', ['id-a', 'id-b']]
+  ])(
+    'lists rows sharing an instant by the larger id first, whatever their tenant ids (%s)',
+    async (_label, order) => {
+      const store = createInMemoryUserDirectoryStore()
+      for (const id of order) {
+        await store.seedWithId(
+          seedOf({ tenantId: id === 'id-a' ? 't9' : 't1', email: `${id}@x.test` }),
+          id
+        )
+      }
+
+      const page = await store.directory.listAcrossTenants?.({ tenantIds: ['t1', 't9'], limit: 10 })
+
+      expect(page?.items.map((r) => `${r.tenantId}/${r.id}`)).toEqual(['t1/id-b', 't9/id-a'])
+    }
+  )
+
   describe('two tenants holding the same user id', () => {
     const ID = 'shared-id'
     const held = async () => {
