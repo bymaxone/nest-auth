@@ -65,6 +65,14 @@ describe('the results of the account surface', () => {
     [
       'secret in a nested array item',
       false as CarriesNoSecret<{ rows: { id: string; apiCredential: string }[] }>
+    ],
+    [
+      'secret in a readonly tuple item',
+      false as CarriesNoSecret<{ rows: readonly [{ id: string; mfaSecret: string }] }>
+    ],
+    [
+      'secret in an intersection',
+      false as CarriesNoSecret<{ id: string } & { sessionHash: string }>
     ]
   ])('detects a secret-named key when one is present: %s', (_key, detected) => {
     expect(detected).toBe(false)
