@@ -109,7 +109,7 @@ export class AccountCreator {
     const user = toSafeUser(newUser)
     const refusal = await pinned(this.announce(user, input.tenantId, context, 'admin'))
     const account = emailVerification === undefined ? { user } : { user, emailVerification }
-    return checked(refusal === undefined ? { account } : { account, refusal })
+    return checked({ account, refusal })
   }
 
   /**

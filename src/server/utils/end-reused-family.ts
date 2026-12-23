@@ -91,9 +91,9 @@ export async function endReusedFamily(
       sessionFamily: familyId
     })
   )
-  // A revocation failure is raised, and with it the refusal. The refusal alone is handed back instead: the
-  // family is ended, so the caller still marks the replay it detected before raising the 503.
-  if (failures.length > 0) raiseFirst(refused === undefined ? failures : [...failures, refused])
+  // A revocation failure is raised alone, and the refusal is handed back only when none failed: the family is
+  // then ended, so the caller still marks the replay it detected before raising the 503.
+  if (failures.length > 0) raiseFirst(failures)
   return refused
 }
 
@@ -108,8 +108,9 @@ export function reuseRefusal(refused: unknown): unknown {
 /**
  * Records the reuse after the family is gone and the hook is told, when an owner was read: a replay
  * whose live key is already gone names no one, and stores nothing. A refused append in required
- * mode comes back as an error to raise after the revocation's own failures, so it never stops the
- * revocation and never hides one.
+ * mode comes back as an error for the caller to raise once the revocation has been attempted, so it
+ * never stops the revocation. A revocation failure is raised instead of it: the first failure is the
+ * one that propagates, and the recorder has already logged the refused append.
  */
 async function storeReuse(
   events: AuthEventsRecorder | null,

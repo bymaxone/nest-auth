@@ -113,6 +113,21 @@ describe('AuthAdminService.createUser with a refused event append', () => {
     expect(outcomes()).toEqual(['requested', 'succeeded'])
   })
 
+  // Scenario: a host provisioner whose `provisionKeepingRefusal` is a value, not a function. Expected: it is
+  // not called as one, and the account is created through provisionAccount.
+  it('falls back to provisionAccount when provisionKeepingRefusal is not a function', async () => {
+    const provisioner = {
+      provisionAccount: jest.fn().mockResolvedValue(ACCOUNT),
+      provisionKeepingRefusal: 'not a function'
+    }
+    const { service, outcomes } = build(provisioner)
+
+    await expect(service.createUser(INPUT, SYSTEM, 't1')).resolves.toBe(ACCOUNT)
+
+    expect(provisioner.provisionAccount).toHaveBeenCalledTimes(1)
+    expect(outcomes()).toEqual(['requested', 'succeeded'])
+  })
+
   // Scenario: nothing was refused. Expected: the account comes back and provisionAccount is not used.
   it('returns the account when nothing was refused', async () => {
     const provisioner = keeping(async () => ({ account: ACCOUNT }))
