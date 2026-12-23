@@ -203,7 +203,7 @@ export const updateCases: readonly TenantKitCase[] = [
         'domains in a patch must replace the old list'
       )
       expectThat(
-        Object.entries(next.metadata).join(';') === 'c,3',
+        String(Object.entries(next.metadata)) === 'c,3',
         'metadata in a patch must replace the old metadata'
       )
       expectThat(
