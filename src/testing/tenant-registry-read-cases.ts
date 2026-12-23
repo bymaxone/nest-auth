@@ -41,10 +41,7 @@ export const readCases: readonly TenantKitCase[] = [
     run: async (kit: TenantKit): Promise<void> => {
       const row = await kit.store({ id: `Mixed-${kit.fresh().id}` })
       const lowered = row.id.toLowerCase()
-      expectThat(
-        lowered !== row.id && lowered === lowered.toLowerCase(),
-        'the arrangement must differ from the stored id in case'
-      )
+      expectThat(lowered !== row.id, 'the arrangement must differ from the stored id in case')
       expectThat(
         (await kit.registry.findById(lowered)) === null,
         'findById must compare the id exactly, not case-insensitively'

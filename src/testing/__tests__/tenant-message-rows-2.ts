@@ -111,22 +111,22 @@ export const tenantMessageRows2: readonly TenantMessageRow[] = [
   {
     name: 'write.update.stale',
     at: { call: 1, kind: 'field:displayName:null' },
-    message: 'a stale update must write nothing'
+    message: 'the arrangement must store a second version'
   },
   {
     name: 'write.update.stale',
     at: { call: 1, kind: 'field:displayName:text' },
-    message: 'a stale update must write nothing'
+    message: 'the arrangement must store a second version'
   },
   {
     name: 'write.update.stale',
     at: { call: 1, kind: 'field:version:null' },
-    message: 'a stale update must write nothing'
+    message: 'the arrangement must store a second version'
   },
   {
     name: 'write.update.stale',
     at: { call: 1, kind: 'field:version:text' },
-    message: 'a stale update must write nothing'
+    message: 'the arrangement must store a second version'
   },
   {
     name: 'write.update.stale',

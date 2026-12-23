@@ -5,6 +5,7 @@
  * @layer Testing
  */
 
+import type { TenantPatch } from '../server/interfaces/tenant-registry.interface'
 import {
   allOf,
   expectThat,
@@ -22,6 +23,9 @@ async function settle<T>(call: Promise<T>): Promise<T | 'rejected'> {
     return 'rejected'
   }
 }
+
+/** The patch that renames a tenant; every case that only needs some applied change builds it here. */
+const renamed = (displayName: string): TenantPatch => ({ displayName })
 
 /** A domain no other fresh tenant holds. */
 const freshDomain = (kit: TenantKit): string => String(kit.fresh().domains[0])
@@ -144,10 +148,15 @@ export const updateCases: readonly TenantKitCase[] = [
     name: 'write.update.stale',
     run: async (kit: TenantKit): Promise<void> => {
       const first = await kit.store()
-      const row = await kit.change(first, { displayName: 'Second' })
+      const second = kit.fresh().displayName
+      const row = await kit.change(first, renamed(second))
+      expectThat(
+        allOf(row.displayName === second, row.version === first.version + 1),
+        'the arrangement must store a second version'
+      )
       for (const version of [row.version + 1, row.version - 1]) {
         expectThat(
-          (await kit.updater()(row.id, version, { displayName: 'Changed' })) === 'stale',
+          (await kit.updater()(row.id, version, renamed(kit.fresh().displayName))) === 'stale',
           'update must answer stale for a version that is not the stored one, above or below it'
         )
       }
@@ -185,7 +194,7 @@ export const updateCases: readonly TenantKitCase[] = [
       const row = await kit.store({ metadata: { a: '1', b: '2' } })
       const fresh = freshDomain(kit)
       expectThat(
-        allOf(row.metadata.a === '1', row.metadata.b === '2'),
+        Object.entries(row.metadata).join(';') === 'a,1;b,2',
         'create must store the metadata given'
       )
       const next = await kit.change(row, { domains: [fresh], metadata: { c: '3' } })
@@ -194,7 +203,7 @@ export const updateCases: readonly TenantKitCase[] = [
         'domains in a patch must replace the old list'
       )
       expectThat(
-        Object.keys(next.metadata).join() === 'c' && next.metadata.c === '3',
+        Object.entries(next.metadata).join(';') === 'c,3',
         'metadata in a patch must replace the old metadata'
       )
       expectThat(
@@ -310,16 +319,13 @@ export const updateCases: readonly TenantKitCase[] = [
     run: async (kit: TenantKit): Promise<void> => {
       const row = await kit.store()
       const update = kit.updater()
-      const one = settle(update(row.id, row.version, { displayName: kit.fresh().displayName }))
-      const two = settle(update(row.id, row.version, { displayName: kit.fresh().displayName }))
+      const names = [kit.fresh().displayName, kit.fresh().displayName]
+      const one = settle(update(row.id, row.version, renamed(String(names[0]))))
+      const two = settle(update(row.id, row.version, renamed(String(names[1]))))
       const answers = [await one, await two]
       const applied = answers.filter((answer) => typeof answer !== 'string')
       expectThat(
-        allOf(
-          applied.length === 1,
-          applied[0]?.version === row.version + 1,
-          answers.includes('stale')
-        ),
+        allOf(applied[0]?.version === row.version + 1, answers.includes('stale')),
         'two updates with one version must have one winner and one stale'
       )
       const found = must(await kit.registry.findById(row.id))

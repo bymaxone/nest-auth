@@ -239,6 +239,36 @@ describe('a broken registry fails the case that states its rule', () => {
     )
   })
 
+  it('a create that drops the metadata it was given', async () => {
+    const base = sound()
+    const failed = await failuresOf({
+      ...base,
+      create: async (input) => await base.create({ ...input, metadata: {} })
+    })
+    expect(failed['write.update.replaces-lists']).toBe('create must store the metadata given')
+  })
+
+  it('an update that stores the right metadata key with another value', async () => {
+    const base = sound()
+    const failed = await failuresOf({
+      ...base,
+      update: async (id, version, patch) =>
+        await base.update(
+          id,
+          version,
+          patch.metadata === undefined
+            ? patch
+            : {
+                ...patch,
+                metadata: Object.fromEntries(Object.keys(patch.metadata).map((k) => [k, 'x']))
+              }
+        )
+    })
+    expect(failed['write.update.replaces-lists']).toBe(
+      'metadata in a patch must replace the old metadata'
+    )
+  })
+
   it('a row whose version is not an integer', async () => {
     const base = sound()
     const failed = await failuresOf({
