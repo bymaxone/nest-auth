@@ -42,6 +42,24 @@ export type {
   UserDirectorySeed,
   UserDirectoryVocabulary
 } from './user-directory-conformance.types'
+export {
+  platformUserConformanceCaseNames,
+  platformUserPortConformanceCases,
+  runPlatformUserPortConformance
+} from './platform-user-conformance'
+export { PlatformUserCaseSkipped } from './platform-user-case-kit'
+export { createInMemoryPlatformUserStore } from './in-memory-platform-user-store'
+export type { InMemoryPlatformUserStore } from './in-memory-platform-user-store'
+export type {
+  PlatformUserCaseResult,
+  PlatformUserCaseStatus,
+  PlatformUserConformanceCase,
+  PlatformUserConformanceOptions,
+  PlatformUserConformanceReport,
+  PlatformUserPortAdapter,
+  PlatformUserSeed,
+  PlatformUserVocabulary
+} from './platform-user-conformance.types'
 export { WorkspaceCaseSkipped } from './case-kit'
 export { createInMemoryWorkspaceStore } from './in-memory-workspace-store'
 export type { InMemoryWorkspaceStore } from './in-memory-workspace-store'

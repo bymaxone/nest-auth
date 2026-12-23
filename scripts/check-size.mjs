@@ -350,7 +350,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // The server line holds the measured entry plus 30 B of headroom. The embedded package version can move
 // the compressed size without changing the raw length.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 241_868 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 242_019 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, the account actions with the protected-role and actor-reach rules, the address mask, the module and
@@ -361,9 +361,10 @@ const BUDGETS = [
   // The description service, the `planes` check and the module, 30 B above the measured 1,323 B. The marker and the predicate it
   // re-exports live in the server entry, so none of them is bundled.
   { name: 'rate-limit (limit description)', path: 'dist/rate-limit/index.mjs', brotli: 1_353 },
-  // The workspace, API key and user directory ports' conformance kits and the in-memory reference stores,
-  // 30 B above the measured 19,996 B. It is a test-time subpath: a host's production bundle never imports it.
-  { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 20_026 },
+  // The workspace, API key, user directory and platform user ports' conformance kits and the in-memory
+  // reference stores, 30 B above the measured 23,343 B. It is a test-time subpath: a host's production bundle
+  // never imports it. It reads the library's error class from the main entry, so that stays external.
+  { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 23_373 },
   // 30 B above the measured 5,797 B.
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_827 },
   // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of 9,294 B, which holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls, the workspace audit read and the account and invitation clients together. A consumer pays only

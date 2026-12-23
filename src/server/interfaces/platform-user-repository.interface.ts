@@ -114,6 +114,98 @@ export interface UpdatePlatformMfaData {
   mfaRecoveryCodes: string[] | null
 }
 
+/** What `create` takes. The hash comes from the library's password service; a plaintext password never reaches the port. */
+export interface CreatePlatformUserData {
+  /** The e-mail address; unique ignoring letter case. */
+  email: string
+  /** The display name. */
+  name: string
+  /** The scrypt hash of the password. */
+  passwordHash: string
+  /** The platform role to give the account. */
+  role: string
+  /** The status to give the account. */
+  status: string
+  /** The logical platform the account belongs to; absent in a single-platform deployment. */
+  platformId?: string
+}
+
+/** The filters and the page `list` takes. */
+export interface ListPlatformUsersParams {
+  /** Case-insensitive substring over name and e-mail. 1 to 128 characters, no control characters. */
+  query?: string
+  /** Exact status values, in the host's vocabulary. At most 10. */
+  statuses?: readonly string[]
+  /** The `nextCursor` of the previous page. Opaque. */
+  cursor?: string
+  /** 1 to 100. */
+  limit: number
+}
+
+/** One page of platform administrators. */
+export interface PlatformUserPage {
+  /** Rows in `(createdAt DESC, id DESC)` order, without any credential field. */
+  items: SafeAuthPlatformUser[]
+  /** The cursor of the next page, `null` on the last. */
+  nextCursor: string | null
+}
+
+/** The counts of every platform administrator. */
+export interface PlatformUserCounts {
+  /** Every account. */
+  total: number
+  /** Accounts by status value; a status with no account is absent. */
+  byStatus: Record<string, number>
+  /** Accounts by role value; a role with no account is absent. */
+  byRole: Record<string, number>
+}
+
+/** What `updateRole` takes: one account, the role and status it must still hold, and the role to give it. */
+export interface UpdatePlatformRoleParams {
+  /** The account to change. */
+  userId: string
+  /** The role the account must hold now; any other value leaves it untouched and answers `'role_changed'`. */
+  expectedRole: string
+  /** The status the account must hold now; any other value leaves it untouched and answers `'role_changed'`. */
+  expectedStatus: string
+  /** The role to write. */
+  role: string
+  /**
+   * The role the platform must keep at least one non-blocked holder of. When the account holds it and no
+   * other account in a non-blocked status would hold it after the write, nothing is written and the
+   * answer is `'last_admin'`.
+   */
+  protectedRole?: string
+  /** The statuses that count as blocked, each compared ignoring letter case, as sign-in compares them. */
+  blockedStatuses?: readonly string[]
+}
+
+/** How `updateRole` ended. */
+export type UpdatePlatformRoleResult = 'ok' | 'not_found' | 'role_changed' | 'last_admin'
+
+/** What `updateStatusGuarded` takes: one account, the status and role it must still hold, and the status to give it. */
+export interface UpdatePlatformStatusGuardedParams {
+  /** The account to change. */
+  userId: string
+  /** The status the account must hold now; any other value leaves it untouched and answers `'status_changed'`. */
+  expectedStatus: string
+  /** The role the account must hold now; any other value leaves it untouched and answers `'status_changed'`. */
+  expectedRole: string
+  /** The status to write. */
+  status: string
+  /**
+   * The role the platform must keep at least one non-blocked holder of. When `status` is blocked, the
+   * account holds this role and no other non-blocked account would, nothing is written and the answer is
+   * `'last_admin'`.
+   */
+  protectedRole?: string
+  /** The statuses that count as blocked, each compared ignoring letter case, as sign-in compares them. */
+  blockedStatuses?: readonly string[]
+}
+
+/** How `updateStatusGuarded` ended. */
+export type UpdatePlatformStatusGuardedResult = 'ok' | 'not_found' | 'status_changed' | 'last_admin'
+
 /**
  * Repository contract for platform administrator persistence.
  *
@@ -213,4 +305,41 @@ export interface IPlatformUserRepository {
    * @param status - New status value (e.g. 'active', 'suspended').
    */
   updateStatus(id: string, status: string): Promise<void>
+
+  /**
+   * Optional. Writes a new platform administrator and returns the stored row.
+   *
+   * The e-mail is compared ignoring letter case. A taken address MUST throw `AuthException` with
+   * `EMAIL_ALREADY_EXISTS` and change nothing, the existing row included; the check and the write are one
+   * atomic step, so of two concurrent calls with the same e-mail one is stored and the other throws.
+   * Without it the administrative surface cannot create a platform administrator.
+   */
+  create?(data: CreatePlatformUserData): Promise<AuthPlatformUser>
+
+  /**
+   * Optional. One keyset page of platform administrators in `(createdAt DESC, id DESC)` order.
+   *
+   * MUST NOT select `passwordHash`, `mfaSecret` or `mfaRecoveryCodes`. A malformed cursor restarts from
+   * the first page. Platform administrators have no tenant, so the order does not name one.
+   */
+  list?(params: ListPlatformUsersParams): Promise<PlatformUserPage>
+
+  /** Optional. The counts of every platform administrator. */
+  count?(): Promise<PlatformUserCounts>
+
+  /**
+   * Optional. Compare-and-set on the role and the status together, decided in the same atomic step as the
+   * last-holder check, so two concurrent demotions can never leave the platform without a holder of
+   * `protectedRole`. Without it the administrative role change is not available: a check made apart from
+   * the write would be racy, and the library never falls back to an unguarded write.
+   */
+  updateRole?(params: UpdatePlatformRoleParams): Promise<UpdatePlatformRoleResult>
+
+  /**
+   * Optional. Compare-and-set on the status and the role together, with the same last-holder check when
+   * the new status is blocked. Without it the administrative suspension is not available.
+   */
+  updateStatusGuarded?(
+    params: UpdatePlatformStatusGuardedParams
+  ): Promise<UpdatePlatformStatusGuardedResult>
 }

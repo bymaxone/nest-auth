@@ -87,14 +87,17 @@ export default defineConfig([
     treeshake: true,
     sourcemap: false
   },
-  // Testing entry — the workspace port's conformance kit and its in-memory reference store. It reads
-  // only types from the server tree and has no runtime dependency, so nothing is external to it.
+  // Testing entry — the conformance kits of the ports and their in-memory reference stores. It reads types
+  // from the server tree, and the platform user store throws the library's own `AuthException` for a taken
+  // address, which it reads from the main entry: bundled in, that error would be a second class, and a host
+  // that checks `instanceof` on it would not recognise it.
   {
     entry: { 'testing/index': 'src/testing/index.ts' },
     format: ['esm'],
     dts: true,
     tsconfig: 'tsconfig.build.json',
     outDir: 'dist',
+    external: [/^@nestjs\//, '@bymax-one/nest-auth'],
     outExtension: () => ({ js: '.mjs' }),
     target: 'node26',
     clean: false,

@@ -1875,6 +1875,8 @@ an inbound `x-workspace-id` and never sets one. Path values go through `fillRout
 A host that writes its own `IWorkspaceRepository` and `IMembershipRepository` can run the port's rules
 against them. `@bymax-one/nest-auth/testing` holds the cases, concurrent ones included, and works with
 any test runner.
+The platform user port has its own kit, `runPlatformUserPortConformance`, with an in-memory store
+(`createInMemoryPlatformUserStore`) to compare against.
 
 ```ts
 import { runWorkspacePortConformance } from '@bymax-one/nest-auth/testing'
