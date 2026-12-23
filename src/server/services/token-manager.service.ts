@@ -464,17 +464,17 @@ export class TokenManagerService {
         plane: 'dashboard',
         familyId: outcome.familyId
       })
-      throw reuseRefusal(
-        await pinned(this.endReused({ kind: 'dashboard', outcome, ip, userAgent }))
-      )
+      throw await pinned(this.refuseReuse({ kind: 'dashboard', outcome, ip, userAgent }))
     }
     logEvent(this.logger, 'AUTH_REFRESH_REFUSED', { plane: 'dashboard' })
     throw new AuthException(AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID)
   }
 
-  /** Ends the family a replayed token belongs to and records the replay. */
-  private endReused(fam: ReusedFamily): Promise<unknown> {
-    return endReusedFamily(this.redis, this.hooks, this.logger, this.options.jwt, fam, this.events)
+  /** Ends the family a replayed token belongs to, records the replay and returns what to answer it with. */
+  private async refuseReuse(fam: ReusedFamily): Promise<unknown> {
+    const { redis, hooks, logger, options, events } = this
+    const ended = endReusedFamily(redis, hooks, logger, options.jwt, fam, events)
+    return reuseRefusal(await pinned(ended))
   }
 
   /**
@@ -771,7 +771,7 @@ export class TokenManagerService {
         plane: 'platform',
         familyId: outcome.familyId
       })
-      throw reuseRefusal(await pinned(this.endReused({ kind: 'platform', outcome, ip, userAgent })))
+      throw await pinned(this.refuseReuse({ kind: 'platform', outcome, ip, userAgent }))
     }
     logEvent(this.logger, 'AUTH_REFRESH_REFUSED', { plane: 'platform' })
     throw new AuthException(AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID)
