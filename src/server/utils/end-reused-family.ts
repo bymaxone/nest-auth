@@ -93,7 +93,7 @@ export async function endReusedFamily(
   )
   // A revocation failure is raised alone, and the refusal is handed back only when none failed: the family is
   // then ended, so the caller still marks the replay it detected before raising the 503.
-  if (failures.length > 0) raiseFirst(failures)
+  raiseFirst(failures)
   return refused
 }
 
