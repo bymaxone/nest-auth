@@ -5,6 +5,8 @@
  * handed them. Every `createAuthValidationPipe()` call would then start two loads, and one still
  * pending when a test runner tears down ends the process through Nest's `loadPackage`. The pipe
  * therefore passes both packages itself, and a package the caller passes still wins.
+ *
+ * @layer Test
  */
 import * as classValidator from 'class-validator'
 
@@ -53,8 +55,17 @@ describe('createAuthValidationPipe packages', () => {
     }
 
     const pipe = createAuthValidationPipe({ validatorPackage: own })
-    await pipe.transform({}, { type: 'body', metatype: Dto })
+    await pipe.transform({ name: 'ada' }, { type: 'body', metatype: Dto })
 
     expect(validate).toHaveBeenCalledTimes(1)
+    const [validated, validatorOptions] = validate.mock.calls[0] as [Dto, object]
+    expect(validated).toBeInstanceOf(Dto)
+    expect(validated.name).toBe('ada')
+    expect(validatorOptions).toEqual({
+      forbidUnknownValues: false,
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      validationError: { target: false }
+    })
   })
 })
