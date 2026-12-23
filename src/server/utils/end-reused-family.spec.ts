@@ -133,4 +133,40 @@ describe('endReusedFamily', () => {
     expect(hooks.onSessionsRevoked).toHaveBeenCalledTimes(1)
     expect(hooks.onRefreshTokenReuseDetected).toHaveBeenCalledTimes(1)
   })
+
+  // Scenario: the write is refused and so is the event append. Expected: the write's failure is the one
+  // raised, so the caller does not count a replay whose revocation did not complete.
+  it('raises the revocation failure, not the event refusal, when both fail', async () => {
+    const redis = store('u1', 't1', ['h1'])
+    jest.mocked(redis.setRevocation).mockRejectedValue(new Error('refused'))
+    const events = { settle: jest.fn().mockRejectedValue(new Error('store down')) }
+
+    await expect(
+      endReusedFamily(
+        redis,
+        null,
+        new Logger(),
+        jwt,
+        { kind: 'dashboard', ...presented },
+        events as never
+      )
+    ).rejects.toThrow('refused')
+  })
+
+  // Scenario: only the event append is refused. Expected: nothing is raised; the refusal is handed back.
+  it('hands back the event refusal when the revocation succeeded', async () => {
+    const refusal = new Error('store down')
+    const events = { settle: jest.fn().mockRejectedValue(refusal) }
+
+    await expect(
+      endReusedFamily(
+        store('u1', 't1', ['h1']),
+        null,
+        new Logger(),
+        jwt,
+        { kind: 'dashboard', ...presented },
+        events as never
+      )
+    ).resolves.toBe(refusal)
+  })
 })

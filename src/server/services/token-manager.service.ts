@@ -464,7 +464,10 @@ export class TokenManagerService {
         plane: 'dashboard',
         familyId: outcome.familyId
       })
-      await pinned(this.endReused({ kind: 'dashboard', outcome, ip, userAgent }))
+      const refusal = await pinned(this.endReused({ kind: 'dashboard', outcome, ip, userAgent }))
+      // The replay was detected and the family ended; a refused append changes the answer, not that.
+      if (refusal !== undefined)
+        throw refusal instanceof Error ? observed('reuse_detected', refusal) : refusal
       throw observed('reuse_detected', new AuthException(AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID))
     }
     logEvent(this.logger, 'AUTH_REFRESH_REFUSED', { plane: 'dashboard' })
@@ -472,7 +475,7 @@ export class TokenManagerService {
   }
 
   /** Ends the family a replayed token belongs to and records the replay. */
-  private endReused(fam: ReusedFamily): Promise<void> {
+  private endReused(fam: ReusedFamily): Promise<unknown> {
     return endReusedFamily(this.redis, this.hooks, this.logger, this.options.jwt, fam, this.events)
   }
 
@@ -770,7 +773,10 @@ export class TokenManagerService {
         plane: 'platform',
         familyId: outcome.familyId
       })
-      await pinned(this.endReused({ kind: 'platform', outcome, ip, userAgent }))
+      const refusal = await pinned(this.endReused({ kind: 'platform', outcome, ip, userAgent }))
+      // The replay was detected and the family ended; a refused append changes the answer, not that.
+      if (refusal !== undefined)
+        throw refusal instanceof Error ? observed('reuse_detected', refusal) : refusal
       throw observed('reuse_detected', new AuthException(AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID))
     }
     logEvent(this.logger, 'AUTH_REFRESH_REFUSED', { plane: 'platform' })

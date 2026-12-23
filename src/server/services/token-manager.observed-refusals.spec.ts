@@ -9,8 +9,11 @@
 import { JwtService } from '@nestjs/jwt'
 import { Test } from '@nestjs/testing'
 
+import { AuthEventsRecorder } from './auth-events.recorder'
 import { TokenManagerService } from './token-manager.service'
 import { BYMAX_AUTH_HOOKS, BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
+import { resolveEvents } from '../config/events-options'
+import type { ResolvedOptions } from '../config/resolved-options'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import { markedPlane, observedRefusal } from '../observability/observed-outcome'
@@ -137,6 +140,79 @@ describe('observed refusals of a refresh', () => {
 
     expect(observedRefusal(error)).toBe('expired')
     expect(codeOf(error)).toBe(AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID)
+  })
+})
+
+describe('a replayed token when the event store refuses the append', () => {
+  /** A required-mode recorder over a store that refuses every append. */
+  function refusingRecorder(): AuthEventsRecorder {
+    const append = jest.fn().mockRejectedValue(new Error('store down'))
+    const port = {
+      append,
+      list: jest.fn(),
+      countByReason: jest.fn(),
+      countByIp: jest.fn(),
+      purge: jest.fn()
+    }
+    const resolved = {
+      events: resolveEvents({ enabled: true, mode: 'required' })
+    } as ResolvedOptions
+    return new AuthEventsRecorder(port as never, resolved)
+  }
+
+  async function build(): Promise<TokenManagerService> {
+    const module = await Test.createTestingModule({
+      providers: [
+        TokenManagerService,
+        { provide: JwtService, useValue: { sign: jest.fn(), decode: jest.fn(), verify } },
+        { provide: BYMAX_AUTH_OPTIONS, useValue: options },
+        { provide: AuthRedisService, useValue: redis },
+        { provide: BYMAX_AUTH_HOOKS, useValue: {} },
+        { provide: AuthEventsRecorder, useValue: refusingRecorder() }
+      ]
+    }).compile()
+    return module.get(TokenManagerService)
+  }
+
+  const calls = [
+    ['dashboard', (s: TokenManagerService) => s.reissueTokens('replayed', '1.2.3.4', 'Browser')],
+    [
+      'platform',
+      (s: TokenManagerService) => s.reissuePlatformTokens('replayed', '1.2.3.4', 'Browser')
+    ]
+  ] as const
+
+  beforeEach(() => {
+    jest.resetAllMocks()
+    redis.get.mockResolvedValue(null)
+    redis.revokeFamily.mockResolvedValue({ removed: 1, sessionHashes: [], ownerId: '' })
+    redis.rotateRefreshSession.mockResolvedValue({ kind: 'reused', familyId: FAMILY })
+  })
+
+  // Scenario: the family was ended and only the append was refused, on each plane. Expected: the caller gets
+  // the 503, and the refusal is still marked as reuse, so the metrics count the replay once.
+  it.each(calls)(
+    'answers 503 and still marks a replayed %s token as reuse',
+    async (_plane, call) => {
+      const error = await refusalOf(call(await build()))
+
+      expect(codeOf(error)).toBe(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE)
+      expect(observedRefusal(error)).toBe('reuse_detected')
+    }
+  )
+
+  // Scenario: the family could not be ended, on each plane. Expected: that failure is raised as it was and
+  // the replay is not counted, because the revocation did not complete.
+  it.each(calls)('does not mark a %s replay whose revocation failed', async (_plane, call) => {
+    redis.setRevocation.mockRejectedValue(new Error('redis down'))
+
+    const error = await call(await build()).then(
+      () => undefined,
+      (rejected: unknown) => rejected
+    )
+
+    expect(error).toBeInstanceOf(Error)
+    expect(observedRefusal(error)).toBeUndefined()
   })
 })
 

@@ -230,17 +230,15 @@ describe('events.mode required', () => {
       setRevocation: jest.fn(async () => undefined)
     }
     const hooks = { onRefreshTokenReuseDetected: jest.fn() }
-    const code = await status(
-      endReusedFamily(
-        redis,
-        hooks,
-        new Logger('t'),
-        { accessExpiresIn: '15m' },
-        { kind: 'dashboard', outcome: { familyId: 'fam-1' }, ip: 'ip', userAgent: 'ua' },
-        recorderOver(failing())
-      )
+    const refusal = await endReusedFamily(
+      redis,
+      hooks,
+      new Logger('t'),
+      { accessExpiresIn: '15m' },
+      { kind: 'dashboard', outcome: { familyId: 'fam-1' }, ip: 'ip', userAgent: 'ua' },
+      recorderOver(failing())
     )
-    expect(code).toBe(503)
+    expect((refusal as { getStatus(): number }).getStatus()).toBe(503)
     expect(redis.revokeFamily).toHaveBeenCalledWith('fam-1')
     expect(hooks.onRefreshTokenReuseDetected).toHaveBeenCalledTimes(1)
   })

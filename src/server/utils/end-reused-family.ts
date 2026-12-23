@@ -43,6 +43,9 @@ export interface ReusedFamily {
  * `sanitizedHeaders` stays empty and that is honest — the rotation path receives the address
  * and the agent, never the header map, so there is nothing to sanitize. Inventing one would be
  * worse than an empty object a consumer can see is empty.
+ *
+ * @returns The refusal of the event store when that is all that went wrong, for the caller to raise
+ *   after it has marked the replay; `undefined` otherwise. Any failure of the revocation itself is raised.
  */
 export async function endReusedFamily(
   redis: Pick<AuthRedisService, 'revokeFamily' | 'setRevocation'>,
@@ -51,7 +54,7 @@ export async function endReusedFamily(
   { accessExpiresIn }: { accessExpiresIn: string },
   { kind, outcome, ip, userAgent }: ReusedFamily,
   events: AuthEventsRecorder | null = null
-): Promise<void> {
+): Promise<unknown> {
   const { familyId } = outcome
   const {
     ownerId: userId,
@@ -85,7 +88,10 @@ export async function endReusedFamily(
       sessionFamily: familyId
     })
   )
-  raiseFirst(refused === undefined ? failures : [...failures, refused])
+  // A revocation failure is raised, and with it the refusal. The refusal alone is handed back instead: the
+  // family is ended, so the caller still marks the replay it detected before raising the 503.
+  if (failures.length > 0) raiseFirst(refused === undefined ? failures : [...failures, refused])
+  return refused
 }
 
 /**
