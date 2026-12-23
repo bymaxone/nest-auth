@@ -84,7 +84,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   refusal leaves no session but has burned a recovery code and the temp token), OAuth (`oauth_login`), id_token and
   invitation (`login`), and the registration of an OAuth, id_token or invitation account, stored as soon as the account
   exists and before the sign-in gates, so an account those refuse is still registered, and the `503` of
-  either leaves the account created and no session (an OAuth sign-in that completes a workspace invitation
+  either leaves the account created and no session (the `503` of an OAuth sign-in that completes a workspace invitation
   also leaves the invitation spent and the membership written); `types` accepts other names, which record nothing.
   A `register` record carries the address as login normalizes it. A logout answered `503` has already revoked the sessions; the cookies stay but no
   longer work, and a retry clears them without a second event. A dashboard session stored without a tenant records
