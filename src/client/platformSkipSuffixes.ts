@@ -4,8 +4,8 @@
  * Client layer. The shared skip list is written for a tenant wrapper: it holds the whole platform
  * surface, because a tenant token must never go to it and a tenant refresh cannot repair another
  * plane's credential. For the platform plane the same reasoning keeps only the routes that issue or
- * end a session; the JWT-guarded ones (`me`, the session revocation, the WebSocket ticket, the MFA management routes)
- * are the ones its own token is for.
+ * end a session; the JWT-guarded ones (`me`, the session revocation, the WebSocket ticket, the MFA
+ * management routes) are the ones its own token is for.
  */
 
 import {

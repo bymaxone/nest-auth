@@ -172,11 +172,11 @@ describe('the refresh skip list', () => {
 })
 
 describe('the refresh skip list and the platform route tables', () => {
-  // The list claims to hold the platform surface, ALL of it, and says why: a tenant token must
-  // never go to a platform route, and a dashboard refresh cannot repair a platform credential. A
-  // route added to a platform table and forgotten here made a tenant wrapper send its token to it
-  // and refresh on its 401. So the tables themselves are the source: every value of both is a
-  // suffix, under the default prefix and under a custom one.
+  // The list holds the platform surface, ALL of it: a tenant token must never go to a platform
+  // route, and a dashboard refresh cannot repair a platform credential. A route missing here
+  // makes a tenant wrapper send its token to it and refresh on its 401. So the tables themselves
+  // are the source: every value of both is a suffix, under the default prefix and under a custom
+  // one.
   const PLATFORM_ROUTES: readonly string[] = [
     ...Object.values(AUTH_PLATFORM_ROUTES),
     ...Object.values(AUTH_PLATFORM_MFA_ROUTES)
