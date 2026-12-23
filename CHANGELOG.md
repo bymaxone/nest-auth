@@ -18,6 +18,14 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ## [Unreleased]
 
+### Breaking
+
+- **Apply to a derived backend:** `UpdateEmailVerifiedGuardedParams` has a required `expectedRole`, and
+  `UpdateEmailVerifiedGuardedResult` has `'role_changed'`. A host store compares `expectedRole` in the same write
+  as the flag and answers `'role_changed'` on a mismatch (either answer is valid when both differ). A store that
+  ignores it now fails the conformance kit (`write.email-verified.role-compare`), and a direct call in a host test
+  must pass the field.
+
 ### Added
 
 - `AuthAuditExportService`, exported by `BymaxAuthAdminModule`, exports the workspace audit trail on the server:
@@ -41,40 +49,23 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   reads the trail through a repository that already implements `list`, and for the tenant and platform methods
   `listForTenant` and `listAcrossTenants`; with none of them bound the service answers
   `501 auth.feature_not_configured`.
-- The authentication event port, first part: `IAuthEventRepository`, its token `BYMAX_AUTH_EVENT_REPOSITORY`,
-  the record and filter types, the closed vocabulary (`AUTH_EVENT_VOCABULARY`, `AUTH_EVENT_TYPES`,
-  `AUTH_EVENT_VIAS`) and the `events` module option (`enabled`, `mode`, `types`, `storeEmail`, `storeIp`,
-  `maxWindowMs`, `maxLimit`, `defaultLimit`, `maxExportRows`, `timeoutMs`, `retentionDays`). The log is off
-  by default and nothing records into it yet: the option and the provider must agree at boot, so
-  `events.enabled: true` without the provider, or the provider without `events.enabled: true`, refuses to
-  start. `events.enabled`, `events.mode`, `events.storeEmail` and `events.storeIp` are refused at boot when
-  mistyped, also while the log is off. A failed append is logged as `AUTH_EVENT_APPEND_FAILED` with the event
-  type only.
-- `AuthAccountAdminService.deleteUser(ref, actor)` removes another account of the tenant, audited as
-  `auth.user.deleted`. It runs the steps of the account's own deletion without the re-proof only the account can
-  give: the host's `beforeAccountDeletion`, the memberships, every session, the MFA enrolment and the one-time
-  codes, the row, then `afterAccountDeletion`. It refuses a foreign tenant, the caller's own account and an
-  account whose role includes the caller's own and is not its own, and refuses with `409 auth.last_admin` the
-  last active holder of the protected role (a holder in a blocked status does not count). The account holder is not notified.
-  `onSessionsRevoked` hears `account_deleted`, and `AUTH_ACCOUNT_DELETED` is
-  logged once the row is gone, with or without an `afterAccountDeletion`. A `deleteGuarded` that throws is not
-  final: the account is read again, and one the store no longer has counts as removed. An account still there,
-  another row, a failed read or a lagging replica rethrow the directory's own error. That read cannot tell
-  this call's commit from another removal of the same account, so `afterAccountDeletion` is at-least-once in
-  that case and the host's handler must be idempotent. A step that fails before the row is removed can be
-  repeated. When `deleteGuarded` committed and then threw, and the re-read failed or came from a lagging replica,
-  the call fails and is audited as failed with the row gone: neither `AUTH_ACCOUNT_DELETED` nor
-  `afterAccountDeletion` runs, a retry answers `404 auth.user_not_found`, and the host reconciles what it erases in
-  that hook. A succeeded audit means the account is gone, not that this call removed it.
-  **Apply to a derived backend:** the call exists only when the directory repository implements the new
-  optional `deleteGuarded(params)` (types `DeleteUserGuardedParams` and `DeleteUserGuardedResult`), which removes
-  the row and answers `'ok'`, `'not_found'`, `'role_changed'` or `'last_admin'`. The params carry a required
-  `expectedRole`: an account holding any other role is not removed and the answer is `'role_changed'`, checked
-  before the last-holder rule in the same transaction, as `updateRole` does for a role. `deleteUser` then reads
-  and authorizes the account again, and answers `409 auth.account_state_conflict` when the role keeps changing. Without it `deleteUser` answers
-  `501 auth.feature_not_configured` and `describeConfig().isAccountDeletionConfigured` is `false`, which now
-  depends on `deleteGuarded` rather than on the directory alone. The conformance suite gains the delete cases, which a repository without
-  `deleteGuarded` skips.
+- `POST {prefix}/platform/ws-ticket` and `PlatformAuthClient.getWsTicket()`: single-use WebSocket tickets for platform admins (#588). The ticket record gains an explicit `plane` (`dashboard` or `platform`, pinned in `conformance/wire-contract.json`); redemption reads the session and account of the plane the record names, and `WsJwtGuard` refuses a platform ticket. A record without `plane` is a dashboard ticket when it names a tenant and is refused otherwise. The route is throttled like `ws-ticket` (20/60 s). `getWsTicket` is a new required member of the exported `PlatformAuthClient` interface, so a host with its own implementation or a typed test double must add it to keep compiling.
+  **Behaviour change:** `WsTicketService.redeem` now serves one plane per call, `dashboard` unless `options.plane` says `platform`, and refuses a ticket of the other plane with `auth.token_invalid` (reason `plane`) before any session or account read. A record with no `plane` and no tenant, which `redeem` accepted before, is refused; it was always read as a platform ticket by the account check, which nothing minted. `assertPlatformAccountUsable` now returns the administrator's `role` and `status`. During a rolling upgrade, an instance still on the previous version redeems a platform ticket in a host's own `redeem(ticket)` call without `requireTenant`: a record with no tenant is checked as a platform account and returned. `WsJwtGuard` is not affected. A gateway that calls `redeem` itself for dashboard sockets therefore passes `{ requireTenant: true }` before the upgrade, or does not use the platform route until every instance runs this version.
+- `BymaxAuthAdminModule.forRootAsync({ auth, imports, inject, useFactory })`, which reads `statuses` and `protectedRole` from a factory under the same boot checks as `forRoot`, and the exports `BymaxAuthAdminModuleAsyncOptions` and `BymaxAuthAdminResolvedOptions`. `@bymax-one/nest-auth/admin` also re-exports `BYMAX_AUTH_USER_DIRECTORY_REPOSITORY`, `IUserDirectoryRepository` and the directory parameter and result types from the main entry, so the token keeps one identity. The factory must return an object whose only keys are `statuses` and `protectedRole`; anything else, including a misspelled key, fails the boot with a `BymaxAuthAdminModule:` message that names the key and never prints a value.
+
+### Changed
+
+- `requireEmailReverification` no longer answers `501` while `emailVerification.required` is off: it writes the
+  flag, drops the cached account status and answers `accessChanged: false`. With `required` off the flag still
+  binds: an account marked unverified is refused when OAuth would link it by address and when it accepts a
+  workspace invitation, until its address is verified. It takes `{ send?: boolean }` and, when
+  `send` is true, sends a verification code after the access tokens are ended and the cached status is dropped. The result is
+  `AdminUserSummary & { accessChanged: boolean; sent?: boolean }` (`ReverificationResult`,
+  `RequireReverificationOptions`). A lookup or cooldown-store error during the send fails the call with the flag already written, and repeating is safe; a code that could not be stored answers `sent: false`, as does the built-in no-operation provider, which only logs; a rejection by the email provider happens after the answer, is only logged, and leaves `sent` true.
+- `resendVerification` no longer answers `501` when a `tenantIdResolver` is configured: the code belongs to the
+  tenant of the account it is given. It returns `AdminUserSummary & { sent: boolean }`, where `sent` is true only
+  when the code was stored and its send started, which is not a delivery: the provider may not have been called, or have accepted it, yet, and shares the resend cooldown of the public route.
+- The users of a page are read together, and their order is kept.
 
 ## [1.11.0] - 2026-12-22
 
@@ -137,6 +128,41 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   `WorkspaceAuditEntryClient`, `WorkspaceAuditPersonClient`, `WorkspaceAuditParams` and
   `WorkspaceAuditType`. It pages like the member list (`cursor`, `limit`) and adds the window and the
   filters the route takes.
+
+- The authentication event port, first part: `IAuthEventRepository`, its token `BYMAX_AUTH_EVENT_REPOSITORY`,
+  the record and filter types, the closed vocabulary (`AUTH_EVENT_VOCABULARY`, `AUTH_EVENT_TYPES`,
+  `AUTH_EVENT_VIAS`) and the `events` module option (`enabled`, `mode`, `types`, `storeEmail`, `storeIp`,
+  `maxWindowMs`, `maxLimit`, `defaultLimit`, `maxExportRows`, `timeoutMs`, `retentionDays`). The log is off
+  by default and nothing records into it yet: the option and the provider must agree at boot, so
+  `events.enabled: true` without the provider, or the provider without `events.enabled: true`, refuses to
+  start. `events.enabled`, `events.mode`, `events.storeEmail` and `events.storeIp` are refused at boot when
+  mistyped, also while the log is off. A failed append is logged as `AUTH_EVENT_APPEND_FAILED` with the event
+  type only.
+- `AuthAccountAdminService.deleteUser(ref, actor)` removes another account of the tenant, audited as
+  `auth.user.deleted`. It runs the steps of the account's own deletion without the re-proof only the account can
+  give: the host's `beforeAccountDeletion`, the memberships, every session, the MFA enrolment and the one-time
+  codes, the row, then `afterAccountDeletion`. It refuses a foreign tenant, the caller's own account and an
+  account whose role includes the caller's own and is not its own, and refuses with `409 auth.last_admin` the
+  last active holder of the protected role (a holder in a blocked status does not count). The account holder is not notified.
+  `onSessionsRevoked` hears `account_deleted`, and `AUTH_ACCOUNT_DELETED` is
+  logged once the row is gone, with or without an `afterAccountDeletion`. A `deleteGuarded` that throws is not
+  final: the account is read again, and one the store no longer has counts as removed. An account still there,
+  another row, a failed read or a lagging replica rethrow the directory's own error. That read cannot tell
+  this call's commit from another removal of the same account, so `afterAccountDeletion` is at-least-once in
+  that case and the host's handler must be idempotent. A step that fails before the row is removed can be
+  repeated. When `deleteGuarded` committed and then threw, and the re-read failed or came from a lagging replica,
+  the call fails and is audited as failed with the row gone: neither `AUTH_ACCOUNT_DELETED` nor
+  `afterAccountDeletion` runs, a retry answers `404 auth.user_not_found`, and the host reconciles what it erases in
+  that hook. A succeeded audit means the account is gone, not that this call removed it.
+  **Apply to a derived backend:** the call exists only when the directory repository implements the new
+  optional `deleteGuarded(params)` (types `DeleteUserGuardedParams` and `DeleteUserGuardedResult`), which removes
+  the row and answers `'ok'`, `'not_found'`, `'role_changed'` or `'last_admin'`. The params carry a required
+  `expectedRole`: an account holding any other role is not removed and the answer is `'role_changed'`, checked
+  before the last-holder rule in the same transaction, as `updateRole` does for a role. `deleteUser` then reads
+  and authorizes the account again, and answers `409 auth.account_state_conflict` when the role keeps changing. Without it `deleteUser` answers
+  `501 auth.feature_not_configured` and `describeConfig().isAccountDeletionConfigured` is `false`, which now
+  depends on `deleteGuarded` rather than on the directory alone. The conformance suite gains the delete cases, which a repository without
+  `deleteGuarded` skips.
 
 ### Fixed
 

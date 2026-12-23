@@ -60,6 +60,7 @@ const EXPECTED_PLATFORM_ROUTES = {
   login: 'platform/login',
   mfaChallenge: 'platform/mfa/challenge',
   me: 'platform/me',
+  wsTicket: 'platform/ws-ticket',
   logout: 'platform/logout',
   refresh: 'platform/refresh',
   revokeAllSessions: 'platform/sessions'
@@ -156,6 +157,7 @@ const EXPECTED_ROUTES = {
     login: 'platform/login',
     mfaChallenge: 'platform/mfa/challenge',
     me: 'platform/me',
+    wsTicket: 'platform/ws-ticket',
     logout: 'platform/logout',
     refresh: 'platform/refresh',
     revokeAllSessions: 'platform/sessions'

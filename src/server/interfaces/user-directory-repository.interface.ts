@@ -149,8 +149,8 @@ export interface DeleteUserGuardedParams {
 export type DeleteUserGuardedResult = 'ok' | 'not_found' | 'role_changed' | 'last_admin'
 
 /**
- * What `updateEmailVerifiedGuarded` takes: one account, the verified flag it must still hold, and the flag to
- * give it.
+ * What `updateEmailVerifiedGuarded` takes: one account, the verified flag and the role it must still hold, and
+ * the flag to give it.
  */
 export interface UpdateEmailVerifiedGuardedParams {
   /** The tenant the account belongs to. An account of another tenant answers `'not_found'`. */
@@ -159,12 +159,19 @@ export interface UpdateEmailVerifiedGuardedParams {
   userId: string
   /** The flag the account must hold now; any other value leaves it untouched and answers `'email_verified_changed'`. */
   expectedEmailVerified: boolean
+  /**
+   * The role the account must still hold; any other role leaves it untouched and answers `'role_changed'`, so
+   * a write is never decided on a role the caller did not read. When both the flag and the role differ, either
+   * answer is valid.
+   */
+  expectedRole: string
   /** The flag to write. */
   emailVerified: boolean
 }
 
 /** How `updateEmailVerifiedGuarded` ended. */
-export type UpdateEmailVerifiedGuardedResult = 'ok' | 'not_found' | 'email_verified_changed'
+export type UpdateEmailVerifiedGuardedResult =
+  'ok' | 'not_found' | 'email_verified_changed' | 'role_changed'
 
 /**
  * The directory the administrative surface reads.
@@ -221,13 +228,15 @@ export interface IUserDirectoryRepository {
   deleteGuarded?(params: DeleteUserGuardedParams): Promise<DeleteUserGuardedResult>
 
   /**
-   * Optional. Compare-and-set on the verified flag: a write whose `expectedEmailVerified` no longer
-   * matches the stored flag changes nothing and answers `'email_verified_changed'`, so no write is decided
-   * on a flag the caller did not read. The administrative action then reads the account again and tries
-   * again, so a verification that completes before a retry is followed by the unverified write that was
-   * asked for. Known limit: when it is absent the
-   * administrative action that marks an address unverified falls back to the unguarded
-   * `IUserRepository.updateEmailVerified`, and that write keeps last-write-wins.
+   * Optional. Compare-and-set on the verified flag and the role together, in one write: a write whose
+   * `expectedEmailVerified` no longer matches the stored flag changes nothing and answers
+   * `'email_verified_changed'`, and one whose `expectedRole` no longer matches the stored role changes nothing
+   * and answers `'role_changed'`, so no write is decided on a flag or a role the caller did not read. The
+   * administrative action then reads the account again, checks the actor against the role it holds now and
+   * tries again, so a verification that completes before a retry is followed by the unverified write that was
+   * asked for. Known limit: when it is absent the administrative action that marks an address unverified
+   * falls back to the unguarded `IUserRepository.updateEmailVerified`, and that write keeps last-write-wins
+   * on the flag and on the role the actor was checked against.
    */
   updateEmailVerifiedGuarded?(
     params: UpdateEmailVerifiedGuardedParams

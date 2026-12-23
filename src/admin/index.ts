@@ -5,7 +5,11 @@
  */
 
 export { BymaxAuthAdminModule } from './bymax-auth-admin.module'
-export type { BymaxAuthAdminModuleOptions } from './bymax-auth-admin.module'
+export type {
+  BymaxAuthAdminModuleAsyncOptions,
+  BymaxAuthAdminModuleOptions,
+  BymaxAuthAdminResolvedOptions
+} from './bymax-auth-admin.module'
 export { AuthAdminService } from './auth-admin.service'
 export type { CreateUserInput } from './auth-admin.service'
 export { AuthAccountAdminService } from './account-admin.service'
@@ -25,7 +29,9 @@ export type {
   AdminSessionView,
   AdminUserDetail,
   AdminUserPage,
-  AdminUserSummary
+  AdminUserSummary,
+  RequireReverificationOptions,
+  ReverificationResult
 } from './account-admin.types'
 export type { AdminStatuses } from './admin-options'
 export type { AdminActor, AdminActorInput, SystemActor } from './admin-actor'
@@ -34,4 +40,23 @@ export type {
   AdminAuditEvent,
   AdminAuditOutcome,
   AdminAuditTarget
+} from '@bymax-one/nest-auth'
+// The directory port a host binds for the account directory. Re-exported from the package entry so the
+// token keeps one identity, and a host binding it imports from one place.
+export { BYMAX_AUTH_USER_DIRECTORY_REPOSITORY } from '@bymax-one/nest-auth'
+export type {
+  CountUsersParams,
+  DeleteUserGuardedParams,
+  DeleteUserGuardedResult,
+  IUserDirectoryRepository,
+  ListUsersAcrossTenantsParams,
+  ListUsersParams,
+  UpdateEmailVerifiedGuardedParams,
+  UpdateEmailVerifiedGuardedResult,
+  UpdateUserRoleParams,
+  UpdateUserRoleResult,
+  UpdateUserStatusGuardedParams,
+  UpdateUserStatusGuardedResult,
+  UserDirectoryCounts,
+  UserDirectoryPage
 } from '@bymax-one/nest-auth'

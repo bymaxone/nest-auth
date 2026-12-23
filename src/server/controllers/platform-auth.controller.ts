@@ -39,6 +39,7 @@ import { MfaService } from '../services/mfa.service'
 import { PlatformAuthService } from '../services/platform-auth.service'
 import type { PlatformBearerAuthResponse } from '../services/token-delivery.service'
 import { TokenDeliveryService } from '../services/token-delivery.service'
+import { WsTicketService } from '../services/ws-ticket.service'
 import { resolveClientAddress } from '../utils/client-address'
 import { Pinned, pinned } from '../utils/settle'
 
@@ -102,7 +103,8 @@ export class PlatformAuthController {
   constructor(
     @Inject(PlatformAuthService) private readonly platformAuthService: PlatformAuthService,
     @Inject(MfaService) private readonly mfaService: MfaService,
-    @Inject(TokenDeliveryService) private readonly tokenDelivery: TokenDeliveryService
+    @Inject(TokenDeliveryService) private readonly tokenDelivery: TokenDeliveryService,
+    @Inject(WsTicketService) private readonly wsTicketService: WsTicketService
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -202,6 +204,33 @@ export class PlatformAuthController {
   @Pinned()
   async me(@CurrentUser() user: PlatformJwtPayload): Promise<SafeAuthPlatformUser> {
     return await pinned(this.platformAuthService.getMe(user.sub))
+  }
+
+  // ---------------------------------------------------------------------------
+  // POST /platform/ws-ticket
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Mints a single-use ticket for a platform administrator's WebSocket upgrade.
+   *
+   * The platform twin of the dashboard `ws-ticket` route, and keyed in the throttle by the same
+   * `wsTicket` configuration. The second-factor rule and the account's standing are checked by the
+   * service, as on the dashboard side.
+   *
+   * @param user - JWT payload from the verified platform access token.
+   * @returns The raw ticket and its lifetime in seconds.
+   */
+  @UseGuards(JwtPlatformGuard)
+  @Throttle(AUTH_THROTTLE_CONFIGS.wsTicket)
+  @AuthRateLimit(AUTH_THROTTLE_CONFIGS.wsTicket)
+  @RequestEncoding('unchecked')
+  @HttpCode(HttpStatus.OK)
+  @Post('ws-ticket')
+  @Pinned()
+  async wsTicket(
+    @CurrentUser() user: PlatformJwtPayload
+  ): Promise<{ ticket: string; expiresIn: number }> {
+    return await pinned(this.wsTicketService.issuePlatform(user))
   }
 
   // ---------------------------------------------------------------------------

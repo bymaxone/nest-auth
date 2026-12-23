@@ -17,6 +17,12 @@
 export const WS_TICKET_TTL_SECONDS = 30
 
 /**
+ * The identity plane a ticket was minted for. `wst:` is one keyspace shared by both planes (and by
+ * rust-auth), so the plane travels in the record rather than being read off a missing field.
+ */
+export type WsTicketPlane = 'dashboard' | 'platform'
+
+/**
  * The identity a redeemed ticket authorizes a socket as.
  *
  * A snapshot, never a token: it is what the access JWT already proved at mint time, frozen for
@@ -33,9 +39,15 @@ export interface WsTicketSnapshot {
   /** The subject — the internal user id. */
   sub: string
   /**
-   * The tenant scope. Optional because the shared `wst:` record can be written by another
-   * backend without one; this library always sets it, and the WebSocket guard refuses a
-   * snapshot that lacks it.
+   * The plane the ticket was minted for. This library always writes it. Optional on read because a
+   * record written by another backend carries none: such a record is a dashboard ticket when it names a
+   * tenant and is refused when it names none, and a record whose plane contradicts its tenant is refused
+   * (see {@link wsTicketPlane}).
+   */
+  plane?: WsTicketPlane
+  /**
+   * The tenant scope. A dashboard snapshot always carries it; a platform one never does, and the
+   * WebSocket guard refuses a snapshot that lacks it.
    */
   tenantId?: string
   /** The user's role at mint time. */

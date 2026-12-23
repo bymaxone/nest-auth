@@ -14,7 +14,8 @@ import {
   type AuthPlatformUserClient,
   type MfaChallengeResult,
   type MfaSetupClient,
-  type PlatformAuthResult
+  type PlatformAuthResult,
+  type WsTicketClient
 } from '@bymax-one/nest-auth/shared'
 
 import { expectNoContent, parseJsonOrThrow } from './createAuthClient'
@@ -118,6 +119,14 @@ export interface PlatformAuthClient {
    * @throws {AuthClientError} With status 401 when no valid session exists.
    */
   getMe(init?: { signal?: AbortSignal }): Promise<AuthPlatformUserClient>
+
+  /**
+   * Mints a single-use ticket for this administrator's WebSocket upgrade.
+   *
+   * @throws {AuthClientError} With status 401 when no valid session exists, and the `auth.*` code
+   *   the server answers when the second factor is unmet or the account is blocked.
+   */
+  getWsTicket(): Promise<WsTicketClient>
 
   /**
    * Ends every session of the signed-in administrator on the server, this one included.
@@ -296,6 +305,7 @@ export function createPlatformAuthClient(config: PlatformAuthClientConfig): Plat
     refresh: async () => resultOf(await rotate()),
     logout: () => logoutWith(authFetch, url(AUTH_PLATFORM_ROUTES.logout), store),
     ...managementCalls(authFetch, url),
+    getWsTicket: () => post<WsTicketClient>(AUTH_PLATFORM_ROUTES.wsTicket, {}),
     getMe: async (init) =>
       readMe<AuthPlatformUserClient>(
         await authFetch(url(AUTH_PLATFORM_ROUTES.me), {
