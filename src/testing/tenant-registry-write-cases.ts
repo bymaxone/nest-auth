@@ -194,7 +194,7 @@ export const updateCases: readonly TenantKitCase[] = [
       const row = await kit.store({ metadata: { a: '1', b: '2' } })
       const fresh = freshDomain(kit)
       expectThat(
-        Object.entries(row.metadata).join(';') === 'a,1;b,2',
+        Object.entries(row.metadata).sort().join(';') === 'a,1;b,2',
         'create must store the metadata given'
       )
       const next = await kit.change(row, { domains: [fresh], metadata: { c: '3' } })
