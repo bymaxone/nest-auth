@@ -4,7 +4,7 @@
  * Client layer. The shared skip list is written for a tenant wrapper: it holds the whole platform
  * surface, because a tenant token must never go to it and a tenant refresh cannot repair another
  * plane's credential. For the platform plane the same reasoning keeps only the routes that issue or
- * end a session; the JWT-guarded ones (`me`, the session revocation, the MFA management routes)
+ * end a session; the JWT-guarded ones (`me`, the session revocation, the WebSocket ticket, the MFA management routes)
  * are the ones its own token is for.
  */
 
@@ -26,6 +26,7 @@ export function platformSkipSuffixes(routePrefix?: string): readonly string[] {
   const authenticated: readonly string[] = [
     AUTH_PLATFORM_ROUTES.me,
     AUTH_PLATFORM_ROUTES.revokeAllSessions,
+    AUTH_PLATFORM_ROUTES.wsTicket,
     ...Object.values(AUTH_PLATFORM_MFA_ROUTES)
   ]
   return buildAuthRefreshSkipSuffixes(routePrefix).filter(

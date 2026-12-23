@@ -368,6 +368,7 @@ const AUTH_REFRESH_SKIP_CONTROLLER_PATHS = [
   'platform/logout',
   'platform/me',
   'platform/sessions',
+  'platform/ws-ticket',
   'platform/mfa/challenge',
   'platform/mfa/setup',
   'platform/mfa/verify-enable',

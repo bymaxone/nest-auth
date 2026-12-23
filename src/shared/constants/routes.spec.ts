@@ -1,4 +1,6 @@
 import {
+  AUTH_PLATFORM_MFA_ROUTES,
+  AUTH_PLATFORM_ROUTES,
   AUTH_PROXY_ROUTES,
   AUTH_REFRESH_SKIP_PATH_SUFFIXES,
   buildAuthRefreshSkipSuffixes
@@ -148,6 +150,7 @@ const SKIP_CONTROLLER_PATHS = [
   'platform/logout',
   'platform/me',
   'platform/sessions',
+  'platform/ws-ticket',
   'platform/mfa/challenge',
   'platform/mfa/setup',
   'platform/mfa/verify-enable',
@@ -166,4 +169,31 @@ describe('the refresh skip list', () => {
       '/api/auth/silent-refresh'
     ])
   })
+})
+
+describe('the refresh skip list and the platform route tables', () => {
+  // The list claims to hold the platform surface, ALL of it, and says why: a tenant token must
+  // never go to a platform route, and a dashboard refresh cannot repair a platform credential. A
+  // route added to a platform table and forgotten here made a tenant wrapper send its token to it
+  // and refresh on its 401. So the tables themselves are the source: every value of both is a
+  // suffix, under the default prefix and under a custom one.
+  const PLATFORM_ROUTES: readonly string[] = [
+    ...Object.values(AUTH_PLATFORM_ROUTES),
+    ...Object.values(AUTH_PLATFORM_MFA_ROUTES)
+  ]
+
+  it.each([['auth'], ['api/v1/auth'], ['/custom/'], ['']])(
+    'holds every platform route as a suffix under the prefix %p',
+    (prefix) => {
+      // Arrange
+      const normalized = prefix.replace(/^\/+|\/+$/g, '')
+      const base = normalized.length > 0 ? `/${normalized}` : ''
+
+      // Act
+      const suffixes = buildAuthRefreshSkipSuffixes(prefix)
+
+      // Assert
+      expect(PLATFORM_ROUTES.filter((route) => !suffixes.includes(`${base}/${route}`))).toEqual([])
+    }
+  )
 })
