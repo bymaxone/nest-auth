@@ -236,9 +236,10 @@ export class WsTicketService {
    * @param options - `plane` is the plane this connection serves, `'dashboard'` when omitted: a
    *   ticket minted for the other plane, and any value that is not a plane, is refused. A platform
    *   gateway passes `{ plane: 'platform' }`. `requireTenant` refuses a snapshot that names no tenant
-   *   before anything is read for it, and with `plane: 'platform'` it refuses every ticket. `request` is the upgrade request: under `enforceTenantBinding` a snapshot with
-   *   a tenant is refused unless the configured `tenantIdResolver` resolves the request to that
-   *   tenant, with `X-Forwarded-Host` believed only from a peer `isTrustedProxy` approves.
+   *   before anything is read for it, and with `plane: 'platform'` it refuses every ticket.
+   *   `request` is the upgrade request: under `enforceTenantBinding` a snapshot with a tenant is
+   *   refused unless the configured `tenantIdResolver` resolves the request to that tenant, with
+   *   `X-Forwarded-Host` believed only from a peer `isTrustedProxy` approves.
    *   {@link WsJwtGuard} passes both, because the socket it admits is a dashboard one.
    * @returns The identity the socket is authorized as.
    * @throws {@link AuthException} `auth.token_invalid` when the ticket is unknown, already
