@@ -152,6 +152,16 @@ describe('settleAfter', () => {
   })
 })
 
+/**
+ * A call that already failed. A no-op handler is attached to the promise itself before it is handed over, so a
+ * body that never reads it fails the assertion instead of ending the run on an unhandled rejection.
+ */
+function refused(error: Error): Promise<never> {
+  const call = Promise.reject(error)
+  call.catch(() => undefined)
+  return call
+}
+
 describe('settleTogether', () => {
   // Scenario: the first call fails at once and the second settles later. Expected: the second is
   // awaited, the first call's error is raised, in list order and not in settling order.
@@ -163,8 +173,9 @@ describe('settleTogether', () => {
         resolve()
       }, 20)
     )
-    const early = Promise.reject(FIRST)
-    const late = slow.then(() => Promise.reject(SECOND))
+    const early = refused(FIRST)
+    const late = slow.then(() => refused(SECOND))
+    late.catch(() => undefined)
 
     await expect(settleTogether([early, late])).rejects.toBe(FIRST)
 
@@ -173,7 +184,7 @@ describe('settleTogether', () => {
 
   // Scenario: only the later call fails. Expected: its error is the one raised.
   it('raises a later failure when the earlier calls succeeded', async () => {
-    await expect(settleTogether([Promise.resolve(), Promise.reject(SECOND)])).rejects.toBe(SECOND)
+    await expect(settleTogether([Promise.resolve(), refused(SECOND)])).rejects.toBe(SECOND)
   })
 
   // Scenario: every call succeeds, or there are none. Expected: it resolves.
