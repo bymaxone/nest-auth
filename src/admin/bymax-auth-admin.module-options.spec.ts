@@ -107,3 +107,53 @@ describe('BymaxAuthAdminModule.forRoot options', () => {
     )
   })
 })
+
+describe('BymaxAuthAdminModule.forRootAsync options', () => {
+  const useFactory = (): Record<string, never> => ({})
+
+  // Scenario: an option the async registration does not read, notably `protectedRole` or `statuses` given beside
+  // the factory instead of from it. Expected: registration throws a BymaxAuthAdminModule message naming the key.
+  it.each([
+    ['a top-level protectedRole', { auth, useFactory, protectedRole: 'ADMIN' }, 'protectedRole'],
+    ['a top-level statuses', { auth, useFactory, statuses: { suspended: 'HOLD' } }, 'statuses'],
+    ['a misspelled useFactory', { auth, useFactori: useFactory }, 'useFactori']
+  ])('refuses %s', (_name, given, key) => {
+    expect(() => BymaxAuthAdminModule.forRootAsync(given as never)).toThrow(
+      new RegExp(`^BymaxAuthAdminModule: forRootAsync received an unknown option '${key}'`)
+    )
+  })
+
+  // Scenario: the options object itself is not an object. Expected: the same refusal, not a TypeError.
+  it.each([
+    ['null', null],
+    ['undefined', undefined],
+    ['an array', [{ auth, useFactory }]]
+  ])('refuses options given as %s', (_name, given) => {
+    expect(() => BymaxAuthAdminModule.forRootAsync(given as never)).toThrow(
+      /^BymaxAuthAdminModule: forRootAsync options must be an object/
+    )
+  })
+
+  // Scenario: the refusal, read whole, with a value that must not print. Expected: the exact message.
+  it('words the refusal in full and keeps the value out', () => {
+    expect(() =>
+      BymaxAuthAdminModule.forRootAsync({ auth, useFactory, protectedRole: 'SECRET-ROLE' } as never)
+    ).toThrow(
+      "BymaxAuthAdminModule: forRootAsync received an unknown option 'protectedRole'; it may take only " +
+        '`auth`, `isGlobal`, `imports`, `inject` and `useFactory`, and `statuses` and `protectedRole` ' +
+        "come from the factory's result."
+    )
+  })
+
+  // Scenario: every shape that registers today, explicit undefined of an optional key included.
+  // Expected: it still registers.
+  it.each([
+    ['auth and the factory', { auth, useFactory }],
+    ['every key', { auth, useFactory, isGlobal: true, imports: [], inject: [] }],
+    ['an undefined isGlobal', { auth, useFactory, isGlobal: undefined }],
+    ['an undefined imports', { auth, useFactory, imports: undefined }],
+    ['an undefined inject', { auth, useFactory, inject: undefined }]
+  ])('registers with %s', (_name, given) => {
+    expect(BymaxAuthAdminModule.forRootAsync(given as never).module).toBe(BymaxAuthAdminModule)
+  })
+})

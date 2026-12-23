@@ -144,8 +144,20 @@ export class BymaxAuthAdminModule {
    * boot checks as `forRoot`'s options.
    *
    * @param options - The registration of the main module, whether this module is global, and the factory.
+   * @throws Error naming the key when `options` is not an object or holds a key other than `auth`, `isGlobal`,
+   * `imports`, `inject` and `useFactory`; `statuses` and `protectedRole` come from the factory.
    */
   static forRootAsync(options: BymaxAuthAdminModuleAsyncOptions): DynamicModule {
+    assertKnownKeys(
+      options,
+      FOR_ROOT_ASYNC_KEYS,
+      'BymaxAuthAdminModule: forRootAsync options must be an object with the keys `auth` and `useFactory` and ' +
+        'the optional keys `isGlobal`, `imports` and `inject`.',
+      (key) =>
+        `BymaxAuthAdminModule: forRootAsync received an unknown option '${key}'; it may take only ` +
+        '`auth`, `isGlobal`, `imports`, `inject` and `useFactory`, and `statuses` and `protectedRole` ' +
+        "come from the factory's result."
+    )
     return assemble(options.auth, options.isGlobal, options.imports ?? [], [
       {
         provide: ADMIN_LATE_OPTIONS,
@@ -175,6 +187,15 @@ export class BymaxAuthAdminModule {
 
 /** The keys `forRoot` reads. */
 const FOR_ROOT_KEYS: readonly string[] = ['auth', 'isGlobal', 'statuses', 'protectedRole']
+
+/** The keys `forRootAsync` reads. */
+const FOR_ROOT_ASYNC_KEYS: readonly string[] = [
+  'auth',
+  'isGlobal',
+  'imports',
+  'inject',
+  'useFactory'
+]
 
 /** The keys a `forRootAsync` factory may return. */
 const LATE_KEYS: readonly string[] = ['statuses', 'protectedRole']
