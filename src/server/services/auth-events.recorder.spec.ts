@@ -252,20 +252,6 @@ describe('AuthEventsRecorder', () => {
     })
   })
 
-  describe('emit', () => {
-    // Scenario: emit() over a required log whose store fails. Expected: nothing is raised to the
-    // caller and the failure is logged by type, so a detached site never leaks a rejection.
-    it('never raises from emit', async () => {
-      const recorder = build({ mode: 'required' }, jest.fn().mockRejectedValue(new Error('down')))
-      expect(() => recorder.emit(INPUT)).not.toThrow()
-      await new Promise((resolve) => setImmediate(resolve))
-      expect(JSON.stringify(loggerOf(recorder).error.mock.calls)).toContain(
-        'AUTH_EVENT_APPEND_FAILED'
-      )
-      expect(loggerOf(recorder).error).toHaveBeenCalledTimes(1)
-    })
-  })
-
   describe('best-effort', () => {
     // Scenario: the store rejects. Expected: record resolves, and the log names the type only.
     it('does not fail the action when the store rejects, and logs the type only', async () => {

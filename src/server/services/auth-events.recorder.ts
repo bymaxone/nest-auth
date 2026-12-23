@@ -124,20 +124,6 @@ export class AuthEventsRecorder {
   }
 
   /**
-   * Records one event without waiting for the store and without letting it change the caller's
-   * outcome: a failure is logged with the type only, never raised.
-   *
-   * @param input - What the call site knows.
-   */
-  emit(input: AuthEventInput): void {
-    // `record` has logged its own failure by type; this only keeps a rejection from escaping.
-    detached(
-      () => this.record(input),
-      () => undefined
-    )
-  }
-
-  /**
    * Records one event the way `events.mode` asks: `record` answers at once in best-effort and
    * after the store in required. A caller awaits the result where a refused append must stop the action.
    *
