@@ -26,6 +26,16 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   ignores it now fails the conformance kit (`write.email-verified.role-compare`), and a direct call in a host test
   must pass the field.
 
+- **Apply to a derived backend:** `BymaxAuthAdminModule.forRoot` now refuses at registration what `forRootAsync`
+  already refused for its factory's result, and both refuse a malformed `statuses`. The boot
+  stops, with a `BymaxAuthAdminModule:` message that names the key and never prints a value, when `forRoot` is
+  given an option other than `auth`, `isGlobal`, `statuses` and `protectedRole` (a misspelled `protectedRoles`
+  used to leave the default role in force without a word), or when `statuses` (in `forRoot` or in the factory's
+  result) is not an object, or holds a key other than `active` and `suspended` (`{ suspend: 'held' }` used to boot
+  with the default). Fix it by correcting or removing the key. An explicit `undefined` for `isGlobal`,
+  `statuses` or `protectedRole` still boots, as before; `statuses: { active: undefined }` still fails, as before,
+  because the status is then not a string.
+
 ### Added
 
 - `POST {prefix}/platform/ws-ticket` and `PlatformAuthClient.getWsTicket()`: single-use WebSocket tickets for platform admins (#588). The ticket record gains an explicit `plane` (`dashboard` or `platform`, pinned in `conformance/wire-contract.json`); redemption reads the session and account of the plane the record names, and `WsJwtGuard` refuses a platform ticket. A record without `plane` is a dashboard ticket when it names a tenant and is refused otherwise. The route is throttled like `ws-ticket` (20/60 s). `getWsTicket` is a new required member of the exported `PlatformAuthClient` interface, so a host with its own implementation or a typed test double must add it to keep compiling.

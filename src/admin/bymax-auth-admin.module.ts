@@ -36,6 +36,7 @@ import {
   BYMAX_AUTH_ADMIN_DIRECTORY,
   BYMAX_AUTH_ADMIN_STATUSES,
   BYMAX_AUTH_ADMIN_USERS,
+  assertKnownKeys,
   resolveAdminStatuses
 } from './admin-options'
 import type { AdminStatuses } from './admin-options'
@@ -107,8 +108,20 @@ export class BymaxAuthAdminModule {
    * Registers the administrative services next to an existing `BymaxAuthModule` registration.
    *
    * @param options - The registration of the main module, and whether this module is global.
+   * @throws Error naming the key when `options` is not an object or holds a key other than `auth`, `isGlobal`,
+   * `statuses` and `protectedRole`, or when `statuses` is not an object or holds a key other than `active` and
+   * `suspended`.
    */
   static forRoot(options: BymaxAuthAdminModuleOptions): DynamicModule {
+    assertKnownKeys(
+      options,
+      FOR_ROOT_KEYS,
+      'BymaxAuthAdminModule: forRoot options must be an object with the key `auth` and the optional keys ' +
+        '`isGlobal`, `statuses` and `protectedRole`.',
+      (key) =>
+        `BymaxAuthAdminModule: forRoot received an unknown option '${key}'; ` +
+        'it may take only `auth`, `isGlobal`, `statuses` and `protectedRole`.'
+    )
     return assemble(
       options.auth,
       options.isGlobal,
@@ -160,6 +173,9 @@ export class BymaxAuthAdminModule {
   }
 }
 
+/** The keys `forRoot` reads. */
+const FOR_ROOT_KEYS: readonly string[] = ['auth', 'isGlobal', 'statuses', 'protectedRole']
+
 /** The keys a `forRootAsync` factory may return. */
 const LATE_KEYS: readonly string[] = ['statuses', 'protectedRole']
 
@@ -168,20 +184,15 @@ const LATE_KEYS: readonly string[] = ['statuses', 'protectedRole']
  * `statuses` and `protectedRole`. Only key names reach the message, never a value.
  */
 function readLateOptions(given: unknown): BymaxAuthAdminResolvedOptions {
-  if (typeof given !== 'object' || given === null || Array.isArray(given)) {
-    throw new Error(
-      'BymaxAuthAdminModule: the forRootAsync factory must return an object with the optional keys ' +
-        '`statuses` and `protectedRole`.'
-    )
-  }
-  for (const key of Object.keys(given)) {
-    if (!LATE_KEYS.includes(key)) {
-      throw new Error(
-        `BymaxAuthAdminModule: the forRootAsync factory returned an unknown key '${key}'; ` +
-          'it may return only `statuses` and `protectedRole`.'
-      )
-    }
-  }
+  assertKnownKeys(
+    given,
+    LATE_KEYS,
+    'BymaxAuthAdminModule: the forRootAsync factory must return an object with the optional keys ' +
+      '`statuses` and `protectedRole`.',
+    (key) =>
+      `BymaxAuthAdminModule: the forRootAsync factory returned an unknown key '${key}'; ` +
+      'it may return only `statuses` and `protectedRole`.'
+  )
   return given
 }
 
