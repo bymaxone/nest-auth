@@ -15,18 +15,12 @@ import type {
   ReverificationResult
 } from './account-admin.types'
 
-/** Names a credential, a factor's secret or a session's secret, in the spellings the library and its hosts use. */
-type SecretKey =
-  | 'passwordHash'
-  | 'password'
-  | 'mfaSecret'
-  | 'mfaRecoveryCodes'
-  | 'recoveryCodes'
-  | 'sessionHash'
-  | 'refreshToken'
-  | 'refreshTokenHash'
-  | 'tokenHash'
-  | 'accessToken'
+/** Fragments that mark a key as a credential, a factor's secret or a session's secret, whatever its spelling. */
+type SecretFragment = 'password' | 'secret' | 'token' | 'hash' | 'recovery' | 'credential' | 'otp'
+
+/** A key whose lower-cased name contains a secret fragment. */
+type IsSecretKey<K extends string> =
+  Lowercase<K> extends `${string}${SecretFragment}${string}` ? K : never
 
 /** Every key a type reaches through arrays, objects and unions, as a union of names. */
 type DeepKeys<T> = T extends readonly (infer Item)[]
@@ -36,7 +30,7 @@ type DeepKeys<T> = T extends readonly (infer Item)[]
     : never
 
 /** `true` when no secret-named key appears anywhere in `T`. */
-type CarriesNoSecret<T> = [Extract<DeepKeys<T>, SecretKey>] extends [never] ? true : false
+type CarriesNoSecret<T> = [IsSecretKey<DeepKeys<T>>] extends [never] ? true : false
 
 /** Fails to compile unless `T` is `true`. */
 type Expect<T extends true> = T
@@ -52,11 +46,14 @@ export type NoSecretInAnyResult = [
 ]
 
 describe('the results of the account surface', () => {
-  // Scenario: the check is applied to a type that does carry a secret. Expected: it reports `false`, so the
-  // assertions above are able to fail.
-  it('detects a secret-named key when one is present', () => {
-    const detected: CarriesNoSecret<{ items: { passwordHash: string }[] }> = false
-
+  // Scenario: the check is applied to types that carry a secret under different spellings. Expected: it reports
+  // `false` for each, so the assertions above are able to fail and do not depend on one list of names.
+  it.each([
+    ['passwordHash', false as CarriesNoSecret<{ items: { passwordHash: string }[] }>],
+    ['secret', false as CarriesNoSecret<{ secret: string }>],
+    ['sessionToken', false as CarriesNoSecret<{ nested: { sessionToken: string } }>],
+    ['MfaRecoveryCodes', false as CarriesNoSecret<{ MfaRecoveryCodes: string[] }>]
+  ])('detects a secret-named key when one is present: %s', (_key, detected) => {
     expect(detected).toBe(false)
   })
 

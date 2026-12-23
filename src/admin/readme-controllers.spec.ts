@@ -21,7 +21,7 @@ import {
 } from '@bymax-one/nest-auth'
 import type { DashboardJwtPayload, PlatformJwtPayload } from '@bymax-one/nest-auth'
 
-import { AuthAccountAdminService } from './account-admin.service'
+import { AuthAccountAdminService } from '@bymax-one/nest-auth/admin'
 
 // readme:dashboard-controller:start
 @Controller('back-office/users')
