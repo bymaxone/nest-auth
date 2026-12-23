@@ -102,6 +102,7 @@ function build(setup: Setup = {}) {
     { roles: { hierarchy: HIERARCHY }, blockedStatuses: ['BANNED'], hmacKey: HMAC_KEY } as never,
     users as never,
     'OWNER',
+    { active: 'active', suspended: 'suspended' } as never,
     hooks as never,
     setup.workspaces === false ? undefined : (memberships as never),
     setup.mfa === false ? undefined : (mfa as never),
@@ -144,7 +145,7 @@ describe('deleteUser order', () => {
       userId: 'u1',
       expectedRole: 'MEMBER',
       protectedRole: 'OWNER',
-      blockedStatuses: ['BANNED']
+      blockedStatuses: ['BANNED', 'suspended']
     })
     expect(s.removal.revokeSessions).toHaveBeenCalledWith({ userId: 'u1', tenantId: 't1' })
   })

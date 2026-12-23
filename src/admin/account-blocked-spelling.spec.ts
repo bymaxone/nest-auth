@@ -1,0 +1,161 @@
+/**
+ * @fileoverview The administrative writes against a directory that compares statuses exactly: the
+ * suspended spelling this module writes counts as blocked, so a tenant keeps its last administrator.
+ *
+ * @layer Test
+ */
+
+import { AuthException } from '@bymax-one/nest-auth'
+import type { IUserDirectoryRepository } from '@bymax-one/nest-auth'
+
+import { AccountActions } from './account-actions'
+import { AccountDeletionActions } from './account-deletion-actions'
+import { AdminAuditRunner } from './admin-audit-runner'
+
+const HIERARCHY = { SUPER: ['OWNER', 'MEMBER'], OWNER: ['MEMBER'], MEMBER: [] }
+const PLATFORM = { plane: 'platform', userId: 'p1', role: 'SUPER' } as const
+const REF = { tenantId: 't1', userId: 'u1' }
+const STATUSES = { active: 'active', suspended: 'suspended' }
+const HMAC_KEY = 'k'.repeat(64)
+
+/** The library defaults: the entries differ in case from the status this module writes. */
+const DEFAULT_BLOCKED = ['BANNED', 'INACTIVE', 'SUSPENDED']
+
+const row = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
+  id: 'u1',
+  tenantId: 't1',
+  email: 'ann@example.com',
+  name: 'Ann',
+  role: 'OWNER',
+  status: 'active',
+  emailVerified: true,
+  mfaEnabled: false,
+  oauthProvider: null,
+  lastLoginAt: null,
+  createdAt: '2026-01-01T00:00:00.000Z',
+  mfaSecret: null,
+  mfaRecoveryCodes: [],
+  ...over
+})
+
+/** Another holder of the protected role, stored the way this module suspends an account. */
+const OTHER = { id: 'o2', role: 'OWNER', status: 'suspended' }
+
+/**
+ * A directory whose last-holder rule matches the status by exact case, as a host that ignores the
+ * documented rule would. `other` is the only other account of the tenant.
+ */
+function exactDirectory(): jest.Mocked<IUserDirectoryRepository> {
+  const lastHolder = (blocked: readonly string[] | undefined): boolean =>
+    blocked?.includes(OTHER.status) !== true
+  return {
+    // The service's own pre-check reads this page; it shows another holder not blocked, as a page read just
+    // before a concurrent suspension would, so the guarded removal is what decides.
+    list: jest.fn(async () => ({
+      items: [row({ id: 'o2', status: 'pending' })],
+      nextCursor: null
+    })),
+    updateStatusGuarded: jest.fn(async (p) =>
+      p.blockedStatuses?.includes(p.status) === true && !lastHolder(p.blockedStatuses)
+        ? 'last_admin'
+        : 'ok'
+    ),
+    updateRole: jest.fn(async (p) => (lastHolder(p.blockedStatuses) ? 'ok' : 'last_admin')),
+    deleteGuarded: jest.fn(async (p) => (lastHolder(p.blockedStatuses) ? 'ok' : 'last_admin'))
+  } as unknown as jest.Mocked<IUserDirectoryRepository>
+}
+
+function actionsOver(directory: IUserDirectoryRepository, blockedStatuses: string[]) {
+  const options = { roles: { hierarchy: HIERARCHY }, blockedStatuses, hmacKey: HMAC_KEY } as never
+  const users = { findById: jest.fn().mockResolvedValue(row()) } as never
+  const runner = new AdminAuditRunner({ onAdminAction: () => undefined })
+  const settled = { invalidate: jest.fn().mockResolvedValue(undefined) }
+  const account = new AccountActions(
+    runner,
+    {
+      getAccountLockoutSeconds: jest.fn().mockResolvedValue(0),
+      revokeAllSessions: jest.fn()
+    } as never,
+    { ...settled, invalidateAccessTokens: jest.fn().mockResolvedValue(undefined) } as never,
+    options,
+    users,
+    STATUSES,
+    'OWNER',
+    directory
+  )
+  const deletion = new AccountDeletionActions(
+    runner,
+    { revokeSessions: jest.fn().mockResolvedValue(undefined), logDeleted: jest.fn() } as never,
+    settled as never,
+    jest.fn().mockResolvedValue(undefined) as never,
+    options,
+    users,
+    'OWNER',
+    STATUSES,
+    {} as never,
+    undefined,
+    undefined,
+    directory
+  )
+  return { account, deletion }
+}
+
+async function codeOf(promise: Promise<unknown>): Promise<unknown> {
+  try {
+    await promise
+  } catch (error) {
+    const response = error instanceof AuthException ? error.getResponse() : undefined
+    return (response as { error?: { code?: string } } | undefined)?.error?.code
+  }
+  return undefined
+}
+
+describe('administrative writes over a directory that compares statuses exactly', () => {
+  // Scenario: the other holder is stored `'suspended'`, the list has `'SUSPENDED'` (the defaults).
+  // Expected: the only active holder is refused for a suspension, a role change and a removal.
+  it.each([
+    ['suspension', (a: ReturnType<typeof actionsOver>) => a.account.suspend(REF, PLATFORM, {})],
+    [
+      'role change',
+      (a: ReturnType<typeof actionsOver>) => a.account.changeRole(REF, PLATFORM, { role: 'MEMBER' })
+    ],
+    ['removal', (a: ReturnType<typeof actionsOver>) => a.deletion.deleteUser(REF, PLATFORM)]
+  ])('refuses the %s of the only active holder of the protected role', async (_name, run) => {
+    const actions = actionsOver(exactDirectory(), DEFAULT_BLOCKED)
+
+    expect(await codeOf(run(actions))).toBe('auth.last_admin')
+  })
+
+  // Scenario: the list already holds the spelling this module writes. Expected: it is passed unchanged.
+  it('passes the list unchanged when it already holds the suspended spelling', async () => {
+    const directory = exactDirectory()
+    await actionsOver(directory, ['suspended'])
+      .account.suspend(REF, PLATFORM, {})
+      .catch(() => undefined)
+
+    expect(directory.updateStatusGuarded).toHaveBeenCalledWith(
+      expect.objectContaining({ blockedStatuses: ['suspended'] })
+    )
+  })
+
+  // Scenario: the list lacks the spelling. Expected: the directory receives it after the configured entries,
+  // for each of the three guarded writes.
+  it('adds the suspended spelling after the configured entries on each guarded write', async () => {
+    const directory = exactDirectory()
+    const actions = actionsOver(directory, DEFAULT_BLOCKED)
+    await actions.account.suspend(REF, PLATFORM, {}).catch(() => undefined)
+    await actions.account.changeRole(REF, PLATFORM, { role: 'MEMBER' }).catch(() => undefined)
+    await actions.deletion.deleteUser(REF, PLATFORM).catch(() => undefined)
+    const wanted = [...DEFAULT_BLOCKED, 'suspended']
+
+    expect(directory.updateStatusGuarded).toHaveBeenCalledWith(
+      expect.objectContaining({ blockedStatuses: wanted })
+    )
+    expect(directory.updateRole).toHaveBeenCalledWith(
+      expect.objectContaining({ blockedStatuses: wanted })
+    )
+    expect(directory.deleteGuarded).toHaveBeenCalledWith(
+      expect.objectContaining({ blockedStatuses: wanted })
+    )
+  })
+})

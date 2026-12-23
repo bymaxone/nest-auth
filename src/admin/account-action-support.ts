@@ -76,6 +76,21 @@ export function auditedRun<T>(
 }
 
 /**
+ * The blocked statuses a guarded write hands the directory: `blockedStatuses`, plus the exact spelling
+ * this module writes for a suspension when the list does not hold that string. A directory that compares
+ * exactly then still counts every account this module suspended as blocked, whatever case the list uses.
+ *
+ * @param blocked - The authentication module's `blockedStatuses`.
+ * @param suspended - `statuses.suspended`, as this module writes it.
+ */
+export function blockedForDirectory(
+  blocked: readonly string[],
+  suspended: string
+): readonly string[] {
+  return blocked.includes(suspended) ? blocked : [...blocked, suspended]
+}
+
+/**
  * Reads the account an action targets, scoped to its tenant.
  *
  * @param users - The guarded user repository.

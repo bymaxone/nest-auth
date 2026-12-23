@@ -103,6 +103,7 @@ async function adminRemoval(): Promise<string[]> {
     } as never,
     { findById: jest.fn().mockResolvedValue(USER) } as never,
     'OWNER',
+    { active: 'active', suspended: 'suspended' } as never,
     r.hooks as never,
     r.memberships as never,
     r.mfa as never,
