@@ -5,6 +5,7 @@
  * @layer Test
  */
 
+import type { INestApplication } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 import request from 'supertest'
 
@@ -49,44 +50,50 @@ function directoryOver(repo: MockUserRepository): IUserDirectoryRepository {
   }
 }
 
+/** Boots the real authentication and admin modules over the one repository the guard and the directory both read. */
+async function bootApp(repo: MockUserRepository): Promise<INestApplication> {
+  const auth = BymaxAuthModule.registerAsync({
+    useFactory: () => ({
+      jwt: { secret: JWT_SECRET },
+      roles: { hierarchy: { ADMIN: ['MEMBER'], MEMBER: [] } },
+      tokenDelivery: 'bearer',
+      emailVerification: { required: false },
+      environment: 'test',
+      secureCookies: false,
+      rateLimit: { enabled: false }
+    }),
+    controllers: { auth: true },
+    extraProviders: [
+      { provide: BYMAX_AUTH_USER_REPOSITORY, useValue: repo },
+      { provide: BYMAX_AUTH_USER_DIRECTORY_REPOSITORY, useValue: directoryOver(repo) },
+      { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: createMockEmailProvider() },
+      { provide: BYMAX_AUTH_REDIS_CLIENT, useValue: createMockRedis() },
+      {
+        provide: BYMAX_AUTH_HOOKS,
+        useValue: Object.assign(new NoOpAuthHooks(), { onAdminAction: () => undefined })
+      }
+    ]
+  })
+  const moduleRef = await Test.createTestingModule({
+    imports: [auth, BymaxAuthAdminModule.forRoot({ auth })]
+  })
+    .setLogger({
+      log: () => undefined,
+      error: () => undefined,
+      warn: () => undefined,
+      debug: () => undefined,
+      verbose: () => undefined
+    })
+    .compile()
+  const app = moduleRef.createNestApplication()
+  await app.init()
+  return app
+}
+
 describe('administrative role change and the token epoch (E2E)', () => {
   it('answers 401 to an access token the target held before the change', async () => {
     const repo = createMockUserRepository()
-    const auth = BymaxAuthModule.registerAsync({
-      useFactory: () => ({
-        jwt: { secret: JWT_SECRET },
-        roles: { hierarchy: { ADMIN: ['MEMBER'], MEMBER: [] } },
-        tokenDelivery: 'bearer',
-        emailVerification: { required: false },
-        environment: 'test',
-        secureCookies: false,
-        rateLimit: { enabled: false }
-      }),
-      controllers: { auth: true },
-      extraProviders: [
-        { provide: BYMAX_AUTH_USER_REPOSITORY, useValue: repo },
-        { provide: BYMAX_AUTH_USER_DIRECTORY_REPOSITORY, useValue: directoryOver(repo) },
-        { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: createMockEmailProvider() },
-        { provide: BYMAX_AUTH_REDIS_CLIENT, useValue: createMockRedis() },
-        {
-          provide: BYMAX_AUTH_HOOKS,
-          useValue: Object.assign(new NoOpAuthHooks(), { onAdminAction: () => undefined })
-        }
-      ]
-    })
-    const moduleRef = await Test.createTestingModule({
-      imports: [auth, BymaxAuthAdminModule.forRoot({ auth })]
-    })
-      .setLogger({
-        log: () => undefined,
-        error: () => undefined,
-        warn: () => undefined,
-        debug: () => undefined,
-        verbose: () => undefined
-      })
-      .compile()
-    const app = moduleRef.createNestApplication()
-    await app.init()
+    const app = await bootApp(repo)
     try {
       const http = app.getHttpServer()
       const registered = await request(http)
