@@ -28,15 +28,12 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Added
 
-- The authentication event port, first part: `IAuthEventRepository`, its token `BYMAX_AUTH_EVENT_REPOSITORY`,
-  the record and filter types, the closed vocabulary (`AUTH_EVENT_VOCABULARY`, `AUTH_EVENT_TYPES`,
-  `AUTH_EVENT_VIAS`) and the `events` module option (`enabled`, `mode`, `types`, `storeEmail`, `storeIp`,
-  `maxWindowMs`, `maxLimit`, `defaultLimit`, `maxExportRows`, `timeoutMs`, `retentionDays`). The log is off
-  by default and nothing records into it yet: the option and the provider must agree at boot, so
-  `events.enabled: true` without the provider, or the provider without `events.enabled: true`, refuses to
-  start. `events.enabled`, `events.mode`, `events.storeEmail` and `events.storeIp` are refused at boot when
-  mistyped, also while the log is off. A failed append is logged as `AUTH_EVENT_APPEND_FAILED` with the event
-  type only.
+- The authentication event port: `IAuthEventRepository`, its token `BYMAX_AUTH_EVENT_REPOSITORY`, the closed
+  event vocabulary and the `events` module option. The log is off by default, and the option and the provider
+  must agree at boot: `events.enabled: true` without the provider, or the provider without
+  `events.enabled: true`, refuses to start. `events.enabled`, `events.mode`, `events.storeEmail` and
+  `events.storeIp` are refused at boot when mistyped, also while the log is off. A failed append is logged as
+  `AUTH_EVENT_APPEND_FAILED` with the event type only.
 - `AuthAccountAdminService.deleteUser(ref, actor)` removes another account of the tenant, audited as
   `auth.user.deleted`. It runs the steps of the account's own deletion without the re-proof only the account can
   give: the host's `beforeAccountDeletion`, the memberships, every session, the MFA enrolment and the one-time
@@ -57,9 +54,9 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   optional `deleteGuarded(params)` (types `DeleteUserGuardedParams` and `DeleteUserGuardedResult`), which removes
   the row and answers `'ok'`, `'not_found'`, `'role_changed'` or `'last_admin'`. The params carry a required
   `expectedRole`: an account holding any other role is not removed and the answer is `'role_changed'`, checked
-  before the last-holder rule in the same transaction, as `updateRole` does for a role. `deleteUser` then reads
+  before the last-holder rule in the same transaction. `deleteUser` then reads
   and authorizes the account again, and answers `409 auth.account_state_conflict` when the role keeps changing. Without it `deleteUser` answers
-  `501 auth.feature_not_configured` and `describeConfig().isAccountDeletionConfigured` is `false`, which now
+  `501 auth.feature_not_configured` and `describeConfig().isAccountDeletionConfigured` is `false`, which
   depends on `deleteGuarded` rather than on the directory alone. The conformance suite gains the delete cases, which a repository without
   `deleteGuarded` skips.
 
