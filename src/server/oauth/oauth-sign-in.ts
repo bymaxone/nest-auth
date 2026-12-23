@@ -3,8 +3,9 @@
  *
  * `resolveSignIn` decides who the flow is: the `onOAuthLogin` hook, the account created or linked,
  * the invitation vetted, the sign-in gates and the token epoch. Nothing that says "this person
- * signed in" happens there. `openSignIn` signs that person in: the invitation is completed, then
- * either the MFA challenge or the session is issued, and the side effects of a login run.
+ * signed in" happens there. `openSignIn` signs that person in: an account with a second factor
+ * gets the MFA challenge and nothing else; any other account has the invitation completed, the
+ * session issued, and the side effects of a login run.
  *
  * @layer Service
  */
@@ -42,9 +43,17 @@ import type { PendingInvitation } from './oauth-invitation'
 export interface SignInDeps {
   readonly hooks: IAuthHooks | null
   readonly userRepo: IUserRepository
-  readonly tokenManager: TokenManagerService
-  readonly sessionService: SessionService
-  readonly options: ResolvedOptions
+  readonly tokenManager: Pick<
+    TokenManagerService,
+    'readEpoch' | 'issueTokens' | 'issueMfaTempToken'
+  >
+  readonly sessionService: Pick<SessionService, 'createSession'>
+  readonly options: {
+    readonly sessions: { readonly enabled: boolean }
+    readonly registration: ResolvedOptions['registration']
+    readonly blockedStatuses: readonly string[]
+    readonly emailVerification: { readonly required: boolean }
+  }
   readonly logger: Logger
 }
 
@@ -64,7 +73,6 @@ export interface SignInFlow {
 
 /** Who the flow is, and what opening its session needs. */
 export interface ResolvedSignIn {
-  readonly provider: string
   readonly authUser: AuthUser
   /** The token epoch read before the account was. */
   readonly epoch: number
@@ -124,7 +132,7 @@ export async function resolveSignIn(
     )
   )
   const { epoch, authUser } = await pinned(loadForSignIn(deps, resolved, hookResult.action))
-  return checked({ provider, authUser, epoch, hookResult, hookContext, invitation })
+  return checked({ authUser, epoch, hookResult, hookContext, invitation })
 }
 
 /**

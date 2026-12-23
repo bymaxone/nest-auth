@@ -7,6 +7,7 @@ import { Logger } from '@nestjs/common'
 
 import { openSignIn, resolveSignIn, type SignInDeps } from './oauth-sign-in'
 import { AuthException } from '../errors/auth-exception'
+import type { IUserRepository } from '../interfaces/user-repository.interface'
 
 const AUTH_USER = {
   id: 'user-1',
@@ -34,12 +35,19 @@ const PROFILE = {
 
 const OAUTH_LOGIN = { linkedBySubject: false, emailClaimed: true }
 
-const userRepo = {
-  updateLastLogin: jest.fn(),
+const userRepo: jest.Mocked<IUserRepository> = {
   findById: jest.fn(),
-  createWithOAuth: jest.fn(),
+  findByEmail: jest.fn(),
+  create: jest.fn(),
+  updatePassword: jest.fn(),
+  updateMfa: jest.fn(),
+  updateLastLogin: jest.fn(),
+  updateStatus: jest.fn(),
+  updateEmailVerified: jest.fn(),
+  updateEmail: jest.fn(),
+  findByOAuthId: jest.fn(),
   linkOAuth: jest.fn(),
-  findByEmail: jest.fn()
+  createWithOAuth: jest.fn()
 }
 const hooks = { onOAuthLogin: jest.fn(), afterLogin: jest.fn() }
 const tokenManager = {
@@ -50,20 +58,19 @@ const tokenManager = {
 const sessionService = { createSession: jest.fn() }
 const invitation = { judgeNewAccount: jest.fn(), complete: jest.fn() }
 
-const deps = (): SignInDeps =>
-  ({
-    hooks,
-    userRepo,
-    tokenManager,
-    sessionService,
-    options: {
-      sessions: { enabled: true },
-      blockedStatuses: ['BANNED'],
-      emailVerification: { required: false },
-      registration: 'open'
-    },
-    logger: new Logger('test')
-  }) as unknown as SignInDeps
+const deps = (): SignInDeps => ({
+  hooks,
+  userRepo,
+  tokenManager,
+  sessionService,
+  options: {
+    sessions: { enabled: true },
+    blockedStatuses: ['BANNED'],
+    emailVerification: { required: false },
+    registration: 'open'
+  },
+  logger: new Logger('test')
+})
 
 const flow = () => ({
   provider: 'google',
