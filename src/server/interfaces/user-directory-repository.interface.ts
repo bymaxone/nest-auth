@@ -32,7 +32,10 @@ export interface ListUsersParams {
 
 /** One page of the directory. */
 export interface UserDirectoryPage {
-  /** Rows in `(createdAt DESC, id DESC)` order, without any credential field. */
+  /**
+   * Rows in `(createdAt DESC, id DESC)` order, without any credential field; a listing across tenants adds
+   * `tenantId DESC`.
+   */
   items: SafeAuthUser[]
   /** The cursor of the next page, `null` on the last. */
   nextCursor: string | null

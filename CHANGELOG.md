@@ -41,8 +41,8 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - **Apply to a derived backend:** `IUserDirectoryRepository.listAcrossTenants` must order by
   `(createdAt DESC, id DESC, tenantId DESC)` and carry the tenant in its cursor, because user ids may repeat across
   tenants and a cursor of instant and id alone drops one of two tied rows at a page boundary. A host that wrote the
-  method against the earlier text, which named no order for it, adds the tenant to its sort key and to the keyset
-  condition.
+  method against the earlier text, which named an order that is not total across tenants, adds the tenant to its
+  sort key and to the keyset condition. The conformance kit does not check this tie.
 
 ### Added
 
