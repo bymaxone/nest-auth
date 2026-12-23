@@ -45,7 +45,7 @@ import { normalizeEmail } from '../utils/normalize-email'
 import { recordRegistered, recordSignedIn } from '../utils/record-sign-in'
 import { runDetached } from '../utils/run-detached'
 import { sanitizeHeaders } from '../utils/sanitize-headers'
-import { checked, pinned, PinnedAll } from '../utils/settle'
+import { checked, pinned, PinnedAll, started } from '../utils/settle'
 import { reportAfter } from '../utils/settle-writes'
 import { AuthEventsRecorder } from './auth-events.recorder'
 import { MembershipService } from './membership.service'
@@ -245,7 +245,8 @@ export class WorkspaceInvitationAcceptService {
    *   the store refuses an event: a refused `register` leaves the account, the unspent invitation
    *   and no membership or session; a refused `login` leaves the membership written, the invitation
    *   spent and no session. Either way the invitee has an account, so a retry answers
-   *   `auth.email_already_exists`.
+   *   `auth.email_already_exists`. A failed epoch read surfaces its own error after `register` is
+   *   stored, with no membership and no session.
    */
   async acceptSignup(
     dto: AcceptWorkspaceInvitationSignupDto,
@@ -272,15 +273,16 @@ export class WorkspaceInvitationAcceptService {
       this.judgeNewAccount(loaded, { email, name: dto.name }, requested)
     )
     const created = await pinned(this.createAccount(dto, email, tenantId))
-    // Read as soon as the account exists, before the membership work, so anything that removes
-    // or signs out this account from here on is seen by the session write. Nothing could have
-    // done so earlier: the id was minted by the call above.
-    const epoch = await pinned(this.tokens.readEpoch(created.id, created.tenantId, 'dashboard'))
+    // The epoch read starts first, before the membership work, so anything that removes or signs
+    // out this account from here on is seen by the session write; nothing could have done so
+    // earlier, the id was minted by the call above. It is awaited only after `register` is
+    // stored, so an account whose epoch read fails is still registered.
+    const pendingEpoch = started(this.tokens.readEpoch(created.id, created.tenantId, 'dashboard'))
     const context: HookContext = { ...requested, userId: created.id }
     const client = { via: 'invitation', ip: request.ip, userAgent: request.userAgent } as const
-    // Stored as soon as the account exists, so an account whose membership step fails is still
-    // registered; the sign-in is stored after the membership and before the session.
+    // The sign-in is stored after the membership and before the session.
     await pinned(recordRegistered(this.authEvents, created, client))
+    const epoch = (await pinned(pendingEpoch)).value
     const accepted = await pinned(this.finish(loaded, created, context, hostAsked))
     await pinned(recordSignedIn(this.authEvents, created, client))
     return checked({

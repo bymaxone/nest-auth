@@ -177,4 +177,56 @@ describe('WorkspaceInvitationAcceptService.acceptSignup — the authentication e
 
     expect(append).not.toHaveBeenCalled()
   })
+
+  // Scenario: the epoch read rejects after the account exists. Expected: the epoch error reaches the
+  // caller, `register` is stored, and no sign-in, membership or session follows.
+  it('stores register and nothing else when the epoch read rejects', async () => {
+    const append = accepting()
+    const h = await withEvents(append)
+    h.tokens.readEpoch.mockRejectedValue(new Error('epoch down'))
+
+    await expect(h.service.acceptSignup(SIGNUP, REQUEST)).rejects.toThrow('epoch down')
+
+    expect(typesOf(append)).toEqual(['register'])
+    expect(h.memberships.create).not.toHaveBeenCalled()
+    expect(h.tokens.issueTokens).not.toHaveBeenCalled()
+    expect(h.sessions.createSession).not.toHaveBeenCalled()
+  })
+
+  // Scenario: a valid signup. Expected: the epoch is asked for before the store is, so a sign-out
+  // between the creation and the read cannot go unseen by the session write.
+  it('asks for the epoch before it appends register', async () => {
+    const append = accepting()
+    const h = await withEvents(append)
+
+    await h.service.acceptSignup(SIGNUP, REQUEST)
+
+    expect(h.tokens.readEpoch.mock.invocationCallOrder[0]!).toBeLessThan(
+      append.mock.invocationCallOrder[0]!
+    )
+  })
+
+  // Scenario: the store refuses `register` in required mode while the epoch read rejects too.
+  // Expected: the 503, no session, and no rejection left unhandled.
+  it('answers 503 with no unhandled rejection when the store and the epoch read both fail', async () => {
+    const append = jest.fn().mockRejectedValue(new Error('store down'))
+    const h = await withEvents(append)
+    h.tokens.readEpoch.mockRejectedValue(new Error('epoch down'))
+    const unhandled: unknown[] = []
+    const listener = (reason: unknown): number => unhandled.push(reason)
+    process.on('unhandledRejection', listener)
+
+    try {
+      expect(await code(h.service.acceptSignup(SIGNUP, REQUEST))).toBe(
+        AUTH_ERROR_CODES.SERVICE_UNAVAILABLE
+      )
+      await new Promise((resolve) => setImmediate(resolve))
+    } finally {
+      process.off('unhandledRejection', listener)
+    }
+
+    expect(unhandled).toEqual([])
+    expect(h.tokens.issueTokens).not.toHaveBeenCalled()
+    expect(h.sessions.createSession).not.toHaveBeenCalled()
+  })
 })

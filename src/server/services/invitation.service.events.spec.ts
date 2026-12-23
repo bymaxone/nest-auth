@@ -45,6 +45,7 @@ const CREATED = {
 describe('InvitationService.acceptInvitation — the sign-in record', () => {
   const settleEvent = jest.fn()
   const issueTokens = jest.fn()
+  const readEpoch = jest.fn()
   const findById = jest.fn()
   const getdel = jest.fn()
   let service: InvitationService
@@ -81,7 +82,7 @@ describe('InvitationService.acceptInvitation — the sign-in record', () => {
     { provide: SessionService, useValue: { createSession: jest.fn() } },
     {
       provide: TokenManagerService,
-      useValue: { readEpoch: jest.fn().mockResolvedValue(1), issueTokens }
+      useValue: { readEpoch, issueTokens }
     },
     {
       provide: AuthRedisService,
@@ -93,6 +94,7 @@ describe('InvitationService.acceptInvitation — the sign-in record', () => {
   beforeEach(async () => {
     jest.resetAllMocks()
     settleEvent.mockResolvedValue(undefined)
+    readEpoch.mockResolvedValue(1)
     issueTokens.mockResolvedValue({ accessToken: 'a', rawRefreshToken: 'r' })
     getdel.mockResolvedValue(STORED)
     findById.mockResolvedValue({
@@ -153,5 +155,45 @@ describe('InvitationService.acceptInvitation — the sign-in record', () => {
     await expect(accept()).rejects.toThrow()
 
     expect(settleEvent).not.toHaveBeenCalled()
+  })
+
+  // Scenario: the epoch read rejects after the account exists. Expected: the epoch error reaches the
+  // caller, `register` is stored, and no `login` and no session follow.
+  it('stores register and no login when the epoch read rejects', async () => {
+    readEpoch.mockRejectedValue(new Error('epoch down'))
+
+    await expect(accept()).rejects.toThrow('epoch down')
+
+    expect(settleEvent.mock.calls.map(([event]) => event.type)).toEqual(['register'])
+    expect(issueTokens).not.toHaveBeenCalled()
+  })
+
+  // Scenario: a valid invitation. Expected: the epoch is asked for before the store is.
+  it('asks for the epoch before it appends register', async () => {
+    await accept()
+
+    expect(readEpoch.mock.invocationCallOrder[0]!).toBeLessThan(
+      settleEvent.mock.invocationCallOrder[0]!
+    )
+  })
+
+  // Scenario: the store refuses `register` while the epoch read rejects too. Expected: the refusal
+  // reaches the caller, no session opens, and no rejection is left unhandled.
+  it('opens no session and leaves no unhandled rejection when the store and the epoch read fail', async () => {
+    settleEvent.mockRejectedValue(new Error('refused'))
+    readEpoch.mockRejectedValue(new Error('epoch down'))
+    const unhandled: unknown[] = []
+    const listener = (reason: unknown): number => unhandled.push(reason)
+    process.on('unhandledRejection', listener)
+
+    try {
+      await expect(accept()).rejects.toThrow('refused')
+      await new Promise((resolve) => setImmediate(resolve))
+    } finally {
+      process.off('unhandledRejection', listener)
+    }
+
+    expect(unhandled).toEqual([])
+    expect(issueTokens).not.toHaveBeenCalled()
   })
 })
