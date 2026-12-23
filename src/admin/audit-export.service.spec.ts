@@ -110,13 +110,11 @@ describe('AuthAuditExportService', () => {
 
   describe('the cap', () => {
     it('should refuse an export when the host set no workspaces group', async () => {
-      const { repository, trail } = rig()
+      const { trail } = rig()
       const bare = new AuthAuditExportService(
         new AdminAuditRunner({ onAdminAction: () => undefined }),
         {},
-        trail,
-        undefined,
-        repository as never
+        trail
       )
 
       const code = AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED

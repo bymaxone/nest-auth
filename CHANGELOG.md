@@ -44,7 +44,8 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   page waits at most 30 seconds. The new option `workspaces.maxExportRows` (default `10000`, from 1 to
   1,000,000) caps the rows; the iterator's return value is `{ rows, truncated }`. No route is mounted.
   `WorkspaceAuditService` gains the public `resolveWindow({ from, to })`, which applies the read's own window
-  rules and returns the canonical instants. Additive.
+  rules and returns the canonical instants, and `reads()`, which says whether the repository offers
+  `listForTenant` and `listAcrossTenants` without handing the repository out. Additive.
   **Apply to a derived backend:** nothing is required. A host that wants the export injects the service and
   reads the trail through a repository that already implements `list`, and for the tenant and platform methods
   `listForTenant` and `listAcrossTenants`; with none of them bound the service answers

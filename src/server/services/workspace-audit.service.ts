@@ -373,6 +373,19 @@ export class WorkspaceAuditService {
   }
 
   /**
+   * Which reads across workspaces the host's repository offers: `tenant` for {@link listForTenant}
+   * and `platform` for {@link listAcrossTenants}. The repository itself is never handed out.
+   *
+   * @returns Whether each of the two optional reads exists.
+   */
+  reads(): { tenant: boolean; platform: boolean } {
+    return {
+      tenant: this.audit.listForTenant !== undefined,
+      platform: this.audit.listAcrossTenants !== undefined
+    }
+  }
+
+  /**
    * Resolves the window of a read by the rules every read of this trail follows: each end an
    * ISO-8601 instant that exists, `from` before `to`, at most 90 days. `to` defaults to now and `from`
    * to 30 days before `to`.

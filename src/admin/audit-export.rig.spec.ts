@@ -139,8 +139,7 @@ export function rig(parts: RigParts = {}): Rig {
     new AdminAuditRunner(hooks),
     options,
     parts.noAudit === true ? undefined : trail,
-    parts.noAccess === true ? undefined : ({ assertStillAuthorized: assert } as never),
-    parts.noAudit === true ? undefined : (repository as never)
+    parts.noAccess === true ? undefined : ({ assertStillAuthorized: assert } as never)
   )
   return { service, repository, events, assert, trail }
 }

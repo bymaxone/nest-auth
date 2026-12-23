@@ -3,7 +3,8 @@
  *
  * Each method returns an async iterable of the trail's own rows, newest first, read page by page
  * through the public `WorkspaceAuditService` with the window fixed once and passed on every page, so
- * rows written during the walk never appear and none repeats or is skipped. Nothing is read, and
+ * a row written after the window's end never appears and none repeats or is skipped; a row appended
+ * late with a time inside the window can still appear on a page not yet read. Nothing is read, and
  * nothing is recorded, until the first row is pulled; `requested` is recorded before that first
  * read and a hook that refuses stops the export. The host serializes the rows.
  *
@@ -16,13 +17,11 @@ import {
   AUTH_ERROR_CODES,
   AuthException,
   BYMAX_AUTH_OPTIONS,
-  BYMAX_AUTH_WORKSPACE_AUDIT_REPOSITORY,
   WorkspaceAccessService,
   WorkspaceAuditService
 } from '@bymax-one/nest-auth'
 import type {
   AdminAuditActor,
-  IWorkspaceAuditRepository,
   PlatformWorkspaceAuditView,
   ResolvedOptions,
   TenantWorkspaceAuditView,
@@ -165,10 +164,7 @@ export class AuthAuditExportService {
     private readonly audit: AdminAuditRunner,
     @Inject(BYMAX_AUTH_OPTIONS) private readonly options: Pick<ResolvedOptions, 'workspaces'>,
     @Optional() private readonly trail?: WorkspaceAuditService,
-    @Optional() private readonly access?: WorkspaceAccessService,
-    @Optional()
-    @Inject(BYMAX_AUTH_WORKSPACE_AUDIT_REPOSITORY)
-    private readonly repository?: IWorkspaceAuditRepository
+    @Optional() private readonly access?: WorkspaceAccessService
   ) {}
 
   /**
@@ -205,6 +201,9 @@ export class AuthAuditExportService {
     if (actor.plane !== 'dashboard') throw new AuthException(AUTH_ERROR_CODES.FORBIDDEN)
     const access = this.access
     const group = this.options.workspaces
+    // Read once: the hook receives the actor object, and a hook that rewrote it must not change whose
+    // role the later pages check.
+    const actorUserId = actor.id
     if (access === undefined || group === undefined) {
       throw new AuthException(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED)
     }
@@ -217,7 +216,7 @@ export class AuthAuditExportService {
       signal: read.signal,
       authorize: async () => {
         const member = await access.assertStillAuthorized(
-          { tenantId, workspaceId, actorUserId: actor.id },
+          { tenantId, workspaceId, actorUserId },
           group.permissions.viewAudit,
           { allowPending: true }
         )
@@ -249,7 +248,7 @@ export class AuthAuditExportService {
     const read = readExport(input, ['tenantId'])
     const tenantId = idOf(read, 'tenantId')
     const { trail, max } = this.trailOf()
-    if (this.repository?.listForTenant === undefined) {
+    if (!trail.reads().tenant) {
       throw new AuthException(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED)
     }
     const actor = assertActor(read.actor, { tenantId })
@@ -285,7 +284,7 @@ export class AuthAuditExportService {
   ): AsyncGenerator<PlatformWorkspaceAuditView, AuditExportResult, undefined> {
     const read = readExport(input, [])
     const { trail, max } = this.trailOf()
-    if (this.repository?.listAcrossTenants === undefined) {
+    if (!trail.reads().platform) {
       throw new AuthException(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED)
     }
     // A dashboard actor names a tenant and this call names none, so the check refuses it as forbidden.
@@ -371,7 +370,12 @@ export class AuthAuditExportService {
         const authorized = await within(authorize, plan.signal)
         const limit = Math.min(PAGE_SIZE, max - rows + 1)
         const page = await within(() => plan.page(cursor, limit, authorized), plan.signal)
+        if (page.nextCursor !== null && page.nextCursor === cursor) {
+          // A repository that answers the cursor it was given would repeat its rows up to the cap.
+          throw new AuthException(AUTH_ERROR_CODES.INTERNAL)
+        }
         for (const row of page.items) {
+          plan.signal?.throwIfAborted()
           if (rows >= max) {
             truncated = true
             break
