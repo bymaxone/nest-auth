@@ -97,16 +97,17 @@ interface Page<R> {
   nextCursor: string | null
 }
 
-/** Everything one walk needs, fixed before the first row is pulled. */
-interface ExportPlan<R> {
+/** Everything one walk needs, fixed before the first row is pulled. `A` is what the check answers. */
+interface ExportPlan<R, A> {
   actor: AdminAuditActor
   target: { type: string; id?: string; tenantId?: string }
   details: Record<string, string | number | boolean | null>
   /** The most rows the export yields: `workspaces.maxExportRows`. */
   maxRows: number
   signal: AbortSignal | undefined
-  authorize?: () => Promise<void>
-  page: (cursor: string | undefined, limit: number) => Promise<Page<R>>
+  /** The caller's check, made before the first page and again before each one. */
+  authorize: () => Promise<A>
+  page: (cursor: string | undefined, limit: number, authorized: A) => Promise<Page<R>>
 }
 
 /** The pending wait, ended by `signal` when it aborts first. */
@@ -125,9 +126,14 @@ function abortable<T>(work: Promise<T>, signal: AbortSignal | undefined): Promis
         signal.removeEventListener('abort', onAbort)
       }
     }
-    signal.addEventListener('abort', onAbort, { once: true })
+    signal.addEventListener('abort', onAbort)
     void run()
   })
+}
+
+/** The check of a method that asks the caller nothing beyond who they are. */
+function noCheck(): Promise<undefined> {
+  return Promise.resolve(undefined)
 }
 
 /** One page, within the page bound and the signal. */
@@ -185,14 +191,13 @@ export class AuthAuditExportService {
     const read = readExport(input, ['tenantId', 'workspaceId'])
     const { tenantId, workspaceId } = read.ids as { tenantId: string; workspaceId: string }
     const { trail, max } = this.trailOf()
-    const actor = assertActor(read.actor, { tenantId, requireTenant: true })
+    const actor = assertActor(read.actor, { tenantId })
     if (actor.plane !== 'dashboard') throw new AuthException(AUTH_ERROR_CODES.FORBIDDEN)
     const access = this.access
     const group = this.options.workspaces
     if (access === undefined || group === undefined) {
       throw new AuthException(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED)
     }
-    const viewer = { userId: actor.id, role: '' }
     const span = trail.resolveWindow(read)
     return this.walk({
       actor,
@@ -206,19 +211,14 @@ export class AuthAuditExportService {
           group.permissions.viewAudit,
           { allowPending: true }
         )
-        viewer.userId = member.userId
-        viewer.role = member.role
+        return { userId: member.userId, role: member.role }
       },
-      page: (cursor, limit) =>
-        trail.list(
-          { tenantId, workspaceId },
-          { ...viewer },
-          {
-            ...span,
-            ...this.filterOf(read),
-            ...this.pageOf(cursor, limit)
-          }
-        )
+      page: (cursor, limit, viewer) =>
+        trail.list({ tenantId, workspaceId }, viewer, {
+          ...span,
+          ...this.filterOf(read),
+          ...this.pageOf(cursor, limit)
+        })
     })
   }
 
@@ -242,7 +242,7 @@ export class AuthAuditExportService {
     if (this.repository?.listForTenant === undefined) {
       throw new AuthException(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED)
     }
-    const actor = assertActor(read.actor, { tenantId, requireTenant: true })
+    const actor = assertActor(read.actor, { tenantId })
     const span = trail.resolveWindow(read)
     return this.walk({
       actor,
@@ -250,6 +250,7 @@ export class AuthAuditExportService {
       details: this.detailsOf(read, span, max),
       maxRows: max,
       signal: read.signal,
+      authorize: noCheck,
       page: (cursor, limit) =>
         trail.listForTenant({
           tenantId,
@@ -277,7 +278,8 @@ export class AuthAuditExportService {
     if (this.repository?.listAcrossTenants === undefined) {
       throw new AuthException(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED)
     }
-    const actor = assertActor(read.actor, { platformOnly: true })
+    // A dashboard actor names a tenant and this call names none, so the check refuses it as forbidden.
+    const actor = assertActor(read.actor, {})
     const span = trail.resolveWindow(read)
     return this.walk({
       actor,
@@ -285,6 +287,7 @@ export class AuthAuditExportService {
       details: this.detailsOf(read, span, max),
       maxRows: max,
       signal: read.signal,
+      authorize: noCheck,
       page: (cursor, limit) =>
         trail.listAcrossTenants({
           ...span,
@@ -337,9 +340,11 @@ export class AuthAuditExportService {
    * The walk: authorize, record `requested`, then page until the trail, the cap or the consumer ends
    * it. The caller is authorized again before every page, within the same bounds as the page.
    */
-  private async *walk<R>(plan: ExportPlan<R>): AsyncGenerator<R, AuditExportResult, undefined> {
+  private async *walk<R, A>(
+    plan: ExportPlan<R, A>
+  ): AsyncGenerator<R, AuditExportResult, undefined> {
     const authorize = plan.authorize
-    if (authorize !== undefined) await within(authorize, plan.signal)
+    await within(authorize, plan.signal)
     const record = await this.audit.open({
       action: WORKSPACE_AUDIT_EXPORT_ACTION,
       actor: plan.actor,
@@ -353,9 +358,9 @@ export class AuthAuditExportService {
     try {
       let cursor: string | undefined
       while (!truncated) {
-        if (authorize !== undefined) await within(authorize, plan.signal)
+        const authorized = await within(authorize, plan.signal)
         const limit = Math.min(PAGE_SIZE, max - rows + 1)
-        const page = await within(() => plan.page(cursor, limit), plan.signal)
+        const page = await within(() => plan.page(cursor, limit, authorized), plan.signal)
         for (const row of page.items) {
           if (rows >= max) {
             truncated = true

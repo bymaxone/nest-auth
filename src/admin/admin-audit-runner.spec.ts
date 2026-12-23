@@ -263,6 +263,15 @@ describe('AdminAuditRunner', () => {
     })
   })
 
+  // Scenario: a record opened with no details and closed with some. Expected: the close's details stand.
+  it('keeps the details of a close when the open named none', async () => {
+    const { runner, seen } = runnerWith()
+
+    await (await runner.open(AUDITED)).close('failed', { rows: 2 })
+
+    expect(seen[1]?.details).toEqual({ rows: 2 })
+  })
+
   // Scenario: a record with neither open details nor close details. Expected: no `details` key.
   it('adds no details when neither step names any', async () => {
     const { runner, seen } = runnerWith()

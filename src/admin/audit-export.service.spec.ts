@@ -140,6 +140,17 @@ describe('AuthAuditExportService', () => {
       expect(repository['list']?.mock.calls[0]?.[0].limit).toBe(6)
     })
 
+    it('should ask each page for the rows the cap still allows, and one more', async () => {
+      const { service, repository } = rig({
+        rows: Array.from({ length: 250 }, (_, n) => row(n)),
+        max: 150
+      })
+
+      await drain(service.exportWorkspaceAudit(WS))
+
+      expect(repository['list']?.mock.calls.map(([q]: [Query]) => q.limit)).toEqual([100, 51])
+    })
+
     it('should not report truncation when the rows equal the cap', async () => {
       const { service } = rig({ rows: Array.from({ length: 5 }, (_, n) => row(n)), max: 5 })
 
@@ -342,6 +353,42 @@ describe('AuthAuditExportService', () => {
       }
     )
 
+    it('should read each page as the role the check answered for that page', async () => {
+      const rows = Array.from({ length: 150 }, (_, n) =>
+        row(n, { type: 'member.invited', email: SECRET_ADDRESS, role: 'viewer' })
+      )
+      const { service, assert } = rig({ rows })
+      const member = { tenantId: 't1', workspaceId: 'w1', userId: 'u-admin' }
+      assert
+        .mockResolvedValueOnce({ ...member, role: 'owner' })
+        .mockResolvedValueOnce({ ...member, role: 'owner' })
+        .mockResolvedValueOnce({ ...member, role: 'viewer' })
+
+      const { rows: out } = await drain(service.exportWorkspaceAudit(WS))
+
+      expect(out).toHaveLength(150)
+      expect(out.slice(0, 100).every((r) => r.email === SECRET_ADDRESS)).toBe(true)
+      expect(out.slice(100).every((r) => r.email === null)).toBe(true)
+    })
+
+    it('should stop and close as failed when access is revoked between two pages', async () => {
+      const rows = Array.from({ length: 150 }, (_, n) => row(n))
+      const { service, assert, events, repository } = rig({ rows })
+      const member = { tenantId: 't1', workspaceId: 'w1', userId: 'u-admin', role: 'owner' }
+      assert
+        .mockResolvedValueOnce(member)
+        .mockResolvedValueOnce(member)
+        .mockRejectedValueOnce(new AuthException(AUTH_ERROR_CODES.INSUFFICIENT_WORKSPACE_ROLE))
+      const iterator = service.exportWorkspaceAudit(WS)
+
+      await expect(drain(iterator)).rejects.toMatchObject({
+        response: { error: { code: AUTH_ERROR_CODES.INSUFFICIENT_WORKSPACE_ROLE } }
+      })
+
+      expect(repository['list']).toHaveBeenCalledTimes(1)
+      expect(events.map((e) => e.outcome)).toEqual(['requested', 'failed'])
+    })
+
     it('should mask invited addresses for a member who may not manage members', async () => {
       const rows = [row(1, { type: 'member.invited', email: SECRET_ADDRESS, role: 'viewer' })]
       const masked = rig({ rows, member: { role: 'viewer' } })
@@ -393,10 +440,13 @@ describe('AuthAuditExportService', () => {
       expect(all.rows).toHaveLength(2)
     })
 
-    it('should refuse the platform method for a dashboard actor', () => {
-      const { service } = rig({ rows: [row(1)] })
+    it('should refuse the platform method for a dashboard actor as forbidden', async () => {
+      const { service, events } = rig({ rows: [row(1)] })
 
-      expect(() => service.exportPlatformAudit({ actor: MEMBER })).toThrow(AuthException)
+      expect(await codeOf(() => service.exportPlatformAudit({ actor: MEMBER }))).toBe(
+        AUTH_ERROR_CODES.FORBIDDEN
+      )
+      expect(events).toEqual([])
     })
 
     it('should be unavailable without the repository reads it needs', () => {
@@ -482,6 +532,96 @@ describe('AuthAuditExportService', () => {
         types: ['member.removed'],
         actorUserId: 'a',
         subjectUserId: 'b'
+      })
+    })
+  })
+
+  describe('what each method records and reads', () => {
+    it('should name the action and the scope of every export in its events', async () => {
+      const w = rig({ rows: [row(1)] })
+      const t = rig({ rows: [row(1)] })
+      const p = rig({ rows: [row(1)] })
+
+      await drain(w.service.exportWorkspaceAudit(WS))
+      await drain(t.service.exportTenantAudit({ tenantId: 't1', actor: MEMBER }))
+      await drain(p.service.exportPlatformAudit({ actor: PLATFORM }))
+
+      expect(w.events[0]).toMatchObject({
+        action: 'auth.workspace_audit.exported',
+        target: { type: 'workspace_audit', id: 'w1', tenantId: 't1' }
+      })
+      expect(t.events[0]).toMatchObject({
+        action: 'auth.workspace_audit.exported',
+        target: { type: 'workspace_audit', tenantId: 't1' }
+      })
+      expect(t.events[0]?.target).not.toHaveProperty('id')
+      expect(p.events[0]).toMatchObject({
+        action: 'auth.workspace_audit.exported',
+        target: { type: 'workspace_audit' }
+      })
+      expect(p.events[0]?.target).toEqual({ type: 'workspace_audit' })
+    })
+
+    it('should read the trail as the member the check answered', async () => {
+      const { service, trail } = rig({ rows: [row(1)] })
+      const list = jest.spyOn(trail, 'list')
+
+      await drain(service.exportWorkspaceAudit(WS))
+
+      expect(list.mock.calls[0]?.slice(0, 2)).toEqual([
+        { tenantId: 't1', workspaceId: 'w1' },
+        { userId: 'u-admin', role: 'owner' }
+      ])
+    })
+
+    it('should send each method only the names it was given, plus the window and the page', async () => {
+      const w = rig({ rows: [row(1)] })
+      const t = rig({ rows: [row(1)] })
+      const p = rig({ rows: [row(1)] })
+      const listWorkspace = jest.spyOn(w.trail, 'list')
+      const listTenant = jest.spyOn(t.trail, 'listForTenant')
+      const listAll = jest.spyOn(p.trail, 'listAcrossTenants')
+
+      await drain(w.service.exportWorkspaceAudit(WS))
+      await drain(t.service.exportTenantAudit({ tenantId: 't1', actor: MEMBER }))
+      await drain(p.service.exportPlatformAudit({ actor: PLATFORM }))
+
+      expect(Object.keys(listWorkspace.mock.calls[0]?.[2] ?? {}).sort()).toEqual([
+        'from',
+        'limit',
+        'to'
+      ])
+      expect(Object.keys(listTenant.mock.calls[0]?.[0] ?? {}).sort()).toEqual([
+        'from',
+        'limit',
+        'tenantId',
+        'to'
+      ])
+      expect(Object.keys(listAll.mock.calls[0]?.[0] ?? {}).sort()).toEqual(['from', 'limit', 'to'])
+    })
+
+    it('should send the platform read its window and every filter it was given', async () => {
+      const { service, trail } = rig({ rows: [row(1)] })
+      const listAll = jest.spyOn(trail, 'listAcrossTenants')
+
+      await drain(
+        service.exportPlatformAudit({
+          actor: PLATFORM,
+          from: '2026-12-01T00:00:00.000Z',
+          to: '2026-12-10T00:00:00.000Z',
+          types: ['member.removed'],
+          actorUserId: 'a',
+          subjectUserId: 'b'
+        })
+      )
+
+      expect(listAll.mock.calls[0]?.[0]).toEqual({
+        from: '2026-12-01T00:00:00.000Z',
+        to: '2026-12-10T00:00:00.000Z',
+        types: ['member.removed'],
+        actorUserId: 'a',
+        subjectUserId: 'b',
+        limit: 100
       })
     })
   })
