@@ -32,7 +32,7 @@ import { completeEmailProvider } from '../server/__tests__/complete-email-provid
 
 import { AuthAuditExportService } from './audit-export.service'
 import { BymaxAuthAdminModule } from './bymax-auth-admin.module'
-import { NOW, PLATFORM, codeOf, drain, row, store } from './audit-export.rig.spec'
+import { MEMBER, NOW, PLATFORM, WS, codeOf, drain, row, store } from './audit-export.rig.spec'
 import type { StoredWorkspaceAuditEvent } from '@bymax-one/nest-auth'
 
 const OPTIONS: BymaxAuthModuleOptions = {
@@ -50,12 +50,50 @@ const ROWS: StoredWorkspaceAuditEvent[] = Array.from({ length: 130 }, (_, n) => 
 
 type Registration = 'forRoot' | 'forRootAsync'
 
+/** An active account, as the user repository answers for a member of the workspace. */
+const ACCOUNT = {
+  id: 'u-admin',
+  tenantId: 't1',
+  name: 'Admin',
+  email: 'admin@example.com',
+  passwordHash: null,
+  role: 'MEMBER',
+  status: 'ACTIVE',
+  emailVerified: true,
+  mfaEnabled: false,
+  lastLoginAt: null,
+  createdAt: new Date(0)
+}
+
+/** The repositories a workspace export reads to authorize its caller, with one active owner. */
+const MEMBERSHIP = {
+  tenantId: 't1',
+  workspaceId: 'w1',
+  userId: 'u-admin',
+  role: 'owner',
+  status: 'active',
+  invitedByUserId: null,
+  createdAt: new Date(0),
+  updatedAt: new Date(0)
+}
+const WORKSPACE = {
+  id: 'w1',
+  tenantId: 't1',
+  name: 'Acme',
+  status: 'active',
+  createdAt: new Date(0),
+  deletionScheduledAt: null
+}
+
 /** Boots both modules with the given audit repository, the admin module through the given form. */
-async function boot(form: Registration, repository: Record<string, unknown>) {
+async function boot(form: Registration, repository: Record<string, unknown>, members = false) {
   const extraProviders = [
     {
       provide: BYMAX_AUTH_USER_REPOSITORY,
-      useValue: { findById: jest.fn().mockResolvedValue(null), findByEmail: jest.fn() }
+      useValue: {
+        findById: jest.fn().mockResolvedValue(members ? ACCOUNT : null),
+        findByEmail: jest.fn()
+      }
     },
     { provide: BYMAX_AUTH_REDIS_CLIENT, useValue: new RedisMock() },
     { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: completeEmailProvider() },
@@ -63,8 +101,14 @@ async function boot(form: Registration, repository: Record<string, unknown>) {
       provide: BYMAX_AUTH_HOOKS,
       useValue: { onAdminAction: jest.fn().mockResolvedValue(undefined) }
     },
-    { provide: BYMAX_AUTH_WORKSPACE_REPOSITORY, useValue: {} },
-    { provide: BYMAX_AUTH_MEMBERSHIP_REPOSITORY, useValue: {} },
+    {
+      provide: BYMAX_AUTH_WORKSPACE_REPOSITORY,
+      useValue: members ? { findById: jest.fn().mockResolvedValue(WORKSPACE) } : {}
+    },
+    {
+      provide: BYMAX_AUTH_MEMBERSHIP_REPOSITORY,
+      useValue: members ? { find: jest.fn().mockResolvedValue(MEMBERSHIP) } : {}
+    },
     { provide: BYMAX_AUTH_WORKSPACE_AUDIT_REPOSITORY, useValue: repository }
   ]
   const auth = BymaxAuthModule.registerAsync({
@@ -107,6 +151,26 @@ describe.each<Registration>(['forRoot', 'forRootAsync'])(
 
       expect(rows).toHaveLength(ROWS.length)
       expect(result).toEqual({ rows: ROWS.length, truncated: false })
+    })
+
+    // Scenario: an active owner of the workspace exports its trail. Expected: the real access check
+    // authorizes before every page and the walk crosses the page boundary to the last row.
+    it('drains a workspace export across a page boundary', async () => {
+      const service = await boot(form, store(ROWS), true)
+
+      const { rows, result } = await drain(service.exportWorkspaceAudit({ ...WS, actor: MEMBER }))
+
+      expect(rows).toHaveLength(ROWS.length)
+      expect(result).toEqual({ rows: ROWS.length, truncated: false })
+    })
+
+    // Scenario: the caller is not a member. Expected: refused before any row, by the real check.
+    it('refuses a workspace export for a caller the repositories do not know', async () => {
+      const service = await boot(form, store(ROWS))
+
+      expect(await codeOf(() => service.exportWorkspaceAudit({ ...WS, actor: MEMBER }))).toBe(
+        AUTH_ERROR_CODES.TOKEN_INVALID
+      )
     })
 
     // Scenario: the same, for the platform read. Expected: every row of every tenant.

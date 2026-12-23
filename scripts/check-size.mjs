@@ -344,16 +344,16 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // with the API-key one, the guarded repository view and the best-effort recorder, 2,078 B in all.
 // It also carries the platform plane's WebSocket ticket: the route, the plane tag on a ticket and the refusal of a
 // ticket redeemed on the other plane, 726 B over the measured 239,363 (240,089 on this entry).
-// It also carries the audit-trail export's window rule (`resolveWindow`), 141 B over the 240,119 above (240,260 on
-// this entry).
-// The server line holds what the entry measures plus 30 B of headroom. The embedded package version can move
+// It also carries the audit-trail export's window rule (`resolveWindow`) and the `reads()` check of the optional
+// reads, which brings the measured size to 240,258 B on this entry, 32 B under the line.
+// The server line holds what the entry measures plus a few bytes of headroom, 32 B here. The embedded package version can move
 // the compressed size without changing the raw length.
 const BUDGETS = [
   { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 240_290 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, the account actions with the protected-role and actor-reach rules, the address mask and the module,
-  // the audit-trail export with its input check, 30 B above the measured 17,484 B. Everything else it needs
+  // the audit-trail export with its input check, 18 B above the measured 17,496 B. Everything else it needs
   // is read from the server entry, so none of it is bundled.
   { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 17_514 },
   // The description service, the `planes` check and the module, 30 B above the measured 1,323 B. The marker and the predicate it
