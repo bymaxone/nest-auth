@@ -58,6 +58,12 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   for every other, where it resolved to nothing; callers are unaffected, but a subclass or a typed mock declared
   `Promise<void>` must return that boolean.
 
+### Fixed
+
+- `AUTH_USER_REGISTERED` carries the registration's real `via`. An account an administrator creates through the
+  `admin` subpath was logged with `via: 'password'` although its event is stored as `admin`; it now logs
+  `admin`, so a log filter or alert on `via: 'password'` stops counting administrator-created accounts.
+
 ### Changed
 
 - `requireEmailReverification` no longer answers `501` while `emailVerification.required` is off: it writes the

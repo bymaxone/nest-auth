@@ -127,7 +127,7 @@ export class AccountCreator {
     via: 'password' | 'admin' = 'password'
   ): Promise<unknown> {
     const { hooks, logger, events } = this.deps
-    logEvent(logger, 'AUTH_USER_REGISTERED', { userId: safeUser.id, tenantId, via: 'password' })
+    logEvent(logger, 'AUTH_USER_REGISTERED', { userId: safeUser.id, tenantId, via })
 
     // afterRegister — fire-and-forget; errors must not propagate.
     if (hooks?.afterRegister) {
