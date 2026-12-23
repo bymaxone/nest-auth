@@ -22,7 +22,7 @@ import { AuthRedisService } from '../redis/auth-redis.service'
 import { AuthEventsRecorder } from '../services/auth-events.recorder'
 import { SessionService } from '../services/session.service'
 import { TokenManagerService } from '../services/token-manager.service'
-import { recordSignIn } from '../utils/record-sign-in'
+import { recordRegistered, recordSignedIn } from '../utils/record-sign-in'
 
 const AUTH_USER = {
   id: 'user-1',
@@ -294,10 +294,12 @@ describe('OAuthService — the sign-in record', () => {
     )
   })
 
-  // Scenario: no recorder is registered. Expected: the sign-in runs as before.
-  it('records nothing without a recorder', async () => {
-    await expect(
-      recordSignIn(null, AUTH_USER as never, { via: 'oauth', ip: 'i', userAgent: 'u' })
-    ).resolves.toBeUndefined()
+  // Scenario: no recorder is registered. Expected: neither helper stores anything or throws.
+  it('records nothing through either helper without a recorder', async () => {
+    const client = { via: 'oauth', ip: 'i', userAgent: 'u' } as const
+
+    await expect(recordRegistered(null, AUTH_USER as never, client)).resolves.toBeUndefined()
+    await expect(recordSignedIn(null, AUTH_USER as never, client)).resolves.toBeUndefined()
+    expect(settleEvent).not.toHaveBeenCalled()
   })
 })

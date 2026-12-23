@@ -85,19 +85,3 @@ export async function recordSignedIn(
     )
   )
 }
-
-/**
- * Records the events of an account a flow created and signed in: `register`, then the sign-in.
- *
- * @param events - The recorder, or `null` when the deployment records nothing.
- * @param authUser - The account just created.
- * @param client - The route, and the request's address and agent.
- */
-export async function recordSignIn(
-  events: AuthEventsRecorder | null,
-  authUser: AuthUser,
-  client: SignInClient
-): Promise<void> {
-  await pinned(recordRegistered(events, authUser, client))
-  await pinned(recordSignedIn(events, authUser, client))
-}
