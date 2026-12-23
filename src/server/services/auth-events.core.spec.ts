@@ -233,6 +233,24 @@ describe('authentication core events', () => {
       ])
     })
 
+    // Scenario: a repository that returns the address in another spelling than it was given.
+    // Expected: the register record carries the address as login normalizes it, so one account is one
+    // address across its records.
+    it('records the normalized address on a registration', async () => {
+      const append = jest.fn().mockResolvedValue(undefined)
+      const creator = new AccountCreator(
+        { logger: new Logger('t'), events: recorderOver(append) } as never,
+        jest.fn()
+      )
+      await creator.announce(
+        { id: 'u1', email: 'Admin@Example.com', tenantId: 't1' } as never,
+        't1',
+        CONTEXT
+      )
+      await settle()
+      expect(appended(append)).toMatchObject([{ type: 'register', email: 'admin@example.com' }])
+    })
+
     // Scenario: a logout of a record that names no owner, tenant or family, on the platform plane.
     // Expected: nulls and an empty tenant, never an empty string for an account.
     it('records an anonymous platform logout without an owner', async () => {
