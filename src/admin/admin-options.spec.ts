@@ -32,6 +32,33 @@ describe('resolveAdminStatuses', () => {
     expect(() => resolveAdminStatuses(given)).toThrow(name)
   })
 
+  // Scenario: `statuses` is not an object, or holds a key the module does not read. Expected: the boot fails with a
+  // message that names the problem and never prints a value.
+  it.each([
+    ['a string', 'held', /^BymaxAuthAdminModule: statuses must be an object/],
+    ['null', null, /^BymaxAuthAdminModule: statuses must be an object/],
+    ['an array', [{ suspended: 'held' }], /^BymaxAuthAdminModule: statuses must be an object/],
+    ['a number', 7, /^BymaxAuthAdminModule: statuses must be an object/],
+    ['a misspelled key', { suspend: 'held' }, /^BymaxAuthAdminModule: statuses .*key 'suspend'/]
+  ])('refuses statuses given as %s', (_name, given, refusal) => {
+    expect(() => resolveAdminStatuses(given as never)).toThrow(refusal)
+  })
+
+  // Scenario: the refusals, read whole. Expected: the exact messages, so neither half can be dropped, and the
+  // value of a refused key stays out.
+  it('words each statuses refusal in full', () => {
+    expect(() => resolveAdminStatuses('held' as never)).toThrow(
+      new Error(
+        'BymaxAuthAdminModule: statuses must be an object with the optional keys `active` and `suspended`.'
+      )
+    )
+    expect(() => resolveAdminStatuses({ suspend: 'value-that-must-not-print' } as never)).toThrow(
+      new Error(
+        "BymaxAuthAdminModule: statuses has an unknown key 'suspend'; it may hold only `active` and `suspended`."
+      )
+    )
+  })
+
   // Scenario: a status of exactly 64 characters. Expected: accepted, the bound is inclusive.
   it('accepts a status of 64 characters', () => {
     expect(resolveAdminStatuses({ suspended: 'x'.repeat(64) }).suspended).toBe('x'.repeat(64))

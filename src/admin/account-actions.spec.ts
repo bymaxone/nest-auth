@@ -113,7 +113,7 @@ describe('suspend', () => {
       expectedRole: 'MEMBER',
       status: 'suspended',
       protectedRole: 'OWNER',
-      blockedStatuses: ['BANNED']
+      blockedStatuses: ['BANNED', 'suspended']
     })
   })
 

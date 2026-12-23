@@ -86,6 +86,12 @@ const tally = (values: string[]): Record<string, number> =>
     [...new Set(values)].map((value) => [value, values.filter((v) => v === value).length])
   )
 
+/** Whether `status` is one of `blocked`, ignoring letter case, as sign-in decides it. */
+function isBlockedStatus(status: string, blocked: readonly string[] | undefined): boolean {
+  const lower = status.toLowerCase()
+  return blocked?.some((entry) => entry.toLowerCase() === lower) === true
+}
+
 /** Whether another account of the tenant would still hold the protected role outside a blocked status. */
 function hasOtherHolder(
   rows: Iterable<SafeAuthUser>,
@@ -98,7 +104,7 @@ function hasOtherHolder(
       row.tenantId === user.tenantId &&
       row.id !== user.id &&
       row.role === protectedRole &&
-      blocked?.includes(row.status) !== true
+      !isBlockedStatus(row.status, blocked)
     ) {
       return true
     }
@@ -200,7 +206,7 @@ const makeUpdateStatus =
     if (user.status !== p.expectedStatus || user.role !== p.expectedRole) return 'status_changed'
     if (
       user.role === p.protectedRole &&
-      p.blockedStatuses?.includes(p.status) === true &&
+      isBlockedStatus(p.status, p.blockedStatuses) &&
       !hasOtherHolder(rows.values(), user, user.role, p.blockedStatuses)
     ) {
       return 'last_admin'
@@ -217,7 +223,7 @@ const makeDelete =
     if (user.role !== p.expectedRole) return 'role_changed'
     if (
       user.role === p.protectedRole &&
-      p.blockedStatuses?.includes(user.status) !== true &&
+      !isBlockedStatus(user.status, p.blockedStatuses) &&
       !hasOtherHolder(rows.values(), user, user.role, p.blockedStatuses)
     ) {
       return 'last_admin'

@@ -24,7 +24,14 @@ import type {
   ResolvedOptions
 } from '@bymax-one/nest-auth'
 
-import { auditedRun, readSummary, readTargetRow, refusal, scopeOf } from './account-action-support'
+import {
+  auditedRun,
+  blockedForDirectory,
+  readSummary,
+  readTargetRow,
+  refusal,
+  scopeOf
+} from './account-action-support'
 import type { AccountRef, ScopedAccount } from './account-action-support'
 import { invalid, text } from './account-admin-input'
 import type { UnlockedRow } from './account-admin-rows'
@@ -221,7 +228,11 @@ export class AccountActions {
         expectedRole: row.role,
         status,
         protectedRole: this.protectedRole,
-        blockedStatuses: this.options.blockedStatuses
+        blockedStatuses: blockedForDirectory(
+          this.options.blockedStatuses,
+          this.statuses,
+          row.status
+        )
       })
       if (answer === 'ok') return
       if (answer !== 'status_changed') throw refusal(answer)
@@ -247,7 +258,11 @@ export class AccountActions {
         expectedStatus: row.status,
         role,
         protectedRole: this.protectedRole,
-        blockedStatuses: this.options.blockedStatuses
+        blockedStatuses: blockedForDirectory(
+          this.options.blockedStatuses,
+          this.statuses,
+          row.status
+        )
       })
       if (answer === 'ok') return
       if (answer !== 'role_changed') throw refusal(answer)
