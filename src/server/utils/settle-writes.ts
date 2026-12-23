@@ -8,7 +8,7 @@
  * work and then raise the first.
  */
 
-import { checked, pinned } from './settle'
+import { checked, pinned, started } from './settle'
 
 /**
  * Attempts every write in order and returns the errors the failing ones raised.
@@ -42,6 +42,30 @@ export async function settleWrites(
 export function raiseFirst(failures: readonly unknown[]): void {
   const [first] = failures
   if (failures.length > 0) throw first
+}
+
+/**
+ * Waits for writes that are already running and raises the first failure, in list order, only once
+ * every one of them has settled.
+ *
+ * For work that must all be attempted whatever the others do, and that must not add up its waits:
+ * each call was started before this one, so the slowest sets the time, not the sum.
+ *
+ * @param calls - The writes, each already started.
+ * @throws The error of the first call in the list that failed.
+ */
+export async function settleTogether(calls: readonly PromiseLike<unknown>[]): Promise<void> {
+  const pending: Promise<{ readonly value: unknown }>[] = []
+  for (const call of calls) pending.push(started(call))
+  const failures: unknown[] = []
+  for (const answer of pending) {
+    try {
+      void (await pinned(answer)).value
+    } catch (err: unknown) {
+      failures.push(err)
+    }
+  }
+  raiseFirst(checked(failures))
 }
 
 /**

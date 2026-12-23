@@ -6,7 +6,9 @@
 
 import { Logger } from '@nestjs/common'
 
-import { endReusedFamily } from './end-reused-family'
+import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
+import { AuthException } from '../errors/auth-exception'
+import { endReusedFamily, reuseRefusal } from './end-reused-family'
 import { expectEvent } from '../__tests__/log-events'
 import type { AuthRedisService } from '../redis/auth-redis.service'
 
@@ -132,5 +134,112 @@ describe('endReusedFamily', () => {
 
     expect(hooks.onSessionsRevoked).toHaveBeenCalledTimes(1)
     expect(hooks.onRefreshTokenReuseDetected).toHaveBeenCalledTimes(1)
+  })
+
+  // Scenario: the write is refused and so is the event append. Expected: the write's failure is the one
+  // raised, so the caller does not count a replay whose revocation did not complete.
+  it('raises the revocation failure, not the event refusal, when both fail', async () => {
+    const redis = store('u1', 't1', ['h1'])
+    jest.mocked(redis.setRevocation).mockRejectedValue(new Error('refused'))
+    const events = { settle: jest.fn().mockRejectedValue(new Error('store down')) }
+
+    await expect(
+      endReusedFamily(
+        redis,
+        null,
+        new Logger(),
+        jwt,
+        { kind: 'dashboard', ...presented },
+        events as never
+      )
+    ).rejects.toThrow('refused')
+  })
+
+  // Scenario: only the event append is refused. Expected: nothing is raised; the refusal is handed back.
+  it('hands back the event refusal when the revocation succeeded', async () => {
+    const refusal = new Error('store down')
+    const events = { settle: jest.fn().mockRejectedValue(refusal) }
+
+    await expect(
+      endReusedFamily(
+        store('u1', 't1', ['h1']),
+        null,
+        new Logger(),
+        jwt,
+        { kind: 'dashboard', ...presented },
+        events as never
+      )
+    ).resolves.toBe(refusal)
+  })
+})
+
+describe('endReusedFamily and the owner of the replay', () => {
+  const dashboard = { kind: 'dashboard', ...presented } as const
+
+  // Scenario: no owner could be read, on each plane. Expected: the family is ended and nothing is appended.
+  it.each(['dashboard', 'platform'] as const)(
+    'appends nothing for a %s replay that names no owner',
+    async (kind) => {
+      const events = { settle: jest.fn().mockResolvedValue(undefined) }
+
+      await endReusedFamily(
+        store(''),
+        null,
+        new Logger(),
+        jwt,
+        { ...dashboard, kind },
+        events as never
+      )
+
+      expect(events.settle).not.toHaveBeenCalled()
+    }
+  )
+
+  // Scenario: an owner was read, on each plane. Expected: one append naming the owner.
+  it.each(['dashboard', 'platform'] as const)(
+    'appends once for a %s replay whose owner is known',
+    async (kind) => {
+      const events = { settle: jest.fn().mockResolvedValue(undefined) }
+
+      await endReusedFamily(
+        store('u1', 't1', ['h1']),
+        null,
+        new Logger(),
+        jwt,
+        { ...dashboard, kind },
+        events as never
+      )
+
+      expect(events.settle).toHaveBeenCalledTimes(1)
+      expect(events.settle).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'refresh_token_reuse', plane: kind, userId: 'u1' })
+      )
+    }
+  )
+})
+
+describe('reuseRefusal', () => {
+  // Scenario: the append was recorded (no refusal). Expected: the invalid-token answer.
+  it('answers invalid-token when nothing was refused', () => {
+    const answer = reuseRefusal(undefined)
+
+    expect(answer).toBeInstanceOf(AuthException)
+    expect((answer as AuthException).getResponse()).toMatchObject({
+      error: { code: AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID }
+    })
+  })
+
+  // Scenario: the store refused with an error. Expected: that same error is the answer.
+  it('answers the store refusal when it is an error', () => {
+    const refusal = new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE)
+
+    expect(reuseRefusal(refusal)).toBe(refusal)
+  })
+
+  // Scenario: the store refused with a value that is not an error. Expected: it is handed back as it came.
+  it('hands back a refusal that is not an error unchanged', () => {
+    const refusal = { reason: 'down' }
+
+    expect(reuseRefusal(refusal)).toBe(refusal)
   })
 })
