@@ -83,13 +83,14 @@ export class AccountDeletionService implements OnModuleInit {
     @Inject(ReauthenticationService) private readonly reauthentication: ReauthenticationService,
     @Inject(AccountStatusService) private readonly accountStatus: AccountStatusService,
     @Inject(OtpService) private readonly otp: OtpService,
-    @Inject(AuthEventsRecorder) private readonly events: AuthEventsRecorder,
     @Inject(BYMAX_AUTH_HOOKS) @Optional() private readonly hooks: IAuthHooks | null,
     @Optional() @Inject(MembershipService) private readonly memberships?: MembershipService,
     // Registered only when MFA is on; with it off no enrolment is ever stored, so there is none to drop.
     @Optional() @Inject(MfaService) private readonly mfa?: MfaService,
     // Registered with the workspaces; without them an account owns none, so none needs resolving.
-    @Optional() @Inject(WorkspaceService) private readonly workspaces?: WorkspaceService
+    @Optional() @Inject(WorkspaceService) private readonly workspaces?: WorkspaceService,
+    // Last and optional, so a host that builds the service with the earlier argument list is unchanged: it records nothing.
+    @Optional() @Inject(AuthEventsRecorder) private readonly events?: AuthEventsRecorder
   ) {}
 
   /**
@@ -181,7 +182,7 @@ export class AccountDeletionService implements OnModuleInit {
       runDetached(this.logger, () => after(account, context), 'afterAccountDeletion')
     }
     await pinned(
-      this.events.settle({
+      this.events?.settle({
         type: 'account_deleted',
         plane: 'dashboard',
         tenantId,

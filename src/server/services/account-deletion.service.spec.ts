@@ -78,10 +78,11 @@ function build(): AccountDeletionService {
     reauthentication as never,
     accountStatus as never,
     otp as never,
-    events as never,
     hooks,
     memberships as never,
-    mfa as never
+    mfa as never,
+    undefined,
+    events as never
   )
 }
 
@@ -493,5 +494,30 @@ describe('AccountDeletionService', () => {
       expect(eventsReceived(logSpy)).not.toContain('AUTH_ACCOUNT_DELETED')
       expect(hooks?.afterAccountDeletion).not.toHaveBeenCalled()
     })
+  })
+
+  // Scenario: a host builds the service by hand with the argument list the class had before it recorded events.
+  // Expected: each argument lands in its own parameter, the deletion completes, `afterAccountDeletion` is told
+  // and nothing is recorded. Why: the class is exported, so a parameter added in front would hand the hooks to the recorder.
+  it('accepts the argument list it had before it recorded events', async () => {
+    const earlier = new AccountDeletionService(
+      { hmacKey: HMAC_KEY } as never,
+      userRepo as never,
+      redis as never,
+      reauthentication as never,
+      accountStatus as never,
+      otp as never,
+      hooks,
+      memberships as never,
+      mfa as never
+    )
+
+    await earlier.deleteAccount(CALLER, 'right', CONTEXT)
+    await flush()
+
+    expect(userRepo.delete).toHaveBeenCalledTimes(1)
+    expect(memberships?.removeAllForUser).toHaveBeenCalledTimes(1)
+    expect(hooks?.afterAccountDeletion).toHaveBeenCalledTimes(1)
+    expect(events.settle).not.toHaveBeenCalled()
   })
 })

@@ -37,9 +37,11 @@ function build(memberships: { soleOwnedBlocking: jest.Mock } | undefined): {
     reauthentication as never,
     {} as never,
     {} as never,
-    { settle: jest.fn(async () => undefined) } as never,
     hooks,
-    memberships as never
+    memberships as never,
+    undefined,
+    undefined,
+    { settle: jest.fn(async () => undefined) } as never
   )
   return { service, userRepo, reauthentication, hooks }
 }
