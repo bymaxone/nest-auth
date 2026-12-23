@@ -235,14 +235,10 @@ function makeUpdateRole(
     if (row.role !== params.expectedRole || row.status !== params.expectedStatus) {
       return 'role_changed'
     }
-    const leaving =
-      params.protectedRole !== undefined &&
-      row.role === params.protectedRole &&
-      params.role !== params.protectedRole
     if (
-      leaving &&
-      params.protectedRole !== undefined &&
-      !hasOtherHolder(rows, row.id, params.protectedRole, params.blockedStatuses)
+      row.role === params.protectedRole &&
+      params.role !== params.protectedRole &&
+      !hasOtherHolder(rows, row.id, row.role, params.blockedStatuses)
     ) {
       return 'last_admin'
     }
@@ -262,14 +258,10 @@ function makeUpdateStatusGuarded(
     if (row.status !== params.expectedStatus || row.role !== params.expectedRole) {
       return 'status_changed'
     }
-    const leaving =
-      params.protectedRole !== undefined &&
-      row.role === params.protectedRole &&
-      isBlocked(params.status, params.blockedStatuses)
     if (
-      leaving &&
-      params.protectedRole !== undefined &&
-      !hasOtherHolder(rows, row.id, params.protectedRole, params.blockedStatuses)
+      row.role === params.protectedRole &&
+      isBlocked(params.status, params.blockedStatuses) &&
+      !hasOtherHolder(rows, row.id, row.role, params.blockedStatuses)
     ) {
       return 'last_admin'
     }
