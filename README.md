@@ -2049,7 +2049,7 @@ export class AppModule {}
 
 ### Calling the account surface from a controller
 
-The library mounts no route, so the host writes the controller. The actor and the tenant come from the verified token; the dashboard example below takes neither from the path or the body, and the platform one takes the tenant from the path because a platform actor has none of its own.
+The library mounts no route, so the host writes the controller.
 
 ```ts
 import { Body, Controller, Param, Patch, UseGuards } from '@nestjs/common'
