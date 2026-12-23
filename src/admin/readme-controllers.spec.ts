@@ -23,6 +23,7 @@ import type { DashboardJwtPayload, PlatformJwtPayload } from '@bymax-one/nest-au
 
 import { AuthAccountAdminService } from '@bymax-one/nest-auth/admin'
 
+/** The dashboard controller printed in the README: it calls the account surface for the caller's own tenant. */
 // readme:dashboard-controller:start
 @Controller('back-office/users')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -48,6 +49,7 @@ export class BackOfficeUsersController {
 }
 // readme:dashboard-controller:end
 
+/** The platform controller printed in the README: it takes the tenant from the path, since a platform actor has none. */
 // readme:platform-controller:start
 @Controller('platform/tenants/:tenantId/users')
 @UseGuards(JwtPlatformGuard, PlatformRolesGuard)

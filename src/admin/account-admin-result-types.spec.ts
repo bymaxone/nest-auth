@@ -41,6 +41,7 @@ type Expect<T extends true> = T
 /** Fails to compile unless `T` is `false`. */
 type ExpectFalse<T extends false> = T
 
+/** One assertion per result type of the account surface; each stops compiling when a secret-named key appears. */
 export type NoSecretInAnyResult = [
   Expect<CarriesNoSecret<AdminUserSummary>>,
   Expect<CarriesNoSecret<AdminUserDetail>>,
