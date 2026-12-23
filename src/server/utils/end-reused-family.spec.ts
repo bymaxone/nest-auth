@@ -6,7 +6,9 @@
 
 import { Logger } from '@nestjs/common'
 
-import { endReusedFamily } from './end-reused-family'
+import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
+import { AuthException } from '../errors/auth-exception'
+import { endReusedFamily, reuseRefusal } from './end-reused-family'
 import { expectEvent } from '../__tests__/log-events'
 import type { AuthRedisService } from '../redis/auth-redis.service'
 
@@ -168,5 +170,31 @@ describe('endReusedFamily', () => {
         events as never
       )
     ).resolves.toBe(refusal)
+  })
+})
+
+describe('reuseRefusal', () => {
+  // Scenario: the append was recorded (no refusal). Expected: the invalid-token answer.
+  it('answers invalid-token when nothing was refused', () => {
+    const answer = reuseRefusal(undefined)
+
+    expect(answer).toBeInstanceOf(AuthException)
+    expect((answer as AuthException).getResponse()).toMatchObject({
+      error: { code: AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID }
+    })
+  })
+
+  // Scenario: the store refused with an error. Expected: that same error is the answer.
+  it('answers the store refusal when it is an error', () => {
+    const refusal = new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE)
+
+    expect(reuseRefusal(refusal)).toBe(refusal)
+  })
+
+  // Scenario: the store refused with a value that is not an error. Expected: it is handed back as it came.
+  it('hands back a refusal that is not an error unchanged', () => {
+    const refusal = { reason: 'down' }
+
+    expect(reuseRefusal(refusal)).toBe(refusal)
   })
 })

@@ -95,4 +95,26 @@ describe('AccountCreator when the register append is refused', () => {
 
     await expect(creator.provisionKeepingRefusal(INPUT)).rejects.toBe(refusal)
   })
+  const SAFE_USER = {
+    id: 'u1',
+    email: 'new@example.com',
+    name: 'New User',
+    tenantId: 't1'
+  } as never
+
+  // Scenario: an account exists and the append is refused. Expected: announceRegistration raises the refusal.
+  it('raises the refusal from announceRegistration', async () => {
+    const { creator } = build(jest.fn().mockRejectedValue(refusal))
+
+    await expect(creator.announceRegistration(SAFE_USER, 't1', {} as never)).rejects.toBe(refusal)
+  })
+
+  // Scenario: the append is recorded. Expected: announceRegistration resolves without raising.
+  it('resolves announceRegistration when the append is recorded', async () => {
+    const { creator } = build(jest.fn().mockResolvedValue(undefined))
+
+    await expect(
+      creator.announceRegistration(SAFE_USER, 't1', {} as never)
+    ).resolves.toBeUndefined()
+  })
 })
