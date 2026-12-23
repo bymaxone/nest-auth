@@ -18,7 +18,7 @@ import type {
 /** Fragments that mark a key as a credential, a factor's secret or a session's secret, whatever its spelling. */
 type SecretFragment = 'password' | 'secret' | 'token' | 'hash' | 'recovery' | 'credential' | 'otp'
 
-/** A key whose lower-cased name contains a secret fragment. */
+/** Each key of a union of names whose lower-cased name contains a secret fragment; distributes over the union. */
 type IsSecretKey<K extends string> =
   Lowercase<K> extends `${string}${SecretFragment}${string}` ? K : never
 
@@ -52,9 +52,31 @@ describe('the results of the account surface', () => {
     ['passwordHash', false as CarriesNoSecret<{ items: { passwordHash: string }[] }>],
     ['secret', false as CarriesNoSecret<{ secret: string }>],
     ['sessionToken', false as CarriesNoSecret<{ nested: { sessionToken: string } }>],
-    ['MfaRecoveryCodes', false as CarriesNoSecret<{ MfaRecoveryCodes: string[] }>]
+    ['MfaRecoveryCodes', false as CarriesNoSecret<{ MfaRecoveryCodes: string[] }>],
+    [
+      'secret beside plain keys',
+      false as CarriesNoSecret<{ id: string; name: string; passwordHash: string }>
+    ],
+    ['optional secret', false as CarriesNoSecret<{ id: string; refreshToken?: string }>],
+    [
+      'secret in one union member',
+      false as CarriesNoSecret<{ id: string } | { id: string; otpCode: string }>
+    ],
+    [
+      'secret in a nested array item',
+      false as CarriesNoSecret<{ rows: { id: string; apiCredential: string }[] }>
+    ]
   ])('detects a secret-named key when one is present: %s', (_key, detected) => {
     expect(detected).toBe(false)
+  })
+
+  // Scenario: the check is applied to a type with only plain keys. Expected: it reports `true`, so a result
+  // type is not refused for a key that names no secret.
+  it('accepts a type whose keys name no secret', () => {
+    const accepted: CarriesNoSecret<{ id: string; rows: { email: string; status: string }[] }> =
+      true
+
+    expect(accepted).toBe(true)
   })
 
   // Scenario: the compile-time assertions above hold. Expected: the file compiled, so the list is complete.
