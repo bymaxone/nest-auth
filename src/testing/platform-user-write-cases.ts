@@ -155,7 +155,7 @@ async function roleWritesAndMisses(kit: PlatformKit): Promise<void> {
   expectThat((await demote(kit, user.id)) === 'ok', 'a matching role write must answer ok')
   expectThat((await kit.rowOf(user.id)).role === v.memberRole, 'ok must have written the role')
   expectThat(
-    (await demote(kit, 'missing')) === 'not_found',
+    (await demote(kit, randomUUID())) === 'not_found',
     'a role write on an account that does not exist must answer not_found'
   )
 }
@@ -209,6 +209,28 @@ async function roleLastAdmin(kit: PlatformKit): Promise<void> {
   )
 }
 
+async function roleBlockedSoleHolder(kit: PlatformKit): Promise<void> {
+  const v = vocab(kit)
+  const sole = await kit.seed({ role: v.adminRole, status: v.blockedStatus })
+  const answer = await demote(kit, sole.id, { expectedStatus: v.blockedStatus })
+  expectThat(
+    answer === 'last_admin',
+    'a role write on the only admin must answer last_admin even when that admin is already in a blocked status'
+  )
+  expectThat((await kit.rowOf(sole.id)).role === v.adminRole, 'last_admin must write nothing')
+}
+
+async function statusBlockedSoleHolder(kit: PlatformKit): Promise<void> {
+  const v = vocab(kit)
+  const sole = await kit.seed({ role: v.adminRole, status: v.blockedStatus })
+  const answer = await block(kit, sole.id, { expectedStatus: v.blockedStatus })
+  expectThat(
+    answer === 'last_admin',
+    'writing a blocked status on the only admin must answer last_admin even when that admin is already in a blocked status'
+  )
+  expectThat((await kit.rowOf(sole.id)).status === v.blockedStatus, 'last_admin must write nothing')
+}
+
 async function statusWritesAndMisses(kit: PlatformKit): Promise<void> {
   const v = vocab(kit)
   const user = await kit.seed({ role: v.adminRole })
@@ -219,7 +241,7 @@ async function statusWritesAndMisses(kit: PlatformKit): Promise<void> {
     'ok must have written the status'
   )
   expectThat(
-    (await block(kit, 'missing')) === 'not_found',
+    (await block(kit, randomUUID())) === 'not_found',
     'a status write on an account that does not exist must answer not_found'
   )
 }
@@ -328,9 +350,11 @@ export const writeCases: PlatformKitCase[] = [
   { name: 'write.role.ok-and-not-found', run: roleWritesAndMisses },
   { name: 'write.role.pair-compare', run: rolePairCompare },
   { name: 'write.role.last-admin', run: roleLastAdmin },
+  { name: 'write.role.blocked-sole-holder', run: roleBlockedSoleHolder },
   { name: 'write.status.ok-and-not-found', run: statusWritesAndMisses },
   { name: 'write.status.pair-compare', run: statusPairCompare },
   { name: 'write.status.last-admin', run: statusLastAdmin },
+  { name: 'write.status.blocked-sole-holder', run: statusBlockedSoleHolder },
   { name: 'write.concurrent.two-demotions-keep-an-admin', run: racingDemotions },
   { name: 'write.concurrent.two-blocks-keep-an-admin', run: racingBlocks },
   { name: 'write.role.spelling-other-holder', run: roleOtherHolder },

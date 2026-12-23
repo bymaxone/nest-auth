@@ -123,7 +123,9 @@ const FAULTS: Record<string, (good: Store) => Partial<IPlatformUserRepository>> 
   }),
   'write.role.ok-and-not-found': (good) => ({
     updateRole: async (p) =>
-      p.userId === 'missing' ? 'ok' : await (good.updateRole as NonNullable<Store['updateRole']>)(p)
+      p.userId !== (await good.findById(p.userId))?.id
+        ? 'ok'
+        : await (good.updateRole as NonNullable<Store['updateRole']>)(p)
   }),
   'write.role.pair-compare': (good) => ({
     updateRole: async (p) => {
@@ -141,9 +143,18 @@ const FAULTS: Record<string, (good: Store) => Partial<IPlatformUserRepository>> 
         blockedStatuses: []
       })
   }),
+  'write.role.blocked-sole-holder': (good) => ({
+    updateRole: async (p) => {
+      const row = await good.findById(p.userId)
+      const { protectedRole: _protected, ...unguarded } = p
+      return await (good.updateRole as NonNullable<Store['updateRole']>)(
+        row?.status === vocabulary.blockedStatus ? unguarded : p
+      )
+    }
+  }),
   'write.status.ok-and-not-found': (good) => ({
     updateStatusGuarded: async (p) =>
-      p.userId === 'missing'
+      p.userId !== (await good.findById(p.userId))?.id
         ? 'ok'
         : await (good.updateStatusGuarded as NonNullable<Store['updateStatusGuarded']>)(p)
   }),
@@ -162,6 +173,15 @@ const FAULTS: Record<string, (good: Store) => Partial<IPlatformUserRepository>> 
         ...p,
         blockedStatuses: []
       })
+  }),
+  'write.status.blocked-sole-holder': (good) => ({
+    updateStatusGuarded: async (p) => {
+      const row = await good.findById(p.userId)
+      const { protectedRole: _protected, ...unguarded } = p
+      return await (good.updateStatusGuarded as NonNullable<Store['updateStatusGuarded']>)(
+        row?.status === vocabulary.blockedStatus ? unguarded : p
+      )
+    }
   }),
   'write.concurrent.two-demotions-keep-an-admin': (good) => ({
     updateRole: async (p) => {
