@@ -37,7 +37,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   `RequireReverificationOptions`). A lookup or cooldown-store error during the send fails the call with the flag already written, and repeating is safe; a code that could not be stored answers `sent: false`, as does the built-in no-operation provider, which only logs; a rejection by the email provider happens after the answer, is only logged, and leaves `sent` true.
 - `resendVerification` no longer answers `501` when a `tenantIdResolver` is configured: the code belongs to the
   tenant of the account it is given. It returns `AdminUserSummary & { sent: boolean }`, where `sent` is true only
-  when a message was handed to the email provider, and shares the resend cooldown of the public route.
+  when the code was stored and its send started, which is not a delivery: the provider may not have been called, or have accepted it, yet, and shares the resend cooldown of the public route.
 - The users of a page are read together, and their order is kept.
 
 ## [1.11.0] - 2026-12-22

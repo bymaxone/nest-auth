@@ -76,7 +76,7 @@ export interface RequireReverificationOptions {
 export type ReverificationResult = AdminUserSummary & {
   /** The access tokens of the account were ended, which happens when `emailVerification.required` is on. */
   accessChanged: boolean
-  /** Present only when a send was asked for; true only when a message was handed to the email provider. */
+  /** Present only when a send was asked for; true only when the code was stored and its send started, which is not a delivery: the provider may not have been called, or have accepted it, yet. */
   sent?: boolean
 }
 

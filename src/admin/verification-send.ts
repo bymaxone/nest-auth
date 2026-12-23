@@ -13,7 +13,8 @@ export interface VerificationSendRef {
 /** Sends a verification code under the cooldown of the account's own resend request. */
 export interface VerificationSend {
   /**
-   * Answers whether a message was handed to the email provider. `false` for a cooldown already taken, an
+   * Answers whether the code was stored and its send started, which is not a delivery: the provider may
+   * not have been called, or have accepted it, yet. `false` for a cooldown already taken, an
    * account that is gone or already verified, no provider configured and a code that could not be stored.
    */
   resend(ref: VerificationSendRef): Promise<boolean>
