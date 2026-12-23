@@ -75,8 +75,8 @@ describe('BymaxAuthAdminModule.forRoot options', () => {
     )
   })
 
-  // Scenario: every input that registers today. Expected: it still registers, an explicit undefined of a known
-  // key included.
+  // Scenario: every input made of known keys, an explicit undefined of a known key included. Expected: it
+  // registers.
   it.each([
     ['only auth', { auth }],
     [
@@ -97,8 +97,8 @@ describe('BymaxAuthAdminModule.forRoot options', () => {
     expect(BymaxAuthAdminModule.forRoot(given as never).module).toBe(BymaxAuthAdminModule)
   })
 
-  // Scenario: a status key that is present but undefined. Expected: it still fails, as it did before the key check,
-  // because the status is then not a string.
+  // Scenario: a status key that is present but undefined. Expected: it is refused,
+  // because a status that is given must be a string.
   it('refuses an explicit undefined inside statuses', () => {
     expect(() =>
       BymaxAuthAdminModule.forRoot({ auth, statuses: { active: undefined } } as never)
@@ -145,8 +145,8 @@ describe('BymaxAuthAdminModule.forRootAsync options', () => {
     )
   })
 
-  // Scenario: every shape that registers today, explicit undefined of an optional key included.
-  // Expected: it still registers.
+  // Scenario: every shape made of known keys, explicit undefined of an optional key included.
+  // Expected: it registers.
   it.each([
     ['auth and the factory', { auth, useFactory }],
     ['every key', { auth, useFactory, isGlobal: true, imports: [], inject: [] }],
