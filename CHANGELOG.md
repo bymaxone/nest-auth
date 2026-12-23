@@ -47,7 +47,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Fixed
 
-- The last-holder rule of the directory writes (`updateStatusGuarded`, `updateRole`, `deleteGuarded`) compares a status to `blockedStatuses` ignoring letter case, in `createInMemoryUserDirectoryStore` and in the admin module. The module hands the directory the configured `blockedStatuses` plus its own `statuses.suspended` spelling when the list does not hold that exact spelling, so an account the module suspended counts as blocked for a store that compares exactly. A row the host wrote in a spelling of its own is covered by the port rule and the kit cases above.
+- The last-holder rule of the directory writes (`updateStatusGuarded`, `updateRole`, `deleteGuarded`) compares a status to `blockedStatuses` ignoring letter case, in `createInMemoryUserDirectoryStore` and in the admin module. When the row just read holds exactly `statuses.active` or `statuses.suspended`, the module hands the directory the configured `blockedStatuses` plus its own `statuses.suspended` spelling if the list does not hold that exact spelling, so an account the module suspended counts as blocked for a store that compares exactly. For any other row the list goes through unchanged, so a column that cannot hold that spelling (an upper-case enum under the default `statuses`) never receives it. A row the host wrote in a spelling of its own is covered by the port rule, which the kit does not check: the kit changes the spelling of the list, never of a row. With a target in a third status, a store that compares exactly receives only the configured list.
 
 ### Added
 

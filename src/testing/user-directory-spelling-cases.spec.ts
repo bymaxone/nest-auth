@@ -19,6 +19,11 @@ describe('respelled', () => {
     expect(respelled('BANNED')).toBe('banned')
   })
 
+  it('returns a status whose other spelling does not lower-case back to it unchanged', () => {
+    expect(respelled('ß')).toBe('ß')
+    expect(respelled('straße')).toBe('straße')
+  })
+
   it('returns a status with no letters unchanged', () => {
     expect(respelled('42')).toBe('42')
   })

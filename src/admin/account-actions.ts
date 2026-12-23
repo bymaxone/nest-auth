@@ -228,7 +228,11 @@ export class AccountActions {
         expectedRole: row.role,
         status,
         protectedRole: this.protectedRole,
-        blockedStatuses: blockedForDirectory(this.options.blockedStatuses, this.statuses.suspended)
+        blockedStatuses: blockedForDirectory(
+          this.options.blockedStatuses,
+          this.statuses,
+          row.status
+        )
       })
       if (answer === 'ok') return
       if (answer !== 'status_changed') throw refusal(answer)
@@ -254,7 +258,11 @@ export class AccountActions {
         expectedStatus: row.status,
         role,
         protectedRole: this.protectedRole,
-        blockedStatuses: blockedForDirectory(this.options.blockedStatuses, this.statuses.suspended)
+        blockedStatuses: blockedForDirectory(
+          this.options.blockedStatuses,
+          this.statuses,
+          row.status
+        )
       })
       if (answer === 'ok') return
       if (answer !== 'role_changed') throw refusal(answer)

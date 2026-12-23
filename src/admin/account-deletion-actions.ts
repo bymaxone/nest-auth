@@ -216,7 +216,11 @@ export class AccountDeletionActions {
         userId: row.id,
         expectedRole: row.role,
         protectedRole: this.protectedRole,
-        blockedStatuses: blockedForDirectory(this.options.blockedStatuses, this.statuses.suspended)
+        blockedStatuses: blockedForDirectory(
+          this.options.blockedStatuses,
+          this.statuses,
+          row.status
+        )
       })
     } catch (failure: unknown) {
       if (await this.isGone(row)) return 'ok'

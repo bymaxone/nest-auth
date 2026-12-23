@@ -11,11 +11,13 @@ import { expectThat, type DirectoryKit, type DirectoryKitCase } from './user-dir
 /**
  * `status` in a letter case other than the one a host stores it in: upper case, or lower case when upper
  * case is the status itself. A status with no letters comes back unchanged, and a case built on it
- * passes whatever the directory does.
+ * passes whatever the directory does. So does a status whose other spelling does not lower-case back to
+ * it (`'ß'` upper-cases to `'SS'`), because sign-in could not tell the two apart either.
  */
 export function respelled(status: string): string {
   const upper = status.toUpperCase()
-  return upper === status ? status.toLowerCase() : upper
+  const other = upper === status ? status.toLowerCase() : upper
+  return other.toLowerCase() === status.toLowerCase() ? other : status
 }
 
 const guard = (kit: DirectoryKit): { protectedRole: string; blockedStatuses: string[] } => {

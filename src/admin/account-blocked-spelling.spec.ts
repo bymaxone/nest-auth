@@ -73,9 +73,30 @@ function exactDirectory(): ExactDirectory {
   }
 }
 
-function actionsOver(directory: IUserDirectoryRepository, blockedStatuses: string[]) {
+const ENUM_VALUES = ['ACTIVE', 'SUSPENDED', 'BANNED', 'INACTIVE']
+
+/** A directory over an enum column: any status outside the enum is a database error, as `NOT IN` is. */
+function enumDirectory(): ExactDirectory {
+  const check = (blocked: readonly string[] | undefined): void => {
+    for (const value of blocked ?? []) {
+      if (!ENUM_VALUES.includes(value)) throw new Error(`invalid input value for enum: ${value}`)
+    }
+  }
+  return {
+    ...exactDirectory(),
+    updateStatusGuarded: jest.fn(async (p) => (check(p.blockedStatuses), 'ok' as const)),
+    updateRole: jest.fn(async (p) => (check(p.blockedStatuses), 'ok' as const)),
+    deleteGuarded: jest.fn(async (p) => (check(p.blockedStatuses), 'ok' as const))
+  }
+}
+
+function actionsOver(
+  directory: IUserDirectoryRepository,
+  blockedStatuses: string[],
+  rowOver: Record<string, unknown> = {}
+) {
   const options = { roles: { hierarchy: HIERARCHY }, blockedStatuses, hmacKey: HMAC_KEY } as never
-  const users = { findById: jest.fn().mockResolvedValue(row()) } as never
+  const users = { findById: jest.fn().mockResolvedValue(row(rowOver)) } as never
   const runner = new AdminAuditRunner({ onAdminAction: () => undefined })
   const settled = { invalidate: jest.fn().mockResolvedValue(undefined) }
   const account = new AccountActions(
@@ -164,6 +185,33 @@ describe('administrative writes over a directory that compares statuses exactly'
     )
     expect(directory.deleteGuarded).toHaveBeenCalledWith(
       expect.objectContaining({ blockedStatuses: wanted })
+    )
+  })
+
+  // Scenario: an upper-case enum column, the default options, a row stored 'ACTIVE'. Expected: the list the
+  // directory receives is the configured one, so the enum accepts it and the write completes.
+  it.each([
+    [
+      'role change',
+      (a: ReturnType<typeof actionsOver>) => a.account.changeRole(REF, PLATFORM, { role: 'MEMBER' })
+    ],
+    ['removal', (a: ReturnType<typeof actionsOver>) => a.deletion.deleteUser(REF, PLATFORM)]
+  ])('completes the %s over an enum column holding the row as ACTIVE', async (_name, run) => {
+    const directory = enumDirectory()
+    const actions = actionsOver(directory, DEFAULT_BLOCKED, { status: 'ACTIVE' })
+
+    await expect(run(actions).then(() => 'completed')).resolves.toBe('completed')
+  })
+
+  // Scenario: a row in a status that is neither of this module's spellings. Expected: the list passes unchanged.
+  it('passes the configured list unchanged for a row in a third status', async () => {
+    const directory = exactDirectory()
+    await actionsOver(directory, DEFAULT_BLOCKED, { status: 'pending' })
+      .account.changeRole(REF, PLATFORM, { role: 'MEMBER' })
+      .catch(() => undefined)
+
+    expect(directory.updateRole).toHaveBeenCalledWith(
+      expect.objectContaining({ blockedStatuses: DEFAULT_BLOCKED })
     )
   })
 })

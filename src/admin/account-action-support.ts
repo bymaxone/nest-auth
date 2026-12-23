@@ -77,17 +77,25 @@ export function auditedRun<T>(
 
 /**
  * The blocked statuses a guarded write hands the directory: `blockedStatuses`, plus the exact spelling
- * this module writes for a suspension when the list does not hold that string. A directory that compares
- * exactly then still counts every account this module suspended as blocked, whatever case the list uses.
+ * this module writes for a suspension when the list does not hold that string and the row just read
+ * holds `statuses.active` or `statuses.suspended` exactly, which shows the column stores this module's
+ * spelling. A directory that compares exactly then still counts every account this module suspended as
+ * blocked, whatever case the list uses. For a row in any other status the list goes through unchanged,
+ * because a column that does not use this spelling may reject it.
  *
  * @param blocked - The authentication module's `blockedStatuses`.
- * @param suspended - `statuses.suspended`, as this module writes it.
+ * @param statuses - The active and suspended spellings this module writes.
+ * @param rowStatus - The status of the row read for the current attempt.
  */
 export function blockedForDirectory(
   blocked: readonly string[],
-  suspended: string
+  statuses: { readonly active: string; readonly suspended: string },
+  rowStatus: string
 ): readonly string[] {
-  return blocked.includes(suspended) ? blocked : [...blocked, suspended]
+  const spelledHere = rowStatus === statuses.active || rowStatus === statuses.suspended
+  return !spelledHere || blocked.includes(statuses.suspended)
+    ? blocked
+    : [...blocked, statuses.suspended]
 }
 
 /**
