@@ -6,8 +6,11 @@
 
 import type { Logger } from '@nestjs/common'
 
+import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
+import { AuthException } from '../errors/auth-exception'
 import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
 import { logEvent } from '../observability/log-event'
+import { observed } from '../observability/observed-outcome'
 import type { AuthRedisService } from '../redis/auth-redis.service'
 import type { AuthEventsRecorder } from '../services/auth-events.recorder'
 import { runDetached } from './run-detached'
@@ -92,6 +95,14 @@ export async function endReusedFamily(
   // family is ended, so the caller still marks the replay it detected before raising the 503.
   if (failures.length > 0) raiseFirst(refused === undefined ? failures : [...failures, refused])
   return refused
+}
+
+/** The answer to a replayed token, marked as a reuse: the append's refusal from {@link endReusedFamily}, or the invalid-token one. */
+export function reuseRefusal(refused: unknown): unknown {
+  if (refused === undefined) {
+    return observed('reuse_detected', new AuthException(AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID))
+  }
+  return refused instanceof Error ? observed('reuse_detected', refused) : refused
 }
 
 /**

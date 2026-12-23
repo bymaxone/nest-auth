@@ -32,7 +32,7 @@ import { AuthRedisService } from '../redis/auth-redis.service'
 import type { SessionExtra } from '../redis/create-session-script'
 import { ROTATE_SESSION_DETAIL_LUA } from '../redis/session-detail-script'
 import { jwtSignOptions } from '../utils/dependency-options'
-import { endReusedFamily, type ReusedFamily } from '../utils/end-reused-family'
+import { endReusedFamily, reuseRefusal, type ReusedFamily } from '../utils/end-reused-family'
 import { admitRecovery, readGraceEpoch } from '../utils/grace-recovery'
 import { mintJti } from '../utils/mint-jti'
 import { refusedOr } from '../utils/object-prototype-guard'
@@ -464,11 +464,9 @@ export class TokenManagerService {
         plane: 'dashboard',
         familyId: outcome.familyId
       })
-      const refusal = await pinned(this.endReused({ kind: 'dashboard', outcome, ip, userAgent }))
-      // The replay was detected and the family ended; a refused append changes the answer, not that.
-      if (refusal !== undefined)
-        throw refusal instanceof Error ? observed('reuse_detected', refusal) : refusal
-      throw observed('reuse_detected', new AuthException(AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID))
+      throw reuseRefusal(
+        await pinned(this.endReused({ kind: 'dashboard', outcome, ip, userAgent }))
+      )
     }
     logEvent(this.logger, 'AUTH_REFRESH_REFUSED', { plane: 'dashboard' })
     throw new AuthException(AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID)
@@ -773,11 +771,7 @@ export class TokenManagerService {
         plane: 'platform',
         familyId: outcome.familyId
       })
-      const refusal = await pinned(this.endReused({ kind: 'platform', outcome, ip, userAgent }))
-      // The replay was detected and the family ended; a refused append changes the answer, not that.
-      if (refusal !== undefined)
-        throw refusal instanceof Error ? observed('reuse_detected', refusal) : refusal
-      throw observed('reuse_detected', new AuthException(AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID))
+      throw reuseRefusal(await pinned(this.endReused({ kind: 'platform', outcome, ip, userAgent })))
     }
     logEvent(this.logger, 'AUTH_REFRESH_REFUSED', { plane: 'platform' })
     throw new AuthException(AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID)

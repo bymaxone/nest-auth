@@ -35,7 +35,9 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   only: an MFA, OAuth, invitation or id_token sign-in records nothing yet, and `register` is not yet recorded for an
   OAuth or invitation account. A logout answered `503` has already revoked the sessions; the cookies stay but no
   longer work, and a retry clears them without a second event. A dashboard session stored without a tenant records
-  `tenantId: ''`.
+  `tenantId: ''`. The `lockout` event is stored once, for the failure that reaches the threshold, while
+  `onLockout` still fires for every failure that finds the account locked, so a host comparing the two sees
+  different counts.
 - The authentication event port, first part: `IAuthEventRepository`, its token `BYMAX_AUTH_EVENT_REPOSITORY`,
   the record and filter types, the closed vocabulary (`AUTH_EVENT_VOCABULARY`, `AUTH_EVENT_TYPES`,
   `AUTH_EVENT_VIAS`) and the `events` module option (`enabled`, `mode`, `types`, `storeEmail`, `storeIp`,

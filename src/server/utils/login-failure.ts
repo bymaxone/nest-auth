@@ -69,11 +69,22 @@ export class LoginFailureReporter {
     await pinned(
       settleTogether([
         this.fireLockoutHook(bfIdentifier, who, context),
-        crossed
-          ? this.store({ type: 'lockout', plane: 'dashboard', ...this.subject(who, context) })
-          : Promise.resolve()
+        this.storeLockout(crossed, who, context)
       ])
     )
+  }
+
+  /** Stores the `lockout` event when the failure reached the threshold. */
+  private async storeLockout(
+    crossed: boolean,
+    who: { email: string; tenantId: string; userId?: string },
+    context: HookContext
+  ): Promise<void> {
+    if (crossed) {
+      await pinned(
+        this.store({ type: 'lockout', plane: 'dashboard', ...this.subject(who, context) })
+      )
+    }
   }
 
   /**

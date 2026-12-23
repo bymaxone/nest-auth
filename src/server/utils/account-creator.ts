@@ -71,7 +71,7 @@ export class AccountCreator {
   async provision(input: ProvisionAccountInput): Promise<ProvisionedAccount> {
     const { account, refusal } = await pinned(this.provisionKeepingRefusal(input))
     if (refusal !== undefined) throw refusal
-    return account
+    return checked(account)
   }
 
   /**
@@ -152,6 +152,16 @@ export class AccountCreator {
     } catch (refusal: unknown) {
       return refusal
     }
+  }
+
+  /** {@link AccountCreator.announce}, raising the refusal. */
+  async announceRegistration(
+    safeUser: SafeAuthUser,
+    tenantId: string,
+    context: HookContext
+  ): Promise<void> {
+    const refusal = await pinned(this.announce(safeUser, tenantId, context))
+    if (refusal !== undefined) throw refusal
   }
 
   /**
