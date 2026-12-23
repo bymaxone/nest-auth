@@ -279,7 +279,8 @@ describe('events.mode required', () => {
       jest.fn()
     )
     const user = { id: 'u1', email: 'a@b.co', tenantId: 't1' } as never
-    expect(await status(creator.announce(user, 't1', CONTEXT))).toBe(503)
+    const refusal = await creator.announce(user, 't1', CONTEXT)
+    expect((refusal as { getStatus(): number }).getStatus()).toBe(503)
     expect(afterRegister).toHaveBeenCalledTimes(1)
   })
 })

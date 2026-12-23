@@ -276,7 +276,8 @@ export class AuthService {
     const safeUser = toSafeUser(newUser)
     const result = await pinned(this.openNewAccount(safeUser, ip, userAgent))
 
-    await pinned(this.accounts.announce(safeUser, tenantId, context))
+    const refusal = await pinned(this.accounts.announce(safeUser, tenantId, context))
+    if (refusal !== undefined) throw refusal
 
     return checked(emailVerification === undefined ? result : { ...result, emailVerification })
   }

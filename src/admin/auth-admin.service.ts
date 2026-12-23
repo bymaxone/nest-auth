@@ -13,7 +13,12 @@ import {
   BYMAX_AUTH_ACCOUNT_PROVISIONER,
   BYMAX_AUTH_OPTIONS
 } from '@bymax-one/nest-auth'
-import type { IAccountProvisioner, ProvisionedAccount, ResolvedOptions } from '@bymax-one/nest-auth'
+import type {
+  IAccountProvisioner,
+  ProvisionAccountInput,
+  ProvisionedAccount,
+  ResolvedOptions
+} from '@bymax-one/nest-auth'
 
 import { assertActor, assertRoleWithinReach } from './admin-actor'
 import type { AdminActorInput } from './admin-actor'
@@ -47,6 +52,34 @@ const CONTROL = new RegExp('[\\p{Cc}]', 'u')
 
 /** An unpaired surrogate, which would hash like U+FFFD. */
 const UNPAIRED = new RegExp('\\p{Cs}', 'u')
+
+/** What the library's own provisioner returns beside the account: the event store's refusal, when there was one. */
+interface KeptRefusal {
+  readonly account: ProvisionedAccount
+  readonly refusal?: unknown
+}
+
+/** A provisioner that hands the event store's refusal back instead of raising it. */
+interface RefusalKeeping extends IAccountProvisioner {
+  provisionKeepingRefusal(input: ProvisionAccountInput): Promise<KeptRefusal>
+}
+
+/** Whether the provisioner is the library's own, which can keep the refusal apart; a host's may not be. */
+function keepsRefusal(provisioner: IAccountProvisioner): provisioner is RefusalKeeping {
+  return (
+    'provisionKeepingRefusal' in provisioner &&
+    typeof provisioner.provisionKeepingRefusal === 'function'
+  )
+}
+
+/** Creates the account, keeping the event store's refusal apart when the provisioner can. */
+async function provisioned(
+  accounts: IAccountProvisioner,
+  input: ProvisionAccountInput
+): Promise<KeptRefusal> {
+  if (keepsRefusal(accounts)) return accounts.provisionKeepingRefusal(input)
+  return { account: await accounts.provisionAccount(input) }
+}
 
 /** The refusal for an input that is not shaped right. */
 function malformed(): AuthException {
@@ -123,18 +156,32 @@ export class AuthAdminService {
     const caller = assertActor(actor, { tenantId, requireTenant: true, system: true })
     const user = assertInput(input)
     assertRoleWithinReach(actor, user.role, this.options.roles.hierarchy)
-    return this.audit.run(
-      {
-        action: 'auth.user.created',
-        actor: caller,
-        target: { type: 'user', tenantId },
-        details: {
-          role: user.role ?? null,
-          emailVerified: user.emailVerified === true,
-          hasPassword: user.password !== undefined
+    // The event store's refusal is kept out of the audited action: an account that exists is audited as
+    // created, and the caller still receives the refusal once the trail is closed.
+    let refusal: unknown
+    let account: ProvisionedAccount
+    try {
+      account = await this.audit.run(
+        {
+          action: 'auth.user.created',
+          actor: caller,
+          target: { type: 'user', tenantId },
+          details: {
+            role: user.role ?? null,
+            emailVerified: user.emailVerified === true,
+            hasPassword: user.password !== undefined
+          }
+        },
+        async () => {
+          const created = await provisioned(this.accounts, { ...user, tenantId })
+          refusal = created.refusal
+          return created.account
         }
-      },
-      () => this.accounts.provisionAccount({ ...user, tenantId })
-    )
+      )
+    } catch (error) {
+      throw refusal ?? error
+    }
+    if (refusal !== undefined) throw refusal
+    return account
   }
 }

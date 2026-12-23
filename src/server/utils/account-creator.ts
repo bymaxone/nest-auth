@@ -69,6 +69,19 @@ export class AccountCreator {
    *   taken address, `FORBIDDEN` when `beforeRegister` refuses.
    */
   async provision(input: ProvisionAccountInput): Promise<ProvisionedAccount> {
+    const { account, refusal } = await pinned(this.provisionKeepingRefusal(input))
+    if (refusal !== undefined) throw refusal
+    return account
+  }
+
+  /**
+   * {@link AccountCreator.provision} with the event store's refusal handed back beside the account
+   * instead of raised, for a caller that has to tell it apart from a failure to create the account.
+   *
+   * @internal
+   * @throws {@link AuthException} as `provision` does for everything but the append.
+   */
+  async provisionKeepingRefusal(input: ProvisionAccountInput): Promise<KeptRefusal> {
     if (input.role !== undefined && !Object.hasOwn(this.deps.options.roles.hierarchy, input.role)) {
       throw new AuthException(AUTH_ERROR_CODES.VALIDATION)
     }
@@ -94,20 +107,25 @@ export class AccountCreator {
       )
     )
     const user = toSafeUser(newUser)
-    await pinned(this.announce(user, input.tenantId, context, 'admin'))
-    return checked(emailVerification === undefined ? { user } : { user, emailVerification })
+    const refusal = await pinned(this.announce(user, input.tenantId, context, 'admin'))
+    const account = emailVerification === undefined ? { user } : { user, emailVerification }
+    return checked(refusal === undefined ? { account } : { account, refusal })
   }
 
   /**
-   * Logs the registration, runs `afterRegister` detached, then records it: a hook failure never
-   * reaches the caller, and a refused append does only in required mode, after the hook was told.
+   * Logs the registration, runs `afterRegister` detached, then records it. A hook failure never
+   * reaches the caller. A refused append, which only `events.mode: 'required'` produces, is returned
+   * and not thrown, after the hook was told: whatever this returns is the refusal of the append, and
+   * whatever it throws is something else.
+   *
+   * @returns The refusal, or `undefined` when the registration was recorded or nothing records it.
    */
   async announce(
     safeUser: SafeAuthUser,
     tenantId: string,
     context: HookContext,
     via: 'password' | 'admin' = 'password'
-  ): Promise<void> {
+  ): Promise<unknown> {
     const { hooks, logger, events } = this.deps
     logEvent(logger, 'AUTH_USER_REGISTERED', { userId: safeUser.id, tenantId, via: 'password' })
 
@@ -116,19 +134,24 @@ export class AccountCreator {
       const afterRegister = hooks.afterRegister.bind(hooks)
       runDetached(logger, () => afterRegister(safeUser, context), 'afterRegister')
     }
-    if (!events) return
-    await pinned(
-      events.settle({
-        type: 'register',
-        plane: 'dashboard',
-        tenantId,
-        userId: safeUser.id,
-        email: safeUser.email,
-        ip: context.ip,
-        userAgent: context.userAgent,
-        via
-      })
-    )
+    if (!events) return undefined
+    try {
+      await pinned(
+        events.settle({
+          type: 'register',
+          plane: 'dashboard',
+          tenantId,
+          userId: safeUser.id,
+          email: safeUser.email,
+          ip: context.ip,
+          userAgent: context.userAgent,
+          via
+        })
+      )
+      return undefined
+    } catch (refusal: unknown) {
+      return refusal
+    }
   }
 
   /**
@@ -232,8 +255,14 @@ export class AccountCreator {
   }
 }
 
+/** An account that was created, and the event store's refusal to record it when there was one. */
+export interface KeptRefusal {
+  readonly account: ProvisionedAccount
+  readonly refusal?: unknown
+}
+
 /** What the provisioner needs of a creator. */
-type Provisioning = Pick<AccountCreator, 'provision'>
+type Provisioning = Pick<AccountCreator, 'provision' | 'provisionKeepingRefusal'>
 
 const CREATORS = new WeakMap<object, Provisioning>()
 
@@ -257,5 +286,13 @@ export function bindAccountCreator(owner: object, creator: Provisioning): void {
 export function provisionerOf(owner: object): IAccountProvisioner {
   const creator = CREATORS.get(owner)
   if (creator === undefined) throw new Error('No account creator is bound to this owner')
-  return { provisionAccount: (input) => creator.provision(input) }
+  // The second member is read by the `admin` subpath through a type guard; the declared type stays the
+  // public one, so it adds nothing to the published surface.
+  const provisioner = {
+    provisionAccount: (input: ProvisionAccountInput): Promise<ProvisionedAccount> =>
+      creator.provision(input),
+    provisionKeepingRefusal: (input: ProvisionAccountInput): Promise<KeptRefusal> =>
+      creator.provisionKeepingRefusal(input)
+  }
+  return provisioner
 }
