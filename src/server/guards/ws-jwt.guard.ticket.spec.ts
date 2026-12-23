@@ -75,6 +75,7 @@ describe('WsJwtGuard upgrade ticket', () => {
 
       await expect(guard.canActivate(context as never)).resolves.toBe(true)
       expect(mockWsTickets.redeem).toHaveBeenCalledWith('raw-ticket', undefined, {
+        plane: 'dashboard',
         requireTenant: true,
         request: expect.anything()
       })
@@ -101,6 +102,7 @@ describe('WsJwtGuard upgrade ticket', () => {
 
       await expect(guard.canActivate(context as never)).resolves.toBe(true)
       expect(mockWsTickets.redeem).toHaveBeenCalledWith('from-url', undefined, {
+        plane: 'dashboard',
         requireTenant: true,
         request: expect.anything()
       })
@@ -150,6 +152,7 @@ describe('WsJwtGuard upgrade ticket', () => {
     // keyspace.
     it.each([
       ['a platform ticket, which carries no tenant', { ...snapshot, tenantId: undefined }],
+      ['a platform-plane record, even one that names a tenant', { ...snapshot, plane: 'platform' }],
       ['a record whose tenant decoded empty', { ...snapshot, tenantId: '' }],
       ['a record whose tenant is not a string', { ...snapshot, tenantId: 42 }],
       ['a record that lost its subject', { ...snapshot, sub: '' }],

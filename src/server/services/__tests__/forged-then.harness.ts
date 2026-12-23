@@ -312,7 +312,12 @@ if (scenario === 'late-dashboard' || scenario === 'late-platform') {
       return Promise.resolve({ id: 'real' })
     }
   }
-  const controller = new PlatformAuthController(platformAuth as never, {} as never, {} as never)
+  const controller = new PlatformAuthController(
+    platformAuth as never,
+    {} as never,
+    {} as never,
+    {} as never
+  )
   settle(
     controller.me({ sub: 'u1' } as never),
     (answer) => `account:${(answer as { id: string }).id}`

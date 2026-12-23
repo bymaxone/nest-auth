@@ -612,6 +612,18 @@
       ],
       "429": ["auth.too_many_requests"]
     },
+    "POST /platform/ws-ticket": {
+      "401": ["auth.platform_auth_required", "auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.mfa_required",
+        "auth.pending_approval",
+        "auth.untrusted_origin"
+      ],
+      "429": ["auth.too_many_requests"]
+    },
     "POST /refresh": {
       "400": ["auth.validation"],
       "401": ["auth.refresh_token_invalid", "auth.token_invalid"],
