@@ -86,7 +86,7 @@ describe('events.mode required', () => {
     function crossing(append: jest.Mock, timeoutMs?: number) {
       const hooks = { onLoginFailed: jest.fn(), onLockout: jest.fn() }
       const bruteForce = {
-        recordFailure: jest.fn().mockResolvedValue(undefined),
+        recordFailure: jest.fn().mockResolvedValue(true),
         isLockedOut: jest.fn().mockResolvedValue(true),
         getRemainingLockoutSeconds: jest.fn().mockResolvedValue(60)
       }
@@ -164,7 +164,7 @@ describe('events.mode required', () => {
         { readEpoch: jest.fn().mockResolvedValue(0), issuePlatformTokens: issue } as never,
         {
           isLockedOut: jest.fn().mockResolvedValueOnce(false).mockResolvedValue(crossed),
-          recordFailure: jest.fn().mockResolvedValue(undefined),
+          recordFailure: jest.fn().mockResolvedValue(crossed),
           resetFailures: jest.fn().mockResolvedValue(undefined),
           getRemainingLockoutSeconds: jest.fn().mockResolvedValue(30)
         } as never,

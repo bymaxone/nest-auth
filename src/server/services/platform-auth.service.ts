@@ -193,28 +193,27 @@ export class PlatformAuthService {
     userAgent: string,
     userId?: string
   ): Promise<void> {
-    await pinned(this.bruteForce.recordFailure(bfId))
+    const crossed = await pinned(this.bruteForce.recordFailure(bfId))
     logEvent(this.logger, 'AUTH_LOGIN_INVALID_CREDENTIALS', { plane: 'platform' })
     // The failure record and the lockout event are both attempted whatever the store answers, and
     // the first refusal is raised after both; started together, two hung appends cost one deadline.
     await pinned(
       settleTogether([
         this.recordFailed(email, 'invalid_credentials', ip, userAgent, userId),
-        this.recordLockout(bfId, email, ip, userAgent, userId)
+        this.recordLockout(crossed, email, ip, userAgent, userId)
       ])
     )
   }
 
-  /** Records the lockout when the failure just counted closed the window. */
+  /** Records the lockout once, for the failure that reached the threshold. */
   private async recordLockout(
-    bfId: string,
+    crossed: boolean,
     email: string,
     ip: string,
     userAgent: string,
     userId?: string
   ): Promise<void> {
-    if (!this.events?.wants('lockout')) return
-    if (!(await this.crossedNow(bfId))) return
+    if (!crossed || !this.events?.wants('lockout')) return
     await pinned(
       this.events.settle({
         type: 'lockout',
@@ -226,15 +225,6 @@ export class PlatformAuthService {
         userAgent
       })
     )
-  }
-
-  /** Whether the failure just counted closed the window; an unreadable state costs the event only. */
-  private async crossedNow(bfId: string): Promise<boolean> {
-    try {
-      return await pinned(this.bruteForce.isLockedOut(bfId))
-    } catch {
-      return false
-    }
   }
 
   /** Refuses a blocked administrator and records the refusal. */

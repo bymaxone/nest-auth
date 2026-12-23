@@ -79,7 +79,7 @@ describe('authentication core events', () => {
   describe('dashboard login failures', () => {
     function reporter(append: jest.Mock, locked: boolean, hooks: object | null = null) {
       const bruteForce = {
-        recordFailure: jest.fn().mockResolvedValue(undefined),
+        recordFailure: jest.fn().mockResolvedValue(locked),
         isLockedOut: jest.fn().mockResolvedValue(locked),
         getRemainingLockoutSeconds: jest.fn().mockResolvedValue(60)
       }
@@ -130,6 +130,37 @@ describe('authentication core events', () => {
         'lockout',
         'login_failed'
       ])
+    })
+
+    // Scenario: the lock state cannot be read after the failure that reached the threshold, with a
+    // lockout hook registered. Expected: the event is written, the hook is skipped, the call returns.
+    it('records the lockout and skips the hook when the lock state is unreadable', async () => {
+      const append = jest.fn().mockResolvedValue(undefined)
+      const hooks = { onLockout: jest.fn() }
+      const r = reporter(append, true, hooks)
+      const bruteForce = Reflect.get(r, 'bruteForce') as { isLockedOut: jest.Mock }
+      bruteForce.isLockedOut.mockRejectedValue(new Error('down'))
+      await expect(
+        r.record('bf', { email: 'a@b.co', tenantId: 't1', userId: 'u1' }, CONTEXT)
+      ).resolves.toBeUndefined()
+      await settle()
+      expect(appended(append).map((e) => e.type)).toEqual(['login_failed', 'lockout'])
+      expect(hooks.onLockout).not.toHaveBeenCalled()
+    })
+
+    // Scenario: two failures past the threshold at the same moment, only one of which reached it.
+    // Expected: one lockout event between them, while the hook still fires for each locked answer.
+    it('writes one lockout event for concurrent failures past the threshold', async () => {
+      const append = jest.fn().mockResolvedValue(undefined)
+      const hooks = { onLockout: jest.fn() }
+      const r = reporter(append, true, hooks)
+      const bruteForce = Reflect.get(r, 'bruteForce') as { recordFailure: jest.Mock }
+      bruteForce.recordFailure.mockResolvedValueOnce(true).mockResolvedValueOnce(false)
+      const who = { email: 'a@b.co', tenantId: 't1', userId: 'u1' }
+      await Promise.all([r.record('bf', who, CONTEXT), r.record('bf', who, CONTEXT)])
+      await settle()
+      expect(appended(append).filter((e) => e.type === 'lockout')).toHaveLength(1)
+      expect(hooks.onLockout).toHaveBeenCalledTimes(2)
     })
 
     // Scenario: an owner that records nothing. Expected: the same refusal path runs without a recorder.
@@ -357,6 +388,7 @@ describe('authentication core events', () => {
       locked: boolean[]
       append: jest.Mock
       blocked?: boolean
+      crosses?: boolean
     }) {
       const locks = [...opts.locked]
       return new PlatformAuthService(
@@ -375,7 +407,7 @@ describe('authentication core events', () => {
         } as never,
         {
           isLockedOut: jest.fn(async () => locks.shift() ?? false),
-          recordFailure: jest.fn().mockResolvedValue(undefined),
+          recordFailure: jest.fn().mockResolvedValue(opts.crosses === true),
           resetFailures: jest.fn().mockResolvedValue(undefined),
           getRemainingLockoutSeconds: jest.fn().mockResolvedValue(30)
         } as never,
@@ -417,7 +449,7 @@ describe('authentication core events', () => {
     // account. Expected: one lockout on the crossing, none on the next (a locked_out refusal).
     it('records the lockout once', async () => {
       const append = jest.fn().mockResolvedValue(undefined)
-      await attempt(build({ known: true, matched: false, locked: [false, true], append }))
+      await attempt(build({ known: true, matched: false, locked: [false], crosses: true, append }))
       await attempt(build({ known: true, matched: false, locked: [true], append }))
       await settle()
       expect(appended(append).map((e) => [e.type, e.reason])).toEqual([
@@ -441,7 +473,7 @@ describe('authentication core events', () => {
     // Scenario: an unknown address that crosses the threshold. Expected: the lockout names no account.
     it('records the lockout of an unknown address without an account', async () => {
       const append = jest.fn().mockResolvedValue(undefined)
-      await attempt(build({ known: false, matched: false, locked: [false, true], append }))
+      await attempt(build({ known: false, matched: false, locked: [false], crosses: true, append }))
       await settle()
       expect(appended(append)).toMatchObject([
         { type: 'login_failed' },
@@ -449,17 +481,28 @@ describe('authentication core events', () => {
       ])
     })
 
-    // Scenario: the lock state cannot be read after the failure was counted. Expected: the refusal
-    // is the same one and only the lockout event is lost.
-    it('keeps the refusal when the lock state is unreadable', async () => {
+    // Scenario: the lock state cannot be read once the failure was counted and crossed the threshold.
+    // Expected: the refusal is the same one and the lockout event is still written, because it does
+    // not depend on reading the lock back.
+    it('records the lockout when the lock state is unreadable', async () => {
       const append = jest.fn().mockResolvedValue(undefined)
-      const service = build({ known: true, matched: false, locked: [false], append })
+      const service = build({ known: true, matched: false, locked: [false], crosses: true, append })
       const bruteForce = Reflect.get(service, 'bruteForce') as { isLockedOut: jest.Mock }
-      bruteForce.isLockedOut.mockResolvedValueOnce(false).mockRejectedValueOnce(new Error('down'))
+      bruteForce.isLockedOut.mockResolvedValueOnce(false).mockRejectedValue(new Error('down'))
       const error = await attempt(service)
       expect((error as { getStatus(): number }).getStatus()).toBe(401)
       await settle()
-      expect(appended(append).map((e) => e.type)).toEqual(['login_failed'])
+      expect(appended(append).map((e) => e.type)).toEqual(['login_failed', 'lockout'])
+    })
+
+    // Scenario: two failures that both land past the threshold, one after the other. Expected: no
+    // lockout event for either, because neither is the one that reached it.
+    it('records no lockout for a failure past the threshold', async () => {
+      const append = jest.fn().mockResolvedValue(undefined)
+      await attempt(build({ known: true, matched: false, locked: [false], append }))
+      await attempt(build({ known: true, matched: false, locked: [false], append }))
+      await settle()
+      expect(appended(append).map((e) => e.type)).toEqual(['login_failed', 'login_failed'])
     })
 
     // Scenario: a good password. Expected: the login is recorded with via password; with a store

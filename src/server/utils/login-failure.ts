@@ -40,7 +40,7 @@ export class LoginFailureReporter {
     who: { email: string; tenantId: string; userId?: string },
     context: HookContext
   ): Promise<void> {
-    await pinned(this.bruteForce.recordFailure(bfIdentifier))
+    const crossed = await pinned(this.bruteForce.recordFailure(bfIdentifier))
     // Both run, and the login_failed record is handed to the store first. With `events.mode:
     // 'required'` a refused append is raised only after the hooks and the second append were
     // attempted, so a store outage cannot swallow the lockout announcement; started together,
@@ -48,29 +48,51 @@ export class LoginFailureReporter {
     await pinned(
       settleTogether([
         this.emit({ ...who, reason: 'invalid_credentials' }, context),
-        this.fireLockoutIfCrossed(bfIdentifier, who, context)
+        this.announceLockout(crossed, bfIdentifier, who, context)
       ])
     )
   }
 
   /**
-   * Fires {@link IAuthHooks.onLockout} when the failure just recorded closed the window.
+   * Announces a lockout: the `lockout` event once, for the failure that reached the threshold, and
+   * {@link IAuthHooks.onLockout} for every failure that finds the account locked.
    *
-   * The two reads here exist only to feed the hook, so a store that cannot answer them must cost
-   * the event and nothing else: the caller still receives the refusal it would have had. The
-   * pre-check and `recordFailure` are the opposite — counting is security state — and stay
-   * fail-closed.
-   *
-   * An unreadable flag leaves the lock unknown, so the hook is skipped. An unreadable TTL after
-   * the flag read `true` leaves it confirmed: the event is still owed, and the counter's own
-   * lifetime, `windowSeconds`, is a truthful upper bound where `0` would read as "not locked".
+   * The event does not depend on reading the lock back, so a store that cannot answer that read
+   * costs the hook and nothing else. Both are attempted and the first refusal is raised after both.
    */
-  private async fireLockoutIfCrossed(
+  private async announceLockout(
+    crossed: boolean,
     bfIdentifier: string,
     who: { email: string; tenantId: string; userId?: string },
     context: HookContext
   ): Promise<void> {
-    if (!this.hooks?.onLockout && !this.events?.wants('lockout')) return
+    await pinned(
+      settleTogether([
+        this.fireLockoutHook(bfIdentifier, who, context),
+        crossed
+          ? this.store({ type: 'lockout', plane: 'dashboard', ...this.subject(who, context) })
+          : Promise.resolve()
+      ])
+    )
+  }
+
+  /**
+   * Fires {@link IAuthHooks.onLockout} when the failure just recorded found the window closed.
+   *
+   * The two reads here exist only to feed the hook, so a store that cannot answer them must cost
+   * the hook and nothing else. The pre-check and `recordFailure` are the opposite — counting is
+   * security state — and stay fail-closed.
+   *
+   * An unreadable flag leaves the lock unknown, so the hook is skipped. An unreadable TTL after
+   * the flag read `true` leaves it confirmed: the hook is still owed, and the counter's own
+   * lifetime, `windowSeconds`, is a truthful upper bound where `0` would read as "not locked".
+   */
+  private async fireLockoutHook(
+    bfIdentifier: string,
+    who: { email: string; tenantId: string; userId?: string },
+    context: HookContext
+  ): Promise<void> {
+    if (!this.hooks?.onLockout) return
 
     let locked = false
     let retryAfterSeconds = this.options.bruteForce.windowSeconds
@@ -88,7 +110,6 @@ export class LoginFailureReporter {
       () => this.hooks?.onLockout?.({ ...who, retryAfterSeconds }, context),
       'onLockout'
     )
-    await pinned(this.store({ type: 'lockout', plane: 'dashboard', ...this.subject(who, context) }))
   }
 
   /** What an event of this attempt names: the account asked for, and the request that asked. */
