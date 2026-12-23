@@ -304,6 +304,14 @@ export type {
   WorkspaceRef,
   WorkspaceStatus
 } from './interfaces/workspace-repository.interface'
+export type {
+  CountWorkspacesParams,
+  ListWorkspacesAcrossTenantsParams,
+  ListWorkspacesParams,
+  WorkspaceCounts,
+  WorkspaceDirectoryPage,
+  WorkspaceDirectoryRow
+} from './interfaces/workspace-directory.interface'
 
 // ---------------------------------------------------------------------------
 // Providers
@@ -638,7 +646,11 @@ export {
 export { WORKSPACE_ID_MAX_LENGTH, assertWorkspaceId } from './utils/resolve-request-workspace'
 export { AUTH_SECRET_MIN_LENGTH } from './config/secret-strength'
 export { stampJobContext } from './utils/workspace-job'
-export { guardUserDirectory, guardUserRepository } from './utils/host-read'
+export {
+  guardUserDirectory,
+  guardUserRepository,
+  guardWorkspaceRepository
+} from './utils/host-read'
 export type { WorkspaceJobContext } from './interfaces/workspace-job-context.interface'
 export { MembershipBumpFailedError, MembershipService } from './services/membership.service'
 export { WorkspaceCallerService } from './services/workspace-caller.service'
@@ -657,6 +669,7 @@ export type {
   WorkspaceAuditResponse,
   WorkspaceAuditView
 } from './utils/workspace-views'
+export type { InvitationPage } from './utils/workspace-invitation-page'
 export type {
   AcceptedInvitation,
   AcceptedSignup,

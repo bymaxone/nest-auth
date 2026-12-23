@@ -170,6 +170,18 @@ describe('WorkspaceInvitationStore', () => {
       )
     })
 
+    it('counts the set without reading it, and an expired record stays in the count', async () => {
+      const { store, redis } = build()
+      expect(await store.countPending(WORKSPACE_REF)).toBe(0)
+
+      await put(store, 'winv:a', record(), 300)
+      await put(store, 'winv:b', record({ email: 'b@example.com' }), 300)
+      await put(store, 'winv:c', record({ email: 'c@example.com' }), 1)
+      await redis.del('winv:c')
+
+      expect(await store.countPending(WORKSPACE_REF)).toBe(3)
+    })
+
     it('reads the set only when there is a limit to count against', async () => {
       const { store } = build()
       const read = jest.spyOn(store, 'pending')

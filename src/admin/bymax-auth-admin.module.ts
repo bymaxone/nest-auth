@@ -41,6 +41,8 @@ import {
 import type { AdminStatuses } from './admin-options'
 import { AuthAdminService } from './auth-admin.service'
 import { BYMAX_AUTH_ADMIN_PROTECTED_ROLE, resolveProtectedRole } from './protected-role'
+import { workspaceAdminProviders } from './workspace-admin-providers'
+import { WorkspaceAdminService } from './workspace-admin.service'
 
 /** What `BymaxAuthAdminModule.forRoot` takes. */
 export interface BymaxAuthAdminModuleOptions {
@@ -210,6 +212,7 @@ function assemble(
       AccountSessionActions,
       AccountSecurityActions,
       AccountDeletionActions,
+      ...workspaceAdminProviders(),
       ...optionProviders,
       {
         provide: BYMAX_AUTH_ADMIN_DIRECTORY,
@@ -223,6 +226,6 @@ function assemble(
         inject: [BYMAX_AUTH_USER_REPOSITORY]
       }
     ],
-    exports: [AdminAuditRunner, AuthAdminService, AuthAccountAdminService]
+    exports: [AdminAuditRunner, AuthAdminService, AuthAccountAdminService, WorkspaceAdminService]
   }
 }

@@ -2095,6 +2095,16 @@ The list and the counts need a repository you supply under `BYMAX_AUTH_USER_DIRE
 
 ---
 
+### Reading workspaces: `WorkspaceAdminService`
+
+`WorkspaceAdminService` reads the workspaces of the tenants a back office serves. It is registered only when `workspaces` is enabled and the host bound its `IWorkspaceRepository`, so inject it with `@Optional()`. It never writes, and it applies the actor rules of `AuthAccountAdminService`: a dashboard actor reads its own tenant, a platform or system actor reads across tenants.
+
+- **`listWorkspaces`, `countWorkspaces`, `getWorkspace`, `listMembers` and `listPendingInvitations`** read one tenant; **`listWorkspacesAcrossTenants` and `countWorkspacesAcrossTenants`** are for a platform or system actor. A page is at most 100 rows and a query at most 128 characters; a `tenantIds` list holds at most 50 distinct ids. Every bound is refused with `400 auth.validation`, never clamped.
+- **They need four optional `IWorkspaceRepository` methods:** `list`, `count`, `listAcrossTenants` and `countAcrossTenants`. A read whose method the repository lacks answers `501 auth.feature_not_configured`; `listPendingInvitations` answers it too when workspace invitations are off. `runWorkspaceDirectoryConformance` in `@bymax-one/nest-auth/testing` checks them, and skips by name what the repository does not provide.
+- **A row** carries the workspace, `memberCount`, up to three `owners` (oldest membership first, with name and e-mail), the full `ownerCount` and `pendingInvitationCount`. That count is an upper bound: an invitation that has expired stays in it until the next listing of the workspace's invitations drops it, and it is `null` when invitations are off or the count did not answer in 2 s.
+- **These reads are not audited.** A read is audited only when it returns another person's sessions; no workspace read does, so `onAdminAction` is not required for them. They return e-mail addresses **in full**, and the controller must not log the results. A host that wants a trail of reads records it in its own controller.
+- **A repository that answers a malformed or foreign row** fails the read with `auth.internal`; the host's own error text never reaches the caller.
+
 ## ⏱️ Rate limit (what the library limits, and what a global limiter skips)
 
 `@bymax-one/nest-auth/rate-limit` tells a host's own limiter which routes this library already limits, and describes those limits for an administration screen.
@@ -2953,7 +2963,7 @@ before any request. The hash is not a credential; it cannot be turned back into 
 - **It does not send email.** You implement `IEmailProvider`; the bundled `DefaultAuthEmailProvider` renders messages and hands them to a transport you supply.
 - **It does not take a custom OAuth provider.** Google, through `oauth.google`, is the only one; `OAuthProviderPlugin` is exported as a type and there is no way to register an implementation.
 - **It does not delete users on its own.** `IUserRepository.delete` is optional: with it, and `controllers.accountDeletion` on, a signed-in user deletes their own account, and the library removes the memberships, sessions and records it holds first. A back office deletes another account through `AuthAccountAdminService.deleteUser`; the route and who may call it are the host's.
-- **It does not mount an admin API for service keys, platform operations or account administration.** `ApiKeyService`, the support-desk operations and `AuthAccountAdminService` are methods; the routes and who may call them are yours.
+- **It does not mount an admin API for service keys, platform operations or account administration.** `ApiKeyService`, the support-desk operations, `AuthAccountAdminService` and `WorkspaceAdminService` are methods; the routes and who may call them are yours.
 - **It does not rate-limit per service key.** Per-address limits on the auth routes are built in; limits on your own routes and on a verified key are yours (`@nestjs/throttler`).
 - **It does not authenticate a WebSocket on `@nestjs/platform-ws`.** `WsJwtGuard` reads a Socket.IO `handshake`, which the raw `ws` adapter does not provide.
 - **It does not depend on Passport, a crypto package, or `@bymax-one/nest-core`.** Cryptography is `node:crypto`; guards verify the JWT through `@nestjs/jwt`.

@@ -70,7 +70,7 @@ function flag(value: unknown): boolean | undefined {
   return value
 }
 
-function pageSize(limit: unknown): number {
+export function pageSize(limit: unknown): number {
   if (limit === undefined) return DEFAULT_PAGE_SIZE
   if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > MAX_PAGE_SIZE) {
     throw invalid()
@@ -86,6 +86,19 @@ function pageSize(limit: unknown): number {
  * @returns The filters and the page, without the tenant.
  * @throws {@link AuthException} `auth.validation` when a value is malformed or over its bound.
  */
+/**
+ * Reads a paging cursor: a string of at most 4096 characters, or absent.
+ *
+ * @param value - What the caller sent.
+ * @returns The cursor, or `undefined`.
+ * @throws {@link AuthException} `auth.validation` for anything else.
+ */
+export function readCursor(value: unknown): string | undefined {
+  if (value === undefined) return undefined
+  if (typeof value !== 'string' || value.length > MAX_CURSOR) throw invalid()
+  return value
+}
+
 export function readListFilters(
   raw: RawListParams,
   hierarchy: Record<string, string[]>

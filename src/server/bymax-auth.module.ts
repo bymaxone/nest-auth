@@ -113,7 +113,7 @@ import { jwtModuleOptions } from './utils/dependency-options'
 import { hostHasKey, readHostOptions, callFactory, withGuardedViews } from './utils/host-read'
 import { assertRootIsStandardAtBoot } from './utils/object-prototype-guard'
 import { checked, pinned } from './utils/settle'
-import { workspaceProvidersOf } from './workspace-providers'
+import { workspacePortExports, workspaceProvidersOf } from './workspace-providers'
 
 // ---------------------------------------------------------------------------
 // Internal helpers
@@ -780,7 +780,7 @@ export class BymaxAuthModule {
         ...workspaceProviders,
         // The invitation service is public surface too: a platform bootstrap invitation has no
         // route, so the host's own admin code issues and withdraws it through this service.
-        ...(includeWorkspaceInvitations ? [WorkspaceInvitationService] : []),
+        ...workspacePortExports(includeWorkspaces, includeWorkspaceInvitations),
         // WsTicketService also stands on its own as public surface: single-use ticket
         // handshakes are the credential a realtime transport is meant to use, and a consumer
         // cannot mint one without injecting this service.

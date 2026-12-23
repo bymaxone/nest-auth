@@ -16,7 +16,10 @@ import {
   BYMAX_AUTH_REDIS_CLIENT,
   BYMAX_AUTH_USER_DIRECTORY_REPOSITORY,
   BYMAX_AUTH_USER_REPOSITORY,
-  BymaxAuthModule
+  BYMAX_AUTH_WORKSPACE_REPOSITORY,
+  BymaxAuthModule,
+  MembershipService,
+  WorkspaceInvitationService
 } from '@bymax-one/nest-auth'
 
 import { completeEmailProvider } from '../server/__tests__/complete-email-provider'
@@ -35,6 +38,8 @@ import {
 import { AuthAdminService } from './auth-admin.service'
 import { BymaxAuthAdminModule } from './bymax-auth-admin.module'
 import { BYMAX_AUTH_ADMIN_PROTECTED_ROLE } from './protected-role'
+import { BYMAX_AUTH_ADMIN_WORKSPACES } from './workspace-admin-tokens'
+import { WorkspaceAdminService } from './workspace-admin.service'
 
 @Module({})
 class FakeAuthModule {}
@@ -71,6 +76,26 @@ function compileWith(blockedStatuses: string[] | undefined, bound: boolean) {
   }).compile()
 }
 
+/** The two providers of the workspace reads, as the module registers them. */
+const WORKSPACE_PROVIDERS = [
+  {
+    provide: BYMAX_AUTH_ADMIN_WORKSPACES,
+    useFactory: expect.any(Function),
+    inject: [{ token: BYMAX_AUTH_WORKSPACE_REPOSITORY, optional: true }]
+  },
+  {
+    provide: WorkspaceAdminService,
+    useFactory: expect.any(Function),
+    inject: [
+      BYMAX_AUTH_OPTIONS,
+      BYMAX_AUTH_ADMIN_WORKSPACES,
+      BYMAX_AUTH_ADMIN_USERS,
+      { token: MembershipService, optional: true },
+      { token: WorkspaceInvitationService, optional: true }
+    ]
+  }
+]
+
 describe('BymaxAuthAdminModule', () => {
   // Scenario: the default registration, and a global one. Expected: it imports the registration it was
   // given, provides and exports the runner, and is global only when asked.
@@ -98,6 +123,7 @@ describe('BymaxAuthAdminModule', () => {
         AccountSessionActions,
         AccountSecurityActions,
         AccountDeletionActions,
+        ...WORKSPACE_PROVIDERS,
         {
           provide: BYMAX_AUTH_ADMIN_PROTECTED_ROLE,
           inject: [BYMAX_AUTH_OPTIONS],
@@ -118,7 +144,7 @@ describe('BymaxAuthAdminModule', () => {
           inject: [BYMAX_AUTH_USER_REPOSITORY]
         }
       ],
-      exports: [AdminAuditRunner, AuthAdminService, AuthAccountAdminService]
+      exports: [AdminAuditRunner, AuthAdminService, AuthAccountAdminService, WorkspaceAdminService]
     })
   })
 

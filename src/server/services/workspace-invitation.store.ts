@@ -186,6 +186,19 @@ export class WorkspaceInvitationStore {
     return checked(live)
   }
 
+  /**
+   * How many invitations the workspace's index names, counted from the index alone with no record read.
+   *
+   * The index is a plain set: a record that expired stays in it until a listing drops it, so the count is an
+   * upper bound, never less than the pending invitations.
+   *
+   * @param ref - The workspace.
+   * @returns The number of members of the index.
+   */
+  async countPending(ref: WorkspaceRef): Promise<number> {
+    return (await pinned(this.redis.smembers(this.setKey(ref)))).length
+  }
+
   private indexKey(ref: WorkspaceRef, email: string): string {
     return invitationIndexKey(ref.tenantId, ref.workspaceId, email, this.hmacKey)
   }
