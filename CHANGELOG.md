@@ -36,6 +36,12 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   `statuses` or `protectedRole` still boots, as before; `statuses: { active: undefined }` still fails, as before,
   because the status is then not a string.
 
+- **Apply to a derived backend:** `IUserDirectoryRepository.listAcrossTenants` must order by
+  `(createdAt DESC, id DESC, tenantId DESC)` and carry the tenant in its cursor, because user ids may repeat across
+  tenants and a cursor of instant and id alone drops one of two tied rows at a page boundary. A host that wrote the
+  method against the earlier text, which named no order for it, adds the tenant to its sort key and to the keyset
+  condition. The in-memory store and the conformance kit are unchanged; they cannot hold the same id twice.
+
 ### Added
 
 - `POST {prefix}/platform/ws-ticket` and `PlatformAuthClient.getWsTicket()`: single-use WebSocket tickets for platform admins (#588). The ticket record gains an explicit `plane` (`dashboard` or `platform`, pinned in `conformance/wire-contract.json`); redemption reads the session and account of the plane the record names, and `WsJwtGuard` refuses a platform ticket. A record without `plane` is a dashboard ticket when it names a tenant and is refused otherwise. The route is throttled like `ws-ticket` (20/60 s). `getWsTicket` is a new required member of the exported `PlatformAuthClient` interface, so a host with its own implementation or a typed test double must add it to keep compiling.

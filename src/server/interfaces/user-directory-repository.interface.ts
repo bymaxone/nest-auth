@@ -195,6 +195,11 @@ export interface IUserDirectoryRepository {
   /**
    * Optional. The only method of this port that is not scoped to one tenant; only
    * `listUsersAcrossTenants` calls it.
+   *
+   * The order MUST be total across tenants: `(createdAt DESC, id DESC, tenantId DESC)`. User ids may repeat
+   * across tenants (see {@link IUserRepository.findById}), so two rows can share both `createdAt` and `id`. A
+   * cursor of that instant and id alone drops one of two such rows at a page boundary, so the cursor must also
+   * name the tenant. `list` is scoped to one tenant and keeps `(createdAt DESC, id DESC)`.
    */
   listAcrossTenants?(params: ListUsersAcrossTenantsParams): Promise<UserDirectoryPage>
 
