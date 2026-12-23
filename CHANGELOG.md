@@ -39,12 +39,12 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   the export. The window follows the read's own rules at the call, and the event and every page carry its
   canonical instants. The export is audited as
   `auth.workspace_audit.exported`: `requested` before the first row (without an `onAdminAction` hook it answers
-  `503 auth.audit_unavailable` and reads nothing), then `succeeded` or `failed`, each with the row count,
+  `503 auth.audit_unavailable` and reads no row of the trail), then `succeeded` or `failed`, each with the row count,
   `truncated` and `completed`, and never a filter value, an address or a name. An optional `signal` ends the export, and one
   page waits at most 30 seconds. The new option `workspaces.maxExportRows` (default `10000`, from 1 to
   1,000,000) caps the rows; the iterator's return value is `{ rows, truncated }`. No route is mounted.
   `WorkspaceAuditService` gains the public `resolveWindow({ from, to })`, which applies the read's own window
-  rules and returns the canonical instants; every read uses it. Additive.
+  rules and returns the canonical instants. Additive.
   **Apply to a derived backend:** nothing is required. A host that wants the export injects the service and
   reads the trail through a repository that already implements `list`, and for the tenant and platform methods
   `listForTenant` and `listAcrossTenants`; with none of them bound the service answers
