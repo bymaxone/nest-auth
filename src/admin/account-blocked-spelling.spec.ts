@@ -53,7 +53,7 @@ const OTHER = { id: 'o2', role: 'OWNER', status: 'suspended' }
  * documented rule would. `other` is the only other account of the tenant.
  */
 function exactDirectory(): ExactDirectory {
-  const lastHolder = (blocked: readonly string[] | undefined): boolean =>
+  const otherHolds = (blocked: readonly string[] | undefined): boolean =>
     blocked?.includes(OTHER.status) !== true
   return {
     count: async () => ({ total: 0, byStatus: {}, byRole: {}, emailUnverified: 0, mfaEnabled: 0 }),
@@ -64,12 +64,12 @@ function exactDirectory(): ExactDirectory {
       nextCursor: null
     }),
     updateStatusGuarded: jest.fn(async (p) =>
-      p.blockedStatuses?.includes(p.status) === true && !lastHolder(p.blockedStatuses)
+      p.blockedStatuses?.includes(p.status) === true && !otherHolds(p.blockedStatuses)
         ? 'last_admin'
         : 'ok'
     ),
-    updateRole: jest.fn(async (p) => (lastHolder(p.blockedStatuses) ? 'ok' : 'last_admin')),
-    deleteGuarded: jest.fn(async (p) => (lastHolder(p.blockedStatuses) ? 'ok' : 'last_admin'))
+    updateRole: jest.fn(async (p) => (otherHolds(p.blockedStatuses) ? 'ok' : 'last_admin')),
+    deleteGuarded: jest.fn(async (p) => (otherHolds(p.blockedStatuses) ? 'ok' : 'last_admin'))
   }
 }
 

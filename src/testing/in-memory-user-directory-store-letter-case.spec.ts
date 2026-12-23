@@ -60,8 +60,8 @@ describe('in-memory user directory store, blocked status in another letter case'
     ).toBe('last_admin')
   })
 
-  // Scenario: the account to remove is already blocked in another case than the entry, and another admin
-  // is blocked too. Expected: the removal is allowed, since the target is blocked and holds nothing.
+  // Scenario: the account to remove is already blocked in another case than the entry, and no other
+  // admin is seeded. Expected: the removal is allowed, since the target is blocked and holds nothing.
   it('removes an admin that is already blocked in another case than the entry', async () => {
     const store = createInMemoryUserDirectoryStore()
     const row = await store.seed(seedOf({ role: 'admin', status: 'suspended' }))

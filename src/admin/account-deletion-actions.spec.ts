@@ -102,7 +102,7 @@ function build(setup: Setup = {}) {
     { roles: { hierarchy: HIERARCHY }, blockedStatuses: ['BANNED'], hmacKey: HMAC_KEY } as never,
     users as never,
     'OWNER',
-    { active: 'active', suspended: 'suspended' } as never,
+    { active: 'active', suspended: 'suspended' },
     hooks as never,
     setup.workspaces === false ? undefined : (memberships as never),
     setup.mfa === false ? undefined : (mfa as never),

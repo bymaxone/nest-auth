@@ -88,8 +88,8 @@ export interface UpdateUserRoleParams {
   protectedRole?: string
   /**
    * The statuses that count as blocked in the host's vocabulary. A status is blocked when it equals an
-   * entry ignoring letter case: the status this call writes, the status the account holds and the status
-   * of every other holder of `protectedRole` are all compared that way, as sign-in compares them.
+   * entry ignoring letter case, as sign-in compares them. The status of every other holder of
+   * `protectedRole` is compared that way; this call writes no status.
    */
   blockedStatuses?: readonly string[]
 }
@@ -119,8 +119,8 @@ export interface UpdateUserStatusGuardedParams {
   protectedRole?: string
   /**
    * The statuses that count as blocked in the host's vocabulary. A status is blocked when it equals an
-   * entry ignoring letter case: the status this call writes, the status the account holds and the status
-   * of every other holder of `protectedRole` are all compared that way, as sign-in compares them.
+   * entry ignoring letter case, as sign-in compares them. Both the status this call writes and the status
+   * of every other holder of `protectedRole` are compared that way.
    */
   blockedStatuses?: readonly string[]
 }
@@ -151,8 +151,8 @@ export interface DeleteUserGuardedParams {
   protectedRole?: string
   /**
    * The statuses that count as blocked in the host's vocabulary. A status is blocked when it equals an
-   * entry ignoring letter case: the status this call writes, the status the account holds and the status
-   * of every other holder of `protectedRole` are all compared that way, as sign-in compares them.
+   * entry ignoring letter case, as sign-in compares them. Both the status the account holds and the status
+   * of every other holder of `protectedRole` are compared that way; this call writes no status.
    */
   blockedStatuses?: readonly string[]
 }
