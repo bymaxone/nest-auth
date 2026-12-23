@@ -316,9 +316,12 @@ async function emailRoleCompare(kit: DirectoryKit): Promise<void> {
     'a verified-flag write whose expected role is stale must not change the flag'
   )
   expectThat(
-    (await setVerified(kit, tenantId, user.id, true, false, adminRole)) === 'ok' &&
-      !(await kit.rowOf(tenantId, user.id)).emailVerified,
-    'a verified-flag write on the role the account holds must answer ok and write the flag'
+    (await setVerified(kit, tenantId, user.id, true, false, adminRole)) === 'ok',
+    'a verified-flag write on the role the account holds must answer ok'
+  )
+  expectThat(
+    !(await kit.rowOf(tenantId, user.id)).emailVerified,
+    'a verified-flag write on the role the account holds must write the flag'
   )
 }
 

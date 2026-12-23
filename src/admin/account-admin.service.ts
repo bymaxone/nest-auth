@@ -338,7 +338,7 @@ export class AuthAccountAdminService {
    * @param options - `send` hands the account a verification code after the steps above.
    * @returns The account as it stands afterwards. `accessChanged` is true when the access tokens were
    *   ended, which is when `emailVerification.required` is on. `sent` is present only with `send`, true
-   *   only when a message was handed to the email provider; a cooldown already taken answers `false`.
+   *   only when the code was stored and its send started, not that the provider took it; a cooldown already taken answers `false`.
    */
   async requireEmailReverification(
     ref: AccountRef,
@@ -354,8 +354,8 @@ export class AuthAccountAdminService {
    *
    * @param ref - The tenant and the account.
    * @param actor - The caller, who must outrank the account's role.
-   * @returns The account as it stands afterwards, and `sent`: true only when a message was handed to the
-   *   email provider; a cooldown already taken, no provider and an account verified in the meantime
+   * @returns The account as it stands afterwards, and `sent`: true only when the code was stored and its send started, not that the provider took it;
+   *   a cooldown already taken, no provider and an account verified in the meantime
    *   answer `false`; no provider and a code that could not be stored still hold the cooldown, so a repeat
    *   inside it also answers `false`.
    * @throws {@link AuthException} `auth.account_state_conflict` when the address is already verified.
