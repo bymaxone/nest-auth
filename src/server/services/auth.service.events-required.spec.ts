@@ -67,10 +67,16 @@ async function statusOf(call: Promise<unknown>): Promise<number> {
 }
 
 /** What the repository and the password service answer for a sign-in or a sign-up. */
-function accounts(options: { matched: boolean; fresh?: boolean }) {
+function accounts(options: {
+  matched: boolean
+  fresh?: boolean
+  account?: Record<string, unknown> | null
+}) {
+  const found =
+    options.fresh === true ? null : options.account === undefined ? USER : options.account
   const userRepo = {
-    findByEmail: jest.fn().mockResolvedValue(options.fresh === true ? null : USER),
-    findById: jest.fn().mockResolvedValue(USER),
+    findByEmail: jest.fn().mockResolvedValue(found),
+    findById: jest.fn().mockResolvedValue(found),
     create: jest.fn((data: Record<string, unknown>) =>
       Promise.resolve({ ...USER, id: 'new-1', status: 'active', ...data })
     ),
@@ -132,11 +138,20 @@ function build(options: {
   matched: boolean
   crosses?: boolean
   fresh?: boolean
+  account?: Record<string, unknown> | null
+  verification?: boolean
 }) {
   const { userRepo, passwords } = accounts(options)
   const { tokens, bruteForce, redis, sessions } = infrastructure(options.crosses === true)
+  const resolved =
+    options.verification === true
+      ? ({
+          ...(RESOLVED as object),
+          emailVerification: { required: true, otpTtlSeconds: 600 }
+        } as never)
+      : RESOLVED
   const service = new AuthService(
-    RESOLVED,
+    resolved,
     userRepo as never,
     null,
     null as never,
@@ -149,7 +164,7 @@ function build(options: {
     { invalidate: jest.fn().mockResolvedValue(undefined) } as never,
     recorderOver(options.append)
   )
-  return { service, userRepo, tokens, sessions, redis }
+  return { service, userRepo, tokens, sessions, redis, bruteForce }
 }
 
 describe('AuthService with events.mode required', () => {
@@ -262,6 +277,71 @@ describe('AuthService with events.mode required', () => {
   })
 })
 
+describe('AuthService refusals with events.mode required', () => {
+  beforeEach(() => {
+    for (const level of ['log', 'warn', 'error'] as const)
+      jest.spyOn(Logger.prototype, level).mockImplementation(() => undefined)
+  })
+  afterEach(() => jest.restoreAllMocks())
+
+  // Scenario: a logout whose append is refused. Expected: 503, after the one `logout` append was tried; the
+  // answer waits for the store, it does not report success first.
+  it('answers 503 to a logout whose append is refused', async () => {
+    const append = refusing()
+    const { service } = build({ append, matched: true })
+
+    expect(await statusOf(service.logout('access', 'raw-refresh'))).toBe(503)
+
+    expect(typesOf(append)).toEqual(['logout'])
+  })
+
+  // Scenario: an attempt on a locked identifier. Expected: with a refusing store the answer is 503 and one
+  // login_failed was tried with reason locked_out; with a healthy store it is ACCOUNT_LOCKED with the wait.
+  it('records locked_out before it answers a locked sign-in, and 503 when the append is refused', async () => {
+    const refused = refusing()
+    const first = build({ append: refused, matched: true })
+    first.bruteForce.isLockedOut.mockResolvedValue(true)
+    expect(await statusOf(first.service.login(LOGIN, REQUEST))).toBe(503)
+    expect(typesOf(refused)).toEqual(['login_failed'])
+    expect(refused.mock.calls[0]![0]).toMatchObject({ reason: 'locked_out' })
+
+    const stored = accepting()
+    const second = build({ append: stored, matched: true })
+    second.bruteForce.isLockedOut.mockResolvedValue(true)
+    const locked = (await second.service
+      .login(LOGIN, REQUEST)
+      .catch((e: unknown) => e)) as AuthException
+    expect(locked.getResponse()).toMatchObject({ error: { details: { retryAfterSeconds: 30 } } })
+    expect(typesOf(stored)).toEqual(['login_failed'])
+    expect(stored.mock.calls[0]![0]).toMatchObject({ reason: 'locked_out' })
+  })
+
+  // Scenario: each refusal a sign-in can end in, over a store that refuses. Expected: 503, and the one record
+  // the refusal owns, with its reason, was tried: the refusal is stored before it is answered.
+  it.each([
+    ['a wrong password', { matched: false }, 'invalid_credentials'],
+    ['an unknown address', { matched: true, account: null }, 'invalid_credentials'],
+    [
+      'a blocked account',
+      { matched: true, account: { ...USER, status: 'BANNED' } },
+      'account_blocked'
+    ],
+    [
+      'an unverified address',
+      { matched: true, account: { ...USER, emailVerified: false }, verification: true },
+      'email_not_verified'
+    ]
+  ])('answers 503 when the append of %s is refused', async (_name, options, reason) => {
+    const append = refusing()
+    const { service } = build({ append, ...options })
+
+    expect(await statusOf(service.login(LOGIN, REQUEST))).toBe(503)
+
+    expect(typesOf(append)).toEqual(['login_failed'])
+    expect(append.mock.calls[0]![0]).toMatchObject({ reason })
+  })
+})
+
 describe('PlatformAuthService.logout with events.mode required', () => {
   beforeEach(() => {
     for (const level of ['log', 'warn', 'error'] as const)
@@ -330,5 +410,69 @@ describe('PlatformAuthService.logout with events.mode required', () => {
     release()
     await call
     expect(done).toBe(true)
+  })
+})
+
+describe('PlatformAuthService.login refusals with events.mode required', () => {
+  beforeEach(() => {
+    for (const level of ['log', 'warn', 'error'] as const)
+      jest.spyOn(Logger.prototype, level).mockImplementation(() => undefined)
+  })
+  afterEach(() => jest.restoreAllMocks())
+
+  const ADMIN = {
+    id: 'admin-1',
+    email: 'admin@example.com',
+    name: 'Admin',
+    passwordHash: HASH,
+    role: 'SUPER_ADMIN',
+    status: 'active',
+    mfaEnabled: false,
+    lastLoginAt: null,
+    createdAt: new Date('2026-01-01')
+  }
+
+  /** A platform service over a locked or blocked administrator and a recorder over `append`. */
+  function platformLogin(append: jest.Mock, state: { locked: boolean; status: string }) {
+    const admin = { ...ADMIN, status: state.status }
+    return new PlatformAuthService(
+      {
+        findByEmail: jest.fn().mockResolvedValue(admin),
+        findById: jest.fn().mockResolvedValue(admin),
+        updateLastLogin: jest.fn().mockResolvedValue(undefined)
+      } as never,
+      { compare: jest.fn().mockResolvedValue(true), compareDummy: jest.fn() } as never,
+      { readEpoch: jest.fn().mockResolvedValue(0) } as never,
+      {
+        isLockedOut: jest.fn().mockResolvedValue(state.locked),
+        getRemainingLockoutSeconds: jest.fn().mockResolvedValue(30),
+        resetFailures: jest.fn().mockResolvedValue(undefined)
+      } as never,
+      {} as never,
+      {
+        hmacKey: 'k'.repeat(64),
+        previousHmacKeys: [],
+        blockedStatuses: ['BANNED']
+      } as never,
+      null,
+      recorderOver(append)
+    )
+  }
+
+  // Scenario: the two refusals of a platform sign-in that are not a wrong password, over a store that
+  // refuses. Expected: 503 and the one login_failed with the refusal's reason was tried.
+  it.each([
+    ['a locked identifier', { locked: true, status: 'active' }, 'locked_out'],
+    ['a blocked administrator', { locked: false, status: 'BANNED' }, 'account_blocked']
+  ])('answers 503 when the append of %s is refused', async (_name, state, reason) => {
+    const append = refusing()
+
+    const status = await statusOf(
+      platformLogin(append, state).login({ email: ADMIN.email, password: 'pw' }, '1.2.3.4', 'jest')
+    )
+
+    expect(status).toBe(503)
+    expect(typesOf(append)).toEqual(['login_failed'])
+    expect(append.mock.calls[0]![0]).toMatchObject({ reason, plane: 'platform' })
   })
 })
