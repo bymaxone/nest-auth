@@ -11,22 +11,28 @@ import { Logger } from '@nestjs/common'
 import { BYMAX_AUTH_ACCOUNT_REMOVAL as ADMIN_TOKEN } from '../../admin/account-removal'
 import { BYMAX_AUTH_HOOKS } from '../bymax-auth.constants'
 import { AuthRedisService } from '../redis/auth-redis.service'
+import { AuthEventsRecorder } from '../services/auth-events.recorder'
 import { ACCOUNT_REMOVAL, BYMAX_AUTH_ACCOUNT_REMOVAL, type AccountRemoval } from './account-removal'
 import { ADMIN_CAPABILITIES, ADMIN_CAPABILITY_TOKENS } from './admin-capabilities'
 
 const REF = { userId: 'u1', tenantId: 't1' }
 
-function bind(hooks: unknown): {
+function bind(
+  hooks: unknown,
+  settle: jest.Mock = jest.fn().mockResolvedValue(undefined)
+): {
   removal: AccountRemoval
+  settle: jest.Mock
   redis: { revokeSessionsAndBumpEpoch: jest.Mock; bumpUserTokenEpoch: jest.Mock }
 } {
   const redis = {
     revokeSessionsAndBumpEpoch: jest.fn().mockResolvedValue({ epoch: 1, revoked: [] }),
     bumpUserTokenEpoch: jest.fn().mockResolvedValue(1)
   }
-  const factory = (ACCOUNT_REMOVAL as { useFactory: (r: unknown, h: unknown) => AccountRemoval })
-    .useFactory
-  return { removal: factory(redis, hooks), redis }
+  const factory = (
+    ACCOUNT_REMOVAL as { useFactory: (r: unknown, e: unknown, h: unknown) => AccountRemoval }
+  ).useFactory
+  return { removal: factory(redis, { settle }, hooks), settle, redis }
 }
 
 describe('account removal', () => {
@@ -39,10 +45,14 @@ describe('account removal', () => {
     expect(ADMIN_CAPABILITIES).toContain(ACCOUNT_REMOVAL)
   })
 
-  // Scenario: the provider is registered. Expected: it asks the container for the store and the optional hooks.
-  it('is injected with the store and the optional hooks', () => {
+  // Scenario: the provider is registered. Expected: it asks the container for the store, the recorder and the optional hooks.
+  it('is injected with the store, the recorder and the optional hooks', () => {
     const provider = ACCOUNT_REMOVAL as { inject: unknown }
-    expect(provider.inject).toEqual([AuthRedisService, { token: BYMAX_AUTH_HOOKS, optional: true }])
+    expect(provider.inject).toEqual([
+      AuthRedisService,
+      AuthEventsRecorder,
+      { token: BYMAX_AUTH_HOOKS, optional: true }
+    ])
   })
 
   // Scenario: sessions ended for a removal. Expected: the dashboard sessions of that account go, and onSessionsRevoked hears account_deleted, never all_sessions_revoked.
@@ -71,14 +81,14 @@ describe('account removal', () => {
   })
 
   // Scenario: the removal is logged. Expected: one AUTH_ACCOUNT_DELETED line with the tenant and the account, under the AccountRemoval logger context.
-  it('logs AUTH_ACCOUNT_DELETED with the tenant and the account', () => {
+  it('logs AUTH_ACCOUNT_DELETED with the tenant and the account', async () => {
     let context: string | undefined
     const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(function (this: {
       context?: string
     }) {
       context = this.context
     })
-    bind(null).removal.logDeleted(REF)
+    await bind(null).removal.logDeleted(REF)
     expect(log).toHaveBeenCalledTimes(1)
     expect(log.mock.calls[0]?.[0]).toMatchObject({
       event: 'AUTH_ACCOUNT_DELETED',
@@ -86,5 +96,29 @@ describe('account removal', () => {
       userId: 'u1'
     })
     expect(context).toBe('AccountRemoval')
+  })
+
+  // Scenario: the removal is recorded. Expected: one account_deleted event on the dashboard plane naming the account, with no address because no request made the removal.
+  it('records one account_deleted event for the account', async () => {
+    jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined)
+    const { removal, settle } = bind(null)
+    await removal.logDeleted(REF)
+    expect(settle).toHaveBeenCalledTimes(1)
+    expect(settle).toHaveBeenCalledWith({
+      type: 'account_deleted',
+      plane: 'dashboard',
+      tenantId: 't1',
+      userId: 'u1',
+      ip: '',
+      userAgent: ''
+    })
+  })
+
+  // Scenario: the recorder refuses, as it does in required mode. Expected: the refusal reaches the caller after the line was logged.
+  it('raises what the recorder raises, after logging', async () => {
+    const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined)
+    const { removal } = bind(null, jest.fn().mockRejectedValue(new Error('store down')))
+    await expect(removal.logDeleted(REF)).rejects.toThrow('store down')
+    expect(log).toHaveBeenCalledTimes(1)
   })
 })

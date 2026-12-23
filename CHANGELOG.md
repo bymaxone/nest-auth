@@ -25,6 +25,24 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   as the flag and answers `'role_changed'` on a mismatch (either answer is valid when both differ). A store that
   ignores it now fails the conformance kit (`write.email-verified.role-compare`), and a direct call in a host test
   must pass the field.
+- **Apply to a derived backend:** `BymaxAuthAdminModule.forRoot` now refuses at registration what `forRootAsync`
+  already refused for its factory's result, `forRootAsync` refuses its own unknown options, and both refuse a
+  malformed `statuses`. The boot
+  stops, with a `BymaxAuthAdminModule:` message that names the key and never prints a value, when `forRoot` is
+  given an option other than `auth`, `isGlobal`, `statuses` and `protectedRole` (a misspelled `protectedRoles`
+  used to leave the default role in force without a word), or when `statuses` (in `forRoot` or in the factory's
+  result) is `null`, a string, a number, an array or any other non-object (`statuses: null`, which a host may read from
+  its configuration, used to boot with the defaults), or holds a key other than `active` and `suspended` (`{ suspend: 'held' }` used to boot
+  with the default). `forRootAsync` stops the boot, with the same kind of message, for an option other than `auth`,
+  `isGlobal`, `imports`, `inject` and `useFactory`: a `protectedRole` or `statuses` beside the factory used to be
+  dropped, and now belongs in the factory's result. Fix it by correcting or removing the key. An explicit `undefined` for `isGlobal`,
+  `statuses` or `protectedRole` still boots, as before; `statuses: { active: undefined }` still fails, as before,
+  because the status is then not a string.
+- **Apply to a derived backend:** `IUserDirectoryRepository.listAcrossTenants` must order by
+  `(createdAt DESC, id DESC, tenantId DESC)` and carry the tenant in its cursor, because user ids may repeat across
+  tenants and a cursor of instant and id alone drops one of two tied rows at a page boundary. A host that wrote the
+  method against the earlier text, which named an order that is not total across tenants, adds the tenant to its
+  sort key and to the keyset condition. The conformance kit does not check this tie.
 - **Apply to a derived backend:** on `updateStatusGuarded`, `updateRole` and `deleteGuarded`, a status is blocked when it equals an entry of `blockedStatuses` ignoring letter case: `updateStatusGuarded` compares the status it writes and the status of every other holder, `updateRole` the status of every other holder, and `deleteGuarded` the status the account holds and the status of every other holder. A store that compares exactly now fails the spelling cases of the conformance kit. The cases change the spelling of the list, never of the rows, so a host column that cannot hold another spelling is unaffected. A status with no letters passes them whatever the store does.
 
 ### Fixed
@@ -36,7 +54,27 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - `POST {prefix}/platform/ws-ticket` and `PlatformAuthClient.getWsTicket()`: single-use WebSocket tickets for platform admins (#588). The ticket record gains an explicit `plane` (`dashboard` or `platform`, pinned in `conformance/wire-contract.json`); redemption reads the session and account of the plane the record names, and `WsJwtGuard` refuses a platform ticket. A record without `plane` is a dashboard ticket when it names a tenant and is refused otherwise. The route is throttled like `ws-ticket` (20/60 s). `getWsTicket` is a new required member of the exported `PlatformAuthClient` interface, so a host with its own implementation or a typed test double must add it to keep compiling.
   **Behaviour change:** `WsTicketService.redeem` now serves one plane per call, `dashboard` unless `options.plane` says `platform`, and refuses a ticket of the other plane with `auth.token_invalid` (reason `plane`) before any session or account read. A record with no `plane` and no tenant, which `redeem` accepted before, is refused; it was always read as a platform ticket by the account check, which nothing minted. `assertPlatformAccountUsable` now returns the administrator's `role` and `status`. During a rolling upgrade, an instance still on the previous version redeems a platform ticket in a host's own `redeem(ticket)` call without `requireTenant`: a record with no tenant is checked as a platform account and returned. `WsJwtGuard` is not affected. A gateway that calls `redeem` itself for dashboard sockets therefore passes `{ requireTenant: true }` before the upgrade, or does not use the platform route until every instance runs this version.
   The route is on the refresh skip list the tenant wrappers use (`buildAuthRefreshSkipSuffixes`), like the rest of the platform surface: `createBearerAuthFetch` sends no token to it, and neither it nor `createAuthFetch` starts a refresh on its `auth.token_invalid` 401. `createPlatformAuthClient` is unchanged: it still sends its own token and rotates through `platform/refresh`.
-- `BymaxAuthAdminModule.forRootAsync({ auth, imports, inject, useFactory })`, which reads `statuses` and `protectedRole` from a factory under the same boot checks as `forRoot`, and the exports `BymaxAuthAdminModuleAsyncOptions` and `BymaxAuthAdminResolvedOptions`. `@bymax-one/nest-auth/admin` also re-exports `BYMAX_AUTH_USER_DIRECTORY_REPOSITORY`, `IUserDirectoryRepository` and the directory parameter and result types from the main entry, so the token keeps one identity. The factory must return an object whose only keys are `statuses` and `protectedRole`; anything else, including a misspelled key, fails the boot with a `BymaxAuthAdminModule:` message that names the key and never prints a value.
+- `BymaxAuthAdminModule.forRootAsync({ auth, imports, inject, useFactory })`, which reads `statuses` and `protectedRole` from a factory under the same boot checks as `forRoot`, and the exports `BymaxAuthAdminModuleAsyncOptions` and `BymaxAuthAdminResolvedOptions`. `@bymax-one/nest-auth/admin` also re-exports `BYMAX_AUTH_USER_DIRECTORY_REPOSITORY`, `IUserDirectoryRepository` and the directory parameter and result types from the main entry, so the token keeps one identity. The factory must return an object whose only keys are `statuses` and `protectedRole`; anything else fails the boot with a `BymaxAuthAdminModule:` message that never prints a value, and an unknown key, a misspelled one included, is named in it.
+- The authentication event port, second part: the module now records `login`, `login_failed`, `lockout`,
+  `logout` and `refresh_token_reuse`, on the dashboard and the platform plane, and `register` and
+  `account_deleted` on the dashboard plane, into the repository bound to `BYMAX_AUTH_EVENT_REPOSITORY` when `events.enabled` is
+  `true` (`events.types` narrows them). `account_deleted` is recorded once per removal, by the account's own
+  deletion and by `AuthAccountAdminService.deleteUser`. A replay of a refresh token whose owner cannot be read records no `refresh_token_reuse`; the family is still revoked and the answer is the same invalid-token one. A `login_failed` event carries the reason `onLoginFailed`
+  reports, and no event holds a secret. With `events.mode: 'best-effort'` a failed append is logged and changes no
+  answer. With `'required'` a login is refused with `503 auth.service_unavailable`, because its event is stored
+  before the session opens; register, logout, refresh-token reuse and both deletions store the event last, so
+  they answer `503` with the action already done. The audit of an administrator's removal that answers `503`
+  closes `succeeded`, and its retry answers `404 auth.user_not_found`; after the account's own deletion the browser keeps
+  cookies whose sessions are revoked, and a retry with the same access token answers `401 auth.token_invalid`.
+  Every other failure of a deletion or a registration answers as it did. Password sign-ins are recorded; an MFA,
+  OAuth, invitation or id_token sign-in records nothing, and neither does the registration of an OAuth or invitation
+  account; `types` accepts other names, which record nothing. A logout answered `503` has already revoked the sessions; the cookies stay but no
+  longer work, and a retry clears them without a second event. A dashboard session stored without a tenant records
+  `tenantId: ''`. The `lockout` event is stored once, for the failure that reaches the threshold, while
+  `onLockout` still fires for every failure that finds the account locked.
+  `BruteForceService.recordFailure` resolves to a boolean, `true` for the one failure that reaches the threshold and `false`
+  for every other, where it resolved to nothing; callers are unaffected, but a subclass or a typed mock declared
+  `Promise<void>` must return that boolean.
 
 ### Changed
 

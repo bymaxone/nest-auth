@@ -129,7 +129,7 @@ export class AccountDeletionActions {
     const { tenantId, userId, caller } = scopeOf(ref, actor)
     assertNotSelf(actor, userId)
     const directory = this.requireDeletes()
-    await auditedRun(
+    const refused = await auditedRun(
       this.audit,
       'auth.user.deleted',
       caller,
@@ -149,9 +149,10 @@ export class AccountDeletionActions {
         await this.dropLibraryRecords(row)
         await this.removeRow(actor, directory, row)
         await this.dropCachedStatus(tenantId, userId)
-        this.announce(row, context)
+        return this.announce(row, context)
       }
     )
+    if (refused !== undefined) throw refused.error
   }
 
   private requireDeletes(): IUserDirectoryRepository {
@@ -302,19 +303,32 @@ export class AccountDeletionActions {
     }
   }
 
-  /** Logs the removal, then tells `afterAccountDeletion` without awaiting it; a failure of the hook changes no outcome. */
-  private announce(row: UnlockedRow, context: HookContext): void {
-    this.removal.logDeleted({ userId: row.id, tenantId: row.tenantId })
+  /**
+   * Tells `afterAccountDeletion` without awaiting it, then logs and records the removal last. A refused
+   * append in `required` mode comes back instead of being raised, so the audit still closes `succeeded`
+   * for a row that is gone, and `deleteUser` raises it once the audit has closed.
+   */
+  private async announce(
+    row: UnlockedRow,
+    context: HookContext
+  ): Promise<{ error: unknown } | undefined> {
     const after = this.hooks?.afterAccountDeletion?.bind(this.hooks)
-    if (after === undefined) return
-    const account = { id: row.id, tenantId: row.tenantId, email: row.email }
-    void (async (): Promise<void> => {
-      try {
-        await after(account, context)
-      } catch {
-        this.logger.warn('AUTH_HOOK_FAILED afterAccountDeletion')
-      }
-    })()
+    if (after !== undefined) {
+      const account = { id: row.id, tenantId: row.tenantId, email: row.email }
+      void (async (): Promise<void> => {
+        try {
+          await after(account, context)
+        } catch {
+          this.logger.warn('AUTH_HOOK_FAILED afterAccountDeletion')
+        }
+      })()
+    }
+    try {
+      await this.removal.logDeleted({ userId: row.id, tenantId: row.tenantId })
+      return undefined
+    } catch (error: unknown) {
+      return { error }
+    }
   }
 }
 

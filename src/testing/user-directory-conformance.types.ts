@@ -45,7 +45,7 @@ export interface UserDirectoryVocabulary {
   memberRole: string
   /** A status that is not blocked. */
   activeStatus: string
-  /** A status the host counts as blocked; the kit passes it as `blockedStatuses`. */
+  /** A status the host counts as blocked; the kit passes it as `blockedStatuses`, and the spelling cases also pass it in another letter case. */
   blockedStatus: string
 }
 
