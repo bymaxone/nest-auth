@@ -221,6 +221,12 @@ const acrossTie: Row[] = [
     message:
       'listAcrossTenants must list accounts that share an instant and an id by tenant id, the larger first',
     mutate: tenantAscending
+  },
+  {
+    name: 'read.across-tenants-tie',
+    why: 'tenantIds is ignored, so a tenant that was not asked for is read',
+    message: 'listAcrossTenants must not return an account of a tenant not asked for',
+    mutate: acrossIgnoringTenantIds
   }
 ]
 

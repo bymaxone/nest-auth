@@ -64,11 +64,8 @@ const positionOf = (row: SafeAuthUser): Position => ({
  * repeat across tenants, so the first two keys can tie and only the third separates the rows. Strings compare
  * by code unit, as `sort()` does.
  */
-const listedBefore = (a: Position, b: Position): boolean => {
-  if (a.at !== b.at) return a.at > b.at
-  if (a.id !== b.id) return a.id > b.id
-  return a.tenantId > b.tenantId
-}
+const listedBefore = (a: Position, b: Position): boolean =>
+  a.at > b.at || (a.at === b.at && (a.id > b.id || (a.id === b.id && a.tenantId > b.tenantId)))
 
 /** The comparator of `listedBefore`: two rows never share all three keys, so it never answers a tie. */
 const byListing = (a: SafeAuthUser, b: SafeAuthUser): number =>

@@ -249,7 +249,9 @@ async function acrossTenantsTie(kit: DirectoryKit): Promise<void> {
   const tenants = [kit.freshTenant(), kit.freshTenant()]
   const [id, token] = [randomUUID(), randomUUID()]
   const tied = { name: `Tie ${token}`, createdAt: new Date(Date.UTC(2031, 0, 1)) }
-  // The read comes first so an adapter without `listAcrossTenants` is reported for that method.
+  // An account of a third tenant exists first, so a list that ignores `tenantIds` answers it. The read also
+  // comes before the tied rows so an adapter without `listAcrossTenants` is reported for that method.
+  await kit.seed(kit.freshTenant())
   const before = await kit.collectAcross({ tenantIds: tenants, limit: 1 })
   expectThat(
     before.length === 0,
