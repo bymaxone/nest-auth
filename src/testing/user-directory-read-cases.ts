@@ -242,6 +242,33 @@ async function acrossTenantsList(kit: DirectoryKit): Promise<void> {
   expectSafeRows(every, secret, 'an across-tenants row')
 }
 
+/** The `tenant/id` of rows, in the order given. */
+const keysOf = (rows: readonly SafeAuthUser[]): string[] => rows.map((r) => `${r.tenantId}/${r.id}`)
+
+async function acrossTenantsTie(kit: DirectoryKit): Promise<void> {
+  const tenants = [kit.freshTenant(), kit.freshTenant()]
+  const [id, token] = [randomUUID(), randomUUID()]
+  const tied = { name: `Tie ${token}`, createdAt: new Date(Date.UTC(2031, 0, 1)) }
+  // The read comes first so an adapter without `listAcrossTenants` is skipped for that method.
+  await kit.collectAcross({ tenantIds: tenants, limit: 1 })
+  for (const tenantId of tenants) await kit.seedWithId(tenantId, id, tied)
+  const expected = [...tenants]
+    .sort()
+    .reverse()
+    .map((tenantId) => `${tenantId}/${id}`)
+  for (const limit of [1, 100]) {
+    const keys = keysOf(await kit.collectAcross({ tenantIds: tenants, query: token, limit }))
+    expectThat(
+      [...keys].sort().join() === [...expected].sort().join(),
+      'listAcrossTenants must return two accounts that share an instant and an id, each once, when a page ends between them'
+    )
+    expectThat(
+      keys.join() === expected.join(),
+      'listAcrossTenants must list accounts that share an instant and an id by tenant id, the larger first'
+    )
+  }
+}
+
 async function acrossTenantsCount(kit: DirectoryKit): Promise<void> {
   const [a, b, c] = [kit.freshTenant(), kit.freshTenant(), kit.freshTenant()]
   const { adminRole, memberRole } = kit.adapter.vocabulary
@@ -272,5 +299,6 @@ export const readCases: DirectoryKitCase[] = [
   { name: 'read.list-cursor-restarts', run: cursorRestarts },
   { name: 'read.count-tallies', run: counts },
   { name: 'read.across-tenants-list', run: acrossTenantsList },
+  { name: 'read.across-tenants-tie', run: acrossTenantsTie },
   { name: 'read.across-tenants-count', run: acrossTenantsCount }
 ]

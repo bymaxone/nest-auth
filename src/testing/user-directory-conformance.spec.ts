@@ -110,12 +110,49 @@ describe('user directory conformance kit', () => {
         error: 'needs the optional `listAcrossTenants`'
       },
       {
+        name: 'read.across-tenants-tie',
+        status: 'skipped',
+        error: 'needs the optional `listAcrossTenants`'
+      },
+      {
         name: 'read.across-tenants-count',
         status: 'skipped',
         error: 'needs the optional `countAcrossTenants`'
       }
     ])
     expect(report.failed).toBe(0)
+  })
+
+  it('skips the tie case without seedWithId, also under requireAll', async () => {
+    const { adapter } = createInMemoryUserDirectoryStore()
+    const { seedWithId: _seedWithId, ...rest } = adapter
+
+    const report = await runUserDirectoryPortConformance(rest, { requireAll: true })
+
+    expect(report.failed).toBe(0)
+    expect(report.results.filter((r) => r.status === 'skipped')).toEqual([
+      {
+        name: 'read.across-tenants-tie',
+        status: 'skipped',
+        error: 'needs the optional `seedWithId`'
+      }
+    ])
+  })
+
+  it('fails the tie case without listAcrossTenants under requireAll', async () => {
+    const { adapter } = createInMemoryUserDirectoryStore()
+    const { listAcrossTenants: _list, ...rest } = adapter.directory
+
+    const report = await runUserDirectoryPortConformance(
+      { ...adapter, directory: rest },
+      { requireAll: true }
+    )
+
+    expect(report.results.find((r) => r.name === 'read.across-tenants-tie')).toEqual({
+      name: 'read.across-tenants-tie',
+      status: 'failed',
+      error: 'the adapter has no `listAcrossTenants`, and requireAll is set'
+    })
   })
 
   it('fails instead of skipping when requireAll is set', async () => {
@@ -153,7 +190,8 @@ describe('user directory conformance kit', () => {
     const { adapter } = createInMemoryUserDirectoryStore()
     const broken: UserDirectoryPortAdapter = {
       ...adapter,
-      seed: () => Promise.reject('refused')
+      seed: () => Promise.reject('refused'),
+      seedWithId: () => Promise.reject('refused')
     }
 
     const report = await runUserDirectoryPortConformance(broken)

@@ -27,6 +27,7 @@ import {
   type Row
 } from './user-directory-mutations'
 import type { SecretField } from './user-directory-mutations'
+import { cursorWithoutTenant, tenantAscending } from './user-directory-tie-mutations'
 
 const SECRETS = ['passwordHash', 'mfaSecret', 'mfaRecoveryCodes'] as const
 
@@ -206,6 +207,23 @@ const across: Row[] = [
 
 type CountChange = Parameters<typeof afterAcrossCount>[0]
 
+const acrossTie: Row[] = [
+  {
+    name: 'read.across-tenants-tie',
+    why: 'the cursor names the instant and the id, and no tenant',
+    message:
+      'listAcrossTenants must return two accounts that share an instant and an id, each once, when a page ends between them',
+    mutate: cursorWithoutTenant
+  },
+  {
+    name: 'read.across-tenants-tie',
+    why: 'rows sharing an instant and an id are listed by the smaller tenant id first',
+    message:
+      'listAcrossTenants must list accounts that share an instant and an id by tenant id, the larger first',
+    mutate: tenantAscending
+  }
+]
+
 const acrossCounts: Row[] = (
   [
     [
@@ -383,6 +401,7 @@ export const readRows: readonly Row[] = [
   ...paging,
   ...limits,
   ...across,
+  ...acrossTie,
   ...acrossCounts,
   ...filters,
   ...textAndCombine,

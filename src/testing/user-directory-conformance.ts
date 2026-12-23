@@ -32,7 +32,8 @@ export const userDirectoryConformanceCaseNames: readonly string[] = CASES.map((c
  * The cases of the kit, one per rule, to register under the caller's own test runner.
  *
  * @param adapter - The directory port under test, with a way to store accounts.
- * @param options - `requireAll` turns a skipped case into a failure.
+ * @param options - `requireAll` turns a case skipped for a missing optional directory method into a failure;
+ *   a missing `seedWithId` is still skipped.
  * @returns The cases, in order.
  * @example
  * for (const c of userDirectoryPortConformanceCases(adapter)) it(c.name, c.run)
@@ -71,7 +72,8 @@ async function runOne(c: UserDirectoryConformanceCase): Promise<UserDirectoryCas
  * broken rule; read `failed` and `skipped` on the report.
  *
  * @param adapter - The directory port under test, with a way to store accounts.
- * @param options - `requireAll` turns a skipped case into a failure.
+ * @param options - `requireAll` turns a case skipped for a missing optional directory method into a failure;
+ *   a missing `seedWithId` is still skipped.
  * @returns The report: one result per case and the three counts.
  * @example
  * const report = await runUserDirectoryPortConformance(adapter, { requireAll: true })
