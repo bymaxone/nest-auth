@@ -130,7 +130,10 @@ describe('BymaxAuthAdminModule.forRootAsync options', () => {
     ['an array', [{ auth, useFactory }]]
   ])('refuses options given as %s', (_name, given) => {
     expect(() => BymaxAuthAdminModule.forRootAsync(given as never)).toThrow(
-      /^BymaxAuthAdminModule: forRootAsync options must be an object/
+      new Error(
+        'BymaxAuthAdminModule: forRootAsync options must be an object with the keys `auth` and ' +
+          '`useFactory` and the optional keys `isGlobal`, `imports` and `inject`.'
+      )
     )
   })
 
