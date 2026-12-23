@@ -18,6 +18,14 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ## [Unreleased]
 
+### Breaking
+
+- **Apply to a derived backend:** `UpdateEmailVerifiedGuardedParams` has a required `expectedRole`, and
+  `UpdateEmailVerifiedGuardedResult` has `'role_changed'`. A host store compares `expectedRole` in the same write
+  as the flag and answers `'role_changed'` on a mismatch (either answer is valid when both differ). A store that
+  ignores it now fails the conformance kit (`write.email-verified.role-compare`), and a direct call in a host test
+  must pass the field.
+
 ### Added
 
 - The authentication event port, second part: the module now records `login`, `login_failed`, `lockout`,
@@ -38,6 +46,20 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   `tenantId: ''`. The `lockout` event is stored once, for the failure that reaches the threshold, while
   `onLockout` still fires for every failure that finds the account locked, so a host comparing the two sees
   different counts.
+
+### Changed
+
+- `requireEmailReverification` no longer answers `501` while `emailVerification.required` is off: it writes the
+  flag, drops the cached account status and answers `accessChanged: false`. With `required` off the flag still
+  binds: an account marked unverified is refused when OAuth would link it by address and when it accepts a
+  workspace invitation, until its address is verified. It takes `{ send?: boolean }` and, when
+  `send` is true, sends a verification code after the access tokens are ended and the cached status is dropped. The result is
+  `AdminUserSummary & { accessChanged: boolean; sent?: boolean }` (`ReverificationResult`,
+  `RequireReverificationOptions`). A lookup or cooldown-store error during the send fails the call with the flag already written, and repeating is safe; a code that could not be stored answers `sent: false`, as does the built-in no-operation provider, which only logs; a rejection by the email provider happens after the answer, is only logged, and leaves `sent` true.
+- `resendVerification` no longer answers `501` when a `tenantIdResolver` is configured: the code belongs to the
+  tenant of the account it is given. It returns `AdminUserSummary & { sent: boolean }`, where `sent` is true only
+  when the code was stored and its send started, which is not a delivery: the provider may not have been called, or have accepted it, yet, and shares the resend cooldown of the public route.
+- The users of a page are read together, and their order is kept.
 
 ## [1.11.0] - 2026-12-22
 

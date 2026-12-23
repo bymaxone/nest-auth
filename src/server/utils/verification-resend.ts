@@ -29,6 +29,22 @@ export interface VerificationResend {
 }
 
 /**
+ * Takes the resend cooldown of an address and runs `send` only when it was free. A send that throws releases
+ * the cooldown it took. Answers whether this call took the cooldown.
+ */
+export async function runClaimedResend(
+  redis: Pick<AuthRedisService, 'setnx' | 'del'>,
+  logger: Logger,
+  cooldownKey: string,
+  send: () => Promise<unknown>
+): Promise<boolean> {
+  // Atomic NX: only one send per cooldown. SET NX EX is atomic — no TOCTOU race.
+  const claimed = await pinned(redis.setnx(cooldownKey, AUTH_CODE_RESEND_COOLDOWN_SECONDS))
+  if (claimed) await pinned(releasingCooldownOnFailure(redis, logger, cooldownKey, send))
+  return claimed
+}
+
+/**
  * Runs one resend and waits out the floor before it answers. A send that throws releases the
  * cooldown it took.
  */
@@ -38,9 +54,7 @@ export async function answerVerificationResend(
   resend: VerificationResend
 ): Promise<CodeDelivery> {
   const { cooldownKey, expiresInSeconds, floorMs, start, send } = resend
-  // Atomic NX: only one send per cooldown. SET NX EX is atomic — no TOCTOU race.
-  const claimed = await pinned(redis.setnx(cooldownKey, AUTH_CODE_RESEND_COOLDOWN_SECONDS))
-  if (claimed) await pinned(releasingCooldownOnFailure(redis, logger, cooldownKey, send))
+  await pinned(runClaimedResend(redis, logger, cooldownKey, send))
   await pinned(sleep(Math.max(0, floorMs - (Date.now() - start))))
   return checked({ expiresInSeconds, resendAvailableInSeconds: AUTH_CODE_RESEND_COOLDOWN_SECONDS })
 }

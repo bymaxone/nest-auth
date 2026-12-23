@@ -235,6 +235,51 @@ describe('AuthAccountAdminService.listUsers', () => {
     expect(JSON.stringify(page)).not.toMatch(/hash|secret/)
   })
 
+  // Scenario: the first lockout read stays open. Expected: the other rows' reads have started, so a page does
+  // not wait for its rows one after another, and the rows keep the directory's order.
+  it('reads the lockouts of a page together and keeps the order', async () => {
+    const other = { ...ROW, id: 'u2', email: 'bob@example.com' }
+    const { service, auth } = build({
+      directory: {
+        list: jest
+          .fn()
+          .mockResolvedValue({ items: [ROW, other, { ...ROW, id: 'u3' }], nextCursor: null })
+      }
+    })
+    let release: () => void = () => undefined
+    auth.getAccountLockoutSeconds.mockReset()
+    auth.getAccountLockoutSeconds
+      .mockImplementationOnce(() => new Promise<number>((resolve) => (release = () => resolve(0))))
+      .mockResolvedValue(0)
+
+    const page = service.listUsers({ tenantId: 't1', limit: 10 }, DASH)
+    await new Promise((resolve) => setImmediate(resolve))
+
+    expect(auth.getAccountLockoutSeconds).toHaveBeenCalledTimes(3)
+    release()
+    expect((await page).items.map((item) => item.id)).toEqual(['u1', 'u2', 'u3'])
+  })
+
+  // Scenario: two lockout reads of one page fail. Expected: the page fails with the error of the first row in order, and the
+  // later failure is held rather than left unhandled.
+  it('fails a page with the error of its first failing row', async () => {
+    const { service, auth } = build({
+      directory: {
+        list: jest.fn().mockResolvedValue({
+          items: [ROW, { ...ROW, id: 'u2' }, { ...ROW, id: 'u3' }],
+          nextCursor: null
+        })
+      }
+    })
+    auth.getAccountLockoutSeconds.mockReset()
+    auth.getAccountLockoutSeconds
+      .mockResolvedValueOnce(0)
+      .mockRejectedValueOnce(new Error('first'))
+      .mockRejectedValueOnce(new Error('second'))
+
+    await expect(service.listUsers({ tenantId: 't1', limit: 10 }, DASH)).rejects.toThrow('first')
+  })
+
   // Scenario: a platform admin names a tenant. Expected: allowed.
   it('lets a platform admin read any tenant', async () => {
     const { service } = build()
@@ -676,14 +721,14 @@ describe('AuthAccountAdminService edge answers', () => {
     expect(await service.revokeUserSessions(ref, DASH)).toBe(ROW)
     expect(await service.revokeUserSession(ref, DASH, input)).toBe(ROW)
     expect(await service.resetUserMfa(ref, DASH)).toBe(ROW)
-    expect(await service.requireEmailReverification(ref, DASH)).toBe(ROW)
+    expect(await service.requireEmailReverification(ref, DASH, { send: true })).toBe(ROW)
     expect(await service.resendVerification(ref, DASH)).toBe(ROW)
 
     expect(sessionActions.unlock).toHaveBeenCalledWith(ref, DASH)
     expect(sessionActions.revokeAll).toHaveBeenCalledWith(ref, DASH)
     expect(sessionActions.revokeOne).toHaveBeenCalledWith(ref, DASH, input)
     expect(securityActions.resetMfa).toHaveBeenCalledWith(ref, DASH)
-    expect(securityActions.requireReverification).toHaveBeenCalledWith(ref, DASH)
+    expect(securityActions.requireReverification).toHaveBeenCalledWith(ref, DASH, { send: true })
     expect(securityActions.resendVerification).toHaveBeenCalledWith(ref, DASH)
   })
 
