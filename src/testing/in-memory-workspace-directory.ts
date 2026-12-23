@@ -89,7 +89,13 @@ function pageRows(
   p: ListWorkspacesAcrossTenantsParams,
   scope: string
 ): WorkspaceDirectoryPage {
-  const found = pageOf(rows, (w) => [-w.createdAt.getTime(), w.id], scope, p.cursor, p.limit)
+  const found = pageOf(
+    rows,
+    (w) => [-w.createdAt.getTime(), `${w.id}\u0000${w.tenantId}`],
+    scope,
+    p.cursor,
+    p.limit
+  )
   return {
     items: found.items.map((w) => rowOf(w, members, p.ownerRole)),
     nextCursor: found.nextCursor
@@ -97,7 +103,8 @@ function pageRows(
 }
 
 /**
- * The directory reads over the store's maps. Newest first, ties by id; a cursor pages one list only.
+ * The directory reads over the store's maps. Newest first, ties by id and then tenant, so the order is total
+ * across tenants; a cursor pages one list only.
  *
  * @param workspaces - The store's workspaces.
  * @param members - The store's memberships.

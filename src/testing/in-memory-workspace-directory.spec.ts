@@ -48,4 +48,35 @@ describe('directoryPort', () => {
     expect(page.items[0]?.ownerUserIds).toEqual(['u-c', 'u-a', 'u-b'])
     expect(page.items[0]?.workspace.deletionScheduledAt).toEqual(AT)
   })
+
+  // Scenario: two tenants hold a workspace with the same id and the same creation instant, and the page size
+  // splits them. Expected: both come back across the pages, so the order is total with the tenant in it.
+  it('keeps two tenants workspaces of the same id and instant apart across a page boundary', async () => {
+    const make = (tenantId: string): AuthWorkspace =>
+      ({
+        id: 'w1',
+        tenantId,
+        name: 'Acme',
+        status: 'active',
+        createdAt: AT,
+        deletionScheduledAt: null
+      }) as AuthWorkspace
+    const port = directoryPort(
+      new Map([
+        ['t1/w1', make('t1')],
+        ['t2/w1', make('t2')]
+      ]),
+      new Map()
+    )
+
+    const first = await port.listAcrossTenants!({ ownerRole: 'OWNER', limit: 1 })
+    const second = await port.listAcrossTenants!({
+      ownerRole: 'OWNER',
+      limit: 1,
+      cursor: first.nextCursor ?? ''
+    })
+
+    expect([...first.items, ...second.items].map((r) => r.workspace.tenantId)).toEqual(['t1', 't2'])
+    expect(second.nextCursor).toBeNull()
+  })
 })

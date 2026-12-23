@@ -2,8 +2,8 @@
  * @fileoverview The read side of the workspace administration: an operator's view of the workspaces of a
  * tenant, or of every tenant, with their owners, their size and their state.
  *
- * Nothing here writes, and no read is audited: a read is audited only when it returns another person's sessions,
- * and no workspace read does.
+ * Nothing here is audited, and the only state a read touches is the invitation index, which a listing prunes of
+ * expired entries: a read is audited only when it returns another person's sessions, and no workspace read does.
  *
  * @layer Admin
  */
@@ -43,7 +43,12 @@ import {
   readWorkspaceTenantIds
 } from './workspace-admin-input'
 import type { RawWorkspaceListParams } from './workspace-admin-input'
-import { readPage, readWorkspaceCounts, readWorkspaceRow } from './workspace-admin-rows'
+import {
+  readMembershipPage,
+  readPage,
+  readWorkspaceCounts,
+  readWorkspaceRow
+} from './workspace-admin-rows'
 import { BYMAX_AUTH_ADMIN_WORKSPACES } from './workspace-admin-tokens'
 import type {
   AdminWorkspaceConfig,
@@ -262,8 +267,9 @@ export class WorkspaceAdminService {
    * @param ref - The tenant and the workspace.
    * @param actor - The caller, as for {@link listWorkspaces}.
    * @param page - The cursor and the size; a size above 100 is refused.
-   * @returns One page of memberships.
-   * @throws {@link AuthException} `auth.workspace_not_found`, `auth.forbidden` or `auth.validation`.
+   * @returns One page of memberships, each rebuilt field by field from `AuthMembership`; a foreign row is dropped.
+   * @throws {@link AuthException} `auth.workspace_not_found`, `auth.forbidden`, `auth.validation`, or
+   *   `auth.internal` for a malformed membership row or a page longer than the limit.
    */
   async listMembers(
     ref: WorkspaceReference,
@@ -273,7 +279,7 @@ export class WorkspaceAdminService {
     const target = this.refOf(ref, actor)
     const request = readPageRequest(page)
     await this.requireWorkspace(target)
-    return await this.members.listMembers(target, request)
+    return readMembershipPage(await this.members.listMembers(target, request), request.limit)
   }
 
   /**

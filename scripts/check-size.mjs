@@ -355,16 +355,16 @@ const BUDGETS = [
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, the account actions with the protected-role and actor-reach rules, the address mask and the module,
   // and `WorkspaceAdminService`, the read-only workspace directory with its input checks, row checks and
-  // bounded fan-out, 30 B above the measured 17,260 B. Everything else it needs is read from the
+  // bounded fan-out, 30 B above the measured 17,408 B. Everything else it needs is read from the
   // server entry, so none of it is bundled.
-  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 17_290 },
+  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 17_438 },
   // The description service, the `planes` check and the module, 30 B above the measured 1,323 B. The marker and the predicate it
   // re-exports live in the server entry, so none of them is bundled.
   { name: 'rate-limit (limit description)', path: 'dist/rate-limit/index.mjs', brotli: 1_353 },
   // The workspace, API key and user directory ports' conformance kits and the in-memory reference stores,
-  // and the in-memory workspace directory, 30 B above the measured 21,406 B.
+  // and the in-memory workspace directory, 30 B above the measured 21,430 B.
   // It is a test-time subpath: a host's production bundle never imports it.
-  { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 21_436 },
+  { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 21_460 },
   // 30 B above the measured 5,797 B.
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_827 },
   // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of 9,294 B, which holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls, the workspace audit read and the account and invitation clients together. A consumer pays only

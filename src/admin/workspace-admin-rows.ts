@@ -7,13 +7,19 @@
  * @layer Admin
  */
 
-import type { AuthWorkspace, WorkspaceDirectoryRow, WorkspaceStatus } from '@bymax-one/nest-auth'
+import type {
+  AuthMembership,
+  AuthWorkspace,
+  MembershipPage,
+  WorkspaceDirectoryRow,
+  WorkspaceStatus
+} from '@bymax-one/nest-auth'
 
-import { count, fault } from './account-admin-rows'
+import { count, fault, readPage } from './account-admin-rows'
 import { MAX_OWNERS_PER_ROW, WORKSPACE_STATUSES } from './workspace-admin-input'
 import type { AdminWorkspaceCounts } from './workspace-admin.types'
 
-export { readPage } from './account-admin-rows'
+export { readPage }
 
 function record(value: unknown): Record<string, unknown> {
   if (typeof value !== 'object' || value === null) throw fault()
@@ -99,5 +105,37 @@ export function readWorkspaceCounts(answer: unknown): AdminWorkspaceCounts {
       suspended: count(field(byStatus, 'suspended')),
       deleted: count(field(byStatus, 'deleted'))
     }
+  }
+}
+
+/**
+ * Reads one page of memberships field by field, so nothing the host's row carries beyond `AuthMembership` reaches
+ * the caller.
+ *
+ * @param answer - What the member service returned.
+ * @param limit - The page size asked for; a longer page is a fault.
+ * @returns The page, with each row rebuilt from the fields of {@link AuthMembership} and nothing else.
+ * @throws {@link AuthException} `auth.internal` for a malformed page or row, or one longer than the limit.
+ */
+export function readMembershipPage(answer: unknown, limit: number): MembershipPage<AuthMembership> {
+  const page = readPage(answer, limit)
+  return { items: page.items.map(readMembership), nextCursor: page.nextCursor }
+}
+
+function readMembership(item: unknown): AuthMembership {
+  const row = record(item)
+  const state = field(row, 'status')
+  if (state !== 'active' && state !== 'suspended') throw fault()
+  const inviter = field(row, 'invitedByUserId')
+  if (inviter !== null && (typeof inviter !== 'string' || inviter === '')) throw fault()
+  return {
+    tenantId: str(row, 'tenantId'),
+    workspaceId: str(row, 'workspaceId'),
+    userId: str(row, 'userId'),
+    role: str(row, 'role'),
+    status: state,
+    invitedByUserId: inviter,
+    createdAt: date(field(row, 'createdAt')),
+    updatedAt: date(field(row, 'updatedAt'))
   }
 }

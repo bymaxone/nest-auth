@@ -222,6 +222,10 @@ export interface IWorkspaceRepository {
    * The workspaces of every tenant, or of the tenants named. Optional, and kept apart from {@link list} so
    * a caller that drops a tenant from its input cannot widen a tenant-scoped read into every tenant.
    *
+   * The order must be total, tenant included: newest first, then workspace id, then tenant. Two tenants may hold
+   * a workspace of the same id created at the same instant, and a key of instant and id alone drops one of them at a
+   * page boundary.
+   *
    * @param params - The filters, the owner role, the tenants and the page.
    * @returns One page, rows of any tenant asked for.
    */
