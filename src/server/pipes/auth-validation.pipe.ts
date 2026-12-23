@@ -180,9 +180,6 @@ export function createAuthValidationPipe(options: ValidationPipeOptions = {}): V
   return new AuthValidationPipe({
     whitelist: true,
     forbidNonWhitelisted: true,
-    // Handed over so Nest starts no asynchronous `import()` of either package: one still pending when a
-    // test runner tears down ends the process. Spread before `options`, so a caller's own package replaces
-    // these. Nest keeps one pair of packages per process: the last pipe built decides for all of them.
     validatorPackage: classValidator,
     transformerPackage: classTransformer,
     ...options,

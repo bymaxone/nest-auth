@@ -348,11 +348,11 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // It also carries the platform plane's WebSocket ticket: the route, the plane tag on a ticket and the refusal of a
 // ticket redeemed on the other plane, 726 B over the measured 239,363.
 // It also carries the static references to `class-validator` and `class-transformer` that the validation pipe
-// hands to Nest, which keeps Nest from starting an asynchronous import of either, 105 B in all.
-// The server line holds the measured entry plus 30 B of headroom. The embedded package version can move
+// hands to Nest, which keeps Nest from starting an asynchronous import of either.
+// The server line holds the measured entry, 241,932 B, plus 30 B of headroom. The embedded package version can move
 // the compressed size without changing the raw length.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 241_973 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 241_962 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, the account actions with the protected-role and actor-reach rules, the address mask, the module and
