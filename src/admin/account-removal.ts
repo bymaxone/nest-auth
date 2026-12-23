@@ -14,8 +14,8 @@ interface RemovedAccountRef {
 export interface AccountRemoval {
   /** Ends every dashboard session of the account, reporting `account_deleted` to the host's hook. */
   revokeSessions(ref: RemovedAccountRef): Promise<void>
-  /** Logs `AUTH_ACCOUNT_DELETED` for an account whose row is gone. */
-  logDeleted(ref: RemovedAccountRef): void
+  /** Logs `AUTH_ACCOUNT_DELETED` and records the event for an account whose row is gone. */
+  logDeleted(ref: RemovedAccountRef): Promise<void>
 }
 
 /**

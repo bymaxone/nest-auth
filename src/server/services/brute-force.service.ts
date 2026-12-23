@@ -85,15 +85,18 @@ export class BruteForceService {
    *
    * @param identifier - The value to penalize. Must not contain `:` or newline
    *   characters and must be at most 512 bytes. Use a hashed value for PII inputs.
+   * @returns `true` for the one failure that reaches the threshold, `false` for every other.
    */
-  async recordFailure(identifier: string): Promise<void> {
+  async recordFailure(identifier: string): Promise<boolean> {
     this.validateIdentifier(identifier)
     const count = await pinned(
       this.redis.incrWithFixedTtl(`${LOCKOUT_PREFIX}${identifier}`, this.windowSeconds)
     )
     // Counted at the failure that reaches the threshold, so one lockout is one count however many
     // attempts follow it.
-    if (count === this.maxAttempts) this.tally?.lockout()
+    const crossed = count === this.maxAttempts
+    if (crossed) this.tally?.lockout()
+    return crossed
   }
 
   /**

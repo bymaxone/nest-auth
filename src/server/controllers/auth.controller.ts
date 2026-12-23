@@ -154,6 +154,8 @@ export class AuthController {
    * A caller presenting a token for an already-gone session gets a 204 with their cookies
    * cleared and learns nothing about whether a session existed. When the store refuses a
    * revocation write the route answers a 5xx and leaves the cookies in place, so the client can retry.
+   * With `events.mode: 'required'` a refused append answers `503` after the revocations ran: the
+   * cookies stay but no longer work, and a retry clears them without a second event.
    *
    * @param req - Incoming request (used to extract tokens).
    * @param res - Response object (passthrough — used to clear cookies).

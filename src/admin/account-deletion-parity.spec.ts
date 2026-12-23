@@ -75,7 +75,9 @@ async function ownDeletion(): Promise<string[]> {
     r.otp as never,
     r.hooks as never,
     r.memberships as never,
-    r.mfa as never
+    r.mfa as never,
+    undefined,
+    { settle: jest.fn(async () => undefined) } as never
   )
   await service.deleteAccount({ sub: 'u1', tenantId: 't1', sid: 's1' }, 'pw', {
     ip: '',
@@ -103,6 +105,7 @@ async function adminRemoval(): Promise<string[]> {
     } as never,
     { findById: jest.fn().mockResolvedValue(USER) } as never,
     'OWNER',
+    { active: 'active', suspended: 'suspended' },
     r.hooks as never,
     r.memberships as never,
     r.mfa as never,

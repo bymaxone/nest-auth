@@ -102,6 +102,7 @@ function build(setup: Setup = {}) {
     { roles: { hierarchy: HIERARCHY }, blockedStatuses: ['BANNED'], hmacKey: HMAC_KEY } as never,
     users as never,
     'OWNER',
+    { active: 'active', suspended: 'suspended' },
     hooks as never,
     setup.workspaces === false ? undefined : (memberships as never),
     setup.mfa === false ? undefined : (mfa as never),
@@ -144,7 +145,7 @@ describe('deleteUser order', () => {
       userId: 'u1',
       expectedRole: 'MEMBER',
       protectedRole: 'OWNER',
-      blockedStatuses: ['BANNED']
+      blockedStatuses: ['BANNED', 'suspended']
     })
     expect(s.removal.revokeSessions).toHaveBeenCalledWith({ userId: 'u1', tenantId: 't1' })
   })
@@ -633,6 +634,18 @@ describe('deleteUser event of the removal', () => {
     expect(s.removal.logDeleted).toHaveBeenCalledTimes(1)
     expect(s.removal.logDeleted).toHaveBeenCalledWith({ userId: 'u1', tenantId: 't1' })
     expect(s.calls.slice(-2)).toEqual(['status', 'log'])
+  })
+
+  // Scenario: the event store refuses after the row is gone, as it does in required mode. Expected: the host's hook was told, the audit closes succeeded because the row is gone, and the refusal reaches the caller.
+  it('tells afterAccountDeletion before a refused append raises', async () => {
+    const after = jest.fn().mockResolvedValue(undefined)
+    const refusal = new Error('event store down')
+    const s = build({ hooks: { afterAccountDeletion: after } })
+    s.removal.logDeleted.mockRejectedValue(refusal)
+    await expect(s.actions.deleteUser(REF, DASH)).rejects.toBe(refusal)
+    expect(after).toHaveBeenCalledTimes(1)
+    expect(s.calls).toContain('delete')
+    expect(s.events.map((e) => e.outcome)).toEqual(['requested', 'succeeded'])
   })
 
   // Scenario: the directory refuses, the host's hook refuses, and the directory throws while the account is still stored. Expected: nothing is logged.

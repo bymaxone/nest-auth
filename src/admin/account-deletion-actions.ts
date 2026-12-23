@@ -33,7 +33,7 @@ import type {
   SafeAuthUser
 } from '@bymax-one/nest-auth'
 
-import { auditedRun, refusal, scopeOf } from './account-action-support'
+import { auditedRun, blockedForDirectory, refusal, scopeOf } from './account-action-support'
 import type { AccountRef } from './account-action-support'
 import { readPage, readRow } from './account-admin-rows'
 import type { UnlockedRow } from './account-admin-rows'
@@ -41,7 +41,12 @@ import { BYMAX_AUTH_ACCOUNT_REMOVAL, type AccountRemoval } from './account-remov
 import { assertNotSelf, assertOutranks } from './actor-reach'
 import type { AdminActorInput } from './admin-actor'
 import { AdminAuditRunner } from './admin-audit-runner'
-import { BYMAX_AUTH_ADMIN_DIRECTORY, BYMAX_AUTH_ADMIN_USERS } from './admin-options'
+import {
+  BYMAX_AUTH_ADMIN_DIRECTORY,
+  BYMAX_AUTH_ADMIN_STATUSES,
+  BYMAX_AUTH_ADMIN_USERS
+} from './admin-options'
+import type { AdminStatuses } from './admin-options'
 import { BYMAX_AUTH_PENDING_CODE_DROP, type PendingCodeDrop } from './pending-code-drop'
 import { BYMAX_AUTH_ADMIN_PROTECTED_ROLE } from './protected-role'
 
@@ -82,6 +87,7 @@ export class AccountDeletionActions {
     @Inject(BYMAX_AUTH_OPTIONS) private readonly options: DeletionOptions,
     @Inject(BYMAX_AUTH_ADMIN_USERS) private readonly users: IUserRepository,
     @Inject(BYMAX_AUTH_ADMIN_PROTECTED_ROLE) private readonly protectedRole: string,
+    @Inject(BYMAX_AUTH_ADMIN_STATUSES) private readonly statuses: AdminStatuses,
     @Optional() @Inject(BYMAX_AUTH_HOOKS) private readonly hooks?: IAuthHooks | null,
     @Optional() private readonly memberships?: MembershipService,
     @Optional() private readonly mfa?: MfaService,
@@ -123,7 +129,7 @@ export class AccountDeletionActions {
     const { tenantId, userId, caller } = scopeOf(ref, actor)
     assertNotSelf(actor, userId)
     const directory = this.requireDeletes()
-    await auditedRun(
+    const refused = await auditedRun(
       this.audit,
       'auth.user.deleted',
       caller,
@@ -143,9 +149,10 @@ export class AccountDeletionActions {
         await this.dropLibraryRecords(row)
         await this.removeRow(actor, directory, row)
         await this.dropCachedStatus(tenantId, userId)
-        this.announce(row, context)
+        return this.announce(row, context)
       }
     )
+    if (refused !== undefined) throw refused.error
   }
 
   private requireDeletes(): IUserDirectoryRepository {
@@ -209,7 +216,11 @@ export class AccountDeletionActions {
         userId: row.id,
         expectedRole: row.role,
         protectedRole: this.protectedRole,
-        blockedStatuses: this.options.blockedStatuses
+        blockedStatuses: blockedForDirectory(
+          this.options.blockedStatuses,
+          this.statuses,
+          row.status
+        )
       })
     } catch (failure: unknown) {
       if (await this.isGone(row)) return 'ok'
@@ -296,19 +307,32 @@ export class AccountDeletionActions {
     }
   }
 
-  /** Logs the removal, then tells `afterAccountDeletion` without awaiting it; a failure of the hook changes no outcome. */
-  private announce(row: UnlockedRow, context: HookContext): void {
-    this.removal.logDeleted({ userId: row.id, tenantId: row.tenantId })
+  /**
+   * Tells `afterAccountDeletion` without awaiting it, then logs and records the removal last. A refused
+   * append in `required` mode comes back instead of being raised, so the audit still closes `succeeded`
+   * for a row that is gone, and `deleteUser` raises it once the audit has closed.
+   */
+  private async announce(
+    row: UnlockedRow,
+    context: HookContext
+  ): Promise<{ error: unknown } | undefined> {
     const after = this.hooks?.afterAccountDeletion?.bind(this.hooks)
-    if (after === undefined) return
-    const account = { id: row.id, tenantId: row.tenantId, email: row.email }
-    void (async (): Promise<void> => {
-      try {
-        await after(account, context)
-      } catch {
-        this.logger.warn('AUTH_HOOK_FAILED afterAccountDeletion')
-      }
-    })()
+    if (after !== undefined) {
+      const account = { id: row.id, tenantId: row.tenantId, email: row.email }
+      void (async (): Promise<void> => {
+        try {
+          await after(account, context)
+        } catch {
+          this.logger.warn('AUTH_HOOK_FAILED afterAccountDeletion')
+        }
+      })()
+    }
+    try {
+      await this.removal.logDeleted({ userId: row.id, tenantId: row.tenantId })
+      return undefined
+    } catch (error: unknown) {
+      return { error }
+    }
   }
 }
 

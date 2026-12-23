@@ -20,9 +20,10 @@ import type {
 } from './user-directory-conformance.types'
 import { deleteCases } from './user-directory-delete-cases'
 import { readCases } from './user-directory-read-cases'
+import { spellingCases } from './user-directory-spelling-cases'
 import { writeCases } from './user-directory-write-cases'
 
-const CASES = [...readCases, ...writeCases, ...deleteCases]
+const CASES = [...readCases, ...writeCases, ...deleteCases, ...spellingCases]
 
 /** The rule ids the kit checks, in run order. */
 export const userDirectoryConformanceCaseNames: readonly string[] = CASES.map((c) => c.name)
