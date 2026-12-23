@@ -89,7 +89,11 @@ export interface UpdateUserRoleParams {
    * and the answer is `'last_admin'`.
    */
   protectedRole?: string
-  /** The statuses that count as blocked in the host's vocabulary. */
+  /**
+   * The statuses that count as blocked in the host's vocabulary. A status is blocked when it equals an
+   * entry ignoring letter case, as sign-in compares them. The status of every other holder of
+   * `protectedRole` is compared that way; this call writes no status.
+   */
   blockedStatuses?: readonly string[]
 }
 
@@ -116,7 +120,11 @@ export interface UpdateUserStatusGuardedParams {
    * this role and no other non-blocked account would, nothing is written and the answer is `'last_admin'`.
    */
   protectedRole?: string
-  /** The statuses that count as blocked in the host's vocabulary. */
+  /**
+   * The statuses that count as blocked in the host's vocabulary. A status is blocked when it equals an
+   * entry ignoring letter case, as sign-in compares them. Both the status this call writes and the status
+   * of every other holder of `protectedRole` are compared that way.
+   */
   blockedStatuses?: readonly string[]
 }
 
@@ -144,7 +152,11 @@ export interface DeleteUserGuardedParams {
    * `'last_admin'`. The check reads the role and the status the account holds at the moment of the removal.
    */
   protectedRole?: string
-  /** The statuses that count as blocked in the host's vocabulary. */
+  /**
+   * The statuses that count as blocked in the host's vocabulary. A status is blocked when it equals an
+   * entry ignoring letter case, as sign-in compares them. Both the status the account holds and the status
+   * of every other holder of `protectedRole` are compared that way; this call writes no status.
+   */
   blockedStatuses?: readonly string[]
 }
 

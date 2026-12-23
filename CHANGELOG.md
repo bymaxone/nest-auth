@@ -43,6 +43,21 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   tenants and a cursor of instant and id alone drops one of two tied rows at a page boundary. A host that wrote the
   method against the earlier text, which named an order that is not total across tenants, adds the tenant to its
   sort key and to the keyset condition. The conformance kit does not check this tie.
+- **Apply to a derived backend:** on `updateStatusGuarded`, `updateRole` and `deleteGuarded`, a status is blocked when it equals an entry of `blockedStatuses` ignoring letter case: `updateStatusGuarded` compares the status it writes and the status of every other holder, `updateRole` the status of every other holder, and `deleteGuarded` the status the account holds and the status of every other holder. A store that compares exactly now fails the spelling cases of the conformance kit. The cases change the spelling of the list, never of the rows, so the rows never change spelling, but the kit sends the other spelling of the list, and a store that compares by exact value (an enum column queried with `IN`) errors on it: to pass, a store must compare as text ignoring letter case. A status with no letters passes them whatever the store does.
+
+### Fixed
+
+- The last-holder rule of the directory writes (`updateStatusGuarded`, `updateRole`, `deleteGuarded`) compares a status to `blockedStatuses` ignoring letter case, in `createInMemoryUserDirectoryStore` and in the admin module. When the row just read holds exactly `statuses.active` or `statuses.suspended`, the module hands the directory the configured `blockedStatuses` plus its own `statuses.suspended` spelling if the list does not hold that exact spelling, so an account the module suspended counts as blocked for a store that compares exactly. For any other row the list goes through unchanged, so a column that cannot hold that spelling (an upper-case enum under the default `statuses`) does not receive it, provided both `statuses` entries are spellings the column can hold: with `active: 'ACTIVE'` and the default `suspended`, the appended `'suspended'` is still sent and an enum rejects it. A row the host wrote in a spelling of its own is covered by the port rule, which the kit does not check: the kit changes the spelling of the list, never of a row. When the target's status is neither `statuses.active` nor `statuses.suspended` exactly (`'ACTIVE'` under the defaults counts), a store that compares exactly may count a holder this module suspended as active, so the last working holder can be demoted. For a removal, the module's own check, which ignores letter case, still refuses when every holder fits in the first page it reads.
+- `createAuthValidationPipe()` no longer leaves Nest to import `class-validator` and `class-transformer`
+  itself. The pipe hands both packages to `ValidationPipe`, so building it starts no package load; before,
+  a pipe built ahead of the first load resolving started one, and a load still pending when a Jest suite
+  tears down ended the process through Nest's `loadPackage`. A `validatorPackage` or `transformerPackage`
+  a caller passes replaces the one this function passes. Nest keeps one pair of packages per process, so
+  the last `ValidationPipe` built decides for every pipe. The pipe passes the `class-transformer` copy this
+  package resolves: a host with a second physical copy (a linked checkout with its own `node_modules`, for
+  example) can lose `@Type` metadata on its own DTOs passed through this pipe, because `class-transformer`
+  keeps metadata per copy. A normal peer install has one copy, and `class-validator` keeps its metadata on
+  the global object, so it is not affected.
 
 ### Added
 
@@ -84,19 +99,6 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   tenant of the account it is given. It returns `AdminUserSummary & { sent: boolean }`, where `sent` is true only
   when the code was stored and its send started, which is not a delivery: the provider may not have been called, or have accepted it, yet, and shares the resend cooldown of the public route.
 - The users of a page are read together, and their order is kept.
-
-### Fixed
-
-- `createAuthValidationPipe()` no longer leaves Nest to import `class-validator` and `class-transformer`
-  itself. The pipe hands both packages to `ValidationPipe`, so building it starts no package load; before,
-  a pipe built ahead of the first load resolving started one, and a load still pending when a Jest suite
-  tears down ended the process through Nest's `loadPackage`. A `validatorPackage` or `transformerPackage`
-  a caller passes replaces the one this function passes. Nest keeps one pair of packages per process, so
-  the last `ValidationPipe` built decides for every pipe. The pipe passes the `class-transformer` copy this
-  package resolves: a host with a second physical copy (a linked checkout with its own `node_modules`, for
-  example) can lose `@Type` metadata on its own DTOs passed through this pipe, because `class-transformer`
-  keeps metadata per copy. A normal peer install has one copy, and `class-validator` keeps its metadata on
-  the global object, so it is not affected.
 
 ## [1.11.0] - 2026-12-22
 
