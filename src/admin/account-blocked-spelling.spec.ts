@@ -38,6 +38,13 @@ const row = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
   ...over
 })
 
+type Guarded = 'updateStatusGuarded' | 'updateRole' | 'deleteGuarded'
+
+/** The directory with its guarded writes as mocks that keep the port's own signatures. */
+type ExactDirectory = IUserDirectoryRepository & {
+  [K in Guarded]: jest.MockedFunction<NonNullable<IUserDirectoryRepository[K]>>
+}
+
 /** Another holder of the protected role, stored the way this module suspends an account. */
 const OTHER = { id: 'o2', role: 'OWNER', status: 'suspended' }
 
@@ -45,16 +52,17 @@ const OTHER = { id: 'o2', role: 'OWNER', status: 'suspended' }
  * A directory whose last-holder rule matches the status by exact case, as a host that ignores the
  * documented rule would. `other` is the only other account of the tenant.
  */
-function exactDirectory(): jest.Mocked<IUserDirectoryRepository> {
+function exactDirectory(): ExactDirectory {
   const lastHolder = (blocked: readonly string[] | undefined): boolean =>
     blocked?.includes(OTHER.status) !== true
   return {
+    count: async () => ({ total: 0, byStatus: {}, byRole: {}, emailUnverified: 0, mfaEnabled: 0 }),
     // The service's own pre-check reads this page; it shows another holder not blocked, as a page read just
     // before a concurrent suspension would, so the guarded removal is what decides.
-    list: jest.fn(async () => ({
-      items: [row({ id: 'o2', status: 'pending' })],
+    list: async () => ({
+      items: [row({ id: 'o2', status: 'pending' }) as never],
       nextCursor: null
-    })),
+    }),
     updateStatusGuarded: jest.fn(async (p) =>
       p.blockedStatuses?.includes(p.status) === true && !lastHolder(p.blockedStatuses)
         ? 'last_admin'
@@ -62,7 +70,7 @@ function exactDirectory(): jest.Mocked<IUserDirectoryRepository> {
     ),
     updateRole: jest.fn(async (p) => (lastHolder(p.blockedStatuses) ? 'ok' : 'last_admin')),
     deleteGuarded: jest.fn(async (p) => (lastHolder(p.blockedStatuses) ? 'ok' : 'last_admin'))
-  } as unknown as jest.Mocked<IUserDirectoryRepository>
+  }
 }
 
 function actionsOver(directory: IUserDirectoryRepository, blockedStatuses: string[]) {
