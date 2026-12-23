@@ -349,10 +349,13 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // ticket redeemed on the other plane, 726 B over the measured 239,363.
 // It also carries the static references to `class-validator` and `class-transformer` that the validation pipe
 // hands to Nest, which keeps Nest from starting an asynchronous import of either.
-// The server line holds the measured entry, 241,762 B, plus 30 B of headroom. The embedded package version can move
+// It also carries the sites that record the remaining sign-ins and the registrations behind them: the MFA, OAuth,
+// ID-token and invitation logins, the registration of an account those create, and the shared helper that stores
+// them (`record-sign-in`, the one module that entered the bundle), 517 B over the measured 241,762.
+// The server line holds the measured entry, 242,279 B, plus 30 B of headroom. The embedded package version can move
 // the compressed size without changing the raw length.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 241_792 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 242_309 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, the account actions with the protected-role and actor-reach rules, the address mask, the module and
