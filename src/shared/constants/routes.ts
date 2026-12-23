@@ -91,6 +91,8 @@ export const AUTH_PASSWORD_ROUTES = {
  * (`src/server/controllers/platform-auth.controller.ts`).
  */
 export const AUTH_PLATFORM_ROUTES = {
+  /** POST — mint a single-use ticket for a platform administrator's WebSocket upgrade. */
+  wsTicket: 'platform/ws-ticket',
   /** POST — exchange platform admin credentials for an access token. */
   login: 'platform/login',
   /** POST — exchange an MFA temp token + OTP for a platform access token. */

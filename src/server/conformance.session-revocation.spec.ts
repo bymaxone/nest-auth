@@ -46,12 +46,12 @@ describe('the session revocation entry in the contract', () => {
   // Scenario: the records that carry the family id between requests. Expected: both fields are
   // declared optional. Why: a record without them is still a record, on either backend.
   it.each([
-    ['logoutPending', 'familyId'],
-    ['wsTicket', 'sid']
-  ])('declares %s.%s as optional', (name, field) => {
+    ['logoutPending', 'familyId', ['familyId']],
+    ['wsTicket', 'sid', ['sid', 'plane']]
+  ])('declares %s.%s as optional', (name, field, optional) => {
     const record = contract.recordEncodings[name]
 
-    expect(record?.['optionalFields']).toEqual([field])
+    expect(record?.['optionalFields']).toEqual(optional)
     expect(record?.['fields']).not.toContain(field)
     expect(record?.[field]).toContain('optional')
   })

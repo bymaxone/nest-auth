@@ -59,10 +59,10 @@ function snapshot(): WsTicketSnapshot {
   }
 }
 
-/** A stored snapshot that names no tenant. */
+/** A stored platform snapshot: it names its plane and no tenant. */
 function platformSnapshot(): WsTicketSnapshot {
   const { tenantId: _tenantId, ...rest } = snapshot()
-  return rest
+  return { ...rest, plane: 'platform' }
 }
 
 /** An upgrade request for `host`, optionally forwarded, from `peer`. */
@@ -187,7 +187,10 @@ describe('WsTicketService.redeem under enforceTenantBinding', () => {
     redis.redeemWsTicket.mockResolvedValue(platformSnapshot())
 
     await expect(
-      service.redeem('t', undefined, { request: handshake('other.example.com') })
+      service.redeem('t', undefined, {
+        plane: 'platform',
+        request: handshake('other.example.com')
+      })
     ).resolves.toStrictEqual(platformSnapshot())
     expect(tenantIdResolver).not.toHaveBeenCalled()
     expect(accountStatus.assertPlatformAccountUsable).toHaveBeenCalledWith('user-9')
@@ -226,7 +229,7 @@ describe('WsTicketService.redeem under enforceTenantBinding', () => {
   it('does not warn for a snapshot with no tenant', async () => {
     redis.redeemWsTicket.mockResolvedValue(platformSnapshot())
 
-    await service.redeem('t')
+    await service.redeem('t', undefined, { plane: 'platform' })
 
     expect(warnings(warn).filter((line) => UNBOUND_WARNING.test(line))).toHaveLength(0)
   })
