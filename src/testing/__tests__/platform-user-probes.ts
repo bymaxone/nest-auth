@@ -6,47 +6,35 @@
  * @layer Testing
  */
 
-import type { IPlatformUserRepository } from '../../server/interfaces/platform-user-repository.interface'
+import type { AuthPlatformUser } from '../../server/interfaces/platform-user-repository.interface'
 import type { PlatformUserPortAdapter } from '../platform-user-conformance.types'
 import { applyKind, type Perturbation, type RecordedCall } from './message-probes'
 
 /** What a wrapped repository does with the answer of each call. */
 type Decide = (index: number, method: string, result: unknown) => unknown
 
-/** A function whose answer goes through `decide`, numbered across the repository and the seed. */
-function answering<F extends (...args: never[]) => Promise<unknown>>(
-  name: string,
-  member: F,
-  owner: object,
-  count: () => number,
-  decide: Decide
-): F {
-  const wrapped = async (...args: unknown[]): Promise<unknown> => {
-    const index = count()
-    const result = await (member as unknown as (...a: unknown[]) => Promise<unknown>).apply(
-      owner,
-      args
-    )
-    return decide(index, name, result)
-  }
-  return wrapped as unknown as F
-}
-
 /** An adapter whose repository and seed answer through `decide`, numbered in call order. */
 function wrapAdapter(adapter: PlatformUserPortAdapter, decide: Decide): PlatformUserPortAdapter {
   let calls = 0
   const count = (): number => calls++
-  const repository: Record<string, unknown> = {}
-  for (const [name, member] of Object.entries(adapter.repository)) {
-    repository[name] =
-      typeof member === 'function'
-        ? answering(name, member as () => Promise<unknown>, adapter.repository, count, decide)
-        : member
-  }
+  const repository = new Proxy(adapter.repository, {
+    get(target, name) {
+      const member: unknown = Reflect.get(target, name)
+      if (typeof member !== 'function') return member
+      return async (...args: unknown[]): Promise<unknown> => {
+        const index = count()
+        return decide(index, String(name), await Reflect.apply(member, target, args))
+      }
+    }
+  })
   return {
     ...adapter,
-    repository: repository as unknown as IPlatformUserRepository,
-    seed: answering('seed', adapter.seed, adapter, count, decide)
+    repository,
+    seed: async (account) => {
+      const index = count()
+      // A perturbation may hand back anything, which is what the kit's checks are written to catch.
+      return decide(index, 'seed', await adapter.seed(account)) as AuthPlatformUser
+    }
   }
 }
 

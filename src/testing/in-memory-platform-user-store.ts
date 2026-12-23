@@ -54,19 +54,25 @@ function safe(row: AuthPlatformUser): SafeAuthPlatformUser {
   return rest
 }
 
-/** Newest first, the larger id first among equal times. */
-function newestFirst(a: AuthPlatformUser, b: AuthPlatformUser): number {
-  const byTime = b.createdAt.getTime() - a.createdAt.getTime()
+/** Where a row sits in the listing: its creation time and its id. */
+type Position = readonly [time: number, id: string]
+
+/** The position of a row. */
+const positionOf = (row: AuthPlatformUser): Position => [row.createdAt.getTime(), row.id]
+
+/** Newest first, the larger id (by its UTF-8 bytes) first among equal times; the one order the sort and the cursor share. */
+function byPosition(a: Position, b: Position): number {
+  const byTime = b[0] - a[0]
   if (byTime !== 0) return byTime
-  return Buffer.compare(Buffer.from(b.id), Buffer.from(a.id))
+  return Buffer.compare(Buffer.from(b[1]), Buffer.from(a[1]))
 }
 
 /** Encodes the position after a row. */
 const encodeCursor = (row: AuthPlatformUser): string =>
-  Buffer.from(JSON.stringify([row.createdAt.getTime(), row.id])).toString('base64url')
+  Buffer.from(JSON.stringify(positionOf(row))).toString('base64url')
 
 /** The position a cursor names, or `null` for one this store did not issue. */
-function decodeCursor(cursor: string | undefined): readonly [number, string] | null {
+function decodeCursor(cursor: string | undefined): Position | null {
   if (cursor === undefined) return null
   try {
     const parsed: unknown = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'))
@@ -191,16 +197,10 @@ function makeList(rows: Rows): (params: ListPlatformUsersParams) => Promise<Plat
           matchesText(row, params.query) &&
           (statuses === undefined || statuses.includes(row.status))
       )
-      .sort(newestFirst)
+      .sort((a, b) => byPosition(positionOf(a), positionOf(b)))
     const after = decodeCursor(params.cursor)
     const rest =
-      after === null
-        ? matching
-        : matching.filter(
-            (row) =>
-              row.createdAt.getTime() < after[0] ||
-              (row.createdAt.getTime() === after[0] && row.id < after[1])
-          )
+      after === null ? matching : matching.filter((row) => byPosition(positionOf(row), after) > 0)
     const page = rest.slice(0, params.limit)
     const last = page.at(-1)
     const nextCursor = rest.length > page.length && last !== undefined ? encodeCursor(last) : null
