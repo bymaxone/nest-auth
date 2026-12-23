@@ -352,10 +352,12 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // It also carries the sites that record the remaining sign-ins and the registrations behind them: the MFA, OAuth,
 // ID-token and invitation logins, the registration of an account those create, and the shared helper that stores
 // them (`record-sign-in`, the one module that entered the bundle), 517 B over the measured 241,762.
-// The server line holds the measured entry, 242,279 B, plus 30 B of headroom. The embedded package version can move
+// The workspace invitation signup records its registration and its login through that helper: 173 B over 242,279,
+// two calls and the injected recorder, and no module that was not already in the bundle.
+// The server line holds the measured entry, 242,452 B, plus 30 B of headroom. The embedded package version can move
 // the compressed size without changing the raw length.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 242_309 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 242_482 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, the account actions with the protected-role and actor-reach rules, the address mask, the module and
