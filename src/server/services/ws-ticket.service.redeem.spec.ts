@@ -41,10 +41,10 @@ function snapshot(overrides: Partial<WsTicketSnapshot> = {}): WsTicketSnapshot {
   }
 }
 
-/** A stored snapshot that names no tenant, as only another writer of the keyspace leaves one. */
+/** A stored platform snapshot: it names its plane and no tenant. */
 function platformSnapshot(): WsTicketSnapshot {
   const { tenantId: _tenantId, ...rest } = snapshot()
-  return rest
+  return { ...rest, plane: 'platform' }
 }
 
 const refusedAs = (code: string): object => ({ response: { error: { code } } })
@@ -118,40 +118,108 @@ describe('WsTicketService.redeem against the present', () => {
       new AuthException(AUTH_ERROR_CODES.ACCOUNT_BANNED)
     )
 
-    await expect(service.redeem('t')).rejects.toMatchObject(
+    await expect(service.redeem('t', undefined, { plane: 'platform' })).rejects.toMatchObject(
       refusedAs(AUTH_ERROR_CODES.ACCOUNT_BANNED)
     )
     expect(accountStatus.assertPlatformAccountUsable).toHaveBeenCalledWith('user-9')
     expect(userRepo.findById).not.toHaveBeenCalled()
   })
 
-  // Scenario: a dashboard caller redeems a snapshot with no tenant. Expected: refused, and nothing
-  // is read for it. Why: the socket is refused either way, so the reads buy nothing.
+  // Scenario: a caller redeems a ticket of the other plane than the one it serves, or asks for a
+  // contradictory one, or names a plane that does not exist. Expected: refused as an unknown ticket with
+  // the `plane` reason, ticket consumed, and nothing read for it. Why: `wst:` is one keyspace for both
+  // planes, so a host that never heard of platform tickets (a bare `redeem`) must not be handed one.
   it.each([
-    ['no tenant', platformSnapshot()],
-    ['an empty tenant', snapshot({ tenantId: '' })]
-  ])('refuses %s before any read when a tenant is required', async (_label, stored) => {
+    ['a bare call on a platform ticket', platformSnapshot(), undefined],
+    ['a dashboard call on a platform ticket', platformSnapshot(), { plane: 'dashboard' as const }],
+    ['a tenant required of a platform ticket', platformSnapshot(), { requireTenant: true }],
+    ['a platform call on a dashboard ticket', snapshot(), { plane: 'platform' as const }],
+    [
+      'a tenant required on the platform plane, platform ticket',
+      platformSnapshot(),
+      { plane: 'platform' as const, requireTenant: true }
+    ],
+    [
+      'a tenant required on the platform plane, dashboard ticket',
+      snapshot(),
+      { plane: 'platform' as const, requireTenant: true }
+    ],
+    ['an unknown plane on a platform ticket', platformSnapshot(), { plane: 'admin' as never }],
+    ['an unknown plane on a dashboard ticket', snapshot(), { plane: 'admin' as never }]
+  ])('refuses %s before any read', async (_label, stored, options) => {
     redis.redeemWsTicket.mockResolvedValue(stored)
 
-    await expect(service.redeem('t', undefined, { requireTenant: true })).rejects.toMatchObject(
+    await expect(service.redeem('t', undefined, options)).rejects.toMatchObject(
       refusedAs(AUTH_ERROR_CODES.TOKEN_INVALID)
     )
+    expect(redis.redeemWsTicket).toHaveBeenCalledTimes(1)
+    expectEvent(warn, 'AUTH_WS_TICKET_REFUSED', { reason: 'plane' })
     expect(revocation.isAccessTokenRevoked).not.toHaveBeenCalled()
     expect(accountStatus.assertPlatformAccountUsable).not.toHaveBeenCalled()
     expect(userRepo.findById).not.toHaveBeenCalled()
-    expect(warn).not.toHaveBeenCalled()
   })
 
-  it.each([[{}], [{ requireTenant: false }], [undefined]])(
-    'checks the platform account of a tenantless snapshot under %p',
-    async (options) => {
-      redis.redeemWsTicket.mockResolvedValue(platformSnapshot())
+  it.each([
+    [{ plane: 'platform' as const }],
+    [{ plane: 'platform' as const, requireTenant: false }]
+  ])('checks the platform account of a platform ticket under %p', async (options) => {
+    redis.redeemWsTicket.mockResolvedValue(platformSnapshot())
 
+    await service.redeem('t', undefined, options)
+
+    expect(accountStatus.assertPlatformAccountUsable).toHaveBeenCalledWith('user-9')
+  })
+
+  it.each([[{}], [{ plane: 'dashboard' as const }], [undefined]])(
+    'serves the dashboard plane under %p',
+    async (options) => {
       await service.redeem('t', undefined, options)
 
-      expect(accountStatus.assertPlatformAccountUsable).toHaveBeenCalledWith('user-9')
+      expect(revocation.isAccessTokenRevoked).toHaveBeenCalledWith(expect.anything(), 'dashboard')
     }
   )
+
+  // Scenario: records whose plane cannot be told or contradicts their tenant. Expected: refused as an
+  // unknown ticket, with the `plane` reason and nothing read for them. Why: "no tenant" alone does not
+  // say a record was minted for the platform, and a record naming both planes is not one this library wrote.
+  it.each([
+    ['no plane and no tenant', { ...platformSnapshot(), plane: undefined }],
+    ['no plane and an empty tenant', snapshot({ tenantId: '' })],
+    ['the platform plane with a tenant', snapshot({ plane: 'platform' })],
+    ['the dashboard plane with no tenant', { ...platformSnapshot(), plane: 'dashboard' as const }]
+  ])('refuses a record with %s before any read', async (_label, stored) => {
+    redis.redeemWsTicket.mockResolvedValue(stored)
+
+    await expect(service.redeem('t')).rejects.toMatchObject(
+      refusedAs(AUTH_ERROR_CODES.TOKEN_INVALID)
+    )
+    expectEvent(warn, 'AUTH_WS_TICKET_REFUSED', { reason: 'plane' })
+    expect(revocation.isAccessTokenRevoked).not.toHaveBeenCalled()
+    expect(accountStatus.assertPlatformAccountUsable).not.toHaveBeenCalled()
+    expect(userRepo.findById).not.toHaveBeenCalled()
+  })
+
+  // Scenario: a record written by another backend with a tenant and no plane. Expected: a dashboard
+  // ticket, checked on the dashboard plane. Why: rust-auth writes no plane today.
+  it('treats a record with a tenant and no plane as a dashboard ticket', async () => {
+    redis.redeemWsTicket.mockResolvedValue(snapshot())
+
+    await service.redeem('t')
+
+    expect(revocation.isAccessTokenRevoked).toHaveBeenCalledWith(expect.anything(), 'dashboard')
+    expect(userRepo.findById).toHaveBeenCalledWith({ id: 'user-9', tenantId: 'tenant-9' })
+  })
+
+  // Scenario: a platform record. Expected: revocation is asked on the platform plane and the
+  // administrator, not a tenant user, is checked.
+  it('asks the platform plane about a platform record', async () => {
+    redis.redeemWsTicket.mockResolvedValue(platformSnapshot())
+
+    await service.redeem('t', undefined, { plane: 'platform' })
+
+    expect(revocation.isAccessTokenRevoked).toHaveBeenCalledWith(expect.anything(), 'platform')
+    expect(userRepo.findById).not.toHaveBeenCalled()
+  })
 
   it('admits a snapshot with a tenant when one is required', async () => {
     await expect(service.redeem('t', undefined, { requireTenant: true })).resolves.toStrictEqual(

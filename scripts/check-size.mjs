@@ -344,11 +344,13 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // with the API-key one, the guarded repository view and the best-effort recorder, 2,078 B in all. It also
 // carries the sites that record into it: the settle helpers that attempt the writes of one action together and
 // raise the first failure last, the login, logout, register, lockout, reuse and removal sites, and the awaited
-// append of `events.mode: 'required'`, 1,864 B in all against the entry without them (no module entered the bundle).
-// The server line holds the measured 241,227 B plus 30 B of headroom. The embedded package version can move
+// append of `events.mode: 'required'`, 1,777 B in all against the entry without them (no module entered the bundle).
+// It also carries the platform plane's WebSocket ticket: the route, the plane tag on a ticket and the refusal of a
+// ticket redeemed on the other plane, 726 B over the measured 239,363.
+// The server line holds the measured entry plus 30 B of headroom. The embedded package version can move
 // the compressed size without changing the raw length.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 241_257 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 241_896 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, the account actions with the protected-role and actor-reach rules, the address mask and the module,
@@ -405,12 +407,12 @@ const SURFACES = [
     exports: ['createAuthClient', 'createAccountClient', 'createInvitationClient'],
     brotli: 4_754
   },
-  // 30 B above the measured 5,094 B: the platform client with the bearer transport it shares, the session revocation and the MFA management.
+  // 30 B above the measured 5,125 B: the platform client with the bearer transport it shares, the session revocation, the MFA management and the WebSocket ticket.
   {
     name: 'client  platform surface (createPlatformAuthClient)',
     from: 'dist/client/index.mjs',
     exports: ['createPlatformAuthClient'],
-    brotli: 5_124
+    brotli: 5_155
   },
   // 30 B above the measured 1,304 B.
   {

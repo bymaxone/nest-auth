@@ -4,7 +4,7 @@
  * @layer Utils
  */
 
-import type { WsTicketSnapshot } from '../interfaces/ws-ticket.interface'
+import type { WsTicketPlane, WsTicketSnapshot } from '../interfaces/ws-ticket.interface'
 
 /** Whether a value is a non-negative whole number of seconds. */
 function isWholeSeconds(value: unknown): boolean {
@@ -38,6 +38,26 @@ export function isWsTicketSnapshot(value: unknown): value is WsTicketSnapshot {
     Number.isSafeInteger(record['epoch']) &&
     record['epoch'] >= 0 &&
     (record['exp'] === undefined || isWholeSeconds(record['exp'])) &&
-    (record['tenantId'] === undefined || typeof record['tenantId'] === 'string')
+    (record['tenantId'] === undefined || typeof record['tenantId'] === 'string') &&
+    (record['plane'] === undefined ||
+      record['plane'] === 'dashboard' ||
+      record['plane'] === 'platform')
   )
+}
+
+/**
+ * The plane a redeemed snapshot belongs to, or `undefined` when it cannot be told.
+ *
+ * A written `plane` must agree with the tenant: `dashboard` names a non-empty tenant and `platform`
+ * names none, so a record that contradicts itself has no plane. A record with no `plane` (written by
+ * another backend) is a dashboard one when it names a non-empty tenant and has no plane when it names
+ * none, because "no tenant" alone does not say it was a platform ticket.
+ *
+ * @param snapshot - A snapshot that passed {@link isWsTicketSnapshot}.
+ * @returns The plane, or `undefined` for a snapshot that must be refused.
+ */
+export function wsTicketPlane(snapshot: WsTicketSnapshot): WsTicketPlane | undefined {
+  const named = snapshot.tenantId !== undefined && snapshot.tenantId !== ''
+  if (snapshot.plane === 'platform') return snapshot.tenantId === undefined ? 'platform' : undefined
+  return named ? 'dashboard' : undefined
 }

@@ -23,9 +23,9 @@ import type { ResolvedOptions } from '../config/resolved-options'
 import { sessionId } from '../constants/session-id'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
-import type { DashboardJwtPayload } from '../interfaces/jwt-payload.interface'
+import type { DashboardJwtPayload, PlatformJwtPayload } from '../interfaces/jwt-payload.interface'
 import type { IUserRepository } from '../interfaces/user-repository.interface'
-import type { WsTicketSnapshot } from '../interfaces/ws-ticket.interface'
+import type { WsTicketPlane, WsTicketSnapshot } from '../interfaces/ws-ticket.interface'
 import { WS_TICKET_TTL_SECONDS } from '../interfaces/ws-ticket.interface'
 import { logEvent } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
@@ -34,6 +34,7 @@ import { assertNotBlocked } from '../utils/assert-not-blocked'
 import { assertTenantBinding, tenantBindingEnforced } from '../utils/assert-tenant-binding'
 import type { HandshakeLike } from '../utils/handshake-request'
 import { checked, pinned, PinnedAll } from '../utils/settle'
+import { wsTicketPlane } from '../utils/ws-ticket-snapshot'
 import { AccountStatusService } from './account-status.service'
 import { AuthRevocationService } from './auth-revocation.service'
 
@@ -100,6 +101,7 @@ export class WsTicketService {
 
     const sid = sessionId(payload.sid)
     const snapshot: WsTicketSnapshot = {
+      plane: 'dashboard',
       sub: user.id,
       tenantId: user.tenantId,
       role: user.role,
@@ -125,6 +127,46 @@ export class WsTicketService {
   }
 
   /**
+   * Mints a single-use ticket for a platform administrator's WebSocket upgrade.
+   *
+   * The platform twin of {@link issue}: the same second-factor rule, the same lifetime, the same
+   * keyspace, and a snapshot that names the plane it was minted for and no tenant. The role and status
+   * written into the snapshot are the administrator's own, read from the platform account now, as
+   * {@link issue} does for a dashboard user: the snapshot authorizes the socket for its whole life, and
+   * a platform access token carries a role that may have changed since and no status at all.
+   *
+   * @param payload - The verified platform access-token payload.
+   * @returns The raw ticket and its lifetime in seconds.
+   * @throws {@link AuthException} `auth.mfa_required` for an enrolled session that has not cleared its
+   *   challenge, `auth.token_invalid` for a token with no life left or an administrator that is gone,
+   *   and the `auth.*` code of the status when the account is blocked.
+   */
+  async issuePlatform(payload: PlatformJwtPayload): Promise<{ ticket: string; expiresIn: number }> {
+    this.assertSecondFactor(payload)
+    this.lifetimeFor(payload)
+    const { role, status } = await pinned(
+      this.accountStatus.assertPlatformAccountUsable(payload.sub)
+    )
+    const sid = sessionId(payload.sid)
+    const snapshot: WsTicketSnapshot = {
+      plane: 'platform',
+      sub: payload.sub,
+      role,
+      status,
+      mfaEnabled: payload.mfaEnabled,
+      mfaVerified: payload.mfaVerified,
+      jti: payload.jti,
+      epoch: readStampedEpoch(payload),
+      exp: Math.floor(payload.exp),
+      ...(sid === undefined ? {} : { sid })
+    }
+    const lifetime = this.lifetimeFor(payload)
+    const ticket = await pinned(this.redis.mintWsTicket(snapshot, lifetime))
+    logEvent(this.logger, 'AUTH_WS_TICKET_ISSUED', { userId: payload.sub })
+    return checked({ ticket, expiresIn: lifetime })
+  }
+
+  /**
    * Refuses a token whose session has not satisfied the second factor it is enrolled in.
    *
    * Applied here rather than through `MfaRequiredGuard`: that guard is only registered when MFA is
@@ -135,7 +177,7 @@ export class WsTicketService {
    * @throws {@link AuthException} `auth.token_invalid` for a malformed `mfaEnabled`, and
    *   `auth.mfa_required` for an enrolled session that has not cleared its challenge.
    */
-  private assertSecondFactor(payload: DashboardJwtPayload): void {
+  private assertSecondFactor(payload: { mfaEnabled: boolean; mfaVerified: boolean }): void {
     // A malformed `mfaEnabled` is an invalid token, and an enrolled session that has not cleared
     // its challenge cannot mint a ticket that would outlive the challenge it skipped.
     if (typeof payload.mfaEnabled !== 'boolean') {
@@ -161,7 +203,7 @@ export class WsTicketService {
    * @returns A positive whole number of seconds.
    * @throws {@link AuthException} `auth.token_invalid` when the token has no life left.
    */
-  private lifetimeFor(payload: DashboardJwtPayload): number {
+  private lifetimeFor(payload: { exp: number }): number {
     const lifetime = Math.min(
       WS_TICKET_TTL_SECONDS,
       payload.exp - Math.ceil(Date.now() / 1000) - EXPIRY_MARGIN_SECONDS
@@ -178,8 +220,12 @@ export class WsTicketService {
    *
    * A socket is authenticated once and not revalidated by this library, so the minting token's
    * expiry and revocation and the account's status are all asked here. The status is read from
-   * the repository for a snapshot with a tenant, not from the status cache, and from the platform
-   * account for one without.
+   * the repository for a dashboard snapshot, not from the status cache, and from the platform
+   * account for a platform one.
+   *
+   * The call names the plane it serves, `dashboard` unless `options.plane` says otherwise, and a ticket
+   * of the other plane is refused before any session or account is read, so a host that never heard of
+   * platform tickets cannot be handed one by the shared `wst:` keyspace.
    *
    * A refusal consumes the ticket like a success does.
    *
@@ -187,22 +233,26 @@ export class WsTicketService {
    * @param expectedTenantId - The tenant this connection belongs to. A host that calls this
    *   itself must pass it, or `options.request` under `enforceTenantBinding`: without either a
    *   ticket of any tenant is accepted.
-   * @param options - `requireTenant` refuses a snapshot that names no tenant before anything is
-   *   read for it. `request` is the upgrade request: under `enforceTenantBinding` a snapshot with
-   *   a tenant is refused unless the configured `tenantIdResolver` resolves the request to that
-   *   tenant, with `X-Forwarded-Host` believed only from a peer `isTrustedProxy` approves.
+   * @param options - `plane` is the plane this connection serves, `'dashboard'` when omitted: a
+   *   ticket minted for the other plane, and any value that is not a plane, is refused. A platform
+   *   gateway passes `{ plane: 'platform' }`. `requireTenant` refuses a snapshot that names no tenant
+   *   before anything is read for it, and with `plane: 'platform'` it refuses every ticket.
+   *   `request` is the upgrade request: under `enforceTenantBinding` a snapshot with a tenant is
+   *   refused unless the configured `tenantIdResolver` resolves the request to that tenant, with
+   *   `X-Forwarded-Host` believed only from a peer `isTrustedProxy` approves.
    *   {@link WsJwtGuard} passes both, because the socket it admits is a dashboard one.
    * @returns The identity the socket is authorized as.
    * @throws {@link AuthException} `auth.token_invalid` when the ticket is unknown, already
    *   redeemed or expired, was minted by a session since revoked, names another tenant than the
-   *   expected one or the request's, or none where one is required, or its account is gone — deliberately
+   *   expected one or the request's, or none where one is required, is of another plane than the one
+   *   asked for, or its account is gone — deliberately
    *   indistinguishable to the caller — and the `auth.*` code of the status when the account is
    *   blocked.
    */
   async redeem(
     ticket: string,
     expectedTenantId?: string,
-    options?: { requireTenant?: boolean; request?: HandshakeLike }
+    options?: { plane?: WsTicketPlane; requireTenant?: boolean; request?: HandshakeLike }
   ): Promise<WsTicketSnapshot> {
     const snapshot = ticket ? await pinned(this.redis.redeemWsTicket(ticket)) : null
     if (!snapshot) {
@@ -222,8 +272,15 @@ export class WsTicketService {
       logEvent(this.logger, 'AUTH_WS_TICKET_REFUSED', { reason: 'tenant_mismatch' })
       throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
     }
-    // No event: the caller asked for one plane.
-    if (options?.requireTenant === true && !snapshot.tenantId) {
+    // The plane the record was minted for decides every read below. A record that cannot say, or that
+    // contradicts itself, has no plane and so matches no request.
+    const plane = wsTicketPlane(snapshot)
+    // Fail closed: a caller that names no plane serves the dashboard, so a platform ticket redeems only
+    // where the host asked for it, and a contradictory request (a tenant required of a platform socket)
+    // or a record with no plane matches nothing.
+    const wanted = options?.plane ?? 'dashboard'
+    if (wanted !== plane || (options?.requireTenant === true && plane !== 'dashboard')) {
+      logEvent(this.logger, 'AUTH_WS_TICKET_REFUSED', { reason: 'plane' })
       throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
     }
     // Before the session and account reads: a connection on another tenant's host is refused
@@ -233,7 +290,7 @@ export class WsTicketService {
         this.assertBound(snapshot.tenantId, options?.request, expectedTenantId !== undefined)
       )
     }
-    await pinned(this.assertSessionStands(snapshot))
+    await pinned(this.assertSessionStands(snapshot, plane))
     await pinned(this.assertAccountUsable(snapshot))
     return checked(snapshot)
   }
@@ -285,7 +342,10 @@ export class WsTicketService {
    * @param snapshot - The redeemed snapshot.
    * @throws {@link AuthException} `auth.token_invalid`.
    */
-  private async assertSessionStands(snapshot: WsTicketSnapshot): Promise<void> {
+  private async assertSessionStands(
+    snapshot: WsTicketSnapshot,
+    plane: WsTicketPlane
+  ): Promise<void> {
     const revoked = await pinned(
       this.revocation.isAccessTokenRevoked(
         {
@@ -295,7 +355,7 @@ export class WsTicketService {
           tenantId: snapshot.tenantId,
           sid: snapshot.sid
         },
-        snapshot.tenantId === undefined ? 'platform' : 'dashboard'
+        plane
       )
     )
     if (revoked) {

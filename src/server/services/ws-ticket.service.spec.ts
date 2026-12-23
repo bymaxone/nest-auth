@@ -20,7 +20,7 @@ import { AuthRevocationService } from './auth-revocation.service'
 import { WS_TICKET_TTL_SECONDS } from '../interfaces/ws-ticket.interface'
 import { WsTicketService } from './ws-ticket.service'
 
-import type { DashboardJwtPayload } from '../interfaces/jwt-payload.interface'
+import type { DashboardJwtPayload, PlatformJwtPayload } from '../interfaces/jwt-payload.interface'
 import type { WsTicketSnapshot } from '../interfaces/ws-ticket.interface'
 import { eventOf, expectEvent } from '../__tests__/log-events'
 
@@ -46,6 +46,7 @@ function payload(overrides: Partial<DashboardJwtPayload> = {}): DashboardJwtPayl
   } as DashboardJwtPayload
 }
 
+const mockAccountStatus = { assertPlatformAccountUsable: jest.fn() }
 const mockUserRepo = { findById: jest.fn() }
 const mockRevocation = { isAccessTokenRevoked: jest.fn() }
 
@@ -60,6 +61,10 @@ describe('WsTicketService', () => {
     jest.spyOn(Date, 'now').mockReturnValue(NOW_MS)
     mockRedis.mintWsTicket.mockResolvedValue('t'.repeat(64))
     mockRevocation.isAccessTokenRevoked.mockResolvedValue(false)
+    mockAccountStatus.assertPlatformAccountUsable.mockResolvedValue({
+      role: 'super_admin',
+      status: 'ACTIVE'
+    })
     // The snapshot is read from the account, not the token, so the repository has to answer.
     mockUserRepo.findById.mockResolvedValue({
       id: 'user-1',
@@ -76,7 +81,7 @@ describe('WsTicketService', () => {
         { provide: BYMAX_AUTH_OPTIONS, useValue: { blockedStatuses: ['BANNED', 'SUSPENDED'] } },
         { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
         { provide: AuthRevocationService, useValue: mockRevocation },
-        { provide: AccountStatusService, useValue: { assertPlatformAccountUsable: jest.fn() } }
+        { provide: AccountStatusService, useValue: mockAccountStatus }
       ]
     }).compile()
 
@@ -183,6 +188,7 @@ describe('WsTicketService', () => {
       expect(mockRedis.mintWsTicket).toHaveBeenCalledTimes(1)
       const [snapshot, ttl] = mockRedis.mintWsTicket.mock.calls[0] as [WsTicketSnapshot, number]
       expect(snapshot).toStrictEqual({
+        plane: 'dashboard',
         sub: 'user-1',
         tenantId: 'tenant-1',
         role: 'MEMBER',
@@ -326,6 +332,138 @@ describe('WsTicketService', () => {
     })
   })
 
+  /** A verified platform payload, as the platform guard would have admitted it. */
+  function platformPayload(overrides: Partial<PlatformJwtPayload> = {}): PlatformJwtPayload {
+    return {
+      jti: 'jti-p',
+      sub: 'admin-1',
+      role: 'super_admin',
+      type: 'platform',
+      mfaEnabled: false,
+      mfaVerified: false,
+      iat: 1_700_000_000,
+      exp: 1_700_000_900,
+      ...overrides
+    }
+  }
+
+  const SID = '0a1b2c3d-0000-4000-8000-0123456789ab'
+
+  describe('issuePlatform', () => {
+    // Scenario: a plain administrator session. Expected: the snapshot names the platform plane, carries
+    // the administrator's own status read from the account now, and names no tenant. Why: the token
+    // carries no status, and a tenantless record without a plane is refused at redemption.
+    it('should bind the administrator the token proved, on the platform plane', async () => {
+      mockAccountStatus.assertPlatformAccountUsable.mockResolvedValue({
+        role: 'super_admin',
+        status: 'ACTIVE'
+      })
+
+      const result = await service.issuePlatform(platformPayload())
+
+      expect(mockAccountStatus.assertPlatformAccountUsable).toHaveBeenCalledWith('admin-1')
+      const [snapshot, ttl] = mockRedis.mintWsTicket.mock.calls[0] as [WsTicketSnapshot, number]
+      expect(snapshot).toStrictEqual({
+        plane: 'platform',
+        sub: 'admin-1',
+        role: 'super_admin',
+        status: 'ACTIVE',
+        mfaEnabled: false,
+        mfaVerified: false,
+        jti: 'jti-p',
+        epoch: 0,
+        exp: 1_700_000_900
+      })
+      expect(ttl).toBe(WS_TICKET_TTL_SECONDS)
+      expect(result).toStrictEqual({ ticket: 't'.repeat(64), expiresIn: WS_TICKET_TTL_SECONDS })
+      expect(mockUserRepo.findById).not.toHaveBeenCalled()
+    })
+
+    // Scenario: the account's status and role are not the ones the token was issued under (the role was
+    // changed after the token was minted). Expected: the account's, both. Why: the snapshot authorizes the
+    // socket for its whole life, so it carries what the account says now, as the dashboard ticket does.
+    it("should write the administrator's current status and role", async () => {
+      mockAccountStatus.assertPlatformAccountUsable.mockResolvedValue({
+        role: 'support',
+        status: 'PENDING'
+      })
+
+      await service.issuePlatform(platformPayload())
+
+      const [snapshot] = mockRedis.mintWsTicket.mock.calls[0] as [WsTicketSnapshot]
+      expect(snapshot.status).toBe('PENDING')
+      expect(snapshot.role).toBe('support')
+    })
+
+    // Scenario: a token carrying a session id and an epoch. Expected: both are bound, so redemption
+    // checks the same revocation channels a bearer token is held to.
+    it('should bind the session id and epoch of the minting token', async () => {
+      await service.issuePlatform(
+        platformPayload({ sid: SID, epoch: 3 } as Partial<PlatformJwtPayload>)
+      )
+
+      const [snapshot] = mockRedis.mintWsTicket.mock.calls[0] as [WsTicketSnapshot]
+      expect(snapshot.sid).toBe(SID)
+      expect(snapshot.epoch).toBe(3)
+    })
+
+    // Scenario: an enrolled administrator who has not cleared the challenge. Expected: refused, nothing
+    // minted and no account read. Why: the same rule as the dashboard side.
+    it('should refuse an enrolled session that has not satisfied MFA', async () => {
+      await expect(
+        service.issuePlatform(platformPayload({ mfaEnabled: true, mfaVerified: false }))
+      ).rejects.toMatchObject({ response: { error: { code: AUTH_ERROR_CODES.MFA_REQUIRED } } })
+      expect(mockAccountStatus.assertPlatformAccountUsable).not.toHaveBeenCalled()
+      expect(mockRedis.mintWsTicket).not.toHaveBeenCalled()
+    })
+
+    // Scenario: a token with no life left. Expected: refused with no account read.
+    it('should refuse a token with no life left', async () => {
+      await expect(
+        service.issuePlatform(platformPayload({ exp: NOW_MS / 1000 + 1 }))
+      ).rejects.toMatchObject({ response: { error: { code: AUTH_ERROR_CODES.TOKEN_INVALID } } })
+      expect(mockAccountStatus.assertPlatformAccountUsable).not.toHaveBeenCalled()
+      expect(mockRedis.mintWsTicket).not.toHaveBeenCalled()
+    })
+
+    // Scenario: the administrator is blocked or gone. Expected: the account check's refusal reaches the
+    // caller and nothing is minted.
+    it('should not mint when the account check refuses', async () => {
+      const refusal = new AuthException(AUTH_ERROR_CODES.ACCOUNT_SUSPENDED)
+      mockAccountStatus.assertPlatformAccountUsable.mockRejectedValue(refusal)
+
+      await expect(service.issuePlatform(platformPayload())).rejects.toBe(refusal)
+      expect(mockRedis.mintWsTicket).not.toHaveBeenCalled()
+    })
+
+    // Scenario: the token has little life left and the account read takes time. Expected: the ticket
+    // is capped by what the token has left once the read is over, as on the dashboard side. Why: Redis
+    // applies the TTL from the moment it receives the write, so a lifetime taken before a slow read
+    // would carry the ticket past the token's expiry by the length of that read.
+    it('should cap the lifetime at what the token has left after the account read', async () => {
+      mockAccountStatus.assertPlatformAccountUsable.mockImplementation(async () => {
+        jest.spyOn(Date, 'now').mockReturnValue(NOW_MS + 2_000)
+        return { role: 'super_admin', status: 'ACTIVE' }
+      })
+
+      const result = await service.issuePlatform(platformPayload({ exp: NOW_MS / 1000 + 6 }))
+
+      const [, ttl] = mockRedis.mintWsTicket.mock.calls[0] as [WsTicketSnapshot, number]
+      expect(ttl).toBe(3)
+      expect(result.expiresIn).toBe(3)
+    })
+
+    // Scenario: a successful mint. Expected: the audit line names the administrator and no tenant.
+    it('should record an issued ticket with the administrator it authorizes', async () => {
+      const logSpy = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => {})
+
+      await service.issuePlatform(platformPayload())
+
+      expectEvent(logSpy, 'AUTH_WS_TICKET_ISSUED', { userId: 'admin-1' })
+      logSpy.mockRestore()
+    })
+  })
+
   describe('session id', () => {
     // Scenario: the token carries a sid. Expected: the snapshot keeps it. Why: redeeming checks it.
     it('keeps the sid of the token on the snapshot', async () => {
@@ -414,12 +552,12 @@ describe('WsTicketService', () => {
     // asked about the ticket's own jti, subject, epoch and tenant, on the plane the tenant names.
     // Why: asking about anything else checks a different token than the one that minted it.
     it.each([
-      ['a dashboard ticket', 'tenant-9', 'dashboard'],
-      ['a ticket with no tenant', undefined, 'platform']
+      ['a dashboard ticket', 'tenant-9', 'dashboard' as const],
+      ['a platform ticket', undefined, 'platform' as const]
     ])('should check revocation for %s on the %s plane', async (_label, tenantId, plane) => {
       mockRedis.redeemWsTicket.mockResolvedValue({
         sub: 'user-9',
-        ...(tenantId === undefined ? {} : { tenantId }),
+        ...(tenantId === undefined ? { plane: 'platform' } : { tenantId }),
         role: 'MEMBER',
         status: 'ACTIVE',
         mfaEnabled: false,
@@ -428,7 +566,7 @@ describe('WsTicketService', () => {
         epoch: 2
       })
 
-      await service.redeem('raw-ticket')
+      await service.redeem('raw-ticket', undefined, { plane })
 
       expect(mockRevocation.isAccessTokenRevoked).toHaveBeenCalledWith(
         { jti: 'jti-9', sub: 'user-9', epoch: 2, tenantId },

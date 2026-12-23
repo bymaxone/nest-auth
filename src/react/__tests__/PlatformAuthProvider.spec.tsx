@@ -32,6 +32,7 @@ function stub(): Stub {
     refresh: jest.fn(),
     logout: jest.fn().mockResolvedValue(undefined),
     getMe: jest.fn().mockResolvedValue(ADMIN),
+    getWsTicket: jest.fn(),
     revokeAllSessions: jest.fn(),
     setupMfa: jest.fn(),
     verifyEnableMfa: jest.fn(),
