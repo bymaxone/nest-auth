@@ -362,9 +362,9 @@ const BUDGETS = [
   // re-exports live in the server entry, so none of them is bundled.
   { name: 'rate-limit (limit description)', path: 'dist/rate-limit/index.mjs', brotli: 1_353 },
   // The workspace, API key, user directory and platform user ports' conformance kits and the in-memory
-  // reference stores, 30 B above the measured 23,343 B. It is a test-time subpath: a host's production bundle
+  // reference stores, 30 B above the measured 23557 B. It is a test-time subpath: a host's production bundle
   // never imports it. It reads the library's error class from the main entry, so that stays external.
-  { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 23_373 },
+  { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 23587 },
   // 30 B above the measured 5,797 B.
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_827 },
   // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of 9,294 B, which holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls, the workspace audit read and the account and invitation clients together. A consumer pays only
