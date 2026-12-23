@@ -198,6 +198,15 @@ export const storeRows: readonly FaultRow[] = [
   },
   {
     name: 'write.status.last-admin',
+    why: 'the last-admin rule applied to any status write',
+    message: 'writing a status that is not blocked is never the last admin',
+    fault: statusJudged({
+      writtenBlocked: always,
+      staysHolder: (status, blocked) => !folded(status, blocked)
+    })
+  },
+  {
+    name: 'write.status.last-admin',
     why: 'a last_admin answer that writes the status',
     message: 'last_admin must write nothing',
     fault: writesThenRefuses
