@@ -148,6 +148,10 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 - The `limit` of `WorkspacePageParams` was documented as clamped by the server. The HTTP routes
   answer 400 for a value outside 1 to 100; the comment now says so. No behavior changes.
+- `createAuthValidationPipe()` no longer lets Nest import `class-validator` and `class-transformer`
+  asynchronously on every call. The pipe hands both packages to `ValidationPipe`, so building it starts no
+  package load; a load still pending when a Jest suite tears down ended the process through Nest's
+  `loadPackage`. A `validatorPackage` or `transformerPackage` a caller passes still wins.
 
 ## [1.10.0] - 2026-12-20
 

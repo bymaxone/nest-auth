@@ -5,7 +5,8 @@
  */
 import { ValidationPipe } from '@nestjs/common'
 import type { ArgumentMetadata, ValidationError, ValidationPipeOptions } from '@nestjs/common'
-import { plainToInstance } from 'class-transformer'
+import * as classTransformer from 'class-transformer'
+import * as classValidator from 'class-validator'
 
 import { NO_CONTROL_CHARACTERS } from '../dto/no-control-characters'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
@@ -156,7 +157,7 @@ class AuthValidationPipe extends ValidationPipe {
 
     if (!missing || metadata.type !== 'body' || !this.toValidate(metadata)) return validated
 
-    return checked(plainToInstance(metadata.metatype as new () => object, {}))
+    return checked(classTransformer.plainToInstance(metadata.metatype as new () => object, {}))
   }
 }
 
@@ -179,6 +180,11 @@ export function createAuthValidationPipe(options: ValidationPipeOptions = {}): V
   return new AuthValidationPipe({
     whitelist: true,
     forbidNonWhitelisted: true,
+    // Handed over so Nest starts no asynchronous `import()` of either package per pipe: one still
+    // pending when a test runner tears down ends the process. Spread before `options`, a caller's
+    // own packages still win.
+    validatorPackage: classValidator,
+    transformerPackage: classTransformer,
     ...options,
     exceptionFactory: (errors: ValidationError[]): AuthException => {
       const entries = flattenValidationErrors(errors)
