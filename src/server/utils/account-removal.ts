@@ -13,6 +13,7 @@ import { BYMAX_AUTH_HOOKS } from '../bymax-auth.constants'
 import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
 import { logEvent } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
+import { AuthEventsRecorder } from '../services/auth-events.recorder'
 import { revokeEverySession } from './session-revocation'
 import { pinned } from './settle'
 
@@ -26,8 +27,11 @@ export interface RemovedAccountRef {
 export interface AccountRemoval {
   /** Ends every dashboard session of the account, reporting `account_deleted` to `onSessionsRevoked`. */
   revokeSessions(ref: RemovedAccountRef): Promise<void>
-  /** Logs `AUTH_ACCOUNT_DELETED` for an account whose row is gone. */
-  logDeleted(ref: RemovedAccountRef): void
+  /**
+   * Logs `AUTH_ACCOUNT_DELETED` and records the `account_deleted` event for an account whose row is gone.
+   * With `events.mode: 'required'` a refused append raises `auth.service_unavailable`.
+   */
+  logDeleted(ref: RemovedAccountRef): Promise<void>
 }
 
 /**
@@ -39,8 +43,12 @@ export const BYMAX_AUTH_ACCOUNT_REMOVAL = Symbol.for('@bymax-one/nest-auth:accou
 /** Binds the token to the removal steps of the account's own deletion. */
 export const ACCOUNT_REMOVAL: Provider = {
   provide: BYMAX_AUTH_ACCOUNT_REMOVAL,
-  inject: [AuthRedisService, { token: BYMAX_AUTH_HOOKS, optional: true }],
-  useFactory: (redis: AuthRedisService, hooks: IAuthHooks | null | undefined): AccountRemoval => {
+  inject: [AuthRedisService, AuthEventsRecorder, { token: BYMAX_AUTH_HOOKS, optional: true }],
+  useFactory: (
+    redis: AuthRedisService,
+    events: AuthEventsRecorder,
+    hooks: IAuthHooks | null | undefined
+  ): AccountRemoval => {
     const logger = new Logger('AccountRemoval')
     return {
       revokeSessions: ({ userId, tenantId }): Promise<void> =>
@@ -52,8 +60,18 @@ export const ACCOUNT_REMOVAL: Provider = {
             reason: 'account_deleted'
           })
         ),
-      logDeleted: ({ userId, tenantId }): void => {
+      logDeleted: ({ userId, tenantId }): Promise<void> => {
         logEvent(logger, 'AUTH_ACCOUNT_DELETED', { tenantId, userId })
+        return pinned(
+          events.settle({
+            type: 'account_deleted',
+            plane: 'dashboard',
+            tenantId,
+            userId,
+            ip: '',
+            userAgent: ''
+          })
+        )
       }
     }
   }

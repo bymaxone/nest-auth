@@ -341,23 +341,27 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // core options key it looks for.
 // It also carries the authentication event port: the closed vocabulary table (eighteen types and the
 // reason set of each), the `events` option resolution and its validation, the provider cross-check shared
-// with the API-key one, the guarded repository view and the best-effort recorder, 2,078 B in all.
+// with the API-key one, the guarded repository view and the best-effort recorder, 2,078 B in all. It also
+// carries the sites that record into it: the settle helpers that attempt the writes of one action together and
+// raise the first failure last, the login, logout, register, lockout, reuse and removal sites, and the awaited
+// append of `events.mode: 'required'`, 1,871 B in all against the entry without them (no module entered the bundle).
 // It also carries the platform plane's WebSocket ticket: the route, the plane tag on a ticket and the refusal of a
-// ticket redeemed on the other plane, 726 B over the measured 239,363 (240,089 on this entry).
+// ticket redeemed on the other plane, 726 B over the measured 239,363.
 // It also carries the workspace directory read: the contract entries of the four optional repository reads,
 // the guard that copies a host's answer, the invitation index count and the export helper that lets the admin
-// subpath inject the repository, 305 B over the 240,089 B the entry measured before (240,394 B now).
-// The server line holds what the entry measures plus 30 B of headroom. The embedded package version can move
+// subpath inject the repository, 415 B over the measured 241,838 (242,253 on this entry).
+// The server line holds the measured entry plus 30 B of headroom. The embedded package version can move
 // the compressed size without changing the raw length.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 240_424 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 242_283 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, the account actions with the protected-role and actor-reach rules, the address mask and the module,
   // and `WorkspaceAdminService`, the read-only workspace directory with its input checks, row checks and
-  // bounded fan-out, 30 B above the measured 17,408 B. Everything else it needs is read from the
-  // server entry, so none of it is bundled.
-  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 17_438 },
+  // bounded fan-out, 30 B above the measured 17,704 B, which includes the removal's awaited event and the
+  // provisioner call in `createUser` that keeps the event store's refusal. Everything else it needs is read from
+  // the server entry, so none of it is bundled.
+  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 17_734 },
   // The description service, the `planes` check and the module, 30 B above the measured 1,323 B. The marker and the predicate it
   // re-exports live in the server entry, so none of them is bundled.
   { name: 'rate-limit (limit description)', path: 'dist/rate-limit/index.mjs', brotli: 1_353 },
@@ -416,12 +420,12 @@ const SURFACES = [
     exports: ['createPlatformAuthClient'],
     brotli: 5_155
   },
-  // 30 B above the measured 1,304 B.
+  // 30 B above the measured 1,337 B.
   {
     name: 'react   platform surface (PlatformAuthProvider, usePlatformSession)',
     from: 'dist/react/index.mjs',
     exports: ['PlatformAuthProvider', 'usePlatformSession'],
-    brotli: 1_334
+    brotli: 1_367
   },
   {
     name: 'react   workspace surface (+ WorkspaceProvider)',

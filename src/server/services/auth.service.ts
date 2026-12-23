@@ -34,11 +34,13 @@ import type {
 import { logEvent, logStore } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { AccountCreator, bindAccountCreator } from '../utils/account-creator'
+import { announceLogin, recordLogin } from '../utils/announce-login'
 import { logoutNotice } from '../utils/announce-logout'
 import { assertNotBlocked } from '../utils/assert-not-blocked'
 import { resolveClientAddress } from '../utils/client-address'
 import { heldCredential } from '../utils/held-credential'
 import { LoginFailureReporter } from '../utils/login-failure'
+import { assertMayLogin } from '../utils/login-gate'
 import { readLogoutOwner } from '../utils/logout-owner'
 import { toSafeUser } from '../utils/mfa-safe-user'
 import { normalizeEmail } from '../utils/normalize-email'
@@ -63,6 +65,7 @@ import {
 } from '../utils/verification-code-sender'
 import { answerVerificationResend } from '../utils/verification-resend'
 import { AccountStatusService } from './account-status.service'
+import { AuthEventsRecorder } from './auth-events.recorder'
 import { BruteForceService } from './brute-force.service'
 import { OtpService } from './otp.service'
 import { PasswordService } from './password.service'
@@ -157,11 +160,14 @@ export class AuthService {
     @Inject(AuthRedisService) private readonly redis: AuthRedisService,
     @Inject(OtpService) private readonly otpService: OtpService,
     @Inject(SessionService) private readonly sessionService: SessionService,
-    @Inject(AccountStatusService) private readonly accountStatus: AccountStatusService
+    @Inject(AccountStatusService) private readonly accountStatus: AccountStatusService,
+    @Inject(AuthEventsRecorder)
+    @Optional()
+    private readonly events: AuthEventsRecorder | null = null
   ) {
-    this.failures = new LoginFailureReporter(bruteForce, hooks, options, this.logger)
+    this.failures = new LoginFailureReporter(bruteForce, hooks, options, this.logger, events)
     this.accounts = new AccountCreator(
-      { options, userRepo, hooks, passwordService, logger: this.logger },
+      { options, userRepo, hooks, passwordService, logger: this.logger, events },
       (tenantId, email, userId) => this.sendFirstCode(tenantId, email, userId)
     )
     bindAccountCreator(this, this.accounts)
@@ -274,7 +280,7 @@ export class AuthService {
     const safeUser = toSafeUser(newUser)
     const result = await pinned(this.openNewAccount(safeUser, ip, userAgent))
 
-    this.accounts.announce(safeUser, tenantId, context)
+    await pinned(this.accounts.announceRegistration(safeUser, tenantId, context))
 
     return checked(emailVerification === undefined ? result : { ...result, emailVerification })
   }
@@ -337,7 +343,9 @@ export class AuthService {
       const remainingSeconds = await pinned(
         this.bruteForce.getRemainingLockoutSeconds(bfIdentifier)
       )
-      this.failures.emit({ email: dto.email, tenantId, reason: 'locked_out' }, context)
+      await pinned(
+        this.failures.emit({ email: dto.email, tenantId, reason: 'locked_out' }, context)
+      )
       throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_LOCKED, {
         retryAfterSeconds: remainingSeconds
       })
@@ -386,23 +394,7 @@ export class AuthService {
     // Only now, with the password proved, may the account's own state be described. The
     // holder of the credential is not the attacker this hides from, and telling them "your
     // address is unverified" is the whole point of the flow.
-    try {
-      this.assertUserNotBlocked(user)
-    } catch (err: unknown) {
-      this.failures.emit(
-        { email: dto.email, tenantId, userId: user.id, reason: 'account_blocked' },
-        context
-      )
-      throw err
-    }
-
-    if (this.options.emailVerification.required && !user.emailVerified) {
-      this.failures.emit(
-        { email: dto.email, tenantId, userId: user.id, reason: 'email_not_verified' },
-        context
-      )
-      throw new AuthException(AUTH_ERROR_CODES.EMAIL_NOT_VERIFIED)
-    }
+    await pinned(assertMayLogin(this.failures, this.options, user, tenantId, dto.email, context))
 
     // Reset brute-force counter on success.
     await pinned(this.bruteForce.resetFailures(bfIdentifier))
@@ -424,11 +416,12 @@ export class AuthService {
       const mfaTempToken = await pinned(
         this.tokenManager.issueMfaTempToken(user.id, 'dashboard', expectedEpoch, user.tenantId)
       )
-      this.logLogin('AUTH_LOGIN_MFA_CHALLENGED', user.id, tenantId)
+      announceLogin(this.logger, 'AUTH_LOGIN_MFA_CHALLENGED', user.id, tenantId)
       return checked({ mfaRequired: true, mfaTempToken })
     }
 
     const safeUser = toSafeUser(user)
+    await pinned(recordLogin(this.events, safeUser.id, tenantId, dto.email, ip, userAgent))
     const result = await pinned(
       this.openSession(safeUser, ip, userAgent, expectedEpoch, {
         ...CREDENTIAL_PROVED,
@@ -436,7 +429,7 @@ export class AuthService {
       })
     )
 
-    this.logLogin('AUTH_LOGIN_SUCCEEDED', safeUser.id, tenantId)
+    announceLogin(this.logger, 'AUTH_LOGIN_SUCCEEDED', safeUser.id, tenantId)
 
     // Non-blocking side effects.
     this.touchLastLogin(user.id, tenantId)
@@ -577,7 +570,8 @@ export class AuthService {
     logEvent(this.logger, 'AUTH_LOGOUT', { plane: 'dashboard', ...(userId ? { userId } : {}) })
 
     // A failed attempt keeps what its retry reads; `rp:` goes too, since a grace hit mints.
-    const notice = logoutNotice(this.hooks, this.logger, { userId, tenantId, sessionHash })
+    const ended = { userId, tenantId, sessionHash, familyId }
+    const notice = logoutNotice(this.hooks, this.logger, ended, 'dashboard', this.events)
     const markerTtl = logoutPendingTtlSeconds(this.options.jwt.accessExpiresIn)
     const owner = { userId, tenantId, familyId }
     const marker = { key: markerKey, owner, ttlSeconds: markerTtl }
@@ -601,7 +595,7 @@ export class AuthService {
         settlePendingLogout(this.redis, markerKey, fromSession, owner, markerTtl, this.logger)
       ))
     ) {
-      notice.completed()
+      await pinned(notice.completed())
     }
 
     return userId
@@ -1281,15 +1275,6 @@ export class AuthService {
         logStore(this.logger, 'AUTH_STORE_DEGRADED', 'session_detail_rotation', err)
       }
     )
-  }
-
-  /** Writes the event of a password login that reached its end: tokens issued, or an MFA challenge. */
-  private logLogin(
-    event: 'AUTH_LOGIN_SUCCEEDED' | 'AUTH_LOGIN_MFA_CHALLENGED',
-    userId: string,
-    tenantId: string
-  ): void {
-    logEvent(this.logger, event, { plane: 'dashboard', userId, tenantId, via: 'password' })
   }
 
   private assertUserNotBlocked(user: AuthUser): void {

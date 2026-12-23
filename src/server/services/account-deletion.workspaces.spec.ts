@@ -63,7 +63,8 @@ function build(without?: 'memberships' | 'workspaces'): AccountDeletionService {
     hooks as never,
     (without === 'memberships' ? undefined : memberships) as never,
     undefined,
-    (without === 'workspaces' ? undefined : workspaces) as never
+    (without === 'workspaces' ? undefined : workspaces) as never,
+    { settle: jest.fn(async () => undefined) } as never
   )
 }
 
@@ -544,7 +545,11 @@ describe('AccountDeletionService workspace resolutions', () => {
       { assertReauthenticated: jest.fn() } as never,
       { invalidate: jest.fn() } as never,
       { invalidate: jest.fn() } as never,
-      null
+      null,
+      undefined,
+      undefined,
+      undefined,
+      { settle: jest.fn(async () => undefined) } as never
     )
 
     await service.deleteAccount(CALLER, 'pw', CONTEXT, [{ workspaceId: 'w1', action: 'delete' }])
