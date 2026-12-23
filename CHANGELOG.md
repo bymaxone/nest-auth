@@ -135,6 +135,41 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   `WorkspaceAuditType`. It pages like the member list (`cursor`, `limit`) and adds the window and the
   filters the route takes.
 
+- The authentication event port, first part: `IAuthEventRepository`, its token `BYMAX_AUTH_EVENT_REPOSITORY`,
+  the record and filter types, the closed vocabulary (`AUTH_EVENT_VOCABULARY`, `AUTH_EVENT_TYPES`,
+  `AUTH_EVENT_VIAS`) and the `events` module option (`enabled`, `mode`, `types`, `storeEmail`, `storeIp`,
+  `maxWindowMs`, `maxLimit`, `defaultLimit`, `maxExportRows`, `timeoutMs`, `retentionDays`). The log is off
+  by default and nothing records into it yet: the option and the provider must agree at boot, so
+  `events.enabled: true` without the provider, or the provider without `events.enabled: true`, refuses to
+  start. `events.enabled`, `events.mode`, `events.storeEmail` and `events.storeIp` are refused at boot when
+  mistyped, also while the log is off. A failed append is logged as `AUTH_EVENT_APPEND_FAILED` with the event
+  type only.
+- `AuthAccountAdminService.deleteUser(ref, actor)` removes another account of the tenant, audited as
+  `auth.user.deleted`. It runs the steps of the account's own deletion without the re-proof only the account can
+  give: the host's `beforeAccountDeletion`, the memberships, every session, the MFA enrolment and the one-time
+  codes, the row, then `afterAccountDeletion`. It refuses a foreign tenant, the caller's own account and an
+  account whose role includes the caller's own and is not its own, and refuses with `409 auth.last_admin` the
+  last active holder of the protected role (a holder in a blocked status does not count). The account holder is not notified.
+  `onSessionsRevoked` hears `account_deleted`, and `AUTH_ACCOUNT_DELETED` is
+  logged once the row is gone, with or without an `afterAccountDeletion`. A `deleteGuarded` that throws is not
+  final: the account is read again, and one the store no longer has counts as removed. An account still there,
+  another row, a failed read or a lagging replica rethrow the directory's own error. That read cannot tell
+  this call's commit from another removal of the same account, so `afterAccountDeletion` is at-least-once in
+  that case and the host's handler must be idempotent. A step that fails before the row is removed can be
+  repeated. When `deleteGuarded` committed and then threw, and the re-read failed or came from a lagging replica,
+  the call fails and is audited as failed with the row gone: neither `AUTH_ACCOUNT_DELETED` nor
+  `afterAccountDeletion` runs, a retry answers `404 auth.user_not_found`, and the host reconciles what it erases in
+  that hook. A succeeded audit means the account is gone, not that this call removed it.
+  **Apply to a derived backend:** the call exists only when the directory repository implements the new
+  optional `deleteGuarded(params)` (types `DeleteUserGuardedParams` and `DeleteUserGuardedResult`), which removes
+  the row and answers `'ok'`, `'not_found'`, `'role_changed'` or `'last_admin'`. The params carry a required
+  `expectedRole`: an account holding any other role is not removed and the answer is `'role_changed'`, checked
+  before the last-holder rule in the same transaction, as `updateRole` does for a role. `deleteUser` then reads
+  and authorizes the account again, and answers `409 auth.account_state_conflict` when the role keeps changing. Without it `deleteUser` answers
+  `501 auth.feature_not_configured` and `describeConfig().isAccountDeletionConfigured` is `false`, which now
+  depends on `deleteGuarded` rather than on the directory alone. The conformance suite gains the delete cases, which a repository without
+  `deleteGuarded` skips.
+
 ### Fixed
 
 - The `limit` of `WorkspacePageParams` was documented as clamped by the server. The HTTP routes
