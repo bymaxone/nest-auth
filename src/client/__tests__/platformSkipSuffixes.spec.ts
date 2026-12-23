@@ -58,7 +58,7 @@ describe('platformSkipSuffixes', () => {
   )
 
   it.each([['auth'], ['api/v1/auth'], ['/custom/'], ['']])(
-    'sends the platform token to the WebSocket ticket route under the prefix %p',
+    'keeps the WebSocket ticket route off the skip list under the prefix %p',
     (prefix) => {
       // Arrange
       const normalized = prefix.replace(/^\/+|\/+$/g, '')
