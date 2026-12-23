@@ -20,8 +20,22 @@ export interface AuthEventsOptions {
    * - `'best-effort'`: the append is not awaited and its failure is logged as
    *   `AUTH_EVENT_APPEND_FAILED` with the event type only. An event store outage never changes an
    *   answer.
-   * - `'required'`: the append is awaited, and a failure refuses the operation with
-   *   `503 auth.service_unavailable`. For hosts whose log is a record they must have.
+   * - `'required'`: the append is awaited, and a failure answers
+   *   `503 auth.service_unavailable`. For hosts whose log is a record they must have. A login
+   *   is refused, because its event is stored before the session opens (a session refused after
+   *   that leaves a `login` event with no session, in both modes). Register, logout,
+   *   refresh-token reuse, the account's own deletion and an administrator's removal store
+   *   their event last, so the `503` answers an action that is already done: the account and
+   *   session of a registration exist, the sessions of a logout and of a reuse are revoked, and
+   *   a removed account is gone (the audit of an administrator's removal closes `succeeded`,
+   *   and a retry answers `404 auth.user_not_found`). A store outage is an
+   *   outage of every action that records an event.
+   *   `timeoutMs` stops the wait, not the write: after a timeout the store may still accept the
+   *   event of an action that was answered `503`.
+   *
+   * Password sign-ins are recorded. An MFA, OAuth, invitation or id_token sign-in records nothing,
+   * and neither does the registration of an OAuth or invitation account. A dashboard session
+   * stored without a tenant records `tenantId: ''`.
    *
    * Default: `'best-effort'`.
    */
@@ -30,6 +44,10 @@ export interface AuthEventsOptions {
   /**
    * The event types to record. A type left out is never appended, which is how a host at high
    * volume leaves out successful `login` events. Never empty. Default: every type.
+   *
+   * The library records `login`, `login_failed`, `lockout`, `logout`, `register`,
+   * `refresh_token_reuse` and `account_deleted`. Every other name of the vocabulary is accepted
+   * and records nothing, so `types: ['password_changed']` yields an empty log without an error.
    */
   types?: readonly AuthEventType[]
 
@@ -56,7 +74,10 @@ export interface AuthEventsOptions {
   /** The most rows one export yields. Default: `10_000`. */
   maxExportRows?: number
 
-  /** How long one repository read, and the append of `mode: 'required'`, may take, in milliseconds. Default: `5_000`. */
+  /**
+   * How long one repository read, and the append of `mode: 'required'`, may take, in milliseconds.
+   * The deadline abandons the wait and does not cancel the work in flight. Default: `5_000`.
+   */
   timeoutMs?: number
 
   /**
@@ -69,8 +90,8 @@ export interface AuthEventsOptions {
 /** Adds the `events` option to the module options. */
 export interface WithAuthEventsOption {
   /**
-   * The authentication event log: every sign-in, failure, lockout, logout, factor and password
-   * change, appended through a repository the host implements.
+   * The authentication event log: sign-ins, failed sign-ins, lockouts, logouts, registrations,
+   * refresh-token reuse and account deletions, appended through a repository the host implements.
    *
    * Opt-in. Enabling it also requires `BYMAX_AUTH_EVENT_REPOSITORY` in `extraProviders`, so a
    * half-configured feature fails at startup instead of recording nothing.

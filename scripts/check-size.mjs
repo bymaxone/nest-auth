@@ -341,29 +341,33 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // core options key it looks for.
 // It also carries the authentication event port: the closed vocabulary table (eighteen types and the
 // reason set of each), the `events` option resolution and its validation, the provider cross-check shared
-// with the API-key one, the guarded repository view and the best-effort recorder, 2,078 B in all.
+// with the API-key one, the guarded repository view and the best-effort recorder, 2,078 B in all. It also
+// carries the sites that record into it: the settle helpers that attempt the writes of one action together and
+// raise the first failure last, the login, logout, register, lockout, reuse and removal sites, and the awaited
+// append of `events.mode: 'required'`, 1,871 B in all against the entry without them (no module entered the bundle).
 // It also carries the platform plane's WebSocket ticket: the route, the plane tag on a ticket and the refusal of a
-// ticket redeemed on the other plane, 726 B over the measured 239,363 (240,089 on this entry).
+// ticket redeemed on the other plane, 726 B over the measured 239,363.
 // The tenant registry port (#585 S1) added the four tenant error codes and the tenant vocabulary to `shared`
 // and the server entry, and the registry conformance kit with its in-memory reference store to `testing`; each
-// line below holds the new measurement plus 30 B (server 240,633; testing 24,566; shared 6,230).
-// The server line holds what the entry measures plus 30 B of headroom. The embedded package version can move
+// line below holds the new measurement plus 30 B.
+// The server line holds the measured entry plus 30 B of headroom. The embedded package version can move
 // the compressed size without changing the raw length.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 240_663 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 241_990 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, the account actions with the protected-role and actor-reach rules, the address mask and the module,
-  // 30 B above the measured 14,643 B. Everything else it needs is read from the
-  // server entry, so none of it is bundled.
-  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 14_673 },
+  // 30 B above the measured 14,920 B, which includes the removal's awaited event and the provisioner call in
+  // `createUser` that keeps the event store's refusal. Everything else it needs is read from the server entry,
+  // so none of it is bundled.
+  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 14_950 },
   // The description service, the `planes` check and the module, 30 B above the measured 1,323 B. The marker and the predicate it
   // re-exports live in the server entry, so none of them is bundled.
   { name: 'rate-limit (limit description)', path: 'dist/rate-limit/index.mjs', brotli: 1_353 },
-  // The workspace, API key and user directory ports' conformance kits and the in-memory reference stores,
-  // 30 B above the measured 19,545 B. It is a test-time subpath: a host's production bundle never imports it.
+  // The workspace, API key, user directory and tenant registry ports' conformance kits and the in-memory reference stores,
+  // 30 B above the measured 24,715 B. It is a test-time subpath: a host's production bundle never imports it.
   { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 24_596 },
-  // 30 B above the measured 5,797 B.
+  // 30 B above the measured 6,230 B.
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 6_260 },
   // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of 9,294 B, which holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls, the workspace audit read and the account and invitation clients together. A consumer pays only
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
@@ -414,12 +418,12 @@ const SURFACES = [
     exports: ['createPlatformAuthClient'],
     brotli: 5_196
   },
-  // 30 B above the measured 1,304 B.
+  // 30 B above the measured 1,337 B.
   {
     name: 'react   platform surface (PlatformAuthProvider, usePlatformSession)',
     from: 'dist/react/index.mjs',
     exports: ['PlatformAuthProvider', 'usePlatformSession'],
-    brotli: 1_334
+    brotli: 1_367
   },
   {
     name: 'react   workspace surface (+ WorkspaceProvider)',

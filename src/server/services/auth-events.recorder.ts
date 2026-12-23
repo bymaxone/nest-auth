@@ -123,6 +123,17 @@ export class AuthEventsRecorder {
     })
   }
 
+  /**
+   * Records one event the way `events.mode` asks: `record` answers at once in best-effort and
+   * after the store in required. A caller awaits the result where a refused append must stop the action.
+   *
+   * @param input - What the call site knows.
+   * @throws AuthException `auth.service_unavailable` in required mode when the store refuses.
+   */
+  async settle(input: AuthEventInput): Promise<void> {
+    await pinned(this.record(input))
+  }
+
   /** Builds the stored record, applying `storeEmail`, `storeIp` and the reason vocabulary. */
   private build(input: AuthEventInput): AuthEventRecord {
     const { storeEmail, storeIp } = this.options.events
