@@ -1,9 +1,9 @@
 /**
- * @fileoverview Tests for settleWrites and raiseFirst, which run a revocation's writes to
+ * @fileoverview Tests for settleWrites, settleTogether and raiseFirst, which run a revocation's writes to
  * completion and raise the first failure afterwards.
  */
 
-import { raiseFirst, settleWrites, settleAfter } from './settle-writes'
+import { raiseFirst, settleAfter, settleTogether, settleWrites } from './settle-writes'
 
 const FIRST = new Error('first refusal')
 const SECOND = new Error('second refusal')
@@ -149,5 +149,47 @@ describe('settleAfter', () => {
     await expect(settleAfter(first, [])()).resolves.toBeUndefined()
 
     expect(first).toHaveBeenCalledTimes(1)
+  })
+})
+
+/**
+ * A call that already failed. A no-op handler is attached to the promise itself before it is handed over, so a
+ * body that never reads it fails the assertion instead of ending the run on an unhandled rejection.
+ */
+function refused(error: Error): Promise<never> {
+  const call = Promise.reject(error)
+  call.catch(() => undefined)
+  return call
+}
+
+describe('settleTogether', () => {
+  // Scenario: the first call fails at once and the second settles later. Expected: the second is
+  // awaited, the first call's error is raised, in list order and not in settling order.
+  it('waits for every call and raises the first failure in list order', async () => {
+    let finished = false
+    const slow = new Promise<void>((resolve) =>
+      setTimeout(() => {
+        finished = true
+        resolve()
+      }, 20)
+    )
+    const early = refused(FIRST)
+    const late = slow.then(() => refused(SECOND))
+    late.catch(() => undefined)
+
+    await expect(settleTogether([early, late])).rejects.toBe(FIRST)
+
+    expect(finished).toBe(true)
+  })
+
+  // Scenario: only the later call fails. Expected: its error is the one raised.
+  it('raises a later failure when the earlier calls succeeded', async () => {
+    await expect(settleTogether([Promise.resolve(), refused(SECOND)])).rejects.toBe(SECOND)
+  })
+
+  // Scenario: every call succeeds, or there are none. Expected: it resolves.
+  it('resolves when nothing failed', async () => {
+    await expect(settleTogether([Promise.resolve(1), Promise.resolve(2)])).resolves.toBeUndefined()
+    await expect(settleTogether([])).resolves.toBeUndefined()
   })
 })

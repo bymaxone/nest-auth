@@ -37,6 +37,7 @@ import { checked, pinned, PinnedAll } from '../utils/settle'
 import { raiseFirst, settleWrites } from '../utils/settle-writes'
 import { acceptsWorkspaceRole } from '../utils/workspace-access-decision'
 import { AccountStatusService } from './account-status.service'
+import { AuthEventsRecorder } from './auth-events.recorder'
 import { MAX_PAGE_SIZE, MembershipService } from './membership.service'
 import { MfaService } from './mfa.service'
 import { OtpService } from './otp.service'
@@ -87,7 +88,9 @@ export class AccountDeletionService implements OnModuleInit {
     // Registered only when MFA is on; with it off no enrolment is ever stored, so there is none to drop.
     @Optional() @Inject(MfaService) private readonly mfa?: MfaService,
     // Registered with the workspaces; without them an account owns none, so none needs resolving.
-    @Optional() @Inject(WorkspaceService) private readonly workspaces?: WorkspaceService
+    @Optional() @Inject(WorkspaceService) private readonly workspaces?: WorkspaceService,
+    // Last and optional, so a caller may omit it without shifting any other argument; omitted, nothing is recorded.
+    @Optional() @Inject(AuthEventsRecorder) private readonly events?: AuthEventsRecorder
   ) {}
 
   /**
@@ -164,12 +167,30 @@ export class AccountDeletionService implements OnModuleInit {
     await pinned(this.userRepo.delete?.({ id: user.id, tenantId: ref.tenantId }))
     await pinned(this.dropCachedStatus(user.id, ref.tenantId))
 
+    await pinned(this.announce(user, ref.tenantId, context))
+  }
+
+  /**
+   * Logs the removal, tells `afterAccountDeletion` without awaiting it, then records the event last: a
+   * refused append in `required` mode must not stop the host hearing of a row that is already gone.
+   */
+  private async announce(user: AuthUser, tenantId: string, context: HookContext): Promise<void> {
     logEvent(this.logger, 'AUTH_ACCOUNT_DELETED', { tenantId: user.tenantId, userId: user.id })
     const after = this.hooks?.afterAccountDeletion?.bind(this.hooks)
     if (after !== undefined) {
-      const account = { id: user.id, tenantId: ref.tenantId, email: user.email }
+      const account = { id: user.id, tenantId, email: user.email }
       runDetached(this.logger, () => after(account, context), 'afterAccountDeletion')
     }
+    await pinned(
+      this.events?.settle({
+        type: 'account_deleted',
+        plane: 'dashboard',
+        tenantId,
+        userId: user.id,
+        ip: context.ip,
+        userAgent: context.userAgent
+      })
+    )
   }
 
   /**
