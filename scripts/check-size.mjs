@@ -343,11 +343,11 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // reason set of each), the `events` option resolution and its validation, the provider cross-check shared
 // with the API-key one, the guarded repository view and the best-effort recorder, 2,078 B in all.
 // It also carries the platform plane's WebSocket ticket: the route, the plane tag on a ticket and the refusal of a
-// ticket redeemed on the other plane, 703 B over the measured 238,925 (239,628 on this entry).
+// ticket redeemed on the other plane, 726 B over the measured 239,363 (240,089 on this entry).
 // The server line holds what the entry measures plus 30 B of headroom. The embedded package version can move
 // the compressed size without changing the raw length.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 239_393 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 240_119 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, the account actions with the protected-role and actor-reach rules, the address mask and the module,
