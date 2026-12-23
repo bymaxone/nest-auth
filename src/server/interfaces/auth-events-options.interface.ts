@@ -33,9 +33,9 @@ export interface AuthEventsOptions {
    *   `timeoutMs` stops the wait, not the write: after a timeout the store may still accept the
    *   event of an action that was answered `503`.
    *
-   * This part records password sign-ins only: an MFA, OAuth, invitation or id_token sign-in records
-   * nothing yet, and `register` is not yet recorded for an OAuth or invitation account. A dashboard
-   * session stored without a tenant records `tenantId: ''`.
+   * Password sign-ins are recorded. An MFA, OAuth, invitation or id_token sign-in records nothing,
+   * and neither does the registration of an OAuth or invitation account. A dashboard session
+   * stored without a tenant records `tenantId: ''`.
    *
    * Default: `'best-effort'`.
    */
@@ -44,6 +44,10 @@ export interface AuthEventsOptions {
   /**
    * The event types to record. A type left out is never appended, which is how a host at high
    * volume leaves out successful `login` events. Never empty. Default: every type.
+   *
+   * The library records `login`, `login_failed`, `lockout`, `logout`, `register`,
+   * `refresh_token_reuse` and `account_deleted`. Every other name of the vocabulary is accepted
+   * and records nothing, so `types: ['password_changed']` yields an empty log without an error.
    */
   types?: readonly AuthEventType[]
 
@@ -86,8 +90,8 @@ export interface AuthEventsOptions {
 /** Adds the `events` option to the module options. */
 export interface WithAuthEventsOption {
   /**
-   * The authentication event log: every sign-in, failure, lockout, logout, factor and password
-   * change, appended through a repository the host implements.
+   * The authentication event log: sign-ins, failed sign-ins, lockouts, logouts, registrations,
+   * refresh-token reuse and account deletions, appended through a repository the host implements.
    *
    * Opt-in. Enabling it also requires `BYMAX_AUTH_EVENT_REPOSITORY` in `extraProviders`, so a
    * half-configured feature fails at startup instead of recording nothing.

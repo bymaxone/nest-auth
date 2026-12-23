@@ -41,9 +41,10 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   they answer `503` with the action already done. The audit of an administrator's removal that answers `503`
   closes `succeeded`, and its retry answers `404 auth.user_not_found`; after the account's own deletion the browser keeps
   cookies whose sessions are revoked, and a retry with the same access token answers `401 auth.token_invalid`.
-  Every other failure of a deletion or a registration answers as it did. This part records password sign-ins
-  only: an MFA, OAuth, invitation or id_token sign-in records nothing yet, and `register` is not yet recorded for an
-  OAuth or invitation account. A logout answered `503` has already revoked the sessions; the cookies stay but no
+  Every other failure of a deletion or a registration answers as it did. Password sign-ins are recorded; an MFA,
+  OAuth, invitation or id_token sign-in records nothing, and neither does the registration of an OAuth or invitation
+  account. Of the vocabulary, `login`, `login_failed`, `lockout`, `logout`, `register`, `refresh_token_reuse` and
+  `account_deleted` are recorded; `types` accepts the other names and they record nothing. A logout answered `503` has already revoked the sessions; the cookies stay but no
   longer work, and a retry clears them without a second event. A dashboard session stored without a tenant records
   `tenantId: ''`. The `lockout` event is stored once, for the failure that reaches the threshold, while
   `onLockout` still fires for every failure that finds the account locked, so a host comparing the two sees
