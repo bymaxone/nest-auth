@@ -231,6 +231,7 @@ const makeUpdateEmailVerified =
   async (p) => {
     const user = find(rows, p.tenantId, p.userId)
     if (user === undefined) return 'not_found'
+    if (user.role !== p.expectedRole) return 'role_changed'
     if (user.emailVerified !== p.expectedEmailVerified) return 'email_verified_changed'
     user.emailVerified = p.emailVerified
     return 'ok'

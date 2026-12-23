@@ -18,10 +18,32 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ## [Unreleased]
 
+### Breaking
+
+- **Apply to a derived backend:** `UpdateEmailVerifiedGuardedParams` has a required `expectedRole`, and
+  `UpdateEmailVerifiedGuardedResult` has `'role_changed'`. A host store compares `expectedRole` in the same write
+  as the flag and answers `'role_changed'` on a mismatch (either answer is valid when both differ). A store that
+  ignores it now fails the conformance kit (`write.email-verified.role-compare`), and a direct call in a host test
+  must pass the field.
+
 ### Added
 
 - `POST {prefix}/platform/ws-ticket` and `PlatformAuthClient.getWsTicket()`: single-use WebSocket tickets for platform admins (#588). The ticket record gains an explicit `plane` (`dashboard` or `platform`, pinned in `conformance/wire-contract.json`); redemption reads the session and account of the plane the record names, and `WsJwtGuard` refuses a platform ticket. A record without `plane` is a dashboard ticket when it names a tenant and is refused otherwise. The route is throttled like `ws-ticket` (20/60 s). `getWsTicket` is a new required member of the exported `PlatformAuthClient` interface, so a host with its own implementation or a typed test double must add it to keep compiling.
   **Behaviour change:** `WsTicketService.redeem` now serves one plane per call, `dashboard` unless `options.plane` says `platform`, and refuses a ticket of the other plane with `auth.token_invalid` (reason `plane`) before any session or account read. A record with no `plane` and no tenant, which `redeem` accepted before, is refused; it was always read as a platform ticket by the account check, which nothing minted. `assertPlatformAccountUsable` now returns the administrator's `role` and `status`. During a rolling upgrade, an instance still on the previous version redeems a platform ticket in a host's own `redeem(ticket)` call without `requireTenant`: a record with no tenant is checked as a platform account and returned. `WsJwtGuard` is not affected. A gateway that calls `redeem` itself for dashboard sockets therefore passes `{ requireTenant: true }` before the upgrade, or does not use the platform route until every instance runs this version.
+
+### Changed
+
+- `requireEmailReverification` no longer answers `501` while `emailVerification.required` is off: it writes the
+  flag, drops the cached account status and answers `accessChanged: false`. With `required` off the flag still
+  binds: an account marked unverified is refused when OAuth would link it by address and when it accepts a
+  workspace invitation, until its address is verified. It takes `{ send?: boolean }` and, when
+  `send` is true, sends a verification code after the access tokens are ended and the cached status is dropped. The result is
+  `AdminUserSummary & { accessChanged: boolean; sent?: boolean }` (`ReverificationResult`,
+  `RequireReverificationOptions`). A lookup or cooldown-store error during the send fails the call with the flag already written, and repeating is safe; a code that could not be stored answers `sent: false`, as does the built-in no-operation provider, which only logs; a rejection by the email provider happens after the answer, is only logged, and leaves `sent` true.
+- `resendVerification` no longer answers `501` when a `tenantIdResolver` is configured: the code belongs to the
+  tenant of the account it is given. It returns `AdminUserSummary & { sent: boolean }`, where `sent` is true only
+  when the code was stored and its send started, which is not a delivery: the provider may not have been called, or have accepted it, yet, and shares the resend cooldown of the public route.
+- The users of a page are read together, and their order is kept.
 
 ## [1.11.0] - 2026-12-22
 
