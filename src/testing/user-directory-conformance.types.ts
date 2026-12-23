@@ -58,8 +58,8 @@ export interface UserDirectoryPortAdapter {
   /**
    * Optional: stores an account under the id the kit names and returns its row. The case that two accounts
    * of different tenants can share an instant and an id needs it. A host whose user ids are unique across
-   * every tenant leaves it out, because the tie cannot arise there, and the case is then skipped even under
-   * `requireAll`.
+   * every tenant leaves it out, because the tie cannot arise there, and the case is then not part of the list: it
+   * is neither run, counted nor skipped, with or without `requireAll`.
    */
   seedWithId?: (account: UserDirectorySeed, id: string) => Promise<SafeAuthUser>
   /** The role and status values the kit may use. */
@@ -75,8 +75,8 @@ export interface UserDirectoryPortAdapter {
 export interface UserDirectoryConformanceOptions {
   /**
    * Turn a case that needs an optional method of the directory into a failure instead of a skip. Defaults to
-   * `false`. A missing `seedWithId` always skips, because leaving it out says the backend's user ids are unique
-   * across tenants.
+   * `false`. A missing `seedWithId` is not a missing method in this sense: the case that needs it is left out of the
+   * list.
    */
   requireAll?: boolean
 }

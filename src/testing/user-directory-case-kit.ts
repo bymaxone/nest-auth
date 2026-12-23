@@ -57,7 +57,7 @@ export interface DirectoryKit {
   freshTenant: () => string
   /** Stores a fresh account of the tenant, with the given fields over defaults, and returns its row. */
   seed: (tenantId: string, over?: Partial<UserDirectorySeed>) => Promise<SafeAuthUser>
-  /** As `seed`, under the id the case names, or the skip when the adapter has no `seedWithId`. */
+  /** As `seed`, under the id the case names, or the skip when the adapter has no `seedWithId`. A case that needs it declares `applies`, so the runner never lists it without one. */
   seedWithId: (
     tenantId: string,
     id: string,
@@ -104,10 +104,7 @@ async function collectPages(
   throw new Error(`the cursor did not end within ${MAX_PAGES} pages`)
 }
 
-/**
- * The optional method the adapter has, or the skip (a failure under `requireAll`). `requireAll: false` is
- * for a method whose absence states a fact about the backend, as `seedWithId` does, and always skips.
- */
+/** The optional method the adapter has, or the skip (a failure under `requireAll`). */
 function needMethod<T>(requireAll: boolean, method: string, found: T | undefined): T {
   if (found !== undefined) return found
   if (requireAll) throw new Error(`the adapter has no \`${method}\`, and requireAll is set`)
@@ -171,11 +168,7 @@ export function makeDirectoryKit(
     freshTenant: () => `conformance-${randomUUID()}`,
     seed,
     seedWithId: async (tenantId, id, over) =>
-      await needMethod(
-        false,
-        'seedWithId',
-        adapter.seedWithId?.bind(adapter)
-      )(account(tenantId, over), id),
+      await needs('seedWithId', adapter.seedWithId?.bind(adapter))(account(tenantId, over), id),
     collect,
     collectAcross: async (query) => await collectAcross(needs, directory, query),
     countAcross: () => needs('countAcrossTenants', directory.countAcrossTenants?.bind(directory)),
@@ -200,5 +193,12 @@ export function makeDirectoryKit(
   }
 }
 
-/** A case of the kit. */
-export type DirectoryKitCase = { name: string; run: (kit: DirectoryKit) => Promise<void> }
+/**
+ * A case of the kit. `applies` leaves the case out of the list when the adapter says the rule cannot
+ * arise on its backend; a case without it is listed for every adapter.
+ */
+export type DirectoryKitCase = {
+  name: string
+  run: (kit: DirectoryKit) => Promise<void>
+  applies?: (adapter: UserDirectoryPortAdapter) => boolean
+}

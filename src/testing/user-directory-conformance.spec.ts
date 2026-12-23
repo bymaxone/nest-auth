@@ -123,20 +123,46 @@ describe('user directory conformance kit', () => {
     expect(report.failed).toBe(0)
   })
 
-  it('skips the tie case without seedWithId, also under requireAll', async () => {
+  it('lists the tie case when the adapter has seedWithId', () => {
     const { adapter } = createInMemoryUserDirectoryStore()
-    const { seedWithId: _seedWithId, ...rest } = adapter
 
-    const report = await runUserDirectoryPortConformance(rest, { requireAll: true })
+    const names = userDirectoryPortConformanceCases(adapter).map((c) => c.name)
 
-    expect(report.failed).toBe(0)
-    expect(report.results.filter((r) => r.status === 'skipped')).toEqual([
-      {
-        name: 'read.across-tenants-tie',
-        status: 'skipped',
-        error: 'needs the optional `seedWithId`'
+    expect(names).toEqual([...userDirectoryConformanceCaseNames])
+    expect(names).toContain('read.across-tenants-tie')
+  })
+
+  describe('an adapter without seedWithId', () => {
+    const withoutSeedWithId = (): UserDirectoryPortAdapter => {
+      const { seedWithId: _seedWithId, ...rest } = createInMemoryUserDirectoryStore().adapter
+      return rest
+    }
+
+    it.each([false, true])(
+      'does not list the tie case, and every listed case resolves when run directly (requireAll %s)',
+      async (requireAll) => {
+        const listed = userDirectoryPortConformanceCases(withoutSeedWithId(), { requireAll })
+
+        expect(listed.map((c) => c.name)).toEqual(
+          userDirectoryConformanceCaseNames.filter((n) => n !== 'read.across-tenants-tie')
+        )
+        for (const c of listed) await expect(c.run()).resolves.toBeUndefined()
       }
-    ])
+    )
+
+    it.each([false, true])(
+      'reports no failed and no skipped case, and no result for the tie case (requireAll %s)',
+      async (requireAll) => {
+        const report = await runUserDirectoryPortConformance(withoutSeedWithId(), { requireAll })
+
+        expect(report.results.map((r) => r.name)).not.toContain('read.across-tenants-tie')
+        expect(report).toMatchObject({
+          failed: 0,
+          skipped: 0,
+          passed: userDirectoryConformanceCaseNames.length - 1
+        })
+      }
+    )
   })
 
   it('fails the tie case without listAcrossTenants under requireAll', async () => {

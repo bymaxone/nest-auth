@@ -305,6 +305,10 @@ export const readCases: DirectoryKitCase[] = [
   { name: 'read.list-cursor-restarts', run: cursorRestarts },
   { name: 'read.count-tallies', run: counts },
   { name: 'read.across-tenants-list', run: acrossTenantsList },
-  { name: 'read.across-tenants-tie', run: acrossTenantsTie },
+  {
+    name: 'read.across-tenants-tie',
+    run: acrossTenantsTie,
+    applies: (adapter) => adapter.seedWithId !== undefined
+  },
   { name: 'read.across-tenants-count', run: acrossTenantsCount }
 ]
