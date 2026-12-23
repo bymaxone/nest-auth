@@ -12,12 +12,12 @@ import {
   type TenantKitCase
 } from './tenant-registry-case-kit'
 
-/** Stores `count` tenants whose label and name both start with one fresh prefix, created a second apart. */
+/** Stores `count` tenants whose labels start with one fresh prefix, created a second apart. */
 async function storeGroup(kit: TenantKit, count: number): Promise<{ tag: string; rows: string[] }> {
-  const tag = `g${kit.fresh().id.slice(-9)}`
+  const tag = String(kit.fresh().hostLabel)
   const rows: string[] = []
   for (let n = 0; n < count; n += 1) {
-    const row = await kit.store({ hostLabel: `${tag}-${n}`, displayName: `${tag} ${n}` })
+    const row = await kit.store({ hostLabel: `${tag}-${n}` })
     rows.push(row.id)
   }
   return { tag, rows }
@@ -35,7 +35,7 @@ export const listCases: readonly TenantKitCase[] = [
   {
     name: 'list.order-ties',
     run: async (kit: TenantKit): Promise<void> => {
-      const tag = `t${kit.fresh().id.slice(-9)}`
+      const tag = String(kit.fresh().hostLabel)
       const at = new Date(Date.UTC(2031, 0, 1))
       const low = await kit.store({ id: `${tag}-a`, hostLabel: `${tag}-a`, createdAt: at })
       const high = await kit.store({ id: `${tag}-b`, hostLabel: `${tag}-b`, createdAt: at })
@@ -50,24 +50,15 @@ export const listCases: readonly TenantKitCase[] = [
     name: 'list.paging',
     run: async (kit: TenantKit): Promise<void> => {
       const { tag, rows } = await storeGroup(kit, 5)
-      const list = kit.lister()
-      const seen: string[] = []
-      let cursor: string | undefined
-      for (let pages = 0; pages < 10; pages += 1) {
-        const page = await list({
-          limit: 2,
-          search: tag,
-          ...(cursor === undefined ? {} : { cursor })
-        })
-        expectThat(page.items.length <= 2, 'a page must not exceed the limit')
-        seen.push(...page.items.map((row) => row.id))
-        if (page.nextCursor === null) break
-        cursor = page.nextCursor
-      }
+      const pages = await kit.pages(tag, 2)
+      expectThat(
+        pages.every((page) => page.length <= 2),
+        'a page must not exceed the limit'
+      )
+      const seen = pages.flat().map((row) => row.id)
       expectThat(
         allOf(
           seen.length === 5,
-          new Set(seen).size === 5,
           rows.every((id) => seen.includes(id))
         ),
         'paging must return every row once'
@@ -112,7 +103,7 @@ export const listCases: readonly TenantKitCase[] = [
       await kit.change(target, { status: 'suspended', suspendedAt: new Date() })
       const suspended = await kit.collect(tag, 'suspended')
       expectThat(
-        allOf(suspended.length === 1, suspended.map((r) => r.id).join() === rows[1]),
+        suspended.map((r) => r.id).join() === rows[1],
         'the status filter must keep only that status'
       )
       expectThat(
@@ -139,11 +130,11 @@ export const listCases: readonly TenantKitCase[] = [
   {
     name: 'list.filter.search-display-name',
     run: async (kit: TenantKit): Promise<void> => {
-      const tag = `n${kit.fresh().id.slice(-9)}`
+      const tag = String(kit.fresh().hostLabel)
       const row = await kit.store({ hostLabel: null, displayName: `${tag} Name` })
       const found = await kit.collect(tag)
       expectThat(
-        allOf(found.length === 1, found.map((r) => r.id).join() === row.id),
+        found.map((r) => r.id).join() === row.id,
         'search must match a tenant with no label by its name'
       )
     }

@@ -23,6 +23,9 @@ async function settle<T>(call: Promise<T>): Promise<T | 'rejected'> {
   }
 }
 
+/** A domain no other fresh tenant holds. */
+const freshDomain = (kit: TenantKit): string => String(kit.fresh().domains[0])
+
 export const createCases: readonly TenantKitCase[] = [
   {
     name: 'write.create.stores',
@@ -31,7 +34,7 @@ export const createCases: readonly TenantKitCase[] = [
       const row = await kit.creator()(input)
       expectThat(row.version === 1, 'create must store version 1')
       expectThat(
-        allOf(row.id === input.id, row.hostLabel === input.hostLabel),
+        allOf(row.id === input.id, row.hostLabel === input.hostLabel, row.metadata.k === 'v'),
         'create must store the fields given'
       )
       expectThat(
@@ -62,11 +65,11 @@ export const createCases: readonly TenantKitCase[] = [
     name: 'write.create.conflict.domain',
     run: async (kit: TenantKit): Promise<void> => {
       const first = await kit.creator()(
-        kit.fresh({ domains: [`a.${kit.fresh().id}.test`, `b.${kit.fresh().id}.test`] })
+        kit.fresh({ domains: [freshDomain(kit), freshDomain(kit)] })
       )
       const taken = String(first.domains[1])
       const field = await kit.conflictOf(
-        kit.creator()(kit.fresh({ domains: [`free.${kit.fresh().id}.test`, taken] }))
+        kit.creator()(kit.fresh({ domains: [freshDomain(kit), taken] }))
       )
       expectThat(field === 'domain', 'a taken domain, in any position, must conflict on `domain`')
     }
@@ -75,9 +78,12 @@ export const createCases: readonly TenantKitCase[] = [
     name: 'write.create.conflict.domain-case',
     run: async (kit: TenantKit): Promise<void> => {
       const first = await kit.creator()(kit.fresh())
-      const field = await kit.conflictOf(
-        kit.creator()(kit.fresh({ domains: [String(first.domains[0]).toUpperCase()] }))
+      const shouted = String(first.domains[0]).toUpperCase()
+      expectThat(
+        shouted !== first.domains[0],
+        'the arrangement must differ from the stored domain in case'
       )
+      const field = await kit.conflictOf(kit.creator()(kit.fresh({ domains: [shouted] })))
       expectThat(field === 'domain', 'domains must be unique case-insensitively')
     }
   },
@@ -99,10 +105,10 @@ export const createCases: readonly TenantKitCase[] = [
   {
     name: 'write.create.null-label-is-not-unique',
     run: async (kit: TenantKit): Promise<void> => {
-      await kit.creator()(kit.fresh({ hostLabel: null }))
+      const first = await kit.creator()(kit.fresh({ hostLabel: null }))
       const second = await kit.creator()(kit.fresh({ hostLabel: null }))
       expectThat(
-        second.hostLabel === null,
+        allOf(first.hostLabel === null, second.hostLabel === null),
         'tenants with no label must not collide with each other'
       )
     }
@@ -113,7 +119,7 @@ export const createCases: readonly TenantKitCase[] = [
       const create = kit.creator()
       const input = kit.fresh()
       const first = settle(create(input))
-      const second = settle(create({ ...input, hostLabel: null, domains: [] }))
+      const second = settle(create(kit.fresh({ id: input.id })))
       const settled = [await first, await second]
       const won = settled.filter((answer) => answer !== 'rejected').length
       expectThat(
@@ -129,7 +135,7 @@ export const updateCases: readonly TenantKitCase[] = [
     name: 'write.update.not-found',
     run: async (kit: TenantKit): Promise<void> => {
       expectThat(
-        (await kit.updater()(kit.fresh().id, 1, { displayName: 'x' })) === 'not_found',
+        (await kit.updater()(kit.fresh().id, 1, {})) === 'not_found',
         'update must answer not_found for an unknown id'
       )
     }
@@ -137,11 +143,14 @@ export const updateCases: readonly TenantKitCase[] = [
   {
     name: 'write.update.stale',
     run: async (kit: TenantKit): Promise<void> => {
-      const row = await kit.store()
-      expectThat(
-        (await kit.updater()(row.id, row.version + 1, { displayName: 'Changed' })) === 'stale',
-        'update must answer stale for a version that is not the stored one'
-      )
+      const first = await kit.store()
+      const row = await kit.change(first, { displayName: 'Second' })
+      for (const version of [row.version + 1, row.version - 1]) {
+        expectThat(
+          (await kit.updater()(row.id, version, { displayName: 'Changed' })) === 'stale',
+          'update must answer stale for a version that is not the stored one, above or below it'
+        )
+      }
       const found = await kit.registry.findById(row.id)
       expectThat(
         allOf(must(found).version === row.version, must(found).displayName === row.displayName),
@@ -174,14 +183,18 @@ export const updateCases: readonly TenantKitCase[] = [
     name: 'write.update.replaces-lists',
     run: async (kit: TenantKit): Promise<void> => {
       const row = await kit.store({ metadata: { a: '1', b: '2' } })
-      const fresh = `moved.${kit.fresh().id}.test`
+      const fresh = freshDomain(kit)
+      expectThat(
+        allOf(row.metadata.a === '1', row.metadata.b === '2'),
+        'create must store the metadata given'
+      )
       const next = await kit.change(row, { domains: [fresh], metadata: { c: '3' } })
       expectThat(
         allOf(next.domains.length === 1, next.domains[0] === fresh),
         'domains in a patch must replace the old list'
       )
       expectThat(
-        Object.keys(next.metadata).join() === 'c',
+        Object.keys(next.metadata).join() === 'c' && next.metadata.c === '3',
         'metadata in a patch must replace the old metadata'
       )
       expectThat(
@@ -194,7 +207,7 @@ export const updateCases: readonly TenantKitCase[] = [
     name: 'write.update.keeps-own-values',
     run: async (kit: TenantKit): Promise<void> => {
       const row = await kit.store()
-      const added = `added.${kit.fresh().id}.test`
+      const added = freshDomain(kit)
       const next = await kit.change(row, {
         hostLabel: row.hostLabel,
         domains: [...row.domains, added]
@@ -213,14 +226,14 @@ export const updateCases: readonly TenantKitCase[] = [
     name: 'write.update.frees-label',
     run: async (kit: TenantKit): Promise<void> => {
       const row = await kit.store()
-      const moved = await kit.change(row, { hostLabel: kit.fresh().hostLabel })
+      await kit.change(row, { hostLabel: kit.fresh().hostLabel })
       expectThat(
         (await kit.registry.findByHostLabel(String(row.hostLabel))) === null,
         'the old label must stop resolving'
       )
       const taker = await kit.creator()(kit.fresh({ hostLabel: row.hostLabel }))
       expectThat(
-        allOf(taker.hostLabel === row.hostLabel, moved.id !== taker.id),
+        taker.hostLabel === row.hostLabel,
         'a label given up must be free for another tenant'
       )
     }
@@ -288,7 +301,7 @@ export const updateCases: readonly TenantKitCase[] = [
       const found = await kit.registry.findById(b.id)
       expectThat(
         allOf(must(found).version === b.version, must(found).hostLabel === b.hostLabel),
-        'a conflicting update must write nothing and keep the version'
+        ''
       )
     }
   },
@@ -297,17 +310,21 @@ export const updateCases: readonly TenantKitCase[] = [
     run: async (kit: TenantKit): Promise<void> => {
       const row = await kit.store()
       const update = kit.updater()
-      const one = settle(update(row.id, row.version, { displayName: 'One' }))
-      const two = settle(update(row.id, row.version, { displayName: 'Two' }))
+      const one = settle(update(row.id, row.version, { displayName: kit.fresh().displayName }))
+      const two = settle(update(row.id, row.version, { displayName: kit.fresh().displayName }))
       const answers = [await one, await two]
-      const applied = answers.filter((answer) => typeof answer !== 'string').length
+      const applied = answers.filter((answer) => typeof answer !== 'string')
       expectThat(
-        allOf(applied === 1, answers.includes('stale')),
+        allOf(
+          applied.length === 1,
+          applied[0]?.version === row.version + 1,
+          answers.includes('stale')
+        ),
         'two updates with one version must have one winner and one stale'
       )
-      const found = await kit.registry.findById(row.id)
+      const found = must(await kit.registry.findById(row.id))
       expectThat(
-        must(found).version === row.version + 1,
+        allOf(found.version === row.version + 1, found.displayName === applied[0]?.displayName),
         'exactly one of two concurrent updates must be written'
       )
     }

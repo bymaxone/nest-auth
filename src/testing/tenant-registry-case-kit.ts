@@ -70,6 +70,8 @@ export interface TenantKit {
   counter: () => NonNullable<ITenantRegistry['countByStatus']>
   /** Writes a patch against the stored version and returns the new row; the case fails on any other answer. */
   change: (row: AuthTenant, patch: TenantPatch) => Promise<AuthTenant>
+  /** Every page `list` returns for a search, `limit` rows at a time, following the cursor to the end. */
+  pages: (search: string, limit: number) => Promise<AuthTenant[][]>
   /** Every row `list` returns for a search, following the cursor to the end. */
   collect: (search: string, status?: AuthTenant['status']) => Promise<AuthTenant[]>
   /** What a call rejected with, or a failure when it resolved. */
@@ -116,23 +118,29 @@ async function rejectionOf(call: Promise<unknown>): Promise<unknown> {
   throw new Error('the call resolved, and a rejection was required')
 }
 
-/** Every row a list returns for a search, following the cursor to the end. */
-async function collectFrom(
-  list: NonNullable<ITenantRegistry['list']>,
-  search: string,
+/** What a followed list asks for: the search, the page size and the status filter. */
+interface ListQuery {
+  search: string
+  limit: number
   status: AuthTenant['status'] | undefined
-): Promise<AuthTenant[]> {
-  const rows: AuthTenant[] = []
+}
+
+/** Every page a list returns for a query, following the cursor to the end. */
+async function pagesFrom(
+  list: NonNullable<ITenantRegistry['list']>,
+  { search, limit, status }: ListQuery
+): Promise<AuthTenant[][]> {
+  const pages: AuthTenant[][] = []
   let cursor: string | undefined
-  for (let pages = 0; pages < MAX_PAGES; pages += 1) {
+  for (let followed = 0; followed < MAX_PAGES; followed += 1) {
     const page = await list({
-      limit: 100,
+      limit,
       search,
       ...(status === undefined ? {} : { status }),
       ...(cursor === undefined ? {} : { cursor })
     })
-    rows.push(...page.items)
-    if (page.nextCursor === null) return rows
+    pages.push(page.items)
+    if (page.nextCursor === null) return pages
     cursor = page.nextCursor
   }
   throw new Error(`the cursor did not end within ${MAX_PAGES} pages`)
@@ -169,8 +177,10 @@ export function makeTenantKit(adapter: TenantRegistryPortAdapter, requireAll: bo
       )
       return answer
     },
+    pages: async (search, limit): Promise<AuthTenant[][]> =>
+      await pagesFrom(lister(), { search, limit, status: undefined }),
     collect: async (search, status): Promise<AuthTenant[]> =>
-      await collectFrom(lister(), search, status),
+      (await pagesFrom(lister(), { search, limit: 100, status })).flat(),
     rejection: rejectionOf,
     conflictOf: async (call): Promise<TenantConflictField> => {
       const error = await rejectionOf(call)
