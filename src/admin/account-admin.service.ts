@@ -42,7 +42,9 @@ import type {
   AdminMembershipView,
   AdminUserDetail,
   AdminUserPage,
-  AdminUserSummary
+  AdminUserSummary,
+  RequireReverificationOptions,
+  ReverificationResult
 } from './account-admin.types'
 import { AccountDeletionActions } from './account-deletion-actions'
 import { AccountSecurityActions } from './account-security-actions'
@@ -324,29 +326,44 @@ export class AuthAccountAdminService {
   }
 
   /**
-   * Marks an account's address unverified and ends its access tokens, so the next sign-in asks for it again.
+   * Marks an account's address unverified and, when `emailVerification.required` is on, ends its access
+   * tokens, so the next sign-in asks for it again. With `send` it then hands the account a new code.
+   *
+   * The flag is written first, the access tokens ended (so a failing cache drop cannot leave them live), the
+   * cached account status dropped, then the code sent. A step that fails fails the call and audits it as failed with the earlier steps done; calling
+   * again is safe.
    *
    * @param ref - The tenant and the account.
    * @param actor - The caller, who must outrank the account's role and may not name itself.
-   * @returns The account as it stands afterwards.
-   * @throws {@link AuthException} `auth.feature_not_configured` when `emailVerification.required` is off.
+   * @param options - `send` hands the account a verification code after the steps above.
+   * @returns The account as it stands afterwards. `accessChanged` is true when the access tokens were
+   *   ended, which is when `emailVerification.required` is on. `sent` is present only with `send`, true
+   *   only when the code was stored and its send started, not that the provider took it; a cooldown already taken answers `false`.
    */
   async requireEmailReverification(
     ref: AccountRef,
-    actor: AdminActorInput
-  ): Promise<AdminUserSummary> {
-    return await this.securityActions.requireReverification(ref, actor)
+    actor: AdminActorInput,
+    options?: RequireReverificationOptions
+  ): Promise<ReverificationResult> {
+    return await this.securityActions.requireReverification(ref, actor, options)
   }
 
   /**
-   * Sends an account a verification code again.
+   * Sends an account a verification code again, under the cooldown of the account's own request and in
+   * the tenant of `ref`, whatever a `tenantIdResolver` would decide from a request.
    *
    * @param ref - The tenant and the account.
    * @param actor - The caller, who must outrank the account's role.
-   * @returns The account as it stands afterwards.
+   * @returns The account as it stands afterwards, and `sent`: true only when the code was stored and its send started, not that the provider took it;
+   *   a cooldown already taken, no provider and an account verified in the meantime
+   *   answer `false`; no provider and a code that could not be stored still hold the cooldown, so a repeat
+   *   inside it also answers `false`.
    * @throws {@link AuthException} `auth.account_state_conflict` when the address is already verified.
    */
-  async resendVerification(ref: AccountRef, actor: AdminActorInput): Promise<AdminUserSummary> {
+  async resendVerification(
+    ref: AccountRef,
+    actor: AdminActorInput
+  ): Promise<AdminUserSummary & { sent: boolean }> {
     return await this.securityActions.resendVerification(ref, actor)
   }
 
@@ -383,8 +400,22 @@ export class AuthAccountAdminService {
     scope: string | readonly string[] | undefined
   ): Promise<AdminUserPage> {
     const rows = page.items.map((item) => readRow(item, scope, this.options.blockedStatuses))
+    // Every read starts before any is awaited, and each failure is held until its turn, so a slow row
+    // neither serialises the page nor leaves a later rejection unhandled. `Promise.all` is not read here:
+    // the sources wait with `await` alone.
+    const started = rows.map(async (row) => {
+      try {
+        return { value: await this.withLockout(row) }
+      } catch (error: unknown) {
+        return { error }
+      }
+    })
     const items: AdminUserSummary[] = []
-    for (const row of rows) items.push(await this.withLockout(row))
+    for (const answer of started) {
+      const settled = await answer
+      if ('error' in settled) throw settled.error
+      items.push(settled.value)
+    }
     return { items, nextCursor: page.nextCursor }
   }
 

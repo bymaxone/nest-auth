@@ -160,9 +160,28 @@ describe('in-memory user directory store', () => {
         tenantId: 't2',
         userId: row.id,
         expectedEmailVerified: true,
+        expectedRole: row.role,
         emailVerified: false
       })
     ).toBe('not_found')
+  })
+
+  it('answers role_changed and keeps the flag when the role is not the expected one', async () => {
+    const store = createInMemoryUserDirectoryStore()
+    const row = await store.seed(seedOf({ role: 'admin', emailVerified: true }))
+
+    expect(
+      await store.directory.updateEmailVerifiedGuarded?.({
+        tenantId: 't1',
+        userId: row.id,
+        expectedEmailVerified: true,
+        expectedRole: 'member',
+        emailVerified: false
+      })
+    ).toBe('role_changed')
+    expect(
+      (await store.directory.list({ tenantId: 't1', limit: 10 })).items[0]?.emailVerified
+    ).toBe(true)
   })
 
   it('writes without a last-holder check when no protected role is given', async () => {
