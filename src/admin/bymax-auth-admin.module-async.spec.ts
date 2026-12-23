@@ -157,4 +157,31 @@ describe('BymaxAuthAdminModule.forRootAsync', () => {
     expect(moduleRef.get(BYMAX_AUTH_ADMIN_PROTECTED_ROLE)).toBe('ADMIN')
     await moduleRef.close()
   })
+
+  // Scenario: neither imports nor inject is given and the factory is self-contained. Expected: it boots and
+  // the factory's values are the ones the services read.
+  it('boots with a factory that declares no imports and no inject', async () => {
+    const auth = BymaxAuthModule.registerAsync({
+      useFactory: () => ({
+        jwt: { secret: 'xY9!kL2@mN5#pQ8$rS1%tU4^vW7&zA0B' },
+        roles: { hierarchy: { ADMIN: [] } },
+        rateLimit: { enabled: false }
+      }),
+      extraProviders: [
+        { provide: BYMAX_AUTH_REDIS_CLIENT, useValue: {} },
+        { provide: BYMAX_AUTH_USER_REPOSITORY, useValue: {} },
+        { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: completeEmailProvider() },
+        { provide: BYMAX_AUTH_HOOKS, useValue: {} }
+      ]
+    })
+    const moduleRef = await Test.createTestingModule({
+      imports: [
+        auth,
+        BymaxAuthAdminModule.forRootAsync({ auth, useFactory: () => ({ protectedRole: 'ADMIN' }) })
+      ]
+    }).compile()
+
+    expect(moduleRef.get(BYMAX_AUTH_ADMIN_PROTECTED_ROLE)).toBe('ADMIN')
+    await moduleRef.close()
+  })
 })
