@@ -350,14 +350,14 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // The server line holds the measured entry plus 30 B of headroom. The embedded package version can move
 // the compressed size without changing the raw length.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 241_990 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 241_868 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
-  // check, the account actions with the protected-role and actor-reach rules, the address mask and the module,
-  // 30 B above the measured 14,920 B, which includes the removal's awaited event and the provisioner call in
-  // `createUser` that keeps the event store's refusal. Everything else it needs is read from the server entry,
-  // so none of it is bundled.
-  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 14_950 },
+  // check, the account actions with the protected-role and actor-reach rules, the address mask, the module and
+  // the key check shared by `forRoot`, `forRootAsync` and `statuses`, 30 B above the measured 15,256 B, which
+  // includes the removal's awaited event and the provisioner call in `createUser` that keeps the event store's
+  // refusal. Everything else it needs is read from the server entry, so none of it is bundled.
+  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 15_286 },
   // The description service, the `planes` check and the module, 30 B above the measured 1,323 B. The marker and the predicate it
   // re-exports live in the server entry, so none of them is bundled.
   { name: 'rate-limit (limit description)', path: 'dist/rate-limit/index.mjs', brotli: 1_353 },

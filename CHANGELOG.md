@@ -25,6 +25,24 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   as the flag and answers `'role_changed'` on a mismatch (either answer is valid when both differ). A store that
   ignores it now fails the conformance kit (`write.email-verified.role-compare`), and a direct call in a host test
   must pass the field.
+- **Apply to a derived backend:** `BymaxAuthAdminModule.forRoot` now refuses at registration what `forRootAsync`
+  already refused for its factory's result, `forRootAsync` refuses its own unknown options, and both refuse a
+  malformed `statuses`. The boot
+  stops, with a `BymaxAuthAdminModule:` message that names the key and never prints a value, when `forRoot` is
+  given an option other than `auth`, `isGlobal`, `statuses` and `protectedRole` (a misspelled `protectedRoles`
+  used to leave the default role in force without a word), or when `statuses` (in `forRoot` or in the factory's
+  result) is `null`, a string, a number, an array or any other non-object (`statuses: null`, which a host may read from
+  its configuration, used to boot with the defaults), or holds a key other than `active` and `suspended` (`{ suspend: 'held' }` used to boot
+  with the default). `forRootAsync` stops the boot, with the same kind of message, for an option other than `auth`,
+  `isGlobal`, `imports`, `inject` and `useFactory`: a `protectedRole` or `statuses` beside the factory used to be
+  dropped, and now belongs in the factory's result. Fix it by correcting or removing the key. An explicit `undefined` for `isGlobal`,
+  `statuses` or `protectedRole` still boots, as before; `statuses: { active: undefined }` still fails, as before,
+  because the status is then not a string.
+- **Apply to a derived backend:** `IUserDirectoryRepository.listAcrossTenants` must order by
+  `(createdAt DESC, id DESC, tenantId DESC)` and carry the tenant in its cursor, because user ids may repeat across
+  tenants and a cursor of instant and id alone drops one of two tied rows at a page boundary. A host that wrote the
+  method against the earlier text, which named an order that is not total across tenants, adds the tenant to its
+  sort key and to the keyset condition. The conformance kit does not check this tie.
 
 ### Added
 
