@@ -12,7 +12,7 @@ interface FactoryProvider {
   useFactory: (...args: unknown[]) => unknown
 }
 
-const [guarded, service] = workspaceAdminProviders() as unknown as FactoryProvider[]
+const [guarded, service] = workspaceAdminProviders() as FactoryProvider[]
 const OPTIONS = { workspaces: { deletionGraceDays: 30, roles: { ownerRole: 'OWNER' } } }
 
 describe('workspaceAdminProviders', () => {

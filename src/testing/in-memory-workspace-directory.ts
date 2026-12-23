@@ -83,6 +83,19 @@ function matches(
   )
 }
 
+function pageRows(
+  rows: AuthWorkspace[],
+  members: Map<string, AuthMembership>,
+  p: ListWorkspacesAcrossTenantsParams,
+  scope: string
+): WorkspaceDirectoryPage {
+  const found = pageOf(rows, (w) => [-w.createdAt.getTime(), w.id], scope, p.cursor, p.limit)
+  return {
+    items: found.items.map((w) => rowOf(w, members, p.ownerRole)),
+    nextCursor: found.nextCursor
+  }
+}
+
 /**
  * The directory reads over the store's maps. Newest first, ties by id; a cursor pages one list only.
  *
@@ -94,51 +107,37 @@ export function directoryPort(
   workspaces: Map<string, AuthWorkspace>,
   members: Map<string, AuthMembership>
 ): Directory {
-  const page = (
-    rows: AuthWorkspace[],
-    p: ListWorkspacesAcrossTenantsParams,
-    scope: string
-  ): ReturnType<typeof pageOf<AuthWorkspace>> =>
-    pageOf(rows, (w) => [-w.createdAt.getTime(), w.id], scope, p.cursor, p.limit)
   return {
-    list: async (p: ListWorkspacesParams): Promise<WorkspaceDirectoryPage> => {
-      const rows = [...workspaces.values()].filter(
-        (w) => w.tenantId === p.tenantId && matches(w, p)
-      )
-      const scope = scopeOf(
-        'listWorkspaces',
-        p.tenantId,
-        p.query ?? '',
-        JSON.stringify(p.statuses ?? null),
-        p.workspaceId ?? ''
-      )
-      const found = page(rows, p, scope)
-      return {
-        items: found.items.map((w) => rowOf(w, members, p.ownerRole)),
-        nextCursor: found.nextCursor
-      }
-    },
+    list: async (p: ListWorkspacesParams) =>
+      pageRows(
+        [...workspaces.values()].filter((w) => w.tenantId === p.tenantId && matches(w, p)),
+        members,
+        p,
+        scopeOf(
+          'listWorkspaces',
+          p.tenantId,
+          p.query ?? '',
+          JSON.stringify(p.statuses ?? null),
+          p.workspaceId ?? ''
+        )
+      ),
     count: async (p: CountWorkspacesParams) =>
       countsOf([...workspaces.values()].filter((w) => w.tenantId === p.tenantId)),
-    listAcrossTenants: async (
-      p: ListWorkspacesAcrossTenantsParams
-    ): Promise<WorkspaceDirectoryPage> => {
-      const rows = [...workspaces.values()].filter(
-        (w) => (p.tenantIds === undefined || p.tenantIds.includes(w.tenantId)) && matches(w, p)
-      )
-      const scope = scopeOf(
-        'listWorkspaces',
-        '*',
-        p.query ?? '',
-        JSON.stringify(p.statuses ?? null),
-        JSON.stringify(p.tenantIds ?? null)
-      )
-      const found = page(rows, p, scope)
-      return {
-        items: found.items.map((w) => rowOf(w, members, p.ownerRole)),
-        nextCursor: found.nextCursor
-      }
-    },
+    listAcrossTenants: async (p: ListWorkspacesAcrossTenantsParams) =>
+      pageRows(
+        [...workspaces.values()].filter(
+          (w) => (p.tenantIds === undefined || p.tenantIds.includes(w.tenantId)) && matches(w, p)
+        ),
+        members,
+        p,
+        scopeOf(
+          'listWorkspaces',
+          '*',
+          p.query ?? '',
+          JSON.stringify(p.statuses ?? null),
+          JSON.stringify(p.tenantIds ?? null)
+        )
+      ),
     countAcrossTenants: async () => ({
       ...countsOf(workspaces.values()),
       tenants: new Set([...workspaces.values()].map((w) => w.tenantId)).size

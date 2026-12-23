@@ -70,6 +70,7 @@ function flag(value: unknown): boolean | undefined {
   return value
 }
 
+/** Reads a page size: an integer from 1 to the maximum, or the default when absent. */
 export function pageSize(limit: unknown): number {
   if (limit === undefined) return DEFAULT_PAGE_SIZE
   if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > MAX_PAGE_SIZE) {
@@ -78,14 +79,6 @@ export function pageSize(limit: unknown): number {
   return limit
 }
 
-/**
- * Validates the filters and the page of a directory read.
- *
- * @param raw - What the caller passed.
- * @param hierarchy - `roles.hierarchy`: every role filter must name one of its keys.
- * @returns The filters and the page, without the tenant.
- * @throws {@link AuthException} `auth.validation` when a value is malformed or over its bound.
- */
 /**
  * Reads a paging cursor: a string of at most 4096 characters, or absent.
  *
@@ -99,6 +92,14 @@ export function readCursor(value: unknown): string | undefined {
   return value
 }
 
+/**
+ * Validates the filters and the page of a directory read.
+ *
+ * @param raw - What the caller passed.
+ * @param hierarchy - `roles.hierarchy`: every role filter must name one of its keys.
+ * @returns The filters and the page, without the tenant.
+ * @throws {@link AuthException} `auth.validation` when a value is malformed or over its bound.
+ */
 export function readListFilters(
   raw: RawListParams,
   hierarchy: Record<string, string[]>

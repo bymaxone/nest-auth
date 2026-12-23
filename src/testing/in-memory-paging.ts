@@ -6,6 +6,7 @@
 
 import type { MembershipPage } from '../server/interfaces/membership-repository.interface'
 
+/** The key a page is ordered by: an instant, then an id. */
 export type PageKey = [number, string]
 
 /** Orders two page keys, ascending. */

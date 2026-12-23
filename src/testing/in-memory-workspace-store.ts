@@ -83,8 +83,6 @@ function membershipsOf(s: State, tenantId: string, userId: string): AuthMembersh
   return [...s.members.values()].filter((m) => m.tenantId === tenantId && m.userId === userId)
 }
 
-/** The key a page is ordered by: an instant, then an id. */
-
 const copyWorkspace = (w: AuthWorkspace): AuthWorkspace => ({
   ...w,
   createdAt: new Date(w.createdAt),

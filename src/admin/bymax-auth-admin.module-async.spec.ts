@@ -263,7 +263,7 @@ describe('BymaxAuthAdminModule.forRootAsync', () => {
   })
 
   // Scenario: the late-options token is an internal provider. Expected: the module exports exactly the
-  // three services, so the token cannot leak.
+  // four services, so the token cannot leak.
   it('exports only the four services', () => {
     const auth = unbootedAuth()
 
