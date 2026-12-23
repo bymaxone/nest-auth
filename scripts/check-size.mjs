@@ -344,19 +344,20 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // with the API-key one, the guarded repository view and the best-effort recorder, 2,078 B in all. It also
 // carries the sites that record into it: the settle helpers that attempt the writes of one action together and
 // raise the first failure last, the login, logout, register, lockout, reuse and removal sites, and the awaited
-// append of `events.mode: 'required'`, 1,777 B in all against the entry without them (no module entered the bundle).
+// append of `events.mode: 'required'`, 1,871 B in all against the entry without them (no module entered the bundle).
 // It also carries the platform plane's WebSocket ticket: the route, the plane tag on a ticket and the refusal of a
 // ticket redeemed on the other plane, 726 B over the measured 239,363.
 // The server line holds the measured entry plus 30 B of headroom. The embedded package version can move
 // the compressed size without changing the raw length.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 241_896 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 241_990 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, the account actions with the protected-role and actor-reach rules, the address mask and the module,
-  // 30 B above the measured 14,643 B. Everything else it needs is read from the
-  // server entry, so none of it is bundled.
-  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 14_673 },
+  // 30 B above the measured 14,920 B, which includes the removal's awaited event and the provisioner call in
+  // `createUser` that keeps the event store's refusal. Everything else it needs is read from the server entry,
+  // so none of it is bundled.
+  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 14_950 },
   // The description service, the `planes` check and the module, 30 B above the measured 1,323 B. The marker and the predicate it
   // re-exports live in the server entry, so none of them is bundled.
   { name: 'rate-limit (limit description)', path: 'dist/rate-limit/index.mjs', brotli: 1_353 },
