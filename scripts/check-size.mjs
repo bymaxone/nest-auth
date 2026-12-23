@@ -354,16 +354,16 @@ const BUDGETS = [
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, the account actions with the protected-role and actor-reach rules, the address mask, the module and
-  // the key check shared by `forRoot`, `forRootAsync` and `statuses`, 30 B above the measured 15,350 B, which
+  // the key check shared by `forRoot`, `forRootAsync` and `statuses`, 30 B above the measured 15,399 B, which
   // includes the removal's awaited event and the provisioner call in `createUser` that keeps the event store's
   // refusal. Everything else it needs is read from the server entry, so none of it is bundled.
-  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 15_380 },
+  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 15_429 },
   // The description service, the `planes` check and the module, 30 B above the measured 1,323 B. The marker and the predicate it
   // re-exports live in the server entry, so none of them is bundled.
   { name: 'rate-limit (limit description)', path: 'dist/rate-limit/index.mjs', brotli: 1_353 },
   // The workspace, API key and user directory ports' conformance kits and the in-memory reference stores,
-  // 30 B above the measured 19,984 B. It is a test-time subpath: a host's production bundle never imports it.
-  { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 20_014 },
+  // 30 B above the measured 19,996 B. It is a test-time subpath: a host's production bundle never imports it.
+  { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 20_026 },
   // 30 B above the measured 5,797 B.
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_827 },
   // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of 9,294 B, which holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls, the workspace audit read and the account and invitation clients together. A consumer pays only

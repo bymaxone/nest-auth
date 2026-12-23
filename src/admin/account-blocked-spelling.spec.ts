@@ -214,4 +214,21 @@ describe('administrative writes over a directory that compares statuses exactly'
       expect.objectContaining({ blockedStatuses: DEFAULT_BLOCKED })
     )
   })
+
+  // Scenario: the row holds exactly the suspended spelling this module writes. Expected: the directory
+  // receives the configured list plus that spelling, for the role change and for the removal.
+  it('appends the suspended spelling for a row holding exactly that spelling', async () => {
+    const directory = exactDirectory()
+    const actions = actionsOver(directory, DEFAULT_BLOCKED, { status: 'suspended' })
+    await actions.account.changeRole(REF, PLATFORM, { role: 'MEMBER' }).catch(() => undefined)
+    await actions.deletion.deleteUser(REF, PLATFORM).catch(() => undefined)
+    const wanted = [...DEFAULT_BLOCKED, 'suspended']
+
+    expect(directory.updateRole).toHaveBeenCalledWith(
+      expect.objectContaining({ blockedStatuses: wanted })
+    )
+    expect(directory.deleteGuarded).toHaveBeenCalledWith(
+      expect.objectContaining({ blockedStatuses: wanted })
+    )
+  })
 })
