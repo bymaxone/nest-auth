@@ -191,7 +191,8 @@ export class WorkspaceAdminService {
     params: RawWorkspaceListParams,
     actor: AdminActorInput
   ): Promise<AdminWorkspacePage> {
-    assertActor(actor, { platformOnly: true })
+    // No tenant in scope: a dashboard actor always carries one, so only a platform actor passes.
+    assertActor(actor, {})
     const list = this.method('listAcrossTenants')
     const tenantIds = readWorkspaceTenantIds(Object(params).tenantIds)
     const filters = readWorkspaceFilters(params)
@@ -217,7 +218,8 @@ export class WorkspaceAdminService {
   async countWorkspacesAcrossTenants(
     actor: AdminActorInput
   ): Promise<AdminWorkspaceCountsAcrossTenants> {
-    assertActor(actor, { platformOnly: true })
+    // No tenant in scope: a dashboard actor always carries one, so only a platform actor passes.
+    assertActor(actor, {})
     const counts = this.method('countAcrossTenants')
     const answer = await counts.call(this.workspaces)
     const tenants = (answer as { tenants?: unknown } | null)?.tenants

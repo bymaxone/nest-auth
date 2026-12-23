@@ -182,6 +182,19 @@ describe('WorkspaceInvitationStore', () => {
       expect(await store.countPending(WORKSPACE_REF)).toBe(3)
     })
 
+    // Scenario: the count is read from the index set alone. Expected: one script over that one key and no ARGV.
+    it('counts through one script over the index key with no argument', async () => {
+      const { store, redis, hmacKey } = build()
+      const spy = jest.spyOn(redis, 'eval')
+
+      await store.countPending(WORKSPACE_REF)
+
+      const call: readonly unknown[] = spy.mock.calls[0] ?? []
+      const [, keys, args] = call
+      expect(keys).toEqual([invitationSetKey('t1', 'w1', hmacKey)])
+      expect(args).toEqual([])
+    })
+
     it('reads the set only when there is a limit to count against', async () => {
       const { store } = build()
       const read = jest.spyOn(store, 'pending')

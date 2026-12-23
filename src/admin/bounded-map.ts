@@ -22,10 +22,11 @@ export async function mapInChunks<T, R>(
   step: (item: T) => Promise<R>
 ): Promise<R[]> {
   const out: R[] = []
-  for (let at = 0; at < items.length; at += ROW_CONCURRENCY) {
+  const rest = [...items]
+  while (rest.length > 0) {
     // Every read of the group starts before any is awaited, and a failure is held until its turn so a later
     // rejection is never left unhandled. `Promise.all` is not read here: the sources wait with `await` alone.
-    const started = items.slice(at, at + ROW_CONCURRENCY).map(async (item) => {
+    const started = rest.splice(0, ROW_CONCURRENCY).map(async (item) => {
       try {
         return { value: await step(item) }
       } catch (error: unknown) {

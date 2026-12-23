@@ -120,13 +120,7 @@ export function directoryPort(
         [...workspaces.values()].filter((w) => w.tenantId === p.tenantId && matches(w, p)),
         members,
         p,
-        scopeOf(
-          'listWorkspaces',
-          p.tenantId,
-          p.query ?? '',
-          JSON.stringify(p.statuses ?? null),
-          p.workspaceId ?? ''
-        )
+        scopeOf('listWorkspaces', p.tenantId, JSON.stringify([p.query, p.statuses, p.workspaceId]))
       ),
     count: async (p: CountWorkspacesParams) =>
       countsOf([...workspaces.values()].filter((w) => w.tenantId === p.tenantId)),
@@ -137,13 +131,7 @@ export function directoryPort(
         ),
         members,
         p,
-        scopeOf(
-          'listWorkspaces',
-          '*',
-          p.query ?? '',
-          JSON.stringify(p.statuses ?? null),
-          JSON.stringify(p.tenantIds ?? null)
-        )
+        scopeOf('listWorkspacesAcrossTenants', JSON.stringify([p.query, p.statuses, p.tenantIds]))
       ),
     countAcrossTenants: async () => ({
       ...countsOf(workspaces.values()),

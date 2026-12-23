@@ -13,7 +13,10 @@ import {
   workspaceDirectoryCaseNames,
   workspaceDirectoryConformanceCases
 } from './workspace-directory-conformance'
+import { WorkspaceCaseSkipped } from './case-kit'
+import type { WorkspaceDirectoryRow } from '../server/interfaces/workspace-directory.interface'
 import type { IWorkspaceRepository } from '../server/interfaces/workspace-repository.interface'
+import type { WorkspaceCounts } from '../server/interfaces/workspace-directory.interface'
 
 function adapterOver(
   wrap: (ws: IWorkspaceRepository) => IWorkspaceRepository
@@ -185,6 +188,251 @@ describe('the directory conformance kit', () => {
     ]
   ])('fails on %s', async (_name, wrap, expected) => {
     await expect(failing(wrap)).resolves.toContain(expected)
+  })
+
+  // Scenario: each rule broken once more, in the way that reaches one specific check. Expected: the case
+  // fails with the sentence that names that check, so no check is left unnamed or unread.
+  type ListParams = Parameters<NonNullable<IWorkspaceRepository['list']>>[0]
+  const withList =
+    (
+      change: (
+        ws: IWorkspaceRepository,
+        p: ListParams
+      ) => ReturnType<NonNullable<IWorkspaceRepository['list']>>
+    ) =>
+    (ws: IWorkspaceRepository): IWorkspaceRepository => ({ ...ws, list: (p) => change(ws, p) })
+  const mapItems = (
+    change: (row: WorkspaceDirectoryRow) => WorkspaceDirectoryRow
+  ): ((ws: IWorkspaceRepository) => IWorkspaceRepository) =>
+    withList(async (ws, p) => {
+      const page = await ws.list!(p)
+      return { ...page, items: page.items.map(change) }
+    })
+  const withCountAcross =
+    (
+      change: (real: WorkspaceCounts & { tenants: number }) => WorkspaceCounts & { tenants: number }
+    ) =>
+    (ws: IWorkspaceRepository): IWorkspaceRepository => ({
+      ...ws,
+      countAcrossTenants: async () => change(await ws.countAcrossTenants!())
+    })
+
+  it.each<[string, (ws: IWorkspaceRepository) => IWorkspaceRepository, string, string]>([
+    [
+      'a list that stops after one page',
+      withList(async (ws, p) => ({ ...(await ws.list!(p)), nextCursor: null })),
+      'w.list.pages-cover-all',
+      'every workspace once'
+    ],
+    [
+      'a list that answers each page oldest first',
+      withList(async (ws, p) => {
+        const page = await ws.list!(p)
+        return { ...page, items: [...page.items].reverse() }
+      }),
+      'w.list.pages-cover-all',
+      'newest first, ties by id'
+    ],
+    [
+      'a list that finds nothing for the tenant',
+      withList(async () => ({ items: [], nextCursor: null })),
+      'w.list.tenant-scope',
+      'the tenant lists its own workspace'
+    ],
+    [
+      'a list that ignores the tenant',
+      withList(async (ws, p) =>
+        ws.listAcrossTenants!({
+          ownerRole: p.ownerRole,
+          limit: p.limit,
+          ...(p.cursor ? { cursor: p.cursor } : {})
+        })
+      ),
+      'w.list.tenant-scope',
+      'the tenant never lists another tenant'
+    ],
+    [
+      'a list that ignores the statuses',
+      withList((ws, p) => ws.list!({ ...p, statuses: undefined as never })),
+      'w.list.statuses-filter',
+      'suspended only'
+    ],
+    [
+      'a list that ignores the active filter only',
+      withList((ws, p) =>
+        ws.list!(p.statuses?.[0] === 'active' ? { ...p, statuses: undefined as never } : p)
+      ),
+      'w.list.statuses-filter',
+      'active only'
+    ],
+    [
+      'a list that ignores the query',
+      withList((ws, p) => ws.list!({ ...p, query: undefined as never })),
+      'w.list.query',
+      'a substring in another case matches'
+    ],
+    [
+      'a list that ignores a query nothing matches',
+      withList((ws, p) =>
+        ws.list!(p.query?.startsWith('none-') ? { ...p, query: undefined as never } : p)
+      ),
+      'w.list.query',
+      'a string no name holds matches nothing'
+    ],
+    [
+      'a list that ignores the workspace id',
+      withList((ws, p) => ws.list!({ ...p, workspaceId: undefined as never })),
+      'w.list.workspace-id',
+      'only the workspace asked for'
+    ],
+    [
+      'a list that reports no member',
+      mapItems((r) => ({ ...r, memberCount: 0 })),
+      'w.list.workspace-id',
+      'its size and owner'
+    ],
+    [
+      'a list that lists owners newest first',
+      mapItems((r) => ({ ...r, ownerUserIds: [...r.ownerUserIds].reverse() })),
+      'w.list.owners-and-members',
+      'three owners, oldest membership first'
+    ],
+    [
+      'a list that counts one owner too many',
+      mapItems((r) => ({ ...r, ownerCount: r.ownerCount + 1 })),
+      'w.list.owners-and-members',
+      'the full owner and member counts'
+    ],
+    [
+      'a count that drops a state',
+      (ws) => ({
+        ...ws,
+        count: async (p: { tenantId: string }) => {
+          const { suspended, ...byStatus } = (await ws.count!(p)).byStatus
+          void suspended
+          return { ...(await ws.count!(p)), byStatus } as never
+        }
+      }),
+      'w.count.by-status',
+      'every state is present'
+    ],
+    [
+      'a count that never moves',
+      (ws) => {
+        let first: Awaited<ReturnType<NonNullable<IWorkspaceRepository['count']>>> | undefined
+        return {
+          ...ws,
+          count: async (p: { tenantId: string }) => (first ??= await ws.count!(p))
+        }
+      },
+      'w.count.by-status',
+      'the counts moved by what was made'
+    ],
+    [
+      'a count whose total is one too high',
+      (ws) => ({
+        ...ws,
+        count: async (p: { tenantId: string }) => {
+          const counts = await ws.count!(p)
+          return { ...counts, total: counts.total + 1 }
+        }
+      }),
+      'w.count.by-status',
+      'the total is the sum of the states'
+    ],
+    [
+      'an across-tenants list that finds nothing',
+      (ws) => ({ ...ws, listAcrossTenants: async () => ({ items: [], nextCursor: null }) }),
+      'w.across.tenants',
+      'both tenants listed, newest first'
+    ],
+    [
+      'an across-tenants list that ignores tenantIds',
+      (ws) => ({
+        ...ws,
+        listAcrossTenants: (p) => ws.listAcrossTenants!({ ...p, tenantIds: undefined as never })
+      }),
+      'w.across.tenants',
+      '`tenantIds` narrows the list'
+    ],
+    [
+      'an across-tenants count of no tenant',
+      withCountAcross((c) => ({ ...c, tenants: 0, total: 0 })),
+      'w.across.tenants',
+      'the count spans tenants'
+    ],
+    [
+      'an across-tenants count of one tenant',
+      withCountAcross((c) => ({ ...c, tenants: 1 })),
+      'w.across.tenants',
+      'the count spans tenants'
+    ],
+    [
+      'an across-tenants count of no workspace',
+      withCountAcross((c) => ({ ...c, total: 0 })),
+      'w.across.tenants',
+      'the count spans tenants'
+    ]
+  ])('fails on %s with the sentence of the check', async (_name, wrap, caseName, sentence) => {
+    const report = await runWorkspaceDirectoryConformance(adapterOver(wrap), { requireAll: true })
+
+    const result = report.results.find((r) => r.name === caseName)
+    expect(result?.status).toBe('failed')
+    expect(result?.error).toContain(sentence)
+  })
+
+  // Scenario: a list whose cursor never ends. Expected: the walk stops after exactly fifty pages and says so.
+  it('stops a list that never ends after exactly fifty pages', async () => {
+    let calls = 0
+    const adapter = adapterOver(
+      withList(async (ws, p) => {
+        calls += 1
+        return { ...(await ws.list!(p)), nextCursor: 'again' }
+      })
+    )
+    const first = workspaceDirectoryConformanceCases(adapter, { requireAll: true })[0]
+
+    const thrown: unknown = await first?.run().catch((e: unknown) => e)
+
+    expect((thrown as Error).message).toBe(
+      'a list never ended: 50 pages and a cursor still returned'
+    )
+    expect(calls).toBe(50)
+  })
+
+  // Scenario: the report of a passing run. Expected: every case counted as passed, none failed or skipped.
+  it('counts a passing run', async () => {
+    const report = await runWorkspaceDirectoryConformance(
+      adapterOver((ws) => ws),
+      {
+        requireAll: true
+      }
+    )
+
+    expect([report.passed, report.failed, report.skipped]).toEqual([
+      workspaceDirectoryCaseNames.length,
+      0,
+      0
+    ])
+  })
+
+  // Scenario: a case run on an adapter without the methods under `requireAll`. Expected: it says which
+  // method is missing and keeps the skip as the cause.
+  it('names the missing method and keeps the skip as the cause under requireAll', async () => {
+    const bare = (ws: IWorkspaceRepository): IWorkspaceRepository => {
+      const { list, ...rest } = ws
+      void list
+      return rest
+    }
+    const first = workspaceDirectoryConformanceCases(adapterOver(bare), { requireAll: true })[0]
+
+    const thrown: unknown = await first?.run().catch((e: unknown) => e)
+
+    expect(thrown).toBeInstanceOf(Error)
+    expect((thrown as Error).message).toBe(
+      'the adapter does not provide a method this case reads: needs `list`'
+    )
+    expect((thrown as Error).cause).toBeInstanceOf(WorkspaceCaseSkipped)
   })
 
   // Scenario: a repository that throws something that is not an Error. Expected: reported as text.

@@ -34,7 +34,12 @@ function readCursor(cursor: string | undefined, scope: string): PageKey | null {
 
 /** The scope of a cursor: the list it pages and the ids that narrow it, so no list takes another's. */
 export const scopeOf = (
-  list: 'listForUser' | 'listForWorkspace' | 'listSoleOwned' | 'listWorkspaces',
+  list:
+    | 'listForUser'
+    | 'listForWorkspace'
+    | 'listSoleOwned'
+    | 'listWorkspaces'
+    | 'listWorkspacesAcrossTenants',
   ...ids: string[]
 ): string => JSON.stringify([list, ...ids])
 

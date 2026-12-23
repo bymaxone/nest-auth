@@ -12,7 +12,15 @@ import type {
   WorkspaceDirectoryRow
 } from '../server/interfaces/workspace-directory.interface'
 import type { IWorkspaceRepository } from '../server/interfaces/workspace-repository.interface'
-import { expectEqual, expectTrue, freshId, WorkspaceCaseSkipped, type CaseKit } from './case-kit'
+import {
+  audit,
+  expectEqual,
+  expectTrue,
+  freshId,
+  OTHER_NAME,
+  WorkspaceCaseSkipped,
+  type CaseKit
+} from './case-kit'
 import type { KitCase } from './workspace-cases'
 
 /** The page size the cases ask for. */
@@ -99,6 +107,13 @@ async function statusesFilter(k: CaseKit): Promise<void> {
 /** `query` is a case-insensitive substring of the name. */
 async function queryFilter(k: CaseKit): Promise<void> {
   const made = await k.workspace()
+  const renamed = await k.workspace()
+  await k.ws.rename({
+    ...renamed.ref,
+    name: OTHER_NAME,
+    actor: k.acting(renamed.ownerId),
+    audit: audit.workspace(renamed.ref, renamed.ownerId, 'workspace.renamed')
+  })
   const found = idsOf(await listAll(k, k.tenantId, { query: 'CONFORM' }))
   const none = idsOf(await listAll(k, k.tenantId, { query: `none-${freshId()}` }))
   expectEqual(found, [made.ref.workspaceId], 'a substring in another case matches')
@@ -127,6 +142,8 @@ async function ownersAndMembers(k: CaseKit): Promise<void> {
     owners.push(await k.join(made.ref, k.ownerRole))
   }
   await k.join(made.ref, k.memberRole)
+  await k.pause()
+  await k.workspace()
   const [row] = await listAll(k, k.tenantId, { workspaceId: made.ref.workspaceId }, 5)
   expectEqual(row?.ownerUserIds, owners.slice(0, 3), 'three owners, oldest membership first')
   expectEqual([row?.ownerCount, row?.memberCount], [4, 5], 'the full owner and member counts')
@@ -159,6 +176,7 @@ async function acrossTenants(k: CaseKit): Promise<void> {
   const listAcross = need(k, 'listAcrossTenants')
   const countAcross = need(k, 'countAcrossTenants')
   const a = await k.workspace()
+  await k.pause()
   const b = await k.workspace({ tenantId: freshId() })
   const both = await listAcross({
     ownerRole: k.ownerRole,
@@ -166,7 +184,7 @@ async function acrossTenants(k: CaseKit): Promise<void> {
     tenantIds: [a.ref.tenantId, b.ref.tenantId]
   })
   const ids = idsOf(both.items)
-  expectEqual(ids.sort(), [a.ref.workspaceId, b.ref.workspaceId].sort(), 'both tenants listed')
+  expectEqual(ids, [b.ref.workspaceId, a.ref.workspaceId], 'both tenants listed, newest first')
   const onlyB = await listAcross({
     ownerRole: k.ownerRole,
     limit: 100,
