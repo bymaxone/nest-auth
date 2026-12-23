@@ -2047,6 +2047,70 @@ export class AppModule {}
 - **An actor is always named.** A dashboard actor (`{ plane: 'dashboard', userId, role, tenantId }`), a platform actor (the same on `plane: 'platform'`, with no `tenantId`), or a system actor (`{ system: true, name }`, for a job or a script). A malformed actor answers `400 auth.validation`; one outside the tenant or plane of the call answers `403 auth.forbidden`.
 - **No secret reaches the trail.** Event details never carry an email, a password or a raw IP address.
 
+### Calling the account surface from a controller
+
+The library mounts no route, so the host writes the controller.
+
+```ts
+import { Body, Controller, Param, Patch, UseGuards } from '@nestjs/common'
+import { CurrentUser, JwtAuthGuard, Roles, RolesGuard } from '@bymax-one/nest-auth'
+import type { DashboardJwtPayload } from '@bymax-one/nest-auth'
+import { AuthAccountAdminService } from '@bymax-one/nest-auth/admin'
+
+@Controller('back-office/users')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles('admin')
+export class BackOfficeUsersController {
+  constructor(private readonly accounts: AuthAccountAdminService) {}
+
+  // The tenant and the actor come from the verified token, never from the path or the body.
+  @Patch(':userId/role')
+  changeRole(
+    @CurrentUser() caller: DashboardJwtPayload,
+    @Param('userId') userId: string,
+    @Body() body: { role: string }
+  ) {
+    const actor = {
+      plane: 'dashboard',
+      userId: caller.sub,
+      role: caller.role,
+      tenantId: caller.tenantId
+    } as const
+    return this.accounts.changeUserRole({ tenantId: caller.tenantId, userId }, actor, body)
+  }
+}
+```
+
+```ts
+import { Controller, Param, Patch, UseGuards } from '@nestjs/common'
+import {
+  CurrentUser,
+  JwtPlatformGuard,
+  PlatformRoles,
+  PlatformRolesGuard
+} from '@bymax-one/nest-auth'
+import type { PlatformJwtPayload } from '@bymax-one/nest-auth'
+import { AuthAccountAdminService } from '@bymax-one/nest-auth/admin'
+
+@Controller('platform/tenants/:tenantId/users')
+@UseGuards(JwtPlatformGuard, PlatformRolesGuard)
+@PlatformRoles('super_admin')
+export class PlatformUsersController {
+  constructor(private readonly accounts: AuthAccountAdminService) {}
+
+  // A platform actor names the tenant it acts in; it carries none of its own.
+  @Patch(':userId/suspend')
+  suspend(
+    @CurrentUser() caller: PlatformJwtPayload,
+    @Param('tenantId') tenantId: string,
+    @Param('userId') userId: string
+  ) {
+    const actor = { plane: 'platform', userId: caller.sub, role: caller.role } as const
+    return this.accounts.suspendUser({ tenantId, userId }, actor)
+  }
+}
+```
+
 ### Creating an account: `AuthAdminService.createUser`
 
 ```ts
