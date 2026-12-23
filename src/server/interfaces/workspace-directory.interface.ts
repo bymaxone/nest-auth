@@ -1,6 +1,6 @@
 /**
  * @fileoverview The optional read side of `IWorkspaceRepository`: an operator's view of every workspace of
- * a tenant, with its owners and its size. The library never calls these methods from a member's route.
+ * a tenant, with its owners and its size.
  *
  * @layer Server
  */
@@ -17,8 +17,8 @@ export interface ListWorkspacesParams {
   /** Only workspaces in one of these states. */
   statuses?: readonly WorkspaceStatus[]
   /**
-   * Only the workspace with this id, so one row is read with its member count and owners. The library sets
-   * it for `getWorkspace`; the page then holds the row or nothing.
+   * Only the workspace with this id, so one row is read with its member count and owners; the page then
+   * holds the row or nothing.
    */
   workspaceId?: string
   /** The role that counts as owner. Set by the library from its configuration, never by a caller. */

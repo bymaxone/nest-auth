@@ -2,7 +2,7 @@
  * @fileoverview Parsing and bounds of what a caller sends to the workspace administration reads.
  *
  * Every range, limit and window has a hard ceiling and a value above it is refused with `auth.validation`,
- * never clamped. Nothing here reads an inherited property.
+ * never clamped.
  *
  * @layer Admin
  */

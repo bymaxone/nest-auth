@@ -202,9 +202,8 @@ export interface IWorkspaceRepository {
   updateStatus(params: UpdateWorkspaceStatusParams): Promise<UpdateWorkspaceStatusResult>
 
   /**
-   * The workspaces of one tenant, newest first, each with its member count and owners. Optional: only
-   * `BymaxAuthAdminModule`'s `WorkspaceAdminService` calls it, and it answers `auth.feature_not_configured`
-   * where the method is absent. Rows of another tenant must never be returned.
+   * The workspaces of one tenant, newest first, each with its member count and owners. Optional. Rows of
+   * another tenant must never be returned.
    *
    * @param params - The tenant, the filters, the owner role and the page.
    * @returns One page, with the cursor of the next or `null` on the last.

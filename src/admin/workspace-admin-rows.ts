@@ -2,7 +2,7 @@
  * @fileoverview Reads what the host's workspace repository answered, and refuses what it got wrong.
  *
  * A malformed page, row or count is `auth.internal`: the host's fault, never dropped silently. A row of
- * another tenant in a page is the same fault; a single row of another tenant is a row the tenant does not have.
+ * another tenant in a page is the same fault.
  *
  * @layer Admin
  */

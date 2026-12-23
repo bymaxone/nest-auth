@@ -60,6 +60,9 @@ const INVITATION_COUNT_TIMEOUT_MS = 2000
 /** The longest `query`, in characters. */
 const MAX_QUERY_LENGTH = 128
 
+/** The optional repository methods a read can need. */
+type DirectoryMethod = 'list' | 'count' | 'listAcrossTenants' | 'countAcrossTenants'
+
 /** The tenant-scoped list parameters: the filters, and the tenant. */
 export type ListWorkspacesInput = RawWorkspaceListParams & { tenantId: string }
 
@@ -109,8 +112,7 @@ export class WorkspaceAdminService {
    * @returns The configuration report.
    */
   describeConfig(): AdminWorkspaceConfig {
-    const has = (name: keyof IWorkspaceRepository): boolean =>
-      typeof this.workspaces[name] === 'function'
+    const has = (name: DirectoryMethod): boolean => typeof this.workspaces[name] === 'function'
     return {
       isDirectoryConfigured: has('list') && has('count'),
       maxPageSize: MAX_PAGE_SIZE,
@@ -255,7 +257,7 @@ export class WorkspaceAdminService {
   }
 
   /**
-   * Lists the members of a workspace of any status, oldest first.
+   * Lists the members of a workspace of any status.
    *
    * @param ref - The tenant and the workspace.
    * @param actor - The caller, as for {@link listWorkspaces}.
@@ -275,7 +277,7 @@ export class WorkspaceAdminService {
   }
 
   /**
-   * Lists the pending invitations of a workspace of any status, with the address in full and no token.
+   * Lists the pending invitations of a workspace of any status.
    *
    * @param ref - The tenant and the workspace.
    * @param actor - The caller, as for {@link listWorkspaces}.
@@ -309,9 +311,7 @@ export class WorkspaceAdminService {
     return target
   }
 
-  private method<K extends 'list' | 'count' | 'listAcrossTenants' | 'countAcrossTenants'>(
-    name: K
-  ): NonNullable<IWorkspaceRepository[K]> {
+  private method<K extends DirectoryMethod>(name: K): NonNullable<IWorkspaceRepository[K]> {
     const method = this.workspaces[name]
     if (typeof method !== 'function')
       throw new AuthException(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED)

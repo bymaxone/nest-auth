@@ -362,7 +362,7 @@ const BUDGETS = [
   // re-exports live in the server entry, so none of them is bundled.
   { name: 'rate-limit (limit description)', path: 'dist/rate-limit/index.mjs', brotli: 1_353 },
   // The workspace, API key and user directory ports' conformance kits and the in-memory reference stores,
-  // and the in-memory workspace directory with its eight conformance cases, 30 B above the measured 21,406 B.
+  // and the in-memory workspace directory, 30 B above the measured 21,406 B.
   // It is a test-time subpath: a host's production bundle never imports it.
   { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 21_436 },
   // 30 B above the measured 5,797 B.

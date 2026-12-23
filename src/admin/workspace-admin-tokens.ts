@@ -1,5 +1,5 @@
 /**
- * @fileoverview Injection tokens of the workspace administration. Not exported from the subpath.
+ * @fileoverview Injection tokens of the workspace administration.
  *
  * @layer Admin
  */

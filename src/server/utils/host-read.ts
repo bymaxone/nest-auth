@@ -650,9 +650,6 @@ export function guardUserRepository(host: IUserRepository): IUserRepository {
  * The host's {@link IWorkspaceRepository} read through the guard: a method that cannot be read ends as
  * `auth.internal`, and an answer is a plain copy.
  *
- * `BymaxAuthAdminModule` already applies it to the repository it reads, so a host needs it only when it reads
- * that repository somewhere else.
- *
  * @param host - The workspace repository the host bound.
  * @returns A repository with the same methods, answering with plain copies; a failed read is `auth.internal`.
  */

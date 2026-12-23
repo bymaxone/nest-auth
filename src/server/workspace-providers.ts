@@ -57,7 +57,7 @@ export function workspaceProvidersOf(
 
 /**
  * What the module exports of the workspace feature besides its access layer: the invitation service when
- * invitations are on, and the host's workspace repository, which the `admin` subpath reads through its own guard.
+ * invitations are on, and the host's workspace repository.
  *
  * @param workspaces - Whether workspaces are configured.
  * @param invitations - Whether workspace invitations are on.

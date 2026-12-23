@@ -11,7 +11,7 @@ export const ROW_CONCURRENCY = 10
 /**
  * Maps `items` through `step`, at most {@link ROW_CONCURRENCY} at a time, keeping the order.
  *
- * A rejection ends the run: no later row starts, and the rejection is the caller's.
+ * A rejection ends the run: no later group starts, and the rejection is the caller's.
  *
  * @param items - The rows.
  * @param step - What reads one row.
