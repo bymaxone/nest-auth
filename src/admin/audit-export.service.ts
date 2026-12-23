@@ -116,7 +116,7 @@ function abortable<T>(
   signal: AbortSignal | undefined
 ): { settled: Promise<T>; release: () => void } {
   if (signal === undefined) return { settled: work, release: () => undefined }
-  let onAbort = (): void => undefined
+  let onAbort: () => void
   const settled = new IntrinsicPromise<T>((resolve, reject) => {
     onAbort = (): void => {
       reject(signal.reason)
