@@ -135,9 +135,7 @@ function abortable<T>(
 }
 
 /** The check of a method that asks the caller nothing beyond who they are. */
-async function noCheck(): Promise<undefined> {
-  return undefined
-}
+const noCheck = (): Promise<undefined> => Promise.resolve(undefined)
 
 /** One page, within the page bound and the signal. */
 async function within<T>(read: () => Promise<T>, signal: AbortSignal | undefined): Promise<T> {
@@ -370,7 +368,7 @@ export class AuthAuditExportService {
         const authorized = await within(authorize, plan.signal)
         const limit = Math.min(PAGE_SIZE, max - rows + 1)
         const page = await within(() => plan.page(cursor, limit, authorized), plan.signal)
-        if (page.nextCursor !== null && page.nextCursor === cursor) {
+        if (page.nextCursor === cursor) {
           // A repository that answers the cursor it was given would repeat its rows up to the cap.
           throw new AuthException(AUTH_ERROR_CODES.INTERNAL)
         }
