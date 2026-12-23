@@ -57,8 +57,9 @@ export interface UserDirectoryPortAdapter {
   seed: (account: UserDirectorySeed) => Promise<SafeAuthUser>
   /**
    * Optional: stores an account under the id the kit names and returns its row. The case that two accounts
-   * of different tenants can share an instant and an id needs it, and is skipped without it. A host whose
-   * user ids are unique across every tenant leaves it out, because the tie cannot arise there; the case is skipped without it even under `requireAll`.
+   * of different tenants can share an instant and an id needs it. A host whose user ids are unique across
+   * every tenant leaves it out, because the tie cannot arise there, and the case is then skipped even under
+   * `requireAll`.
    */
   seedWithId?: (account: UserDirectorySeed, id: string) => Promise<SafeAuthUser>
   /** The role and status values the kit may use. */
