@@ -158,8 +158,16 @@ export const tenantMessageRows3: readonly TenantMessageRow[] = [
     at: { call: 1, kind: 'field:id:text' },
     message: 'the call resolved, and a rejection was required'
   },
-  { name: 'write.update.conflict', at: { call: 1, kind: 'field:hostLabel:null' }, message: '' },
-  { name: 'write.update.conflict', at: { call: 1, kind: 'field:hostLabel:text' }, message: '' },
+  {
+    name: 'write.update.conflict',
+    at: { call: 1, kind: 'field:hostLabel:null' },
+    message: 'a conflicting update must write nothing and keep the version'
+  },
+  {
+    name: 'write.update.conflict',
+    at: { call: 1, kind: 'field:hostLabel:text' },
+    message: 'a conflicting update must write nothing and keep the version'
+  },
   {
     name: 'write.update.conflict',
     at: { call: 1, kind: 'field:version:null' },
@@ -215,11 +223,31 @@ export const tenantMessageRows3: readonly TenantMessageRow[] = [
     at: { call: 4, kind: 'null' },
     message: 'a stored tenant was expected, and the lookup returned null'
   },
-  { name: 'write.update.conflict', at: { call: 4, kind: 'text' }, message: '' },
-  { name: 'write.update.conflict', at: { call: 4, kind: 'field:hostLabel:null' }, message: '' },
-  { name: 'write.update.conflict', at: { call: 4, kind: 'field:hostLabel:text' }, message: '' },
-  { name: 'write.update.conflict', at: { call: 4, kind: 'field:version:null' }, message: '' },
-  { name: 'write.update.conflict', at: { call: 4, kind: 'field:version:text' }, message: '' },
+  {
+    name: 'write.update.conflict',
+    at: { call: 4, kind: 'text' },
+    message: 'a conflicting update must write nothing and keep the version'
+  },
+  {
+    name: 'write.update.conflict',
+    at: { call: 4, kind: 'field:hostLabel:null' },
+    message: 'a conflicting update must write nothing and keep the version'
+  },
+  {
+    name: 'write.update.conflict',
+    at: { call: 4, kind: 'field:hostLabel:text' },
+    message: 'a conflicting update must write nothing and keep the version'
+  },
+  {
+    name: 'write.update.conflict',
+    at: { call: 4, kind: 'field:version:null' },
+    message: 'a conflicting update must write nothing and keep the version'
+  },
+  {
+    name: 'write.update.conflict',
+    at: { call: 4, kind: 'field:version:text' },
+    message: 'a conflicting update must write nothing and keep the version'
+  },
   {
     name: 'write.update.concurrent',
     at: { call: 0, kind: 'text' },

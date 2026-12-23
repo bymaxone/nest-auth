@@ -276,4 +276,29 @@ describe('a broken registry fails the case that states its rule', () => {
     })
     expect(failed['read.row-shape']).toBe('version must be an integer from 1')
   })
+
+  it('a create that answers the domains in upper case', async () => {
+    const base = sound()
+    const failed = await failuresOf({
+      ...base,
+      create: async (input) => {
+        const row = await base.create(input)
+        return { ...row, domains: row.domains.map((domain) => domain.toUpperCase()) }
+      }
+    })
+    expect(failed['write.create.conflict.domain-case']).toBe(
+      'the arrangement must differ from the stored domain in case'
+    )
+  })
+
+  it('a store that keeps ids in lower case', async () => {
+    const base = sound()
+    const failed = await failuresOf({
+      ...base,
+      create: async (input) => await base.create({ ...input, id: input.id.toLowerCase() })
+    })
+    expect(failed['read.find-by-id.exact']).toBe(
+      'the arrangement must differ from the stored id in case'
+    )
+  })
 })

@@ -17,6 +17,10 @@ const TOKEN =
 const tokens = (message: string): string => message.replace(TOKEN, '<t>')
 
 describe('every tenant kit assertion fails with its own message', () => {
+  it('pins no empty message', () => {
+    expect(tenantMessageRows.filter((row) => row.message.trim() === '')).toEqual([])
+  })
+
   it.each(
     tenantMessageRows.map((row) => [`${row.name} @${row.at.call} ${row.at.kind}`, row] as const)
   )('%s', async (_label, row) => {

@@ -301,7 +301,7 @@ export const updateCases: readonly TenantKitCase[] = [
       const found = await kit.registry.findById(b.id)
       expectThat(
         allOf(must(found).version === b.version, must(found).hostLabel === b.hostLabel),
-        ''
+        'a conflicting update must write nothing and keep the version'
       )
     }
   },
