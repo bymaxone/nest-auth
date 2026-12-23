@@ -96,4 +96,14 @@ describe('BymaxAuthAdminModule.forRoot options', () => {
   ])('registers with %s', (_name, given) => {
     expect(BymaxAuthAdminModule.forRoot(given as never).module).toBe(BymaxAuthAdminModule)
   })
+
+  // Scenario: a status key that is present but undefined. Expected: it still fails, as it did before the key check,
+  // because the status is then not a string.
+  it('refuses an explicit undefined inside statuses', () => {
+    expect(() =>
+      BymaxAuthAdminModule.forRoot({ auth, statuses: { active: undefined } } as never)
+    ).toThrow(
+      'BymaxAuthAdminModule: statuses.active must be a non-blank string of at most 64 characters.'
+    )
+  })
 })
