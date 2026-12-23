@@ -18,9 +18,12 @@ import type {
 /** Fragments that mark a key as a credential, a factor's secret or a session's secret, whatever its spelling. */
 type SecretFragment = 'password' | 'secret' | 'token' | 'hash' | 'recovery' | 'credential' | 'otp'
 
-/** Each key of a union of names whose lower-cased name contains a secret fragment; distributes over the union. */
-type IsSecretKey<K extends string> =
-  Lowercase<K> extends `${string}${SecretFragment}${string}` ? K : never
+/** Each key of a union of names whose lower-cased name contains a secret fragment. */
+type IsSecretKey<K extends string> = K extends unknown
+  ? Lowercase<K> extends `${string}${SecretFragment}${string}`
+    ? K
+    : never
+  : never
 
 /** Every key a type reaches through arrays, objects and unions, as a union of names. */
 type DeepKeys<T> = T extends readonly (infer Item)[]
@@ -35,6 +38,9 @@ type CarriesNoSecret<T> = [IsSecretKey<DeepKeys<T>>] extends [never] ? true : fa
 /** Fails to compile unless `T` is `true`. */
 type Expect<T extends true> = T
 
+/** Fails to compile unless `T` is `false`. */
+type ExpectFalse<T extends false> = T
+
 export type NoSecretInAnyResult = [
   Expect<CarriesNoSecret<AdminUserSummary>>,
   Expect<CarriesNoSecret<AdminUserDetail>>,
@@ -45,46 +51,30 @@ export type NoSecretInAnyResult = [
   Expect<CarriesNoSecret<AdminOwnedWorkspaceView>>
 ]
 
+/** Types that carry a secret under different spellings and shapes; each must be reported as carrying one. */
+export type SecretIsDetected = [
+  ExpectFalse<CarriesNoSecret<{ items: { passwordHash: string }[] }>>,
+  ExpectFalse<CarriesNoSecret<{ secret: string }>>,
+  ExpectFalse<CarriesNoSecret<{ nested: { sessionToken: string } }>>,
+  ExpectFalse<CarriesNoSecret<{ MfaRecoveryCodes: string[] }>>,
+  ExpectFalse<
+    CarriesNoSecret<{ id: string; name: string; passwordHash: string; mfaSecret: string }>
+  >,
+  ExpectFalse<CarriesNoSecret<{ id: string; refreshToken?: string }>>,
+  ExpectFalse<CarriesNoSecret<{ id: string } | { id: string; otpCode: string }>>,
+  ExpectFalse<CarriesNoSecret<{ rows: { id: string; apiCredential: string }[] }>>,
+  ExpectFalse<CarriesNoSecret<{ rows: readonly [{ id: string; mfaSecret: string }] }>>,
+  ExpectFalse<CarriesNoSecret<{ id: string } & { sessionHash: string }>>,
+  Expect<CarriesNoSecret<{ id: string; rows: { email: string; status: string }[] }>>
+]
+
 describe('the results of the account surface', () => {
-  // Scenario: the check is applied to types that carry a secret under different spellings. Expected: it reports
-  // `false` for each, so the assertions above are able to fail and do not depend on one list of names.
-  it.each([
-    ['passwordHash', false as CarriesNoSecret<{ items: { passwordHash: string }[] }>],
-    ['secret', false as CarriesNoSecret<{ secret: string }>],
-    ['sessionToken', false as CarriesNoSecret<{ nested: { sessionToken: string } }>],
-    ['MfaRecoveryCodes', false as CarriesNoSecret<{ MfaRecoveryCodes: string[] }>],
-    [
-      'secret beside plain keys',
-      false as CarriesNoSecret<{ id: string; name: string; passwordHash: string }>
-    ],
-    ['optional secret', false as CarriesNoSecret<{ id: string; refreshToken?: string }>],
-    [
-      'secret in one union member',
-      false as CarriesNoSecret<{ id: string } | { id: string; otpCode: string }>
-    ],
-    [
-      'secret in a nested array item',
-      false as CarriesNoSecret<{ rows: { id: string; apiCredential: string }[] }>
-    ],
-    [
-      'secret in a readonly tuple item',
-      false as CarriesNoSecret<{ rows: readonly [{ id: string; mfaSecret: string }] }>
-    ],
-    [
-      'secret in an intersection',
-      false as CarriesNoSecret<{ id: string } & { sessionHash: string }>
-    ]
-  ])('detects a secret-named key when one is present: %s', (_key, detected) => {
-    expect(detected).toBe(false)
-  })
+  // Scenario: the check is applied to types that carry a secret, or none, in many shapes. Expected: the
+  // assertions above compiled, so each secret is reported and plain keys are not refused.
+  it('reports a secret-named key wherever it sits and accepts plain keys', () => {
+    const compiled: SecretIsDetected extends readonly boolean[] ? true : false = true
 
-  // Scenario: the check is applied to a type with only plain keys. Expected: it reports `true`, so a result
-  // type is not refused for a key that names no secret.
-  it('accepts a type whose keys name no secret', () => {
-    const accepted: CarriesNoSecret<{ id: string; rows: { email: string; status: string }[] }> =
-      true
-
-    expect(accepted).toBe(true)
+    expect(compiled).toBe(true)
   })
 
   // Scenario: the compile-time assertions above hold. Expected: the file compiled, so the list is complete.
