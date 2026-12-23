@@ -85,6 +85,19 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   when the code was stored and its send started, which is not a delivery: the provider may not have been called, or have accepted it, yet, and shares the resend cooldown of the public route.
 - The users of a page are read together, and their order is kept.
 
+### Fixed
+
+- `createAuthValidationPipe()` no longer leaves Nest to import `class-validator` and `class-transformer`
+  itself. The pipe hands both packages to `ValidationPipe`, so building it starts no package load; before,
+  a pipe built ahead of the first load resolving started one, and a load still pending when a Jest suite
+  tears down ended the process through Nest's `loadPackage`. A `validatorPackage` or `transformerPackage`
+  a caller passes replaces the one this function passes. Nest keeps one pair of packages per process, so
+  the last `ValidationPipe` built decides for every pipe. The pipe passes the `class-transformer` copy this
+  package resolves: a host with a second physical copy (a linked checkout with its own `node_modules`, for
+  example) can lose `@Type` metadata on its own DTOs passed through this pipe, because `class-transformer`
+  keeps metadata per copy. A normal peer install has one copy, and `class-validator` keeps its metadata on
+  the global object, so it is not affected.
+
 ## [1.11.0] - 2026-12-22
 
 ### Breaking
@@ -186,10 +199,6 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 - The `limit` of `WorkspacePageParams` was documented as clamped by the server. The HTTP routes
   answer 400 for a value outside 1 to 100; the comment now says so. No behavior changes.
-- `createAuthValidationPipe()` no longer lets Nest import `class-validator` and `class-transformer`
-  asynchronously on every call. The pipe hands both packages to `ValidationPipe`, so building it starts no
-  package load; a load still pending when a Jest suite tears down ended the process through Nest's
-  `loadPackage`. A `validatorPackage` or `transformerPackage` a caller passes still wins.
 
 ## [1.10.0] - 2026-12-20
 

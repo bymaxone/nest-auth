@@ -2,9 +2,9 @@
  * @fileoverview The validation pipe is built without Nest loading a validation package.
  *
  * `ValidationPipe` imports `class-validator` and `class-transformer` asynchronously unless it is
- * handed them. Every `createAuthValidationPipe()` call would then start two loads, and one still
- * pending when a test runner tears down ends the process through Nest's `loadPackage`. The pipe
- * therefore passes both packages itself, and a package the caller passes still wins.
+ * handed them, and a pipe built before the first load resolves starts one. A load still pending when a
+ * test runner tears down ends the process through Nest's `loadPackage`. The pipe therefore passes both
+ * packages itself, and a package the caller passes replaces them.
  *
  * @layer Test
  */
