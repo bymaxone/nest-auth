@@ -1676,7 +1676,11 @@
       "auth.feature_not_configured",
       "auth.user_not_found",
       "auth.last_admin",
-      "auth.account_state_conflict"
+      "auth.account_state_conflict",
+      "auth.tenant_not_found",
+      "auth.tenant_suspended",
+      "auth.tenant_conflict",
+      "auth.tenant_registry_unavailable"
     ],
     "internalOnly": [
       "auth.token_expired",
@@ -1773,7 +1777,11 @@
       "auth.feature_not_configured": 501,
       "auth.user_not_found": 404,
       "auth.last_admin": 409,
-      "auth.account_state_conflict": 409
+      "auth.account_state_conflict": 409,
+      "auth.tenant_not_found": 404,
+      "auth.tenant_suspended": 403,
+      "auth.tenant_conflict": 409,
+      "auth.tenant_registry_unavailable": 503
     }
   },
   "serviceUnavailable": {

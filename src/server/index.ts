@@ -676,3 +676,27 @@ export type {
   WorkspaceAccessView
 } from './services/workspace.service'
 export type { ResolvedWorkspaceMember, WorkspaceAccess } from './services/workspace-access.service'
+
+// ---------------------------------------------------------------------------
+// Tenant registry (port, record, vocabulary)
+// ---------------------------------------------------------------------------
+
+export { BYMAX_AUTH_TENANT_REGISTRY } from './bymax-auth.constants'
+export { RESERVED_TENANT_LABELS } from './constants/reserved-tenant-labels'
+export { TENANT_STATUSES } from '../shared/constants/tenant-statuses'
+export type { TenantStatus } from '../shared/constants/tenant-statuses'
+export {
+  isTenantConflict,
+  TENANT_CONFLICT_FIELDS,
+  tenantConflict
+} from '../shared/utils/tenant-conflict'
+export type { TenantConflictError, TenantConflictField } from '../shared/utils/tenant-conflict'
+export type {
+  AuthTenant,
+  ITenantRegistry,
+  ListTenantsParams,
+  NewAuthTenant,
+  TenantPage,
+  TenantPatch,
+  TenantUpdateFailure
+} from './interfaces/tenant-registry.interface'

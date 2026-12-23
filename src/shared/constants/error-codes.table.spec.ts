@@ -72,7 +72,11 @@ const EXPECTED_ERROR_CODES = {
   FEATURE_NOT_CONFIGURED: 'auth.feature_not_configured',
   USER_NOT_FOUND: 'auth.user_not_found',
   LAST_ADMIN: 'auth.last_admin',
-  ACCOUNT_STATE_CONFLICT: 'auth.account_state_conflict'
+  ACCOUNT_STATE_CONFLICT: 'auth.account_state_conflict',
+  TENANT_NOT_FOUND: 'auth.tenant_not_found',
+  TENANT_SUSPENDED: 'auth.tenant_suspended',
+  TENANT_CONFLICT: 'auth.tenant_conflict',
+  TENANT_REGISTRY_UNAVAILABLE: 'auth.tenant_registry_unavailable'
 }
 
 describe('error-codes.table', () => {

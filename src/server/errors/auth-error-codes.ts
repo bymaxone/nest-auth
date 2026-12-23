@@ -377,7 +377,21 @@ export const AUTH_ERROR_CODES = {
    * An administrative status write found the account in a status the host owns, such as a ban or a
    * pending approval, which a suspension or a reactivation does not overwrite.
    */
-  ACCOUNT_STATE_CONFLICT: 'auth.account_state_conflict'
+  ACCOUNT_STATE_CONFLICT: 'auth.account_state_conflict',
+  /**
+   * The tenant is not registered, or an operator method named an id the registry does not hold.
+   * Raised by the tenant gate once it runs in `enforce` mode.
+   */
+  TENANT_NOT_FOUND: 'auth.tenant_not_found',
+  /**
+   * The tenant is registered but `suspended` or `pending_deletion`. `details.status` says which.
+   * The refusal never rotates or revokes a credential: a resumed tenant's sessions work again.
+   */
+  TENANT_SUSPENDED: 'auth.tenant_suspended',
+  /** A tenant write collided on `id`, `hostLabel`, a domain, the version or the status; `details.field` names it. */
+  TENANT_CONFLICT: 'auth.tenant_conflict',
+  /** The tenant registry could not be read or written, so the request was refused. A client may retry later. */
+  TENANT_REGISTRY_UNAVAILABLE: 'auth.tenant_registry_unavailable'
 } as const
 
 /**
@@ -472,7 +486,11 @@ export const AUTH_ERROR_STATUS: Readonly<Record<AuthErrorCode, number>> = {
   'auth.feature_not_configured': 501,
   'auth.user_not_found': 404,
   'auth.last_admin': 409,
-  'auth.account_state_conflict': 409
+  'auth.account_state_conflict': 409,
+  'auth.tenant_not_found': 404,
+  'auth.tenant_suspended': 403,
+  'auth.tenant_conflict': 409,
+  'auth.tenant_registry_unavailable': 503
 }
 
 /**
@@ -548,5 +566,9 @@ export const AUTH_ERROR_MESSAGES: Readonly<Record<AuthErrorCode, string>> = {
   'auth.feature_not_configured': 'This feature is not configured on this server',
   'auth.user_not_found': 'User not found',
   'auth.last_admin': 'The last administrator of the tenant cannot be changed this way',
-  'auth.account_state_conflict': 'The account is in a state that does not allow this action'
+  'auth.account_state_conflict': 'The account is in a state that does not allow this action',
+  'auth.tenant_not_found': 'Tenant not found',
+  'auth.tenant_suspended': 'Tenant is not active',
+  'auth.tenant_conflict': 'The tenant conflicts with an existing one',
+  'auth.tenant_registry_unavailable': 'Tenant registry temporarily unavailable'
 }

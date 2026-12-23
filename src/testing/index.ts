@@ -54,3 +54,21 @@ export type {
   WorkspacePortAdapter,
   WorkspacePortHooks
 } from './workspace-conformance.types'
+
+// Tenant registry: the port's conformance kit and an in-memory reference registry.
+export {
+  runTenantRegistryPortConformance,
+  tenantRegistryConformanceCaseNames,
+  tenantRegistryPortConformanceCases
+} from './tenant-registry-conformance'
+export { TenantRegistryCaseSkipped } from './tenant-registry-case-kit'
+export { createInMemoryTenantRegistry } from './in-memory-tenant-registry'
+export type { InMemoryTenantRegistry } from './in-memory-tenant-registry'
+export type {
+  TenantRegistryCaseResult,
+  TenantRegistryCaseStatus,
+  TenantRegistryConformanceCase,
+  TenantRegistryConformanceOptions,
+  TenantRegistryConformanceReport,
+  TenantRegistryPortAdapter
+} from './tenant-registry-conformance.types'
