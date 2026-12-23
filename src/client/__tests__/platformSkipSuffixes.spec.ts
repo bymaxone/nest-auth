@@ -19,6 +19,14 @@ const SKIPPED: ReadonlySet<string> = new Set([
   AUTH_PLATFORM_ROUTES.logout
 ])
 
+/** The platform routes its own token authorizes: the token goes to them and a 401 may refresh. */
+const AUTHENTICATED: ReadonlySet<string> = new Set([
+  AUTH_PLATFORM_ROUTES.me,
+  AUTH_PLATFORM_ROUTES.revokeAllSessions,
+  AUTH_PLATFORM_ROUTES.wsTicket,
+  ...Object.values(AUTH_PLATFORM_MFA_ROUTES)
+])
+
 const PLATFORM_ROUTES: readonly string[] = [
   ...Object.values(AUTH_PLATFORM_ROUTES),
   ...Object.values(AUTH_PLATFORM_MFA_ROUTES)
@@ -36,6 +44,31 @@ describe('platformSkipSuffixes', () => {
 
       // Assert
       expect(skipped).toBe(SKIPPED.has(route))
+    }
+  )
+
+  // A route in neither set was added to a table and never classified: the next route cannot slip
+  // through unnoticed, and none can be in both.
+  it.each(PLATFORM_ROUTES)(
+    'lists %s as skipped or as authenticated, never both or neither',
+    (route) => {
+      // Assert
+      expect(SKIPPED.has(route) !== AUTHENTICATED.has(route)).toBe(true)
+    }
+  )
+
+  it.each([['auth'], ['api/v1/auth'], ['/custom/'], ['']])(
+    'keeps the WebSocket ticket route off the skip list under the prefix %p',
+    (prefix) => {
+      // Arrange
+      const normalized = prefix.replace(/^\/+|\/+$/g, '')
+      const base = normalized.length > 0 ? `/${normalized}` : ''
+
+      // Act
+      const suffixes = platformSkipSuffixes(prefix)
+
+      // Assert
+      expect(suffixes).not.toContain(`${base}/${AUTH_PLATFORM_ROUTES.wsTicket}`)
     }
   )
 

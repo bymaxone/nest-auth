@@ -6,7 +6,7 @@
 
 import { UNKNOWN_ADDRESS, maskAddress } from './mask-address'
 
-describe('maskAddress', () => {
+describe('maskAddress (server copy)', () => {
   // Scenario: each address family a session can record. Expected: the last group is replaced, so no host is named.
   it.each([
     ['203.0.113.7', '203.0.113.x'],
@@ -70,7 +70,7 @@ describe('maskAddress', () => {
   })
 })
 
-describe('maskAddress edge groups', () => {
+describe('maskAddress (server copy) edge groups', () => {
   // Scenario: addresses that only look like a hex-written v4-mapped address, a lone colon, and exactly three groups.
   // Expected: the v4-mapped branch needs the whole address, and three groups keep two.
   it.each([

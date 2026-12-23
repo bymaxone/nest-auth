@@ -5,7 +5,13 @@
  */
 
 import { Module } from '@nestjs/common'
-import type { DynamicModule } from '@nestjs/common'
+import type {
+  DynamicModule,
+  InjectionToken,
+  ModuleMetadata,
+  OptionalFactoryDependency,
+  Provider
+} from '@nestjs/common'
 
 import {
   BYMAX_AUTH_OPTIONS,
@@ -59,6 +65,35 @@ export interface BymaxAuthAdminModuleOptions {
   isGlobal?: boolean
 }
 
+/** The options a `forRootAsync` factory returns: the part of {@link BymaxAuthAdminModuleOptions} that can be late. */
+export type BymaxAuthAdminResolvedOptions = Pick<
+  BymaxAuthAdminModuleOptions,
+  'statuses' | 'protectedRole'
+>
+
+/**
+ * What `BymaxAuthAdminModule.forRootAsync` takes. `auth` and `isGlobal` stay static because they decide
+ * the shape of the module, which is assembled before any factory runs.
+ */
+export interface BymaxAuthAdminModuleAsyncOptions
+  extends Pick<BymaxAuthAdminModuleOptions, 'auth' | 'isGlobal'>, Pick<ModuleMetadata, 'imports'> {
+  /** The providers `useFactory` receives, in order. */
+  inject?: (InjectionToken | OptionalFactoryDependency)[]
+  /**
+   * Returns `statuses` and `protectedRole`, as `forRoot` takes them; it is held to the same boot checks.
+   * The module refuses to boot when the result is not an object, or is an array, or has any other own key: a
+   * misspelled `protectedRole` would otherwise leave the default in force without a word.
+   * The parameters are typed `never[]` so a factory may declare the types of what it injects,
+   * `(config: ConfigService) => ...`: Nest supplies the values.
+   */
+  useFactory: (
+    ...args: never[]
+  ) => BymaxAuthAdminResolvedOptions | Promise<BymaxAuthAdminResolvedOptions>
+}
+
+/** Injection token of the resolved late options. Not exported from the subpath. */
+const ADMIN_LATE_OPTIONS = Symbol('BYMAX_AUTH_ADMIN_LATE_OPTIONS')
+
 /**
  * The administrative surface of `@bymax-one/nest-auth`: actions a host's own dashboard or tooling runs
  * on accounts, each audited through `onAdminAction`.
@@ -74,40 +109,120 @@ export class BymaxAuthAdminModule {
    * @param options - The registration of the main module, and whether this module is global.
    */
   static forRoot(options: BymaxAuthAdminModuleOptions): DynamicModule {
-    return {
-      module: BymaxAuthAdminModule,
-      global: options.isGlobal === true,
-      imports: [options.auth],
-      providers: [
-        AdminAuditRunner,
-        AuthAdminService,
-        AuthAccountAdminService,
-        AccountActions,
-        AccountSessionActions,
-        AccountSecurityActions,
-        AccountDeletionActions,
+    return assemble(
+      options.auth,
+      options.isGlobal,
+      [],
+      [
         {
           provide: BYMAX_AUTH_ADMIN_PROTECTED_ROLE,
           inject: [BYMAX_AUTH_OPTIONS],
           useFactory: (auth: Pick<ResolvedOptions, 'roles'>): string =>
             resolveProtectedRole(options.protectedRole, auth.roles.hierarchy)
         },
-        { provide: BYMAX_AUTH_ADMIN_STATUSES, useValue: resolveAdminStatuses(options.statuses) },
-        {
-          provide: BYMAX_AUTH_ADMIN_DIRECTORY,
-          useFactory: (
-            directory?: IUserDirectoryRepository
-          ): IUserDirectoryRepository | undefined =>
-            directory === undefined ? undefined : guardUserDirectory(directory),
-          inject: [{ token: BYMAX_AUTH_USER_DIRECTORY_REPOSITORY, optional: true }]
-        },
-        {
-          provide: BYMAX_AUTH_ADMIN_USERS,
-          useFactory: (users: IUserRepository): IUserRepository => guardUserRepository(users),
-          inject: [BYMAX_AUTH_USER_REPOSITORY]
+        { provide: BYMAX_AUTH_ADMIN_STATUSES, useValue: resolveAdminStatuses(options.statuses) }
+      ]
+    )
+  }
+
+  /**
+   * Registers the administrative services with `statuses` and `protectedRole` read from a factory, for a
+   * host that takes them from its own asynchronous configuration. The factory's result is held to the same
+   * boot checks as `forRoot`'s options.
+   *
+   * @param options - The registration of the main module, whether this module is global, and the factory.
+   */
+  static forRootAsync(options: BymaxAuthAdminModuleAsyncOptions): DynamicModule {
+    return assemble(options.auth, options.isGlobal, options.imports ?? [], [
+      {
+        provide: ADMIN_LATE_OPTIONS,
+        inject: options.inject ?? [],
+        useFactory: async (...args: never[]): Promise<LateOptions> => {
+          const given = readLateOptions(await options.useFactory(...args))
+          return {
+            statuses: resolveAdminStatuses(given.statuses),
+            protectedRole: given.protectedRole
+          }
         }
-      ],
-      exports: [AdminAuditRunner, AuthAdminService, AuthAccountAdminService]
+      },
+      {
+        provide: BYMAX_AUTH_ADMIN_PROTECTED_ROLE,
+        inject: [BYMAX_AUTH_OPTIONS, ADMIN_LATE_OPTIONS],
+        useFactory: (auth: Pick<ResolvedOptions, 'roles'>, late: LateOptions): string =>
+          resolveProtectedRole(late.protectedRole, auth.roles.hierarchy)
+      },
+      {
+        provide: BYMAX_AUTH_ADMIN_STATUSES,
+        inject: [ADMIN_LATE_OPTIONS],
+        useFactory: (late: LateOptions): AdminStatuses => late.statuses
+      }
+    ])
+  }
+}
+
+/** The keys a `forRootAsync` factory may return. */
+const LATE_KEYS: readonly string[] = ['statuses', 'protectedRole']
+
+/**
+ * Checks what a `forRootAsync` factory returned, and refuses anything but an object whose own keys are
+ * `statuses` and `protectedRole`. Only key names reach the message, never a value.
+ */
+function readLateOptions(given: unknown): BymaxAuthAdminResolvedOptions {
+  if (typeof given !== 'object' || given === null || Array.isArray(given)) {
+    throw new Error(
+      'BymaxAuthAdminModule: the forRootAsync factory must return an object with the optional keys ' +
+        '`statuses` and `protectedRole`.'
+    )
+  }
+  for (const key of Object.keys(given)) {
+    if (!LATE_KEYS.includes(key)) {
+      throw new Error(
+        `BymaxAuthAdminModule: the forRootAsync factory returned an unknown key '${key}'; ` +
+          'it may return only `statuses` and `protectedRole`.'
+      )
     }
+  }
+  return given
+}
+
+/** The late options once resolved. */
+interface LateOptions {
+  statuses: AdminStatuses
+  protectedRole: string | undefined
+}
+
+/** The module both registrations return: everything but where the late options come from. */
+function assemble(
+  auth: DynamicModule,
+  isGlobal: boolean | undefined,
+  imports: NonNullable<ModuleMetadata['imports']>,
+  optionProviders: Provider[]
+): DynamicModule {
+  return {
+    module: BymaxAuthAdminModule,
+    global: isGlobal === true,
+    imports: [auth, ...imports],
+    providers: [
+      AdminAuditRunner,
+      AuthAdminService,
+      AuthAccountAdminService,
+      AccountActions,
+      AccountSessionActions,
+      AccountSecurityActions,
+      AccountDeletionActions,
+      ...optionProviders,
+      {
+        provide: BYMAX_AUTH_ADMIN_DIRECTORY,
+        useFactory: (directory?: IUserDirectoryRepository): IUserDirectoryRepository | undefined =>
+          directory === undefined ? undefined : guardUserDirectory(directory),
+        inject: [{ token: BYMAX_AUTH_USER_DIRECTORY_REPOSITORY, optional: true }]
+      },
+      {
+        provide: BYMAX_AUTH_ADMIN_USERS,
+        useFactory: (users: IUserRepository): IUserRepository => guardUserRepository(users),
+        inject: [BYMAX_AUTH_USER_REPOSITORY]
+      }
+    ],
+    exports: [AdminAuditRunner, AuthAdminService, AuthAccountAdminService]
   }
 }
