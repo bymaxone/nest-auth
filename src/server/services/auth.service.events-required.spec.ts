@@ -66,13 +66,8 @@ async function statusOf(call: Promise<unknown>): Promise<number> {
   return error.getStatus()
 }
 
-/** A dashboard service over mocks, whose recorder is the one under test. */
-function build(options: {
-  append: jest.Mock
-  matched: boolean
-  crosses?: boolean
-  fresh?: boolean
-}) {
+/** What the repository and the password service answer for a sign-in or a sign-up. */
+function accounts(options: { matched: boolean; fresh?: boolean }) {
   const userRepo = {
     findByEmail: jest.fn().mockResolvedValue(options.fresh === true ? null : USER),
     findById: jest.fn().mockResolvedValue(USER),
@@ -88,6 +83,11 @@ function build(options: {
     assertAcceptable: jest.fn().mockResolvedValue(undefined),
     hash: jest.fn().mockResolvedValue('hashed')
   }
+  return { userRepo, passwords }
+}
+
+/** The token, brute-force, store and session doubles of a dashboard service. */
+function infrastructure(crosses: boolean) {
   const tokens = {
     readEpoch: jest.fn().mockResolvedValue(0),
     issueTokens: jest
@@ -97,7 +97,7 @@ function build(options: {
   }
   const bruteForce = {
     isLockedOut: jest.fn().mockResolvedValue(false),
-    recordFailure: jest.fn().mockResolvedValue(options.crosses === true),
+    recordFailure: jest.fn().mockResolvedValue(crosses),
     resetFailures: jest.fn().mockResolvedValue(undefined),
     getRemainingLockoutSeconds: jest.fn().mockResolvedValue(30)
   }
@@ -111,19 +111,32 @@ function build(options: {
     setnx: jest.fn().mockResolvedValue(true)
   }
   const sessions = { createSession: jest.fn().mockResolvedValue(undefined) }
-  const resolved: ResolvedOptions = {
-    registration: 'open',
-    emailVerification: { required: false, otpTtlSeconds: 600 },
-    blockedStatuses: ['BANNED'],
-    hmacKey: 'a'.repeat(64),
-    previousHmacKeys: [],
-    roles: { hierarchy: { MEMBER: [] } },
-    jwt: { accessExpiresIn: '15m' },
-    sessions: { enabled: true, defaultMaxSessions: 5, evictionStrategy: 'fifo' },
-    bruteForce: { maxAttempts: 5, windowSeconds: 900 }
-  } as never
+  return { tokens, bruteForce, redis, sessions }
+}
+
+const RESOLVED = {
+  registration: 'open',
+  emailVerification: { required: false, otpTtlSeconds: 600 },
+  blockedStatuses: ['BANNED'],
+  hmacKey: 'a'.repeat(64),
+  previousHmacKeys: [],
+  roles: { hierarchy: { MEMBER: [] } },
+  jwt: { accessExpiresIn: '15m' },
+  sessions: { enabled: true, defaultMaxSessions: 5, evictionStrategy: 'fifo' },
+  bruteForce: { maxAttempts: 5, windowSeconds: 900 }
+} as never
+
+/** A dashboard service over mocks, whose recorder is the one under test. */
+function build(options: {
+  append: jest.Mock
+  matched: boolean
+  crosses?: boolean
+  fresh?: boolean
+}) {
+  const { userRepo, passwords } = accounts(options)
+  const { tokens, bruteForce, redis, sessions } = infrastructure(options.crosses === true)
   const service = new AuthService(
-    resolved,
+    RESOLVED,
     userRepo as never,
     null,
     null as never,
