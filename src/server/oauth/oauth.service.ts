@@ -35,45 +35,27 @@ import { createHash } from '../crypto/captured-crypto'
 import { generateSecureToken, sha256 } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
-import type {
-  HookContext,
-  IAuthHooks,
-  OAuthLoginContext,
-  OAuthLoginResult
-} from '../interfaces/auth-hooks.interface'
+import type { IAuthHooks, OAuthLoginContext } from '../interfaces/auth-hooks.interface'
 import type { AuthResult, OAuthMfaChallengeResult } from '../interfaces/auth-result.interface'
 import type { OAuthProfile, OAuthProviderPlugin } from '../interfaces/oauth-provider.interface'
-import type {
-  AuthUser,
-  IUserRepository,
-  SafeAuthUser
-} from '../interfaces/user-repository.interface'
+import type { AuthUser, IUserRepository } from '../interfaces/user-repository.interface'
 import { logEvent } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { AuthEventsRecorder } from '../services/auth-events.recorder'
 import { SessionService } from '../services/session.service'
-import { CREDENTIAL_PROVED, TokenManagerService } from '../services/token-manager.service'
+import { TokenManagerService } from '../services/token-manager.service'
 import { WorkspaceInvitationAcceptService } from '../services/workspace-invitation-accept.service'
 import { stringifyJson } from '../utils/captured-builtins'
 import { cookieOptions } from '../utils/dependency-options'
 import { describeChannelStatus } from '../utils/describe-error'
-import { readEpochThenLoad } from '../utils/read-epoch-then-load'
-import { recordSignIn, type SignInVia } from '../utils/record-sign-in'
+import type { SignInVia } from '../utils/record-sign-in'
 import { resolveTenantId } from '../utils/resolve-tenant-id'
-import { runDetached } from '../utils/run-detached'
-import { sanitizeHeaders } from '../utils/sanitize-headers'
 import { awaiting, checked, pinned, PinnedAll } from '../utils/settle'
 import type { IdTokenSignIn, OAuthIdTokenVerifier } from './id-token/id-token-verifier'
 import { ID_TOKEN_NONCE_TTL_SECONDS, mintNonce, requireNonce, spendNonce } from './id-token-nonce'
-import {
-  assertMaySignIn,
-  findLinkCandidate,
-  createAccount,
-  linkAccount,
-  withNormalizedEmail
-} from './oauth-account'
+import { findLinkCandidate, withNormalizedEmail } from './oauth-account'
 import { vetInvitation, type PendingInvitation } from './oauth-invitation'
-import { issueOAuthMfaChallenge } from './oauth-mfa-challenge'
+import { openSignIn, resolveSignIn, type SignInDeps } from './oauth-sign-in'
 import type { StoredOAuthState } from './oauth-state'
 import { consumeState } from './oauth-state-store'
 import { OAUTH_ID_TOKEN_VERIFIERS, OAUTH_PLUGINS } from './oauth.constants'
@@ -85,28 +67,6 @@ const OAUTH_STATE_TTL_SECONDS = 600
 /** URL-safe base64 (RFC 4648 §5), unpadded: the PKCE `code_challenge` encoding. */
 function base64url(input: Buffer): string {
   return input.toString('base64url')
-}
-
-/** Strips credential fields from an `AuthUser` to produce a `SafeAuthUser`. */
-function toSafeUser(user: AuthUser): SafeAuthUser {
-  const { passwordHash: _ph, mfaSecret: _ms, mfaRecoveryCodes: _mrc, ...safe } = user
-  return safe
-}
-
-/**
- * What the hooks of a callback are told: the tenant and the address the flow resolved to, which
- * come from the server-side state record and the provider's profile, never from the callback
- * request. `onOAuthLogin` is the only place a deployment can enforce tenant membership.
- */
-function callbackHookContext(
-  tenantId: string,
-  email: string,
-  ip: string,
-  userAgent: string,
-  headers: Record<string, string | string[] | undefined>
-): HookContext {
-  const sanitizedHeaders = sanitizeHeaders(headers)
-  return { plane: 'dashboard', tenantId, email, ip, userAgent, sanitizedHeaders }
 }
 
 /**
@@ -480,183 +440,30 @@ export class OAuthService {
     },
     invitation: PendingInvitation | null
   ): Promise<AuthResult | OAuthMfaChallengeResult> {
-    const { provider, tenantId, profile, existingAuthUser, via, ip, userAgent, headers } = flow
-    const hookContext: HookContext = {
-      ...callbackHookContext(tenantId, profile.email, ip, userAgent, headers),
-      oauthLogin: flow.oauthLogin
-    }
-    const hookResult = await pinned(this.askHook(profile, existingAuthUser, hookContext))
-    const resolved = await pinned(
-      this.resolveAccount(
-        { provider, tenantId, profile, hookResult, existingAuthUser, hookContext },
-        invitation
-      )
-    )
-    const { epoch, authUser } = await pinned(this.loadForSignIn(resolved, hookResult.action))
-    if (authUser.mfaEnabled) {
-      return checked(
-        await pinned(
-          issueOAuthMfaChallenge(
-            { tokenManager: this.tokenManager, logger: this.logger },
-            authUser,
-            epoch
-          )
-        )
-      )
-    }
-
+    const resolved = await pinned(resolveSignIn(this.signInDeps(), flow, invitation))
     return checked(
       await pinned(
-        this.completeAndOpen(invitation, authUser, provider, hookResult, hookContext, {
-          ip,
-          userAgent,
-          epoch,
-          via
-        })
+        openSignIn(this.signInDeps(), resolved, { ip: flow.ip, userAgent: flow.userAgent })
       )
     )
+  }
+
+  /** What the two halves of a sign-in read from this service. */
+  private signInDeps(): SignInDeps {
+    return {
+      hooks: this.hooks,
+      userRepo: this.userRepo,
+      tokenManager: this.tokenManager,
+      sessionService: this.sessionService,
+      options: this.options,
+      events: this.events,
+      logger: this.logger
+    }
   }
 
   // ---------------------------------------------------------------------------
   // Private helpers
   // ---------------------------------------------------------------------------
-
-  /**
-   * Runs the `onOAuthLogin` hook, which decides the strategy; a missing hook refuses every sign-in.
-   *
-   * @throws `AuthException(OAUTH_FAILED)` when the hook is absent or answers nothing.
-   */
-  private async askHook(
-    profile: OAuthProfile,
-    existingAuthUser: AuthUser | null,
-    hookContext: HookContext
-  ): Promise<OAuthLoginResult> {
-    // Strip credential fields before passing to the hook.
-    const existingUser: SafeAuthUser | null = existingAuthUser ? toSafeUser(existingAuthUser) : null
-    const hookResult = await pinned(this.hooks?.onOAuthLogin?.(profile, existingUser, hookContext))
-    if (!hookResult) throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
-    return checked(hookResult)
-  }
-
-  /** Reads the epoch, then the account, and runs the sign-in gates; refuses with `OAUTH_FAILED`. */
-  private async loadForSignIn(
-    resolved: AuthUser,
-    action: OAuthLoginResult['action']
-  ): Promise<{ epoch: number; authUser: AuthUser }> {
-    const reload = action !== 'create'
-    const { epoch, account } = await pinned(
-      readEpochThenLoad(this.tokenManager, this.userRepo, resolved, reload)
-    )
-    if (!account) throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
-    assertMaySignIn(account, this.options)
-    return checked({ epoch, authUser: account })
-  }
-
-  /**
-   * Completes the invitation a flow carries, opens the session, and only then announces an account
-   * the invitation created: a sign-in that fails to issue its session announces nothing, while the
-   * membership stays written and the token spent.
-   *
-   * @param invitation - The vetted invitation, or `null` when the flow carries none.
-   * @param authUser - The account the flow resolved to.
-   * @param provider - The provider name, for the log line.
-   * @param hookResult - The hook's decision.
-   * @param hookContext - The context the hooks are given.
-   * @param client - The client address, its `User-Agent`, and the epoch read before the account.
-   * @returns The auth result.
-   */
-  private async completeAndOpen(
-    invitation: PendingInvitation | null,
-    authUser: AuthUser,
-    provider: string,
-    hookResult: OAuthLoginResult,
-    hookContext: HookContext,
-    client: { ip: string; userAgent: string; epoch: number; via: SignInVia }
-  ): Promise<AuthResult> {
-    const created = hookResult.action === 'create'
-    const announce = await pinned(
-      invitation?.complete(authUser, created, { ...hookContext, userId: authUser.id })
-    )
-    await pinned(recordSignIn(this.events, authUser, created, client))
-    const session = await pinned(
-      this.openSession(authUser, provider, hookResult, hookContext, client)
-    )
-    announce?.()
-    return checked(session)
-  }
-
-  /**
-   * Issues the tokens and the tracked session of a completed sign-in, then runs the non-blocking
-   * side effects of a login.
-   *
-   * @param authUser - The account the flow resolved to.
-   * @param provider - The provider name, for the log line.
-   * @param hookResult - The hook's decision, whose action goes in the log line.
-   * @param hookContext - The context the hooks were given.
-   * @param client - The client address, its `User-Agent`, and the epoch read before the account.
-   * @returns The auth result.
-   */
-  private async openSession(
-    authUser: AuthUser,
-    provider: string,
-    hookResult: OAuthLoginResult,
-    hookContext: HookContext,
-    client: { ip: string; userAgent: string; epoch: number }
-  ): Promise<AuthResult> {
-    const { ip, userAgent, epoch } = client
-    // Strip credentials before token issuance — prevents passwordHash / mfaSecret
-    // from flowing into the AuthResult.user field that is serialized in the response.
-    const safeUser = toSafeUser(authUser)
-    const result = await pinned(
-      this.tokenManager.issueTokens(safeUser, ip, userAgent, epoch, {
-        ...CREDENTIAL_PROVED,
-        refusedWith: AUTH_ERROR_CODES.OAUTH_FAILED
-      })
-    )
-
-    // Create a tracked session if session management is enabled.
-    if (this.options.sessions.enabled) {
-      await pinned(
-        this.sessionService.createSession({
-          userId: safeUser.id,
-          tenantId: safeUser.tenantId,
-          rawRefreshToken: result.rawRefreshToken,
-          ip,
-          userAgent
-        })
-      )
-    }
-
-    logEvent(this.logger, 'AUTH_LOGIN_SUCCEEDED', {
-      plane: 'dashboard',
-      userId: safeUser.id,
-      tenantId: authUser.tenantId,
-      via: 'oauth'
-    })
-
-    this.runLoginSideEffects(safeUser, hookContext)
-    return checked(result)
-  }
-
-  /** Starts the non-blocking side effects of a login; nothing waits for them. */
-  private runLoginSideEffects(safeUser: SafeAuthUser, hookContext: HookContext): void {
-    // The same non-blocking side effects a password login runs once it has succeeded. An MFA
-    // account reaches them from the challenge completion instead, so this is only the path that
-    // issued a session.
-    runDetached(
-      this.logger,
-      () => this.userRepo.updateLastLogin({ id: safeUser.id, tenantId: safeUser.tenantId }),
-      'updateLastLogin'
-    )
-    if (this.hooks?.afterLogin) {
-      const afterLogin = this.hooks.afterLogin.bind(this.hooks)
-      runDetached(
-        this.logger,
-        () => afterLogin(safeUser, { ...hookContext, userId: safeUser.id }),
-        'afterLogin'
-      )
-    }
-  }
 
   /**
    * Exchanges the authorization code and fetches the provider's profile.
@@ -697,70 +504,6 @@ export class OAuthService {
       // operator knows the audience.
       logEvent(this.logger, 'AUTH_OAUTH_EXCHANGE_FAILED', { detail: describeChannelStatus(err) })
       throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
-    }
-  }
-
-  /**
-   * Carries out the account strategy the `onOAuthLogin` hook chose.
-   *
-   * Under `registration: 'invitation-only'` a `create` is allowed only for a flow that carries a
-   * vetted invitation; linking and signing in an existing account are not sign-ups.
-   *
-   * @param flow - What the callback resolved: the provider, the tenant, the verified profile, the
-   *   hook's decision, the account already linked to this identity, or `null`, and the context the
-   *   hooks are given.
-   * @param invitation - The invitation the flow carries, or `null`.
-   * @returns The account the flow signs in.
-   * @throws `AuthException` for a rejected flow, a closed registration, a `link` with no account
-   *   to link, or a create that collides with an existing address.
-   */
-  private async resolveAccount(
-    flow: {
-      provider: string
-      tenantId: string
-      profile: OAuthProfile
-      hookResult: OAuthLoginResult
-      existingAuthUser: AuthUser | null
-      hookContext: HookContext
-    },
-    invitation: PendingInvitation | null
-  ): Promise<AuthUser> {
-    const { provider, tenantId, profile, hookResult, existingAuthUser } = flow
-    switch (hookResult.action) {
-      case 'create':
-        // A profile without an address (an Apple token after the app's first sign-in) has nothing to create from.
-        if (profile.email.length === 0) throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
-        if (invitation === null && this.options.registration === 'invitation-only') {
-          throw new AuthException(AUTH_ERROR_CODES.REGISTRATION_CLOSED)
-        }
-        return checked(
-          await pinned(
-            createAccount(
-              { userRepo: this.userRepo, logger: this.logger },
-              provider,
-              tenantId,
-              profile,
-              async (account) => {
-                await pinned(invitation?.judgeNewAccount(account, flow.hookContext))
-              }
-            )
-          )
-        )
-      case 'link':
-        return checked(
-          await pinned(
-            linkAccount(
-              { userRepo: this.userRepo, logger: this.logger },
-              provider,
-              profile,
-              existingAuthUser,
-              this.options.blockedStatuses
-            )
-          )
-        )
-      case 'reject':
-      default:
-        throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
     }
   }
 

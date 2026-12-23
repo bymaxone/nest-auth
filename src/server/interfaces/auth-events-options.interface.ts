@@ -36,8 +36,11 @@ export interface AuthEventsOptions {
    * Every sign-in is recorded: password, MFA, OAuth (as `oauth_login`), id_token and invitation.
    * An MFA sign-in is stored after the code was spent and before the session opens, so in
    * `'required'` mode a refusal leaves no session but has burned a recovery code and the temp
-   * token. The registration of an OAuth or invitation account is stored before its sign-in, so
-   * the `503` of either leaves the account created and no session: the user signs in again. A
+   * token. The registration of an OAuth, id_token or invitation account is stored as soon as the
+   * account exists, before the sign-in gates, so an account those refuse is still registered, and
+   * the `503` of either leaves the account created and no session: the user signs in again. An
+   * OAuth sign-in that completes a workspace invitation stores its `oauth_login` after the
+   * invitation is spent and the membership written, so that `503` leaves both done. A
    * dashboard session stored without a tenant records `tenantId: ''`.
    *
    * Default: `'best-effort'`.

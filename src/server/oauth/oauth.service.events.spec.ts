@@ -1,7 +1,8 @@
 /**
  * @fileoverview An OAuth sign-in that opens a session records `oauth_login`, preceded by `register` when
  * the flow created the account, and both precede the session, so a refused append in required mode
- * leaves none. A sign-in that stops at the MFA challenge records nothing: the challenge records it.
+ * leaves none. A sign-in that stops at the MFA challenge records no login: the challenge records it. A created account
+ * is registered once, even when a gate refuses it.
  * An ID-token sign-in records `login` through `id_token`.
  *
  * @layer Test
@@ -21,7 +22,7 @@ import { AuthRedisService } from '../redis/auth-redis.service'
 import { AuthEventsRecorder } from '../services/auth-events.recorder'
 import { SessionService } from '../services/session.service'
 import { TokenManagerService } from '../services/token-manager.service'
-import { recordSignIn } from '../utils/record-sign-in'
+import { recordSignedIn, recordSignIn } from '../utils/record-sign-in'
 
 const AUTH_USER = {
   id: 'user-1',
@@ -124,6 +125,7 @@ describe('OAuthService — the sign-in record', () => {
     jest.spyOn(Logger.prototype, 'error').mockImplementation(() => {})
     mockUserRepo.findByEmail.mockResolvedValue(null)
     mockUserRepo.updateLastLogin.mockResolvedValue(undefined)
+    MOCK_OPTIONS.emailVerification.required = false
     settleEvent.mockResolvedValue(undefined)
 
     const module = await Test.createTestingModule({
@@ -203,15 +205,52 @@ describe('OAuthService — the sign-in record', () => {
     expect(settleEvent.mock.calls.map(([event]) => event.type)).toEqual(['oauth_login'])
   })
 
-  // Scenario: the account has MFA. Expected: nothing recorded, the challenge completion records the login.
-  it('records nothing when the sign-in stops at the MFA challenge', async () => {
+  // Scenario: the created account has a second factor. Expected: its registration is stored and no
+  // login is, because the challenge completion records the login.
+  it('records only register when a created account stops at the MFA challenge', async () => {
     setupHappyPathCreate()
     mockUserRepo.createWithOAuth.mockResolvedValue({ ...AUTH_USER, mfaEnabled: true })
     mockTokenManager.issueMfaTempToken.mockResolvedValue('mfa.temp.jwt')
 
     await callCallback()
 
-    expect(settleEvent).not.toHaveBeenCalled()
+    expect(settleEvent.mock.calls.map(([event]) => event.type)).toEqual(['register'])
+  })
+
+  // Scenario: the created account's address is unverified and verification is required. Expected: the
+  // sign-in is refused, and the account that now exists has exactly one register and no login.
+  it('records register for a created account refused for its unverified address', async () => {
+    setupHappyPathCreate()
+    mockUserRepo.createWithOAuth.mockResolvedValue({ ...AUTH_USER, emailVerified: false })
+    MOCK_OPTIONS.emailVerification.required = true
+
+    await expect(callCallback()).rejects.toThrow()
+
+    expect(settleEvent.mock.calls.map(([event]) => event.type)).toEqual(['register'])
+    expect(mockTokenManager.issueTokens).not.toHaveBeenCalled()
+  })
+
+  // Scenario: the created account carries a blocked status. Expected: refused, one register, no login.
+  it('records register for a created account refused for its status', async () => {
+    setupHappyPathCreate()
+    mockUserRepo.createWithOAuth.mockResolvedValue({ ...AUTH_USER, status: 'BANNED' })
+
+    await expect(callCallback()).rejects.toThrow()
+
+    expect(settleEvent.mock.calls.map(([event]) => event.type)).toEqual(['register'])
+    expect(mockTokenManager.issueTokens).not.toHaveBeenCalled()
+  })
+
+  // Scenario: the store refuses the register append, as required mode does. Expected: the refusal
+  // reaches the caller, no login is attempted and no session opens.
+  it('opens no session when the register append is refused', async () => {
+    setupHappyPathCreate()
+    settleEvent.mockRejectedValue(new Error('refused'))
+
+    await expect(callCallback()).rejects.toThrow('refused')
+
+    expect(settleEvent.mock.calls.map(([event]) => event.type)).toEqual(['register'])
+    expect(mockTokenManager.issueTokens).not.toHaveBeenCalled()
   })
 
   // Scenario: the store refuses the oauth_login append, as required mode does. Expected: the refusal
@@ -231,8 +270,8 @@ describe('OAuthService — the sign-in record', () => {
     const events = { settle: jest.fn().mockResolvedValue(undefined) }
     const client = { via: 'id_token' as const, ip: '1.2.3.4', userAgent: 'App/1.0' }
 
-    await recordSignIn(events as never, AUTH_USER as never, true, client)
-    await recordSignIn(events as never, AUTH_USER as never, false, client)
+    await recordSignIn(events as never, AUTH_USER as never, client)
+    await recordSignedIn(events as never, AUTH_USER as never, client)
 
     expect(events.settle.mock.calls.map(([event]) => [event.type, event.via])).toEqual([
       ['register', 'id_token'],
@@ -244,7 +283,7 @@ describe('OAuthService — the sign-in record', () => {
   // Scenario: no recorder is registered. Expected: the sign-in runs as before.
   it('records nothing without a recorder', async () => {
     await expect(
-      recordSignIn(null, AUTH_USER as never, true, { via: 'oauth', ip: 'i', userAgent: 'u' })
+      recordSignIn(null, AUTH_USER as never, { via: 'oauth', ip: 'i', userAgent: 'u' })
     ).resolves.toBeUndefined()
   })
 })

@@ -5,6 +5,7 @@
  * @layer Test
  */
 
+import type { Provider } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 
 import {
@@ -48,6 +49,47 @@ describe('InvitationService.acceptInvitation — the sign-in record', () => {
   const getdel = jest.fn()
   let service: InvitationService
 
+  /** The service over doubles, with the recorder in place. */
+  const providers = (): Provider[] => [
+    InvitationService,
+    {
+      provide: BYMAX_AUTH_OPTIONS,
+      useValue: {
+        hmacKey: 'k',
+        roles: { hierarchy: { admin: ['member'], member: [] } },
+        sessions: { enabled: false },
+        blockedStatuses: ['BANNED']
+      }
+    },
+    {
+      provide: GUARDED_USER_REPOSITORY,
+      useValue: {
+        findById,
+        findByEmail: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue(CREATED)
+      }
+    },
+    { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: {} },
+    { provide: BYMAX_AUTH_HOOKS, useValue: {} },
+    {
+      provide: PasswordService,
+      useValue: {
+        assertAcceptable: jest.fn().mockResolvedValue(undefined),
+        hash: jest.fn().mockResolvedValue('hash')
+      }
+    },
+    { provide: SessionService, useValue: { createSession: jest.fn() } },
+    {
+      provide: TokenManagerService,
+      useValue: { readEpoch: jest.fn().mockResolvedValue(1), issueTokens }
+    },
+    {
+      provide: AuthRedisService,
+      useValue: { getdel, del: jest.fn(), get: jest.fn(), eval: jest.fn().mockResolvedValue(1) }
+    },
+    { provide: AuthEventsRecorder, useValue: { settle: settleEvent } }
+  ]
+
   beforeEach(async () => {
     jest.resetAllMocks()
     settleEvent.mockResolvedValue(undefined)
@@ -59,47 +101,7 @@ describe('InvitationService.acceptInvitation — the sign-in record', () => {
       role: 'admin',
       tenantId: 'tenant-1'
     })
-    const module = await Test.createTestingModule({
-      providers: [
-        InvitationService,
-        {
-          provide: BYMAX_AUTH_OPTIONS,
-          useValue: {
-            hmacKey: 'k',
-            roles: { hierarchy: { admin: ['member'], member: [] } },
-            sessions: { enabled: false },
-            blockedStatuses: ['BANNED']
-          }
-        },
-        {
-          provide: GUARDED_USER_REPOSITORY,
-          useValue: {
-            findById,
-            findByEmail: jest.fn().mockResolvedValue(null),
-            create: jest.fn().mockResolvedValue(CREATED)
-          }
-        },
-        { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: {} },
-        { provide: BYMAX_AUTH_HOOKS, useValue: {} },
-        {
-          provide: PasswordService,
-          useValue: {
-            assertAcceptable: jest.fn().mockResolvedValue(undefined),
-            hash: jest.fn().mockResolvedValue('hash')
-          }
-        },
-        { provide: SessionService, useValue: { createSession: jest.fn() } },
-        {
-          provide: TokenManagerService,
-          useValue: { readEpoch: jest.fn().mockResolvedValue(1), issueTokens }
-        },
-        {
-          provide: AuthRedisService,
-          useValue: { getdel, del: jest.fn(), get: jest.fn(), eval: jest.fn().mockResolvedValue(1) }
-        },
-        { provide: AuthEventsRecorder, useValue: { settle: settleEvent } }
-      ]
-    }).compile()
+    const module = await Test.createTestingModule({ providers: providers() }).compile()
     service = module.get(InvitationService)
   })
 

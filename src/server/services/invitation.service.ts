@@ -705,7 +705,7 @@ export class InvitationService {
       this.tokenManager.readEpoch(authUser.id, authUser.tenantId, 'dashboard')
     )
     // The record precedes the session, so a refusal in required mode leaves none; the account stays.
-    await pinned(recordSignIn(this.events, authUser, true, { via: 'invitation', ip, userAgent }))
+    await pinned(recordSignIn(this.events, authUser, { via: 'invitation', ip, userAgent }))
     // Strip credential fields before token issuance — prevents passwordHash / mfaSecret
     // from flowing into the AuthResult.user field that is serialized in the response.
     const { passwordHash: _ph, mfaSecret: _ms, mfaRecoveryCodes: _mrc, ...safeUser } = authUser
