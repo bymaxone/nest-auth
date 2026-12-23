@@ -6,8 +6,7 @@
  */
 
 import { AuthException } from '@bymax-one/nest-auth'
-
-import { WorkspaceAdminService } from '../workspace-admin.service'
+import { WorkspaceAdminService } from '@bymax-one/nest-auth/admin'
 
 export const DASH = { plane: 'dashboard', userId: 'a1', role: 'ADMIN', tenantId: 't1' } as const
 export const PLATFORM = { plane: 'platform', userId: 'p1', role: 'SUPER' } as const
@@ -80,7 +79,8 @@ export function setup(over: Setup = {}): Env {
     members as never,
     invitations as never
   )
-  return { service, repo, users, members, invitations } as unknown as Env
+  const env: Env = { service, repo, users, members, invitations }
+  return env
 }
 
 export const code = async (work: Promise<unknown>): Promise<unknown> => {
