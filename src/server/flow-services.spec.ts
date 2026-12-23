@@ -21,15 +21,20 @@ describe('FLOW_SERVICES', () => {
     ) as { inject: unknown[]; useFactory: (auth: AuthService) => unknown }
     const provision = jest.fn().mockResolvedValue({ user: { id: 'u1' } })
     const owner = {}
-    bindAccountCreator(owner, { provision })
+    const kept = { account: { user: { id: 'u2' } } }
+    const provisionKeepingRefusal = jest.fn().mockResolvedValue(kept)
+    bindAccountCreator(owner, { provision, provisionKeepingRefusal })
 
     const provisioner = provider.useFactory(owner as AuthService) as {
       provisionAccount: (input: unknown) => Promise<unknown>
+      provisionKeepingRefusal: (input: unknown) => Promise<unknown>
     }
     const input = { email: 'a@example.com', name: 'A', tenantId: 't1' }
 
     await expect(provisioner.provisionAccount(input)).resolves.toEqual({ user: { id: 'u1' } })
     expect(provision).toHaveBeenCalledWith(input)
+    await expect(provisioner.provisionKeepingRefusal(input)).resolves.toBe(kept)
+    expect(provisionKeepingRefusal).toHaveBeenCalledWith(input)
     expect(provider.inject).toEqual([AuthService])
   })
 })

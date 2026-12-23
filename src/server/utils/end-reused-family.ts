@@ -6,9 +6,13 @@
 
 import type { Logger } from '@nestjs/common'
 
+import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
+import { AuthException } from '../errors/auth-exception'
 import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
 import { logEvent } from '../observability/log-event'
+import { observed } from '../observability/observed-outcome'
 import type { AuthRedisService } from '../redis/auth-redis.service'
+import type { AuthEventsRecorder } from '../services/auth-events.recorder'
 import { runDetached } from './run-detached'
 import { createEmptyHookContext } from './sanitize-headers'
 import { revokeSessionAccess } from './session-access'
@@ -42,14 +46,18 @@ export interface ReusedFamily {
  * `sanitizedHeaders` stays empty and that is honest — the rotation path receives the address
  * and the agent, never the header map, so there is nothing to sanitize. Inventing one would be
  * worse than an empty object a consumer can see is empty.
+ *
+ * @returns The refusal of the event store when that is all that went wrong, for the caller to raise
+ *   after it has marked the replay; `undefined` otherwise. Any failure of the revocation itself is raised.
  */
 export async function endReusedFamily(
   redis: Pick<AuthRedisService, 'revokeFamily' | 'setRevocation'>,
   hooks: IAuthHooks | null,
   logger: Logger,
   { accessExpiresIn }: { accessExpiresIn: string },
-  { kind, outcome, ip, userAgent }: ReusedFamily
-): Promise<void> {
+  { kind, outcome, ip, userAgent }: ReusedFamily,
+  events: AuthEventsRecorder | null = null
+): Promise<unknown> {
   const { familyId } = outcome
   const {
     ownerId: userId,
@@ -71,18 +79,66 @@ export async function endReusedFamily(
   })
   // Named on both planes: on the platform one this is the highest-privilege identity.
   logEvent(logger, 'AUTH_REFRESH_FAMILY_REVOKED', { plane: kind, familyId: outcome.familyId })
-  // The one moment the library can say "this is not a guess about risk": a token that was already
-  // exchanged has been presented again, so one of its two holders is not the owner. Emitted after
-  // the revocation, so a consumer that reacts by paging someone is reacting to a lineage that is
-  // already dead rather than one still being torn down.
+  announceReuse(hooks, logger, kind, { userId, familyId }, { ip, userAgent })
+  const refused = await pinned(
+    storeReuse(events, {
+      type: 'refresh_token_reuse',
+      plane: kind,
+      tenantId: tenantId ?? '',
+      userId: userId || null,
+      ip,
+      userAgent,
+      sessionFamily: familyId
+    })
+  )
+  // A revocation failure is raised alone, and the refusal is handed back only when none failed: the family is
+  // then ended, so the caller still marks the replay it detected before raising the 503.
+  raiseFirst(failures)
+  return refused
+}
+
+/** The answer to a replayed token, marked as a reuse: the append's refusal from {@link endReusedFamily}, or the invalid-token one. */
+export function reuseRefusal(refused: unknown): unknown {
+  if (refused === undefined) {
+    return observed('reuse_detected', new AuthException(AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID))
+  }
+  return refused instanceof Error ? observed('reuse_detected', refused) : refused
+}
+
+/**
+ * Records the reuse after the family is gone and the hook is told, when an owner was read: a replay
+ * whose live key is already gone names no one, and stores nothing. A refused append in required
+ * mode comes back as an error for the caller to raise once the revocation has been attempted, so it
+ * never stops the revocation. A revocation failure is raised instead of it: the first failure is the
+ * one that propagates, and the recorder has already logged the refused append.
+ */
+async function storeReuse(
+  events: AuthEventsRecorder | null,
+  input: Parameters<AuthEventsRecorder['settle']>[0]
+): Promise<unknown> {
+  if (!events || input.userId === null) return undefined
+  try {
+    await pinned(events.settle(input))
+    return undefined
+  } catch (error: unknown) {
+    return error
+  }
+}
+
+/**
+ * Tells the host a replay happened, after the revocation, so a consumer that reacts by paging
+ * someone is reacting to a lineage that is already dead. Skipped when no owner could be read.
+ */
+function announceReuse(
+  hooks: IAuthHooks | null,
+  logger: Logger,
+  kind: 'dashboard' | 'platform',
+  { userId, familyId }: { userId: string; familyId: string },
+  { ip, userAgent }: { ip: string; userAgent: string }
+): void {
   if (hooks?.onRefreshTokenReuseDetected && userId !== '') {
     const onReuse = hooks.onRefreshTokenReuseDetected.bind(hooks)
-    runDetached(
-      logger,
-      () =>
-        onReuse({ userId, familyId }, { ...createEmptyHookContext(), plane: kind, ip, userAgent }),
-      'onRefreshTokenReuseDetected'
-    )
+    const seen = { ...createEmptyHookContext(), plane: kind, ip, userAgent }
+    runDetached(logger, () => onReuse({ userId, familyId }, seen), 'onRefreshTokenReuseDetected')
   }
-  raiseFirst(failures)
 }
