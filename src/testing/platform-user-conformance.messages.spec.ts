@@ -8,6 +8,7 @@
 
 import { answerRows } from './__tests__/platform-user-answer-rows'
 import { faultRows, type FaultRow } from './__tests__/platform-user-fault-rows'
+import { storeRows } from './__tests__/platform-user-store-rows'
 import { perturbed } from './__tests__/platform-user-probes'
 import { createInMemoryPlatformUserStore } from './in-memory-platform-user-store'
 import { platformUserPortConformanceCases } from './platform-user-conformance'
@@ -77,7 +78,7 @@ describe('every platform kit assertion fails with its own message', () => {
   })
 
   describe('when a store breaks one rule', () => {
-    const runs = faultRows.flatMap((row) => [
+    const runs = [...faultRows, ...storeRows].flatMap((row) => [
       [`${row.name}: ${row.why}`, row, UPPER] as const,
       ...(row.lowerCase === true
         ? [[`${row.name}: ${row.why} (lower case)`, row, LOWER] as const]

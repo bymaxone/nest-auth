@@ -34,6 +34,20 @@ describe('the error code the platform user kit reads from a refusal', () => {
   ])('answers undefined for %s', (_name, thrown) => {
     expect(codeOf(thrown)).toBeUndefined()
   })
+
+  // Scenario: `getResponse` takes no argument in NestJS. Expected: it is called with none, on the error itself.
+  it('calls getResponse with no argument, on the error', () => {
+    const calls: { count: number; self: unknown }[] = []
+    const error = {
+      getResponse(this: unknown, ...args: unknown[]) {
+        calls.push({ count: args.length, self: this })
+        return { error: { code: 'auth.x' } }
+      }
+    }
+
+    expect(codeOf(error)).toBe('auth.x')
+    expect(calls).toEqual([{ count: 0, self: error }])
+  })
 })
 
 /** A repository with only the members a case reads; the rest are absent, as in an adapter without them. */

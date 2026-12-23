@@ -65,7 +65,7 @@ async function safeProjection(kit: PlatformKit): Promise<void> {
 async function orderAndPaging(kit: PlatformKit): Promise<void> {
   const same = new Date(Date.UTC(2031, 5, 1))
   const rows = [
-    await kit.seed({ createdAt: new Date(Date.UTC(2031, 5, 2)) }),
+    await kit.seed(),
     await kit.seed({ createdAt: same }),
     await kit.seed({ createdAt: same }),
     await kit.seed()
@@ -120,7 +120,7 @@ async function filters(kit: PlatformKit): Promise<void> {
     role: memberRole,
     email: 'Grace.Hopper@conformance.test'
   })
-  await kit.seed({ role: memberRole })
+  await kit.seed()
   const ids = async (query: Parameters<PlatformKit['collect']>[0]): Promise<string> =>
     sortedIds(await kit.collect(query)).join()
   expectThat(
@@ -136,7 +136,7 @@ async function filters(kit: PlatformKit): Promise<void> {
     'the query must match the e-mail, ignoring case'
   )
   expectThat(
-    (await ids({ query: 'conformance.test', statuses: [blockedStatus] })) === blocked.id,
+    (await ids({ query: 'lovelace', statuses: [blockedStatus] })) === '',
     'the query and the statuses must combine with AND'
   )
   expectThat(

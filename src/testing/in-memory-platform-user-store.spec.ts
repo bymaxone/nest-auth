@@ -8,6 +8,9 @@
 import { createInMemoryPlatformUserStore } from './in-memory-platform-user-store'
 import type { PlatformUserSeed } from './platform-user-conformance.types'
 
+/** The most pages a walk may follow before it fails. */
+const MAX_PAGES = 200
+
 const seed = (over: Partial<PlatformUserSeed> = {}): PlatformUserSeed => ({
   email: 'ada@example.test',
   name: 'Ada',
@@ -44,6 +47,8 @@ describe('the in-memory platform user store', () => {
 
     const again = await store.findById(row.id)
     expect(again).toEqual(row)
+    // `row` is a copy of its own, so only a literal shows that the codes the store keeps did not change.
+    expect(again?.mfaRecoveryCodes).toEqual(['c'])
   })
 
   // Scenario: the four plain updates. Expected: each writes its field, and an unknown id changes nothing and does not throw.
@@ -136,7 +141,9 @@ describe('the in-memory platform user store', () => {
 
     const seen: string[] = []
     let cursor: string | undefined
-    for (;;) {
+    // A cursor that never ends must fail the walk with a message, not hang the suite.
+    for (let pages = 0; ; pages += 1) {
+      if (pages === MAX_PAGES) throw new Error(`the cursor did not end within ${MAX_PAGES} pages`)
       const page = await list({ limit: 2, ...(cursor === undefined ? {} : { cursor }) })
       seen.push(...page.items.map((row) => row.id))
       if (page.nextCursor === null) break

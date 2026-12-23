@@ -222,7 +222,8 @@ export const faultRows: readonly FaultRow[] = [
     fault: (good) => ({
       create: async (data) => {
         const found = await good.findByEmail(data.email)
-        if (found?.email === data.email) throw taken()
+        if (found === null) return (await good.create?.(data)) as AuthPlatformUser
+        if (found.email === data.email) throw taken()
         return (await good.create?.({ ...data, email: stranger() })) as AuthPlatformUser
       }
     })

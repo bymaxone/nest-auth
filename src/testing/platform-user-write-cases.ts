@@ -29,14 +29,11 @@ function respelled(status: string): string {
 const vocab = (kit: PlatformKit): PlatformKit['adapter']['vocabulary'] => kit.adapter.vocabulary
 
 /** The data of a `create` for a fresh e-mail address. */
-function newAccount(
-  kit: PlatformKit,
-  over: { email?: string; name?: string } = {}
-): CreatePlatformUserData {
+function newAccount(kit: PlatformKit, over: { email?: string } = {}): CreatePlatformUserData {
   const v = vocab(kit)
   return {
     email: over.email ?? `new-${randomUUID()}@conformance.test`,
-    name: over.name ?? 'New Staff',
+    name: `Staff ${randomUUID()}`,
     passwordHash: `hash-${randomUUID()}`,
     role: v.memberRole,
     status: v.activeStatus
@@ -110,7 +107,7 @@ async function createDuplicate(kit: PlatformKit): Promise<void> {
   const first = await kit.create()(data)
   for (const email of [data.email, data.email.toUpperCase()]) {
     const [outcome] = await settleAll([
-      kit.create()({ ...newAccount(kit), email, name: 'Other', role: vocab(kit).adminRole })
+      kit.create()({ ...newAccount(kit), email, role: vocab(kit).adminRole })
     ])
     const refused = outcome?.ok === true ? 'created' : (codeOf(outcome?.error) ?? 'untyped')
     expectThat(
@@ -130,7 +127,7 @@ async function createDuplicate(kit: PlatformKit): Promise<void> {
 }
 
 async function createConcurrent(kit: PlatformKit): Promise<void> {
-  const email = `race-${randomUUID()}@conformance.test`
+  const { email } = newAccount(kit)
   const create = kit.create()
   const outcomes = await settleAll(
     Array.from({ length: 4 }, async () => await create(newAccount(kit, { email })))
@@ -278,9 +275,8 @@ async function statusLastAdmin(kit: PlatformKit): Promise<void> {
     (await block(kit, member.id, { expectedRole: v.memberRole })) === 'ok',
     'blocking a non-admin is never the last admin'
   )
-  const other = await kit.seed({ role: v.adminRole })
   expectThat(
-    (await block(kit, other.id, { status: 'some-other-status' })) === 'ok',
+    (await block(kit, sole.id, { status: v.activeStatus })) === 'ok',
     'writing a status that is not blocked is never the last admin'
   )
 }
