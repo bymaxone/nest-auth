@@ -40,7 +40,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   `(createdAt DESC, id DESC, tenantId DESC)` and carry the tenant in its cursor, because user ids may repeat across
   tenants and a cursor of instant and id alone drops one of two tied rows at a page boundary. A host that wrote the
   method against the earlier text, which named no order for it, adds the tenant to its sort key and to the keyset
-  condition. The in-memory store and the conformance kit are unchanged; they cannot hold the same id twice.
+  condition.
 
 ### Added
 
