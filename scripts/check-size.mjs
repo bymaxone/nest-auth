@@ -411,12 +411,12 @@ const SURFACES = [
     exports: ['createPlatformAuthClient'],
     brotli: 5_155
   },
-  // 30 B above the measured 1,304 B.
+  // 30 B above the measured 1,337 B (1,304 B before the WebSocket ticket route joined the refresh skip list).
   {
     name: 'react   platform surface (PlatformAuthProvider, usePlatformSession)',
     from: 'dist/react/index.mjs',
     exports: ['PlatformAuthProvider', 'usePlatformSession'],
-    brotli: 1_334
+    brotli: 1_367
   },
   {
     name: 'react   workspace surface (+ WorkspaceProvider)',
