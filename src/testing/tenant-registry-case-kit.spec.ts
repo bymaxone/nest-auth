@@ -125,12 +125,12 @@ describe('in-memory tenant registry cursors', () => {
     'not-a-cursor',
     Buffer.from('[1]').toString('base64url'),
     Buffer.from('["a",1]').toString('base64url')
-  ])('answers an empty page for the malformed cursor %s', async (cursor) => {
+  ])('restarts from the first page for the malformed cursor %s', async (cursor) => {
     const { registry } = createInMemoryTenantRegistry()
-    await expect(registry.list({ limit: 5, cursor })).resolves.toEqual({
-      items: [],
-      nextCursor: null
-    })
+    const kit = makeTenantKit({ registry }, false)
+    const row = await registry.create(kit.fresh())
+    const page = await registry.list({ limit: 5, cursor })
+    expect(page.items.map((r) => r.id)).toEqual([row.id])
   })
 })
 

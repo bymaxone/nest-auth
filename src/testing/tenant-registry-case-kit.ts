@@ -85,13 +85,10 @@ function needMethod<T>(requireAll: boolean, method: string, found: T | undefined
   throw new TenantRegistryCaseSkipped(method)
 }
 
-/** Builds the kit of one case over the adapter. */
-export function makeTenantKit(adapter: TenantRegistryPortAdapter, requireAll: boolean): TenantKit {
-  const { registry } = adapter
+/** A generator of tenants no other case and no earlier run has used. */
+function freshTenants(): TenantKit['fresh'] {
   let sequence = 0
-  const needs = <T>(method: string, found: T | undefined): T =>
-    needMethod(requireAll, method, found)
-  const fresh: TenantKit['fresh'] = (over = {}) => {
+  return (over = {}) => {
     sequence += 1
     const token = randomUUID().replaceAll('-', '').slice(0, 12)
     return {
@@ -107,20 +104,52 @@ export function makeTenantKit(adapter: TenantRegistryPortAdapter, requireAll: bo
       ...over
     }
   }
+}
+
+/** What a call rejected with, or a failure when it resolved. */
+async function rejectionOf(call: Promise<unknown>): Promise<unknown> {
+  try {
+    await call
+  } catch (error) {
+    return error
+  }
+  throw new Error('the call resolved, and a rejection was required')
+}
+
+/** Every row a list returns for a search, following the cursor to the end. */
+async function collectFrom(
+  list: NonNullable<ITenantRegistry['list']>,
+  search: string,
+  status: AuthTenant['status'] | undefined
+): Promise<AuthTenant[]> {
+  const rows: AuthTenant[] = []
+  let cursor: string | undefined
+  for (let pages = 0; pages < MAX_PAGES; pages += 1) {
+    const page = await list({
+      limit: 100,
+      search,
+      ...(status === undefined ? {} : { status }),
+      ...(cursor === undefined ? {} : { cursor })
+    })
+    rows.push(...page.items)
+    if (page.nextCursor === null) return rows
+    cursor = page.nextCursor
+  }
+  throw new Error(`the cursor did not end within ${MAX_PAGES} pages`)
+}
+
+/** Builds the kit of one case over the adapter. */
+export function makeTenantKit(adapter: TenantRegistryPortAdapter, requireAll: boolean): TenantKit {
+  const { registry } = adapter
+  const needs = <T>(method: string, found: T | undefined): T =>
+    needMethod(requireAll, method, found)
+  const fresh = freshTenants()
   const creator = (): NonNullable<ITenantRegistry['create']> =>
     needs('create', registry.create?.bind(registry))
   const updater = (): NonNullable<ITenantRegistry['update']> =>
     needs('update', registry.update?.bind(registry))
   const lister = (): NonNullable<ITenantRegistry['list']> =>
     needs('list', registry.list?.bind(registry))
-  const rejection = async (call: Promise<unknown>): Promise<unknown> => {
-    try {
-      await call
-    } catch (error) {
-      return error
-    }
-    throw new Error('the call resolved, and a rejection was required')
-  }
   return {
     registry,
     fresh,
@@ -140,26 +169,11 @@ export function makeTenantKit(adapter: TenantRegistryPortAdapter, requireAll: bo
       )
       return answer
     },
-    collect: async (search, status): Promise<AuthTenant[]> => {
-      const list = lister()
-      const rows: AuthTenant[] = []
-      let cursor: string | undefined
-      for (let pages = 0; pages < MAX_PAGES; pages += 1) {
-        const page = await list({
-          limit: 100,
-          search,
-          ...(status === undefined ? {} : { status }),
-          ...(cursor === undefined ? {} : { cursor })
-        })
-        rows.push(...page.items)
-        if (page.nextCursor === null) return rows
-        cursor = page.nextCursor
-      }
-      throw new Error(`the cursor did not end within ${MAX_PAGES} pages`)
-    },
-    rejection,
+    collect: async (search, status): Promise<AuthTenant[]> =>
+      await collectFrom(lister(), search, status),
+    rejection: rejectionOf,
     conflictOf: async (call): Promise<TenantConflictField> => {
-      const error = await rejection(call)
+      const error = await rejectionOf(call)
       expectThat(
         isTenantConflict(error),
         'a unique collision must reject with tenantConflict(field)'

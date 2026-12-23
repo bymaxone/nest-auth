@@ -79,17 +79,12 @@ function matches(row: AuthTenant, params: ListTenantsParams): boolean {
   )
 }
 
-/**
- * Creates an empty in-memory tenant registry.
- *
- * @returns The registry, its reset, and the adapter for `runTenantRegistryPortConformance`.
- * @example
- * const { registry } = createInMemoryTenantRegistry()
- * await registry.create({ id: 'acme', hostLabel: 'acme', ... })
- */
-export function createInMemoryTenantRegistry(): InMemoryTenantRegistry {
-  const rows = new Map<string, AuthTenant>()
+type Rows = Map<string, AuthTenant>
 
+/** The unique-value checks over the rows held. */
+function uniqueness(rows: Rows): {
+  assertFree: (id: string | null, label: string | null, domains: readonly string[]) => void
+} {
   /** The id of another tenant that holds this label, or domain, case-insensitively. */
   const holderOf = (
     kind: 'hostLabel' | 'domain',
@@ -108,34 +103,57 @@ export function createInMemoryTenantRegistry(): InMemoryTenantRegistry {
     }
     return undefined
   }
-
-  /** Throws the conflict for the first unique value another tenant holds. */
-  const assertFree = (
-    id: string | null,
-    label: string | null,
-    domains: readonly string[]
-  ): void => {
-    if (label !== null && holderOf('hostLabel', label, id) !== undefined)
-      throw tenantConflict('hostLabel')
-    if (domains.some((domain) => holderOf('domain', domain, id) !== undefined))
-      throw tenantConflict('domain')
+  return {
+    /** Throws the conflict for the first unique value another tenant holds. */
+    assertFree: (id: string | null, label: string | null, domains: readonly string[]): void => {
+      if (label !== null && holderOf('hostLabel', label, id) !== undefined)
+        throw tenantConflict('hostLabel')
+      if (domains.some((domain) => holderOf('domain', domain, id) !== undefined))
+        throw tenantConflict('domain')
+    }
   }
+}
 
+/** The lookups over the rows held. */
+function lookups(
+  rows: Rows
+): Pick<ITenantRegistry, 'findById' | 'findByHostLabel' | 'findByDomain'> {
   const find = (match: (row: AuthTenant) => boolean): AuthTenant | null => {
     for (const row of rows.values()) if (match(row)) return copy(row)
     return null
   }
-
-  const registry: Required<ITenantRegistry> = {
-    findById: async (id) => {
+  return {
+    findById: async (id: string): Promise<AuthTenant | null> => {
       const row = rows.get(id)
       return row === undefined ? null : copy(row)
     },
     findByHostLabel: async (label) =>
       find((row) => row.hostLabel !== null && fold(row.hostLabel) === fold(label)),
-    findByDomain: async (domain) =>
-      find((row) => row.domains.some((d) => fold(d) === fold(domain))),
-    create: async (input: NewAuthTenant) => {
+    findByDomain: async (domain) => find((row) => row.domains.some((d) => fold(d) === fold(domain)))
+  }
+}
+
+/** The patch laid over a row, with the version bumped. */
+const patched = (current: AuthTenant, patch: TenantPatch): AuthTenant =>
+  copy({
+    ...current,
+    ...(patch.displayName === undefined ? {} : { displayName: patch.displayName }),
+    ...(patch.hostLabel === undefined ? {} : { hostLabel: patch.hostLabel }),
+    ...(patch.domains === undefined ? {} : { domains: patch.domains }),
+    ...(patch.metadata === undefined ? {} : { metadata: patch.metadata }),
+    ...(patch.status === undefined ? {} : { status: patch.status }),
+    ...(patch.suspendedAt === undefined ? {} : { suspendedAt: patch.suspendedAt }),
+    ...(patch.deletionScheduledFor === undefined
+      ? {}
+      : { deletionScheduledFor: patch.deletionScheduledFor }),
+    version: current.version + 1
+  })
+
+/** The writes over the rows held. */
+function writes(rows: Rows): Required<Pick<ITenantRegistry, 'create' | 'update'>> {
+  const { assertFree } = uniqueness(rows)
+  return {
+    create: async (input: NewAuthTenant): Promise<AuthTenant> => {
       if (rows.has(input.id)) throw tenantConflict('id')
       assertFree(null, input.hostLabel, input.domains)
       const row = copy({ ...input, version: 1 })
@@ -150,28 +168,20 @@ export function createInMemoryTenantRegistry(): InMemoryTenantRegistry {
       const current = rows.get(id)
       if (current === undefined) return 'not_found'
       if (current.version !== expectedVersion) return 'stale'
-      const next: AuthTenant = copy({
-        ...current,
-        ...(patch.displayName === undefined ? {} : { displayName: patch.displayName }),
-        ...(patch.hostLabel === undefined ? {} : { hostLabel: patch.hostLabel }),
-        ...(patch.domains === undefined ? {} : { domains: patch.domains }),
-        ...(patch.metadata === undefined ? {} : { metadata: patch.metadata }),
-        ...(patch.status === undefined ? {} : { status: patch.status }),
-        ...(patch.suspendedAt === undefined ? {} : { suspendedAt: patch.suspendedAt }),
-        ...(patch.deletionScheduledFor === undefined
-          ? {}
-          : { deletionScheduledFor: patch.deletionScheduledFor }),
-        version: current.version + 1
-      })
+      const next = patched(current, patch)
       assertFree(id, next.hostLabel, next.domains)
       rows.set(id, next)
       return copy(next)
-    },
+    }
+  }
+}
+
+/** The list and the status counts over the rows held. */
+function reads(rows: Rows): Required<Pick<ITenantRegistry, 'list' | 'countByStatus'>> {
+  return {
     list: async (params: ListTenantsParams): Promise<TenantPage> => {
+      // A malformed cursor restarts from the first page; the filters still apply, so it never widens the scope.
       const position = params.cursor === undefined ? null : decodeCursor(params.cursor)
-      if (params.cursor !== undefined && position === null) {
-        return { items: [], nextCursor: null }
-      }
       const after = [...rows.values()]
         .filter((row) => matches(row, params))
         .sort(newestFirst)
@@ -183,7 +193,7 @@ export function createInMemoryTenantRegistry(): InMemoryTenantRegistry {
         nextCursor: after.length > items.length && last !== undefined ? encodeCursor(last) : null
       }
     },
-    countByStatus: async () => {
+    countByStatus: async (): Promise<Record<TenantStatus, number>> => {
       const counts = Object.fromEntries(TENANT_STATUSES.map((s) => [s, 0])) as Record<
         TenantStatus,
         number
@@ -192,6 +202,19 @@ export function createInMemoryTenantRegistry(): InMemoryTenantRegistry {
       return counts
     }
   }
+}
+
+/**
+ * Creates an empty in-memory tenant registry.
+ *
+ * @returns The registry, its reset, and the adapter for `runTenantRegistryPortConformance`.
+ * @example
+ * const { registry } = createInMemoryTenantRegistry()
+ * await registry.create({ id: 'acme', hostLabel: 'acme', ... })
+ */
+export function createInMemoryTenantRegistry(): InMemoryTenantRegistry {
+  const rows: Rows = new Map()
+  const registry: Required<ITenantRegistry> = { ...lookups(rows), ...writes(rows), ...reads(rows) }
   const reset = async (): Promise<void> => {
     rows.clear()
   }

@@ -346,7 +346,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // ticket redeemed on the other plane, 726 B over the measured 239,363 (240,089 on this entry).
 // The tenant registry port (#585 S1) added the four tenant error codes and the tenant vocabulary to `shared`
 // and the server entry, and the registry conformance kit with its in-memory reference store to `testing`; each
-// line below holds the new measurement plus 30 B (server 240,633; testing 24,271; shared 6,230).
+// line below holds the new measurement plus 30 B (server 240,633; testing 24,566; shared 6,230).
 // The server line holds what the entry measures plus 30 B of headroom. The embedded package version can move
 // the compressed size without changing the raw length.
 const BUDGETS = [
@@ -362,7 +362,7 @@ const BUDGETS = [
   { name: 'rate-limit (limit description)', path: 'dist/rate-limit/index.mjs', brotli: 1_353 },
   // The workspace, API key and user directory ports' conformance kits and the in-memory reference stores,
   // 30 B above the measured 19,545 B. It is a test-time subpath: a host's production bundle never imports it.
-  { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 24_301 },
+  { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 24_596 },
   // 30 B above the measured 5,797 B.
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 6_260 },
   // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of 9,294 B, which holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls, the workspace audit read and the account and invitation clients together. A consumer pays only

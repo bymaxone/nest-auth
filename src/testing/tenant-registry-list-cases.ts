@@ -4,7 +4,13 @@
  * @layer Testing
  */
 
-import { allOf, expectThat, type TenantKit, type TenantKitCase } from './tenant-registry-case-kit'
+import {
+  allOf,
+  expectThat,
+  must,
+  type TenantKit,
+  type TenantKitCase
+} from './tenant-registry-case-kit'
 
 /** Stores `count` tenants whose label and name both start with one fresh prefix, created a second apart. */
 async function storeGroup(kit: TenantKit, count: number): Promise<{ tag: string; rows: string[] }> {
@@ -65,6 +71,24 @@ export const listCases: readonly TenantKitCase[] = [
           rows.every((id) => seen.includes(id))
         ),
         'paging must return every row once'
+      )
+    }
+  },
+  {
+    name: 'list.malformed-cursor',
+    run: async (kit: TenantKit): Promise<void> => {
+      const { tag, rows } = await storeGroup(kit, 2)
+      const outside = await kit.registry.findById(String(rows[0]))
+      await kit.change(must(outside), { status: 'suspended', suspendedAt: new Date() })
+      const page = await kit.lister()({
+        limit: 10,
+        search: tag,
+        status: 'active',
+        cursor: '!not-a-cursor!'
+      })
+      expectThat(
+        page.items.map((row) => row.id).join() === String(rows[1]),
+        'a malformed cursor must restart from the first page, with the filters still applied'
       )
     }
   },

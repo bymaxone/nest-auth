@@ -67,7 +67,10 @@ export interface ListTenantsParams {
   status?: TenantStatus
   /** Case-insensitive prefix of `hostLabel` or `displayName`. 1 to 63 characters. */
   search?: string
-  /** The `nextCursor` of the previous page. Opaque. */
+  /**
+   * The `nextCursor` of the previous page. Opaque. A malformed or foreign cursor restarts from the first
+   * page and never widens the scope: the status and search filters still apply.
+   */
   cursor?: string
   /** 1 to 100. */
   limit: number

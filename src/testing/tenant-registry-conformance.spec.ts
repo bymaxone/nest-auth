@@ -1,3 +1,4 @@
+import { tenantConflict } from '../shared/utils/tenant-conflict'
 import { createInMemoryTenantRegistry } from './in-memory-tenant-registry'
 import {
   runTenantRegistryPortConformance,
@@ -50,5 +51,43 @@ describe('tenant registry conformance kit', () => {
     expect(report.results.find((r) => r.name === 'read.find-by-id.hit')?.error).toContain(
       'findById'
     )
+  })
+
+  it('fails a store that treats the values a tenant already owns as a conflict', async () => {
+    const { adapter, registry } = createInMemoryTenantRegistry()
+    const broken: TenantRegistryPortAdapter = {
+      ...adapter,
+      registry: {
+        ...registry,
+        update: async (id, version, patch) => {
+          const current = await registry.findById(id)
+          if (patch.domains !== undefined && current !== null) {
+            const kept = patch.domains.some((domain) => current.domains.includes(domain))
+            if (kept) throw tenantConflict('domain')
+          }
+          return await registry.update(id, version, patch)
+        }
+      }
+    }
+    const report = await runTenantRegistryPortConformance(broken)
+    const row = report.results.find((r) => r.name === 'write.update.keeps-own-values')
+    expect(row?.status).toBe('failed')
+  })
+
+  it('fails a store that answers a malformed cursor with an empty page', async () => {
+    const { adapter, registry } = createInMemoryTenantRegistry()
+    const broken: TenantRegistryPortAdapter = {
+      ...adapter,
+      registry: {
+        ...registry,
+        list: async (params) =>
+          params.cursor === '!not-a-cursor!'
+            ? { items: [], nextCursor: null }
+            : await registry.list(params)
+      }
+    }
+    const report = await runTenantRegistryPortConformance(broken)
+    const row = report.results.find((r) => r.name === 'list.malformed-cursor')
+    expect(row?.status).toBe('failed')
   })
 })

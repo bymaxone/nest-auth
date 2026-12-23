@@ -191,6 +191,25 @@ export const updateCases: readonly TenantKitCase[] = [
     }
   },
   {
+    name: 'write.update.keeps-own-values',
+    run: async (kit: TenantKit): Promise<void> => {
+      const row = await kit.store()
+      const added = `added.${kit.fresh().id}.test`
+      const next = await kit.change(row, {
+        hostLabel: row.hostLabel,
+        domains: [...row.domains, added]
+      })
+      expectThat(
+        allOf(next.hostLabel === row.hostLabel, next.domains.length === row.domains.length + 1),
+        'an update that keeps the values the tenant already owns must apply, not conflict'
+      )
+      expectThat(
+        must(await kit.registry.findByDomain(added)).id === row.id,
+        'the added domain must resolve to the tenant'
+      )
+    }
+  },
+  {
     name: 'write.update.frees-label',
     run: async (kit: TenantKit): Promise<void> => {
       const row = await kit.store()
