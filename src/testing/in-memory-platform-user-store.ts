@@ -58,7 +58,7 @@ function safe(row: AuthPlatformUser): SafeAuthPlatformUser {
 function newestFirst(a: AuthPlatformUser, b: AuthPlatformUser): number {
   const byTime = b.createdAt.getTime() - a.createdAt.getTime()
   if (byTime !== 0) return byTime
-  return a.id < b.id ? 1 : -1
+  return Buffer.compare(Buffer.from(b.id), Buffer.from(a.id))
 }
 
 /** Encodes the position after a row. */
@@ -86,11 +86,11 @@ function decodeCursor(cursor: string | undefined): readonly [number, string] | n
 
 /** Whether `status` is one of the blocked statuses, ignoring letter case. */
 const isBlocked = (status: string, blocked: readonly string[] | undefined): boolean =>
-  (blocked ?? []).some((b) => b.toLowerCase() === status.toLowerCase())
+  blocked?.some((b) => b.toLowerCase() === status.toLowerCase()) ?? false
 
 /** Whether the text is in the name or the e-mail address, ignoring letter case. */
 const matchesText = (row: AuthPlatformUser, query: string | undefined): boolean => {
-  if (query === undefined || query === '') return true
+  if (query === undefined) return true
   const needle = query.toLowerCase()
   return row.name.toLowerCase().includes(needle) || row.email.toLowerCase().includes(needle)
 }
