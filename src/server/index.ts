@@ -23,6 +23,7 @@ export {
   BYMAX_AUTH_REDIS_CLIENT,
   BYMAX_AUTH_USER_DIRECTORY_REPOSITORY,
   BYMAX_AUTH_USER_REPOSITORY,
+  BYMAX_AUTH_EVENT_REPOSITORY,
   BYMAX_AUTH_WORKSPACE_AUDIT_REPOSITORY,
   BYMAX_AUTH_WORKSPACE_REPOSITORY
 } from './bymax-auth.constants'
@@ -193,6 +194,22 @@ export type {
  * and the types name the `workspaces` group and the `registration` mode.
  */
 export { ANY_WORKSPACE_MEMBER } from './constants/workspace-roles'
+export { AUTH_EVENT_TYPES, AUTH_EVENT_VIAS, AUTH_EVENT_VOCABULARY } from './constants/auth-events'
+export type { AuthEventsOptions } from './interfaces/auth-events-options.interface'
+export type {
+  AuthEventIpCount,
+  AuthEventPlane,
+  AuthEventReadOptions,
+  AuthEventReasonCount,
+  AuthEventRecord,
+  AuthEventsFilter,
+  AuthEventsScope,
+  AuthEventType,
+  AuthEventVia,
+  CountAuthEventsParams,
+  IAuthEventRepository,
+  ListAuthEventsParams
+} from './interfaces/auth-event-repository.interface'
 export type {
   RegistrationMode,
   WorkspaceOptions,
@@ -235,6 +252,8 @@ export type {
 } from './interfaces/membership-repository.interface'
 export type {
   CountUsersParams,
+  DeleteUserGuardedParams,
+  DeleteUserGuardedResult,
   IUserDirectoryRepository,
   ListUsersAcrossTenantsParams,
   ListUsersParams,
@@ -503,7 +522,7 @@ export type {
 // verified payload can re-ask the one question whose answer changes while a stream is open.
 export { AccountStatusService } from './services/account-status.service'
 export { WS_TICKET_TTL_SECONDS } from './interfaces/ws-ticket.interface'
-export type { WsTicketSnapshot } from './interfaces/ws-ticket.interface'
+export type { WsTicketPlane, WsTicketSnapshot } from './interfaces/ws-ticket.interface'
 export type { HandshakeLike } from './utils/handshake-request'
 export type {
   BearerAuthResponse,

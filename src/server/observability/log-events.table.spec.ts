@@ -262,6 +262,11 @@ const EXPECTED_LOG_EVENTS = {
     message: 'a workspace audit event could not be appended',
     fields: ['type', 'code']
   },
+  AUTH_EVENT_APPEND_FAILED: {
+    level: 'error',
+    message: 'an authentication event could not be appended',
+    fields: ['type']
+  },
   AUTH_HOOK_FAILED: {
     level: 'error',
     message: 'a hook or a fire-and-forget step failed',

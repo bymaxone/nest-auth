@@ -110,7 +110,8 @@ function actionDoubles() {
       resetMfa: jest.fn().mockResolvedValue(ROW),
       requireReverification: jest.fn().mockResolvedValue(ROW),
       resendVerification: jest.fn().mockResolvedValue(ROW)
-    }
+    },
+    deletionActions: { deleteUser: jest.fn().mockResolvedValue(undefined) }
   }
 }
 
@@ -134,6 +135,7 @@ function build(setup: Setup = {}) {
       : ({
           list: jest.fn().mockResolvedValue({ items: [ROW], nextCursor: 'next' }),
           count: jest.fn().mockResolvedValue(COUNTS),
+          deleteGuarded: jest.fn(),
           ...setup.directory
         } as IUserDirectoryRepository)
   const auth = { getAccountLockoutSeconds: jest.fn().mockResolvedValue(setup.lockout ?? 0) }
@@ -155,6 +157,7 @@ function build(setup: Setup = {}) {
     doubles.actions as never,
     doubles.sessionActions as never,
     doubles.securityActions as never,
+    doubles.deletionActions as never,
     directory,
     setup.workspaces === false ? undefined : (memberships as never)
   )
@@ -186,15 +189,27 @@ describe('AuthAccountAdminService construction and config', () => {
 
   // Scenario: a fully wired deployment, and a bare one. Expected: the report names what each can do.
   it.each([
-    [{}, { isDirectoryConfigured: true, isSessionsEnabled: true, isWorkspacesEnabled: true }],
+    [
+      {},
+      {
+        isDirectoryConfigured: true,
+        isSessionsEnabled: true,
+        isWorkspacesEnabled: true,
+        isAccountDeletionConfigured: true
+      }
+    ],
     [
       { directory: null, sessionsEnabled: false, workspaces: false },
-      { isDirectoryConfigured: false, isSessionsEnabled: false, isWorkspacesEnabled: false }
+      {
+        isDirectoryConfigured: false,
+        isSessionsEnabled: false,
+        isWorkspacesEnabled: false,
+        isAccountDeletionConfigured: false
+      }
     ]
   ])('describes the deployment %#', (setup, expected) => {
     expect(build(setup).service.describeConfig()).toEqual({
       ...expected,
-      isAccountDeletionConfigured: true,
       maxPageSize: 100,
       defaultPageSize: 25,
       statuses: STATUSES,
@@ -218,6 +233,51 @@ describe('AuthAccountAdminService.listUsers', () => {
       lockout: { isLocked: true, retryAfterSeconds: 90 }
     })
     expect(JSON.stringify(page)).not.toMatch(/hash|secret/)
+  })
+
+  // Scenario: the first lockout read stays open. Expected: the other rows' reads have started, so a page does
+  // not wait for its rows one after another, and the rows keep the directory's order.
+  it('reads the lockouts of a page together and keeps the order', async () => {
+    const other = { ...ROW, id: 'u2', email: 'bob@example.com' }
+    const { service, auth } = build({
+      directory: {
+        list: jest
+          .fn()
+          .mockResolvedValue({ items: [ROW, other, { ...ROW, id: 'u3' }], nextCursor: null })
+      }
+    })
+    let release: () => void = () => undefined
+    auth.getAccountLockoutSeconds.mockReset()
+    auth.getAccountLockoutSeconds
+      .mockImplementationOnce(() => new Promise<number>((resolve) => (release = () => resolve(0))))
+      .mockResolvedValue(0)
+
+    const page = service.listUsers({ tenantId: 't1', limit: 10 }, DASH)
+    await new Promise((resolve) => setImmediate(resolve))
+
+    expect(auth.getAccountLockoutSeconds).toHaveBeenCalledTimes(3)
+    release()
+    expect((await page).items.map((item) => item.id)).toEqual(['u1', 'u2', 'u3'])
+  })
+
+  // Scenario: two lockout reads of one page fail. Expected: the page fails with the error of the first row in order, and the
+  // later failure is held rather than left unhandled.
+  it('fails a page with the error of its first failing row', async () => {
+    const { service, auth } = build({
+      directory: {
+        list: jest.fn().mockResolvedValue({
+          items: [ROW, { ...ROW, id: 'u2' }, { ...ROW, id: 'u3' }],
+          nextCursor: null
+        })
+      }
+    })
+    auth.getAccountLockoutSeconds.mockReset()
+    auth.getAccountLockoutSeconds
+      .mockResolvedValueOnce(0)
+      .mockRejectedValueOnce(new Error('first'))
+      .mockRejectedValueOnce(new Error('second'))
+
+    await expect(service.listUsers({ tenantId: 't1', limit: 10 }, DASH)).rejects.toThrow('first')
   })
 
   // Scenario: a platform admin names a tenant. Expected: allowed.
@@ -606,11 +666,11 @@ describe('AuthAccountAdminService memberships of an account', () => {
 })
 
 describe('AuthAccountAdminService edge answers', () => {
-  // Scenario: a user repository that answers undefined, and one without delete. Expected: 404, and deletion reported off.
-  it('treats an undefined row as absent and reports deletion off without delete', async () => {
-    const { service, users } = build()
+  // Scenario: a user repository that answers undefined, and a directory without deleteGuarded. Expected: 404, and deletion reported off.
+  it('treats an undefined row as absent and reports deletion off without deleteGuarded', async () => {
+    const { service, users, directory } = build()
     users.findById.mockResolvedValue(undefined)
-    Reflect.deleteProperty(users, 'delete')
+    Reflect.deleteProperty(directory as object, 'deleteGuarded')
 
     expect(await codeOf(service.getUser({ tenantId: 't1', userId: 'u1' }, DASH))).toBe(
       AUTH_ERROR_CODES.USER_NOT_FOUND
@@ -661,14 +721,23 @@ describe('AuthAccountAdminService edge answers', () => {
     expect(await service.revokeUserSessions(ref, DASH)).toBe(ROW)
     expect(await service.revokeUserSession(ref, DASH, input)).toBe(ROW)
     expect(await service.resetUserMfa(ref, DASH)).toBe(ROW)
-    expect(await service.requireEmailReverification(ref, DASH)).toBe(ROW)
+    expect(await service.requireEmailReverification(ref, DASH, { send: true })).toBe(ROW)
     expect(await service.resendVerification(ref, DASH)).toBe(ROW)
 
     expect(sessionActions.unlock).toHaveBeenCalledWith(ref, DASH)
     expect(sessionActions.revokeAll).toHaveBeenCalledWith(ref, DASH)
     expect(sessionActions.revokeOne).toHaveBeenCalledWith(ref, DASH, input)
     expect(securityActions.resetMfa).toHaveBeenCalledWith(ref, DASH)
-    expect(securityActions.requireReverification).toHaveBeenCalledWith(ref, DASH)
+    expect(securityActions.requireReverification).toHaveBeenCalledWith(ref, DASH, { send: true })
     expect(securityActions.resendVerification).toHaveBeenCalledWith(ref, DASH)
+  })
+
+  // Scenario: deleteUser called on the service. Expected: it reaches the deletion action with the same arguments and answers nothing.
+  it('hands deleteUser its arguments unchanged', async () => {
+    const { service, deletionActions } = build()
+    const ref = { tenantId: 't1', userId: 'u1' }
+
+    expect(await service.deleteUser(ref, DASH)).toBeUndefined()
+    expect(deletionActions.deleteUser).toHaveBeenCalledWith(ref, DASH)
   })
 })

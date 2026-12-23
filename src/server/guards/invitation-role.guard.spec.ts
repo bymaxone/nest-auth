@@ -58,6 +58,27 @@ describe('InvitationRoleGuard', () => {
     )
   })
 
+  // Scenario: the caller's role claim names a key every object answers for, with `admin` required. Expected: auth.insufficient_role
+  // with status 403, not a pass and not a thrown TypeError. Why: `hasRole` reads the hierarchy through `hasOwn`, so an inherited
+  // key is no role; a plain read would answer with `Object.prototype` members and break the judgement.
+  it.each(['toString', '__proto__'])(
+    'refuses the prototype-key role %s when admin is required',
+    (role) => {
+      let caught: unknown
+      try {
+        guardRequiring('admin').canActivate(contextOf(role))
+      } catch (error) {
+        caught = error
+      }
+
+      expect(caught).toBeInstanceOf(AuthException)
+      expect((caught as AuthException).getStatus()).toBe(HttpStatus.FORBIDDEN)
+      expect(
+        ((caught as AuthException).getResponse() as { error: { code: string } }).error.code
+      ).toBe(AUTH_ERROR_CODES.INSUFFICIENT_ROLE)
+    }
+  )
+
   // Scenario: a key is planted on `Object.prototype`, with the option unset and with it set. Expected: the guard refuses with the
   // root refusal and does not pass the caller. Why: the judgement reads the hierarchy and the user by key, which a planted key
   // would answer for, so the guard asks nothing while the root is not standard.

@@ -136,6 +136,15 @@ export const BYMAX_AUTH_USER_DIRECTORY_REPOSITORY = Symbol('BYMAX_AUTH_USER_DIRE
  */
 export const BYMAX_AUTH_WORKSPACE_AUDIT_REPOSITORY = Symbol('BYMAX_AUTH_WORKSPACE_AUDIT_REPOSITORY')
 
+/**
+ * Injection token for the host's {@link IAuthEventRepository} implementation.
+ *
+ * Optional, and a feature switch together with `events.enabled`: providing it in `extraProviders`
+ * while `events.enabled` is not true, or the reverse, is a startup error. Without it nothing is
+ * recorded and the administrative reads answer `auth.feature_not_configured`.
+ */
+export const BYMAX_AUTH_EVENT_REPOSITORY = Symbol('BYMAX_AUTH_EVENT_REPOSITORY')
+
 /*
  * Internal tokens: the guarded view of each repository the host provides. The library's own services inject these,
  * never the host's tokens above, so every record they read has been copied once behind `guardRepository`. The host's
@@ -160,3 +169,6 @@ export const GUARDED_MEMBERSHIP_REPOSITORY = Symbol('GUARDED_MEMBERSHIP_REPOSITO
 
 /** Guarded view of the host's {@link IWorkspaceAuditRepository}, injected by the audit service. */
 export const GUARDED_WORKSPACE_AUDIT_REPOSITORY = Symbol('GUARDED_WORKSPACE_AUDIT_REPOSITORY')
+
+/** Guarded view of the host's {@link IAuthEventRepository}, injected by the event recorder. */
+export const GUARDED_AUTH_EVENT_REPOSITORY = Symbol('GUARDED_AUTH_EVENT_REPOSITORY')

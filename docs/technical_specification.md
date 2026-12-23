@@ -2929,6 +2929,7 @@ The per-route throttle limits the controllers apply with `@Throttle()`:
 | `POST /auth/refresh`                                    | 10 req | 1 minute  | Limits refresh requests                                                          |
 | `POST /auth/logout`                                     | 20 req | 1 minute  | Public route: bounds the cost of an unauthenticated call                         |
 | `POST /auth/ws-ticket`                                  | 20 req | 1 minute  | Bounds socket-upgrade ticket minting                                             |
+| `POST /auth/platform/ws-ticket`                         | 20 req | 1 minute  | Bounds platform socket-upgrade ticket minting (same budget)                      |
 | `POST /auth/password/forgot-password`                   | 3 req  | 5 minutes | Prevents spam of reset emails                                                    |
 | `POST /auth/password/reset-password`                    | 3 req  | 5 minutes | Protects the reset endpoint                                                      |
 | `POST /auth/password/change`                            | 5 req  | 1 minute  | Protects the authenticated change against a stolen access token                  |

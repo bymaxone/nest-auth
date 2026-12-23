@@ -13,6 +13,7 @@ import { JwtModule } from '@nestjs/jwt'
 import {
   BYMAX_AUTH_API_KEY_CLOCK,
   BYMAX_AUTH_API_KEY_REPOSITORY,
+  BYMAX_AUTH_EVENT_REPOSITORY,
   BYMAX_AUTH_REGISTERED_CONTROLLERS,
   BYMAX_AUTH_BREACH_CHECKER,
   BYMAX_AUTH_EMAIL_PROVIDER,
@@ -27,6 +28,7 @@ import {
   BYMAX_AUTH_WORKSPACE_REPOSITORY
 } from './bymax-auth.constants'
 import { AuthCapabilityContributor } from './capabilities/auth-capability.contributor'
+import { assertApiKeyProvider, assertEventProvider } from './config/feature-providers'
 import { withHiddenConstructor } from './config/no-inherited-keys'
 import { validateRegistrationShapes } from './config/provider-shape'
 import { resolveOptions, type ResolvedOptions } from './config/resolved-options'
@@ -83,6 +85,7 @@ import { ApiKeyScopeAuditService } from './services/api-key-scope-audit.service'
 import { ApiKeyVerifierService } from './services/api-key-verifier.service'
 import { ApiKeyService } from './services/api-key.service'
 import { AuthCapabilitiesService } from './services/auth-capabilities.service'
+import { AuthEventsRecorder } from './services/auth-events.recorder'
 import { AuthRevocationService } from './services/auth-revocation.service'
 import { AuthTokenVerifierService } from './services/auth-token-verifier.service'
 import { BruteForceService } from './services/brute-force.service'
@@ -105,6 +108,7 @@ import { WorkspaceInvitationAcceptService } from './services/workspace-invitatio
 import { WorkspaceInvitationService } from './services/workspace-invitation.service'
 import { WorkspaceInvitationStore } from './services/workspace-invitation.store'
 import { WsTicketService } from './services/ws-ticket.service'
+import { ADMIN_CAPABILITIES, ADMIN_CAPABILITY_TOKENS } from './utils/admin-capabilities'
 import { jwtModuleOptions } from './utils/dependency-options'
 import { hostHasKey, readHostOptions, callFactory, withGuardedViews } from './utils/host-read'
 import { assertRootIsStandardAtBoot } from './utils/object-prototype-guard'
@@ -116,11 +120,8 @@ import { workspaceProvidersOf } from './workspace-providers'
 // ---------------------------------------------------------------------------
 
 /**
- * Checks whether a given injection token is already declared in a providers array.
- *
- * Used to determine whether NoOp fallback providers should be registered.
- * Only checks object-form providers with an explicit `provide` field — class
- * shorthand providers do not carry an injection token and are skipped.
+ * Whether an injection token is already declared in a providers array, which decides the NoOp
+ * fallbacks. Only object-form providers carry a `provide` token; class shorthand ones are skipped.
  */
 function hasProviderToken(providers: Provider[], token: symbol): boolean {
   return providers.some((p) => {
@@ -130,16 +131,17 @@ function hasProviderToken(providers: Provider[], token: symbol): boolean {
 }
 
 /**
- * The user ports the module exports: the host's repository always, and the account directory the
- * `admin` subpath reads only when the host supplied one.
+ * The user ports the module exports: the host's repository always, the account directory the
+ * `admin` subpath reads only when the host supplied one, and that subpath's drop of pending codes.
  *
  * @param providers - The host's `extraProviders`.
  * @returns The tokens to export.
  */
 function userPortExports(providers: Provider[]): symbol[] {
+  const own = [BYMAX_AUTH_USER_REPOSITORY, ...ADMIN_CAPABILITY_TOKENS]
   return hasProviderToken(providers, BYMAX_AUTH_USER_DIRECTORY_REPOSITORY)
-    ? [BYMAX_AUTH_USER_REPOSITORY, BYMAX_AUTH_USER_DIRECTORY_REPOSITORY]
-    : [BYMAX_AUTH_USER_REPOSITORY]
+    ? [...own, BYMAX_AUTH_USER_DIRECTORY_REPOSITORY]
+    : own
 }
 
 /**
@@ -357,6 +359,7 @@ export class BymaxAuthModule {
     const includeWorkspaceInvitations = controllerFlags.workspaceInvitations === true
 
     const includeAudit = hasProviderToken(extraProviders, BYMAX_AUTH_WORKSPACE_AUDIT_REPOSITORY)
+    const includeEvents = hasProviderToken(extraProviders, BYMAX_AUTH_EVENT_REPOSITORY)
 
     // Resolved options provider — wraps the consumer's factory with resolveOptions().
     const resolvedOptionsProvider: Provider = {
@@ -448,18 +451,8 @@ export class BymaxAuthModule {
           )
         }
 
-        // Cross-validate: the service-key feature is registered by the repository provider and
-        // configured by `apiKeys.enabled`. One without the other is a half-configured feature
-        // that would either authenticate nothing or crash on first use, so it fails at startup.
-        if (includeApiKeys !== resolved.apiKeys.enabled) {
-          throw new Error(
-            includeApiKeys
-              ? '[BymaxAuthModule] BYMAX_AUTH_API_KEY_REPOSITORY is provided but apiKeys.enabled ' +
-                  'is not true. Enable apiKeys in the useFactory return value, or remove the provider.'
-              : '[BymaxAuthModule] apiKeys.enabled: true requires BYMAX_AUTH_API_KEY_REPOSITORY in ' +
-                  'extraProviders. Provide your IApiKeyRepository implementation.'
-          )
-        }
+        assertApiKeyProvider(resolved, includeApiKeys)
+        assertEventProvider(resolved, includeEvents)
 
         // Cross-validate: workspaces are registered by their two repository providers and
         // configured by `workspaces.enabled`; the flag and the providers must agree.
@@ -630,7 +623,7 @@ export class BymaxAuthModule {
         ...emailProviders,
         ...breachCheckerProviders,
         ...hooksProviders,
-        // Core services.
+        ...ADMIN_CAPABILITIES,
         // AuthRedisService is registered directly (not via AuthRedisModule) so that the client and
         // the options provided via extraProviders are visible in the same module scope.
         AuthRedisService,
@@ -682,6 +675,7 @@ export class BymaxAuthModule {
         ...emailChangeProviders,
         // Service API keys — only when the host supplied the repository.
         ...apiKeyProviders,
+        AuthEventsRecorder,
         ...workspaceProviders,
         ...workspaceInvitationProviders
       ],

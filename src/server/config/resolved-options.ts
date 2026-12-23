@@ -19,6 +19,7 @@ import { resolveApiKeys, validateApiKeys } from './api-key-options'
 import { DEFAULT_OPTIONS } from './default-options'
 import { describeReceived } from './describe-received'
 import { durationToSeconds } from './duration'
+import { resolveEvents, type ResolvedEventsOptions } from './events-options'
 import { withoutInheritedKeys } from './no-inherited-keys'
 import { OAUTH_NON_PROVIDER_KEYS, validateIdTokenAudiencesOf } from './oauth-id-token-options'
 import { readOptions, validateOptionValues } from './option-values'
@@ -39,9 +40,7 @@ import {
  */
 const HMAC_KEY_DERIVATION_LABEL = 'bymax-auth:hmac-key:v1'
 
-// ---------------------------------------------------------------------------
-// ResolvedOptions — BymaxAuthModuleOptions with all defaults applied
-// ---------------------------------------------------------------------------
+// ----- ResolvedOptions — BymaxAuthModuleOptions with all defaults applied -----
 
 /**
  * Resolved configuration object returned by `resolveOptions()`.
@@ -68,6 +67,7 @@ export type ResolvedOptions = Omit<
   | 'platform'
   | 'invitations'
   | 'apiKeys'
+  | 'events'
   | 'workspaces'
   | 'registration'
   | 'controllers'
@@ -100,6 +100,7 @@ export type ResolvedOptions = Omit<
   platform: Required<NonNullable<BymaxAuthModuleOptions['platform']>>
   invitations: ResolvedInvitationOptions
   apiKeys: Required<NonNullable<BymaxAuthModuleOptions['apiKeys']>>
+  events: ResolvedEventsOptions
   /** The workspace group with defaults applied; absent while the feature is off. */
   workspaces?: ResolvedWorkspaceOptions
   /** Who may create an account on their own. */
@@ -149,9 +150,7 @@ export type ResolvedOptions = Omit<
   mfa?: Required<NonNullable<BymaxAuthModuleOptions['mfa']>>
 }
 
-// ---------------------------------------------------------------------------
-// Internal helpers
-// ---------------------------------------------------------------------------
+// ----- Internal helpers -----
 
 /**
  * Derives the HMAC key used for Redis identifier hashing from the JWT secret.
@@ -192,9 +191,7 @@ function withClientIpSource(
   return { ...merged, clientIpSource: merged.clientIpSource ?? 'peer' }
 }
 
-// ---------------------------------------------------------------------------
-// resolveOptions
-// ---------------------------------------------------------------------------
+// ----- resolveOptions -----
 
 /**
  * Merges consumer-supplied options with secure defaults and validates all
@@ -274,7 +271,6 @@ export function resolveOptions(given: BymaxAuthModuleOptions): ResolvedOptions {
     },
 
     tokenDelivery: userOptions.tokenDelivery ?? DEFAULT_OPTIONS.tokenDelivery,
-
     cookies: {
       ...DEFAULT_OPTIONS.cookies,
       ...userOptions.cookies
@@ -311,6 +307,7 @@ export function resolveOptions(given: BymaxAuthModuleOptions): ResolvedOptions {
     },
 
     apiKeys: resolveApiKeys(userOptions.apiKeys),
+    events: resolveEvents(userOptions.events),
 
     registration: resolveRegistration(userOptions),
 

@@ -13,6 +13,7 @@ import type {
 } from '@nestjs/common'
 
 import type { ApiKeyOptions } from './api-key-options.interface'
+import type { WithAuthEventsOption } from './auth-events-options.interface'
 import type { ControllerFlags } from './controller-flags.interface'
 import type { InvitationOptions } from './invitation-options.interface'
 import type { OAuthOptions } from './oauth-options.interface'
@@ -66,7 +67,7 @@ export interface TenantResolverRequest {
   readonly hostname: string
 }
 
-export interface BymaxAuthModuleOptions extends OpenApiOptionGroup {
+export interface BymaxAuthModuleOptions extends OpenApiOptionGroup, WithAuthEventsOption {
   /**
    * Secret the Redis identifiers derive from. Optional; default: `jwt.secret`.
    *
@@ -569,9 +570,7 @@ export interface BymaxAuthModuleOptions extends OpenApiOptionGroup {
     windowSeconds?: number
   }
 
-  /**
-   * Password reset flow configuration.
-   */
+  /** Password reset flow configuration. */
   passwordReset?: {
     /**
      * Reset method.

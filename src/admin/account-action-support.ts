@@ -122,3 +122,10 @@ export async function readSummary(
   const seconds = await auth.getAccountLockoutSeconds(row.email, tenantId)
   return { ...row, lockout: { isLocked: seconds > 0, retryAfterSeconds: Math.max(0, seconds) } }
 }
+
+/** The refusal a port answer other than `ok` and the lost-race answer stands for. */
+export function refusal(answer: unknown): AuthException {
+  if (answer === 'not_found') return new AuthException(AUTH_ERROR_CODES.USER_NOT_FOUND)
+  if (answer === 'last_admin') return new AuthException(AUTH_ERROR_CODES.LAST_ADMIN)
+  return new AuthException(AUTH_ERROR_CODES.INTERNAL)
+}

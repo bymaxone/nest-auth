@@ -19,6 +19,7 @@ const withoutWrites = (): UserDirectoryPortAdapter => {
   const {
     updateRole: _r,
     updateStatusGuarded: _s,
+    deleteGuarded: _d,
     updateEmailVerifiedGuarded: _e,
     ...readOnly
   } = adapter.directory
@@ -60,9 +61,11 @@ describe('user directory conformance kit', () => {
       skipped.map((r) =>
         r.name.startsWith('write.email-verified') || r.name.endsWith('two-verified-writes-one-wins')
           ? 'needs the optional `updateEmailVerifiedGuarded`'
-          : r.name.startsWith('write.status') || r.name.endsWith('two-blocks-keep-an-admin')
-            ? 'needs the optional `updateStatusGuarded`'
-            : 'needs the optional `updateRole`'
+          : r.name.startsWith('write.delete') || r.name.endsWith('two-removals-keep-an-admin')
+            ? 'needs the optional `deleteGuarded`'
+            : r.name.startsWith('write.status') || r.name.endsWith('two-blocks-keep-an-admin')
+              ? 'needs the optional `updateStatusGuarded`'
+              : 'needs the optional `updateRole`'
       )
     )
     expect(report).toMatchObject({

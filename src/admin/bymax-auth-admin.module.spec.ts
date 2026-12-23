@@ -22,6 +22,7 @@ import {
 import { completeEmailProvider } from '../server/__tests__/complete-email-provider'
 
 import { AccountActions } from './account-actions'
+import { AccountDeletionActions } from './account-deletion-actions'
 import { AccountSecurityActions } from './account-security-actions'
 import { AccountSessionActions } from './account-session-actions'
 import { AuthAccountAdminService } from './account-admin.service'
@@ -96,6 +97,7 @@ describe('BymaxAuthAdminModule', () => {
         AccountActions,
         AccountSessionActions,
         AccountSecurityActions,
+        AccountDeletionActions,
         {
           provide: BYMAX_AUTH_ADMIN_PROTECTED_ROLE,
           inject: [BYMAX_AUTH_OPTIONS],
@@ -410,12 +412,12 @@ describe('BymaxAuthAdminModule', () => {
       })
 
       it.each([
-        ['has', { findById: jest.fn(), delete: jest.fn() }, true],
-        ['lacks', { findById: jest.fn() }, false]
+        ['has', { list: jest.fn(), count: jest.fn(), deleteGuarded: jest.fn() }, true],
+        ['lacks', { list: jest.fn(), count: jest.fn() }, false]
       ] as const)(
-        'reports account deletion when the host %s a delete method',
-        async (_n, users, wired) => {
-          const { service, close } = await serviceOver({}, users)
+        'reports account deletion when the directory %s a deleteGuarded method',
+        async (_n, directory, wired) => {
+          const { service, close } = await serviceOver(directory)
 
           expect(service.describeConfig().isAccountDeletionConfigured).toBe(wired)
           await close()

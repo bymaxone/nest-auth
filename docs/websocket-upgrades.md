@@ -59,6 +59,17 @@ and refuses a mismatch with `auth.token_invalid` and the `AUTH_WS_TICKET_REFUSED
 `tenant_binding`. Without `request` the binding is not applied, and the service logs one warning
 saying so, unless you passed the expected tenant. `WsJwtGuard` passes the handshake.
 
+**Platform admins.** A platform console mints its ticket with `POST {prefix}/platform/ws-ticket`
+(`JwtPlatformGuard`, same 20/60 s budget, `PlatformAuthClient.getWsTicket()` on the client). The record
+carries `plane: 'platform'` and no tenant; it is read by the platform account and the platform session
+entry (`prvs:{sid}`), and `WsJwtGuard` passes `plane: 'dashboard'`, so a platform ticket never opens a dashboard socket.
+A ticket without a `plane` is a dashboard ticket when it names a tenant and is refused when it names none.
+A gateway for platform sockets redeems with `WsTicketService.redeem(ticket, undefined, { plane: 'platform' })`.
+`redeem` serves the dashboard plane unless told otherwise, so a call that names no plane refuses a platform
+ticket with `auth.token_invalid` (reason `plane`), before any session or account is read, and a platform
+gateway's call refuses a dashboard one. `{ requireTenant: true, plane: 'platform' }` contradicts itself and
+refuses every ticket.
+
 Non-browser clients that can set headers keep using `Authorization: Bearer` at the handshake;
 both channels are accepted, and a ticket wins when both are present. On the Bearer path
 `WsJwtGuard` runs `AuthTokenVerifierService.verifyAccessToken` with the account status and the MFA

@@ -11,7 +11,7 @@ import {
 } from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { logoutPendingKey, logoutPendingTtlSeconds } from '../constants/logout-pending'
-import { dashboardLockoutSubject, otpRecordSubject } from '../constants/tenant-email-subjects'
+import { dashboardLockoutSubject } from '../constants/tenant-email-subjects'
 import { hmacSha256, sha256 } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
@@ -31,14 +31,12 @@ import type {
   IUserRepository,
   SafeAuthUser
 } from '../interfaces/user-repository.interface'
-import { logEvent, logStore, logDelivery } from '../observability/log-event'
+import { logEvent, logStore } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { AccountCreator, bindAccountCreator } from '../utils/account-creator'
 import { logoutNotice } from '../utils/announce-logout'
 import { assertNotBlocked } from '../utils/assert-not-blocked'
 import { resolveClientAddress } from '../utils/client-address'
-import { sendDetached } from '../utils/detached-send'
-import { sendWithLocale } from '../utils/email-locale'
 import { heldCredential } from '../utils/held-credential'
 import { LoginFailureReporter } from '../utils/login-failure'
 import { readLogoutOwner } from '../utils/logout-owner'
@@ -57,10 +55,16 @@ import { detached, checked, pinned, PinnedAll } from '../utils/settle'
 import { raiseFirst } from '../utils/settle-writes'
 import { readStampedEpoch } from '../utils/stamped-epoch'
 import { tenantScoped } from '../utils/tenant-scoped'
+import {
+  sendToUnverified,
+  sendVerificationCode,
+  type VerificationSenderDeps,
+  verificationIdentifier
+} from '../utils/verification-code-sender'
 import { answerVerificationResend } from '../utils/verification-resend'
 import { AccountStatusService } from './account-status.service'
 import { BruteForceService } from './brute-force.service'
-import { OtpService, storeVerificationCode } from './otp.service'
+import { OtpService } from './otp.service'
 import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
 import { CREDENTIAL_PROVED, TokenManagerService } from './token-manager.service'
@@ -1073,14 +1077,7 @@ export class AuthService {
           expiresInSeconds: this.options.emailVerification.otpTtlSeconds,
           floorMs: ANTI_ENUM_MIN_MS,
           start: Date.now(),
-          send: async () => {
-            const found = await pinned(this.userRepo.findByEmail({ email, tenantId }))
-            const user = tenantScoped(found, tenantId)
-            const unverified = user && !user.emailVerified
-            return await pinned(
-              unverified ? this.sendVerificationOtp(tenantId, email, user.id) : undefined
-            )
-          }
+          send: () => sendToUnverified(this.codeSender, tenantId, email)
         })
       )
     )
@@ -1202,7 +1199,7 @@ export class AuthService {
    * @returns Hex HMAC-SHA-256 identifier.
    */
   private otpIdentifier(tenantId: string, email: string): string {
-    return hmacSha256(otpRecordSubject(tenantId, email), this.options.hmacKey)
+    return verificationIdentifier(this.options.hmacKey, tenantId, email)
   }
   /**
    * The brute-force counter key for a dashboard account.
@@ -1304,29 +1301,18 @@ export class AuthService {
     email: string,
     userId: string
   ): Promise<boolean> {
-    if (!this.emailProvider) {
-      logEvent(this.logger, 'AUTH_PROVIDER_MISSING', { flow: 'email_verification_otp' })
-      return true
+    const outcome = await pinned(sendVerificationCode(this.codeSender, tenantId, email, userId))
+    return outcome !== 'not_stored'
+  }
+
+  /** What the verification code sender reads, taken from this service's own parts. */
+  private get codeSender(): VerificationSenderDeps {
+    return {
+      options: this.options,
+      userRepo: this.userRepo,
+      emailProvider: this.emailProvider,
+      otp: this.otpService,
+      logger: this.logger
     }
-
-    const identifier = this.otpIdentifier(tenantId, email)
-    const otp = this.otpService.generate(6) // emailVerification has no otpLength: fixed 6 digits
-    const { otpTtlSeconds: ttl } = this.options.emailVerification
-    if (!(await pinned(storeVerificationCode(this.otpService, this.logger, identifier, otp, ttl))))
-      return false
-
-    const provider = this.emailProvider // captured: the narrowing above does not survive into the closure
-
-    sendDetached(
-      () =>
-        sendWithLocale(this.userRepo, { id: userId, tenantId }, (...locale) =>
-          provider.sendEmailVerificationOtp(tenantId, email, otp, ...locale)
-        ),
-      // The error is NOT passed through: a relay that rejects by quoting the body puts THIS otp
-      // into it, even re-encoded, and `describeChannelStatus` publishes nothing the channel wrote.
-      // The event carries no user id and no address either.
-      (err) => logDelivery(this.logger, 'email_verification_otp', err)
-    )
-    return true
   }
 }

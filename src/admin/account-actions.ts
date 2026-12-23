@@ -24,7 +24,7 @@ import type {
   ResolvedOptions
 } from '@bymax-one/nest-auth'
 
-import { auditedRun, readSummary, readTargetRow, scopeOf } from './account-action-support'
+import { auditedRun, readSummary, readTargetRow, refusal, scopeOf } from './account-action-support'
 import type { AccountRef, ScopedAccount } from './account-action-support'
 import { invalid, text } from './account-admin-input'
 import type { UnlockedRow } from './account-admin-rows'
@@ -260,13 +260,6 @@ export class AccountActions {
   private async summary(tenantId: string, userId: string): Promise<AdminUserSummary> {
     return await readSummary(this.users, this.auth, this.options.blockedStatuses, tenantId, userId)
   }
-}
-
-/** The refusal a port answer other than `ok` and the lost-race answer stands for. */
-function refusal(answer: unknown): AuthException {
-  if (answer === 'not_found') return new AuthException(AUTH_ERROR_CODES.USER_NOT_FOUND)
-  if (answer === 'last_admin') return new AuthException(AUTH_ERROR_CODES.LAST_ADMIN)
-  return new AuthException(AUTH_ERROR_CODES.INTERNAL)
 }
 
 function readReason(input: { reason?: unknown } | undefined): string | undefined {

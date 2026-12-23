@@ -141,6 +141,21 @@ describe('API key conformance kit', () => {
     expect(await failing(repo)).toEqual([])
   })
 
+  it('passes a repository that lists the rows in the reverse of their creation order', async () => {
+    // Every row gets its own creation millisecond, so `(createdAt DESC, id DESC)` answers the
+    // newest first on every run, whatever ids the kit drew. A case that compares the ids it
+    // listed with the ids it stored, in creation order, cannot pass this by chance.
+    let tick = Date.parse('2030-01-01T00:00:00.000Z')
+    const repo = new Broken({
+      stored: (row) => {
+        tick += 1
+        row.createdAt = new Date(tick)
+        return row
+      }
+    })
+    expect(await failing(repo)).toEqual([])
+  })
+
   it('stores what the cases arrange with: a label and a scope', async () => {
     const repo = new ListingApiKeyRepository()
     await run(repo)

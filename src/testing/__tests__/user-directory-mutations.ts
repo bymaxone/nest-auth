@@ -611,6 +611,43 @@ export const emailIgnoringExpected: Mutation = (base) => ({
   }
 })
 
+/** A verified-flag write judged on the role the account holds now, never on the one expected. */
+export const emailIgnoringRole: Mutation = (base) => ({
+  updateEmailVerifiedGuarded: async (p) => {
+    const row = await current(base, p.tenantId, p.userId)
+    return await emailOf(base)({ ...p, expectedRole: row.role })
+  }
+})
+
+/** A verified-flag write that answers role_changed for the role the account holds, and writes nothing. */
+export const emailRefusesHeldRole: Mutation = (base) => ({
+  updateEmailVerifiedGuarded: async (p) => {
+    const row = await current(base, p.tenantId, p.userId)
+    if (p.expectedRole === row.role) return 'role_changed'
+    return await emailOf(base)(p)
+  }
+})
+
+/** A verified-flag write that answers ok for the role the account holds and writes nothing. */
+export const emailHeldRoleWritesNothing: Mutation = (base) => ({
+  updateEmailVerifiedGuarded: async (p) => {
+    const row = await current(base, p.tenantId, p.userId)
+    if (p.expectedRole === row.role) return 'ok'
+    return await emailOf(base)(p)
+  }
+})
+
+/** A verified-flag write that answers role_changed for a stale role and writes the flag anyway. */
+export const emailStaleRoleWrites: Mutation = (base) => ({
+  updateEmailVerifiedGuarded: async (p) => {
+    const answer = await emailOf(base)(p)
+    if (answer !== 'role_changed') return answer
+    const row = await current(base, p.tenantId, p.userId)
+    await emailOf(base)({ ...p, expectedRole: row.role })
+    return answer
+  }
+})
+
 /** A verified-flag write that answers email_verified_changed for a stale flag and writes it anyway. */
 export const emailStaleWrites: Mutation = (base) => ({
   updateEmailVerifiedGuarded: async (p) => {
