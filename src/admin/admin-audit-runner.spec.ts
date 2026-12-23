@@ -66,7 +66,9 @@ describe('AdminAuditRunner', () => {
     'refuses with audit_unavailable when the hooks are %j',
     async (hooks) => {
       const action = jest.fn()
-      const runner = new AdminAuditRunner(Object.assign<IAuthHooks, object>({}, hooks))
+      const runner = new AdminAuditRunner(
+        Object.assign<IAuthHooks, object>(Object.create(Object.getPrototypeOf(hooks)), hooks)
+      )
 
       const refused = await refusal(runner.run(AUDITED, action))
 

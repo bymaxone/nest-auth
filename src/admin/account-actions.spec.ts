@@ -12,8 +12,8 @@ import type {
   UpdateUserRoleParams,
   UpdateUserStatusGuardedParams
 } from '@bymax-one/nest-auth'
+import { createInMemoryUserDirectoryStore } from '@bymax-one/nest-auth/testing'
 
-import { createInMemoryUserDirectoryStore } from '../testing/in-memory-user-directory-store'
 import { AccountActions } from './account-actions'
 import { AdminAuditRunner } from './admin-audit-runner'
 
