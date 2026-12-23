@@ -132,8 +132,8 @@ function abortable<T>(work: Promise<T>, signal: AbortSignal | undefined): Promis
 }
 
 /** The check of a method that asks the caller nothing beyond who they are. */
-function noCheck(): Promise<undefined> {
-  return Promise.resolve(undefined)
+async function noCheck(): Promise<undefined> {
+  return undefined
 }
 
 /** One page, within the page bound and the signal. */
