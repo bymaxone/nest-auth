@@ -33,6 +33,10 @@ export interface AuthEventsOptions {
    *   `timeoutMs` stops the wait, not the write: after a timeout the store may still accept the
    *   event of an action that was answered `503`.
    *
+   * This part records password sign-ins only: an MFA, OAuth, invitation or id_token sign-in records
+   * nothing yet, and `register` is not yet recorded for an OAuth or invitation account. A dashboard
+   * session stored without a tenant records `tenantId: ''`.
+   *
    * Default: `'best-effort'`.
    */
   mode?: 'best-effort' | 'required'

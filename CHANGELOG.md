@@ -31,7 +31,11 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   they answer `503` with the action already done. The audit of an administrator's removal that answers `503`
   closes `succeeded`, and its retry answers `404 auth.user_not_found`; after the account's own deletion the browser keeps
   cookies whose sessions are revoked, and a retry with the same access token answers `401 auth.token_invalid`.
-  Every other failure of a deletion or a registration answers as it did.
+  Every other failure of a deletion or a registration answers as it did. This part records password sign-ins
+  only: an MFA, OAuth, invitation or id_token sign-in records nothing yet, and `register` is not yet recorded for an
+  OAuth or invitation account. A logout answered `503` has already revoked the sessions; the cookies stay but no
+  longer work, and a retry clears them without a second event. A dashboard session stored without a tenant records
+  `tenantId: ''`.
 - The authentication event port, first part: `IAuthEventRepository`, its token `BYMAX_AUTH_EVENT_REPOSITORY`,
   the record and filter types, the closed vocabulary (`AUTH_EVENT_VOCABULARY`, `AUTH_EVENT_TYPES`,
   `AUTH_EVENT_VIAS`) and the `events` module option (`enabled`, `mode`, `types`, `storeEmail`, `storeIp`,
