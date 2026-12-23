@@ -30,6 +30,13 @@ describe('workspace administration bounds', () => {
       await expect(now(() => read('text' as never))).resolves.toBe(AUTH_ERROR_CODES.VALIDATION)
     })
 
+    // Scenario: statuses that are no array. Expected: auth.validation, never a TypeError from iterating them.
+    it('refuses statuses that are an object with a length', async () => {
+      await expect(
+        now(() => readWorkspaceFilters({ statuses: { length: 1 } as never }))
+      ).resolves.toBe(AUTH_ERROR_CODES.VALIDATION)
+    })
+
     // Scenario: statuses of none, and of every state. Expected: none is refused, every state is accepted.
     it('refuses an empty statuses list and accepts one of every state', async () => {
       await expect(now(() => readWorkspaceFilters({ statuses: [] }))).resolves.toBe(

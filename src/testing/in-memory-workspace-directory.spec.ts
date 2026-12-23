@@ -140,6 +140,21 @@ describe('directoryPort', () => {
     expect(page.items[0]).toMatchObject({ memberCount: 1, ownerUserIds: ['u-1'], ownerCount: 1 })
   })
 
+  // Scenario: a suspended membership of the workspace. Expected: neither a member nor an owner is counted for it.
+  it('counts only the active memberships', async () => {
+    const port = directoryPort(
+      new Map([['w1', workspaceOf('t1', 'w1')]]),
+      new Map([
+        ['a', memberOf('t1', 'w1', 'u-1')],
+        ['b', { ...memberOf('t1', 'w1', 'u-2'), status: 'suspended' } as AuthMembership]
+      ])
+    )
+
+    const page = await port.list!({ tenantId: 't1', ownerRole: 'OWNER', limit: 5 })
+
+    expect(page.items[0]).toMatchObject({ memberCount: 1, ownerUserIds: ['u-1'], ownerCount: 1 })
+  })
+
   // Scenario: a count for one tenant while another holds workspaces. Expected: only that tenant's.
   it('counts one tenant only', async () => {
     const port = directoryPort(

@@ -76,9 +76,10 @@ async function pagesCoverAll(k: CaseKit): Promise<void> {
     made.map((m) => m.ref.workspaceId).sort(),
     'every workspace once'
   )
-  // One string per row that sorts newest first, then by id, with no branch to leave unmeasured.
+  // One string per row that sorts newest first, then by id, with no branch to leave unmeasured. Every date from
+  // 1970 to year 31000 gives 1e15 minus its time 15 digits long, so the strings compare as numbers do.
   const keys = rows.map(
-    (r) => `${String(1e15 - r.workspace.createdAt.getTime()).padStart(16, '0')}:${r.workspace.id}`
+    (r) => `${String(1e15 - r.workspace.createdAt.getTime())}:${r.workspace.id}`
   )
   const sorted = [...keys].sort()
   expectEqual(keys, sorted, 'newest first, ties by id')

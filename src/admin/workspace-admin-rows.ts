@@ -42,7 +42,7 @@ function str(row: Record<string, unknown>, key: string): string {
  * host's error is the cause of `auth.internal`, never what the caller sees.
  */
 function date(value: unknown): Date {
-  if (value === null || value === undefined) throw fault()
+  if (value === null) throw fault()
   let time: number
   try {
     time = (value instanceof Date ? value : new Date(value as string | number)).getTime()
@@ -54,8 +54,7 @@ function date(value: unknown): Date {
 }
 
 function status(value: unknown): WorkspaceStatus {
-  if (typeof value !== 'string' || !WORKSPACE_STATUSES.includes(value as WorkspaceStatus))
-    throw fault()
+  if (!WORKSPACE_STATUSES.includes(value as WorkspaceStatus)) throw fault()
   return value as WorkspaceStatus
 }
 

@@ -44,8 +44,7 @@ function rowOf(
     .filter((m) => m.role === ownerRole)
     .sort(
       (a, b) =>
-        a.createdAt.getTime() - b.createdAt.getTime() ||
-        Number(a.userId > b.userId) - Number(a.userId < b.userId)
+        a.createdAt.getTime() - b.createdAt.getTime() || a.userId.localeCompare(b.userId, 'en')
     )
   return {
     workspace: {

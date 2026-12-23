@@ -45,7 +45,7 @@ function isStatus(value: string): value is WorkspaceStatus {
 
 function readStatuses(value: unknown): WorkspaceStatus[] | undefined {
   if (value === undefined) return undefined
-  if (!Array.isArray(value) || value.length === 0 || value.length > WORKSPACE_STATUSES.length) {
+  if (!Array.isArray(value) || value.length === 0) {
     throw invalid()
   }
   const out: WorkspaceStatus[] = []
@@ -113,8 +113,8 @@ export function readPageRequest(page: unknown): { cursor?: string; limit: number
  * @throws {@link AuthException} `auth.validation` for anything else.
  */
 export function readWorkspaceRef(ref: unknown): { tenantId: string; workspaceId: string } {
-  if (typeof ref !== 'object' || ref === null) throw invalid()
-  const source = ref as Record<string, unknown>
+  // A value that is no object reads no own key, so both halves come back undefined and `text` refuses them.
+  const source = Object(ref) as Record<string, unknown>
   return {
     tenantId: text(Object.hasOwn(source, 'tenantId') ? source['tenantId'] : undefined),
     workspaceId: text(Object.hasOwn(source, 'workspaceId') ? source['workspaceId'] : undefined)
