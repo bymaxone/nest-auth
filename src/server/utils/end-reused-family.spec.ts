@@ -173,6 +173,51 @@ describe('endReusedFamily', () => {
   })
 })
 
+describe('endReusedFamily and the owner of the replay', () => {
+  const dashboard = { kind: 'dashboard', ...presented } as const
+
+  // Scenario: no owner could be read, on each plane. Expected: the family is ended and nothing is appended.
+  it.each(['dashboard', 'platform'] as const)(
+    'appends nothing for a %s replay that names no owner',
+    async (kind) => {
+      const events = { settle: jest.fn().mockResolvedValue(undefined) }
+
+      await endReusedFamily(
+        store(''),
+        null,
+        new Logger(),
+        jwt,
+        { ...dashboard, kind },
+        events as never
+      )
+
+      expect(events.settle).not.toHaveBeenCalled()
+    }
+  )
+
+  // Scenario: an owner was read, on each plane. Expected: one append naming the owner.
+  it.each(['dashboard', 'platform'] as const)(
+    'appends once for a %s replay whose owner is known',
+    async (kind) => {
+      const events = { settle: jest.fn().mockResolvedValue(undefined) }
+
+      await endReusedFamily(
+        store('u1', 't1', ['h1']),
+        null,
+        new Logger(),
+        jwt,
+        { ...dashboard, kind },
+        events as never
+      )
+
+      expect(events.settle).toHaveBeenCalledTimes(1)
+      expect(events.settle).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'refresh_token_reuse', plane: kind, userId: 'u1' })
+      )
+    }
+  )
+})
+
 describe('reuseRefusal', () => {
   // Scenario: the append was recorded (no refusal). Expected: the invalid-token answer.
   it('answers invalid-token when nothing was refused', () => {

@@ -144,9 +144,10 @@ describe('observed refusals of a refresh', () => {
 })
 
 describe('a replayed token when the event store refuses the append', () => {
+  const append = jest.fn()
+
   /** A required-mode recorder over a store that refuses every append. */
   function refusingRecorder(): AuthEventsRecorder {
-    const append = jest.fn().mockRejectedValue(new Error('store down'))
     const port = {
       append,
       list: jest.fn(),
@@ -184,9 +185,22 @@ describe('a replayed token when the event store refuses the append', () => {
 
   beforeEach(() => {
     jest.resetAllMocks()
+    append.mockRejectedValue(new Error('store down'))
     redis.get.mockResolvedValue(null)
-    redis.revokeFamily.mockResolvedValue({ removed: 1, sessionHashes: [], ownerId: '' })
+    redis.revokeFamily.mockResolvedValue({ removed: 1, sessionHashes: [], ownerId: 'u1' })
     redis.rotateRefreshSession.mockResolvedValue({ kind: 'reused', familyId: FAMILY })
+  })
+
+  // Scenario: the replay finds no owner (the live key is gone), in required mode, on each plane. Expected:
+  // nothing is appended, so the answer is the invalid-token one and not the 503, still marked as reuse.
+  it.each(calls)('stores nothing for a %s replay that names no owner', async (_plane, call) => {
+    redis.revokeFamily.mockResolvedValue({ removed: 0, sessionHashes: [], ownerId: '' })
+
+    const error = await refusalOf(call(await build()))
+
+    expect(append).not.toHaveBeenCalled()
+    expect(codeOf(error)).toBe(AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID)
+    expect(observedRefusal(error)).toBe('reuse_detected')
   })
 
   // Scenario: the family was ended and only the append was refused, on each plane. Expected: the caller gets
@@ -196,6 +210,7 @@ describe('a replayed token when the event store refuses the append', () => {
     async (_plane, call) => {
       const error = await refusalOf(call(await build()))
 
+      expect(append).toHaveBeenCalledTimes(1)
       expect(codeOf(error)).toBe(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE)
       expect(observedRefusal(error)).toBe('reuse_detected')
     }

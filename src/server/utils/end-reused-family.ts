@@ -106,7 +106,8 @@ export function reuseRefusal(refused: unknown): unknown {
 }
 
 /**
- * Records the reuse after the family is gone and the hook is told. A refused append in required
+ * Records the reuse after the family is gone and the hook is told, when an owner was read: a replay
+ * whose live key is already gone names no one, and stores nothing. A refused append in required
  * mode comes back as an error to raise after the revocation's own failures, so it never stops the
  * revocation and never hides one.
  */
@@ -114,7 +115,7 @@ async function storeReuse(
   events: AuthEventsRecorder | null,
   input: Parameters<AuthEventsRecorder['settle']>[0]
 ): Promise<unknown> {
-  if (!events) return undefined
+  if (!events || input.userId === null) return undefined
   try {
     await pinned(events.settle(input))
     return undefined

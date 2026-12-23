@@ -24,7 +24,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   `logout` and `refresh_token_reuse`, on the dashboard and the platform plane, and `register` and
   `account_deleted` on the dashboard plane, into the repository bound to `BYMAX_AUTH_EVENT_REPOSITORY` when `events.enabled` is
   `true` (`events.types` narrows them). `account_deleted` is recorded once per removal, by the account's own
-  deletion and by `AuthAccountAdminService.deleteUser`. A `login_failed` event carries the reason `onLoginFailed`
+  deletion and by `AuthAccountAdminService.deleteUser`. A replay of a refresh token whose owner cannot be read records no `refresh_token_reuse`; the family is still revoked and the answer is the same invalid-token one. A `login_failed` event carries the reason `onLoginFailed`
   reports, and no event holds a secret. With `events.mode: 'best-effort'` a failed append is logged and changes no
   answer. With `'required'` a login is refused with `503 auth.service_unavailable`, because its event is stored
   before the session opens; register, logout, refresh-token reuse and both deletions store the event last, so

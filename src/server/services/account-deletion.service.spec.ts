@@ -496,10 +496,10 @@ describe('AccountDeletionService', () => {
     })
   })
 
-  // Scenario: a host builds the service by hand with the argument list the class had before it recorded events.
-  // Expected: each argument lands in its own parameter, the deletion completes, `afterAccountDeletion` is told
-  // and nothing is recorded. Why: the class is exported, so a parameter added in front would hand the hooks to the recorder.
-  it('accepts the argument list it had before it recorded events', async () => {
+  // Scenario: a host builds the service by hand and omits the optional recorder. Expected: each argument lands
+  // in its own parameter, the deletion completes, `afterAccountDeletion` is told and nothing is recorded.
+  // Why: the class is exported, so the recorder stays last and optional; a parameter in front of it would hand the hooks to it.
+  it('completes a deletion, and records nothing, when the recorder is omitted', async () => {
     const earlier = new AccountDeletionService(
       { hmacKey: HMAC_KEY } as never,
       userRepo as never,
