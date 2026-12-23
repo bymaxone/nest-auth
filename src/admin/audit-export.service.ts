@@ -33,7 +33,7 @@ import { IntrinsicPromise } from '../server/utils/captured-builtins'
 import { assertActor } from './admin-actor'
 import type { AdminActorInput } from './admin-actor'
 import { AdminAuditRunner } from './admin-audit-runner'
-import { filterNames, readExport } from './audit-export-input'
+import { filterNames, idOf, readExport } from './audit-export-input'
 import type { ReadExport } from './audit-export-input'
 import { boundedRace } from './bounded-race'
 
@@ -110,25 +110,29 @@ interface ExportPlan<R, A> {
   page: (cursor: string | undefined, limit: number, authorized: A) => Promise<Page<R>>
 }
 
-/** The pending wait, ended by `signal` when it aborts first. */
-function abortable<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
-  if (signal === undefined) return work
-  return new IntrinsicPromise<T>((resolve, reject) => {
-    const onAbort = (): void => {
+/** The pending wait, ended by `signal` when it aborts first, and the release of its listener. */
+function abortable<T>(
+  work: Promise<T>,
+  signal: AbortSignal | undefined
+): { settled: Promise<T>; release: () => void } {
+  if (signal === undefined) return { settled: work, release: () => undefined }
+  let onAbort = (): void => undefined
+  const settled = new IntrinsicPromise<T>((resolve, reject) => {
+    onAbort = (): void => {
       reject(signal.reason)
     }
-    const run = async (): Promise<void> => {
+    signal.addEventListener('abort', onAbort)
+    // `resolve(work)` would lock the outcome to the work, and the abort could no longer end the wait.
+    const follow = async (): Promise<void> => {
       try {
         resolve(await work)
       } catch (error: unknown) {
         reject(error)
-      } finally {
-        signal.removeEventListener('abort', onAbort)
       }
     }
-    signal.addEventListener('abort', onAbort)
-    void run()
+    void follow()
   })
+  return { settled, release: () => signal.removeEventListener('abort', onAbort) }
 }
 
 /** The check of a method that asks the caller nothing beyond who they are. */
@@ -139,9 +143,14 @@ async function noCheck(): Promise<undefined> {
 /** One page, within the page bound and the signal. */
 async function within<T>(read: () => Promise<T>, signal: AbortSignal | undefined): Promise<T> {
   signal?.throwIfAborted()
-  const bounded = await boundedRace(() => abortable(read(), signal), AUDIT_EXPORT_PAGE_TIMEOUT_MS)
-  if ('timedOut' in bounded) throw new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE)
-  return bounded.settled
+  const { settled, release } = abortable(read(), signal)
+  try {
+    const bounded = await boundedRace(() => settled, AUDIT_EXPORT_PAGE_TIMEOUT_MS)
+    if ('timedOut' in bounded) throw new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE)
+    return bounded.settled
+  } finally {
+    release()
+  }
 }
 
 /**
@@ -189,7 +198,8 @@ export class AuthAuditExportService {
     input: WorkspaceAuditExportInput
   ): AsyncGenerator<WorkspaceAuditView, AuditExportResult, undefined> {
     const read = readExport(input, ['tenantId', 'workspaceId'])
-    const { tenantId, workspaceId } = read.ids as { tenantId: string; workspaceId: string }
+    const tenantId = idOf(read, 'tenantId')
+    const workspaceId = idOf(read, 'workspaceId')
     const { trail, max } = this.trailOf()
     const actor = assertActor(read.actor, { tenantId })
     if (actor.plane !== 'dashboard') throw new AuthException(AUTH_ERROR_CODES.FORBIDDEN)
@@ -237,7 +247,7 @@ export class AuthAuditExportService {
     input: TenantAuditExportInput
   ): AsyncGenerator<TenantWorkspaceAuditView, AuditExportResult, undefined> {
     const read = readExport(input, ['tenantId'])
-    const { tenantId } = read.ids as { tenantId: string }
+    const tenantId = idOf(read, 'tenantId')
     const { trail, max } = this.trailOf()
     if (this.repository?.listForTenant === undefined) {
       throw new AuthException(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED)

@@ -674,6 +674,39 @@ describe('AuthAuditExportService', () => {
       expect(remove).toHaveBeenCalledWith('abort', expect.any(Function))
     })
 
+    it('should release the listener when a page never answers and the bound ends the export', async () => {
+      const { service, repository } = rig({ rows: [row(1)] })
+      repository['list']?.mockImplementation(() => new Promise(() => undefined))
+      const controller = new AbortController()
+      const add = jest.spyOn(controller.signal, 'addEventListener')
+      const remove = jest.spyOn(controller.signal, 'removeEventListener')
+      const pending = codeOf(() =>
+        service.exportWorkspaceAudit({ ...WS, signal: controller.signal })
+      )
+
+      await jest.advanceTimersByTimeAsync(AUDIT_EXPORT_PAGE_TIMEOUT_MS + 1)
+
+      expect(await pending).toBe(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE)
+      expect(add).toHaveBeenCalled()
+      expect(remove.mock.calls).toEqual(add.mock.calls.map(([type, listener]) => [type, listener]))
+    })
+
+    it('should release the listener when the signal aborts a page in flight', async () => {
+      const { service, repository } = rig({ rows: [row(1)] })
+      repository['list']?.mockImplementation(() => new Promise(() => undefined))
+      const controller = new AbortController()
+      const add = jest.spyOn(controller.signal, 'addEventListener')
+      const remove = jest.spyOn(controller.signal, 'removeEventListener')
+      const pending = service.exportWorkspaceAudit({ ...WS, signal: controller.signal }).next()
+
+      await jest.advanceTimersByTimeAsync(10)
+      controller.abort(new Error('stop'))
+
+      await expect(pending).rejects.toThrow('stop')
+      expect(add).toHaveBeenCalled()
+      expect(remove.mock.calls).toEqual(add.mock.calls.map(([type, listener]) => [type, listener]))
+    })
+
     it('should release the listener when a page fails with a signal', async () => {
       const { service, repository } = rig({ rows: [row(1)] })
       repository['list']?.mockRejectedValueOnce(new Error('boom'))

@@ -8,6 +8,7 @@
 import { AUTH_ERROR_CODES, AuthException } from '@bymax-one/nest-auth'
 import type { StoredWorkspaceAuditEvent } from '@bymax-one/nest-auth'
 
+import { idOf, readExport } from './audit-export-input'
 import { AUDIT_EXPORT_PAGE_TIMEOUT_MS } from './audit-export.service'
 import { MEMBER, NOW, SECRET_ADDRESS, WS, codeOf, drain, rig, row } from './audit-export.rig.spec'
 import type { Query } from './audit-export.rig.spec'
@@ -225,6 +226,23 @@ describe('AuthAuditExportService checks', () => {
       await drain(service.exportWorkspaceAudit({ ...WS, types: [], actorUserId: 'a' }))
 
       expect(events[0]?.details).toMatchObject({ filters: 'actorUserId' })
+    })
+  })
+
+  describe('the ids of the scope', () => {
+    it('should answer an id the read asked for', () => {
+      const read = readExport({ actor: {}, tenantId: 't1', workspaceId: 'w1' }, [
+        'tenantId',
+        'workspaceId'
+      ])
+
+      expect([idOf(read, 'tenantId'), idOf(read, 'workspaceId')]).toEqual(['t1', 'w1'])
+    })
+
+    it('should refuse a name the read did not ask for', () => {
+      const read = readExport({ actor: {}, tenantId: 't1' }, ['tenantId'])
+
+      expect(() => idOf(read, 'workspaceId')).toThrow(AuthException)
     })
   })
 })

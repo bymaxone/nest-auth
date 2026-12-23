@@ -34,7 +34,7 @@ export interface ReadExport {
   /** Ends the export, when given. */
   signal?: AbortSignal
   /** The ids that name the scope, by the names the method asked for. */
-  ids: Record<string, string>
+  ids: ReadonlyMap<string, string>
 }
 
 /** The refusal for a call this export cannot read. */
@@ -75,7 +75,8 @@ function typesOf(read: Map<string, unknown>): string[] | undefined {
   if (value === undefined) return undefined
   if (!Array.isArray(value)) throw malformed()
   const copy: string[] = []
-  for (const type of value as unknown[]) {
+  const items: readonly unknown[] = value
+  for (const type of items) {
     if (typeof type !== 'string') throw malformed()
     copy.push(type)
   }
@@ -100,11 +101,11 @@ function signalOf(read: Map<string, unknown>): AbortSignal | undefined {
 export function readExport(input: unknown, ids: readonly string[]): ReadExport {
   if (typeof input !== 'object' || input === null) throw malformed()
   const read = entries(input, new Set<string>([...COMMON, ...FILTERS, ...ids]))
-  const scope: Record<string, string> = {}
+  const scope = new Map<string, string>()
   for (const id of ids) {
     const value = text(read, id)
     if (value === undefined) throw malformed()
-    scope[id] = value
+    scope.set(id, value)
   }
   const from = text(read, 'from')
   const to = text(read, 'to')
@@ -122,6 +123,17 @@ export function readExport(input: unknown, ids: readonly string[]): ReadExport {
     ...(subjectUserId === undefined ? {} : { subjectUserId }),
     ...(signal === undefined ? {} : { signal })
   }
+}
+
+/**
+ * One id of the scope, by name.
+ *
+ * @throws {@link AuthException} `auth.validation` when the read did not ask for that name.
+ */
+export function idOf(read: ReadExport, name: string): string {
+  const id = read.ids.get(name)
+  if (id === undefined) throw malformed()
+  return id
 }
 
 /**
