@@ -5,8 +5,8 @@
  * @layer Test
  */
 
-import { AUTH_ERROR_CODES } from '@bymax-one/nest-auth'
-import { codeOf, DASH, setup, WORKSPACE } from './__tests__/workspace-admin.fixtures'
+import { AUTH_ERROR_CODES, AuthException } from '@bymax-one/nest-auth'
+import { codeOf, DASH, ROW, setup, WORKSPACE } from './__tests__/workspace-admin.fixtures'
 
 describe('WorkspaceAdminService reads', () => {
   describe('authorization of every read', () => {
@@ -118,6 +118,73 @@ describe('WorkspaceAdminService reads', () => {
       await expect(codeOf(service.listMembers(ref, DASH))).resolves.toBe(AUTH_ERROR_CODES.INTERNAL)
     })
 
+    // Scenario: a date the host's object cannot give as a number (a Temporal-like `valueOf` that throws), or no date at
+    // all. Expected: auth.internal with the host's error as the cause, never the host's own error.
+    const hostile = (): object => ({
+      valueOf: () => {
+        throw new TypeError('host secret text')
+      }
+    })
+    it.each([
+      ['createdAt', hostile()],
+      ['updatedAt', hostile()],
+      ['createdAt', null],
+      ['updatedAt', null],
+      ['createdAt', undefined]
+    ])('fails on a membership %s of %p', async (key, value) => {
+      const { service, members } = setup()
+      members.listMembers.mockResolvedValue({
+        items: [{ ...MEMBER, [key]: value }],
+        nextCursor: null
+      })
+
+      const failure = await service.listMembers(ref, DASH).catch((error: unknown) => error)
+
+      expect(failure).toBeInstanceOf(AuthException)
+      expect(JSON.stringify((failure as AuthException).getResponse())).not.toContain('host secret')
+      expect(
+        ((failure as AuthException).getResponse() as { error: { code: string } }).error.code
+      ).toBe(AUTH_ERROR_CODES.INTERNAL)
+    })
+
+    // Scenario: the host's hostile date. Expected: the host's error is the cause.
+    it('keeps the host error as the cause of the fault', async () => {
+      const { service, members } = setup()
+      members.listMembers.mockResolvedValue({
+        items: [{ ...MEMBER, createdAt: hostile() }],
+        nextCursor: null
+      })
+
+      const failure = (await service.listMembers(ref, DASH).catch((e: unknown) => e)) as Error
+
+      expect(failure.cause).toBeInstanceOf(TypeError)
+    })
+
+    // Scenario: a date-library object whose `valueOf` answers a number. Expected: accepted, as the time it gives.
+    it('accepts a date object whose valueOf answers a number', async () => {
+      const { service, members } = setup()
+      const time = Date.parse('2026-03-04T05:06:07.000Z')
+      members.listMembers.mockResolvedValue({
+        items: [{ ...MEMBER, createdAt: { valueOf: () => time } }],
+        nextCursor: null
+      })
+
+      const page = await service.listMembers(ref, DASH)
+
+      expect(page.items[0]?.createdAt).toStrictEqual(new Date(time))
+    })
+
+    // Scenario: a row that omits the inviter, as the guard and the tenant route accept. Expected: read as null.
+    it('reads an omitted inviter as null', async () => {
+      const { service, members } = setup()
+      const { invitedByUserId: _omitted, ...bare } = MEMBER
+      members.listMembers.mockResolvedValue({ items: [bare], nextCursor: null })
+
+      const page = await service.listMembers(ref, DASH)
+
+      expect(page.items[0]).toStrictEqual(MEMBER)
+    })
+
     // Scenario: an inviter id. Expected: kept.
     it('keeps the inviter of a membership', async () => {
       const { service, members } = setup()
@@ -129,6 +196,53 @@ describe('WorkspaceAdminService reads', () => {
       const page = await service.listMembers(ref, DASH)
 
       expect(page.items[0]).toMatchObject({ invitedByUserId: 'u9', status: 'suspended' })
+    })
+  })
+
+  describe('workspace dates', () => {
+    const hostile = (): object => ({
+      valueOf: () => {
+        throw new TypeError('host secret text')
+      }
+    })
+
+    // Scenario: a workspace whose date throws on conversion, or is null where a date is owed. Expected: auth.internal.
+    it.each([
+      ['createdAt', hostile()],
+      ['deletionScheduledAt', hostile()],
+      ['createdAt', null],
+      ['createdAt', undefined]
+    ])('fails on a workspace %s of %p', async (key, value) => {
+      const { service, repo } = setup()
+      repo.list?.mockResolvedValue({
+        items: [{ ...ROW, workspace: { ...WORKSPACE, [key]: value } }],
+        nextCursor: null
+      })
+
+      const failure = await service
+        .listWorkspaces({ tenantId: 't1' }, DASH)
+        .catch((e: unknown) => e)
+
+      expect(failure).toBeInstanceOf(AuthException)
+      expect(JSON.stringify((failure as AuthException).getResponse())).not.toContain('host secret')
+      expect(
+        ((failure as AuthException).getResponse() as { error: { code: string } }).error.code
+      ).toBe(AUTH_ERROR_CODES.INTERNAL)
+    })
+
+    // Scenario: a hostile workspace date. Expected: the host's error is the cause.
+    it('keeps the host error as the cause of the fault', async () => {
+      const { service, repo } = setup()
+      repo.list?.mockResolvedValue({
+        items: [{ ...ROW, workspace: { ...WORKSPACE, createdAt: hostile() } }],
+        nextCursor: null
+      })
+
+      const failure = (await service
+        .listWorkspaces({ tenantId: 't1' }, DASH)
+        .catch((e: unknown) => e)) as Error
+
+      expect(failure.cause).toBeInstanceOf(TypeError)
     })
   })
 

@@ -36,10 +36,21 @@ function str(row: Record<string, unknown>, key: string): string {
   return value
 }
 
+/**
+ * Reads a date the host answered: a `Date`, or a value `new Date` can read (a string, a number, or an object whose
+ * `valueOf` answers a number). `null` and `undefined` are refused, and so is a value whose conversion throws: the
+ * host's error is the cause of `auth.internal`, never what the caller sees.
+ */
 function date(value: unknown): Date {
-  const read = value instanceof Date ? value : new Date(value as string | number)
-  if (Number.isNaN(read.getTime())) throw fault()
-  return read
+  if (value === null || value === undefined) throw fault()
+  let time: number
+  try {
+    time = (value instanceof Date ? value : new Date(value as string | number)).getTime()
+  } catch (error) {
+    throw fault(error)
+  }
+  if (Number.isNaN(time)) throw fault()
+  return value instanceof Date ? value : new Date(time)
 }
 
 function status(value: unknown): WorkspaceStatus {
@@ -126,7 +137,8 @@ function readMembership(item: unknown): AuthMembership {
   const row = record(item)
   const state = field(row, 'status')
   if (state !== 'active' && state !== 'suspended') throw fault()
-  const inviter = field(row, 'invitedByUserId')
+  const given = field(row, 'invitedByUserId')
+  const inviter = given === undefined ? null : given
   if (inviter !== null && (typeof inviter !== 'string' || inviter === '')) throw fault()
   return {
     tenantId: str(row, 'tenantId'),
