@@ -59,18 +59,20 @@ const positionOf = (row: SafeAuthUser): Position => ({
   tenantId: row.tenantId
 })
 
-/** Orders two strings by code unit, as `sort()` and `<` do. */
-const compareText = (a: string, b: string): number => {
-  if (a < b) return -1
-  return a > b ? 1 : 0
+/**
+ * Whether `a` is listed before `b`: newest first, then the larger id, then the larger tenant id. User ids
+ * repeat across tenants, so the first two keys can tie and only the third separates the rows. Strings compare
+ * by code unit, as `sort()` does.
+ */
+const listedBefore = (a: Position, b: Position): boolean => {
+  if (a.at !== b.at) return a.at > b.at
+  if (a.id !== b.id) return a.id > b.id
+  return a.tenantId > b.tenantId
 }
 
-/**
- * Negative when `a` is listed before `b`: newest first, then the larger id, then the larger tenant id.
- * User ids repeat across tenants, so the first two keys can tie and only the third separates the rows.
- */
-const listedBefore = (a: Position, b: Position): number =>
-  b.at - a.at || compareText(b.id, a.id) || compareText(b.tenantId, a.tenantId)
+/** The comparator of `listedBefore`: two rows never share all three keys, so it never answers a tie. */
+const byListing = (a: SafeAuthUser, b: SafeAuthUser): number =>
+  listedBefore(positionOf(a), positionOf(b)) ? -1 : 1
 
 /** The scope a cursor is minted for: a tenant id, or `null` for the across-tenants list, which no tenant id equals. */
 type CursorScope = string | null
@@ -155,9 +157,9 @@ function pageOf(
   const position = params.cursor === undefined ? null : decodeCursor(params.cursor, owner)
   const ordered = [...rows.values()]
     .filter((r) => inScope(r) && matchesFilters(r, params))
-    .sort((a, b) => listedBefore(positionOf(a), positionOf(b)))
+    .sort(byListing)
   const after =
-    position === null ? ordered : ordered.filter((r) => listedBefore(position, positionOf(r)) < 0)
+    position === null ? ordered : ordered.filter((r) => listedBefore(position, positionOf(r)))
   const items = after.slice(0, params.limit)
   const last = items[items.length - 1]
   return {
