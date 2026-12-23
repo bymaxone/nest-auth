@@ -436,12 +436,21 @@ describe('WsTicketService', () => {
       expect(mockRedis.mintWsTicket).not.toHaveBeenCalled()
     })
 
-    // Scenario: the lifetime is measured after the account read. Expected: the ticket is capped by what
-    // the token has left, as on the dashboard side.
-    it('should cap the lifetime at what the token has left', async () => {
-      const result = await service.issuePlatform(platformPayload({ exp: NOW_MS / 1000 + 5 }))
+    // Scenario: the token has little life left and the account read takes time. Expected: the ticket
+    // is capped by what the token has left once the read is over, as on the dashboard side. Why: Redis
+    // applies the TTL from the moment it receives the write, so a lifetime taken before a slow read
+    // would carry the ticket past the token's expiry by the length of that read.
+    it('should cap the lifetime at what the token has left after the account read', async () => {
+      mockAccountStatus.assertPlatformAccountUsable.mockImplementation(async () => {
+        jest.spyOn(Date, 'now').mockReturnValue(NOW_MS + 2_000)
+        return { role: 'super_admin', status: 'ACTIVE' }
+      })
 
-      expect(result.expiresIn).toBe(4)
+      const result = await service.issuePlatform(platformPayload({ exp: NOW_MS / 1000 + 6 }))
+
+      const [, ttl] = mockRedis.mintWsTicket.mock.calls[0] as [WsTicketSnapshot, number]
+      expect(ttl).toBe(3)
+      expect(result.expiresIn).toBe(3)
     })
 
     // Scenario: a successful mint. Expected: the audit line names the administrator and no tenant.
