@@ -33,9 +33,12 @@ export interface AuthEventsOptions {
    *   `timeoutMs` stops the wait, not the write: after a timeout the store may still accept the
    *   event of an action that was answered `503`.
    *
-   * Password sign-ins are recorded. An MFA, OAuth, invitation or id_token sign-in records nothing,
-   * and neither does the registration of an OAuth or invitation account. A dashboard session
-   * stored without a tenant records `tenantId: ''`.
+   * Every sign-in is recorded: password, MFA, OAuth (as `oauth_login`), id_token and invitation.
+   * An MFA sign-in is stored after the code was spent and before the session opens, so in
+   * `'required'` mode a refusal leaves no session but has burned a recovery code and the temp
+   * token. The registration of an OAuth or invitation account is stored before its sign-in, so
+   * the `503` of either leaves the account created and no session: the user signs in again. A
+   * dashboard session stored without a tenant records `tenantId: ''`.
    *
    * Default: `'best-effort'`.
    */
@@ -45,7 +48,7 @@ export interface AuthEventsOptions {
    * The event types to record. A type left out is never appended, which is how a host at high
    * volume leaves out successful `login` events. Never empty. Default: every type.
    *
-   * The library records `login`, `login_failed`, `lockout`, `logout`, `register`,
+   * The library records `login`, `oauth_login`, `login_failed`, `lockout`, `logout`, `register`,
    * `refresh_token_reuse` and `account_deleted`. Every other name of the vocabulary is accepted
    * and records nothing, so `types: ['password_changed']` yields an empty log without an error.
    */

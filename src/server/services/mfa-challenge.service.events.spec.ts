@@ -1,0 +1,228 @@
+/**
+ * @fileoverview A completed MFA challenge records one `login` through `mfa` on its own plane, after the
+ * claims that prove it and before the session opens, and a refused append in required mode leaves no
+ * session behind.
+ *
+ * @layer Test
+ */
+
+import { createHash } from 'node:crypto'
+
+import { Test } from '@nestjs/testing'
+
+import {
+  BYMAX_AUTH_EMAIL_PROVIDER,
+  BYMAX_AUTH_HOOKS,
+  BYMAX_AUTH_OPTIONS,
+  GUARDED_PLATFORM_USER_REPOSITORY,
+  GUARDED_USER_REPOSITORY
+} from '../bymax-auth.constants'
+import { encrypt } from '../crypto/aes-gcm'
+import { generateHotp, generateTotpSecret } from '../crypto/totp'
+import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
+import { AuthException } from '../errors/auth-exception'
+import { markedPlane } from '../observability/observed-outcome'
+import { AuthRedisService } from '../redis/auth-redis.service'
+import { AuthEventsRecorder } from './auth-events.recorder'
+import { BruteForceService } from './brute-force.service'
+import { MFA_COLLABORATORS } from './__tests__/mfa-collaborators'
+import { MfaService } from './mfa.service'
+import { PasswordService } from './password.service'
+import { SessionService } from './session.service'
+import { TokenManagerService } from './token-manager.service'
+
+/** TEST FIXTURE ONLY: a structurally valid 32-byte AES-256-GCM key, not a credential. */
+const VALID_ENCRYPTION_KEY = Buffer.from('nest-auth-test-encryption-key-32').toString('base64')
+const JWT_SECRET = 'nest-auth-test-jwt-secret-32chars+'
+const HMAC_KEY = createHash('sha256')
+  .update(`bymax-auth:hmac-key:v1:${JWT_SECRET}`, 'utf8')
+  .digest('hex')
+
+const TOKENS = {
+  dashboard: {
+    userId: 'user-1',
+    context: 'dashboard' as const,
+    tenantId: 'tenant-1',
+    jti: 'jti-d'
+  },
+  platform: { userId: 'admin-1', context: 'platform' as const, jti: 'jti-p' }
+}
+
+const mockUserRepo = { findById: jest.fn(), updateMfa: jest.fn(), updateLastLogin: jest.fn() }
+const mockPlatformUserRepo = {
+  findById: jest.fn(),
+  updateMfa: jest.fn(),
+  updateLastLogin: jest.fn()
+}
+const mockRedis = {
+  get: jest.fn(),
+  set: jest.fn(),
+  del: jest.fn(),
+  getdel: jest.fn(),
+  setnx: jest.fn(),
+  sadd: jest.fn(),
+  srem: jest.fn(),
+  expire: jest.fn(),
+  setIfAbsent: jest.fn(),
+  eval: jest.fn(),
+  revokeSessionsAndBumpEpoch: jest.fn(),
+  bumpUserTokenEpoch: jest.fn()
+}
+const mockTokenManager = {
+  verifyMfaTempToken: jest.fn(),
+  consumeMfaTempToken: jest.fn(),
+  issueTokens: jest.fn(),
+  issuePlatformTokens: jest.fn()
+}
+const mockBruteForce = {
+  isLockedOut: jest.fn(),
+  recordFailure: jest.fn(),
+  resetFailures: jest.fn()
+}
+const mockOptions = {
+  jwt: { secret: JWT_SECRET },
+  hmacKey: HMAC_KEY,
+  previousHmacKeys: [],
+  blockedStatuses: ['BANNED', 'INACTIVE', 'SUSPENDED'],
+  mfa: {
+    encryptionKey: VALID_ENCRYPTION_KEY,
+    issuer: 'TestApp',
+    totpWindow: 1,
+    recoveryCodeCount: 2
+  },
+  sessions: { enabled: true, defaultMaxSessions: 5, evictionStrategy: 'fifo' }
+}
+
+/** The error a challenge rejects with. */
+async function refusalOf(call: Promise<unknown>): Promise<AuthException> {
+  const error: unknown = await call.then(
+    () => undefined,
+    (rejected: unknown) => rejected
+  )
+  if (!(error instanceof AuthException)) throw new Error('expected an AuthException')
+  return error
+}
+
+/** The code an exception answers with. */
+function codeOf(error: AuthException): unknown {
+  return (error.getResponse() as { error: { code: string } }).error.code
+}
+
+describe('MfaService.challenge — the login record', () => {
+  let service: MfaService
+  const settleEvent = jest.fn()
+
+  beforeEach(async () => {
+    jest.resetAllMocks()
+    mockRedis.get.mockResolvedValue(null)
+    mockRedis.set.mockResolvedValue(undefined)
+    mockRedis.del.mockResolvedValue(true)
+    mockRedis.setIfAbsent.mockResolvedValue(true)
+    mockRedis.setnx.mockResolvedValue(true)
+    mockBruteForce.isLockedOut.mockResolvedValue(false)
+    mockBruteForce.recordFailure.mockResolvedValue(undefined)
+    mockTokenManager.consumeMfaTempToken.mockResolvedValue(true)
+    settleEvent.mockResolvedValue(undefined)
+    mockTokenManager.issueTokens.mockResolvedValue({ rawRefreshToken: 'r', accessToken: 'a' })
+    mockTokenManager.issuePlatformTokens.mockResolvedValue({
+      rawRefreshToken: 'r',
+      accessToken: 'a'
+    })
+
+    const module = await Test.createTestingModule({
+      providers: [
+        MfaService,
+        ...MFA_COLLABORATORS,
+        { provide: BYMAX_AUTH_OPTIONS, useValue: mockOptions },
+        { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
+        { provide: GUARDED_PLATFORM_USER_REPOSITORY, useValue: mockPlatformUserRepo },
+        { provide: AuthRedisService, useValue: mockRedis },
+        { provide: TokenManagerService, useValue: mockTokenManager },
+        { provide: BruteForceService, useValue: mockBruteForce },
+        { provide: PasswordService, useValue: { hash: jest.fn(), compare: jest.fn() } },
+        {
+          provide: SessionService,
+          useValue: { createSession: jest.fn(), revokeSession: jest.fn() }
+        },
+        { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: {} },
+        { provide: BYMAX_AUTH_HOOKS, useValue: {} },
+        { provide: AuthEventsRecorder, useValue: { settle: settleEvent } }
+      ]
+    }).compile()
+    service = module.get(MfaService)
+  })
+
+  /** Arranges the account of the plane, with a TOTP secret the submitted code will not match. */
+  function arrange(plane: 'dashboard' | 'platform', base32 = generateTotpSecret().base32): void {
+    const account = {
+      id: plane === 'dashboard' ? 'user-1' : 'admin-1',
+      ...(plane === 'dashboard' ? { tenantId: 'tenant-1' } : {}),
+      email: 'A@Example.com',
+      name: 'A',
+      role: 'member',
+      status: 'active',
+      mfaEnabled: true,
+      mfaSecret: encrypt(base32, VALID_ENCRYPTION_KEY),
+      mfaRecoveryCodes: [],
+      passwordHash: 'hash',
+      lastLoginAt: null,
+      createdAt: new Date('2026-01-01'),
+      updatedAt: new Date('2026-01-01')
+    }
+    mockTokenManager.verifyMfaTempToken.mockResolvedValue(TOKENS[plane])
+    ;(plane === 'dashboard' ? mockUserRepo : mockPlatformUserRepo).findById.mockResolvedValue(
+      account
+    )
+  }
+
+  /** A valid TOTP code for the arranged secret. */
+  function validCode(base32: string): string {
+    return generateHotp(base32, Math.floor(Date.now() / 1000 / 30))
+  }
+
+  // Scenario: a valid code on each plane. Expected: one login record via mfa with the plane's tenant, the
+  // normalized address and the request's address and agent.
+  it.each([
+    ['dashboard', 'tenant-1', 'user-1'],
+    ['platform', '', 'admin-1']
+  ] as const)('records one mfa login on %s', async (plane, tenantId, userId) => {
+    const { base32 } = generateTotpSecret()
+    arrange(plane, base32)
+
+    await service.challenge('temp.jwt', validCode(base32), '1.2.3.4', 'ua')
+
+    expect(settleEvent).toHaveBeenCalledTimes(1)
+    expect(settleEvent).toHaveBeenCalledWith({
+      type: 'login',
+      plane,
+      tenantId,
+      userId,
+      via: 'mfa',
+      email: 'a@example.com',
+      ip: '1.2.3.4',
+      userAgent: 'ua'
+    })
+  })
+
+  // Scenario: a wrong code. Expected: nothing recorded, so a login that never happened leaves no row.
+  it('records nothing for a wrong code', async () => {
+    arrange('dashboard')
+
+    await refusalOf(service.challenge('temp.jwt', '000000', '1.2.3.4', 'ua'))
+
+    expect(settleEvent).not.toHaveBeenCalled()
+  })
+
+  // Scenario: a code that passes but the store refuses the append, as required mode does. Expected: the
+  // refusal reaches the caller and no session was issued.
+  it('opens no session when the append is refused', async () => {
+    const { base32 } = generateTotpSecret()
+    arrange('dashboard', base32)
+    settleEvent.mockRejectedValue(new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE))
+
+    const error = await refusalOf(service.challenge('temp.jwt', validCode(base32), 'ip', 'ua'))
+
+    expect(codeOf(error)).toBe(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE)
+    expect(mockTokenManager.issueTokens).not.toHaveBeenCalled()
+  })
+})

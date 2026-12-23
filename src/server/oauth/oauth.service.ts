@@ -50,6 +50,7 @@ import type {
 } from '../interfaces/user-repository.interface'
 import { logEvent } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
+import { AuthEventsRecorder } from '../services/auth-events.recorder'
 import { SessionService } from '../services/session.service'
 import { CREDENTIAL_PROVED, TokenManagerService } from '../services/token-manager.service'
 import { WorkspaceInvitationAcceptService } from '../services/workspace-invitation-accept.service'
@@ -57,6 +58,7 @@ import { stringifyJson } from '../utils/captured-builtins'
 import { cookieOptions } from '../utils/dependency-options'
 import { describeChannelStatus } from '../utils/describe-error'
 import { readEpochThenLoad } from '../utils/read-epoch-then-load'
+import { recordSignIn, type SignInVia } from '../utils/record-sign-in'
 import { resolveTenantId } from '../utils/resolve-tenant-id'
 import { runDetached } from '../utils/run-detached'
 import { sanitizeHeaders } from '../utils/sanitize-headers'
@@ -71,6 +73,7 @@ import {
   withNormalizedEmail
 } from './oauth-account'
 import { vetInvitation, type PendingInvitation } from './oauth-invitation'
+import { issueOAuthMfaChallenge } from './oauth-mfa-challenge'
 import type { StoredOAuthState } from './oauth-state'
 import { consumeState } from './oauth-state-store'
 import { OAUTH_ID_TOKEN_VERIFIERS, OAUTH_PLUGINS } from './oauth.constants'
@@ -136,7 +139,10 @@ export class OAuthService {
     // One per provider configured with the audiences of its ID tokens; none disables the route.
     @Inject(OAUTH_ID_TOKEN_VERIFIERS)
     @Optional()
-    private readonly idTokenVerifiers: readonly OAuthIdTokenVerifier[] | null = null
+    private readonly idTokenVerifiers: readonly OAuthIdTokenVerifier[] | null = null,
+    @Inject(AuthEventsRecorder)
+    @Optional()
+    private readonly events: AuthEventsRecorder | null = null
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -324,6 +330,7 @@ export class OAuthService {
             existingAuthUser,
             // A redirect profile always carries an address claim; an empty one is refused later.
             oauthLogin: { linkedBySubject: existingAuthUser !== null, emailClaimed: true },
+            via: 'oauth',
             ip,
             userAgent,
             headers
@@ -419,6 +426,7 @@ export class OAuthService {
               linkedBySubject: linked !== null,
               emailClaimed: claim.email.length > 0
             },
+            via: 'id_token',
             ip,
             userAgent,
             headers: req.headers
@@ -465,13 +473,14 @@ export class OAuthService {
       profile: OAuthProfile
       existingAuthUser: AuthUser | null
       oauthLogin: OAuthLoginContext
+      via: SignInVia
       ip: string
       userAgent: string
       headers: Record<string, string | string[] | undefined>
     },
     invitation: PendingInvitation | null
   ): Promise<AuthResult | OAuthMfaChallengeResult> {
-    const { provider, tenantId, profile, existingAuthUser, ip, userAgent, headers } = flow
+    const { provider, tenantId, profile, existingAuthUser, via, ip, userAgent, headers } = flow
     const hookContext: HookContext = {
       ...callbackHookContext(tenantId, profile.email, ip, userAgent, headers),
       oauthLogin: flow.oauthLogin
@@ -485,7 +494,15 @@ export class OAuthService {
     )
     const { epoch, authUser } = await pinned(this.loadForSignIn(resolved, hookResult.action))
     if (authUser.mfaEnabled) {
-      return checked(await pinned(this.issueMfaChallenge(authUser, epoch)))
+      return checked(
+        await pinned(
+          issueOAuthMfaChallenge(
+            { tokenManager: this.tokenManager, logger: this.logger },
+            authUser,
+            epoch
+          )
+        )
+      )
     }
 
     return checked(
@@ -493,7 +510,8 @@ export class OAuthService {
         this.completeAndOpen(invitation, authUser, provider, hookResult, hookContext, {
           ip,
           userAgent,
-          epoch
+          epoch,
+          via
         })
       )
     )
@@ -553,44 +571,18 @@ export class OAuthService {
     provider: string,
     hookResult: OAuthLoginResult,
     hookContext: HookContext,
-    client: { ip: string; userAgent: string; epoch: number }
+    client: { ip: string; userAgent: string; epoch: number; via: SignInVia }
   ): Promise<AuthResult> {
     const created = hookResult.action === 'create'
     const announce = await pinned(
       invitation?.complete(authUser, created, { ...hookContext, userId: authUser.id })
     )
+    await pinned(recordSignIn(this.events, authUser, created, client))
     const session = await pinned(
       this.openSession(authUser, provider, hookResult, hookContext, client)
     )
     announce?.()
     return checked(session)
-  }
-
-  /**
-   * Issues the MFA temp token for an account that has a second factor.
-   *
-   * @param authUser - The account the flow resolved to.
-   * @param epoch - The token epoch read before the account was.
-   * @returns The challenge the controller plants in a cookie or surfaces in the body.
-   */
-  private async issueMfaChallenge(
-    authUser: AuthUser,
-    epoch: number
-  ): Promise<OAuthMfaChallengeResult> {
-    // The flow proved control of the provider account, not the second factor, and a session with
-    // `mfaVerified: false` is refused on every request by `MfaRequiredGuard`. So issue the temp
-    // token the password login issues, and let `/auth/mfa/challenge` produce the real session.
-    // The challenge resolves the account tenant-scoped, so the tenant is bound here.
-    const mfaTempToken = await pinned(
-      this.tokenManager.issueMfaTempToken(authUser.id, 'dashboard', epoch, authUser.tenantId)
-    )
-    logEvent(this.logger, 'AUTH_LOGIN_MFA_CHALLENGED', {
-      plane: 'dashboard',
-      userId: authUser.id,
-      tenantId: authUser.tenantId,
-      via: 'oauth'
-    })
-    return checked({ mfaRequired: true, mfaTempToken })
   }
 
   /**

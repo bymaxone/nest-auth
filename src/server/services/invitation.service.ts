@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common'
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 
 import {
   BYMAX_AUTH_EMAIL_PROVIDER,
@@ -30,10 +30,12 @@ import { hasOwn, parseJson, stringifyJson } from '../utils/captured-builtins'
 import { redactedChannelError } from '../utils/describe-error'
 import { normalizeEmail } from '../utils/normalize-email'
 import { assertRootIsStandard } from '../utils/object-prototype-guard'
+import { recordSignIn } from '../utils/record-sign-in'
 import { hasRole } from '../utils/roles.util'
 import { runDetached } from '../utils/run-detached'
 import { sanitizeHeaders } from '../utils/sanitize-headers'
 import { checked, pinned, PinnedAll } from '../utils/settle'
+import { AuthEventsRecorder } from './auth-events.recorder'
 import { isStoredInvitation, type StoredInvitation } from './invitation-record'
 import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
@@ -89,7 +91,10 @@ export class InvitationService {
     @Inject(PasswordService) private readonly passwordService: PasswordService,
     @Inject(SessionService) private readonly sessionService: SessionService,
     @Inject(TokenManagerService) private readonly tokenManager: TokenManagerService,
-    @Inject(BYMAX_AUTH_OPTIONS) private readonly options: ResolvedOptions
+    @Inject(BYMAX_AUTH_OPTIONS) private readonly options: ResolvedOptions,
+    @Inject(AuthEventsRecorder)
+    @Optional()
+    private readonly events: AuthEventsRecorder | null = null
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -680,8 +685,8 @@ export class InvitationService {
   }
 
   /**
-   * Issues the tokens of an account the invitation just created and, when session management is
-   * enabled, records the session that holds them.
+   * Records the registration and sign-in of an account the invitation just created, issues its
+   * tokens and, when session management is enabled, records the session that holds them.
    *
    * The epoch is read as soon as the account exists, so anything that removes or signs out the
    * account from here on is seen by the session write. Nothing could have done so earlier: the id
@@ -699,6 +704,8 @@ export class InvitationService {
     const epoch = await pinned(
       this.tokenManager.readEpoch(authUser.id, authUser.tenantId, 'dashboard')
     )
+    // The record precedes the session, so a refusal in required mode leaves none; the account stays.
+    await pinned(recordSignIn(this.events, authUser, true, { via: 'invitation', ip, userAgent }))
     // Strip credential fields before token issuance — prevents passwordHash / mfaSecret
     // from flowing into the AuthResult.user field that is serialized in the response.
     const { passwordHash: _ph, mfaSecret: _ms, mfaRecoveryCodes: _mrc, ...safeUser } = authUser
