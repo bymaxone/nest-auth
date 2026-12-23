@@ -441,8 +441,15 @@ describe('AccountStatusService — platform', () => {
   // so there is no tenant to scope a cache key by.
   it('reads the platform repository by id and allows an active administrator', async () => {
     const service = await buildService()
-    mockPlatformRepo.findById.mockResolvedValue({ id: 'admin-1', status: 'active' })
-    await expect(service.assertPlatformAccountUsable('admin-1')).resolves.toBeUndefined()
+    mockPlatformRepo.findById.mockResolvedValue({
+      id: 'admin-1',
+      role: 'support',
+      status: 'active'
+    })
+    await expect(service.assertPlatformAccountUsable('admin-1')).resolves.toStrictEqual({
+      role: 'support',
+      status: 'active'
+    })
     expect(mockPlatformRepo.findById).toHaveBeenCalledWith('admin-1')
     expect(mockRedis.get).not.toHaveBeenCalled()
   })
@@ -477,8 +484,15 @@ describe('AccountStatusService — platform', () => {
   // rather than self-registered, so enabling tenant verification must not gate them.
   it('ignores emailVerification.required on the platform plane', async () => {
     const service = await buildService({ emailVerification: { required: true } })
-    mockPlatformRepo.findById.mockResolvedValue({ id: 'admin-1', status: 'active' })
-    await expect(service.assertPlatformAccountUsable('admin-1')).resolves.toBeUndefined()
+    mockPlatformRepo.findById.mockResolvedValue({
+      id: 'admin-1',
+      role: 'support',
+      status: 'active'
+    })
+    await expect(service.assertPlatformAccountUsable('admin-1')).resolves.toStrictEqual({
+      role: 'support',
+      status: 'active'
+    })
   })
 })
 

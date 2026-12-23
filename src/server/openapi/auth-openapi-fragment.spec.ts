@@ -205,11 +205,12 @@ describe('buildAuthOpenApiFragment', () => {
   // catching: a handler quietly promoted from `access` to `none` publishes a protected route as
   // public in the consumer's document, and a generated client then stops attaching the
   // credential the server requires. The table is a contract, so it is asserted as one.
+  // Scenario: every operation's credential. `logout` lists every form it reads, richest first, then
+  // `{}`: it requires nothing but still blacklists a `jti`.
   it('pins the credential of every operation it can mount', () => {
     expect(securityOf(buildAuthOpenApiFragment(optionsFor('cookie'), EVERYTHING))).toEqual({
       'AuthController.register': PUBLIC,
       'AuthController.login': PUBLIC,
-      // Every form it reads, richest first, then `{}`: it requires nothing but still blacklists a `jti`.
       'AuthController.logout': [
         { [AUTH_SECURITY_SCHEMES.accessCookie]: [], [AUTH_SECURITY_SCHEMES.refreshCookie]: [] },
         { [AUTH_SECURITY_SCHEMES.accessCookie]: [] },
@@ -237,6 +238,7 @@ describe('buildAuthOpenApiFragment', () => {
       'PlatformAuthController.login': PUBLIC,
       'PlatformAuthController.mfaChallenge': PUBLIC,
       'PlatformAuthController.me': PLATFORM,
+      'PlatformAuthController.wsTicket': PLATFORM,
       'PlatformAuthController.logout': [{ [AUTH_SECURITY_SCHEMES.platformBearer]: [] }, {}],
       'PlatformAuthController.refresh': PUBLIC,
       'PlatformAuthController.revokeSessions': PLATFORM,

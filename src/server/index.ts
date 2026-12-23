@@ -522,7 +522,7 @@ export type {
 // verified payload can re-ask the one question whose answer changes while a stream is open.
 export { AccountStatusService } from './services/account-status.service'
 export { WS_TICKET_TTL_SECONDS } from './interfaces/ws-ticket.interface'
-export type { WsTicketSnapshot } from './interfaces/ws-ticket.interface'
+export type { WsTicketPlane, WsTicketSnapshot } from './interfaces/ws-ticket.interface'
 export type { HandshakeLike } from './utils/handshake-request'
 export type {
   BearerAuthResponse,

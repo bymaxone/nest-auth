@@ -6,8 +6,11 @@
  * @layer Test
  */
 
+import { Logger } from '@nestjs/common'
+
 import { BYMAX_AUTH_VERIFICATION_SEND as ADMIN_TOKEN } from '../../admin/verification-send'
 import { ADMIN_CAPABILITIES, ADMIN_CAPABILITY_TOKENS } from './admin-capabilities'
+import { BYMAX_AUTH_EMAIL_PROVIDER } from '../bymax-auth.constants'
 import { hmacSha256 } from '../crypto/secure-token'
 import { NoOpEmailProvider } from '../providers/no-op-email.provider'
 import { AuthRedisService } from '../redis/auth-redis.service'
@@ -75,6 +78,12 @@ describe('verification send', () => {
     expect(provider.provide).toBe(BYMAX_AUTH_VERIFICATION_SEND)
     expect(provider.inject).toHaveLength(5)
     expect(provider.inject.slice(3)).toEqual([AuthRedisService, OtpService])
+  })
+
+  // Scenario: a host with no email provider boots the module. Expected: the provider is an optional dependency.
+  it('asks for the email provider as an optional dependency', () => {
+    const provider = VERIFICATION_SEND as { inject: unknown[] }
+    expect(provider.inject[2]).toEqual({ token: BYMAX_AUTH_EMAIL_PROVIDER, optional: true })
   })
 
   // Scenario: the module registers the admin capabilities. Expected: the send is provided and shared with the admin subpath.
@@ -158,6 +167,20 @@ describe('verification send', () => {
     const s = build({ provider: false })
     expect(await s.send.resend({ tenantId: 't1', email: 'ann@example.com' })).toBe(false)
     expect(s.otp.store).not.toHaveBeenCalled()
+  })
+
+  // Scenario: no email provider is configured. Expected: the missing provider is logged under this send's name.
+  it('logs a missing provider under its own logger name', async () => {
+    const contexts: unknown[] = []
+    const spy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(function (this: Logger) {
+      contexts.push(Reflect.get(this, 'context'))
+    })
+    try {
+      await build({ provider: false }).send.resend({ tenantId: 't1', email: 'ann@example.com' })
+      expect(contexts).toEqual(['VerificationSend'])
+    } finally {
+      spy.mockRestore()
+    }
   })
 
   // Scenario: the code cannot be stored. Expected: false, and nothing is handed to the provider.

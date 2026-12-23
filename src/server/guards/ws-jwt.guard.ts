@@ -15,17 +15,18 @@ import type { HandshakeLike } from '../utils/handshake-request'
 import { pinned, PinnedMethods } from '../utils/settle'
 
 /**
- * The `redeem` options for a dashboard socket: a tenantless ticket is refused before any other
- * read, and the tenant binding is applied to the handshake before the session is read.
+ * The `redeem` options for a dashboard socket: a ticket of the platform plane or one without a tenant
+ * is refused before any other read, and the tenant binding is applied to the handshake before the session is read.
  *
  * @param handshake - The connecting client's handshake.
  * @returns The options the guard redeems a ticket with.
  */
 function dashboardTicket(handshake: NonNullable<WsClient['handshake']>): {
+  plane: 'dashboard'
   requireTenant: true
   request: HandshakeLike
 } {
-  return { requireTenant: true, request: bindingInput(handshake) }
+  return { plane: 'dashboard', requireTenant: true, request: bindingInput(handshake) }
 }
 
 /** Minimal shape of a WebSocket client as seen during the handshake. */
@@ -187,7 +188,8 @@ export class WsJwtGuard implements CanActivate, OnModuleInit {
  * {@link WsTicketSnapshot.tenantId} is optional precisely because a platform ticket omits it.
  * This guard authorizes the socket as a dashboard identity, so redeeming whatever the keyspace
  * happens to hold would let a platform-plane credential open a dashboard connection the moment
- * either backend starts minting one — the shape is already reserved for it.
+ * either backend mints one. `redeem` already refuses a ticket of another plane than the one it is asked
+ * for; this holds the same line for a service that does not.
  *
  * Requiring the tenant costs nothing to the legitimate path: `AuthUser.tenantId` is not
  * optional, so every ticket this library mints carries one. A snapshot without it was written
@@ -205,6 +207,9 @@ function assertDashboardSnapshot(
   snapshot: WsTicketSnapshot
 ): asserts snapshot is WsTicketSnapshot & { tenantId: string } {
   if (typeof snapshot.sub !== 'string' || snapshot.sub === '') {
+    throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
+  }
+  if (snapshot.plane === 'platform') {
     throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
   }
   if (typeof snapshot.tenantId !== 'string' || snapshot.tenantId === '') {

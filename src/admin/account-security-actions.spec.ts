@@ -267,10 +267,19 @@ describe('requireReverification', () => {
     expect((await s.actions.requireReverification(REF, DASH, { send: true })).sent).toBe(false)
   })
 
-  it('answers sent false without a send when the option is explicitly off', async () => {
+  it('answers no sent and sends nothing when the option is explicitly off', async () => {
     const s = build()
     const result = await s.actions.requireReverification(REF, DASH, { send: false })
     expect(result).not.toHaveProperty('sent')
+    expect(s.verificationSend.resend).not.toHaveBeenCalled()
+  })
+
+  it('sends after the cache drop when verification is not required, without ending a token', async () => {
+    const s = build({ required: false, found: row({ emailVerified: true }) })
+    const result = await s.actions.requireReverification(REF, DASH, { send: true })
+    expect(s.calls).toEqual(['write', 'drop', 'send'])
+    expect(result.accessChanged).toBe(false)
+    expect(result.sent).toBe(true)
   })
 
   it('fails and audits a failed send with the flag already written, and a repeat succeeds', async () => {

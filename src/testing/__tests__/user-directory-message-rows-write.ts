@@ -17,8 +17,10 @@ import {
   emailAbsentIsUnverified,
   emailCrossTenant,
   emailEmptyIdWrites,
+  emailHeldRoleWritesNothing,
   emailIgnoringExpected,
   emailIgnoringRole,
+  emailRefusesHeldRole,
   emailStaleRoleWrites,
   emailNoopFlips,
   emailNoopIsAMiss,
@@ -377,6 +379,18 @@ const emailRows: Row[] = [
     why: 'a stale role write changes the flag',
     message: 'a verified-flag write whose expected role is stale must not change the flag',
     mutate: emailStaleRoleWrites
+  },
+  {
+    name: `${E}.role-compare`,
+    why: 'the role the account holds is refused',
+    message: 'a verified-flag write on the role the account holds must answer ok',
+    mutate: emailRefusesHeldRole
+  },
+  {
+    name: `${E}.role-compare`,
+    why: 'a write on the role the account holds changes nothing',
+    message: 'a verified-flag write on the role the account holds must write the flag',
+    mutate: emailHeldRoleWritesNothing
   },
   {
     name: `${E}.noop-and-raise`,

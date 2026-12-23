@@ -81,6 +81,8 @@ export interface BymaxAuthAdminModuleAsyncOptions
   inject?: (InjectionToken | OptionalFactoryDependency)[]
   /**
    * Returns `statuses` and `protectedRole`, as `forRoot` takes them; it is held to the same boot checks.
+   * The module refuses to boot when the result is not an object, or is an array, or has any other own key: a
+   * misspelled `protectedRole` would otherwise leave the default in force without a word.
    * The parameters are typed `never[]` so a factory may declare the types of what it injects,
    * `(config: ConfigService) => ...`: Nest supplies the values.
    */
@@ -136,7 +138,7 @@ export class BymaxAuthAdminModule {
         provide: ADMIN_LATE_OPTIONS,
         inject: options.inject ?? [],
         useFactory: async (...args: never[]): Promise<LateOptions> => {
-          const given = await options.useFactory(...args)
+          const given = readLateOptions(await options.useFactory(...args))
           return {
             statuses: resolveAdminStatuses(given.statuses),
             protectedRole: given.protectedRole
@@ -156,6 +158,31 @@ export class BymaxAuthAdminModule {
       }
     ])
   }
+}
+
+/** The keys a `forRootAsync` factory may return. */
+const LATE_KEYS: readonly string[] = ['statuses', 'protectedRole']
+
+/**
+ * Checks what a `forRootAsync` factory returned, and refuses anything but an object whose own keys are
+ * `statuses` and `protectedRole`. Only key names reach the message, never a value.
+ */
+function readLateOptions(given: unknown): BymaxAuthAdminResolvedOptions {
+  if (typeof given !== 'object' || given === null || Array.isArray(given)) {
+    throw new Error(
+      'BymaxAuthAdminModule: the forRootAsync factory must return an object with the optional keys ' +
+        '`statuses` and `protectedRole`.'
+    )
+  }
+  for (const key of Object.keys(given)) {
+    if (!LATE_KEYS.includes(key)) {
+      throw new Error(
+        `BymaxAuthAdminModule: the forRootAsync factory returned an unknown key '${key}'; ` +
+          'it may return only `statuses` and `protectedRole`.'
+      )
+    }
+  }
+  return given
 }
 
 /** The late options once resolved. */
