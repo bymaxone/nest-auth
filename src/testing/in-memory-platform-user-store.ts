@@ -124,21 +124,19 @@ function makePlainMethods(
   > = {
     findById: async (id) => {
       const row = rows.get(id)
-      return await Promise.resolve(row === undefined ? null : copy(row))
+      return row === undefined ? null : copy(row)
     },
     findByEmail: async (email) => {
       const row = byEmail(rows, email)
-      return await Promise.resolve(row === undefined ? null : copy(row))
+      return row === undefined ? null : copy(row)
     },
     updateLastLogin: async (id) => {
       const row = rows.get(id)
       if (row !== undefined) row.lastLoginAt = new Date()
-      await Promise.resolve()
     },
     updatePassword: async (id, passwordHash) => {
       const row = rows.get(id)
       if (row !== undefined) row.passwordHash = passwordHash
-      await Promise.resolve()
     },
     updateMfa: async (id, data: UpdatePlatformMfaData) => {
       const row = rows.get(id)
@@ -149,12 +147,10 @@ function makePlainMethods(
         if (data.mfaRecoveryCodes === null) delete row.mfaRecoveryCodes
         else row.mfaRecoveryCodes = [...data.mfaRecoveryCodes]
       }
-      await Promise.resolve()
     },
     updateStatus: async (id, status) => {
       const row = rows.get(id)
       if (row !== undefined) row.status = status
-      await Promise.resolve()
     }
   }
   return methods
@@ -181,7 +177,7 @@ function makeCreate(rows: Rows): (data: CreatePlatformUserData) => Promise<AuthP
       ...(data.platformId === undefined ? {} : { platformId: data.platformId })
     }
     rows.set(row.id, row)
-    return await Promise.resolve(copy(row))
+    return copy(row)
   }
 }
 
@@ -208,7 +204,7 @@ function makeList(rows: Rows): (params: ListPlatformUsersParams) => Promise<Plat
     const page = rest.slice(0, params.limit)
     const last = page.at(-1)
     const nextCursor = rest.length > page.length && last !== undefined ? encodeCursor(last) : null
-    return await Promise.resolve({ items: page.map(safe), nextCursor })
+    return { items: page.map(safe), nextCursor }
   }
 }
 
@@ -221,11 +217,11 @@ function makeCount(rows: Rows): () => Promise<PlatformUserCounts> {
       byStatus.set(row.status, (byStatus.get(row.status) ?? 0) + 1)
       byRole.set(row.role, (byRole.get(row.role) ?? 0) + 1)
     }
-    return await Promise.resolve({
+    return {
       total: rows.size,
       byStatus: Object.fromEntries(byStatus),
       byRole: Object.fromEntries(byRole)
-    })
+    }
   }
 }
 
@@ -235,9 +231,9 @@ function makeUpdateRole(
 ): (params: UpdatePlatformRoleParams) => Promise<UpdatePlatformRoleResult> {
   return async (params) => {
     const row = rows.get(params.userId)
-    if (row === undefined) return await Promise.resolve('not_found')
+    if (row === undefined) return 'not_found'
     if (row.role !== params.expectedRole || row.status !== params.expectedStatus) {
-      return await Promise.resolve('role_changed')
+      return 'role_changed'
     }
     const leaving =
       params.protectedRole !== undefined &&
@@ -248,11 +244,11 @@ function makeUpdateRole(
       params.protectedRole !== undefined &&
       !hasOtherHolder(rows, row.id, params.protectedRole, params.blockedStatuses)
     ) {
-      return await Promise.resolve('last_admin')
+      return 'last_admin'
     }
     row.role = params.role
     row.updatedAt = new Date()
-    return await Promise.resolve('ok')
+    return 'ok'
   }
 }
 
@@ -262,9 +258,9 @@ function makeUpdateStatusGuarded(
 ): (params: UpdatePlatformStatusGuardedParams) => Promise<UpdatePlatformStatusGuardedResult> {
   return async (params) => {
     const row = rows.get(params.userId)
-    if (row === undefined) return await Promise.resolve('not_found')
+    if (row === undefined) return 'not_found'
     if (row.status !== params.expectedStatus || row.role !== params.expectedRole) {
-      return await Promise.resolve('status_changed')
+      return 'status_changed'
     }
     const leaving =
       params.protectedRole !== undefined &&
@@ -275,11 +271,11 @@ function makeUpdateStatusGuarded(
       params.protectedRole !== undefined &&
       !hasOtherHolder(rows, row.id, params.protectedRole, params.blockedStatuses)
     ) {
-      return await Promise.resolve('last_admin')
+      return 'last_admin'
     }
     row.status = params.status
     row.updatedAt = new Date()
-    return await Promise.resolve('ok')
+    return 'ok'
   }
 }
 
@@ -304,11 +300,10 @@ function makeHelpers(rows: Rows): Pick<InMemoryPlatformUserStore, 'seed' | 'rese
           : { mfaRecoveryCodes: [...account.mfaRecoveryCodes] })
       }
       rows.set(row.id, row)
-      return await Promise.resolve(copy(row))
+      return copy(row)
     },
     reset: async () => {
       rows.clear()
-      await Promise.resolve()
     }
   }
   return helpers

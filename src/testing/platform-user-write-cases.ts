@@ -13,6 +13,7 @@ import {
   codeOf,
   EMAIL_TAKEN,
   expectThat,
+  settleAll,
   type PlatformKit,
   type PlatformKitCase
 } from './platform-user-case-kit'
@@ -108,12 +109,10 @@ async function createDuplicate(kit: PlatformKit): Promise<void> {
   const data = newAccount(kit)
   const first = await kit.create()(data)
   for (const email of [data.email, data.email.toUpperCase()]) {
-    const refused = await kit
-      .create()({ ...newAccount(kit), email, name: 'Other', role: vocab(kit).adminRole })
-      .then(
-        () => 'created',
-        (error: unknown) => codeOf(error) ?? 'untyped'
-      )
+    const [outcome] = await settleAll([
+      kit.create()({ ...newAccount(kit), email, name: 'Other', role: vocab(kit).adminRole })
+    ])
+    const refused = outcome?.ok === true ? 'created' : (codeOf(outcome?.error) ?? 'untyped')
     expectThat(
       refused === EMAIL_TAKEN,
       `a taken e-mail address (${email}) must be refused with ${EMAIL_TAKEN}, got ${refused}`
@@ -133,16 +132,16 @@ async function createDuplicate(kit: PlatformKit): Promise<void> {
 async function createConcurrent(kit: PlatformKit): Promise<void> {
   const email = `race-${randomUUID()}@conformance.test`
   const create = kit.create()
-  const outcomes = await Promise.allSettled(
+  const outcomes = await settleAll(
     Array.from({ length: 4 }, async () => await create(newAccount(kit, { email })))
   )
-  const fulfilled = outcomes.filter((o) => o.status === 'fulfilled')
+  const fulfilled = outcomes.filter((o) => o.ok)
   expectThat(
     fulfilled.length === 1,
     `of concurrent creates for one e-mail address exactly one must be stored, got ${fulfilled.length}`
   )
   expectThat(
-    outcomes.every((o) => o.status === 'fulfilled' || codeOf(o.reason) === EMAIL_TAKEN),
+    outcomes.every((o) => o.ok || codeOf(o.error) === EMAIL_TAKEN),
     `the creates that lose the race must be refused with ${EMAIL_TAKEN}`
   )
   expectThat((await kit.collect()).length === 1, 'concurrent creates must leave one row')
@@ -294,7 +293,10 @@ async function racingWrites(
 ): Promise<void> {
   const v = vocab(kit)
   const [a, b] = [await kit.seed({ role: v.adminRole }), await kit.seed({ role: v.adminRole })]
-  const answers = await Promise.all([write(a.id), write(b.id)])
+  const answers = (await settleAll([write(a.id), write(b.id)])).map((o) => {
+    if (!o.ok) throw o.error
+    return o.value
+  })
   expectThat(
     [...answers].sort().join() === 'last_admin,ok',
     `${what}: one write must apply and the other must answer last_admin, got ${answers.join()}`

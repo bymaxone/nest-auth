@@ -168,3 +168,30 @@ export function makePlatformKit(
 
 /** A case of the kit. */
 export type PlatformKitCase = { name: string; run: (kit: PlatformKit) => Promise<void> }
+
+/** How a started operation ended. */
+export type Outcome<T> = { ok: true; value: T } | { ok: false; error: unknown }
+
+/** Waits for the operation and reports how it ended, so a late rejection is never left unhandled. */
+async function settle<T>(operation: Promise<T>): Promise<Outcome<T>> {
+  try {
+    return { ok: true, value: await operation }
+  } catch (error) {
+    return { ok: false, error }
+  }
+}
+
+/**
+ * Waits for operations that are already running, one after the other. All are started before the
+ * first is awaited, which is what makes them race. The kit reads no static of the global `Promise`,
+ * which a test runner may have replaced.
+ *
+ * @param started - The running operations.
+ * @returns How each ended, in the order given.
+ */
+export async function settleAll<T>(started: readonly Promise<T>[]): Promise<Outcome<T>[]> {
+  const settled = started.map(settle)
+  const outcomes: Outcome<T>[] = []
+  for (const outcome of settled) outcomes.push(await outcome)
+  return outcomes
+}
