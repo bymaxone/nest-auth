@@ -79,13 +79,20 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   they answer `503` with the action already done. The audit of an administrator's removal that answers `503`
   closes `succeeded`, and its retry answers `404 auth.user_not_found`; after the account's own deletion the browser keeps
   cookies whose sessions are revoked, and a retry with the same access token answers `401 auth.token_invalid`.
-  Every other failure of a deletion or a registration answers as it did. Every sign-in is recorded: password, MFA
+  Every other failure of a deletion or a registration answers as it did. Every sign-in route the library owns is recorded: password, MFA
   (`login` through `mfa`, stored after the code is spent and before the session opens, so in `'required'` mode a
   refusal leaves no session but has burned a recovery code and the temp token), OAuth (`oauth_login`), id_token and
-  invitation (`login`), and the registration of an OAuth, id_token or invitation account, stored as soon as the account
-  exists and before the sign-in gates, so an account those refuse is still registered, and the `503` of
-  either leaves the account created and no session (the `503` of an OAuth sign-in that completes a workspace invitation
-  also leaves the invitation spent and the membership written); `types` accepts other names, which record nothing.
+  invitation (`login`), both the account invitation and the workspace invitation signup, and the registration of an
+  OAuth, id_token or invitation account, stored as soon as the account exists and before the sign-in gates, so an
+  account those refuse is still registered, and the `503` of either leaves the account created and no session (the
+  `503` of an OAuth sign-in that completes a workspace invitation also leaves the invitation spent and the membership
+  written). On a workspace invitation signup the `register` is stored before the membership and the `login` after it:
+  the `503` of the `register` leaves the account, the unspent invitation and no membership, and the `503` of the
+  `login` leaves the membership written and the invitation spent. Either way the invitee has an account, so signing up
+  again answers `409 auth.email_already_exists`; they sign in with the password they chose, and, when the invitation
+  is still unspent, accept it from that session. A password registration stores `register` and no `login`, though it
+  opens a session, and `AuthService.issueTokensForUserId`, which the consumer calls, stores no event. `types` accepts
+  other names, which record nothing.
   A `register` record carries the address as login normalizes it. A logout answered `503` has already revoked the sessions; the cookies stay but no
   longer work, and a retry clears them without a second event. A dashboard session stored without a tenant records
   `tenantId: ''`. The `lockout` event is stored once, for the failure that reaches the threshold, while

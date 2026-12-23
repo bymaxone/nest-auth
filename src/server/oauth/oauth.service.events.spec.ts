@@ -11,7 +11,7 @@
 import { Logger } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 
-import { OAUTH_PLUGINS } from './oauth.constants'
+import { OAUTH_ID_TOKEN_VERIFIERS, OAUTH_PLUGINS } from './oauth.constants'
 import { OAuthService } from './oauth.service'
 import {
   BYMAX_AUTH_HOOKS,
@@ -22,7 +22,7 @@ import { AuthRedisService } from '../redis/auth-redis.service'
 import { AuthEventsRecorder } from '../services/auth-events.recorder'
 import { SessionService } from '../services/session.service'
 import { TokenManagerService } from '../services/token-manager.service'
-import { recordSignedIn, recordSignIn } from '../utils/record-sign-in'
+import { recordSignIn } from '../utils/record-sign-in'
 
 const AUTH_USER = {
   id: 'user-1',
@@ -73,6 +73,8 @@ const STORED_STATE = JSON.stringify({
   codeVerifier: 'verifier-xyz'
 })
 
+const mockVerifier = { name: 'google', verifyIdToken: jest.fn() }
+
 const mockPlugin = {
   name: 'google',
   authorizeUrl: jest.fn(),
@@ -110,6 +112,7 @@ const mockSessionService = {
 }
 
 const MOCK_OPTIONS = {
+  oauth: { idTokenNonce: 'client' },
   sessions: { enabled: false },
   secureCookies: true,
   blockedStatuses: ['BANNED', 'INACTIVE', 'SUSPENDED'],
@@ -132,6 +135,7 @@ describe('OAuthService — the sign-in record', () => {
       providers: [
         OAuthService,
         { provide: OAUTH_PLUGINS, useValue: [mockPlugin] },
+        { provide: OAUTH_ID_TOKEN_VERIFIERS, useValue: [mockVerifier] },
         { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
         { provide: BYMAX_AUTH_HOOKS, useValue: mockHooks },
         { provide: AuthRedisService, useValue: mockRedis },
@@ -264,20 +268,30 @@ describe('OAuthService — the sign-in record', () => {
     expect(mockTokenManager.issueTokens).not.toHaveBeenCalled()
   })
 
-  // Scenario: an ID-token sign-in of a created account and of an existing one. Expected: login through
-  // id_token, preceded by register through id_token for the created one.
-  it('records login through id_token, after register for a created account', async () => {
-    const events = { settle: jest.fn().mockResolvedValue(undefined) }
-    const client = { via: 'id_token' as const, ip: '1.2.3.4', userAgent: 'App/1.0' }
+  // Scenario: an ID-token sign-in the hook creates an account for. Expected: register then login, both
+  // through id_token, both before the session, by the sign-in route itself.
+  it('records register then login through id_token for a created account, before the session', async () => {
+    mockVerifier.verifyIdToken.mockResolvedValue({ ...OAUTH_PROFILE, providerId: 'g-sub' })
+    mockUserRepo.findByOAuthId.mockResolvedValue(null)
+    mockHooks.onOAuthLogin.mockResolvedValue({ action: 'create' })
+    mockUserRepo.createWithOAuth.mockResolvedValue(AUTH_USER)
+    mockTokenManager.issueTokens.mockResolvedValue(AUTH_RESULT)
 
-    await recordSignIn(events as never, AUTH_USER as never, client)
-    await recordSignedIn(events as never, AUTH_USER as never, client)
+    await service.signInWithIdToken(
+      'google',
+      { idToken: 'a.b.c', tenantId: 'tenant-1' },
+      { ip: '1.2.3.4', headers: { 'user-agent': 'App/1.0' } } as never,
+      '1.2.3.4',
+      'App/1.0'
+    )
 
-    expect(events.settle.mock.calls.map(([event]) => [event.type, event.via])).toEqual([
+    expect(settleEvent.mock.calls.map(([event]) => [event.type, event.via])).toEqual([
       ['register', 'id_token'],
-      ['login', 'id_token'],
       ['login', 'id_token']
     ])
+    expect(settleEvent.mock.invocationCallOrder[1]!).toBeLessThan(
+      mockTokenManager.issueTokens.mock.invocationCallOrder[0]!
+    )
   })
 
   // Scenario: no recorder is registered. Expected: the sign-in runs as before.

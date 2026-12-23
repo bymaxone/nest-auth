@@ -33,14 +33,20 @@ export interface AuthEventsOptions {
    *   `timeoutMs` stops the wait, not the write: after a timeout the store may still accept the
    *   event of an action that was answered `503`.
    *
-   * Every sign-in is recorded: password, MFA, OAuth (as `oauth_login`), id_token and invitation.
+   * Every sign-in route the library owns is recorded: password, MFA, OAuth (as `oauth_login`), id_token and
+   * invitation. A password registration stores `register` and no `login`, though it opens a session, and
+   * `AuthService.issueTokensForUserId`, which the consumer calls, stores no event.
    * An MFA sign-in is stored after the code was spent and before the session opens, so in
    * `'required'` mode a refusal leaves no session but has burned a recovery code and the temp
    * token. The registration of an OAuth, id_token or invitation account is stored as soon as the
    * account exists, before the sign-in gates, so an account those refuse is still registered, and
    * the `503` of either leaves the account created and no session: the user signs in again. An
    * OAuth sign-in that completes a workspace invitation stores its `oauth_login` after the
-   * invitation is spent and the membership written, so that `503` leaves both done. A
+   * invitation is spent and the membership written, so that `503` leaves both done. A workspace
+   * invitation signup stores `register` before the membership and `login` after it: the `503` of
+   * `register` leaves the account and the unspent invitation, that of `login` the membership
+   * written and the invitation spent, and signing up again answers `auth.email_already_exists`,
+   * so the invitee signs in and, while the invitation is unspent, accepts it from that session. A
    * dashboard session stored without a tenant records `tenantId: ''`.
    *
    * Default: `'best-effort'`.
