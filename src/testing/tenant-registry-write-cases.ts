@@ -6,6 +6,7 @@
  */
 
 import type { TenantPatch } from '../server/interfaces/tenant-registry.interface'
+import { isTenantConflict, type TenantConflictField } from '../shared/utils/tenant-conflict'
 import {
   allOf,
   expectThat,
@@ -24,12 +25,45 @@ async function settle<T>(call: Promise<T>): Promise<T | 'rejected'> {
   }
 }
 
+/** Starts a call now and keeps what it rejected with, or `null` when it resolved, so a race can be read afterwards. */
+async function rejectedWith(call: Promise<unknown>): Promise<unknown> {
+  try {
+    await call
+    return null
+  } catch (error) {
+    return error
+  }
+}
+
+/**
+ * Runs calls side by side that all take one value only one of them may hold, and asserts that exactly one
+ * wins and every loser rejects with a `tenantConflict` naming the field.
+ */
+async function expectOneWinner(
+  calls: readonly Promise<unknown>[],
+  field: TenantConflictField
+): Promise<void> {
+  const watched = calls.map(rejectedWith)
+  const errors: unknown[] = []
+  for (const outcome of watched) errors.push(await outcome)
+  const losers = errors.filter((error) => error !== null)
+  expectThat(
+    losers.length === calls.length - 1,
+    `concurrent writes that take one ${field} must have exactly one winner, not ${calls.length - losers.length}`
+  )
+  expectThat(
+    losers.every((error) => isTenantConflict(error) && error.field === field),
+    `the loser of a race for one ${field} must reject with tenantConflict naming \`${field}\``
+  )
+}
+
 /** The patch that renames a tenant; every case that only needs some applied change builds it here. */
 const renamed = (displayName: string): TenantPatch => ({ displayName })
 
 /** A domain no other fresh tenant holds. */
 const freshDomain = (kit: TenantKit): string => String(kit.fresh().domains[0])
 
+/** The cases that create a tenant: the stored row, the unique values, the rejection of a conflict and the races between creators. */
 export const createCases: readonly TenantKitCase[] = [
   {
     name: 'write.create.stores',
@@ -95,14 +129,21 @@ export const createCases: readonly TenantKitCase[] = [
     name: 'write.create.conflict-leaves-nothing',
     run: async (kit: TenantKit): Promise<void> => {
       const first = await kit.creator()(kit.fresh())
-      const loser = kit.fresh({ domains: first.domains })
+      const free = freshDomain(kit)
+      const loser = kit.fresh({ domains: [free, String(first.domains[0])] })
       await kit.conflictOf(kit.creator()(loser))
       expectThat(
         allOf(
           (await kit.registry.findById(loser.id)) === null,
-          (await kit.registry.findByHostLabel(String(loser.hostLabel))) === null
+          (await kit.registry.findByHostLabel(String(loser.hostLabel))) === null,
+          (await kit.registry.findByDomain(free)) === null
         ),
-        'a rejected create must leave no row and no label behind'
+        'a rejected create must leave no row, no label and no domain behind'
+      )
+      const taker = await settle(kit.creator()(kit.fresh({ domains: [free] })))
+      expectThat(
+        taker !== 'rejected',
+        'a domain that a rejected create listed before its conflict must stay free for another tenant'
       )
     }
   },
@@ -131,9 +172,32 @@ export const createCases: readonly TenantKitCase[] = [
         `two concurrent creates of one id must have exactly one winner, not ${won}`
       )
     }
+  },
+  {
+    name: 'write.create.concurrent.host-label',
+    run: async (kit: TenantKit): Promise<void> => {
+      const create = kit.creator()
+      const label = String(kit.fresh().hostLabel)
+      await expectOneWinner(
+        [create(kit.fresh({ hostLabel: label })), create(kit.fresh({ hostLabel: label }))],
+        'hostLabel'
+      )
+    }
+  },
+  {
+    name: 'write.create.concurrent.domain',
+    run: async (kit: TenantKit): Promise<void> => {
+      const create = kit.creator()
+      const domain = freshDomain(kit)
+      await expectOneWinner(
+        [create(kit.fresh({ domains: [domain] })), create(kit.fresh({ domains: [domain] }))],
+        'domain'
+      )
+    }
   }
 ]
 
+/** The cases that update a tenant: the version check, the patch, the values a patch gives up, the unique values and the races between updaters. */
 export const updateCases: readonly TenantKitCase[] = [
   {
     name: 'write.update.not-found',
@@ -253,6 +317,30 @@ export const updateCases: readonly TenantKitCase[] = [
       const row = await kit.store()
       const next = await kit.change(row, { hostLabel: null })
       expectThat(next.hostLabel === null, 'a null label in a patch must clear it')
+      expectThat(
+        (await kit.registry.findByHostLabel(String(row.hostLabel))) === null,
+        'a label cleared by a patch must stop resolving'
+      )
+      expectThat(
+        must(await kit.registry.findById(row.id)).hostLabel === null,
+        'a label cleared by a patch must be stored as cleared'
+      )
+    }
+  },
+  {
+    name: 'write.update.clears-domains',
+    run: async (kit: TenantKit): Promise<void> => {
+      const row = await kit.store()
+      const next = await kit.change(row, { domains: [] })
+      expectThat(next.domains.length === 0, 'an empty domain list in a patch must clear the list')
+      expectThat(
+        (await kit.registry.findByDomain(String(row.domains[0]))) === null,
+        'a domain cleared by a patch must stop resolving'
+      )
+      expectThat(
+        must(await kit.registry.findById(row.id)).domains.length === 0,
+        'the domains cleared by a patch must be stored as cleared'
+      )
     }
   },
   {
@@ -307,9 +395,24 @@ export const updateCases: readonly TenantKitCase[] = [
         )) === 'domain',
         'taking a held domain must conflict on `domain`'
       )
-      const found = await kit.registry.findById(b.id)
+      const shouted = a.domains.map((domain) => domain.toUpperCase())
       expectThat(
-        allOf(must(found).version === b.version, must(found).hostLabel === b.hostLabel),
+        shouted.join() !== a.domains.join(),
+        'the arrangement must differ from the held domain in case'
+      )
+      expectThat(
+        (await kit.conflictOf(
+          kit.updater()(b.id, b.version, { domains: [...b.domains, ...shouted] })
+        )) === 'domain',
+        'domains must be unique case-insensitively on update too'
+      )
+      const found = must(await kit.registry.findById(b.id))
+      expectThat(
+        allOf(
+          found.version === b.version,
+          found.hostLabel === b.hostLabel,
+          found.domains.join() === b.domains.join()
+        ),
         'a conflicting update must write nothing and keep the version'
       )
     }
@@ -332,6 +435,33 @@ export const updateCases: readonly TenantKitCase[] = [
       expectThat(
         allOf(found.version === row.version + 1, found.displayName === applied[0]?.displayName),
         'exactly one of two concurrent updates must be written'
+      )
+    }
+  },
+  {
+    name: 'write.update.concurrent.host-label',
+    run: async (kit: TenantKit): Promise<void> => {
+      const [a, b] = [await kit.store(), await kit.store()]
+      const update = kit.updater()
+      const label = String(kit.fresh().hostLabel)
+      await expectOneWinner(
+        [
+          update(a.id, a.version, { hostLabel: label }),
+          update(b.id, b.version, { hostLabel: label })
+        ],
+        'hostLabel'
+      )
+    }
+  },
+  {
+    name: 'write.update.concurrent.domain',
+    run: async (kit: TenantKit): Promise<void> => {
+      const [a, b] = [await kit.store(), await kit.store()]
+      const update = kit.updater()
+      const domains = [freshDomain(kit)]
+      await expectOneWinner(
+        [update(a.id, a.version, { domains }), update(b.id, b.version, { domains })],
+        'domain'
       )
     }
   }

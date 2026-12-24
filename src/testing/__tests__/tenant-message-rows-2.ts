@@ -1,5 +1,5 @@
 /**
- * @fileoverview Part 2 of 4 of the exact failure messages of the tenant registry kit's assertions: each row
+ * @fileoverview Part 2 of 5 of the exact failure messages of the tenant registry kit's assertions: each row
  * names a case, the answer to alter, how, and what the case then says. Spec-only data.
  *
  * @layer Testing
@@ -7,17 +7,8 @@
 
 import type { TenantMessageRow } from './tenant-message-rows'
 
+/** Part 2 of the pinned failure messages: each row alters one answer of a correct registry and names what the case then says. */
 export const tenantMessageRows2: readonly TenantMessageRow[] = [
-  {
-    name: 'write.create.conflict-leaves-nothing',
-    at: { call: 0, kind: 'field:domains:empty' },
-    message: 'the call resolved, and a rejection was required'
-  },
-  {
-    name: 'write.create.conflict-leaves-nothing',
-    at: { call: 1, kind: 'reject:text' },
-    message: 'a unique collision must reject with tenantConflict(field)'
-  },
   {
     name: 'write.create.conflict-leaves-nothing',
     at: { call: 1, kind: 'accept' },
@@ -26,12 +17,17 @@ export const tenantMessageRows2: readonly TenantMessageRow[] = [
   {
     name: 'write.create.conflict-leaves-nothing',
     at: { call: 2, kind: 'text' },
-    message: 'a rejected create must leave no row and no label behind'
+    message: 'a rejected create must leave no row, no label and no domain behind'
   },
   {
     name: 'write.create.conflict-leaves-nothing',
     at: { call: 3, kind: 'text' },
-    message: 'a rejected create must leave no row and no label behind'
+    message: 'a rejected create must leave no row, no label and no domain behind'
+  },
+  {
+    name: 'write.create.conflict-leaves-nothing',
+    at: { call: 4, kind: 'text' },
+    message: 'a rejected create must leave no row, no label and no domain behind'
   },
   {
     name: 'write.create.null-label-is-not-unique',
@@ -57,6 +53,49 @@ export const tenantMessageRows2: readonly TenantMessageRow[] = [
     name: 'write.create.concurrent',
     at: { call: 1, kind: 'accept' },
     message: 'two concurrent creates of one id must have exactly one winner, not 2'
+  },
+  {
+    name: 'write.create.concurrent.host-label',
+    at: { call: 1, kind: 'reject:id' },
+    message:
+      'the loser of a race for one hostLabel must reject with tenantConflict naming `hostLabel`'
+  },
+  {
+    name: 'write.create.concurrent.host-label',
+    at: { call: 1, kind: 'reject:domain' },
+    message:
+      'the loser of a race for one hostLabel must reject with tenantConflict naming `hostLabel`'
+  },
+  {
+    name: 'write.create.concurrent.host-label',
+    at: { call: 1, kind: 'reject:text' },
+    message:
+      'the loser of a race for one hostLabel must reject with tenantConflict naming `hostLabel`'
+  },
+  {
+    name: 'write.create.concurrent.host-label',
+    at: { call: 1, kind: 'accept' },
+    message: 'concurrent writes that take one hostLabel must have exactly one winner, not 2'
+  },
+  {
+    name: 'write.create.concurrent.domain',
+    at: { call: 1, kind: 'reject:id' },
+    message: 'the loser of a race for one domain must reject with tenantConflict naming `domain`'
+  },
+  {
+    name: 'write.create.concurrent.domain',
+    at: { call: 1, kind: 'reject:hostLabel' },
+    message: 'the loser of a race for one domain must reject with tenantConflict naming `domain`'
+  },
+  {
+    name: 'write.create.concurrent.domain',
+    at: { call: 1, kind: 'reject:text' },
+    message: 'the loser of a race for one domain must reject with tenantConflict naming `domain`'
+  },
+  {
+    name: 'write.create.concurrent.domain',
+    at: { call: 1, kind: 'accept' },
+    message: 'concurrent writes that take one domain must have exactly one winner, not 2'
   },
   {
     name: 'write.update.not-found',
@@ -470,41 +509,6 @@ export const tenantMessageRows2: readonly TenantMessageRow[] = [
   },
   {
     name: 'write.update.clears-label',
-    at: { call: 0, kind: 'field:id:text' },
-    message: "update answered 'not_found' for the stored version"
-  },
-  {
-    name: 'write.update.clears-label',
-    at: { call: 0, kind: 'field:version:null' },
-    message: "update answered 'stale' for the stored version"
-  },
-  {
-    name: 'write.update.clears-label',
-    at: { call: 0, kind: 'field:version:text' },
-    message: "update answered 'stale' for the stored version"
-  },
-  {
-    name: 'write.update.clears-label',
-    at: { call: 1, kind: 'text' },
-    message: "update answered 'perturbed' for the stored version"
-  },
-  {
-    name: 'write.update.clears-label',
-    at: { call: 1, kind: 'field:hostLabel:text' },
-    message: 'a null label in a patch must clear it'
-  },
-  {
-    name: 'write.update.status-fields',
-    at: { call: 0, kind: 'text' },
-    message: "update answered 'not_found' for the stored version"
-  },
-  {
-    name: 'write.update.status-fields',
-    at: { call: 0, kind: 'field:id:null' },
-    message: "update answered 'not_found' for the stored version"
-  },
-  {
-    name: 'write.update.status-fields',
     at: { call: 0, kind: 'field:id:text' },
     message: "update answered 'not_found' for the stored version"
   }

@@ -7,7 +7,7 @@
 
 import type { TenantStatus } from '../constants/tenant-statuses'
 
-/** A registered tenant as an operator's response carries it. */
+/** A registered tenant as a response to an operator carries it. */
 export interface AuthTenantClient {
   /** The value the resolver returns and the accounts carry. */
   id: string

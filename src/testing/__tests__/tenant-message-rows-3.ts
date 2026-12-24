@@ -1,5 +1,5 @@
 /**
- * @fileoverview Part 3 of 4 of the exact failure messages of the tenant registry kit's assertions: each row
+ * @fileoverview Part 3 of 5 of the exact failure messages of the tenant registry kit's assertions: each row
  * names a case, the answer to alter, how, and what the case then says. Spec-only data.
  *
  * @layer Testing
@@ -7,7 +7,113 @@
 
 import type { TenantMessageRow } from './tenant-message-rows'
 
+/** Part 3 of the pinned failure messages: each row alters one answer of a correct registry and names what the case then says. */
 export const tenantMessageRows3: readonly TenantMessageRow[] = [
+  {
+    name: 'write.update.clears-label',
+    at: { call: 0, kind: 'field:version:null' },
+    message: "update answered 'stale' for the stored version"
+  },
+  {
+    name: 'write.update.clears-label',
+    at: { call: 0, kind: 'field:version:text' },
+    message: "update answered 'stale' for the stored version"
+  },
+  {
+    name: 'write.update.clears-label',
+    at: { call: 1, kind: 'text' },
+    message: "update answered 'perturbed' for the stored version"
+  },
+  {
+    name: 'write.update.clears-label',
+    at: { call: 1, kind: 'field:hostLabel:text' },
+    message: 'a null label in a patch must clear it'
+  },
+  {
+    name: 'write.update.clears-label',
+    at: { call: 2, kind: 'text' },
+    message: 'a label cleared by a patch must stop resolving'
+  },
+  {
+    name: 'write.update.clears-label',
+    at: { call: 3, kind: 'null' },
+    message: 'a stored tenant was expected, and the lookup returned null'
+  },
+  {
+    name: 'write.update.clears-label',
+    at: { call: 3, kind: 'text' },
+    message: 'a label cleared by a patch must be stored as cleared'
+  },
+  {
+    name: 'write.update.clears-label',
+    at: { call: 3, kind: 'field:hostLabel:text' },
+    message: 'a label cleared by a patch must be stored as cleared'
+  },
+  {
+    name: 'write.update.clears-domains',
+    at: { call: 0, kind: 'text' },
+    message: "update answered 'not_found' for the stored version"
+  },
+  {
+    name: 'write.update.clears-domains',
+    at: { call: 0, kind: 'field:id:null' },
+    message: "update answered 'not_found' for the stored version"
+  },
+  {
+    name: 'write.update.clears-domains',
+    at: { call: 0, kind: 'field:id:text' },
+    message: "update answered 'not_found' for the stored version"
+  },
+  {
+    name: 'write.update.clears-domains',
+    at: { call: 0, kind: 'field:version:null' },
+    message: "update answered 'stale' for the stored version"
+  },
+  {
+    name: 'write.update.clears-domains',
+    at: { call: 0, kind: 'field:version:text' },
+    message: "update answered 'stale' for the stored version"
+  },
+  {
+    name: 'write.update.clears-domains',
+    at: { call: 1, kind: 'text' },
+    message: "update answered 'perturbed' for the stored version"
+  },
+  {
+    name: 'write.update.clears-domains',
+    at: { call: 1, kind: 'field:domains:text' },
+    message: 'an empty domain list in a patch must clear the list'
+  },
+  {
+    name: 'write.update.clears-domains',
+    at: { call: 2, kind: 'text' },
+    message: 'a domain cleared by a patch must stop resolving'
+  },
+  {
+    name: 'write.update.clears-domains',
+    at: { call: 3, kind: 'null' },
+    message: 'a stored tenant was expected, and the lookup returned null'
+  },
+  {
+    name: 'write.update.clears-domains',
+    at: { call: 3, kind: 'field:domains:text' },
+    message: 'the domains cleared by a patch must be stored as cleared'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 0, kind: 'text' },
+    message: "update answered 'not_found' for the stored version"
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 0, kind: 'field:id:null' },
+    message: "update answered 'not_found' for the stored version"
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 0, kind: 'field:id:text' },
+    message: "update answered 'not_found' for the stored version"
+  },
   {
     name: 'write.update.status-fields',
     at: { call: 0, kind: 'field:version:null' },
@@ -170,6 +276,16 @@ export const tenantMessageRows3: readonly TenantMessageRow[] = [
   },
   {
     name: 'write.update.conflict',
+    at: { call: 1, kind: 'field:domains:empty' },
+    message: 'a conflicting update must write nothing and keep the version'
+  },
+  {
+    name: 'write.update.conflict',
+    at: { call: 1, kind: 'field:domains:dup' },
+    message: 'a conflicting update must write nothing and keep the version'
+  },
+  {
+    name: 'write.update.conflict',
     at: { call: 1, kind: 'field:version:null' },
     message: 'the call resolved, and a rejection was required'
   },
@@ -220,32 +336,57 @@ export const tenantMessageRows3: readonly TenantMessageRow[] = [
   },
   {
     name: 'write.update.conflict',
-    at: { call: 4, kind: 'null' },
+    at: { call: 4, kind: 'reject:id' },
+    message: 'domains must be unique case-insensitively on update too'
+  },
+  {
+    name: 'write.update.conflict',
+    at: { call: 4, kind: 'reject:hostLabel' },
+    message: 'domains must be unique case-insensitively on update too'
+  },
+  {
+    name: 'write.update.conflict',
+    at: { call: 4, kind: 'reject:text' },
+    message: 'a unique collision must reject with tenantConflict(field)'
+  },
+  {
+    name: 'write.update.conflict',
+    at: { call: 4, kind: 'accept' },
+    message: 'the call resolved, and a rejection was required'
+  },
+  {
+    name: 'write.update.conflict',
+    at: { call: 5, kind: 'null' },
     message: 'a stored tenant was expected, and the lookup returned null'
   },
   {
     name: 'write.update.conflict',
-    at: { call: 4, kind: 'text' },
+    at: { call: 5, kind: 'field:hostLabel:null' },
     message: 'a conflicting update must write nothing and keep the version'
   },
   {
     name: 'write.update.conflict',
-    at: { call: 4, kind: 'field:hostLabel:null' },
+    at: { call: 5, kind: 'field:hostLabel:text' },
     message: 'a conflicting update must write nothing and keep the version'
   },
   {
     name: 'write.update.conflict',
-    at: { call: 4, kind: 'field:hostLabel:text' },
+    at: { call: 5, kind: 'field:domains:empty' },
     message: 'a conflicting update must write nothing and keep the version'
   },
   {
     name: 'write.update.conflict',
-    at: { call: 4, kind: 'field:version:null' },
+    at: { call: 5, kind: 'field:domains:dup' },
     message: 'a conflicting update must write nothing and keep the version'
   },
   {
     name: 'write.update.conflict',
-    at: { call: 4, kind: 'field:version:text' },
+    at: { call: 5, kind: 'field:version:null' },
+    message: 'a conflicting update must write nothing and keep the version'
+  },
+  {
+    name: 'write.update.conflict',
+    at: { call: 5, kind: 'field:version:text' },
     message: 'a conflicting update must write nothing and keep the version'
   },
   {
@@ -344,168 +485,28 @@ export const tenantMessageRows3: readonly TenantMessageRow[] = [
     message: 'exactly one of two concurrent updates must be written'
   },
   {
-    name: 'list.order',
+    name: 'write.update.concurrent.host-label',
     at: { call: 0, kind: 'text' },
-    message: 'list must return the newest first'
+    message: 'concurrent writes that take one hostLabel must have exactly one winner, not 2'
   },
   {
-    name: 'list.order',
+    name: 'write.update.concurrent.host-label',
     at: { call: 0, kind: 'field:id:null' },
-    message: 'list must return the newest first'
+    message: 'concurrent writes that take one hostLabel must have exactly one winner, not 2'
   },
   {
-    name: 'list.order',
+    name: 'write.update.concurrent.host-label',
     at: { call: 0, kind: 'field:id:text' },
-    message: 'list must return the newest first'
+    message: 'concurrent writes that take one hostLabel must have exactly one winner, not 2'
   },
   {
-    name: 'list.order',
-    at: { call: 1, kind: 'text' },
-    message: 'list must return the newest first'
+    name: 'write.update.concurrent.host-label',
+    at: { call: 0, kind: 'field:version:null' },
+    message: 'concurrent writes that take one hostLabel must have exactly one winner, not 2'
   },
   {
-    name: 'list.order',
-    at: { call: 1, kind: 'field:id:null' },
-    message: 'list must return the newest first'
-  },
-  {
-    name: 'list.order',
-    at: { call: 1, kind: 'field:id:text' },
-    message: 'list must return the newest first'
-  },
-  {
-    name: 'list.order',
-    at: { call: 2, kind: 'text' },
-    message: 'list must return the newest first'
-  },
-  {
-    name: 'list.order',
-    at: { call: 2, kind: 'field:id:null' },
-    message: 'list must return the newest first'
-  },
-  {
-    name: 'list.order',
-    at: { call: 2, kind: 'field:id:text' },
-    message: 'list must return the newest first'
-  },
-  {
-    name: 'list.order',
-    at: { call: 3, kind: 'field:items:text' },
-    message: 'list must return the newest first'
-  },
-  {
-    name: 'list.order',
-    at: { call: 3, kind: 'field:items:empty' },
-    message: 'list must return the newest first'
-  },
-  {
-    name: 'list.order',
-    at: { call: 3, kind: 'field:items:rev' },
-    message: 'list must return the newest first'
-  },
-  {
-    name: 'list.order',
-    at: { call: 3, kind: 'field:items:dup' },
-    message: 'list must return the newest first'
-  },
-  {
-    name: 'list.order',
-    at: { call: 3, kind: 'field:nextCursor:text' },
-    message: 'list must return the newest first'
-  },
-  {
-    name: 'list.order-ties',
-    at: { call: 0, kind: 'text' },
-    message: 'rows created at one instant must be ordered by id, largest first'
-  },
-  {
-    name: 'list.order-ties',
-    at: { call: 0, kind: 'field:id:null' },
-    message: 'rows created at one instant must be ordered by id, largest first'
-  },
-  {
-    name: 'list.order-ties',
-    at: { call: 0, kind: 'field:id:text' },
-    message: 'rows created at one instant must be ordered by id, largest first'
-  },
-  {
-    name: 'list.order-ties',
-    at: { call: 1, kind: 'text' },
-    message: 'rows created at one instant must be ordered by id, largest first'
-  },
-  {
-    name: 'list.order-ties',
-    at: { call: 1, kind: 'field:id:null' },
-    message: 'rows created at one instant must be ordered by id, largest first'
-  },
-  {
-    name: 'list.order-ties',
-    at: { call: 1, kind: 'field:id:text' },
-    message: 'rows created at one instant must be ordered by id, largest first'
-  },
-  {
-    name: 'list.order-ties',
-    at: { call: 2, kind: 'field:items:text' },
-    message: 'rows created at one instant must be ordered by id, largest first'
-  },
-  {
-    name: 'list.order-ties',
-    at: { call: 2, kind: 'field:items:empty' },
-    message: 'rows created at one instant must be ordered by id, largest first'
-  },
-  {
-    name: 'list.order-ties',
-    at: { call: 2, kind: 'field:items:rev' },
-    message: 'rows created at one instant must be ordered by id, largest first'
-  },
-  {
-    name: 'list.order-ties',
-    at: { call: 2, kind: 'field:items:dup' },
-    message: 'rows created at one instant must be ordered by id, largest first'
-  },
-  {
-    name: 'list.order-ties',
-    at: { call: 2, kind: 'field:nextCursor:text' },
-    message: 'rows created at one instant must be ordered by id, largest first'
-  },
-  {
-    name: 'list.paging',
-    at: { call: 0, kind: 'text' },
-    message: 'paging must return every row once'
-  },
-  {
-    name: 'list.paging',
-    at: { call: 0, kind: 'field:id:null' },
-    message: 'paging must return every row once'
-  },
-  {
-    name: 'list.paging',
-    at: { call: 0, kind: 'field:id:text' },
-    message: 'paging must return every row once'
-  },
-  {
-    name: 'list.paging',
-    at: { call: 1, kind: 'text' },
-    message: 'paging must return every row once'
-  },
-  {
-    name: 'list.paging',
-    at: { call: 1, kind: 'field:id:null' },
-    message: 'paging must return every row once'
-  },
-  {
-    name: 'list.paging',
-    at: { call: 1, kind: 'field:id:text' },
-    message: 'paging must return every row once'
-  },
-  {
-    name: 'list.paging',
-    at: { call: 2, kind: 'text' },
-    message: 'paging must return every row once'
-  },
-  {
-    name: 'list.paging',
-    at: { call: 2, kind: 'field:id:null' },
-    message: 'paging must return every row once'
+    name: 'write.update.concurrent.host-label',
+    at: { call: 0, kind: 'field:version:text' },
+    message: 'concurrent writes that take one hostLabel must have exactly one winner, not 2'
   }
 ]

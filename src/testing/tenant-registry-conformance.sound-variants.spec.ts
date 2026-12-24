@@ -40,10 +40,37 @@ function reversingMetadata(): ITenantRegistry {
   }
 }
 
+/** A correct registry that yields to other calls before each one runs; the write itself stays atomic. */
+function yielding(): ITenantRegistry {
+  const base = createInMemoryTenantRegistry().registry
+  const later = async (): Promise<void> => {
+    await new Promise<void>((resolve) => setImmediate(resolve))
+  }
+  return {
+    ...base,
+    findById: async (id) => (await later(), await base.findById(id)),
+    findByHostLabel: async (label) => (await later(), await base.findByHostLabel(label)),
+    findByDomain: async (domain) => (await later(), await base.findByDomain(domain)),
+    create: async (input) => (await later(), await base.create(input)),
+    update: async (id, version, patch) => (await later(), await base.update(id, version, patch)),
+    list: async (params) => (await later(), await base.list(params))
+  }
+}
+
 describe('a correct registry that the port allows to differ from the reference', () => {
   it('passes every case when it returns metadata keys and domains in another order', async () => {
     const report = await runTenantRegistryPortConformance(
       { registry: reversingMetadata() },
+      { requireAll: true }
+    )
+
+    expect(report.results.filter((r) => r.status === 'failed')).toEqual([])
+    expect(report.results.every((r) => r.status === 'passed')).toBe(true)
+  })
+
+  it('passes every case when each call yields before its atomic write', async () => {
+    const report = await runTenantRegistryPortConformance(
+      { registry: yielding() },
       { requireAll: true }
     )
 

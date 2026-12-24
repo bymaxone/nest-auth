@@ -6,8 +6,9 @@
  */
 
 /**
- * The built-in reserved labels. A deployment adds its own through `tenants.reservedLabels`; this list
- * cannot be shortened. A label starting with `xn--` is refused too, which no list entry can express.
+ * The built-in reserved labels. A caller that admits a label as a tenant's `hostLabel` must refuse each
+ * of these, and any label that starts with `xn--`, which no list entry can express. A deployment may
+ * add labels of its own; none may be removed from this list.
  */
 export const RESERVED_TENANT_LABELS: readonly string[] = Object.freeze([
   'www',

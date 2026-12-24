@@ -19,7 +19,11 @@ export interface AuthTenant {
    * trailing hyphen. Unique across tenants. `null` for a tenant reached only through custom domains.
    */
   readonly hostLabel: string | null
-  /** Full host names the tenant owns, lower case, at most 10. Each is unique across tenants. */
+  /**
+   * Full host names the tenant owns, lower case, at most 10. Each is unique across tenants, compared
+   * case-insensitively. A domain under the deployment's own base domain can name the same host as
+   * another tenant's `hostLabel`; the port cannot see that, so the caller must refuse it.
+   */
   readonly domains: readonly string[]
   /** The name an operator sees, 1 to 128 characters after trimming. */
   readonly displayName: string
@@ -42,7 +46,7 @@ export type NewAuthTenant = Omit<AuthTenant, 'version'>
 
 /**
  * The fields `update` may change. A key that is absent is left alone; `id` is immutable and has no key.
- * The library decides the status fields together, so a registry stores them as given.
+ * A registry stores the status fields as given; the caller decides them together.
  */
 export interface TenantPatch {
   /** The new display name. */
@@ -68,8 +72,8 @@ export interface ListTenantsParams {
   /** Case-insensitive prefix of `hostLabel` or `displayName`. 1 to 63 characters. */
   search?: string
   /**
-   * The `nextCursor` of the previous page. Opaque. A malformed or foreign cursor restarts from the first
-   * page and never widens the scope: the status and search filters still apply.
+   * The `nextCursor` of the previous page. Opaque. A cursor that does not decode restarts from the first
+   * page. No cursor ever widens the scope: the status and search filters apply to every page.
    */
   cursor?: string
   /** 1 to 100. */
@@ -91,8 +95,8 @@ export type TenantUpdateFailure = 'not_found' | 'stale'
  * The tenant registry the host provides under `BYMAX_AUTH_TENANT_REGISTRY`.
  *
  * The three lookups are required. `create` and `update` are optional for a registry another system
- * writes: without them an operator write answers `501 auth.feature_not_configured`. `list` and
- * `countByStatus` are optional for the same reason.
+ * writes; a caller must refuse an operator write when they are absent. `list` and `countByStatus` are
+ * optional for the same reason.
  */
 export interface ITenantRegistry {
   /**
@@ -135,7 +139,9 @@ export interface ITenantRegistry {
    * Applies a patch when the stored version equals `expectedVersion`, in one atomic write.
    *
    * A write that applies bumps `version` by exactly 1. A label or domain the patch gives up is free for
-   * another tenant from the moment the write is visible.
+   * another tenant from the moment the write is visible. The unique constraints decide a collision, as
+   * in `create`, so two updates that take one free label or domain cannot both apply, and domains are
+   * compared case-insensitively here too.
    *
    * @param id - The tenant to change.
    * @param expectedVersion - The version the caller read.

@@ -379,13 +379,13 @@ export const AUTH_ERROR_CODES = {
    */
   ACCOUNT_STATE_CONFLICT: 'auth.account_state_conflict',
   /**
-   * The tenant is not registered, or an operator method named an id the registry does not hold.
-   * Raised by the tenant gate once it runs in `enforce` mode.
+   * The tenant is not registered, or an operator method named an id the registry does not hold. A
+   * gate over the registry refuses an unregistered tenant with this code.
    */
   TENANT_NOT_FOUND: 'auth.tenant_not_found',
   /**
-   * The tenant is registered but `suspended` or `pending_deletion`. `details.status` says which.
-   * The refusal never rotates or revokes a credential: a resumed tenant's sessions work again.
+   * The tenant is registered but `suspended` or `pending_deletion`; `details.status` says which. A gate
+   * must refuse without rotating or revoking any credential, so a resumed tenant's sessions work again.
    */
   TENANT_SUSPENDED: 'auth.tenant_suspended',
   /** A tenant write collided on `id`, `hostLabel`, a domain, the version or the status; `details.field` names it. */

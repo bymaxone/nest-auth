@@ -70,8 +70,8 @@ export interface TenantKit {
   counter: () => NonNullable<ITenantRegistry['countByStatus']>
   /** Writes a patch against the stored version and returns the new row; the case fails on any other answer. */
   change: (row: AuthTenant, patch: TenantPatch) => Promise<AuthTenant>
-  /** Every page `list` returns for a search, `limit` rows at a time, following the cursor to the end. */
-  pages: (search: string, limit: number) => Promise<AuthTenant[][]>
+  /** Every page `list` returns for a search and an optional status, `limit` rows at a time, following the cursor to the end. */
+  pages: (search: string, limit: number, status?: AuthTenant['status']) => Promise<AuthTenant[][]>
   /** Every row `list` returns for a search, following the cursor to the end. */
   collect: (search: string, status?: AuthTenant['status']) => Promise<AuthTenant[]>
   /** What a call rejected with, or a failure when it resolved. */
@@ -177,8 +177,8 @@ export function makeTenantKit(adapter: TenantRegistryPortAdapter, requireAll: bo
       )
       return answer
     },
-    pages: async (search, limit): Promise<AuthTenant[][]> =>
-      await pagesFrom(lister(), { search, limit, status: undefined }),
+    pages: async (search, limit, status): Promise<AuthTenant[][]> =>
+      await pagesFrom(lister(), { search, limit, status }),
     collect: async (search, status): Promise<AuthTenant[]> =>
       (await pagesFrom(lister(), { search, limit: 100, status })).flat(),
     rejection: rejectionOf,
@@ -193,5 +193,5 @@ export function makeTenantKit(adapter: TenantRegistryPortAdapter, requireAll: bo
   }
 }
 
-/** A case of the kit. */
+/** A case of the kit: the name a report shows and the run that arranges, acts and asserts. */
 export type TenantKitCase = { name: string; run: (kit: TenantKit) => Promise<void> }

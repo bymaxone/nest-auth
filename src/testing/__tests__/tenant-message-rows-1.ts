@@ -1,5 +1,5 @@
 /**
- * @fileoverview Part 1 of 4 of the exact failure messages of the tenant registry kit's assertions: each row
+ * @fileoverview Part 1 of 5 of the exact failure messages of the tenant registry kit's assertions: each row
  * names a case, the answer to alter, how, and what the case then says. Spec-only data.
  *
  * @layer Testing
@@ -7,6 +7,7 @@
 
 import type { TenantMessageRow } from './tenant-message-rows'
 
+/** Part 1 of the pinned failure messages: each row alters one answer of a correct registry and names what the case then says. */
 export const tenantMessageRows1: readonly TenantMessageRow[] = [
   {
     name: 'read.find-by-id.hit',
@@ -491,17 +492,17 @@ export const tenantMessageRows1: readonly TenantMessageRow[] = [
   },
   {
     name: 'write.create.conflict-leaves-nothing',
-    at: { call: 0, kind: 'text' },
-    message: 'a unique collision must reject with tenantConflict(field)'
-  },
-  {
-    name: 'write.create.conflict-leaves-nothing',
-    at: { call: 0, kind: 'field:domains:null' },
-    message: 'a unique collision must reject with tenantConflict(field)'
-  },
-  {
-    name: 'write.create.conflict-leaves-nothing',
     at: { call: 0, kind: 'field:domains:text' },
+    message: 'the call resolved, and a rejection was required'
+  },
+  {
+    name: 'write.create.conflict-leaves-nothing',
+    at: { call: 0, kind: 'field:domains:empty' },
+    message: 'the call resolved, and a rejection was required'
+  },
+  {
+    name: 'write.create.conflict-leaves-nothing',
+    at: { call: 1, kind: 'reject:text' },
     message: 'a unique collision must reject with tenantConflict(field)'
   }
 ]

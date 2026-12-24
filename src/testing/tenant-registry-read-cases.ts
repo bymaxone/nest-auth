@@ -13,6 +13,7 @@ import {
   type TenantKitCase
 } from './tenant-registry-case-kit'
 
+/** The cases that read a registry: lookups by id, label and domain, and what a lookup of nothing answers. */
 export const readCases: readonly TenantKitCase[] = [
   {
     name: 'read.find-by-id.hit',
