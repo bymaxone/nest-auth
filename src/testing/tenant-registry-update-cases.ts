@@ -14,6 +14,7 @@ import {
   type TenantKit,
   type TenantKitCase
 } from './tenant-registry-case-kit'
+import { upperCaseStored } from './tenant-registry-state-helpers'
 import {
   expectOneWinner,
   expectSameRow,
@@ -264,7 +265,12 @@ export const updateCases: readonly TenantKitCase[] = [
   {
     name: 'write.update.conflict',
     run: async (kit: TenantKit): Promise<void> => {
-      const [a, b] = [await kit.store(), await kit.store()]
+      const [a, b, probe] = [await kit.store(), await kit.store(), await kit.store()]
+      const stored = await upperCaseStored(
+        kit,
+        async (domain) => await kit.updater()(probe.id, probe.version, { domains: [domain] }),
+        [probe]
+      )
       expectThat(
         (await kit.conflictOf(kit.updater()(b.id, b.version, { hostLabel: a.hostLabel }))) ===
           'hostLabel',
@@ -278,9 +284,10 @@ export const updateCases: readonly TenantKitCase[] = [
       )
       const loud = a.domains.map((domain) => domain.toUpperCase())
       expectThat(
-        (await kit.conflictOf(
-          kit.updater()(b.id, b.version, { domains: [...b.domains, ...loud] })
-        )) === 'domain',
+        !stored ||
+          (await kit.conflictOf(
+            kit.updater()(b.id, b.version, { domains: [...b.domains, ...loud] })
+          )) === 'domain',
         'domains must be unique case-insensitively on update too'
       )
       const found = must(await kit.registry.findById(b.id))
@@ -377,15 +384,21 @@ export const updateCases: readonly TenantKitCase[] = [
   {
     name: 'write.update.concurrent.domain-case',
     run: async (kit: TenantKit): Promise<void> => {
-      const [a, b] = [await kit.store(), await kit.store()]
+      const [a, b, probe] = [await kit.store(), await kit.store(), await kit.store()]
       const update = kit.updater()
+      const stored = await upperCaseStored(
+        kit,
+        async (d) => await update(probe.id, probe.version, { domains: [d] }),
+        [probe]
+      )
       const domain = freshDomain(kit)
       await expectOneWinner(
         [
           update(a.id, a.version, { domains: [domain] }),
           update(b.id, b.version, { domains: [shouted(domain)] })
         ],
-        'domain'
+        'domain',
+        stored
       )
     }
   }

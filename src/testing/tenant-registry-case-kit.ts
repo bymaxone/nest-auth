@@ -58,7 +58,7 @@ export interface TenantKit {
   registry: ITenantRegistry
   /** A tenant no other case and no earlier run has used, with the given fields over defaults. Not stored. */
   fresh: (over?: Partial<NewAuthTenant>) => NewAuthTenant
-  /** Stores a fresh tenant (through `seed` or `create`, or the skip) and returns the stored row. */
+  /** Stores a fresh tenant (through `create`, else `seed`, else the skip) and returns the stored row. */
   store: (over?: Partial<NewAuthTenant>) => Promise<AuthTenant>
   /** The optional `create`, or the skip. */
   creator: () => NonNullable<ITenantRegistry['create']>
@@ -163,7 +163,9 @@ export function makeTenantKit(adapter: TenantRegistryPortAdapter, requireAll: bo
     fresh,
     store: async (over): Promise<AuthTenant> => {
       const row = fresh(over)
-      return adapter.seed === undefined ? await creator()(row) : await adapter.seed(row)
+      const arrange =
+        registry.create === undefined && adapter.seed !== undefined ? adapter.seed : creator()
+      return await arrange(row)
     },
     creator,
     updater,

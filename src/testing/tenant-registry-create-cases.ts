@@ -12,6 +12,7 @@ import {
   type TenantKit,
   type TenantKitCase
 } from './tenant-registry-case-kit'
+import { upperCaseStored } from './tenant-registry-state-helpers'
 import {
   expectOneWinner,
   expectSameRow,
@@ -87,6 +88,13 @@ export const createCases: readonly TenantKitCase[] = [
   {
     name: 'write.create.conflict.domain-case',
     run: async (kit: TenantKit): Promise<void> => {
+      const offered = kit.fresh()
+      const create = kit.creator()
+      const stored = await upperCaseStored(kit, (d) => create({ ...offered, domains: [d] }), [], {
+        ids: [offered.id],
+        labels: [offered.hostLabel]
+      })
+      if (!stored) return
       const first = await kit.creator()(kit.fresh())
       const loud = String(first.domains[0]).toUpperCase()
       expectThat(
@@ -164,13 +172,19 @@ export const createCases: readonly TenantKitCase[] = [
     name: 'write.create.concurrent.domain-case',
     run: async (kit: TenantKit): Promise<void> => {
       const create = kit.creator()
+      const offered = kit.fresh()
+      const stored = await upperCaseStored(kit, (d) => create({ ...offered, domains: [d] }), [], {
+        ids: [offered.id],
+        labels: [offered.hostLabel]
+      })
       const domain = freshDomain(kit)
       await expectOneWinner(
         [
           create(kit.fresh({ domains: [domain] })),
           create(kit.fresh({ domains: [shouted(domain)] }))
         ],
-        'domain'
+        'domain',
+        stored
       )
     }
   }

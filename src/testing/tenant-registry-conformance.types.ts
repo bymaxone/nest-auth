@@ -17,7 +17,10 @@ export interface TenantRegistryPortAdapter {
   registry: ITenantRegistry
   /**
    * Stores a tenant exactly as given, with version 1, and returns the stored row. Needed only by a
-   * registry without `create`, whose rows another system writes; a registry with `create` leaves it out.
+   * registry without `create`, whose rows another system writes; a registry with `create` leaves it out,
+   * and when both are given the kit arranges its tenants with `create`, so a `create` that alters what it
+   * stores is seen. The cases that need the newest rows of a database give their tenants a `createdAt` far
+   * in the future that grows with every run, so they work on a database that already holds rows.
    */
   seed?: (row: NewAuthTenant) => Promise<AuthTenant>
   /**

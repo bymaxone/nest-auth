@@ -2050,6 +2050,19 @@ A backend whose user ids are unique across every tenant leaves `seedWithId` out:
 `userDirectoryPortConformanceCases(adapter)` returns `{ name, run }` pairs, and `createInMemoryUserDirectoryStore()` is the
 reference store the kit is verified against. **It is not for production.**
 
+A host that writes its own `ITenantRegistry` runs `runTenantRegistryPortConformance(adapter, { requireAll: true })` from the
+same entry point. The adapter is `{ registry, seed?, reset? }`: `seed` creates a row for a read-only registry whose rows another
+system writes, and a registry with `create` is arranged with `create` even when `seed` is given. The kit checks the lookups by id,
+label and domain (including values that only resemble a stored one), the rows every read and write returns field by field with their
+version, the copy a caller may change, `create` and `update` with their conflicts, stale and not-found answers, two writes racing for
+one label or domain, the list with and without a search, its status filter and its cursor while newer rows are written, and the
+size limits. A case that needs an optional write or read is skipped and counted without it, and `requireAll` turns the skip into a
+failure. The cases that need the newest rows give their tenants a `createdAt` far in the future that grows with every run, so they
+work on a database that already holds rows. `tenantRegistryPortConformanceCases(adapter)` returns `{ name, run }` pairs, and
+`createInMemoryTenantRegistry()` is the reference store the kit is verified against. **It is not for production.** A passing kit
+shows these rules on the data it arranged; it is not a proof of the store. `AuthTenantClient` (from `./shared`) is the wire type
+of a tenant row for a client.
+
 ### Hooks, account deletion and the threat model
 
 `beforeWorkspaceCreate` can refuse a creation and `onWorkspaceEvent` reports what happens, best-effort.

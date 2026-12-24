@@ -1,5 +1,5 @@
 /**
- * @fileoverview Part 5 of 11 of the exact failure messages of the tenant registry kit's assertions: each row
+ * @fileoverview Part 5 of 19 of the exact failure messages of the tenant registry kit's assertions: each row
  * names a case, the answer to alter, how, and what the case then says. Spec-only data.
  *
  * @layer Testing
@@ -9,56 +9,6 @@ import type { TenantMessageRow } from './tenant-message-rows'
 
 /** Part 5 of the pinned failure messages: each row alters one answer of a correct registry and names what the case then says. */
 export const tenantMessageRows5: readonly TenantMessageRow[] = [
-  {
-    name: 'write.update.frees-label',
-    at: { call: 3, kind: 'text' },
-    message: 'a label given up must be free for another tenant'
-  },
-  {
-    name: 'write.update.frees-label',
-    at: { call: 3, kind: 'field:hostLabel:null' },
-    message: 'a label given up must be free for another tenant'
-  },
-  {
-    name: 'write.update.frees-label',
-    at: { call: 3, kind: 'field:hostLabel:text' },
-    message: 'a label given up must be free for another tenant'
-  },
-  {
-    name: 'write.update.clears-label',
-    at: { call: 0, kind: 'text' },
-    message: "update answered 'not_found' for the stored version"
-  },
-  {
-    name: 'write.update.clears-label',
-    at: { call: 0, kind: 'field:id:null' },
-    message: "update answered 'not_found' for the stored version"
-  },
-  {
-    name: 'write.update.clears-label',
-    at: { call: 0, kind: 'field:id:text' },
-    message: "update answered 'not_found' for the stored version"
-  },
-  {
-    name: 'write.update.clears-label',
-    at: { call: 0, kind: 'field:version:null' },
-    message: "update answered 'stale' for the stored version"
-  },
-  {
-    name: 'write.update.clears-label',
-    at: { call: 0, kind: 'field:version:text' },
-    message: "update answered 'stale' for the stored version"
-  },
-  {
-    name: 'write.update.clears-label',
-    at: { call: 1, kind: 'text' },
-    message: "update answered 'perturbed' for the stored version"
-  },
-  {
-    name: 'write.update.clears-label',
-    at: { call: 1, kind: 'field:hostLabel:text' },
-    message: 'a null label in a patch must clear it'
-  },
   {
     name: 'write.update.clears-label',
     at: { call: 2, kind: 'text' },
@@ -554,5 +504,62 @@ export const tenantMessageRows5: readonly TenantMessageRow[] = [
     at: { call: 5, kind: 'field:hostLabel:null' },
     message:
       'a row stored by a clearing update must hold every field as given, but differs in hostLabel'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 5, kind: 'field:hostLabel:text' },
+    message:
+      'a row stored by a clearing update must hold every field as given, but differs in hostLabel'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 5, kind: 'field:domains:text' },
+    message:
+      'a row stored by a clearing update must hold every field as given, but differs in domains'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 5, kind: 'field:domains:empty' },
+    message:
+      'a row stored by a clearing update must hold every field as given, but differs in domains'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 5, kind: 'field:domains:dup' },
+    message:
+      'a row stored by a clearing update must hold every field as given, but differs in domains'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 5, kind: 'field:displayName:null' },
+    message:
+      'a row stored by a clearing update must hold every field as given, but differs in displayName'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 5, kind: 'field:displayName:text' },
+    message:
+      'a row stored by a clearing update must hold every field as given, but differs in displayName'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 5, kind: 'field:status:null' },
+    message: 'a null instant in a patch must clear it'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 5, kind: 'field:status:text' },
+    message: 'a null instant in a patch must clear it'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 5, kind: 'field:createdAt:null' },
+    message:
+      'a row stored by a clearing update must hold every field as given, but differs in createdAt'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 5, kind: 'field:suspendedAt:text' },
+    message: 'a null instant in a patch must clear it'
   }
 ]

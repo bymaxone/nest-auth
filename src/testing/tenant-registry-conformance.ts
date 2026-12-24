@@ -22,16 +22,24 @@ import type {
 import { createCases } from './tenant-registry-create-cases'
 import { limitCases } from './tenant-registry-limits-cases'
 import { listCases } from './tenant-registry-list-cases'
+import { nearMissCases } from './tenant-registry-near-miss-cases'
+import { noSearchCases } from './tenant-registry-no-search-cases'
+import { raceCases } from './tenant-registry-race-cases'
 import { readCases } from './tenant-registry-read-cases'
 import { searchCases } from './tenant-registry-search-cases'
+import { stateCases } from './tenant-registry-state-cases'
 import { updateCases } from './tenant-registry-update-cases'
 
 const CASES: readonly TenantKitCase[] = [
   ...readCases,
+  ...nearMissCases,
   ...createCases,
   ...updateCases,
   ...listCases,
+  ...noSearchCases,
   ...searchCases,
+  ...raceCases,
+  ...stateCases,
   ...limitCases
 ]
 

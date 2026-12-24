@@ -136,7 +136,8 @@ export interface ITenantRegistry {
    * Inserts a tenant with version 1.
    *
    * The unique constraints decide a collision, not a read before the write, so two concurrent creates
-   * cannot both succeed, and a collision leaves nothing stored. Domains are unique case-insensitively.
+   * cannot both succeed, and a collision leaves nothing stored. Domains are unique case-insensitively. A registry may refuse a domain
+   * that is not lower case, with any rejection, and then it stores nothing.
    *
    * @param row - The tenant to store.
    * @returns The stored row.

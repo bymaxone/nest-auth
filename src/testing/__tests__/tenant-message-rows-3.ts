@@ -1,5 +1,5 @@
 /**
- * @fileoverview Part 3 of 11 of the exact failure messages of the tenant registry kit's assertions: each row
+ * @fileoverview Part 3 of 19 of the exact failure messages of the tenant registry kit's assertions: each row
  * names a case, the answer to alter, how, and what the case then says. Spec-only data.
  *
  * @layer Testing
@@ -10,65 +10,12 @@ import type { TenantMessageRow } from './tenant-message-rows'
 /** Part 3 of the pinned failure messages: each row alters one answer of a correct registry and names what the case then says. */
 export const tenantMessageRows3: readonly TenantMessageRow[] = [
   {
-    name: 'write.create.concurrent.host-label',
-    at: { call: 1, kind: 'reject:id' },
-    message:
-      'the loser of a race for one hostLabel must reject with tenantConflict naming `hostLabel`'
-  },
-  {
-    name: 'write.create.concurrent.host-label',
-    at: { call: 1, kind: 'reject:domain' },
-    message:
-      'the loser of a race for one hostLabel must reject with tenantConflict naming `hostLabel`'
-  },
-  {
-    name: 'write.create.concurrent.host-label',
-    at: { call: 1, kind: 'reject:text' },
-    message:
-      'the loser of a race for one hostLabel must reject with tenantConflict naming `hostLabel`'
-  },
-  {
-    name: 'write.create.concurrent.host-label',
-    at: { call: 1, kind: 'accept' },
-    message: 'concurrent writes that take one hostLabel must have exactly one winner, not 2'
-  },
-  {
-    name: 'write.create.concurrent.domain',
-    at: { call: 1, kind: 'reject:id' },
-    message: 'the loser of a race for one domain must reject with tenantConflict naming `domain`'
-  },
-  {
-    name: 'write.create.concurrent.domain',
-    at: { call: 1, kind: 'reject:hostLabel' },
-    message: 'the loser of a race for one domain must reject with tenantConflict naming `domain`'
-  },
-  {
     name: 'write.create.concurrent.domain',
     at: { call: 1, kind: 'reject:text' },
     message: 'the loser of a race for one domain must reject with tenantConflict naming `domain`'
   },
   {
     name: 'write.create.concurrent.domain',
-    at: { call: 1, kind: 'accept' },
-    message: 'concurrent writes that take one domain must have exactly one winner, not 2'
-  },
-  {
-    name: 'write.create.concurrent.domain-case',
-    at: { call: 1, kind: 'reject:id' },
-    message: 'the loser of a race for one domain must reject with tenantConflict naming `domain`'
-  },
-  {
-    name: 'write.create.concurrent.domain-case',
-    at: { call: 1, kind: 'reject:hostLabel' },
-    message: 'the loser of a race for one domain must reject with tenantConflict naming `domain`'
-  },
-  {
-    name: 'write.create.concurrent.domain-case',
-    at: { call: 1, kind: 'reject:text' },
-    message: 'the loser of a race for one domain must reject with tenantConflict naming `domain`'
-  },
-  {
-    name: 'write.create.concurrent.domain-case',
     at: { call: 1, kind: 'accept' },
     message: 'concurrent writes that take one domain must have exactly one winner, not 2'
   },
@@ -552,5 +499,55 @@ export const tenantMessageRows3: readonly TenantMessageRow[] = [
     name: 'write.update.bumps-version',
     at: { call: 2, kind: 'text' },
     message: 'the stored version must be the one an update of domains returned'
+  },
+  {
+    name: 'write.update.bumps-version',
+    at: { call: 2, kind: 'field:version:null' },
+    message: 'the stored version must be the one an update of domains returned'
+  },
+  {
+    name: 'write.update.bumps-version',
+    at: { call: 2, kind: 'field:version:text' },
+    message: 'the stored version must be the one an update of domains returned'
+  },
+  {
+    name: 'write.update.bumps-version',
+    at: { call: 3, kind: 'text' },
+    message: "update answered 'perturbed' for the stored version"
+  },
+  {
+    name: 'write.update.bumps-version',
+    at: { call: 3, kind: 'field:id:null' },
+    message: "update answered 'not_found' for the stored version"
+  },
+  {
+    name: 'write.update.bumps-version',
+    at: { call: 3, kind: 'field:id:text' },
+    message: "update answered 'not_found' for the stored version"
+  },
+  {
+    name: 'write.update.bumps-version',
+    at: { call: 3, kind: 'field:version:null' },
+    message: 'an update of metadata must bump the version by exactly 1'
+  },
+  {
+    name: 'write.update.bumps-version',
+    at: { call: 3, kind: 'field:version:text' },
+    message: 'an update of metadata must bump the version by exactly 1'
+  },
+  {
+    name: 'write.update.bumps-version',
+    at: { call: 4, kind: 'null' },
+    message: 'a stored tenant was expected, and the lookup returned null'
+  },
+  {
+    name: 'write.update.bumps-version',
+    at: { call: 4, kind: 'text' },
+    message: 'the stored version must be the one an update of metadata returned'
+  },
+  {
+    name: 'write.update.bumps-version',
+    at: { call: 4, kind: 'field:version:null' },
+    message: 'the stored version must be the one an update of metadata returned'
   }
 ]

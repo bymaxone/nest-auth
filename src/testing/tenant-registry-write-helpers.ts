@@ -34,11 +34,14 @@ async function rejectedWith(call: Promise<unknown>): Promise<unknown> {
 
 /**
  * Runs calls side by side that all take one value only one of them may hold, and asserts that exactly one
- * wins and every loser rejects with a `tenantConflict` naming the field.
+ * wins and every loser rejects with a `tenantConflict` naming the field. A race that offers a value
+ * the registry may refuse for another reason, such as a domain that is not lower case, passes
+ * `conflictRequired` as `false`: the loser then may reject with any error.
  */
 export async function expectOneWinner(
   calls: readonly Promise<unknown>[],
-  field: TenantConflictField
+  field: TenantConflictField,
+  conflictRequired = true
 ): Promise<void> {
   const watched = calls.map(rejectedWith)
   const errors: unknown[] = []
@@ -50,7 +53,7 @@ export async function expectOneWinner(
   )
   const loser = errors.find((error) => error !== null)
   expectThat(
-    isTenantConflict(loser) && loser.field === field,
+    !conflictRequired || (isTenantConflict(loser) && loser.field === field),
     `the loser of a race for one ${field} must reject with tenantConflict naming \`${field}\``
   )
 }

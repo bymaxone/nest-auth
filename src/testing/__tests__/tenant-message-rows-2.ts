@@ -1,5 +1,5 @@
 /**
- * @fileoverview Part 2 of 11 of the exact failure messages of the tenant registry kit's assertions: each row
+ * @fileoverview Part 2 of 19 of the exact failure messages of the tenant registry kit's assertions: each row
  * names a case, the answer to alter, how, and what the case then says. Spec-only data.
  *
  * @layer Testing
@@ -461,36 +461,6 @@ export const tenantMessageRows2: readonly TenantMessageRow[] = [
     message: 'the call resolved, and a rejection was required'
   },
   {
-    name: 'write.create.conflict.domain-case',
-    at: { call: 0, kind: 'field:domains:text' },
-    message: 'the call resolved, and a rejection was required'
-  },
-  {
-    name: 'write.create.conflict.domain-case',
-    at: { call: 0, kind: 'field:domains:empty' },
-    message: 'the call resolved, and a rejection was required'
-  },
-  {
-    name: 'write.create.conflict.domain-case',
-    at: { call: 1, kind: 'reject:id' },
-    message: 'domains must be unique case-insensitively'
-  },
-  {
-    name: 'write.create.conflict.domain-case',
-    at: { call: 1, kind: 'reject:hostLabel' },
-    message: 'domains must be unique case-insensitively'
-  },
-  {
-    name: 'write.create.conflict.domain-case',
-    at: { call: 1, kind: 'reject:text' },
-    message: 'a unique collision must reject with tenantConflict(field)'
-  },
-  {
-    name: 'write.create.conflict.domain-case',
-    at: { call: 1, kind: 'accept' },
-    message: 'the call resolved, and a rejection was required'
-  },
-  {
     name: 'write.create.conflict-leaves-nothing',
     at: { call: 0, kind: 'field:domains:text' },
     message: 'the call resolved, and a rejection was required'
@@ -564,5 +534,38 @@ export const tenantMessageRows2: readonly TenantMessageRow[] = [
     name: 'write.create.concurrent',
     at: { call: 1, kind: 'accept' },
     message: 'concurrent writes that take one id must have exactly one winner, not 2'
+  },
+  {
+    name: 'write.create.concurrent.host-label',
+    at: { call: 1, kind: 'reject:id' },
+    message:
+      'the loser of a race for one hostLabel must reject with tenantConflict naming `hostLabel`'
+  },
+  {
+    name: 'write.create.concurrent.host-label',
+    at: { call: 1, kind: 'reject:domain' },
+    message:
+      'the loser of a race for one hostLabel must reject with tenantConflict naming `hostLabel`'
+  },
+  {
+    name: 'write.create.concurrent.host-label',
+    at: { call: 1, kind: 'reject:text' },
+    message:
+      'the loser of a race for one hostLabel must reject with tenantConflict naming `hostLabel`'
+  },
+  {
+    name: 'write.create.concurrent.host-label',
+    at: { call: 1, kind: 'accept' },
+    message: 'concurrent writes that take one hostLabel must have exactly one winner, not 2'
+  },
+  {
+    name: 'write.create.concurrent.domain',
+    at: { call: 1, kind: 'reject:id' },
+    message: 'the loser of a race for one domain must reject with tenantConflict naming `domain`'
+  },
+  {
+    name: 'write.create.concurrent.domain',
+    at: { call: 1, kind: 'reject:hostLabel' },
+    message: 'the loser of a race for one domain must reject with tenantConflict naming `domain`'
   }
 ]
