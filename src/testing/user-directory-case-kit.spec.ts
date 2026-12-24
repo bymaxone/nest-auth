@@ -23,6 +23,15 @@ describe('user directory case kit', () => {
     expect(second.email).not.toBe(first.email)
   })
 
+  it('skips a seed under a given id when the adapter has no seedWithId', async () => {
+    const { seedWithId: _seedWithId, ...adapter } = createInMemoryUserDirectoryStore().adapter
+    const kit = makeDirectoryKit(adapter, false)
+
+    await expect(kit.seedWithId(kit.freshTenant(), 'id-a')).rejects.toThrow(
+      'needs the optional `seedWithId`'
+    )
+  })
+
   it('rejects a cursor that does not end, after exactly the pages it allows', async () => {
     const store = createInMemoryUserDirectoryStore()
     let calls = 0
