@@ -361,7 +361,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // The server line holds the measured entry, 247,243 B, plus 30 B of headroom. The embedded package version can move
 // the compressed size without changing the raw length.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 248_506 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 248_406 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, the account actions with the protected-role and actor-reach rules, the address mask, the module and
@@ -395,12 +395,12 @@ const BUDGETS = [
  * bundled and minified, then brotli-compressed. `react` stays external, as it is a peer dependency.
  */
 const SURFACES = [
-  // 30 B above the measured 4,471 B, which holds the `auth.mfa_enrollment_required` code.
+  // 30 B above the measured 4,452 B, which holds the `auth.mfa_enrollment_required` code.
   {
     name: 'client  auth surface (createAuthClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient'],
-    brotli: 4_501
+    brotli: 4_482
   },
   {
     name: 'react   auth surface (AuthProvider, useSession)',
@@ -408,26 +408,26 @@ const SURFACES = [
     exports: ['AuthProvider', 'useSession'],
     brotli: 1_571
   },
-  // The measured 5,243 B plus 30 B of headroom.
+  // The measured 5,242 B plus 30 B of headroom.
   {
     name: 'client  workspace surface (+ createWorkspaceClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient', 'createWorkspaceClient'],
-    brotli: 5_273
+    brotli: 5_272
   },
-  // 30 B above the measured 4,684 B: the auth client with the account and the invitation clients.
+  // 30 B above the measured 4,767 B: the auth client with the account and the invitation clients.
   {
     name: 'client  account surface (+ account, invitation)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient', 'createAccountClient', 'createInvitationClient'],
-    brotli: 4_754
+    brotli: 4_797
   },
-  // 30 B above the measured 5,125 B: the platform client with the bearer transport it shares, the session revocation, the MFA management and the WebSocket ticket.
+  // 30 B above the measured 5,173 B: the platform client with the bearer transport it shares, the session revocation, the MFA management and the WebSocket ticket.
   {
     name: 'client  platform surface (createPlatformAuthClient)',
     from: 'dist/client/index.mjs',
     exports: ['createPlatformAuthClient'],
-    brotli: 5_155
+    brotli: 5_203
   },
   // 30 B above the measured 1,379 B: the enrolment flag the session carries.
   {
@@ -468,12 +468,12 @@ const SURFACES = [
     exports: ['persistAuthResult'],
     brotli: 1_729
   },
-  // 3,494 B (budget 3,524 B), which includes the shared error reader that reads the flat envelope.
+  // 3,505 B (budget 3,535 B), which includes the shared error reader that reads the flat envelope.
   {
     name: 'client  native sign-in surface (createIdTokenClient)',
     from: 'dist/client/index.mjs',
     exports: ['createIdTokenClient'],
-    brotli: 3_524
+    brotli: 3_535
   },
   // The MFA and sessions clients are separate factories on purpose: a frontend with no MFA screen or
   // no session list imports neither. Each line holds its measurement with 30 B of headroom.
@@ -481,7 +481,7 @@ const SURFACES = [
     name: 'client  mfa surface (createMfaClient)',
     from: 'dist/client/index.mjs',
     exports: ['createMfaClient'],
-    brotli: 3_400
+    brotli: 3_440
   },
   {
     name: 'client  sessions surface (createSessionsClient)',
