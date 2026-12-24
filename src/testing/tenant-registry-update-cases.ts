@@ -18,8 +18,12 @@ import {
   expectOneWinner,
   expectSameRow,
   freshDomain,
+  listOf,
+  mapOf,
   renamed,
-  settle
+  settle,
+  shouted,
+  tag
 } from './tenant-registry-write-helpers'
 
 /** The cases that update a tenant. */
@@ -64,7 +68,7 @@ export const updateCases: readonly TenantKitCase[] = [
         suspendedAt: new Date(Date.UTC(2031, 2, 3)),
         deletionScheduledFor: new Date(Date.UTC(2032, 4, 5)),
         domains: [freshDomain(kit), freshDomain(kit)],
-        metadata: { keep: 'me' }
+        metadata: mapOf(tag(kit), tag(kit))
       })
       const next = await kit.change(row, { displayName: 'Renamed' })
       expectThat(
@@ -89,9 +93,9 @@ export const updateCases: readonly TenantKitCase[] = [
     name: 'write.update.bumps-version',
     run: async (kit: TenantKit): Promise<void> => {
       const patches: readonly TenantPatch[] = [
-        { domains: [freshDomain(kit)] },
-        { metadata: { x: '1' } },
-        renamed('Bumped'),
+        { domains: listOf(freshDomain(kit)) },
+        { metadata: mapOf(tag(kit), tag(kit)) },
+        renamed(tag(kit)),
         { hostLabel: String(kit.fresh().hostLabel) },
         { status: 'suspended', suspendedAt: new Date(Date.UTC(2031, 1, 2)) }
       ]
@@ -115,7 +119,9 @@ export const updateCases: readonly TenantKitCase[] = [
   {
     name: 'write.update.replaces-lists',
     run: async (kit: TenantKit): Promise<void> => {
-      const row = await kit.store({ metadata: { a: '1', b: '2' } })
+      const row = await kit.store({
+        metadata: Object.assign(mapOf(tag(kit), tag(kit)), mapOf(tag(kit), tag(kit)))
+      })
       const fresh = freshDomain(kit)
       const next = await kit.change(row, { domains: [fresh], metadata: { c: '3' } })
       const wanted = { ...row, domains: [fresh], metadata: { c: '3' } }
@@ -270,10 +276,10 @@ export const updateCases: readonly TenantKitCase[] = [
         )) === 'domain',
         'taking a held domain must conflict on `domain`'
       )
-      const shouted = a.domains.map((domain) => domain.toUpperCase())
+      const loud = a.domains.map((domain) => domain.toUpperCase())
       expectThat(
         (await kit.conflictOf(
-          kit.updater()(b.id, b.version, { domains: [...b.domains, ...shouted] })
+          kit.updater()(b.id, b.version, { domains: [...b.domains, ...loud] })
         )) === 'domain',
         'domains must be unique case-insensitively on update too'
       )
@@ -295,9 +301,9 @@ export const updateCases: readonly TenantKitCase[] = [
       const label = String(kit.fresh().hostLabel)
       const free = freshDomain(kit)
       const patch = {
-        displayName: 'Changed',
+        displayName: tag(kit),
         hostLabel: label,
-        metadata: { x: '1' },
+        metadata: mapOf(tag(kit), tag(kit)),
         domains: [free, ...a.domains]
       }
       expectThat(
@@ -377,7 +383,7 @@ export const updateCases: readonly TenantKitCase[] = [
       await expectOneWinner(
         [
           update(a.id, a.version, { domains: [domain] }),
-          update(b.id, b.version, { domains: [domain.toUpperCase()] })
+          update(b.id, b.version, { domains: [shouted(domain)] })
         ],
         'domain'
       )

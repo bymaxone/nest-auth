@@ -8,6 +8,7 @@
 
 import { allOf, expectThat, type TenantKit, type TenantKitCase } from './tenant-registry-case-kit'
 import { storeGroup } from './tenant-registry-list-helpers'
+import { shouted } from './tenant-registry-write-helpers'
 
 /** The ids a search finds, in the order the list returns them. */
 async function found(kit: TenantKit, search: string): Promise<string> {
@@ -52,15 +53,15 @@ export const searchCases: readonly TenantKitCase[] = [
     name: 'list.filter.search-display-name-case',
     run: async (kit: TenantKit): Promise<void> => {
       const upper = String(kit.fresh().hostLabel)
-      const shouted = await kit.store({ displayName: `${upper.toUpperCase()} Name` })
+      const loud = await kit.store({ displayName: `${shouted(upper)} Name` })
       expectThat(
-        (await found(kit, upper)) === shouted.id,
+        (await found(kit, upper)) === loud.id,
         'a lower-case search must match a name written in upper case'
       )
       const lower = String(kit.fresh().hostLabel)
       const quiet = await kit.store({ displayName: `${lower} name` })
       expectThat(
-        (await found(kit, lower.toUpperCase())) === quiet.id,
+        (await found(kit, shouted(lower))) === quiet.id,
         'an upper-case search must match a name written in lower case'
       )
     }

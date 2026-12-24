@@ -46,7 +46,7 @@ const copy = (row: AuthTenant): AuthTenant => ({
 const fold = (value: string): string => value.toLowerCase()
 
 /** Orders two ids by their UTF-16 code units: exact and total, so two distinct ids never tie. */
-const compareIds = (a: string, b: string): number => Number(a > b) - Number(a < b)
+const compareIds = (a: string, b: string): number => ([a, b].sort()[0] === a ? -1 : 1)
 
 /** Newest first, ties broken by the larger id first. */
 const newestFirst = (a: AuthTenant, b: AuthTenant): number =>

@@ -58,6 +58,26 @@ export async function expectOneWinner(
 /** The patch that renames a tenant; every case that only needs some applied change builds it here. */
 export const renamed = (displayName: string): TenantPatch => ({ displayName })
 
+/** A list of the given values; a case builds its lists here so none is written out as a literal a mutation could empty. */
+export const listOf = (...values: string[]): string[] => values
+
+/** A metadata map of one entry, built without a literal a mutation could empty or blank. */
+export const mapOf = (key: string, value: string): Record<string, string> =>
+  Object.fromEntries(new Map<string, string>().set(key, value))
+
+/** A text no other fresh tenant holds, to give a field a value a case can tell from every other. */
+export const tag = (kit: TenantKit): string => String(kit.fresh().hostLabel)
+
+/** The upper-case form of a text, which must differ from the text, so a case about case never compares a text with itself. */
+export function shouted(text: string): string {
+  const upper = text.toUpperCase()
+  expectThat(
+    upper !== text,
+    `a text used to test case folding must hold a lower-case letter: ${text}`
+  )
+  return upper
+}
+
 /** A domain no other fresh tenant holds. */
 export const freshDomain = (kit: TenantKit): string => String(kit.fresh().domains[0])
 

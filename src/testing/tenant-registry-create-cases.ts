@@ -16,7 +16,10 @@ import {
   expectOneWinner,
   expectSameRow,
   freshDomain,
-  settle
+  mapOf,
+  settle,
+  shouted,
+  tag
 } from './tenant-registry-write-helpers'
 
 /** The cases that create a tenant: the stored row, the unique values, the rejection of a conflict and the races between creators. */
@@ -24,7 +27,7 @@ export const createCases: readonly TenantKitCase[] = [
   {
     name: 'write.create.stores',
     run: async (kit: TenantKit): Promise<void> => {
-      const input = kit.fresh({ metadata: { k: 'v' } })
+      const input = kit.fresh({ metadata: mapOf(tag(kit), tag(kit)) })
       const row = await kit.creator()(input)
       expectThat(row.version === 1, 'create must store version 1')
       expectSameRow(row, input, 'the row create returns')
@@ -85,12 +88,12 @@ export const createCases: readonly TenantKitCase[] = [
     name: 'write.create.conflict.domain-case',
     run: async (kit: TenantKit): Promise<void> => {
       const first = await kit.creator()(kit.fresh())
-      const shouted = String(first.domains[0]).toUpperCase()
+      const loud = String(first.domains[0]).toUpperCase()
       expectThat(
-        shouted !== first.domains[0],
+        loud !== first.domains[0],
         'the arrangement must differ from the stored domain in case'
       )
-      const field = await kit.conflictOf(kit.creator()(kit.fresh({ domains: [shouted] })))
+      const field = await kit.conflictOf(kit.creator()(kit.fresh({ domains: [loud] })))
       expectThat(field === 'domain', 'domains must be unique case-insensitively')
     }
   },
@@ -165,7 +168,7 @@ export const createCases: readonly TenantKitCase[] = [
       await expectOneWinner(
         [
           create(kit.fresh({ domains: [domain] })),
-          create(kit.fresh({ domains: [domain.toUpperCase()] }))
+          create(kit.fresh({ domains: [shouted(domain)] }))
         ],
         'domain'
       )

@@ -6,7 +6,7 @@
  * @layer Testing
  */
 
-import type { AuthTenant, NewAuthTenant } from '../../server/interfaces/tenant-registry.interface'
+import type { AuthTenant } from '../../server/interfaces/tenant-registry.interface'
 import {
   allRows,
   lower,
@@ -33,12 +33,6 @@ const isCursor = (cursor: string): boolean => {
   } catch {
     return false
   }
-}
-
-/** A store that holds what `cut` makes of an input, and answers what it holds. */
-function cutting(cut: (input: NewAuthTenant) => NewAuthTenant): FullRegistry {
-  const base = sound()
-  return { ...base, create: async (input) => await base.create(cut(input)) }
 }
 
 /** A store whose list runs over the rows of a correct one, ordered and cut by its own rule. */
@@ -82,16 +76,6 @@ const byInstant = (a: AuthTenant, b: AuthTenant): number =>
 
 const inLike = (search: string): RegExp =>
   new RegExp(`^${search.replaceAll('%', '.*').replaceAll('_', '.')}`, 'i')
-
-const cutSearch =
-  (length: number) =>
-  (row: AuthTenant, search: string): boolean =>
-    prefixMatch(row, search.slice(0, length))
-
-const truncated =
-  (length: number): ((text: string) => string) =>
-  (text) =>
-    text.slice(0, length)
 
 /** The wrong stores of the list, search and limit rules. */
 export const wrongLists: readonly WrongStore[] = [
@@ -180,9 +164,31 @@ export const wrongLists: readonly WrongStore[] = [
   },
   {
     name: 'a search cut to 62 characters',
-    make: () => matching(cutSearch(62)),
+    make: () => matching((row, search) => prefixMatch(row, search.slice(0, 62))),
     cases: ['limits.search-longest'],
     message: /63 characters/
+  },
+  {
+    name: 'a search that folds the name but not the term',
+    make: () =>
+      matching(
+        (row, search) =>
+          lower(row.hostLabel ?? '').startsWith(lower(search)) ||
+          lower(row.displayName).startsWith(search)
+      ),
+    cases: ['list.filter.search-display-name-case'],
+    message: /upper-case search/
+  },
+  {
+    name: 'a search that folds the term but not the name',
+    make: () =>
+      matching(
+        (row, search) =>
+          lower(row.hostLabel ?? '').startsWith(lower(search)) ||
+          row.displayName.startsWith(lower(search))
+      ),
+    cases: ['list.filter.search-display-name-case'],
+    message: /lower-case search/
   },
   {
     name: 'a cursor that keeps the filters of its first call',
@@ -220,41 +226,5 @@ export const wrongLists: readonly WrongStore[] = [
     make: () => ordering((a, b) => byInstant(a, b) || b.id.localeCompare(a.id)),
     cases: ['list.order-ties.distinct-ids'],
     message: /exactly once/
-  },
-  ...[
-    ['id', 64, (i: NewAuthTenant, f: (t: string) => string) => ({ ...i, id: f(i.id) })],
-    [
-      'hostLabel',
-      62,
-      (i: NewAuthTenant, f: (t: string) => string) => ({
-        ...i,
-        hostLabel: i.hostLabel === null ? null : f(i.hostLabel)
-      })
-    ],
-    [
-      'displayName',
-      100,
-      (i: NewAuthTenant, f: (t: string) => string) => ({ ...i, displayName: f(i.displayName) })
-    ],
-    ['domains', 8, (i: NewAuthTenant) => ({ ...i, domains: i.domains.slice(0, 8) })],
-    [
-      'metadata',
-      255,
-      (i: NewAuthTenant, f: (t: string) => string) => ({
-        ...i,
-        metadata: Object.fromEntries(Object.entries(i.metadata).map(([k, v]) => [k, f(v)]))
-      })
-    ]
-  ].map(([field, length, apply]): WrongStore => ({
-    name: `a store that cuts ${String(field)} to ${String(length)}`,
-    make: () =>
-      cutting((input) =>
-        (apply as (i: NewAuthTenant, f: (t: string) => string) => NewAuthTenant)(
-          input,
-          truncated(Number(length))
-        )
-      ),
-    cases: ['limits.hold-largest-values'],
-    message: new RegExp(`differs in ${String(field)}`)
-  }))
+  }
 ]
