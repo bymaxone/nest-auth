@@ -237,10 +237,10 @@ describe('OpenAPI contributor — conformance', () => {
     expect(offenders).toEqual([])
   })
 
-  // Verifies the scheme vocabulary is exactly the six names that were settled. Renaming one is a
+  // Verifies the scheme vocabulary is exactly these six names, no more and no fewer. Renaming one is a
   // break a generated client feels — the requirement list stops matching the definitions — so the
   // set is pinned rather than left to whatever the builder happens to emit.
-  it('declares exactly the six settled scheme names', () => {
+  it('declares exactly the six scheme names', () => {
     expect(Object.values(AUTH_SECURITY_SCHEMES).sort()).toEqual([
       'bymaxAuthAccessBearer',
       'bymaxAuthAccessCookie',

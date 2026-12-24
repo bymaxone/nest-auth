@@ -133,7 +133,7 @@ export const DEFAULT_OPTIONS = {
 
   platform: {
     enabled: false,
-    // Bearer is what the platform plane has always been; cookie delivery is opt-in.
+    // Bearer delivery is the default; cookie delivery is opt-in.
     tokenDelivery: 'bearer' as const,
     // Empty by default; cookie mode refuses to boot with it empty.
     trustedOrigins: [] as string[],

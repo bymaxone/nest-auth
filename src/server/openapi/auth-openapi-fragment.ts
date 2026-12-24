@@ -710,7 +710,7 @@ function schemesFor(
   // The platform credential follows `platform.tokenDelivery`, never the dashboard's `tokenDelivery`:
   // `bearer` (the default) is the Authorization header and a body refresh token, `cookie` is a
   // pair of HttpOnly cookies and no token in any body. The two modes never define each other's
-  // schemes, so a bearer document is the one a deployment without cookie delivery always had.
+  // schemes, so a platform bearer document defines no platform cookie scheme.
   if (registered.platform || registered.platformMfa) {
     Object.assign(schemes, platformSchemes(options))
   }

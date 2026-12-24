@@ -3,7 +3,7 @@
  *
  * `jwt.absoluteSessionLifetimeDays: 0` switches the cap off, so the refresh cookie must live the
  * refresh lifetime. The cookie jar here drops a cookie whose `Max-Age` is not positive, as a
- * browser does, because supertest keeps expired cookies unless the test removes them.
+ * browser does, because a plain `request(app)` keeps no cookies, so the test carries them itself.
  */
 
 import type { INestApplication } from '@nestjs/common'

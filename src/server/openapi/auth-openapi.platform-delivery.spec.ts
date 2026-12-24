@@ -1,7 +1,7 @@
 /**
  * @fileoverview The platform plane's OpenAPI document under both deliveries.
  *
- * Bearer is the default and must describe the document it always described, byte for byte; cookie
+ * Bearer is the default and must match the recorded fragment hashes below, byte for byte; cookie
  * names the two platform cookie schemes and no bearer scheme.
  */
 import { createHash } from 'node:crypto'
@@ -37,7 +37,7 @@ const EVERYTHING: RegisteredControllers = {
 
 /**
  * The SHA-256 of the whole fragment (every operation, response and scheme) in the default platform
- * delivery, recorded from the code before cookie delivery existed (the document of origin/main, which carries the platform ws-ticket route), per dashboard delivery.
+ * delivery, per dashboard delivery. A change to any operation, response or scheme changes the hash.
  */
 const BEARER_FRAGMENT_SHA256 = {
   cookie: 'dea932b5d718c4cfd255da032d0eeeb051b5566dfa6dc81a5371d69ca741c6e8',
