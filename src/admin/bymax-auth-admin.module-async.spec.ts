@@ -20,6 +20,7 @@ import {
 import { completeEmailProvider } from '../server/__tests__/complete-email-provider'
 
 import { BYMAX_AUTH_ADMIN_STATUSES } from './admin-options'
+import { AuthAuditExportService } from './audit-export.service'
 import { AuthAccountAdminService } from './account-admin.service'
 import { AdminAuditRunner } from './admin-audit-runner'
 import { AuthAdminService } from './auth-admin.service'
@@ -117,6 +118,7 @@ describe('BymaxAuthAdminModule.forRootAsync', () => {
     })
     expect(moduleRef.get(BYMAX_AUTH_ADMIN_PROTECTED_ROLE)).toBe('ADMIN')
     expect(moduleRef.get(AuthAccountAdminService)).toBeInstanceOf(AuthAccountAdminService)
+    expect(moduleRef.get(AuthAuditExportService)).toBeInstanceOf(AuthAuditExportService)
     await moduleRef.close()
   })
 
@@ -262,14 +264,15 @@ describe('BymaxAuthAdminModule.forRootAsync', () => {
   })
 
   // Scenario: the late-options token is an internal provider. Expected: the module exports exactly the
-  // three services, so the token cannot leak.
-  it('exports only the three services', () => {
+  // four services, so the token cannot leak.
+  it('exports only the four services', () => {
     const auth = unbootedAuth()
 
     expect(BymaxAuthAdminModule.forRootAsync({ auth, useFactory: () => ({}) }).exports).toEqual([
       AdminAuditRunner,
       AuthAdminService,
-      AuthAccountAdminService
+      AuthAccountAdminService,
+      AuthAuditExportService
     ])
   })
 

@@ -121,6 +121,7 @@ describe('an unset option means its default', () => {
           maxPendingInvitationsPerWorkspace: unset,
           membershipCacheTtlSeconds: unset,
           deletionGraceDays: unset,
+          maxExportRows: unset,
           accessDeniedEvents: { max: unset, windowSeconds: unset }
         }
       }
@@ -135,6 +136,7 @@ describe('an unset option means its default', () => {
         maxPendingInvitationsPerWorkspace: 100,
         membershipCacheTtlSeconds: 60,
         deletionGraceDays: 14,
+        maxExportRows: 10_000,
         accessDeniedEvents: { max: 10, windowSeconds: 60 }
       })
     }

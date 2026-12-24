@@ -66,6 +66,28 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Added
 
+- `AuthAuditExportService`, exported by `BymaxAuthAdminModule`, exports the workspace audit trail on the server:
+  `exportWorkspaceAudit`, `exportTenantAudit` and `exportPlatformAudit` each return an `AsyncIterable` of the rows
+  the read returns, newest first, walking the pages with one fixed window. The workspace method checks the
+  caller against the workspace now and again before every page (an active member holding `viewAudit`,
+  addresses masked by the role it returns), so a member removed or demoted midway gets no further page or only
+  masked ones; the other two check the actor's plane and tenant and leave the decision of who may call to the host. Every
+  parameter is read once, by name, and the same copies feed the read and the audit event; a name the call does
+  not know, or a filter the object only inherits, is refused with `400 auth.validation` rather than widening
+  the export. The window follows the read's own rules at the call, and the event and every page carry its
+  canonical instants. The export is audited as
+  `auth.workspace_audit.exported`: `requested` before the first row (without an `onAdminAction` hook it answers
+  `503 auth.audit_unavailable` and reads no row of the trail), then `succeeded` or `failed`, each with the row count,
+  `truncated` and `completed`, and never a filter value, an address or a name. An optional `signal` ends the export, and one
+  page waits at most 30 seconds. The new option `workspaces.maxExportRows` (default `10000`, from 1 to
+  1,000,000) caps the rows; the iterator's return value is `{ rows, truncated }`. No route is mounted.
+  `WorkspaceAuditService` gains the public `resolveWindow({ from, to })`, which applies the read's own window
+  rules and returns the canonical instants, and `reads()`, which says whether the repository offers
+  `listForTenant` and `listAcrossTenants` without handing the repository out. Additive.
+  **Apply to a derived backend:** nothing is required. A host that wants the export injects the service and
+  reads the trail through a repository that already implements `list`, and for the tenant and platform methods
+  `listForTenant` and `listAcrossTenants`; with none of them bound the service answers
+  `501 auth.feature_not_configured`.
 - `UserDirectoryPortAdapter.seedWithId?(account, id)` and the kit case `read.across-tenants-tie`, which seeds accounts of two tenants that share one instant and two ids, each id in both tenants, and checks that `listAcrossTenants` returns each exactly once, across pages, in the order the port names. An adapter without `seedWithId` does not get the case: `userDirectoryPortConformanceCases` leaves it out of its list, so the runner reports it neither as run nor as skipped, with or without `requireAll`, and a case registered with `it(c.name, c.run)` has nothing to reject. `userDirectoryConformanceCaseNames` still names the case.
 - `POST {prefix}/platform/ws-ticket` and `PlatformAuthClient.getWsTicket()`: single-use WebSocket tickets for platform admins (#588). The ticket record gains an explicit `plane` (`dashboard` or `platform`, pinned in `conformance/wire-contract.json`); redemption reads the session and account of the plane the record names, and `WsJwtGuard` refuses a platform ticket. A record without `plane` is a dashboard ticket when it names a tenant and is refused otherwise. The route is throttled like `ws-ticket` (20/60 s). `getWsTicket` is a new required member of the exported `PlatformAuthClient` interface, so a host with its own implementation or a typed test double must add it to keep compiling.
   **Behaviour change:** `WsTicketService.redeem` now serves one plane per call, `dashboard` unless `options.plane` says `platform`, and refuses a ticket of the other plane with `auth.token_invalid` (reason `plane`) before any session or account read. A record with no `plane` and no tenant, which `redeem` accepted before, is refused; it was always read as a platform ticket by the account check, which nothing minted. `assertPlatformAccountUsable` now returns the administrator's `role` and `status`. During a rolling upgrade, an instance still on the previous version redeems a platform ticket in a host's own `redeem(ticket)` call without `requireTenant`: a record with no tenant is checked as a platform account and returned. `WsJwtGuard` is not affected. A gateway that calls `redeem` itself for dashboard sockets therefore passes `{ requireTenant: true }` before the upgrade, or does not use the platform route until every instance runs this version.
