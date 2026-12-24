@@ -140,7 +140,7 @@ async function filters(kit: PlatformKit): Promise<void> {
     'the query and the statuses must combine with AND'
   )
   expectThat(
-    (await ids({ query: 'hopper', statuses: [blockedStatus] })) === blocked.id,
+    (await ids({ query: 'hopper', statuses: [activeStatus, blockedStatus] })) === blocked.id,
     'an account that matches the query and one of the statuses must be returned'
   )
   expectThat(

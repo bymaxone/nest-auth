@@ -149,6 +149,19 @@ const laterPagesAs =
     }
   })
 
+/** A listing that reads an empty `statuses` as no filter, which the port does not forbid. */
+const emptyStatusesMeansAll: Fault = (good) => ({
+  list: async (params) => {
+    const { statuses, ...rest } = params
+    const page = await good.list?.({
+      ...rest,
+      ...(statuses === undefined || statuses.length === 0 ? {} : { statuses })
+    })
+    if (page === undefined) throw new Error('the good store has no list')
+    return page
+  }
+})
+
 /** A role write that reads the status of the pair and never the role. */
 const rolePairHalf: Fault = (good) => ({
   updateRole: async (p) => {
@@ -233,6 +246,12 @@ export const storeRows: readonly FaultRow[] = [
     why: 'a recovery code in the name of every row',
     message: LISTED,
     fault: secretInName((stored) => stored.mfaRecoveryCodes?.[0])
+  },
+  {
+    name: 'read.list-filters',
+    why: 'an empty statuses list read as no filter, which the port does not forbid',
+    message: null,
+    fault: emptyStatusesMeansAll
   },
   {
     name: 'read.list-order-and-paging',
