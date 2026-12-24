@@ -25,12 +25,14 @@ import type {
 import type { AuthUser, IUserRepository } from '../interfaces/user-repository.interface'
 import { logEvent } from '../observability/log-event'
 import { markingPlane } from '../observability/observed-outcome'
+import { recordLogin } from '../utils/announce-login'
 import { MFA_LOG_CONTEXT } from '../utils/mfa-log-context'
 import { verifyRecoveryCode } from '../utils/mfa-recovery-codes'
 import { platformUserAsSafeUser, toSafePlatformUser, toSafeUser } from '../utils/mfa-safe-user'
 import { decryptWithRotation, encryptMfaSecret, holdsSecret } from '../utils/mfa-secret-cipher'
 import { runDetached } from '../utils/run-detached'
 import { checked, pinned, PinnedAll } from '../utils/settle'
+import { AuthEventsRecorder } from './auth-events.recorder'
 import { MfaFlowLockoutService } from './mfa-flow-lockout.service'
 import { MfaRecordService, type MfaRecordUpdate } from './mfa-record.service'
 import { SessionService } from './session.service'
@@ -108,7 +110,10 @@ export class MfaChallengeService {
     @Inject(MfaFlowLockoutService) private readonly flowLockout: MfaFlowLockoutService,
     @Inject(MfaRecordService) private readonly records: MfaRecordService,
     @Inject(SessionService) private readonly sessionService: SessionService,
-    @Inject(BYMAX_AUTH_HOOKS) private readonly hooks: IAuthHooks
+    @Inject(BYMAX_AUTH_HOOKS) private readonly hooks: IAuthHooks,
+    @Inject(AuthEventsRecorder)
+    @Optional()
+    private readonly events: AuthEventsRecorder | null = null
   ) {}
 
   /**
@@ -189,6 +194,7 @@ export class MfaChallengeService {
 
     await pinned(this.consumeOrRefuse(tempTokenJti))
     await pinned(this.settleRecovery(scope, opened, spentDigest, mfa))
+    await pinned(this.recordCompleted(scope, user.email, ip, userAgent))
 
     logEvent(this.logger, 'AUTH_MFA_CHALLENGE_PASSED', { plane: context, userId })
     return checked(
@@ -203,6 +209,19 @@ export class MfaChallengeService {
               expectedEpoch
             )
       )
+    )
+  }
+
+  /** The claims prove the sign-in, so its record follows them and precedes the session. */
+  private async recordCompleted(
+    scope: ChallengeScope,
+    email: string,
+    ip: string,
+    userAgent: string
+  ): Promise<void> {
+    const { userId, context, tenantId } = scope
+    await pinned(
+      recordLogin(this.events, userId, tenantId ?? '', email, ip, userAgent, context, 'mfa')
     )
   }
 

@@ -12,6 +12,7 @@ import type {
   UpdateUserRoleParams,
   UpdateUserStatusGuardedParams
 } from '@bymax-one/nest-auth'
+import { createInMemoryUserDirectoryStore } from '@bymax-one/nest-auth/testing'
 
 import { AccountActions } from './account-actions'
 import { AdminAuditRunner } from './admin-audit-runner'
@@ -112,7 +113,7 @@ describe('suspend', () => {
       expectedRole: 'MEMBER',
       status: 'suspended',
       protectedRole: 'OWNER',
-      blockedStatuses: ['BANNED']
+      blockedStatuses: ['BANNED', 'suspended']
     })
   })
 
@@ -408,29 +409,38 @@ describe('tenant scope', () => {
 })
 
 describe('concurrent demotions', () => {
+  // Scenario: two holders of the protected role demote each other at once against the exported in-memory
+  // directory. Expected: one demotion lands, the other is refused, and one holder remains.
   it('never leave the tenant with no administrator when two demotions interleave', async () => {
-    const admins = new Set(['o1', 'o2'])
-    let release: () => void = () => undefined
-    const gate = new Promise<void>((resolve) => (release = resolve))
-    let arrived = 0
-    const updateRole = jest.fn().mockImplementation(async (p: { userId: string }) => {
-      arrived += 1
-      if (arrived === 2) release()
-      await gate
-      if (admins.has(p.userId) && admins.size === 1) return 'last_admin'
-      admins.delete(p.userId)
-      return 'ok'
-    })
-    const s = build({ directory: { updateRole } })
+    const store = createInMemoryUserDirectoryStore()
+    const seeded = await Promise.all(
+      ['o1@example.com', 'o2@example.com'].map((email) =>
+        store.seed({
+          tenantId: 't1',
+          email,
+          name: email,
+          role: 'OWNER',
+          status: 'active',
+          emailVerified: true,
+          mfaEnabled: false,
+          createdAt: new Date('2026-12-01T00:00:00.000Z')
+        })
+      )
+    )
+    const s = build({ directory: store.directory })
     s.users.findById.mockImplementation(({ id }: { id: string }) =>
       Promise.resolve(row({ id, role: 'OWNER' }))
     )
-    const done = await Promise.allSettled([
-      s.actions.changeRole({ tenantId: 't1', userId: 'o1' }, PLATFORM, { role: 'MEMBER' }),
-      s.actions.changeRole({ tenantId: 't1', userId: 'o2' }, PLATFORM, { role: 'MEMBER' })
-    ])
-    expect(admins.size).toBe(1)
+
+    const done = await Promise.allSettled(
+      seeded.map((user) =>
+        s.actions.changeRole({ tenantId: 't1', userId: user.id }, PLATFORM, { role: 'MEMBER' })
+      )
+    )
+    const counts = await store.directory.count({ tenantId: 't1' })
+
     expect(done.filter((d) => d.status === 'rejected')).toHaveLength(1)
+    expect(counts.byRole).toEqual({ OWNER: 1, MEMBER: 1 })
   })
 })
 

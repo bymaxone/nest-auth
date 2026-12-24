@@ -67,6 +67,7 @@ let accountStatus: { invalidate: jest.Mock }
 let otp: { invalidate: jest.Mock }
 let mfa: { discardSetup: jest.Mock } | undefined
 let memberships: { removeAllForUser: jest.Mock } | undefined
+let events: { settle: jest.Mock }
 let hooks: IAuthHooks | null
 
 function build(): AccountDeletionService {
@@ -79,7 +80,9 @@ function build(): AccountDeletionService {
     otp as never,
     hooks,
     memberships as never,
-    mfa as never
+    mfa as never,
+    undefined,
+    events as never
   )
 }
 
@@ -122,6 +125,7 @@ describe('AccountDeletionService', () => {
       })
     }
     mfa = { discardSetup: step('discardSetup') }
+    events = { settle: step('settle') }
     memberships = { removeAllForUser: step('removeAllForUser', []) }
     hooks = {
       beforeAccountDeletion: jest.fn(() => {
@@ -183,7 +187,8 @@ describe('AccountDeletionService', () => {
         `invalidateOtp password_reset ${ADDRESS}`,
         'invalidate',
         'delete',
-        'invalidate'
+        'invalidate',
+        'settle'
       ])
     })
 
@@ -442,6 +447,42 @@ describe('AccountDeletionService', () => {
       expect(userRepo.delete).not.toHaveBeenCalled()
     })
 
+    // Scenario: the account is deleted. Expected: one account_deleted event on the dashboard plane, with the request's address, recorded after the row is gone.
+    it('records one account_deleted event after the row is removed', async () => {
+      await build().deleteAccount(CALLER, 'right', CONTEXT)
+
+      expect(events.settle).toHaveBeenCalledTimes(1)
+      expect(events.settle).toHaveBeenCalledWith({
+        type: 'account_deleted',
+        plane: 'dashboard',
+        tenantId: 'tenant-1',
+        userId: USER.id,
+        ip: '203.0.113.7',
+        userAgent: 'agent/1.0'
+      })
+      expect(steps.indexOf('settle')).toBeGreaterThan(steps.indexOf('delete'))
+    })
+
+    // Scenario: the event store refuses, as it does in required mode. Expected: the host's hook was already told of the removed row and the refusal reaches the caller.
+    it('tells afterAccountDeletion before a refused append raises', async () => {
+      const refusal = new Error('event store down')
+      events.settle.mockRejectedValue(refusal)
+
+      await expect(build().deleteAccount(CALLER, 'right', CONTEXT)).rejects.toBe(refusal)
+      await flush()
+
+      expect(hooks?.afterAccountDeletion).toHaveBeenCalledTimes(1)
+    })
+
+    // Scenario: the row cannot be removed. Expected: no event is recorded.
+    it('records no event when the row cannot be removed', async () => {
+      userRepo.delete?.mockRejectedValue(new Error('db down'))
+
+      await expect(build().deleteAccount(CALLER, 'right', CONTEXT)).rejects.toThrow('db down')
+
+      expect(events.settle).not.toHaveBeenCalled()
+    })
+
     it('neither logs nor tells afterAccountDeletion when the row cannot be removed', async () => {
       const logSpy = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined)
       const failure = new Error('db down')
@@ -453,5 +494,30 @@ describe('AccountDeletionService', () => {
       expect(eventsReceived(logSpy)).not.toContain('AUTH_ACCOUNT_DELETED')
       expect(hooks?.afterAccountDeletion).not.toHaveBeenCalled()
     })
+  })
+
+  // Scenario: a host builds the service by hand and omits the optional recorder. Expected: each argument lands
+  // in its own parameter, the deletion completes, `afterAccountDeletion` is told and nothing is recorded.
+  // Why: the class is exported, so the recorder stays last and optional; a parameter in front of it would hand the hooks to it.
+  it('completes a deletion, and records nothing, when the recorder is omitted', async () => {
+    const earlier = new AccountDeletionService(
+      { hmacKey: HMAC_KEY } as never,
+      userRepo as never,
+      redis as never,
+      reauthentication as never,
+      accountStatus as never,
+      otp as never,
+      hooks,
+      memberships as never,
+      mfa as never
+    )
+
+    await earlier.deleteAccount(CALLER, 'right', CONTEXT)
+    await flush()
+
+    expect(userRepo.delete).toHaveBeenCalledTimes(1)
+    expect(memberships?.removeAllForUser).toHaveBeenCalledTimes(1)
+    expect(hooks?.afterAccountDeletion).toHaveBeenCalledTimes(1)
+    expect(events.settle).not.toHaveBeenCalled()
   })
 })

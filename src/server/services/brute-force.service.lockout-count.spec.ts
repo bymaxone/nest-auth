@@ -50,21 +50,25 @@ describe('BruteForceService — counting a lockout', () => {
     redis.incrWithFixedTtl.mockResolvedValue(count)
     const { service, tally } = await build(true)
 
-    await service.recordFailure(IDENTIFIER)
+    const crossed = await service.recordFailure(IDENTIFIER)
 
     expect(tally.snapshot().lockouts).toBe(lockouts)
+    expect(crossed).toBe(lockouts === 1)
   })
 
   // Scenario: the failures of one run, in order. Expected: one lockout for the whole run.
   it('counts one lockout for a whole run of failures', async () => {
     const { service, tally } = await build(true)
 
+    const answers: boolean[] = []
     for (let attempt = 1; attempt <= MAX_ATTEMPTS + 3; attempt += 1) {
       redis.incrWithFixedTtl.mockResolvedValueOnce(attempt)
-      await service.recordFailure(IDENTIFIER)
+      answers.push(await service.recordFailure(IDENTIFIER))
     }
 
     expect(tally.snapshot().lockouts).toBe(1)
+    expect(answers.filter(Boolean)).toHaveLength(1)
+    expect(answers.indexOf(true)).toBe(MAX_ATTEMPTS - 1)
   })
 
   // Scenario: no tally registered (a module built without it). Expected: the failure is recorded, nothing
@@ -73,7 +77,7 @@ describe('BruteForceService — counting a lockout', () => {
     redis.incrWithFixedTtl.mockResolvedValue(MAX_ATTEMPTS)
     const { service } = await build(false)
 
-    await expect(service.recordFailure(IDENTIFIER)).resolves.toBeUndefined()
+    await expect(service.recordFailure(IDENTIFIER)).resolves.toBe(true)
 
     expect(redis.incrWithFixedTtl).toHaveBeenCalledWith(`lf:${IDENTIFIER}`, 900)
   })

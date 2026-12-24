@@ -20,18 +20,21 @@ import type {
 } from './user-directory-conformance.types'
 import { deleteCases } from './user-directory-delete-cases'
 import { readCases } from './user-directory-read-cases'
+import { spellingCases } from './user-directory-spelling-cases'
 import { writeCases } from './user-directory-write-cases'
 
-const CASES = [...readCases, ...writeCases, ...deleteCases]
+const CASES = [...readCases, ...writeCases, ...deleteCases, ...spellingCases]
 
-/** The rule ids the kit checks, in run order. */
+/** The rule ids of every case the kit has, in run order, including `read.across-tenants-tie`, which an adapter without `seedWithId` does not run. */
 export const userDirectoryConformanceCaseNames: readonly string[] = CASES.map((c) => c.name)
 
 /**
  * The cases of the kit, one per rule, to register under the caller's own test runner.
  *
  * @param adapter - The directory port under test, with a way to store accounts.
- * @param options - `requireAll` turns a skipped case into a failure.
+ * @param options - `requireAll` turns a case skipped for a missing optional directory method into a failure.
+ *   The case `read.across-tenants-tie` is not part of the list when the adapter has no `seedWithId`,
+ *   so it is neither run, counted nor skipped.
  * @returns The cases, in order.
  * @example
  * for (const c of userDirectoryPortConformanceCases(adapter)) it(c.name, c.run)
@@ -41,7 +44,7 @@ export function userDirectoryPortConformanceCases(
   options: UserDirectoryConformanceOptions = {}
 ): UserDirectoryConformanceCase[] {
   const requireAll = options.requireAll === true
-  return CASES.map((c) => ({
+  return CASES.filter((c) => c.applies?.(adapter) !== false).map((c) => ({
     name: c.name,
     run: async (): Promise<void> => {
       await adapter.reset?.()
@@ -70,7 +73,9 @@ async function runOne(c: UserDirectoryConformanceCase): Promise<UserDirectoryCas
  * broken rule; read `failed` and `skipped` on the report.
  *
  * @param adapter - The directory port under test, with a way to store accounts.
- * @param options - `requireAll` turns a skipped case into a failure.
+ * @param options - `requireAll` turns a case skipped for a missing optional directory method into a failure.
+ *   The case `read.across-tenants-tie` is not part of the list when the adapter has no `seedWithId`,
+ *   so it is neither run, counted nor skipped.
  * @returns The report: one result per case and the three counts.
  * @example
  * const report = await runUserDirectoryPortConformance(adapter, { requireAll: true })

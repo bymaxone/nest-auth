@@ -45,7 +45,7 @@ export interface UserDirectoryVocabulary {
   memberRole: string
   /** A status that is not blocked. */
   activeStatus: string
-  /** A status the host counts as blocked; the kit passes it as `blockedStatuses`. */
+  /** A status the host counts as blocked; the kit passes it as `blockedStatuses`, and the spelling cases also pass it in another letter case. */
   blockedStatus: string
 }
 
@@ -55,6 +55,14 @@ export interface UserDirectoryPortAdapter {
   directory: IUserDirectoryRepository
   /** Stores an account as given and returns the row the store holds, with its id. */
   seed: (account: UserDirectorySeed) => Promise<SafeAuthUser>
+  /**
+   * Optional: stores an account under the id the kit names and returns its row. The case that accounts
+   * of different tenants can share an instant and an id needs it. The kit names a UUID, so a store whose
+   * ids have another format cannot run that case. A host whose user ids are unique across
+   * every tenant leaves it out, because the tie cannot arise there, and the case is then not part of the list: it
+   * is neither run, counted nor skipped, with or without `requireAll`.
+   */
+  seedWithId?: (account: UserDirectorySeed, id: string) => Promise<SafeAuthUser>
   /** The role and status values the kit may use. */
   vocabulary: UserDirectoryVocabulary
   /**
@@ -66,7 +74,11 @@ export interface UserDirectoryPortAdapter {
 
 /** Options of a run. */
 export interface UserDirectoryConformanceOptions {
-  /** Turn a case that needs an optional method into a failure instead of a skip. Defaults to `false`. */
+  /**
+   * Turn a case that needs an optional method of the directory into a failure instead of a skip. Defaults to
+   * `false`. A missing `seedWithId` is not a missing method in this sense: the case that needs it is left out of the
+   * list.
+   */
   requireAll?: boolean
 }
 

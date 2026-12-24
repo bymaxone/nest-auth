@@ -378,4 +378,93 @@ describe('in-memory user directory store', () => {
     })
     expect(all).toMatchObject({ total: 4, tenants: 3 })
   })
+
+  it.each([
+    ['the larger id inserted first', ['id-b', 'id-a']],
+    ['the smaller id inserted first', ['id-a', 'id-b']]
+  ])(
+    'lists rows sharing an instant by the larger id first, whatever their tenant ids (%s)',
+    async (_label, order) => {
+      const store = createInMemoryUserDirectoryStore()
+      for (const id of order) {
+        await store.seedWithId(
+          seedOf({ tenantId: id === 'id-a' ? 't9' : 't1', email: `${id}@x.test` }),
+          id
+        )
+      }
+
+      const page = await store.directory.listAcrossTenants?.({ tenantIds: ['t1', 't9'], limit: 10 })
+
+      expect(page?.items.map((r) => `${r.tenantId}/${r.id}`)).toEqual(['t1/id-b', 't9/id-a'])
+    }
+  )
+
+  describe('two tenants holding the same user id', () => {
+    const ID = 'shared-id'
+    const held = async () => {
+      const store = createInMemoryUserDirectoryStore()
+      for (const tenantId of ['t1', 't2']) {
+        await store.seedWithId(seedOf({ tenantId, role: 'admin', emailVerified: true }), ID)
+      }
+      const read = async (tenantId: string) =>
+        (await store.directory.list({ tenantId, limit: 10 })).items
+      return { store, read }
+    }
+    const guard = { userId: ID, expectedRole: 'admin' }
+
+    it('changes the role of the one tenant it is asked for', async () => {
+      const { store, read } = await held()
+
+      const answer = await store.directory.updateRole?.({
+        ...guard,
+        tenantId: 't2',
+        expectedStatus: 'active',
+        role: 'member'
+      })
+
+      expect(answer).toBe('ok')
+      expect((await read('t1')).map((r) => r.role)).toEqual(['admin'])
+      expect((await read('t2')).map((r) => r.role)).toEqual(['member'])
+    })
+
+    it('changes the status of the one tenant it is asked for', async () => {
+      const { store, read } = await held()
+
+      const answer = await store.directory.updateStatusGuarded?.({
+        ...guard,
+        tenantId: 't2',
+        expectedStatus: 'active',
+        status: 'suspended'
+      })
+
+      expect(answer).toBe('ok')
+      expect((await read('t1')).map((r) => r.status)).toEqual(['active'])
+      expect((await read('t2')).map((r) => r.status)).toEqual(['suspended'])
+    })
+
+    it('removes the account of the one tenant it is asked for', async () => {
+      const { store, read } = await held()
+
+      const answer = await store.directory.deleteGuarded?.({ ...guard, tenantId: 't2' })
+
+      expect(answer).toBe('ok')
+      expect((await read('t1')).map((r) => r.id)).toEqual([ID])
+      expect(await read('t2')).toEqual([])
+    })
+
+    it('changes the verified flag of the one tenant it is asked for', async () => {
+      const { store, read } = await held()
+
+      const answer = await store.directory.updateEmailVerifiedGuarded?.({
+        ...guard,
+        tenantId: 't2',
+        expectedEmailVerified: true,
+        emailVerified: false
+      })
+
+      expect(answer).toBe('ok')
+      expect((await read('t1')).map((r) => r.emailVerified)).toEqual([true])
+      expect((await read('t2')).map((r) => r.emailVerified)).toEqual([false])
+    })
+  })
 })
