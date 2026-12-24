@@ -73,8 +73,8 @@ export function isPlatformRequestTrusted(
 /**
  * Refuses a state-changing platform request that does not come from a listed origin, in cookie
  * delivery, and one that carries a body that is not JSON (a form post is the request a browser
- * sends without a preflight). In bearer delivery it applies the dashboard's `TrustedOriginGuard`
- * unchanged, so the platform controllers carry one origin guard, not two.
+ * sends without a preflight). In bearer delivery it applies the dashboard's `TrustedOriginGuard`,
+ * so the platform controllers carry one origin guard, not two.
  *
  * @throws {AuthException} `auth.untrusted_origin` (403).
  * @throws {HttpException} `415` in the `auth.validation` envelope for a body that is not JSON.

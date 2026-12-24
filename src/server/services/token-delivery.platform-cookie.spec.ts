@@ -72,7 +72,7 @@ describe('TokenDeliveryService, platform cookie delivery', () => {
       expect(service('cookie').extractPlatformAccessToken(request)).toBeUndefined()
     })
 
-    // Scenario: bearer delivery with a cookie and a header. Expected: the header, as before.
+    // Scenario: bearer delivery with a cookie and a header. Expected: the header wins.
     it('keeps reading the header in bearer delivery', () => {
       const request = req({ cookies: { pat: 'c' }, headers: { authorization: 'Bearer h' } })
 
@@ -105,7 +105,7 @@ describe('TokenDeliveryService, platform cookie delivery', () => {
       expect(service('cookie').extractPlatformRefreshToken(request)).toBe(expected)
     })
 
-    // Scenario: bearer delivery. Expected: the body, as before.
+    // Scenario: bearer delivery. Expected: the body token is read.
     it('keeps reading the body in bearer delivery', () => {
       const request = req({ cookies: { prt: 'c' }, body: { refreshToken: 'b' } })
 

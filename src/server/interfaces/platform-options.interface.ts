@@ -2,7 +2,7 @@
  * @fileoverview The `platform` option group of `BymaxAuthModuleOptions`.
  *
  * Declared apart so the main options interface stays within its length limit; the module's
- * options type extends it, so `options.platform` reads exactly as before.
+ * options type extends it, so the group is read as `options.platform`.
  *
  * @layer Interfaces
  */
@@ -26,8 +26,8 @@ export interface PlatformOptionGroup {
      * `tokenDelivery`: the two planes are configured separately and share no cookie.
      *
      * - `'bearer'` — the tokens are in the response body and the access token comes back in the
-     *   `Authorization` header. This is the mode every earlier release had and the default; with
-     *   it the platform surface answers exactly as before.
+     *   `Authorization` header. This is the default; the platform routes answer with those
+     *   tokens and need no origin check.
      * - `'cookie'` — the tokens travel in HttpOnly cookies only. The body carries the admin and no
      *   token, the `Authorization` header and a body refresh token are ignored, and the platform
      *   routes become fail-closed against cross-site requests: they refuse any state-changing

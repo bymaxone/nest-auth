@@ -51,7 +51,7 @@ function verdict(method: string, headers: Record<string, unknown>, mode?: 'beare
 const REFUSED = AUTH_ERROR_CODES.UNTRUSTED_ORIGIN
 
 describe('PlatformOriginGuard', () => {
-  // Scenario: bearer delivery. Expected: the dashboard's origin check answers, unchanged: a
+  // Scenario: bearer delivery. Expected: the dashboard's origin check answers: a
   // cross-site request is refused, a same-origin one passes, and platform.trustedOrigins is not read.
   it.each([
     [{ 'sec-fetch-site': 'cross-site', origin: 'https://evil.test' }, REFUSED],

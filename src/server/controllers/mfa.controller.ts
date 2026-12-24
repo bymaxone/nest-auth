@@ -172,28 +172,6 @@ export class MfaController {
   }
 
   /**
-   * Redeems the temp token. With `platform.tokenDelivery: 'cookie'` this route never issues a
-   * platform session, whose tokens would reach a body: a platform temp token is refused with
-   * `MFA_TEMP_TOKEN_INVALID` before anything is spent. Otherwise it answers either plane.
-   *
-   * @param mfaTempToken - The temp token.
-   * @param code - The TOTP or recovery code.
-   * @param ip - Client IP address.
-   * @param userAgent - User-Agent header.
-   * @returns The auth result of the plane the token was issued for.
-   */
-  private redeem(
-    mfaTempToken: string,
-    code: string,
-    ip: string,
-    userAgent: string
-  ): Promise<AuthResult | PlatformAuthResult> {
-    return this.options.platform.tokenDelivery === 'cookie'
-      ? this.mfaService.challengeDashboardOnly(mfaTempToken, code, ip, userAgent)
-      : this.mfaService.challenge(mfaTempToken, code, ip, userAgent)
-  }
-
-  /**
    * Initiates the MFA setup flow for the authenticated user.
    *
    * Returns a TOTP secret, QR code URI, and plain-text recovery codes.
@@ -307,7 +285,7 @@ export class MfaController {
     // Cookie clearing policy lives on `clearMfaTempCookie` JSDoc.
     let result: AuthResult | PlatformAuthResult
     try {
-      result = await pinned(this.redeem(mfaTempToken, dto.code, ip, userAgent))
+      result = await pinned(this.mfaService.redeemTempToken(mfaTempToken, dto.code, ip, userAgent))
     } catch (err) {
       if (cookieToken !== undefined && isTokenInvalidException(err)) {
         this.clearMfaTempCookie(res)

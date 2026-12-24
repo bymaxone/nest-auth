@@ -50,6 +50,11 @@ function isTempTokenRefusal(error: unknown): boolean {
   return body.error.code === AUTH_ERROR_CODES.MFA_TEMP_TOKEN_INVALID
 }
 
+/**
+ * Moves the platform credentials between the body and the cookies on the platform routes marked
+ * with `PlatformCookieDelivery`. Active only when `platform.tokenDelivery` is `'cookie'`; in bearer
+ * delivery it passes every request and response through untouched.
+ */
 @Injectable()
 export class PlatformCookieDeliveryInterceptor implements NestInterceptor, OnModuleInit {
   private readonly logger = new Logger(PlatformCookieDeliveryInterceptor.name)

@@ -1273,8 +1273,8 @@ token pair, never a cookie. `createPlatformAuthClient` is the bearer client for 
 
 A console served to a browser can keep the session in cookies instead, so no script ever reads a token.
 Set `platform.tokenDelivery: 'cookie'` together with `platform.trustedOrigins`, the origins allowed to call
-the platform routes (the list may not be empty; boot fails without it). Bearer is unchanged when the option is
-absent: the same routes answer the same bodies, and the OpenAPI document is the same.
+the platform routes (the list may not be empty; boot fails without it). Bearer delivery, the default when the option is
+absent, answers tokens in the body and the OpenAPI document describes the bearer scheme.
 
 - **Which mode to choose.** _Bearer_ (the default) is for a caller that is not a browser page: a CLI, a
   server-rendered console that keeps the tokens on its own server, an automation. It carries no ambient
@@ -1325,14 +1325,14 @@ absent: the same routes answer the same bodies, and the OpenAPI document is the 
   ignored) and only the refresh cookie refreshes (a body token is ignored). The planes stay apart: a dashboard
   cookie never authenticates a platform route and the reverse. The dashboard `POST /mfa/challenge` refuses a
   platform temp token with `401 auth.mfa_temp_token_invalid` before anything is spent, so the token still
-  completes on `POST /platform/mfa/challenge`; in bearer delivery that route answers it as before.
+  completes on `POST /platform/mfa/challenge`; in bearer delivery that route answers it with the token pair in the body.
 - **CSRF.** The cookies are `SameSite=Strict`, and `PlatformOriginGuard` adds a second, independent check on
   every state-changing platform request in cookie delivery (GET, HEAD and OPTIONS write nothing and pass
   unchecked). It accepts a request whose `Sec-Fetch-Site` is `same-origin` or `none`, and refuses `cross-site` always. A `same-site` request (a sibling subdomain) and a request without
   `Sec-Fetch-Site` are accepted only when their `Origin`, or else the origin of their `Referer`, is in
   `trustedOrigins`; with neither, or with any other `Sec-Fetch-Site` value, they are refused. In cookie delivery
   this check replaces the dashboard's `cookies.trustedOrigins` check on the platform routes, so that list is
-  not asked for a second time; in bearer delivery the dashboard check applies unchanged. The answer is `403 auth.untrusted_origin`. A state-changing request with a body
+  not asked for a second time; in bearer delivery the dashboard check applies. The answer is `403 auth.untrusted_origin`. A state-changing request with a body
   must be JSON (`415` otherwise, on every platform route, refresh and logout included), so a plain HTML form cannot reach a route. The library does not derive an
   origin from the `Host` header: list your console's origin. `JwtPlatformGuard` applies the same origin check
   (not the JSON requirement, which is `PlatformOriginGuard`'s alone), so a route you guard yourself is covered

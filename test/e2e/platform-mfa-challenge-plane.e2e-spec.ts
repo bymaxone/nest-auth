@@ -127,8 +127,8 @@ describe('platform MFA challenge refuses a dashboard token before spending anyth
   })
 
   // Scenario: platform.tokenDelivery is 'bearer' and a platform temp token with a valid code is
-  // posted to the dashboard route. Expected: 200 with the platform token pair in the body, as before
-  // cookie delivery existed. Why: only cookie delivery refuses it, and bearer delivery is unchanged.
+  // posted to the dashboard route. Expected: 200 with the platform token pair in the body.
+  // Why: only cookie delivery refuses it; bearer delivery answers either plane.
   it('still answers a platform temp token at the dashboard route in bearer delivery', async () => {
     platformRepo.seed({
       id: 'platform-admin-1',
