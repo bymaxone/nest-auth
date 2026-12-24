@@ -19,11 +19,21 @@ import type {
   TenantRegistryConformanceReport,
   TenantRegistryPortAdapter
 } from './tenant-registry-conformance.types'
+import { createCases } from './tenant-registry-create-cases'
+import { limitCases } from './tenant-registry-limits-cases'
 import { listCases } from './tenant-registry-list-cases'
 import { readCases } from './tenant-registry-read-cases'
-import { createCases, updateCases } from './tenant-registry-write-cases'
+import { searchCases } from './tenant-registry-search-cases'
+import { updateCases } from './tenant-registry-update-cases'
 
-const CASES: readonly TenantKitCase[] = [...readCases, ...createCases, ...updateCases, ...listCases]
+const CASES: readonly TenantKitCase[] = [
+  ...readCases,
+  ...createCases,
+  ...updateCases,
+  ...listCases,
+  ...searchCases,
+  ...limitCases
+]
 
 /** The rule ids the kit checks, in run order. */
 export const tenantRegistryConformanceCaseNames: readonly string[] = CASES.map((c) => c.name)

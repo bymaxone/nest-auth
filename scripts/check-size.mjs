@@ -359,10 +359,10 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // It also carries platform cookie delivery: the delivery resolution and its boot checks, the cookie helpers, the origin
 // guard, the cookie interceptor and the cookie scheme descriptions of the OpenAPI document.
 // It also carries the four tenant error codes and the tenant vocabulary.
-// The server line holds the measured entry, 247,806 B, plus 30 B of headroom. The embedded package version can move
+// The server line holds the measured entry, 247,881 B, plus 30 B of headroom. The embedded package version can move
 // the compressed size without changing the raw length.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 247_836 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 247_911 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, the account actions with the protected-role and actor-reach rules, the address mask, the module and
@@ -376,9 +376,9 @@ const BUDGETS = [
   // re-exports live in the server entry, so none of them is bundled.
   { name: 'rate-limit (limit description)', path: 'dist/rate-limit/index.mjs', brotli: 1_353 },
   // The workspace, API key, user directory and tenant registry ports' conformance kits and the in-memory reference stores,
-  // 30 B above the measured 26,371 B, which includes the across-tenants tie case with its optional `seedWithId` and its four stored rows, the
+  // 30 B above the measured 28,377 B, which includes the tenant registry kit's update, create, list, search and limit cases, the write helpers they share, and the across-tenants tie case with its optional `seedWithId` and its four stored rows, the
   // predicate that leaves it out of the list, and the store's tenant-and-id keys. It is a test-time subpath: a host's production bundle never imports it.
-  { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 26_401 },
+  { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 28_407 },
   // 30 B above the measured 6,281 B, which holds the platform cookie names and paths of cookie delivery and the tenant vocabulary and error codes.
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 6_311 },
   // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of 9,294 B, which holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls, the workspace audit read and the account and invitation clients together. A consumer pays only

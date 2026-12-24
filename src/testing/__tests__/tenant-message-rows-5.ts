@@ -1,5 +1,5 @@
 /**
- * @fileoverview Part 5 of 5 of the exact failure messages of the tenant registry kit's assertions: each row
+ * @fileoverview Part 5 of 11 of the exact failure messages of the tenant registry kit's assertions: each row
  * names a case, the answer to alter, how, and what the case then says. Spec-only data.
  *
  * @layer Testing
@@ -10,243 +10,549 @@ import type { TenantMessageRow } from './tenant-message-rows'
 /** Part 5 of the pinned failure messages: each row alters one answer of a correct registry and names what the case then says. */
 export const tenantMessageRows5: readonly TenantMessageRow[] = [
   {
-    name: 'list.filter.status-pages',
-    at: { call: 1, kind: 'field:id:null' },
-    message: 'the status filter must apply to every page, not only the first'
-  },
-  {
-    name: 'list.filter.status-pages',
-    at: { call: 1, kind: 'field:id:text' },
-    message: 'the status filter must apply to every page, not only the first'
-  },
-  {
-    name: 'list.filter.status-pages',
+    name: 'write.update.frees-label',
     at: { call: 3, kind: 'text' },
-    message: 'the status filter must apply to every page, not only the first'
+    message: 'a label given up must be free for another tenant'
   },
   {
-    name: 'list.filter.status-pages',
-    at: { call: 3, kind: 'field:id:null' },
-    message: 'the status filter must apply to every page, not only the first'
+    name: 'write.update.frees-label',
+    at: { call: 3, kind: 'field:hostLabel:null' },
+    message: 'a label given up must be free for another tenant'
   },
   {
-    name: 'list.filter.status-pages',
-    at: { call: 3, kind: 'field:id:text' },
-    message: 'the status filter must apply to every page, not only the first'
+    name: 'write.update.frees-label',
+    at: { call: 3, kind: 'field:hostLabel:text' },
+    message: 'a label given up must be free for another tenant'
   },
   {
-    name: 'list.filter.status-pages',
-    at: { call: 4, kind: 'field:items:text' },
-    message: 'the status filter must apply to every page, not only the first'
-  },
-  {
-    name: 'list.filter.status-pages',
-    at: { call: 4, kind: 'field:items:empty' },
-    message: 'the status filter must apply to every page, not only the first'
-  },
-  {
-    name: 'list.filter.status-pages',
-    at: { call: 4, kind: 'field:items:dup' },
-    message: 'the status filter must apply to every page, not only the first'
-  },
-  {
-    name: 'list.filter.status-pages',
-    at: { call: 4, kind: 'field:nextCursor:null' },
-    message: 'the status filter must apply to every page, not only the first'
-  },
-  {
-    name: 'list.filter.status-pages',
-    at: { call: 4, kind: 'field:nextCursor:text' },
-    message: 'the status filter must apply to every page, not only the first'
-  },
-  {
-    name: 'list.filter.status-pages',
-    at: { call: 5, kind: 'field:items:text' },
-    message: 'the status filter must apply to every page, not only the first'
-  },
-  {
-    name: 'list.filter.status-pages',
-    at: { call: 5, kind: 'field:items:empty' },
-    message: 'the status filter must apply to every page, not only the first'
-  },
-  {
-    name: 'list.filter.status-pages',
-    at: { call: 5, kind: 'field:items:dup' },
-    message: 'the status filter must apply to every page, not only the first'
-  },
-  {
-    name: 'list.filter.status-pages',
-    at: { call: 5, kind: 'field:nextCursor:text' },
-    message: 'the status filter must apply to every page, not only the first'
-  },
-  {
-    name: 'list.filter.search',
-    at: { call: 2, kind: 'text' },
-    message: 'search must match a prefix of the label or the name, ignoring case'
-  },
-  {
-    name: 'list.filter.search',
-    at: { call: 2, kind: 'field:items:null' },
-    message: 'search must match a prefix of the label or the name, ignoring case'
-  },
-  {
-    name: 'list.filter.search',
-    at: { call: 2, kind: 'field:items:text' },
-    message: 'search must match a prefix of the label or the name, ignoring case'
-  },
-  {
-    name: 'list.filter.search',
-    at: { call: 2, kind: 'field:items:empty' },
-    message: 'search must match a prefix of the label or the name, ignoring case'
-  },
-  {
-    name: 'list.filter.search',
-    at: { call: 2, kind: 'field:items:dup' },
-    message: 'search must match a prefix of the label or the name, ignoring case'
-  },
-  {
-    name: 'list.filter.search',
-    at: { call: 2, kind: 'field:nextCursor:text' },
-    message: 'search must match a prefix of the label or the name, ignoring case'
-  },
-  {
-    name: 'list.filter.search',
-    at: { call: 3, kind: 'text' },
-    message: 'search must be a prefix, not a substring'
-  },
-  {
-    name: 'list.filter.search',
-    at: { call: 3, kind: 'field:items:null' },
-    message: 'search must be a prefix, not a substring'
-  },
-  {
-    name: 'list.filter.search',
-    at: { call: 3, kind: 'field:items:text' },
-    message: 'search must be a prefix, not a substring'
-  },
-  {
-    name: 'list.filter.search-display-name',
+    name: 'write.update.clears-label',
     at: { call: 0, kind: 'text' },
-    message: 'search must match a tenant with no label by its name'
+    message: "update answered 'not_found' for the stored version"
   },
   {
-    name: 'list.filter.search-display-name',
+    name: 'write.update.clears-label',
     at: { call: 0, kind: 'field:id:null' },
-    message: 'search must match a tenant with no label by its name'
+    message: "update answered 'not_found' for the stored version"
   },
   {
-    name: 'list.filter.search-display-name',
+    name: 'write.update.clears-label',
     at: { call: 0, kind: 'field:id:text' },
-    message: 'search must match a tenant with no label by its name'
+    message: "update answered 'not_found' for the stored version"
   },
   {
-    name: 'list.filter.search-display-name',
-    at: { call: 1, kind: 'field:items:text' },
-    message: 'search must match a tenant with no label by its name'
+    name: 'write.update.clears-label',
+    at: { call: 0, kind: 'field:version:null' },
+    message: "update answered 'stale' for the stored version"
   },
   {
-    name: 'list.filter.search-display-name',
-    at: { call: 1, kind: 'field:items:empty' },
-    message: 'search must match a tenant with no label by its name'
+    name: 'write.update.clears-label',
+    at: { call: 0, kind: 'field:version:text' },
+    message: "update answered 'stale' for the stored version"
   },
   {
-    name: 'list.filter.search-display-name',
-    at: { call: 1, kind: 'field:items:dup' },
-    message: 'search must match a tenant with no label by its name'
-  },
-  {
-    name: 'list.filter.search-display-name',
-    at: { call: 1, kind: 'field:nextCursor:text' },
-    message: 'search must match a tenant with no label by its name'
-  },
-  {
-    name: 'count.by-status',
-    at: { call: 0, kind: 'text' },
-    message: 'countByStatus must carry a number for every status'
-  },
-  {
-    name: 'count.by-status',
-    at: { call: 0, kind: 'field:active:null' },
-    message: 'countByStatus must carry a number for every status'
-  },
-  {
-    name: 'count.by-status',
-    at: { call: 0, kind: 'field:active:text' },
-    message: 'countByStatus must carry a number for every status'
-  },
-  {
-    name: 'count.by-status',
-    at: { call: 0, kind: 'field:suspended:null' },
-    message: 'countByStatus must carry a number for every status'
-  },
-  {
-    name: 'count.by-status',
-    at: { call: 0, kind: 'field:suspended:text' },
-    message: 'countByStatus must carry a number for every status'
-  },
-  {
-    name: 'count.by-status',
-    at: { call: 0, kind: 'field:pending_deletion:null' },
-    message: 'countByStatus must carry a number for every status'
-  },
-  {
-    name: 'count.by-status',
-    at: { call: 0, kind: 'field:pending_deletion:text' },
-    message: 'countByStatus must carry a number for every status'
-  },
-  {
-    name: 'count.by-status',
+    name: 'write.update.clears-label',
     at: { call: 1, kind: 'text' },
+    message: "update answered 'perturbed' for the stored version"
+  },
+  {
+    name: 'write.update.clears-label',
+    at: { call: 1, kind: 'field:hostLabel:text' },
+    message: 'a null label in a patch must clear it'
+  },
+  {
+    name: 'write.update.clears-label',
+    at: { call: 2, kind: 'text' },
+    message: 'a label cleared by a patch must stop resolving'
+  },
+  {
+    name: 'write.update.clears-label',
+    at: { call: 3, kind: 'null' },
+    message: 'a stored tenant was expected, and the lookup returned null'
+  },
+  {
+    name: 'write.update.clears-label',
+    at: { call: 3, kind: 'text' },
+    message: 'a label cleared by a patch must be stored as cleared'
+  },
+  {
+    name: 'write.update.clears-label',
+    at: { call: 3, kind: 'field:hostLabel:text' },
+    message: 'a label cleared by a patch must be stored as cleared'
+  },
+  {
+    name: 'write.update.clears-domains',
+    at: { call: 0, kind: 'text' },
     message: "update answered 'not_found' for the stored version"
   },
   {
-    name: 'count.by-status',
+    name: 'write.update.clears-domains',
+    at: { call: 0, kind: 'field:id:null' },
+    message: "update answered 'not_found' for the stored version"
+  },
+  {
+    name: 'write.update.clears-domains',
+    at: { call: 0, kind: 'field:id:text' },
+    message: "update answered 'not_found' for the stored version"
+  },
+  {
+    name: 'write.update.clears-domains',
+    at: { call: 0, kind: 'field:domains:text' },
+    message: 'a domain cleared by a patch must be free for another tenant'
+  },
+  {
+    name: 'write.update.clears-domains',
+    at: { call: 0, kind: 'field:version:null' },
+    message: "update answered 'stale' for the stored version"
+  },
+  {
+    name: 'write.update.clears-domains',
+    at: { call: 0, kind: 'field:version:text' },
+    message: "update answered 'stale' for the stored version"
+  },
+  {
+    name: 'write.update.clears-domains',
+    at: { call: 1, kind: 'text' },
+    message: "update answered 'perturbed' for the stored version"
+  },
+  {
+    name: 'write.update.clears-domains',
+    at: { call: 1, kind: 'field:domains:text' },
+    message: 'an empty domain list in a patch must clear the list'
+  },
+  {
+    name: 'write.update.clears-domains',
+    at: { call: 2, kind: 'text' },
+    message: 'a domain cleared by a patch must stop resolving'
+  },
+  {
+    name: 'write.update.clears-domains',
+    at: { call: 3, kind: 'null' },
+    message: 'a stored tenant was expected, and the lookup returned null'
+  },
+  {
+    name: 'write.update.clears-domains',
+    at: { call: 3, kind: 'field:domains:text' },
+    message: 'the domains cleared by a patch must be stored as cleared'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 0, kind: 'text' },
+    message: "update answered 'not_found' for the stored version"
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 0, kind: 'field:id:null' },
+    message: "update answered 'not_found' for the stored version"
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 0, kind: 'field:id:text' },
+    message: "update answered 'not_found' for the stored version"
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 0, kind: 'field:version:null' },
+    message: "update answered 'stale' for the stored version"
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 0, kind: 'field:version:text' },
+    message: "update answered 'stale' for the stored version"
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 1, kind: 'text' },
+    message: "update answered 'perturbed' for the stored version"
+  },
+  {
+    name: 'write.update.status-fields',
     at: { call: 1, kind: 'field:id:null' },
-    message: "update answered 'not_found' for the stored version"
+    message: 'a row stored by a suspending update must hold every field as given, but differs in id'
   },
   {
-    name: 'count.by-status',
+    name: 'write.update.status-fields',
     at: { call: 1, kind: 'field:id:text' },
-    message: "update answered 'not_found' for the stored version"
+    message: 'a row stored by a suspending update must hold every field as given, but differs in id'
   },
   {
-    name: 'count.by-status',
+    name: 'write.update.status-fields',
+    at: { call: 1, kind: 'field:hostLabel:null' },
+    message:
+      'a row stored by a suspending update must hold every field as given, but differs in hostLabel'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 1, kind: 'field:hostLabel:text' },
+    message:
+      'a row stored by a suspending update must hold every field as given, but differs in hostLabel'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 1, kind: 'field:domains:text' },
+    message:
+      'a row stored by a suspending update must hold every field as given, but differs in domains'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 1, kind: 'field:domains:empty' },
+    message:
+      'a row stored by a suspending update must hold every field as given, but differs in domains'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 1, kind: 'field:domains:dup' },
+    message:
+      'a row stored by a suspending update must hold every field as given, but differs in domains'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 1, kind: 'field:displayName:null' },
+    message:
+      'a row stored by a suspending update must hold every field as given, but differs in displayName'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 1, kind: 'field:displayName:text' },
+    message:
+      'a row stored by a suspending update must hold every field as given, but differs in displayName'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 1, kind: 'field:status:null' },
+    message: 'update must store status and suspendedAt'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 1, kind: 'field:status:text' },
+    message: 'update must store status and suspendedAt'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 1, kind: 'field:createdAt:null' },
+    message:
+      'a row stored by a suspending update must hold every field as given, but differs in createdAt'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 1, kind: 'field:suspendedAt:null' },
+    message: 'update must store status and suspendedAt'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 1, kind: 'field:metadata:text' },
+    message:
+      'a row stored by a suspending update must hold every field as given, but differs in metadata'
+  },
+  {
+    name: 'write.update.status-fields',
     at: { call: 1, kind: 'field:version:null' },
     message: "update answered 'stale' for the stored version"
   },
   {
-    name: 'count.by-status',
+    name: 'write.update.status-fields',
     at: { call: 1, kind: 'field:version:text' },
     message: "update answered 'stale' for the stored version"
   },
   {
-    name: 'count.by-status',
-    at: { call: 2, kind: 'text' },
+    name: 'write.update.status-fields',
+    at: { call: 2, kind: 'null' },
+    message: 'a stored tenant was expected, and the lookup returned null'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 2, kind: 'field:id:null' },
+    message: 'a row stored by a suspending update must hold every field as given, but differs in id'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 2, kind: 'field:id:text' },
+    message: 'a row stored by a suspending update must hold every field as given, but differs in id'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 2, kind: 'field:hostLabel:null' },
+    message:
+      'a row stored by a suspending update must hold every field as given, but differs in hostLabel'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 2, kind: 'field:hostLabel:text' },
+    message:
+      'a row stored by a suspending update must hold every field as given, but differs in hostLabel'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 2, kind: 'field:domains:text' },
+    message:
+      'a row stored by a suspending update must hold every field as given, but differs in domains'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 2, kind: 'field:domains:empty' },
+    message:
+      'a row stored by a suspending update must hold every field as given, but differs in domains'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 2, kind: 'field:domains:dup' },
+    message:
+      'a row stored by a suspending update must hold every field as given, but differs in domains'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 2, kind: 'field:displayName:null' },
+    message:
+      'a row stored by a suspending update must hold every field as given, but differs in displayName'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 2, kind: 'field:displayName:text' },
+    message:
+      'a row stored by a suspending update must hold every field as given, but differs in displayName'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 2, kind: 'field:status:null' },
+    message:
+      'a row stored by a suspending update must hold every field as given, but differs in status'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 2, kind: 'field:status:text' },
+    message:
+      'a row stored by a suspending update must hold every field as given, but differs in status'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 2, kind: 'field:createdAt:null' },
+    message:
+      'a row stored by a suspending update must hold every field as given, but differs in createdAt'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 2, kind: 'field:suspendedAt:null' },
+    message:
+      'a row stored by a suspending update must hold every field as given, but differs in suspendedAt'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 2, kind: 'field:metadata:text' },
+    message:
+      'a row stored by a suspending update must hold every field as given, but differs in metadata'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 3, kind: 'text' },
     message: "update answered 'perturbed' for the stored version"
   },
   {
-    name: 'count.by-status',
-    at: { call: 3, kind: 'text' },
-    message: 'a suspended tenant must be counted once, as suspended'
+    name: 'write.update.status-fields',
+    at: { call: 3, kind: 'field:id:null' },
+    message: 'a row stored by a scheduling update must hold every field as given, but differs in id'
   },
   {
-    name: 'count.by-status',
-    at: { call: 3, kind: 'field:active:null' },
-    message: 'a suspended tenant must be counted once, as suspended'
+    name: 'write.update.status-fields',
+    at: { call: 3, kind: 'field:id:text' },
+    message: 'a row stored by a scheduling update must hold every field as given, but differs in id'
   },
   {
-    name: 'count.by-status',
-    at: { call: 3, kind: 'field:active:text' },
-    message: 'a suspended tenant must be counted once, as suspended'
+    name: 'write.update.status-fields',
+    at: { call: 3, kind: 'field:hostLabel:null' },
+    message:
+      'a row stored by a scheduling update must hold every field as given, but differs in hostLabel'
   },
   {
-    name: 'count.by-status',
-    at: { call: 3, kind: 'field:suspended:null' },
-    message: 'a suspended tenant must be counted once, as suspended'
+    name: 'write.update.status-fields',
+    at: { call: 3, kind: 'field:hostLabel:text' },
+    message:
+      'a row stored by a scheduling update must hold every field as given, but differs in hostLabel'
   },
   {
-    name: 'count.by-status',
-    at: { call: 3, kind: 'field:suspended:text' },
-    message: 'a suspended tenant must be counted once, as suspended'
+    name: 'write.update.status-fields',
+    at: { call: 3, kind: 'field:domains:text' },
+    message:
+      'a row stored by a scheduling update must hold every field as given, but differs in domains'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 3, kind: 'field:domains:empty' },
+    message:
+      'a row stored by a scheduling update must hold every field as given, but differs in domains'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 3, kind: 'field:domains:dup' },
+    message:
+      'a row stored by a scheduling update must hold every field as given, but differs in domains'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 3, kind: 'field:displayName:null' },
+    message:
+      'a row stored by a scheduling update must hold every field as given, but differs in displayName'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 3, kind: 'field:displayName:text' },
+    message:
+      'a row stored by a scheduling update must hold every field as given, but differs in displayName'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 3, kind: 'field:status:null' },
+    message:
+      'a row stored by a scheduling update must hold every field as given, but differs in status'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 3, kind: 'field:status:text' },
+    message:
+      'a row stored by a scheduling update must hold every field as given, but differs in status'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 3, kind: 'field:createdAt:null' },
+    message:
+      'a row stored by a scheduling update must hold every field as given, but differs in createdAt'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 3, kind: 'field:suspendedAt:null' },
+    message: 'update must store deletionScheduledFor and keep suspendedAt'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 3, kind: 'field:deletionScheduledFor:null' },
+    message: 'update must store deletionScheduledFor and keep suspendedAt'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 3, kind: 'field:metadata:text' },
+    message:
+      'a row stored by a scheduling update must hold every field as given, but differs in metadata'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 3, kind: 'field:version:null' },
+    message: "update answered 'stale' for the stored version"
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 3, kind: 'field:version:text' },
+    message: "update answered 'stale' for the stored version"
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 4, kind: 'null' },
+    message: 'a stored tenant was expected, and the lookup returned null'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 4, kind: 'field:id:null' },
+    message: 'a row stored by a scheduling update must hold every field as given, but differs in id'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 4, kind: 'field:id:text' },
+    message: 'a row stored by a scheduling update must hold every field as given, but differs in id'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 4, kind: 'field:hostLabel:null' },
+    message:
+      'a row stored by a scheduling update must hold every field as given, but differs in hostLabel'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 4, kind: 'field:hostLabel:text' },
+    message:
+      'a row stored by a scheduling update must hold every field as given, but differs in hostLabel'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 4, kind: 'field:domains:text' },
+    message:
+      'a row stored by a scheduling update must hold every field as given, but differs in domains'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 4, kind: 'field:domains:empty' },
+    message:
+      'a row stored by a scheduling update must hold every field as given, but differs in domains'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 4, kind: 'field:domains:dup' },
+    message:
+      'a row stored by a scheduling update must hold every field as given, but differs in domains'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 4, kind: 'field:displayName:null' },
+    message:
+      'a row stored by a scheduling update must hold every field as given, but differs in displayName'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 4, kind: 'field:displayName:text' },
+    message:
+      'a row stored by a scheduling update must hold every field as given, but differs in displayName'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 4, kind: 'field:status:null' },
+    message:
+      'a row stored by a scheduling update must hold every field as given, but differs in status'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 4, kind: 'field:status:text' },
+    message:
+      'a row stored by a scheduling update must hold every field as given, but differs in status'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 4, kind: 'field:createdAt:null' },
+    message:
+      'a row stored by a scheduling update must hold every field as given, but differs in createdAt'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 4, kind: 'field:suspendedAt:null' },
+    message:
+      'a row stored by a scheduling update must hold every field as given, but differs in suspendedAt'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 4, kind: 'field:deletionScheduledFor:null' },
+    message:
+      'a row stored by a scheduling update must hold every field as given, but differs in deletionScheduledFor'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 4, kind: 'field:metadata:text' },
+    message:
+      'a row stored by a scheduling update must hold every field as given, but differs in metadata'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 5, kind: 'text' },
+    message: "update answered 'perturbed' for the stored version"
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 5, kind: 'field:id:null' },
+    message: 'a row stored by a clearing update must hold every field as given, but differs in id'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 5, kind: 'field:id:text' },
+    message: 'a row stored by a clearing update must hold every field as given, but differs in id'
+  },
+  {
+    name: 'write.update.status-fields',
+    at: { call: 5, kind: 'field:hostLabel:null' },
+    message:
+      'a row stored by a clearing update must hold every field as given, but differs in hostLabel'
   }
 ]

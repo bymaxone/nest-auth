@@ -388,7 +388,7 @@ export const AUTH_ERROR_CODES = {
    * must refuse without rotating or revoking any credential, so a resumed tenant's sessions work again.
    */
   TENANT_SUSPENDED: 'auth.tenant_suspended',
-  /** A tenant write collided on `id`, `hostLabel`, a domain, the version or the status; `details.field` names it. */
+  /** A tenant write collided on `id`, `hostLabel` or a domain; `details.field` names it. */
   TENANT_CONFLICT: 'auth.tenant_conflict',
   /** The tenant registry could not be read or written, so the request was refused. A client may retry later. */
   TENANT_REGISTRY_UNAVAILABLE: 'auth.tenant_registry_unavailable'

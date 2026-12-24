@@ -16,7 +16,8 @@ export interface AuthTenant {
   readonly id: string
   /**
    * The tenant's subdomain: one DNS label, lower case, 3 to 63 characters of `a-z 0-9 -`, no leading or
-   * trailing hyphen. Unique across tenants. `null` for a tenant reached only through custom domains.
+   * trailing hyphen. Unique across tenants. `null` for a tenant reached only through custom domains; tenants
+   * with no label never collide with each other.
    */
   readonly hostLabel: string | null
   /**
@@ -82,9 +83,15 @@ export interface ListTenantsParams {
 
 /** One page of tenants. */
 export interface TenantPage {
-  /** Rows in `(createdAt DESC, id DESC)` order. */
+  /**
+   * Rows in `(createdAt DESC, id DESC)` order. Ids are ordered by the store's own order, which must be
+   * total, so two distinct ids never tie. A page that has a next page holds exactly `limit` rows.
+   */
   items: AuthTenant[]
-  /** The cursor of the next page, `null` on the last. */
+  /**
+   * The cursor of the next page, `null` on the last. The page that holds the last matching row has no
+   * cursor, so an empty page appears only when nothing matches.
+   */
   nextCursor: string | null
 }
 
@@ -96,7 +103,8 @@ export type TenantUpdateFailure = 'not_found' | 'stale'
  *
  * The three lookups are required. `create` and `update` are optional for a registry another system
  * writes; a caller must refuse an operator write when they are absent. `list` and `countByStatus` are
- * optional for the same reason.
+ * optional for the same reason. A row a call returns is the caller's own: changing it does not change the
+ * stored one.
  */
 export interface ITenantRegistry {
   /**
@@ -116,7 +124,8 @@ export interface ITenantRegistry {
   findByHostLabel(label: string): Promise<AuthTenant | null>
 
   /**
-   * Reads the tenant that owns a full host name.
+   * Reads the tenant that owns a full host name. Only a domain a tenant lists answers; a host that is
+   * only another tenant's label gives `null`.
    *
    * @param domain - A lower-case host name without port.
    * @returns The row, or `null`.
@@ -141,7 +150,8 @@ export interface ITenantRegistry {
    * A write that applies bumps `version` by exactly 1. A label or domain the patch gives up is free for
    * another tenant from the moment the write is visible. The unique constraints decide a collision, as
    * in `create`, so two updates that take one free label or domain cannot both apply, and domains are
-   * compared case-insensitively here too.
+   * compared case-insensitively here too. A patch that repeats a value the tenant already holds is not a
+   * collision.
    *
    * @param id - The tenant to change.
    * @param expectedVersion - The version the caller read.

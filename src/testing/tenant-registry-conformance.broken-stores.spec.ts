@@ -61,7 +61,7 @@ describe('a broken registry fails the case that states its rule', () => {
   it('two creates of one id that both win', async () => {
     const failed = await failuresOf(racy())
     expect(failed['write.create.concurrent']).toBe(
-      'two concurrent creates of one id must have exactly one winner, not 2'
+      'concurrent writes that take one id must have exactly one winner, not 2'
     )
   })
 
@@ -189,7 +189,9 @@ describe('a broken registry fails the case that states its rule', () => {
       create: async (input) =>
         await base.create({ ...input, createdAt: new Date(input.createdAt.getTime() + 1000) })
     })
-    expect(failed['write.create.stores']).toBe('create must keep createdAt')
+    expect(failed['write.create.stores']).toBe(
+      'the row create returns must hold every field as given, but differs in createdAt'
+    )
   })
 
   it.each([
@@ -215,7 +217,7 @@ describe('a broken registry fails the case that states its rule', () => {
       }
     })
     expect(failed['write.update.replaces-lists']).toBe(
-      'domains in a patch must replace the old list'
+      'a row an update returns, from a patch that replaces the lists, must hold every field as given, but differs in domains'
     )
   })
 
@@ -235,7 +237,7 @@ describe('a broken registry fails the case that states its rule', () => {
       }
     })
     expect(failed['write.update.replaces-lists']).toBe(
-      'metadata in a patch must replace the old metadata'
+      'a row an update returns, from a patch that replaces the lists, must hold every field as given, but differs in metadata'
     )
   })
 
@@ -245,7 +247,9 @@ describe('a broken registry fails the case that states its rule', () => {
       ...base,
       create: async (input) => await base.create({ ...input, metadata: {} })
     })
-    expect(failed['write.update.replaces-lists']).toBe('create must store the metadata given')
+    expect(failed['write.create.stores']).toBe(
+      'the row create returns must hold every field as given, but differs in metadata'
+    )
   })
 
   it('an update that empties the metadata instead of replacing it', async () => {
@@ -260,7 +264,7 @@ describe('a broken registry fails the case that states its rule', () => {
         )
     })
     expect(failed['write.update.replaces-lists']).toBe(
-      'metadata in a patch must replace the old metadata'
+      'a row an update returns, from a patch that replaces the lists, must hold every field as given, but differs in metadata'
     )
   })
 
@@ -281,7 +285,7 @@ describe('a broken registry fails the case that states its rule', () => {
         )
     })
     expect(failed['write.update.replaces-lists']).toBe(
-      'metadata in a patch must replace the old metadata'
+      'a row an update returns, from a patch that replaces the lists, must hold every field as given, but differs in metadata'
     )
   })
 
@@ -307,7 +311,7 @@ describe('a broken registry fails the case that states its rule', () => {
       }
     })
     expect(failed['write.update.replaces-lists']).toBe(
-      'domains in a patch must replace the old list'
+      'a row an update returns, from a patch that replaces the lists, must hold every field as given, but differs in domains'
     )
   })
 

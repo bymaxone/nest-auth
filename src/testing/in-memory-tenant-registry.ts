@@ -45,9 +45,12 @@ const copy = (row: AuthTenant): AuthTenant => ({
 
 const fold = (value: string): string => value.toLowerCase()
 
+/** Orders two ids by their UTF-16 code units: exact and total, so two distinct ids never tie. */
+const compareIds = (a: string, b: string): number => Number(a > b) - Number(a < b)
+
 /** Newest first, ties broken by the larger id first. */
 const newestFirst = (a: AuthTenant, b: AuthTenant): number =>
-  b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id)
+  b.createdAt.getTime() - a.createdAt.getTime() || compareIds(b.id, a.id)
 
 const encodeCursor = (row: AuthTenant): string =>
   Buffer.from(JSON.stringify([row.createdAt.getTime(), row.id])).toString('base64url')
@@ -66,8 +69,7 @@ function decodeCursor(cursor: string): { at: number; id: string } | null {
 
 /** Whether a row sorts after the position, in the list order. */
 const isAfter = (row: AuthTenant, at: { at: number; id: string }): boolean =>
-  row.createdAt.getTime() < at.at ||
-  (row.createdAt.getTime() === at.at && row.id.localeCompare(at.id) < 0)
+  row.createdAt.getTime() < at.at || (row.createdAt.getTime() === at.at && row.id < at.id)
 
 /** Whether a row passes the filters of a list. */
 function matches(row: AuthTenant, params: ListTenantsParams): boolean {

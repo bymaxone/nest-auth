@@ -11,6 +11,12 @@ import { tenantMessageRows2 } from './tenant-message-rows-2'
 import { tenantMessageRows3 } from './tenant-message-rows-3'
 import { tenantMessageRows4 } from './tenant-message-rows-4'
 import { tenantMessageRows5 } from './tenant-message-rows-5'
+import { tenantMessageRows6 } from './tenant-message-rows-6'
+import { tenantMessageRows7 } from './tenant-message-rows-7'
+import { tenantMessageRows8 } from './tenant-message-rows-8'
+import { tenantMessageRows9 } from './tenant-message-rows-9'
+import { tenantMessageRows10 } from './tenant-message-rows-10'
+import { tenantMessageRows11 } from './tenant-message-rows-11'
 
 /** A case, the answer to alter, and the failure message that follows (ids and instants as tokens). */
 export interface TenantMessageRow {
@@ -25,5 +31,11 @@ export const tenantMessageRows: readonly TenantMessageRow[] = [
   ...tenantMessageRows2,
   ...tenantMessageRows3,
   ...tenantMessageRows4,
-  ...tenantMessageRows5
+  ...tenantMessageRows5,
+  ...tenantMessageRows6,
+  ...tenantMessageRows7,
+  ...tenantMessageRows8,
+  ...tenantMessageRows9,
+  ...tenantMessageRows10,
+  ...tenantMessageRows11
 ]
