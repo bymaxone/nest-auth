@@ -1289,7 +1289,11 @@ absent, answers tokens in the body and the OpenAPI document describes the bearer
   `Path=/` and has no `Domain`. Setting `platform.cookies.accessTokenName` opts out of that prefix: the
   name you give is used as written. `SameSite=Strict` does not stop a request from a sibling subdomain, which
   is same-site; `PlatformOriginGuard` does, since it refuses a state-changing `same-site` request unless its `Origin` (else
-  its `Referer`'s origin) is listed in `trustedOrigins`.
+  its `Referer`'s origin) is listed in `trustedOrigins`. The refresh and MFA temp cookies are scoped to a path,
+  so they cannot carry the `__Host-` name, and a sibling subdomain can set a cookie of the same name with a
+  parent `Domain` and a longer path. The browser sends that one first, and the cookie parser keeps the first
+  value of a repeated name, so the library reads the sibling's. Do not serve the console under a parent domain
+  whose other subdomains you do not trust.
 - **CORS.** Do not combine cookie delivery with an `Access-Control-Allow-Origin` that echoes back any
   request origin, together with `Access-Control-Allow-Credentials: true`, on the platform routes. A page on
   another site sends none of the `SameSite=Strict` cookies, but a page on a sibling subdomain is same-site:
@@ -1308,6 +1312,8 @@ absent, answers tokens in the body and the OpenAPI document describes the bearer
   be able to retry. The temp-token cookie is also cleared when the challenge answers `auth.mfa_temp_token_invalid`
   (it can never work again) and kept on a wrong code or a lock.
 - **Attributes.** `HttpOnly`, `SameSite=Strict`, host-only (no `Domain`), `Secure` when `secureCookies` is on.
+  The refresh cookie lives `jwt.refreshExpiresInDays`, or `jwt.absoluteSessionLifetimeDays` when that cap is
+  on and shorter; with the cap off (`0`) it lives `jwt.refreshExpiresInDays`.
   The defaults are `platform_access_token` on `/`, `platform_refresh_token` on `/<routePrefix>/platform` and
   `platform_mfa_temp_token` on `/<routePrefix>/platform/mfa`; the access cookie is `__Host-platform_access_token`
   when `secureCookies` is on and its path is `/`. `refreshCookiePath` must cover `platform/refresh` and

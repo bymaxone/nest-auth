@@ -28,9 +28,17 @@ function base(options: ResolvedOptions, path: string): CookieOptions {
   })
 }
 
-/** The lifetime of the refresh cookie: the refresh lifetime, capped by the absolute session lifetime. */
+/**
+ * The lifetime of the refresh cookie: the refresh lifetime, capped by the absolute session lifetime
+ * when that cap is on. A cap of `0` switches the cap off, so the cookie then lives the refresh
+ * lifetime; taking the minimum with `0` would send `Max-Age=0` and the browser would drop the cookie.
+ */
 function refreshMaxAgeMs(options: ResolvedOptions): number {
-  const days = Math.min(options.jwt.refreshExpiresInDays, options.jwt.absoluteSessionLifetimeDays)
+  const { refreshExpiresInDays, absoluteSessionLifetimeDays } = options.jwt
+  const days =
+    absoluteSessionLifetimeDays > 0
+      ? Math.min(refreshExpiresInDays, absoluteSessionLifetimeDays)
+      : refreshExpiresInDays
   return days * MS_PER_DAY
 }
 

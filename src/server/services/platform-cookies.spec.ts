@@ -96,6 +96,16 @@ describe('platform cookies', () => {
     expect(res.cookie.mock.calls[1]?.[2].maxAge).toBe(2 * 86_400_000)
   })
 
+  // Scenario: the absolute session lifetime is 0, which switches the cap off. Expected: the refresh
+  // cookie lives the refresh lifetime; a Max-Age of 0 would make the browser drop it at once.
+  it('does not cap the refresh cookie when the absolute session lifetime is off', () => {
+    const res = response()
+
+    setPlatformSessionCookies(asRes(res), options({ refreshDays: 7, absoluteDays: 0 }), 'a', 'r')
+
+    expect(res.cookie.mock.calls[1]?.[2].maxAge).toBe(7 * 86_400_000)
+  })
+
   // Scenario: the MFA temp token is set. Expected: five minutes, on the challenge path.
   it('sets the MFA temp cookie for five minutes on its path', () => {
     const res = response()
