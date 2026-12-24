@@ -291,6 +291,7 @@ describe('numeric options at boot', () => {
     'workspaces.maxPendingInvitationsPerWorkspace',
     'workspaces.membershipCacheTtlSeconds',
     'workspaces.deletionGraceDays',
+    'workspaces.maxExportRows',
     'workspaces.accessDeniedEvents.max',
     'workspaces.accessDeniedEvents.windowSeconds',
     'apiKeys.lastUsedFlushSeconds'

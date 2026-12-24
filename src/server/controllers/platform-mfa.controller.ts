@@ -15,6 +15,7 @@ import type { Request } from 'express'
 import { AUTH_THROTTLE_CONFIGS } from '../constants/throttle-configs'
 import { AuthRateLimit } from '../decorators/auth-rate-limit.decorator'
 import { CurrentUser } from '../decorators/current-user.decorator'
+import { PlatformCookieDelivery } from '../decorators/platform-cookie-delivery.decorator'
 import { RequestEncoding } from '../decorators/request-encoding.decorator'
 import { Throttle } from '../decorators/throttle.decorator'
 import { MfaDisableDto } from '../dto/mfa-disable.dto'
@@ -23,9 +24,10 @@ import { MfaSetupDto } from '../dto/mfa-setup.dto'
 import { MfaVerifyDto } from '../dto/mfa-verify.dto'
 import { AuthRateLimitGuard } from '../guards/auth-rate-limit.guard'
 import { JwtPlatformGuard } from '../guards/jwt-platform.guard'
+import { PlatformOriginGuard } from '../guards/platform-origin.guard'
 import { RequestEncodingGuard } from '../guards/request-encoding.guard'
-import { TrustedOriginGuard } from '../guards/trusted-origin.guard'
 import { NoStoreInterceptor } from '../interceptors/no-store.interceptor'
+import { PlatformCookieDeliveryInterceptor } from '../interceptors/platform-cookie-delivery.interceptor'
 import { RequestDeadlineInterceptor } from '../interceptors/request-deadline.interceptor'
 import type { PlatformJwtPayload } from '../interfaces/jwt-payload.interface'
 import { createAuthValidationPipe } from '../pipes/auth-validation.pipe'
@@ -65,9 +67,9 @@ import { Pinned, pinned } from '../utils/settle'
  *
  * @layer Controller
  */
-@UseInterceptors(NoStoreInterceptor, RequestDeadlineInterceptor)
+@UseInterceptors(NoStoreInterceptor, RequestDeadlineInterceptor, PlatformCookieDeliveryInterceptor)
 @Controller('platform/mfa')
-@UseGuards(RequestEncodingGuard, TrustedOriginGuard, AuthRateLimitGuard)
+@UseGuards(RequestEncodingGuard, PlatformOriginGuard, AuthRateLimitGuard)
 @UsePipes(createAuthValidationPipe({ forbidUnknownValues: true }))
 export class PlatformMfaController {
   constructor(@Inject(MfaService) private readonly mfaService: MfaService) {}
@@ -114,6 +116,7 @@ export class PlatformMfaController {
   @Throttle(AUTH_THROTTLE_CONFIGS.mfaVerifyEnable)
   @AuthRateLimit(AUTH_THROTTLE_CONFIGS.mfaVerifyEnable)
   @HttpCode(HttpStatus.NO_CONTENT)
+  @PlatformCookieDelivery('end')
   @Post('verify-enable')
   @Pinned()
   async verifyEnable(
@@ -143,6 +146,7 @@ export class PlatformMfaController {
   @Throttle(AUTH_THROTTLE_CONFIGS.mfaDisable)
   @AuthRateLimit(AUTH_THROTTLE_CONFIGS.mfaDisable)
   @HttpCode(HttpStatus.NO_CONTENT)
+  @PlatformCookieDelivery('end')
   @Post('disable')
   @Pinned()
   async disable(

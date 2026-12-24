@@ -25,13 +25,110 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   as the flag and answers `'role_changed'` on a mismatch (either answer is valid when both differ). A store that
   ignores it now fails the conformance kit (`write.email-verified.role-compare`), and a direct call in a host test
   must pass the field.
+- **Apply to a derived backend:** `BymaxAuthAdminModule.forRoot` now refuses at registration what `forRootAsync`
+  already refused for its factory's result, `forRootAsync` refuses its own unknown options, and both refuse a
+  malformed `statuses`. The boot
+  stops, with a `BymaxAuthAdminModule:` message that names the key and never prints a value, when `forRoot` is
+  given an option other than `auth`, `isGlobal`, `statuses` and `protectedRole` (a misspelled `protectedRoles`
+  used to leave the default role in force without a word), or when `statuses` (in `forRoot` or in the factory's
+  result) is `null`, a string, a number, an array or any other non-object (`statuses: null`, which a host may read from
+  its configuration, used to boot with the defaults), or holds a key other than `active` and `suspended` (`{ suspend: 'held' }` used to boot
+  with the default). `forRootAsync` stops the boot, with the same kind of message, for an option other than `auth`,
+  `isGlobal`, `imports`, `inject` and `useFactory`: a `protectedRole` or `statuses` beside the factory used to be
+  dropped, and now belongs in the factory's result. Fix it by correcting or removing the key. An explicit `undefined` for `isGlobal`,
+  `statuses` or `protectedRole` still boots, as before; `statuses: { active: undefined }` still fails, as before,
+  because the status is then not a string.
+- **Apply to a derived backend:** `IUserDirectoryRepository.listAcrossTenants` must order by
+  `(createdAt DESC, id DESC, tenantId DESC)` and carry the tenant in its cursor, because user ids may repeat across
+  tenants and a cursor of instant and id alone drops one of two tied rows at a page boundary. A host that wrote the
+  method against the earlier text, which named an order that is not total across tenants, adds the tenant to its
+  sort key and to the keyset condition. The conformance kit checks this tie when the adapter has the optional `seedWithId` and the directory has
+  `listAcrossTenants`; with `seedWithId` and without `listAcrossTenants` it is skipped, and fails under `requireAll`.
+- **Apply to a derived backend:** on `updateStatusGuarded`, `updateRole` and `deleteGuarded`, a status is blocked when it equals an entry of `blockedStatuses` ignoring letter case: `updateStatusGuarded` compares the status it writes and the status of every other holder, `updateRole` the status of every other holder, and `deleteGuarded` the status the account holds and the status of every other holder. A store that compares exactly now fails the spelling cases of the conformance kit. The cases change the spelling of the list, never of the rows, so the rows never change spelling, but the kit sends the other spelling of the list, and a store that compares by exact value (an enum column queried with `IN`) errors on it: to pass, a store must compare as text ignoring letter case. A status with no letters passes them whatever the store does.
+
+### Fixed
+
+- `createInMemoryUserDirectoryStore` keys its rows by tenant and id together and lists the rows of two tenants that share an instant and an id by tenant id, the larger first, with the tenant in the cursor. A cursor minted before this change is malformed and restarts from the first page.
+- The last-holder rule of the directory writes (`updateStatusGuarded`, `updateRole`, `deleteGuarded`) compares a status to `blockedStatuses` ignoring letter case, in `createInMemoryUserDirectoryStore` and in the admin module. When the row just read holds exactly `statuses.active` or `statuses.suspended`, the module hands the directory the configured `blockedStatuses` plus its own `statuses.suspended` spelling if the list does not hold that exact spelling, so an account the module suspended counts as blocked for a store that compares exactly. For any other row the list goes through unchanged, so a column that cannot hold that spelling (an upper-case enum under the default `statuses`) does not receive it, provided both `statuses` entries are spellings the column can hold: with `active: 'ACTIVE'` and the default `suspended`, the appended `'suspended'` is still sent and an enum rejects it. A row the host wrote in a spelling of its own is covered by the port rule, which the kit does not check: the kit changes the spelling of the list, never of a row. When the target's status is neither `statuses.active` nor `statuses.suspended` exactly (`'ACTIVE'` under the defaults counts), a store that compares exactly may count a holder this module suspended as active, so the last working holder can be demoted. For a removal, the module's own check, which ignores letter case, still refuses when every holder fits in the first page it reads.
+- `createAuthValidationPipe()` no longer leaves Nest to import `class-validator` and `class-transformer`
+  itself. The pipe hands both packages to `ValidationPipe`, so building it starts no package load; before,
+  a pipe built ahead of the first load resolving started one, and a load still pending when a Jest suite
+  tears down ended the process through Nest's `loadPackage`. A `validatorPackage` or `transformerPackage`
+  a caller passes replaces the one this function passes. Nest keeps one pair of packages per process, so
+  the last `ValidationPipe` built decides for every pipe. The pipe passes the `class-transformer` copy this
+  package resolves: a host with a second physical copy (a linked checkout with its own `node_modules`, for
+  example) can lose `@Type` metadata on its own DTOs passed through this pipe, because `class-transformer`
+  keeps metadata per copy. A normal peer install has one copy, and `class-validator` keeps its metadata on
+  the global object, so it is not affected.
+- `AUTH_USER_REGISTERED` carries the registration's real `via`. An account an administrator creates through the
+  `admin` subpath was logged with `via: 'password'` although its event is stored as `admin`; it now logs
+  `admin`, so a log filter or alert on `via: 'password'` stops counting administrator-created accounts. An id_token
+  sign-in that creates an account still logs `via: 'oauth'`, as an OAuth redirect does.
 
 ### Added
 
+- `AuthAuditExportService`, exported by `BymaxAuthAdminModule`, exports the workspace audit trail on the server:
+  `exportWorkspaceAudit`, `exportTenantAudit` and `exportPlatformAudit` each return an `AsyncIterable` of the rows
+  the read returns, newest first, walking the pages with one fixed window. The workspace method checks the
+  caller against the workspace now and again before every page (an active member holding `viewAudit`,
+  addresses masked by the role it returns), so a member removed or demoted midway gets no further page or only
+  masked ones; the other two check the actor's plane and tenant and leave the decision of who may call to the host. Every
+  parameter is read once, by name, and the same copies feed the read and the audit event; a name the call does
+  not know, or a filter the object only inherits, is refused with `400 auth.validation` rather than widening
+  the export. The window follows the read's own rules at the call, and the event and every page carry its
+  canonical instants. The export is audited as
+  `auth.workspace_audit.exported`: `requested` before the first row (without an `onAdminAction` hook it answers
+  `503 auth.audit_unavailable` and reads no row of the trail), then `succeeded` or `failed`, each with the row count,
+  `truncated` and `completed`, and never a filter value, an address or a name. An optional `signal` ends the export, and one
+  page waits at most 30 seconds. The new option `workspaces.maxExportRows` (default `10000`, from 1 to
+  1,000,000) caps the rows; the iterator's return value is `{ rows, truncated }`. No route is mounted.
+  `WorkspaceAuditService` gains the public `resolveWindow({ from, to })`, which applies the read's own window
+  rules and returns the canonical instants, and `reads()`, which says whether the repository offers
+  `listForTenant` and `listAcrossTenants` without handing the repository out. Additive.
+  **Apply to a derived backend:** nothing is required. A host that wants the export injects the service and
+  reads the trail through a repository that already implements `list`, and for the tenant and platform methods
+  `listForTenant` and `listAcrossTenants`; with none of them bound the service answers
+  `501 auth.feature_not_configured`.
+- `UserDirectoryPortAdapter.seedWithId?(account, id)` and the kit case `read.across-tenants-tie`, which seeds accounts of two tenants that share one instant and two ids, each id in both tenants, and checks that `listAcrossTenants` returns each exactly once, across pages, in the order the port names. An adapter without `seedWithId` does not get the case: `userDirectoryPortConformanceCases` leaves it out of its list, so the runner reports it neither as run nor as skipped, with or without `requireAll`, and a case registered with `it(c.name, c.run)` has nothing to reject. `userDirectoryConformanceCaseNames` still names the case.
 - `POST {prefix}/platform/ws-ticket` and `PlatformAuthClient.getWsTicket()`: single-use WebSocket tickets for platform admins (#588). The ticket record gains an explicit `plane` (`dashboard` or `platform`, pinned in `conformance/wire-contract.json`); redemption reads the session and account of the plane the record names, and `WsJwtGuard` refuses a platform ticket. A record without `plane` is a dashboard ticket when it names a tenant and is refused otherwise. The route is throttled like `ws-ticket` (20/60 s). `getWsTicket` is a new required member of the exported `PlatformAuthClient` interface, so a host with its own implementation or a typed test double must add it to keep compiling.
   **Behaviour change:** `WsTicketService.redeem` now serves one plane per call, `dashboard` unless `options.plane` says `platform`, and refuses a ticket of the other plane with `auth.token_invalid` (reason `plane`) before any session or account read. A record with no `plane` and no tenant, which `redeem` accepted before, is refused; it was always read as a platform ticket by the account check, which nothing minted. `assertPlatformAccountUsable` now returns the administrator's `role` and `status`. During a rolling upgrade, an instance still on the previous version redeems a platform ticket in a host's own `redeem(ticket)` call without `requireTenant`: a record with no tenant is checked as a platform account and returned. `WsJwtGuard` is not affected. A gateway that calls `redeem` itself for dashboard sockets therefore passes `{ requireTenant: true }` before the upgrade, or does not use the platform route until every instance runs this version.
   The route is on the refresh skip list the tenant wrappers use (`buildAuthRefreshSkipSuffixes`), like the rest of the platform surface: `createBearerAuthFetch` sends no token to it, and neither it nor `createAuthFetch` starts a refresh on its `auth.token_invalid` 401. `createPlatformAuthClient` is unchanged: it still sends its own token and rotates through `platform/refresh`.
-- `BymaxAuthAdminModule.forRootAsync({ auth, imports, inject, useFactory })`, which reads `statuses` and `protectedRole` from a factory under the same boot checks as `forRoot`, and the exports `BymaxAuthAdminModuleAsyncOptions` and `BymaxAuthAdminResolvedOptions`. `@bymax-one/nest-auth/admin` also re-exports `BYMAX_AUTH_USER_DIRECTORY_REPOSITORY`, `IUserDirectoryRepository` and the directory parameter and result types from the main entry, so the token keeps one identity. The factory must return an object whose only keys are `statuses` and `protectedRole`; anything else, including a misspelled key, fails the boot with a `BymaxAuthAdminModule:` message that names the key and never prints a value.
+- `BymaxAuthAdminModule.forRootAsync({ auth, imports, inject, useFactory })`, which reads `statuses` and `protectedRole` from a factory under the same boot checks as `forRoot`, and the exports `BymaxAuthAdminModuleAsyncOptions` and `BymaxAuthAdminResolvedOptions`. `@bymax-one/nest-auth/admin` also re-exports `BYMAX_AUTH_USER_DIRECTORY_REPOSITORY`, `IUserDirectoryRepository` and the directory parameter and result types from the main entry, so the token keeps one identity. The factory must return an object whose only keys are `statuses` and `protectedRole`; anything else fails the boot with a `BymaxAuthAdminModule:` message that never prints a value, and an unknown key, a misspelled one included, is named in it.
+- The authentication event port, second part: the module now records `login`, `login_failed`, `lockout`,
+  `logout` and `refresh_token_reuse`, on the dashboard and the platform plane, and `register` and
+  `account_deleted` on the dashboard plane, into the repository bound to `BYMAX_AUTH_EVENT_REPOSITORY` when `events.enabled` is
+  `true` (`events.types` narrows them). `account_deleted` is recorded once per removal, by the account's own
+  deletion and by `AuthAccountAdminService.deleteUser`. A replay of a refresh token whose owner cannot be read records no `refresh_token_reuse`; the family is still revoked and the answer is the same invalid-token one. A `login_failed` event carries the reason `onLoginFailed`
+  reports, and no event holds a secret. With `events.mode: 'best-effort'` a failed append is logged and changes no
+  answer. With `'required'` a login is refused with `503 auth.service_unavailable`, because its event is stored
+  before the session opens; register, logout, refresh-token reuse and both deletions store the event last, so
+  they answer `503` with the action already done. The audit of an administrator's removal that answers `503`
+  closes `succeeded`, and its retry answers `404 auth.user_not_found`; after the account's own deletion the browser keeps
+  cookies whose sessions are revoked, and a retry with the same access token answers `401 auth.token_invalid`.
+  Every other failure of a deletion or a registration answers as it did. Every sign-in route the library owns is recorded: password, MFA
+  (`login` through `mfa`, stored after the code is spent and before the session opens, so in `'required'` mode a
+  refusal leaves no session and has spent the temp token and the code used, a recovery code only when one was
+  used), OAuth (`oauth_login`, except a sign-in that ends in an MFA
+  challenge, which stores `login` through `mfa` and never `oauth_login`), id_token and
+  invitation (`login`), both the account invitation and the workspace invitation signup, and the registration of an
+  OAuth, id_token or invitation account, stored as soon as the account exists and before the sign-in gates, so an
+  account those refuse is still registered, and the `503` of either leaves the account created and no session (the
+  `503` of a refused `oauth_login` that completes a workspace invitation also leaves the invitation spent and the
+  membership written; a refused `register` never reaches that step, so the invitation stays unspent and no membership
+  exists). On a workspace invitation signup the `register` is stored before the membership and the `login` after it:
+  the `503` of the `register` leaves the account, the unspent invitation and no membership, and the `503` of the
+  `login` leaves the membership written and the invitation spent. Either way the invitee has an account, so signing up
+  again answers `409 auth.email_already_exists`; they sign in with the password they chose, and, when the invitation
+  is still unspent, accept it from that session. A password registration stores `register` and no `login`, though it
+  opens a session, and `AuthService.issueTokensForUserId`, which the consumer calls, stores no event. `types` accepts
+  other names, which record nothing.
+  A `register` record carries the address as login normalizes it. A logout answered `503` has already revoked the sessions; the cookies stay but no
+  longer work, and a retry clears them without a second event. A dashboard session stored without a tenant records
+  `tenantId: ''`. The `lockout` event is stored once, for the failure that reaches the threshold, while
+  `onLockout` still fires for every failure that finds the account locked.
+  `BruteForceService.recordFailure` resolves to a boolean, `true` for the one failure that reaches the threshold and `false`
+  for every other, where it resolved to nothing; callers are unaffected, but a subclass or a typed mock declared
+  `Promise<void>` must return that boolean.
 
 ### Changed
 
@@ -69,6 +166,27 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Added
 
+- `platform.tokenDelivery: 'cookie'` (with `platform.trustedOrigins` and `platform.cookies`): a platform administrator's
+  session can live in `HttpOnly`, `SameSite=Strict`, host-only cookies instead of a token pair in the body. Login,
+  MFA challenge, refresh, logout, `DELETE /platform/sessions`, MFA enable and MFA disable set or clear the cookies;
+  no token appears in a body (the dashboard `POST /mfa/challenge` refuses a platform temp token with
+  `401 auth.mfa_temp_token_invalid` before anything is spent, and bearer delivery answers it as before), and the cookies are cleared only when the request succeeded, so a wrong MFA code or
+  a store that cannot write leaves the session usable. `PlatformOriginGuard` (exported) refuses a state-changing cross-site request,
+  and a same-site or header-less one whose `Origin` (or `Referer` origin) is not in `platform.trustedOrigins`,
+  with `403 auth.untrusted_origin`, a body that is not JSON with `415` (documented in the OpenAPI document of cookie delivery only, refresh and logout included). `JwtPlatformGuard` applies the same origin check; the JSON requirement is `PlatformOriginGuard`'s alone.
+  On the platform routes it replaces the dashboard's `TrustedOriginGuard`: in cookie delivery `cookies.trustedOrigins`
+  is not asked for as well, and in bearer delivery the dashboard check applies as before.
+  Boot fails when cookie delivery has no `trustedOrigins`, when a `trustedOrigins` entry is not a bare origin
+  (scheme, host and non-default port only), when a platform cookie name collides with a dashboard
+  one, when a cookie path does not start with `/` or has an empty segment (one trailing slash is allowed), when `tokenDelivery` is set without `platform.enabled`, or when `refreshCookiePath`, `mfaTempCookiePath` or
+  `accessCookiePath` does not reach into its routes; under a Nest global prefix or a version
+  segment write the whole path (`/api/auth/platform`), as the library cannot see the prefix. A path that is only
+  the prefix (`/api`) is refused, because the library cannot tell it from a mistake. Cookie delivery logs one warning at boot about `cookie-parser`. New
+  exports: `PlatformCookieAuthResponse`, `PlatformCookieMfaRequiredResponse`, and the default cookie names from
+  `@bymax-one/nest-auth/shared`. The OpenAPI document gains two cookie security schemes in cookie delivery only.
+  This is **wire contract version 17**: `platformLogin` names the cookie delivery and a new `platformCookies` block pins the cookie names, attributes and default paths, so a backend that pins the version can tell.
+  **Apply to a consumer:** none. The default is `'bearer'`, and every platform response, and the OpenAPI document,
+  is unchanged without the option.
 - A startup warning, `AUTH_RATE_LIMIT_MARKER_UNREAD`, for an application that limits a route with `@AuthRateLimit`
   while `rateLimit.writeExternalMarker` is `false` and no `@bymax-one/nest-core` limiter is wired in it: a limiter
   that is not core's and skips a route by reading the handler metadata now finds it absent and counts the route a

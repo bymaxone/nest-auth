@@ -53,6 +53,9 @@ function optionsAt(path: string, value: unknown): BymaxAuthModuleOptions {
   }
   if (first === 'platform')
     options.roles = { hierarchy: { ADMIN: [] }, platformHierarchy: { P: [] } }
+  if (path === 'platform.tokenDelivery') {
+    options.platform = { enabled: true, trustedOrigins: ['https://admin.example.com'] }
+  }
   if (path === 'enforceTenantBinding') options.tenantIdResolver = () => 't1'
   if (path === 'secureCookies' && value === false) options.environment = 'development'
   if (path === 'cookies.sameSite' && value === 'none') {

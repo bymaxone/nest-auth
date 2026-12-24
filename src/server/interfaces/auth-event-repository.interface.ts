@@ -32,9 +32,15 @@ export interface AuthEventRecord {
   email: string | null
   /** A reason from the closed vocabulary of the type, or `null` when the type has none. */
   reason: string | null
-  /** The client address as `rateLimit.clientIpSource` resolves it, or masked when `storeIp` is `'masked'`. */
+  /**
+   * The client address as `rateLimit.clientIpSource` resolves it, or masked when `storeIp` is `'masked'`.
+   * `'unknown'` for an event whose request context is not passed to it: a logout and a removal by an administrator.
+   */
   ip: string
-  /** The user agent, truncated to 512 characters and stripped of control characters. */
+  /**
+   * The user agent, truncated to 512 characters and stripped of control characters. Empty for an event
+   * whose request context is not passed to it: a logout and a removal by an administrator.
+   */
   userAgent: string
   /** The session family (`sid`) the event belongs to, or `null`. */
   sessionFamily: string | null

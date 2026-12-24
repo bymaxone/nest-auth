@@ -33,7 +33,7 @@ import { AUTH_SECURITY_SCHEMES, deliversBearer, deliversCookie } from './auth-op
 export type AuthGuardFamily = 'dashboard' | 'platform'
 
 /**
- * One of the four names this library may define.
+ * One of the six names this library may define.
  *
  * Typed as the closed vocabulary rather than `string`, so the helper below cannot be handed a
  * name the library never declares — which is the whole failure this module exists to prevent.
@@ -60,6 +60,11 @@ export interface AuthDocumentSecurityParams {
    * exists to remove, reintroduced one line further out.
    */
   readonly tokenDelivery: BymaxAuthModuleOptions['tokenDelivery']
+  /**
+   * The value passed as `platform.tokenDelivery`, read only for the `'platform'` guard. Omitted
+   * means `'bearer'`, the default.
+   */
+  readonly platformTokenDelivery?: 'bearer' | 'cookie' | undefined
 }
 
 /**
@@ -112,12 +117,18 @@ function requirementFor(scheme: AuthSecuritySchemeName): OpenApiSecurityRequirem
  */
 export function authDocumentSecurity({
   guard,
-  tokenDelivery
+  tokenDelivery,
+  platformTokenDelivery
 }: AuthDocumentSecurityParams): readonly OpenApiSecurityRequirement[] {
-  // The platform credential is bearer in every mode: `extractPlatformAccessToken` reads the
-  // Authorization header whatever `tokenDelivery` says, so delivery does not enter this arm.
+  // The platform credential follows `platform.tokenDelivery`, not the dashboard's `tokenDelivery`.
   if (guard === 'platform') {
-    return Object.freeze([requirementFor(AUTH_SECURITY_SCHEMES.platformBearer)])
+    return Object.freeze([
+      requirementFor(
+        platformTokenDelivery === 'cookie'
+          ? AUTH_SECURITY_SCHEMES.platformAccessCookie
+          : AUTH_SECURITY_SCHEMES.platformBearer
+      )
+    ])
   }
 
   // The same two predicates the fragment builder uses to decide which schemes it DECLARES.

@@ -32,7 +32,7 @@ import { AuthRedisService } from '../redis/auth-redis.service'
 import type { SessionExtra } from '../redis/create-session-script'
 import { ROTATE_SESSION_DETAIL_LUA } from '../redis/session-detail-script'
 import { jwtSignOptions } from '../utils/dependency-options'
-import { endReusedFamily } from '../utils/end-reused-family'
+import { endReusedFamily, reuseRefusal, type ReusedFamily } from '../utils/end-reused-family'
 import { admitRecovery, readGraceEpoch } from '../utils/grace-recovery'
 import { mintJti } from '../utils/mint-jti'
 import { refusedOr } from '../utils/object-prototype-guard'
@@ -47,6 +47,7 @@ import { newSessionRecord, recoveredRecord, rotationRecord } from '../utils/sess
 import { checked, pinned, PinnedAll } from '../utils/settle'
 import { readStampedEpoch } from '../utils/stamped-epoch'
 import { signerOf, verifyWithRotation } from '../utils/verify-with-rotation'
+import { AuthEventsRecorder } from './auth-events.recorder'
 
 /** TTL in seconds for MFA temp tokens (5 minutes). */
 const MFA_TEMP_TOKEN_TTL_SECONDS = 300
@@ -82,7 +83,10 @@ export class TokenManagerService {
     // reuse detection happens here and nowhere else, and it is the strongest evidence of
     // compromise the library produces. Routing it out through an exception would lose the
     // family id, and losing it would leave a consumer with nothing to correlate against.
-    @Inject(BYMAX_AUTH_HOOKS) @Optional() private readonly hooks: IAuthHooks | null
+    @Inject(BYMAX_AUTH_HOOKS) @Optional() private readonly hooks: IAuthHooks | null,
+    @Inject(AuthEventsRecorder)
+    @Optional()
+    private readonly events: AuthEventsRecorder | null = null
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -460,18 +464,17 @@ export class TokenManagerService {
         plane: 'dashboard',
         familyId: outcome.familyId
       })
-      await pinned(
-        endReusedFamily(this.redis, this.hooks, this.logger, this.options.jwt, {
-          kind: 'dashboard',
-          outcome,
-          ip,
-          userAgent
-        })
-      )
-      throw observed('reuse_detected', new AuthException(AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID))
+      throw await pinned(this.refuseReuse({ kind: 'dashboard', outcome, ip, userAgent }))
     }
     logEvent(this.logger, 'AUTH_REFRESH_REFUSED', { plane: 'dashboard' })
     throw new AuthException(AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID)
+  }
+
+  /** Ends the family a replayed token belongs to, records the replay and returns what to answer it with. */
+  private async refuseReuse(fam: ReusedFamily): Promise<unknown> {
+    const { redis, hooks, logger, options, events } = this
+    const ended = endReusedFamily(redis, hooks, logger, options.jwt, fam, events)
+    return reuseRefusal(await pinned(ended))
   }
 
   /**
@@ -768,15 +771,7 @@ export class TokenManagerService {
         plane: 'platform',
         familyId: outcome.familyId
       })
-      await pinned(
-        endReusedFamily(this.redis, this.hooks, this.logger, this.options.jwt, {
-          kind: 'platform',
-          outcome,
-          ip,
-          userAgent
-        })
-      )
-      throw observed('reuse_detected', new AuthException(AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID))
+      throw await pinned(this.refuseReuse({ kind: 'platform', outcome, ip, userAgent }))
     }
     logEvent(this.logger, 'AUTH_REFRESH_REFUSED', { plane: 'platform' })
     throw new AuthException(AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID)

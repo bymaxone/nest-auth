@@ -16,6 +16,7 @@ import { assertRootIsStandard, refusedOr } from '../utils/object-prototype-guard
 import { attachedUser } from '../utils/request-attachments'
 import { pinned, PinnedMethods } from '../utils/settle'
 import { verifyWithRotation } from '../utils/verify-with-rotation'
+import { isPlatformRequestTrusted } from './platform-origin.guard'
 import { assertValidJti, assertValidSub } from './utils/assert-token-type'
 
 /**
@@ -68,8 +69,8 @@ export class JwtPlatformGuard implements CanActivate {
 
     const request = context.switchToHttp().getRequest<Request & { user?: PlatformJwtPayload }>()
 
-    // Platform sessions are always bearer-mode — always read from the Authorization header
-    // regardless of the module-level tokenDelivery config (cookie/bearer/both).
+    this.assertTrustedOrigin(request)
+    // Access cookie in cookie delivery, Authorization header in bearer delivery.
     const token = this.tokenDelivery.extractPlatformAccessToken(request)
     if (!token) {
       throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
@@ -108,5 +109,20 @@ export class JwtPlatformGuard implements CanActivate {
 
     request.user = attachedUser.remember(request, payload)
     return true
+  }
+
+  /**
+   * In cookie delivery the browser attaches the credential on its own, so a request must come from
+   * a listed origin before the credential is read. The route's own `PlatformOriginGuard` says the
+   * same; a route that forgets it is still covered here.
+   */
+  private assertTrustedOrigin(request: Request): void {
+    const platform: ResolvedOptions['platform'] | undefined = this.options.platform
+    if (
+      platform?.tokenDelivery === 'cookie' &&
+      !isPlatformRequestTrusted(request, platform.trustedOrigins)
+    ) {
+      throw new AuthException(AUTH_ERROR_CODES.UNTRUSTED_ORIGIN)
+    }
   }
 }

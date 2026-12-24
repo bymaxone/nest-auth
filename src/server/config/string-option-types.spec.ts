@@ -104,10 +104,47 @@ describe('a text option that is not text', () => {
   })
 })
 
+describe('a platform cookie setting that is not text', () => {
+  const KEYS = [
+    'accessTokenName',
+    'refreshTokenName',
+    'accessCookiePath',
+    'refreshCookiePath',
+    'mfaTempCookiePath'
+  ]
+
+  // Scenario: each platform.cookies text option given each wrong type. Expected: a plain Error naming
+  // the option and the type received, never the content.
+  describe.each(KEYS)('platform.cookies.%s', (key) => {
+    it.each(WRONG_TYPES)('refuses %s by name and type', (_case, value, received) => {
+      const result = refusal(options({ platform: { enabled: true, cookies: { [key]: value } } }))
+
+      expect(result.type).toBe('Error')
+      expect(result.message).toBe(
+        `[BymaxAuthModule] platform.cookies.${key} must be a string (received ${received}).`
+      )
+    })
+  })
+
+  // Scenario: platform.cookies given a string, an array or a function. Expected: refused by name and type.
+  it.each([
+    ['a string', 'x'],
+    ['an array', []],
+    ['a function', () => ({})]
+  ])('refuses %s for platform.cookies', (type, value) => {
+    const result = refusal(options({ platform: { enabled: true, cookies: value } }))
+
+    expect(result.message).toBe(
+      `[BymaxAuthModule] platform.cookies must be an object (received ${type}).`
+    )
+  })
+})
+
 describe('a list of text that is not a list of text', () => {
   const LISTS: ReadonlyArray<[string, Record<string, unknown>]> = [
     ['blockedStatuses', {}],
     ['cookies.trustedOrigins', { cookies: {} }],
+    ['platform.trustedOrigins', { platform: { enabled: true } }],
     ['password.blocklist', { password: {} }]
   ]
 

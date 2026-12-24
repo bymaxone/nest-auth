@@ -23,6 +23,11 @@ export const TEXT_OPTIONS: readonly string[] = [
   'cookies.sessionSignalName',
   'cookies.refreshCookiePath',
   'cookies.mfaTempCookiePath',
+  'platform.cookies.accessTokenName',
+  'platform.cookies.refreshTokenName',
+  'platform.cookies.accessCookiePath',
+  'platform.cookies.refreshCookiePath',
+  'platform.cookies.mfaTempCookiePath',
   'mfa.issuer',
   'apiKeys.pepper',
   'redisNamespace',
@@ -33,6 +38,7 @@ export const TEXT_OPTIONS: readonly string[] = [
 export const TEXT_LIST_OPTIONS: readonly string[] = [
   'blockedStatuses',
   'cookies.trustedOrigins',
+  'platform.trustedOrigins',
   'password.blocklist',
   'oauth.google.idTokenAudiences',
   'oauth.apple.audiences'
@@ -47,6 +53,7 @@ export const OBJECT_GROUPS: readonly string[] = [
   'passwordReset',
   'emailVerification',
   'platform',
+  'platform.cookies',
   'invitations',
   'emailChange',
   'oauth',
