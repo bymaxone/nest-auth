@@ -8,9 +8,10 @@
 
 import { AUTH_PLATFORM_MFA_ROUTES, AUTH_PLATFORM_ROUTES } from '@bymax-one/nest-auth/shared'
 
-import { createAuthFetch } from '../createAuthFetch'
+import { createAuthFetch, shouldSkipRefreshOnUrl } from '../createAuthFetch'
 import { createBearerAuthFetch } from '../createBearerAuthFetch'
 import { createPlatformAuthClient } from '../createPlatformAuthClient'
+import { platformSkipSuffixes } from '../platformSkipSuffixes'
 import { type AuthTokens, createMemoryTokenStore } from '../tokenStore'
 
 type FetchSpy = jest.Mock<Promise<Response>, [RequestInfo | URL, RequestInit?]>
@@ -137,4 +138,53 @@ describe('the platform client on its WebSocket ticket route', () => {
     ])
     expect(authorizationOf(2)).toBe('Bearer access-2')
   })
+})
+
+describe('a platform route written with a trailing slash', () => {
+  // The server's router treats `/auth/platform/login/` as `/auth/platform/login`, so the client's
+  // skip decision must too: the same route, the same answer.
+  it.each(PLATFORM_ROUTES)('keeps the tenant bearer wrapper off %s/', async (route) => {
+    // Arrange
+    const onRefreshFailed = jest.fn()
+    const authFetch = createBearerAuthFetch({
+      baseUrl: BASE,
+      tokenStore: createMemoryTokenStore(PAIR),
+      onRefreshFailed
+    })
+    fetchSpy.mockResolvedValue(expired())
+
+    // Act
+    const response = await authFetch(`/auth/${route}/`, { method: 'POST' })
+
+    // Assert
+    expect(response.status).toBe(401)
+    expect(authorizationOf(0)).toBeNull()
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    expect(onRefreshFailed).not.toHaveBeenCalled()
+  })
+
+  it.each(PLATFORM_ROUTES)('keeps the cookie wrapper from refreshing on %s/', async (route) => {
+    // Arrange
+    const onSessionExpired = jest.fn()
+    fetchSpy.mockResolvedValue(expired())
+
+    // Act
+    const response = await createAuthFetch({ onSessionExpired })(`/auth/${route}/`, {
+      method: 'POST'
+    })
+
+    // Assert
+    expect(response.status).toBe(401)
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    expect(onSessionExpired).not.toHaveBeenCalled()
+  })
+
+  it.each(['login', 'refresh', 'logout'])(
+    'makes the platform wrapper skip /auth/platform/%s/ and still serve /auth/platform/me/',
+    (route) => {
+      const skip = platformSkipSuffixes()
+      expect(shouldSkipRefreshOnUrl(`${BASE}/auth/platform/${route}/`, skip)).toBe(true)
+      expect(shouldSkipRefreshOnUrl(`${BASE}/auth/platform/me/`, skip)).toBe(false)
+    }
+  )
 })
