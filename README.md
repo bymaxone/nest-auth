@@ -1907,8 +1907,8 @@ optional `list` is skipped and counted without it, and `requireAll` turns the sk
 `apiKeyPortConformanceCases(adapter)` returns `{ name, run }` pairs for a runner that wants one test per case.
 
 A host that writes its own `IUserDirectoryRepository` runs `runUserDirectoryPortConformance(adapter, { requireAll: true })`
-from the same entry point. The adapter is `{ directory, seed, vocabulary, reset? }`: `seed` creates an account the directory
-then holds, and `vocabulary` names the host's admin and member roles and its active and blocked statuses. The kit checks
+from the same entry point. The adapter is `{ directory, seed, seedWithId?, vocabulary, reset? }`: `seed` creates an account the directory
+then holds, `seedWithId` (optional) creates one under an id the case names, and `vocabulary` names the host's admin and member roles and its active and blocked statuses. The kit checks
 tenant isolation and the safe projection of `list` (a row may carry only the `SafeAuthUser` fields), its order,
 paging, limits, filters and cursor rules, the `count` tallies, the optional `listAcrossTenants` and `countAcrossTenants`,
 and the guarded `updateRole`, `updateStatusGuarded` and `updateEmailVerifiedGuarded` writes: the compare-and-set checks, the blocked-status guard and the
@@ -1916,6 +1916,7 @@ last-administrator check, including two writes racing to remove the last adminis
 write or across-tenants read is skipped and counted without it, and `requireAll` turns the skip into a failure.
 The adapter's `seed` must store the optional `passwordHash`, `mfaSecret` and `mfaRecoveryCodes` of a `UserDirectorySeed`
 as given: the safe-projection cases seed them, and a `seed` that drops them makes those cases prove nothing.
+A backend whose user ids are unique across every tenant leaves `seedWithId` out: the across-tenants tie case is then not part of the list `userDirectoryPortConformanceCases` returns, and the report neither runs, counts nor skips it, `requireAll` or not, because the tie cannot arise there. `userDirectoryConformanceCaseNames` still names it.
 `userDirectoryPortConformanceCases(adapter)` returns `{ name, run }` pairs, and `createInMemoryUserDirectoryStore()` is the
 reference store the kit is verified against. **It is not for production.**
 
