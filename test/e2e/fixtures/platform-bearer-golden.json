@@ -36,7 +36,8 @@
         "createdAt": "<date>"
       },
       "accessToken": "<token>",
-      "refreshToken": "<token>"
+      "refreshToken": "<token>",
+      "mfaEnrollmentRequired": false
     }
   },
   {
@@ -56,7 +57,8 @@
       "mfaEnabled": false,
       "lastLoginAt": "<date>",
       "updatedAt": "<date>",
-      "createdAt": "<date>"
+      "createdAt": "<date>",
+      "mfaEnrollmentRequired": false
     }
   },
   {
@@ -161,7 +163,8 @@
         "createdAt": "<date>"
       },
       "accessToken": "<token>",
-      "refreshToken": "<token>"
+      "refreshToken": "<token>",
+      "mfaEnrollmentRequired": false
     }
   },
   {
@@ -296,7 +299,8 @@
         "createdAt": "<date>"
       },
       "accessToken": "<token>",
-      "refreshToken": "<token>"
+      "refreshToken": "<token>",
+      "mfaEnrollmentRequired": false
     }
   }
 ]

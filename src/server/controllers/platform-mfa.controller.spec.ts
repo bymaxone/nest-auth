@@ -8,6 +8,7 @@
 import { Test } from '@nestjs/testing'
 import type { Request } from 'express'
 
+import { BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import { JwtPlatformGuard } from '../guards/jwt-platform.guard'
@@ -51,6 +52,8 @@ const mockMfaService = {
   regenerateRecoveryCodes: jest.fn()
 }
 
+const mockOptions = { platform: { mfa: 'optional' as 'optional' | 'required' } }
+
 const mockReq = {
   ip: '1.2.3.4',
   headers: { 'user-agent': 'PlatformBrowser' },
@@ -68,10 +71,14 @@ describe('PlatformMfaController', () => {
     // resetAllMocks clears both call history and mock implementations so no
     // configured return value bleeds between tests.
     jest.resetAllMocks()
+    mockOptions.platform.mfa = 'optional'
 
     const module = await Test.createTestingModule({
       controllers: [PlatformMfaController],
-      providers: [{ provide: MfaService, useValue: mockMfaService }]
+      providers: [
+        { provide: MfaService, useValue: mockMfaService },
+        { provide: BYMAX_AUTH_OPTIONS, useValue: mockOptions }
+      ]
     })
       .overrideGuard(JwtPlatformGuard)
       .useValue({ canActivate: () => true })
@@ -194,6 +201,18 @@ describe('PlatformMfaController', () => {
 
   describe('disable', () => {
     const dto = { code: '111222' }
+
+    // Scenario: platform.mfa is 'required'. Expected: 403 auth.forbidden and the service is never
+    // reached, so no code is spent and the second factor cannot be switched off.
+    it('should answer auth.forbidden without touching the service while the policy is required', async () => {
+      mockOptions.platform.mfa = 'required'
+
+      const call = controller.disable(PLATFORM_JWT_PAYLOAD as never, dto as never, mockReq)
+
+      await expect(call).rejects.toMatchObject({ status: 403 })
+      await expect(call).rejects.toThrow(AuthException)
+      expect(mockMfaService.disable).not.toHaveBeenCalled()
+    })
 
     // Verifies that disable delegates with the platform context flag.
     it('should call mfaService.disable with userId, code, ip, userAgent, and platform context', async () => {

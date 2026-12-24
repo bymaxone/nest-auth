@@ -33,6 +33,7 @@ import { readStampedEpoch } from '../utils'
 import { assertNotBlocked } from '../utils/assert-not-blocked'
 import { assertTenantBinding, tenantBindingEnforced } from '../utils/assert-tenant-binding'
 import type { HandshakeLike } from '../utils/handshake-request'
+import { assertPlatformMfaPolicy } from '../utils/platform-mfa-policy'
 import { checked, pinned, PinnedAll } from '../utils/settle'
 import { wsTicketPlane } from '../utils/ws-ticket-snapshot'
 import { AccountStatusService } from './account-status.service'
@@ -139,7 +140,9 @@ export class WsTicketService {
    * @returns The raw ticket and its lifetime in seconds.
    * @throws {@link AuthException} `auth.mfa_required` for an enrolled session that has not cleared its
    *   challenge, `auth.token_invalid` for a token with no life left or an administrator that is gone,
-   *   and the `auth.*` code of the status when the account is blocked.
+   *   and the `auth.*` code of the status when the account is blocked. Under `platform.mfa:
+   *   'required'`, `auth.mfa_enrollment_required` for an administrator who has not enrolled,
+   *   after the status check.
    */
   async issuePlatform(payload: PlatformJwtPayload): Promise<{ ticket: string; expiresIn: number }> {
     this.assertSecondFactor(payload)
@@ -147,6 +150,7 @@ export class WsTicketService {
     const { role, status } = await pinned(
       this.accountStatus.assertPlatformAccountUsable(payload.sub)
     )
+    this.assertEnrolled(payload.mfaEnabled)
     const sid = sessionId(payload.sid)
     const snapshot: WsTicketSnapshot = {
       plane: 'platform',
@@ -186,6 +190,24 @@ export class WsTicketService {
     if (payload.mfaEnabled && payload.mfaVerified !== true) {
       logEvent(this.logger, 'AUTH_WS_TICKET_REFUSED', { reason: 'mfa_not_satisfied' })
       throw new AuthException(AUTH_ERROR_CODES.MFA_REQUIRED)
+    }
+  }
+
+  /**
+   * Refuses an administrator who has not enrolled while `platform.mfa` is `'required'`.
+   *
+   * A ticket opens a socket, which is never an enrolment route, so no exemption applies. It runs
+   * after the account's status check, so a blocked administrator gets the status code.
+   *
+   * @param mfaEnabled - Whether the administrator has MFA enabled, from the token or the snapshot.
+   * @throws {@link AuthException} `auth.mfa_enrollment_required`.
+   */
+  private assertEnrolled(mfaEnabled: boolean): void {
+    try {
+      assertPlatformMfaPolicy(this.options.platform.mfa, mfaEnabled, false)
+    } catch (error) {
+      logEvent(this.logger, 'AUTH_WS_TICKET_REFUSED', { reason: 'mfa_enrollment_required' })
+      throw error
     }
   }
 
@@ -374,6 +396,7 @@ export class WsTicketService {
     const { sub, tenantId } = snapshot
     if (tenantId === undefined) {
       await pinned(this.accountStatus.assertPlatformAccountUsable(sub))
+      this.assertEnrolled(snapshot.mfaEnabled)
       return
     }
     const user = await pinned(this.userRepo.findById({ id: sub, tenantId }))

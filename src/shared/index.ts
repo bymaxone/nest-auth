@@ -82,6 +82,7 @@ export type {
   LoginResult,
   MfaChallengeResult,
   PlatformAuthResult,
+  PlatformMeClient,
   PlatformLoginResult
 } from './types/auth-result.types'
 

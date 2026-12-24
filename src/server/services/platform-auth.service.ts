@@ -20,6 +20,7 @@ import type {
 import type {
   MfaChallengeResult,
   PlatformAuthResult,
+  PlatformMeResult,
   RotatedTokenResult
 } from '../interfaces/auth-result.interface'
 import type {
@@ -35,6 +36,7 @@ import { readLogoutOwner } from '../utils/logout-owner'
 import { platformUserAsSafeUser } from '../utils/mfa-safe-user'
 import { normalizeEmail } from '../utils/normalize-email'
 import { settleLogoutWrites, settlePendingLogout, type LogoutWrites } from '../utils/pending-logout'
+import { isMfaEnrollmentRequired } from '../utils/platform-mfa-policy'
 import { runDetached } from '../utils/run-detached'
 import { createEmptyHookContext } from '../utils/sanitize-headers'
 import { logoutAccessWrites, type EndedSessionAccess } from '../utils/session-access'
@@ -583,6 +585,22 @@ export class PlatformAuthService {
     } = admin
 
     return checked(safeAdmin)
+  }
+
+  /**
+   * The answer of `GET platform/me`: the safe record plus whether the administrator must enrol in
+   * MFA first, read from the current `platform.mfa` and the stored account on every call.
+   *
+   * @param userId - Subject claim from the verified platform JWT.
+   * @returns The safe record with `mfaEnrollmentRequired`.
+   * @throws {@link AuthException} with `TOKEN_INVALID` if the admin no longer exists.
+   */
+  async getMeStatus(userId: string): Promise<PlatformMeResult> {
+    const admin = await this.getMe(userId)
+    return checked({
+      ...admin,
+      mfaEnrollmentRequired: isMfaEnrollmentRequired(this.options.platform.mfa, admin.mfaEnabled)
+    })
   }
 
   // ---------------------------------------------------------------------------

@@ -6,13 +6,16 @@ import type { Request } from 'express'
 
 import { BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
+import { ALLOW_MFA_ENROLLMENT_KEY } from '../decorators/allow-mfa-enrollment.decorator'
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { PlatformJwtPayload } from '../interfaces/jwt-payload.interface'
+import { AccountStatusService } from '../services/account-status.service'
 import { AuthRevocationService } from '../services/auth-revocation.service'
 import { TokenDeliveryService } from '../services/token-delivery.service'
 import { assertRootIsStandard, refusedOr } from '../utils/object-prototype-guard'
+import { assertPlatformMfaPolicy, assertPlatformSecondFactor } from '../utils/platform-mfa-policy'
 import { attachedUser } from '../utils/request-attachments'
 import { pinned, PinnedMethods } from '../utils/settle'
 import { verifyWithRotation } from '../utils/verify-with-rotation'
@@ -54,6 +57,7 @@ export class JwtPlatformGuard implements CanActivate {
     @Inject(JwtService) private readonly jwtService: JwtService,
     @Inject(TokenDeliveryService) private readonly tokenDelivery: TokenDeliveryService,
     @Inject(AuthRevocationService) private readonly revocation: AuthRevocationService,
+    @Inject(AccountStatusService) private readonly accountStatus: AccountStatusService,
     @Inject(Reflector) private readonly reflector: Reflector,
     @Inject(BYMAX_AUTH_OPTIONS) private readonly options: ResolvedOptions
   ) {}
@@ -68,7 +72,6 @@ export class JwtPlatformGuard implements CanActivate {
     if (isPublic) return true
 
     const request = context.switchToHttp().getRequest<Request & { user?: PlatformJwtPayload }>()
-
     this.assertTrustedOrigin(request)
     // Access cookie in cookie delivery, Authorization header in bearer delivery.
     const token = this.tokenDelivery.extractPlatformAccessToken(request)
@@ -107,8 +110,36 @@ export class JwtPlatformGuard implements CanActivate {
       throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
     }
 
+    await pinned(this.assertAdmitted(payload, context))
     request.user = attachedUser.remember(request, payload)
     return true
+  }
+
+  /**
+   * The account and second-factor rules, after the token itself has been accepted.
+   *
+   * The account is read on every request, uncached, so a blocked administrator is refused with the
+   * status code rather than the second-factor one; `platform.checkStatus: false` is the host's
+   * explicit opt-out for a deployment that ends such a session by another means. Then, under both
+   * policies, an administrator who enrolled must have verified this session, and the claim must be a
+   * boolean for either rule to mean anything; last, the enrolment rule, unless the route enrols.
+   *
+   * @param payload - The verified platform token payload.
+   * @param context - The execution context, for the route's `@AllowMfaEnrollment()` marker.
+   */
+  private async assertAdmitted(
+    payload: PlatformJwtPayload,
+    context: ExecutionContext
+  ): Promise<void> {
+    if (this.options.platform.checkStatus) {
+      await pinned(this.accountStatus.assertPlatformAccountUsable(payload.sub))
+    }
+    assertPlatformSecondFactor(payload)
+    const allowEnrollment = this.reflector.getAllAndOverride<boolean | undefined>(
+      ALLOW_MFA_ENROLLMENT_KEY,
+      [context.getHandler(), context.getClass()]
+    )
+    assertPlatformMfaPolicy(this.options.platform.mfa, payload.mfaEnabled, allowEnrollment === true)
   }
 
   /**

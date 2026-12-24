@@ -172,7 +172,7 @@ describe('platform MFA challenge refuses a dashboard token before spending anyth
 
     expect({ status: redeemed.status, keys: Object.keys(redeemed.body as object).sort() }).toEqual({
       status: 200,
-      keys: ['accessToken', 'admin', 'refreshToken']
+      keys: ['accessToken', 'admin', 'mfaEnrollmentRequired', 'refreshToken']
     })
   })
 

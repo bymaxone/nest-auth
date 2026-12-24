@@ -20,10 +20,12 @@ import { Test } from '@nestjs/testing'
 import type { TestingModule } from '@nestjs/testing'
 
 import { BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
+import { ALLOW_MFA_ENROLLMENT_KEY } from '../decorators/allow-mfa-enrollment.decorator'
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import { AuthRedisService } from '../redis/auth-redis.service'
+import { AccountStatusService } from '../services/account-status.service'
 import { AuthRevocationService } from '../services/auth-revocation.service'
 import { TokenDeliveryService } from '../services/token-delivery.service'
 import { JwtPlatformGuard } from './jwt-platform.guard'
@@ -59,8 +61,13 @@ const mockRedis = {
   getUserTokenEpoch: jest.fn()
 }
 
+const mockAccountStatus = {
+  assertPlatformAccountUsable: jest.fn()
+}
+
 const mockOptions = {
-  jwt: { algorithm: 'HS256' }
+  jwt: { algorithm: 'HS256' },
+  platform: { checkStatus: true, mfa: 'optional' as 'optional' | 'required' }
 }
 
 // ---------------------------------------------------------------------------
@@ -99,6 +106,9 @@ describe('JwtPlatformGuard', () => {
     jest.clearAllMocks()
     // Never bumped unless a test arranges it — the numeric zero every fresh admin reads as.
     mockRedis.getUserTokenEpoch.mockResolvedValue(0)
+    mockAccountStatus.assertPlatformAccountUsable.mockResolvedValue(undefined)
+    mockOptions.platform.checkStatus = true
+    mockOptions.platform.mfa = 'optional'
 
     const module = await Test.createTestingModule({
       providers: [
@@ -107,6 +117,7 @@ describe('JwtPlatformGuard', () => {
         { provide: TokenDeliveryService, useValue: mockTokenDelivery },
         { provide: AuthRedisService, useValue: mockRedis },
         AuthRevocationService,
+        { provide: AccountStatusService, useValue: mockAccountStatus },
         { provide: Reflector, useClass: Reflector },
         { provide: BYMAX_AUTH_OPTIONS, useValue: mockOptions }
       ]
@@ -548,6 +559,147 @@ describe('JwtPlatformGuard', () => {
 
       await expect(guard.canActivate(ctx as never)).resolves.toBe(true)
       expect(request['user']).toEqual(VALID_PAYLOAD)
+    })
+  })
+
+  // ---------------------------------------------------------------------------
+  // Account status, second factor and the enrolment policy
+  // ---------------------------------------------------------------------------
+
+  describe('account status and second factor', () => {
+    /** Runs the guard on a valid token with `claims` merged in; `allow` is the route's decorator. */
+    async function run(
+      claims: Record<string, unknown> = {},
+      allow: boolean | undefined = undefined
+    ): Promise<{ result: Promise<boolean>; request: Record<string, unknown> }> {
+      jest
+        .spyOn(reflector, 'getAllAndOverride')
+        .mockImplementation((key: unknown) => (key === ALLOW_MFA_ENROLLMENT_KEY ? allow : false))
+      mockJwtService.verify.mockReturnValue({ ...VALID_PAYLOAD, ...claims })
+      mockRedis.get.mockResolvedValue(null)
+      const request: Record<string, unknown> = {}
+      mockTokenDelivery.extractPlatformAccessToken.mockReturnValue('valid.platform.token')
+      const ctx = {
+        getHandler: jest.fn(),
+        getClass: jest.fn(),
+        switchToHttp: () => ({ getRequest: () => request })
+      }
+      return { result: guard.canActivate(ctx as never), request }
+    }
+
+    async function codeOf(promise: Promise<unknown>): Promise<string> {
+      try {
+        await promise
+      } catch (e) {
+        return ((e as AuthException).getResponse() as { error: { code: string } }).error.code
+      }
+      return 'none'
+    }
+
+    // Scenario: checkStatus is on (the default). Expected: the account of `sub` is read on this request.
+    it('reads the account of the token subject on every request', async () => {
+      const { result } = await run()
+
+      await expect(result).resolves.toBe(true)
+      expect(mockAccountStatus.assertPlatformAccountUsable).toHaveBeenCalledWith('platform-admin-1')
+    })
+
+    // Scenario: checkStatus is false. Expected: no account read, every other check still runs.
+    it('skips the account read when platform.checkStatus is false', async () => {
+      mockOptions.platform.checkStatus = false
+      const { result } = await run()
+
+      await expect(result).resolves.toBe(true)
+      expect(mockAccountStatus.assertPlatformAccountUsable).not.toHaveBeenCalled()
+    })
+
+    // Scenario: the account is blocked. Expected: its own status code, and it wins over the second
+    // factor even for an enrolled administrator who never verified (rule order of the plan).
+    it('refuses a blocked account with the status code before looking at the second factor', async () => {
+      const blocked = new AuthException(AUTH_ERROR_CODES.ACCOUNT_SUSPENDED)
+      mockAccountStatus.assertPlatformAccountUsable.mockRejectedValue(blocked)
+      mockOptions.platform.mfa = 'required'
+      const { result } = await run({ mfaEnabled: true, mfaVerified: false })
+
+      expect(await codeOf(result)).toBe(AUTH_ERROR_CODES.ACCOUNT_SUSPENDED)
+    })
+
+    // Scenario: an enrolled administrator whose session never verified, under both policy values.
+    // Expected: mfa_required either way, because the check is on under 'optional' too.
+    it.each(['optional', 'required'] as const)(
+      'answers mfa_required for an unverified enrolled session under %s',
+      async (policy) => {
+        mockOptions.platform.mfa = policy
+        const { result } = await run({ mfaEnabled: true, mfaVerified: false }, true)
+
+        expect(await codeOf(result)).toBe(AUTH_ERROR_CODES.MFA_REQUIRED)
+      }
+    )
+
+    // Scenario: a verified enrolled session. Expected: admitted under both policy values.
+    it.each(['optional', 'required'] as const)(
+      'admits a verified session under %s',
+      async (policy) => {
+        mockOptions.platform.mfa = policy
+        const { result } = await run({ mfaEnabled: true, mfaVerified: true })
+
+        await expect(result).resolves.toBe(true)
+      }
+    )
+
+    // Scenario: mfaEnabled is not a boolean. Expected: token_invalid under both policy values.
+    it.each(['optional', 'required'] as const)(
+      'refuses a token whose mfaEnabled is not a boolean under %s',
+      async (policy) => {
+        mockOptions.platform.mfa = policy
+        const { result } = await run({ mfaEnabled: 'yes' })
+
+        expect(await codeOf(result)).toBe(AUTH_ERROR_CODES.TOKEN_INVALID)
+      }
+    )
+
+    // Scenario: 'required' and an administrator who has not enrolled, on a route without the
+    // decorator. Expected: mfa_enrollment_required.
+    it('refuses an unenrolled administrator under required on an ordinary route', async () => {
+      mockOptions.platform.mfa = 'required'
+      const { result } = await run({ mfaEnabled: false })
+
+      expect(await codeOf(result)).toBe(AUTH_ERROR_CODES.MFA_ENROLLMENT_REQUIRED)
+    })
+
+    // Scenario: the same administrator on a route marked @AllowMfaEnrollment(). Expected: admitted.
+    it('admits an unenrolled administrator under required on an enrolment route', async () => {
+      mockOptions.platform.mfa = 'required'
+      const { result, request } = await run({ mfaEnabled: false }, true)
+
+      await expect(result).resolves.toBe(true)
+      expect(request['user']).toBeDefined()
+    })
+
+    // Scenario: 'optional' and an administrator who has not enrolled. Expected: admitted anywhere.
+    it('admits an unenrolled administrator under optional', async () => {
+      const { result } = await run({ mfaEnabled: false })
+
+      await expect(result).resolves.toBe(true)
+    })
+
+    // Scenario: the decorator metadata is read from the handler and the class. Expected: both targets.
+    it('reads the enrolment decorator from the handler and the class', async () => {
+      const spy = jest.spyOn(reflector, 'getAllAndOverride').mockReturnValue(false)
+      mockJwtService.verify.mockReturnValue(VALID_PAYLOAD)
+      mockRedis.get.mockResolvedValue(null)
+      const handler = jest.fn()
+      const cls = jest.fn()
+      mockTokenDelivery.extractPlatformAccessToken.mockReturnValue('t')
+      const ctx = {
+        getHandler: () => handler,
+        getClass: () => cls,
+        switchToHttp: () => ({ getRequest: () => ({}) })
+      }
+
+      await guard.canActivate(ctx as never)
+
+      expect(spy).toHaveBeenCalledWith(ALLOW_MFA_ENROLLMENT_KEY, [handler, cls])
     })
   })
 })

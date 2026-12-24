@@ -14,7 +14,7 @@
 import {
   AUTH_PLATFORM_MFA_ROUTES,
   AUTH_PLATFORM_ROUTES,
-  type AuthPlatformUserClient,
+  type PlatformMeClient,
   type MfaChallengeResult,
   type MfaSetupClient,
   type PlatformAuthResult,
@@ -121,7 +121,7 @@ export interface PlatformAuthClient {
    * @param init - Optional abort signal.
    * @throws {AuthClientError} With status 401 when no valid session exists.
    */
-  getMe(init?: { signal?: AbortSignal }): Promise<AuthPlatformUserClient>
+  getMe(init?: { signal?: AbortSignal }): Promise<PlatformMeClient>
 
   /**
    * Mints a single-use ticket for this administrator's WebSocket upgrade.
@@ -310,7 +310,7 @@ export function createPlatformAuthClient(config: PlatformAuthClientConfig): Plat
     ...managementCalls(authFetch, url),
     getWsTicket: () => post<WsTicketClient>(AUTH_PLATFORM_ROUTES.wsTicket, {}),
     getMe: async (init) =>
-      readMe<AuthPlatformUserClient>(
+      readMe<PlatformMeClient>(
         await authFetch(url(AUTH_PLATFORM_ROUTES.me), {
           method: 'GET',
           signal: init?.signal ?? null

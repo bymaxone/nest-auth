@@ -10,9 +10,15 @@ import { resolveOptions } from '../config/resolved-options'
 import type { PlatformAuthResult } from '../interfaces/auth-result.interface'
 import { TokenDeliveryService } from './token-delivery.service'
 
-function service(tokenDelivery: 'bearer' | 'cookie'): TokenDeliveryService {
+function service(
+  tokenDelivery: 'bearer' | 'cookie',
+  mfa: 'optional' | 'required' = 'optional'
+): TokenDeliveryService {
   return new TokenDeliveryService(
     resolveOptions({
+      ...(mfa === 'required'
+        ? { mfa: { encryptionKey: Buffer.alloc(32, 7).toString('base64'), issuer: 'Acme' } }
+        : {}),
       jwt: {
         secret: 'kT3vQ8mZp1Lx9RwYb6NcHs2EdUo7GfJa5VnMiXq4tBeKy0AzWr',
         accessExpiresIn: '15m',
@@ -24,6 +30,7 @@ function service(tokenDelivery: 'bearer' | 'cookie'): TokenDeliveryService {
       tokenDelivery: 'bearer',
       platform: {
         enabled: true,
+        mfa,
         tokenDelivery,
         trustedOrigins: ['https://admin.example.com'],
         cookies: {
@@ -39,7 +46,7 @@ function service(tokenDelivery: 'bearer' | 'cookie'): TokenDeliveryService {
 }
 
 const RESULT = Object.assign(Object.create(null), {
-  admin: { id: 'a1' },
+  admin: { id: 'a1', mfaEnabled: false },
   accessToken: 'access.jwt',
   rawRefreshToken: 'raw-refresh'
 }) as PlatformAuthResult
@@ -130,12 +137,28 @@ describe('TokenDeliveryService, platform cookie delivery', () => {
 
     const body = service('cookie').deliverPlatformCookieResponse(as, RESULT)
 
-    expect(body).toEqual({ admin: RESULT.admin })
+    expect(body).toEqual({ admin: RESULT.admin, mfaEnrollmentRequired: false })
     expect(r.cookie.mock.calls.map((c) => [c[0], c[1]])).toEqual([
       ['pat', 'access.jwt'],
       ['prt', 'raw-refresh']
     ])
     expect(JSON.stringify(body)).not.toContain('raw-refresh')
+  })
+
+  // Scenario: platform.mfa is 'required'. Expected: the cookie-delivery body flags an administrator
+  // without a second factor and not one with it, from the account in hand and not from a token.
+  it.each([
+    [false, true],
+    [true, false]
+  ])('flags enrolment in the cookie body for mfaEnabled=%s under required', (mfaEnabled, flag) => {
+    const { as } = res()
+
+    const body = service('cookie', 'required').deliverPlatformCookieResponse(as, {
+      ...RESULT,
+      admin: { ...RESULT.admin, mfaEnabled }
+    })
+
+    expect(body.mfaEnrollmentRequired).toBe(flag)
   })
 
   // Scenario: an MFA challenge in cookie delivery. Expected: the temp token in its cookie, not in the body.
@@ -167,5 +190,21 @@ describe('TokenDeliveryService, platform cookie delivery', () => {
       'prt',
       'platform_mfa_temp_token'
     ])
+  })
+
+  describe('mfaEnrollmentRequired in the bearer answer', () => {
+    // Scenario: platform.mfa is 'required'. Expected: true for an administrator without a second
+    // factor, false for one with it. Why: the client routes the first to enrolment.
+    it.each([
+      [false, true],
+      [true, false]
+    ])('reports it for mfaEnabled=%s as %s', (mfaEnabled, flag) => {
+      const result = service('bearer', 'required').deliverPlatformAuthResponse({
+        ...RESULT,
+        admin: { ...RESULT.admin, mfaEnabled }
+      })
+
+      expect(result.mfaEnrollmentRequired).toBe(flag)
+    })
   })
 })

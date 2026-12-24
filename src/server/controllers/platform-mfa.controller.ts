@@ -12,7 +12,10 @@ import {
 } from '@nestjs/common'
 import type { Request } from 'express'
 
+import { BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
+import type { ResolvedOptions } from '../config/resolved-options'
 import { AUTH_THROTTLE_CONFIGS } from '../constants/throttle-configs'
+import { AllowMfaEnrollment } from '../decorators/allow-mfa-enrollment.decorator'
 import { AuthRateLimit } from '../decorators/auth-rate-limit.decorator'
 import { CurrentUser } from '../decorators/current-user.decorator'
 import { PlatformCookieDelivery } from '../decorators/platform-cookie-delivery.decorator'
@@ -22,6 +25,8 @@ import { MfaDisableDto } from '../dto/mfa-disable.dto'
 import { MfaRegenerateRecoveryCodesDto } from '../dto/mfa-regenerate-recovery-codes.dto'
 import { MfaSetupDto } from '../dto/mfa-setup.dto'
 import { MfaVerifyDto } from '../dto/mfa-verify.dto'
+import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
+import { AuthException } from '../errors/auth-exception'
 import { AuthRateLimitGuard } from '../guards/auth-rate-limit.guard'
 import { JwtPlatformGuard } from '../guards/jwt-platform.guard'
 import { PlatformOriginGuard } from '../guards/platform-origin.guard'
@@ -72,7 +77,10 @@ import { Pinned, pinned } from '../utils/settle'
 @UseGuards(RequestEncodingGuard, PlatformOriginGuard, AuthRateLimitGuard)
 @UsePipes(createAuthValidationPipe({ forbidUnknownValues: true }))
 export class PlatformMfaController {
-  constructor(@Inject(MfaService) private readonly mfaService: MfaService) {}
+  constructor(
+    @Inject(MfaService) private readonly mfaService: MfaService,
+    @Inject(BYMAX_AUTH_OPTIONS) private readonly options: ResolvedOptions
+  ) {}
 
   /**
    * Initiates the MFA setup flow for the authenticated platform administrator.
@@ -85,6 +93,7 @@ export class PlatformMfaController {
    * @throws `MFA_ALREADY_ENABLED` if MFA is already active on the account.
    */
   @UseGuards(JwtPlatformGuard)
+  @AllowMfaEnrollment()
   @Throttle(AUTH_THROTTLE_CONFIGS.mfaSetup)
   @AuthRateLimit(AUTH_THROTTLE_CONFIGS.mfaSetup)
   @RequestEncoding('when-body')
@@ -113,6 +122,7 @@ export class PlatformMfaController {
    * @throws `MFA_INVALID_CODE` if the submitted TOTP code is invalid.
    */
   @UseGuards(JwtPlatformGuard)
+  @AllowMfaEnrollment()
   @Throttle(AUTH_THROTTLE_CONFIGS.mfaVerifyEnable)
   @AuthRateLimit(AUTH_THROTTLE_CONFIGS.mfaVerifyEnable)
   @HttpCode(HttpStatus.NO_CONTENT)
@@ -138,6 +148,7 @@ export class PlatformMfaController {
    * @param user - JWT payload of the authenticated platform admin.
    * @param dto - Contains the 6-digit TOTP code confirming the action.
    * @param req - Incoming request (provides IP and User-Agent for hooks).
+   * @throws `FORBIDDEN` while `platform.mfa` is `'required'`.
    * @throws `MFA_NOT_ENABLED` if MFA is not currently active on the account.
    * @throws `ACCOUNT_LOCKED` if the brute-force threshold has been reached.
    * @throws `MFA_INVALID_CODE` if the submitted TOTP code is incorrect.
@@ -154,6 +165,11 @@ export class PlatformMfaController {
     @Body() dto: MfaDisableDto,
     @Req() req: Request
   ): Promise<void> {
+    // While the platform requires a second factor, switching it off would put the administrator
+    // back outside the policy, so the route is closed rather than left to a code check.
+    if (this.options.platform.mfa === 'required') {
+      throw new AuthException(AUTH_ERROR_CODES.FORBIDDEN)
+    }
     const ip = resolveClientAddress(req)
     const userAgent = String(req.headers['user-agent'] ?? '')
     await pinned(this.mfaService.disable(user.sub, dto.code, ip, userAgent, 'platform'))

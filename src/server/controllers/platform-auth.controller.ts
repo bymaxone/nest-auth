@@ -15,6 +15,7 @@ import {
 import type { Request } from 'express'
 
 import { AUTH_THROTTLE_CONFIGS } from '../constants/throttle-configs'
+import { AllowMfaEnrollment } from '../decorators/allow-mfa-enrollment.decorator'
 import { AuthRateLimit } from '../decorators/auth-rate-limit.decorator'
 import { CurrentUser } from '../decorators/current-user.decorator'
 import { PlatformCookieDelivery } from '../decorators/platform-cookie-delivery.decorator'
@@ -32,9 +33,12 @@ import { RequestEncodingGuard } from '../guards/request-encoding.guard'
 import { NoStoreInterceptor } from '../interceptors/no-store.interceptor'
 import { PlatformCookieDeliveryInterceptor } from '../interceptors/platform-cookie-delivery.interceptor'
 import { RequestDeadlineInterceptor } from '../interceptors/request-deadline.interceptor'
-import type { MfaChallengeResult, PlatformAuthResult } from '../interfaces/auth-result.interface'
+import type {
+  MfaChallengeResult,
+  PlatformAuthResult,
+  PlatformMeResult
+} from '../interfaces/auth-result.interface'
 import type { PlatformJwtPayload } from '../interfaces/jwt-payload.interface'
-import type { SafeAuthPlatformUser } from '../interfaces/platform-user-repository.interface'
 import { ObserveAuth } from '../observability/observe-auth'
 import { createAuthValidationPipe } from '../pipes/auth-validation.pipe'
 import { MfaService } from '../services/mfa.service'
@@ -199,15 +203,18 @@ export class PlatformAuthController {
   // ---------------------------------------------------------------------------
 
   /**
-   * Returns the safe record for the currently authenticated platform administrator.
+   * Returns the safe record for the currently authenticated platform administrator, with
+   * `mfaEnrollmentRequired`. One of the three routes an administrator who must still enrol can
+   * reach (`@AllowMfaEnrollment()`), so a client can learn that it has to send them to setup.
    *
    * @param user - JWT payload from the verified platform access token.
    */
   @UseGuards(JwtPlatformGuard)
+  @AllowMfaEnrollment()
   @Get('me')
   @Pinned()
-  async me(@CurrentUser() user: PlatformJwtPayload): Promise<SafeAuthPlatformUser> {
-    return await pinned(this.platformAuthService.getMe(user.sub))
+  async me(@CurrentUser() user: PlatformJwtPayload): Promise<PlatformMeResult> {
+    return await pinned(this.platformAuthService.getMeStatus(user.sub))
   }
 
   // ---------------------------------------------------------------------------

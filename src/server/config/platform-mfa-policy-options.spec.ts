@@ -21,7 +21,7 @@ function build(platform: unknown, mfa?: unknown): BymaxAuthModuleOptions {
     platform
   }
   if (mfa !== undefined) given.mfa = mfa
-  return given as unknown as BymaxAuthModuleOptions
+  return Object.assign(Object.create(null), given)
 }
 
 describe('platform.mfa and platform.checkStatus at boot', () => {

@@ -14,12 +14,15 @@ import { assertArray, assertKnownChildren, assertObject } from './shape-checks'
  *
  * @param platform - The platform group.
  * @param roles - The roles group, which holds `platformHierarchy`.
+ * @param mfa - The `mfa` group, which `platform.mfa: 'required'` depends on.
  * @throws {Error} Naming the option and what is wrong with it.
  */
 export function validatePlatformAdmin(
   platform: BymaxAuthModuleOptions['platform'],
-  roles: BymaxAuthModuleOptions['roles']
+  roles: BymaxAuthModuleOptions['roles'],
+  mfa: BymaxAuthModuleOptions['mfa']
 ): void {
+  validatePlatformMfaPolicy(platform, mfa)
   if (!platform?.enabled) return
   const hierarchy = roles.platformHierarchy
   if (!hierarchy) {

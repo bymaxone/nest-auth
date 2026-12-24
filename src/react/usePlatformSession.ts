@@ -11,7 +11,7 @@ import { PlatformAuthContext, type PlatformAuthContextValue } from './platformCo
 /** What {@link usePlatformSession} returns: the state of the session and the means to recheck it. */
 export type UsePlatformSessionResult = Pick<
   PlatformAuthContextValue,
-  'admin' | 'status' | 'isLoading' | 'lastValidation' | 'refresh'
+  'admin' | 'status' | 'isLoading' | 'lastValidation' | 'mfaEnrollmentRequired' | 'refresh'
 >
 
 /**
@@ -25,6 +25,6 @@ export function usePlatformSession(): UsePlatformSessionResult {
   if (context === null) {
     throw new Error('usePlatformSession must be used within a PlatformAuthProvider')
   }
-  const { admin, status, isLoading, lastValidation, refresh } = context
-  return { admin, status, isLoading, lastValidation, refresh }
+  const { admin, status, isLoading, lastValidation, mfaEnrollmentRequired, refresh } = context
+  return { admin, status, isLoading, lastValidation, mfaEnrollmentRequired, refresh }
 }
