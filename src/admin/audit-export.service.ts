@@ -135,7 +135,7 @@ function abortable<T>(
 }
 
 /** The check of a method that asks the caller nothing beyond who they are. */
-const noCheck = (): Promise<undefined> => Promise.resolve(undefined)
+const noCheck = async (): Promise<undefined> => undefined
 
 /** One page, within the page bound and the signal. */
 async function within<T>(read: () => Promise<T>, signal: AbortSignal | undefined): Promise<T> {
