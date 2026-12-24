@@ -25,7 +25,7 @@ import { OAUTH_NON_PROVIDER_KEYS, validateIdTokenAudiencesOf } from './oauth-id-
 import { readOptions, validateOptionValues } from './option-values'
 import { overDefaults } from './over-defaults'
 import { resolvePlatformDelivery } from './platform-delivery'
-import { validatePlatformAdmin } from './platform-options'
+import { validatePlatformAdmin, validatePlatformMfaPolicy } from './platform-options'
 import { validateSecretStrength } from './secret-strength'
 import { assertArray, assertKnownChildren, assertObject } from './shape-checks'
 import {
@@ -214,6 +214,7 @@ export function resolveOptions(given: BymaxAuthModuleOptions): ResolvedOptions {
   validateMfaEncryptionKey(userOptions.mfa)
   validateRolesHierarchy(userOptions.roles)
   validatePlatformAdmin(userOptions.platform, userOptions.roles)
+  validatePlatformMfaPolicy(userOptions.platform, userOptions.mfa)
   validateOptionValues(userOptions)
   validatePasswordMinLength(userOptions.password)
   validatePasswordCostFactor(userOptions.password)

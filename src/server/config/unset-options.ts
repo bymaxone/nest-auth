@@ -110,7 +110,9 @@ const GROUP_KEYS = {
     enabled: true,
     tokenDelivery: true,
     trustedOrigins: true,
-    cookies: true
+    cookies: true,
+    mfa: true,
+    checkStatus: true
   } satisfies Keys<Group<'platform'>>,
   invitations: {
     enabled: true,

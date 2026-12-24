@@ -45,6 +45,8 @@ const EXPECTED_DEFAULTS = {
   platform: {
     enabled: false,
     tokenDelivery: 'bearer',
+    mfa: 'optional',
+    checkStatus: true,
     trustedOrigins: [],
     cookies: {
       accessTokenName: 'platform_access_token',

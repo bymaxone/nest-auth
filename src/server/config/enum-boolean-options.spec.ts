@@ -56,6 +56,12 @@ function optionsAt(path: string, value: unknown): BymaxAuthModuleOptions {
   if (path === 'platform.tokenDelivery') {
     options.platform = { enabled: true, trustedOrigins: ['https://admin.example.com'] }
   }
+  if (path === 'platform.mfa') {
+    // 'required' is accepted only with the plane on and the mfa group present; the other values and
+    // every refused one are judged by the option-value check, which runs the same way here.
+    options.platform = { enabled: true }
+    options.mfa = { encryptionKey: Buffer.alloc(32, 7).toString('base64'), issuer: 'Example' }
+  }
   if (path === 'enforceTenantBinding') options.tenantIdResolver = () => 't1'
   if (path === 'secureCookies' && value === false) options.environment = 'development'
   if (path === 'cookies.sameSite' && value === 'none') {

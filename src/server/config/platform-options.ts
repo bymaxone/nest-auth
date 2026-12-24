@@ -41,3 +41,32 @@ export function validatePlatformAdmin(
     assertKnownChildren(`roles.platformHierarchy['${role}']`, children, names)
   }
 }
+
+/**
+ * Refuses `platform.mfa: 'required'` where it cannot work: with the platform plane off, there is no
+ * administrator to hold to it, and without the `mfa` group no administrator could enrol. A value
+ * other than `'required'` is judged by the option-value check, not here.
+ *
+ * @param platform - The platform group.
+ * @param mfa - The `mfa` group.
+ * @throws {Error} Naming the options that conflict.
+ */
+export function validatePlatformMfaPolicy(
+  platform: BymaxAuthModuleOptions['platform'],
+  mfa: BymaxAuthModuleOptions['mfa']
+): void {
+  if (platform?.mfa !== 'required') return
+  if (platform.enabled !== true) {
+    throw new Error(
+      `[BymaxAuthModule] platform.mfa is 'required' but platform.enabled is not true. ` +
+        `Set platform.enabled to true, or remove platform.mfa.`
+    )
+  }
+  // A group that is present is already held to both its keys by the mfa check that runs first.
+  if (mfa === undefined) {
+    throw new Error(
+      `[BymaxAuthModule] platform.mfa is 'required' but the mfa group is not configured. ` +
+        `Set mfa.encryptionKey and mfa.issuer, or set platform.mfa to 'optional'.`
+    )
+  }
+}
