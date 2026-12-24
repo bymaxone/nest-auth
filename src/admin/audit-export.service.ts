@@ -4,8 +4,8 @@
  * Each method returns an async iterable of the trail's own rows, newest first, read page by page
  * through the public `WorkspaceAuditService` with the window fixed once and passed on every page, so
  * a row written after the window's end never appears and none repeats or is skipped; a row appended
- * late with a time inside the window can still appear on a page not yet read. Nothing is read, and
- * nothing is recorded, until the first row is pulled; `requested` is recorded before that first
+ * late with a time inside the window can still appear on a page not yet read. Nothing is read from the
+ * trail, and nothing is recorded, until the first row is pulled; `requested` is recorded before that first
  * read and a hook that refuses stops the export. The host serializes the rows.
  *
  * @layer Admin
