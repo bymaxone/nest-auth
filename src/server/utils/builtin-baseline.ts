@@ -60,6 +60,7 @@ export const BASELINED_STATICS = {
   Math: ['abs', 'ceil', 'floor', 'log2', 'max', 'min', 'round'],
   JSON: ['parse', 'stringify'],
   Symbol: ['for'],
+  URL: ['canParse'],
   Buffer: ['alloc', 'allocUnsafe', 'allocUnsafeSlow', 'byteLength', 'concat', 'from', 'isBuffer']
 } as const satisfies Record<string, readonly string[]>
 
@@ -137,6 +138,7 @@ export const BASELINED_PROTOTYPES = {
     'host',
     'hostname',
     'port',
+    'protocol',
     'pathname',
     'search',
     'searchParams',

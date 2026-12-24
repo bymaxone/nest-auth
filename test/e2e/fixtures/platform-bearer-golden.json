@@ -1,0 +1,302 @@
+[
+  {
+    "step": "login with a wrong password",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "pragma": "no-cache"
+    },
+    "body": {
+      "error": {
+        "code": "auth.invalid_credentials",
+        "message": "Invalid email or password",
+        "details": null
+      }
+    }
+  },
+  {
+    "step": "login",
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "pragma": "no-cache"
+    },
+    "body": {
+      "admin": {
+        "id": "platform-admin-1",
+        "email": "admin@platform.test",
+        "name": "Platform Tester",
+        "role": "SUPER_ADMIN",
+        "status": "active",
+        "mfaEnabled": false,
+        "lastLoginAt": null,
+        "updatedAt": "<date>",
+        "createdAt": "<date>"
+      },
+      "accessToken": "<token>",
+      "refreshToken": "<token>"
+    }
+  },
+  {
+    "step": "me with the bearer token",
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "pragma": "no-cache"
+    },
+    "body": {
+      "id": "platform-admin-1",
+      "email": "admin@platform.test",
+      "name": "Platform Tester",
+      "role": "SUPER_ADMIN",
+      "status": "active",
+      "mfaEnabled": false,
+      "lastLoginAt": "<date>",
+      "updatedAt": "<date>",
+      "createdAt": "<date>"
+    }
+  },
+  {
+    "step": "me with no credential",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "error": {
+        "code": "auth.token_invalid",
+        "message": "Invalid token",
+        "details": null
+      }
+    }
+  },
+  {
+    "step": "me with a cookie only",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "error": {
+        "code": "auth.token_invalid",
+        "message": "Invalid token",
+        "details": null
+      }
+    }
+  },
+  {
+    "step": "refresh with no body",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "pragma": "no-cache"
+    },
+    "body": {
+      "error": {
+        "code": "auth.refresh_token_invalid",
+        "message": "Invalid or expired refresh token",
+        "details": null
+      }
+    }
+  },
+  {
+    "step": "refresh with a malformed body token",
+    "status": 400,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "pragma": "no-cache"
+    },
+    "body": {
+      "error": {
+        "code": "auth.validation",
+        "message": "Validation failed",
+        "details": [
+          {
+            "field": "refreshToken",
+            "message": "refreshToken must be a string of 1 to 2048 characters"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "step": "refresh with a cookie only",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "pragma": "no-cache"
+    },
+    "body": {
+      "error": {
+        "code": "auth.refresh_token_invalid",
+        "message": "Invalid or expired refresh token",
+        "details": null
+      }
+    }
+  },
+  {
+    "step": "refresh",
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "pragma": "no-cache"
+    },
+    "body": {
+      "admin": {
+        "id": "platform-admin-1",
+        "email": "admin@platform.test",
+        "name": "Platform Tester",
+        "role": "SUPER_ADMIN",
+        "status": "active",
+        "mfaEnabled": false,
+        "lastLoginAt": "<date>",
+        "updatedAt": "<date>",
+        "createdAt": "<date>"
+      },
+      "accessToken": "<token>",
+      "refreshToken": "<token>"
+    }
+  },
+  {
+    "step": "logout",
+    "status": 204,
+    "headers": {
+      "cache-control": "no-store",
+      "pragma": "no-cache"
+    },
+    "body": {}
+  },
+  {
+    "step": "me after logout",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "error": {
+        "code": "auth.token_invalid",
+        "message": "Invalid token",
+        "details": null
+      }
+    }
+  },
+  {
+    "step": "logout with no credential",
+    "status": 204,
+    "headers": {
+      "cache-control": "no-store",
+      "pragma": "no-cache"
+    },
+    "body": {}
+  },
+  {
+    "step": "delete sessions",
+    "status": 204,
+    "headers": {
+      "cache-control": "no-store",
+      "pragma": "no-cache"
+    },
+    "body": {}
+  },
+  {
+    "step": "refresh after delete sessions",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "pragma": "no-cache"
+    },
+    "body": {
+      "error": {
+        "code": "auth.refresh_token_invalid",
+        "message": "Invalid or expired refresh token",
+        "details": null
+      }
+    }
+  },
+  {
+    "step": "mfa challenge with no body",
+    "status": 400,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "pragma": "no-cache"
+    },
+    "body": {
+      "error": {
+        "code": "auth.validation",
+        "message": "Validation failed",
+        "details": [
+          {
+            "field": "code",
+            "message": "code must be shorter than or equal to 29 characters"
+          },
+          {
+            "field": "code",
+            "message": "code should not be empty"
+          },
+          {
+            "field": "code",
+            "message": "code must be a string"
+          },
+          {
+            "field": "code",
+            "message": "code must be a 6-digit TOTP code or a recovery code in XXXX-XXXX-XXXX-XXXX-XXXX-XXXX format"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "step": "login with an unknown property",
+    "status": 400,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "pragma": "no-cache"
+    },
+    "body": {
+      "error": {
+        "code": "auth.validation",
+        "message": "Validation failed",
+        "details": [
+          {
+            "field": "extra",
+            "message": "property extra should not exist"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "step": "login with no Origin and no Referer",
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "pragma": "no-cache"
+    },
+    "body": {
+      "admin": {
+        "id": "platform-admin-1",
+        "email": "admin@platform.test",
+        "name": "Platform Tester",
+        "role": "SUPER_ADMIN",
+        "status": "active",
+        "mfaEnabled": false,
+        "lastLoginAt": "<date>",
+        "updatedAt": "<date>",
+        "createdAt": "<date>"
+      },
+      "accessToken": "<token>",
+      "refreshToken": "<token>"
+    }
+  }
+]

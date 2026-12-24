@@ -78,6 +78,7 @@ const PROTOTYPES_AS_WRITTEN = {
     'host',
     'hostname',
     'port',
+    'protocol',
     'pathname',
     'search',
     'searchParams',
@@ -164,6 +165,7 @@ describe('the baselined tables, as written', () => {
       Math: ['abs', 'ceil', 'floor', 'log2', 'max', 'min', 'round'],
       JSON: ['parse', 'stringify'],
       Symbol: ['for'],
+      URL: ['canParse'],
       Buffer: [
         'alloc',
         'allocUnsafe',

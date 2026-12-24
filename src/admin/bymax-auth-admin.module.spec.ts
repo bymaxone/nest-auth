@@ -26,6 +26,7 @@ import { AccountDeletionActions } from './account-deletion-actions'
 import { AccountSecurityActions } from './account-security-actions'
 import { AccountSessionActions } from './account-session-actions'
 import { AuthAccountAdminService } from './account-admin.service'
+import { AuthAuditExportService } from './audit-export.service'
 import { AdminAuditRunner } from './admin-audit-runner'
 import {
   BYMAX_AUTH_ADMIN_DIRECTORY,
@@ -94,6 +95,7 @@ describe('BymaxAuthAdminModule', () => {
         AdminAuditRunner,
         AuthAdminService,
         AuthAccountAdminService,
+        AuthAuditExportService,
         AccountActions,
         AccountSessionActions,
         AccountSecurityActions,
@@ -118,7 +120,7 @@ describe('BymaxAuthAdminModule', () => {
           inject: [BYMAX_AUTH_USER_REPOSITORY]
         }
       ],
-      exports: [AdminAuditRunner, AuthAdminService, AuthAccountAdminService]
+      exports: [AdminAuditRunner, AuthAdminService, AuthAccountAdminService, AuthAuditExportService]
     })
   })
 
@@ -152,6 +154,7 @@ describe('BymaxAuthAdminModule', () => {
     }).compile()
 
     expect(moduleRef.get(AuthAdminService)).toBeInstanceOf(AuthAdminService)
+    expect(moduleRef.get(AuthAuditExportService)).toBeInstanceOf(AuthAuditExportService)
     const call = moduleRef
       .get(AdminAuditRunner)
       .run(

@@ -14,7 +14,9 @@ import { JwtPlatformGuard } from '../guards/jwt-platform.guard'
 import { MfaService } from '../services/mfa.service'
 import { PlatformMfaController } from './platform-mfa.controller'
 import { AuthRateLimitGuard } from '../guards/auth-rate-limit.guard'
+import { PlatformOriginGuard } from '../guards/platform-origin.guard'
 import { TrustedOriginGuard } from '../guards/trusted-origin.guard'
+import { PlatformCookieDeliveryInterceptor } from '../interceptors/platform-cookie-delivery.interceptor'
 
 // ---------------------------------------------------------------------------
 // Test doubles
@@ -73,6 +75,10 @@ describe('PlatformMfaController', () => {
     })
       .overrideGuard(JwtPlatformGuard)
       .useValue({ canActivate: () => true })
+      .overrideGuard(PlatformOriginGuard)
+      .useValue({ canActivate: () => true })
+      .overrideInterceptor(PlatformCookieDeliveryInterceptor)
+      .useValue({ intercept: (_context: unknown, next: { handle(): unknown }) => next.handle() })
       .overrideGuard(TrustedOriginGuard)
       .useValue({ canActivate: () => true })
       .overrideGuard(AuthRateLimitGuard)

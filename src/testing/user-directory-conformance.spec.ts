@@ -110,12 +110,75 @@ describe('user directory conformance kit', () => {
         error: 'needs the optional `listAcrossTenants`'
       },
       {
+        name: 'read.across-tenants-tie',
+        status: 'skipped',
+        error: 'needs the optional `listAcrossTenants`'
+      },
+      {
         name: 'read.across-tenants-count',
         status: 'skipped',
         error: 'needs the optional `countAcrossTenants`'
       }
     ])
     expect(report.failed).toBe(0)
+  })
+
+  it('lists the tie case when the adapter has seedWithId', () => {
+    const { adapter } = createInMemoryUserDirectoryStore()
+
+    const names = userDirectoryPortConformanceCases(adapter).map((c) => c.name)
+
+    expect(names).toEqual([...userDirectoryConformanceCaseNames])
+    expect(names).toContain('read.across-tenants-tie')
+  })
+
+  describe('an adapter without seedWithId', () => {
+    const withoutSeedWithId = (): UserDirectoryPortAdapter => {
+      const { seedWithId: _seedWithId, ...rest } = createInMemoryUserDirectoryStore().adapter
+      return rest
+    }
+
+    it.each([false, true])(
+      'does not list the tie case, and every listed case resolves when run directly (requireAll %s)',
+      async (requireAll) => {
+        const listed = userDirectoryPortConformanceCases(withoutSeedWithId(), { requireAll })
+
+        expect(listed.map((c) => c.name)).toEqual(
+          userDirectoryConformanceCaseNames.filter((n) => n !== 'read.across-tenants-tie')
+        )
+        for (const c of listed) await expect(c.run()).resolves.toBeUndefined()
+      }
+    )
+
+    it.each([false, true])(
+      'reports no failed and no skipped case, and no result for the tie case (requireAll %s)',
+      async (requireAll) => {
+        const report = await runUserDirectoryPortConformance(withoutSeedWithId(), { requireAll })
+
+        expect(report.results.map((r) => r.name)).not.toContain('read.across-tenants-tie')
+        expect(report).toMatchObject({
+          failed: 0,
+          skipped: 0,
+          passed: userDirectoryConformanceCaseNames.length - 1
+        })
+      }
+    )
+  })
+
+  it('fails the tie case without listAcrossTenants under requireAll', async () => {
+    const { adapter } = createInMemoryUserDirectoryStore()
+    const { listAcrossTenants: _list, ...rest } = adapter.directory
+
+    const report = await runUserDirectoryPortConformance(
+      { ...adapter, directory: rest },
+      { requireAll: true }
+    )
+
+    expect(report.results.find((r) => r.name === 'read.across-tenants-tie')).toEqual({
+      name: 'read.across-tenants-tie',
+      status: 'failed',
+      error: 'the adapter has no `listAcrossTenants`, and requireAll is set'
+    })
   })
 
   it('fails instead of skipping when requireAll is set', async () => {
@@ -153,7 +216,8 @@ describe('user directory conformance kit', () => {
     const { adapter } = createInMemoryUserDirectoryStore()
     const broken: UserDirectoryPortAdapter = {
       ...adapter,
-      seed: () => Promise.reject('refused')
+      seed: () => Promise.reject('refused'),
+      seedWithId: () => Promise.reject('refused')
     }
 
     const report = await runUserDirectoryPortConformance(broken)

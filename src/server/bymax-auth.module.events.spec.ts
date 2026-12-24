@@ -15,7 +15,10 @@ import {
 } from './bymax-auth.constants'
 import { BymaxAuthModule } from './bymax-auth.module'
 import type { IAuthEventRepository } from './interfaces/auth-event-repository.interface'
+import { OAuthService } from './oauth/oauth.service'
 import { AuthEventsRecorder } from './services/auth-events.recorder'
+import { InvitationService } from './services/invitation.service'
+import { MfaChallengeService } from './services/mfa-challenge.service'
 
 const BASE = {
   jwt: { secret: 'xY9!kL2@mN5#pQ8$rS1%tU4^vW7&zA0B' },
@@ -32,11 +35,12 @@ const append = jest.fn().mockResolvedValue(undefined)
 const REPOSITORY: Pick<IAuthEventRepository, 'append'> = { append }
 const EVENTS = { provide: BYMAX_AUTH_EVENT_REPOSITORY, useValue: REPOSITORY }
 
-function compile(options: object, extraProviders: object[]) {
+function compile(options: object, extraProviders: object[], controllers: object = {}) {
   @Module({
     imports: [
       BymaxAuthModule.registerAsync({
         useFactory: () => options as never,
+        controllers: controllers as never,
         extraProviders: [REDIS, USERS, ...extraProviders] as never
       })
     ]
@@ -75,6 +79,29 @@ describe('BymaxAuthModule — authentication events', () => {
       userAgent: 'ua'
     })
     expect(append).not.toHaveBeenCalled()
+  })
+
+  // Scenario: events are on and the OAuth, invitation and MFA flows are configured. Expected: each service that
+  // records a sign-in holds the module's recorder. Why: all three inject it as optional, so a wiring
+  // mistake would record nothing and say nothing.
+  it('hands the recorder to every service that records a sign-in', async () => {
+    const module = await compile(
+      {
+        ...ON,
+        mfa: { encryptionKey: 'AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=', issuer: 'T' },
+        invitations: { enabled: true },
+        oauth: {
+          google: { clientId: 'id', clientSecret: 's', callbackUrl: 'https://app.example.com/cb' }
+        }
+      },
+      [EVENTS],
+      { oauth: true, invitations: true, mfa: true }
+    )
+    const recorder = module.get(AuthEventsRecorder, { strict: false })
+
+    for (const service of [OAuthService, InvitationService, MfaChallengeService]) {
+      expect(Reflect.get(module.get(service, { strict: false }), 'events')).toBe(recorder)
+    }
   })
 
   it('refuses enabled without the repository', async () => {

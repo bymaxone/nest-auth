@@ -70,6 +70,7 @@ describe('resolveWorkspaceOptions', () => {
       memberEmailVisibility: 'managers',
       membershipCacheTtlSeconds: 60,
       deletionGraceDays: 14,
+      maxExportRows: 10_000,
       accessDeniedEvents: { max: 10, windowSeconds: 60 }
     })
   })
@@ -87,6 +88,7 @@ describe('resolveWorkspaceOptions', () => {
         maxPendingInvitationsPerWorkspace: 5,
         membershipCacheTtlSeconds: 0,
         deletionGraceDays: 0,
+        maxExportRows: 25,
         resolveRequestWorkspace
       })
     )
@@ -103,6 +105,7 @@ describe('resolveWorkspaceOptions', () => {
       maxPendingInvitationsPerWorkspace: 5,
       membershipCacheTtlSeconds: 0,
       deletionGraceDays: 0,
+      maxExportRows: 25,
       resolveRequestWorkspace
     })
   })
@@ -269,7 +272,11 @@ describe('resolveWorkspaceOptions', () => {
       ['membershipCacheTtlSeconds', 3601, 'from 0 to 3600'],
       ['deletionGraceDays', -1, 'from 0 to 365'],
       ['deletionGraceDays', 366, 'from 0 to 365'],
-      ['deletionGraceDays', Number.NaN, 'from 0 to 365']
+      ['deletionGraceDays', Number.NaN, 'from 0 to 365'],
+      ['maxExportRows', 0, 'from 1 to 1000000'],
+      ['maxExportRows', 1.5, 'from 1 to 1000000'],
+      ['maxExportRows', 1_000_001, 'from 1 to 1000000'],
+      ['maxExportRows', '10000', 'from 1 to 1000000']
     ])('refuses %s = %p', (name, value, range) => {
       expect(() => resolveWorkspaceOptions(options({ [name]: value }))).toThrow(
         `workspaces.${name} must be an integer ${range}.`
@@ -286,7 +293,9 @@ describe('resolveWorkspaceOptions', () => {
       ['membershipCacheTtlSeconds', 0],
       ['membershipCacheTtlSeconds', 3600],
       ['deletionGraceDays', 0],
-      ['deletionGraceDays', 365]
+      ['deletionGraceDays', 365],
+      ['maxExportRows', 1],
+      ['maxExportRows', 1_000_000]
     ])('accepts %s = %p at its bound', (name, value) => {
       expect(resolveWorkspaceOptions(options({ [name]: value }))).toMatchObject({ [name]: value })
     })

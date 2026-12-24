@@ -341,6 +341,7 @@ export { SelfOrAdminGuard } from './guards/self-or-admin.guard'
 export { AuthRateLimitGuard } from './guards/auth-rate-limit.guard'
 export { RequestEncodingGuard } from './guards/request-encoding.guard'
 export { TrustedOriginGuard } from './guards/trusted-origin.guard'
+export { PlatformOriginGuard } from './guards/platform-origin.guard'
 export { UserStatusGuard } from './guards/user-status.guard'
 export { WorkspaceGuard } from './guards/workspace.guard'
 export { WsWorkspaceGuard } from './guards/ws-workspace.guard'
@@ -529,6 +530,8 @@ export type {
   BothAuthResponse,
   CookieAuthResponse,
   PlatformBearerAuthResponse,
+  PlatformCookieAuthResponse,
+  PlatformCookieMfaRequiredResponse,
   RegistrationResponse
 } from './services/token-delivery.service'
 // NOTE: OAuthService is only registered in the NestJS container when

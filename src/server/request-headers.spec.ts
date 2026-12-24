@@ -20,6 +20,7 @@ describe('LIBRARY_READ_HEADERS', () => {
       'user-agent',
       'origin',
       'sec-fetch-site',
+      'referer',
       'content-encoding',
       'content-length',
       'transfer-encoding',

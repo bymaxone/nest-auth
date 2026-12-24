@@ -5,7 +5,7 @@
  * @layer Service
  */
 
-import { Inject, Injectable, Logger } from '@nestjs/common'
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 
 import {
   BYMAX_AUTH_HOOKS,
@@ -42,10 +42,12 @@ import { freezeObject, hasOwn } from '../utils/captured-builtins'
 import { ownMembership } from '../utils/host-scope'
 import { toSafeUser } from '../utils/mfa-safe-user'
 import { normalizeEmail } from '../utils/normalize-email'
+import { recordRegistered, recordSignedIn } from '../utils/record-sign-in'
 import { runDetached } from '../utils/run-detached'
 import { sanitizeHeaders } from '../utils/sanitize-headers'
-import { checked, pinned, PinnedAll } from '../utils/settle'
+import { checked, pinned, PinnedAll, started } from '../utils/settle'
 import { reportAfter } from '../utils/settle-writes'
+import { AuthEventsRecorder } from './auth-events.recorder'
 import { MembershipService } from './membership.service'
 import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
@@ -118,7 +120,10 @@ export class WorkspaceInvitationAcceptService {
     @Inject(GUARDED_WORKSPACE_REPOSITORY) private readonly workspaces: IWorkspaceRepository,
     @Inject(GUARDED_MEMBERSHIP_REPOSITORY) private readonly memberships: IMembershipRepository,
     @Inject(BYMAX_AUTH_HOOKS) private readonly hooks: IAuthHooks,
-    @Inject(BYMAX_AUTH_OPTIONS) private readonly options: ResolvedOptions
+    @Inject(BYMAX_AUTH_OPTIONS) private readonly options: ResolvedOptions,
+    @Inject(AuthEventsRecorder)
+    @Optional()
+    private readonly authEvents: AuthEventsRecorder | null = null
   ) {
     if (options.workspaces === undefined) {
       throw new Error(
@@ -236,7 +241,12 @@ export class WorkspaceInvitationAcceptService {
    * @returns The new account's session, issued as a sign-in would.
    * @throws {AuthException} `auth.invalid_invitation_token`; `auth.email_already_exists` when the
    *   address already has an account, whose holder signs in and uses {@link accept}; and whatever
-   *   the password policy refuses.
+   *   the password policy refuses. With `events.mode: 'required'`, `auth.service_unavailable` when
+   *   the store refuses an event: a refused `register` leaves the account, the unspent invitation
+   *   and no membership or session; a refused `login` leaves the membership written, the invitation
+   *   spent and no session. Either way the invitee has an account, so a retry answers
+   *   `auth.email_already_exists`. A failed epoch read surfaces its own error after `register` is
+   *   stored, with no membership and no session.
    */
   async acceptSignup(
     dto: AcceptWorkspaceInvitationSignupDto,
@@ -263,12 +273,17 @@ export class WorkspaceInvitationAcceptService {
       this.judgeNewAccount(loaded, { email, name: dto.name }, requested)
     )
     const created = await pinned(this.createAccount(dto, email, tenantId))
-    // Read as soon as the account exists, before the membership work, so anything that removes
-    // or signs out this account from here on is seen by the session write. Nothing could have
-    // done so earlier: the id was minted by the call above.
-    const epoch = await pinned(this.tokens.readEpoch(created.id, created.tenantId, 'dashboard'))
+    // The epoch read starts first, and a revocation that lands before it is answered is its
+    // baseline. It is awaited only after `register` is stored, so a failed read still leaves the
+    // account registered.
+    const pendingEpoch = started(this.tokens.readEpoch(created.id, created.tenantId, 'dashboard'))
     const context: HookContext = { ...requested, userId: created.id }
+    const client = { via: 'invitation', ip: request.ip, userAgent: request.userAgent } as const
+    // The sign-in is stored after the membership and before the session.
+    await pinned(recordRegistered(this.authEvents, created, client))
+    const epoch = (await pinned(pendingEpoch)).value
     const accepted = await pinned(this.finish(loaded, created, context, hostAsked))
+    await pinned(recordSignedIn(this.authEvents, created, client))
     return checked({
       result: await pinned(this.signIn(toSafeUser(created), request, context, epoch)),
       accepted

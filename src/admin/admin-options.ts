@@ -28,14 +28,53 @@ export const DEFAULT_ADMIN_STATUSES: Readonly<AdminStatuses> = Object.freeze({
   suspended: 'suspended'
 })
 
+/** The keys `statuses` may hold. */
+const STATUS_KEYS: readonly string[] = ['active', 'suspended']
+
+/**
+ * Refuses a value that is not an object, or that has an own key outside `allowed`. Only the key name reaches the
+ * message, never a value.
+ *
+ * @param given - What the host passed or a factory returned.
+ * @param allowed - The keys the object may hold.
+ * @param notObject - The message when `given` is not an object, or is an array.
+ * @param unknownKey - The message for an unknown key, given the key.
+ * @throws Error with `notObject` or `unknownKey`'s text.
+ */
+export function assertKnownKeys(
+  given: unknown,
+  allowed: readonly string[],
+  notObject: string,
+  unknownKey: (key: string) => string
+): asserts given is Record<string, unknown> {
+  if (typeof given !== 'object' || given === null || Array.isArray(given)) {
+    throw new Error(notObject)
+  }
+  for (const key of Object.keys(given)) {
+    if (!allowed.includes(key)) {
+      throw new Error(unknownKey(key))
+    }
+  }
+}
+
 /**
  * Fills the statuses a host left out with the defaults.
  *
  * @param given - What the host passed.
  * @returns Both statuses, trimmed.
- * @throws Error naming the option when a given status is blank or longer than 64 characters.
+ * @throws Error naming the option when `given` is not an object or holds a key other than `active` and
+ * `suspended`, or when a given status is blank or longer than 64 characters.
  */
 export function resolveAdminStatuses(given: Partial<AdminStatuses> | undefined): AdminStatuses {
+  if (given !== undefined) {
+    assertKnownKeys(
+      given,
+      STATUS_KEYS,
+      'BymaxAuthAdminModule: statuses must be an object with the optional keys `active` and `suspended`.',
+      (key) =>
+        `BymaxAuthAdminModule: statuses has an unknown key '${key}'; it may hold only \`active\` and \`suspended\`.`
+    )
+  }
   const resolved = { ...DEFAULT_ADMIN_STATUSES, ...given }
   return {
     active: cleanStatus('active', resolved.active),

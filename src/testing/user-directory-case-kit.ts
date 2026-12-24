@@ -57,6 +57,12 @@ export interface DirectoryKit {
   freshTenant: () => string
   /** Stores a fresh account of the tenant, with the given fields over defaults, and returns its row. */
   seed: (tenantId: string, over?: Partial<UserDirectorySeed>) => Promise<SafeAuthUser>
+  /** As `seed`, under the id the case names, or the skip when the adapter has no `seedWithId`. A case that needs it declares `applies`, so the runner never lists it without one. */
+  seedWithId: (
+    tenantId: string,
+    id: string,
+    over?: Partial<UserDirectorySeed>
+  ) => Promise<SafeAuthUser>
   /** Every row a query returns, following the cursor to the end. */
   collect: (query: CollectQuery) => Promise<SafeAuthUser[]>
   /** Every row an across-tenants query returns, following the cursor to the end, or the skip. */
@@ -105,13 +111,15 @@ function needMethod<T>(requireAll: boolean, method: string, found: T | undefined
   throw new UserDirectoryCaseSkipped(method)
 }
 
-/** Stores a fresh account of a tenant through the adapter, numbered and created a second after the last. */
-function seedFactory(adapter: UserDirectoryPortAdapter): DirectoryKit['seed'] {
+/** The fresh account of a tenant, numbered and created a second after the last. */
+function accountFactory(
+  adapter: UserDirectoryPortAdapter
+): (tenantId: string, over?: Partial<UserDirectorySeed>) => UserDirectorySeed {
   const { vocabulary } = adapter
   let sequence = 0
-  return async (tenantId, over = {}) => {
+  return (tenantId, over = {}) => {
     sequence += 1
-    return await adapter.seed({
+    return {
       tenantId,
       email: `user-${randomUUID()}@conformance.test`,
       name: `User ${sequence}`,
@@ -121,8 +129,21 @@ function seedFactory(adapter: UserDirectoryPortAdapter): DirectoryKit['seed'] {
       mfaEnabled: false,
       createdAt: new Date(Date.UTC(2030, 0, 1, 0, 0, sequence)),
       ...over
-    })
+    }
   }
+}
+
+/** Every row `listAcrossTenants` answers for a query, following its cursor to the end. */
+async function collectAcross(
+  needs: <T>(method: string, found: T | undefined) => T,
+  directory: UserDirectoryPortAdapter['directory'],
+  query: CollectAcrossQuery
+): Promise<SafeAuthUser[]> {
+  const list = needs('listAcrossTenants', directory.listAcrossTenants?.bind(directory))
+  return await collectPages(
+    async (cursor) =>
+      await list({ limit: 100, ...query, ...(cursor === undefined ? {} : { cursor }) })
+  )
 }
 
 /** Builds the kit of one case over the adapter. */
@@ -131,7 +152,9 @@ export function makeDirectoryKit(
   requireAll: boolean
 ): DirectoryKit {
   const { directory, vocabulary } = adapter
-  const seed = seedFactory(adapter)
+  const account = accountFactory(adapter)
+  const seed: DirectoryKit['seed'] = async (tenantId, over) =>
+    await adapter.seed(account(tenantId, over))
   const collect = async (query: CollectQuery): Promise<SafeAuthUser[]> =>
     await collectPages(
       async (cursor) =>
@@ -144,14 +167,10 @@ export function makeDirectoryKit(
     directory,
     freshTenant: () => `conformance-${randomUUID()}`,
     seed,
+    seedWithId: async (tenantId, id, over) =>
+      await needs('seedWithId', adapter.seedWithId?.bind(adapter))(account(tenantId, over), id),
     collect,
-    collectAcross: async (query): Promise<SafeAuthUser[]> => {
-      const list = needs('listAcrossTenants', directory.listAcrossTenants?.bind(directory))
-      return await collectPages(
-        async (cursor) =>
-          await list({ limit: 100, ...query, ...(cursor === undefined ? {} : { cursor }) })
-      )
-    },
+    collectAcross: async (query) => await collectAcross(needs, directory, query),
     countAcross: () => needs('countAcrossTenants', directory.countAcrossTenants?.bind(directory)),
     rowOf: async (tenantId, id): Promise<SafeAuthUser> => {
       const found = (await collect({ tenantId })).find((row) => row.id === id)
@@ -174,5 +193,12 @@ export function makeDirectoryKit(
   }
 }
 
-/** A case of the kit. */
-export type DirectoryKitCase = { name: string; run: (kit: DirectoryKit) => Promise<void> }
+/**
+ * A case of the kit. `applies` leaves the case out of the list when the adapter says the rule cannot
+ * arise on its backend; a case without it is listed for every adapter.
+ */
+export type DirectoryKitCase = {
+  name: string
+  run: (kit: DirectoryKit) => Promise<void>
+  applies?: (adapter: UserDirectoryPortAdapter) => boolean
+}

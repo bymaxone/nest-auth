@@ -146,6 +146,10 @@ describe('the code that writes log events', () => {
     {
       file: 'services/workspace-denied-events.service.ts',
       starts: 'The suppressed count of access.denied was not an integer'
+    },
+    {
+      file: 'interceptors/platform-cookie-delivery.interceptor.ts',
+      starts: "platform.tokenDelivery is 'cookie': the platform plane reads req.cookies"
     }
   ]
 

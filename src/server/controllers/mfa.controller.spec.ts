@@ -91,10 +91,12 @@ const PLATFORM_AUTH_RESULT = {
 const mockMfaService = {
   setup: jest.fn(),
   verifyAndEnable: jest.fn(),
-  challenge: jest.fn(),
+  redeemTempToken: jest.fn(),
   disable: jest.fn(),
   regenerateRecoveryCodes: jest.fn()
 }
+
+const redeem = mockMfaService.redeemTempToken
 
 const mockTokenDelivery = {
   deliverAuthResponse: jest.fn(),
@@ -259,17 +261,12 @@ describe('MfaController', () => {
 
     // Verifies that a dashboard challenge delivers the auth response via TokenDeliveryService.
     it('should deliver auth response for a dashboard challenge', async () => {
-      mockMfaService.challenge.mockResolvedValue(AUTH_RESULT)
+      redeem.mockResolvedValue(AUTH_RESULT)
       mockTokenDelivery.deliverAuthResponse.mockReturnValue({ user: SAFE_USER })
 
       const result = await controller.challenge(dto as never, mockReq, mockRes)
 
-      expect(mockMfaService.challenge).toHaveBeenCalledWith(
-        dto.mfaTempToken,
-        dto.code,
-        '1.2.3.4',
-        'TestBrowser'
-      )
+      expect(redeem).toHaveBeenCalledWith(dto.mfaTempToken, dto.code, '1.2.3.4', 'TestBrowser')
       expect(mockTokenDelivery.deliverAuthResponse).toHaveBeenCalledWith(
         mockRes,
         AUTH_RESULT,
@@ -286,7 +283,7 @@ describe('MfaController', () => {
         accessToken: PLATFORM_AUTH_RESULT.accessToken,
         refreshToken: PLATFORM_AUTH_RESULT.rawRefreshToken
       }
-      mockMfaService.challenge.mockResolvedValue(PLATFORM_AUTH_RESULT)
+      redeem.mockResolvedValue(PLATFORM_AUTH_RESULT)
       mockTokenDelivery.deliverPlatformAuthResponse.mockReturnValue(platformResponse)
 
       const result = await controller.challenge(dto as never, mockReq, mockRes)
@@ -304,9 +301,7 @@ describe('MfaController', () => {
 
     // Verifies that MFA_TEMP_TOKEN_INVALID propagates when the temp token is invalid.
     it('should propagate MFA_TEMP_TOKEN_INVALID for an invalid temp token', async () => {
-      mockMfaService.challenge.mockRejectedValue(
-        new AuthException(AUTH_ERROR_CODES.MFA_TEMP_TOKEN_INVALID)
-      )
+      redeem.mockRejectedValue(new AuthException(AUTH_ERROR_CODES.MFA_TEMP_TOKEN_INVALID))
 
       await expect(controller.challenge(dto as never, mockReq, mockRes)).rejects.toThrow(
         AuthException
@@ -315,9 +310,7 @@ describe('MfaController', () => {
 
     // Verifies that MFA_INVALID_CODE propagates when the submitted code is wrong.
     it('should propagate MFA_INVALID_CODE for an incorrect TOTP code', async () => {
-      mockMfaService.challenge.mockRejectedValue(
-        new AuthException(AUTH_ERROR_CODES.MFA_INVALID_CODE)
-      )
+      redeem.mockRejectedValue(new AuthException(AUTH_ERROR_CODES.MFA_INVALID_CODE))
 
       await expect(controller.challenge(dto as never, mockReq, mockRes)).rejects.toThrow(
         AuthException
@@ -326,13 +319,13 @@ describe('MfaController', () => {
 
     // Verifies that ip and userAgent fall back to empty strings when absent from the request.
     it('should use empty strings when ip and user-agent are absent', async () => {
-      mockMfaService.challenge.mockResolvedValue(AUTH_RESULT)
+      redeem.mockResolvedValue(AUTH_RESULT)
       mockTokenDelivery.deliverAuthResponse.mockReturnValue({ user: SAFE_USER })
       const reqWithoutMeta = { ip: undefined, headers: {}, cookies: {} } as unknown as Request
 
       await controller.challenge(dto as never, reqWithoutMeta, mockRes)
 
-      expect(mockMfaService.challenge).toHaveBeenCalledWith(dto.mfaTempToken, dto.code, '', '')
+      expect(redeem).toHaveBeenCalledWith(dto.mfaTempToken, dto.code, '', '')
     })
 
     // ─── Cookie fallback branch (1.0.7) ────────────────────────────────────
@@ -346,7 +339,7 @@ describe('MfaController', () => {
      * automatically along the Path scope.
      */
     it('should read mfaTempToken from the mfa_temp_token cookie when body lacks it', async () => {
-      mockMfaService.challenge.mockResolvedValue(AUTH_RESULT)
+      redeem.mockResolvedValue(AUTH_RESULT)
       mockTokenDelivery.deliverAuthResponse.mockReturnValue({ user: SAFE_USER })
       const reqWithCookie = {
         ip: '1.2.3.4',
@@ -357,12 +350,7 @@ describe('MfaController', () => {
 
       await controller.challenge(bodyWithoutToken as never, reqWithCookie, mockRes)
 
-      expect(mockMfaService.challenge).toHaveBeenCalledWith(
-        'cookie.temp.jwt',
-        '654321',
-        '1.2.3.4',
-        'UA'
-      )
+      expect(redeem).toHaveBeenCalledWith('cookie.temp.jwt', '654321', '1.2.3.4', 'UA')
     })
 
     /**
@@ -371,7 +359,7 @@ describe('MfaController', () => {
      * SPA flow that posts the token explicitly in the body.
      */
     it('should prefer the body mfaTempToken over the cookie when both are present', async () => {
-      mockMfaService.challenge.mockResolvedValue(AUTH_RESULT)
+      redeem.mockResolvedValue(AUTH_RESULT)
       mockTokenDelivery.deliverAuthResponse.mockReturnValue({ user: SAFE_USER })
       const reqWithCookie = {
         ip: '1.2.3.4',
@@ -382,12 +370,7 @@ describe('MfaController', () => {
 
       await controller.challenge(bodyWithToken as never, reqWithCookie, mockRes)
 
-      expect(mockMfaService.challenge).toHaveBeenCalledWith(
-        'body.temp.jwt',
-        '654321',
-        '1.2.3.4',
-        'UA'
-      )
+      expect(redeem).toHaveBeenCalledWith('body.temp.jwt', '654321', '1.2.3.4', 'UA')
     })
 
     /**
@@ -398,7 +381,7 @@ describe('MfaController', () => {
      * the right cookie.
      */
     it('should clear the mfa_temp_token cookie after a successful cookie-sourced challenge', async () => {
-      mockMfaService.challenge.mockResolvedValue(AUTH_RESULT)
+      redeem.mockResolvedValue(AUTH_RESULT)
       mockTokenDelivery.deliverAuthResponse.mockReturnValue({ user: SAFE_USER })
       const reqWithCookie = {
         ip: '1.2.3.4',
@@ -422,7 +405,7 @@ describe('MfaController', () => {
      * the `if (cookieToken !== undefined)` guard in `finally` is false.
      */
     it('should not call clearCookie when the request carries no mfa_temp_token cookie at all', async () => {
-      mockMfaService.challenge.mockResolvedValue(AUTH_RESULT)
+      redeem.mockResolvedValue(AUTH_RESULT)
       mockTokenDelivery.deliverAuthResponse.mockReturnValue({ user: SAFE_USER })
       const reqWithoutCookie = {
         ip: '1.2.3.4',
@@ -449,7 +432,7 @@ describe('MfaController', () => {
       ['an empty string', ''],
       ['an object', { nested: 'value' }]
     ])('should treat %s in the cookie jar as no cookie at all', async (_label, value) => {
-      mockMfaService.challenge.mockResolvedValue(AUTH_RESULT)
+      redeem.mockResolvedValue(AUTH_RESULT)
       mockTokenDelivery.deliverAuthResponse.mockReturnValue({ user: SAFE_USER })
       const req = {
         ip: '1.2.3.4',
@@ -465,12 +448,7 @@ describe('MfaController', () => {
       )
 
       // The body value drove the call, untouched by the junk in the jar…
-      expect(mockMfaService.challenge).toHaveBeenCalledWith(
-        'body.temp.jwt',
-        '654321',
-        '1.2.3.4',
-        'UA'
-      )
+      expect(redeem).toHaveBeenCalledWith('body.temp.jwt', '654321', '1.2.3.4', 'UA')
       // …and nothing is cleared, because there was no cookie-borne token to clear.
       expect(res.clearCookie).not.toHaveBeenCalled()
     })
@@ -493,7 +471,7 @@ describe('MfaController', () => {
       ).rejects.toMatchObject({
         response: { error: { code: AUTH_ERROR_CODES.MFA_TEMP_TOKEN_INVALID } }
       })
-      expect(mockMfaService.challenge).not.toHaveBeenCalled()
+      expect(redeem).not.toHaveBeenCalled()
 
       // An empty body value is a *present* token as far as `??` is concerned — it never falls
       // through to the cookie — so the emptiness half of the guard is the only thing standing
@@ -503,7 +481,7 @@ describe('MfaController', () => {
       ).rejects.toMatchObject({
         response: { error: { code: AUTH_ERROR_CODES.MFA_TEMP_TOKEN_INVALID } }
       })
-      expect(mockMfaService.challenge).not.toHaveBeenCalled()
+      expect(redeem).not.toHaveBeenCalled()
     })
 
     /**
@@ -514,9 +492,7 @@ describe('MfaController', () => {
      */
     it('should not clear a cookie that was never sent when the challenge fails', async () => {
       const { AuthException } = await import('../errors/auth-exception')
-      mockMfaService.challenge.mockRejectedValue(
-        new AuthException(AUTH_ERROR_CODES.MFA_TEMP_TOKEN_INVALID)
-      )
+      redeem.mockRejectedValue(new AuthException(AUTH_ERROR_CODES.MFA_TEMP_TOKEN_INVALID))
       const req = {
         ip: '1.2.3.4',
         headers: { 'user-agent': 'UA' },
@@ -539,7 +515,7 @@ describe('MfaController', () => {
      * challenge. Leaving the dead cookie would confuse subsequent visits.
      */
     it('should clear the cookie when body provides the token AND cookie is also present (success path)', async () => {
-      mockMfaService.challenge.mockResolvedValue(AUTH_RESULT)
+      redeem.mockResolvedValue(AUTH_RESULT)
       mockTokenDelivery.deliverAuthResponse.mockReturnValue({ user: SAFE_USER })
       const reqWithBoth = {
         ip: '1.2.3.4',
@@ -552,12 +528,7 @@ describe('MfaController', () => {
       await controller.challenge(dtoWithToken as never, reqWithBoth, res)
 
       // Body wins for the service call, but the cookie is still cleaned up.
-      expect(mockMfaService.challenge).toHaveBeenCalledWith(
-        'body.temp.jwt',
-        '654321',
-        '1.2.3.4',
-        'UA'
-      )
+      expect(redeem).toHaveBeenCalledWith('body.temp.jwt', '654321', '1.2.3.4', 'UA')
       expect(res.clearCookie).toHaveBeenCalledWith(
         'mfa_temp_token',
         expect.objectContaining({ path: '/auth/mfa', httpOnly: true })
@@ -572,9 +543,7 @@ describe('MfaController', () => {
      * Clearing here would force a needless OAuth re-drive on every typo.
      */
     it('should keep the cookie when the challenge throws MFA_INVALID_CODE (retry path)', async () => {
-      mockMfaService.challenge.mockRejectedValue(
-        new AuthException(AUTH_ERROR_CODES.MFA_INVALID_CODE)
-      )
+      redeem.mockRejectedValue(new AuthException(AUTH_ERROR_CODES.MFA_INVALID_CODE))
       const reqWithCookie = {
         ip: '1.2.3.4',
         headers: { 'user-agent': 'UA' },
@@ -596,7 +565,7 @@ describe('MfaController', () => {
      * would force an OAuth re-drive after every accidental lockout.
      */
     it('should keep the cookie when the challenge throws ACCOUNT_LOCKED (retry-after-cooldown path)', async () => {
-      mockMfaService.challenge.mockRejectedValue(new AuthException(AUTH_ERROR_CODES.ACCOUNT_LOCKED))
+      redeem.mockRejectedValue(new AuthException(AUTH_ERROR_CODES.ACCOUNT_LOCKED))
       const reqWithCookie = {
         ip: '1.2.3.4',
         headers: { 'user-agent': 'UA' },
@@ -618,9 +587,7 @@ describe('MfaController', () => {
      * cookie cleanly.
      */
     it('should clear the cookie when the challenge throws MFA_TEMP_TOKEN_INVALID (unrecoverable path)', async () => {
-      mockMfaService.challenge.mockRejectedValue(
-        new AuthException(AUTH_ERROR_CODES.MFA_TEMP_TOKEN_INVALID)
-      )
+      redeem.mockRejectedValue(new AuthException(AUTH_ERROR_CODES.MFA_TEMP_TOKEN_INVALID))
       const reqWithCookie = {
         ip: '1.2.3.4',
         headers: { 'user-agent': 'UA' },
@@ -643,7 +610,7 @@ describe('MfaController', () => {
      * temp token is still presumed alive once the infra recovers.
      */
     it('should keep the cookie when the challenge throws a non-AuthException (transient error)', async () => {
-      mockMfaService.challenge.mockRejectedValue(new Error('boom'))
+      redeem.mockRejectedValue(new Error('boom'))
       const reqWithCookie = {
         ip: '1.2.3.4',
         headers: { 'user-agent': 'UA' },
@@ -672,7 +639,7 @@ describe('MfaController', () => {
       await expect(
         controller.challenge({ code: '654321' } as never, reqEmpty, mockRes)
       ).rejects.toThrow(AuthException)
-      expect(mockMfaService.challenge).not.toHaveBeenCalled()
+      expect(redeem).not.toHaveBeenCalled()
     })
 
     it('should throw MFA_TEMP_TOKEN_INVALID when req.cookies itself is undefined', async () => {
@@ -693,7 +660,7 @@ describe('MfaController', () => {
       await expect(
         controller.challenge({ code: '654321' } as never, reqNoCookieJar, mockRes)
       ).rejects.toThrow(AuthException)
-      expect(mockMfaService.challenge).not.toHaveBeenCalled()
+      expect(redeem).not.toHaveBeenCalled()
     })
 
     /**

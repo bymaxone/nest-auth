@@ -244,8 +244,10 @@ export class MfaController {
    * the tab mid-challenge.
    *
    * Returns either a standard auth response (dashboard) or a
-   * {@link PlatformChallengeResponse} for platform admin sessions (cookie
-   * delivery is not applied for the platform context — tokens are in the body).
+   * {@link PlatformChallengeResponse} for platform admin sessions, only when
+   * `platform.tokenDelivery` is `'bearer'` (tokens are in the body). With
+   * `platform.tokenDelivery: 'cookie'` a platform temp token is refused with
+   * `MFA_TEMP_TOKEN_INVALID` before anything is spent, and completes on the platform route.
    *
    * @param dto - Contains the optional MFA temp token and the TOTP / recovery code.
    * @param req - Incoming request (provides IP, User-Agent, and cookie context).
@@ -283,7 +285,7 @@ export class MfaController {
     // Cookie clearing policy lives on `clearMfaTempCookie` JSDoc.
     let result: AuthResult | PlatformAuthResult
     try {
-      result = await pinned(this.mfaService.challenge(mfaTempToken, dto.code, ip, userAgent))
+      result = await pinned(this.mfaService.redeemTempToken(mfaTempToken, dto.code, ip, userAgent))
     } catch (err) {
       if (cookieToken !== undefined && isTokenInvalidException(err)) {
         this.clearMfaTempCookie(res)
@@ -295,9 +297,10 @@ export class MfaController {
     }
 
     // Discriminate by result shape: PlatformAuthResult carries `admin`, AuthResult carries `user`.
-    // Platform tokens are returned via deliverPlatformAuthResponse — cookie delivery does not apply
-    // to platform sessions. Using the shared method keeps the response shape in sync with
-    // PlatformAuthController so the two sites never diverge.
+    // Only bearer delivery reaches a platform result here: with platform.tokenDelivery 'cookie' the
+    // challenge refuses a platform temp token before anything is spent, so a platform session is
+    // never answered in a body. The shared method keeps the bearer response shape in sync with
+    // PlatformAuthController.
     if (isPlatformResult(result)) {
       return this.tokenDelivery.deliverPlatformAuthResponse(result)
     }
