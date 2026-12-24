@@ -40,6 +40,7 @@ import {
   resolveAdminStatuses
 } from './admin-options'
 import type { AdminStatuses } from './admin-options'
+import { AuthAuditExportService } from './audit-export.service'
 import { AuthAdminService } from './auth-admin.service'
 import { BYMAX_AUTH_ADMIN_PROTECTED_ROLE, resolveProtectedRole } from './protected-role'
 
@@ -238,6 +239,7 @@ function assemble(
       AdminAuditRunner,
       AuthAdminService,
       AuthAccountAdminService,
+      AuthAuditExportService,
       AccountActions,
       AccountSessionActions,
       AccountSecurityActions,
@@ -255,6 +257,6 @@ function assemble(
         inject: [BYMAX_AUTH_USER_REPOSITORY]
       }
     ],
-    exports: [AdminAuditRunner, AuthAdminService, AuthAccountAdminService]
+    exports: [AdminAuditRunner, AuthAdminService, AuthAccountAdminService, AuthAuditExportService]
   }
 }

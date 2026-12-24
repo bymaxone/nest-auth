@@ -50,6 +50,8 @@ export interface ResolvedWorkspaceOptions {
   membershipCacheTtlSeconds: number
   /** Days a deleted workspace can be restored; `0` deletes at once. */
   deletionGraceDays: number
+  /** Most rows one audit export returns. */
+  maxExportRows: number
   /** How many `access.denied` events one account may cause per window, and how long a window is. */
   accessDeniedEvents: { readonly max: number; readonly windowSeconds: number }
   /** Reads the target workspace from a request, when the host supplied one. */
@@ -207,6 +209,7 @@ function validateWorkspaceTuning(group: WorkspaceOptions): void {
     WORKSPACE_MEMBERSHIP_CACHE_MAX_TTL_SECONDS
   )
   assertIntegerInRange('workspaces.deletionGraceDays', group.deletionGraceDays, 0, 365)
+  assertIntegerInRange('workspaces.maxExportRows', group.maxExportRows, 1, 1_000_000)
   validateAccessDeniedEvents(group.accessDeniedEvents)
   const { allowCreate, resolveRequestWorkspace, resolveWsWorkspace } = group
   if (
@@ -353,6 +356,7 @@ export function resolveWorkspaceOptions(
     maxPendingInvitationsPerWorkspace: group.maxPendingInvitationsPerWorkspace ?? 100,
     membershipCacheTtlSeconds: group.membershipCacheTtlSeconds ?? 60,
     deletionGraceDays: group.deletionGraceDays ?? 14,
+    maxExportRows: group.maxExportRows ?? 10_000,
     accessDeniedEvents: {
       max: group.accessDeniedEvents?.max ?? 10,
       windowSeconds: group.accessDeniedEvents?.windowSeconds ?? 60

@@ -1735,6 +1735,42 @@ The library calls `append` itself for `member.invited`, `invitation.resent` and 
 without waiting for the port, so a slow or failing port never changes the answer; a failure is logged
 as `AUTH_WORKSPACE_AUDIT_APPEND_FAILED`. `access.denied` and `workspace.switched` stay hook-only.
 
+### Exporting the audit trail
+
+`AuthAuditExportService`, exported by `BymaxAuthAdminModule`, walks the trail on the server and yields it row by row, newest first. It mounts no route. It has three methods: `exportWorkspaceAudit` (one workspace), `exportTenantAudit` (one tenant) and `exportPlatformAudit` (every tenant). Each takes the actor and the same window and filters as the read (`from`, `to`, `types`, `actorUserId`, `subjectUserId`) and returns an `AsyncIterable` of the rows the read returns. Without an `IWorkspaceAuditRepository` it answers `auth.feature_not_configured`, and the tenant and platform methods need the repository's `listForTenant` and `listAcrossTenants`.
+
+- **The workspace method checks the caller before the first row and again before every page.** `exportWorkspaceAudit` takes a dashboard administrator of the tenant and checks them against the workspace now: the account must still be an active member holding `viewAudit`, and invited addresses are masked unless that role may `manageMembers`. The check repeats before each page, within the same 30-second bound, and the masking follows the role it returns, so a member removed, banned or demoted while the walk runs gets no further page, or gets the later pages masked. A refusal midway ends the export and closes it `failed`. A revocation takes effect at the next page, not the next row: rows already read may still be yielded. `exportTenantAudit` and `exportPlatformAudit` check the actor's plane and tenant once, at the call, and never again during the walk: the host decides who may call them, and a host that revokes such an administrator while a walk runs must abort its `signal` to stop it. A workspace pending deletion can be exported by its owner only.
+- **The call is read once.** Every parameter is read by name, once, and the same copies feed the read and the audit event. A name the call does not know, a symbol key, an accessor, or a filter the object only inherits is refused with `400 auth.validation`, so a misspelt or inherited filter cannot widen an export.
+- **The window is checked at the call and fixed for the walk.** `to` defaults to the time of the call and `from` to 30 days before it. The call applies the read's own rules: each end is an ISO-8601 instant that exists, `from` is before `to`, and the window is at most 90 days; anything else answers `400 auth.validation` at once, before anything is recorded. Both ends are then kept as canonical UTC instants, recorded in the audit event and passed on every page, so rows added after the window's end cannot move it. A row appended late with a time inside the window can still appear on a page not yet read.
+- **The size is bounded.** `workspaces.maxExportRows` caps the rows. When the trail holds more, the export stops at the cap and the iterator's return value says `truncated: true`; read it with `next()`, since `for await` discards it. A page that keeps no row for the caller while the repository reports more rows ends the walk without `truncated`, and the export then closes with `completed: true`. A repository that answers the cursor it was just given fails the export with `500 auth.internal`, closed `failed`, instead of repeating its rows. Only a cursor equal to the one just sent is detected: a repository that alternates between pages repeats rows up to the cap.
+- **Every export is audited.** `auth.workspace_audit.exported` is recorded `requested` before the first row (a host without an `onAdminAction` hook answers `503 auth.audit_unavailable` and no row of the trail is read) and `succeeded` or `failed` when the walk ends. The details carry the window, the names of the filters that narrow the read (an empty `types` narrows nothing and is not named), the row count, `truncated` and `completed`, also when the export closes `failed`, where the count shows how many rows left before the error; never a filter value, an address or a name. A `types` value no trail has is refused on the first page read, after `requested` is recorded, so that export closes `failed` with 0 rows. A consumer that stops early closes `succeeded` with `completed: false`; one that abandons the iterator without closing it leaves only `requested`.
+- **A page is bounded in time.** An optional `signal` ends the export before a page, before each row of a page already read and while a page is awaited, and one page waits at most 30 seconds before the export ends with `503 auth.service_unavailable`. Aborting the `signal` does not write the closing event by itself: the record closes `failed` at the next `next()` and `succeeded` with `completed: false` at `return()`.
+
+A CSV over the iterator. A cell that starts with `=`, `+`, `-`, `@`, a tab, a carriage return, a line feed or the full-width form of `=`, `+`, `-` or `@` is read as a formula by a spreadsheet, so it gets a leading quote; every cell is quoted and an embedded quote is doubled.
+
+```ts
+// csv-cell
+const FORMULA_START = /^[=+\-@\t\r\n\uFF1D\uFF0B\uFF0D\uFF20]/u
+
+export function csvCell(value: string | number | boolean | null): string {
+  const text = value === null ? '' : String(value)
+  const safe = FORMULA_START.test(text) ? `'${text}` : text
+  return `"${safe.replace(/"/g, '""')}"`
+}
+
+const walk = auditExport.exportWorkspaceAudit({ actor, tenantId, workspaceId, from, to })
+const lines = ['at,type,actor,subject']
+let step = await walk.next()
+while (step.done !== true) {
+  const row = step.value
+  lines.push(
+    [row.at, row.type, row.actor?.name ?? null, row.subject?.name ?? null].map(csvCell).join(',')
+  )
+  step = await walk.next()
+}
+const { rows, truncated } = step.value
+```
+
 ### Options
 
 | Option                               | Default                          | Meaning                                                                                                                                                                                                                                                                                                                    |
@@ -1748,6 +1784,7 @@ as `AUTH_WORKSPACE_AUDIT_APPEND_FAILED`. `access.denied` and `workspace.switched
 | `memberEmailVisibility`              | `'managers'`                     | Who sees a member's address in the member list: `'managers'` (the member themself and whoever holds `permissions.manageMembers`) or `'members'` (every member of the workspace; it exposes every member's address to every member). A reader who may not see an address gets `null`, never a partial mask.                 |
 | `membershipCacheTtlSeconds`          | `60`                             | How long a resolved membership is cached; `0` always reads the repository. Up to `3600`. A host that changes memberships, or a workspace's status, outside the library must invalidate (`invalidateMembership`, `invalidateWorkspace`) or set `0`; until it does, a cached member is admitted for up to this many seconds. |
 | `deletionGraceDays`                  | `14`                             | Days a deleted workspace can be restored; `0` deletes at once.                                                                                                                                                                                                                                                             |
+| `maxExportRows`                      | `10000`                          | The most rows one `AuthAuditExportService` export yields, from 1 to 1,000,000; the export then stops and reports `truncated`.                                                                                                                                                                                              |
 | `accessDeniedEvents`                 | `{ max: 10, windowSeconds: 60 }` | Bounds the `access.denied` events one account can cause. The access decision is never affected.                                                                                                                                                                                                                            |
 | `resolveRequestWorkspace`            | the route                        | Reads the workspace from a request when the host does not carry it in the route. Never from the body.                                                                                                                                                                                                                      |
 | `resolveWsWorkspace`                 | `data.workspaceId`               | Reads the workspace a socket message names, from the message body and nothing else.                                                                                                                                                                                                                                        |
