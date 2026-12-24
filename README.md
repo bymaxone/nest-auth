@@ -1043,6 +1043,13 @@ with no `Retry-After` too.
 > `userStatusCacheTtlSeconds` is a whole number of seconds from **1 to 3600**. It is the window in which a
 > suspended account keeps passing the guard, so the module refuses a longer one (and a fraction, `NaN`
 > or a string) at boot.
+>
+> A sign-in reads the account's token epoch before it issues the session, and a revocation that lands
+> after that read is refused. For an account the same request has just created, a block, a removal or
+> a sign-out of everything that lands between the create call and that read is the baseline and is not
+> seen. A block or a removal ends the session at its first refresh, and a route behind `UserStatusGuard`
+> refuses once the status is read fresh; a route behind `JwtAuthGuard` alone accepts the access token
+> until it expires. A sign-out of everything in that window is not seen, and that session continues.
 
 `jwt.absoluteSessionLifetimeDays` caps how long one login can be extended by rotation, and is
 **on by default at 30 days** — NIST SP 800-63B-4 §3 makes a definite reauthentication timeout a

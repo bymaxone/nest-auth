@@ -688,9 +688,8 @@ export class InvitationService {
    * Records the registration and sign-in of an account the invitation just created, issues its
    * tokens and, when session management is enabled, records the session that holds them.
    *
-   * The epoch read starts as soon as the account exists, so anything that removes or signs out the
-   * account from here on is seen by the session write. Nothing could have done so earlier: the id
-   * was minted by the create call. It is awaited after `register` is stored and before `login`.
+   * The epoch read starts as soon as the account exists, and a revocation that lands before it is
+   * answered is its baseline. It is awaited after `register` is stored and before `login`.
    *
    * @param authUser - The account just created.
    * @returns The account without its credential fields, and the auth result.
