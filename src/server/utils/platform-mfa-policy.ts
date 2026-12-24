@@ -6,7 +6,9 @@
  * an administrator who enrolled must have verified this session (`mfa_required`), and under
  * `platform.mfa: 'required'` one who never enrolled may only reach the enrolment routes
  * (`mfa_enrollment_required`). The policy is read from the options on every call and travels in
- * no token, so a change of the option or of the account takes effect on the next request.
+ * no token, so a change of the option takes effect on the next request. Whether the administrator
+ * enrolled is the caller's `mfaEnabled` claim, which a change of the account reaches with the next
+ * token: a refresh restamps it.
  *
  * @layer Utility
  */

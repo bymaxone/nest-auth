@@ -85,6 +85,14 @@ describe('platform.mfa and platform.checkStatus at boot', () => {
     expect(() => resolveOptions(options)).toThrow('mfa.encryptionKey and mfa.issuer')
   })
 
+  // Scenario: 'required' with `mfa: null`, as a host reading its configuration may pass it.
+  // Expected: refused exactly like an absent group, not booted with no second factor to enrol.
+  it('refuses required when the mfa group is null', () => {
+    expect(() => resolveOptions(build({ enabled: true, mfa: 'required' }, null))).toThrow(
+      'mfa.encryptionKey and mfa.issuer'
+    )
+  })
+
   // Scenario: 'required' with the plane on and the mfa group present. Expected: boots and resolves.
   it('boots required with the plane on and the mfa group present', () => {
     expect(resolveOptions(build({ enabled: true, mfa: 'required' }, MFA)).platform.mfa).toBe(
