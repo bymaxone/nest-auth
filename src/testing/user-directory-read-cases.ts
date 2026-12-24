@@ -251,12 +251,13 @@ const ascending = (a: string, b: string): [string, string] => [a, b].sort() as [
 async function acrossTenantsTie(kit: DirectoryKit): Promise<void> {
   const [lo, hi] = ascending(kit.freshTenant(), kit.freshTenant())
   const [small, big] = ascending(randomUUID(), randomUUID())
+  const asked = [lo, hi]
   const token = randomUUID()
   const tied = { name: `Tie ${token}`, createdAt: new Date(Date.UTC(2031, 0, 1)) }
   // An account of a third tenant exists first, so a list that ignores `tenantIds` answers it. The read also
   // comes before the tied rows so an adapter without `listAcrossTenants` is reported for that method.
   await kit.seed(kit.freshTenant())
-  const before = await kit.collectAcross({ tenantIds: [lo, hi], limit: 1 })
+  const before = await kit.collectAcross({ tenantIds: asked, limit: 1 })
   expectThat(
     before.length === 0,
     'listAcrossTenants must not return an account of a tenant not asked for'
@@ -273,7 +274,7 @@ async function acrossTenantsTie(kit: DirectoryKit): Promise<void> {
   }
   const expected = [`${hi}/${big}`, `${lo}/${big}`, `${hi}/${small}`, `${lo}/${small}`]
   for (const limit of [1, 100]) {
-    const keys = keysOf(await kit.collectAcross({ tenantIds: [lo, hi], query: token, limit }))
+    const keys = keysOf(await kit.collectAcross({ tenantIds: asked, query: token, limit }))
     expectThat(
       [...keys].sort().join() === [...expected].sort().join(),
       'listAcrossTenants must return accounts that share an instant, each once, when a page ends between them'
