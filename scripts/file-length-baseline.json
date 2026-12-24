@@ -9,7 +9,7 @@
     "src/server/config/resolved-options.spec.ts": 3362,
     "src/server/config/resolved-options.ts": 1278,
     "src/server/conformance.spec.ts": 1341,
-    "src/server/controllers/mfa.controller.spec.ts": 900,
+    "src/server/controllers/mfa.controller.spec.ts": 868,
     "src/server/interfaces/auth-module-options.interface.ts": 908,
     "src/server/oauth/oauth.controller.spec.ts": 1078,
     "src/server/oauth/oauth.service.spec.ts": 1532,
