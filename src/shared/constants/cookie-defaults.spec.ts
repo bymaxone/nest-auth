@@ -13,7 +13,10 @@ import {
   AUTH_ACCESS_COOKIE_NAME,
   AUTH_REFRESH_COOKIE_NAME,
   AUTH_HAS_SESSION_COOKIE_NAME,
-  AUTH_REFRESH_COOKIE_PATH
+  AUTH_REFRESH_COOKIE_PATH,
+  PLATFORM_ACCESS_COOKIE_NAME,
+  PLATFORM_MFA_TEMP_COOKIE_NAME,
+  PLATFORM_REFRESH_COOKIE_NAME
 } from './cookie-defaults'
 
 describe('cookie-defaults', () => {
@@ -22,12 +25,18 @@ describe('cookie-defaults', () => {
       AUTH_ACCESS_COOKIE_NAME,
       AUTH_REFRESH_COOKIE_NAME,
       AUTH_HAS_SESSION_COOKIE_NAME,
-      AUTH_REFRESH_COOKIE_PATH
+      AUTH_REFRESH_COOKIE_PATH,
+      PLATFORM_ACCESS_COOKIE_NAME,
+      PLATFORM_MFA_TEMP_COOKIE_NAME,
+      PLATFORM_REFRESH_COOKIE_NAME
     }).toStrictEqual({
       AUTH_ACCESS_COOKIE_NAME: 'access_token',
       AUTH_REFRESH_COOKIE_NAME: 'refresh_token',
       AUTH_HAS_SESSION_COOKIE_NAME: 'has_session',
-      AUTH_REFRESH_COOKIE_PATH: '/auth'
+      AUTH_REFRESH_COOKIE_PATH: '/auth',
+      PLATFORM_ACCESS_COOKIE_NAME: 'platform_access_token',
+      PLATFORM_MFA_TEMP_COOKIE_NAME: 'platform_mfa_temp_token',
+      PLATFORM_REFRESH_COOKIE_NAME: 'platform_refresh_token'
     })
   })
 })

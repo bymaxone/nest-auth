@@ -68,9 +68,20 @@ const GROUPS = [
 /** Every (group, key, default) the module ships, except the keys a group cannot take unset. */
 const CASES = GROUPS.flatMap((group) =>
   Object.entries(DEFAULT_OPTIONS[group] as Record<string, unknown>).map(
-    ([key, fallback]) => [group, key, fallback] as const
+    ([key, fallback]) => [group, key, resolvedFallback(group, key, fallback)] as const
   )
 )
+
+/**
+ * What a default resolves to. The platform access cookie is named with the `__Host-` prefix when
+ * cookies are Secure and the path is `/`, which is the production default these cases resolve under.
+ */
+function resolvedFallback(group: string, key: string, fallback: unknown): unknown {
+  if (group === 'platform' && key === 'cookies') {
+    return { ...(fallback as object), accessTokenName: '__Host-platform_access_token' }
+  }
+  return fallback
+}
 
 describe('an unset option means its default', () => {
   // Scenario: every defaulted option of every group held as an own key with `undefined`. Expected:
@@ -199,6 +210,70 @@ describe('an unset option means its default', () => {
       const cleaned = dropUnset(withGroup(name, { unset: undefined, nothing: null, kept: 1 }))
 
       expect(Reflect.get(cleaned, name)).toEqual({ kept: 1 })
+    })
+
+    // Scenario: platform.cookies holding each of its keys unset, and set. Expected: an unset key is
+    // gone and a set one is kept, for every key the group names.
+    it.each([
+      'accessTokenName',
+      'refreshTokenName',
+      'accessCookiePath',
+      'refreshCookiePath',
+      'mfaTempCookiePath'
+    ])('drops %s from platform.cookies when it is unset and keeps it when set', (key) => {
+      const unset = dropUnset(withGroup('platform', { cookies: { [key]: undefined } }))
+      const nulled = dropUnset(withGroup('platform', { cookies: { [key]: null } }))
+      const set = dropUnset(withGroup('platform', { cookies: { [key]: '/x' } }))
+
+      expect(Reflect.get(unset, 'platform')).toEqual({ cookies: {} })
+      expect(Reflect.get(nulled, 'platform')).toEqual({ cookies: {} })
+      expect(Reflect.get(set, 'platform')).toEqual({ cookies: { [key]: '/x' } })
+    })
+
+    // Scenario: platform.cookies as a class whose five settings are getters on its prototype, each
+    // returning a value other than the default. Expected: every getter is read and the five values
+    // are kept exactly, so no key of the group can be dropped from the list that names them.
+    it('reads the prototype getters of platform.cookies', () => {
+      class Cookies {
+        get accessTokenName(): string {
+          return 'a_name'
+        }
+        get refreshTokenName(): string {
+          return 'r_name'
+        }
+        get accessCookiePath(): string {
+          return '/a-path'
+        }
+        get refreshCookiePath(): string {
+          return '/r-path'
+        }
+        get mfaTempCookiePath(): string {
+          return '/m-path'
+        }
+      }
+      const cleaned = dropUnset(withGroup('platform', { cookies: new Cookies() }))
+
+      expect(Reflect.get(cleaned, 'platform')).toEqual({
+        cookies: {
+          accessTokenName: 'a_name',
+          refreshTokenName: 'r_name',
+          accessCookiePath: '/a-path',
+          refreshCookiePath: '/r-path',
+          mfaTempCookiePath: '/m-path'
+        }
+      })
+    })
+
+    // Scenario: a group other than platform holding an object named cookies that the library does
+    // not know. Expected: left exactly as the host wrote it, null entries included.
+    it('leaves a cookies object inside another group as given', () => {
+      const cleaned = dropUnset(
+        withGroup('sessions', { cookies: { entry: null, other: undefined } })
+      )
+
+      expect(Reflect.get(cleaned, 'sessions')).toEqual({
+        cookies: { entry: null, other: undefined }
+      })
     })
 
     // Scenario: a host-defined map holding null, and a group named like none of the fixed ones.

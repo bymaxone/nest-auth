@@ -264,4 +264,18 @@ describe('MfaService.challenge — the plane of a refusal', () => {
     expect(error).toBe(failure)
     expect(markedPlane(error)).toBeUndefined()
   })
+
+  // Scenario: the dashboard-only challenge is handed a platform temp token. Expected: the refusal is
+  // marked with the platform plane, the plane of the token it verified. Why: the metric counts a refused
+  // challenge on the plane of its token, and an unmarked refusal would count on the dashboard.
+  it('marks the refusal of a platform temp token with the platform plane', async () => {
+    arrange('platform')
+
+    const error = await refusalOf(
+      service.challengeDashboardOnly('temp.jwt', '123456', '1.2.3.4', 'ua')
+    )
+
+    expect(codeOf(error)).toBe(AUTH_ERROR_CODES.MFA_TEMP_TOKEN_INVALID)
+    expect(markedPlane(error)).toBe('platform')
+  })
 })

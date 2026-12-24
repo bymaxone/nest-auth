@@ -29,7 +29,9 @@ import type { PlatformBearerAuthResponse } from '../services/token-delivery.serv
 import { TokenDeliveryService } from '../services/token-delivery.service'
 import { PlatformAuthController } from './platform-auth.controller'
 import { AuthRateLimitGuard } from '../guards/auth-rate-limit.guard'
+import { PlatformOriginGuard } from '../guards/platform-origin.guard'
 import { TrustedOriginGuard } from '../guards/trusted-origin.guard'
+import { PlatformCookieDeliveryInterceptor } from '../interceptors/platform-cookie-delivery.interceptor'
 
 // ---------------------------------------------------------------------------
 // Test doubles — fixtures
@@ -129,6 +131,10 @@ async function buildModule(): Promise<TestingModule> {
       // Override guard to avoid instantiating JwtService / Redis / Reflector.
       .overrideGuard(JwtPlatformGuard)
       .useValue({ canActivate: () => true })
+      .overrideGuard(PlatformOriginGuard)
+      .useValue({ canActivate: () => true })
+      .overrideInterceptor(PlatformCookieDeliveryInterceptor)
+      .useValue({ intercept: (_context: unknown, next: { handle(): unknown }) => next.handle() })
       .overrideGuard(TrustedOriginGuard)
       .useValue({ canActivate: () => true })
       .overrideGuard(AuthRateLimitGuard)

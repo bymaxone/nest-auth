@@ -7,8 +7,19 @@ import { BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
-import type { AuthResult, PlatformAuthResult } from '../interfaces/auth-result.interface'
+import type {
+  AuthResult,
+  MfaChallengeResult,
+  PlatformAuthResult
+} from '../interfaces/auth-result.interface'
 import { cookieOptions } from '../utils/dependency-options'
+import {
+  clearPlatformMfaTempCookie,
+  clearPlatformSessionCookies,
+  readPlatformCookie,
+  setPlatformMfaTempCookie,
+  setPlatformSessionCookies
+} from './platform-cookies'
 
 /** Hostname validation — allows only alphanumeric, dots, and hyphens. */
 const HOSTNAME_RE = /^[a-z0-9.-]+$/i
@@ -49,8 +60,8 @@ export type RegistrationResponse = (CookieAuthResponse | BearerAuthResponse | Bo
 /**
  * Auth response for platform administrator sessions.
  *
- * Platform admins use an operator dashboard (not a browser session), so token
- * delivery is always bearer-mode — cookies do not apply. The `rawRefreshToken`
+ * The body of a platform login or refresh in `platform.tokenDelivery: 'bearer'`. In
+ * `'cookie'` the tokens travel in cookies and the body carries the admin only. The `rawRefreshToken`
  * field is renamed to `refreshToken` in this response to keep internal naming
  * conventions out of the serialised HTTP response.
  */
@@ -58,6 +69,22 @@ export interface PlatformBearerAuthResponse {
   admin: PlatformAuthResult['admin']
   accessToken: string
   refreshToken: string
+}
+
+/**
+ * Body of a platform login, MFA challenge or refresh answer in cookie delivery: the administrator
+ * only. The tokens travel in HttpOnly cookies and never in the body.
+ */
+export interface PlatformCookieAuthResponse {
+  admin: PlatformAuthResult['admin']
+}
+
+/**
+ * Body of a platform login that needs a second factor in cookie delivery. The temp token travels
+ * in an HttpOnly cookie scoped to the challenge route and never in the body.
+ */
+export interface PlatformCookieMfaRequiredResponse {
+  mfaRequired: true
 }
 
 /**
@@ -165,12 +192,9 @@ export class TokenDeliveryService {
   }
 
   /**
-   * Delivers an auth response for a platform administrator session.
-   *
-   * Platform sessions are always bearer-mode — the operator dashboard is not
-   * a browser session and does not use HttpOnly cookies. The response always
-   * returns `admin`, `accessToken`, and `refreshToken` in the body regardless
-   * of the module-level `tokenDelivery` configuration.
+   * Delivers an auth response for a platform administrator session in bearer delivery
+   * (`platform.tokenDelivery: 'bearer'`, the default): `admin`, `accessToken` and `refreshToken`
+   * in the body. Cookie delivery goes through {@link deliverPlatformCookieResponse}.
    *
    * @param result - Tokens and admin record from a successful platform login or MFA challenge.
    * @returns Bearer response with tokens in the body.
@@ -218,31 +242,94 @@ export class TokenDeliveryService {
   /**
    * Extracts the platform administrator access token from an incoming request.
    *
-   * Platform sessions are **always bearer-mode** — the operator dashboard sends the
-   * access token via the `Authorization: Bearer <token>` header regardless of the
-   * module-level `tokenDelivery` configuration. This method always reads from the
-   * header, bypassing the mode switch in {@link extractAccessToken}.
+   * The platform plane has its own delivery, `platform.tokenDelivery`, independent of the
+   * dashboard's `tokenDelivery`: in `'bearer'` (the default) the token is the
+   * `Authorization: Bearer <token>` header; in `'cookie'` it is the access cookie alone and the
+   * header is ignored.
    *
    * @param req - Incoming Express request.
    * @returns The raw access token string, or `undefined` if not found.
    */
   extractPlatformAccessToken(req: Request): string | undefined {
-    return this.readBearerHeader(req)
+    const cookies = this.platformCookieNames()
+    return cookies === undefined
+      ? this.readBearerHeader(req)
+      : readPlatformCookie(req, cookies.accessTokenName)
   }
 
   /**
    * Extracts the platform administrator refresh token from an incoming request.
    *
-   * Platform sessions are **always bearer-mode** — the operator dashboard sends the
-   * refresh token in `req.body.refreshToken` regardless of the module-level
-   * `tokenDelivery` configuration. This method always reads from the body,
-   * bypassing the mode switch in {@link extractRefreshToken}.
+   * In `platform.tokenDelivery: 'bearer'` (the default) the token is `req.body.refreshToken`; in
+   * `'cookie'` it is the refresh cookie alone and the body is ignored.
    *
    * @param req - Incoming Express request.
    * @returns The raw refresh token string, or `undefined` if not found.
    */
   extractPlatformRefreshToken(req: Request): string | undefined {
-    return this.readBodyRefresh(req)
+    const cookies = this.platformCookieNames()
+    if (cookies === undefined) return this.readBodyRefresh(req)
+    const value = readPlatformCookie(req, cookies.refreshTokenName)
+    return value !== undefined && value.length <= REFRESH_TOKEN_MAX_LENGTH ? value : undefined
+  }
+
+  /**
+   * Reads the platform MFA temp token from its cookie. Cookie delivery only: the body is never read.
+   *
+   * @param req - Incoming Express request.
+   * @returns The temp token, or `undefined` when the cookie is absent.
+   */
+  extractPlatformMfaTempToken(req: Request): string | undefined {
+    return readPlatformCookie(req, this.options.platform.mfaTempCookieName)
+  }
+
+  /**
+   * Delivers a platform session in cookie delivery: both cookies are set and the body names the
+   * administrator only.
+   *
+   * @param res - Express response.
+   * @param result - Tokens and admin record from a successful platform login, challenge or refresh.
+   * @returns The response body.
+   */
+  deliverPlatformCookieResponse(
+    res: Response,
+    result: PlatformAuthResult
+  ): PlatformCookieAuthResponse {
+    setPlatformSessionCookies(res, this.options, result.accessToken, result.rawRefreshToken)
+    return { admin: result.admin }
+  }
+
+  /**
+   * Delivers a platform MFA challenge in cookie delivery: the temp token goes into its cookie.
+   *
+   * @param res - Express response.
+   * @param challenge - The challenge a login with a second factor produced.
+   * @returns The response body.
+   */
+  deliverPlatformMfaChallenge(
+    res: Response,
+    challenge: MfaChallengeResult
+  ): PlatformCookieMfaRequiredResponse {
+    setPlatformMfaTempCookie(res, this.options, challenge.mfaTempToken)
+    return { mfaRequired: true }
+  }
+
+  /**
+   * Clears the platform access and refresh cookies.
+   *
+   * @param res - Express response.
+   */
+  clearPlatformSession(res: Response): void {
+    clearPlatformSessionCookies(res, this.options)
+  }
+
+  /**
+   * Clears the platform MFA temp-token cookie.
+   *
+   * @param res - Express response.
+   */
+  clearPlatformMfaTemp(res: Response): void {
+    clearPlatformMfaTempCookie(res, this.options)
   }
 
   /**
@@ -430,6 +517,12 @@ export class TokenDeliveryService {
       sameSite: this.options.cookies.sameSite,
       ...(domain ? { domain } : {})
     })
+  }
+
+  /** The platform cookie names in cookie delivery, `undefined` in bearer delivery. */
+  private platformCookieNames(): ResolvedOptions['platform']['cookies'] | undefined {
+    const platform: ResolvedOptions['platform'] | undefined = this.options.platform
+    return platform?.tokenDelivery === 'cookie' ? platform.cookies : undefined
   }
 
   /** Reads the value of the cookie identified by `name` from the request. */
