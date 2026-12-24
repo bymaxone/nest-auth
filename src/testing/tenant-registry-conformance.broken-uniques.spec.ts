@@ -309,7 +309,7 @@ describe('a registry whose status filter does not hold on every page', () => {
       }
     })
     expect(failed['list.filter.status-pages']).toBe(
-      'a page that is not the last must hold `limit` rows of the filter, never fewer'
+      'every page must hold `limit` rows of the filter, never fewer'
     )
   })
 })

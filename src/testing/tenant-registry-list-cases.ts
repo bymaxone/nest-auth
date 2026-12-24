@@ -129,8 +129,8 @@ export const listCases: readonly TenantKitCase[] = [
         'the status filter must apply to every page, not only the first'
       )
       expectThat(
-        pages.slice(0, -1).every((page) => page.length === 1),
-        'a page that is not the last must hold `limit` rows of the filter, never fewer'
+        pages.every((page) => page.length === 1),
+        'every page must hold `limit` rows of the filter, never fewer'
       )
     }
   },
