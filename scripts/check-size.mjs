@@ -293,12 +293,12 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // entry file 4,853 B against 4,883 B. The provider owns the abort of its revalidation request and
 // the identity a revalidation answers for. A budget is a measured size plus headroom, so a
 // change that crosses it states the new measurement here.
-// The native sign-in surface (`createIdTokenClient`) measures 3,289 B, and its line holds that plus 30 B
-// (3,319 B). It is a line of its own because a web frontend never imports it: `createAuthClient` does not
-// reach it, and that line measures 4,365 B with it in the entry. The client entry file holds it as well; with
+// The native sign-in surface (`createIdTokenClient`) has a line of its own, with its measurement. It is a
+// line of its own because a web frontend never imports it: `createAuthClient` does not reach it, and its
+// line measures the entry without it. The client entry file holds it as well; with
 // the bearer client beside it, the entry measures 7,339 B and its line holds 7,367 B.
 // The cookie-mode refresh is bounded by the request timeout (`createAuthFetch`), which the auth
-// surface (4,365 B) and the native sign-in surface (3,289 B) both carry.
+// surface and the native sign-in surface both carry; their lines hold the measurements.
 //
 // WHY THE SURFACES CAN BE TRUSTED. A consumer's bundler can only drop what it can prove unused, and a
 // top-level `__name(...)` call, which `keepNames` adds after every function, cannot be proven unused.
@@ -358,7 +358,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // reads, 281 B over the measured 242,441.
 // It also carries platform cookie delivery: the delivery resolution and its boot checks, the cookie helpers, the origin
 // guard, the cookie interceptor and the cookie scheme descriptions of the OpenAPI document.
-// It also carries the four tenant error codes and the tenant vocabulary, 502 B over the measured 247,243.
+// It also carries the four tenant error codes and the tenant vocabulary.
 // The server line holds the measured entry, 247,806 B, plus 30 B of headroom. The embedded package version can move
 // the compressed size without changing the raw length.
 const BUDGETS = [
@@ -376,9 +376,9 @@ const BUDGETS = [
   // re-exports live in the server entry, so none of them is bundled.
   { name: 'rate-limit (limit description)', path: 'dist/rate-limit/index.mjs', brotli: 1_353 },
   // The workspace, API key, user directory and tenant registry ports' conformance kits and the in-memory reference stores,
-  // 30 B above the measured 26,381 B, which includes the across-tenants tie case with its optional `seedWithId` and its four stored rows, the
+  // 30 B above the measured 26,371 B, which includes the across-tenants tie case with its optional `seedWithId` and its four stored rows, the
   // predicate that leaves it out of the list, and the store's tenant-and-id keys. It is a test-time subpath: a host's production bundle never imports it.
-  { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 26_411 },
+  { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 26_401 },
   // 30 B above the measured 6,281 B, which holds the platform cookie names and paths of cookie delivery and the tenant vocabulary and error codes.
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 6_311 },
   // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of 9,294 B, which holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls, the workspace audit read and the account and invitation clients together. A consumer pays only
@@ -396,12 +396,12 @@ const BUDGETS = [
  * bundled and minified, then brotli-compressed. `react` stays external, as it is a peer dependency.
  */
 const SURFACES = [
-  // 30 B above the measured 4,365 B.
+  // 30 B above the measured 4,504 B.
   {
     name: 'client  auth surface (createAuthClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient'],
-    brotli: 4_487
+    brotli: 4_534
   },
   {
     name: 'react   auth surface (AuthProvider, useSession)',
@@ -444,9 +444,11 @@ const SURFACES = [
     brotli: 2_844
   },
   // The bearer lines are what a native app ships, and a cookie frontend never imports them. Each
-  // holds its measurement with headroom, most of it the shared error-code table that every client import
-  // carries. The client reuses the typed methods of `createAuthClient` through `clientOver`, not
-  // `createAuthClient` itself, so neither bearer line carries the cookie wrapper.
+  // holds its measurement with headroom: the wrapper with the memory store 3,667 B (budget 3,683 B),
+  // the client with the memory store 5,964 B (5,994 B) and the compose point alone 1,644 B (1,674 B),
+  // most of it the shared error-code table that every client import carries. The client reuses the typed methods of `createAuthClient`
+  // through `clientOver`, not `createAuthClient` itself, so neither bearer line carries the cookie
+  // wrapper. The `createAuthClient` line holds its measurement.
   {
     name: 'client  bearer fetch (createBearerAuthFetch, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
@@ -467,12 +469,12 @@ const SURFACES = [
     exports: ['persistAuthResult'],
     brotli: 1_770
   },
-  // 3,371 B (budget 3,401 B), which includes the shared error reader that reads the flat envelope.
+  // 3,524 B (budget 3,554 B), which includes the shared error reader that reads the flat envelope.
   {
     name: 'client  native sign-in surface (createIdTokenClient)',
     from: 'dist/client/index.mjs',
     exports: ['createIdTokenClient'],
-    brotli: 3_534
+    brotli: 3_554
   },
   // The MFA and sessions clients are separate factories on purpose: a frontend with no MFA screen or
   // no session list imports neither. Each line holds its measurement with 30 B of headroom.

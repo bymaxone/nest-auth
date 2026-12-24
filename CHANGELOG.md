@@ -64,6 +64,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   `admin` subpath was logged with `via: 'password'` although its event is stored as `admin`; it now logs
   `admin`, so a log filter or alert on `via: 'password'` stops counting administrator-created accounts. An id_token
   sign-in that creates an account still logs `via: 'oauth'`, as an OAuth redirect does.
+- The client's skip match ignores one trailing slash: `/auth/platform/ws-ticket/` is the route the server serves for `/auth/platform/ws-ticket`, so a tenant wrapper no longer sends its token to it or refreshes on its 401, and a platform wrapper skips `/auth/platform/login/` as it skips `/auth/platform/login`.
 
 ### Added
 
