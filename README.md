@@ -1281,7 +1281,8 @@ absent: the same routes answer the same bodies, and the OpenAPI document is the 
   credential, so a request another site triggers carries nothing and there is no CSRF surface; the cost is that
   the caller stores two secrets, and in a browser page those tokens are readable by any script or lost on
   reload. _Cookie_ is for a browser console served from the same origin as the API: the tokens never reach a
-  script. It is not for a console on another site (a cross-site state-changing request is always refused) and not for a caller that is not a browser. A console on a sibling origin works only when that origin is listed in `trustedOrigins` and you configure credentialed CORS for it, which is why one origin is the recommended setup.
+  script. It is not for a console on another site, and not for a caller that is not a browser. The origin rules,
+  a console on a sibling origin included, are under **CSRF** below.
 - **One origin, and the `__Host-` name.** Serve the console and its API on one origin, and keep the default
   access cookie name. With `secureCookies` on and `accessCookiePath` `/`, that name is
   `__Host-platform_access_token`, and a browser accepts a `__Host-` cookie only if it is `Secure`, has
