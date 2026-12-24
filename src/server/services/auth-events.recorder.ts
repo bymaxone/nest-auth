@@ -31,6 +31,7 @@ import type {
 import { logEventAppend } from '../observability/log-event'
 import { isIP } from '../utils/captured-builtins'
 import { UNKNOWN_ADDRESS, maskAddress } from '../utils/mask-address'
+import { normalizeEmail } from '../utils/normalize-email'
 import { PinnedAll, detached, pinned, withDeadline } from '../utils/settle'
 
 /** What a call site knows about an event; the recorder adds the identifier and the instant. */
@@ -40,7 +41,7 @@ export interface AuthEventInput {
   /** The empty string on the platform plane. */
   tenantId: string
   userId?: string | null
-  /** The address as login normalizes it. */
+  /** The address as the call site has it: the recorder stores it as login normalizes it, or `null` for none. */
   email?: string | null
   /** A reason of the closed vocabulary of the type. */
   reason?: string | null
@@ -53,6 +54,11 @@ export interface AuthEventInput {
 /** Whether `value` is one address; a zone index is refused because `isIP` accepts one of any length. */
 function isAddress(value: string): boolean {
   return !value.includes('%') && isIP(value) !== 0
+}
+
+/** The address as login normalizes it; an account with none, which the repository contract allows, stores `null`. */
+function storedEmail(email: string | null | undefined): string | null {
+  return typeof email === 'string' ? normalizeEmail(email) : null
 }
 
 /** Removes control characters, line and paragraph separators, then cuts to the stored length. */
@@ -147,7 +153,7 @@ export class AuthEventsRecorder {
       plane: input.plane,
       tenantId: input.tenantId,
       userId: input.userId ?? null,
-      email: storeEmail === 'none' ? null : (input.email ?? null),
+      email: storeEmail === 'none' ? null : storedEmail(input.email),
       reason: reason !== null && reasons.includes(reason) ? reason : null,
       ip: storeIp === 'masked' ? maskAddress(address) : address,
       userAgent: cleanUserAgent(input.userAgent),

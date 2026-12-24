@@ -34,12 +34,12 @@ export interface AuthEventRecord {
   reason: string | null
   /**
    * The client address as `rateLimit.clientIpSource` resolves it, or masked when `storeIp` is `'masked'`.
-   * `'unknown'` for an event with no request behind it: a logout and a removal by an administrator.
+   * `'unknown'` for an event whose request context is not passed to it: a logout and a removal by an administrator.
    */
   ip: string
   /**
    * The user agent, truncated to 512 characters and stripped of control characters. Empty for an event
-   * with no request behind it: a logout and a removal by an administrator.
+   * whose request context is not passed to it: a logout and a removal by an administrator.
    */
   userAgent: string
   /** The session family (`sid`) the event belongs to, or `null`. */

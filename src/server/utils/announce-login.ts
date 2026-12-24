@@ -9,6 +9,7 @@
 
 import type { Logger } from '@nestjs/common'
 
+import type { AuthEventVia } from '../constants/auth-events'
 import { logEvent } from '../observability/log-event'
 import type { AuthEventsRecorder } from '../services/auth-events.recorder'
 import { pinned } from './settle'
@@ -24,8 +25,8 @@ export function announceLogin(
 }
 
 /**
- * Records a dashboard password login for the event store before its session is opened, so a
- * refused append in required mode leaves no session behind.
+ * Records a login for the event store before its session is opened, so a refused append in
+ * required mode leaves no session behind. A dashboard password login unless told otherwise.
  */
 export async function recordLogin(
   events: AuthEventsRecorder | null,
@@ -33,16 +34,18 @@ export async function recordLogin(
   tenantId: string,
   email: string,
   ip: string,
-  userAgent: string
+  userAgent: string,
+  plane: 'dashboard' | 'platform' = 'dashboard',
+  via: AuthEventVia = 'password'
 ): Promise<void> {
   if (!events) return
   await pinned(
     events.settle({
       type: 'login',
-      plane: 'dashboard',
+      plane,
       tenantId,
       userId,
-      via: 'password',
+      via,
       email,
       ip,
       userAgent

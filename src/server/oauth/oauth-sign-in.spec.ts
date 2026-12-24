@@ -78,6 +78,7 @@ const flow = () => ({
   profile: PROFILE,
   existingAuthUser: null,
   oauthLogin: OAUTH_LOGIN,
+  via: 'oauth' as const,
   ip: '1.2.3.4',
   userAgent: 'TestBrowser/1.0',
   headers: {}

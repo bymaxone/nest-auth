@@ -29,10 +29,12 @@ import type {
   SafeAuthUser
 } from '../interfaces/user-repository.interface'
 import { logEvent } from '../observability/log-event'
+import type { AuthEventsRecorder } from '../services/auth-events.recorder'
 import type { SessionService } from '../services/session.service'
 import { CREDENTIAL_PROVED, type TokenManagerService } from '../services/token-manager.service'
 import { toSafeUser } from '../utils/mfa-safe-user'
 import { readEpochThenLoad } from '../utils/read-epoch-then-load'
+import { recordRegistered, recordSignedIn, type SignInVia } from '../utils/record-sign-in'
 import { runDetached } from '../utils/run-detached'
 import { sanitizeHeaders } from '../utils/sanitize-headers'
 import { checked, pinned } from '../utils/settle'
@@ -54,6 +56,8 @@ export interface SignInDeps {
     readonly blockedStatuses: readonly string[]
     readonly emailVerification: { readonly required: boolean }
   }
+  /** The authentication event recorder, or absent when the deployment records nothing. */
+  readonly events?: AuthEventsRecorder | null
   readonly logger: Logger
 }
 
@@ -66,6 +70,8 @@ export interface SignInFlow {
   readonly existingAuthUser: AuthUser | null
   /** How the account was found, given to the hooks as `oauthLogin`. */
   readonly oauthLogin: OAuthLoginContext
+  /** The route the profile came through, which names the sign-in event. */
+  readonly via: SignInVia
   readonly ip: string
   readonly userAgent: string
   readonly headers: Record<string, string | string[] | undefined>
@@ -79,6 +85,7 @@ export interface ResolvedSignIn {
   readonly hookResult: OAuthLoginResult
   readonly hookContext: HookContext
   readonly invitation: PendingInvitation | null
+  readonly via: SignInVia
 }
 
 /** The client a session is issued to. */
@@ -131,8 +138,14 @@ export async function resolveSignIn(
       invitation
     )
   )
-  const { epoch, authUser } = await pinned(loadForSignIn(deps, resolved, hookResult.action))
-  return checked({ authUser, epoch, hookResult, hookContext, invitation })
+  // Stored as soon as the account exists, before a gate can refuse it: a refused account is still registered.
+  const register =
+    hookResult.action === 'create'
+      ? (): Promise<void> =>
+          recordRegistered(deps.events ?? null, resolved, { via: flow.via, ip, userAgent })
+      : undefined
+  const { epoch, authUser } = await pinned(loadForSignIn(deps, resolved, register))
+  return checked({ authUser, epoch, hookResult, hookContext, invitation, via: flow.via })
 }
 
 /**
@@ -174,15 +187,17 @@ async function askHook(
   return checked(hookResult)
 }
 
-/** Reads the epoch, then the account, and runs the sign-in gates; refuses with `OAUTH_FAILED`. */
+/**
+ * Reads the epoch, then the account, and runs the sign-in gates; refuses with `OAUTH_FAILED`.
+ * `register` is given for an account the flow created, which is not read again.
+ */
 async function loadForSignIn(
   deps: SignInDeps,
   resolved: AuthUser,
-  action: OAuthLoginResult['action']
+  register: (() => Promise<void>) | undefined
 ): Promise<{ epoch: number; authUser: AuthUser }> {
-  const reload = action !== 'create'
   const { epoch, account } = await pinned(
-    readEpochThenLoad(deps.tokenManager, deps.userRepo, resolved, reload)
+    readEpochThenLoad(deps.tokenManager, deps.userRepo, resolved, register === undefined, register)
   )
   if (!account) throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
   assertMaySignIn(account, deps.options)
@@ -204,6 +219,7 @@ async function completeAndOpen(
   const announce = await pinned(
     invitation?.complete(authUser, created, { ...hookContext, userId: authUser.id })
   )
+  await pinned(recordSignedIn(deps.events ?? null, authUser, { ...client, via: resolved.via }))
   const session = await pinned(openSession(deps, resolved, client))
   announce?.()
   return checked(session)
