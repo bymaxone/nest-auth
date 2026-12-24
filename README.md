@@ -1289,9 +1289,10 @@ absent: the same routes answer the same bodies, and the OpenAPI document is the 
   name you give is used as written. `SameSite=Strict` does not stop a request from a sibling subdomain, which
   is same-site; `PlatformOriginGuard` does, since it refuses a `same-site` request unless its `Origin` (else
   its `Referer`'s origin) is listed in `trustedOrigins`.
-- **CORS.** Do not combine cookie delivery with a permissive `Access-Control-Allow-Origin` (a wildcard, or
-  an origin echoed back from the request) together with `Access-Control-Allow-Credentials: true` on the
-  platform routes: that lets any page you allow read the responses a cookie authenticated. The library sets no
+- **CORS.** Do not combine cookie delivery with an `Access-Control-Allow-Origin` that echoes back any
+  request origin, together with `Access-Control-Allow-Credentials: true`, on the platform routes: that lets
+  any page read the responses a cookie authenticated (a browser refuses the wildcard `*` when credentials are
+  allowed, so the echo is the form that happens). The library sets no
   CORS header; list in the CORS configuration only the origins that appear in `platform.trustedOrigins`.
 - **What is set.** Login sets an access cookie and a refresh cookie and answers `{ admin }`
   (`PlatformCookieAuthResponse`); with MFA it answers `{ mfaRequired: true }`
