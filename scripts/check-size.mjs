@@ -364,11 +364,11 @@ const BUDGETS = [
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, the account actions with the protected-role and actor-reach rules, the address mask, the module and
   // the key check shared by `forRoot`, `forRootAsync` and `statuses`, and the audit-trail export (the service, its
-  // input check and its page loop with the per-page timeout), 30 B above the measured 18,193 B. That is 2,794 B over
-  // the 15,399 B measured without the export, which includes the removal's awaited event and the provisioner call in
+  // input check and its page loop with the per-page timeout), 30 B above the measured 18,398 B. That is 2,999 B over
+  // the 15,399 B measured without the export, whose doc comments the bundle keeps, which includes the removal's awaited event and the provisioner call in
   // `createUser` that keeps the event store's refusal. Everything else it needs is read from the server entry, so
   // none of it is bundled.
-  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 18_223 },
+  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 18_428 },
   // The description service, the `planes` check and the module, 30 B above the measured 1,323 B. The marker and the predicate it
   // re-exports live in the server entry, so none of them is bundled.
   { name: 'rate-limit (limit description)', path: 'dist/rate-limit/index.mjs', brotli: 1_353 },
