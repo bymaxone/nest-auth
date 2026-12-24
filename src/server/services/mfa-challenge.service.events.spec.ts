@@ -129,6 +129,11 @@ describe('MfaService.challenge — the login record', () => {
       accessToken: 'a'
     })
 
+    service = await compile({ settle: settleEvent })
+  })
+
+  /** The service with `recorder` as the event recorder, or none when it is `null`. */
+  async function compile(recorder: unknown): Promise<MfaService> {
     const module = await Test.createTestingModule({
       providers: [
         MfaService,
@@ -146,18 +151,22 @@ describe('MfaService.challenge — the login record', () => {
         },
         { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: {} },
         { provide: BYMAX_AUTH_HOOKS, useValue: {} },
-        { provide: AuthEventsRecorder, useValue: { settle: settleEvent } }
+        { provide: AuthEventsRecorder, useValue: recorder }
       ]
     }).compile()
-    service = module.get(MfaService)
-  })
+    return module.get(MfaService)
+  }
 
   /** Arranges the account of the plane, with a TOTP secret the submitted code will not match. */
-  function arrange(plane: 'dashboard' | 'platform', base32 = generateTotpSecret().base32): void {
+  function arrange(
+    plane: 'dashboard' | 'platform',
+    base32 = generateTotpSecret().base32,
+    email: string | null = 'A@Example.com'
+  ): void {
     const account = {
       id: plane === 'dashboard' ? 'user-1' : 'admin-1',
       ...(plane === 'dashboard' ? { tenantId: 'tenant-1' } : {}),
-      email: 'A@Example.com',
+      email,
       name: 'A',
       role: 'member',
       status: 'active',
@@ -181,7 +190,7 @@ describe('MfaService.challenge — the login record', () => {
   }
 
   // Scenario: a valid code on each plane. Expected: one login record via mfa with the plane's tenant, the
-  // normalized address and the request's address and agent.
+  // address as the account holds it (the recorder normalizes it) and the request's address and agent.
   it.each([
     ['dashboard', 'tenant-1', 'user-1'],
     ['platform', '', 'admin-1']
@@ -198,7 +207,7 @@ describe('MfaService.challenge — the login record', () => {
       tenantId,
       userId,
       via: 'mfa',
-      email: 'a@example.com',
+      email: 'A@Example.com',
       ip: '1.2.3.4',
       userAgent: 'ua'
     })
@@ -224,5 +233,32 @@ describe('MfaService.challenge — the login record', () => {
 
     expect(codeOf(error)).toBe(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE)
     expect(mockTokenManager.issueTokens).not.toHaveBeenCalled()
+  })
+
+  // Scenario: the account has no stored address, which the repository contract allows. Expected: the
+  // challenge completes, and the login is recorded with no address.
+  it('records the login of an account with no address, with email null', async () => {
+    const { base32 } = generateTotpSecret()
+    arrange('dashboard', base32, null)
+
+    await service.challenge('temp.jwt', validCode(base32), '1.2.3.4', 'ua')
+
+    expect(settleEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'login', email: null })
+    )
+    expect(mockTokenManager.issueTokens).toHaveBeenCalledTimes(1)
+  })
+
+  // Scenario: the same account and no recorder at all. Expected: the challenge completes and the
+  // temp token and the recovery code the sign-in spent are not wasted on a TypeError.
+  it('completes the challenge of an account with no address when nothing records', async () => {
+    const { base32 } = generateTotpSecret()
+    arrange('dashboard', base32, null)
+    service = await compile(null)
+
+    await service.challenge('temp.jwt', validCode(base32), '1.2.3.4', 'ua')
+
+    expect(settleEvent).not.toHaveBeenCalled()
+    expect(mockTokenManager.issueTokens).toHaveBeenCalledTimes(1)
   })
 })

@@ -33,8 +33,8 @@ export interface AuthEventsOptions {
    *   `timeoutMs` stops the wait, not the write: after a timeout the store may still accept the
    *   event of an action that was answered `503`.
    *
-   * Every sign-in route the library owns is recorded: password, MFA, OAuth (as `oauth_login`), id_token and
-   * invitation. A password registration stores `register` and no `login`, though it opens a session, and
+   * Every sign-in route the library owns is recorded: password, MFA, OAuth (as `oauth_login`, except one that ends in an MFA
+   * challenge, which stores `login` through `mfa` once the code is spent), id_token and invitation. A password registration stores `register` and no `login`, though it opens a session, and
    * `AuthService.issueTokensForUserId`, which the consumer calls, stores no event.
    * An MFA sign-in is stored after the code was spent and before the session opens, so in
    * `'required'` mode a refusal leaves no session but has burned a recovery code and the temp

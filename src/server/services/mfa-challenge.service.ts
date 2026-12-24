@@ -30,7 +30,6 @@ import { MFA_LOG_CONTEXT } from '../utils/mfa-log-context'
 import { verifyRecoveryCode } from '../utils/mfa-recovery-codes'
 import { platformUserAsSafeUser, toSafePlatformUser, toSafeUser } from '../utils/mfa-safe-user'
 import { decryptWithRotation, encryptMfaSecret, holdsSecret } from '../utils/mfa-secret-cipher'
-import { normalizeEmail } from '../utils/normalize-email'
 import { runDetached } from '../utils/run-detached'
 import { checked, pinned, PinnedAll } from '../utils/settle'
 import { AuthEventsRecorder } from './auth-events.recorder'
@@ -222,16 +221,7 @@ export class MfaChallengeService {
   ): Promise<void> {
     const { userId, context, tenantId } = scope
     await pinned(
-      recordLogin(
-        this.events,
-        userId,
-        tenantId ?? '',
-        normalizeEmail(email),
-        ip,
-        userAgent,
-        context,
-        'mfa'
-      )
+      recordLogin(this.events, userId, tenantId ?? '', email, ip, userAgent, context, 'mfa')
     )
   }
 

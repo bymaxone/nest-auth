@@ -139,10 +139,12 @@ export async function resolveSignIn(
     )
   )
   // Stored as soon as the account exists, before a gate can refuse it: a refused account is still registered.
-  if (hookResult.action === 'create') {
-    await pinned(recordRegistered(deps.events ?? null, resolved, { via: flow.via, ip, userAgent }))
-  }
-  const { epoch, authUser } = await pinned(loadForSignIn(deps, resolved, hookResult.action))
+  const register =
+    hookResult.action === 'create'
+      ? (): Promise<void> =>
+          recordRegistered(deps.events ?? null, resolved, { via: flow.via, ip, userAgent })
+      : undefined
+  const { epoch, authUser } = await pinned(loadForSignIn(deps, resolved, register))
   return checked({ authUser, epoch, hookResult, hookContext, invitation, via: flow.via })
 }
 
@@ -185,15 +187,17 @@ async function askHook(
   return checked(hookResult)
 }
 
-/** Reads the epoch, then the account, and runs the sign-in gates; refuses with `OAUTH_FAILED`. */
+/**
+ * Reads the epoch, then the account, and runs the sign-in gates; refuses with `OAUTH_FAILED`.
+ * `register` is given for an account the flow created, which is not read again.
+ */
 async function loadForSignIn(
   deps: SignInDeps,
   resolved: AuthUser,
-  action: OAuthLoginResult['action']
+  register: (() => Promise<void>) | undefined
 ): Promise<{ epoch: number; authUser: AuthUser }> {
-  const reload = action !== 'create'
   const { epoch, account } = await pinned(
-    readEpochThenLoad(deps.tokenManager, deps.userRepo, resolved, reload)
+    readEpochThenLoad(deps.tokenManager, deps.userRepo, resolved, register === undefined, register)
   )
   if (!account) throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
   assertMaySignIn(account, deps.options)

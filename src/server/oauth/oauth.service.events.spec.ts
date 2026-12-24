@@ -175,7 +175,7 @@ describe('OAuthService — the sign-in record', () => {
     plane: 'dashboard',
     tenantId: 'tenant-1',
     userId: 'user-1',
-    email: 'user@example.com',
+    email: 'User@Example.com',
     ip: '1.2.3.4',
     userAgent: 'TestBrowser/1.0'
   }

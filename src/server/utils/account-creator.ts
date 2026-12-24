@@ -142,7 +142,7 @@ export class AccountCreator {
           plane: 'dashboard',
           tenantId,
           userId: safeUser.id,
-          email: normalizeEmail(safeUser.email),
+          email: safeUser.email,
           ip: context.ip,
           userAgent: context.userAgent,
           via

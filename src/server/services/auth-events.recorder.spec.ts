@@ -88,6 +88,36 @@ describe('AuthEventsRecorder', () => {
     })
   })
 
+  // Scenario: the call site holds the address as the account stores it. Expected: the stored address is
+  // the one login normalizes to, so a record of one account reads the same whichever route wrote it.
+  it('stores the address trimmed and lowercased', async () => {
+    const append = jest.fn().mockResolvedValue(undefined)
+    await build({}, append).record({ ...INPUT, email: '  Ana@Example.COM ' })
+    expect(stored(append).email).toBe('ana@example.com')
+  })
+
+  // Scenario: an account with no address, which the repository contract allows, in either mode.
+  // Expected: the event is stored with email null and nothing throws.
+  it.each(['best-effort', 'required'] as const)(
+    'stores email null for an account with no address in %s mode',
+    async (mode) => {
+      const append = jest.fn().mockResolvedValue(undefined)
+      await build({ mode }, append).record({ ...INPUT, email: null })
+      await build({ mode }, append).record({
+        type: 'logout',
+        plane: 'dashboard',
+        tenantId: 'tenant-a',
+        ip: INPUT.ip,
+        userAgent: INPUT.userAgent
+      })
+      await new Promise<void>((resolve) => setImmediate(resolve))
+      expect(append.mock.calls.map(([record]) => (record as AuthEventRecord).email)).toEqual([
+        null,
+        null
+      ])
+    }
+  )
+
   // Scenario: storeEmail none. Expected: the address never reaches the store.
   it('withholds the address when storeEmail is none', async () => {
     const append = jest.fn().mockResolvedValue(undefined)

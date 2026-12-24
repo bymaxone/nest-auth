@@ -11,7 +11,6 @@
 
 import type { AuthUser } from '../interfaces/user-repository.interface'
 import type { AuthEventsRecorder } from '../services/auth-events.recorder'
-import { normalizeEmail } from './normalize-email'
 import { pinned } from './settle'
 
 /** How the flow reached the sign-in. */
@@ -39,7 +38,7 @@ function whoSignedIn(authUser: AuthUser, { ip, userAgent }: SignInClient): Subje
     plane: 'dashboard',
     tenantId: authUser.tenantId,
     userId: authUser.id,
-    email: normalizeEmail(authUser.email),
+    email: authUser.email,
     ip,
     userAgent
   }

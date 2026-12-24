@@ -129,7 +129,7 @@ describe('InvitationService.acceptInvitation — the sign-in record', () => {
       plane: 'dashboard',
       tenantId: 'tenant-1',
       userId: 'user-2',
-      email: 'invited@example.com',
+      email: 'Invited@Example.com',
       via: 'invitation',
       ip: '1.2.3.4',
       userAgent: 'UA'
