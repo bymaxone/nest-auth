@@ -1290,10 +1290,10 @@ absent, answers tokens in the body and the OpenAPI document describes the bearer
   name you give is used as written. `SameSite=Strict` does not stop a request from a sibling subdomain, which
   is same-site; `PlatformOriginGuard` does, since it refuses a state-changing `same-site` request unless its `Origin` (else
   its `Referer`'s origin) is listed in `trustedOrigins`. The refresh and MFA temp cookies are scoped to a path,
-  so they cannot carry the `__Host-` name, and the access cookie cannot either when `accessTokenName` is set,
-  `secureCookies` is off or `accessCookiePath` is not `/`. A sibling subdomain can set a cookie of the same
-  name with a parent `Domain` and a longer path. The browser sends that one first, and the cookie parser keeps the first
-  value of a repeated name, so the library reads the sibling's. Do not serve the console under a parent domain
+  so they cannot carry the `__Host-` name, and the access cookie has it by default only when `secureCookies`
+  is on and `accessCookiePath` is `/`. A sibling subdomain can set a cookie of the same
+  name with a parent `Domain` and a longer path. The browser sends that one first, and a cookie parser that
+  keeps the first value of a repeated name, as `cookie-parser` does, hands the library the sibling's. Do not serve the console under a parent domain
   whose other subdomains you do not trust.
 - **CORS.** Do not combine cookie delivery with an `Access-Control-Allow-Origin` that echoes back any
   request origin, together with `Access-Control-Allow-Credentials: true`, on the platform routes. A page on
