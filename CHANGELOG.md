@@ -42,11 +42,13 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   `(createdAt DESC, id DESC, tenantId DESC)` and carry the tenant in its cursor, because user ids may repeat across
   tenants and a cursor of instant and id alone drops one of two tied rows at a page boundary. A host that wrote the
   method against the earlier text, which named an order that is not total across tenants, adds the tenant to its
-  sort key and to the keyset condition. The conformance kit does not check this tie.
+  sort key and to the keyset condition. The conformance kit checks this tie when the adapter has the optional `seedWithId` and the directory has
+  `listAcrossTenants`; with `seedWithId` and without `listAcrossTenants` it is skipped, and fails under `requireAll`.
 - **Apply to a derived backend:** on `updateStatusGuarded`, `updateRole` and `deleteGuarded`, a status is blocked when it equals an entry of `blockedStatuses` ignoring letter case: `updateStatusGuarded` compares the status it writes and the status of every other holder, `updateRole` the status of every other holder, and `deleteGuarded` the status the account holds and the status of every other holder. A store that compares exactly now fails the spelling cases of the conformance kit. The cases change the spelling of the list, never of the rows, so the rows never change spelling, but the kit sends the other spelling of the list, and a store that compares by exact value (an enum column queried with `IN`) errors on it: to pass, a store must compare as text ignoring letter case. A status with no letters passes them whatever the store does.
 
 ### Fixed
 
+- `createInMemoryUserDirectoryStore` keys its rows by tenant and id together and lists the rows of two tenants that share an instant and an id by tenant id, the larger first, with the tenant in the cursor. A cursor minted before this change is malformed and restarts from the first page.
 - The last-holder rule of the directory writes (`updateStatusGuarded`, `updateRole`, `deleteGuarded`) compares a status to `blockedStatuses` ignoring letter case, in `createInMemoryUserDirectoryStore` and in the admin module. When the row just read holds exactly `statuses.active` or `statuses.suspended`, the module hands the directory the configured `blockedStatuses` plus its own `statuses.suspended` spelling if the list does not hold that exact spelling, so an account the module suspended counts as blocked for a store that compares exactly. For any other row the list goes through unchanged, so a column that cannot hold that spelling (an upper-case enum under the default `statuses`) does not receive it, provided both `statuses` entries are spellings the column can hold: with `active: 'ACTIVE'` and the default `suspended`, the appended `'suspended'` is still sent and an enum rejects it. A row the host wrote in a spelling of its own is covered by the port rule, which the kit does not check: the kit changes the spelling of the list, never of a row. When the target's status is neither `statuses.active` nor `statuses.suspended` exactly (`'ACTIVE'` under the defaults counts), a store that compares exactly may count a holder this module suspended as active, so the last working holder can be demoted. For a removal, the module's own check, which ignores letter case, still refuses when every holder fits in the first page it reads.
 - `createAuthValidationPipe()` no longer leaves Nest to import `class-validator` and `class-transformer`
   itself. The pipe hands both packages to `ValidationPipe`, so building it starts no package load; before,
@@ -58,6 +60,9 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   example) can lose `@Type` metadata on its own DTOs passed through this pipe, because `class-transformer`
   keeps metadata per copy. A normal peer install has one copy, and `class-validator` keeps its metadata on
   the global object, so it is not affected.
+- `AUTH_USER_REGISTERED` carries the registration's real `via`. An account an administrator creates through the
+  `admin` subpath was logged with `via: 'password'` although its event is stored as `admin`; it now logs
+  `admin`, so a log filter or alert on `via: 'password'` stops counting administrator-created accounts.
 
 ### Added
 
@@ -83,6 +88,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   reads the trail through a repository that already implements `list`, and for the tenant and platform methods
   `listForTenant` and `listAcrossTenants`; with none of them bound the service answers
   `501 auth.feature_not_configured`.
+- `UserDirectoryPortAdapter.seedWithId?(account, id)` and the kit case `read.across-tenants-tie`, which seeds accounts of two tenants that share one instant and two ids, each id in both tenants, and checks that `listAcrossTenants` returns each exactly once, across pages, in the order the port names. An adapter without `seedWithId` does not get the case: `userDirectoryPortConformanceCases` leaves it out of its list, so the runner reports it neither as run nor as skipped, with or without `requireAll`, and a case registered with `it(c.name, c.run)` has nothing to reject. `userDirectoryConformanceCaseNames` still names the case.
 - `POST {prefix}/platform/ws-ticket` and `PlatformAuthClient.getWsTicket()`: single-use WebSocket tickets for platform admins (#588). The ticket record gains an explicit `plane` (`dashboard` or `platform`, pinned in `conformance/wire-contract.json`); redemption reads the session and account of the plane the record names, and `WsJwtGuard` refuses a platform ticket. A record without `plane` is a dashboard ticket when it names a tenant and is refused otherwise. The route is throttled like `ws-ticket` (20/60 s). `getWsTicket` is a new required member of the exported `PlatformAuthClient` interface, so a host with its own implementation or a typed test double must add it to keep compiling.
   **Behaviour change:** `WsTicketService.redeem` now serves one plane per call, `dashboard` unless `options.plane` says `platform`, and refuses a ticket of the other plane with `auth.token_invalid` (reason `plane`) before any session or account read. A record with no `plane` and no tenant, which `redeem` accepted before, is refused; it was always read as a platform ticket by the account check, which nothing minted. `assertPlatformAccountUsable` now returns the administrator's `role` and `status`. During a rolling upgrade, an instance still on the previous version redeems a platform ticket in a host's own `redeem(ticket)` call without `requireTenant`: a record with no tenant is checked as a platform account and returned. `WsJwtGuard` is not affected. A gateway that calls `redeem` itself for dashboard sockets therefore passes `{ requireTenant: true }` before the upgrade, or does not use the platform route until every instance runs this version.
   The route is on the refresh skip list the tenant wrappers use (`buildAuthRefreshSkipSuffixes`), like the rest of the platform surface: `createBearerAuthFetch` sends no token to it, and neither it nor `createAuthFetch` starts a refresh on its `auth.token_invalid` 401. `createPlatformAuthClient` is unchanged: it still sends its own token and rotates through `platform/refresh`.
@@ -98,9 +104,22 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   they answer `503` with the action already done. The audit of an administrator's removal that answers `503`
   closes `succeeded`, and its retry answers `404 auth.user_not_found`; after the account's own deletion the browser keeps
   cookies whose sessions are revoked, and a retry with the same access token answers `401 auth.token_invalid`.
-  Every other failure of a deletion or a registration answers as it did. Password sign-ins are recorded; an MFA,
-  OAuth, invitation or id_token sign-in records nothing, and neither does the registration of an OAuth or invitation
-  account; `types` accepts other names, which record nothing. A logout answered `503` has already revoked the sessions; the cookies stay but no
+  Every other failure of a deletion or a registration answers as it did. Every sign-in route the library owns is recorded: password, MFA
+  (`login` through `mfa`, stored after the code is spent and before the session opens, so in `'required'` mode a
+  refusal leaves no session but has burned a recovery code and the temp token), OAuth (`oauth_login`, except a sign-in that ends in an MFA
+  challenge, which stores `login` through `mfa` and never `oauth_login`), id_token and
+  invitation (`login`), both the account invitation and the workspace invitation signup, and the registration of an
+  OAuth, id_token or invitation account, stored as soon as the account exists and before the sign-in gates, so an
+  account those refuse is still registered, and the `503` of either leaves the account created and no session (the
+  `503` of an OAuth sign-in that completes a workspace invitation also leaves the invitation spent and the membership
+  written). On a workspace invitation signup the `register` is stored before the membership and the `login` after it:
+  the `503` of the `register` leaves the account, the unspent invitation and no membership, and the `503` of the
+  `login` leaves the membership written and the invitation spent. Either way the invitee has an account, so signing up
+  again answers `409 auth.email_already_exists`; they sign in with the password they chose, and, when the invitation
+  is still unspent, accept it from that session. A password registration stores `register` and no `login`, though it
+  opens a session, and `AuthService.issueTokensForUserId`, which the consumer calls, stores no event. `types` accepts
+  other names, which record nothing.
+  A `register` record carries the address as login normalizes it. A logout answered `503` has already revoked the sessions; the cookies stay but no
   longer work, and a retry clears them without a second event. A dashboard session stored without a tenant records
   `tenantId: ''`. The `lockout` event is stored once, for the failure that reaches the threshold, while
   `onLockout` still fires for every failure that finds the account locked.

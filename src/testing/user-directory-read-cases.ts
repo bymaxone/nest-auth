@@ -242,6 +242,50 @@ async function acrossTenantsList(kit: DirectoryKit): Promise<void> {
   expectSafeRows(every, secret, 'an across-tenants row')
 }
 
+/** The `tenant/id` of rows, in the order given. */
+const keysOf = (rows: readonly SafeAuthUser[]): string[] => rows.map((r) => `${r.tenantId}/${r.id}`)
+
+/** The two texts, the smaller first, in the code-unit order the directory lists by. */
+const ascending = (a: string, b: string): [string, string] => [a, b].sort() as [string, string]
+
+async function acrossTenantsTie(kit: DirectoryKit): Promise<void> {
+  const [lo, hi] = ascending(kit.freshTenant(), kit.freshTenant())
+  const [small, big] = ascending(randomUUID(), randomUUID())
+  const asked = [lo, hi]
+  const token = randomUUID()
+  const tied = { name: `Tie ${token}`, createdAt: new Date(Date.UTC(2031, 0, 1)) }
+  // An account of a third tenant exists first, so a list that ignores `tenantIds` answers it. The read also
+  // comes before the tied rows so an adapter without `listAcrossTenants` is reported for that method.
+  await kit.seed(kit.freshTenant())
+  const before = await kit.collectAcross({ tenantIds: asked, limit: 1 })
+  expectThat(
+    before.length === 0,
+    'listAcrossTenants must not return an account of a tenant not asked for'
+  )
+  // The larger id is stored smaller tenant first and the smaller id larger tenant first, so neither storage
+  // order, oldest or newest first, nor tenant before id is the order the port names.
+  for (const [id, tenantId] of [
+    [big, lo],
+    [big, hi],
+    [small, hi],
+    [small, lo]
+  ] as const) {
+    await kit.seedWithId(tenantId, id, tied)
+  }
+  const expected = [`${hi}/${big}`, `${lo}/${big}`, `${hi}/${small}`, `${lo}/${small}`]
+  for (const limit of [1, 100]) {
+    const keys = keysOf(await kit.collectAcross({ tenantIds: asked, query: token, limit }))
+    expectThat(
+      [...keys].sort().join() === [...expected].sort().join(),
+      'listAcrossTenants must return accounts that share an instant, each once, when a page ends between them'
+    )
+    expectThat(
+      keys.join() === expected.join(),
+      'listAcrossTenants must list accounts that share an instant by id, then by tenant id, each the larger first'
+    )
+  }
+}
+
 async function acrossTenantsCount(kit: DirectoryKit): Promise<void> {
   const [a, b, c] = [kit.freshTenant(), kit.freshTenant(), kit.freshTenant()]
   const { adminRole, memberRole } = kit.adapter.vocabulary
@@ -272,5 +316,10 @@ export const readCases: DirectoryKitCase[] = [
   { name: 'read.list-cursor-restarts', run: cursorRestarts },
   { name: 'read.count-tallies', run: counts },
   { name: 'read.across-tenants-list', run: acrossTenantsList },
+  {
+    name: 'read.across-tenants-tie',
+    run: acrossTenantsTie,
+    applies: (adapter) => adapter.seedWithId !== undefined
+  },
   { name: 'read.across-tenants-count', run: acrossTenantsCount }
 ]

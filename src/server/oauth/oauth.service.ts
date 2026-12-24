@@ -41,12 +41,14 @@ import type { OAuthProfile, OAuthProviderPlugin } from '../interfaces/oauth-prov
 import type { AuthUser, IUserRepository } from '../interfaces/user-repository.interface'
 import { logEvent } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
+import { AuthEventsRecorder } from '../services/auth-events.recorder'
 import { SessionService } from '../services/session.service'
 import { TokenManagerService } from '../services/token-manager.service'
 import { WorkspaceInvitationAcceptService } from '../services/workspace-invitation-accept.service'
 import { stringifyJson } from '../utils/captured-builtins'
 import { cookieOptions } from '../utils/dependency-options'
 import { describeChannelStatus } from '../utils/describe-error'
+import type { SignInVia } from '../utils/record-sign-in'
 import { resolveTenantId } from '../utils/resolve-tenant-id'
 import { awaiting, checked, pinned, PinnedAll } from '../utils/settle'
 import type { IdTokenSignIn, OAuthIdTokenVerifier } from './id-token/id-token-verifier'
@@ -97,7 +99,10 @@ export class OAuthService {
     // One per provider configured with the audiences of its ID tokens; none disables the route.
     @Inject(OAUTH_ID_TOKEN_VERIFIERS)
     @Optional()
-    private readonly idTokenVerifiers: readonly OAuthIdTokenVerifier[] | null = null
+    private readonly idTokenVerifiers: readonly OAuthIdTokenVerifier[] | null = null,
+    @Inject(AuthEventsRecorder)
+    @Optional()
+    private readonly events: AuthEventsRecorder | null = null
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -285,6 +290,7 @@ export class OAuthService {
             existingAuthUser,
             // A redirect profile always carries an address claim; an empty one is refused later.
             oauthLogin: { linkedBySubject: existingAuthUser !== null, emailClaimed: true },
+            via: 'oauth',
             ip,
             userAgent,
             headers
@@ -380,6 +386,7 @@ export class OAuthService {
               linkedBySubject: linked !== null,
               emailClaimed: claim.email.length > 0
             },
+            via: 'id_token',
             ip,
             userAgent,
             headers: req.headers
@@ -426,6 +433,7 @@ export class OAuthService {
       profile: OAuthProfile
       existingAuthUser: AuthUser | null
       oauthLogin: OAuthLoginContext
+      via: SignInVia
       ip: string
       userAgent: string
       headers: Record<string, string | string[] | undefined>
@@ -448,6 +456,7 @@ export class OAuthService {
       tokenManager: this.tokenManager,
       sessionService: this.sessionService,
       options: this.options,
+      events: this.events,
       logger: this.logger
     }
   }
