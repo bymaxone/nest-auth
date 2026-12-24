@@ -293,12 +293,12 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // entry file 4,853 B against 4,883 B. The provider owns the abort of its revalidation request and
 // the identity a revalidation answers for. A budget is a measured size plus headroom, so a
 // change that crosses it states the new measurement here.
-// The native sign-in surface (`createIdTokenClient`) measures 3,289 B, and its line holds that plus 30 B
-// (3,319 B). It is a line of its own because a web frontend never imports it: `createAuthClient` does not
-// reach it, and that line measures 4,365 B with it in the entry. The client entry file holds it as well; with
+// The native sign-in surface (`createIdTokenClient`) has a line of its own, with its measurement. It is a
+// line of its own because a web frontend never imports it: `createAuthClient` does not reach it, and its
+// line measures the entry without it. The client entry file holds it as well; with
 // the bearer client beside it, the entry measures 7,339 B and its line holds 7,367 B.
 // The cookie-mode refresh is bounded by the request timeout (`createAuthFetch`), which the auth
-// surface (4,365 B) and the native sign-in surface (3,289 B) both carry.
+// surface and the native sign-in surface both carry; their lines hold the measurements.
 //
 // WHY THE SURFACES CAN BE TRUSTED. A consumer's bundler can only drop what it can prove unused, and a
 // top-level `__name(...)` call, which `keepNames` adds after every function, cannot be proven unused.
@@ -395,12 +395,12 @@ const BUDGETS = [
  * bundled and minified, then brotli-compressed. `react` stays external, as it is a peer dependency.
  */
 const SURFACES = [
-  // 30 B above the measured 4,449 B.
+  // 30 B above the measured 4,434 B.
   {
     name: 'client  auth surface (createAuthClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient'],
-    brotli: 4_479
+    brotli: 4_464
   },
   {
     name: 'react   auth surface (AuthProvider, useSession)',
@@ -447,7 +447,7 @@ const SURFACES = [
   // the client with the memory store 5,964 B (5,994 B) and the compose point alone 1,644 B (1,674 B),
   // most of it the shared error-code table that every client import carries. The client reuses the typed methods of `createAuthClient`
   // through `clientOver`, not `createAuthClient` itself, so neither bearer line carries the cookie
-  // wrapper. The `createAuthClient` line measures 4,365 B (budget 4,395 B).
+  // wrapper. The `createAuthClient` line holds its measurement.
   {
     name: 'client  bearer fetch (createBearerAuthFetch, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
@@ -468,12 +468,12 @@ const SURFACES = [
     exports: ['persistAuthResult'],
     brotli: 1_729
   },
-  // 3,485 B (budget 3,515 B), which includes the shared error reader that reads the flat envelope.
+  // 3,488 B (budget 3,518 B), which includes the shared error reader that reads the flat envelope.
   {
     name: 'client  native sign-in surface (createIdTokenClient)',
     from: 'dist/client/index.mjs',
     exports: ['createIdTokenClient'],
-    brotli: 3_515
+    brotli: 3_518
   },
   // The MFA and sessions clients are separate factories on purpose: a frontend with no MFA screen or
   // no session list imports neither. Each line holds its measurement with 30 B of headroom.
