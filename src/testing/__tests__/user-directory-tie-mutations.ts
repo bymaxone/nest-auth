@@ -79,3 +79,37 @@ export const tenantAscending: Mutation = (base) => ({
     return pageAt(ordered, p)
   }
 })
+
+/**
+ * An across-tenants list that leaves rows sharing an instant in the order the tie case stores them: the
+ * larger id's rows with the smaller tenant first, the other id's rows with the larger tenant first.
+ */
+export const tiesInStoredOrder: Mutation = (base) => ({
+  listAcrossTenants: async (p) => {
+    const rows = await everyRow(base.listAcrossTenants as Across, p)
+    const ids = [...new Set(rows.map((r) => r.id))]
+    const ordered = [...rows].sort(
+      (a, b) =>
+        b.createdAt.getTime() - a.createdAt.getTime() ||
+        textOrder(b.id, a.id) ||
+        (ids.indexOf(a.id) % 2 === 0
+          ? textOrder(a.tenantId, b.tenantId)
+          : textOrder(b.tenantId, a.tenantId))
+    )
+    return pageAt(ordered, p)
+  }
+})
+
+/** An across-tenants list that lists rows sharing an instant by tenant id before the id, each the larger first. */
+export const tenantBeforeId: Mutation = (base) => ({
+  listAcrossTenants: async (p) => {
+    const rows = await everyRow(base.listAcrossTenants as Across, p)
+    const ordered = [...rows].sort(
+      (a, b) =>
+        b.createdAt.getTime() - a.createdAt.getTime() ||
+        textOrder(b.tenantId, a.tenantId) ||
+        textOrder(b.id, a.id)
+    )
+    return pageAt(ordered, p)
+  }
+})
