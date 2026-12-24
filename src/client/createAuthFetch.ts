@@ -168,6 +168,9 @@ export const JSON_HEADERS: Readonly<Record<string, string>> = Object.freeze({
  * (e.g. `/api/v1/auth/login`) as long as the trailing `/<prefix>/<path>`
  * portion matches.
  *
+ * One trailing slash does not change the answer: Express's default routing serves `/auth/login/`
+ * as `/auth/login`. Two slashes are another path there (a 404), so they are not trimmed.
+ *
  * Defensive: invalid URLs are treated as non-skipped — calling code
  * can let the underlying `fetch` produce its own clearer error.
  */
@@ -182,8 +185,11 @@ export function shouldSkipRefreshOnUrl(url: string, suffixes: readonly string[])
     return false
   }
 
+  // Exactly one final slash is dropped (see above); the rest is matched as written.
+  const trimmed = pathname.replace(/\/$/, '')
+
   for (const suffix of suffixes) {
-    if (pathname.endsWith(suffix)) {
+    if (trimmed.endsWith(suffix)) {
       return true
     }
   }
