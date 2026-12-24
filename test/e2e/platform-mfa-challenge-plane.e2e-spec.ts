@@ -16,6 +16,7 @@ import request from 'supertest'
 
 import { BYMAX_AUTH_HOOKS } from '../../src/server/bymax-auth.constants'
 import type { IAuthHooks } from '../../src/server/interfaces/auth-hooks.interface'
+import { PasswordService } from '../../src/server/services/password.service'
 import { bootstrapTestApp, expectAuthError, freezeClock, restoreClock } from './setup'
 
 const PASSWORD = 'SetupSecret123!'
@@ -26,6 +27,7 @@ describe('platform MFA challenge refuses a dashboard token before spending anyth
   let app: INestApplication
   let redis: Awaited<ReturnType<typeof bootstrapTestApp>>['redis']
   let repo: Awaited<ReturnType<typeof bootstrapTestApp>>['repo']
+  let platformRepo: Awaited<ReturnType<typeof bootstrapTestApp>>['platformRepo']
   let secret: string
   const hookCalls: string[] = []
 
@@ -50,6 +52,7 @@ describe('platform MFA challenge refuses a dashboard token before spending anyth
     app = boot.app
     redis = boot.redis
     repo = boot.repo
+    platformRepo = boot.platformRepo
 
     const register = await request(app.getHttpServer())
       .post('/register')
@@ -120,6 +123,56 @@ describe('platform MFA challenge refuses a dashboard token before spending anyth
       lastLoginStamped: false,
       hookCalls: 0,
       redeemStatus: 200
+    })
+  })
+
+  // Scenario: platform.tokenDelivery is 'bearer' and a platform temp token with a valid code is
+  // posted to the dashboard route. Expected: 200 with the platform token pair in the body, as before
+  // cookie delivery existed. Why: only cookie delivery refuses it, and bearer delivery is unchanged.
+  it('still answers a platform temp token at the dashboard route in bearer delivery', async () => {
+    platformRepo.seed({
+      id: 'platform-admin-1',
+      email: 'admin@platform.test',
+      name: 'Platform Tester',
+      passwordHash: await app.get(PasswordService).hash(PASSWORD),
+      role: 'SUPER_ADMIN',
+      status: 'active',
+      mfaEnabled: false,
+      createdAt: new Date('2026-01-01T00:00:00.000Z'),
+      updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+      lastLoginAt: null
+    })
+    const first = await request(app.getHttpServer())
+      .post('/platform/login')
+      .send({ email: 'admin@platform.test', password: PASSWORD })
+      .expect(200)
+    const bearer = `Bearer ${first.body.accessToken as string}`
+    const setup = await request(app.getHttpServer())
+      .post('/platform/mfa/setup')
+      .set('Authorization', bearer)
+      .send({ password: PASSWORD })
+      .expect(201)
+    const platformSecret = setup.body.secret as string
+    await request(app.getHttpServer())
+      .post('/platform/mfa/verify-enable')
+      .set('Authorization', bearer)
+      .send({ code: generateTotp(platformSecret) })
+      .expect(204)
+    const login = await request(app.getHttpServer())
+      .post('/platform/login')
+      .send({ email: 'admin@platform.test', password: PASSWORD })
+      .expect(200)
+
+    const redeemed = await request(app.getHttpServer())
+      .post('/mfa/challenge')
+      .send({
+        mfaTempToken: login.body.mfaTempToken as string,
+        code: generateTotp(platformSecret, Date.now() + TOTP_STEP_SECONDS * 1_000)
+      })
+
+    expect({ status: redeemed.status, keys: Object.keys(redeemed.body as object).sort() }).toEqual({
+      status: 200,
+      keys: ['accessToken', 'admin', 'refreshToken']
     })
   })
 

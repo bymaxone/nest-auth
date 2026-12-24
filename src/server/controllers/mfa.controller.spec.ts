@@ -113,15 +113,14 @@ const mockRes = {
 } as unknown as Response
 
 /**
- * Minimal `ResolvedOptions` shape exercised by `MfaController.challenge`. Only
- * `routePrefix`, `secureCookies`, `cookies.sameSite`, and
- * `cookies.mfaTempCookiePath` are consumed by the clear-cookie path; the rest
- * of the shape is intentionally left as `unknown` via a cast so the test
- * fixture does not need to mirror the full options tree.
+ * Minimal `ResolvedOptions` shape exercised by `MfaController.challenge`: the clear-cookie path
+ * reads `routePrefix`, `secureCookies` and `cookies`, and the delivery choice reads
+ * `platform.tokenDelivery`. A cast leaves the rest of the options tree out.
  */
 const MOCK_OPTIONS = {
   routePrefix: 'auth',
   secureCookies: false,
+  platform: { tokenDelivery: 'bearer' as const },
   cookies: { sameSite: 'lax' as const, mfaTempCookiePath: '/auth/mfa' }
 } as unknown as ResolvedOptions
 

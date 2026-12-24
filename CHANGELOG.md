@@ -162,6 +162,27 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Added
 
+- `platform.tokenDelivery: 'cookie'` (with `platform.trustedOrigins` and `platform.cookies`): a platform administrator's
+  session can live in `HttpOnly`, `SameSite=Strict`, host-only cookies instead of a token pair in the body. Login,
+  MFA challenge, refresh, logout, `DELETE /platform/sessions`, MFA enable and MFA disable set or clear the cookies;
+  no token appears in a body (the dashboard `POST /mfa/challenge` refuses a platform temp token with
+  `401 auth.mfa_temp_token_invalid` before anything is spent, and bearer delivery answers it as before), and the cookies are cleared only when the request succeeded, so a wrong MFA code or
+  a store that cannot write leaves the session usable. `PlatformOriginGuard` (exported) refuses a state-changing cross-site request,
+  and a same-site or header-less one whose `Origin` (or `Referer` origin) is not in `platform.trustedOrigins`,
+  with `403 auth.untrusted_origin`, a body that is not JSON with `415` (documented in the OpenAPI document of cookie delivery only, refresh and logout included). `JwtPlatformGuard` applies the same origin check; the JSON requirement is `PlatformOriginGuard`'s alone.
+  On the platform routes it replaces the dashboard's `TrustedOriginGuard`: in cookie delivery `cookies.trustedOrigins`
+  is not asked for as well, and in bearer delivery the dashboard check applies as before.
+  Boot fails when cookie delivery has no `trustedOrigins`, when a `trustedOrigins` entry is not a bare origin
+  (scheme, host and non-default port only), when a platform cookie name collides with a dashboard
+  one, when a cookie path does not start with `/` or has an empty segment (one trailing slash is allowed), when `tokenDelivery` is set without `platform.enabled`, or when `refreshCookiePath`, `mfaTempCookiePath` or
+  `accessCookiePath` does not reach into its routes; under a Nest global prefix or a version
+  segment write the whole path (`/api/auth/platform`), as the library cannot see the prefix. A path that is only
+  the prefix (`/api`) is refused, because the library cannot tell it from a mistake. Cookie delivery logs one warning at boot about `cookie-parser`. New
+  exports: `PlatformCookieAuthResponse`, `PlatformCookieMfaRequiredResponse`, and the default cookie names from
+  `@bymax-one/nest-auth/shared`. The OpenAPI document gains two cookie security schemes in cookie delivery only.
+  This is **wire contract version 17**: `platformLogin` names the cookie delivery and a new `platformCookies` block pins the cookie names, attributes and default paths, so a backend that pins the version can tell.
+  **Apply to a consumer:** none. The default is `'bearer'`, and every platform response, and the OpenAPI document,
+  is unchanged without the option.
 - A startup warning, `AUTH_RATE_LIMIT_MARKER_UNREAD`, for an application that limits a route with `@AuthRateLimit`
   while `rateLimit.writeExternalMarker` is `false` and no `@bymax-one/nest-core` limiter is wired in it: a limiter
   that is not core's and skips a route by reading the handler metadata now finds it absent and counts the route a

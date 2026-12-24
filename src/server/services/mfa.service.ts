@@ -479,6 +479,39 @@ export class MfaService {
     )
   }
 
+  /**
+   * The challenge for an entry point that must not issue a platform session: a platform temp
+   * token is refused with `MFA_TEMP_TOKEN_INVALID` before anything is spent. See
+   * {@link MfaChallengeService.challengeDashboardOnly}.
+   *
+   * @param mfaTempToken - Short-lived MFA challenge JWT.
+   * @param code - 6-digit TOTP code or `dddd-dddd-dddd` recovery code.
+   * @param ip - Client IP address for session audit.
+   * @param userAgent - User-Agent header for session description.
+   * @returns The dashboard auth result.
+   * @throws `MFA_TEMP_TOKEN_INVALID` if the token is invalid, already consumed or for the platform plane.
+   * @throws `ACCOUNT_LOCKED` if the brute-force threshold has been reached.
+   * @throws `MFA_INVALID_CODE` if the submitted code is incorrect.
+   */
+  async challengeDashboardOnly(
+    mfaTempToken: string,
+    code: string,
+    ip: string,
+    userAgent: string
+  ): Promise<AuthResult> {
+    return checked(
+      await pinned(
+        this.challengeFlow.challengeDashboardOnly(
+          mfaTempToken,
+          code,
+          ip,
+          userAgent,
+          this.mfaOptions
+        )
+      )
+    )
+  }
+
   // ---------------------------------------------------------------------------
   // disable, resetMfa, regenerateRecoveryCodes — changes to an existing enrolment
   // ---------------------------------------------------------------------------

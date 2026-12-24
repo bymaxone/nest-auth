@@ -356,10 +356,12 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // two calls and the injected recorder, and no module that was not already in the bundle.
 // It also carries the audit-trail export's window rule (`resolveWindow`) and the `reads()` check of the optional
 // reads, 281 B over the measured 242,441.
-// The server line holds the measured entry, 242,641 B, plus 30 B of headroom. The embedded package version can move
+// It also carries platform cookie delivery: the delivery resolution and its boot checks, the cookie helpers, the origin
+// guard, the cookie interceptor and the cookie scheme descriptions of the OpenAPI document.
+// The server line holds the measured entry, 247,262 B, plus 30 B of headroom. The embedded package version can move
 // the compressed size without changing the raw length.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 242_671 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 247_292 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, the account actions with the protected-role and actor-reach rules, the address mask, the module and
@@ -376,8 +378,8 @@ const BUDGETS = [
   // 30 B above the measured 20,571 B, which includes the across-tenants tie case with its optional `seedWithId` and its four stored rows, the
   // predicate that leaves it out of the list, and the store's tenant-and-id keys. It is a test-time subpath: a host's production bundle never imports it.
   { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 20_601 },
-  // 30 B above the measured 5,797 B.
-  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_827 },
+  // 30 B above the measured 5,844 B, which holds the platform cookie names and paths of cookie delivery.
+  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_874 },
   // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of 9,294 B, which holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls, the workspace audit read and the account and invitation clients together. A consumer pays only
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
   // as a whole.

@@ -16,7 +16,9 @@ const EXPECTED_SECURITY_SCHEMES = {
   accessCookie: 'bymaxAuthAccessCookie',
   accessBearer: 'bymaxAuthAccessBearer',
   refreshCookie: 'bymaxAuthRefreshCookie',
-  platformBearer: 'bymaxPlatformAccessBearer'
+  platformBearer: 'bymaxPlatformAccessBearer',
+  platformAccessCookie: 'bymaxPlatformAccessCookie',
+  platformRefreshCookie: 'bymaxPlatformRefreshCookie'
 }
 
 describe('auth-openapi-fragment.table', () => {

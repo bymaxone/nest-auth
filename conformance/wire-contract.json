@@ -22,7 +22,7 @@
     "A case that needs an ill-formed string states it as UTF-16 code units beside its `case`, for",
     "example `unpairedSurrogateCodeUnits: [55296]`, and each library's test builds the string itself."
   ],
-  "version": 16,
+  "version": 17,
   "hmacKeyDerivation": {
     "$comment": [
       "The identifier-hashing key both sides derive from the identifier secret, and one",
@@ -1503,7 +1503,29 @@
         "accessToken",
         "refreshToken"
       ],
-      "$comment": "Always bearer — a platform admin console is not a browser session — and the account key is `admin`."
+      "cookie": [
+        "admin"
+      ],
+      "$comment": "Bearer unless platform.tokenDelivery is 'cookie', in which case the tokens are in Set-Cookie and MUST NOT also be in the body. The account key is `admin` in both. See platformCookies for the cookies."
+    },
+    "platformCookies": {
+      "names": {
+        "access": "platform_access_token",
+        "accessWhenSecureAndRootPath": "__Host-platform_access_token",
+        "refresh": "platform_refresh_token",
+        "mfaTemp": "platform_mfa_temp_token"
+      },
+      "attributes": "HttpOnly; SameSite=Strict; host-only (no Domain); Secure when secureCookies is on",
+      "defaultPaths": {
+        "access": "/",
+        "refresh": "/<routePrefix>/platform",
+        "mfaTemp": "/<routePrefix>/platform/mfa"
+      },
+      "maxAgeSeconds": {
+        "mfaTemp": 300
+      },
+      "refusal": "403 auth.untrusted_origin for a cross-site or same-site Sec-Fetch-Site, or, without that header, an Origin (else the Referer's origin) outside platform.trustedOrigins; 415 auth.validation for a body that is not JSON",
+      "$comment": "Cookie delivery of the platform plane. The names above are the defaults; each is an option."
     },
     "me": {
       "envelope": "none",

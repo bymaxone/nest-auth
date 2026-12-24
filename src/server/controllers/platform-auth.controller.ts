@@ -17,6 +17,7 @@ import type { Request } from 'express'
 import { AUTH_THROTTLE_CONFIGS } from '../constants/throttle-configs'
 import { AuthRateLimit } from '../decorators/auth-rate-limit.decorator'
 import { CurrentUser } from '../decorators/current-user.decorator'
+import { PlatformCookieDelivery } from '../decorators/platform-cookie-delivery.decorator'
 import { Public } from '../decorators/public.decorator'
 import { RequestEncoding } from '../decorators/request-encoding.decorator'
 import { Throttle } from '../decorators/throttle.decorator'
@@ -26,9 +27,10 @@ import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import { AuthRateLimitGuard } from '../guards/auth-rate-limit.guard'
 import { JwtPlatformGuard } from '../guards/jwt-platform.guard'
+import { PlatformOriginGuard } from '../guards/platform-origin.guard'
 import { RequestEncodingGuard } from '../guards/request-encoding.guard'
-import { TrustedOriginGuard } from '../guards/trusted-origin.guard'
 import { NoStoreInterceptor } from '../interceptors/no-store.interceptor'
+import { PlatformCookieDeliveryInterceptor } from '../interceptors/platform-cookie-delivery.interceptor'
 import { RequestDeadlineInterceptor } from '../interceptors/request-deadline.interceptor'
 import type { MfaChallengeResult, PlatformAuthResult } from '../interfaces/auth-result.interface'
 import type { PlatformJwtPayload } from '../interfaces/jwt-payload.interface'
@@ -70,13 +72,13 @@ function isMfaChallenge(
  * {@link MfaService}, and serialises the response. All business logic lives in
  * the service layer.
  *
- * Platform sessions are always bearer-mode: tokens are returned in the response body
- * rather than as cookies. Platform admin dashboards are not browser sessions and do
- * not benefit from HttpOnly cookie delivery. Token extraction uses
+ * Delivery follows `platform.tokenDelivery`, never the module-level `tokenDelivery`. In
+ * `'bearer'` (the default) tokens travel in the response body and the request: the access
+ * token in the `Authorization` header, the refresh token in the body. In `'cookie'` they travel
+ * in HttpOnly cookies set and cleared by `PlatformCookieDeliveryInterceptor`, and
+ * `PlatformOriginGuard` refuses a cross-site state-changing request. Token extraction uses
  * {@link TokenDeliveryService.extractPlatformRefreshToken} and
- * {@link TokenDeliveryService.extractPlatformAccessToken} which always read from the
- * bearer header and request body respectively, bypassing the module-level
- * `tokenDelivery` mode configuration.
+ * {@link TokenDeliveryService.extractPlatformAccessToken}.
  *
  * Route prefix (`platform`) is relative — the consuming application applies a global
  * prefix (e.g. `/auth`) via `RouterModule` or `setGlobalPrefix`, producing final
@@ -95,9 +97,9 @@ function isMfaChallenge(
  *
  * @layer Controller
  */
-@UseInterceptors(NoStoreInterceptor, RequestDeadlineInterceptor)
+@UseInterceptors(NoStoreInterceptor, RequestDeadlineInterceptor, PlatformCookieDeliveryInterceptor)
 @Controller('platform')
-@UseGuards(RequestEncodingGuard, TrustedOriginGuard, AuthRateLimitGuard)
+@UseGuards(RequestEncodingGuard, PlatformOriginGuard, AuthRateLimitGuard)
 @UsePipes(createAuthValidationPipe())
 export class PlatformAuthController {
   constructor(
@@ -126,6 +128,7 @@ export class PlatformAuthController {
   @AuthRateLimit(AUTH_THROTTLE_CONFIGS.platformLogin)
   @HttpCode(HttpStatus.OK)
   @ObserveAuth('login', 'platform')
+  @PlatformCookieDelivery('issue')
   @Post('login')
   @Pinned()
   async login(
@@ -166,6 +169,7 @@ export class PlatformAuthController {
   @AuthRateLimit(AUTH_THROTTLE_CONFIGS.mfaChallenge)
   @HttpCode(HttpStatus.OK)
   @ObserveAuth('mfa_verify', 'platform')
+  @PlatformCookieDelivery('challenge')
   @Post('mfa/challenge')
   @Pinned()
   async mfaChallenge(
@@ -245,10 +249,10 @@ export class PlatformAuthController {
    * remains valid until its natural expiry (no server-side invalidation for JWTs
    * beyond the blacklist check in {@link JwtPlatformGuard}).
    *
-   * Uses {@link TokenDeliveryService.extractPlatformRefreshToken} which always reads
-   * `req.body.refreshToken` regardless of the module-level `tokenDelivery` setting,
-   * ensuring correct behaviour when the library is configured in `'cookie'` mode for
-   * dashboard users.
+   * Uses {@link TokenDeliveryService.extractPlatformRefreshToken}, which reads `req.body.refreshToken`
+   * in `platform.tokenDelivery: 'bearer'` and the platform refresh cookie in `'cookie'`, whatever the
+   * dashboard's `tokenDelivery` is. In cookie delivery the cookies are cleared after a successful
+   * logout only; a refused one leaves them so the client can retry.
    *
    * @param user - JWT payload from the verified platform access token.
    * @param req - Incoming request (used to extract the raw refresh token from the body).
@@ -258,6 +262,7 @@ export class PlatformAuthController {
   @AuthRateLimit(AUTH_THROTTLE_CONFIGS.logout)
   @HttpCode(HttpStatus.NO_CONTENT)
   @RequestEncoding('unchecked')
+  @PlatformCookieDelivery('end')
   @Post('logout')
   @Pinned()
   async logout(@Req() req: Request): Promise<void> {
@@ -268,7 +273,7 @@ export class PlatformAuthController {
     // the stored record names its owner, and the access token is verified (signature and
     // algorithm, expiry aside) before its `jti` is blacklisted.
     const accessToken = this.tokenDelivery.extractPlatformAccessToken(req) ?? ''
-    // Always reads from req.body — platform sessions never use cookie delivery.
+    // The refresh cookie in cookie delivery, the body in bearer delivery; never the other one.
     const rawRefreshToken = this.tokenDelivery.extractPlatformRefreshToken(req) ?? ''
     await pinned(this.platformAuthService.logout(accessToken, rawRefreshToken))
   }
@@ -284,8 +289,9 @@ export class PlatformAuthController {
    * it in the response body. This endpoint is public because the platform refresh
    * token is the credential being validated — no access token guard is applied.
    *
-   * Uses {@link TokenDeliveryService.extractPlatformRefreshToken} which always reads
-   * `req.body.refreshToken` regardless of the module-level `tokenDelivery` setting.
+   * Uses {@link TokenDeliveryService.extractPlatformRefreshToken}, which reads `req.body.refreshToken`
+   * in `platform.tokenDelivery: 'bearer'` and the platform refresh cookie in `'cookie'`, whatever the
+   * dashboard's `tokenDelivery` is.
    *
    * @param req - Incoming request (used to extract the refresh token, IP, and User-Agent).
    * @returns New platform bearer auth response with rotated tokens.
@@ -296,10 +302,11 @@ export class PlatformAuthController {
   @HttpCode(HttpStatus.OK)
   @RequestEncoding('unchecked')
   @ObserveAuth('refresh', 'platform')
+  @PlatformCookieDelivery('issue')
   @Post('refresh')
   @Pinned()
   async refresh(@Req() req: Request): Promise<PlatformBearerAuthResponse> {
-    // Always reads from req.body — platform sessions never use cookie delivery.
+    // The refresh cookie in cookie delivery, the body in bearer delivery; never the other one.
     const rawRefreshToken = this.tokenDelivery.extractPlatformRefreshToken(req) ?? ''
     const ip = resolveClientAddress(req)
     // Truncate User-Agent to 512 chars (same reason as login).
@@ -338,6 +345,7 @@ export class PlatformAuthController {
   @Throttle(AUTH_THROTTLE_CONFIGS.revokeAllSessions)
   @AuthRateLimit(AUTH_THROTTLE_CONFIGS.revokeAllSessions)
   @HttpCode(HttpStatus.NO_CONTENT)
+  @PlatformCookieDelivery('end')
   @Delete('sessions')
   @Pinned()
   async revokeSessions(@CurrentUser() user: PlatformJwtPayload): Promise<void> {

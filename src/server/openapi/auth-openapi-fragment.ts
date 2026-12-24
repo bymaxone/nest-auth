@@ -17,10 +17,17 @@
  */
 import type { ResolvedOptions } from '../config/resolved-options'
 import type { BymaxAuthModuleOptions } from '../interfaces/auth-module-options.interface'
+import {
+  PLATFORM_SECURITY_SCHEMES,
+  describePlatform,
+  platformDelivery,
+  platformSchemes
+} from './auth-openapi-platform'
 import type { DerivedObjectSchema } from './derive-request-schemas'
 import { REQUEST_SCHEMAS } from './generated/request-schemas'
 import { OPERATION_DESCRIPTIONS } from './operation-descriptions'
 import { OPERATION_ERRORS, errorResponses } from './operation-errors'
+import type { ErrorSource } from './operation-errors'
 import { REQUEST_SCHEMAS_BY_CONTROLLER } from './request-schema-mounts'
 import { SUCCESS_RESPONSES } from './success-responses'
 
@@ -47,7 +54,7 @@ export const OPENAPI_CONTRACT_VERSION = 1
 export const OPENAPI_CONTRIBUTOR_METADATA = 'bymax-one:openapi-contributor'
 
 /**
- * The four security scheme names this library may define. A closed vocabulary.
+ * The six security scheme names this library may define. A closed vocabulary.
  *
  * Each carries its transport, and that is load-bearing rather than decorative: a Security Scheme
  * Object has exactly one `type`, so `tokenDelivery: 'both'` cannot be one scheme — the
@@ -63,7 +70,7 @@ export const AUTH_SECURITY_SCHEMES = {
   accessCookie: 'bymaxAuthAccessCookie',
   accessBearer: 'bymaxAuthAccessBearer',
   refreshCookie: 'bymaxAuthRefreshCookie',
-  platformBearer: 'bymaxPlatformAccessBearer'
+  ...PLATFORM_SECURITY_SCHEMES
 } as const
 
 /**
@@ -407,27 +414,6 @@ const REQUIRED_REFRESH_BODY: FragmentObject = {
   }
 }
 
-/** The same body, required — the platform surface never accepts a cookie. */
-const PLATFORM_REFRESH_BODY: FragmentObject = {
-  required: true,
-  content: {
-    'application/json': {
-      schema: {
-        type: 'object',
-        required: ['refreshToken'],
-        properties: {
-          refreshToken: {
-            type: 'string',
-            minLength: 1,
-            maxLength: 2048,
-            description: 'The platform refresh token.'
-          }
-        }
-      }
-    }
-  }
-}
-
 /**
  * The request schemas of the controllers a deployment mounted.
  *
@@ -465,6 +451,7 @@ export function buildAuthOpenApiFragment(
 ): AuthOpenApiFragment {
   const cookieDelivery = deliversCookie(options.tokenDelivery)
   const bearerDelivery = deliversBearer(options.tokenDelivery)
+  const platformCookie = platformDelivery(options) === 'cookie'
 
   const operations: Record<string, FragmentObject> = {}
 
@@ -473,11 +460,13 @@ export function buildAuthOpenApiFragment(
 
     const errors = OPERATION_ERRORS[controller as keyof RegisteredControllers]
     for (const [handler, credential] of Object.entries(handlers)) {
-      const described = describe(credential, cookieDelivery, bearerDelivery)
+      const described = describe(credential, cookieDelivery, bearerDelivery, platformCookie)
       const note = OPERATION_DESCRIPTIONS.get(handler)
       // A handler with no row would describe no errors at all; refusing names it at boot instead.
-      const sources = errors[handler]
-      if (sources === undefined) throw new Error(`no OPERATION_ERRORS row for ${handler}`)
+      const row = errors[handler]
+      if (row === undefined) throw new Error(`no OPERATION_ERRORS row for ${handler}`)
+      // Every `platformMfa` row already lists `encoding`, so only `platform` rows can gain it.
+      const sources = platformCookie && controller === 'platform' ? withCookieEncoding(row) : row
       operations[handler] = {
         ...(note === undefined ? described : { ...described, description: note }),
         responses: {
@@ -499,6 +488,20 @@ export function buildAuthOpenApiFragment(
 }
 
 /**
+ * The error sources of a platform operation in cookie delivery.
+ *
+ * `PlatformOriginGuard` answers `415` to any request that is not safe and carries a body that is
+ * not JSON, on every platform route in cookie delivery, including the ones whose own encoding
+ * policy is `'unchecked'` (refresh, logout). A row that lists `origin` is such a route.
+ *
+ * @param row - The operation's row of {@link OPERATION_ERRORS}.
+ * @returns The row, with `encoding` added when it lists `origin` and not `encoding`.
+ */
+function withCookieEncoding(row: readonly ErrorSource[]): readonly ErrorSource[] {
+  return row.includes('origin') && !row.includes('encoding') ? [...row, 'encoding'] : row
+}
+
+/**
  * The security requirement — and, where one is read, the request body — for one credential.
  *
  * The alternation under `'both'` is a two-entry requirement LIST, which OpenAPI reads as OR: a
@@ -509,7 +512,8 @@ export function buildAuthOpenApiFragment(
 function describe(
   credential: Credential,
   cookieDelivery: boolean,
-  bearerDelivery: boolean
+  bearerDelivery: boolean,
+  platformCookie: boolean
 ): FragmentObject {
   switch (credential) {
     case 'none':
@@ -548,18 +552,9 @@ function describe(
     case 'optionalAccessAndRefresh':
       return describeTwoCredentials(credential, cookieDelivery, bearerDelivery)
     case 'platform':
-      return { security: [{ [AUTH_SECURITY_SCHEMES.platformBearer]: [] }] }
     case 'platformLogout':
-      // `@Public()`, deliberately: an operator whose access token expired must still be able to
-      // end the session, so the refresh token alone is enough. Both are read and NEITHER is
-      // required — the empty alternative beside the bearer scheme is what lets a generated
-      // client model the refresh-only logout the server supports.
-      return {
-        security: [{ [AUTH_SECURITY_SCHEMES.platformBearer]: [] }, {}],
-        requestBody: { ...PLATFORM_REFRESH_BODY, required: false }
-      }
     case 'platformRefresh':
-      return { security: [], requestBody: PLATFORM_REFRESH_BODY }
+      return describePlatform(credential, platformCookie)
   }
 }
 
@@ -712,18 +707,12 @@ function schemesFor(
     }
   }
 
-  // The platform credential is bearer in every mode: `extractPlatformAccessToken` reads the
-  // Authorization header whatever `tokenDelivery` says, so a cookie-only deployment still
-  // authenticates its platform admins by header. The pair never has a refresh scheme, in any
-  // mode — the platform refresh token is a body field.
+  // The platform credential follows `platform.tokenDelivery`, never the dashboard's `tokenDelivery`:
+  // `bearer` (the default) is the Authorization header and a body refresh token, `cookie` is a
+  // pair of HttpOnly cookies and no token in any body. The two modes never define each other's
+  // schemes, so a bearer document is the one a deployment without cookie delivery always had.
   if (registered.platform || registered.platformMfa) {
-    schemes[AUTH_SECURITY_SCHEMES.platformBearer] = {
-      type: 'http',
-      scheme: 'bearer',
-      bearerFormat: 'JWT',
-      description:
-        'Platform administrator access token, always delivered in the Authorization header regardless of tokenDelivery.'
-    }
+    Object.assign(schemes, platformSchemes(options))
   }
 
   return schemes
