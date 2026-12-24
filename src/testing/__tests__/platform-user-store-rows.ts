@@ -149,7 +149,7 @@ const laterPagesAs =
     }
   })
 
-/** A listing that reads an empty `statuses` as no filter, which the port does not forbid. */
+/** A listing that reads an empty `statuses` as no filter, which the port tells callers never to send, so both readings must reach the case. */
 const emptyStatusesMeansAll: Fault = (good) => ({
   list: async (params) => {
     const { statuses, ...rest } = params
@@ -249,7 +249,7 @@ export const storeRows: readonly FaultRow[] = [
   },
   {
     name: 'read.list-filters',
-    why: 'an empty statuses list read as no filter, which the port does not forbid',
+    why: 'an empty statuses list read as no filter, which the port tells callers never to send',
     message: null,
     fault: emptyStatusesMeansAll
   },
