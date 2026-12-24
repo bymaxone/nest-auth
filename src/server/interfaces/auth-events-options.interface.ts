@@ -37,8 +37,8 @@ export interface AuthEventsOptions {
    * challenge, which stores `login` through `mfa` once the code is spent), id_token and invitation. A password registration stores `register` and no `login`, though it opens a session, and
    * `AuthService.issueTokensForUserId`, which the consumer calls, stores no event.
    * An MFA sign-in is stored after the code was spent and before the session opens, so in
-   * `'required'` mode a refusal leaves no session but has burned a recovery code and the temp
-   * token. The registration of an OAuth, id_token or invitation account is stored as soon as the
+   * `'required'` mode a refusal leaves no session and has spent the temp token and the code
+   * used, a recovery code only when one was used. The registration of an OAuth, id_token or invitation account is stored as soon as the
    * account exists, before the sign-in gates, so an account those refuse is still registered, and
    * the `503` of either leaves the account created and no session: the user signs in again. An
    * OAuth sign-in that completes a workspace invitation stores its `oauth_login` after the

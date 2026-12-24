@@ -273,10 +273,9 @@ export class WorkspaceInvitationAcceptService {
       this.judgeNewAccount(loaded, { email, name: dto.name }, requested)
     )
     const created = await pinned(this.createAccount(dto, email, tenantId))
-    // The epoch read starts first, before the membership work, so anything that removes or signs
-    // out this account from here on is seen by the session write; nothing could have done so
-    // earlier, the id was minted by the call above. It is awaited only after `register` is
-    // stored, so an account whose epoch read fails is still registered.
+    // The epoch read starts first, and a revocation that lands before it is answered is its
+    // baseline. It is awaited only after `register` is stored, so a failed read still leaves the
+    // account registered.
     const pendingEpoch = started(this.tokens.readEpoch(created.id, created.tenantId, 'dashboard'))
     const context: HookContext = { ...requested, userId: created.id }
     const client = { via: 'invitation', ip: request.ip, userAgent: request.userAgent } as const
