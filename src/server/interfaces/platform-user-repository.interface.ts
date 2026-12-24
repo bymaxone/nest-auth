@@ -134,7 +134,7 @@ export interface CreatePlatformUserData {
 export interface ListPlatformUsersParams {
   /** Case-insensitive substring over name and e-mail. 1 to 128 characters, no control characters. */
   query?: string
-  /** Exact status values, in the host's vocabulary. At most 10. */
+  /** Exact status values, in the host's vocabulary. 1 to 10; without a status filter the field is absent, never an empty list. */
   statuses?: readonly string[]
   /** The `nextCursor` of the previous page. Opaque. */
   cursor?: string
