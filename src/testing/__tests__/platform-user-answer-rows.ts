@@ -69,6 +69,11 @@ export const answerRows: readonly AnswerRow[] = [
   {
     name: 'read.list-filters',
     at: { call: 7, kind: 'field:items:text' },
+    message: 'an account that matches the query and one of the statuses must be returned'
+  },
+  {
+    name: 'read.list-filters',
+    at: { call: 8, kind: 'field:items:text' },
     message: 'a query that matches one account must not return the others the statuses allow'
   },
   {
