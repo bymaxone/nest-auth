@@ -24,7 +24,8 @@ import {
   drain,
   rig,
   row,
-  store
+  store,
+  thrownCode
 } from './audit-export.rig.spec'
 import type { Query } from './audit-export.rig.spec'
 
@@ -406,7 +407,9 @@ describe('AuthAuditExportService', () => {
     ])('should refuse %s on the workspace method', (_name, actor) => {
       const { service } = rig({ rows: [row(1)] })
 
-      expect(() => service.exportWorkspaceAudit({ ...WS, actor })).toThrow(AuthException)
+      expect(thrownCode(() => service.exportWorkspaceAudit({ ...WS, actor }))).toBe(
+        AUTH_ERROR_CODES.FORBIDDEN
+      )
     })
 
     it('should drop rows of another workspace', async () => {
@@ -452,12 +455,14 @@ describe('AuthAuditExportService', () => {
       const none = rig({ noAudit: true })
       const noAccess = rig({ noAccess: true })
 
-      expect(() => bare.service.exportTenantAudit({ tenantId: 't1', actor: MEMBER })).toThrow(
-        AuthException
-      )
-      expect(() => bare.service.exportPlatformAudit({ actor: PLATFORM })).toThrow(AuthException)
-      expect(() => none.service.exportWorkspaceAudit(WS)).toThrow(AuthException)
-      expect(() => noAccess.service.exportWorkspaceAudit(WS)).toThrow(AuthException)
+      const codes = [
+        thrownCode(() => bare.service.exportTenantAudit({ tenantId: 't1', actor: MEMBER })),
+        thrownCode(() => bare.service.exportPlatformAudit({ actor: PLATFORM })),
+        thrownCode(() => none.service.exportWorkspaceAudit(WS)),
+        thrownCode(() => noAccess.service.exportWorkspaceAudit(WS))
+      ]
+
+      expect(codes).toEqual(Array(4).fill(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED))
     })
   })
 
@@ -484,7 +489,9 @@ describe('AuthAuditExportService', () => {
     ])('should refuse %s with a validation error', (_name, input) => {
       const { service } = rig({ rows: [row(1)] })
 
-      expect(() => service.exportWorkspaceAudit(input as never)).toThrow(AuthException)
+      expect(thrownCode(() => service.exportWorkspaceAudit(input as never))).toBe(
+        AUTH_ERROR_CODES.VALIDATION
+      )
     })
 
     it('should read each name once and feed the same copies to the read and the event', async () => {
@@ -505,7 +512,10 @@ describe('AuthAuditExportService', () => {
       types.push('workspace.deleted')
       await drain(iterator)
 
-      expect(reads.filter((k) => k === 'actor')).toHaveLength(1)
+      const counts = (['tenantId', 'workspaceId', 'actor', 'types', 'actorUserId'] as const).map(
+        (name) => reads.filter((k) => k === name).length
+      )
+      expect(counts).toEqual([1, 1, 1, 1, 1])
       expect(repository['list']?.mock.calls[0]?.[0].types).toEqual(['member.removed'])
       expect(events[0]?.details).toMatchObject({ filters: 'types,actorUserId' })
     })

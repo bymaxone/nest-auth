@@ -9,7 +9,17 @@
 import { AUTH_ERROR_CODES, AuthException } from '@bymax-one/nest-auth'
 import type { AdminAuditEvent } from '@bymax-one/nest-auth'
 
-import { NOW, PLATFORM, MEMBER, WS, codeOf, drain, rig, row } from './audit-export.rig.spec'
+import {
+  NOW,
+  PLATFORM,
+  MEMBER,
+  WS,
+  codeOf,
+  drain,
+  rejectedCode,
+  rig,
+  row
+} from './audit-export.rig.spec'
 
 /** More rows than one page, so a walk reads a second page. */
 const pages = () => Array.from({ length: 150 }, (_, n) => row(n))
@@ -194,7 +204,7 @@ describe('the audit export lifecycle', () => {
 
       const run = drain(service.exportWorkspaceAudit(WS))
 
-      await expect(run).rejects.toThrow(AuthException)
+      expect(await rejectedCode(run)).toBe(AUTH_ERROR_CODES.INTERNAL)
       expect(repository['list']).toHaveBeenCalledTimes(2)
       expect(outcomes(events)).toEqual(['requested', 'failed'])
     })

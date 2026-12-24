@@ -172,8 +172,12 @@ export class AuthAuditExportService {
    * holds `permissions.viewAudit` now: the same refusals the route's guard gives, read from the
    * repositories and not the cache. The check repeats before every page, and the masking follows the
    * role it returns; a refusal midway ends the export and closes it `failed`. Invited addresses are
-   * masked exactly as in the list. A workspace
-   * pending deletion can be exported.
+   * masked exactly as in the list. A workspace pending deletion can be exported by its owner only.
+   * A `types` value no trail has is refused on the first page read, after `requested`, so that
+   * export closes `failed` with no row. Only a cursor equal to the one just sent is detected: a
+   * repository that alternates between pages repeats rows up to the cap. Aborting `signal` writes
+   * no closing event by itself: it closes `failed` at the next `next()` and `succeeded` with
+   * `completed: false` at `return()`.
    *
    * Pulling the first row records `requested`; a closing event follows when the walk ends. A consumer
    * that stops early closes it as `succeeded` with `completed: false`; one that abandons the iterator
@@ -233,7 +237,9 @@ export class AuthAuditExportService {
    * Exports the trail of every workspace of one tenant.
    *
    * A dashboard administrator may export only their own tenant; a platform administrator may name any.
-   * The host decides who may call. Otherwise as {@link exportWorkspaceAudit}.
+   * The host decides who may call, and the actor is checked once, at the call, not before each
+   * page: a host that revokes the administrator during a walk must abort `signal` to stop it.
+   * Otherwise as {@link exportWorkspaceAudit}.
    *
    * @param input - The tenant, the caller, the window and the filters. Unknown names are refused.
    * @returns The rows, each with its workspace, newest first.
@@ -270,7 +276,7 @@ export class AuthAuditExportService {
 
   /**
    * Exports the trail of every workspace of every tenant. Only a platform administrator may call.
-   * Otherwise as {@link exportTenantAudit}.
+   * The actor is checked once, at the call, as in {@link exportTenantAudit}, and otherwise as it.
    *
    * @param input - The caller, the window and the filters. Unknown names are refused.
    * @returns The rows, each with its tenant and workspace, newest first.
@@ -345,7 +351,8 @@ export class AuthAuditExportService {
 
   /**
    * The walk: authorize, record `requested`, then page until the trail, the cap or the consumer ends
-   * it. The caller is authorized again before every page, within the same bounds as the page.
+   * it. The workspace method authorizes the caller again before every page, within the same bounds
+   * as the page; the tenant and platform methods authorize once, at the call.
    */
   private async *walk<R, A>(
     plan: ExportPlan<R, A>

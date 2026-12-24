@@ -13,14 +13,18 @@ import { AdminAuditRunner } from './admin-audit-runner'
 import { AuthAuditExportService } from './audit-export.service'
 import type { AuditExportResult } from './audit-export.service'
 
+/** The fixed instant every spec reads as the present. */
 export const NOW = new Date('2026-12-22T12:00:00.000Z')
+/** A dashboard administrator of tenant `t1`, the owner of workspace `w1`. */
 export const MEMBER = {
   plane: 'dashboard' as const,
   userId: 'u-admin',
   role: 'owner',
   tenantId: 't1'
 }
+/** A platform-plane actor, which the workspace method refuses and the platform method accepts. */
 export const PLATFORM = { plane: 'platform' as const, userId: 'p1', role: 'root' }
+/** An address planted in the trail to prove it never reaches an event or a refusal. */
 export const SECRET_ADDRESS = 'planted.invitee@example.com'
 
 /** One trail row; ids sort ascending with `n`, times descend with it unless given. */
@@ -40,6 +44,7 @@ export function row(
   } as StoredWorkspaceAuditEvent
 }
 
+/** The arguments the in-memory store receives from a list call. */
 export interface Query {
   tenantId?: string
   workspaceId?: string
@@ -88,6 +93,7 @@ export function store(rows: StoredWorkspaceAuditEvent[], withName = true): Recor
   }
 }
 
+/** What {@link rig} builds: the service and the doubles it was built from. */
 interface Rig {
   service: AuthAuditExportService
   repository: Record<string, jest.Mock>
@@ -96,6 +102,7 @@ interface Rig {
   trail: WorkspaceAuditService
 }
 
+/** What a spec changes about the rig; each omitted part takes the default of a wired host. */
 export interface RigParts {
   rows?: StoredWorkspaceAuditEvent[]
   max?: number
@@ -106,6 +113,10 @@ export interface RigParts {
   member?: { role: string }
 }
 
+/**
+ * The export service on top of an in-memory trail, with the audit hook collecting its events and
+ * the access check answering as the owner of `w1` unless a part says otherwise.
+ */
 export function rig(parts: RigParts = {}): Rig {
   const repository = store(parts.rows ?? [], parts.tenantPort !== false) as Record<
     string,
@@ -156,6 +167,32 @@ export async function drain<R>(
   }
 }
 
+/** The code of the AuthException a call throws at once; anything else is rethrown. */
+export function thrownCode(call: () => unknown): string {
+  try {
+    call()
+  } catch (error) {
+    if (error instanceof AuthException) {
+      return (error.getResponse() as { error: { code: string } }).error.code
+    }
+    throw error
+  }
+  throw new Error('expected a refusal')
+}
+
+/** The code of the AuthException a pending call rejects with; anything else is rethrown. */
+export async function rejectedCode(pending: Promise<unknown>): Promise<string> {
+  try {
+    await pending
+  } catch (error) {
+    if (error instanceof AuthException) {
+      return (error.getResponse() as { error: { code: string } }).error.code
+    }
+    throw error
+  }
+  throw new Error('expected a refusal')
+}
+
 /** The code of an AuthException thrown now or on the first pull. */
 export async function codeOf(
   make: () => AsyncGenerator<unknown, unknown, undefined>
@@ -171,6 +208,7 @@ export async function codeOf(
   throw new Error('expected a refusal')
 }
 
+/** The workspace call every spec starts from: tenant `t1`, workspace `w1`, its owner. */
 export const WS = { tenantId: 't1', workspaceId: 'w1', actor: MEMBER }
 
 describe('the audit export rig', () => {

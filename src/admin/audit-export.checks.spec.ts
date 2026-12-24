@@ -10,7 +10,18 @@ import type { StoredWorkspaceAuditEvent } from '@bymax-one/nest-auth'
 
 import { idOf, readExport } from './audit-export-input'
 import { AUDIT_EXPORT_PAGE_TIMEOUT_MS } from './audit-export.service'
-import { MEMBER, NOW, SECRET_ADDRESS, WS, codeOf, drain, rig, row } from './audit-export.rig.spec'
+import {
+  MEMBER,
+  NOW,
+  SECRET_ADDRESS,
+  WS,
+  codeOf,
+  drain,
+  rejectedCode,
+  rig,
+  row,
+  thrownCode
+} from './audit-export.rig.spec'
 import type { Query } from './audit-export.rig.spec'
 
 describe('AuthAuditExportService checks', () => {
@@ -64,9 +75,11 @@ describe('AuthAuditExportService checks', () => {
     it('should never put caller text in the event, and refuse it before any event', () => {
       const { service, events } = rig({ rows: [row(1)] })
 
-      expect(() =>
-        service.exportWorkspaceAudit({ ...WS, to: '2026-01-01 (jane@example.com)' })
-      ).toThrow(AuthException)
+      expect(
+        thrownCode(() =>
+          service.exportWorkspaceAudit({ ...WS, to: '2026-01-01 (jane@example.com)' })
+        )
+      ).toBe(AUTH_ERROR_CODES.VALIDATION)
       expect(JSON.stringify(events)).not.toContain('jane@example.com')
     })
 
@@ -112,7 +125,7 @@ describe('AuthAuditExportService checks', () => {
       for (let n = 0; n < 100; n += 1) await iterator.next()
       assert.mockRejectedValue(new AuthException(AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND))
 
-      await expect(iterator.next()).rejects.toThrow(AuthException)
+      expect(await rejectedCode(iterator.next())).toBe(AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND)
 
       expect(repository['list']).toHaveBeenCalledTimes(1)
       expect(events.map((e) => e.outcome)).toEqual(['requested', 'failed'])
@@ -206,7 +219,9 @@ describe('AuthAuditExportService checks', () => {
     ])('should refuse %s instead of dropping it', (_name, input) => {
       const { service, repository } = rig({ rows: [row(1)] })
 
-      expect(() => service.exportWorkspaceAudit(input as never)).toThrow(AuthException)
+      expect(thrownCode(() => service.exportWorkspaceAudit(input as never))).toBe(
+        AUTH_ERROR_CODES.VALIDATION
+      )
       expect(repository['list']).not.toHaveBeenCalled()
     })
 
@@ -242,7 +257,7 @@ describe('AuthAuditExportService checks', () => {
     it('should refuse a name the read did not ask for', () => {
       const read = readExport({ actor: {}, tenantId: 't1' }, ['tenantId'])
 
-      expect(() => idOf(read, 'workspaceId')).toThrow(AuthException)
+      expect(thrownCode(() => idOf(read, 'workspaceId'))).toBe(AUTH_ERROR_CODES.VALIDATION)
     })
   })
 })
