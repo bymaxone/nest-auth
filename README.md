@@ -1287,7 +1287,7 @@ absent: the same routes answer the same bodies, and the OpenAPI document is the 
   `__Host-platform_access_token`, and a browser accepts a `__Host-` cookie only if it is `Secure`, has
   `Path=/` and has no `Domain`. Setting `platform.cookies.accessTokenName` opts out of that prefix: the
   name you give is used as written. `SameSite=Strict` does not stop a request from a sibling subdomain, which
-  is same-site; `PlatformOriginGuard` does, since it refuses a `same-site` request unless its `Origin` (else
+  is same-site; `PlatformOriginGuard` does, since it refuses a state-changing `same-site` request unless its `Origin` (else
   its `Referer`'s origin) is listed in `trustedOrigins`.
 - **CORS.** Do not combine cookie delivery with an `Access-Control-Allow-Origin` that echoes back any
   request origin, together with `Access-Control-Allow-Credentials: true`, on the platform routes. A page on
