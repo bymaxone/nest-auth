@@ -1524,8 +1524,8 @@
       "maxAgeSeconds": {
         "mfaTemp": 300
       },
-      "refusal": "403 auth.untrusted_origin for a cross-site or same-site Sec-Fetch-Site, or, without that header, an Origin (else the Referer's origin) outside platform.trustedOrigins; 415 auth.validation for a body that is not JSON",
-      "$comment": "Cookie delivery of the platform plane. The names above are the defaults; each is an option."
+      "refusal": "403 auth.untrusted_origin on a state-changing request: a Sec-Fetch-Site of same-origin or none passes; same-site, or no Sec-Fetch-Site, passes only when its Origin (else the Referer's origin) is listed in platform.trustedOrigins; any other value, cross-site included, is refused whatever the Origin says; 415 auth.validation for a body that is not JSON",
+      "$comment": "Cookie delivery of the platform plane. The access and refresh names are defaults and each is an option; the MFA temp token name is fixed."
     },
     "me": {
       "envelope": "none",

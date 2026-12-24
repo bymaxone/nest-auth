@@ -1276,6 +1276,23 @@ Set `platform.tokenDelivery: 'cookie'` together with `platform.trustedOrigins`, 
 the platform routes (the list may not be empty; boot fails without it). Bearer is unchanged when the option is
 absent: the same routes answer the same bodies, and the OpenAPI document is the same.
 
+- **Which mode to choose.** _Bearer_ (the default) is for a caller that is not a browser page: a CLI, a
+  server-rendered console that keeps the tokens on its own server, an automation. It carries no ambient
+  credential, so a request another site triggers carries nothing and there is no CSRF surface; the cost is that
+  the caller stores two secrets, and in a browser page those tokens are readable by any script or lost on
+  reload. _Cookie_ is for a browser console served from the same origin as the API: the tokens never reach a
+  script. It is not for a console on another origin, and not for a caller that is not a browser.
+- **One origin, and the `__Host-` name.** Serve the console and its API on one origin, and keep the default
+  access cookie name. With `secureCookies` on and `accessCookiePath` `/`, that name is
+  `__Host-platform_access_token`, and a browser accepts a `__Host-` cookie only if it is `Secure`, has
+  `Path=/` and has no `Domain`. Setting `platform.cookies.accessTokenName` opts out of that prefix: the
+  name you give is used as written. `SameSite=Strict` does not stop a request from a sibling subdomain, which
+  is same-site; `PlatformOriginGuard` does, since it refuses a `same-site` request unless its `Origin` (else
+  its `Referer`'s origin) is listed in `trustedOrigins`.
+- **CORS.** Do not combine cookie delivery with a permissive `Access-Control-Allow-Origin` (a wildcard, or
+  an origin echoed back from the request) together with `Access-Control-Allow-Credentials: true` on the
+  platform routes: that lets any page you allow read the responses a cookie authenticated. The library sets no
+  CORS header; list in the CORS configuration only the origins that appear in `platform.trustedOrigins`.
 - **What is set.** Login sets an access cookie and a refresh cookie and answers `{ admin }`
   (`PlatformCookieAuthResponse`); with MFA it answers `{ mfaRequired: true }`
   (`PlatformCookieMfaRequiredResponse`) and sets a 300-second `platform_mfa_temp_token` cookie, which

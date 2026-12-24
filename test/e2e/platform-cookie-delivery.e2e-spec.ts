@@ -123,10 +123,13 @@ describe('platform plane, cookie delivery (E2E)', () => {
   // Scenario: a full cookie session. Expected: login answers the admin and no token, sets both
   // cookies HttpOnly, SameSite=Strict and host-only; the cookie alone authenticates; refresh
   // rotates both; logout answers 204 and clears each cookie with the attributes it was set with.
+  // Login, me and refresh answer `Cache-Control: no-store`, since a response that sets or
+  // depends on a credential must not be kept by a cache.
   it('runs login, me, refresh and logout on cookies, with no token in a body', async () => {
     const issued = await login().expect(200)
 
     expect(Object.keys(issued.body as object)).toEqual(['admin'])
+    expect(issued.headers['cache-control']).toBe('no-store')
     expect(JSON.stringify(issued.body)).not.toMatch(/token/iu)
     for (const name of [ACCESS, REFRESH]) {
       const cookie = cookieNamed(issued, name)
@@ -137,6 +140,7 @@ describe('platform plane, cookie delivery (E2E)', () => {
 
     const me = await request(http).get('/platform/me').set('Cookie', jar(issued)).expect(200)
     expect(me.body).toHaveProperty('email', EMAIL)
+    expect(me.headers['cache-control']).toBe('no-store')
 
     const refreshed = await request(http)
       .post('/platform/refresh')
@@ -144,6 +148,7 @@ describe('platform plane, cookie delivery (E2E)', () => {
       .set('Cookie', jar(issued))
       .expect(200)
     expect(Object.keys(refreshed.body as object)).toEqual(['admin'])
+    expect(refreshed.headers['cache-control']).toBe('no-store')
     expect(cookieNamed(refreshed, REFRESH)?.value).not.toBe(cookieNamed(issued, REFRESH)?.value)
 
     const live = jar(issued, refreshed)
