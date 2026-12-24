@@ -246,7 +246,7 @@ async function acrossTenantsList(kit: DirectoryKit): Promise<void> {
 const keysOf = (rows: readonly SafeAuthUser[]): string[] => rows.map((r) => `${r.tenantId}/${r.id}`)
 
 /** The two texts, the smaller first, in the code-unit order the directory lists by. */
-const ascending = (a: string, b: string): [string, string] => (a < b ? [a, b] : [b, a])
+const ascending = (a: string, b: string): [string, string] => [a, b].sort() as [string, string]
 
 async function acrossTenantsTie(kit: DirectoryKit): Promise<void> {
   const [lo, hi] = ascending(kit.freshTenant(), kit.freshTenant())
