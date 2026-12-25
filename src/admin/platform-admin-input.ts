@@ -140,3 +140,37 @@ export function readCreateInput(
   if (!Object.hasOwn(hierarchy, role)) throw invalid()
   return { email: normalised, name: nameOf(own(input, 'name')), password, role }
 }
+
+/** The longest reason an administrator may attach to a suspension. */
+const MAX_REASON = 500
+
+/**
+ * Validates the `role` of a role change.
+ *
+ * @param raw - The caller's input.
+ * @param hierarchy - `roles.platformHierarchy`; the role must be one of its keys.
+ * @returns The role.
+ * @throws {@link AuthException} `auth.validation` for a missing, mistyped or unknown role.
+ */
+export function readPlatformRole(
+  raw: unknown,
+  hierarchy: Readonly<Record<string, readonly string[]>>
+): string {
+  const role = text(own(objectOf(raw), 'role'))
+  if (!Object.hasOwn(hierarchy, role)) throw invalid()
+  return role
+}
+
+/**
+ * Validates the optional `reason` of a suspension.
+ *
+ * @param raw - The caller's input.
+ * @returns The reason, or `undefined` when none was given.
+ * @throws {@link AuthException} `auth.validation` for a reason that is not a string of at most 500 characters.
+ */
+export function readPlatformReason(raw: unknown): string | undefined {
+  const reason = own(objectOf(raw), 'reason')
+  if (reason === undefined) return undefined
+  if (typeof reason !== 'string' || reason.length > MAX_REASON) throw invalid()
+  return reason
+}

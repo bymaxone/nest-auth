@@ -79,10 +79,19 @@ export function resolveAdminStatuses(
         `BymaxAuthAdminModule: ${label} has an unknown key '${key}'; it may hold only \`active\` and \`suspended\`.`
     )
   }
-  const resolved = { ...DEFAULT_ADMIN_STATUSES, ...given }
+  const own = given ?? {}
   return {
-    active: cleanStatus(label, 'active', resolved.active),
-    suspended: cleanStatus(label, 'suspended', resolved.suspended)
+    // Read by property access, so a getter on a prototype counts; a key present with `undefined` is refused.
+    active: cleanStatus(
+      label,
+      'active',
+      'active' in own ? own.active : DEFAULT_ADMIN_STATUSES.active
+    ),
+    suspended: cleanStatus(
+      label,
+      'suspended',
+      'suspended' in own ? own.suspended : DEFAULT_ADMIN_STATUSES.suspended
+    )
   }
 }
 
@@ -115,5 +124,26 @@ export function assertSuspendedIsBlocked(
   throw new Error(
     `BymaxAuthAdminModule: ${label}.suspended ('${statuses.suspended}') is not in blockedStatuses, ` +
       'so a suspended account could still sign in. Add it to blockedStatuses or choose another suspended status.'
+  )
+}
+
+/**
+ * Refuses an active status that the sign-in gate blocks: an account stored with it could never sign in.
+ *
+ * @param statuses - The resolved statuses.
+ * @param blockedStatuses - `blockedStatuses` of the authentication module, as resolved.
+ * @param label - The option's name in the message; `'platform.statuses'` for the platform plane.
+ * @throws Error naming both options when `statuses.active` is in `blockedStatuses`, compared case-insensitively.
+ */
+export function assertActiveIsNotBlocked(
+  statuses: AdminStatuses,
+  blockedStatuses: readonly string[],
+  label = 'statuses'
+): void {
+  const given = statuses.active.toLowerCase()
+  if (!blockedStatuses.some((blocked) => blocked.toLowerCase() === given)) return
+  throw new Error(
+    `BymaxAuthAdminModule: ${label}.active ('${statuses.active}') is in blockedStatuses, ` +
+      'so an account created with it could never sign in. Remove it from blockedStatuses or choose another active status.'
   )
 }

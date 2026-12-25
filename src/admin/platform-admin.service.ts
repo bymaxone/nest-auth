@@ -30,8 +30,9 @@ import { assertActor, assertPlatformRoleWithinReach } from './admin-actor'
 import type { AdminActorInput } from './admin-actor'
 import { AdminAuditRunner } from './admin-audit-runner'
 import type { AdminAuditRecord } from './admin-audit-runner'
-import { assertSuspendedIsBlocked } from './admin-options'
+import { assertActiveIsNotBlocked, assertSuspendedIsBlocked } from './admin-options'
 import type { AdminStatuses } from './admin-options'
+import { PlatformAdminActions } from './platform-admin-actions'
 import { readCreateInput, readPlatformId, readPlatformPage } from './platform-admin-input'
 import type {
   CreatePlatformAdministratorInput,
@@ -45,7 +46,8 @@ import {
 import {
   readAdministrator,
   readAdministratorCounts,
-  readAdministratorPage
+  readAdministratorPage,
+  viewPolicyOf
 } from './platform-admin-rows'
 import type { AdministratorViewPolicy } from './platform-admin-rows'
 import type {
@@ -96,6 +98,7 @@ export class PlatformAdminService {
     @Inject(BYMAX_AUTH_ADMIN_PLATFORM_STATUSES) private readonly statuses: AdminStatuses,
     @Inject(BYMAX_AUTH_PLATFORM_PASSWORD_PREPARER)
     private readonly passwords: IPlatformPasswordPreparer,
+    private readonly actions: PlatformAdminActions,
     @Optional()
     @Inject(BYMAX_AUTH_ADMIN_PLATFORM_USERS)
     private readonly users?: IPlatformUserRepository,
@@ -106,14 +109,12 @@ export class PlatformAdminService {
     // A suspension that leaves the account able to sign in is not one; only a bound repository can suspend.
     if (users !== undefined && options.platform.enabled) {
       assertSuspendedIsBlocked(statuses, options.blockedStatuses, 'platform.statuses')
+      assertActiveIsNotBlocked(statuses, options.blockedStatuses, 'platform.statuses')
     }
   }
 
   private get policy(): AdministratorViewPolicy {
-    return {
-      blockedStatuses: this.options.blockedStatuses,
-      mfaRequired: this.options.platform.mfa === 'required'
-    }
+    return viewPolicyOf(this.options)
   }
 
   /**
@@ -130,6 +131,10 @@ export class PlatformAdminService {
       canList: typeof users?.list === 'function',
       canCount: typeof users?.count === 'function',
       canCreate: typeof users?.create === 'function',
+      canChangeRole: this.actions.can('changeRole'),
+      canSuspend: this.actions.can('suspend'),
+      canReactivate: this.actions.can('reactivate'),
+      canRevokeSessions: this.actions.can('revokeSessions'),
       mfa: this.options.platform.mfa,
       checkStatus: this.options.platform.checkStatus,
       maxPageSize: MAX_PAGE_SIZE,
@@ -240,6 +245,67 @@ export class PlatformAdminService {
       throw error
     }
     return this.conclude(record, stored)
+  }
+
+  /**
+   * Changes an administrator's role and ends the access tokens that carry the old one.
+   *
+   * @param input - `{ id, role }`.
+   * @param actor - A system caller, or a platform administrator other than the target whose role includes
+   *   the target's current role and the new one.
+   * @returns The administrator afterwards.
+   * @throws {@link AuthException} see {@link PlatformAdminActions.changeRole}.
+   */
+  async changeAdministratorRole(
+    input: unknown,
+    actor: AdminActorInput
+  ): Promise<PlatformAdministratorView> {
+    return await this.actions.changeRole(input, actor)
+  }
+
+  /**
+   * Suspends an administrator and ends its sessions.
+   *
+   * @param input - `{ id, reason? }`.
+   * @param actor - A system caller, or a platform administrator other than the target whose role includes the target's.
+   * @returns The administrator afterwards.
+   * @throws {@link AuthException} see {@link PlatformAdminActions.suspend}.
+   */
+  async suspendAdministrator(
+    input: unknown,
+    actor: AdminActorInput
+  ): Promise<PlatformAdministratorView> {
+    return await this.actions.suspend(input, actor)
+  }
+
+  /**
+   * Reactivates a suspended administrator, ending its sessions first.
+   *
+   * @param input - `{ id }`.
+   * @param actor - A system caller, or a platform administrator other than the target whose role includes the target's.
+   * @returns The administrator afterwards.
+   * @throws {@link AuthException} see {@link PlatformAdminActions.reactivate}.
+   */
+  async reactivateAdministrator(
+    input: unknown,
+    actor: AdminActorInput
+  ): Promise<PlatformAdministratorView> {
+    return await this.actions.reactivate(input, actor)
+  }
+
+  /**
+   * Ends every session of an administrator and the access tokens already issued.
+   *
+   * @param input - `{ id }`.
+   * @param actor - A system caller, or a platform administrator whose role includes the target's.
+   * @returns The administrator.
+   * @throws {@link AuthException} see {@link PlatformAdminActions.revokeSessions}.
+   */
+  async revokeAdministratorSessions(
+    input: unknown,
+    actor: AdminActorInput
+  ): Promise<PlatformAdministratorView> {
+    return await this.actions.revokeSessions(input, actor)
   }
 
   /**

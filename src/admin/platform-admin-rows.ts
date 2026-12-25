@@ -21,6 +21,22 @@ export interface AdministratorViewPolicy {
   mfaRequired: boolean
 }
 
+/**
+ * The policy a projection needs, read from the authentication module's resolved options.
+ *
+ * @param options - `blockedStatuses` and `platform.mfa`.
+ * @returns The policy for {@link readAdministrator}.
+ */
+export function viewPolicyOf(options: {
+  blockedStatuses: readonly string[]
+  platform: { mfa: string }
+}): AdministratorViewPolicy {
+  return {
+    blockedStatuses: options.blockedStatuses,
+    mfaRequired: options.platform.mfa === 'required'
+  }
+}
+
 function fault(cause?: unknown): AuthException {
   return new AuthException(AUTH_ERROR_CODES.INTERNAL, undefined, { cause })
 }

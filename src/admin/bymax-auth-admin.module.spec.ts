@@ -33,6 +33,7 @@ import {
   BYMAX_AUTH_ADMIN_PLATFORM_STATUSES,
   BYMAX_AUTH_ADMIN_PLATFORM_USERS
 } from './platform-admin-options'
+import { PlatformAdminActions } from './platform-admin-actions'
 import { PlatformAdminService } from './platform-admin.service'
 import { AdminAuditRunner } from './admin-audit-runner'
 import {
@@ -303,6 +304,7 @@ describe('BymaxAuthAdminModule', () => {
         AccountSessionActions,
         AccountSecurityActions,
         AccountDeletionActions,
+        PlatformAdminActions,
         PlatformAdminService,
         {
           provide: BYMAX_AUTH_ADMIN_PROTECTED_ROLE,

@@ -6,6 +6,7 @@
 
 import {
   DEFAULT_ADMIN_STATUSES,
+  assertActiveIsNotBlocked,
   assertSuspendedIsBlocked,
   resolveAdminStatuses
 } from './admin-options'
@@ -78,6 +79,26 @@ describe('resolveAdminStatuses', () => {
     )
   })
 
+  // Scenario: statuses held by a class instance as prototype getters. Expected: read, never replaced by defaults.
+  it('reads a status that is a getter on a prototype', () => {
+    class Held {
+      get active(): string {
+        return 'LIVE'
+      }
+      get suspended(): string {
+        return 'HELD'
+      }
+    }
+    expect(resolveAdminStatuses(new Held())).toEqual({ active: 'LIVE', suspended: 'HELD' })
+  })
+
+  // Scenario: a key present with the value undefined. Expected: refused, not replaced by the default.
+  it('refuses a key present with the value undefined', () => {
+    expect(() => resolveAdminStatuses({ active: undefined } as never)).toThrow(
+      'statuses.active must be a non-blank string'
+    )
+  })
+
   // Scenario: the defaults object. Expected: it cannot be changed by a caller.
   it('freezes the defaults', () => {
     expect(Object.isFrozen(DEFAULT_ADMIN_STATUSES)).toBe(true)
@@ -120,5 +141,33 @@ describe('assertSuspendedIsBlocked', () => {
     expect(() =>
       assertSuspendedIsBlocked({ active: 'active', suspended: 'paused' }, ['BANNED'])
     ).toThrow(/statuses\.suspended.*blockedStatuses/)
+  })
+})
+
+describe('assertActiveIsNotBlocked', () => {
+  // Scenario: no label given. Expected: the message names `statuses.active` and says why the account could not sign in.
+  it('words the default refusal with the full reason', () => {
+    expect(() =>
+      assertActiveIsNotBlocked({ active: 'inactive', suspended: 'suspended' }, ['inactive'])
+    ).toThrow(
+      "BymaxAuthAdminModule: statuses.active ('inactive') is in blockedStatuses, so an account created with it could never sign in. Remove it from blockedStatuses or choose another active status."
+    )
+  })
+
+  // Scenario: an active status the gate does not block. Expected: accepted.
+  it('accepts an active status the gate lets through', () => {
+    expect(() =>
+      assertActiveIsNotBlocked({ active: 'active', suspended: 'suspended' }, ['suspended'])
+    ).not.toThrow()
+  })
+
+  // Scenario: an active status the gate blocks, in another letter case. Expected: refused naming both options.
+  it.each([
+    ['inactive', ['INACTIVE']],
+    ['INACTIVE', ['inactive']]
+  ])('refuses %s listed as %p', (active, blocked) => {
+    expect(() =>
+      assertActiveIsNotBlocked({ active, suspended: 'suspended' }, blocked, 'platform.statuses')
+    ).toThrow(/platform\.statuses\.active .*blockedStatuses/)
   })
 })
