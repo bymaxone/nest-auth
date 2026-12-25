@@ -205,11 +205,12 @@ export interface IWorkspaceRepository {
    * The workspaces of one tenant, each with its member count and owners. Optional. Rows of another tenant must
    * never be returned.
    *
-   * The order must be total: newest first, then workspace id. Two workspaces of one tenant created at the same
+   * The order must be total: newest first, then workspace id ascending. Two workspaces of one tenant created at the same
    * instant must keep the same relative order on every page, or a page boundary between them drops or repeats one.
    *
    * @param params - The tenant, the filters, the owner role and the page. A cursor may hold at most 4096
-   *   characters; the service refuses a longer one before it reaches the repository.
+   *   characters, and so must the `nextCursor` the adapter returns: the service hands it out and then refuses it
+   *   as input when it is longer.
    * @returns One page, with the cursor of the next or `null` on the last.
    */
   list?(params: ListWorkspacesParams): Promise<WorkspaceDirectoryPage>
@@ -226,12 +227,13 @@ export interface IWorkspaceRepository {
    * The workspaces of every tenant, or of the tenants named. Optional, and kept apart from {@link list} so
    * a caller that drops a tenant from its input cannot widen a tenant-scoped read into every tenant.
    *
-   * The order must be total, tenant included: newest first, then workspace id, then tenant. Two tenants may hold
+   * The order must be total, tenant included: newest first, then workspace id ascending, then tenant. Two tenants may hold
    * a workspace of the same id created at the same instant, and a key of instant and id alone drops one of them at a
    * page boundary.
    *
    * @param params - The filters, the owner role, the tenants and the page. A cursor may hold at most 4096
-   *   characters; the service refuses a longer one before it reaches the repository.
+   *   characters, and so must the `nextCursor` the adapter returns: the service hands it out and then refuses it
+   *   as input when it is longer.
    * @returns One page, rows of any tenant asked for.
    */
   listAcrossTenants?(params: ListWorkspacesAcrossTenantsParams): Promise<WorkspaceDirectoryPage>

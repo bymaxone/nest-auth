@@ -217,6 +217,7 @@ export interface CaseKit {
   /**
    * A fresh workspace with a fresh owner, through `createWithOwner`. A workspace id is unique only inside its
    * tenant, so `workspaceId` may name an id another tenant holds.
+   * The kit cannot create two workspaces at the same instant, so no case checks the tie order of one tenant.
    */
   workspace: (opts?: {
     ownerId?: string

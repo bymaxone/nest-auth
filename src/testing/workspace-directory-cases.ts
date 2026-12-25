@@ -17,6 +17,7 @@ import {
   expectEqual,
   expectTrue,
   freshId,
+  moveTo,
   OTHER_NAME,
   WorkspaceCaseSkipped,
   type ArrangedWorkspace as Arranged,
@@ -26,6 +27,9 @@ import type { KitCase } from './workspace-cases'
 
 /** The page size the cases ask for. */
 const PAGE = 2
+
+/** Every state a workspace can be in. */
+const STATES = ['active', 'suspended', 'pending_deletion', 'deleted'] as const
 
 type DirectoryMethod = 'list' | 'count' | 'listAcrossTenants' | 'countAcrossTenants'
 
@@ -105,22 +109,30 @@ async function statusesFilter(k: CaseKit): Promise<void> {
   const active = await k.workspace()
   const held = await k.workspace()
   await k.setStatus(held.ref, 'active', 'suspended')
+  const elsewhere = freshId()
+  await k.workspace({ tenantId: elsewhere })
+  await moveTo(k, (await k.workspace({ tenantId: elsewhere })).ref, 'suspended')
   const onlySuspended = idsOf(await listAll(k, k.tenantId, { statuses: ['suspended'] }))
   const onlyActive = idsOf(await listAll(k, k.tenantId, { statuses: ['active'] }))
   expectEqual(onlySuspended, [held.ref.workspaceId], 'suspended only')
   expectEqual(onlyActive, [active.ref.workspaceId], 'active only')
 }
 
+/** Gives a workspace another name. */
+async function rename(k: CaseKit, w: Arranged): Promise<void> {
+  await k.ws.rename({
+    ...w.ref,
+    name: OTHER_NAME,
+    actor: k.acting(w.ownerId),
+    audit: audit.workspace(w.ref, w.ownerId, 'workspace.renamed')
+  })
+}
+
 /** `query` is a case-insensitive substring of the name. */
 async function queryFilter(k: CaseKit): Promise<void> {
   const made = await k.workspace()
-  const renamed = await k.workspace()
-  await k.ws.rename({
-    ...renamed.ref,
-    name: OTHER_NAME,
-    actor: k.acting(renamed.ownerId),
-    audit: audit.workspace(renamed.ref, renamed.ownerId, 'workspace.renamed')
-  })
+  await rename(k, await k.workspace())
+  await k.workspace({ tenantId: freshId() })
   const found = idsOf(await listAll(k, k.tenantId, { query: 'CONFORM' }))
   const none = idsOf(await listAll(k, k.tenantId, { query: `none-${freshId()}` }))
   expectEqual(found, [made.ref.workspaceId], 'a substring in another case matches')
@@ -131,6 +143,7 @@ async function queryFilter(k: CaseKit): Promise<void> {
 async function workspaceIdFilter(k: CaseKit): Promise<void> {
   const made = await k.workspace()
   await k.workspace()
+  await k.workspace({ tenantId: freshId(), workspaceId: made.ref.workspaceId })
   const rows = await listAll(k, k.tenantId, { workspaceId: made.ref.workspaceId }, 5)
   expectEqual(idsOf(rows), [made.ref.workspaceId], 'only the workspace asked for')
   expectEqual(
@@ -143,6 +156,9 @@ async function workspaceIdFilter(k: CaseKit): Promise<void> {
 /** Owners are listed oldest first, at most three, and counted in full. */
 async function ownersAndMembers(k: CaseKit): Promise<void> {
   const made = await k.workspace()
+  await k.pause()
+  await k.workspace({ tenantId: freshId(), workspaceId: made.ref.workspaceId })
+  await k.pause()
   const owners = [made.ownerId]
   for (let i = 0; i < 3; i += 1) {
     await k.pause()
@@ -163,7 +179,9 @@ async function countByStatus(k: CaseKit): Promise<void> {
   await k.workspace()
   const held = await k.workspace()
   await k.setStatus(held.ref, 'active', 'suspended')
-  await k.workspace({ tenantId: freshId() })
+  const elsewhere = freshId()
+  for (const status of STATES)
+    await moveTo(k, (await k.workspace({ tenantId: elsewhere })).ref, status)
   const after = await count({ tenantId: k.tenantId })
   expectEqual(
     Object.keys(after.byStatus).sort(),
@@ -171,8 +189,20 @@ async function countByStatus(k: CaseKit): Promise<void> {
     'every state is present'
   )
   expectEqual(
-    [after.total, after.byStatus.active, after.byStatus.suspended],
-    [before.total + 2, before.byStatus.active + 1, before.byStatus.suspended + 1],
+    [
+      after.total,
+      after.byStatus.active,
+      after.byStatus.suspended,
+      after.byStatus.pending_deletion,
+      after.byStatus.deleted
+    ],
+    [
+      before.total + 2,
+      before.byStatus.active + 1,
+      before.byStatus.suspended + 1,
+      before.byStatus.pending_deletion,
+      before.byStatus.deleted
+    ],
     'the counts moved by what was made in this tenant only'
   )
   const sum = Object.values(after.byStatus).reduce((a, b) => a + b, 0)
@@ -245,13 +275,43 @@ async function pagesOfOne(
   )
   expectEqual(second.nextCursor, null, 'the second page ends the walk')
   expectEqual(
-    rows.map((r) => [r.memberCount, r.ownerUserIds]),
+    rows.map((r) => [r.memberCount, r.ownerUserIds, r.ownerCount]),
     [
-      [1, [b.ownerId]],
-      [2, [a.ownerId]]
+      [1, [b.ownerId], 1],
+      [2, [a.ownerId], 1]
     ],
     'each row carries the size and owner of its own tenant'
   )
+}
+
+/** The across-tenants filters keep rows of the tenants named, whatever filter is set. */
+async function acrossFilters(k: CaseKit): Promise<void> {
+  const listAcross = need(k, 'listAcrossTenants')
+  const a = await k.workspace()
+  const b = await k.workspace({ tenantId: freshId() })
+  await moveTo(k, b.ref, 'suspended')
+  await rename(k, b)
+  await k.workspace({ tenantId: freshId() })
+  const read = async (extra: Partial<ListWorkspacesParams>, only = [a, b]): Promise<string[][]> =>
+    keysOf(
+      (
+        await listAcross({
+          ownerRole: k.ownerRole,
+          limit: 100,
+          tenantIds: only.map((w) => w.ref.tenantId),
+          ...extra
+        })
+      ).items
+    )
+  const mine = [[a.ref.tenantId, a.ref.workspaceId]]
+  expectEqual(
+    await read({ statuses: ['suspended'] }),
+    [[b.ref.tenantId, b.ref.workspaceId]],
+    'suspended only'
+  )
+  expectEqual(await read({ statuses: ['active'] }), mine, 'active only')
+  expectEqual(await read({ query: 'CONFORM' }), mine, 'the name filter')
+  expectEqual(await read({ statuses: ['active'] }, [a]), mine, 'a filter keeps the tenants named')
 }
 
 /** The cases of the directory reads, one per rule. */
@@ -263,5 +323,6 @@ export const workspaceDirectoryCases: KitCase[] = [
   { name: 'w.list.workspace-id', run: workspaceIdFilter },
   { name: 'w.list.owners-and-members', run: ownersAndMembers },
   { name: 'w.count.by-status', run: countByStatus },
-  { name: 'w.across.tenants', run: acrossTenants }
+  { name: 'w.across.tenants', run: acrossTenants },
+  { name: 'w.across.filters', run: acrossFilters }
 ]
