@@ -54,7 +54,6 @@ export type PlatformAction = 'changeRole' | 'suspend' | 'reactivate' | 'revokeSe
 
 /** What an action needs of the deployment, besides a repository. */
 interface Needs {
-  plane: boolean
   method?: 'updateRole' | 'updateStatusGuarded'
   sessions: boolean
 }
@@ -63,13 +62,13 @@ interface Needs {
 function needsOf(action: PlatformAction): Needs {
   switch (action) {
     case 'changeRole':
-      return { plane: true, method: 'updateRole', sessions: true }
+      return { method: 'updateRole', sessions: true }
     case 'suspend':
-      return { plane: true, method: 'updateStatusGuarded', sessions: true }
+      return { method: 'updateStatusGuarded', sessions: true }
     case 'reactivate':
-      return { plane: true, method: 'updateStatusGuarded', sessions: false }
+      return { method: 'updateStatusGuarded', sessions: true }
     case 'revokeSessions':
-      return { plane: false, sessions: true }
+      return { sessions: true }
   }
 }
 
@@ -174,9 +173,11 @@ export class PlatformAdminActions {
   }
 
   /**
-   * Reactivates an administrator. It ends no session. An account that is not suspended is left alone, and one
-   * whose status is neither the active nor the suspended one is refused, so a status the host set for another
-   * reason is never unblocked here.
+   * Reactivates an administrator. Before the write of the active status it ends every session of a suspended
+   * account, on each row a lost race re-reads, so a suspension whose own sweep failed never lets old sessions
+   * come back; a sweep that fails leaves the account suspended and the call failed. An account that is already
+   * active is left alone and revokes nothing, and one whose status is neither the active nor the suspended one
+   * is refused, so a status the host set for another reason is never unblocked here.
    *
    * @param input - `{ id }`.
    * @param actor - A system caller, or a platform administrator other than the target whose role includes the target's.
@@ -185,11 +186,19 @@ export class PlatformAdminActions {
    */
   async reactivate(input: unknown, actor: AdminActorInput): Promise<PlatformAdministratorView> {
     const caller = assertActor(actor, PLATFORM_SCOPE)
-    const { users, protectedRole } = this.ready('reactivate')
+    const { users, auth, protectedRole } = this.ready('reactivate')
     const id = readPlatformId(input)
     assertPlatformNotSelf(actor, id)
+    const sweep = async (): Promise<void> => await auth.revokeAllPlatformSessions(id)
     return await this.audited('platform.admin.reactivated', caller, id, undefined, async () => {
-      const row = await this.writeStatus(actor, users, id, this.statuses.active, protectedRole)
+      const row = await this.writeStatus(
+        actor,
+        users,
+        id,
+        this.statuses.active,
+        protectedRole,
+        sweep
+      )
       return { view: await this.read(users, id), unchanged: row.status === this.statuses.active }
     })
   }
@@ -220,7 +229,7 @@ export class PlatformAdminActions {
     )
   }
 
-  /** `roles.platformHierarchy`; absent while the platform plane is off, when nothing is granted. */
+  /** `roles.platformHierarchy`; empty when the host configures none, so nothing is granted. */
   private get hierarchy(): Readonly<Record<string, readonly string[]>> {
     return this.options.roles.platformHierarchy ?? {}
   }
@@ -228,9 +237,7 @@ export class PlatformAdminActions {
   /** What `action` still lacks, in the order it is reported, or `undefined` when nothing. */
   private absent(action: PlatformAction): string | undefined {
     const needs = needsOf(action)
-    if (needs.plane && (!this.options.platform.enabled || this.protectedRole === undefined)) {
-      return 'platform'
-    }
+    if (!this.options.platform.enabled || this.protectedRole === undefined) return 'platform'
     if (this.users === undefined) return 'repository'
     if (needs.method !== undefined && typeof Reflect.get(this.users, needs.method) !== 'function') {
       return needs.method
@@ -256,13 +263,17 @@ export class PlatformAdminActions {
     }
   }
 
-  /** Writes `status` over the status and role the row was read with, for a row that is active or suspended. */
+  /**
+   * Writes `status` over the status and role the row was read with, for a row that is active or suspended.
+   * `sweep`, when given, runs first on a row that is suspended, after the reach check and before the write.
+   */
   private async writeStatus(
     actor: AdminActorInput,
     users: IPlatformUserRepository,
     id: string,
     status: string,
-    protectedRole: string
+    protectedRole: string,
+    sweep?: () => Promise<void>
   ): Promise<PlatformAdministratorView> {
     const update = users.updateStatusGuarded as NonNullable<
       IPlatformUserRepository['updateStatusGuarded']
@@ -272,12 +283,13 @@ export class PlatformAdminActions {
       users,
       await this.read(users, id),
       'status_changed',
-      (held) => {
+      async (held) => {
         // Any other status is one the host set for its own reason, and a repeat must never overwrite it.
         if (held.status !== this.statuses.active && held.status !== this.statuses.suspended) {
           throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT)
         }
-        return update.call(users, {
+        if (sweep !== undefined && held.status === this.statuses.suspended) await sweep()
+        return await update.call(users, {
           userId: id,
           expectedStatus: held.status,
           expectedRole: held.role,

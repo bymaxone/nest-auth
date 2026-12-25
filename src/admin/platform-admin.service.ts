@@ -279,7 +279,7 @@ export class PlatformAdminService {
   }
 
   /**
-   * Reactivates a suspended administrator. It ends no session.
+   * Reactivates a suspended administrator, ending its sessions first.
    *
    * @param input - `{ id }`.
    * @param actor - A system caller, or a platform administrator other than the target whose role includes the target's.

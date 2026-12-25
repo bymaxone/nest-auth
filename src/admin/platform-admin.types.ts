@@ -64,9 +64,9 @@ export interface PlatformAdminConfig {
   canChangeRole: boolean
   /** Whether `suspendAdministrator` would not answer `501`: repository, `updateStatusGuarded`, the plane and the platform sessions. */
   canSuspend: boolean
-  /** Whether `reactivateAdministrator` would not answer `501`: repository, `updateStatusGuarded` and the plane. */
+  /** Whether `reactivateAdministrator` would not answer `501`: repository, `updateStatusGuarded`, the plane and the platform sessions. */
   canReactivate: boolean
-  /** Whether `revokeAdministratorSessions` would not answer `501`: a repository and the platform sessions. */
+  /** Whether `revokeAdministratorSessions` would not answer `501`: a repository, the plane and the platform sessions. */
   canRevokeSessions: boolean
   /** `platform.mfa`: `'required'` sends a first sign-in to enrolment. */
   mfa: 'optional' | 'required'

@@ -293,14 +293,89 @@ describe('PlatformAdminActions.suspend', () => {
 })
 
 describe('PlatformAdminActions.reactivate', () => {
-  /** A suspended administrator becomes active; no session is touched. */
-  it('reactivates without ending a session', async () => {
-    const { actions, store, auth } = build({ platformAuth: false })
+  /** The write and the sessions both go through the same store, so a test can see which came first. */
+  function watched() {
+    const held: { store?: InMemoryPlatformUserStore } = {}
+    const repo = {
+      updateStatusGuarded: jest.fn(
+        async (p: Parameters<NonNullable<IPlatformUserRepository['updateStatusGuarded']>>[0]) =>
+          await (held.store as InMemoryPlatformUserStore).updateStatusGuarded?.(p)
+      )
+    }
+    const built = build({ repo: repo as never })
+    held.store = built.store
+    return { ...built, repo }
+  }
+
+  /** A suspended account loses its sessions before the active status is written, so none can come back. */
+  it('revokes the sessions before it writes the active status', async () => {
+    const { actions, store, auth, repo } = watched()
     await seed(store, 'SUPER')
     const target = await seed(store, 'SUPPORT', 'suspended')
     const out = await actions.reactivate({ id: target.id }, SYSTEM)
     expect(out.status).toBe('active')
+    expect(auth.revokeAllPlatformSessions).toHaveBeenCalledWith(target.id)
+    expect(auth.revokeAllPlatformSessions.mock.invocationCallOrder[0]).toBeLessThan(
+      repo.updateStatusGuarded.mock.invocationCallOrder[0] as number
+    )
+  })
+
+  /** A suspension whose sweep failed is repaired by the reactivation that follows it. */
+  it('sweeps the sessions a failed suspension left behind', async () => {
+    const { actions, store, auth, repo } = watched()
+    await seed(store, 'SUPER')
+    const target = await seed(store, 'SUPPORT')
+    auth.revokeAllPlatformSessions.mockRejectedValueOnce(new Error('redis down'))
+    await expect(actions.suspend({ id: target.id }, SYSTEM)).rejects.toThrow('redis down')
+    await actions.reactivate({ id: target.id }, SYSTEM)
+    expect(auth.revokeAllPlatformSessions).toHaveBeenCalledTimes(2)
+    expect(auth.revokeAllPlatformSessions.mock.invocationCallOrder[1]).toBeLessThan(
+      repo.updateStatusGuarded.mock.invocationCallOrder[1] as number
+    )
+  })
+
+  /** A sweep that fails leaves the account suspended, fails the call and closes the event as failed. */
+  it('stays suspended and fails when the sweep fails', async () => {
+    const { actions, store, auth, events, repo } = watched()
+    await seed(store, 'SUPER')
+    const target = await seed(store, 'SUPPORT', 'suspended')
+    auth.revokeAllPlatformSessions.mockRejectedValueOnce(new Error('redis down'))
+    await expect(actions.reactivate({ id: target.id }, SYSTEM)).rejects.toThrow('redis down')
+    expect((await store.findById(target.id))?.status).toBe('suspended')
+    expect(repo.updateStatusGuarded).not.toHaveBeenCalled()
+    expect(events[1]?.outcome).toBe('failed')
+  })
+
+  /** An account that is already active has no session to sweep. */
+  it('revokes nothing for an active administrator', async () => {
+    const { actions, store, auth } = watched()
+    await seed(store, 'SUPER')
+    const target = await seed(store, 'SUPPORT')
+    await actions.reactivate({ id: target.id }, SYSTEM)
     expect(auth.revokeAllPlatformSessions).not.toHaveBeenCalled()
+  })
+
+  /** A caller that does not reach the target ends nothing: the sweep comes after the reach check. */
+  it('revokes nothing for a target the caller does not reach', async () => {
+    const { actions, store, auth } = watched()
+    await seed(store, 'SUPER')
+    const target = await seed(store, 'AUDITOR', 'suspended')
+    const error = await failure(() => actions.reactivate({ id: target.id }, SUPPORT))
+    expect(code(error)).toBe(AUTH_ERROR_CODES.INSUFFICIENT_ROLE)
+    expect(auth.revokeAllPlatformSessions).not.toHaveBeenCalled()
+  })
+
+  /** A lost race re-reads the row, and a row still suspended is swept again before the next write. */
+  it('sweeps again on the row a lost race re-reads', async () => {
+    const { actions, store, auth } = build({
+      repo: { updateStatusGuarded: jest.fn().mockResolvedValueOnce('status_changed') }
+    })
+    await seed(store, 'SUPER')
+    const target = await seed(store, 'SUPPORT', 'suspended')
+    await expect(actions.reactivate({ id: target.id }, SYSTEM)).rejects.toBeInstanceOf(
+      AuthException
+    )
+    expect(auth.revokeAllPlatformSessions).toHaveBeenCalledTimes(2)
   })
 
   /** A blocked administrator holding a live token must not lift its own block; no audit event opens. */
@@ -347,14 +422,6 @@ describe('PlatformAdminActions.revokeSessions', () => {
     const error = await failure(() => actions.revokeSessions({ id: target.id }, SUPPORT))
     expect(code(error)).toBe(AUTH_ERROR_CODES.INSUFFICIENT_ROLE)
     expect(auth.revokeAllPlatformSessions).not.toHaveBeenCalled()
-  })
-
-  /** It does not need the platform plane, only a repository and the platform sessions. */
-  it('works with the plane disabled', async () => {
-    const { actions, store, auth } = build({ enabled: false })
-    const target = await seed(store, 'SUPPORT')
-    await actions.revokeSessions({ id: target.id }, SYSTEM)
-    expect(auth.revokeAllPlatformSessions).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -440,6 +507,8 @@ describe('PlatformAdminActions 501 and capability flags', () => {
     [{ noRole: true }, 'suspend', 'platform'],
     [{ noRole: true }, 'reactivate', 'platform'],
     [{ enabled: false }, 'changeRole', 'platform'],
+    [{ enabled: false }, 'revokeSessions', 'platform'],
+    [{ platformAuth: false }, 'reactivate', 'platformAuth'],
     [{ repo: null }, 'revokeSessions', 'repository'],
     [{ repo: { updateRole: undefined } }, 'changeRole', 'updateRole']
   ] as const)('names the missing part %j', async (setup, action, missing) => {
