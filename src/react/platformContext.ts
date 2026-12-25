@@ -26,6 +26,11 @@ export interface PlatformAuthContextValue {
   status: AuthStatus
   /** `status === 'loading'`. */
   isLoading: boolean
+  /**
+   * `true` while the server's `platform.mfa` is `'required'` and the administrator has not enrolled:
+   * route them to enrolment, since every other platform route answers `auth.mfa_enrollment_required`.
+   */
+  mfaEnrollmentRequired: boolean
   /** When the server last confirmed the session, or `null`. */
   lastValidation: Date | null
   /**

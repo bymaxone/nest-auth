@@ -24,13 +24,15 @@ import type {
 } from '../interfaces/platform-user-repository.interface'
 import type { AuthUser, IUserRepository } from '../interfaces/user-repository.interface'
 import { logEvent } from '../observability/log-event'
-import { markingPlane } from '../observability/observed-outcome'
+import { markingPlane, onPlane } from '../observability/observed-outcome'
+import { recordLogin } from '../utils/announce-login'
 import { MFA_LOG_CONTEXT } from '../utils/mfa-log-context'
 import { verifyRecoveryCode } from '../utils/mfa-recovery-codes'
 import { platformUserAsSafeUser, toSafePlatformUser, toSafeUser } from '../utils/mfa-safe-user'
 import { decryptWithRotation, encryptMfaSecret, holdsSecret } from '../utils/mfa-secret-cipher'
 import { runDetached } from '../utils/run-detached'
 import { checked, pinned, PinnedAll } from '../utils/settle'
+import { AuthEventsRecorder } from './auth-events.recorder'
 import { MfaFlowLockoutService } from './mfa-flow-lockout.service'
 import { MfaRecordService, type MfaRecordUpdate } from './mfa-record.service'
 import { SessionService } from './session.service'
@@ -108,7 +110,10 @@ export class MfaChallengeService {
     @Inject(MfaFlowLockoutService) private readonly flowLockout: MfaFlowLockoutService,
     @Inject(MfaRecordService) private readonly records: MfaRecordService,
     @Inject(SessionService) private readonly sessionService: SessionService,
-    @Inject(BYMAX_AUTH_HOOKS) private readonly hooks: IAuthHooks
+    @Inject(BYMAX_AUTH_HOOKS) private readonly hooks: IAuthHooks,
+    @Inject(AuthEventsRecorder)
+    @Optional()
+    private readonly events: AuthEventsRecorder | null = null
   ) {}
 
   /**
@@ -189,6 +194,7 @@ export class MfaChallengeService {
 
     await pinned(this.consumeOrRefuse(tempTokenJti))
     await pinned(this.settleRecovery(scope, opened, spentDigest, mfa))
+    await pinned(this.recordCompleted(scope, user.email, ip, userAgent))
 
     logEvent(this.logger, 'AUTH_MFA_CHALLENGE_PASSED', { plane: context, userId })
     return checked(
@@ -203,6 +209,19 @@ export class MfaChallengeService {
               expectedEpoch
             )
       )
+    )
+  }
+
+  /** The claims prove the sign-in, so its record follows them and precedes the session. */
+  private async recordCompleted(
+    scope: ChallengeScope,
+    email: string,
+    ip: string,
+    userAgent: string
+  ): Promise<void> {
+    const { userId, context, tenantId } = scope
+    await pinned(
+      recordLogin(this.events, userId, tenantId ?? '', email, ip, userAgent, context, 'mfa')
     )
   }
 
@@ -480,6 +499,45 @@ export class MfaChallengeService {
     // The plane was verified above, so a dashboard-shaped result means the two disagree.
     if (!('admin' in result)) {
       throw new AuthException(AUTH_ERROR_CODES.PLATFORM_AUTH_REQUIRED)
+    }
+    return checked(result)
+  }
+
+  /**
+   * The challenge for an entry point that must not issue a platform session: a platform temp
+   * token is refused with `MFA_TEMP_TOKEN_INVALID` before anything is spent.
+   *
+   * The dashboard route answers a platform session's tokens in the body, which platform cookie
+   * delivery forbids. Reading the plane first keeps the token, the brute-force counter, the TOTP
+   * anti-replay key, the session store and the hooks untouched, so the same token still completes
+   * on the platform route. The first verification only reads, and the plane is a signed claim, so
+   * the challenge sees the same one.
+   *
+   * @param mfaTempToken - Short-lived MFA challenge JWT.
+   * @param code - 6-digit TOTP code or `dddd-dddd-dddd` recovery code.
+   * @param ip - Client IP address for session audit.
+   * @param userAgent - User-Agent header for session description.
+   * @param mfa - The resolved MFA configuration (cipher keys and TOTP window).
+   * @returns The dashboard auth result.
+   * @throws `MFA_TEMP_TOKEN_INVALID` if the token is invalid, already consumed or for the platform plane.
+   * @throws `ACCOUNT_LOCKED` if the brute-force threshold has been reached.
+   * @throws `MFA_INVALID_CODE` if the submitted code is incorrect.
+   */
+  async challengeDashboardOnly(
+    mfaTempToken: string,
+    code: string,
+    ip: string,
+    userAgent: string,
+    mfa: MfaConfig
+  ): Promise<AuthResult> {
+    const { context } = await pinned(this.tokenManager.verifyMfaTempToken(mfaTempToken))
+    if (context === 'platform') {
+      throw onPlane('platform', new AuthException(AUTH_ERROR_CODES.MFA_TEMP_TOKEN_INVALID))
+    }
+    const result = await pinned(this.challenge(mfaTempToken, code, ip, userAgent, mfa))
+    // The plane was verified above, so a platform-shaped result means the two disagree.
+    if ('admin' in result) {
+      throw new AuthException(AUTH_ERROR_CODES.MFA_TEMP_TOKEN_INVALID)
     }
     return checked(result)
   }

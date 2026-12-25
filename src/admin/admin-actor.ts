@@ -155,3 +155,28 @@ export function assertRoleWithinReach(
   if (own(actor, 'system') === true || own(actor, 'plane') === 'platform') return
   if (!hasRole(String(own(actor, 'role')), role, hierarchy)) throw forbidden()
 }
+
+/**
+ * Refuses a platform role that outranks the caller who grants it.
+ *
+ * The system caller, recognised as {@link assertActor} does (an own `system` property that is `true`),
+ * may grant any role. A platform administrator may grant a role they hold or one their own role includes in
+ * `roles.platformHierarchy`; a role above theirs answers `403 auth.forbidden`. An actor that is neither
+ * answers `403` as well, so a caller with `system: false` never skips the check. Call it after
+ * {@link assertActor} and before the audit trail.
+ *
+ * @param actor - The caller, already accepted by {@link assertActor}.
+ * @param role - The platform role the write sets.
+ * @param hierarchy - The platform role hierarchy, `roles.platformHierarchy`.
+ */
+export function assertPlatformRoleWithinReach(
+  actor: AdminActorInput,
+  role: string,
+  hierarchy: Readonly<Record<string, readonly string[]>>
+): void {
+  if (own(actor, 'system') === true) return
+  const held = own(actor, 'role')
+  if (typeof held !== 'string' || !hasRole(held, role, hierarchy as Record<string, string[]>)) {
+    throw forbidden()
+  }
+}

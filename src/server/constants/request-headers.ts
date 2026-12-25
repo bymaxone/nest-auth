@@ -27,6 +27,8 @@ export const LIBRARY_READ_HEADERS: readonly string[] = [
   // The cross-site request checks of `TrustedOriginGuard`.
   'origin',
   'sec-fetch-site',
+  // The origin of the `Referer`, read by `PlatformOriginGuard` in cookie delivery when there is no `Origin`.
+  'referer',
   // The compressed-body refusal of `RequestEncodingGuard`, and the check of whether a body is present.
   'content-encoding',
   'content-length',

@@ -373,25 +373,53 @@ export class WorkspaceAuditService {
   }
 
   /**
+   * Which reads across workspaces the host's repository offers: `tenant` for {@link listForTenant}
+   * and `platform` for {@link listAcrossTenants}. The repository itself is never handed out.
+   *
+   * @returns Whether each of the two optional reads exists.
+   */
+  reads(): { tenant: boolean; platform: boolean } {
+    return {
+      tenant: this.audit.listForTenant !== undefined,
+      platform: this.audit.listAcrossTenants !== undefined
+    }
+  }
+
+  /**
+   * Resolves the window of a read by the rules every read of this trail follows: each end an
+   * ISO-8601 instant that exists, `from` before `to`, at most 90 days. `to` defaults to now and `from`
+   * to 30 days before `to`.
+   *
+   * @param query - The instants the caller named, if any.
+   * @returns The window as canonical ISO-8601 instants, which can be passed back unchanged.
+   * @throws {@link AuthException} `VALIDATION`, naming the field.
+   */
+  resolveWindow(query: { from?: string; to?: string }): { from: string; to: string } {
+    const to = query.to === undefined ? Date.now() : instantOf(query.to, 'to')
+    const from =
+      query.from === undefined
+        ? to - WORKSPACE_AUDIT_DEFAULT_WINDOW_MS
+        : instantOf(query.from, 'from')
+    if (Number.isNaN(new Date(from).getTime())) {
+      throw invalid('from', 'from must be an ISO-8601 instant')
+    }
+    if (from >= to) throw invalid('from', 'from must be before to')
+    if (to - from > WORKSPACE_AUDIT_MAX_WINDOW_MS) {
+      throw invalid('from', 'the window must not be wider than 90 days')
+    }
+    return { from: new Date(from).toISOString(), to: new Date(to).toISOString() }
+  }
+
+  /**
    * Resolves the window and the filters of a read into what the repository receives.
    *
    * @throws {@link AuthException} `VALIDATION`.
    */
   private filterOf(query: WorkspaceAuditQuery): WorkspaceAuditFilter {
-    const now = Date.now()
-    const to = query.to === undefined ? now : instantOf(query.to, 'to')
-    const from =
-      query.from === undefined
-        ? to - WORKSPACE_AUDIT_DEFAULT_WINDOW_MS
-        : instantOf(query.from, 'from')
-    if (from >= to) throw invalid('from', 'from must be before to')
-    if (to - from > WORKSPACE_AUDIT_MAX_WINDOW_MS) {
-      throw invalid('from', 'the window must not be wider than 90 days')
-    }
+    const window = this.resolveWindow(query)
     const types = typesOf(query.types)
     return {
-      from: new Date(from).toISOString(),
-      to: new Date(to).toISOString(),
+      ...window,
       ...(types === undefined ? {} : { types }),
       ...(query.actorUserId === undefined ? {} : { actorUserId: query.actorUserId }),
       ...(query.subjectUserId === undefined ? {} : { subjectUserId: query.subjectUserId })

@@ -56,9 +56,7 @@ import { FLOW_SERVICES } from './flow-services'
 import { ApiKeyGuard } from './guards/api-key.guard'
 import { InvitationRoleGuard } from './guards/invitation-role.guard'
 import { JwtAuthGuard } from './guards/jwt-auth.guard'
-import { JwtPlatformGuard } from './guards/jwt-platform.guard'
 import { MfaRequiredGuard } from './guards/mfa-required.guard'
-import { PlatformRolesGuard } from './guards/platform-roles.guard'
 import { RequestEncodingGuard } from './guards/request-encoding.guard'
 import { RolesGuard } from './guards/roles.guard'
 import { TrustedOriginGuard } from './guards/trusted-origin.guard'
@@ -72,6 +70,7 @@ import { OAuthService } from './oauth/oauth.service'
 import { OBSERVABILITY_EXPORTS, OBSERVABILITY_PROVIDERS } from './observability/providers'
 import type { RegisteredControllers } from './openapi/auth-openapi-fragment'
 import { AuthOpenApiContributor } from './openapi/auth-openapi.contributor'
+import { PLATFORM_PROVIDERS } from './platform-providers'
 import { withOptionalRoutes } from './profile-wiring'
 import { CommonPasswordChecker } from './providers/common-password-checker.provider'
 import { NoOpEmailProvider } from './providers/no-op-email.provider'
@@ -99,7 +98,6 @@ import { MfaService } from './services/mfa.service'
 import { OtpService } from './services/otp.service'
 import { PasswordResetService } from './services/password-reset.service'
 import { PasswordService } from './services/password.service'
-import { PlatformAuthService } from './services/platform-auth.service'
 import { ReauthenticationService } from './services/reauthentication.service'
 import { SessionService } from './services/session.service'
 import { TokenDeliveryService } from './services/token-delivery.service'
@@ -131,17 +129,21 @@ function hasProviderToken(providers: Provider[], token: symbol): boolean {
 }
 
 /**
- * The user ports the module exports: the host's repository always, the account directory the
- * `admin` subpath reads only when the host supplied one, and that subpath's drop of pending codes.
+ * The user ports the module exports: the host's repository always, the account directory and the
+ * platform user repository the `admin` subpath reads only when the host supplied them, and that
+ * subpath's drop of pending codes.
  *
  * @param providers - The host's `extraProviders`.
  * @returns The tokens to export.
  */
 function userPortExports(providers: Provider[]): symbol[] {
-  const own = [BYMAX_AUTH_USER_REPOSITORY, ...ADMIN_CAPABILITY_TOKENS]
-  return hasProviderToken(providers, BYMAX_AUTH_USER_DIRECTORY_REPOSITORY)
-    ? [...own, BYMAX_AUTH_USER_DIRECTORY_REPOSITORY]
-    : own
+  return [
+    BYMAX_AUTH_USER_REPOSITORY,
+    ...ADMIN_CAPABILITY_TOKENS,
+    ...[BYMAX_AUTH_USER_DIRECTORY_REPOSITORY, BYMAX_AUTH_PLATFORM_USER_REPOSITORY].filter((token) =>
+      hasProviderToken(providers, token)
+    )
+  ]
 }
 
 /**
@@ -550,9 +552,7 @@ export class BymaxAuthModule {
 
     // PlatformAuthService, JwtPlatformGuard, and PlatformRolesGuard — only when
     // controllers.platform: true.
-    const platformProviders: Provider[] = includePlatform
-      ? [PlatformAuthService, JwtPlatformGuard, PlatformRolesGuard]
-      : []
+    const platformProviders: Provider[] = includePlatform ? PLATFORM_PROVIDERS : []
 
     // OAuth providers — the plugins and the ID-token verifiers are built lazily from
     // BYMAX_AUTH_OPTIONS, so they run after the resolved options are available. OAuthService

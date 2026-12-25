@@ -14,7 +14,9 @@ import { JwtPlatformGuard } from '../guards/jwt-platform.guard'
 import { MfaService } from '../services/mfa.service'
 import { PlatformMfaController } from './platform-mfa.controller'
 import { AuthRateLimitGuard } from '../guards/auth-rate-limit.guard'
+import { PlatformOriginGuard } from '../guards/platform-origin.guard'
 import { TrustedOriginGuard } from '../guards/trusted-origin.guard'
+import { PlatformCookieDeliveryInterceptor } from '../interceptors/platform-cookie-delivery.interceptor'
 
 // ---------------------------------------------------------------------------
 // Test doubles
@@ -73,6 +75,10 @@ describe('PlatformMfaController', () => {
     })
       .overrideGuard(JwtPlatformGuard)
       .useValue({ canActivate: () => true })
+      .overrideGuard(PlatformOriginGuard)
+      .useValue({ canActivate: () => true })
+      .overrideInterceptor(PlatformCookieDeliveryInterceptor)
+      .useValue({ intercept: (_context: unknown, next: { handle(): unknown }) => next.handle() })
       .overrideGuard(TrustedOriginGuard)
       .useValue({ canActivate: () => true })
       .overrideGuard(AuthRateLimitGuard)
@@ -188,6 +194,17 @@ describe('PlatformMfaController', () => {
 
   describe('disable', () => {
     const dto = { code: '111222' }
+
+    // Scenario: the service refuses because platform.mfa is 'required'. Expected: the route answers
+    // that refusal unchanged (403 auth.forbidden); the controller adds no policy of its own.
+    it('should answer the service refusal as 403 auth.forbidden', async () => {
+      mockMfaService.disable.mockRejectedValue(new AuthException(AUTH_ERROR_CODES.FORBIDDEN))
+
+      const call = controller.disable(PLATFORM_JWT_PAYLOAD as never, dto as never, mockReq)
+
+      await expect(call).rejects.toMatchObject({ status: 403 })
+      await expect(call).rejects.toThrow(AuthException)
+    })
 
     // Verifies that disable delegates with the platform context flag.
     it('should call mfaService.disable with userId, code, ip, userAgent, and platform context', async () => {

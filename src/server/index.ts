@@ -19,6 +19,7 @@ export {
   BYMAX_AUTH_HOOKS,
   BYMAX_AUTH_MEMBERSHIP_REPOSITORY,
   BYMAX_AUTH_OPTIONS,
+  BYMAX_AUTH_PLATFORM_PASSWORD_PREPARER,
   BYMAX_AUTH_PLATFORM_USER_REPOSITORY,
   BYMAX_AUTH_REDIS_CLIENT,
   BYMAX_AUTH_USER_DIRECTORY_REPOSITORY,
@@ -138,6 +139,7 @@ export type {
   MfaChallengeResult,
   OAuthMfaChallengeResult,
   PlatformAuthResult,
+  PlatformMeResult,
   RotatedTokenResult
 } from './interfaces/auth-result.interface'
 export type {
@@ -153,7 +155,15 @@ export type {
 export type { OAuthProfile, OAuthProviderPlugin } from './interfaces/oauth-provider.interface'
 export type {
   AuthPlatformUser,
+  CreatePlatformUserData,
+  ListPlatformUsersParams,
+  UpdatePlatformRoleParams,
+  UpdatePlatformRoleResult,
+  UpdatePlatformStatusGuardedParams,
+  UpdatePlatformStatusGuardedResult,
   IPlatformUserRepository,
+  PlatformUserCounts,
+  PlatformUserPage,
   SafeAuthPlatformUser,
   UpdatePlatformMfaData
 } from './interfaces/platform-user-repository.interface'
@@ -281,6 +291,7 @@ export type {
   WorkspaceAuditPosition,
   WorkspaceAuditType
 } from './interfaces/workspace-audit-repository.interface'
+export type { IPlatformPasswordPreparer } from './interfaces/platform-password-preparer.interface'
 export type {
   IAccountProvisioner,
   ProvisionAccountInput,
@@ -349,6 +360,7 @@ export { SelfOrAdminGuard } from './guards/self-or-admin.guard'
 export { AuthRateLimitGuard } from './guards/auth-rate-limit.guard'
 export { RequestEncodingGuard } from './guards/request-encoding.guard'
 export { TrustedOriginGuard } from './guards/trusted-origin.guard'
+export { PlatformOriginGuard } from './guards/platform-origin.guard'
 export { UserStatusGuard } from './guards/user-status.guard'
 export { WorkspaceGuard } from './guards/workspace.guard'
 export { WsWorkspaceGuard } from './guards/ws-workspace.guard'
@@ -379,6 +391,10 @@ export { IS_PUBLIC_KEY, Public } from './decorators/public.decorator'
 export { RequestEncoding } from './decorators/request-encoding.decorator'
 export type { RequestEncodingPolicy } from './decorators/request-encoding.decorator'
 export { ROLES_KEY, Roles } from './decorators/roles.decorator'
+export {
+  ALLOW_MFA_ENROLLMENT_KEY,
+  AllowMfaEnrollment
+} from './decorators/allow-mfa-enrollment.decorator'
 export { SKIP_MFA_KEY, SkipMfa } from './decorators/skip-mfa.decorator'
 
 // ---------------------------------------------------------------------------
@@ -537,6 +553,8 @@ export type {
   BothAuthResponse,
   CookieAuthResponse,
   PlatformBearerAuthResponse,
+  PlatformCookieAuthResponse,
+  PlatformCookieMfaRequiredResponse,
   RegistrationResponse
 } from './services/token-delivery.service'
 // NOTE: OAuthService is only registered in the NestJS container when
@@ -647,6 +665,7 @@ export { WORKSPACE_ID_MAX_LENGTH, assertWorkspaceId } from './utils/resolve-requ
 export { AUTH_SECRET_MIN_LENGTH } from './config/secret-strength'
 export { stampJobContext } from './utils/workspace-job'
 export {
+  guardPlatformUserRepository,
   guardUserDirectory,
   guardUserRepository,
   guardWorkspaceRepository
@@ -689,3 +708,27 @@ export type {
   WorkspaceAccessView
 } from './services/workspace.service'
 export type { ResolvedWorkspaceMember, WorkspaceAccess } from './services/workspace-access.service'
+
+// ---------------------------------------------------------------------------
+// Tenant registry (port, record, vocabulary)
+// ---------------------------------------------------------------------------
+
+export { BYMAX_AUTH_TENANT_REGISTRY } from './bymax-auth.constants'
+export { RESERVED_TENANT_LABELS } from './constants/reserved-tenant-labels'
+export { TENANT_STATUSES } from '../shared/constants/tenant-statuses'
+export type { TenantStatus } from '../shared/constants/tenant-statuses'
+export {
+  isTenantConflict,
+  TENANT_CONFLICT_FIELDS,
+  tenantConflict
+} from '../shared/utils/tenant-conflict'
+export type { TenantConflictError, TenantConflictField } from '../shared/utils/tenant-conflict'
+export type {
+  AuthTenant,
+  ITenantRegistry,
+  ListTenantsParams,
+  NewAuthTenant,
+  TenantPage,
+  TenantPatch,
+  TenantUpdateFailure
+} from './interfaces/tenant-registry.interface'

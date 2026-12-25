@@ -87,10 +87,11 @@ describe('a session is born whole or not at all (E2E)', () => {
   // together, and a mark that lived as long as the refresh token would undo its freshness.
   it('writes the refresh record, the detail and the mark together, each with its own lifetime', async () => {
     const boot = await appWithAccount()
-    const known = new Set(await boot.redis.keys('*'))
+    const ns = boot.app.get<{ redisNamespace: string }>(BYMAX_AUTH_OPTIONS).redisNamespace
+    const known = new Set(await boot.redis.keys(`${ns}:*`))
 
     const res = await request(boot.app.getHttpServer()).post('/login').send(CREDENTIALS)
-    const born = (await boot.redis.keys('*')).filter((key) => !known.has(key))
+    const born = (await boot.redis.keys(`${ns}:*`)).filter((key) => !known.has(key))
     const ttlOf = async (family: string): Promise<number> => {
       const key = born.find((k) => k.split(':')[1] === family)
       return key === undefined ? -2 : await boot.redis.ttl(key)

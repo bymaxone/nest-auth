@@ -32,7 +32,10 @@ export interface ListUsersParams {
 
 /** One page of the directory. */
 export interface UserDirectoryPage {
-  /** Rows in `(createdAt DESC, id DESC)` order, without any credential field. */
+  /**
+   * Rows in `(createdAt DESC, id DESC)` order, without any credential field; a listing across tenants adds
+   * `tenantId DESC`.
+   */
   items: SafeAuthUser[]
   /** The cursor of the next page, `null` on the last. */
   nextCursor: string | null
@@ -86,7 +89,11 @@ export interface UpdateUserRoleParams {
    * and the answer is `'last_admin'`.
    */
   protectedRole?: string
-  /** The statuses that count as blocked in the host's vocabulary. */
+  /**
+   * The statuses that count as blocked in the host's vocabulary. A status is blocked when it equals an
+   * entry ignoring letter case, as sign-in compares them. The status of every other holder of
+   * `protectedRole` is compared that way; this call writes no status.
+   */
   blockedStatuses?: readonly string[]
 }
 
@@ -113,7 +120,11 @@ export interface UpdateUserStatusGuardedParams {
    * this role and no other non-blocked account would, nothing is written and the answer is `'last_admin'`.
    */
   protectedRole?: string
-  /** The statuses that count as blocked in the host's vocabulary. */
+  /**
+   * The statuses that count as blocked in the host's vocabulary. A status is blocked when it equals an
+   * entry ignoring letter case, as sign-in compares them. Both the status this call writes and the status
+   * of every other holder of `protectedRole` are compared that way.
+   */
   blockedStatuses?: readonly string[]
 }
 
@@ -141,7 +152,11 @@ export interface DeleteUserGuardedParams {
    * `'last_admin'`. The check reads the role and the status the account holds at the moment of the removal.
    */
   protectedRole?: string
-  /** The statuses that count as blocked in the host's vocabulary. */
+  /**
+   * The statuses that count as blocked in the host's vocabulary. A status is blocked when it equals an
+   * entry ignoring letter case, as sign-in compares them. Both the status the account holds and the status
+   * of every other holder of `protectedRole` are compared that way; this call writes no status.
+   */
   blockedStatuses?: readonly string[]
 }
 
@@ -195,6 +210,11 @@ export interface IUserDirectoryRepository {
   /**
    * Optional. The only method of this port that is not scoped to one tenant; only
    * `listUsersAcrossTenants` calls it.
+   *
+   * The order MUST be total across tenants: `(createdAt DESC, id DESC, tenantId DESC)`. User ids may repeat
+   * across tenants (see {@link IUserRepository.findById}), so two rows can share both `createdAt` and `id`. A
+   * cursor of that instant and id alone drops one of two such rows at a page boundary, so the cursor must also
+   * name the tenant. `list` is scoped to one tenant and keeps `(createdAt DESC, id DESC)`.
    */
   listAcrossTenants?(params: ListUsersAcrossTenantsParams): Promise<UserDirectoryPage>
 

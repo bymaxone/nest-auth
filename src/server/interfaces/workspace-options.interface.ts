@@ -110,6 +110,12 @@ export interface WorkspaceOptions {
   deletionGraceDays?: number
 
   /**
+   * Most rows one audit export returns before it stops and reports that it was cut short. Integer, 1 to
+   * 1,000,000. Default: `10000`.
+   */
+  maxExportRows?: number
+
+  /**
    * Bounds the `access.denied` events one account can cause, so a client probing workspace ids
    * cannot flood `onWorkspaceEvent`. Per account, at most `max` events are emitted in a window of
    * `windowSeconds`; the denials past that are counted, and the next event that is emitted carries

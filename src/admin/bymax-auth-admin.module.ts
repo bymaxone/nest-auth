@@ -16,12 +16,14 @@ import type {
 import {
   BYMAX_AUTH_OPTIONS,
   BYMAX_AUTH_USER_DIRECTORY_REPOSITORY,
+  BYMAX_AUTH_PLATFORM_USER_REPOSITORY,
   BYMAX_AUTH_USER_REPOSITORY,
   guardUserDirectory,
   guardUserRepository
 } from '@bymax-one/nest-auth'
 import type {
   IUserDirectoryRepository,
+  IPlatformUserRepository,
   IUserRepository,
   ResolvedOptions
 } from '@bymax-one/nest-auth'
@@ -36,10 +38,24 @@ import {
   BYMAX_AUTH_ADMIN_DIRECTORY,
   BYMAX_AUTH_ADMIN_STATUSES,
   BYMAX_AUTH_ADMIN_USERS,
+  assertKnownKeys,
   resolveAdminStatuses
 } from './admin-options'
 import type { AdminStatuses } from './admin-options'
+import { AuthAuditExportService } from './audit-export.service'
 import { AuthAdminService } from './auth-admin.service'
+import { PlatformAdminActions } from './platform-admin-actions'
+import { PlatformAdminCredentials } from './platform-admin-credentials'
+import {
+  BYMAX_AUTH_ADMIN_PLATFORM_PROTECTED_ROLE,
+  BYMAX_AUTH_ADMIN_PLATFORM_STATUSES,
+  BYMAX_AUTH_ADMIN_PLATFORM_USERS,
+  readPlatformOptions,
+  resolvePlatformProtectedRole
+} from './platform-admin-options'
+import type { BymaxAuthAdminPlatformOptions } from './platform-admin-options'
+import { PlatformAdminService } from './platform-admin.service'
+import { guardAdminPlatformUsers } from './platform-user-writes'
 import { BYMAX_AUTH_ADMIN_PROTECTED_ROLE, resolveProtectedRole } from './protected-role'
 import { workspaceAdminProviders } from './workspace-admin-providers'
 import { WorkspaceAdminService } from './workspace-admin.service'
@@ -63,6 +79,11 @@ export interface BymaxAuthAdminModuleOptions {
    * when none does and none is given.
    */
   protectedRole?: string
+  /**
+   * The platform plane's own `statuses` and `protectedRole`, held to the same checks against
+   * `blockedStatuses` and `roles.platformHierarchy`. Omit it to take the defaults.
+   */
+  platform?: BymaxAuthAdminPlatformOptions
   /** Makes the module global. Defaults to `false`. */
   isGlobal?: boolean
 }
@@ -70,7 +91,7 @@ export interface BymaxAuthAdminModuleOptions {
 /** The options a `forRootAsync` factory returns: the part of {@link BymaxAuthAdminModuleOptions} that can be late. */
 export type BymaxAuthAdminResolvedOptions = Pick<
   BymaxAuthAdminModuleOptions,
-  'statuses' | 'protectedRole'
+  'statuses' | 'protectedRole' | 'platform'
 >
 
 /**
@@ -82,7 +103,7 @@ export interface BymaxAuthAdminModuleAsyncOptions
   /** The providers `useFactory` receives, in order. */
   inject?: (InjectionToken | OptionalFactoryDependency)[]
   /**
-   * Returns `statuses` and `protectedRole`, as `forRoot` takes them; it is held to the same boot checks.
+   * Returns `statuses`, `protectedRole` and `platform`, as `forRoot` takes them; it is held to the same boot checks.
    * The module refuses to boot when the result is not an object, or is an array, or has any other own key: a
    * misspelled `protectedRole` would otherwise leave the default in force without a word.
    * The parameters are typed `never[]` so a factory may declare the types of what it injects,
@@ -109,8 +130,20 @@ export class BymaxAuthAdminModule {
    * Registers the administrative services next to an existing `BymaxAuthModule` registration.
    *
    * @param options - The registration of the main module, and whether this module is global.
+   * @throws Error naming the key when `options` is not an object or holds a key other than `auth`, `isGlobal`,
+   * `statuses`, `protectedRole` and `platform`, or when `statuses` is not an object or holds a key other than
+   * `active` and `suspended`; `platform` is held to the same rule.
    */
   static forRoot(options: BymaxAuthAdminModuleOptions): DynamicModule {
+    assertKnownKeys(
+      options,
+      FOR_ROOT_KEYS,
+      'BymaxAuthAdminModule: forRoot options must be an object with the key `auth` and the optional keys ' +
+        '`isGlobal`, `statuses`, `protectedRole` and `platform`.',
+      (key) =>
+        `BymaxAuthAdminModule: forRoot received an unknown option '${key}'; ` +
+        'it may take only `auth`, `isGlobal`, `statuses`, `protectedRole` and `platform`.'
+    )
     return assemble(
       options.auth,
       options.isGlobal,
@@ -122,19 +155,32 @@ export class BymaxAuthAdminModule {
           useFactory: (auth: Pick<ResolvedOptions, 'roles'>): string =>
             resolveProtectedRole(options.protectedRole, auth.roles.hierarchy)
         },
-        { provide: BYMAX_AUTH_ADMIN_STATUSES, useValue: resolveAdminStatuses(options.statuses) }
+        { provide: BYMAX_AUTH_ADMIN_STATUSES, useValue: resolveAdminStatuses(options.statuses) },
+        ...platformProviders(readPlatformOptions(options.platform))
       ]
     )
   }
 
   /**
-   * Registers the administrative services with `statuses` and `protectedRole` read from a factory, for a
+   * Registers the administrative services with `statuses`, `protectedRole` and `platform` read from a factory, for a
    * host that takes them from its own asynchronous configuration. The factory's result is held to the same
    * boot checks as `forRoot`'s options.
    *
    * @param options - The registration of the main module, whether this module is global, and the factory.
+   * @throws Error naming the key when `options` is not an object or holds a key other than `auth`, `isGlobal`,
+   * `imports`, `inject` and `useFactory`; `statuses`, `protectedRole` and `platform` come from the factory.
    */
   static forRootAsync(options: BymaxAuthAdminModuleAsyncOptions): DynamicModule {
+    assertKnownKeys(
+      options,
+      FOR_ROOT_ASYNC_KEYS,
+      'BymaxAuthAdminModule: forRootAsync options must be an object with the keys `auth` and `useFactory` and ' +
+        'the optional keys `isGlobal`, `imports` and `inject`.',
+      (key) =>
+        `BymaxAuthAdminModule: forRootAsync received an unknown option '${key}'; it may take only ` +
+        '`auth`, `isGlobal`, `imports`, `inject` and `useFactory`, and `statuses`, `protectedRole` and `platform` ' +
+        "come from the factory's result."
+    )
     return assemble(options.auth, options.isGlobal, options.imports ?? [], [
       {
         provide: ADMIN_LATE_OPTIONS,
@@ -143,7 +189,8 @@ export class BymaxAuthAdminModule {
           const given = readLateOptions(await options.useFactory(...args))
           return {
             statuses: resolveAdminStatuses(given.statuses),
-            protectedRole: given.protectedRole
+            protectedRole: given.protectedRole,
+            platform: readPlatformOptions(given.platform)
           }
         }
       },
@@ -157,33 +204,47 @@ export class BymaxAuthAdminModule {
         provide: BYMAX_AUTH_ADMIN_STATUSES,
         inject: [ADMIN_LATE_OPTIONS],
         useFactory: (late: LateOptions): AdminStatuses => late.statuses
-      }
+      },
+      ...platformProviders(undefined)
     ])
   }
 }
 
+/** The keys `forRoot` reads. */
+const FOR_ROOT_KEYS: readonly string[] = [
+  'auth',
+  'isGlobal',
+  'statuses',
+  'protectedRole',
+  'platform'
+]
+
+/** The keys `forRootAsync` reads. */
+const FOR_ROOT_ASYNC_KEYS: readonly string[] = [
+  'auth',
+  'isGlobal',
+  'imports',
+  'inject',
+  'useFactory'
+]
+
 /** The keys a `forRootAsync` factory may return. */
-const LATE_KEYS: readonly string[] = ['statuses', 'protectedRole']
+const LATE_KEYS: readonly string[] = ['statuses', 'protectedRole', 'platform']
 
 /**
  * Checks what a `forRootAsync` factory returned, and refuses anything but an object whose own keys are
- * `statuses` and `protectedRole`. Only key names reach the message, never a value.
+ * `statuses`, `protectedRole` and `platform`. Only key names reach the message, never a value.
  */
 function readLateOptions(given: unknown): BymaxAuthAdminResolvedOptions {
-  if (typeof given !== 'object' || given === null || Array.isArray(given)) {
-    throw new Error(
-      'BymaxAuthAdminModule: the forRootAsync factory must return an object with the optional keys ' +
-        '`statuses` and `protectedRole`.'
-    )
-  }
-  for (const key of Object.keys(given)) {
-    if (!LATE_KEYS.includes(key)) {
-      throw new Error(
-        `BymaxAuthAdminModule: the forRootAsync factory returned an unknown key '${key}'; ` +
-          'it may return only `statuses` and `protectedRole`.'
-      )
-    }
-  }
+  assertKnownKeys(
+    given,
+    LATE_KEYS,
+    'BymaxAuthAdminModule: the forRootAsync factory must return an object with the optional keys ' +
+      '`statuses`, `protectedRole` and `platform`.',
+    (key) =>
+      `BymaxAuthAdminModule: the forRootAsync factory returned an unknown key '${key}'; ` +
+      'it may return only `statuses`, `protectedRole` and `platform`.'
+  )
   return given
 }
 
@@ -191,6 +252,50 @@ function readLateOptions(given: unknown): BymaxAuthAdminResolvedOptions {
 interface LateOptions {
   statuses: AdminStatuses
   protectedRole: string | undefined
+  platform: BymaxAuthAdminPlatformOptions
+}
+
+/**
+ * The providers of the platform plane's status names and protected role.
+ *
+ * @param fixed - The `platform` option of `forRoot`; `undefined` reads the late options of `forRootAsync`.
+ */
+function platformProviders(fixed: BymaxAuthAdminPlatformOptions | undefined): Provider[] {
+  const role = (
+    auth: Pick<ResolvedOptions, 'platform' | 'roles'>,
+    given: string | undefined
+  ): string | undefined => resolvePlatformProtectedRole(given, auth)
+  if (fixed !== undefined) {
+    // Resolved here, so a misspelled status fails at registration as `statuses` does.
+    return [
+      {
+        provide: BYMAX_AUTH_ADMIN_PLATFORM_STATUSES,
+        useValue: resolveAdminStatuses(fixed.statuses, 'platform.statuses')
+      },
+      {
+        provide: BYMAX_AUTH_ADMIN_PLATFORM_PROTECTED_ROLE,
+        inject: [BYMAX_AUTH_OPTIONS],
+        useFactory: (auth: Pick<ResolvedOptions, 'platform' | 'roles'>): string | undefined =>
+          role(auth, fixed.protectedRole)
+      }
+    ]
+  }
+  return [
+    {
+      provide: BYMAX_AUTH_ADMIN_PLATFORM_STATUSES,
+      inject: [ADMIN_LATE_OPTIONS],
+      useFactory: (late: LateOptions): AdminStatuses =>
+        resolveAdminStatuses(late.platform.statuses, 'platform.statuses')
+    },
+    {
+      provide: BYMAX_AUTH_ADMIN_PLATFORM_PROTECTED_ROLE,
+      inject: [BYMAX_AUTH_OPTIONS, ADMIN_LATE_OPTIONS],
+      useFactory: (
+        auth: Pick<ResolvedOptions, 'platform' | 'roles'>,
+        late: LateOptions
+      ): string | undefined => role(auth, late.platform.protectedRole)
+    }
+  ]
 }
 
 /** The module both registrations return: everything but where the late options come from. */
@@ -208,10 +313,14 @@ function assemble(
       AdminAuditRunner,
       AuthAdminService,
       AuthAccountAdminService,
+      AuthAuditExportService,
       AccountActions,
       AccountSessionActions,
       AccountSecurityActions,
       AccountDeletionActions,
+      PlatformAdminActions,
+      PlatformAdminCredentials,
+      PlatformAdminService,
       ...workspaceAdminProviders(),
       ...optionProviders,
       {
@@ -224,8 +333,21 @@ function assemble(
         provide: BYMAX_AUTH_ADMIN_USERS,
         useFactory: (users: IUserRepository): IUserRepository => guardUserRepository(users),
         inject: [BYMAX_AUTH_USER_REPOSITORY]
+      },
+      {
+        provide: BYMAX_AUTH_ADMIN_PLATFORM_USERS,
+        useFactory: (users?: IPlatformUserRepository): IPlatformUserRepository | undefined =>
+          users === undefined ? undefined : guardAdminPlatformUsers(users),
+        inject: [{ token: BYMAX_AUTH_PLATFORM_USER_REPOSITORY, optional: true }]
       }
     ],
-    exports: [AdminAuditRunner, AuthAdminService, AuthAccountAdminService, WorkspaceAdminService]
+    exports: [
+      AdminAuditRunner,
+      AuthAdminService,
+      AuthAccountAdminService,
+      AuthAuditExportService,
+      PlatformAdminService,
+      WorkspaceAdminService
+    ]
   }
 }

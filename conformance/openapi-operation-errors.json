@@ -26,7 +26,15 @@
     },
     "DELETE /platform/sessions": {
       "401": ["auth.platform_auth_required", "auth.token_invalid"],
-      "403": ["auth.untrusted_origin"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.mfa_enrollment_required",
+        "auth.mfa_required",
+        "auth.pending_approval",
+        "auth.untrusted_origin"
+      ],
       "429": ["auth.too_many_requests"]
     },
     "DELETE /sessions/:id": {
@@ -111,7 +119,14 @@
       "429": ["auth.too_many_requests"]
     },
     "GET /platform/me": {
-      "401": ["auth.platform_auth_required", "auth.token_invalid"]
+      "401": ["auth.platform_auth_required", "auth.token_invalid"],
+      "403": [
+        "auth.account_banned",
+        "auth.account_inactive",
+        "auth.account_suspended",
+        "auth.mfa_required",
+        "auth.pending_approval"
+      ]
     },
     "GET /sessions": {
       "400": ["auth.validation"],
@@ -550,6 +565,9 @@
         "auth.account_banned",
         "auth.account_inactive",
         "auth.account_suspended",
+        "auth.forbidden",
+        "auth.mfa_enrollment_required",
+        "auth.mfa_required",
         "auth.pending_approval",
         "auth.untrusted_origin"
       ],
@@ -564,6 +582,8 @@
         "auth.account_banned",
         "auth.account_inactive",
         "auth.account_suspended",
+        "auth.mfa_enrollment_required",
+        "auth.mfa_required",
         "auth.pending_approval",
         "auth.untrusted_origin"
       ],
@@ -578,6 +598,7 @@
         "auth.account_banned",
         "auth.account_inactive",
         "auth.account_suspended",
+        "auth.mfa_required",
         "auth.pending_approval",
         "auth.reauthentication_required",
         "auth.untrusted_origin"
@@ -593,6 +614,7 @@
         "auth.account_banned",
         "auth.account_inactive",
         "auth.account_suspended",
+        "auth.mfa_required",
         "auth.pending_approval",
         "auth.untrusted_origin"
       ],
@@ -618,6 +640,7 @@
         "auth.account_banned",
         "auth.account_inactive",
         "auth.account_suspended",
+        "auth.mfa_enrollment_required",
         "auth.mfa_required",
         "auth.pending_approval",
         "auth.untrusted_origin"

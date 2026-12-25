@@ -53,6 +53,15 @@ function optionsAt(path: string, value: unknown): BymaxAuthModuleOptions {
   }
   if (first === 'platform')
     options.roles = { hierarchy: { ADMIN: [] }, platformHierarchy: { P: [] } }
+  if (path === 'platform.tokenDelivery') {
+    options.platform = { enabled: true, trustedOrigins: ['https://admin.example.com'] }
+  }
+  if (path === 'platform.mfa') {
+    // 'required' is accepted only with the plane on and the mfa group present; the other values and
+    // every refused one are judged by the option-value check, which runs the same way here.
+    options.platform = { enabled: true }
+    options.mfa = { encryptionKey: Buffer.alloc(32, 7).toString('base64'), issuer: 'Example' }
+  }
   if (path === 'enforceTenantBinding') options.tenantIdResolver = () => 't1'
   if (path === 'secureCookies' && value === false) options.environment = 'development'
   if (path === 'cookies.sameSite' && value === 'none') {
@@ -371,6 +380,11 @@ describe('what a refusal says', () => {
   // object to be refused. Why: the registration tells "set to false" from "not set" by the key.
   it.each([undefined, null])('reads controllers given as %p as no flags', (controllers) => {
     expect(readControllerFlags(controllers)).toStrictEqual({})
+  })
+
+  // Scenario: controllers is not an object. Expected: the error names the `controllers` option.
+  it('names the controllers option when it is not an object', () => {
+    expect(() => readControllerFlags(1)).toThrow('controllers must be an object')
   })
 
   it('carries only the flags that are set, keeping a false one', () => {

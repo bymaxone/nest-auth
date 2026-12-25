@@ -132,7 +132,22 @@ export const DEFAULT_OPTIONS = {
   },
 
   platform: {
-    enabled: false
+    enabled: false,
+    // Bearer delivery is the default; cookie delivery is opt-in.
+    tokenDelivery: 'bearer' as const,
+    mfa: 'optional' as const,
+    checkStatus: true,
+    // Empty by default; cookie mode refuses to boot with it empty.
+    trustedOrigins: [] as string[],
+    cookies: {
+      accessTokenName: 'platform_access_token',
+      refreshTokenName: 'platform_refresh_token',
+      accessCookiePath: '/',
+      // The two paths below are the defaults for the default route prefix; the resolver rebuilds
+      // them from `routePrefix` when the host changes it and sets no path of its own.
+      refreshCookiePath: '/auth/platform',
+      mfaTempCookiePath: '/auth/platform/mfa'
+    }
   },
 
   emailChange: {

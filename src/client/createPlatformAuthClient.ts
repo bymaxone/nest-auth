@@ -1,8 +1,11 @@
 /**
  * Typed client for a platform administrator console: the bearer flows of the platform plane.
  *
- * Platform sessions are always bearer-mode: the server answers every platform sign-in with the
- * token pair in the body, whatever its `tokenDelivery`. The pair lives in a host-supplied
+ * This client speaks the bearer flows only, so it needs the server's `platform.tokenDelivery` to be
+ * `'bearer'` (the default): the server then answers every platform sign-in with the token pair in
+ * the body, whatever the dashboard's `tokenDelivery`. With `platform.tokenDelivery: 'cookie'` the
+ * body carries no token and a browser console talks to the platform routes with its cookies and
+ * `credentials: 'include'`, not with this client. The pair lives in a host-supplied
  * {@link AuthTokenStore} that belongs to this plane alone, and the rotation, the single-flight and
  * the store discipline are the bearer client's, pointed at `platform/refresh`. Client layer:
  * shipped as its own function, so a tenant-only consumer bundles none of it.
@@ -11,7 +14,7 @@
 import {
   AUTH_PLATFORM_MFA_ROUTES,
   AUTH_PLATFORM_ROUTES,
-  type AuthPlatformUserClient,
+  type PlatformMeClient,
   type MfaChallengeResult,
   type MfaSetupClient,
   type PlatformAuthResult,
@@ -118,7 +121,7 @@ export interface PlatformAuthClient {
    * @param init - Optional abort signal.
    * @throws {AuthClientError} With status 401 when no valid session exists.
    */
-  getMe(init?: { signal?: AbortSignal }): Promise<AuthPlatformUserClient>
+  getMe(init?: { signal?: AbortSignal }): Promise<PlatformMeClient>
 
   /**
    * Mints a single-use ticket for this administrator's WebSocket upgrade.
@@ -307,7 +310,7 @@ export function createPlatformAuthClient(config: PlatformAuthClientConfig): Plat
     ...managementCalls(authFetch, url),
     getWsTicket: () => post<WsTicketClient>(AUTH_PLATFORM_ROUTES.wsTicket, {}),
     getMe: async (init) =>
-      readMe<AuthPlatformUserClient>(
+      readMe<PlatformMeClient>(
         await authFetch(url(AUTH_PLATFORM_ROUTES.me), {
           method: 'GET',
           signal: init?.signal ?? null

@@ -57,3 +57,28 @@ export const AUTH_HAS_SESSION_COOKIE_NAME = 'has_session' as const
  *   refresh will fail.
  */
 export const AUTH_REFRESH_COOKIE_PATH = '/auth' as const
+
+/**
+ * Default name of the HttpOnly cookie that carries the platform administrator's access token
+ * when `platform.tokenDelivery` is `'cookie'`.
+ *
+ * Distinct from {@link AUTH_ACCESS_COOKIE_NAME}: the two planes never share a cookie, so a
+ * dashboard credential authenticates nothing on a platform route and the reverse. With
+ * `secureCookies` on and the default path, the server sends it as
+ * `__Host-platform_access_token`; this constant is the unprefixed base name.
+ */
+export const PLATFORM_ACCESS_COOKIE_NAME = 'platform_access_token' as const
+
+/**
+ * Default name of the HttpOnly cookie that carries the platform administrator's opaque refresh
+ * token when `platform.tokenDelivery` is `'cookie'`.
+ */
+export const PLATFORM_REFRESH_COOKIE_NAME = 'platform_refresh_token' as const
+
+/**
+ * Name of the short-lived HttpOnly cookie that carries the platform MFA temp token between a
+ * login that needs a second factor and its challenge, when `platform.tokenDelivery` is `'cookie'`.
+ *
+ * Distinct from the dashboard's `mfa_temp_token` so the two challenges cannot be crossed.
+ */
+export const PLATFORM_MFA_TEMP_COOKIE_NAME = 'platform_mfa_temp_token' as const

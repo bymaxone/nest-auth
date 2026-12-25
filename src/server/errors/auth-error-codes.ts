@@ -113,6 +113,12 @@ export const AUTH_ERROR_CODES = {
   /** Endpoint requires MFA verification but the JWT does not have `mfaVerified: true`. */
   MFA_REQUIRED: 'auth.mfa_required',
 
+  /**
+   * The platform requires a second factor (`platform.mfa: 'required'`) and this administrator
+   * has not enrolled. Only the routes that enrol answer it with access.
+   */
+  MFA_ENROLLMENT_REQUIRED: 'auth.mfa_enrollment_required',
+
   /** Submitted TOTP 6-digit code is incorrect. */
   MFA_INVALID_CODE: 'auth.mfa_invalid_code',
 
@@ -377,7 +383,21 @@ export const AUTH_ERROR_CODES = {
    * An administrative status write found the account in a status the host owns, such as a ban or a
    * pending approval, which a suspension or a reactivation does not overwrite.
    */
-  ACCOUNT_STATE_CONFLICT: 'auth.account_state_conflict'
+  ACCOUNT_STATE_CONFLICT: 'auth.account_state_conflict',
+  /**
+   * The tenant is not registered, or an operator method named an id the registry does not hold. A
+   * gate over the registry refuses an unregistered tenant with this code.
+   */
+  TENANT_NOT_FOUND: 'auth.tenant_not_found',
+  /**
+   * The tenant is registered but `suspended` or `pending_deletion`; `details.status` says which. A gate
+   * must refuse without rotating or revoking any credential, so a resumed tenant's sessions work again.
+   */
+  TENANT_SUSPENDED: 'auth.tenant_suspended',
+  /** A tenant write collided on `id`, `hostLabel` or a domain; `details.field` names it. */
+  TENANT_CONFLICT: 'auth.tenant_conflict',
+  /** The tenant registry could not be read or written, so the request was refused. A client may retry later. */
+  TENANT_REGISTRY_UNAVAILABLE: 'auth.tenant_registry_unavailable'
 } as const
 
 /**
@@ -430,6 +450,7 @@ export const AUTH_ERROR_STATUS: Readonly<Record<AuthErrorCode, number>> = {
   'auth.email_change_token_invalid': 400,
   'auth.email_change_not_pending': 404,
   'auth.mfa_required': 403,
+  'auth.mfa_enrollment_required': 403,
   'auth.mfa_invalid_code': 401,
   'auth.mfa_already_enabled': 409,
   'auth.mfa_not_enabled': 400,
@@ -472,7 +493,11 @@ export const AUTH_ERROR_STATUS: Readonly<Record<AuthErrorCode, number>> = {
   'auth.feature_not_configured': 501,
   'auth.user_not_found': 404,
   'auth.last_admin': 409,
-  'auth.account_state_conflict': 409
+  'auth.account_state_conflict': 409,
+  'auth.tenant_not_found': 404,
+  'auth.tenant_suspended': 403,
+  'auth.tenant_conflict': 409,
+  'auth.tenant_registry_unavailable': 503
 }
 
 /**
@@ -502,6 +527,7 @@ export const AUTH_ERROR_MESSAGES: Readonly<Record<AuthErrorCode, string>> = {
   'auth.email_change_token_invalid': 'Invalid or expired email change link',
   'auth.email_change_not_pending': 'No email change is pending',
   'auth.mfa_required': 'Two-factor authentication required',
+  'auth.mfa_enrollment_required': 'Two-factor authentication must be set up before this action',
   'auth.mfa_invalid_code': 'Invalid MFA code',
   'auth.mfa_already_enabled': 'MFA is already enabled',
   'auth.mfa_not_enabled': 'MFA is not enabled',
@@ -548,5 +574,9 @@ export const AUTH_ERROR_MESSAGES: Readonly<Record<AuthErrorCode, string>> = {
   'auth.feature_not_configured': 'This feature is not configured on this server',
   'auth.user_not_found': 'User not found',
   'auth.last_admin': 'The last administrator of the tenant cannot be changed this way',
-  'auth.account_state_conflict': 'The account is in a state that does not allow this action'
+  'auth.account_state_conflict': 'The account is in a state that does not allow this action',
+  'auth.tenant_not_found': 'Tenant not found',
+  'auth.tenant_suspended': 'Tenant is not active',
+  'auth.tenant_conflict': 'The tenant conflicts with an existing one',
+  'auth.tenant_registry_unavailable': 'Tenant registry temporarily unavailable'
 }

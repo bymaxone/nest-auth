@@ -15,6 +15,7 @@ import {
   BYMAX_AUTH_OPTIONS,
   BYMAX_AUTH_REDIS_CLIENT,
   BYMAX_AUTH_USER_DIRECTORY_REPOSITORY,
+  BYMAX_AUTH_PLATFORM_USER_REPOSITORY,
   BYMAX_AUTH_USER_REPOSITORY,
   BYMAX_AUTH_WORKSPACE_REPOSITORY,
   BymaxAuthModule,
@@ -29,6 +30,15 @@ import { AccountDeletionActions } from './account-deletion-actions'
 import { AccountSecurityActions } from './account-security-actions'
 import { AccountSessionActions } from './account-session-actions'
 import { AuthAccountAdminService } from './account-admin.service'
+import { AuthAuditExportService } from './audit-export.service'
+import {
+  BYMAX_AUTH_ADMIN_PLATFORM_PROTECTED_ROLE,
+  BYMAX_AUTH_ADMIN_PLATFORM_STATUSES,
+  BYMAX_AUTH_ADMIN_PLATFORM_USERS
+} from './platform-admin-options'
+import { PlatformAdminActions } from './platform-admin-actions'
+import { PlatformAdminCredentials } from './platform-admin-credentials'
+import { PlatformAdminService } from './platform-admin.service'
 import { AdminAuditRunner } from './admin-audit-runner'
 import {
   BYMAX_AUTH_ADMIN_DIRECTORY,
@@ -96,6 +106,235 @@ const WORKSPACE_PROVIDERS = [
   }
 ]
 
+/** The platform plane's status names and protected role, as `forRoot` registers them without `platform`. */
+const PLATFORM_OPTION_PROVIDERS = [
+  {
+    provide: BYMAX_AUTH_ADMIN_PLATFORM_STATUSES,
+    useValue: { active: 'active', suspended: 'suspended' }
+  },
+  {
+    provide: BYMAX_AUTH_ADMIN_PLATFORM_PROTECTED_ROLE,
+    inject: [BYMAX_AUTH_OPTIONS],
+    useFactory: expect.any(Function)
+  }
+]
+
+/** The guarded user repository the module provides for the account surface. */
+const USERS_PROVIDER = {
+  provide: BYMAX_AUTH_ADMIN_USERS,
+  useFactory: expect.any(Function),
+  inject: [BYMAX_AUTH_USER_REPOSITORY]
+}
+
+/** The guarded platform user repository the module provides, read only when the host bound one. */
+const PLATFORM_USERS_PROVIDER = {
+  provide: BYMAX_AUTH_ADMIN_PLATFORM_USERS,
+  useFactory: expect.any(Function),
+  inject: [{ token: BYMAX_AUTH_PLATFORM_USER_REPOSITORY, optional: true }]
+}
+
+/** Boots the admin module beside a main module with the platform plane on and, optionally, its repository. */
+function compilePlatform(
+  repository: object | undefined,
+  hooks: object = {},
+  setup: { admin?: object; auth?: object; hierarchy?: Record<string, string[]> } = {}
+) {
+  const auth = BymaxAuthModule.registerAsync({
+    useFactory: () => ({
+      jwt: { secret: 'xY9!kL2@mN5#pQ8$rS1%tU4^vW7&zA0B' },
+      roles: { hierarchy: { MEMBER: [] }, platformHierarchy: setup.hierarchy ?? { SUPER: [] } },
+      platform: { enabled: true },
+      rateLimit: { enabled: false },
+      ...setup.auth
+    }),
+    extraProviders: [
+      { provide: BYMAX_AUTH_REDIS_CLIENT, useValue: {} },
+      { provide: BYMAX_AUTH_USER_REPOSITORY, useValue: {} },
+      { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: completeEmailProvider() },
+      { provide: BYMAX_AUTH_HOOKS, useValue: hooks },
+      ...(repository === undefined
+        ? []
+        : [{ provide: BYMAX_AUTH_PLATFORM_USER_REPOSITORY, useValue: repository }])
+    ]
+  })
+  return Test.createTestingModule({
+    imports: [auth, BymaxAuthAdminModule.forRoot({ auth, ...setup.admin })]
+  }).compile()
+}
+
+describe('BymaxAuthAdminModule platform administration', () => {
+  // Scenario: a host row that carries its secrets, read through the booted module. Expected: the guarded
+  // repository answers a plain copy and the service projects the safe view, so nothing replayable leaves.
+  it('wires the platform repository and the password preparer', async () => {
+    const row = {
+      id: 'p1',
+      email: 'a@b.co',
+      name: 'A',
+      role: 'SUPER',
+      status: 'active',
+      mfaEnabled: false,
+      lastLoginAt: null,
+      createdAt: new Date(0),
+      updatedAt: new Date(0),
+      passwordHash: 'HASH-SECRET'
+    }
+    const moduleRef = await compilePlatform({ findById: jest.fn().mockResolvedValue(row) })
+    const service = moduleRef.get(PlatformAdminService)
+
+    const view = await service.getAdministrator({ id: 'p1' }, { system: true, name: 'ops' })
+
+    expect(JSON.stringify(view)).not.toContain('SECRET')
+    expect(service.describeConfig()).toMatchObject({
+      isPlatformEnabled: true,
+      isRepositoryConfigured: true,
+      canList: false,
+      protectedRole: 'SUPER',
+      roles: ['SUPER']
+    })
+  })
+
+  // Scenario: the host stores the administrator and answers a row the guard cannot copy (no `passwordHash`).
+  // Expected: the caller gets `auth.internal`, and the trail says the account was created, not failed.
+  it('audits a create whose stored row the guard refuses as created', async () => {
+    const outcomes: { outcome: string; details?: unknown }[] = []
+    const create = jest.fn().mockResolvedValue({ id: 'p7', email: 'a@b.co' })
+    const moduleRef = await compilePlatform(
+      { create, findByEmail: jest.fn() },
+      { onAdminAction: (e: { outcome: string; details?: unknown }) => void outcomes.push(e) }
+    )
+    const input = { email: 'a@b.co', name: 'Ada', password: 'a-long-enough-pass-1', role: 'SUPER' }
+
+    const refused = moduleRef
+      .get(PlatformAdminService)
+      .createAdministrator(input, { system: true, name: 'ops' })
+
+    await expect(refused).rejects.toMatchObject({ response: { error: { code: 'auth.internal' } } })
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(outcomes.map((e) => e.outcome)).toEqual(['requested', 'succeeded'])
+    expect(outcomes[1]?.details).toEqual({ role: 'SUPER', created: true, id: 'p7' })
+  })
+
+  // Scenario: the platform plane is on, with its own status names and protected role. Expected: the platform
+  // tokens carry them, the account statuses keep their defaults, and the config reports the runtime values.
+  it('resolves the platform statuses and protected role', async () => {
+    const moduleRef = await compilePlatform(
+      undefined,
+      {},
+      {
+        admin: { platform: { statuses: { active: 'on' }, protectedRole: 'LOW' } },
+        hierarchy: { TOP: ['LOW'], LOW: [] }
+      }
+    )
+
+    expect(moduleRef.get(BYMAX_AUTH_ADMIN_PLATFORM_STATUSES)).toEqual({
+      active: 'on',
+      suspended: 'suspended'
+    })
+    expect(moduleRef.get(BYMAX_AUTH_ADMIN_PLATFORM_PROTECTED_ROLE)).toBe('LOW')
+    expect(moduleRef.get(BYMAX_AUTH_ADMIN_STATUSES)).toEqual({
+      active: 'active',
+      suspended: 'suspended'
+    })
+    expect(moduleRef.get(PlatformAdminService).describeConfig()).toMatchObject({
+      statuses: { active: 'on', suspended: 'suspended' },
+      protectedRole: 'LOW'
+    })
+  })
+
+  // Scenario: a platform hierarchy with no single top role, and no role named. Expected: boot fails, as the
+  // account plane's does, naming the platform hierarchy.
+  it('fails at boot when no single platform role includes every other', async () => {
+    await expect(compilePlatform(undefined, {}, { hierarchy: { A: [], B: [] } })).rejects.toThrow(
+      'BymaxAuthAdminModule: platform.protectedRole is not set and no single role of roles.platformHierarchy includes every other.'
+    )
+  })
+
+  // Scenario: the plane is disabled, whatever `platform` says. Expected: it boots with no protected role.
+  it('leaves the platform protected role unset when the plane is disabled', async () => {
+    const moduleRef = await compileWith(undefined, false)
+
+    expect(moduleRef.get(BYMAX_AUTH_ADMIN_PLATFORM_PROTECTED_ROLE)).toBeUndefined()
+    expect(moduleRef.get(PlatformAdminService).describeConfig().protectedRole).toBeNull()
+  })
+
+  // Scenario: a platform repository is bound and the platform suspended status is not one the sign-in gate
+  // blocks. Expected: boot fails naming both options; adding it to blockedStatuses, or binding no repository,
+  // lets it boot.
+  it('refuses a platform suspended status the sign-in gate does not block', async () => {
+    const admin = { platform: { statuses: { suspended: 'frozen' } } }
+    const repository = { findById: jest.fn() }
+
+    await expect(compilePlatform(repository, {}, { admin })).rejects.toThrow(
+      "platform.statuses.suspended ('frozen') is not in blockedStatuses"
+    )
+    await expect(
+      compilePlatform(repository, {}, { admin, auth: { blockedStatuses: ['BANNED', 'frozen'] } })
+    ).resolves.toBeDefined()
+    await expect(compilePlatform(undefined, {}, { admin })).resolves.toBeDefined()
+  })
+
+  // Scenario: through `forRoot`, statuses.suspended 'held' with blockedStatuses
+  // ['held'] leaves the platform default `suspended` unblocked; a plane that is off ignores a platform
+  // hierarchy with no single top role. Expected: the first refuses at boot, the second boots.
+  it('refuses the platform default suspended status a host never blocked, and ignores a disabled plane', async () => {
+    const repository = { findById: jest.fn() }
+    const admin = { statuses: { suspended: 'held' } }
+
+    await expect(
+      compilePlatform(repository, {}, { admin, auth: { blockedStatuses: ['held'] } })
+    ).rejects.toThrow("platform.statuses.suspended ('suspended') is not in blockedStatuses")
+    const off = await compilePlatform(
+      repository,
+      {},
+      {
+        hierarchy: { A: [], B: [] },
+        auth: { platform: { enabled: false } }
+      }
+    )
+    expect(off.get(BYMAX_AUTH_ADMIN_PLATFORM_PROTECTED_ROLE)).toBeUndefined()
+  })
+
+  // Scenario: no platform repository bound. Expected: the service still boots and reports it.
+  it('boots without a platform repository', async () => {
+    const moduleRef = await compilePlatform(undefined)
+
+    expect(moduleRef.get(PlatformAdminService).describeConfig().isRepositoryConfigured).toBe(false)
+  })
+})
+
+/** What `forRoot` registers, in order. */
+const EXPECTED_PROVIDERS = [
+  AdminAuditRunner,
+  AuthAdminService,
+  AuthAccountAdminService,
+  AuthAuditExportService,
+  AccountActions,
+  AccountSessionActions,
+  AccountSecurityActions,
+  AccountDeletionActions,
+  PlatformAdminActions,
+  PlatformAdminCredentials,
+  PlatformAdminService,
+  ...WORKSPACE_PROVIDERS,
+  {
+    provide: BYMAX_AUTH_ADMIN_PROTECTED_ROLE,
+    inject: [BYMAX_AUTH_OPTIONS],
+    useFactory: expect.any(Function)
+  },
+  {
+    provide: BYMAX_AUTH_ADMIN_STATUSES,
+    useValue: { active: 'active', suspended: 'suspended' }
+  },
+  ...PLATFORM_OPTION_PROVIDERS,
+  {
+    provide: BYMAX_AUTH_ADMIN_DIRECTORY,
+    useFactory: expect.any(Function),
+    inject: [{ token: BYMAX_AUTH_USER_DIRECTORY_REPOSITORY, optional: true }]
+  },
+  USERS_PROVIDER,
+  PLATFORM_USERS_PROVIDER
+]
+
 describe('BymaxAuthAdminModule', () => {
   // Scenario: the default registration, and a global one. Expected: it imports the registration it was
   // given, provides and exports the runner, and is global only when asked.
@@ -115,36 +354,15 @@ describe('BymaxAuthAdminModule', () => {
       module: BymaxAuthAdminModule,
       global: expected,
       imports: [auth],
-      providers: [
+      providers: EXPECTED_PROVIDERS,
+      exports: [
         AdminAuditRunner,
         AuthAdminService,
         AuthAccountAdminService,
-        AccountActions,
-        AccountSessionActions,
-        AccountSecurityActions,
-        AccountDeletionActions,
-        ...WORKSPACE_PROVIDERS,
-        {
-          provide: BYMAX_AUTH_ADMIN_PROTECTED_ROLE,
-          inject: [BYMAX_AUTH_OPTIONS],
-          useFactory: expect.any(Function)
-        },
-        {
-          provide: BYMAX_AUTH_ADMIN_STATUSES,
-          useValue: { active: 'active', suspended: 'suspended' }
-        },
-        {
-          provide: BYMAX_AUTH_ADMIN_DIRECTORY,
-          useFactory: expect.any(Function),
-          inject: [{ token: BYMAX_AUTH_USER_DIRECTORY_REPOSITORY, optional: true }]
-        },
-        {
-          provide: BYMAX_AUTH_ADMIN_USERS,
-          useFactory: expect.any(Function),
-          inject: [BYMAX_AUTH_USER_REPOSITORY]
-        }
-      ],
-      exports: [AdminAuditRunner, AuthAdminService, AuthAccountAdminService, WorkspaceAdminService]
+        AuthAuditExportService,
+        PlatformAdminService,
+        WorkspaceAdminService
+      ]
     })
   })
 
@@ -178,6 +396,7 @@ describe('BymaxAuthAdminModule', () => {
     }).compile()
 
     expect(moduleRef.get(AuthAdminService)).toBeInstanceOf(AuthAdminService)
+    expect(moduleRef.get(AuthAuditExportService)).toBeInstanceOf(AuthAuditExportService)
     const call = moduleRef
       .get(AdminAuditRunner)
       .run(

@@ -1,6 +1,6 @@
 /**
- * @fileoverview Public entry of `@bymax-one/nest-auth/testing`: the workspace, API key and user directory
- * conformance kits and their in-memory reference stores (not for production).
+ * @fileoverview Public entry of `@bymax-one/nest-auth/testing`: the workspace, API key, user directory,
+ * tenant registry and platform user conformance kits and their in-memory reference stores (not for production).
  *
  * @layer Testing
  */
@@ -42,6 +42,27 @@ export type {
   UserDirectorySeed,
   UserDirectoryVocabulary
 } from './user-directory-conformance.types'
+export {
+  platformUserConformanceCaseNames,
+  platformUserPortConformanceCases,
+  runPlatformUserPortConformance
+} from './platform-user-conformance'
+export { PlatformUserCaseSkipped } from './platform-user-case-kit'
+export { createInMemoryPlatformUserStore } from './in-memory-platform-user-store'
+export type {
+  InMemoryPlatformUserStore,
+  InMemoryPlatformUserStoreOptions
+} from './in-memory-platform-user-store'
+export type {
+  PlatformUserCaseResult,
+  PlatformUserCaseStatus,
+  PlatformUserConformanceCase,
+  PlatformUserConformanceOptions,
+  PlatformUserConformanceReport,
+  PlatformUserPortAdapter,
+  PlatformUserSeed,
+  PlatformUserVocabulary
+} from './platform-user-conformance.types'
 export { WorkspaceCaseSkipped } from './case-kit'
 export {
   runWorkspaceDirectoryConformance,
@@ -59,3 +80,21 @@ export type {
   WorkspacePortAdapter,
   WorkspacePortHooks
 } from './workspace-conformance.types'
+
+// Tenant registry: the port's conformance kit and an in-memory reference registry.
+export {
+  runTenantRegistryPortConformance,
+  tenantRegistryConformanceCaseNames,
+  tenantRegistryPortConformanceCases
+} from './tenant-registry-conformance'
+export { TenantRegistryCaseSkipped } from './tenant-registry-case-kit'
+export { createInMemoryTenantRegistry } from './in-memory-tenant-registry'
+export type { InMemoryTenantRegistry } from './in-memory-tenant-registry'
+export type {
+  TenantRegistryCaseResult,
+  TenantRegistryCaseStatus,
+  TenantRegistryConformanceCase,
+  TenantRegistryConformanceOptions,
+  TenantRegistryConformanceReport,
+  TenantRegistryPortAdapter
+} from './tenant-registry-conformance.types'

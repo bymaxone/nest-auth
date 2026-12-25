@@ -62,6 +62,15 @@ export const BYMAX_AUTH_HOOKS = Symbol('BYMAX_AUTH_HOOKS')
 export const BYMAX_AUTH_ACCOUNT_PROVISIONER = Symbol('BYMAX_AUTH_ACCOUNT_PROVISIONER')
 
 /**
+ * Token for the platform password preparer (`IPlatformPasswordPreparer`): the narrow door the `admin`
+ * subpath hashes a platform administrator's password through, so `PasswordService` never has to be exported.
+ * Always provided by `BymaxAuthModule`.
+ *
+ * For the platform account writes of `@bymax-one/nest-auth/admin`.
+ */
+export const BYMAX_AUTH_PLATFORM_PASSWORD_PREPARER = Symbol('BYMAX_AUTH_PLATFORM_PASSWORD_PREPARER')
+
+/**
  * Injection token for the password breach checker (`IPasswordBreachChecker`).
  *
  * Optional. When the consumer supplies none, the module registers a checker that approves
@@ -126,6 +135,12 @@ export const BYMAX_AUTH_MEMBERSHIP_REPOSITORY = Symbol('BYMAX_AUTH_MEMBERSHIP_RE
  * and the `admin` subpath answers `auth.feature_not_configured` where it is needed.
  */
 export const BYMAX_AUTH_USER_DIRECTORY_REPOSITORY = Symbol('BYMAX_AUTH_USER_DIRECTORY_REPOSITORY')
+
+/**
+ * Injection token for the optional {@link ITenantRegistry}, the list of tenants a deployment accepts.
+ * Provide it in `extraProviders`; without it no tenant is looked up and nothing about tenants changes.
+ */
+export const BYMAX_AUTH_TENANT_REGISTRY = Symbol('BYMAX_AUTH_TENANT_REGISTRY')
 
 /**
  * Injection token for the host's {@link IWorkspaceAuditRepository} implementation.

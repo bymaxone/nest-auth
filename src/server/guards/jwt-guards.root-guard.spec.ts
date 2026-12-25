@@ -40,7 +40,11 @@ const GUARDS: readonly (readonly [
   ],
   [
     'JwtPlatformGuard',
-    () => new JwtPlatformGuard(...(Array(4).fill({}) as [never, never, never, never]), {} as never)
+    () =>
+      new JwtPlatformGuard(
+        ...(Array(5).fill({}) as [never, never, never, never, never]),
+        {} as never
+      )
   ]
 ]
 

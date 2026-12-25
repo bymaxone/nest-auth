@@ -31,7 +31,10 @@ import type {
 } from '../interfaces/membership-repository.interface'
 import type {
   AuthPlatformUser,
-  IPlatformUserRepository
+  IPlatformUserRepository,
+  PlatformUserCounts,
+  PlatformUserPage,
+  SafeAuthPlatformUser
 } from '../interfaces/platform-user-repository.interface'
 import type {
   IUserDirectoryRepository,
@@ -376,6 +379,36 @@ export const USER_REPOSITORY_CONTRACT: RepositoryContract<IUserRepository> = {
   findManyByIds: { list: USER }
 }
 
+/** A count by a key the host names (a status, a role): each own entry of the answer is read, whatever its key. */
+const COUNTS_BY_KEY = { entries: 'number' } as const satisfies Contract<Record<string, number>>
+
+/** One platform administrator as the directory reads it: the record without its credential fields. */
+const SAFE_PLATFORM_USER = {
+  fields: {
+    id: 'id',
+    email: '~string',
+    name: '~string',
+    role: 'string',
+    status: 'string',
+    mfaEnabled: 'boolean',
+    platformId: '~id',
+    lastLoginAt: '~date',
+    updatedAt: '~date',
+    createdAt: '~date'
+  },
+  nested: {}
+} as const satisfies Contract<SafeAuthPlatformUser>
+
+const PLATFORM_USER_COUNTS = {
+  fields: { total: 'number', byStatus: 'nested', byRole: 'nested' },
+  nested: { byStatus: COUNTS_BY_KEY, byRole: COUNTS_BY_KEY }
+} as const satisfies Contract<PlatformUserCounts>
+
+const PAGE_OF_PLATFORM_USERS = {
+  fields: { items: 'nested', nextCursor: '~string' },
+  nested: { items: { list: SAFE_PLATFORM_USER } }
+} as const satisfies Contract<PlatformUserPage>
+
 /** What is read from each answer of the platform user repository. */
 export const PLATFORM_USER_REPOSITORY_CONTRACT: RepositoryContract<IPlatformUserRepository> = {
   findById: orNothing(PLATFORM_USER),
@@ -383,7 +416,12 @@ export const PLATFORM_USER_REPOSITORY_CONTRACT: RepositoryContract<IPlatformUser
   updateLastLogin: 'void',
   updateMfa: 'void',
   updatePassword: 'void',
-  updateStatus: 'void'
+  updateStatus: 'void',
+  create: PLATFORM_USER,
+  list: PAGE_OF_PLATFORM_USERS,
+  count: PLATFORM_USER_COUNTS,
+  updateRole: 'string',
+  updateStatusGuarded: 'string'
 }
 
 /** What is read from each answer of the API key repository. */
@@ -502,9 +540,6 @@ const SAFE_USER = {
   },
   nested: {}
 } as const satisfies Contract<SafeAuthUser>
-
-/** A count by a key the host names (a status, a role): each own entry of the answer is read, whatever its key. */
-const COUNTS_BY_KEY = { entries: 'number' } as const satisfies Contract<Record<string, number>>
 
 const COUNTS = {
   fields: {

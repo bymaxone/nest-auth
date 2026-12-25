@@ -17,6 +17,7 @@
 // `node:zlib`'s brotli matches what npm/CDN compression produces on the wire.
 
 import { readFileSync, statSync } from 'node:fs'
+import { isBuiltin } from 'node:module'
 import { build } from 'esbuild'
 import { brotliCompressSync, constants } from 'node:zlib'
 import { fileURLToPath } from 'node:url'
@@ -293,12 +294,12 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // entry file 4,853 B against 4,883 B. The provider owns the abort of its revalidation request and
 // the identity a revalidation answers for. A budget is a measured size plus headroom, so a
 // change that crosses it states the new measurement here.
-// The native sign-in surface (`createIdTokenClient`) measures 3,289 B, and its line holds that plus 30 B
-// (3,319 B). It is a line of its own because a web frontend never imports it: `createAuthClient` does not
-// reach it, and that line measures 4,365 B with it in the entry. The client entry file holds it as well; with
+// The native sign-in surface (`createIdTokenClient`) has a line of its own, with its measurement. It is a
+// line of its own because a web frontend never imports it: `createAuthClient` does not reach it, and its
+// line measures the entry without it. The client entry file holds it as well; with
 // the bearer client beside it, the entry measures 7,339 B and its line holds 7,367 B.
 // The cookie-mode refresh is bounded by the request timeout (`createAuthFetch`), which the auth
-// surface (4,365 B) and the native sign-in surface (3,289 B) both carry.
+// surface and the native sign-in surface both carry; their lines hold the measurements.
 //
 // WHY THE SURFACES CAN BE TRUSTED. A consumer's bundler can only drop what it can prove unused, and a
 // top-level `__name(...)` call, which `keepNames` adds after every function, cannot be proven unused.
@@ -347,37 +348,56 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // append of `events.mode: 'required'`, 1,871 B in all against the entry without them (no module entered the bundle).
 // It also carries the platform plane's WebSocket ticket: the route, the plane tag on a ticket and the refusal of a
 // ticket redeemed on the other plane, 726 B over the measured 239,363.
-// It also carries the workspace directory read: the contract entries of the four optional repository reads,
-// the guard that copies a host's answer, the invitation index count and the export helper that lets the admin
-// subpath inject the repository, 415 B over the measured 241,838 (242,253 on this entry).
-// The server line holds the measured entry plus 30 B of headroom. The embedded package version can move
+// It also carries the static references to `class-validator` and `class-transformer` that the validation pipe
+// hands to Nest, which keeps Nest from starting an asynchronous import of either.
+// It also carries the sites that record the remaining sign-ins and the registrations behind them: the MFA, OAuth,
+// ID-token and invitation logins, the registration of an account those create, and the shared helper that stores
+// them (`record-sign-in`, the one module that entered the bundle), 517 B over the measured 241,762.
+// The workspace invitation signup records its registration and its login through that helper: 173 B over 242,279,
+// two calls and the injected recorder, and no module that was not already in the bundle.
+// It also carries the audit-trail export's window rule (`resolveWindow`) and the `reads()` check of the optional
+// reads, 281 B over the measured 242,441.
+// It also carries platform cookie delivery: the delivery resolution and its boot checks, the cookie helpers, the origin
+// guard, the cookie interceptor and the cookie scheme descriptions of the OpenAPI document.
+// It also carries the repository guard's reads of the platform user port's optional methods (`create`, `list`,
+// `count`, `updateRole` and `updateStatusGuarded`).
+// It also carries the four tenant error codes and the tenant vocabulary.
+// It also carries `guardPlatformUserRepository` and the platform password preparer, which the platform administration
+// of the admin subpath reads through the shared runtime.
+// The server line holds the measured entry, 249,233 B, plus 30 B of headroom. The embedded package version can move
 // the compressed size without changing the raw length.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 242_283 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 249_874 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
-  // check, the account actions with the protected-role and actor-reach rules, the address mask and the module,
-  // and `WorkspaceAdminService`, the read-only workspace directory with its input checks, row checks and
-  // bounded fan-out, 30 B above the measured 17,704 B, which includes the removal's awaited event and the
-  // provisioner call in `createUser` that keeps the event store's refusal. Everything else it needs is read from
-  // the server entry, so none of it is bundled.
-  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 17_734 },
+  // check, the account actions with the protected-role and actor-reach rules, the address mask, the module and
+  // the key check shared by `forRoot`, `forRootAsync` and `statuses`, and the audit-trail export (the service, its
+  // input check and its page loop with the per-page timeout), 30 B above the measured 18,398 B. That is 2,999 B over
+  // the 15,399 B measured without the export, whose doc comments the bundle keeps, which includes the removal's awaited event and the provisioner call in
+  // `createUser` that keeps the event store's refusal. Everything else it needs is read from the server entry, so
+  // none of it is bundled. It also carries `PlatformAdminService`: the reads and the create of platform
+  // administrators, their input check, the field-by-field row projection and the guarded repository provider,
+  // and the noting wrapper that keeps the create's answer when the guard refuses to copy it, and the role,
+  // status and session writes with the reach rule they share, and the credential writes (the second-factor reset,
+  // the password set and the own-password change with the availability checks and the re-read that refuses a
+  // concurrent recovery write), 25,433 B measured, plus 30 B.
+  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 25_463 },
   // The description service, the `planes` check and the module, 30 B above the measured 1,323 B. The marker and the predicate it
   // re-exports live in the server entry, so none of them is bundled.
   { name: 'rate-limit (limit description)', path: 'dist/rate-limit/index.mjs', brotli: 1_353 },
-  // The workspace, API key and user directory ports' conformance kits and the in-memory reference stores,
-  // and the in-memory workspace directory, 30 B above the measured 21,430 B.
-  // It is a test-time subpath: a host's production bundle never imports it.
-  { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 21_460 },
-  // 30 B above the measured 5,797 B.
-  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_827 },
+  // The workspace, API key, user directory, tenant registry and platform user ports' conformance kits and the in-memory
+  // reference stores, 30 B above the measured 39,101 B, which includes the platform user kit with its last-holder, race and filter cases, and the tenant registry kit's read, near-miss, update, create, list, no-search, search, race, state and limit cases, the write and state helpers they share, and the across-tenants tie case with its optional `seedWithId` and its four stored rows, the
+  // predicate that leaves it out of the list, and the store's tenant-and-id keys. It is a test-time subpath: a host's production bundle never imports it. It imports nothing at run time but Node built-ins, which `testingImportProblems` checks on the built file.
+  { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 39_131 },
+  // 30 B above the measured 6,269 B, which holds the platform cookie names and paths of cookie delivery and the tenant vocabulary and error codes.
+  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 6_299 },
   // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of 9,294 B, which holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls, the workspace audit read and the account and invitation clients together. A consumer pays only
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
   // as a whole.
-  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 9_324 },
+  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 9_354 },
   // The react entry is every provider and hook, compressed as shipped: 30 B above its measurement of
-  // 5,541 B.
-  { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 5_882 },
+  // 5,884 B.
+  { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 5_914 },
   { name: 'nextjs  (proxy + handlers)', path: 'dist/nextjs/index.mjs', brotli: 9_571 }
 ]
 
@@ -386,12 +406,12 @@ const BUDGETS = [
  * bundled and minified, then brotli-compressed. `react` stays external, as it is a peer dependency.
  */
 const SURFACES = [
-  // 30 B above the measured 4,365 B.
+  // 30 B above the measured 4,489 B, which holds the `auth.mfa_enrollment_required` code and the tenant error codes.
   {
     name: 'client  auth surface (createAuthClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient'],
-    brotli: 4_439
+    brotli: 4_519
   },
   {
     name: 'react   auth surface (AuthProvider, useSession)',
@@ -399,33 +419,33 @@ const SURFACES = [
     exports: ['AuthProvider', 'useSession'],
     brotli: 1_571
   },
-  // The measured 5,210 B plus 29 B of headroom.
+  // The measured 5,298 B plus 30 B of headroom.
   {
     name: 'client  workspace surface (+ createWorkspaceClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient', 'createWorkspaceClient'],
-    brotli: 5_239
+    brotli: 5_328
   },
-  // 30 B above the measured 4,684 B: the auth client with the account and the invitation clients.
+  // 30 B above the measured 4,767 B: the auth client with the account and the invitation clients.
   {
     name: 'client  account surface (+ account, invitation)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient', 'createAccountClient', 'createInvitationClient'],
-    brotli: 4_754
+    brotli: 4_797
   },
-  // 30 B above the measured 5,125 B: the platform client with the bearer transport it shares, the session revocation, the MFA management and the WebSocket ticket.
+  // 30 B above the measured 5,173 B: the platform client with the bearer transport it shares, the session revocation, the MFA management and the WebSocket ticket.
   {
     name: 'client  platform surface (createPlatformAuthClient)',
     from: 'dist/client/index.mjs',
     exports: ['createPlatformAuthClient'],
-    brotli: 5_155
+    brotli: 5_203
   },
-  // 30 B above the measured 1,337 B.
+  // 30 B above the measured 1,374 B: the enrolment flag the session carries.
   {
     name: 'react   platform surface (PlatformAuthProvider, usePlatformSession)',
     from: 'dist/react/index.mjs',
     exports: ['PlatformAuthProvider', 'usePlatformSession'],
-    brotli: 1_367
+    brotli: 1_404
   },
   {
     name: 'react   workspace surface (+ WorkspaceProvider)',
@@ -438,33 +458,33 @@ const SURFACES = [
   // the client with the memory store 5,964 B (5,994 B) and the compose point alone 1,644 B (1,674 B),
   // most of it the shared error-code table that every client import carries. The client reuses the typed methods of `createAuthClient`
   // through `clientOver`, not `createAuthClient` itself, so neither bearer line carries the cookie
-  // wrapper. The `createAuthClient` line measures 4,365 B (budget 4,395 B).
+  // wrapper. The `createAuthClient` line holds its measurement.
   {
     name: 'client  bearer fetch (createBearerAuthFetch, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthFetch', 'createMemoryTokenStore'],
-    // 4,038 B measured: the store's plane claim and its refusal are part of the transport.
-    brotli: 4_068
+    // 4,074 B measured: the store's plane claim and its refusal are part of the transport.
+    brotli: 4_104
   },
   {
     name: 'client  bearer client (createBearerAuthClient, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthClient', 'createMemoryTokenStore'],
-    // 6,023 B measured, the same claim.
-    brotli: 6_053
+    // 6,054 B measured, the same claim.
+    brotli: 6_084
   },
   {
     name: 'client  bearer compose point (persistAuthResult)',
     from: 'dist/client/index.mjs',
     exports: ['persistAuthResult'],
-    brotli: 1_729
+    brotli: 1_770
   },
-  // 3,371 B (budget 3,401 B), which includes the shared error reader that reads the flat envelope.
+  // 3,540 B (budget 3,570 B), which includes the shared error reader that reads the flat envelope.
   {
     name: 'client  native sign-in surface (createIdTokenClient)',
     from: 'dist/client/index.mjs',
     exports: ['createIdTokenClient'],
-    brotli: 3_476
+    brotli: 3_570
   },
   // The MFA and sessions clients are separate factories on purpose: a frontend with no MFA screen or
   // no session list imports neither. Each line holds its measurement with 30 B of headroom.
@@ -472,13 +492,13 @@ const SURFACES = [
     name: 'client  mfa surface (createMfaClient)',
     from: 'dist/client/index.mjs',
     exports: ['createMfaClient'],
-    brotli: 3_400
+    brotli: 3_440
   },
   {
     name: 'client  sessions surface (createSessionsClient)',
     from: 'dist/client/index.mjs',
     exports: ['createSessionsClient'],
-    brotli: 3_544
+    brotli: 3_596
   },
   {
     name: 'react   mfa surface (+ useMfa)',
@@ -606,6 +626,25 @@ function treeShakingProblems() {
   return problems
 }
 
+/**
+ * @returns {string[]} The modules `dist/testing/index.mjs` imports that are not Node built-ins, empty when none.
+ *   A package there would be a peer every test-time consumer had to install, for kits that need none.
+ */
+function testingImportProblems() {
+  const text = readFileSync(resolve(ROOT, 'dist/testing/index.mjs'), 'utf8')
+  const specifiers = [
+    ...text.matchAll(/\b(?:import|export)\b[^'"`;]*?\bfrom\s*['"]([^'"]+)['"]/g),
+    ...text.matchAll(/\bimport\s*['"]([^'"]+)['"]/g),
+    ...text.matchAll(/\bimport\(\s*['"]([^'"]+)['"]\s*\)/g)
+  ].map((m) => m[1])
+  return specifiers
+    .filter((specifier) => !isBuiltin(specifier))
+    .map(
+      (s) =>
+        `dist/testing/index.mjs imports "${s}"; the testing entry may import only Node built-ins`
+    )
+}
+
 /** @returns {Promise<string[]>} What is wrong with the error classes, empty when nothing is. */
 async function errorClassProblems() {
   const problems = []
@@ -698,6 +737,7 @@ async function isolationProblems() {
 
 const nameProblems = [
   ...treeShakingProblems(),
+  ...testingImportProblems(),
   ...(await errorClassProblems()),
   ...(await isolationProblems())
 ]

@@ -30,6 +30,7 @@ const EXPECTED_ERROR_CODES = {
   EMAIL_CHANGE_TOKEN_INVALID: 'auth.email_change_token_invalid',
   EMAIL_CHANGE_NOT_PENDING: 'auth.email_change_not_pending',
   MFA_REQUIRED: 'auth.mfa_required',
+  MFA_ENROLLMENT_REQUIRED: 'auth.mfa_enrollment_required',
   MFA_INVALID_CODE: 'auth.mfa_invalid_code',
   MFA_ALREADY_ENABLED: 'auth.mfa_already_enabled',
   MFA_NOT_ENABLED: 'auth.mfa_not_enabled',
@@ -72,7 +73,11 @@ const EXPECTED_ERROR_CODES = {
   FEATURE_NOT_CONFIGURED: 'auth.feature_not_configured',
   USER_NOT_FOUND: 'auth.user_not_found',
   LAST_ADMIN: 'auth.last_admin',
-  ACCOUNT_STATE_CONFLICT: 'auth.account_state_conflict'
+  ACCOUNT_STATE_CONFLICT: 'auth.account_state_conflict',
+  TENANT_NOT_FOUND: 'auth.tenant_not_found',
+  TENANT_SUSPENDED: 'auth.tenant_suspended',
+  TENANT_CONFLICT: 'auth.tenant_conflict',
+  TENANT_REGISTRY_UNAVAILABLE: 'auth.tenant_registry_unavailable'
 }
 
 describe('auth-error-codes', () => {

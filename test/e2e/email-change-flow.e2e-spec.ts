@@ -15,7 +15,10 @@
 import type { INestApplication } from '@nestjs/common'
 import request from 'supertest'
 
-import { BYMAX_AUTH_EMAIL_PROVIDER } from '../../src/server/bymax-auth.constants'
+import {
+  BYMAX_AUTH_EMAIL_PROVIDER,
+  BYMAX_AUTH_OPTIONS
+} from '../../src/server/bymax-auth.constants'
 import type { BootstrappedTestApp, CapturedEmail, MockEmailProvider } from './setup'
 import { bootstrapTestApp, createMockEmailProvider, expectAuthError } from './setup'
 
@@ -362,6 +365,7 @@ describe('email change flow (E2E)', () => {
     let provider: ChangeCapturingProvider
     let accessToken: string
     let redis: BootstrappedTestApp['redis']
+    let namespace: string
 
     const bearer = (): [string, string] => ['Authorization', `Bearer ${accessToken}`]
     const requestChange = (newEmail = NEW_EMAIL): Promise<request.Response> =>
@@ -380,7 +384,7 @@ describe('email change flow (E2E)', () => {
 
     /** Moves the last mail of the pending change into the past, as a minute going by would. */
     async function ageLastMail(): Promise<void> {
-      const [key] = await redis.keys('*ecu:*')
+      const [key] = await redis.keys(`${namespace}:ecu:*`)
       const raw = (await redis.get(key!))!
       const cut = raw.indexOf('\n')
       const fields = JSON.parse(raw.slice(cut + 1)) as { lastSentAt: string }
@@ -393,6 +397,7 @@ describe('email change flow (E2E)', () => {
       const boot = await bootstrapWithEmailChange(provider)
       app = boot.app
       redis = boot.redis
+      namespace = boot.app.get<{ redisNamespace: string }>(BYMAX_AUTH_OPTIONS).redisNamespace
       accessToken = await registerOriginal(app)
     })
 
@@ -515,7 +520,7 @@ describe('email change flow (E2E)', () => {
         await request(app.getHttpServer()).post('/email/change/confirm').send({ token: heldToken }),
         'auth.email_change_token_invalid'
       )
-      expect(await redis.keys('*ecu:*')).toEqual([])
+      expect(await redis.keys(`${namespace}:ecu:*`)).toEqual([])
     })
 
     it('refuses both routes without a credential', async () => {

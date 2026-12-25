@@ -18,6 +18,7 @@ import type { ControllerFlags } from './controller-flags.interface'
 import type { InvitationOptions } from './invitation-options.interface'
 import type { OAuthOptions } from './oauth-options.interface'
 import type { OpenApiOptionGroup } from './openapi-options.interface'
+import type { PlatformOptionGroup } from './platform-options.interface'
 import type { BymaxAuthRateLimitOptions } from './rate-limit-options.interface'
 import type { AuthUser } from './user-repository.interface'
 import type { RegistrationMode, WorkspaceOptions } from './workspace-options.interface'
@@ -67,7 +68,8 @@ export interface TenantResolverRequest {
   readonly hostname: string
 }
 
-export interface BymaxAuthModuleOptions extends OpenApiOptionGroup, WithAuthEventsOption {
+export interface BymaxAuthModuleOptions
+  extends OpenApiOptionGroup, WithAuthEventsOption, PlatformOptionGroup {
   /**
    * Secret the Redis identifiers derive from. Optional; default: `jwt.secret`.
    *
@@ -622,19 +624,6 @@ export interface BymaxAuthModuleOptions extends OpenApiOptionGroup, WithAuthEven
      * Default: `600` (10 minutes)
      */
     otpTtlSeconds?: number
-  }
-
-  /**
-   * Platform administration module configuration.
-   * When enabled, registers platform admin endpoints and guards.
-   */
-  platform?: {
-    /**
-     * Enables platform admin login, guards, and controllers.
-     * Requires `roles.platformHierarchy` to be defined.
-     * Default: `false`
-     */
-    enabled?: boolean
   }
 
   /**

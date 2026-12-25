@@ -106,7 +106,14 @@ const GROUP_KEYS = {
   emailVerification: { required: true, otpTtlSeconds: true } satisfies Keys<
     Group<'emailVerification'>
   >,
-  platform: { enabled: true } satisfies Keys<Group<'platform'>>,
+  platform: {
+    enabled: true,
+    tokenDelivery: true,
+    trustedOrigins: true,
+    cookies: true,
+    mfa: true,
+    checkStatus: true
+  } satisfies Keys<Group<'platform'>>,
   invitations: {
     enabled: true,
     tokenTtlSeconds: true,
@@ -175,6 +182,7 @@ const GROUP_KEYS = {
     maxPendingInvitationsPerWorkspace: true,
     membershipCacheTtlSeconds: true,
     deletionGraceDays: true,
+    maxExportRows: true,
     accessDeniedEvents: true,
     resolveRequestWorkspace: true,
     resolveWsWorkspace: true
@@ -217,6 +225,15 @@ const WORKSPACE_SUBGROUP_KEYS: Readonly<Record<string, readonly string[]>> = {
   roles: ['hierarchy', 'ownerRole'],
   permissions: ['manageWorkspace', 'deleteWorkspace', 'manageMembers', 'viewMembers', 'viewAudit']
 }
+
+/** The keys of `platform.cookies`, a group of plain settings read like the fixed groups. */
+const PLATFORM_COOKIE_KEYS: readonly string[] = [
+  'accessTokenName',
+  'refreshTokenName',
+  'accessCookiePath',
+  'refreshCookiePath',
+  'mfaTempCookiePath'
+]
 
 /** Whether a value can be a group: an object, a class instance included, and not an array. */
 function isObjectGroup(value: unknown): value is object {
@@ -288,6 +305,10 @@ export function dropUnset(options: BymaxAuthModuleOptions): BymaxAuthModuleOptio
     const entry = copy[name]
     if (!isObjectGroup(entry)) continue
     const group = readSetKeys(entry, Object.keys(keys))
+    if (name === 'platform') {
+      const inner = group['cookies']
+      if (isObjectGroup(inner)) group['cookies'] = readSetKeys(inner, PLATFORM_COOKIE_KEYS)
+    }
     if (name === 'workspaces') {
       for (const [sub, subKeys] of Object.entries(WORKSPACE_SUBGROUP_KEYS)) {
         const inner = group[sub]

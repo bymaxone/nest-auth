@@ -39,6 +39,10 @@ sessions completes it. Throws for an id that resolves to nobody, so a typo canno
 > `MfaService` is only registered when `controllers.mfa` or `controllers.platform` is on —
 > otherwise add it to `extraProviders` to inject it.
 
+## Platform administrators — `PlatformAdminService`
+
+Exported by `BymaxAuthAdminModule`; no route is mounted. `describeConfig()`, `listAdministrators(params, actor)`, `countAdministrators(actor)` and `getAdministrator({ id }, actor)` read the platform user repository and answer a `PlatformAdministratorView` that holds no hash, secret or recovery code. `createAdministrator({ email, name, password, role }, actor)` stores an active administrator without MFA, answers `{ created: false }` for a taken e-mail and is audited as `platform.admin.create`; without an `onAdminAction` hook it answers `503` before hashing. `platform: { statuses, protectedRole }` on `BymaxAuthAdminModule` sets the platform plane's status names and protected role (`describeConfig()` reports both), and the view carries `isBlocked`, `mfaEnrollmentRequired` and `updatedAt`. The caller is a platform administrator or a `SystemActor`; a repository without the method a call needs answers `501 auth.feature_not_configured`. `changeAdministratorRole`, `suspendAdministrator`, `reactivateAdministrator` and `revokeAdministratorSessions` act on one administrator and `describeConfig()` reports which of them the deployment can run. The full contract is in the README, "Platform administrators".
+
 ## Checking revocation outside a guard — `AuthRevocationService`
 
 The JWT guards do not decide revocation themselves; they delegate to one service, and that

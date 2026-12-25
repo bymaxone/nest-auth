@@ -558,6 +558,24 @@ describe('onSessionsRevoked (E2E)', () => {
       expect(await onlyEvent()).toMatchObject({ reason: 'all_sessions_revoked' })
     })
 
+    it('fires on PlatformAuthService.revokeOtherPlatformSessions, naming the sessions it ended', async () => {
+      const kept = await platformLogin()
+      const other = await platformLogin()
+      const claims = JSON.parse(
+        Buffer.from(kept.accessToken.split('.')[1] ?? '', 'base64url').toString('utf8')
+      ) as { sid: string }
+
+      await boot.app.get(PlatformAuthService).revokeOtherPlatformSessions(ADMIN_ID, claims.sid)
+
+      const event = await onlyEvent()
+      expect(event).toMatchObject({
+        userId: ADMIN_ID,
+        plane: 'platform',
+        reason: 'other_sessions_revoked'
+      })
+      expect(event.sessionIds).toEqual([hashOf(other.refreshToken)])
+    })
+
     it('fires when a refresh finds the administrator gone', async () => {
       const tokens = await platformLogin()
       jest.spyOn(boot.platformRepo, 'findById').mockResolvedValue(null)
@@ -635,7 +653,11 @@ describe('onSessionsRevoked (E2E)', () => {
         'revokeAllSessions',
         'revokeSessionMetadata'
       ])
-      expect(revoking(PlatformAuthService)).toEqual(['logout', 'revokeAllPlatformSessions'])
+      expect(revoking(PlatformAuthService)).toEqual([
+        'logout',
+        'revokeAllPlatformSessions',
+        'revokeOtherPlatformSessions'
+      ])
       expect(revoking(MfaService)).toEqual(['disable', 'resetMfa'])
       expect(revoking(PasswordResetService)).toEqual([
         'changePassword',
