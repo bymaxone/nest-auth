@@ -385,8 +385,8 @@ const BUDGETS = [
   // as a whole.
   { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 9_324 },
   // The react entry is every provider and hook, compressed as shipped: 30 B above its measurement of
-  // 5,541 B.
-  { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 5_927 },
+  // 5,884 B.
+  { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 5_914 },
   { name: 'nextjs  (proxy + handlers)', path: 'dist/nextjs/index.mjs', brotli: 9_571 }
 ]
 
@@ -429,12 +429,12 @@ const SURFACES = [
     exports: ['createPlatformAuthClient'],
     brotli: 5_203
   },
-  // 30 B above the measured 1,379 B: the enrolment flag the session carries.
+  // 30 B above the measured 1,374 B: the enrolment flag the session carries.
   {
     name: 'react   platform surface (PlatformAuthProvider, usePlatformSession)',
     from: 'dist/react/index.mjs',
     exports: ['PlatformAuthProvider', 'usePlatformSession'],
-    brotli: 1_409
+    brotli: 1_404
   },
   {
     name: 'react   workspace surface (+ WorkspaceProvider)',
