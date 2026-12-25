@@ -218,6 +218,8 @@ export const AUTH_INVITATION_ROUTES = {
  * the ID-token route serves `'google'` and `'apple'` when configured for ID tokens.
  */
 export const AUTH_OAUTH_ROUTES = {
+  /** GET — the origin host redeems the one-time code a central callback handed it (central callback only). */
+  handoff: 'oauth/handoff',
   /** GET — redirect the browser to the provider's consent screen. */
   initiate: 'oauth/:provider',
   /** GET — the provider redirects back here with the authorization code. */

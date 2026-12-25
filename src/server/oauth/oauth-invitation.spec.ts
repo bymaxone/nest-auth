@@ -1,3 +1,4 @@
+import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { HookContext } from '../interfaces/auth-hooks.interface'
 import type { AuthUser } from '../interfaces/user-repository.interface'
@@ -33,7 +34,7 @@ describe('oauth invitation', () => {
   describe('vetInvitation().state', () => {
     it('holds the hash and that the host was not asked, until it is', async () => {
       const pending = await vetInvitation(
-        accepts as unknown as InvitationAccepts,
+        accepts,
         { provider: 'google', tenantId: 'tenant-1', codeVerifier: 'v', workspaceInvitation: HASH },
         PROFILE
       )
@@ -47,7 +48,7 @@ describe('oauth invitation', () => {
 
     it('completes with what the host was asked, read when it runs', async () => {
       const pending = await vetInvitation(
-        accepts as unknown as InvitationAccepts,
+        accepts,
         { provider: 'google', tenantId: 'tenant-1', codeVerifier: 'v', workspaceInvitation: HASH },
         PROFILE
       )
@@ -65,7 +66,7 @@ describe('oauth invitation', () => {
     })
 
     it('offers complete and nothing that could ask the host again', () => {
-      const reopened = reopenInvitation(accepts as unknown as InvitationAccepts, {
+      const reopened = reopenInvitation(accepts, {
         hash: HASH,
         hostAsked: true
       })
@@ -74,7 +75,7 @@ describe('oauth invitation', () => {
     })
 
     it.each([true, false])('completes by the hash with hostAsked %s', async (hostAsked) => {
-      const reopened = reopenInvitation(accepts as unknown as InvitationAccepts, {
+      const reopened = reopenInvitation(accepts, {
         hash: HASH,
         hostAsked
       })
@@ -91,7 +92,7 @@ describe('oauth invitation', () => {
     })
 
     it('announces an account the flow created once the session is open, and only then', async () => {
-      const reopened = reopenInvitation(accepts as unknown as InvitationAccepts, {
+      const reopened = reopenInvitation(accepts, {
         hash: HASH,
         hostAsked: false
       })
@@ -104,7 +105,7 @@ describe('oauth invitation', () => {
     })
 
     it('announces nothing for an account that existed', async () => {
-      const reopened = reopenInvitation(accepts as unknown as InvitationAccepts, {
+      const reopened = reopenInvitation(accepts, {
         hash: HASH,
         hostAsked: false
       })
@@ -117,9 +118,9 @@ describe('oauth invitation', () => {
 
     it('lets a refusal of completeOAuth through', async () => {
       accepts.completeOAuth.mockRejectedValue(
-        new AuthException('auth.invalid_invitation_token' as never)
+        new AuthException(AUTH_ERROR_CODES.INVALID_INVITATION_TOKEN)
       )
-      const reopened = reopenInvitation(accepts as unknown as InvitationAccepts, {
+      const reopened = reopenInvitation(accepts, {
         hash: HASH,
         hostAsked: false
       })

@@ -21,7 +21,13 @@ import { describeReceived } from './describe-received'
 import { durationToSeconds } from './duration'
 import { resolveEvents, type ResolvedEventsOptions } from './events-options'
 import { withoutInheritedKeys } from './no-inherited-keys'
+import {
+  refuseHandoffProvider,
+  resolveOAuth,
+  type ResolvedOAuth
+} from './oauth-central-callback-options'
 import { OAUTH_NON_PROVIDER_KEYS, validateIdTokenAudiencesOf } from './oauth-id-token-options'
+import { validateOAuthRedirects } from './oauth-redirect-options'
 import { readOptions, validateOptionValues } from './option-values'
 import { overDefaults } from './over-defaults'
 import { resolvePlatformDelivery } from './platform-delivery'
@@ -81,7 +87,10 @@ export type ResolvedOptions = Omit<
   | 'secureCookies'
   | 'mfa'
   | 'rateLimit'
+  | 'oauth'
 > & {
+  /** The `oauth` group; `centralCallback` is resolved, and absent when the host wrote none. */
+  oauth?: ResolvedOAuth
   // `previousSecrets` stays optional: it is absent unless a rotation is in progress, and
   // `Required` would force every consumer to declare an empty array to mean "not rotating".
   // `issuer` and `audience` stay OPTIONAL through the resolution, unlike every other jwt field:
@@ -224,13 +233,11 @@ export function resolveOptions(given: BymaxAuthModuleOptions): ResolvedOptions {
   validateTenantBinding(userOptions)
   validateApiKeys(userOptions)
   const workspaces = resolveWorkspaceOptions(userOptions)
-  validateOAuthSuccessRedirectUrl(userOptions)
-  validateOAuthMfaRedirectUrl(userOptions)
 
   // Split the binding off the rest of the jwt group so the empty-string case can be dropped
   // rather than spread through: spreading `{}` over an already-set key does not remove it.
   const { issuer: rawIssuer, audience: rawAudience, ...jwtWithoutBinding } = userOptions.jwt
-  validateOAuthErrorRedirectUrl(userOptions)
+  validateOAuthRedirects(userOptions, isProductionDeployment(userOptions))
   validateRefreshCookiePath(userOptions.routePrefix, userOptions.cookies)
   validateSameSiteNoneRequiresSecure(userOptions)
   validateProductionCookiesAreSecure(userOptions)
@@ -245,6 +252,7 @@ export function resolveOptions(given: BymaxAuthModuleOptions): ResolvedOptions {
     mfa: _mfa,
     identifierKey: _identifierKey,
     workspaces: _workspaces,
+    oauth: _oauth,
     ...userOptionsWithoutMfa
   } = userOptions
 
@@ -252,6 +260,7 @@ export function resolveOptions(given: BymaxAuthModuleOptions): ResolvedOptions {
 
   const resolved: ResolvedOptions = withoutInheritedKeys({
     ...userOptionsWithoutMfa,
+    ...(userOptions.oauth === undefined ? {} : { oauth: resolveOAuth(userOptions.oauth) }),
 
     jwt: {
       ...DEFAULT_OPTIONS.jwt,
@@ -428,6 +437,7 @@ function withholdSecrets(resolved: ResolvedOptions): void {
   const oauth = Object.fromEntries(
     Object.entries(resolved.oauth).map(([provider, config]): [string, unknown] => {
       if (Object(config) !== config) return [provider, config] // a primitive or null: nothing to hide
+      if (provider === 'centralCallback') return [provider, config] // already the copy resolveOAuth made
       const copy: Record<string, unknown> = { ...(config as Record<string, unknown>) }
       withholdFromSerialization(copy, 'clientSecret')
       return [provider, copy]
@@ -921,6 +931,7 @@ function validateOAuthProviders(
     if (OAUTH_NON_PROVIDER_KEYS.has(providerOrField)) continue
 
     const provider = providerOrField
+    refuseHandoffProvider(provider)
     // A string-keyed record for field-level access only; ResolvedOptions keeps the public type.
     assertObject(`oauth.${provider}`, rawConfig)
     const config = rawConfig as Record<string, unknown>
@@ -946,105 +957,6 @@ function validateOAuthProviders(
           `(received a string). Use an HTTPS URL to prevent authorization code interception.`
       )
     }
-  }
-}
-
-/**
- * Validates `oauth.successRedirectUrl` shape + delivery mode compatibility.
- *
- * Three rules:
- * 1. Must be a non-empty string when set (empty rejected so misconfigured
- *    `process.env.OAUTH_REDIRECT_URL` doesn't silently fall through to "").
- * 2. Must use `https://` or start with `/` (relative) in production. HTTP is
- *    rejected so the post-callback redirect cannot strip away cookie `Secure`
- *    guarantees by hopping to an unencrypted leg.
- * 3. Requires `tokenDelivery` of `'cookie'` or `'both'` — `'bearer'` plus a
- *    redirect would discard the access token (the JSON body is replaced by
- *    a 302), leaving the browser logged-out on the destination page.
- */
-function validateOAuthSuccessRedirectUrl(userOptions: BymaxAuthModuleOptions): void {
-  const url = userOptions.oauth?.successRedirectUrl
-  if (url === undefined) return
-
-  if (typeof url !== 'string' || url.length === 0) {
-    throw new Error(
-      `[BymaxAuthModule] oauth.successRedirectUrl must be a non-empty string when set.`
-    )
-  }
-
-  const isProduction = isProductionDeployment(userOptions)
-  const isSafe = url.startsWith('/') || url.startsWith('https://')
-  if (isProduction && !isSafe) {
-    throw new Error(
-      `[BymaxAuthModule] oauth.successRedirectUrl must use HTTPS or be a same-origin path ` +
-        `(starts with '/') in production (received a string).`
-    )
-  }
-
-  // `tokenDelivery` defaults to `'cookie'`. Only reject when explicitly bearer-only.
-  if (userOptions.tokenDelivery === 'bearer') {
-    throw new Error(
-      `[BymaxAuthModule] oauth.successRedirectUrl is set but tokenDelivery is 'bearer'. ` +
-        `A redirect discards the JSON response body, so the access token would never reach the ` +
-        `client. Use tokenDelivery: 'cookie' or 'both' when configuring a successRedirectUrl.`
-    )
-  }
-}
-
-/**
- * Validates `oauth.mfaRedirectUrl` shape.
- *
- * Two rules (mirrors `successRedirectUrl` minus the delivery-mode invariant):
- * 1. Must be a non-empty string when set.
- * 2. Must use `https://` or start with `/` (relative) in production. HTTP is
- *    rejected so the post-callback redirect cannot strip away cookie `Secure`
- *    guarantees by hopping to an unencrypted leg.
- *
- * No delivery-mode gate: the MFA temp token always travels via the dedicated
- * `mfa_temp_token` cookie (or the JSON body when `mfaRedirectUrl` is omitted),
- * not via the access-token cookie or response body — so `tokenDelivery: 'bearer'`
- * is compatible with this redirect.
- */
-function validateOAuthMfaRedirectUrl(userOptions: BymaxAuthModuleOptions): void {
-  const url = userOptions.oauth?.mfaRedirectUrl
-  if (url === undefined) return
-
-  if (typeof url !== 'string' || url.length === 0) {
-    throw new Error(`[BymaxAuthModule] oauth.mfaRedirectUrl must be a non-empty string when set.`)
-  }
-
-  const isProduction = isProductionDeployment(userOptions)
-  const isSafe = url.startsWith('/') || url.startsWith('https://')
-  if (isProduction && !isSafe) {
-    throw new Error(
-      `[BymaxAuthModule] oauth.mfaRedirectUrl must use HTTPS or be a same-origin path ` +
-        `(starts with '/') in production (received a string).`
-    )
-  }
-}
-
-/**
- * Validates `oauth.errorRedirectUrl` shape.
- *
- * Same two rules as `mfaRedirectUrl`: non-empty string, production HTTPS or
- * same-origin path. No delivery-mode gate — failure redirects never carry
- * tokens, so they are compatible with every `tokenDelivery` mode.
- */
-function validateOAuthErrorRedirectUrl(userOptions: BymaxAuthModuleOptions): void {
-  const url = userOptions.oauth?.errorRedirectUrl
-  if (url === undefined) return
-
-  if (typeof url !== 'string' || url.length === 0) {
-    throw new Error(`[BymaxAuthModule] oauth.errorRedirectUrl must be a non-empty string when set.`)
-  }
-
-  const isProduction = isProductionDeployment(userOptions)
-  const isSafe = url.startsWith('/') || url.startsWith('https://')
-  if (isProduction && !isSafe) {
-    throw new Error(
-      `[BymaxAuthModule] oauth.errorRedirectUrl must use HTTPS or be a same-origin path ` +
-        `(starts with '/') in production (received a string).`
-    )
   }
 }
 

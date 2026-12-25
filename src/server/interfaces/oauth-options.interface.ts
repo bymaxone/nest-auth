@@ -5,8 +5,39 @@
  * @layer Interface
  */
 
+/**
+ * The central OAuth callback: one host receives every provider's redirect, and the browser is handed to the host it
+ * started on, which opens the session there.
+ *
+ * Needs `tokenDelivery` `'cookie'` or `'both'`, a `callbackUrl` with the same host on every provider, and redirect
+ * addresses that are paths (one leading `/`) when they are set.
+ */
+export interface OAuthCentralCallbackOptions {
+  /** Turns the mode on. Defaults to `false`. */
+  enabled?: boolean
+  /**
+   * The hosts a sign-in may start on and be handed back to: an exact host with an optional port, or one leading
+   * wildcard label (`*.example.com` matches exactly one label: not `example.com`, not `a.b.example.com`).
+   * An entry without a port matches a request without a port or the scheme's default port.
+   */
+  allowedHosts?: string[]
+  /**
+   * Decides a host `allowedHosts` does not hold. Called with the normalised host and port as written (`host[:port]`)
+   * and only after the list missed; a throw, a rejection or a value other than `true` is a refusal.
+   */
+  isAllowedHost?: (host: string) => boolean | Promise<boolean>
+  /** How long a handoff code lives, in seconds: an integer from 10 to 120. Defaults to 60. */
+  handoffTtlSeconds?: number
+}
+
 /** Options for OAuth sign-in. See {@link BymaxAuthModuleOptions.oauth}. */
 export interface OAuthOptions {
+  /**
+   * The central callback mode: every provider redirects to one host, which hands the browser to the host the
+   * sign-in started on. Off unless `centralCallback.enabled` is `true`.
+   */
+  centralCallback?: OAuthCentralCallbackOptions
+
   /**
    * URL the browser is redirected to after a successful OAuth callback.
    *

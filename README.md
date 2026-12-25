@@ -1557,6 +1557,7 @@ With the core capabilities enabled (`BymaxCoreModule.forRoot({ capabilities: { e
 | `auth.registration`           | the auth controller is mounted                                        | yes                    |
 | `auth.passwordReset`          | `controllers.passwordReset` is on                                     | yes                    |
 | `auth.oauth`                  | `controllers.oauth` is on and a provider can finish a flow            | yes                    |
+| `auth.oauth.centralCallback`  | `oauth.centralCallback.enabled` is `true`                             | no                     |
 | `auth.invitations`            | `controllers.invitations` is on                                       | yes                    |
 | `auth.emailChange`            | `controllers.emailChange` is on                                       | yes                    |
 | `auth.accountDeletion`        | `controllers.accountDeletion` is on                                   | yes                    |

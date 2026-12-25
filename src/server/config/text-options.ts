@@ -41,7 +41,8 @@ export const TEXT_LIST_OPTIONS: readonly string[] = [
   'platform.trustedOrigins',
   'password.blocklist',
   'oauth.google.idTokenAudiences',
-  'oauth.apple.audiences'
+  'oauth.apple.audiences',
+  'oauth.centralCallback.allowedHosts'
 ]
 
 /** The groups a host passes as an object, each optional. */
@@ -57,6 +58,7 @@ export const OBJECT_GROUPS: readonly string[] = [
   'invitations',
   'emailChange',
   'oauth',
+  'oauth.centralCallback',
   'roles',
   'workspaces',
   'workspaces.roles',

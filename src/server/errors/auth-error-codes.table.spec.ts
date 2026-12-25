@@ -50,6 +50,7 @@ const EXPECTED_ERROR_CODES = {
   REAUTHENTICATION_REQUIRED: 'auth.reauthentication_required',
   INVALID_INVITATION_TOKEN: 'auth.invalid_invitation_token',
   OAUTH_FAILED: 'auth.oauth_failed',
+  OAUTH_ORIGIN_NOT_ALLOWED: 'auth.oauth_origin_not_allowed',
   OAUTH_EMAIL_MISMATCH: 'auth.oauth_email_mismatch',
   PLATFORM_AUTH_REQUIRED: 'auth.platform_auth_required',
   API_KEY_INVALID: 'auth.api_key_invalid',
