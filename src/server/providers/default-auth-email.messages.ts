@@ -89,6 +89,10 @@ export const DEFAULT_MESSAGES: AuthEmailCatalogue = {
     subject: 'A change of your email address was cancelled',
     text: `The pending change of the email address on your account to ${newEmail} was cancelled, and this address stays in use.\n\n${UNEXPECTED_CHANGE_TEXT}`
   }),
+  accountDeletionScheduled: ({ deleteAfter }) => ({
+    subject: 'Your account is scheduled for deletion',
+    text: `Deletion of your account was scheduled and will run on ${deleteAfter.toISOString()}. Until then you can cancel it, and the account stays as it is.\n\n${UNEXPECTED_CHANGE_TEXT}`
+  }),
   mfaEnabled: () => ({
     subject: 'Two-factor authentication is on',
     text: `Two-factor authentication was enabled on your account.\n\n${UNEXPECTED_CHANGE_TEXT}`
