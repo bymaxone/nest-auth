@@ -108,5 +108,14 @@ export class AuthMetrics implements MetricsContributor {
         this.inc(tally.snapshot().lockouts)
       }
     })
+    new Counter({
+      name: 'bymax_auth_tenant_unregistered_total',
+      help: 'Lookups of a tenant id the registry does not hold (observe mode).',
+      registers: [registry],
+      collect(): void {
+        this.reset()
+        this.inc(tally.snapshot().tenantsUnregistered)
+      }
+    })
   }
 }

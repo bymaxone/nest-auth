@@ -91,6 +91,7 @@ export type StoreOperation =
   | 'session_detail_read'
   | 'session_record_read'
   | 'session_detail_rotation'
+  | 'tenant_registry_observe'
   | 'workspace_cache_read'
   | 'workspace_cache_write'
 

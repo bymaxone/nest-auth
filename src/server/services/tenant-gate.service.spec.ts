@@ -1,0 +1,300 @@
+/**
+ * @fileoverview Behaviour of the gate that looks tenants up through the registry.
+ *
+ * @layer Test
+ */
+
+import { Logger } from '@nestjs/common'
+
+import { createInMemoryTenantRegistry } from '../../testing/in-memory-tenant-registry'
+import { resolveOptions, type ResolvedOptions } from '../config/resolved-options'
+import { AuthMetricsTally } from '../observability/auth-metrics-tally'
+import type { AuthRedisService } from '../redis/auth-redis.service'
+import type { ITenantRegistry } from '../interfaces/tenant-registry.interface'
+import { registryTenantResolver } from '../utils/registry-tenant-resolver'
+import { TenantGateService } from './tenant-gate.service'
+
+function optionsOf(
+  tenants: Record<string, unknown>,
+  extra: Record<string, unknown> = {}
+): ResolvedOptions {
+  return resolveOptions({
+    jwt: { secret: 'aB3$kL9#mN2@pQ7!rT5&vX8*zC4^wE6%yH1' },
+    roles: { hierarchy: { ADMIN: ['MEMBER'], MEMBER: [] } },
+    rateLimit: { clientIpSource: 'peer' as const },
+    tenants,
+    ...extra
+  } as never)
+}
+
+function fakeRedis(): { redis: AuthRedisService; gets: string[] } {
+  const store = new Map<string, string>()
+  const gets: string[] = []
+  const redis = {
+    get: jest.fn((key: string) => {
+      gets.push(key)
+      return Promise.resolve(store.get(key) ?? null)
+    }),
+    setIfAbsent: jest.fn((key: string, value: string) => {
+      if (store.has(key)) return Promise.resolve(false)
+      store.set(key, value)
+      return Promise.resolve(true)
+    })
+  } as unknown as AuthRedisService
+  return { redis, gets }
+}
+
+async function seeded(): Promise<ITenantRegistry> {
+  const { registry } = createInMemoryTenantRegistry()
+  await registry.create({
+    id: 'acme-id',
+    hostLabel: 'acme',
+    domains: ['shop.acme.example'],
+    displayName: 'Acme',
+    status: 'suspended',
+    createdAt: new Date('2026-01-01T00:00:00Z'),
+    suspendedAt: new Date('2026-02-01T00:00:00Z'),
+    deletionScheduledFor: null,
+    metadata: {}
+  })
+  return registry
+}
+
+function gateOf(
+  options: ResolvedOptions,
+  registry: ITenantRegistry | undefined,
+  tally?: AuthMetricsTally
+): { gate: TenantGateService; gets: string[]; redis: AuthRedisService } {
+  const { redis, gets } = fakeRedis()
+  return { gate: new TenantGateService(options, redis, registry, tally), gets, redis }
+}
+
+const OBSERVE = { mode: 'observe', cacheTtlSeconds: 30 }
+
+describe('TenantGateService boot checks', () => {
+  it('does nothing in mode off with no registry and no resolver slot', () => {
+    const { gate } = gateOf(optionsOf({}), undefined)
+
+    expect(() => gate.onModuleInit()).not.toThrow()
+    expect(gate.baseDomain).toBeNull()
+  })
+
+  it('refuses a mode that needs a registry when none is provided', () => {
+    const { gate } = gateOf(optionsOf(OBSERVE), undefined)
+
+    expect(() => gate.onModuleInit()).toThrow(/no BYMAX_AUTH_TENANT_REGISTRY provider/u)
+  })
+
+  it('refuses the probe with the mode off', () => {
+    const { gate } = gateOf(optionsOf({}, { controllers: { tenantProbe: true } }), undefined)
+
+    expect(() => gate.onModuleInit()).toThrow(/controllers\.tenantProbe needs tenants\.mode/u)
+  })
+
+  it('refuses a registry resolver with the mode off', () => {
+    const resolver = registryTenantResolver({ baseDomain: 'app.example.com' })
+    const { gate } = gateOf(optionsOf({}, { tenantIdResolver: resolver }), undefined)
+
+    expect(() => gate.onModuleInit()).toThrow(/registryTenantResolver needs tenants\.mode/u)
+  })
+
+  it('binds a resolver, releases it on close and binds it again on the next start', async () => {
+    const registry = await seeded()
+    const resolver = registryTenantResolver({ baseDomain: 'app.example.com' })
+    const options = optionsOf(OBSERVE, { tenantIdResolver: resolver })
+    const first = gateOf(options, registry).gate
+
+    first.onModuleInit()
+    expect(first.baseDomain).toBe('app.example.com')
+    await expect(resolver({ hostname: 'acme.app.example.com' } as never)).resolves.toBe('acme-id')
+    first.onModuleDestroy()
+    expect(first.baseDomain).toBeNull()
+    await expect(resolver({ hostname: 'acme.app.example.com' } as never)).rejects.toMatchObject({
+      response: { error: { code: 'auth.feature_not_configured' } }
+    })
+
+    const second = gateOf(options, registry).gate
+    second.onModuleInit()
+    await expect(resolver({ hostname: 'acme.app.example.com' } as never)).resolves.toBe('acme-id')
+  })
+
+  it('refuses a resolver that already serves another module', async () => {
+    const registry = await seeded()
+    const resolver = registryTenantResolver({ baseDomain: 'app.example.com' })
+    const options = optionsOf(OBSERVE, { tenantIdResolver: resolver })
+    gateOf(options, registry).gate.onModuleInit()
+
+    expect(() => gateOf(options, registry).gate.onModuleInit()).toThrow(/bound to another module/u)
+  })
+
+  it('does not release a resolver another gate holds', async () => {
+    const registry = await seeded()
+    const resolver = registryTenantResolver({ baseDomain: 'app.example.com' })
+    const options = optionsOf(OBSERVE, { tenantIdResolver: resolver })
+    const owner = gateOf(options, registry).gate
+    owner.onModuleInit()
+    const stale = gateOf(options, registry).gate
+    ;(stale as unknown as { bound: unknown }).bound = (owner as unknown as { bound: unknown }).bound
+    ;(owner as unknown as { bound: { gate: unknown } }).bound.gate = {}
+
+    stale.onModuleDestroy()
+
+    expect((owner as unknown as { bound: { gate: unknown } }).bound.gate).not.toBeNull()
+  })
+})
+
+describe('TenantGateService.resolveHost', () => {
+  it('answers nothing when there is no cache', async () => {
+    const { gate } = gateOf(optionsOf({}), undefined)
+
+    await expect(gate.resolveHost('acme.app.example.com', 'app.example.com')).resolves.toBeNull()
+  })
+
+  it.each(['127.0.0.1', '[::1]'])(
+    'answers no tenant for the IP host %s before any read',
+    async (host) => {
+      const registry = await seeded()
+      const spy = jest.spyOn(registry, 'findByDomain')
+      const { gate, gets } = gateOf(optionsOf(OBSERVE), registry)
+
+      await expect(gate.resolveHost(host, 'app.example.com')).resolves.toBeNull()
+      await expect(gate.resolveHost(host, null)).resolves.toBeNull()
+      expect(gets).toEqual([])
+      expect(spy).not.toHaveBeenCalled()
+    }
+  )
+
+  it('resolves a single label under the base domain, whatever the tenant status', async () => {
+    const { gate } = gateOf(optionsOf(OBSERVE), await seeded())
+
+    await expect(
+      gate.resolveHost('acme.app.example.com', 'app.example.com')
+    ).resolves.toMatchObject({
+      id: 'acme-id',
+      status: 'suspended'
+    })
+  })
+
+  it.each([
+    ['the apex', 'app.example.com'],
+    ['a nested label', 'a.acme.app.example.com'],
+    ['a reserved label', 'www.app.example.com']
+  ])('answers no tenant for %s', async (_name, host) => {
+    const { gate, gets } = gateOf(optionsOf(OBSERVE), await seeded())
+
+    await expect(gate.resolveHost(host, 'app.example.com')).resolves.toBeNull()
+    expect(gets).toEqual([])
+  })
+
+  it('looks a custom domain up when it is outside the base domain or there is none', async () => {
+    const { gate } = gateOf(optionsOf(OBSERVE), await seeded())
+
+    await expect(gate.resolveHost('shop.acme.example', 'app.example.com')).resolves.toMatchObject({
+      id: 'acme-id'
+    })
+    await expect(gate.resolveHost('shop.acme.example', null)).resolves.toMatchObject({
+      id: 'acme-id'
+    })
+    await expect(gate.resolveHost('other.example', null)).resolves.toBeNull()
+  })
+
+  it('applies the host-supplied reserved labels', async () => {
+    const { gate } = gateOf(optionsOf({ ...OBSERVE, reservedLabels: ['acme'] }), await seeded())
+
+    await expect(gate.resolveHost('acme.app.example.com', 'app.example.com')).resolves.toBeNull()
+  })
+})
+
+describe('TenantGateService.probe', () => {
+  it.each([
+    ['a tenant label', 'acme.app.example.com', true],
+    ['a custom domain', 'shop.acme.example', true],
+    ['an unknown host', 'nobody.example', false],
+    ['a host with a port', 'shop.acme.example:8080', false],
+    ['an unparsable host', 'a b', false]
+  ])('answers %s', async (_name, input, expected) => {
+    const resolver = registryTenantResolver({ baseDomain: 'app.example.com' })
+    const options = optionsOf(OBSERVE, { tenantIdResolver: resolver })
+    const { gate } = gateOf(options, await seeded())
+    gate.onModuleInit()
+
+    await expect(gate.probe(input)).resolves.toBe(expected)
+  })
+
+  it('looks custom domains only when no registry resolver is bound', async () => {
+    const { gate } = gateOf(optionsOf(OBSERVE), await seeded())
+
+    await expect(gate.probe('acme.app.example.com')).resolves.toBe(false)
+    await expect(gate.probe('shop.acme.example')).resolves.toBe(true)
+  })
+})
+
+describe('TenantGateService.assertUsable', () => {
+  let warn: jest.SpyInstance
+  let info: jest.SpyInstance
+
+  beforeEach(() => {
+    warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+    info = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined)
+  })
+
+  afterEach(() => {
+    warn.mockRestore()
+    info.mockRestore()
+  })
+
+  it('does nothing in mode off', async () => {
+    const tally = new AuthMetricsTally()
+    const { gate } = gateOf(optionsOf({}), undefined, tally)
+
+    await gate.assertUsable('ghost')
+
+    expect(tally.snapshot().tenantsUnregistered).toBe(0)
+    expect(info).not.toHaveBeenCalled()
+  })
+
+  it('lets a registered tenant through silently', async () => {
+    const tally = new AuthMetricsTally()
+    const { gate } = gateOf(optionsOf(OBSERVE), await seeded(), tally)
+
+    await gate.assertUsable('acme-id')
+
+    expect(tally.snapshot().tenantsUnregistered).toBe(0)
+    expect(info).not.toHaveBeenCalled()
+  })
+
+  it('counts every unregistered lookup and logs once per window', async () => {
+    const tally = new AuthMetricsTally()
+    const { gate } = gateOf(optionsOf(OBSERVE), await seeded(), tally)
+
+    await gate.assertUsable('ghost'.repeat(60))
+    await gate.assertUsable('ghost'.repeat(60))
+
+    expect(tally.snapshot().tenantsUnregistered).toBe(2)
+    expect(info).toHaveBeenCalledTimes(1)
+    const logged = info.mock.calls[0]?.[0] as { event: string; tenantId: string }
+    expect(logged.event).toBe('AUTH_TENANT_UNREGISTERED')
+    expect(logged.tenantId).toHaveLength(128)
+  })
+
+  it('works without a tally and with a cache ttl of 0', async () => {
+    const { gate } = gateOf(optionsOf({ mode: 'observe', cacheTtlSeconds: 0 }), await seeded())
+
+    await expect(gate.assertUsable('ghost')).resolves.toBeUndefined()
+    expect(info).toHaveBeenCalledTimes(1)
+  })
+
+  it('logs a registry failure and lets the flow go on', async () => {
+    const registry = await seeded()
+    jest.spyOn(registry, 'findById').mockRejectedValue(new Error('db down'))
+    const { gate } = gateOf(optionsOf(OBSERVE), registry)
+
+    await expect(gate.assertUsable('acme-id')).resolves.toBeUndefined()
+
+    const logged = warn.mock.calls[0]?.[0] as { event: string; operation: string }
+    expect(logged).toMatchObject({
+      event: 'AUTH_STORE_DEGRADED',
+      operation: 'tenant_registry_observe'
+    })
+  })
+})

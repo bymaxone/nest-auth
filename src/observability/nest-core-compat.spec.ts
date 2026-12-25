@@ -58,7 +58,8 @@ describe('observability against @bymax-one/nest-core', () => {
       'bymax_auth_logins_total',
       'bymax_auth_refresh_total',
       'bymax_auth_mfa_verifications_total',
-      'bymax_auth_bruteforce_lockouts_total'
+      'bymax_auth_bruteforce_lockouts_total',
+      'bymax_auth_tenant_unregistered_total'
     ]) {
       expect(text).toContain(`# HELP ${name} `)
       expect(text).toContain(`# TYPE ${name} counter`)
@@ -69,6 +70,7 @@ describe('observability against @bymax-one/nest-core', () => {
       'bymax_auth_mfa_verifications_total{plane="dashboard",outcome="locked"} 0'
     )
     expect(text).toContain('bymax_auth_bruteforce_lockouts_total 0')
+    expect(text).toContain('bymax_auth_tenant_unregistered_total 0')
   })
 
   // Scenario: events happen between scrapes. Expected: the scrape shows them, and a second scrape with no

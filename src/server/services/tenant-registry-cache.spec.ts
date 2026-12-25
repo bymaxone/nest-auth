@@ -1,0 +1,246 @@
+/**
+ * @fileoverview Behaviour of the shared cache in front of the tenant registry.
+ *
+ * @layer Test
+ */
+
+import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
+import { AuthException } from '../errors/auth-exception'
+import type { AuthTenant, ITenantRegistry } from '../interfaces/tenant-registry.interface'
+import type { AuthRedisService } from '../redis/auth-redis.service'
+import { sha256 } from '../crypto/secure-token'
+import {
+  TENANT_STORE_DEADLINE_MS,
+  TenantRegistryCache,
+  toGateTenant
+} from './tenant-registry-cache'
+
+const ROW: AuthTenant = {
+  id: 'acme-id',
+  hostLabel: 'acme',
+  domains: ['acme.example.org'],
+  displayName: 'Acme',
+  status: 'active',
+  createdAt: new Date('2026-01-01T00:00:00Z'),
+  suspendedAt: null,
+  deletionScheduledFor: new Date('2026-12-01T00:00:00Z'),
+  metadata: {},
+  version: 3
+}
+
+interface Fake {
+  readonly store: Map<string, string>
+  readonly redis: AuthRedisService
+  readonly gets: string[]
+}
+
+function fakeRedis(): Fake {
+  const store = new Map<string, string>()
+  const gets: string[] = []
+  const redis = {
+    get: jest.fn((key: string) => {
+      gets.push(key)
+      return Promise.resolve(store.get(key) ?? null)
+    }),
+    setIfAbsent: jest.fn((key: string, value: string) => {
+      if (store.has(key)) return Promise.resolve(false)
+      store.set(key, value)
+      return Promise.resolve(true)
+    })
+  } as unknown as AuthRedisService
+  return { store, redis, gets }
+}
+
+function fakeRegistry(rows: AuthTenant[]): jest.Mocked<ITenantRegistry> {
+  return {
+    findById: jest.fn((id: string) => Promise.resolve(rows.find((r) => r.id === id) ?? null)),
+    findByHostLabel: jest.fn((l: string) =>
+      Promise.resolve(rows.find((r) => r.hostLabel === l) ?? null)
+    ),
+    findByDomain: jest.fn((d: string) =>
+      Promise.resolve(rows.find((r) => r.domains.includes(d)) ?? null)
+    )
+  } as unknown as jest.Mocked<ITenantRegistry>
+}
+
+const idKey = (id: string): string => `tn:id:${sha256(id)}`
+
+describe('toGateTenant', () => {
+  it('keeps the gate fields and nothing else', () => {
+    expect(toGateTenant(ROW)).toEqual({
+      id: 'acme-id',
+      status: 'active',
+      version: 3,
+      hostLabel: 'acme',
+      domains: ['acme.example.org'],
+      deletionScheduledFor: new Date('2026-12-01T00:00:00Z')
+    })
+  })
+})
+
+describe('TenantRegistryCache', () => {
+  it('answers a row from the store once and from the cache afterwards', async () => {
+    const { redis } = fakeRedis()
+    const registry = fakeRegistry([ROW])
+    const cache = new TenantRegistryCache(registry, redis, 30)
+
+    const first = await cache.findById('acme-id')
+    const second = await cache.findById('acme-id')
+
+    expect(second).toEqual(first)
+    expect(second?.deletionScheduledFor).toEqual(new Date('2026-12-01T00:00:00Z'))
+    expect(registry.findById).toHaveBeenCalledTimes(1)
+  })
+
+  it('caches a row with no scheduled deletion', async () => {
+    const { redis } = fakeRedis()
+    const registry = fakeRegistry([{ ...ROW, deletionScheduledFor: null }])
+    const cache = new TenantRegistryCache(registry, redis, 30)
+
+    await cache.findById('acme-id')
+
+    expect((await cache.findById('acme-id'))?.deletionScheduledFor).toBeNull()
+    expect(registry.findById).toHaveBeenCalledTimes(1)
+  })
+
+  it('caches the absence of a tenant', async () => {
+    const { redis } = fakeRedis()
+    const registry = fakeRegistry([])
+    const cache = new TenantRegistryCache(registry, redis, 30)
+
+    expect(await cache.findById('nobody')).toBeNull()
+    expect(await cache.findById('nobody')).toBeNull()
+    expect(registry.findById).toHaveBeenCalledTimes(1)
+  })
+
+  it('fills with NX so a row a writer published is not overwritten', async () => {
+    const { redis, store } = fakeRedis()
+    store.set(idKey('acme-id'), JSON.stringify({ t: 'absent' }))
+    const registry = fakeRegistry([ROW])
+    const cache = new TenantRegistryCache(registry, redis, 30)
+
+    expect(await cache.findById('acme-id')).toBeNull()
+    expect(registry.findById).not.toHaveBeenCalled()
+    expect(store.get(idKey('acme-id'))).toBe('{"t":"absent"}')
+  })
+
+  it('does not touch Redis when the ttl is 0', async () => {
+    const { redis, gets, store } = fakeRedis()
+    const registry = fakeRegistry([ROW])
+    const cache = new TenantRegistryCache(registry, redis, 0)
+
+    await cache.findById('acme-id')
+    await cache.findByHostLabel('acme')
+    await cache.findByDomain('acme.example.org')
+
+    expect(gets).toEqual([])
+    expect(store.size).toBe(0)
+    expect(registry.findById).toHaveBeenCalledTimes(1)
+    expect(registry.findByHostLabel).toHaveBeenCalledTimes(1)
+    expect(registry.findByDomain).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['findByHostLabel', 'acme', 'nope'],
+    ['findByDomain', 'acme.example.org', 'nope.example.org']
+  ] as const)('%s answers an owner, caches it and caches a miss', async (method, hit, miss) => {
+    const { redis } = fakeRedis()
+    const registry = fakeRegistry([ROW])
+    const cache = new TenantRegistryCache(registry, redis, 30)
+
+    expect((await cache[method](hit))?.id).toBe('acme-id')
+    expect((await cache[method](hit))?.id).toBe('acme-id')
+    expect(await cache[method](miss)).toBeNull()
+    expect(await cache[method](miss)).toBeNull()
+    expect(registry[method]).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    ['findByHostLabel', 'acme', { ...ROW, hostLabel: 'renamed' }],
+    ['findByDomain', 'acme.example.org', { ...ROW, domains: [] }]
+  ] as const)(
+    '%s ignores an owner entry whose row no longer holds the name',
+    async (method, name, changed) => {
+      const fake = fakeRedis()
+      const cache = new TenantRegistryCache(fakeRegistry([ROW]), fake.redis, 30)
+      await cache[method](name)
+      fake.store.set(idKey('acme-id'), JSON.stringify({ t: 'row', row: { ...toWire(changed) } }))
+
+      expect(await cache[method](name)).toBeNull()
+    }
+  )
+
+  it.each([
+    ['not json', 'not json'],
+    ['a scalar', '5'],
+    ['null', 'null'],
+    ['an unknown tag', JSON.stringify({ t: 'x' })],
+    ['an owner with no id', JSON.stringify({ t: 'owner' })],
+    ['a row of the wrong shape', JSON.stringify({ t: 'row', row: { id: 1 } })],
+    ['a row that is not an object', JSON.stringify({ t: 'row', row: 'x' })],
+    [
+      'a row with an unknown status',
+      JSON.stringify({ t: 'row', row: { ...toWire(ROW), status: 'zombie' } })
+    ],
+    [
+      'a row with a bad date',
+      JSON.stringify({ t: 'row', row: { ...toWire(ROW), deletionScheduledFor: 'nope' } })
+    ]
+  ])('treats %s as a miss and reads the store', async (_name, raw) => {
+    const fake = fakeRedis()
+    fake.store.set(idKey('acme-id'), raw)
+    const registry = fakeRegistry([ROW])
+    const cache = new TenantRegistryCache(registry, fake.redis, 30)
+
+    expect((await cache.findById('acme-id'))?.id).toBe('acme-id')
+    expect(registry.findById).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports the registry as unavailable when the store throws', async () => {
+    const { redis } = fakeRedis()
+    const registry = fakeRegistry([])
+    registry.findById.mockRejectedValue(new Error('db down'))
+    const cache = new TenantRegistryCache(registry, redis, 30)
+
+    await expect(cache.findById('x')).rejects.toMatchObject({
+      response: { error: { code: AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE } }
+    })
+  })
+
+  it('reports the registry as unavailable when the store returns a row it cannot read', async () => {
+    const { redis } = fakeRedis()
+    const registry = fakeRegistry([])
+    registry.findById.mockResolvedValue({ ...ROW, domains: null } as unknown as AuthTenant)
+    const cache = new TenantRegistryCache(registry, redis, 30)
+
+    await expect(cache.findById('x')).rejects.toBeInstanceOf(AuthException)
+  })
+
+  it('reports the registry as unavailable when the store outlasts the deadline', async () => {
+    jest.useFakeTimers()
+    try {
+      const { redis } = fakeRedis()
+      const registry = fakeRegistry([])
+      registry.findById.mockReturnValue(new Promise(() => undefined))
+      const cache = new TenantRegistryCache(registry, redis, 30)
+
+      const pending = cache.findById('x')
+      const assertion = expect(pending).rejects.toMatchObject({
+        response: { error: { code: AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE } }
+      })
+      await jest.advanceTimersByTimeAsync(TENANT_STORE_DEADLINE_MS + 1)
+      await assertion
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+})
+
+/** The wire form of a row, as the cache writes it. */
+function toWire(row: AuthTenant): Record<string, unknown> {
+  const gate = toGateTenant(row)
+  return {
+    ...gate,
+    deletionScheduledFor: gate.deletionScheduledFor?.toISOString() ?? null
+  }
+}

@@ -207,6 +207,8 @@ export { ANY_WORKSPACE_MEMBER } from './constants/workspace-roles'
 export { AUTH_EVENT_TYPES, AUTH_EVENT_VIAS, AUTH_EVENT_VOCABULARY } from './constants/auth-events'
 export type { AuthEventsOptions } from './interfaces/auth-events-options.interface'
 export type { TenantsMode, TenantsOptions } from './interfaces/tenants-options.interface'
+export { registryTenantResolver } from './utils/registry-tenant-resolver'
+export type { RegistryTenantResolverConfig } from './utils/registry-tenant-resolver'
 export type {
   AuthEventIpCount,
   AuthEventPlane,

@@ -352,6 +352,11 @@ export const AUTH_LOG_EVENTS = {
     message: 'a stored record is not valid',
     fields: ['record']
   },
+  AUTH_TENANT_UNREGISTERED: {
+    level: 'log',
+    message: 'a request resolved to a tenant the registry does not hold',
+    fields: ['tenantId']
+  },
   AUTH_PROVIDER_MISSING: {
     level: 'warn',
     message: 'no email provider is configured',

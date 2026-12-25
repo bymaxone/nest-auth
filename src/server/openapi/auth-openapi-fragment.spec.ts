@@ -44,7 +44,8 @@ const NOTHING: RegisteredControllers = {
   workspaceAudit: false,
   accountDeletion: false,
   profile: false,
-  capabilities: false
+  capabilities: false,
+  tenantProbe: false
 }
 
 /** The security requirements the pinned operations name, under cookie delivery. */
@@ -235,6 +236,7 @@ describe('buildAuthOpenApiFragment', () => {
       'SessionController.listSessions': ACCESS_WITH_OPTIONAL_REFRESH,
       'SessionController.revokeAllSessions': ACCESS_AND_REFRESH,
       'SessionController.revokeSession': ACCESS,
+      'TenantProbeController.probe': PUBLIC,
       'PlatformAuthController.login': PUBLIC,
       'PlatformAuthController.mfaChallenge': PUBLIC,
       'PlatformAuthController.me': PLATFORM,

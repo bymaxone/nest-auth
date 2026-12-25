@@ -529,6 +529,9 @@ export const OPERATION_ERRORS: Readonly<
   capabilities: {
     'CapabilitiesController.describe': ['throttle']
   },
+  tenantProbe: {
+    'TenantProbeController.probe': ['throttle', 'auth.tenant_registry_unavailable']
+  },
   emailChange: {
     'EmailChangeController.requestChange': [
       'origin',

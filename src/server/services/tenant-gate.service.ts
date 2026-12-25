@@ -1,0 +1,169 @@
+/**
+ * @fileoverview The tenant gate: what the library knows about a tenant, from the registry through
+ * one shared cache.
+ *
+ * In `observe` mode the gate refuses nothing. Each credential flow reports the tenant its resolver
+ * decided; a tenant the registry does not hold is logged once per window and counted, and a
+ * registry outage is only logged. The gate also resolves a host to its owner for
+ * `registryTenantResolver` and answers the public probe.
+ *
+ * @layer Services
+ */
+
+import {
+  Inject,
+  Injectable,
+  Logger,
+  Optional,
+  type OnModuleDestroy,
+  type OnModuleInit
+} from '@nestjs/common'
+
+import { BYMAX_AUTH_OPTIONS, BYMAX_AUTH_TENANT_REGISTRY } from '../bymax-auth.constants'
+import type { ResolvedOptions } from '../config/resolved-options'
+import { sha256 } from '../crypto/secure-token'
+import type { ITenantRegistry } from '../interfaces/tenant-registry.interface'
+import { AuthMetricsTally } from '../observability/auth-metrics-tally'
+import { logEvent, logStore } from '../observability/log-event'
+import { AuthRedisService } from '../redis/auth-redis.service'
+import { normaliseHost } from '../utils/normalise-host'
+import { registrySlotOf, type RegistryResolverSlot } from '../utils/registry-tenant-resolver'
+import { Pinned, checked, pinned } from '../utils/settle'
+import { TenantRegistryCache, type GateTenant } from './tenant-registry-cache'
+
+const IPV4 = /^\d{1,3}(?:\.\d{1,3}){3}$/u
+
+/**
+ * Looks tenants up through the registry and its cache.
+ *
+ * Internal: not part of the package barrel.
+ */
+@Injectable()
+export class TenantGateService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(TenantGateService.name)
+  private readonly cache: TenantRegistryCache | null
+  private bound: RegistryResolverSlot | null = null
+
+  constructor(
+    @Inject(BYMAX_AUTH_OPTIONS) private readonly options: ResolvedOptions,
+    @Inject(AuthRedisService) private readonly redis: AuthRedisService,
+    @Optional()
+    @Inject(BYMAX_AUTH_TENANT_REGISTRY)
+    private readonly registry?: ITenantRegistry | null,
+    @Optional() @Inject(AuthMetricsTally) private readonly tally?: AuthMetricsTally
+  ) {
+    this.cache =
+      this.registry && options.tenants.mode !== 'off'
+        ? new TenantRegistryCache(this.registry, this.redis, options.tenants.cacheTtlSeconds)
+        : null
+  }
+
+  /**
+   * Checks the wiring and binds the resolver, when the host passed `registryTenantResolver`.
+   *
+   * @throws {Error} When the mode asks for a registry that is not provided, when the probe or the
+   *   registry resolver is on with the mode off, or when the resolver already serves another module.
+   */
+  onModuleInit(): void {
+    const { mode } = this.options.tenants
+    if (mode !== 'off' && !this.registry) {
+      throw new Error(
+        `[BymaxAuthModule] tenants.mode is '${mode}' but no BYMAX_AUTH_TENANT_REGISTRY provider ` +
+          'is registered. Provide an ITenantRegistry in extraProviders, or set tenants.mode to off.'
+      )
+    }
+    if (mode === 'off' && this.options.controllers.tenantProbe) {
+      throw new Error(
+        '[BymaxAuthModule] controllers.tenantProbe needs tenants.mode other than off.'
+      )
+    }
+    const slot = registrySlotOf(this.options.tenantIdResolver)
+    if (slot === undefined) return
+    if (mode === 'off') {
+      throw new Error('[BymaxAuthModule] registryTenantResolver needs tenants.mode other than off.')
+    }
+    if (slot.gate !== null) {
+      throw new Error(
+        '[BymaxAuthModule] this registryTenantResolver is bound to another module; create one ' +
+          'resolver per module.'
+      )
+    }
+    slot.gate = this
+    this.bound = slot
+  }
+
+  /** Releases the resolver, only when it still serves this gate. */
+  onModuleDestroy(): void {
+    if (this.bound !== null && this.bound.gate === this) this.bound.gate = null
+    this.bound = null
+  }
+
+  /** The base domain of the bound `registryTenantResolver`, or `null` when none is bound. */
+  get baseDomain(): string | null {
+    return this.bound?.baseDomain ?? null
+  }
+
+  /**
+   * Finds the tenant that owns a normalised host.
+   *
+   * An IP address owns nothing and is answered before the cache or the registry is read.
+   *
+   * @param host - A host from {@link normaliseHost}, port removed.
+   * @param baseDomain - The domain host labels live under, or `null` to look custom domains only.
+   * @returns The tenant, or `null`.
+   * @throws {AuthException} `auth.tenant_registry_unavailable` when the registry cannot answer.
+   */
+  @Pinned()
+  async resolveHost(host: string, baseDomain: string | null): Promise<GateTenant | null> {
+    if (this.cache === null || host.startsWith('[') || IPV4.test(host)) return null
+    if (baseDomain !== null && host === baseDomain) return null
+    if (baseDomain !== null && host.endsWith(`.${baseDomain}`)) {
+      const label = host.slice(0, host.length - baseDomain.length - 1)
+      if (label.includes('.') || this.options.tenants.reservedLabels.includes(label)) return null
+      return checked(await pinned(this.cache.findByHostLabel(label)))
+    }
+    return checked(await pinned(this.cache.findByDomain(host)))
+  }
+
+  /**
+   * Answers the public probe: does a tenant own this host.
+   *
+   * @param input - The raw `host` query value.
+   * @returns `true` for any tenant that exists, whatever its status.
+   * @throws {AuthException} `auth.tenant_registry_unavailable` when the registry cannot answer.
+   */
+  @Pinned()
+  async probe(input: string): Promise<boolean> {
+    const host = normaliseHost(input)
+    if (host === null || host.port !== null) return false
+    return (await pinned(this.resolveHost(host.host, this.baseDomain))) !== null
+  }
+
+  /**
+   * Reports the tenant a credential flow resolved.
+   *
+   * In `observe` mode nothing is refused: an unregistered tenant is logged once per window and
+   * counted, and a registry failure is logged and let through.
+   *
+   * @param tenantId - The id the host's resolver decided.
+   */
+  @Pinned()
+  async assertUsable(tenantId: string): Promise<void> {
+    if (this.cache === null) return
+    try {
+      if ((await pinned(this.cache.findById(tenantId))) !== null) return
+      this.tally?.tenantUnregistered()
+      await pinned(this.logOncePerWindow(tenantId))
+    } catch (error: unknown) {
+      logStore(this.logger, 'AUTH_STORE_DEGRADED', 'tenant_registry_observe', error)
+    }
+  }
+
+  private async logOncePerWindow(tenantId: string): Promise<void> {
+    const ttl = Math.max(1, this.options.tenants.cacheTtlSeconds)
+    const first = await pinned(this.redis.setIfAbsent(`tn:unreg:${sha256(tenantId)}`, '1', ttl))
+    if (first) {
+      logEvent(this.logger, 'AUTH_TENANT_UNREGISTERED', { tenantId: tenantId.slice(0, 128) })
+    }
+  }
+}

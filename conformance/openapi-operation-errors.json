@@ -140,6 +140,10 @@
       ],
       "429": ["auth.too_many_requests"]
     },
+    "GET /tenants/probe": {
+      "429": ["auth.too_many_requests"],
+      "503": ["auth.tenant_registry_unavailable"]
+    },
     "GET /workspaces": {
       "400": ["auth.validation"],
       "401": ["auth.token_invalid"],

@@ -36,7 +36,8 @@ const NOTHING: RegisteredControllers = {
   workspaceAudit: false,
   accountDeletion: false,
   profile: false,
-  capabilities: false
+  capabilities: false,
+  tenantProbe: false
 }
 
 const EVERYTHING: RegisteredControllers = {

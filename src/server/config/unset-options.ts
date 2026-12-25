@@ -134,7 +134,8 @@ const GROUP_KEYS = {
     workspaceInvitations: true,
     accountDeletion: true,
     profile: true,
-    capabilities: true
+    capabilities: true,
+    tenantProbe: true
   } satisfies Keys<Group<'controllers'>>,
   rateLimit: {
     enabled: true,

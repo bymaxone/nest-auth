@@ -46,6 +46,7 @@ export const REQUEST_SCHEMAS_BY_CONTROLLER: Readonly<
   accountDeletion: ['DeleteAccountDto'],
   profile: ['UpdateProfileDto'],
   capabilities: [],
+  tenantProbe: [],
   oauth: ['OAuthIdTokenDto', 'OAuthIdTokenNonceDto'],
   workspaces: [
     'CreateWorkspaceDto',

@@ -39,7 +39,9 @@ export const AUTH_DASHBOARD_ROUTES = {
   /** POST — request a fresh email-verification token. */
   resendVerification: 'resend-verification',
   /** GET — public description of what this server offers; cacheable, with an `ETag`. */
-  capabilities: 'capabilities'
+  capabilities: 'capabilities',
+  /** GET — whether a tenant owns a host (`?host=`); public, rate-limited, off unless enabled. */
+  tenantProbe: 'tenants/probe'
 } as const
 
 /**

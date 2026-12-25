@@ -49,6 +49,7 @@ import { PlatformAuthController } from './controllers/platform-auth.controller'
 import { PlatformMfaController } from './controllers/platform-mfa.controller'
 import { ProfileController } from './controllers/profile.controller'
 import { SessionController } from './controllers/session.controller'
+import { TenantProbeController } from './controllers/tenant-probe.controller'
 import { WorkspaceAuditController } from './controllers/workspace-audit.controller'
 import { WorkspaceInvitationController } from './controllers/workspace-invitation.controller'
 import { WorkspaceController } from './controllers/workspace.controller'
@@ -100,6 +101,7 @@ import { PasswordResetService } from './services/password-reset.service'
 import { PasswordService } from './services/password.service'
 import { ReauthenticationService } from './services/reauthentication.service'
 import { SessionService } from './services/session.service'
+import { TenantGateService } from './services/tenant-gate.service'
 import { TokenDeliveryService } from './services/token-delivery.service'
 import { TokenManagerService } from './services/token-manager.service'
 import { WorkspaceInvitationAcceptService } from './services/workspace-invitation-accept.service'
@@ -214,6 +216,7 @@ export const AUTH_CONTROLLERS: readonly Type<object>[] = [
   WorkspaceAuditController,
   AccountDeletionController,
   CapabilitiesController,
+  TenantProbeController,
   ProfileController
 ]
 
@@ -532,7 +535,8 @@ export class BymaxAuthModule {
       ...(includeWorkspaceController ? [WorkspaceController] : []),
       ...(includeWorkspaceInvitations ? [WorkspaceInvitationController] : []),
       ...(includeAudit ? [WorkspaceAuditController] : []),
-      ...(controllerFlags.capabilities === true ? [CapabilitiesController] : [])
+      ...(controllerFlags.capabilities === true ? [CapabilitiesController] : []),
+      ...(controllerFlags.tenantProbe === true ? [TenantProbeController] : [])
     ]
 
     // MfaService and MfaRequiredGuard are only registered when MFA is enabled so
@@ -614,7 +618,8 @@ export class BymaxAuthModule {
             workspaceAudit: includeAudit,
             accountDeletion: controllerFlags.accountDeletion === true,
             profile: controllerFlags.profile === true,
-            capabilities: controllerFlags.capabilities === true
+            capabilities: controllerFlags.capabilities === true,
+            tenantProbe: controllerFlags.tenantProbe === true
           } satisfies RegisteredControllers
         },
         ...CONTRIBUTORS,
@@ -627,6 +632,7 @@ export class BymaxAuthModule {
         // AuthRedisService is registered directly (not via AuthRedisModule) so that the client and
         // the options provided via extraProviders are visible in the same module scope.
         AuthRedisService,
+        TenantGateService,
         RedisReadinessService,
         AuthRevocationService,
         AccountStatusService,

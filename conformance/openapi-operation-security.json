@@ -38,6 +38,7 @@
     "GET /oauth/:provider/callback": "none",
     "GET /platform/me": "platform",
     "GET /sessions": "accessWithOptionalRefreshCookie",
+    "GET /tenants/probe": "none",
     "GET /workspaces": "access",
     "GET /workspaces/:workspaceId/access": "access",
     "GET /workspaces/:workspaceId/audit": "access",

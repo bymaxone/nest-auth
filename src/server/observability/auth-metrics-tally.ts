@@ -61,6 +61,7 @@ export class AuthMetricsTally {
   readonly #refreshes = zeroedPlanes(REFRESH_OUTCOMES)
   readonly #mfa = zeroedPlanes(MFA_OUTCOMES)
   #lockouts = 0
+  #tenantsUnregistered = 0
 
   /** A login attempt on `plane` ended as `outcome`. */
   login(plane: AuthPlane, outcome: LoginOutcome): void {
@@ -82,18 +83,25 @@ export class AuthMetricsTally {
     this.#lockouts += 1
   }
 
+  /** A tenant id the host's resolver decided has no row in the registry (observe mode). */
+  tenantUnregistered(): void {
+    this.#tenantsUnregistered += 1
+  }
+
   /** The counts so far, as copies. */
   snapshot(): {
     readonly logins: PlaneCounts<LoginOutcome>
     readonly refreshes: PlaneCounts<RefreshOutcome>
     readonly mfa: PlaneCounts<MfaOutcome>
     readonly lockouts: number
+    readonly tenantsUnregistered: number
   } {
     return {
       logins: structuredClone(this.#logins),
       refreshes: structuredClone(this.#refreshes),
       mfa: structuredClone(this.#mfa),
-      lockouts: this.#lockouts
+      lockouts: this.#lockouts,
+      tenantsUnregistered: this.#tenantsUnregistered
     }
   }
 }
