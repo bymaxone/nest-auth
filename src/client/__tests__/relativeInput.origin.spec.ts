@@ -1,5 +1,5 @@
 /**
- * A relative request input always stays on the origin of `baseUrl`, in the cookie client and in the
+ * A relative request input always stays on the host of `baseUrl`, in the cookie client and in the
  * bearer client: a string that would move the host (`@other.test/x` after `https://api.example.com`
  * reads as userinfo and a host) is refused before anything is sent.
  */
@@ -28,7 +28,7 @@ afterEach(() => {
   globalThis.fetch = original
 })
 
-/** Every refusal below holds for the cookie client; the bearer client takes an absolute https base only. */
+/** The bearer client takes an absolute https base only; the cookie client takes any of them. */
 const REFUSED_ON_ANY_BASE: ReadonlyArray<readonly [string, string]> = [
   [API, '@other.test/x'],
   [API, ':80@other.test/x'],
@@ -36,9 +36,11 @@ const REFUSED_ON_ANY_BASE: ReadonlyArray<readonly [string, string]> = [
   ['https://api.example.com:8443', '0/x'],
   [API, 'x']
 ]
-const REFUSED_ON_A_RELATIVE_BASE: ReadonlyArray<readonly [string, string]> = [
+const REFUSED_ON_A_COOKIE_BASE: ReadonlyArray<readonly [string, string]> = [
   ['/', '/other.test/x'],
-  ['', '//other.test/x']
+  ['', '//other.test/x'],
+  ['capacitor://localhost', '.other.test/x'],
+  ['capacitor://localhost', '@other.test/x']
 ]
 
 async function refusal(promise: Promise<unknown>): Promise<Error> {
@@ -50,11 +52,11 @@ async function refusal(promise: Promise<unknown>): Promise<Error> {
   throw new Error('the request was not refused')
 }
 
-describe('a relative input stays on the origin of baseUrl — cookie client', () => {
-  it.each([...REFUSED_ON_ANY_BASE, ...REFUSED_ON_A_RELATIVE_BASE])(
+describe('a relative input stays on the host of baseUrl — cookie client', () => {
+  it.each([...REFUSED_ON_ANY_BASE, ...REFUSED_ON_A_COOKIE_BASE])(
     'refuses %s + %s without sending anything',
     async (baseUrl, input) => {
-      /* The joined URL leaves the base origin: a rejected promise, no fetch, and the input is not echoed. */
+      /* The joined URL leaves the base host: a rejected promise, no fetch, and the input is not echoed. */
       // Arrange
       const authFetch = createAuthFetch({ baseUrl })
 
@@ -74,9 +76,11 @@ describe('a relative input stays on the origin of baseUrl — cookie client', ()
     [API, '?a=1', 'https://api.example.com?a=1'],
     ['https://api.example.com/auth', '/x', 'https://api.example.com/auth/x'],
     ['https://api.example.com/auth', '@other.test/x', 'https://api.example.com/auth@other.test/x'],
-    ['/api', '/x', '/api/x']
+    ['/api', '/x', '/api/x'],
+    [API, '//other.test/x', 'https://api.example.com//other.test/x'],
+    ['capacitor://localhost', '/x', 'capacitor://localhost/x']
   ])('sends %s + %s as %s', async (baseUrl, input, sent) => {
-    /* A join that stays on the origin is sent exactly as before. */
+    /* A join that stays on the host of the base is sent as the concatenation. */
     // Arrange
     const authFetch = createAuthFetch({ baseUrl })
 
@@ -89,11 +93,11 @@ describe('a relative input stays on the origin of baseUrl — cookie client', ()
   })
 })
 
-describe('a relative input stays on the origin of baseUrl — bearer client', () => {
+describe('a relative input stays on the host of baseUrl — bearer client', () => {
   it.each(REFUSED_ON_ANY_BASE)(
     'refuses %s + %s without sending anything',
     async (baseUrl, input) => {
-      /* The joined URL leaves the base origin: a rejected promise, no fetch, and the input is not echoed. */
+      /* The joined URL leaves the base host: a rejected promise, no fetch, and the input is not echoed. */
       // Arrange
       const authFetch = createBearerAuthFetch({
         baseUrl,
@@ -111,8 +115,8 @@ describe('a relative input stays on the origin of baseUrl — bearer client', ()
     }
   )
 
-  it('sends a path on the base with the token, as before', async () => {
-    /* The ordinary case is untouched. */
+  it('sends a path on the base with the token', async () => {
+    /* A path on the base host carries the access token. */
     // Arrange
     const authFetch = createBearerAuthFetch({
       baseUrl: API,

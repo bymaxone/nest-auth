@@ -277,9 +277,9 @@ export async function readErrorCode(response: Response): Promise<string | undefi
 
 /**
  * Resolve the request URL into the string the skip-list check reads, whatever the input shape. A
- * relative string input is joined on `baseUrl` and always stays on its origin.
+ * relative string input is joined on `baseUrl` and always stays on its host.
  *
- * @throws {TypeError} When the join would leave the origin of `baseUrl`.
+ * @throws {TypeError} When the join would leave the host of `baseUrl`.
  */
 export function resolveRequestUrl(input: RequestInfo | URL, baseUrl: string | undefined): string {
   if (typeof input === 'string') {
