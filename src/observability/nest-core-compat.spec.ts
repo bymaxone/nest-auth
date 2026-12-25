@@ -116,7 +116,7 @@ describe('observability against @bymax-one/nest-core', () => {
       samples.map((line) => /outcome="([^"]*)"/.exec(line)?.[1]).filter(Boolean)
     )
 
-    expect(samples).toHaveLength(2 * (5 + 4 + 3) + 1)
+    expect(samples).toHaveLength(2 * (5 + 4 + 3) + 2)
     expect([...planes].sort()).toEqual(['dashboard', 'platform'])
     expect([...outcomes].sort()).toEqual(
       [

@@ -36,6 +36,7 @@ import {
 import { PlatformAdminActions } from './platform-admin-actions'
 import { PlatformAdminCredentials } from './platform-admin-credentials'
 import { PlatformAdminService } from './platform-admin.service'
+import { TenantAdminService } from './tenant-admin.service'
 import { AdminAuditRunner } from './admin-audit-runner'
 import {
   BYMAX_AUTH_ADMIN_DIRECTORY,
@@ -290,6 +291,7 @@ const EXPECTED_PROVIDERS = [
   PlatformAdminActions,
   PlatformAdminCredentials,
   PlatformAdminService,
+  TenantAdminService,
   {
     provide: BYMAX_AUTH_ADMIN_PROTECTED_ROLE,
     inject: [BYMAX_AUTH_OPTIONS],
@@ -334,7 +336,8 @@ describe('BymaxAuthAdminModule', () => {
         AuthAdminService,
         AuthAccountAdminService,
         AuthAuditExportService,
-        PlatformAdminService
+        PlatformAdminService,
+        TenantAdminService
       ]
     })
   })

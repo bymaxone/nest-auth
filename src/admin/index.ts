@@ -16,6 +16,9 @@ export type { CreateUserInput } from './auth-admin.service'
 export { AuthAccountAdminService } from './account-admin.service'
 export type { ListUsersInput } from './account-admin.service'
 export { PlatformAdminService } from './platform-admin.service'
+export { TenantAdminService } from './tenant-admin.service'
+export type { TenantAdminConfig } from './tenant-admin.service'
+export type { TenantListInput } from './tenant-admin-input'
 export type {
   ChangeOwnPasswordInput,
   CreatePlatformAdministratorInput,

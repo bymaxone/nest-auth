@@ -57,6 +57,7 @@ import type { BymaxAuthAdminPlatformOptions } from './platform-admin-options'
 import { PlatformAdminService } from './platform-admin.service'
 import { guardAdminPlatformUsers } from './platform-user-writes'
 import { BYMAX_AUTH_ADMIN_PROTECTED_ROLE, resolveProtectedRole } from './protected-role'
+import { TenantAdminService } from './tenant-admin.service'
 
 /** What `BymaxAuthAdminModule.forRoot` takes. */
 export interface BymaxAuthAdminModuleOptions {
@@ -319,6 +320,7 @@ function assemble(
       PlatformAdminActions,
       PlatformAdminCredentials,
       PlatformAdminService,
+      TenantAdminService,
       ...optionProviders,
       {
         provide: BYMAX_AUTH_ADMIN_DIRECTORY,
@@ -343,7 +345,8 @@ function assemble(
       AuthAdminService,
       AuthAccountAdminService,
       AuthAuditExportService,
-      PlatformAdminService
+      PlatformAdminService,
+      TenantAdminService
     ]
   }
 }
