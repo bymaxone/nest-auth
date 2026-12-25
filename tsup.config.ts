@@ -95,7 +95,6 @@ export default defineConfig([
     dts: true,
     tsconfig: 'tsconfig.build.json',
     outDir: 'dist',
-    external: ['@bymax-one/nest-auth'],
     outExtension: () => ({ js: '.mjs' }),
     target: 'node26',
     clean: false,
