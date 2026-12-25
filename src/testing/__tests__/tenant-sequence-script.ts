@@ -96,6 +96,20 @@ export async function runSequence(at?: number, rejecting = false): Promise<Run> 
   return numbered(tape, failure)
 }
 
+/**
+ * Whether a draw was upper-cased. A draw of decimal digits has no letter to show it, so the words the kit
+ * writes around the draw show it instead: the prefix of the id, the label and the display name, and the
+ * suffix of the host name.
+ */
+function isShouted(prefix: string, token: string, before: string, after: string): boolean {
+  return (
+    /[A-F]/.test(token) ||
+    prefix === 'C' ||
+    /CONFORMANCE[- ]$/.test(before) ||
+    after.startsWith('.CONFORMANCE.TEST')
+  )
+}
+
 /** Each random value a kit draws, 12 hex digits, becomes `#` and its order of first appearance in the tape. */
 function numbered(tape: readonly string[], failure: string | null): Run {
   const draw = /(?<![0-9a-f])(c?)([0-9a-f]{12})(?![0-9a-f])/gi
@@ -103,8 +117,10 @@ function numbered(tape: readonly string[], failure: string | null): Run {
     ...new Set([...tape.join('\n').matchAll(draw)].map((m) => String(m[2]).toLowerCase()))
   ]
   const rename = (text: string): string =>
-    text.replace(draw, (_all, prefix: string, token: string) => {
-      const shouted = /[A-F]/.test(token) ? 'U' : ''
+    text.replace(draw, (all: string, prefix: string, token: string, offset: number) => {
+      const before = text.slice(0, offset)
+      const after = text.slice(offset + all.length)
+      const shouted = isShouted(prefix, token, before, after) ? 'U' : ''
       return `${prefix}#${order.indexOf(token.toLowerCase()) + 1}${shouted}`
     })
   return { tape: tape.map(rename), failure: failure === null ? null : rename(failure) }
