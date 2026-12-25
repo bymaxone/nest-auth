@@ -273,6 +273,9 @@ describe('PlatformAdminCredentials.resetMfa', () => {
     const error = await failure(() => w.credentials.resetMfa({ id: 'x' }, SUPER))
 
     expect(code(error)).toBe(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED)
+    expect((error.getResponse() as { error: { details: unknown } }).error.details).toEqual({
+      missing: ['mfa']
+    })
     expect(w.events).toEqual([])
   })
 
