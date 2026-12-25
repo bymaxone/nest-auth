@@ -132,6 +132,8 @@ export function readCreateInput(
   // The platform sign-in takes the address through `@IsEmail` (which itself stops at 254 bytes, inside the
   // sign-in's own `@MaxLength(255)`), and the password
   // through `@Matches(/\S/)` and `@MaxLength(128)`: an account stored with anything else could never sign in.
+  // The sign-in pipe refuses an unpaired surrogate in any string, and `isEmail` throws a raw `URIError` on one.
+  if (UNPAIRED.test(email) || UNPAIRED.test(password)) throw invalid()
   if (!isEmail(normalised)) throw invalid()
   if (password.length > MAX_PASSWORD || !NOT_BLANK.test(password)) throw invalid()
   const role = text(own(input, 'role'))

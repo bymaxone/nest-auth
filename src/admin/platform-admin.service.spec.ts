@@ -372,6 +372,43 @@ describe('PlatformAdminService.createAdministrator', () => {
     expect(events[1]?.outcome).toBe('failed')
   })
 
+  /** A lone surrogate is refused before the hash, the store and the audit: the sign-in would refuse it. */
+  it.each([
+    ['e-mail', { ...INPUT, email: 'a\uD800@example.com' }],
+    ['password', { ...INPUT, password: `${PASSWORD}\uDC00` }]
+  ])('refuses an unpaired surrogate in the %s', async (_name, input) => {
+    const built = build()
+    const error = await failure(() => built.service.createAdministrator(input, SYSTEM))
+    expect(codeOf(error)).toMatchObject({ error: { code: AUTH_ERROR_CODES.VALIDATION } })
+    expect(built.passwords.prepare).not.toHaveBeenCalled()
+    expect(built.repo.create).not.toHaveBeenCalled()
+    expect(built.events).toEqual([])
+  })
+
+  /**
+   * Regression for the audit: `create` stored the row but answered one that cannot be projected. The
+   * account exists, so it is audited as created (with the id when there is one) and the caller still
+   * gets `auth.internal`.
+   */
+  it.each([
+    ['an id', { id: 'p9' }, { role: 'SUPPORT', created: true, id: 'p9' }],
+    ['no id', {}, { role: 'SUPPORT', created: true }],
+    ['an empty id', { id: '' }, { role: 'SUPPORT', created: true }]
+  ])('audits a stored row it cannot project, with %s, as created', async (_n, stored, details) => {
+    const { service, events } = build({ repo: { create: jest.fn().mockResolvedValue(stored) } })
+    const error = await failure(() => service.createAdministrator(INPUT, SYSTEM))
+    expect(codeOf(error)).toMatchObject({ error: { code: AUTH_ERROR_CODES.INTERNAL } })
+    expect(events.map((e) => e.outcome)).toEqual(['requested', 'succeeded'])
+    expect(events[1]?.details).toEqual(details)
+  })
+
+  /** A create that answers nothing at all is the same case: it resolved, so the row is taken as stored. */
+  it('audits a create that answered null as created', async () => {
+    const { service, events } = build({ repo: { create: jest.fn().mockResolvedValue(null) } })
+    await failure(() => service.createAdministrator(INPUT, SYSTEM))
+    expect(events[1]).toMatchObject({ outcome: 'succeeded', details: { created: true } })
+  })
+
   /** Any other store failure is audited as failed and surfaces unchanged. */
   it.each([new AuthException(AUTH_ERROR_CODES.FORBIDDEN), new Error('down')])(
     'audits a failed create: %s',

@@ -3,8 +3,9 @@
  *
  * Layer: service.
  *
- * Reads and one write, every one of them taking the caller as an argument and refusing a caller of the
- * wrong plane. There is no HTTP route: the write is for a bootstrap script or an operator console that
+ * Reads and one write, every one of them but `describeConfig()` taking the caller as an argument and
+ * refusing a caller of the wrong plane. `describeConfig()` takes no actor and shows role and status names,
+ * so the host decides who may see it. There is no HTTP route: the write is for a bootstrap script or an operator console that
  * the host protects itself, because a route that creates the most privileged identity unauthenticated
  * is a takeover primitive. The password goes through the library's own policy and hash, and appears in
  * no log, no audit detail and no error.
@@ -28,6 +29,7 @@ import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from './account-admin-input'
 import { assertActor, assertPlatformRoleWithinReach } from './admin-actor'
 import type { AdminActorInput } from './admin-actor'
 import { AdminAuditRunner } from './admin-audit-runner'
+import type { AdminAuditRecord } from './admin-audit-runner'
 import { BYMAX_AUTH_ADMIN_STATUSES } from './admin-options'
 import type { AdminStatuses } from './admin-options'
 import { readCreateInput, readPlatformId, readPlatformPage } from './platform-admin-input'
@@ -54,6 +56,18 @@ type PlatformOptions = Pick<ResolvedOptions, 'roles' | 'platform'>
 
 /** Only a platform administrator or a named system caller reaches this surface. */
 const SCOPE = { platformOnly: true, system: true } as const
+
+/** What the repository answered to a create, before it is projected. */
+interface StoredRow {
+  created: boolean
+  row: unknown
+}
+
+/** The id of a row that cannot be projected, when it holds a non-empty string. */
+function idOf(row: unknown): { id?: string } {
+  const id = typeof row === 'object' && row !== null ? (row as { id?: unknown }).id : undefined
+  return typeof id === 'string' && id !== '' ? { id } : {}
+}
 
 type Method = 'findById' | 'findByEmail' | 'list' | 'count' | 'create'
 
@@ -180,6 +194,7 @@ export class PlatformAdminService {
       target: { type: 'platform_user' },
       details: { role: wanted.role }
     })
+    let stored: StoredRow
     try {
       const data: CreatePlatformUserData = {
         email: wanted.email,
@@ -188,32 +203,50 @@ export class PlatformAdminService {
         role: wanted.role,
         status: this.statuses.active
       }
-      const outcome = await this.store(create, findByEmail, data)
-      const { id } = outcome.administrator
-      await record.close('succeeded', { created: outcome.created, id })
-      // The log guard takes literal text only, so the id travels in the audit event and the line says which outcome.
-      if (outcome.created) this.logger.log('AUTH_PLATFORM_ADMIN_CREATE created=true')
-      else this.logger.log('AUTH_PLATFORM_ADMIN_CREATE created=false')
-      return outcome
+      stored = await this.store(create, findByEmail, data)
     } catch (error) {
       await record.close('failed')
       throw error
     }
+    return this.conclude(record, stored)
+  }
+
+  /**
+   * Projects what the store answered and closes the audit record. Once `create` has resolved the account
+   * exists, so a row that cannot be projected is still audited as created; after a refused create nothing
+   * was made, so the same fault closes as failed.
+   */
+  private async conclude(
+    record: AdminAuditRecord,
+    stored: StoredRow
+  ): Promise<PlatformAdministratorCreated> {
+    let administrator: PlatformAdministratorView
+    try {
+      administrator = readAdministrator(stored.row)
+    } catch (error) {
+      if (stored.created) await record.close('succeeded', { created: true, ...idOf(stored.row) })
+      else await record.close('failed')
+      throw error
+    }
+    await record.close('succeeded', { created: stored.created, id: administrator.id })
+    // The log guard takes literal text only, so the id travels in the audit event and the line says which outcome.
+    if (stored.created) this.logger.log('AUTH_PLATFORM_ADMIN_CREATE created=true')
+    else this.logger.log('AUTH_PLATFORM_ADMIN_CREATE created=false')
+    return { created: stored.created, administrator }
   }
 
   private async store(
     create: NonNullable<IPlatformUserRepository['create']>,
     findByEmail: IPlatformUserRepository['findByEmail'],
     data: CreatePlatformUserData
-  ): Promise<PlatformAdministratorCreated> {
+  ): Promise<StoredRow> {
     try {
-      return { created: true, administrator: readAdministrator(await create(data)) }
+      return { created: true, row: await create(data) }
     } catch (error) {
       if (!(error instanceof AuthException) || !isTaken(error)) throw error
     }
-    const existing = await findByEmail(data.email)
     // A row that vanished between the refusal and this read is `null`, which the projection faults on.
-    return { created: false, administrator: readAdministrator(existing) }
+    return { created: false, row: await findByEmail(data.email) }
   }
 
   private requireRepository(): IPlatformUserRepository {

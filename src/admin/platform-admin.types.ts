@@ -45,8 +45,15 @@ export interface PlatformAdministratorCreated {
 export interface PlatformAdminConfig {
   isPlatformEnabled: boolean
   isRepositoryConfigured: boolean
+  /** Whether the repository has `list`. It reports the repository method only. */
   canList: boolean
+  /** Whether the repository has `count`. It reports the repository method only. */
   canCount: boolean
+  /**
+   * Whether the repository has `create`. It reports the repository method only: a create also needs an
+   * `onAdminAction` hook (without one it answers `503 auth.audit_unavailable`) and a non-empty
+   * `roles.platformHierarchy` (every role is refused otherwise).
+   */
   canCreate: boolean
   /** `platform.mfa`: `'required'` sends a first sign-in to enrolment. */
   mfa: 'optional' | 'required'

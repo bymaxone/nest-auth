@@ -121,6 +121,24 @@ describe('readPlatformId and readCreateInput', () => {
   })
 })
 
+describe('readCreateInput unpaired surrogates', () => {
+  /**
+   * Regression for the audit: the sign-in pipe refuses a lone surrogate in any string, so an account
+   * stored with one could never sign in. The e-mail check must also not throw a raw URIError.
+   */
+  it.each([
+    ['e-mail', { email: 'a\uD800@b.co', name: 'Nn', password: 'p', role: 'SUPPORT' }],
+    ['password', { email: 'a@b.co', name: 'Nn', password: 'pa\uDC00ss', role: 'SUPPORT' }]
+  ])('refuses an unpaired surrogate in the %s as auth.validation', (_name, input) => {
+    expect(codeOf(() => readCreateInput(input, HIERARCHY))).toBe(AUTH_ERROR_CODES.VALIDATION)
+  })
+
+  it('keeps a paired surrogate in the password', () => {
+    const input = { email: 'a@b.co', name: 'Nn', password: 'pass\u{1F600}word', role: 'SUPPORT' }
+    expect(readCreateInput(input, HIERARCHY).password).toBe('pass\u{1F600}word')
+  })
+})
+
 describe('readAdministrator', () => {
   /** The view holds only the safe fields, with dates as ISO strings. */
   it('projects a row', () => {
