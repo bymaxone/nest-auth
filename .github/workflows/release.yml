@@ -190,9 +190,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/gate"
           cp "$RUNNER_TEMP/package/$TARBALL" "$RUNNER_TEMP/gate/$TARBALL"
           export PACKAGE_TARBALL="$RUNNER_TEMP/gate/$TARBALL"
-          pnpm exec attw "$PACKAGE_TARBALL" --profile esm-only
-          pnpm check:runtime
-          node scripts/dogfood-smoke-test.mjs
+          pnpm check:package
           # `pnpm size` and `check:published` read `dist/` and ran in the verify step. They speak for
           # the tarball only if its `dist/` is that directory, byte for byte, so that is checked here.
           extracted="$RUNNER_TEMP/gate/extracted"

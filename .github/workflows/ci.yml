@@ -31,6 +31,8 @@ jobs:
       run-format-check: true # runs `pnpm format:check` (prettier --check .) as a hard gate
       run-build: false # build + integrity + size verified in the `verify` job below
       unit-command: pnpm test:cov:all
+      # The same script release.yml runs on the tarball it publishes.
+      package-gates-command: pnpm check:package
       # No mutation job on push. The reusable runs it as one job on one hosted runner, and
       # that job was lost with "runner lost communication" in runs 46155994006, 46120510936 and
       # 46107282025. In cold run 46132878547, one of six shards alone took 249 minutes. Mutation
