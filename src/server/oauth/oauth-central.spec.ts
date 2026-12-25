@@ -10,6 +10,7 @@ import type { Request } from 'express'
 import { sha256 } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
+import type { ResolvedCentralCallback } from '../config/oauth-central-callback-options'
 import type { ResolvedOptions } from '../config/resolved-options'
 import type { IUserRepository } from '../interfaces/user-repository.interface'
 import {
@@ -51,6 +52,23 @@ function codeOf(error: unknown): string {
   return ((error as AuthException).getResponse() as { error: { code: string } }).error.code
 }
 
+function optionsOf(
+  central: Record<string, unknown> | undefined,
+  resolver: (() => string | Promise<string>) | undefined
+): ResolvedOptions {
+  return partial<ResolvedOptions>({
+    secureCookies: true,
+    ...(central === undefined
+      ? {}
+      : {
+          oauth: partial<NonNullable<ResolvedOptions['oauth']>>({
+            centralCallback: partial<ResolvedCentralCallback>(central)
+          })
+        }),
+    ...(resolver === undefined ? {} : { tenantIdResolver: resolver })
+  })
+}
+
 function build(overrides: {
   record?: unknown
   user?: Record<string, unknown> | null
@@ -90,13 +108,7 @@ function build(overrides: {
       }),
       logger: new Logger('t')
     }),
-    options: partial<ResolvedOptions>({
-      secureCookies: true,
-      ...(central === undefined
-        ? {}
-        : { oauth: partial<NonNullable<ResolvedOptions['oauth']>>({ centralCallback: central }) }),
-      ...(overrides.resolver === undefined ? {} : { tenantIdResolver: overrides.resolver })
-    }),
+    options: optionsOf(central, overrides.resolver),
     invitations: null,
     redis: partial<RedeemDeps['redis']>({ getdel }),
     logger: new Logger('t')
