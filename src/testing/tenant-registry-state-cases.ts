@@ -175,7 +175,9 @@ async function ownCopyOf(kit: TenantKit, status: AuthTenant['status']): Promise<
     kept,
     'the stored row after the row create returned was changed'
   )
-  const next = await kit.change(kept, { displayName: tag(kit) })
+  const renamed = tag(kit)
+  const next = await kit.change(kept, { displayName: renamed })
+  expectThat(next.displayName === renamed, 'the row an update returns must hold the patched name')
   const wanted = snapshot(next)
   const read = [
     next,

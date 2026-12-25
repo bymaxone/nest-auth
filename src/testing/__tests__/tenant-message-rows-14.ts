@@ -44,8 +44,7 @@ export const tenantMessageRows14: readonly TenantMessageRow[] = [
   {
     name: 'state.own-copy',
     at: { call: 2, kind: 'field:displayName:text' },
-    message:
-      'findById must return every field and the version as stored, but differs in displayName'
+    message: 'the row an update returns must hold the patched name'
   },
   {
     name: 'state.own-copy',

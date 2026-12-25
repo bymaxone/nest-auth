@@ -109,6 +109,27 @@ function dropping(key: keyof TenantPatch): FullRegistry {
   }
 }
 
+/** A store whose lookup changes the row it finds when the row has the given status. */
+function reading(
+  lookup: 'findById' | 'findByHostLabel' | 'findByDomain',
+  change: (row: AuthTenant) => AuthTenant,
+  status: AuthTenant['status']
+): FullRegistry {
+  const b = sound()
+  const through =
+    <K extends typeof lookup>(name: K): FullRegistry[K] =>
+    async (key: string): Promise<AuthTenant | null> => {
+      const row = await b[name](key)
+      return row !== null && row.status === status && name === lookup ? change(row) : row
+    }
+  return {
+    ...b,
+    findById: through('findById'),
+    findByHostLabel: through('findByHostLabel'),
+    findByDomain: through('findByDomain')
+  }
+}
+
 /** A store that hands out one object for every answer about a row of one version. */
 function sharing(): { share: (row: AuthTenant) => AuthTenant } {
   const kept = new Map<string, AuthTenant>()
@@ -355,6 +376,67 @@ export const wrongResidue: readonly WrongStore[] = perCase([
     },
     cases: ['write.create.conflict.domain-case', 'write.create.concurrent.domain-case'],
     message: /a free domain must resolve to nothing/
+  },
+  {
+    name: 'a create refused for a domain another holds that leaves the other domains it listed',
+    make: () => {
+      const b = sound()
+      return {
+        ...b,
+        create: async (input) => {
+          try {
+            return await b.create(input)
+          } catch (error) {
+            await b.create(bare(`${input.id}-ghost`, { domains: input.domains.slice(1) }))
+            throw error
+          }
+        }
+      }
+    },
+    cases: ['write.create.concurrent.domain'],
+    message: /the loser of a create race must leave its id, label and domains free/
+  },
+  {
+    name: 'an update that stores the patched name and returns the row as it was',
+    make: () => {
+      const b = sound()
+      return {
+        ...b,
+        update: async (id, version, patch) => {
+          const before = await b.findById(id)
+          const result = await b.update(id, version, patch)
+          return typeof result === 'string' || before === null ? result : { ...before }
+        }
+      }
+    },
+    cases: ['state.own-copy'],
+    message: /the row an update returns must hold the patched name/
+  },
+  {
+    name: 'a lookup that drops the suspension instant of a suspended tenant',
+    make: () => reading('findByHostLabel', (row) => ({ ...row, suspendedAt: null }), 'suspended'),
+    cases: ['read.every-status'],
+    message:
+      /^findByHostLabel of a suspended tenant must return every field and the version as stored, but differs in suspendedAt$/
+  },
+  {
+    name: 'a lookup that drops the deletion instant of a pending_deletion tenant',
+    make: () =>
+      reading(
+        'findByDomain',
+        (row) => ({ ...row, deletionScheduledFor: null }),
+        'pending_deletion'
+      ),
+    cases: ['read.every-status'],
+    message:
+      /^findByDomain of a pending_deletion tenant must return every field and the version as stored, but differs in deletionScheduledFor$/
+  },
+  {
+    name: 'a lookup that reports an active tenant as suspended',
+    make: () => reading('findById', (row) => ({ ...row, status: 'suspended' }), 'active'),
+    cases: ['read.every-status'],
+    message:
+      /^findById of a active tenant must return every field and the version as stored, but differs in status$/
   },
   {
     name: 'an update refused for an upper-case domain that still bumps the version of the row',

@@ -164,7 +164,10 @@ export const createCases: readonly TenantKitCase[] = [
     run: async (kit: TenantKit): Promise<void> => {
       const create = kit.creator()
       const domain = freshDomain(kit)
-      const offered = [kit.fresh({ domains: [domain] }), kit.fresh({ domains: [domain] })] as const
+      const offered = [
+        kit.fresh({ domains: [domain] }),
+        kit.fresh({ domains: [domain, freshDomain(kit)] })
+      ] as const
       await expectOneWinner(offered.map(create), 'domain')
       await expectLoserLeftNothing(kit, offered)
     }
