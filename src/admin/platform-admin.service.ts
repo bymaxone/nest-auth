@@ -65,9 +65,14 @@ interface StoredRow {
 
 /** The id of a row that cannot be projected, when it holds a non-empty string. */
 function idOf(row: unknown): { id?: string } {
-  // A primitive has no `id`, and `null` is the one value that cannot be read through.
-  const id = (row as { id?: unknown } | null)?.id
-  return typeof id === 'string' && id !== '' ? { id } : {}
+  try {
+    // A primitive has no `id`, and `null` is the one value that cannot be read through.
+    const id = (row as { id?: unknown } | null)?.id
+    return typeof id === 'string' && id !== '' ? { id } : {}
+  } catch {
+    // A host row may throw from the accessor; the audit must still close, so the id is left out.
+    return {}
+  }
 }
 
 type Method = 'findById' | 'findByEmail' | 'list' | 'count' | 'create'

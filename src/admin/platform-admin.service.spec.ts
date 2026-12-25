@@ -395,7 +395,16 @@ describe('PlatformAdminService.createAdministrator', () => {
     ['no id', {}, { role: 'SUPPORT', created: true }],
     ['an empty id', { id: '' }, { role: 'SUPPORT', created: true }],
     ['a non-text id', { id: 7 }, { role: 'SUPPORT', created: true }],
-    ['a row that is text', 'stored', { role: 'SUPPORT', created: true }]
+    ['a row that is text', 'stored', { role: 'SUPPORT', created: true }],
+    [
+      'an id that throws when read',
+      Object.defineProperty({}, 'id', {
+        get: () => {
+          throw new Error('unreadable')
+        }
+      }),
+      { role: 'SUPPORT', created: true }
+    ]
   ])('audits a stored row it cannot project, with %s, as created', async (_n, stored, details) => {
     const { service, events } = build({ repo: { create: jest.fn().mockResolvedValue(stored) } })
     const error = await failure(() => service.createAdministrator(INPUT, SYSTEM))
