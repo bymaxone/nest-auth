@@ -132,7 +132,7 @@ async function pagesFrom(
 ): Promise<AuthTenant[][]> {
   const pages: AuthTenant[][] = []
   let cursor: string | undefined
-  for (let followed = 0; followed < MAX_PAGES; followed += 1) {
+  for (const _page of Array.from({ length: MAX_PAGES })) {
     const page = await list({
       limit,
       search,

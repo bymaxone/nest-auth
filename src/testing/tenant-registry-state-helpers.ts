@@ -75,17 +75,28 @@ async function expectReads(kit: TenantKit, row: AuthTenant): Promise<void> {
   expectWhole(items[0] ?? null, row, 'the item list returns')
 }
 
+/** What no free value is: the lists a case did not name. */
+const NO_VALUES: readonly never[] = Array.of()
+
+/** The free values with every list present. */
+const listed = (free: FreeValues): Required<FreeValues> => ({
+  ids: free.ids ?? NO_VALUES,
+  labels: free.labels ?? NO_VALUES,
+  domains: free.domains ?? NO_VALUES
+})
+
 /** Asserts that every value nobody holds resolves to nothing. */
 async function expectFree(kit: TenantKit, free: FreeValues): Promise<void> {
   const { registry } = kit
-  for (const id of free.ids ?? [])
+  const { ids, labels, domains } = listed(free)
+  for (const id of ids)
     expectThat((await registry.findById(id)) === null, 'a free id must resolve to nothing')
-  for (const label of free.labels ?? [])
+  for (const label of labels)
     expectThat(
       label === null || (await registry.findByHostLabel(label)) === null,
       'a free label must resolve to nothing'
     )
-  for (const domain of free.domains ?? [])
+  for (const domain of domains)
     for (const spelling of [domain, domain.toLowerCase()])
       expectThat(
         (await registry.findByDomain(spelling)) === null,
@@ -95,10 +106,7 @@ async function expectFree(kit: TenantKit, free: FreeValues): Promise<void> {
 
 /** Takes the free values together in one create, which must succeed: the claim that nothing still holds them. */
 async function claimFree(kit: TenantKit, free: FreeValues): Promise<void> {
-  const ids = free.ids ?? []
-  const labels = free.labels ?? []
-  const domains = free.domains ?? []
-  if (ids.length + labels.length + domains.length === 0) return
+  const { ids, labels, domains } = listed(free)
   const over: Partial<NewAuthTenant> = {
     ...(ids[0] === undefined ? {} : { id: ids[0] }),
     ...(labels[0] === undefined ? {} : { hostLabel: labels[0] }),
@@ -126,28 +134,12 @@ export async function expectState(kit: TenantKit, state: ExpectedState): Promise
   await claimFree(kit, state.free ?? {})
 }
 
-/** Writes the fields a caller could change on a row it was handed. */
-interface Scribbled {
-  domains: string[]
-  metadata: Record<string, string>
-  status: string
-  displayName: string
-  version: number
-  createdAt: Date
-  suspendedAt: Date | null
-  deletionScheduledFor: Date | null
-}
-
-/** Changes every field of a row the registry handed out, as a caller that owns it may. */
+/** Changes what a registry could have left shared in a row it handed out, as a caller that owns the row may. */
 export function scribbleOn(row: AuthTenant): void {
-  const own = row as unknown as Scribbled
-  own.domains.push('scribbled.conformance.test')
-  own.metadata[`scribble-${row.id}`] = 'scribbled'
-  own.status = 'scribbled'
-  own.displayName = 'scribbled'
-  own.version += 1000
-  for (const instant of [own.createdAt, own.suspendedAt, own.deletionScheduledFor])
-    instant?.setTime(instant.getTime() + 86_400_000)
+  Array.prototype.push.call(row.domains, row.id)
+  Object.assign(row.metadata, { [row.id]: row.id })
+  for (const instant of [row.createdAt, row.suspendedAt, row.deletionScheduledFor])
+    if (instant !== null) instant.setTime(0)
 }
 
 /** A deep copy of a row, so a case can compare with what it was before a caller changed what it was handed. */
@@ -187,11 +179,14 @@ export function fullPatch(kit: TenantKit): Required<TenantPatch> {
   }
 }
 
-/** The free values a patch names, minus the ones it was given from a holder. */
-export function freeOf(patch: TenantPatch, held: readonly string[] = []): FreeValues {
+/** The free values a patch names, minus the domains it was given from a holder. */
+export function freeOf(
+  patch: Pick<Required<TenantPatch>, 'hostLabel' | 'domains'>,
+  held: readonly string[]
+): { labels: (string | null)[]; domains: string[] } {
   return {
-    labels: patch.hostLabel === undefined ? [] : [patch.hostLabel],
-    domains: (patch.domains ?? []).filter((domain) => !held.includes(domain))
+    labels: [patch.hostLabel],
+    domains: patch.domains.filter((domain) => !held.includes(domain))
   }
 }
 
@@ -211,7 +206,7 @@ export async function storeNewest(
   const base = Math.max(lastCreatedAt + 1, grown)
   lastCreatedAt = base + count
   const rows: AuthTenant[] = []
-  for (let n = 0; n < count; n += 1)
+  for (const n of Array.from({ length: count }, (_, at) => at))
     rows.push(await kit.store({ createdAt: new Date(base + n), ...over(n) }))
   return rows
 }

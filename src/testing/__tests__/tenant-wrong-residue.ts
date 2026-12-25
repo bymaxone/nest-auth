@@ -1,0 +1,284 @@
+/**
+ * @fileoverview Wrong registries of the tenant registry kit that leave a mark only one read of the state
+ * can see: a refused write that keeps a value reserved, a refusal that leaves a row behind under one of
+ * the values it named, a patch key that is dropped, a version that is accepted from the future, and rows
+ * that are shared with the caller through an update or a list.
+ *
+ * @layer Testing
+ */
+
+import type {
+  AuthTenant,
+  NewAuthTenant,
+  TenantPatch
+} from '../../server/interfaces/tenant-registry.interface'
+import { tenantConflict, type TenantConflictField } from '../../shared/utils/tenant-conflict'
+import { sound, type FullRegistry, type WrongStore } from './tenant-wrong-store-tools'
+
+/** A tenant that says nothing but what it is given. */
+const bare = (id: string, over: Partial<NewAuthTenant>): NewAuthTenant => ({
+  id,
+  hostLabel: null,
+  domains: [],
+  displayName: id,
+  status: 'active',
+  createdAt: new Date(Date.UTC(2020, 0, 1)),
+  suspendedAt: null,
+  deletionScheduledFor: null,
+  metadata: {},
+  ...over
+})
+
+const isLoud = (domains: readonly string[] | undefined): boolean =>
+  domains?.some((domain) => domain !== domain.toLowerCase()) === true
+
+/** The values a write names under one field, in the form a store compares them in. */
+const valuesOf = (
+  field: TenantConflictField,
+  named: { id?: string; hostLabel?: string | null; domains?: readonly string[] }
+): string[] => {
+  if (field === 'id') return named.id === undefined ? [] : [named.id]
+  if (field === 'hostLabel') return named.hostLabel == null ? [] : [named.hostLabel]
+  return (named.domains ?? []).map((domain) => domain.toLowerCase())
+}
+
+/** A store that keeps every value of the field that a refused write named, and conflicts on it later. */
+function reserving(field: TenantConflictField): FullRegistry {
+  const b = sound()
+  const reserved = new Set<string>()
+  const keep = (named: Parameters<typeof valuesOf>[1]): void =>
+    valuesOf(field, named).forEach((value) => reserved.add(value))
+  return {
+    ...b,
+    create: async (input) => {
+      if (valuesOf(field, input).some((value) => reserved.has(value))) throw tenantConflict(field)
+      try {
+        return await b.create(input)
+      } catch (error) {
+        keep(input)
+        throw error
+      }
+    },
+    update: async (id, version, patch) => {
+      try {
+        const answer = await b.update(id, version, patch)
+        if (typeof answer === 'string') keep({ ...patch, id })
+        return answer
+      } catch (error) {
+        keep({ ...patch, id })
+        throw error
+      }
+    }
+  }
+}
+
+/** A store that refuses a domain that is not lower case, after it has run `leave`. */
+function refusingLoud(leave: {
+  create?: (b: FullRegistry, input: NewAuthTenant) => Promise<unknown>
+  update?: (b: FullRegistry, id: string, version: number) => Promise<unknown>
+}): FullRegistry {
+  const b = sound()
+  const refuse = (): never => {
+    throw new Error('check constraint: a domain must be lower case')
+  }
+  return {
+    ...b,
+    create: async (input) => {
+      if (!isLoud(input.domains)) return await b.create(input)
+      await leave.create?.(b, input)?.catch(() => undefined)
+      return refuse()
+    },
+    update: async (id, version, patch) => {
+      if (!isLoud(patch.domains)) return await b.update(id, version, patch)
+      await leave.update?.(b, id, version)?.catch(() => undefined)
+      return refuse()
+    }
+  }
+}
+
+/** A store whose update leaves one key of the patch out. */
+function dropping(key: keyof TenantPatch): FullRegistry {
+  const b = sound()
+  return {
+    ...b,
+    update: async (id, version, patch) => {
+      const { [key]: _dropped, ...rest } = patch
+      return await b.update(id, version, rest)
+    }
+  }
+}
+
+/** A store that hands out one object for every answer about a row of one version. */
+function sharing(): { share: (row: AuthTenant) => AuthTenant } {
+  const kept = new Map<string, AuthTenant>()
+  return {
+    share: (row) => {
+      const key = `${row.id}:${row.version}`
+      kept.set(key, kept.get(key) ?? row)
+      return kept.get(key) ?? row
+    }
+  }
+}
+
+const dropped = (key: keyof TenantPatch, name: string): WrongStore => ({
+  name: `an update that leaves the ${key} of the patch out`,
+  make: () => dropping(key),
+  cases: [`state.update.applied.${name}`],
+  message: /the row update returns must return every field/
+})
+
+/** The wrong stores whose mark only a full read of the state, or a create after it, can see. */
+export const wrongResidue: readonly WrongStore[] = [
+  {
+    name: 'a store that keeps the id of a refused write reserved',
+    make: () => reserving('id'),
+    cases: ['state.create.refused.host-label', 'state.update.refused.not-found'],
+    message: /must be free for one create to take together/
+  },
+  {
+    name: 'a store that keeps the label of a refused write reserved',
+    make: () => reserving('hostLabel'),
+    cases: ['state.create.refused.domain', 'state.update.refused.stale'],
+    message: /must be free for one create to take together/
+  },
+  {
+    name: 'a store that keeps the domains of a refused write reserved',
+    make: () => reserving('domain'),
+    cases: ['state.create.refused.host-label', 'state.update.refused.stale'],
+    message: /must be free for one create to take together/
+  },
+  dropped('displayName', 'display-name'),
+  dropped('metadata', 'metadata'),
+  dropped('suspendedAt', 'suspended-at'),
+  dropped('deletionScheduledFor', 'deletion-scheduled-for'),
+  {
+    name: 'an update that applies a version higher than the stored one',
+    make: () => {
+      const b = sound()
+      return {
+        ...b,
+        update: async (id, version, patch) => {
+          const current = await b.findById(id)
+          const taken = current !== null && version > current.version ? current.version : version
+          return await b.update(id, taken, patch)
+        }
+      }
+    },
+    cases: ['state.update.refused.stale'],
+    message: /update must answer stale/
+  },
+  {
+    name: 'a create refused for its id that overwrites only the metadata of the holder',
+    make: () => {
+      const b = sound()
+      return {
+        ...b,
+        create: async (input) => {
+          const holder = await b.findById(input.id)
+          if (holder !== null)
+            await b
+              .update(holder.id, holder.version, { metadata: input.metadata })
+              .catch(() => undefined)
+          return await b.create(input)
+        }
+      }
+    },
+    cases: ['state.create.refused.id'],
+    message: /findById must return every field/
+  },
+  {
+    name: 'an update that answers the object the next read of the row answers',
+    make: () => {
+      const b = sound()
+      const live = new Map<string, AuthTenant>()
+      return {
+        ...b,
+        update: async (id, version, patch) => {
+          const answer = await b.update(id, version, patch)
+          if (typeof answer !== 'string') live.set(answer.id, answer)
+          return answer
+        },
+        findById: async (id) => live.get(id) ?? (await b.findById(id))
+      }
+    },
+    cases: ['state.own-copy'],
+    message: /findById must return every field/
+  },
+  {
+    name: 'a list that hands out one object for each row of one version',
+    make: () => {
+      const b = sound()
+      const { share } = sharing()
+      return {
+        ...b,
+        list: async (params) => {
+          const page = await b.list(params)
+          return { ...page, items: page.items.map(share) }
+        }
+      }
+    },
+    cases: ['state.own-copy'],
+    message: /the item list returns must return every field/
+  },
+  {
+    name: 'a create refused for an upper-case domain that leaves a row under its id',
+    make: () => refusingLoud({ create: async (b, input) => await b.create(bare(input.id, {})) }),
+    cases: ['write.create.conflict.domain-case', 'write.create.concurrent.domain-case'],
+    message: /a free id must resolve to nothing/
+  },
+  {
+    name: 'a create refused for an upper-case domain that leaves a row under its label',
+    make: () =>
+      refusingLoud({
+        create: async (b, input) =>
+          await b.create(bare(`${input.id}-ghost`, { hostLabel: input.hostLabel }))
+      }),
+    cases: ['write.create.conflict.domain-case', 'write.create.concurrent.domain-case'],
+    message: /a free label must resolve to nothing/
+  },
+  {
+    name: 'a create refused for an upper-case domain that leaves a row under the domain',
+    make: () =>
+      refusingLoud({
+        create: async (b, input) =>
+          await b.create(
+            bare(`${input.id}-ghost`, {
+              domains: input.domains.map((domain) => domain.toLowerCase())
+            })
+          )
+      }),
+    cases: ['write.create.conflict.domain-case', 'write.create.concurrent.domain-case'],
+    message: /a free domain must resolve to nothing/
+  },
+  {
+    name: 'a create refused for an upper-case domain that leaves it findable in lower case only',
+    make: () => {
+      const leaked = new Set<string>()
+      const b = refusingLoud({
+        create: async (_b, input) =>
+          input.domains.forEach((domain) => leaked.add(domain.toLowerCase()))
+      })
+      return {
+        ...b,
+        findByDomain: async (domain) =>
+          leaked.has(domain)
+            ? ({ ...bare(`ghost-${domain}`, { domains: [domain] }), version: 1 } as AuthTenant)
+            : await b.findByDomain(domain)
+      }
+    },
+    cases: ['write.create.conflict.domain-case', 'write.create.concurrent.domain-case'],
+    message: /a free domain must resolve to nothing/
+  },
+  {
+    name: 'an update refused for an upper-case domain that still bumps the version of the row',
+    make: () =>
+      refusingLoud({
+        update: async (b, id, version) => {
+          const current = await b.findById(id)
+          return await b.update(id, version, { displayName: String(current?.displayName) })
+        }
+      }),
+    cases: ['write.update.conflict', 'write.update.concurrent.domain-case'],
+    message: /differs in version/
+  }
+]

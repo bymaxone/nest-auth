@@ -1,0 +1,111 @@
+/**
+ * @fileoverview Pins what the helper cases of the tenant registry kit ask a registry: the near-miss
+ * lookups send exactly the texts one edit away from a stored value, the newest rows lie beyond every
+ * database row, and a registry without a list still runs every state case.
+ *
+ * @layer Testing
+ */
+
+import { createInMemoryTenantRegistry } from './in-memory-tenant-registry'
+import { runTenantRegistryPortConformance } from './tenant-registry-conformance'
+import type { ITenantRegistry } from '../server/interfaces/tenant-registry.interface'
+import { makeTenantKit } from './tenant-registry-case-kit'
+import { nearMissCases } from './tenant-registry-near-miss-cases'
+import { storeNewest } from './tenant-registry-state-helpers'
+
+/** What a registry was asked for, by lookup. */
+interface Asked {
+  findById: string[]
+  findByDomain: string[]
+  findByHostLabel: string[]
+}
+
+/** The lookups a near-miss case sends, read from a registry that records them. */
+async function askedBy(name: string): Promise<{ asked: Asked; stored: Record<string, string> }> {
+  const base = createInMemoryTenantRegistry().registry
+  const asked: Asked = { findById: [], findByDomain: [], findByHostLabel: [] }
+  const registry: ITenantRegistry = {
+    ...base,
+    findById: async (id) => (asked.findById.push(id), await base.findById(id)),
+    findByDomain: async (domain) => (
+      asked.findByDomain.push(domain),
+      await base.findByDomain(domain)
+    ),
+    findByHostLabel: async (label) => (
+      asked.findByHostLabel.push(label),
+      await base.findByHostLabel(label)
+    )
+  }
+  let stored: Record<string, string> = {}
+  const kit = makeTenantKit({ registry }, true)
+  const row = nearMissCases.find((c) => c.name === name)
+  if (row === undefined) throw new Error(name)
+  const rows = await (async () => {
+    await row.run({
+      ...kit,
+      store: async (over) => {
+        const made = await kit.store(over)
+        stored = { id: made.id, domain: String(made.domains[0]), label: String(made.hostLabel) }
+        return made
+      }
+    })
+    return stored
+  })()
+  return { asked, stored: rows }
+}
+
+/** The texts one edit away from a stored value that every lookup is asked for. */
+const patterns = (text: string): string[] => [
+  `${text.slice(0, -1)}_`,
+  `${text.slice(0, 4)}%`,
+  '%',
+  '_'
+]
+
+describe('the near-miss cases', () => {
+  it('ask for the id with one character added or a space around it, and for the patterns', async () => {
+    const { asked, stored } = await askedBy('read.near-miss.id')
+    const id = String(stored.id)
+    expect(asked.findById).toEqual([`${id} `, ` ${id}`, `${id}x`, ...patterns(id)])
+    expect(id).toHaveLength(128)
+  })
+
+  it('ask for the neighbours of the domain, and for the patterns', async () => {
+    const { asked, stored } = await askedBy('read.near-miss.domain')
+    const domain = String(stored.domain)
+    expect(asked.findByDomain).toEqual([
+      `x.${domain}`,
+      domain.slice(domain.indexOf('.') + 1),
+      `${domain}.x`,
+      ...patterns(domain)
+    ])
+  })
+
+  it('ask for the prefix and the extension of the label, and for the patterns', async () => {
+    const { asked, stored } = await askedBy('read.near-miss.label')
+    const label = String(stored.label)
+    expect(asked.findByHostLabel).toEqual([label.slice(0, -1), `${label}x`, ...patterns(label)])
+  })
+})
+
+describe('the newest rows', () => {
+  it('lie beyond the year 2100 and grow with every call', async () => {
+    const kit = makeTenantKit({ registry: createInMemoryTenantRegistry().registry }, true)
+    const first = await storeNewest(kit, 2)
+    const second = await storeNewest(kit, 1)
+    const instants = [...first, ...second].map((row) => row.createdAt.getTime())
+    expect(instants.every((at) => at > Date.UTC(2100, 0, 1))).toBe(true)
+    expect(instants).toEqual([...instants].sort((a, b) => a - b))
+    expect(new Set(instants).size).toBe(3)
+  })
+})
+
+describe('a registry without a list', () => {
+  it('runs every state case and every read case instead of skipping them', async () => {
+    const { list: _list, countByStatus: _count, ...bare } = createInMemoryTenantRegistry().registry
+    const report = await runTenantRegistryPortConformance({ registry: bare })
+    const states = report.results.filter((r) => r.name.startsWith('state.'))
+    expect(states.length).toBeGreaterThan(0)
+    expect(states.filter((r) => r.status !== 'passed')).toEqual([])
+  })
+})

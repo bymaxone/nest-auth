@@ -11,25 +11,25 @@ import type { TenantMessageRow } from './tenant-message-rows'
 export const tenantMessageRows19: readonly TenantMessageRow[] = [
   {
     name: 'state.own-copy',
-    at: { call: 9, kind: 'field:deletionScheduledFor:null' },
+    at: { call: 10, kind: 'field:deletionScheduledFor:null' },
     message:
       'findByDomain must return every field and the version as stored, but differs in deletionScheduledFor'
   },
   {
     name: 'state.own-copy',
-    at: { call: 9, kind: 'field:metadata:text' },
+    at: { call: 10, kind: 'field:metadata:text' },
     message:
       'findByDomain must return every field and the version as stored, but differs in metadata'
   },
   {
     name: 'state.own-copy',
-    at: { call: 9, kind: 'field:version:null' },
+    at: { call: 10, kind: 'field:version:null' },
     message:
       'findByDomain must return every field and the version as stored, but differs in version'
   },
   {
     name: 'state.own-copy',
-    at: { call: 11, kind: 'field:items:text' },
+    at: { call: 12, kind: 'field:items:text' },
     message: 'list must return a stored tenant exactly once'
   }
 ]

@@ -9,6 +9,7 @@ import { limitEnforcing, wrongDomainCase, wrongLimits } from './__tests__/tenant
 import { wrongLists } from './__tests__/tenant-wrong-lists'
 import { failuresOf, sound, type WrongStore } from './__tests__/tenant-wrong-store-tools'
 import { wrongWrites } from './__tests__/tenant-wrong-writes'
+import { wrongResidue } from './__tests__/tenant-wrong-residue'
 import { lowerCaseOnly, seedNextToWrongCreate, wrongAudit } from './__tests__/tenant-wrong-audit'
 import { runTenantRegistryPortConformance } from './tenant-registry-conformance'
 
@@ -38,7 +39,8 @@ describe.each([
   ['list', wrongLists],
   ['limit', wrongLimits],
   ['domain-case', wrongDomainCase],
-  ['audit', wrongAudit]
+  ['audit', wrongAudit],
+  ['residue', wrongResidue]
 ] as const)('a wrong registry of the %s rules', (_kind, stores: readonly WrongStore[]) => {
   it.each(stores.map((store) => [store.name, store] as const))('%s', async (_name, store) => {
     const failed = await failuresOf(store.make())

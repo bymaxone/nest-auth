@@ -354,7 +354,7 @@ export const tenantMessageRows17: readonly TenantMessageRow[] = [
   },
   {
     name: 'state.update.refused.stale',
-    at: { call: 1, kind: 'text' },
+    at: { call: 1, kind: 'field:id:null' },
     message: 'findById must return the stored tenant, and it returned null'
   },
   {

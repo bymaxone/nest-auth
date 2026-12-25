@@ -94,7 +94,7 @@ async function refuseUpdate(
   kit: TenantKit,
   id: (held: AuthTenant, other: AuthTenant) => string,
   version: (held: AuthTenant) => number,
-  patch: (full: Required<TenantPatch>, other: AuthTenant) => TenantPatch,
+  patch: (full: Required<TenantPatch>, other: AuthTenant) => Required<TenantPatch>,
   expected: 'not_found' | 'stale' | 'hostLabel' | 'domain'
 ): Promise<ExpectedState> {
   const [held, other] = [await storeHeld(kit), await storeHeld(kit)]
@@ -110,7 +110,7 @@ async function refuseUpdate(
   const free = freeOf(wanted, other.domains)
   return {
     rows: [held, other],
-    free: { ...free, labels: (free.labels ?? []).filter((label) => label !== other.hostLabel) }
+    free: { ...free, labels: free.labels.filter((label) => label !== other.hostLabel) }
   }
 }
 
@@ -160,7 +160,7 @@ const refusedUpdates: StateRow[] = [
         (held) => held.version,
         (full, other) => ({
           ...full,
-          domains: [...full.domains.slice(0, 1), String(other.domains[0])]
+          domains: [String(full.domains[0]), String(other.domains[0])]
         }),
         'domain'
       )
@@ -182,9 +182,7 @@ async function refuseCreate(
     deletionScheduledFor: patch.deletionScheduledFor,
     hostLabel: field === 'hostLabel' ? holder.hostLabel : patch.hostLabel,
     domains:
-      field === 'domain'
-        ? [...patch.domains.slice(0, 1), String(holder.domains[1])]
-        : patch.domains,
+      field === 'domain' ? [String(patch.domains[0]), String(holder.domains[1])] : patch.domains,
     ...(field === 'id' ? { id: holder.id } : {})
   })
   expectThat(
@@ -237,18 +235,17 @@ const ownCopy: StateRow = {
     scribbleOn(await kit.creator()(input))
     const stored = await kit.registry.findById(input.id)
     expectThat(stored !== null, 'a created tenant must be found')
-    const next = await kit.change(stored, { displayName: tag(kit) })
+    const next = await kit.change(stored, PATCHES.displayName.patch(kit))
     const wanted = snapshot(next)
-    scribbleOn(next)
     const read = [
+      next,
       await kit.registry.findById(input.id),
       await kit.registry.findByHostLabel(String(input.hostLabel)),
       await kit.registry.findByDomain(String(input.domains[0])),
-      ...(kit.registry.list === undefined
-        ? []
-        : (await kit.collect(wanted.displayName)).filter((item) => item.id === input.id))
+      ...(kit.registry.list === undefined ? [] : await kit.collect(wanted.displayName))
     ]
     for (const row of read) if (row !== null) scribbleOn(row)
+    scribbleOn(await kit.creator()(kit.fresh()))
     return { rows: [wanted], free: {} }
   }
 }
