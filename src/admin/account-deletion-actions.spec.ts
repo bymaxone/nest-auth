@@ -80,21 +80,20 @@ function build(setup: Setup = {}) {
           deleteGuarded: jest.fn().mockImplementation(note('delete', 'ok')),
           ...setup.directory
         } as Partial<IUserDirectoryRepository> as IUserDirectoryRepository)
+  const step = (name: string, value: unknown = Promise.resolve()): jest.Mock =>
+    jest.fn().mockImplementation(note(name, value))
   const removal = {
-    revokeSessions: jest.fn().mockImplementation(note('revoke', Promise.resolve())),
-    logDeleted: jest.fn().mockImplementation(note('log', undefined)),
-    withdrawInvitation: jest.fn().mockImplementation(note('invitation', Promise.resolve(false)))
+    revokeSessions: step('revoke'),
+    logDeleted: step('log', undefined),
+    withdrawInvitation: step('invitation', Promise.resolve(false))
   }
-  const accountStatus = { invalidate: jest.fn().mockImplementation(note('status', DONE)) }
-  const otp = { invalidate: jest.fn().mockImplementation(note('otp', Promise.resolve())) }
-  const memberships = {
-    removeAllForUser: jest.fn().mockImplementation(note('memberships', Promise.resolve([])))
-  }
-  const mfa = { discardSetup: jest.fn().mockImplementation(note('mfa', Promise.resolve())) }
+  const accountStatus = { invalidate: step('status', DONE) }
+  const otp = { invalidate: step('otp') }
+  const memberships = { removeAllForUser: step('memberships', Promise.resolve([])) }
+  const mfa = { discardSetup: step('mfa') }
   const users = {
     findById: jest.fn().mockResolvedValue(setup.found === undefined ? row() : setup.found)
   }
-  const hooks = setup.hooks === undefined ? {} : setup.hooks
   const actions = new AccountDeletionActions(
     runner,
     removal as never,
@@ -104,7 +103,7 @@ function build(setup: Setup = {}) {
     users as never,
     'OWNER',
     { active: 'active', suspended: 'suspended' },
-    hooks as never,
+    (setup.hooks ?? {}) as never,
     setup.workspaces === false ? undefined : (memberships as never),
     setup.mfa === false ? undefined : (mfa as never),
     directory
