@@ -21,6 +21,7 @@ type Rule =
   | 'schedule.first-date'
   | 'schedule.status-untouched'
   | 'schedule.one-winner'
+  | 'schedule.date-before-status'
   | 'cancel.scope'
   | 'cancel.clears-date'
   | 'cancel.repeat'
@@ -32,6 +33,7 @@ type Rule =
   | 'begin.repeat'
   | 'begin.one-winner'
   | 'begin.after-cancel'
+  | 'begin.claimed-other-date'
 
 interface Row {
   id: string
@@ -74,8 +76,10 @@ function createStore(broken?: Rule) {
     }): Promise<ScheduleUserDeletionOutcome> {
       const row = find('schedule.scope', p.tenantId, p.id)
       if (!row) return 'not_found'
+      const mismatch = row.status !== p.expectedStatus && broken !== 'schedule.status'
+      if (mismatch && broken === 'schedule.date-before-status') return 'status_changed'
       if (row.deletionScheduledAt && broken !== 'schedule.first-date') return 'already_scheduled'
-      if (row.status !== p.expectedStatus && broken !== 'schedule.status') return 'status_changed'
+      if (mismatch) return 'status_changed'
       // A broken store yields between its check and its write, as a read-then-update does.
       if (broken === 'schedule.one-winner') await Promise.resolve()
       row.deletionScheduledAt = p.deleteAfter
@@ -101,6 +105,7 @@ function createStore(broken?: Rule) {
     }): Promise<BeginUserDeletionOutcome> {
       const row = find('begin.scope', p.tenantId, p.id)
       if (!row) return 'not_found'
+      if (broken === 'begin.claimed-other-date' && row.deletionStartedAt) return 'already_begun'
       const date = row.deletionScheduledAt
       const matches =
         broken === 'begin.exact-date'
@@ -159,6 +164,11 @@ const CASES: Record<Rule, (broken?: Rule) => Promise<void>> = {
     const answers = await Promise.all([schedule(s), schedule(s, { deleteAfter: LATER })])
     expect(answers.filter((a) => a === 'scheduled')).toHaveLength(1)
     expect(answers.filter((a) => a === 'already_scheduled')).toHaveLength(1)
+  },
+  'schedule.date-before-status': async (b) => {
+    const s = seeded(b)
+    await schedule(s)
+    expect(await schedule(s, { expectedStatus: 'banned' })).toBe('already_scheduled')
   },
   'cancel.scope': async (b) => {
     const s = createStore(b)
@@ -224,6 +234,12 @@ const CASES: Record<Rule, (broken?: Rule) => Promise<void>> = {
     const answers = await Promise.all([begin(s), begin(s)])
     expect(answers.filter((a) => a === 'begun')).toHaveLength(1)
     expect(answers.filter((a) => a === 'already_begun')).toHaveLength(1)
+  },
+  'begin.claimed-other-date': async (b) => {
+    const s = seeded(b)
+    await schedule(s)
+    await begin(s)
+    expect(await begin(s, { expectedDeletionScheduledAt: LATER })).toBe('not_scheduled')
   },
   'begin.after-cancel': async (b) => {
     const s = seeded(b)

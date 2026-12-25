@@ -575,7 +575,8 @@ export interface IUserRepository {
    *    answers `status_changed`.
    * 3. **First date wins.** A row that already carries a date answers `already_scheduled` and keeps
    *    that date, whatever `deleteAfter` the repeat carries. When 2 and 3 both apply, the answer is
-   *    `already_scheduled`.
+   *    `already_scheduled`: a row that already carries a date is answered by rule 3 before its
+   *    `status` is compared.
    * 4. **Status untouched.** A write that took effect changes the date and nothing else, `status`
    *    included.
    * 5. **One winner.** When several calls run at once on the same row, exactly one answers
@@ -620,12 +621,21 @@ export interface IUserRepository {
    * 1. **Tenant scope.** The same `id` in another tenant is `not_found` and stays untouched.
    * 2. **Exact date.** The claim takes effect only when the stored date equals
    *    `expectedDeletionScheduledAt` as an instant; any other date, or none, answers
-   *    `not_scheduled` and writes nothing.
+   *    `not_scheduled` and writes nothing. The date is compared before the claim mark is read, so a
+   *    row that was already claimed and is asked with a different date answers `not_scheduled`, and
+   *    `already_begun` is reserved for a repeat that carries the stored date.
    * 3. **Date kept.** A claim does not clear or move the date.
    * 4. **Repeat.** A second call on a claimed row answers `already_begun`.
    * 5. **One winner.** Calls that run at once on the same row: exactly one answers `begun`, the
    *    others `already_begun`.
    * 6. **After a cancel.** A claim for a date that a cancel cleared answers `not_scheduled`.
+   *
+   * `already_begun` does not mean another call is still running: the call that made the claim may
+   * have died before it finished. The library therefore continues the deletion from `already_begun`
+   * and runs every remaining step, each of which is safe to run twice, including by two calls at
+   * once. `afterAccountDeletion` follows the delete, so two calls that continue at once may each
+   * run it, and a process that dies between the delete and the hook never runs it: a host treats
+   * it as at-least-once per account, never as exactly once.
    *
    * @param params - See {@link BeginUserDeletionParams}.
    * @returns `begun` when this call holds the claim; `already_begun` when an earlier call does;

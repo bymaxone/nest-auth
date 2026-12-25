@@ -1855,7 +1855,7 @@ describe('AuthService', () => {
     )
 
     // A scheduled deletion refuses the rotation like a ban does: the sessions end and the caller is
-    // told why, so a signed-in browser cannot keep renewing for a week after the schedule.
+    // told why, so a signed-in browser cannot keep renewing until the deletion runs.
     it('should refuse the rotation and end every session for an account scheduled for deletion', async () => {
       mockTokenManager.reissueTokens.mockResolvedValue({
         session: { userId: 'u1', tenantId: 't1', role: 'member' },

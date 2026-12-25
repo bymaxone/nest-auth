@@ -9,24 +9,27 @@
  * @layer Test
  */
 
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 type Disposition =
-  /** Reads the account and refuses a scheduled one (pinned by the spec named after the dash). */
+  /** Reads the account and refuses a scheduled one; the entry names the spec that pins it. */
   | 'refuses'
   /** Touches no existing account: it creates one, or names none. */
   | 'no-account'
   /** Acts on an existing account on purpose, and the reason says why that is right. */
   | 'open'
 
+/** Goes through `handleCallback` and `signInWithIdToken`, the two services behind the OAuth routes. */
+const OAUTH_SPEC = 'src/server/oauth/oauth.service.pending-deletion.spec.ts'
+
 const DASHBOARD_PUBLIC: Readonly<Record<string, readonly [Disposition, string]>> = {
-  'POST /login': ['refuses', 'login-gate.pending-deletion.spec.ts'],
-  'POST /refresh': ['refuses', 'auth.service.spec.ts'],
-  'POST /mfa/challenge': ['refuses', 'mfa-record.pending-deletion.spec.ts'],
-  'POST /email/change/confirm': ['refuses', 'email-change.service.spec.ts'],
-  'GET /oauth/:provider/callback': ['refuses', 'login-gate.pending-deletion.spec.ts'],
-  'POST /oauth/:provider/token': ['refuses', 'login-gate.pending-deletion.spec.ts'],
+  'POST /login': ['refuses', 'src/server/utils/login-gate.pending-deletion.spec.ts'],
+  'POST /refresh': ['refuses', 'src/server/services/auth.service.spec.ts'],
+  'POST /mfa/challenge': ['refuses', 'src/server/services/mfa-record.pending-deletion.spec.ts'],
+  'POST /email/change/confirm': ['refuses', 'src/server/services/email-change.service.spec.ts'],
+  'GET /oauth/:provider/callback': ['refuses', OAUTH_SPEC],
+  'POST /oauth/:provider/token': ['refuses', OAUTH_SPEC],
   'POST /logout': ['open', 'ends sessions only; a scheduled account must be able to leave'],
   'POST /password/forgot-password': ['open', 'the way back to a password, needed to cancel'],
   'POST /password/resend-otp': ['open', 'part of the password reset'],
@@ -61,8 +64,16 @@ describe('routes outside an access token and a scheduled deletion', () => {
     expect([...credentialFree].sort()).toEqual(Object.keys(DASHBOARD_PUBLIC).sort())
   })
 
-  it.each(Object.entries(DASHBOARD_PUBLIC))('%s is %p', (_route, [disposition, why]) => {
-    expect(['refuses', 'no-account', 'open']).toContain(disposition)
-    expect(why.length).toBeGreaterThan(0)
+  const refusing = Object.entries(DASHBOARD_PUBLIC).filter(([, [kind]]) => kind === 'refuses')
+
+  it.each(refusing)('%s names a spec that exists and pins the refusal', (_route, [, specPath]) => {
+    const file = join(__dirname, '../../..', specPath)
+    expect(existsSync(file)).toBe(true)
+    expect(readFileSync(file, 'utf8')).toMatch(/account_pending_deletion|ACCOUNT_PENDING_DELETION/)
+  })
+
+  it('gives every route that is not refused a reason', () => {
+    const others = Object.entries(DASHBOARD_PUBLIC).filter(([, [kind]]) => kind !== 'refuses')
+    for (const [, [, why]] of others) expect(why.length).toBeGreaterThan(10)
   })
 })
