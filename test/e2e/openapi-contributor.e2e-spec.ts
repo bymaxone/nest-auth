@@ -18,11 +18,11 @@ import { DiscoveryService, ModulesContainer, Reflector } from '@nestjs/core'
 import {
   BYMAX_AUTH_EMAIL_PROVIDER,
   BYMAX_AUTH_MEMBERSHIP_REPOSITORY,
+  BYMAX_AUTH_TENANT_REGISTRY,
   BYMAX_AUTH_USER_REPOSITORY,
   BYMAX_AUTH_WORKSPACE_AUDIT_REPOSITORY,
   BYMAX_AUTH_WORKSPACE_REPOSITORY
 } from '../../src/server/bymax-auth.constants'
-import { BYMAX_AUTH_TENANT_REGISTRY } from '../../src/server/bymax-auth.constants'
 import { AUTH_CONTROLLERS } from '../../src/server/bymax-auth.module'
 import { createInMemoryTenantRegistry } from '../../src/testing/in-memory-tenant-registry'
 import { AuthOpenApiContributor } from '../../src/server/openapi/auth-openapi.contributor'
