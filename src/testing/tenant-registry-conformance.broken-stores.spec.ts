@@ -8,7 +8,8 @@
 import type {
   AuthTenant,
   ITenantRegistry,
-  NewAuthTenant
+  NewAuthTenant,
+  TenantPatch
 } from '../server/interfaces/tenant-registry.interface'
 import { tenantConflict } from '../shared/utils/tenant-conflict'
 import { createInMemoryTenantRegistry } from './in-memory-tenant-registry'
@@ -73,6 +74,43 @@ describe('a broken registry fails the case that states its rule', () => {
     expect(failed['write.update.concurrent']).toBe(
       'two updates with one version must have one winner and one stale'
     )
+  })
+
+  describe('an update that tries the version only for some patches', () => {
+    /** A store whose `update` applies the patch whatever the version when `ignores` holds for it. */
+    const lenient = (ignores: (patch: TenantPatch) => boolean): ITenantRegistry => {
+      const base = sound()
+      return {
+        ...base,
+        update: async (id, version, patch) => {
+          const current = await base.findById(id)
+          return ignores(patch) && current !== null
+            ? await base.update(id, current.version, patch)
+            : await base.update(id, version, patch)
+        }
+      }
+    }
+    const cases: [string, (patch: TenantPatch) => boolean, string][] = [
+      [
+        'moves the row to suspended',
+        (p) => p.status === 'suspended',
+        'state.update.refused.stale-suspend'
+      ],
+      [
+        'sets the pair status and suspendedAt',
+        (p) => Object.keys(p).sort().join() === 'status,suspendedAt',
+        'state.update.refused.stale-suspend-pair'
+      ],
+      [
+        'sets the pair status and deletionScheduledFor',
+        (p) => Object.keys(p).sort().join() === 'deletionScheduledFor,status',
+        'state.update.refused.stale-schedule-pair'
+      ]
+    ]
+    it.each(cases)('ignores the version when the patch %s', async (_name, ignores, failing) => {
+      const failed = await failuresOf(lenient(ignores))
+      expect(Object.keys(failed)).toContain(failing)
+    })
   })
 
   it('a losing update that answers not_found instead of stale', async () => {
