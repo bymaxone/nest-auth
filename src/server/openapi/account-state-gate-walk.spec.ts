@@ -25,9 +25,12 @@ const OAUTH_SPEC = 'src/server/oauth/oauth.service.pending-deletion.spec.ts'
 
 const DASHBOARD_PUBLIC: Readonly<Record<string, readonly [Disposition, string]>> = {
   'POST /login': ['refuses', 'src/server/utils/login-gate.pending-deletion.spec.ts'],
-  'POST /refresh': ['refuses', 'src/server/services/auth.service.spec.ts'],
+  'POST /refresh': ['refuses', 'src/server/services/auth.service.pending-deletion.spec.ts'],
   'POST /mfa/challenge': ['refuses', 'src/server/services/mfa-record.pending-deletion.spec.ts'],
-  'POST /email/change/confirm': ['refuses', 'src/server/services/email-change.service.spec.ts'],
+  'POST /email/change/confirm': [
+    'refuses',
+    'src/server/services/email-change.pending-deletion.spec.ts'
+  ],
   'GET /oauth/:provider/callback': ['refuses', OAUTH_SPEC],
   'POST /oauth/:provider/token': ['refuses', OAUTH_SPEC],
   'POST /logout': ['open', 'ends sessions only; a scheduled account must be able to leave'],

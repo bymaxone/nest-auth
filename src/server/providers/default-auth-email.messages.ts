@@ -19,6 +19,9 @@ const CODE_VALIDITY_TEXT = 'It expires shortly, so use it soon.'
 const UNEXPECTED_CHANGE_TEXT =
   'If this was not you, secure your account immediately: change your password and sign out of every session.'
 
+/** Closing line for a scheduled deletion: the account cannot sign in, so the way back is a reset. */
+const DELETION_NOT_YOU_TEXT = 'If this was not you, reset your password, then cancel the deletion.'
+
 /** Whether the platform named a person for a bootstrap invitation. */
 function hasInviter(invite: WorkspaceInviteData): boolean {
   return invite.inviterName.trim() !== ''
@@ -91,7 +94,7 @@ export const DEFAULT_MESSAGES: AuthEmailCatalogue = {
   }),
   accountDeletionScheduled: ({ deleteAfter }) => ({
     subject: 'Your account is scheduled for deletion',
-    text: `Deletion of your account was scheduled and will run on ${deleteAfter.toISOString()}. Until then you can cancel it, and the account stays as it is.\n\n${UNEXPECTED_CHANGE_TEXT}`
+    text: `Deletion of your account was scheduled and falls due on ${deleteAfter.toISOString()}. Until the deletion runs, the account cannot be used. Before that date you can cancel the deletion with the account's password, and a password reset still works.\n\n${DELETION_NOT_YOU_TEXT}`
   }),
   mfaEnabled: () => ({
     subject: 'Two-factor authentication is on',

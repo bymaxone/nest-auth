@@ -80,6 +80,31 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Added
 
+- **Scheduled account deletion, the first part (#580).** The server core is in; the schedule itself does not run
+  yet. **Do not set `accountDeletion.graceDays` above `0` and expect a schedule: the option is accepted and
+  validated at boot, but nothing reads it, so `DELETE account` still deletes at once.** The service, the cancel
+  route and the finalizer arrive in a later release.
+  What is added:
+  - `accountDeletion: { graceDays }` (an integer from `0` to `90`, default `0`). Above `0` it requires
+    `controllers.accountDeletion: true`, and, together with `oauth`, a mounted password reset, so an account that
+    signed up through a provider can set a password to cancel with.
+  - Three optional methods on `IUserRepository`, `scheduleDeletion`, `cancelScheduledDeletion` and
+    `beginDeletion`, the optional columns `deletionScheduledAt` and `deletionStartedAt` on `AuthUser`, and the
+    types `ScheduleUserDeletionParams`, `ScheduleUserDeletionOutcome`, `CancelScheduledDeletionOutcome`,
+    `BeginUserDeletionParams` and `BeginUserDeletionOutcome`. The compare-and-set rules are written on the
+    methods and pinned by an in-repo spec.
+  - The error code `auth.account_pending_deletion` (`403`). An account with a recorded due date is refused at
+    sign-in, refresh, MFA challenge, e-mail change confirmation, OAuth sign-in and linking, and token issue by
+    id; password reset and logout stay open. A spec walks every dashboard and platform route and names how each
+    treats such an account.
+  - The event types `account_deletion_scheduled` and `account_deletion_cancelled` in the event vocabulary.
+    Nothing records them yet.
+  - The e-mail kind `accountDeletionScheduled` (a notice with the due date, no credential), the optional
+    `IEmailProvider.sendAccountDeletionScheduledNotification(tenantId, email, deleteAfter, locale?)`, and the
+    catalogue entry of the default provider. Nothing sends it yet.
+    **Apply to a derived backend:** code with an exhaustive `Record` over `AuthEmailKind`, or a full
+    `AuthEmailCatalogue`, must add `accountDeletionScheduled` (`AUTH_EMAIL_KINDS` now has 13 entries). Nothing
+    else is required.
 - `PlatformAdminService` gains `changeAdministratorRole({ id, role }, actor)`, `suspendAdministrator({ id, reason? }, actor)`, `reactivateAdministrator({ id }, actor)` and `revokeAdministratorSessions({ id }, actor)`, each answering the `PlatformAdministratorView`, audited (`platform.admin.role_changed`, `suspended`, `reactivated`, `sessions_revoked`) and answering `501 auth.feature_not_configured` with `details.missing` before any audit event when the deployment lacks a part. A platform administrator may act only on an administrator whose role its own role includes and not on itself, except to revoke its own sessions, and never past the last non-blocked holder of the protected role; a `SystemActor` is not bound by the first two. A role change ends the administrator's access tokens (the sessions stay, and the next refresh signs the role the row holds then); a suspension ends sessions and tokens, and a reactivation of a suspended administrator ends the sessions that exist at that moment before the status is restored. If a suspension fails while another status change of the same administrator is running, repeat it or call `revokeAdministratorSessions`. `PlatformAuthService.invalidatePlatformAccessTokens(userId)` advances only the platform token epoch. `describeConfig()` reports `canChangeRole`, `canSuspend`, `canReactivate` and `canRevokeSessions`. The `PlatformAdminService` constructor takes a `PlatformAdminActions` before its optional parts, which matters only to a host that constructs the service by hand.
 - `PlatformAdminService` gains `resetAdministratorMfa({ id }, actor)` (answers the administrator's view), `setAdministratorPassword({ id, password }, actor)` (`SystemActor` only; ends every session; the login lockout counter is not cleared) and `changeOwnPassword({ currentPassword, newPassword, sid? }, actor)` (a platform administrator; proves the current password, then ends the other sessions). They are audited as `platform.admin.mfa_reset`, `platform.admin.password_set` and `platform.admin.password_changed`, answer `501` with `details.missing` before the audit event when a part is absent (`findById`, the write the call ends in (`updateMfa` or `updatePassword`), `mfa`, `platformAuth` or `reauthentication`), and `503` without the audit hook before any hash or write. The epoch bump that ends the other sessions' access tokens also ends the caller's current access token; its refresh session stays. `changeOwnPassword` reads the row again after hashing the new password and answers `409 auth.account_state_conflict` when another password replaced the proved one, `403` when the account was blocked meanwhile and `404` when it was removed; the port has no compare-and-set, so a write landing between that read and the update is not detected (suspend, set the password, then reactivate). `resetAdministratorMfa` on a blocked administrator is refused by the second-factor service and changes nothing, and checks the actor's reach once. After a failed `changeOwnPassword` the new password may already be current. `describeConfig()` reports `canResetMfa`, `canSetPassword`, `canChangeOwnPassword` and `isManagementConfigured` (the plane is enabled and `canList`, `canCount`, `canCreate`, `canChangeRole`, `canSuspend`, `canReactivate` and `canRevokeSessions` all hold; the second-factor and password flags stay out). The `PlatformAdminService` constructor takes a `PlatformAdminCredentials` after `PlatformAdminActions`, which matters only to a host that constructs the service by hand.
 - `PlatformAuthService.revokeOtherPlatformSessions(userId, sid)` ends every refresh session of an administrator except the one named by `sid`, and announces `other_sessions_revoked`; without a matching `sid` it ends them all.

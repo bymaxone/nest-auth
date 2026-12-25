@@ -48,4 +48,26 @@ describe('DefaultAuthEmailProvider: account deletion scheduled notice', () => {
       loud.sendAccountDeletionScheduledNotification('t', 'a@example.com', DUE)
     ).rejects.toBe(failure)
   })
+
+  // Rule: the account cannot sign in while the deletion is pending, so the notice must not tell
+  // the reader to sign out or change a password; it says the account is unusable, how to cancel
+  // and what to do when the deletion was not theirs.
+  it('states what is true of a scheduled account and omits the shared closing', async () => {
+    const sink = { send: jest.fn<Promise<unknown>, [Sent]>().mockResolvedValue(undefined) }
+    await new DefaultAuthEmailProvider(sink).sendAccountDeletionScheduledNotification(
+      't',
+      'a@example.com',
+      DUE
+    )
+
+    const text = sink.send.mock.calls[0]![0].text
+    expect(text).toContain('falls due on 2027-01-10T00:00:00.000Z')
+    expect(text).toContain('the account cannot be used')
+    expect(text).toContain("cancel the deletion with the account's password")
+    expect(text).toContain('a password reset still works')
+    expect(text).toContain('If this was not you, reset your password, then cancel the deletion.')
+    expect(text).not.toContain('will run on')
+    expect(text).not.toContain('stays as it is')
+    expect(text).not.toContain('sign out of every session')
+  })
 })

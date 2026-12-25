@@ -169,8 +169,10 @@ describe('OAuthService: an account scheduled for deletion', () => {
     })
   })
 
-  // Scenario: the address finds a scheduled account and the hook answers link. Only the native sign-in resolves an account by address; the redirect callback resolves by provider identity alone. Expected: refused
-  // before the link is written, so the provider identity does not gain a hold on the account.
+  // Scenario: the address finds a scheduled account and the hook answers link. Only the native
+  // sign-in resolves an account by address; the redirect callback resolves by provider identity
+  // alone. Expected: refused before the link is written, so the provider identity does not gain a
+  // hold on the account.
   it('refuses to link an ID-token identity to it', async () => {
     users.findByEmail.mockResolvedValue(SCHEDULED)
     await expect(code(ENTRIES[1]![1](await build()))).resolves.toBe(
