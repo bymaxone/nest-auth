@@ -2147,6 +2147,18 @@ describe('AuthService', () => {
       expect(mockTokenManager.issueTokens).not.toHaveBeenCalled()
     })
 
+    // A scheduled deletion refuses the password-less path the same way: the account may not act.
+    it('should throw ACCOUNT_PENDING_DELETION when the account is scheduled for deletion', async () => {
+      mockUserRepo.findById.mockResolvedValue({ ...USER, deletionScheduledAt: new Date() })
+
+      await expect(
+        service.issueTokensForUserId('user-1', 'tenant-1', '1.2.3.4', 'Browser')
+      ).rejects.toMatchObject({
+        response: { error: { code: AUTH_ERROR_CODES.ACCOUNT_PENDING_DELETION } }
+      })
+      expect(mockTokenManager.issueTokens).not.toHaveBeenCalled()
+    })
+
     /*
      * Scenario: target user has not verified their email AND verification
      * is required globally. The password-login path enforces this gate so
