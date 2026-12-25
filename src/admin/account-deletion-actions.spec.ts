@@ -82,7 +82,8 @@ function build(setup: Setup = {}) {
         } as Partial<IUserDirectoryRepository> as IUserDirectoryRepository)
   const removal = {
     revokeSessions: jest.fn().mockImplementation(note('revoke', Promise.resolve())),
-    logDeleted: jest.fn().mockImplementation(note('log', undefined))
+    logDeleted: jest.fn().mockImplementation(note('log', undefined)),
+    withdrawInvitation: jest.fn().mockImplementation(note('invitation', Promise.resolve(false)))
   }
   const accountStatus = { invalidate: jest.fn().mockImplementation(note('status', DONE)) }
   const otp = { invalidate: jest.fn().mockImplementation(note('otp', Promise.resolve())) }
@@ -135,8 +136,10 @@ describe('deleteUser order', () => {
       'mfa',
       'otp',
       'otp',
+      'invitation',
       'status',
       'delete',
+      'revoke',
       'status',
       'log'
     ])
@@ -185,7 +188,17 @@ describe('deleteUser order', () => {
   it('skips the memberships and the MFA enrolment when neither is configured', async () => {
     const s = build({ workspaces: false, mfa: false })
     await s.actions.deleteUser(REF, DASH)
-    expect(s.calls).toEqual(['revoke', 'otp', 'otp', 'status', 'delete', 'status', 'log'])
+    expect(s.calls).toEqual([
+      'revoke',
+      'otp',
+      'otp',
+      'invitation',
+      'status',
+      'delete',
+      'revoke',
+      'status',
+      'log'
+    ])
   })
 
   // Scenario: a dashboard and a platform caller. Expected: the memberships are removed on behalf of the acting account.
@@ -298,8 +311,22 @@ describe('deleteUser refusals before any write', () => {
       plane: 'dashboard',
       ip: '',
       userAgent: '',
-      sanitizedHeaders: {}
+      sanitizedHeaders: {},
+      actor: { id: 'a1', plane: 'dashboard', tenantId: 't1' }
     })
+  })
+
+  // Scenario: a platform caller removes an account. Expected: both hooks receive that caller as the actor, with no tenant.
+  it('names a platform caller as the actor of both hooks', async () => {
+    const before = jest.fn().mockReturnValue({ allowed: true })
+    const after = jest.fn()
+    const s = build({ hooks: { beforeAccountDeletion: before, afterAccountDeletion: after } })
+    await s.actions.deleteUser(REF, PLATFORM)
+    await Promise.resolve()
+    const asked = before.mock.calls[0]?.[1] as { actor?: unknown }
+    const told = after.mock.calls[0]?.[1] as { actor?: unknown }
+    expect(asked.actor).toEqual({ id: 'p1', plane: 'platform' })
+    expect(told.actor).toEqual({ id: 'p1', plane: 'platform' })
   })
 })
 
@@ -418,9 +445,14 @@ describe('deleteUser after a failure', () => {
       ['memberships', 'revoke', 'mfa']
     ],
     [
+      'the invitation',
+      (s) => s.removal.withdrawInvitation.mockRejectedValueOnce(new Error('x')),
+      ['memberships', 'revoke', 'mfa', 'otp', 'otp']
+    ],
+    [
       'the row',
       (s) => (s.directory?.deleteGuarded as jest.Mock).mockRejectedValueOnce(new Error('x')),
-      ['memberships', 'revoke', 'mfa', 'otp', 'otp', 'status']
+      ['memberships', 'revoke', 'mfa', 'otp', 'otp', 'invitation', 'status']
     ]
   ]
 
@@ -478,6 +510,18 @@ describe('deleteUser warnings', () => {
       .mockRejectedValueOnce(new Error('secret detail'))
     await s.actions.deleteUser(REF, DASH)
     expect(warn.mock.calls).toEqual([['AUTH_STORE_FAILED cache_invalidation']])
+  })
+
+  // Scenario: the revocation after the row's removal fails. Expected: the removal still completes and one warning names the store failure without detail.
+  it('warns once when the revocation after the removal fails', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+    const s = build()
+    s.removal.revokeSessions
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('secret detail'))
+    await s.actions.deleteUser(REF, DASH)
+    expect(warn.mock.calls).toEqual([['AUTH_STORE_FAILED session_revocation']])
+    expect(s.removal.logDeleted).toHaveBeenCalledTimes(1)
   })
 
   // Scenario: afterAccountDeletion throws. Expected: one warning names the hook and carries no error detail.

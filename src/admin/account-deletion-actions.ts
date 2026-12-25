@@ -25,6 +25,7 @@ import {
   hmacSha256
 } from '@bymax-one/nest-auth'
 import type {
+  AdminAuditActor,
   HookContext,
   IAuthHooks,
   IUserDirectoryRepository,
@@ -140,7 +141,7 @@ export class AccountDeletionActions {
         const first = readRow(account, tenantId, this.options.blockedStatuses)
         assertOutranks(actor, first.role, this.options.roles.hierarchy)
         await this.assertNotOnlyHolder(directory, first)
-        const context = hookContext(first)
+        const context = hookContext(first, caller)
         await this.assertAllowed(account as NonNullable<Account>, context)
         const row = await this.reauthorize(actor, tenantId, userId)
         await this.assertNotOnlyHolder(directory, row)
@@ -148,6 +149,7 @@ export class AccountDeletionActions {
         await this.removal.revokeSessions({ userId, tenantId })
         await this.dropLibraryRecords(row)
         await this.removeRow(actor, directory, row)
+        await this.revokeAfterRemoval(tenantId, userId)
         await this.dropCachedStatus(tenantId, userId)
         return this.announce(row, context)
       }
@@ -286,8 +288,8 @@ export class AccountDeletionActions {
 
   /**
    * Drops what the library keeps about the account outside its sessions: a pending MFA enrolment, the
-   * one-time codes of a pending verification or reset, which are keyed by address and not by account,
-   * and the cached status.
+   * one-time codes of a pending verification or reset and the tenant's pending invitation, which are
+   * keyed by address and not by account, and the cached status.
    */
   private async dropLibraryRecords(row: UnlockedRow): Promise<void> {
     const { tenantId } = row
@@ -295,7 +297,21 @@ export class AccountDeletionActions {
     await this.mfa?.discardSetup(row.id, tenantId)
     await this.dropCode('email_verification', address)
     await this.dropCode('password_reset', address)
+    await this.removal.withdrawInvitation({ tenantId, email: row.email })
     await this.accountStatus.invalidate({ userId: row.id, tenantId })
+  }
+
+  /**
+   * Ends the sessions once more now that the row is gone: a sign-in that finished between the first
+   * revocation and the removal holds a live access token and refresh session of an account that no
+   * longer exists. The account is deleted, so a failure only logs.
+   */
+  private async revokeAfterRemoval(tenantId: string, userId: string): Promise<void> {
+    try {
+      await this.removal.revokeSessions({ userId, tenantId })
+    } catch {
+      this.logger.warn('AUTH_STORE_FAILED session_revocation')
+    }
   }
 
   /** Drops the cached status again once the row is gone; the account is deleted, so a failure only logs. */
@@ -336,8 +352,8 @@ export class AccountDeletionActions {
   }
 }
 
-/** The request metadata a hook receives for a removal no request made: the account, on the dashboard plane. */
-function hookContext(row: UnlockedRow): HookContext {
+/** The request metadata a hook receives for a removal no request made: the account, on the dashboard plane, and who removed it. */
+function hookContext(row: UnlockedRow, actor: AdminAuditActor): HookContext {
   return {
     userId: row.id,
     email: row.email,
@@ -345,6 +361,7 @@ function hookContext(row: UnlockedRow): HookContext {
     plane: 'dashboard',
     ip: '',
     userAgent: '',
-    sanitizedHeaders: {}
+    sanitizedHeaders: {},
+    actor
   }
 }

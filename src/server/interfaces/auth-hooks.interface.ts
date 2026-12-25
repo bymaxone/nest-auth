@@ -19,7 +19,7 @@
  * @layer Interface
  */
 
-import type { AdminAuditEvent } from './admin-audit.interface'
+import type { AdminAuditActor, AdminAuditEvent } from './admin-audit.interface'
 import type { SessionAlertInfo } from './email-provider.interface'
 import type { OAuthProfile } from './oauth-provider.interface'
 import type { SafeAuthUser } from './user-repository.interface'
@@ -70,6 +70,14 @@ export interface HookContext {
    * and all keys are normalized to lowercase.
    */
   sanitizedHeaders: Record<string, string | string[] | undefined>
+  /**
+   * Who removed the account, on the two deletion hooks ({@link IAuthHooks.beforeAccountDeletion} and
+   * {@link IAuthHooks.afterAccountDeletion}) when an administrator or a system caller made the
+   * removal through `AuthAccountAdminService.deleteUser`. Absent on the account's own deletion
+   * (`POST /account/delete`), where the caller is the account itself and is already the `user` the hook
+   * receives, and on every other hook.
+   */
+  actor?: AdminAuditActor
   /**
    * `true` only on the {@link IAuthHooks.beforeWorkspaceCreate} call made before an invitation
    * signup creates its account. The `user` of that call is provisional: its `id` is empty, so it
