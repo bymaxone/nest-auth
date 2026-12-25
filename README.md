@@ -2091,7 +2091,7 @@ mode. With the default
 `registryTenantResolver({ baseDomain })` is a ready `tenantIdResolver`: `acme.example.com` resolves to the tenant whose host
 label is `acme`, and any other host to the tenant that lists it as a domain. An IP address, an apex, a reserved label, a
 malformed host or an unknown name answers `auth.tenant_not_found`, and a registry that cannot answer answers
-`auth.tenant_registry_unavailable` (503), never "invalid credential". With this resolver a Redis outage answers 503 as well,
+`auth.tenant_registry_unavailable` (503), never "invalid credential". With this resolver and a non-zero `cacheTtlSeconds`, a Redis outage answers 503 as well,
 even when the registry is healthy: the answer is read through the Redis cache. One resolver belongs to one module: passing it to two
 modules fails at boot, and it needs `tenants.mode` other than `off`. Keep your own resolver during observe, and switch to
 `registryTenantResolver` when the counter is flat: that resolver refuses an unknown host in observe mode too.
