@@ -358,10 +358,11 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // reads, 281 B over the measured 242,441.
 // It also carries platform cookie delivery: the delivery resolution and its boot checks, the cookie helpers, the origin
 // guard, the cookie interceptor and the cookie scheme descriptions of the OpenAPI document.
-// The server line holds the measured entry, 247,243 B, plus 30 B of headroom. The embedded package version can move
+// It also carries the four tenant error codes and the tenant vocabulary.
+// The server line holds the measured entry, 249,001 B, plus 30 B of headroom. The embedded package version can move
 // the compressed size without changing the raw length.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 248_492 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 249_031 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, the account actions with the protected-role and actor-reach rules, the address mask, the module and
@@ -374,12 +375,12 @@ const BUDGETS = [
   // The description service, the `planes` check and the module, 30 B above the measured 1,323 B. The marker and the predicate it
   // re-exports live in the server entry, so none of them is bundled.
   { name: 'rate-limit (limit description)', path: 'dist/rate-limit/index.mjs', brotli: 1_353 },
-  // The workspace, API key and user directory ports' conformance kits and the in-memory reference stores,
-  // 30 B above the measured 20,571 B, which includes the across-tenants tie case with its optional `seedWithId` and its four stored rows, the
+  // The workspace, API key, user directory and tenant registry ports' conformance kits and the in-memory reference stores,
+  // 30 B above the measured 33,775 B, which includes the tenant registry kit's read, near-miss, update, create, list, no-search, search, race, state and limit cases, the write and state helpers they share, and the across-tenants tie case with its optional `seedWithId` and its four stored rows, the
   // predicate that leaves it out of the list, and the store's tenant-and-id keys. It is a test-time subpath: a host's production bundle never imports it.
-  { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 20_601 },
-  // 30 B above the measured 5,844 B, which holds the platform cookie names and paths of cookie delivery.
-  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_874 },
+  { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 33_805 },
+  // 30 B above the measured 6,269 B, which holds the platform cookie names and paths of cookie delivery and the tenant vocabulary and error codes.
+  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 6_299 },
   // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of 9,294 B, which holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls, the workspace audit read and the account and invitation clients together. A consumer pays only
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
   // as a whole.
@@ -395,12 +396,12 @@ const BUDGETS = [
  * bundled and minified, then brotli-compressed. `react` stays external, as it is a peer dependency.
  */
 const SURFACES = [
-  // 30 B above the measured 4,452 B, which holds the `auth.mfa_enrollment_required` code.
+  // 30 B above the measured 4,489 B, which holds the `auth.mfa_enrollment_required` code and the tenant error codes.
   {
     name: 'client  auth surface (createAuthClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient'],
-    brotli: 4_482
+    brotli: 4_519
   },
   {
     name: 'react   auth surface (AuthProvider, useSession)',
@@ -408,12 +409,12 @@ const SURFACES = [
     exports: ['AuthProvider', 'useSession'],
     brotli: 1_571
   },
-  // The measured 5,242 B plus 30 B of headroom.
+  // The measured 5,298 B plus 30 B of headroom.
   {
     name: 'client  workspace surface (+ createWorkspaceClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient', 'createWorkspaceClient'],
-    brotli: 5_272
+    brotli: 5_328
   },
   // 30 B above the measured 4,767 B: the auth client with the account and the invitation clients.
   {
@@ -452,28 +453,28 @@ const SURFACES = [
     name: 'client  bearer fetch (createBearerAuthFetch, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthFetch', 'createMemoryTokenStore'],
-    // 4,038 B measured: the store's plane claim and its refusal are part of the transport.
-    brotli: 4_068
+    // 4,074 B measured: the store's plane claim and its refusal are part of the transport.
+    brotli: 4_104
   },
   {
     name: 'client  bearer client (createBearerAuthClient, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthClient', 'createMemoryTokenStore'],
-    // 6,023 B measured, the same claim.
-    brotli: 6_053
+    // 6,054 B measured, the same claim.
+    brotli: 6_084
   },
   {
     name: 'client  bearer compose point (persistAuthResult)',
     from: 'dist/client/index.mjs',
     exports: ['persistAuthResult'],
-    brotli: 1_729
+    brotli: 1_770
   },
-  // 3,505 B (budget 3,535 B), which includes the shared error reader that reads the flat envelope.
+  // 3,540 B (budget 3,570 B), which includes the shared error reader that reads the flat envelope.
   {
     name: 'client  native sign-in surface (createIdTokenClient)',
     from: 'dist/client/index.mjs',
     exports: ['createIdTokenClient'],
-    brotli: 3_535
+    brotli: 3_570
   },
   // The MFA and sessions clients are separate factories on purpose: a frontend with no MFA screen or
   // no session list imports neither. Each line holds its measurement with 30 B of headroom.
@@ -487,7 +488,7 @@ const SURFACES = [
     name: 'client  sessions surface (createSessionsClient)',
     from: 'dist/client/index.mjs',
     exports: ['createSessionsClient'],
-    brotli: 3_544
+    brotli: 3_596
   },
   {
     name: 'react   mfa surface (+ useMfa)',
