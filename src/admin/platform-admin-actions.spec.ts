@@ -172,14 +172,6 @@ describe('PlatformAdminActions.changeRole', () => {
     expect(code(error)).toBe(AUTH_ERROR_CODES.INSUFFICIENT_ROLE)
   })
 
-  /** With no platform hierarchy configured nothing is granted: an administrator reaches no one. */
-  it('refuses an administrator when the host configures no platform hierarchy', async () => {
-    const { actions, store } = build({ noHierarchy: true })
-    const target = await seed(store, 'SUPPORT')
-    const error = await failure(() => actions.suspend({ id: target.id }, SUPER))
-    expect(code(error)).toBe(AUTH_ERROR_CODES.INSUFFICIENT_ROLE)
-  })
-
   /** The reach is checked again on the row a lost race re-reads: a target moved to an unrelated role in between is refused. */
   it('checks the reach again on a re-read row', async () => {
     const held: { store?: InMemoryPlatformUserStore } = {}
@@ -302,6 +294,14 @@ describe('PlatformAdminActions.suspend', () => {
       expect(code(error)).toBe(AUTH_ERROR_CODES.VALIDATION)
     }
   })
+
+  /** With no platform hierarchy configured nothing is granted: an administrator reaches no one. */
+  it('refuses an administrator when the host configures no platform hierarchy', async () => {
+    const { actions, store } = build({ noHierarchy: true })
+    const target = await seed(store, 'SUPPORT')
+    const error = await failure(() => actions.suspend({ id: target.id }, SUPER))
+    expect(code(error)).toBe(AUTH_ERROR_CODES.INSUFFICIENT_ROLE)
+  })
 })
 
 describe('PlatformAdminActions.reactivate', () => {
@@ -358,7 +358,7 @@ describe('PlatformAdminActions.reactivate', () => {
     expect(events[1]?.outcome).toBe('failed')
   })
 
-  /** An account that is already active has no session to sweep. */
+  /** An active account keeps its sessions: the sweep is only for a suspended row. */
   it('revokes nothing for an active administrator', async () => {
     const { actions, store, auth } = watched()
     await seed(store, 'SUPER')
