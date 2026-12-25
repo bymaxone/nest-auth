@@ -527,6 +527,17 @@ describe('EmailChangeService', () => {
       expect(mockEmailProvider.sendEmailChangedNotification).not.toHaveBeenCalled()
     })
 
+    // A scheduled deletion holds the account the way a suspension does: the recovery address of an
+    // account about to be removed is not changed from a link minted earlier.
+    it('refuses the confirmation once the account is pending deletion', async () => {
+      mockUserRepo.findById.mockResolvedValue({ ...USER, deletionScheduledAt: new Date() })
+
+      await expect(service.confirmChange({ token: TOKEN })).rejects.toMatchObject({
+        response: { error: { code: AUTH_ERROR_CODES.ACCOUNT_PENDING_DELETION } }
+      })
+      expect(mockUserRepo.updateEmail).not.toHaveBeenCalled()
+    })
+
     // The SECOND log line the same failure reaches. The provider strips the addresses from its
     // own line, but under `onDeliveryError: 'rethrow'` the original error arrives here and this
     // catch logs it too — and this notification renders the new address into its body, so a relay
