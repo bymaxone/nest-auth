@@ -2113,9 +2113,8 @@ browser ──GET app.example.com/auth/oauth/handoff?code=…──▶ origin ho
           code spent (GETDEL), host and oauth_state cookie compared, then the sign-in opens
 ```
 
-- **The record holds no credential.** The `oh:` record carries the account id, tenant, provider, origin host, the
-  sha256 of the state, the epoch and the invitation hash. It holds no token, address or profile, and lives
-  `handoffTtlSeconds` (default 60). The code is spent by the first read, so a replay is refused.
+- **The record holds no credential.** The `oh:` record names the account by id and holds no token, address or
+  profile. It lives `handoffTtlSeconds` (default 60). The code is spent by the first read, so a replay is refused.
 - **The browser that started the flow finishes it.** The handoff compares the sha256 of the `oauth_state` cookie
   with the one stored, so a code carried to another browser is refused and spent.
 - **Allowed hosts.** `allowedHosts` entries are host names, optionally with a port. An entry without a port
@@ -2128,14 +2127,15 @@ browser ──GET app.example.com/auth/oauth/handoff?code=…──▶ origin ho
 - **Shared suffixes.** A wildcard is safe only over a domain whose every subdomain you control. Do not write
   `*.co.uk` or `*.vercel.app`: anyone can register a name under them. A wildcard over a single-label host is
   refused at boot, except `*.localhost`.
-- **Boot refuses the mode** unless the three redirect URLs, where set, are paths; `tokenDelivery` is `cookie` or
+- **Boot refuses the mode** unless the redirect URLs, where set, are paths; `tokenDelivery` is `cookie` or
   `both`; every provider's `callbackUrl` has the same host; the `allowedHosts` entries parse; and there is an
   `allowedHosts` or an `isAllowedHost`. A provider named `handoff` is refused in every mode.
 - **Refusals.** A start from a host that is not allowed answers `400 auth.oauth_origin_not_allowed`. A handoff
   that is refused for any reason about the code, the host, the browser or the account answers `401
-auth.oauth_failed`, with the cause only in the `AUTH_OAUTH_HANDOFF_REFUSED` log reason. A store outage passes
-  through as it is (`503 auth.service_unavailable`), and nothing is signed in.
-- **`errorRedirectUrl`.** A failure at the central callback after the state is read goes to the validated origin
+auth.oauth_failed`, or redirects to `errorRedirectUrl` when one is set, with the cause only in the
+  `AUTH_OAUTH_HANDOFF_REFUSED` log reason. A store outage keeps its own code (`503 auth.service_unavailable`), and
+  nothing is signed in.
+- **`errorRedirectUrl`.** A failure at the central callback after the origin is validated goes to the origin
   host's error page, with the short code of the failure: `error=oauth_failed` for a provider error or a missing
   code, and the code of an account refusal as it is (for example `error=account_banned`). An invalid state, which
   names no origin, is answered on the central host.
@@ -2520,8 +2520,8 @@ A Nest `Logger` calls the host logger and discards what it returns, so a host lo
 | `AUTH_SESSION_LIFETIME_EXCEEDED`       | warn  | refresh: the session has outlived the absolute lifetime cap                                                                                                 | A rotation is refused because the login it descends from is older than jwt.absoluteSessionLifetimeDays                                                                                                                                       | none                                 |
 | `AUTH_TOKEN_REVOCATION_REFUSED`        | warn  | a dashboard token carrying no tenant is refused without a store read                                                                                        | A revocation check cannot name the epoch key of a token (reason: missing_tenant)                                                                                                                                                             | `reason`                             |
 | `AUTH_WS_TICKET_REFUSED`               | warn  | ws-ticket: refused                                                                                                                                          | A WebSocket ticket is refused (reason: mfa_not_satisfied, no_life_left, unknown_or_used, session_revoked, expired, tenant_mismatch, tenant_binding, plane, account_gone, account_blocked)                                                    | `reason`                             |
-| `AUTH_OAUTH_HANDOFF_REFUSED`           | warn  | oauth: handoff refused                                                                                                                                      | A central-callback handoff is refused (reason: origin_not_allowed, not_enabled, invalid_or_expired, unparseable, malformed, host_mismatch, cookie_mismatch, tenant_mismatch, account_refused)                                                | `reason`                             |
-| `AUTH_OAUTH_STATE_REFUSED`             | warn  | oauth: callback state refused                                                                                                                               | An OAuth callback is refused (reason: not_bound, provider_mismatch, origin_missing, origin_unexpected, invalid_or_expired, unparseable)                                                                                                      | `reason`                             |
+| `AUTH_OAUTH_HANDOFF_REFUSED`           | warn  | oauth: handoff refused                                                                                                                                      | A central-callback handoff is refused                                                                                                                                                                                                        | `reason`                             |
+| `AUTH_OAUTH_STATE_REFUSED`             | warn  | oauth: callback state refused                                                                                                                               | An OAuth callback is refused                                                                                                                                                                                                                 | `reason`                             |
 | `AUTH_OTP_STORE_FAILED`                | error | email verification: the code could not be stored                                                                                                            | The store refuses the write of an email-verification code                                                                                                                                                                                    | `detail`                             |
 | `AUTH_IDENTIFIER_REFUSED`              | error | brute-force: an identifier was refused                                                                                                                      | An identifier passed to the lockout counter is not usable (reason: forbidden_characters, too_long)                                                                                                                                           | `reason`                             |
 | `AUTH_LOGIN_SUCCEEDED`                 | log   | login: succeeded                                                                                                                                            | A login completes and its tokens are issued (via: password, oauth)                                                                                                                                                                           | `plane`, `userId`, `tenantId`, `via` |
