@@ -114,8 +114,16 @@ export class AccountDeletionActions {
    * the host's handler must be idempotent.
    * `afterAccountDeletion` is told without being awaited. A refusal that comes after the memberships are
    * removed (`auth.last_admin` from the directory, `auth.insufficient_role` or
-   * `auth.account_state_conflict` after a role change) leaves the account signed out and without
-   * memberships; repeating the call does not undo that.
+   * `auth.account_state_conflict` after a role change) leaves the account in place but without its
+   * sessions, memberships, one-time codes, pending MFA enrolment and pending invitation; repeating the
+   * call does not undo that. Known limit, two windows: the last-holder check before the teardown is a
+   * count, so two callers removing the last two holders at once both pass it and the loser of
+   * `deleteGuarded` has already lost all of that; and a role changed to the protected role during the
+   * teardown is caught only by `deleteGuarded`. A reservation of the row was not added, because its
+   * rollback could reactivate an account another administrator suspended.
+   * The sessions are ended again once the row is gone, so `onSessionsRevoked` runs twice for one removal
+   * and must accept a repeat; a sign-in that read the row before the removal and issues its session after
+   * that second pass is not ended.
    *
    * @param ref - The tenant and the account.
    * @param actor - The caller, who may not name itself nor an account whose role includes its own and

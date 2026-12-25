@@ -212,7 +212,12 @@ describe('deleteUser order', () => {
       't1',
       'u1',
       expected,
-      expect.objectContaining({ userId: 'u1', tenantId: 't1', plane: 'dashboard' })
+      expect.objectContaining({
+        userId: 'u1',
+        tenantId: 't1',
+        plane: 'dashboard',
+        actor: expect.objectContaining({ id: expected })
+      })
     )
   })
 })

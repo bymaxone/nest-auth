@@ -71,11 +71,13 @@ export interface HookContext {
    */
   sanitizedHeaders: Record<string, string | string[] | undefined>
   /**
-   * Who removed the account, on the two deletion hooks ({@link IAuthHooks.beforeAccountDeletion} and
-   * {@link IAuthHooks.afterAccountDeletion}) when an administrator or a system caller made the
-   * removal through `AuthAccountAdminService.deleteUser`. Absent on the account's own deletion
-   * (`POST /account/delete`), where the caller is the account itself and is already the `user` the hook
-   * receives, and on every other hook.
+   * Who removed the account, when an administrator or a system caller made the removal through
+   * `AuthAccountAdminService.deleteUser`: on {@link IAuthHooks.beforeAccountDeletion}, on
+   * {@link IAuthHooks.afterAccountDeletion}, and on the `member.removed` events of
+   * {@link IAuthHooks.onWorkspaceEvent} that the removal emits, one per membership, because the memberships
+   * are removed with the same context. Absent on the account's own deletion (`POST /account/delete`),
+   * where the caller is the account itself and is already the `user` the hook receives, and on every
+   * hook that does not belong to a removal made by `deleteUser`.
    */
   actor?: AdminAuditActor
   /**
