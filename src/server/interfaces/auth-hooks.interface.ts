@@ -47,7 +47,6 @@ export interface HookContext {
    * platform access token carries no tenant claim at all and reads `undefined`. A consumer
    * correlating a hook against a live connection by comparing those two values matches nothing on
    * the platform plane and silently skips every platform admin.
-   *
    * Branch on this rather than on the shape of `tenantId`. Absent only on a context a consumer
    * built itself.
    */
@@ -70,15 +69,7 @@ export interface HookContext {
    * and all keys are normalized to lowercase.
    */
   sanitizedHeaders: Record<string, string | string[] | undefined>
-  /**
-   * Who removed the account, when an administrator or a system caller made the removal through
-   * `AuthAccountAdminService.deleteUser`: on {@link IAuthHooks.beforeAccountDeletion}, on
-   * {@link IAuthHooks.afterAccountDeletion}, and on the `member.removed` events of
-   * {@link IAuthHooks.onWorkspaceEvent} that the removal emits, one per membership, because the memberships
-   * are removed with the same context. Absent on the account's own deletion (`POST /account/delete`),
-   * where the caller is the account itself and is already the `user` the hook receives, and on every
-   * hook that does not belong to a removal made by `deleteUser`.
-   */
+  /** The caller of `deleteUser` on its deletion hooks and `member.removed` events; absent on the account's own deletion. */
   actor?: AdminAuditActor
   /**
    * `true` only on the {@link IAuthHooks.beforeWorkspaceCreate} call made before an invitation
