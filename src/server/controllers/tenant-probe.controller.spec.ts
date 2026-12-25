@@ -45,9 +45,6 @@ describe('TenantProbeController', () => {
     ['a missing value', undefined],
     ['an array', ['a.com', 'b.com']],
     ['an object', { a: 1 }],
-    ['an empty string', ''],
-    ['a host with a path', 'a.com/x'],
-    ['a host with a port', 'a.com:80'],
     ['a host over 253 characters', `${'a'.repeat(254)}`]
   ])('answers false with no registry call for %s', async (_name, value) => {
     const probe = jest.fn()
@@ -55,6 +52,19 @@ describe('TenantProbeController', () => {
 
     await expect(controller.probe(value, res)).resolves.toEqual({ exists: false })
     expect(probe).not.toHaveBeenCalled()
+    expect(res.setHeader).toHaveBeenCalledWith('Cache-Control', 'public, max-age=60')
+  })
+
+  it.each([
+    ['an empty string', ''],
+    ['a host with a path', 'a.com/x'],
+    ['a host with a port', 'a.com:80']
+  ])('leaves %s to the gate, which answers false', async (_name, value) => {
+    const probe = jest.fn().mockResolvedValue(false)
+    const { controller, res } = setup(probe)
+
+    await expect(controller.probe(value, res)).resolves.toEqual({ exists: false })
+    expect(probe).toHaveBeenCalledWith(value)
     expect(res.setHeader).toHaveBeenCalledWith('Cache-Control', 'public, max-age=60')
   })
 

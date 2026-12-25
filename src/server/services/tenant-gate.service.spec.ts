@@ -62,6 +62,23 @@ async function seeded(): Promise<ITenantRegistry> {
   return registry
 }
 
+/** The seeded registry plus a tenant that owns an internationalised domain, stored as its `xn--` form. */
+async function seededWithIdn(): Promise<ITenantRegistry> {
+  const registry = await seeded()
+  await (registry as unknown as { create: (row: unknown) => Promise<unknown> }).create({
+    id: 'buecher-id',
+    hostLabel: null,
+    domains: ['xn--bcher-kva.example'],
+    displayName: 'Buecher',
+    status: 'active',
+    createdAt: new Date('2026-01-02T00:00:00Z'),
+    suspendedAt: null,
+    deletionScheduledFor: null,
+    metadata: {}
+  })
+  return registry
+}
+
 function gateOf(
   options: ResolvedOptions,
   registry: ITenantRegistry | undefined,
@@ -264,12 +281,17 @@ describe('probe and registryTenantResolver agree', () => {
     'shop.acme.example',
     'SHOP.Acme.Example',
     'nobody.example',
-    'Nobody.App.Example.com'
+    'Nobody.App.Example.com',
+    'under_score.app.example.com',
+    'under_score.example',
+    'bücher.example',
+    'BÜCHER.Example',
+    'xn--bcher-kva.example'
   ])('answers the same for %s', async (host) => {
     const resolver = registryTenantResolver({ baseDomain: 'app.example.com' })
     const { gate } = gateOf(
       optionsOf(OBSERVE, { controllers: { tenantProbe: true }, tenantIdResolver: resolver }),
-      await seeded()
+      await seededWithIdn()
     )
     gate.onModuleInit()
     const controller = new TenantProbeController(gate)

@@ -1,8 +1,11 @@
 /**
  * @fileoverview `GET tenants/probe?host=`: whether a tenant owns a host.
  *
- * Public, cacheable for a minute, and bounded: a value that is not a plain host name of at most
- * 253 characters answers `{ exists: false }` without touching the registry. The answer is the
+ * Public, cacheable for a minute, and bounded: a value longer than 253 characters answers
+ * `{ exists: false }` without touching the registry, and the gate's host normaliser decides what
+ * else is a host name, so the probe and `registryTenantResolver` read every host alike. The probe
+ * needs `registryTenantResolver` as the `tenantIdResolver`: it answers from the base domain that
+ * resolver holds. The answer is the
  * same for a tenant of any status, so it says nothing about a suspension. A registry outage is
  * a 503 that no cache may keep.
  *
@@ -25,8 +28,6 @@ import { Pinned, pinned } from '../utils/settle'
 
 /** The longest host name DNS allows, in characters. */
 const MAX_HOST_LENGTH = 253
-/** Letters of either case, digits, dots and hyphens; the gate lowers the case before it looks. */
-const HOST_CHARACTERS = /^[a-zA-Z0-9.-]+$/u
 
 /** The body of a probe answer. */
 export interface TenantProbeResponse {
@@ -45,9 +46,9 @@ export class TenantProbeController {
   /**
    * Answers whether a tenant owns the host.
    *
-   * @param host - The host to look up, in ASCII; an IDN is sent as its `xn--` form.
+   * @param host - The host to look up; an internationalised name is read as its `xn--` form.
    * @param res - The response, for its cache headers.
-   * @returns `{ exists }`; `false` for any value that is not a plain host name.
+   * @returns `{ exists }`; `false` for any value that is not a host name.
    * @throws {AuthException} `auth.tenant_registry_unavailable` (503, `no-store`) when the registry cannot answer.
    */
   @Public()
@@ -59,7 +60,7 @@ export class TenantProbeController {
     @Query('host') host: unknown,
     @Res({ passthrough: true }) res: Pick<Response, 'setHeader'>
   ): Promise<TenantProbeResponse> {
-    if (typeof host !== 'string' || host.length > MAX_HOST_LENGTH || !HOST_CHARACTERS.test(host)) {
+    if (typeof host !== 'string' || host.length > MAX_HOST_LENGTH) {
       res.setHeader('Cache-Control', 'public, max-age=60')
       return { exists: false }
     }
