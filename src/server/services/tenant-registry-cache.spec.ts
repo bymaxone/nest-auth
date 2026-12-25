@@ -9,6 +9,7 @@ import { AuthException } from '../errors/auth-exception'
 import type { AuthTenant, ITenantRegistry } from '../interfaces/tenant-registry.interface'
 import type { AuthRedisService } from '../redis/auth-redis.service'
 import { sha256 } from '../crypto/secure-token'
+import { stubOf } from '../__tests__/stub-of'
 import {
   TENANT_STORE_DEADLINE_MS,
   TenantRegistryCache,
@@ -37,7 +38,7 @@ interface Fake {
 function fakeRedis(): Fake {
   const store = new Map<string, string>()
   const gets: string[] = []
-  const redis = {
+  const redis = stubOf<AuthRedisService>({
     get: jest.fn((key: string) => {
       gets.push(key)
       return Promise.resolve(store.get(key) ?? null)
@@ -47,12 +48,12 @@ function fakeRedis(): Fake {
       store.set(key, value)
       return Promise.resolve(true)
     })
-  } as unknown as AuthRedisService
+  })
   return { store, redis, gets }
 }
 
 function fakeRegistry(rows: AuthTenant[]): jest.Mocked<ITenantRegistry> {
-  return {
+  return stubOf<jest.Mocked<ITenantRegistry>>({
     findById: jest.fn((id: string) => Promise.resolve(rows.find((r) => r.id === id) ?? null)),
     findByHostLabel: jest.fn((l: string) =>
       Promise.resolve(rows.find((r) => r.hostLabel === l) ?? null)
@@ -60,7 +61,7 @@ function fakeRegistry(rows: AuthTenant[]): jest.Mocked<ITenantRegistry> {
     findByDomain: jest.fn((d: string) =>
       Promise.resolve(rows.find((r) => r.domains.includes(d)) ?? null)
     )
-  } as unknown as jest.Mocked<ITenantRegistry>
+  })
 }
 
 const idKey = (id: string): string => `tn:id:${sha256(id)}`
@@ -212,7 +213,7 @@ describe('TenantRegistryCache', () => {
   it('reports the registry as unavailable when the store returns a row it cannot read', async () => {
     const { redis } = fakeRedis()
     const registry = fakeRegistry([])
-    registry.findById.mockResolvedValue({ ...ROW, domains: null } as unknown as AuthTenant)
+    registry.findById.mockResolvedValue(Object.assign({}, ROW, { domains: null }))
     const cache = new TenantRegistryCache(registry, redis, 30)
 
     await expect(cache.findById('x')).rejects.toBeInstanceOf(AuthException)

@@ -297,6 +297,16 @@ function platformProviders(fixed: BymaxAuthAdminPlatformOptions | undefined): Pr
   ]
 }
 
+/** The providers that carry out the account and platform-admin actions the services delegate to. */
+const ACTION_PROVIDERS: Provider[] = [
+  AccountActions,
+  AccountSessionActions,
+  AccountSecurityActions,
+  AccountDeletionActions,
+  PlatformAdminActions,
+  PlatformAdminCredentials
+]
+
 /** The module both registrations return: everything but where the late options come from. */
 function assemble(
   auth: DynamicModule,
@@ -313,12 +323,7 @@ function assemble(
       AuthAdminService,
       AuthAccountAdminService,
       AuthAuditExportService,
-      AccountActions,
-      AccountSessionActions,
-      AccountSecurityActions,
-      AccountDeletionActions,
-      PlatformAdminActions,
-      PlatformAdminCredentials,
+      ...ACTION_PROVIDERS,
       PlatformAdminService,
       TenantAdminService,
       ...optionProviders,

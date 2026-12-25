@@ -7,6 +7,7 @@
 import { AuthException } from '@bymax-one/nest-auth'
 import type { ITenantRegistry } from '@bymax-one/nest-auth'
 
+import type { ResolvedOptions } from '../server/config/resolved-options'
 import { createInMemoryTenantRegistry } from '../testing/in-memory-tenant-registry'
 import { TenantAdminService } from './tenant-admin.service'
 
@@ -46,7 +47,21 @@ function serviceOf(
   registry: ITenantRegistry | undefined,
   mode: 'off' | 'observe' = 'observe'
 ): TenantAdminService {
-  return new TenantAdminService({ tenants: { mode } } as never, registry)
+  return new TenantAdminService(optionsOf(mode), registry)
+}
+
+/** The tenants group a service reads, with the mode given. */
+function optionsOf(mode: 'off' | 'observe'): Pick<ResolvedOptions, 'tenants'> {
+  return { tenants: { mode, reservedLabels: [], cacheTtlSeconds: 0, minDeletionDelayDays: 0 } }
+}
+
+/** Calls a read with arguments its types forbid, the way a host that skips the compiler would. */
+function callWith(
+  service: TenantAdminService,
+  method: 'listTenants' | 'getTenant' | 'countTenants',
+  args: unknown[]
+): Promise<unknown> {
+  return Reflect.apply(service[method], service, args) as Promise<unknown>
 }
 
 function code(error: unknown): unknown {
@@ -78,9 +93,9 @@ describe('TenantAdminService', () => {
       const service = serviceOf(registry)
 
       for (const call of [
-        () => service.listTenants({}, actor as never),
-        () => service.getTenant({ tenantId: 'acme-id' }, actor as never),
-        () => service.countTenants(actor as never)
+        () => callWith(service, 'listTenants', [{}, actor]),
+        () => callWith(service, 'getTenant', [{ tenantId: 'acme-id' }, actor]),
+        () => callWith(service, 'countTenants', [actor])
       ]) {
         await expect(call()).rejects.toMatchObject({
           response: { error: { code: expected } }
@@ -104,11 +119,11 @@ describe('TenantAdminService', () => {
 
     it('reports a registry without the optional methods', async () => {
       const { registry } = createInMemoryTenantRegistry()
-      const bare = {
+      const bare: ITenantRegistry = {
         findById: registry.findById,
         findByHostLabel: registry.findByHostLabel,
         findByDomain: registry.findByDomain
-      } as unknown as ITenantRegistry
+      }
 
       expect(serviceOf(bare).describeConfig()).toMatchObject({
         isRegistryConfigured: true,
@@ -118,7 +133,7 @@ describe('TenantAdminService', () => {
     })
 
     it('treats a registry bound as null like no registry', async () => {
-      const service = new TenantAdminService({ tenants: { mode: 'observe' } } as never, null)
+      const service = new TenantAdminService(optionsOf('observe'), null)
 
       expect(service.describeConfig()).toMatchObject({ isRegistryConfigured: false })
       await expect(service.listTenants({}, PLATFORM)).rejects.toMatchObject({
@@ -178,7 +193,7 @@ describe('TenantAdminService', () => {
       ['a limit of the wrong type', { limit: '5' }]
     ])('refuses %s with auth.validation', async (_name, params) => {
       await expect(
-        serviceOf(await seeded()).listTenants(params as never, PLATFORM)
+        callWith(serviceOf(await seeded()), 'listTenants', [params, PLATFORM])
       ).rejects.toMatchObject({ response: { error: { code: 'auth.validation' } } })
     })
 
@@ -191,7 +206,11 @@ describe('TenantAdminService', () => {
     })
 
     it('answers feature_not_configured with no registry and with no list method', async () => {
-      const bare = { findById: jest.fn() } as unknown as ITenantRegistry
+      const bare: ITenantRegistry = {
+        findById: jest.fn(),
+        findByHostLabel: jest.fn(),
+        findByDomain: jest.fn()
+      }
 
       for (const registry of [undefined, bare]) {
         await expect(serviceOf(registry).listTenants({}, PLATFORM)).rejects.toMatchObject({
@@ -221,7 +240,7 @@ describe('TenantAdminService', () => {
       ['a cursor of the wrong type', { items: [], nextCursor: 5 }]
     ])('answers auth.internal for %s', async (_name, answer) => {
       const registry = await seeded()
-      Object.assign(registry, { list: jest.fn().mockResolvedValue(answer as never) })
+      Object.assign(registry, { list: jest.fn().mockResolvedValue(answer) })
 
       await expect(serviceOf(registry).listTenants({ limit: 1 }, PLATFORM)).rejects.toMatchObject({
         response: { error: { code: 'auth.internal' } }
@@ -245,7 +264,7 @@ describe('TenantAdminService', () => {
 
     it('treats a page with an undefined cursor as the last page', async () => {
       const registry = await seeded()
-      Object.assign(registry, { list: jest.fn().mockResolvedValue({ items: [] } as never) })
+      Object.assign(registry, { list: jest.fn().mockResolvedValue({ items: [] }) })
 
       await expect(serviceOf(registry).listTenants({}, PLATFORM)).resolves.toEqual({
         items: [],
@@ -290,7 +309,7 @@ describe('TenantAdminService', () => {
       ['an id with a control character', { tenantId: 'a\u0000b' }]
     ])('refuses %s with auth.validation', async (_name, input) => {
       await expect(
-        serviceOf(await seeded()).getTenant(input as never, PLATFORM)
+        callWith(serviceOf(await seeded()), 'getTenant', [input, PLATFORM])
       ).rejects.toMatchObject({ response: { error: { code: 'auth.validation' } } })
     })
 
@@ -342,7 +361,7 @@ describe('TenantAdminService', () => {
       ['a version of the wrong type', { ...GOOD, version: '1' }]
     ])('answers auth.internal for %s', async (_name, row) => {
       const registry = await seeded()
-      jest.spyOn(registry, 'findById').mockResolvedValue(row as never)
+      Object.assign(registry, { findById: jest.fn().mockResolvedValue(row) })
 
       await expect(
         serviceOf(registry).getTenant({ tenantId: 'acme-id' }, PLATFORM)
@@ -357,7 +376,7 @@ describe('TenantAdminService', () => {
           throw new Error('boom')
         }
       })
-      jest.spyOn(registry, 'findById').mockResolvedValue(hostile as never)
+      Object.assign(registry, { findById: jest.fn().mockResolvedValue(hostile) })
 
       await expect(
         serviceOf(registry).getTenant({ tenantId: 'acme-id' }, PLATFORM)
@@ -367,7 +386,11 @@ describe('TenantAdminService', () => {
 
   describe('countTenants', () => {
     it('answers feature_not_configured with no registry and with no countByStatus method', async () => {
-      const bare = { findById: jest.fn() } as unknown as ITenantRegistry
+      const bare: ITenantRegistry = {
+        findById: jest.fn(),
+        findByHostLabel: jest.fn(),
+        findByDomain: jest.fn()
+      }
 
       for (const registry of [undefined, bare]) {
         await expect(serviceOf(registry).countTenants(PLATFORM)).rejects.toMatchObject({
@@ -408,7 +431,7 @@ describe('TenantAdminService', () => {
       ['a count of the wrong type', { active: '1', suspended: 0, pending_deletion: 0 }]
     ])('answers auth.internal for %s', async (_name, answer) => {
       const registry = await seeded()
-      Object.assign(registry, { countByStatus: jest.fn().mockResolvedValue(answer as never) })
+      Object.assign(registry, { countByStatus: jest.fn().mockResolvedValue(answer) })
 
       await expect(serviceOf(registry).countTenants(PLATFORM)).rejects.toMatchObject({
         response: { error: { code: 'auth.internal' } }

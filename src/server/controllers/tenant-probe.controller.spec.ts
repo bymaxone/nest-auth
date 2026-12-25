@@ -4,6 +4,7 @@
  * @layer Test
  */
 
+import { stubOf } from '../__tests__/stub-of'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { TenantGateService } from '../services/tenant-gate.service'
@@ -13,7 +14,7 @@ function setup(probe: jest.Mock): {
   controller: TenantProbeController
   res: { setHeader: jest.Mock }
 } {
-  const gate = { probe } as unknown as TenantGateService
+  const gate = stubOf<TenantGateService>({ probe })
   return { controller: new TenantProbeController(gate), res: { setHeader: jest.fn() } }
 }
 

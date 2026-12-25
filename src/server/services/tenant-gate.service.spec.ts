@@ -6,11 +6,13 @@
 
 import { Logger } from '@nestjs/common'
 
+import { stubOf } from '../__tests__/stub-of'
 import { createInMemoryTenantRegistry } from '../../testing/in-memory-tenant-registry'
 import { resolveOptions, type ResolvedOptions } from '../config/resolved-options'
 import { AuthMetricsTally } from '../observability/auth-metrics-tally'
 import type { AuthRedisService } from '../redis/auth-redis.service'
-import type { ITenantRegistry } from '../interfaces/tenant-registry.interface'
+import type { ITenantRegistry, TenantPatch } from '../interfaces/tenant-registry.interface'
+import type { TenantResolverRequest } from '../interfaces/tenant-resolver-request.interface'
 import { TenantProbeController } from '../controllers/tenant-probe.controller'
 import type { AuthException } from '../errors/auth-exception'
 import { registryTenantResolver } from '../utils/registry-tenant-resolver'
@@ -20,19 +22,21 @@ function optionsOf(
   tenants: Record<string, unknown>,
   extra: Record<string, unknown> = {}
 ): ResolvedOptions {
-  return resolveOptions({
+  const given = {
     jwt: { secret: 'aB3$kL9#mN2@pQ7!rT5&vX8*zC4^wE6%yH1' },
     roles: { hierarchy: { ADMIN: ['MEMBER'], MEMBER: [] } },
     rateLimit: { clientIpSource: 'peer' as const },
     tenants,
     ...extra
-  } as never)
+  }
+  // The groups are loose on purpose: some cases hand the option a value its type forbids.
+  return Reflect.apply(resolveOptions, undefined, [given]) as ResolvedOptions
 }
 
 function fakeRedis(): { redis: AuthRedisService; gets: string[] } {
   const store = new Map<string, string>()
   const gets: string[] = []
-  const redis = {
+  const redis = stubOf<AuthRedisService>({
     get: jest.fn((key: string) => {
       gets.push(key)
       return Promise.resolve(store.get(key) ?? null)
@@ -42,7 +46,7 @@ function fakeRedis(): { redis: AuthRedisService; gets: string[] } {
       store.set(key, value)
       return Promise.resolve(true)
     })
-  } as unknown as AuthRedisService
+  })
   return { redis, gets }
 }
 
@@ -65,7 +69,7 @@ async function seeded(status: 'active' | 'suspended' = 'suspended'): Promise<ITe
 /** The seeded registry plus a tenant that owns an internationalised domain, stored as its `xn--` form. */
 async function seededWithIdn(): Promise<ITenantRegistry> {
   const registry = await seeded()
-  await (registry as unknown as { create: (row: unknown) => Promise<unknown> }).create({
+  await registry.create?.({
     id: 'buecher-id',
     hostLabel: null,
     domains: ['xn--bcher-kva.example'],
@@ -89,16 +93,19 @@ function gateOf(
 }
 
 /** Changes a seeded row through the registry's own write, reading its version first. */
-async function updated(
-  registry: ITenantRegistry,
-  id: string,
-  patch: Record<string, unknown>
-): Promise<void> {
+async function updated(registry: ITenantRegistry, id: string, patch: TenantPatch): Promise<void> {
   const row = await registry.findById(id)
-  const write = registry as unknown as {
-    update: (id: string, version: number, patch: unknown) => Promise<unknown>
-  }
-  await write.update(id, row?.version ?? 0, patch)
+  await registry.update?.(id, row?.version ?? 0, patch)
+}
+
+/** What a resolver reads from a request: the host, with the rest of the shape empty. */
+function requestFor(hostname: string): TenantResolverRequest {
+  return { headers: {}, url: '/', hostname }
+}
+
+/** The private binding a gate holds while it serves a resolver. */
+function boundOf(gate: TenantGateService): unknown {
+  return Reflect.get(gate, 'bound')
 }
 
 const OBSERVE = { mode: 'observe', cacheTtlSeconds: 30 }
@@ -120,9 +127,9 @@ describe('TenantGateService boot checks', () => {
   it.each(['findById', 'findByHostLabel', 'findByDomain'] as const)(
     'refuses a registry without %s, naming the method',
     async (method) => {
-      const registry = { ...(await seeded()) } as Record<string, unknown>
+      const registry: Partial<ITenantRegistry> = { ...(await seeded()) }
       delete registry[method]
-      const { gate } = gateOf(optionsOf(OBSERVE), registry as unknown as ITenantRegistry)
+      const { gate } = gateOf(optionsOf(OBSERVE), registry as ITenantRegistry)
 
       expect(() => gate.onModuleInit()).toThrow(new RegExp(`ITenantRegistry\\.${method}`, 'u'))
     }
@@ -168,16 +175,16 @@ describe('TenantGateService boot checks', () => {
 
     first.onModuleInit()
     expect(first.baseDomain).toBe('app.example.com')
-    await expect(resolver({ hostname: 'acme.app.example.com' } as never)).resolves.toBe('acme-id')
+    await expect(resolver(requestFor('acme.app.example.com'))).resolves.toBe('acme-id')
     first.onModuleDestroy()
     expect(first.baseDomain).toBeNull()
-    await expect(resolver({ hostname: 'acme.app.example.com' } as never)).rejects.toMatchObject({
+    await expect(resolver(requestFor('acme.app.example.com'))).rejects.toMatchObject({
       response: { error: { code: 'auth.feature_not_configured' } }
     })
 
     const second = gateOf(options, registry).gate
     second.onModuleInit()
-    await expect(resolver({ hostname: 'acme.app.example.com' } as never)).resolves.toBe('acme-id')
+    await expect(resolver(requestFor('acme.app.example.com'))).resolves.toBe('acme-id')
   })
 
   it('refuses a resolver that already serves another module', async () => {
@@ -196,12 +203,12 @@ describe('TenantGateService boot checks', () => {
     const owner = gateOf(options, registry).gate
     owner.onModuleInit()
     const stale = gateOf(options, registry).gate
-    ;(stale as unknown as { bound: unknown }).bound = (owner as unknown as { bound: unknown }).bound
-    ;(owner as unknown as { bound: { gate: unknown } }).bound.gate = {}
+    Reflect.set(stale, 'bound', boundOf(owner))
+    Reflect.set(boundOf(owner) as object, 'gate', {})
 
     stale.onModuleDestroy()
 
-    expect((owner as unknown as { bound: { gate: unknown } }).bound.gate).not.toBeNull()
+    expect(Reflect.get(boundOf(owner) as object, 'gate')).not.toBeNull()
   })
 })
 
@@ -310,7 +317,7 @@ describe('probe and registryTenantResolver agree', () => {
     const controller = new TenantProbeController(gate)
     const res = { setHeader: jest.fn() }
 
-    const resolved = await Promise.resolve(resolver({ hostname: host } as never)).then(
+    const resolved = await Promise.resolve(resolver(requestFor(host))).then(
       () => true,
       () => false
     )
@@ -320,7 +327,7 @@ describe('probe and registryTenantResolver agree', () => {
 })
 
 describe('what registryTenantResolver answers a guard', () => {
-  const REQ = (hostname: string): never => ({ hostname }) as never
+  const REQ = requestFor
 
   async function bound(
     registry: ITenantRegistry
