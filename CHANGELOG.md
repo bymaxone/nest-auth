@@ -81,13 +81,14 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 ### Added
 
 - **Scheduled account deletion, the first part (#580).** The server core is in; the schedule itself does not run
-  yet. **Do not set `accountDeletion.graceDays` above `0` and expect a schedule: the option is accepted and
-  validated at boot, but nothing reads it, so `DELETE account` still deletes at once.** The service, the cancel
-  route and the finalizer arrive in a later release.
+  yet, so the module refuses any `accountDeletion.graceDays` above `0` at boot (`0` is the only accepted value and
+  `DELETE account` deletes at once, as before). The service, the cancel route and the finalizer arrive in a later
+  release.
   What is added:
-  - `accountDeletion: { graceDays }` (an integer from `0` to `90`, default `0`). Above `0` it requires
-    `controllers.accountDeletion: true`, and, together with `oauth`, a mounted password reset, so an account that
-    signed up through a provider can set a password to cancel with.
+  - `accountDeletion: { graceDays }` (an integer from `0` to `90`, default `0`), of which only `0` boots. The
+    requirements a value above `0` will carry are already checked before the refusal: `controllers.accountDeletion:
+true` and, together with `oauth`, a mounted password reset, so an account that signed up through a provider can
+    set a password to cancel with.
   - Three optional methods on `IUserRepository`, `scheduleDeletion`, `cancelScheduledDeletion` and
     `beginDeletion`, the optional columns `deletionScheduledAt` and `deletionStartedAt` on `AuthUser`, and the
     types `ScheduleUserDeletionParams`, `ScheduleUserDeletionOutcome`, `CancelScheduledDeletionOutcome`,

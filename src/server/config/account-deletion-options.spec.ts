@@ -28,6 +28,8 @@ describe('resolveAccountDeletion', () => {
   )
 })
 
+const NO_SCHEDULING = /does not schedule deletions; accountDeletion\.graceDays accepts only 0/
+
 describe('assertAccountDeletionOptions', () => {
   const resolved = (over: {
     graceDays?: number
@@ -50,8 +52,15 @@ describe('assertAccountDeletionOptions', () => {
     ).not.toThrow()
   })
 
-  it('accepts a grace period with its controller and a way back to a password', () => {
-    expect(() => assertAccountDeletionOptions(resolved({ graceDays: 7 }), on)).not.toThrow()
+  // No component reads the grace period, so a value above zero would delete at once while the host
+  // believes it schedules; the check runs after the others, which keep their own messages.
+  it('refuses any grace period above zero, whatever else is configured', () => {
+    expect(() => assertAccountDeletionOptions(resolved({ graceDays: 7 }), on)).toThrow(
+      NO_SCHEDULING
+    )
+    expect(() => assertAccountDeletionOptions(resolved({ graceDays: 90, oauth: {} }), on)).toThrow(
+      NO_SCHEDULING
+    )
   })
 
   it('refuses a grace period without controllers.accountDeletion', () => {
@@ -81,7 +90,7 @@ describe('assertAccountDeletionOptions', () => {
   it('reads an omitted passwordReset flag as mounted, as the module does', () => {
     expect(() =>
       assertAccountDeletionOptions(resolved({ graceDays: 7, oauth: {} }), { accountDeletion: true })
-    ).not.toThrow()
+    ).toThrow(NO_SCHEDULING)
   })
 
   it('refuses a grace period when the accountDeletion flag is omitted', () => {
@@ -90,9 +99,9 @@ describe('assertAccountDeletionOptions', () => {
     )
   })
 
-  it('accepts OAuth with a grace period while password reset is on', () => {
-    expect(() =>
-      assertAccountDeletionOptions(resolved({ graceDays: 7, oauth: {} }), on)
-    ).not.toThrow()
+  it('passes OAuth with a grace period while password reset is on to the last check', () => {
+    expect(() => assertAccountDeletionOptions(resolved({ graceDays: 7, oauth: {} }), on)).toThrow(
+      NO_SCHEDULING
+    )
   })
 })

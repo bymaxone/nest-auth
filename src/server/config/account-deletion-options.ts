@@ -59,6 +59,8 @@ export type AccountDeletionMounts = Pick<ControllerFlags, 'accountDeletion' | 'p
  * - An account that signed up through OAuth has no password until it resets one, and cancelling
  *   takes the password, so without the reset controller it could never cancel.
  *
+ * - Last, any value above `0` is refused, because no component reads the grace period.
+ *
  * Passwordless sign-in is driven by the host's own code and cannot be seen here; a host that
  * issues sessions for password-less accounts keeps the reset controller on for the same reason.
  *
@@ -90,4 +92,18 @@ export function assertAccountDeletionOptions(
         'cancelling a deletion takes the password.'
     )
   }
+  assertGraceDaysUnsupported()
+}
+
+/**
+ * Refuses a grace period above zero. No component reads `graceDays`, so the deletion route would
+ * remove the account at once while the host believes it schedules the deletion.
+ *
+ * @throws {Error} Always: `0` is the only value that does what it says.
+ */
+function assertGraceDaysUnsupported(): never {
+  throw new Error(
+    '[BymaxAuthModule] this version does not schedule deletions; accountDeletion.graceDays accepts ' +
+      'only 0.'
+  )
 }
