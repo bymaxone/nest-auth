@@ -112,10 +112,16 @@ function decode(raw: string | null): Entry | null {
   return null
 }
 
+/** Lets an `AuthException` through and turns anything else (a cache failure) into the 503. */
+function asUnavailable(error: unknown): never {
+  if (error instanceof AuthException) throw error
+  throw new AuthException(AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE)
+}
+
 /**
  * Cached lookups of a tenant by id, host label and custom domain.
  *
- * A registry failure of any kind, including a store call that outlasts
+ * A registry or cache failure of any kind, including a store call that outlasts
  * {@link TENANT_STORE_DEADLINE_MS}, surfaces as `auth.tenant_registry_unavailable`.
  */
 export class TenantRegistryCache {
@@ -133,7 +139,11 @@ export class TenantRegistryCache {
    * @throws {AuthException} `auth.tenant_registry_unavailable` when the store cannot answer.
    */
   async findById(id: string): Promise<GateTenant | null> {
-    return checked(await pinned(this.lookup('id', id, (key) => this.registry.findById(key), id)))
+    return checked(
+      await pinned(
+        this.lookup('id', id, (key) => this.registry.findById(key), id).catch(asUnavailable)
+      )
+    )
   }
 
   /**
@@ -151,7 +161,7 @@ export class TenantRegistryCache {
           label,
           (key) => this.registry.findByHostLabel(key),
           (row) => row.hostLabel === label
-        )
+        ).catch(asUnavailable)
       )
     )
   }
@@ -171,7 +181,7 @@ export class TenantRegistryCache {
           domain,
           (key) => this.registry.findByDomain(key),
           (row) => row.domains.includes(domain)
-        )
+        ).catch(asUnavailable)
       )
     )
   }

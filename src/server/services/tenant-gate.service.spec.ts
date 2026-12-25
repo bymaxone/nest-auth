@@ -12,6 +12,7 @@ import { AuthMetricsTally } from '../observability/auth-metrics-tally'
 import type { AuthRedisService } from '../redis/auth-redis.service'
 import type { ITenantRegistry } from '../interfaces/tenant-registry.interface'
 import { TenantProbeController } from '../controllers/tenant-probe.controller'
+import type { AuthException } from '../errors/auth-exception'
 import { registryTenantResolver } from '../utils/registry-tenant-resolver'
 import { TenantGateService } from './tenant-gate.service'
 
@@ -283,6 +284,56 @@ describe('probe and registryTenantResolver agree', () => {
   })
 })
 
+describe('what registryTenantResolver answers a guard', () => {
+  const REQ = (hostname: string): never => ({ hostname }) as never
+
+  async function bound(
+    registry: ITenantRegistry
+  ): Promise<{ resolver: ReturnType<typeof registryTenantResolver>; redis: AuthRedisService }> {
+    const resolver = registryTenantResolver({ baseDomain: 'app.example.com' })
+    const { gate, redis } = gateOf(optionsOf(OBSERVE, { tenantIdResolver: resolver }), registry)
+    gate.onModuleInit()
+    return { resolver, redis }
+  }
+
+  it('answers the tenant id for a known host', async () => {
+    const { resolver } = await bound(await seeded())
+
+    await expect(resolver(REQ('acme.app.example.com'))).resolves.toBe('acme-id')
+  })
+
+  it('answers auth.tenant_not_found for an unknown host', async () => {
+    const { resolver } = await bound(await seeded())
+
+    await expect(resolver(REQ('ghost.app.example.com'))).rejects.toMatchObject({
+      response: { error: { code: 'auth.tenant_not_found' } }
+    })
+  })
+
+  it('answers auth.tenant_registry_unavailable (503) when the registry fails', async () => {
+    const registry = await seeded()
+    jest.spyOn(registry, 'findByHostLabel').mockRejectedValue(new Error('db down'))
+    const { resolver } = await bound(registry)
+
+    const failure = await resolver(REQ('acme.app.example.com')).catch((e: unknown) => e)
+
+    expect(failure).toMatchObject({
+      response: { error: { code: 'auth.tenant_registry_unavailable' } }
+    })
+    expect((failure as AuthException).getStatus()).toBe(503)
+  })
+
+  // Scenario: the registry is healthy and Redis is down. Measured: what the caller gets.
+  it('answers auth.tenant_registry_unavailable (503) when Redis fails, not a raw error', async () => {
+    const { resolver, redis } = await bound(await seeded())
+    Object.assign(redis, { get: jest.fn().mockRejectedValue(new Error('redis down')) })
+
+    await expect(resolver(REQ('acme.app.example.com'))).rejects.toMatchObject({
+      response: { error: { code: 'auth.tenant_registry_unavailable' } }
+    })
+  })
+})
+
 describe('TenantGateService.assertUsable', () => {
   let warn: jest.SpyInstance
   let info: jest.SpyInstance
@@ -303,7 +354,7 @@ describe('TenantGateService.assertUsable', () => {
 
     await gate.assertUsable('ghost')
 
-    expect(tally.snapshot().tenantsUnregistered).toBe(0)
+    expect(tally.snapshot().tenantRefusals.unregistered_observed).toBe(0)
     expect(info).not.toHaveBeenCalled()
   })
 
@@ -313,7 +364,7 @@ describe('TenantGateService.assertUsable', () => {
 
     await gate.assertUsable('acme-id')
 
-    expect(tally.snapshot().tenantsUnregistered).toBe(0)
+    expect(tally.snapshot().tenantRefusals.unregistered_observed).toBe(0)
     expect(info).not.toHaveBeenCalled()
   })
 
@@ -324,7 +375,7 @@ describe('TenantGateService.assertUsable', () => {
     await gate.assertUsable('ghost'.repeat(60))
     await gate.assertUsable('ghost'.repeat(60))
 
-    expect(tally.snapshot().tenantsUnregistered).toBe(2)
+    expect(tally.snapshot().tenantRefusals.unregistered_observed).toBe(2)
     expect(info).toHaveBeenCalledTimes(1)
     const logged = info.mock.calls[0]?.[0] as { event: string; tenantId: string }
     expect(logged.event).toBe('AUTH_TENANT_UNREGISTERED')

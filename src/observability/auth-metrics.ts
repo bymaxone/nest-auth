@@ -21,7 +21,8 @@ import {
   AuthMetricsTally,
   LOGIN_OUTCOMES,
   MFA_OUTCOMES,
-  REFRESH_OUTCOMES
+  REFRESH_OUTCOMES,
+  TENANT_REFUSAL_REASONS
 } from '@bymax-one/nest-auth'
 import type { AuthPlane } from '@bymax-one/nest-auth'
 
@@ -109,12 +110,14 @@ export class AuthMetrics implements MetricsContributor {
       }
     })
     new Counter({
-      name: 'bymax_auth_tenant_unregistered_total',
-      help: 'Lookups of a tenant id the registry does not hold (observe mode).',
+      name: 'bymax_auth_tenant_refusals_total',
+      help: 'Tenant lookups the gate would refuse once it enforces, by reason (observe mode).',
+      labelNames: ['reason'],
       registers: [registry],
       collect(): void {
         this.reset()
-        this.inc(tally.snapshot().tenantsUnregistered)
+        const counts = tally.snapshot().tenantRefusals
+        for (const reason of TENANT_REFUSAL_REASONS) this.inc({ reason }, counts[reason])
       }
     })
   }

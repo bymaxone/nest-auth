@@ -453,6 +453,26 @@ describe('JwtAuthGuard', () => {
       await expect(guard.canActivate(ctx as never)).resolves.toBe(true)
     })
 
+    // A resolver that refuses the host: the guard does not rewrite its answer, so a registry outage
+    // stays a 503 and an unknown host stays auth.tenant_not_found.
+    it.each([
+      ['an unknown host', AUTH_ERROR_CODES.TENANT_NOT_FOUND],
+      ['a registry outage', AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE]
+    ])('passes the resolver answer for %s through unchanged', async (_name, code) => {
+      const resolver = jest.fn().mockRejectedValue(new AuthException(code))
+      const { guard, reflector } = await buildGuard({
+        enforceTenantBinding: true,
+        tenantIdResolver: resolver
+      })
+      armValidToken(reflector)
+
+      const thrown = await guard
+        .canActivate(makeContext('some.jwt.token') as never)
+        .catch((e: unknown) => e)
+
+      expect(errorCodeOf(thrown)).toBe(code)
+    })
+
     // Default off: a configured resolver is not consulted unless binding is explicitly enabled.
     it('does not consult the resolver when binding is not enabled', async () => {
       const resolver = jest.fn().mockReturnValue('tenant-2')

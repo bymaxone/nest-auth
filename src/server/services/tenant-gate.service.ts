@@ -170,9 +170,10 @@ export class TenantGateService implements OnModuleInit, OnModuleDestroy {
     if (this.cache === null) return
     try {
       if ((await pinned(this.cache.findById(tenantId))) !== null) return
-      this.tally?.tenantUnregistered()
+      this.tally?.tenantRefusal('unregistered_observed')
       await pinned(this.logOncePerWindow(tenantId))
     } catch (error: unknown) {
+      this.tally?.tenantRefusal('registry_unavailable')
       logStore(this.logger, 'AUTH_STORE_DEGRADED', 'tenant_registry_observe', error)
     }
   }

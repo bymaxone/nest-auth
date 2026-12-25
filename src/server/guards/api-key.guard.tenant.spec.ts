@@ -13,6 +13,7 @@ import { Reflector } from '@nestjs/core'
 
 import { ApiKeyScopes } from '../decorators/api-key-scopes.decorator'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
+import { AuthException } from '../errors/auth-exception'
 import { eventOf } from '../__tests__/log-events'
 import type { ApiKeyAccessEvent } from '../interfaces/auth-hooks.interface'
 import { ApiKeyVerifierService } from '../services/api-key-verifier.service'
@@ -97,6 +98,42 @@ afterEach(() => {
 })
 
 describe('ApiKeyGuard ownership', () => {
+  describe('a resolver that refuses the host', () => {
+    it('answers an invalid key when the host is unknown', async () => {
+      const { guard } = build({
+        row: TENANT_KEY,
+        resolver: () => Promise.reject(new AuthException(AUTH_ERROR_CODES.TENANT_NOT_FOUND))
+      })
+
+      expect(await codeOf(guard.canActivate(contextFor('read', request())))).toBe(
+        AUTH_ERROR_CODES.API_KEY_INVALID
+      )
+    })
+
+    it('lets a Redis outage 503 through, never an invalid key', async () => {
+      const { guard } = build({
+        row: TENANT_KEY,
+        resolver: () => Promise.reject(new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE))
+      })
+
+      expect(await codeOf(guard.canActivate(contextFor('read', request())))).toBe(
+        AUTH_ERROR_CODES.SERVICE_UNAVAILABLE
+      )
+    })
+
+    it('lets the registry-unavailable 503 through, never an invalid key', async () => {
+      const { guard } = build({
+        row: TENANT_KEY,
+        resolver: () =>
+          Promise.reject(new AuthException(AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE))
+      })
+
+      expect(await codeOf(guard.canActivate(contextFor('read', request())))).toBe(
+        AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE
+      )
+    })
+  })
+
   describe('tenant check', () => {
     it('admits a tenant-owned key on a request the resolver places in its tenant', async () => {
       const { guard } = build({ row: TENANT_KEY, resolver: () => 'a' })

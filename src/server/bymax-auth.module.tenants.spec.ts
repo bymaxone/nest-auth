@@ -184,7 +184,9 @@ describe('BymaxAuthModule — tenant registry', () => {
     await expect(resolve.call(auth, undefined, {})).resolves.toBe('ghost')
     await expect(resolve.call(auth, undefined, {})).resolves.toBe('ghost')
 
-    expect(app.get(AuthMetricsTally, { strict: false }).snapshot().tenantsUnregistered).toBe(2)
+    expect(
+      app.get(AuthMetricsTally, { strict: false }).snapshot().tenantRefusals.unregistered_observed
+    ).toBe(2)
     const events = info.mock.calls.filter(
       ([line]) => (line as { event?: string } | undefined)?.event === 'AUTH_TENANT_UNREGISTERED'
     )

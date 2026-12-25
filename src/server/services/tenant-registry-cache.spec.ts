@@ -113,7 +113,7 @@ describe('TenantRegistryCache', () => {
     expect(registry.findById).toHaveBeenCalledTimes(1)
   })
 
-  it('fills with NX so a row a writer published is not overwritten', async () => {
+  it('fills with NX so a row already filled is not overwritten', async () => {
     const { redis, store } = fakeRedis()
     store.set(idKey('acme-id'), JSON.stringify({ t: 'absent' }))
     const registry = fakeRegistry([ROW])
@@ -321,5 +321,22 @@ describe('TenantRegistryCache — a name that moves to a row the cache holds sta
     await expect(
       new TenantRegistryCache(registry, redis, 0).findByHostLabel('other')
     ).resolves.toBeNull()
+  })
+})
+
+describe('TenantRegistryCache — a cache that fails', () => {
+  // Scenario: Redis rejects while the registry is healthy. Expected: the 503, never a raw error.
+  it.each([
+    ['findById', 'acme-id'],
+    ['findByHostLabel', 'acme'],
+    ['findByDomain', 'acme.example.org']
+  ] as const)('%s answers the registry-unavailable code', async (method, name) => {
+    const { redis } = fakeRedis()
+    Object.assign(redis, { get: jest.fn().mockRejectedValue(new Error('redis down')) })
+    const cache = new TenantRegistryCache(fakeRegistry([ROW]), redis, 30)
+
+    await expect(cache[method](name)).rejects.toMatchObject({
+      response: { error: { code: AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE } }
+    })
   })
 })

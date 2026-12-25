@@ -82,12 +82,12 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 - **Tenant registry reads, in observe mode.** A host that binds `BYMAX_AUTH_TENANT_REGISTRY` and sets
   `tenants.mode: 'observe'` gets a gate that looks every resolved tenant up in the registry through a bounded cache
-  (only the gate fields are cached; writers overwrite, fills use `NX`) and reports an unregistered tenant instead of
+  (only the gate fields are cached; fills use `NX`) and reports an unregistered tenant instead of
   refusing it: the `AUTH_TENANT_UNREGISTERED` event (level `log`, once per window per tenant) and the
-  `bymax_auth_tenant_unregistered_total` counter. Nothing is refused yet; `mode: 'enforce'` arrives in a later release.
+  `bymax_auth_tenant_refusals_total{reason}` counter (`unregistered_observed`, `registry_unavailable`). Nothing is refused yet; `mode: 'enforce'` arrives in a later release.
   An IP host is no tenant and never reaches the registry or the cache.
 - `registryTenantResolver(...)` resolves the tenant from the request host against the registry, and the optional
-  `controllers.tenantProbe` route answers which tenant a host would resolve to.
+  `controllers.tenantProbe` route answers only whether a tenant exists for a host (it needs `registryTenantResolver`).
 - `TenantAdminService` on `@bymax-one/nest-auth/admin`: `listTenants`, `getTenant`, `countTenants` and
   `describeConfig()`, for a platform administrator or a named system caller only. A registry that does not
   implement `list` or `countByStatus` answers `auth.feature_not_configured`.

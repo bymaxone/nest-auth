@@ -467,9 +467,15 @@ export {
   AuthMetricsTally,
   LOGIN_OUTCOMES,
   MFA_OUTCOMES,
-  REFRESH_OUTCOMES
+  REFRESH_OUTCOMES,
+  TENANT_REFUSAL_REASONS
 } from './observability/auth-metrics-tally'
-export type { LoginOutcome, MfaOutcome, RefreshOutcome } from './observability/auth-metrics-tally'
+export type {
+  LoginOutcome,
+  MfaOutcome,
+  RefreshOutcome,
+  TenantRefusalReason
+} from './observability/auth-metrics-tally'
 export { AuthHealthProbe } from './observability/auth-health-probe'
 // NOTE: `InvitationService` is only registered when `controllers.invitations` is enabled.
 // Same caveat as the services above.

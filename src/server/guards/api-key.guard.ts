@@ -34,6 +34,13 @@ import { sanitizeHeaders } from '../utils/sanitize-headers'
 import { pinned, PinnedMethods } from '../utils/settle'
 
 /** The frozen copy of a verified key that a handler is allowed to see. */
+/** Whether `error` is the typed 503 of a tenant registry that could not answer. */
+function isRegistryUnavailable(error: unknown): boolean {
+  if (!(error instanceof AuthException)) return false
+  const body = error.getResponse() as { error?: { code?: unknown } }
+  return body.error?.code === AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE
+}
+
 function principalOf(key: AuthApiKey): ApiKeyPrincipal {
   return freezeObject({
     id: key.id,
@@ -137,7 +144,8 @@ export class ApiKeyGuard implements CanActivate {
    * the tenant of a request is whatever that function says, as for the password and OAuth flows.
    * A resolver that throws or answers anything but a string leaves the tenant unknown, and an
    * unknown tenant is a mismatch, so a faulty resolver cannot admit what it could not place. The
-   * fault is logged without its text, and the caller gets the answer any invalid key gets. It runs
+   * fault is logged without its text, and the caller gets the answer any invalid key gets; the one exception is
+   * `auth.tenant_registry_unavailable` and `auth.service_unavailable`, which are passed on as the 503 they are. It runs
    * before the scope check, so a key under the wrong tenant learns nothing about its scopes.
    */
   private async belongsToRequestTenant(request: ApiKeyRequest, key: AuthApiKey): Promise<boolean> {
@@ -146,7 +154,9 @@ export class ApiKeyGuard implements CanActivate {
     if (owner === null || tenantIdResolver === undefined) return true
     try {
       return (await pinned(tenantIdResolver(request))) === owner
-    } catch {
+    } catch (error: unknown) {
+      // An outage of the registry or of Redis is a 503 the caller can retry, not a key to call invalid.
+      if (isRegistryUnavailable(error) || isServiceUnavailable(error)) throw error
       logEvent(this.logger, 'AUTH_API_KEY_REFUSED', { reason: 'tenant_resolver_failed' })
       return false
     }
