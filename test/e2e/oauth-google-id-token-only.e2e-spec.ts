@@ -85,7 +85,43 @@ describe('Google by ID token alone (E2E)', () => {
 
       expectAuthError(res, 'auth.oauth_failed')
       expect(res.headers['set-cookie']).toBeUndefined()
-      expect(await redis.keys('os:*')).toEqual([])
+      expect(await redis.keys('*os:*')).toEqual([])
+    })
+  })
+
+  // Scenario: the same read of the key space after a start, with the three credentials configured. Expected: one
+  // state key. Why: it proves the `*os:*` read above can find a stored state, so its empty answer means none.
+  describe('the state read, with the three credentials', () => {
+    let app: INestApplication
+    let redis: Redis
+
+    beforeAll(async () => {
+      ;({ app, redis } = await bootstrapTestApp(
+        {
+          tokenDelivery: 'cookie',
+          oauth: {
+            google: {
+              clientId: 'web-client',
+              clientSecret: 'web-secret',
+              callbackUrl: 'https://app.example.com/auth/oauth/google/callback'
+            }
+          }
+        },
+        { controllers: { auth: true, oauth: true } }
+      ))
+    })
+
+    afterAll(async () => {
+      await app.close()
+    })
+
+    it('finds the state a start stores', async () => {
+      const res = await request(app.getHttpServer())
+        .get('/oauth/google')
+        .query({ tenantId: TENANT })
+
+      expect(res.status).toBe(302)
+      expect(await redis.keys('*os:*')).toHaveLength(1)
     })
   })
 
@@ -110,7 +146,7 @@ describe('Google by ID token alone (E2E)', () => {
     })
 
     // Scenario: the callback of a provider with no redirect plugin, with an error page configured. Expected: what any
-    // unconfigured provider does today.
+    // unconfigured provider does.
     it('answers the callback as any unconfigured provider does', async () => {
       const res = await request(app.getHttpServer())
         .get('/oauth/google/callback')

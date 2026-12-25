@@ -155,6 +155,7 @@ export interface OAuthOptions {
    * any provider that is not configured.
    */
   google?: GoogleRedirectOptions | GoogleIdTokenOnlyOptions
+
   /**
    * Sign in with Apple, by ID token only: `POST oauth/apple/token` verifies the identity token a native app got
    * from Apple. There is no redirect flow for Apple.
