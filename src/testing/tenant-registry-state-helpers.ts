@@ -36,7 +36,7 @@ export interface ExpectedState {
   /** Every tenant of the case, as it must be stored. */
   rows: readonly AuthTenant[]
   /** The values that must resolve to nothing, and that one create must then be able to take together. */
-  free?: FreeValues
+  free: FreeValues
 }
 
 /** The fields, version included, in which a row differs from the one it must equal. */
@@ -72,7 +72,7 @@ async function expectReads(kit: TenantKit, row: AuthTenant): Promise<void> {
   const items = await listedItems(kit, row)
   if (items === null) return
   expectThat(items.length === 1, 'list must return a stored tenant exactly once')
-  expectWhole(items[0] ?? null, row, 'the item list returns')
+  for (const item of items) expectWhole(item, row, 'the item list returns')
 }
 
 /** What no free value is: the lists a case did not name. */
@@ -130,8 +130,8 @@ async function claimFree(kit: TenantKit, free: FreeValues): Promise<void> {
  */
 export async function expectState(kit: TenantKit, state: ExpectedState): Promise<void> {
   for (const row of state.rows) await expectReads(kit, row)
-  await expectFree(kit, state.free ?? {})
-  await claimFree(kit, state.free ?? {})
+  await expectFree(kit, state.free)
+  await claimFree(kit, state.free)
 }
 
 /** Changes what a registry could have left shared in a row it handed out, as a caller that owns the row may. */
