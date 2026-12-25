@@ -2087,6 +2087,63 @@ or a stored default, and non-members and nonexistent workspaces are indistinguis
 
 ---
 
+## 🔀 Central OAuth callback (one provider redirect, many hosts)
+
+Providers such as Google accept a short list of redirect URIs. When one backend serves many hosts
+(`a.example.com`, `b.example.com`, preview hosts), register one central host with the provider and let it hand
+the browser back to the host the sign-in started on:
+
+```typescript
+oauth: {
+  google: { clientId, clientSecret, callbackUrl: 'https://auth.example.com/auth/oauth/google/callback' },
+  centralCallback: {
+    enabled: true,
+    allowedHosts: ['app.example.com', '*.preview.example.com'],
+    // handoffTtlSeconds: 60   // 10 to 120
+  }
+}
+```
+
+```text
+browser ──GET app.example.com/auth/oauth/google──▶ origin host   stores originHost in the os: state, sets oauth_state
+browser ◀── 302 provider ──────────────────────────
+browser ──GET auth.example.com/auth/oauth/google/callback──▶ central host
+          no cookie check, no token: stores oh:{sha256(code)}, 302 to the origin
+browser ──GET app.example.com/auth/oauth/handoff?code=…──▶ origin host
+          code spent (GETDEL), host and oauth_state cookie compared, then the sign-in opens
+```
+
+- **The record holds no credential.** The `oh:` record carries the account id, tenant, provider, origin host, the
+  sha256 of the state, the epoch and the invitation hash. It holds no token, address or profile, and lives
+  `handoffTtlSeconds` (default 60). The code is spent by the first read, so a replay is refused.
+- **The browser that started the flow finishes it.** The handoff compares the sha256 of the `oauth_state` cookie
+  with the one stored, so a code carried to another browser is refused and spent.
+- **Allowed hosts.** `allowedHosts` entries are host names, optionally with a port. An entry without a port
+  allows only the default port of the scheme the server redirects to, so `a.example.com:443` allows
+  `a.example.com` over https and an http request is refused. The scheme and host come from the request as the
+  server sees it: behind a proxy set `trust proxy`, or a forwarded header cannot move them. `*.example.com` matches
+  exactly one label. `isAllowedHost(host)` may replace or extend the list, and only a strict `true` allows a host;
+  a throw, a rejection or any other value refuses it.
+- **Shared suffixes.** A wildcard is safe only over a domain whose every subdomain you control. Do not write
+  `*.co.uk` or `*.vercel.app`: anyone can register a name under them. A wildcard over a single-label host is
+  refused at boot, except `*.localhost`.
+- **Boot refuses the mode** unless the three redirect URLs, where set, are paths; `tokenDelivery` is `cookie` or
+  `both`; every provider's `callbackUrl` has the same host; the `allowedHosts` entries parse; and there is an
+  `allowedHosts` or an `isAllowedHost`. A provider named `handoff` is refused in every mode.
+- **Refusals.** A start from a host that is not allowed answers `400 auth.oauth_origin_not_allowed`. A handoff
+  that is refused for any reason about the code, the host, the browser or the account answers `401
+auth.oauth_failed`, with the cause only in the `AUTH_OAUTH_HANDOFF_REFUSED` log reason. A store outage passes
+  through as it is (`503 auth.service_unavailable`), and nothing is signed in.
+- **`errorRedirectUrl`.** When the provider answers an error, the state is spent and the browser goes to the
+  validated origin host with `error=oauth_failed`; an invalid state goes to the central host.
+- **Invitations and `events.mode: 'required'`.** A workspace invitation is vetted at the callback and completed at
+  the handoff, before the sign-in is recorded. If the event store is down at that moment under `required`, the
+  handoff answers `503`, the membership is already written, no session exists and the code is spent; a new
+  sign-in works once the store is back.
+- **Rate limit.** `GET oauth/handoff` is limited to 10 a minute per address (`oauthHandoff`).
+
+---
+
 ## 📱 Native sign-in (Apple and Google ID tokens)
 
 A native app signs in with the ID token its provider's SDK hands it (Sign in with Apple,
@@ -2788,6 +2845,7 @@ Conditionally registered controllers (mfa, sessions, platform, invitations, oaut
 | POST   | `/password/change`             | `JwtAuthGuard` + `UserStatusGuard`                       | Change the password, proving the current one                 |
 | GET    | `/oauth/:provider`             | Public + `@SkipMfa()`                                    | Initiate OAuth authorization redirect                        |
 | GET    | `/oauth/:provider/callback`    | Public + `@SkipMfa()`                                    | Handle OAuth callback, exchange code, issue tokens           |
+| GET    | `/oauth/handoff`               | Public + `@SkipMfa()`                                    | Redeem a central-callback handoff code and sign in           |
 | POST   | `/oauth/:provider/token`       | Public + `@SkipMfa()`                                    | Sign a native app in with its Apple or Google ID token       |
 
 > **An account holds one pending address change.** `GET /email/change` reads it (`{ pending: null }`

@@ -80,6 +80,33 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Added
 
+- **`oauth.centralCallback`: one provider redirect for many hosts.** With `enabled: true`, the provider returns to one
+  central host, which stores a one-time `oh:{sha256(code)}` record (account id, tenant, provider, origin host, the
+  sha256 of the state, the epoch and the invitation hash; no token, address or profile; TTL `handoffTtlSeconds`,
+  10 to 120, default 60) and redirects the browser to `<originHost>/<routePrefix>/oauth/handoff?code=`. That route,
+  `GET oauth/handoff` (`AUTH_OAUTH_ROUTES.handoff`, throttle row `oauthHandoff`, 10 a minute per address), spends the
+  code, compares the host and the sha256 of the `oauth_state` cookie, and only then signs the account in. Options:
+  `allowedHosts`, `isAllowedHost` (only a strict `true` allows a host) and `handoffTtlSeconds`. An entry without a
+  port allows only the default port of the scheme the server redirects to. Boot refuses the mode unless the redirect
+  URLs are paths, `tokenDelivery` is `cookie` or `both`, every provider's `callbackUrl` shares one host, the
+  `allowedHosts` entries parse (a wildcard over a single-label host is refused, except `*.localhost`) and one of the
+  two host rules is set; a provider named `handoff` is refused in every mode. Capability `auth.oauth.centralCallback`.
+  See the README section "Central OAuth callback".
+  - **Wire contract (version stays 17).** New `oh:` record; `originHost` on the `os:` record; the code
+    `auth.oauth_origin_not_allowed` (400, initiation only); the throttle row `oauthHandoff`; the log event
+    `AUTH_OAUTH_HANDOFF_REFUSED`. A refused handoff answers `401 auth.oauth_failed`; the cause is only in the log
+    reason. `service_unavailable` and any code outside the account and invitation refusals pass through unchanged.
+  - **Apply to a derived backend:** nothing changes while `centralCallback.enabled` is not `true`. A derived backend
+    that implements the OAuth state record adds `originHost` to `os:`,
+    the `oh:` record and the `GET oauth/handoff` route before it turns the mode on, and takes the new code and
+    throttle row from `conformance/`.
+  - **A sign-in in flight during a deploy.** An `os:` record written before the upgrade has no `originHost`: with the
+    mode on, the central callback refuses it (`401 auth.oauth_failed`) and the user starts the sign-in again; a record
+    that has an `originHost` is refused with the mode off, so a rollback does the same. Both are tested end to end.
+  - Under `events.mode: 'required'`, an invitation is completed before the sign-in is recorded: a failing event store
+    at the handoff answers `503`, leaves the membership written, opens no session and spends the code; a new sign-in
+    works afterwards.
+
 - `PlatformAdminService` gains `changeAdministratorRole({ id, role }, actor)`, `suspendAdministrator({ id, reason? }, actor)`, `reactivateAdministrator({ id }, actor)` and `revokeAdministratorSessions({ id }, actor)`, each answering the `PlatformAdministratorView`, audited (`platform.admin.role_changed`, `suspended`, `reactivated`, `sessions_revoked`) and answering `501 auth.feature_not_configured` with `details.missing` before any audit event when the deployment lacks a part. A platform administrator may act only on an administrator whose role its own role includes and not on itself, except to revoke its own sessions, and never past the last non-blocked holder of the protected role; a `SystemActor` is not bound by the first two. A role change ends the administrator's access tokens (the sessions stay, and the next refresh signs the role the row holds then); a suspension ends sessions and tokens, and a reactivation of a suspended administrator ends the sessions that exist at that moment before the status is restored. If a suspension fails while another status change of the same administrator is running, repeat it or call `revokeAdministratorSessions`. `PlatformAuthService.invalidatePlatformAccessTokens(userId)` advances only the platform token epoch. `describeConfig()` reports `canChangeRole`, `canSuspend`, `canReactivate` and `canRevokeSessions`. The `PlatformAdminService` constructor takes a `PlatformAdminActions` before its optional parts, which matters only to a host that constructs the service by hand.
 - `PlatformAdminService` gains `resetAdministratorMfa({ id }, actor)` (answers the administrator's view), `setAdministratorPassword({ id, password }, actor)` (`SystemActor` only; ends every session; the login lockout counter is not cleared) and `changeOwnPassword({ currentPassword, newPassword, sid? }, actor)` (a platform administrator; proves the current password, then ends the other sessions). They are audited as `platform.admin.mfa_reset`, `platform.admin.password_set` and `platform.admin.password_changed`, answer `501` with `details.missing` before the audit event when a part is absent (`findById`, the write the call ends in (`updateMfa` or `updatePassword`), `mfa`, `platformAuth` or `reauthentication`), and `503` without the audit hook before any hash or write. The epoch bump that ends the other sessions' access tokens also ends the caller's current access token; its refresh session stays. `changeOwnPassword` reads the row again after hashing the new password and answers `409 auth.account_state_conflict` when another password replaced the proved one, `403` when the account was blocked meanwhile and `404` when it was removed; the port has no compare-and-set, so a write landing between that read and the update is not detected (suspend, set the password, then reactivate). `resetAdministratorMfa` on a blocked administrator is refused by the second-factor service and changes nothing, and checks the actor's reach once. After a failed `changeOwnPassword` the new password may already be current. `describeConfig()` reports `canResetMfa`, `canSetPassword`, `canChangeOwnPassword` and `isManagementConfigured` (the plane is enabled and `canList`, `canCount`, `canCreate`, `canChangeRole`, `canSuspend`, `canReactivate` and `canRevokeSessions` all hold; the second-factor and password flags stay out). The `PlatformAdminService` constructor takes a `PlatformAdminCredentials` after `PlatformAdminActions`, which matters only to a host that constructs the service by hand.
 - `PlatformAuthService.revokeOtherPlatformSessions(userId, sid)` ends every refresh session of an administrator except the one named by `sid`, and announces `other_sessions_revoked`; without a matching `sid` it ends them all.
