@@ -27,6 +27,14 @@ describe('TenantProbeController', () => {
     expect(res.setHeader).toHaveBeenCalledWith('Cache-Control', 'public, max-age=60')
   })
 
+  it('hands a host in any letter case to the gate, which lowers it', async () => {
+    const probe = jest.fn().mockResolvedValue(true)
+    const { controller, res } = setup(probe)
+
+    await expect(controller.probe('Acme.Example.com', res)).resolves.toEqual({ exists: true })
+    expect(probe).toHaveBeenCalledWith('Acme.Example.com')
+  })
+
   it('answers false for a host nobody owns', async () => {
     const { controller, res } = setup(jest.fn().mockResolvedValue(false))
 
@@ -38,7 +46,6 @@ describe('TenantProbeController', () => {
     ['an array', ['a.com', 'b.com']],
     ['an object', { a: 1 }],
     ['an empty string', ''],
-    ['an upper-case host', 'ACME.example.com'],
     ['a host with a path', 'a.com/x'],
     ['a host with a port', 'a.com:80'],
     ['a host over 253 characters', `${'a'.repeat(254)}`]

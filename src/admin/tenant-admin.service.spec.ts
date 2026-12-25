@@ -117,6 +117,15 @@ describe('TenantAdminService', () => {
       })
     })
 
+    it('treats a registry bound as null like no registry', async () => {
+      const service = new TenantAdminService({ tenants: { mode: 'observe' } } as never, null)
+
+      expect(service.describeConfig()).toMatchObject({ isRegistryConfigured: false })
+      await expect(service.listTenants({}, PLATFORM)).rejects.toMatchObject({
+        response: { error: { code: 'auth.feature_not_configured' } }
+      })
+    })
+
     it('reports no registry', () => {
       expect(serviceOf(undefined, 'off').describeConfig()).toMatchObject({
         isRegistryConfigured: false,

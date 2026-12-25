@@ -11,6 +11,7 @@ import { resolveOptions, type ResolvedOptions } from '../config/resolved-options
 import { AuthMetricsTally } from '../observability/auth-metrics-tally'
 import type { AuthRedisService } from '../redis/auth-redis.service'
 import type { ITenantRegistry } from '../interfaces/tenant-registry.interface'
+import { TenantProbeController } from '../controllers/tenant-probe.controller'
 import { registryTenantResolver } from '../utils/registry-tenant-resolver'
 import { TenantGateService } from './tenant-gate.service'
 
@@ -83,6 +84,36 @@ describe('TenantGateService boot checks', () => {
     const { gate } = gateOf(optionsOf(OBSERVE), undefined)
 
     expect(() => gate.onModuleInit()).toThrow(/no BYMAX_AUTH_TENANT_REGISTRY provider/u)
+  })
+
+  it.each(['findById', 'findByHostLabel', 'findByDomain'] as const)(
+    'refuses a registry without %s, naming the method',
+    async (method) => {
+      const registry = { ...(await seeded()) } as Record<string, unknown>
+      delete registry[method]
+      const { gate } = gateOf(optionsOf(OBSERVE), registry as unknown as ITenantRegistry)
+
+      expect(() => gate.onModuleInit()).toThrow(new RegExp(`ITenantRegistry\\.${method}`, 'u'))
+    }
+  )
+
+  it('refuses the probe when the tenant id resolver is not registryTenantResolver', async () => {
+    const options = optionsOf(OBSERVE, {
+      controllers: { tenantProbe: true },
+      tenantIdResolver: () => 'acme-id'
+    })
+    const { gate } = gateOf(options, await seeded())
+
+    expect(() => gate.onModuleInit()).toThrow(/tenantProbe needs registryTenantResolver/u)
+  })
+
+  it('refuses the probe with no tenant id resolver at all', async () => {
+    const { gate } = gateOf(
+      optionsOf(OBSERVE, { controllers: { tenantProbe: true } }),
+      await seeded()
+    )
+
+    expect(() => gate.onModuleInit()).toThrow(/tenantProbe needs registryTenantResolver/u)
   })
 
   it('refuses the probe with the mode off', () => {
@@ -220,12 +251,35 @@ describe('TenantGateService.probe', () => {
 
     await expect(gate.probe(input)).resolves.toBe(expected)
   })
+})
 
-  it('looks custom domains only when no registry resolver is bound', async () => {
-    const { gate } = gateOf(optionsOf(OBSERVE), await seeded())
+describe('probe and registryTenantResolver agree', () => {
+  // Scenario: the same raw hosts go to the probe controller and to the resolver. Expected: the probe
+  // says a tenant exists exactly when the resolver finds one, whatever the letter case.
+  it.each([
+    'acme.app.example.com',
+    'Acme.App.Example.com',
+    'ACME.APP.EXAMPLE.COM',
+    'shop.acme.example',
+    'SHOP.Acme.Example',
+    'nobody.example',
+    'Nobody.App.Example.com'
+  ])('answers the same for %s', async (host) => {
+    const resolver = registryTenantResolver({ baseDomain: 'app.example.com' })
+    const { gate } = gateOf(
+      optionsOf(OBSERVE, { controllers: { tenantProbe: true }, tenantIdResolver: resolver }),
+      await seeded()
+    )
+    gate.onModuleInit()
+    const controller = new TenantProbeController(gate)
+    const res = { setHeader: jest.fn() }
 
-    await expect(gate.probe('acme.app.example.com')).resolves.toBe(false)
-    await expect(gate.probe('shop.acme.example')).resolves.toBe(true)
+    const resolved = await Promise.resolve(resolver({ hostname: host } as never)).then(
+      () => true,
+      () => false
+    )
+
+    await expect(controller.probe(host, res)).resolves.toEqual({ exists: resolved })
   })
 })
 

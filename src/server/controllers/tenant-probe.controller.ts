@@ -25,7 +25,8 @@ import { Pinned, pinned } from '../utils/settle'
 
 /** The longest host name DNS allows, in characters. */
 const MAX_HOST_LENGTH = 253
-const HOST_CHARACTERS = /^[a-z0-9.-]+$/u
+/** Letters of either case, digits, dots and hyphens; the gate lowers the case before it looks. */
+const HOST_CHARACTERS = /^[a-zA-Z0-9.-]+$/u
 
 /** The body of a probe answer. */
 export interface TenantProbeResponse {

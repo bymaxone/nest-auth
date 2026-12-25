@@ -72,13 +72,31 @@ export class TenantGateService implements OnModuleInit, OnModuleDestroy {
           'is registered. Provide an ITenantRegistry in extraProviders, or set tenants.mode to off.'
       )
     }
+    if (mode !== 'off' && this.registry) {
+      for (const method of ['findById', 'findByHostLabel', 'findByDomain'] as const) {
+        if (typeof this.registry[method] !== 'function') {
+          throw new Error(
+            `[BymaxAuthModule] tenants.mode is '${mode}' but the bound registry has no ` +
+              `ITenantRegistry.${method}(). Implement it, or set tenants.mode to off.`
+          )
+        }
+      }
+    }
     if (mode === 'off' && this.options.controllers.tenantProbe) {
       throw new Error(
         '[BymaxAuthModule] controllers.tenantProbe needs tenants.mode other than off.'
       )
     }
     const slot = registrySlotOf(this.options.tenantIdResolver)
-    if (slot === undefined) return
+    if (slot === undefined) {
+      if (this.options.controllers.tenantProbe) {
+        throw new Error(
+          '[BymaxAuthModule] controllers.tenantProbe needs registryTenantResolver as the ' +
+            'tenantIdResolver: the probe answers from the same base domain the resolver holds.'
+        )
+      }
+      return
+    }
     if (mode === 'off') {
       throw new Error('[BymaxAuthModule] registryTenantResolver needs tenants.mode other than off.')
     }

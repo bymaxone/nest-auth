@@ -52,7 +52,7 @@ export class TenantAdminService {
     @Inject(BYMAX_AUTH_OPTIONS) private readonly options: Pick<ResolvedOptions, 'tenants'>,
     @Optional()
     @Inject(BYMAX_AUTH_TENANT_REGISTRY)
-    private readonly registry?: ITenantRegistry
+    private readonly registry?: ITenantRegistry | null
   ) {}
 
   /**
@@ -63,7 +63,7 @@ export class TenantAdminService {
    */
   describeConfig(): TenantAdminConfig {
     return {
-      isRegistryConfigured: this.registry !== undefined,
+      isRegistryConfigured: this.registry != null,
       canList: typeof this.registry?.list === 'function',
       canCount: typeof this.registry?.countByStatus === 'function',
       mode: this.options.tenants.mode,
@@ -124,7 +124,7 @@ export class TenantAdminService {
   }
 
   private requireRegistry(): ITenantRegistry {
-    if (this.registry === undefined) {
+    if (this.registry == null) {
       throw new AuthException(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED, { missing: ['registry'] })
     }
     return this.registry
