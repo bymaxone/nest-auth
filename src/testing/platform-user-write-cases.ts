@@ -349,13 +349,12 @@ async function sameAccountTwice(
   const v = vocab(kit)
   const target = await kit.seed({ role: v.adminRole })
   await kit.seed({ role: v.adminRole })
-  await kit.seed({ role: v.adminRole })
   const answers = (await settleAll([write(target.id), write(target.id)])).map((o) => {
     if (!o.ok) throw o.error
     return o.value
   })
   expectThat(
-    [...answers].sort().join() === ['ok', stale].sort().join(),
+    [...answers].sort().join() === ['ok', stale].join(),
     `two writes that expect the same role and status must not both apply: one ok and one ${stale}, got ${answers.join()}`
   )
 }
@@ -368,8 +367,8 @@ const sameAccountBlocked = async (kit: PlatformKit): Promise<void> => {
   await sameAccountTwice(kit, async (u) => await block(kit, u), 'status_changed')
 }
 
-/** A status no account holds, placed before the blocked one in `blockedStatuses`. */
-const UNUSED_STATUS = 'conformance-unused-status'
+/** A status no account holds, drawn for each case. */
+const unusedStatus = (): string => randomUUID()
 
 async function roleEveryBlockedStatus(kit: PlatformKit): Promise<void> {
   const v = vocab(kit)
@@ -381,7 +380,7 @@ async function roleEveryBlockedStatus(kit: PlatformKit): Promise<void> {
     expectedStatus: v.activeStatus,
     role: v.memberRole,
     protectedRole: v.adminRole,
-    blockedStatuses: [UNUSED_STATUS, v.blockedStatus]
+    blockedStatuses: [unusedStatus(), v.blockedStatus]
   })
   expectThat(
     answer === 'last_admin',
@@ -398,7 +397,7 @@ async function statusEveryBlockedStatus(kit: PlatformKit): Promise<void> {
     expectedStatus: v.activeStatus,
     status: v.blockedStatus,
     protectedRole: v.adminRole,
-    blockedStatuses: [UNUSED_STATUS, v.blockedStatus]
+    blockedStatuses: [unusedStatus(), v.blockedStatus]
   })
   expectThat(
     answer === 'last_admin',
@@ -411,7 +410,7 @@ async function statusEveryBlockedStatus(kit: PlatformKit): Promise<void> {
     expectedStatus: v.activeStatus,
     status: v.blockedStatus,
     protectedRole: v.adminRole,
-    blockedStatuses: [UNUSED_STATUS, v.blockedStatus]
+    blockedStatuses: [unusedStatus(), v.blockedStatus]
   })
   expectThat(
     other === 'last_admin',

@@ -218,7 +218,11 @@ describe('the order a tied group may be listed in', () => {
     ['integers as numbers, 10 before 9', ['10', '9'], true],
     ['integers in ascending order', ['8', '9'], false],
     ['mixed-case ids under collation', ['b2', 'A1'], true],
-    ['mixed-case ids against collation', ['A1', 'b2'], false]
+    ['mixed-case ids against collation', ['A1', 'b2'], false],
+    ['the same id twice is not out of order', ['b', 'b'], true],
+    ['equal numbers written alike are not descending', ['07', '7'], false],
+    ['a number beside an id that is not one', ['10', 'x'], false],
+    ['an id that only starts with digits', ['9', '10x'], true]
   ])('%s', (_name, ids, sound) => {
     expect(tieOrderIsSound(ids)).toBe(sound)
   })
@@ -236,7 +240,13 @@ describe('the order a tied group may be listed in', () => {
     ['a row twice', [row('b', 2), row('b', 2)], seeded('a', 'b'), false],
     ['oldest first', [row('a', 1), row('b', 2)], seeded('a', 'b'), false],
     ['a tie in a sound order', [row(UUID_B, 1), row(UUID_A, 1)], seeded(UUID_A, UUID_B), true],
-    ['a tie in an unsound order', [row(UUID_A, 1), row(UUID_B, 1)], seeded(UUID_A, UUID_B), false]
+    ['a tie in an unsound order', [row(UUID_A, 1), row(UUID_B, 1)], seeded(UUID_A, UUID_B), false],
+    [
+      'one newer row after an older one among three',
+      [row('c', 1), row('b', 2), row('a', 1)],
+      seeded('a', 'b', 'c'),
+      false
+    ]
   ])('%s', (_name, listed, stored, expected) => {
     expect(isListedInOrder(listed, stored)).toBe(expected)
   })

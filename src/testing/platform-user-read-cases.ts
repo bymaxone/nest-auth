@@ -79,7 +79,7 @@ async function orderAndPaging(kit: PlatformKit): Promise<void> {
     isListedInOrder(walked, rows),
     'rows must come in (createdAt DESC, id DESC) order, each exactly once across the pages'
   )
-  const whole = await kit.collect({ limit: 100 })
+  const whole = await kit.collect()
   expectThat(
     walked.map((row) => row.id).join() === whole.map((row) => row.id).join(),
     'the order must be the same with a limit of 100 as with small pages'
@@ -94,13 +94,13 @@ async function orderAndPaging(kit: PlatformKit): Promise<void> {
 /** A tie of three at one instant, with a newer and an older account, walked at three page sizes. */
 async function tieAcrossPages(kit: PlatformKit): Promise<void> {
   const tie = new Date(Date.UTC(2031, 5, 1))
-  const rows = [
-    await kit.seed({ createdAt: new Date(Date.UTC(2029, 0, 1)) }),
-    await kit.seed({ createdAt: tie }),
-    await kit.seed({ createdAt: tie }),
-    await kit.seed({ createdAt: tie }),
-    await kit.seed({ createdAt: new Date(Date.UTC(2032, 0, 1)) })
-  ]
+  const instants = [new Date(Date.UTC(2029, 0, 1)), tie, tie, tie, new Date(Date.UTC(2032, 0, 1))]
+  const rows = []
+  for (const createdAt of instants) rows.push(await kit.seed({ createdAt }))
+  expectThat(
+    rows.map((row) => Number(row.createdAt)).join() === instants.map(Number).join(),
+    'seed must store the createdAt it was given, or the tie is not a tie'
+  )
   for (const limit of [1, 2, 3]) {
     const walked = await kit.collect({ limit })
     expectThat(

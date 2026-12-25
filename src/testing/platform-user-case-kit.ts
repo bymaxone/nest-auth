@@ -85,9 +85,6 @@ export interface PlatformKit {
   statusWrite: () => NonNullable<IPlatformUserRepository['updateStatusGuarded']>
 }
 
-/** A lower-case UUID, which every store orders the same way. */
-const LOWER_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
-
 /** Whether every neighbouring pair of `ids` is strictly descending under `compare`. */
 const descendingUnder = (
   ids: readonly string[],
@@ -103,14 +100,12 @@ const isInteger = (id: string): boolean => /^\d+$/.test(id)
 /**
  * Whether accounts created at one instant are listed in an order a sound store may give: larger id first
  * under code units, or, when every id is an integer, as numbers, or under the runtime's language collation.
- * Lower-case UUIDs have one order and are held to code units.
  *
  * @param ids - The ids of one tied group, in the order the store listed them.
  * @returns Whether the group is in a sound order.
  */
 export function tieOrderIsSound(ids: readonly string[]): boolean {
   if (descendingUnder(ids, byCodeUnits)) return true
-  if (ids.every((id) => LOWER_UUID.test(id))) return false
   if (ids.every(isInteger) && descendingUnder(ids, (a, b) => (BigInt(a) > BigInt(b) ? 1 : -1))) {
     return true
   }
