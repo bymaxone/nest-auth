@@ -139,11 +139,11 @@ export class TenantRegistryCache {
    * @throws {AuthException} `auth.tenant_registry_unavailable` when the store cannot answer.
    */
   async findById(id: string): Promise<GateTenant | null> {
-    return checked(
-      await pinned(
-        this.lookup('id', id, (key) => this.registry.findById(key), id).catch(asUnavailable)
-      )
-    )
+    try {
+      return checked(await pinned(this.lookup('id', id, (key) => this.registry.findById(key), id)))
+    } catch (error) {
+      return asUnavailable(error)
+    }
   }
 
   /**
@@ -154,16 +154,20 @@ export class TenantRegistryCache {
    * @throws {AuthException} `auth.tenant_registry_unavailable` when the store cannot answer.
    */
   async findByHostLabel(label: string): Promise<GateTenant | null> {
-    return checked(
-      await pinned(
-        this.lookupOwner(
-          'label',
-          label,
-          (key) => this.registry.findByHostLabel(key),
-          (row) => row.hostLabel === label
-        ).catch(asUnavailable)
+    try {
+      return checked(
+        await pinned(
+          this.lookupOwner(
+            'label',
+            label,
+            (key) => this.registry.findByHostLabel(key),
+            (row) => row.hostLabel === label
+          )
+        )
       )
-    )
+    } catch (error) {
+      return asUnavailable(error)
+    }
   }
 
   /**
@@ -174,16 +178,20 @@ export class TenantRegistryCache {
    * @throws {AuthException} `auth.tenant_registry_unavailable` when the store cannot answer.
    */
   async findByDomain(domain: string): Promise<GateTenant | null> {
-    return checked(
-      await pinned(
-        this.lookupOwner(
-          'domain',
-          domain,
-          (key) => this.registry.findByDomain(key),
-          (row) => row.domains.includes(domain)
-        ).catch(asUnavailable)
+    try {
+      return checked(
+        await pinned(
+          this.lookupOwner(
+            'domain',
+            domain,
+            (key) => this.registry.findByDomain(key),
+            (row) => row.domains.includes(domain)
+          )
+        )
       )
-    )
+    } catch (error) {
+      return asUnavailable(error)
+    }
   }
 
   private cacheKey(kind: Kind, value: string): string {

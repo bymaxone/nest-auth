@@ -205,9 +205,13 @@ export class TenantGateService implements OnModuleInit, OnModuleDestroy {
     const key = `tn:${reason === 'unregistered_observed' ? 'unreg' : reason}:${sha256(tenantId)}`
     const first = await pinned(this.redis.setIfAbsent(key, '1', ttl))
     if (!first) return
-    const id = tenantId.slice(0, 128)
+    this.writeObserved(tenantId.slice(0, 128), reason)
+  }
+
+  /** Writes the event for a tenant id the host's resolver decided, already cut to 128 characters. */
+  private writeObserved(tenantId: string, reason: ObservedReason): void {
     if (reason === 'unregistered_observed')
-      logEvent(this.logger, 'AUTH_TENANT_UNREGISTERED', { tenantId: id })
-    else logEvent(this.logger, 'AUTH_TENANT_UNUSABLE', { tenantId: id, reason })
+      logEvent(this.logger, 'AUTH_TENANT_UNREGISTERED', { tenantId })
+    else logEvent(this.logger, 'AUTH_TENANT_UNUSABLE', { tenantId, reason })
   }
 }

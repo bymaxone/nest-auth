@@ -22,7 +22,9 @@ import {
   BYMAX_AUTH_WORKSPACE_AUDIT_REPOSITORY,
   BYMAX_AUTH_WORKSPACE_REPOSITORY
 } from '../../src/server/bymax-auth.constants'
+import { BYMAX_AUTH_TENANT_REGISTRY } from '../../src/server/bymax-auth.constants'
 import { AUTH_CONTROLLERS } from '../../src/server/bymax-auth.module'
+import { createInMemoryTenantRegistry } from '../../src/testing/in-memory-tenant-registry'
 import { AuthOpenApiContributor } from '../../src/server/openapi/auth-openapi.contributor'
 import { OPENAPI_CONTRIBUTOR_METADATA } from '../../src/server/openapi/auth-openapi-fragment'
 import { bootstrapTestApp, createMockEmailProvider, createMockUserRepository } from './setup'
@@ -61,6 +63,7 @@ const CONTROLLERS: Readonly<Record<string, Type<object>>> = Object.fromEntries(
 
 /** The options every optional controller needs before the module will mount it. */
 const EVERY_FEATURE = {
+  tenants: { mode: 'observe' as const },
   platform: { enabled: true },
   workspaces: {
     enabled: true,
@@ -98,6 +101,7 @@ const EVERY_CONTROLLER = {
         updateProfile: async (): Promise<void> => undefined
       }
     },
+    { provide: BYMAX_AUTH_TENANT_REGISTRY, useValue: createInMemoryTenantRegistry().registry },
     { provide: BYMAX_AUTH_WORKSPACE_REPOSITORY, useValue: repositories.workspaces },
     { provide: BYMAX_AUTH_MEMBERSHIP_REPOSITORY, useValue: repositories.memberships },
     { provide: BYMAX_AUTH_WORKSPACE_AUDIT_REPOSITORY, useValue: memoryAuditRepository() },
@@ -126,7 +130,8 @@ const EVERY_CONTROLLER = {
     oauth: true,
     workspaces: true,
     workspaceInvitations: true,
-    capabilities: true
+    capabilities: true,
+    tenantProbe: true
   }
 }
 
