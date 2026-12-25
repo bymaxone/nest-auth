@@ -28,7 +28,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   `statuses.suspended: 'held'` and `blockedStatuses: ['held']`, because `platform.statuses` does not inherit from
   `statuses`: add `'suspended'` to `blockedStatuses`, or set `platform: { statuses: { suspended: 'held' } }`. The
   check (b) applies only once a platform user repository is bound, and neither applies while `platform.enabled` is false.
-  A third refusal follows the same rule: `platform.statuses.active` (default `'active'`) must not be in
+  Another refusal follows the same rule: `platform.statuses.active` (default `'active'`) must not be in
   `blockedStatuses`, in any letter case, because an administrator created with it could never sign in; remove it from
   `blockedStatuses` or choose another active status.
 - **Apply to a derived backend:** `UpdateEmailVerifiedGuardedParams` has a required `expectedRole`, and
