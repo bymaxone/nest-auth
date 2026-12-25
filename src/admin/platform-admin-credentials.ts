@@ -163,7 +163,7 @@ export class PlatformAdminCredentials {
    *   `auth.account_locked`, `auth.password_compromised`, the audit refusals.
    */
   async changeOwnPassword(input: unknown, actor: AdminActorInput): Promise<void> {
-    const caller = assertActor(actor, { platformOnly: true })
+    const caller = assertActor(actor, {})
     const { users, auth, reauth } = this.ready('changeOwnPassword')
     const wanted = readOwnPasswordChange(input)
     const id = ownIdOf(actor)

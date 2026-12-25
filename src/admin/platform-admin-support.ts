@@ -16,7 +16,7 @@ import type { PlatformAdministratorView } from './platform-admin.types'
 /** What a write's body returns: the answer, and whether the write changed nothing. */
 export interface Written<T> {
   value: T
-  unchanged?: boolean
+  unchanged?: boolean | undefined
 }
 
 /** The administrator the host stored, and the same row as projected. */

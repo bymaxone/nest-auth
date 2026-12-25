@@ -75,7 +75,7 @@ function needsOf(action: PlatformAction): Needs {
 /** What an action's body returns: the administrator afterwards and whether the write changed nothing. */
 interface Outcome {
   view: PlatformAdministratorView
-  unchanged?: boolean
+  unchanged?: boolean | undefined
 }
 
 /** The administrative writes on one platform administrator. */
@@ -343,7 +343,7 @@ export class PlatformAdminActions {
   ): Promise<PlatformAdministratorView> {
     return await auditedWrite(this.audit, action, caller, id, details, async () => {
       const { view, unchanged } = await run()
-      return { value: view, ...(unchanged === undefined ? {} : { unchanged }) }
+      return { value: view, unchanged }
     })
   }
 }

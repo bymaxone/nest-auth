@@ -92,15 +92,16 @@ describe('PlatformAuthService.revokeOtherPlatformSessions', () => {
     expect(redis.revokeSessionsAndBumpEpoch).toHaveBeenCalledWith('admin-1', undefined, 'platform')
   })
 
-  /** With nothing to spare every session ends and the index is not even read. */
-  it.each([[undefined], ['not-a-session-id'], [''], [OTHER]])(
-    'ends every session for the sid %p',
+  /** A sid that cannot name a session ends every session, and the index is not read. */
+  it.each([[undefined], ['not-a-session-id'], ['']])(
+    'ends every session without reading the index for the sid %p',
     async (sid) => {
       redis.smembers.mockResolvedValue(['prt:a'])
       records({ 'prt:a': ['admin-1', SID] })
 
       await service.revokeOtherPlatformSessions('admin-1', sid)
 
+      expect(redis.smembers).not.toHaveBeenCalled()
       expect(redis.revokeSessionsAndBumpEpoch).toHaveBeenCalledTimes(1)
       expect(redis.revokeSessionsAndBumpEpoch).toHaveBeenCalledWith(
         'admin-1',
@@ -109,6 +110,18 @@ describe('PlatformAuthService.revokeOtherPlatformSessions', () => {
       )
     }
   )
+
+  /** A well-formed sid that matches no live session is looked up, and then every session ends. */
+  it('ends every session for a sid that matches no live session', async () => {
+    redis.smembers.mockResolvedValue(['prt:a'])
+    records({ 'prt:a': ['admin-1', SID] })
+
+    await service.revokeOtherPlatformSessions('admin-1', OTHER)
+
+    expect(redis.smembers).toHaveBeenCalled()
+    expect(redis.revokeSessionsAndBumpEpoch).toHaveBeenCalledTimes(1)
+    expect(redis.revokeSessionsAndBumpEpoch).toHaveBeenCalledWith('admin-1', undefined, 'platform')
+  })
 
   /** The records are read one after another to the last one, and reading stops at the match. */
   it('reads the records in turn until the family is found', async () => {
