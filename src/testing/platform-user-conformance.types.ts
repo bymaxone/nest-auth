@@ -24,7 +24,7 @@ export interface PlatformUserSeed {
   mfaEnabled: boolean
   /** When the account was created; the list order is built on it. */
   createdAt: Date
-  /** The password hash to store; the safe-projection case checks that no read returns it. */
+  /** The password hash to store; the safe-projection case checks that no listed row carries it. */
   passwordHash: string
   /** Secret fields the safe-projection case seeds so a store that selects them has something to leak. */
   mfaSecret?: string

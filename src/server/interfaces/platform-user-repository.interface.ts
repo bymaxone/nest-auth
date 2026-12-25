@@ -335,7 +335,7 @@ export interface IPlatformUserRepository {
    *
    * Accounts created at one instant are ordered by one fixed total order on the id, larger id first. The
    * conformance kit accepts code-unit order, numeric order when every id is an integer, or the runtime's
-   * language collation, and holds lower-case UUIDs to code units.
+   * language collation.
    */
   list?(params: ListPlatformUsersParams): Promise<PlatformUserPage>
 

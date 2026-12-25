@@ -98,7 +98,7 @@ const byPosition =
 const encodeCursor = (row: AuthPlatformUser): string =>
   Buffer.from(JSON.stringify(positionOf(row))).toString('base64url')
 
-/** The position a cursor names, or `null` for one this store did not issue. */
+/** The position a cursor names, or `null` for a cursor that does not decode. */
 function decodeCursor(cursor: string | undefined): Position | null {
   if (cursor === undefined) return null
   try {
