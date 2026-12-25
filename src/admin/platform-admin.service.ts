@@ -4,11 +4,11 @@
  * Layer: service.
  *
  * Reads and one write, every one of them but `describeConfig()` taking the caller as an argument and
- * refusing a caller of the wrong plane. `describeConfig()` takes no actor and shows role and status names,
- * so the host decides who may see it. There is no HTTP route: the write is for a bootstrap script or an operator console that
- * the host protects itself, because a route that creates the most privileged identity unauthenticated
- * is a takeover primitive. The password goes through the library's own policy and hash, and appears in
- * no log, no audit detail and no error.
+ * refusing a caller of the wrong plane. `describeConfig()` takes no actor and shows role and status
+ * names, so the host decides who may see it. There is no HTTP route: the write is for a bootstrap script
+ * or an operator console that the host protects itself, because a route that creates the most privileged
+ * identity unauthenticated is a takeover primitive. The password goes through the library's own policy
+ * and hash, and appears in no log, no audit detail and no error.
  */
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 
@@ -175,7 +175,8 @@ export class PlatformAdminService {
    * @returns Whether this call stored the row, and the row.
    * @throws {@link AuthException} `auth.feature_not_configured`, `auth.forbidden`, `auth.validation`,
    *   `auth.password_compromised`, `auth.audit_unavailable` without an `onAdminAction` hook,
-   *   `auth.audit_failed`.
+   *   `auth.audit_failed`, `auth.internal` for a row the repository answered that cannot be read (after a
+   *   create, the account may exist).
    */
   async createAdministrator(
     input: CreatePlatformAdministratorInput,
