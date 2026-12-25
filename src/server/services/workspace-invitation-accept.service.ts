@@ -196,7 +196,8 @@ export class WorkspaceInvitationAcceptService {
    * the owner cap, and asks the host's `beforeWorkspaceCreate` unless `hostAsked`, before it
    * creates the workspace.
    *
-   * @param loaded - What {@link prepareOAuth} returned.
+   * @param loaded - What {@link prepareOAuth} returned; only its hash is read, and the invitation is
+   *   read again by it.
    * @param user - The account the flow signed in.
    * @param context - Request metadata for the hooks.
    * @param hostAsked - What {@link judgeNewAccount} answered, when the flow called it.
@@ -206,7 +207,7 @@ export class WorkspaceInvitationAcceptService {
    *   not own another workspace of; none of them spends the token.
    */
   async completeOAuth(
-    loaded: LoadedInvitation,
+    loaded: Pick<LoadedInvitation, 'tokenHash'>,
     user: AuthUser,
     context: HookContext,
     hostAsked = false
