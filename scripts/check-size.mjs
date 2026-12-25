@@ -364,10 +364,11 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // It also carries the four tenant error codes and the tenant vocabulary.
 // It also carries `guardPlatformUserRepository` and the platform password preparer, which the platform administration
 // of the admin subpath reads through the shared runtime.
-// The server line holds the measured entry, 249,233 B, plus 30 B of headroom. The embedded package version can move
+// The server line holds the measured entry, 250,836 B, plus 30 B of headroom. It includes the `accountDeletion` option group
+// with its startup checks, the pending-deletion gates and the deletion notice. The embedded package version can move
 // the compressed size without changing the raw length.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 249_874 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 250_866 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, the account actions with the protected-role and actor-reach rules, the address mask, the module and
@@ -389,8 +390,9 @@ const BUDGETS = [
   // reference stores, 30 B above the measured 39,101 B, which includes the platform user kit with its last-holder, race and filter cases, and the tenant registry kit's read, near-miss, update, create, list, no-search, search, race, state and limit cases, the write and state helpers they share, and the across-tenants tie case with its optional `seedWithId` and its four stored rows, the
   // predicate that leaves it out of the list, and the store's tenant-and-id keys. It is a test-time subpath: a host's production bundle never imports it. It imports nothing at run time but Node built-ins, which `testingImportProblems` checks on the built file.
   { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 39_131 },
-  // 30 B above the measured 6,269 B, which holds the platform cookie names and paths of cookie delivery and the tenant vocabulary and error codes.
-  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 6_299 },
+  // 30 B above the measured 6,305 B, which holds the platform cookie names and paths of cookie delivery, the tenant vocabulary and the
+  // error codes, among them `auth.account_pending_deletion` and the two deletion event types.
+  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 6_335 },
   // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of 9,294 B, which holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls, the workspace audit read and the account and invitation clients together. A consumer pays only
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
   // as a whole.
@@ -406,12 +408,12 @@ const BUDGETS = [
  * bundled and minified, then brotli-compressed. `react` stays external, as it is a peer dependency.
  */
 const SURFACES = [
-  // 30 B above the measured 4,489 B, which holds the `auth.mfa_enrollment_required` code and the tenant error codes.
+  // 30 B above the measured 4,522 B, which holds the `auth.mfa_enrollment_required` and `auth.account_pending_deletion` codes and the tenant error codes.
   {
     name: 'client  auth surface (createAuthClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient'],
-    brotli: 4_519
+    brotli: 4_552
   },
   {
     name: 'react   auth surface (AuthProvider, useSession)',
@@ -470,14 +472,15 @@ const SURFACES = [
     name: 'client  bearer client (createBearerAuthClient, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthClient', 'createMemoryTokenStore'],
-    // 6,054 B measured, the same claim.
-    brotli: 6_084
+    // 6,089 B measured, the same claim and the pending-deletion code.
+    brotli: 6_119
   },
   {
     name: 'client  bearer compose point (persistAuthResult)',
     from: 'dist/client/index.mjs',
+    // 1,776 B measured, which carries the shared codes.
     exports: ['persistAuthResult'],
-    brotli: 1_770
+    brotli: 1_806
   },
   // 3,540 B (budget 3,570 B), which includes the shared error reader that reads the flat envelope.
   {

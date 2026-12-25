@@ -85,10 +85,10 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   `DELETE account` deletes at once, as before). The service, the cancel route and the finalizer arrive in a later
   release.
   What is added:
-  - `accountDeletion: { graceDays }` (an integer from `0` to `90`, default `0`), of which only `0` boots. The
-    requirements a value above `0` will carry are already checked before the refusal: `controllers.accountDeletion:
-true` and, together with `oauth`, a mounted password reset, so an account that signed up through a provider can
-    set a password to cancel with.
+  - `accountDeletion: { graceDays }` (an integer from `0` to `90`, default `0`), of which only `0` boots.
+    The requirements a value above `0` will carry are already checked before the refusal:
+    `controllers.accountDeletion: true` and, together with `oauth`, a mounted password reset, so an account
+    that signed up through a provider can set a password to cancel with.
   - Three optional methods on `IUserRepository`, `scheduleDeletion`, `cancelScheduledDeletion` and
     `beginDeletion`, the optional columns `deletionScheduledAt` and `deletionStartedAt` on `AuthUser`, and the
     types `ScheduleUserDeletionParams`, `ScheduleUserDeletionOutcome`, `CancelScheduledDeletionOutcome`,
