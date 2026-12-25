@@ -121,6 +121,8 @@ async function seed(
 
 const own = (id: string, role = 'SUPPORT') => ({ plane: 'platform' as const, userId: id, role })
 const outcomes = (w: World): unknown[] => w.events.map((e) => e.outcome)
+/** Counts the reads of one account row; call it after seeding, so the seed is not counted. */
+const rowReads = (w: World) => jest.spyOn(w.store, 'findById')
 
 describe('PlatformAdminCredentials.changeOwnPassword against a write that lands meanwhile', () => {
   const input = { currentPassword: CURRENT, newPassword: NEXT, sid: SID }
@@ -231,10 +233,12 @@ describe('PlatformAdminCredentials.resetMfa', () => {
   /** An administrator may not reset its own factor, and the refusal comes before any read. */
   it('refuses an administrator naming itself', async () => {
     const w = build()
+    const reads = rowReads(w)
     const error = await failure(() => w.credentials.resetMfa({ id: 'caller' }, SUPER))
 
     expect(code(error)).toBe(AUTH_ERROR_CODES.FORBIDDEN)
     expect(w.events).toEqual([])
+    expect(reads).not.toHaveBeenCalled()
   })
 
   /** An unknown id answers 404 and the failed close is recorded. */
@@ -324,6 +328,7 @@ describe('PlatformAdminCredentials.setPassword', () => {
   it.each([[SUPER], [DASHBOARD]])('refuses %p before reading or recording', async (actor) => {
     const w = build()
     const target = await seed(w)
+    const reads = rowReads(w)
     const error = await failure(() =>
       w.credentials.setPassword({ id: target.id, password: NEXT }, actor)
     )
@@ -331,6 +336,7 @@ describe('PlatformAdminCredentials.setPassword', () => {
     expect(code(error)).toBe(AUTH_ERROR_CODES.FORBIDDEN)
     expect(w.events).toEqual([])
     expect(w.passwords.prepare).not.toHaveBeenCalled()
+    expect(reads).not.toHaveBeenCalled()
   })
 
   /** A password the sign-in could not take, or a bad id, is a validation failure. */
@@ -457,10 +463,12 @@ describe('PlatformAdminCredentials.changeOwnPassword', () => {
   /** Only a platform administrator changes its own password. */
   it.each([[SYSTEM], [DASHBOARD]])('refuses %p', async (actor) => {
     const w = build()
+    const reads = rowReads(w)
     const error = await failure(() => w.credentials.changeOwnPassword(input, actor))
 
     expect(code(error)).toBe(AUTH_ERROR_CODES.FORBIDDEN)
     expect(w.events).toEqual([])
+    expect(reads).not.toHaveBeenCalled()
   })
 
   /** A shape the sign-in could not take fails before anything is read. */
@@ -472,10 +480,12 @@ describe('PlatformAdminCredentials.changeOwnPassword', () => {
     [undefined]
   ])('refuses the input %p', async (bad) => {
     const w = build()
+    const reads = rowReads(w)
     const error = await failure(() => w.credentials.changeOwnPassword(bad, own('me')))
 
     expect(code(error)).toBe(AUTH_ERROR_CODES.VALIDATION)
     expect(w.events).toEqual([])
+    expect(reads).not.toHaveBeenCalled()
   })
 
   /** A blocked account is refused before its password is checked. */
@@ -617,6 +627,7 @@ describe('PlatformAdminCredentials repository methods', () => {
   /** The method the host left out is the one the 501 names, before any event or read. */
   it.each(CASES)('%s without %s answers 501 naming it', async (action, without) => {
     const w = build({ without })
+    const reads = rowReads(w)
     const error = await failure(() => CALLS[action](w))
 
     expect(code(error)).toBe(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED)
@@ -624,6 +635,7 @@ describe('PlatformAdminCredentials repository methods', () => {
       missing: [without]
     })
     expect(w.events).toEqual([])
+    expect(reads).not.toHaveBeenCalled()
     expect(w.credentials.can(action)).toBe(false)
   })
 
