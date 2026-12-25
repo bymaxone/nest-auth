@@ -33,6 +33,7 @@ function build() {
     new JwtService(),
     delivery,
     Object.create(AuthRevocationService.prototype),
+    { assertPlatformAccountUsable: jest.fn().mockResolvedValue(undefined) } as never,
     reflector,
     options
   )

@@ -128,7 +128,7 @@ describe('platform plane, cookie delivery (E2E)', () => {
   it('runs login, me, refresh and logout on cookies, with no token in a body', async () => {
     const issued = await login().expect(200)
 
-    expect(Object.keys(issued.body as object)).toEqual(['admin'])
+    expect(Object.keys(issued.body as object)).toEqual(['admin', 'mfaEnrollmentRequired'])
     expect(issued.headers['cache-control']).toBe('no-store')
     expect(JSON.stringify(issued.body)).not.toMatch(/token/iu)
     for (const name of [ACCESS, REFRESH]) {
@@ -147,7 +147,7 @@ describe('platform plane, cookie delivery (E2E)', () => {
       .set('Origin', ORIGIN)
       .set('Cookie', jar(issued))
       .expect(200)
-    expect(Object.keys(refreshed.body as object)).toEqual(['admin'])
+    expect(Object.keys(refreshed.body as object)).toEqual(['admin', 'mfaEnrollmentRequired'])
     expect(refreshed.headers['cache-control']).toBe('no-store')
     expect(cookieNamed(refreshed, REFRESH)?.value).not.toBe(cookieNamed(issued, REFRESH)?.value)
 
@@ -515,7 +515,7 @@ describe('platform plane, cookie delivery (E2E)', () => {
         .send({ code })
         .expect(200)
 
-      expect(Object.keys(done.body as object)).toEqual(['admin'])
+      expect(Object.keys(done.body as object)).toEqual(['admin', 'mfaEnrollmentRequired'])
       expect(cookieNamed(done, TEMP)?.value).toBe('')
       expect(cookieNamed(done, ACCESS)?.value).toEqual(expect.any(String))
     })
@@ -542,7 +542,7 @@ describe('platform plane, cookie delivery (E2E)', () => {
         .set('Cookie', jar(challenge))
         .send({ code })
         .expect(200)
-      expect(Object.keys(done.body as object)).toEqual(['admin'])
+      expect(Object.keys(done.body as object)).toEqual(['admin', 'mfaEnrollmentRequired'])
       expect(cookieNamed(done, ACCESS)?.value).toEqual(expect.any(String))
     })
 

@@ -141,12 +141,12 @@ const mockRedis = {
   bumpUserTokenEpoch: jest.fn()
 }
 const revoke = mockRedis.revokeSessionsAndBumpEpoch
-
 const mockOptions = {
   jwt: { secret: JWT_SECRET },
   hmacKey: HMAC_KEY,
   previousHmacKeys: [],
-  blockedStatuses: ['BANNED', 'INACTIVE', 'SUSPENDED']
+  blockedStatuses: ['BANNED', 'INACTIVE', 'SUSPENDED'],
+  platform: { mfa: 'optional' as const }
 }
 
 // ---------------------------------------------------------------------------

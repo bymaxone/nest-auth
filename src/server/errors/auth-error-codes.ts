@@ -113,6 +113,12 @@ export const AUTH_ERROR_CODES = {
   /** Endpoint requires MFA verification but the JWT does not have `mfaVerified: true`. */
   MFA_REQUIRED: 'auth.mfa_required',
 
+  /**
+   * The platform requires a second factor (`platform.mfa: 'required'`) and this administrator
+   * has not enrolled. Only the routes that enrol answer it with access.
+   */
+  MFA_ENROLLMENT_REQUIRED: 'auth.mfa_enrollment_required',
+
   /** Submitted TOTP 6-digit code is incorrect. */
   MFA_INVALID_CODE: 'auth.mfa_invalid_code',
 
@@ -430,6 +436,7 @@ export const AUTH_ERROR_STATUS: Readonly<Record<AuthErrorCode, number>> = {
   'auth.email_change_token_invalid': 400,
   'auth.email_change_not_pending': 404,
   'auth.mfa_required': 403,
+  'auth.mfa_enrollment_required': 403,
   'auth.mfa_invalid_code': 401,
   'auth.mfa_already_enabled': 409,
   'auth.mfa_not_enabled': 400,
@@ -502,6 +509,7 @@ export const AUTH_ERROR_MESSAGES: Readonly<Record<AuthErrorCode, string>> = {
   'auth.email_change_token_invalid': 'Invalid or expired email change link',
   'auth.email_change_not_pending': 'No email change is pending',
   'auth.mfa_required': 'Two-factor authentication required',
+  'auth.mfa_enrollment_required': 'Two-factor authentication must be set up before this action',
   'auth.mfa_invalid_code': 'Invalid MFA code',
   'auth.mfa_already_enabled': 'MFA is already enabled',
   'auth.mfa_not_enabled': 'MFA is not enabled',

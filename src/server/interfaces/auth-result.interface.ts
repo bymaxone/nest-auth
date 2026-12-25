@@ -73,6 +73,15 @@ export interface PlatformAuthResult {
 }
 
 /**
+ * The answer of `GET platform/me`: the safe administrator record and whether the administrator
+ * must enrol in MFA before any other route opens (`platform.mfa: 'required'` and no second factor).
+ */
+export type PlatformMeResult = SafeAuthPlatformUser & {
+  /** `true` when `platform.mfa` is `'required'` and this administrator has not enrolled. */
+  mfaEnrollmentRequired: boolean
+}
+
+/**
  * Result returned by {@link TokenManagerService.reissueTokens} after a successful
  * refresh token rotation.
  *

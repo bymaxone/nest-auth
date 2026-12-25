@@ -135,6 +135,8 @@ export const DEFAULT_OPTIONS = {
     enabled: false,
     // Bearer delivery is the default; cookie delivery is opt-in.
     tokenDelivery: 'bearer' as const,
+    mfa: 'optional' as const,
+    checkStatus: true,
     // Empty by default; cookie mode refuses to boot with it empty.
     trustedOrigins: [] as string[],
     cookies: {

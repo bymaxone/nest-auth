@@ -58,7 +58,8 @@ const PLATFORM_AUTH_RESULT: PlatformAuthResult = {
 const PLATFORM_BEARER_RESPONSE: PlatformBearerAuthResponse = {
   admin: SAFE_ADMIN,
   accessToken: 'platform.access.jwt',
-  refreshToken: 'platform-raw-refresh-uuid'
+  refreshToken: 'platform-raw-refresh-uuid',
+  mfaEnrollmentRequired: false
 }
 
 const MFA_CHALLENGE_RESULT: MfaChallengeResult = {
@@ -94,6 +95,7 @@ const MFA_CHALLENGE_DTO: MfaChallengeDto = {
 const mockPlatformAuthService = {
   login: jest.fn(),
   getMe: jest.fn(),
+  getMeStatus: jest.fn(),
   logout: jest.fn(),
   refresh: jest.fn(),
   revokeAllPlatformSessions: jest.fn()
@@ -416,20 +418,21 @@ describe('PlatformAuthController', () => {
   // ---------------------------------------------------------------------------
 
   describe('me', () => {
-    // Returns the result of platformAuthService.getMe(user.sub).
-    it('should return the admin record from platformAuthService.getMe(user.sub)', async () => {
-      mockPlatformAuthService.getMe.mockResolvedValue(SAFE_ADMIN)
+    // Returns the result of platformAuthService.getMeStatus(user.sub), including the enrolment flag.
+    it('should return the answer of platformAuthService.getMeStatus(user.sub)', async () => {
+      const answer = { ...SAFE_ADMIN, mfaEnrollmentRequired: true }
+      mockPlatformAuthService.getMeStatus.mockResolvedValue(answer)
 
       const result = await controller.me(JWT_PAYLOAD)
 
-      expect(mockPlatformAuthService.getMe).toHaveBeenCalledWith(JWT_PAYLOAD.sub)
-      expect(result).toBe(SAFE_ADMIN)
+      expect(mockPlatformAuthService.getMeStatus).toHaveBeenCalledWith(JWT_PAYLOAD.sub)
+      expect(result).toBe(answer)
     })
 
     // Service throws → propagates.
-    it('should propagate errors thrown by platformAuthService.getMe', async () => {
+    it('should propagate errors thrown by platformAuthService.getMeStatus', async () => {
       const error = new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
-      mockPlatformAuthService.getMe.mockRejectedValue(error)
+      mockPlatformAuthService.getMeStatus.mockRejectedValue(error)
 
       await expect(controller.me(JWT_PAYLOAD)).rejects.toThrow(error)
     })
@@ -547,7 +550,8 @@ describe('PlatformAuthController', () => {
     const NEW_PLATFORM_BEARER: PlatformBearerAuthResponse = {
       admin: SAFE_ADMIN,
       accessToken: 'new.platform.access.jwt',
-      refreshToken: 'new-platform-refresh-uuid'
+      refreshToken: 'new-platform-refresh-uuid',
+      mfaEnrollmentRequired: false
     }
 
     beforeEach(() => {
