@@ -27,6 +27,10 @@ interface Setup {
   hook?: boolean
   platformAuth?: boolean
   enabled?: boolean
+  /** The plane is off but the hierarchy and the protected role are still given. */
+  planeOff?: boolean
+  /** The plane is on and no protected role is given. */
+  noRole?: boolean
   repo?: { [K in keyof IPlatformUserRepository]?: IPlatformUserRepository[K] | undefined } | null
 }
 
@@ -60,7 +64,11 @@ function build(setup: Setup = {}) {
   const options = {
     roles:
       setup.enabled === false ? { hierarchy: {} } : { hierarchy: {}, platformHierarchy: HIERARCHY },
-    platform: { enabled: setup.enabled ?? true, mfa: 'optional', checkStatus: true },
+    platform: {
+      enabled: setup.planeOff === true ? false : (setup.enabled ?? true),
+      mfa: 'optional',
+      checkStatus: true
+    },
     blockedStatuses: ['suspended']
   }
   const actions = new PlatformAdminActions(
@@ -68,7 +76,7 @@ function build(setup: Setup = {}) {
     options as never,
     STATUSES,
     repo,
-    setup.enabled === false ? undefined : 'SUPER',
+    setup.enabled === false || setup.noRole === true ? undefined : 'SUPER',
     setup.platformAuth === false ? undefined : (auth as never)
   )
   return { actions, store, events, auth }
@@ -426,6 +434,11 @@ describe('PlatformAdminActions 501 and capability flags', () => {
   /** The 501 names what is missing. */
   it.each([
     [{ platformAuth: false }, 'suspend', 'platformAuth'],
+    [{ platformAuth: false }, 'changeRole', 'platformAuth'],
+    [{ planeOff: true }, 'suspend', 'platform'],
+    [{ planeOff: true }, 'reactivate', 'platform'],
+    [{ noRole: true }, 'suspend', 'platform'],
+    [{ noRole: true }, 'reactivate', 'platform'],
     [{ enabled: false }, 'changeRole', 'platform'],
     [{ repo: null }, 'revokeSessions', 'repository'],
     [{ repo: { updateRole: undefined } }, 'changeRole', 'updateRole']
@@ -433,5 +446,53 @@ describe('PlatformAdminActions 501 and capability flags', () => {
     const { actions } = build(setup as Setup)
     const error = await failure(() => call(actions, action))
     expect(error.getResponse()).toMatchObject({ error: { details: { missing: [missing] } } })
+  })
+})
+
+describe('PlatformAdminActions audit trail and input bounds', () => {
+  /** Each action names its own event and the administrator it targets; a reactivation reports what it changed. */
+  it('opens each event under its action name against the platform user', async () => {
+    const { actions, store, events } = build()
+    await seed(store, 'SUPER')
+    const target = await seed(store, 'SUPPORT')
+    await actions.suspend({ id: target.id }, SYSTEM)
+    await actions.reactivate({ id: target.id }, SYSTEM)
+    await actions.revokeSessions({ id: target.id }, SYSTEM)
+    const opened = events.filter((e) => e.outcome === 'requested')
+    expect(opened.map((e) => e.action)).toEqual([
+      'platform.admin.suspended',
+      'platform.admin.reactivated',
+      'platform.admin.sessions_revoked'
+    ])
+    expect(
+      opened.every((e) => e.target?.type === 'platform_user' && e.target.id === target.id)
+    ).toBe(true)
+    expect(events[3]?.details).toMatchObject({ unchanged: false })
+    expect(events[5]?.details).toBeUndefined()
+  })
+
+  /** The reason may hold exactly 500 characters and no more. */
+  it('accepts a reason of 500 characters and refuses 501', async () => {
+    const { actions, store } = build()
+    await seed(store, 'SUPER')
+    const target = await seed(store, 'SUPPORT')
+    await expect(
+      actions.suspend({ id: target.id, reason: 'r'.repeat(500) }, SYSTEM)
+    ).resolves.toMatchObject({ id: target.id })
+    const error = await failure(() =>
+      actions.suspend({ id: target.id, reason: 'r'.repeat(501) }, SYSTEM)
+    )
+    expect(code(error)).toBe(AUTH_ERROR_CODES.VALIDATION)
+  })
+
+  /** A system caller that carries a user id equal to the target's is still not refused as itself. */
+  it('lets a system caller act on a target whose id it also carries', async () => {
+    const { actions, store } = build()
+    await seed(store, 'SUPER')
+    const target = await seed(store, 'SUPPORT')
+    const system = { system: true, name: 'bootstrap', userId: target.id } as never
+    await expect(actions.suspend({ id: target.id }, system)).resolves.toMatchObject({
+      id: target.id
+    })
   })
 })

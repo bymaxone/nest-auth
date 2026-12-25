@@ -145,6 +145,15 @@ describe('assertSuspendedIsBlocked', () => {
 })
 
 describe('assertActiveIsNotBlocked', () => {
+  // Scenario: no label given. Expected: the message names `statuses.active` and says why the account could not sign in.
+  it('words the default refusal with the full reason', () => {
+    expect(() =>
+      assertActiveIsNotBlocked({ active: 'inactive', suspended: 'suspended' }, ['inactive'])
+    ).toThrow(
+      "BymaxAuthAdminModule: statuses.active ('inactive') is in blockedStatuses, so an account created with it could never sign in. Remove it from blockedStatuses or choose another active status."
+    )
+  })
+
   // Scenario: an active status the gate does not block. Expected: accepted.
   it('accepts an active status the gate lets through', () => {
     expect(() =>
