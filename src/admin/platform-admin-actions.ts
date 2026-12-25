@@ -64,7 +64,6 @@ function needsOf(action: PlatformAction): Needs {
     case 'changeRole':
       return { method: 'updateRole', sessions: true }
     case 'suspend':
-      return { method: 'updateStatusGuarded', sessions: true }
     case 'reactivate':
       return { method: 'updateStatusGuarded', sessions: true }
     case 'revokeSessions':
