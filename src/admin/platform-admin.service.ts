@@ -129,16 +129,32 @@ export class PlatformAdminService {
    */
   describeConfig(): PlatformAdminConfig {
     const users = this.users
+    const canList = typeof users?.list === 'function'
+    const canCount = typeof users?.count === 'function'
+    const canCreate = typeof users?.create === 'function'
+    const canChangeRole = this.actions.can('changeRole')
+    const canSuspend = this.actions.can('suspend')
+    const canReactivate = this.actions.can('reactivate')
+    const canRevokeSessions = this.actions.can('revokeSessions')
     return {
       isPlatformEnabled: this.options.platform.enabled,
       isRepositoryConfigured: users !== undefined,
-      canList: typeof users?.list === 'function',
-      canCount: typeof users?.count === 'function',
-      canCreate: typeof users?.create === 'function',
-      canChangeRole: this.actions.can('changeRole'),
-      canSuspend: this.actions.can('suspend'),
-      canReactivate: this.actions.can('reactivate'),
-      canRevokeSessions: this.actions.can('revokeSessions'),
+      isManagementConfigured:
+        this.options.platform.enabled &&
+        canList &&
+        canCount &&
+        canCreate &&
+        canChangeRole &&
+        canSuspend &&
+        canReactivate &&
+        canRevokeSessions,
+      canList,
+      canCount,
+      canCreate,
+      canChangeRole,
+      canSuspend,
+      canReactivate,
+      canRevokeSessions,
       canResetMfa: this.credentials.can('resetMfa'),
       canSetPassword: this.credentials.can('setPassword'),
       canChangeOwnPassword: this.credentials.can('changeOwnPassword'),

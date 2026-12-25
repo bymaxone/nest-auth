@@ -63,6 +63,8 @@ interface Setup {
   /** A deployment with the platform plane off and no platform hierarchy. */
   bare?: boolean
   blocked?: string[]
+  /** The platform sessions and the two guarded writes, so every management flag can hold. */
+  managed?: boolean
   statuses?: { active: string; suspended: string }
 }
 
@@ -87,6 +89,7 @@ function hostRepo(setup: Setup): IPlatformUserRepository | undefined {
     list: jest.fn().mockResolvedValue({ items: [ROW], nextCursor: 'next' }),
     count: jest.fn().mockResolvedValue({ total: 1, byStatus: { active: 1 }, byRole: {} }),
     create: jest.fn().mockResolvedValue(ROW),
+    ...(setup.managed === true ? { updateRole: jest.fn(), updateStatusGuarded: jest.fn() } : {}),
     ...setup.repo
   } as IPlatformUserRepository
 }
@@ -122,7 +125,7 @@ function build(setup: Setup = {}) {
     setup.statuses ?? STATUSES,
     guarded,
     protectedRole,
-    undefined
+    setup.managed === true ? ({} as never) : undefined
   )
   const service = new PlatformAdminService(
     runner,
@@ -188,6 +191,7 @@ describe('PlatformAdminService.describeConfig', () => {
     expect(service.describeConfig()).toEqual({
       isPlatformEnabled: true,
       isRepositoryConfigured: true,
+      isManagementConfigured: false,
       canList: true,
       canCount: true,
       canCreate: true,
@@ -226,6 +230,38 @@ describe('PlatformAdminService.describeConfig', () => {
       isPlatformEnabled: false,
       roles: []
     })
+  })
+
+  /** Management needs the plane and every read and write of the platform administrators, not the factor or password flags. */
+  it('reports management only when everything it needs is there', () => {
+    const managed = (setup: Setup): unknown =>
+      build({ managed: true, ...setup }).service.describeConfig().isManagementConfigured
+
+    expect(managed({})).toBe(true)
+    expect(build({ managed: true }).service.describeConfig()).toMatchObject({
+      canResetMfa: false,
+      canSetPassword: false,
+      canChangeOwnPassword: false
+    })
+    expect(managed({ bare: true })).toBe(false)
+    expect(managed({ repo: null })).toBe(false)
+  })
+
+  /** Each optional method the management flag needs, taken away alone, turns it off. */
+  it.each(['list', 'count', 'create', 'updateRole', 'updateStatusGuarded'] as const)(
+    'is off without %s',
+    (method) => {
+      const { service } = build({ managed: true, repo: { [method]: undefined } })
+
+      expect(service.describeConfig().isManagementConfigured).toBe(false)
+    }
+  )
+
+  /** Without platform sessions the writes answer 501, so the deployment is not managed. */
+  it('is off without the platform sessions', () => {
+    const { service } = build({ repo: { updateRole: jest.fn(), updateStatusGuarded: jest.fn() } })
+
+    expect(service.describeConfig().isManagementConfigured).toBe(false)
   })
 
   /** The marker test: no secret value can be read out of the configuration answer. */
@@ -717,15 +753,20 @@ describe('PlatformAdminService delegates the four actions', () => {
 })
 
 describe('PlatformAdminService delegates the three credential calls', () => {
-  // Scenario: each credential method on a deployment with none of the services it needs. Expected: the
-  // answer is the credentials class's own 501 naming its first missing part, which shows the call
+  // Scenario: each credential method on a deployment whose repository lacks the write it ends in.
+  // Expected: the answer is the credentials class's own 501 naming that write, which shows the call
   // reached it with the same input and caller.
   it.each([
-    ['resetAdministratorMfa', 'mfa', { id: 'p1' }, SYSTEM],
-    ['setAdministratorPassword', 'platformAuth', { id: 'p1', password: 'a-Password-0001' }, SYSTEM],
+    ['resetAdministratorMfa', 'updateMfa', { id: 'p1' }, SYSTEM],
+    [
+      'setAdministratorPassword',
+      'updatePassword',
+      { id: 'p1', password: 'a-Password-0001' },
+      SYSTEM
+    ],
     [
       'changeOwnPassword',
-      'platformAuth',
+      'updatePassword',
       { currentPassword: 'a-Password-0001', newPassword: 'b-Password-0002' },
       PLATFORM
     ]

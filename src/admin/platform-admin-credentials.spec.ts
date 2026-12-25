@@ -39,7 +39,9 @@ interface Setup {
   reauth?: boolean
   status?: string
   hash?: string
-  prepare?: () => Promise<string>
+  prepare?: (plain: string) => Promise<string>
+  /** A repository method the host did not implement. */
+  without?: 'findById' | 'updateMfa' | 'updatePassword'
 }
 
 async function failure(run: () => Promise<unknown>): Promise<AuthException> {
@@ -62,7 +64,11 @@ function build(setup: Setup = {}) {
   const store: InMemoryPlatformUserStore = createInMemoryPlatformUserStore({
     emailTaken: () => new Error('taken')
   })
-  const repo = setup.repo === false ? undefined : (store as IPlatformUserRepository)
+  const whole = store as IPlatformUserRepository
+  const bare = new Proxy(whole, {
+    get: (target, key) => (key === setup.without ? undefined : Reflect.get(target, key))
+  })
+  const repo = setup.repo === false ? undefined : bare
   const mfa = {
     resetMfa: jest.fn(async (id: string) => {
       await store.updateMfa(id, { mfaEnabled: false, mfaSecret: null, mfaRecoveryCodes: null })
@@ -115,6 +121,83 @@ async function seed(
 
 const own = (id: string, role = 'SUPPORT') => ({ plane: 'platform' as const, userId: id, role })
 const outcomes = (w: World): unknown[] => w.events.map((e) => e.outcome)
+
+describe('PlatformAdminCredentials.changeOwnPassword against a write that lands meanwhile', () => {
+  const input = { currentPassword: CURRENT, newPassword: NEXT, sid: SID }
+
+  /** Holds the hashing of the new password until `release` runs; every other password hashes at once. */
+  function held() {
+    let release: () => void = () => undefined
+    const gate = new Promise<void>((resolve) => void (release = resolve))
+    return {
+      release: () => release(),
+      prepare: async (plain: string): Promise<string> => {
+        if (plain !== NEXT) return 'RECOVERY-HASH'
+        await gate
+        return 'NEW-HASH'
+      }
+    }
+  }
+
+  /** Runs the change, lets `meanwhile` happen while the new hash is made, and answers what the change did. */
+  async function interleave(
+    w: World,
+    id: string,
+    gate: ReturnType<typeof held>,
+    meanwhile: () => Promise<void>
+  ) {
+    const pending = failure(() => w.credentials.changeOwnPassword(input, own(id)))
+    await new Promise((resolve) => setImmediate(resolve))
+    await meanwhile()
+    gate.release()
+    return await pending
+  }
+
+  /** A recovery that finished while the new hash was made is not undone: both calls cannot succeed. */
+  it('refuses to overwrite a recovery password', async () => {
+    const gate = held()
+    const w = build({ prepare: gate.prepare })
+    const me = await seed(w, { hash: 'STORED' })
+
+    const error = await interleave(w, me.id, gate, async () => {
+      await w.credentials.setPassword({ id: me.id, password: 'recovery-Secret-0003' }, SYSTEM)
+    })
+
+    expect(code(error)).toBe(AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT)
+    expect((await w.store.findById(me.id))?.passwordHash).toBe('RECOVERY-HASH')
+    expect(w.auth.revokeOtherPlatformSessions).not.toHaveBeenCalled()
+    expect(outcomes(w)).toEqual(['requested', 'requested', 'succeeded', 'failed'])
+  })
+
+  /** A suspension that finished meanwhile blocks the account, so the change is refused. */
+  it('refuses once the account was suspended', async () => {
+    const gate = held()
+    const w = build({ prepare: gate.prepare })
+    const me = await seed(w, { hash: 'STORED' })
+
+    const error = await interleave(w, me.id, gate, async () => {
+      await w.store.updateStatus(me.id, 'suspended')
+    })
+
+    expect(code(error)).toBe(AUTH_ERROR_CODES.FORBIDDEN)
+    expect((await w.store.findById(me.id))?.passwordHash).toBe('STORED')
+    expect(w.auth.revokeOtherPlatformSessions).not.toHaveBeenCalled()
+  })
+
+  /** An account removed meanwhile is not found, and nothing is written. */
+  it('answers not found once the row is gone', async () => {
+    const gate = held()
+    const w = build({ prepare: gate.prepare })
+    const me = await seed(w, { hash: 'STORED' })
+
+    const error = await interleave(w, me.id, gate, async () => {
+      jest.spyOn(w.store, 'findById').mockResolvedValue(null)
+    })
+
+    expect(code(error)).toBe(AUTH_ERROR_CODES.USER_NOT_FOUND)
+    expect(w.auth.revokeOtherPlatformSessions).not.toHaveBeenCalled()
+  })
+})
 
 describe('PlatformAdminCredentials.resetMfa', () => {
   /** An enrolled factor is removed and every session ends; the view read afterwards shows it gone. */
@@ -509,6 +592,42 @@ describe('PlatformAdminCredentials readiness', () => {
       missing: [missing]
     })
     expect(w.events).toEqual([])
+  })
+})
+
+describe('PlatformAdminCredentials repository methods', () => {
+  const CALLS = {
+    resetMfa: (w: World) => w.credentials.resetMfa({ id: 'x' }, SUPER),
+    setPassword: (w: World) => w.credentials.setPassword({ id: 'x', password: NEXT }, SYSTEM),
+    changeOwnPassword: (w: World) =>
+      w.credentials.changeOwnPassword({ currentPassword: CURRENT, newPassword: NEXT }, SUPER)
+  } as const
+  const CASES = [
+    ['resetMfa', 'findById'],
+    ['resetMfa', 'updateMfa'],
+    ['setPassword', 'findById'],
+    ['setPassword', 'updatePassword'],
+    ['changeOwnPassword', 'findById'],
+    ['changeOwnPassword', 'updatePassword']
+  ] as const
+
+  /** The method the host left out is the one the 501 names, before any event or read. */
+  it.each(CASES)('%s without %s answers 501 naming it', async (action, without) => {
+    const w = build({ without })
+    const error = await failure(() => CALLS[action](w))
+
+    expect(code(error)).toBe(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED)
+    expect((error.getResponse() as { error: { details: unknown } }).error.details).toEqual({
+      missing: [without]
+    })
+    expect(w.events).toEqual([])
+    expect(w.credentials.can(action)).toBe(false)
+  })
+
+  /** A method another write needs does not switch this one off. */
+  it('keeps the writes that do not end in the missing method', () => {
+    expect(build({ without: 'updateMfa' }).credentials.can('setPassword')).toBe(true)
+    expect(build({ without: 'updatePassword' }).credentials.can('resetMfa')).toBe(true)
   })
 })
 

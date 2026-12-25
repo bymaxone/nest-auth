@@ -50,6 +50,14 @@ export interface PlatformAdministratorCreated {
 export interface PlatformAdminConfig {
   isPlatformEnabled: boolean
   isRepositoryConfigured: boolean
+  /**
+   * Whether the platform plane is enabled and the reads, the create and the role, status and session
+   * writes (`canList`, `canCount`, `canCreate`, `canChangeRole`, `canSuspend`, `canReactivate` and
+   * `canRevokeSessions`) are all available. The second-factor reset and the password flags stay out, so
+   * a deployment without a second factor is still managed. Like `canCreate`, it does not cover the
+   * `onAdminAction` hook or an empty `roles.platformHierarchy`.
+   */
+  isManagementConfigured: boolean
   /** Whether the repository has `list`. It reports the repository method only. */
   canList: boolean
   /** Whether the repository has `count`. It reports the repository method only. */
@@ -68,11 +76,11 @@ export interface PlatformAdminConfig {
   canReactivate: boolean
   /** Whether `revokeAdministratorSessions` would not answer `501`: a repository with `findById`, the plane with its protected role and the platform sessions. */
   canRevokeSessions: boolean
-  /** Whether `resetAdministratorMfa` would not answer `501`: a repository, the plane and the second-factor service. */
+  /** Whether `resetAdministratorMfa` would not answer `501`: a repository with `findById` and `updateMfa`, the plane and the second-factor service. */
   canResetMfa: boolean
-  /** Whether `setAdministratorPassword` would not answer `501`: a repository, the plane and the platform sessions. */
+  /** Whether `setAdministratorPassword` would not answer `501`: a repository with `findById` and `updatePassword`, the plane and the platform sessions. */
   canSetPassword: boolean
-  /** Whether `changeOwnPassword` would not answer `501`: a repository, the plane, the platform sessions and the re-proof service. */
+  /** Whether `changeOwnPassword` would not answer `501`: a repository with `findById` and `updatePassword`, the plane, the platform sessions and the re-proof service. */
   canChangeOwnPassword: boolean
   /** `platform.mfa`: `'required'` sends a first sign-in to enrolment. */
   mfa: 'optional' | 'required'

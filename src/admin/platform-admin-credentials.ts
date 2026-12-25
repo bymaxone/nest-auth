@@ -89,11 +89,15 @@ export class PlatformAdminCredentials {
   /**
    * Removes an administrator's second factor and ends every one of its sessions, enrolled or not.
    *
+   * An administrator whose status is blocked is refused by the second-factor service: its factor stays and
+   * no session ends, so reactivate it first. The reach rule is checked once, on the row read before the clear.
+   *
    * @param input - `{ id }`.
    * @param actor - A system caller, or a platform administrator other than the target whose role includes the target's.
    * @returns The administrator afterwards.
-   * @throws {@link AuthException} `auth.feature_not_configured` naming `mfa` when no second factor is configured,
-   *   `auth.forbidden`, `auth.insufficient_role`, `auth.validation`, `auth.user_not_found` and the audit refusals.
+   * @throws {@link AuthException} `auth.feature_not_configured` naming the first missing part (`findById`,
+   *   `updateMfa` or `mfa`), `auth.forbidden`, `auth.insufficient_role`, `auth.validation`,
+   *   `auth.user_not_found`, the blocked-status codes of the account, `auth.mfa_state_conflict` and the audit refusals.
    */
   async resetMfa(input: unknown, actor: AdminActorInput): Promise<PlatformAdministratorView> {
     const caller = assertActor(actor, PLATFORM_SCOPE)
@@ -160,7 +164,9 @@ export class PlatformAdminCredentials {
    * @param actor - A platform administrator; the target is itself.
    * @throws {@link AuthException} `auth.feature_not_configured`, `auth.forbidden` for any other caller or
    *   a blocked account, `auth.validation`, `auth.invalid_credentials` for a wrong current password,
-   *   `auth.account_locked`, `auth.password_compromised`, the audit refusals.
+   *   `auth.account_locked`, `auth.password_compromised`, `auth.user_not_found` and
+   *   `auth.account_state_conflict` when the password was replaced or the account removed while the new hash
+   *   was made, and the audit refusals.
    */
   async changeOwnPassword(input: unknown, actor: AdminActorInput): Promise<void> {
     const caller = assertActor(actor, {})
@@ -176,24 +182,40 @@ export class PlatformAdminCredentials {
       async () => {
         const { view, row } = await readStored(users, id, viewPolicyOf(this.options))
         if (view.isBlocked) throw new AuthException(AUTH_ERROR_CODES.FORBIDDEN)
-        await this.prove(reauth, id, row, wanted)
-        await users.updatePassword(
-          id,
-          await this.passwords.prepare(wanted.newPassword, 'newPassword')
-        )
+        const proved = await this.prove(reauth, id, row, wanted)
+        const next = await this.passwords.prepare(wanted.newPassword, 'newPassword')
+        await this.assertUnchanged(users, id, proved)
+        await users.updatePassword(id, next)
         await auth.revokeOtherPlatformSessions(id, wanted.sid)
         return { value: undefined }
       }
     )
   }
 
-  /** Proves the current password; an account with no hash to compare is refused as a wrong password. */
+  /**
+   * Reads the row again once the new hash exists: hashing and the breach check take long enough for a
+   * recovery or a suspension to finish, and writing then would undo it. The port has no compare-and-set,
+   * so a write landing between this read and the update is not detected.
+   */
+  private async assertUnchanged(
+    users: IPlatformUserRepository,
+    id: string,
+    proved: string
+  ): Promise<void> {
+    const { view, row } = await readStored(users, id, viewPolicyOf(this.options))
+    if (view.isBlocked) throw new AuthException(AUTH_ERROR_CODES.FORBIDDEN)
+    if ((row as { passwordHash?: unknown }).passwordHash !== proved) {
+      throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT)
+    }
+  }
+
+  /** Proves the current password and answers the hash it was proved against; no hash is a wrong password. */
   private async prove(
     reauth: ReauthenticationService,
     id: string,
     row: unknown,
     wanted: ChangeOwnPasswordInput
-  ): Promise<void> {
+  ): Promise<string> {
     const hash = (row as { passwordHash?: unknown }).passwordHash
     if (typeof hash !== 'string' || hash === '') {
       throw new AuthException(AUTH_ERROR_CODES.INVALID_CREDENTIALS)
@@ -206,12 +228,16 @@ export class PlatformAdminCredentials {
       undefined,
       wanted.sid
     )
+    return hash
   }
 
   /** What `action` still lacks, in the order it is reported, or `undefined` when nothing. */
   private absent(action: PlatformCredentialAction): string | undefined {
     if (!this.options.platform.enabled) return 'platform'
     if (this.users === undefined) return 'repository'
+    if (typeof Reflect.get(this.users, 'findById') !== 'function') return 'findById'
+    const write = action === 'resetMfa' ? 'updateMfa' : 'updatePassword'
+    if (typeof Reflect.get(this.users, write) !== 'function') return write
     if (action === 'resetMfa') return this.mfa === undefined ? 'mfa' : undefined
     if (this.platformAuth === undefined) return 'platformAuth'
     if (action === 'changeOwnPassword' && this.reauth === undefined) return 'reauthentication'
