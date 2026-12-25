@@ -1,6 +1,6 @@
 /**
  * @fileoverview Public entry of `@bymax-one/nest-auth/testing`: the workspace, API key, user directory and
- * platform user conformance kits and their in-memory reference stores (not for production). It imports nothing at run time but `node:` built-ins.
+ * platform user conformance kits and their in-memory reference stores (not for production). It imports nothing at run time but Node built-ins.
  *
  * @layer Testing
  */
