@@ -173,9 +173,15 @@ describe('PlatformAdminService callers', () => {
 
   /** A repository without the method answers 501 naming it. */
   it.each([
+    ['get', 'findById', (s: PlatformAdminService) => s.getAdministrator({ id: 'p9' }, PLATFORM)],
     ['list', 'list', (s: PlatformAdminService) => s.listAdministrators({}, PLATFORM)],
     ['count', 'count', (s: PlatformAdminService) => s.countAdministrators(PLATFORM)],
-    ['create', 'create', (s: PlatformAdminService) => s.createAdministrator(INPUT, SYSTEM)]
+    ['create', 'create', (s: PlatformAdminService) => s.createAdministrator(INPUT, SYSTEM)],
+    [
+      'create without the re-read',
+      'findByEmail',
+      (s: PlatformAdminService) => s.createAdministrator(INPUT, SYSTEM)
+    ]
   ])('%s answers 501 when the repository lacks it', async (_n, method, call) => {
     const { service, events, passwords } = build({ repo: { [method]: undefined } })
     const error = await failure(() => call(service))

@@ -55,7 +55,7 @@ type PlatformOptions = Pick<ResolvedOptions, 'roles' | 'platform'>
 /** Only a platform administrator or a named system caller reaches this surface. */
 const SCOPE = { platformOnly: true, system: true } as const
 
-type Method = 'list' | 'count' | 'create'
+type Method = 'findById' | 'findByEmail' | 'list' | 'count' | 'create'
 
 /** The administrative reads and the create on platform administrators. */
 @Injectable()
@@ -142,8 +142,8 @@ export class PlatformAdminService {
     actor: AdminActorInput
   ): Promise<PlatformAdministratorView> {
     assertActor(actor, SCOPE)
-    const users = this.requireRepository()
-    const row = await users.findById(readPlatformId(input))
+    const findById = this.requireMethod('findById', (users) => users.findById)
+    const row = await findById(readPlatformId(input))
     if (row === null) throw new AuthException(AUTH_ERROR_CODES.USER_NOT_FOUND)
     return readAdministrator(row)
   }
@@ -169,7 +169,8 @@ export class PlatformAdminService {
   ): Promise<PlatformAdministratorCreated> {
     const caller = assertActor(actor, SCOPE)
     const create = this.requireMethod('create', (users) => users.create)
-    const users = this.requireRepository()
+    // Asked before anything is hashed or recorded: a taken e-mail needs it after the store refuses.
+    const findByEmail = this.requireMethod('findByEmail', (users) => users.findByEmail)
     const hierarchy = this.options.roles.platformHierarchy ?? {}
     const wanted = readCreateInput(input, hierarchy)
     assertPlatformRoleWithinReach(actor, wanted.role, hierarchy)
@@ -187,7 +188,7 @@ export class PlatformAdminService {
         role: wanted.role,
         status: this.statuses.active
       }
-      const outcome = await this.store(create, users, data)
+      const outcome = await this.store(create, findByEmail, data)
       const { id } = outcome.administrator
       await record.close('succeeded', { created: outcome.created, id })
       // The log guard takes literal text only, so the id travels in the audit event and the line says which outcome.
@@ -202,7 +203,7 @@ export class PlatformAdminService {
 
   private async store(
     create: NonNullable<IPlatformUserRepository['create']>,
-    users: IPlatformUserRepository,
+    findByEmail: IPlatformUserRepository['findByEmail'],
     data: CreatePlatformUserData
   ): Promise<PlatformAdministratorCreated> {
     try {
@@ -210,7 +211,7 @@ export class PlatformAdminService {
     } catch (error) {
       if (!(error instanceof AuthException) || !isTaken(error)) throw error
     }
-    const existing = await users.findByEmail(data.email)
+    const existing = await findByEmail(data.email)
     // A row that vanished between the refusal and this read is `null`, which the projection faults on.
     return { created: false, administrator: readAdministrator(existing) }
   }
