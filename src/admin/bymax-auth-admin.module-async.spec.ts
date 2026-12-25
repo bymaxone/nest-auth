@@ -354,7 +354,7 @@ describe('BymaxAuthAdminModule.forRootAsync platform option', () => {
     )
   })
 
-  // Scenario: upgrade case (b), through the factory: the host's `blockedStatuses` lacks the platform plane's
+  // Scenario: through the factory, the host's `blockedStatuses` lacks the platform plane's
   // default `suspended`. Expected: boot fails naming both options; the status in another letter case boots;
   // so does a host that binds no platform repository.
   it('refuses a platform suspended status the sign-in gate does not block', async () => {
@@ -372,7 +372,7 @@ describe('BymaxAuthAdminModule.forRootAsync platform option', () => {
     await unbound.close()
   })
 
-  // Scenario: upgrade case (c): the plane is off and its hierarchy has no single top role. Expected: it boots.
+  // Scenario: the plane is off and its hierarchy has no single top role. Expected: it boots.
   it('boots with the plane off and no single top platform role', async () => {
     const moduleRef = await boot({}, HIERARCHY, {
       platformHierarchy: { A: [], B: [] },
