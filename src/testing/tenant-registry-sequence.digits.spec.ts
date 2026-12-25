@@ -30,7 +30,7 @@ describe('the scripted sequence with draws made of digits only', () => {
     expect(shouting.length).toBeGreaterThan(0)
   })
 
-  it('draws no letter', async () => {
+  it('takes its draws from the digits-only generator', async () => {
     drawn = 0
     await runSequence()
     expect(drawn).toBeGreaterThan(0)
