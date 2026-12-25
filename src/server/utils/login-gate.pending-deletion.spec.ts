@@ -3,9 +3,12 @@
  * refusal like any blocked sign-in, and still name a host block first.
  */
 
-import { assertMaySignIn } from '../oauth/oauth-account'
+import type { Logger } from '@nestjs/common'
+
+import { assertMaySignIn, linkAccount } from '../oauth/oauth-account'
 import { assertMayLogin } from './login-gate'
-import type { AuthUser } from '../interfaces/user-repository.interface'
+import type { OAuthProfile } from '../interfaces/oauth-provider.interface'
+import type { AuthUser, IUserRepository } from '../interfaces/user-repository.interface'
 import type { LoginFailureReporter } from './login-failure'
 
 const DUE = new Date('2030-01-01T00:00:00.000Z')
@@ -75,5 +78,23 @@ describe('assertMaySignIn — scheduled deletion', () => {
   it('refuses a scheduled account on the OAuth and passwordless path', async () => {
     const refusal = await codeOf(() => assertMaySignIn(row({ deletionScheduledAt: DUE }), OPTIONS))
     expect(refusal.code).toBe('auth.account_pending_deletion')
+  })
+})
+
+describe('linkAccount — scheduled deletion', () => {
+  it('refuses before it writes a link onto an account pending deletion', async () => {
+    const linkOAuth = jest.fn()
+    const deps = {
+      userRepo: { linkOAuth } as unknown as IUserRepository,
+      logger: { log: jest.fn(), warn: jest.fn() } as unknown as Logger
+    }
+    const profile = { providerId: 'sub', email: 'a@b.c' } as OAuthProfile
+
+    const refusal = await codeOf(() =>
+      linkAccount(deps, 'google', profile, row({ deletionScheduledAt: DUE }), ['BANNED'])
+    )
+
+    expect(refusal.code).toBe('auth.account_pending_deletion')
+    expect(linkOAuth).not.toHaveBeenCalled()
   })
 })
