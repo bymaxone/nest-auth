@@ -1854,6 +1854,27 @@ describe('AuthService', () => {
       }
     )
 
+    // A scheduled deletion refuses the rotation like a ban does: the sessions end and the caller is
+    // told why, so a signed-in browser cannot keep renewing for a week after the schedule.
+    it('should refuse the rotation and end every session for an account scheduled for deletion', async () => {
+      mockTokenManager.reissueTokens.mockResolvedValue({
+        session: { userId: 'u1', tenantId: 't1', role: 'member' },
+        accessToken: 'new.access',
+        rawRefreshToken: 'new-refresh'
+      })
+      mockUserRepo.findById.mockResolvedValue({
+        id: 'u1',
+        email: 'a@e.com',
+        status: 'active',
+        deletionScheduledAt: new Date('2027-01-01T00:00:00.000Z')
+      })
+
+      await expect(service.refresh('old-refresh', '1.2.3.4', 'Browser')).rejects.toMatchObject({
+        response: { error: { code: 'auth.account_pending_deletion' } }
+      })
+      expect(mockRedis.revokeSessionsAndBumpEpoch).toHaveBeenCalledWith('u1', 't1', 'dashboard')
+    })
+
     // The email-verification gate on rotation, which had no test at all. `register` issues a
     // full session deliberately — a consumer needs one to render the "check your inbox" screen
     // — and the specification bounds that window at one access-token lifetime. Rotation is what
