@@ -2018,7 +2018,7 @@ against them. `@bymax-one/nest-auth/testing` holds the cases, concurrent ones in
 any test runner.
 The platform user port has its own kit, `runPlatformUserPortConformance`, with an in-memory store
 (`createInMemoryPlatformUserStore`, which takes a function that builds your own `AuthException` for a
-taken address) to compare against. The testing entry imports nothing at run time but Node built-ins. A host whose ids are not UUIDs sets
+taken address) to compare against. A host whose ids are not UUIDs sets
 `missingId` on the adapter to an id that no account holds, in the shape its ids have.
 
 ```ts
