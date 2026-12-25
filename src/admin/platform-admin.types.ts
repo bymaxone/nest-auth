@@ -19,7 +19,7 @@ export interface PlatformAdministratorView {
   mfaEnabled: boolean
   /** Whether the account's status is one of `blockedStatuses`, so it cannot sign in. */
   isBlocked: boolean
-  /** Whether `platform.mfa` is `'required'` and no factor is enrolled, so an account that can sign in is sent to enrolment first. */
+  /** Whether the next sign-in is sent to enrolment: `platform.mfa` is `'required'` and no factor is enrolled. */
   mfaEnrollmentRequired: boolean
   lastLoginAt: string | null
   createdAt: string
