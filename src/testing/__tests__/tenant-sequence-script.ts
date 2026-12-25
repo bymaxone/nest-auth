@@ -45,19 +45,21 @@ export interface Run {
  * Runs the sequence on a correct store, changing the answer of the call numbered `at` when one is given.
  *
  * @param at - The position, from zero, of the call whose answer is changed.
+ * @param rejecting - Whether that call rejects with an error of no kind the port names, in place of a changed answer.
  * @returns The calls the script made and how it ended.
  */
-export async function runSequence(at?: number): Promise<Run> {
+export async function runSequence(at?: number, rejecting = false): Promise<Run> {
   const base = sound()
   const tape: string[] = []
   const seen = async (method: string, args: unknown[], call: () => Promise<unknown>) => {
     const position = tape.length
     tape.push(`${method} ${JSON.stringify(args)}`)
     try {
+      if (rejecting && position === at) throw new Error('refused')
       const answer = await call()
       return position === at ? changed(answer) : answer
     } catch (error) {
-      if (position === at) return STRANGER
+      if (position === at && !rejecting) return STRANGER
       throw error
     }
   }
@@ -108,11 +110,22 @@ function numbered(tape: readonly string[], failure: string | null): Run {
   return { tape: tape.map(rename), failure: failure === null ? null : rename(failure) }
 }
 
-/** The positions of the calls a spec changes: each write, and the lookup that follows it. */
+/**
+ * The positions of the calls a spec changes: the first call, the first lookup of each kind, and each write
+ * with the lookup that follows it.
+ */
 export function positionsOf(tape: readonly string[]): number[] {
-  const positions: number[] = []
+  const positions = new Set<number>([0])
+  const first = new Set<string>()
   tape.forEach((call, index) => {
-    if (WRITES.has(call.split(' ')[0] ?? '')) positions.push(index, index + 1)
+    const method = call.split(' ')[0] ?? ''
+    if (WRITES.has(method)) {
+      positions.add(index)
+      positions.add(index + 1)
+    } else if (!first.has(method)) {
+      first.add(method)
+      positions.add(index)
+    }
   })
-  return positions
+  return [...positions].sort((a, b) => a - b)
 }

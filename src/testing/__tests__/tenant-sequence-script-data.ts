@@ -237,6 +237,18 @@ export const SEQUENCE_CALLS = 6260
 /** The message the run ends with when the answer of the call at a position is changed. */
 export const SEQUENCE_MESSAGES: readonly (readonly [number, string])[] = [
   [
+    0,
+    'state.sequence step 0 (before any write): findById(conformance-#1): expected "null", received {"id":"stranger","displayName":"stranger","hostLabel":null,"domains":[],"metadata":{},"status":"active","suspendedAt":null,"deletionScheduledFor":null,"version":1,"createdAt":"1970-01-01T00:00:00.000Z"}'
+  ],
+  [
+    15,
+    'state.sequence step 0 (before any write): findByHostLabel(c#1): expected "null", received {"id":"stranger","displayName":"stranger","hostLabel":null,"domains":[],"metadata":{},"status":"active","suspendedAt":null,"deletionScheduledFor":null,"version":1,"createdAt":"1970-01-01T00:00:00.000Z"}'
+  ],
+  [
+    25,
+    'state.sequence step 0 (before any write): findByDomain(#7.conformance.test): expected "null", received {"id":"stranger","displayName":"stranger","hostLabel":null,"domains":[],"metadata":{},"status":"active","suspendedAt":null,"deletionScheduledFor":null,"version":1,"createdAt":"1970-01-01T00:00:00.000Z"}'
+  ],
+  [
     44,
     'state.sequence step 1 (a tenant is stored): store conformance-#1: displayName expected "Conformance #1", received "Conformance #1 changed"; version expected 1, received 8'
   ],

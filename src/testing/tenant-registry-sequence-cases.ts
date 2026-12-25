@@ -35,7 +35,7 @@ type Run = (what: string, op: string, call: (onModel: boolean) => Promise<unknow
 async function answerOf(call: Promise<unknown>): Promise<Answer> {
   try {
     const value = await call
-    return value === null || typeof value === 'string' ? String(value) : (value as AuthTenant)
+    return value === null ? 'null' : (value as Answer)
   } catch (error) {
     return isTenantConflict(error) ? `conflict:${error.field}` : 'rejected'
   }
@@ -168,7 +168,6 @@ function scriptOf(kit: TenantKit): Script {
     watch,
     check,
     put: async (what, row): Promise<void> => {
-      watch(row)
       await run(what, `store ${row.id}`, async (onModel) =>
         onModel ? await model.create(copy(row)) : await kit.store(copy(row))
       )
@@ -181,10 +180,8 @@ function scriptOf(kit: TenantKit): Script {
     },
     update: async (what, row, patch, { delta = 0, id = row.id } = {}): Promise<void> => {
       const version = must(await model.findById(row.id)).version + delta
-      const given = (): TenantPatch => ({
-        ...patch,
-        ...(patch.domains === undefined ? {} : { domains: [...patch.domains] })
-      })
+      const given = (): TenantPatch =>
+        patch.domains === undefined ? { ...patch } : { ...patch, domains: [...patch.domains] }
       await run(what, `update ${id} at version ${version}`, async (onModel) =>
         onModel
           ? await model.update(id, version, given())

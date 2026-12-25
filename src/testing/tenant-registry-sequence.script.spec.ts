@@ -36,4 +36,13 @@ describe('the scripted sequence of the tenant registry kit', () => {
       expect((await runSequence(at)).failure).toBe(message)
     }
   }, 120_000)
+
+  it('names a rejection that is no conflict as rejected', async () => {
+    const { tape } = await runSequence()
+    const first = tape.findIndex((call) => call.startsWith('create '))
+    expect(first).toBe(44)
+    expect((await runSequence(first, true)).failure).toBe(
+      'state.sequence step 1 (a tenant is stored): store conformance-#1: expected {"id":"conformance-#1","hostLabel":"c#1","domains":["#7.conformance.test","#8.conformance.test"],"displayName":"Conformance #1","status":"active","createdAt":"2030-01-01T00:00:05.000Z","suspendedAt":null,"deletionScheduledFor":null,"metadata":{"k":"c#14"},"version":1}, received "rejected"'
+    )
+  })
 })
