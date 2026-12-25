@@ -170,7 +170,7 @@ describe('WorkspaceInvitationStore', () => {
       )
     })
 
-    it('counts an expired record until it is listed', async () => {
+    it('keeps an expired record in the count', async () => {
       const { store, redis } = build()
       expect(await store.countPending(WORKSPACE_REF)).toBe(0)
 
