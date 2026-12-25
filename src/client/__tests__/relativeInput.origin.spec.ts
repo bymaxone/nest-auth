@@ -39,6 +39,8 @@ const REFUSED_ON_ANY_BASE: ReadonlyArray<readonly [string, string]> = [
 const REFUSED_ON_A_COOKIE_BASE: ReadonlyArray<readonly [string, string]> = [
   ['/', '/other.test/x'],
   ['', '//other.test/x'],
+  // Only http(s):// is absolute, so this joins to ftp://_placeholder/x; the base resolves to http://_placeholder: only the protocol differs.
+  ['', 'ftp://_placeholder/x'],
   ['capacitor://localhost', '.other.test/x'],
   ['capacitor://localhost', '@other.test/x']
 ]
@@ -66,7 +68,7 @@ describe('a relative input stays on the host of baseUrl — cookie client', () =
 
       // Assert
       expect(error).toBeInstanceOf(TypeError)
-      expect(error.message).not.toContain('other.test')
+      expect(error.message).toBe('A relative request input must stay on the host of baseUrl.')
       expect(fetchSpy).not.toHaveBeenCalled()
     }
   )
@@ -110,7 +112,7 @@ describe('a relative input stays on the host of baseUrl — bearer client', () =
 
       // Assert
       expect(error).toBeInstanceOf(TypeError)
-      expect(error.message).not.toContain('other.test')
+      expect(error.message).toBe('A relative request input must stay on the host of baseUrl.')
       expect(fetchSpy).not.toHaveBeenCalled()
     }
   )
