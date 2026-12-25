@@ -128,7 +128,8 @@ const mockOptions = {
     totpWindow: 1,
     recoveryCodeCount: 2
   },
-  sessions: { enabled: false, defaultMaxSessions: 5, evictionStrategy: 'fifo' }
+  sessions: { enabled: false, defaultMaxSessions: 5, evictionStrategy: 'fifo' },
+  platform: { mfa: 'optional' }
 }
 
 /** The repository for a plane, and the id and tenant argument the service is called with. */

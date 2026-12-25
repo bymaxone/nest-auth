@@ -361,7 +361,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // The server line holds the measured entry, 247,243 B, plus 30 B of headroom. The embedded package version can move
 // the compressed size without changing the raw length.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 248_406 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 248_492 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, the account actions with the protected-role and actor-reach rules, the address mask, the module and

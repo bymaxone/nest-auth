@@ -163,9 +163,9 @@ const mockOptions = {
     totpWindow: 1,
     recoveryCodeCount: 2
   },
-  sessions: { enabled: false, defaultMaxSessions: 5, evictionStrategy: 'fifo' }
+  sessions: { enabled: false, defaultMaxSessions: 5, evictionStrategy: 'fifo' },
+  platform: { mfa: 'optional' }
 }
-
 const mockSessionService = {
   createSession: jest.fn(),
   revokeSession: jest.fn(),

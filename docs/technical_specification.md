@@ -1382,7 +1382,7 @@ export interface AuthPlatformUser {
 
 > **Removing an admin.** `AuthPlatformUser` carries no deletion field. A host that deletes (or soft-deletes) an admin must make `findById()` and `findByEmail()` stop returning the record, and call `PlatformAuthService.revokeAllPlatformSessions()` to invalidate all active tokens immediately. MFA changes go through `updateMfa(id, UpdatePlatformMfaData)`, where `null` clears the secret and the recovery codes.
 >
-> **Changing an admin's status.** After `updateStatus(id, status)` sets a blocked status, call `PlatformAuthService.revokeAllPlatformSessions(id)`. Without it, `POST /platform/refresh` and a new login are refused at once, but an access token already issued keeps working until it expires (`jwt.accessExpiresIn`, 15 minutes by default).
+> **Changing an admin's status.** After `updateStatus(id, status)` sets a blocked status, `JwtPlatformGuard` refuses an access token already issued at once, because it reads the account status on every request; `POST /platform/refresh` and a new login are refused too. Only with `platform.checkStatus: false` does an issued token last until it expires (`jwt.accessExpiresIn`, 15 minutes by default). Call `PlatformAuthService.revokeAllPlatformSessions(id)` as well: it ends the refresh sessions and the issued access tokens, with `platform.checkStatus` either way.
 
 ### 5.4 `IPlatformUserRepository` interface
 

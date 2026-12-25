@@ -89,15 +89,10 @@ function isMfaChallenge(
  * routes such as `/auth/platform/login`.
  *
  * @remarks
- * **Known limitation — no PlatformUserStatusGuard:**
- * There is currently no guard that re-validates the admin's status on every request.
- * If an admin account is suspended after login, the issued JWT remains valid until it
- * expires naturally. Mitigation: the hosting application should call
- * `PlatformAuthService.revokeAllPlatformSessions(userId)` when suspending an admin
- * to invalidate all active refresh sessions. Active access tokens will expire on
- * their own schedule (default 15 minutes). Note that the `DELETE /platform/sessions`
- * endpoint can be used as an out-of-band revocation path if the admin's access token
- * is still valid at the time of suspension.
+ * **Suspending an admin mid-session:** `JwtPlatformGuard` refuses the issued access token
+ * at once, except with `platform.checkStatus: false`. Call
+ * `PlatformAuthService.revokeAllPlatformSessions(userId)` in either case: it ends the refresh
+ * sessions and the issued access tokens.
  *
  * @layer Controller
  */
@@ -342,11 +337,8 @@ export class PlatformAuthController {
    * @param user - JWT payload from the verified platform access token.
    *
    * @remarks
-   * **Known limitation — no PlatformUserStatusGuard:**
-   * Calling this endpoint is the recommended mitigation when an admin account must be
-   * disabled mid-session. The hosting application should call this endpoint (or invoke
-   * `PlatformAuthService.revokeAllPlatformSessions` directly) when suspending a
-   * platform admin, since no guard re-validates status on every request.
+   * On suspending an admin, call this endpoint or
+   * `PlatformAuthService.revokeAllPlatformSessions`: it ends refresh sessions and access tokens.
    */
   @UseGuards(JwtPlatformGuard)
   @Throttle(AUTH_THROTTLE_CONFIGS.revokeAllSessions)
