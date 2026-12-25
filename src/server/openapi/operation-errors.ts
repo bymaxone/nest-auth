@@ -579,15 +579,7 @@ export const OPERATION_ERRORS: Readonly<
       ...BLOCKED,
       ...WORKSPACE_ACCEPT
     ],
-    'OAuthController.handoff': [
-      'dto',
-      'throttle',
-      'auth.oauth_failed',
-      'auth.registration_closed',
-      'auth.oauth_email_mismatch',
-      ...BLOCKED,
-      ...WORKSPACE_ACCEPT
-    ],
+    'OAuthController.handoff': ['dto', 'throttle', 'auth.oauth_failed'],
     'OAuthController.nonce': ['origin', 'encoding', 'dto', 'throttle', 'auth.oauth_failed'],
     'OAuthController.token': [
       'origin',
