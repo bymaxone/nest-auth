@@ -2133,7 +2133,7 @@ browser ──GET app.example.com/auth/oauth/handoff?code=…──▶ origin ho
 - **Refusals.** A start from a host that is not allowed answers `400 auth.oauth_origin_not_allowed`. A handoff
   that is refused for any reason about the code, the host, the browser or the account answers `401
 auth.oauth_failed`, or redirects to `errorRedirectUrl` when one is set, with the cause only in the
-  `AUTH_OAUTH_HANDOFF_REFUSED` log reason. A store outage keeps its own code (`503 auth.service_unavailable`), and
+  `AUTH_OAUTH_HANDOFF_REFUSED` log reason. A store outage is not turned into `auth.oauth_failed`, and
   nothing is signed in.
 - **`errorRedirectUrl`.** A failure at the central callback after the origin is validated goes to the origin
   host's error page, with the short code of the failure: `error=oauth_failed` for a provider error or a missing
