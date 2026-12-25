@@ -2146,8 +2146,8 @@ auth.oauth_failed`, or redirects to `errorRedirectUrl` when one is set, with the
 - **Mode off.** `GET oauth/handoff` answers `404` for any query, a malformed or missing `code` included, and leaves the
   `oauth_state` cookie as it was.
 - **Response headers.** Every answer of `GET oauth/handoff` that reaches the route carries `Cache-Control: no-store` and
-  `Referrer-Policy: no-referrer`, a refusal and a malformed code included. The throttle's own `429`, the
-  trusted-origin guard's `403` and the mode-off `404` are answered before the route and carry neither.
+  `Referrer-Policy: no-referrer`, a refusal and a malformed code included. The throttle's own `429`
+  and the mode-off `404` are answered before the route and carry neither.
 - **Rate limit.** `GET oauth/handoff` is limited to 10 a minute per address (`oauthHandoff`).
 
 ---
