@@ -1,3 +1,9 @@
+/**
+ * Reading the state of a flow, bound to a cookie or to a central origin.
+ *
+ * @layer Test
+ */
+
 import type { Logger } from '@nestjs/common'
 
 import { sha256 } from '../crypto/secure-token'

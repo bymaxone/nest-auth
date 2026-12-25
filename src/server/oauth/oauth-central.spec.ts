@@ -1,5 +1,7 @@
 /**
  * The central callback's record and the redemption of it: who may redeem, and which failures read as a refusal.
+ *
+ * @layer Test
  */
 
 import { Logger } from '@nestjs/common'

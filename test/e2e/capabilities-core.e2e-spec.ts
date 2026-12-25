@@ -144,7 +144,7 @@ describe.each(WIRINGS)('the capability contribution through %s', (_label, useFac
     const publicDocument = moduleRef.get(CapabilitiesService, { strict: false }).getPublicDocument()
     const hidden = BYMAX_AUTH_CAPABILITIES.filter((name) => !(name in PUBLIC_BARE))
 
-    expect(hidden).toHaveLength(7)
+    expect(hidden).toHaveLength(8)
     expect(hidden.filter((name) => authEntries(moduleRef)[name] !== true)).toEqual([])
     expect(
       Object.keys(publicDocument.capabilities).filter((name) => hidden.includes(name as never))

@@ -262,6 +262,7 @@ describe('OpenAPI error responses (E2E)', () => {
   const CREDENTIAL_IN_PAYLOAD = new Set([
     'GET /oauth/:provider',
     'GET /oauth/:provider/callback',
+    'GET /oauth/handoff',
     'POST /login',
     'POST /mfa/challenge',
     'POST /oauth/:provider/nonce',

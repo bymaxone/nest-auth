@@ -19,10 +19,6 @@ import type { OAuthStateDeps } from './oauth-state-store'
 /**
  * Stores the record and answers the code that redeems it.
  *
- * @param deps - What the step reads and logs through.
- * @param record - What the originating host needs to open the session.
- * @param ttlSeconds - How long the code lives.
- * @returns The raw code, 64 hex characters.
  * @throws `AuthException(OAUTH_FAILED)` when the key is taken.
  */
 export async function mintHandoff(
@@ -41,9 +37,6 @@ export async function mintHandoff(
 /**
  * Reads and deletes the record of a code, in one step so it can be used once.
  *
- * @param deps - What the step reads and logs through.
- * @param code - The raw code from the handoff request.
- * @returns The record.
  * @throws `AuthException(OAUTH_FAILED)` for a record that is missing, unparseable or malformed.
  */
 export async function redeemHandoff(deps: OAuthStateDeps, code: string): Promise<HandoffRecord> {

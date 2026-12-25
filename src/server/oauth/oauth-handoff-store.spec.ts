@@ -1,3 +1,9 @@
+/**
+ * Writing a handoff once and spending it on the first read.
+ *
+ * @layer Test
+ */
+
 import type { Logger } from '@nestjs/common'
 
 import { sha256 } from '../crypto/secure-token'

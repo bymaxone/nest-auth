@@ -63,7 +63,7 @@ export async function consumeState(
     throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
   }
 
-  return await pinned(readBoundState(deps, provider, state, false))
+  return checked(await pinned(readBoundState(deps, provider, state, false)))
 }
 
 /**
@@ -111,10 +111,12 @@ async function readBoundState(
   }
 
   // The record decides which half of the flow it belongs to; the two never mix.
-  if (central !== (stored.originHost !== undefined)) {
-    logEvent(deps.logger, 'AUTH_OAUTH_STATE_REFUSED', {
-      reason: central ? 'origin_missing' : 'origin_unexpected'
-    })
+  if (central && stored.originHost === undefined) {
+    logEvent(deps.logger, 'AUTH_OAUTH_STATE_REFUSED', { reason: 'origin_missing' })
+    throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
+  }
+  if (!central && stored.originHost !== undefined) {
+    logEvent(deps.logger, 'AUTH_OAUTH_STATE_REFUSED', { reason: 'origin_unexpected' })
     throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
   }
 

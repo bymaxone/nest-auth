@@ -1,3 +1,9 @@
+/**
+ * Which hosts an allow-list entry admits, and which it refuses.
+ *
+ * @layer Test
+ */
+
 import { allows, parseAllowedHost } from './allowed-host'
 import { normaliseHost } from './normalise-host'
 

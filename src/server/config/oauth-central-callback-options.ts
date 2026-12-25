@@ -45,15 +45,6 @@ function isPathOnly(value: string): boolean {
 }
 
 /**
- * Whether the mode is on in these options.
- *
- * @param userOptions - The user-supplied options.
- */
-export function isCentralCallbackOn(userOptions: BymaxAuthModuleOptions): boolean {
-  return userOptions.oauth?.centralCallback?.enabled === true
-}
-
-/**
  * Refuses a configuration the mode cannot run safely: a redirect address that is not a path, a delivery that
  * issues no cookie, providers that redirect to different hosts, and no way to say which hosts are allowed.
  *

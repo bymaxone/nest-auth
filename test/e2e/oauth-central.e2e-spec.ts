@@ -3,6 +3,8 @@
  * central host that holds no session, and the browser is sent back to the host it started on to be signed in.
  *
  * Every row drives the real routes of a bootstrapped application; only the provider plugin is replaced.
+ *
+ * @layer Test
  */
 
 import type { INestApplication } from '@nestjs/common'

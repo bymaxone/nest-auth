@@ -1,3 +1,9 @@
+/**
+ * Which origin a request names, and which the rules refuse.
+ *
+ * @layer Test
+ */
+
 import { originOfRequest, vetOrigin, type OriginRules } from './oauth-origin'
 
 function rules(central: Partial<OriginRules['central']> = {}, secureCookies = true): OriginRules {

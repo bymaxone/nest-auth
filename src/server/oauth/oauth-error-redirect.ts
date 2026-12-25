@@ -50,10 +50,6 @@ function appendErrorQueryParam(url: string, errorCode: string): string {
 
 /**
  * Appends the short code of an `AuthException` (`oauth_failed`, not `auth.oauth_failed`) to a redirect URL.
- *
- * @param url - The configured error redirect: an absolute address, or a path.
- * @param exception - The failure to report.
- * @returns The URL with `error=<code>` set, keeping any query it had.
  */
 export function withErrorParam(url: string, exception: AuthException): string {
   return appendErrorQueryParam(url, extractErrorCode(exception))

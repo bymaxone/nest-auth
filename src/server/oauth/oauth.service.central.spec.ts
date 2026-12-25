@@ -1,6 +1,8 @@
 /**
  * OAuthService in the central callback mode: the flow records the host it started on, the central
  * callback leaves a handoff for that host, and the redemption signs the account in there.
+ *
+ * @layer Test
  */
 
 import { Logger } from '@nestjs/common'
@@ -132,7 +134,7 @@ async function codeOf(promise: Promise<unknown>): Promise<string | undefined> {
 }
 
 const req = (host: string, protocol = 'https'): Request =>
-  ({ headers: {}, protocol, host }) as unknown as Request
+  ({ headers: {}, protocol, host }) as Request
 const res = (): Response =>
   ({ cookie: jest.fn(), redirect: jest.fn(), setHeader: jest.fn() }) as unknown as Response
 

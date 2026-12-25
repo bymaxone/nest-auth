@@ -2091,7 +2091,7 @@ or a stored default, and non-members and nonexistent workspaces are indistinguis
 
 Providers such as Google accept a short list of redirect URIs. When one backend serves many hosts
 (`a.example.com`, `b.example.com`, preview hosts), register one central host with the provider and let it hand
-the browser back to the host the sign-in started on:
+the browser back to the host the sign-in started on. The block is typed `OAuthCentralCallbackOptions`:
 
 ```typescript
 oauth: {
@@ -2120,8 +2120,9 @@ browser ──GET app.example.com/auth/oauth/handoff?code=…──▶ origin ho
   with the one stored, so a code carried to another browser is refused and spent.
 - **Allowed hosts.** `allowedHosts` entries are host names, optionally with a port. An entry without a port
   allows only the default port of the scheme the server redirects to, so `a.example.com:443` allows
-  `a.example.com` over https and an http request is refused. The scheme and host come from the request as the
-  server sees it: behind a proxy set `trust proxy`, or a forwarded header cannot move them. `*.example.com` matches
+  `a.example.com` over https and an http request is refused. The scheme and host are the ones Express resolves
+  for the request: without `trust proxy`, `X-Forwarded-Host` and `X-Forwarded-Proto` are ignored, so a client
+  cannot choose them. `*.example.com` matches
   exactly one label. `isAllowedHost(host)` may replace or extend the list, and only a strict `true` allows a host;
   a throw, a rejection or any other value refuses it.
 - **Shared suffixes.** A wildcard is safe only over a domain whose every subdomain you control. Do not write
@@ -2134,8 +2135,10 @@ browser ──GET app.example.com/auth/oauth/handoff?code=…──▶ origin ho
   that is refused for any reason about the code, the host, the browser or the account answers `401
 auth.oauth_failed`, with the cause only in the `AUTH_OAUTH_HANDOFF_REFUSED` log reason. A store outage passes
   through as it is (`503 auth.service_unavailable`), and nothing is signed in.
-- **`errorRedirectUrl`.** When the provider answers an error, the state is spent and the browser goes to the
-  validated origin host with `error=oauth_failed`; an invalid state goes to the central host.
+- **`errorRedirectUrl`.** A failure at the central callback after the state is read goes to the validated origin
+  host's error page, with the short code of the failure: `error=oauth_failed` for a provider error or a missing
+  code, and the code of an account refusal as it is (for example `error=account_banned`). An invalid state, which
+  names no origin, is answered on the central host.
 - **Invitations and `events.mode: 'required'`.** A workspace invitation is vetted at the callback and completed at
   the handoff, before the sign-in is recorded. If the event store is down at that moment under `required`, the
   handoff answers `503`, the membership is already written, no session exists and the code is spent; a new

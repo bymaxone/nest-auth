@@ -46,7 +46,7 @@ describe('OAuthController in the central callback mode', () => {
       cookies,
       protocol: 'https',
       host: 'app.example.com'
-    }) as unknown as Request
+    }) as Request
 
   async function build(): Promise<void> {
     const module = await Test.createTestingModule({
@@ -177,7 +177,7 @@ describe('OAuthController in the central callback mode', () => {
     it('passes an empty user agent when the request carries none', async () => {
       service.redeemHandoff.mockResolvedValue({ user: { id: 'u' } })
       delivery.deliverAuthResponse.mockReturnValue({})
-      const bare = { ...req(), headers: {} } as unknown as Request
+      const bare = { ...req(), headers: {} } as Request
 
       await controller.handoff({ code: CODE }, bare, res)
 

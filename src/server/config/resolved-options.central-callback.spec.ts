@@ -192,6 +192,17 @@ describe('oauth.centralCallback', () => {
       expect(() => resolveOptions(given({ oauth }))).toThrow(/callbackUrl/)
     })
 
+    it('refuses a callbackUrl that does not parse as a URL', () => {
+      const oauth = {
+        google: { ...GOOGLE, callbackUrl: 'https://' },
+        centralCallback: { enabled: true, allowedHosts: ['*.example.com'] }
+      }
+
+      expect(() => resolveOptions(given({ oauth }))).toThrow(
+        /oauth\.google\.callbackUrl is not an absolute URL/
+      )
+    })
+
     it('accepts providers with one host, paths and case aside', () => {
       const oauth = {
         google: { ...GOOGLE },

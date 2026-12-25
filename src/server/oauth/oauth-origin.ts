@@ -43,10 +43,6 @@ async function askHost(rules: OriginRules, host: NormalisedHost): Promise<boolea
 /**
  * Answers the canonical origin (`scheme://host[:port]`, the default port dropped) when the allow-list or the
  * host's function allows it, and `null` otherwise.
- *
- * @param rules - The central-callback options and the cookie security.
- * @param scheme - `http` or `https`, as the server decided for the request.
- * @param hostText - The host of the request, with an optional port.
  */
 export async function vetOrigin(
   rules: OriginRules,
@@ -66,11 +62,7 @@ export async function vetOrigin(
   return checked(`${scheme}://${host.host}${port}`)
 }
 
-/**
- * Vets the origin of a request.
- *
- * @returns The canonical origin, or `null` when the request names none or one that is not allowed.
- */
+/** The canonical origin of a request, or `null` when it names none or one that is not allowed. */
 export async function originOfRequest(
   req: Pick<Request, 'protocol' | 'host'>,
   rules: OriginRules
@@ -80,9 +72,7 @@ export async function originOfRequest(
 }
 
 /**
- * Vets an origin read back from a stored record, so a host removed from the list since the flow began is refused.
- *
- * @returns The canonical origin, or `null`.
+ * Vets an origin read back from a stored record, so a host removed from the list since the flow began is refused. `null` when refused.
  */
 export async function vetStoredOrigin(rules: OriginRules, origin: string): Promise<string | null> {
   let parsed: URL

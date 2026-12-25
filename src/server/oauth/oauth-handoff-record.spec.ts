@@ -1,3 +1,9 @@
+/**
+ * The record a handoff leaves: what it holds, what it never holds, and how it is read back.
+ *
+ * @layer Test
+ */
+
 import { HANDOFF_RECORD_KEYS, isHandoffRecord, type HandoffRecord } from './oauth-handoff-record'
 
 const HASH = 'a'.repeat(64)

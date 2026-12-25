@@ -1,3 +1,9 @@
+/**
+ * Vetting an invitation at the callback and completing it at the handoff.
+ *
+ * @layer Test
+ */
+
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { HookContext } from '../interfaces/auth-hooks.interface'
