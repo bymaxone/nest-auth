@@ -2057,7 +2057,7 @@ label and domain (including values that only resemble a stored one), the rows ev
 version, the copy a caller may change, `create` and `update` with their conflicts, stale and not-found answers, two writes racing for
 one label or domain, the list with and without a search, its status filter and its cursor while newer rows are written, and the
 size limits. A case that needs an optional write or read is skipped and counted without it, and `requireAll` turns the skip into a
-failure. The cases that need the newest rows give their tenants a `createdAt` far in the future that grows with every run, so they
+failure. The cases that need the newest rows give their tenants a `createdAt` far in the future, so they
 work on a database that already holds rows. `tenantRegistryPortConformanceCases(adapter)` returns `{ name, run }` pairs, and
 `createInMemoryTenantRegistry()` is the reference store the kit is verified against. **It is not for production.** A passing kit
 shows these rules on the data it arranged; it is not a proof of the store. `AuthTenantClient` (from `./shared`) is the wire type
