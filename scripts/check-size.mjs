@@ -362,13 +362,18 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // It also carries the repository guard's reads of the platform user port's optional methods (`create`, `list`,
 // `count`, `updateRole` and `updateStatusGuarded`).
 // It also carries the four tenant error codes and the tenant vocabulary.
+// It also carries the tenant registry's read side: the cache with its bounded lookups and negative answers, the host
+// normaliser and the registry resolver, the tenant gate with its observe-mode counting and once-per-window log, the
+// public probe route and its controller, and the resolution of the `tenants` option.
 // It also carries `guardPlatformUserRepository` and the platform password preparer, which the platform administration
 // of the admin subpath reads through the shared runtime.
-// The server line holds the measured entry, 249,233 B, plus 30 B of headroom. The embedded package version can move
+// The server line holds the measured entry, 254,440 B, plus 30 B of headroom. The embedded package version can move
 // the compressed size without changing the raw length.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 249_874 },
-  { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 254_470 },
+  // 30 B above the measured 1,459 B: the metrics contributor and the readiness indicator, with the tenant refusals counter
+  // (`bymax_auth_tenant_refusals_total`) and the reason set it reads from the tally.
+  { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_489 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, the account actions with the protected-role and actor-reach rules, the address mask, the module and
   // the key check shared by `forRoot`, `forRootAsync` and `statuses`, and the audit-trail export (the service, its
@@ -380,8 +385,10 @@ const BUDGETS = [
   // and the noting wrapper that keeps the create's answer when the guard refuses to copy it, and the role,
   // status and session writes with the reach rule they share, and the credential writes (the second-factor reset,
   // the password set and the own-password change with the availability checks and the re-read that refuses a
-  // concurrent recovery write), 25,433 B measured, plus 30 B.
-  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 25_463 },
+  // concurrent recovery write). It also carries the tenant administration reads: `TenantAdminService` (the list, the one
+  // tenant and the counts by status), their input checks and the row checks that copy a registry row field by field,
+  // 26,660 B measured, plus 30 B.
+  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 26_690 },
   // The description service, the `planes` check and the module, 30 B above the measured 1,323 B. The marker and the predicate it
   // re-exports live in the server entry, so none of them is bundled.
   { name: 'rate-limit (limit description)', path: 'dist/rate-limit/index.mjs', brotli: 1_353 },
@@ -389,8 +396,8 @@ const BUDGETS = [
   // reference stores, 30 B above the measured 39,101 B, which includes the platform user kit with its last-holder, race and filter cases, and the tenant registry kit's read, near-miss, update, create, list, no-search, search, race, state and limit cases, the write and state helpers they share, and the across-tenants tie case with its optional `seedWithId` and its four stored rows, the
   // predicate that leaves it out of the list, and the store's tenant-and-id keys. It is a test-time subpath: a host's production bundle never imports it. It imports nothing at run time but Node built-ins, which `testingImportProblems` checks on the built file.
   { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 39_131 },
-  // 30 B above the measured 6,269 B, which holds the platform cookie names and paths of cookie delivery and the tenant vocabulary and error codes.
-  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 6_299 },
+  // 30 B above the measured 6,344 B, which holds the platform cookie names and paths of cookie delivery, the tenant vocabulary and error codes and the tenant probe route.
+  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 6_374 },
   // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of 9,294 B, which holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls, the workspace audit read and the account and invitation clients together. A consumer pays only
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
   // as a whole.
@@ -433,12 +440,12 @@ const SURFACES = [
     exports: ['createAuthClient', 'createAccountClient', 'createInvitationClient'],
     brotli: 4_797
   },
-  // 30 B above the measured 5,173 B: the platform client with the bearer transport it shares, the session revocation, the MFA management and the WebSocket ticket.
+  // 30 B above the measured 5,225 B: the platform client with the bearer transport it shares, the session revocation, the MFA management, the WebSocket ticket and the route table that holds the tenant probe route.
   {
     name: 'client  platform surface (createPlatformAuthClient)',
     from: 'dist/client/index.mjs',
     exports: ['createPlatformAuthClient'],
-    brotli: 5_203
+    brotli: 5_255
   },
   // 30 B above the measured 1,374 B: the enrolment flag the session carries.
   {
@@ -463,15 +470,15 @@ const SURFACES = [
     name: 'client  bearer fetch (createBearerAuthFetch, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthFetch', 'createMemoryTokenStore'],
-    // 4,074 B measured: the store's plane claim and its refusal are part of the transport.
-    brotli: 4_104
+    // 4,106 B measured: the store's plane claim and its refusal are part of the transport, and the route table holds the tenant probe route.
+    brotli: 4_136
   },
   {
     name: 'client  bearer client (createBearerAuthClient, createMemoryTokenStore)',
     from: 'dist/client/index.mjs',
     exports: ['createBearerAuthClient', 'createMemoryTokenStore'],
-    // 6,054 B measured, the same claim.
-    brotli: 6_084
+    // 6,094 B measured, the same claim.
+    brotli: 6_124
   },
   {
     name: 'client  bearer compose point (persistAuthResult)',
