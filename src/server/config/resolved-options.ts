@@ -28,6 +28,7 @@ import { resolvePlatformDelivery } from './platform-delivery'
 import { validatePlatformAdmin } from './platform-options'
 import { validateSecretStrength } from './secret-strength'
 import { assertArray, assertKnownChildren, assertObject } from './shape-checks'
+import { resolveTenants, type ResolvedTenantsOptions } from './tenants-options'
 import {
   resolveRegistration,
   resolveWorkspaceOptions,
@@ -69,6 +70,7 @@ export type ResolvedOptions = Omit<
   | 'invitations'
   | 'apiKeys'
   | 'events'
+  | 'tenants'
   | 'workspaces'
   | 'registration'
   | 'controllers'
@@ -102,6 +104,8 @@ export type ResolvedOptions = Omit<
   invitations: ResolvedInvitationOptions
   apiKeys: Required<NonNullable<BymaxAuthModuleOptions['apiKeys']>>
   events: ResolvedEventsOptions
+  /** The tenant registry group with defaults applied. */
+  tenants: ResolvedTenantsOptions
   /** The workspace group with defaults applied; absent while the feature is off. */
   workspaces?: ResolvedWorkspaceOptions
   /** Who may create an account on their own. */
@@ -308,6 +312,7 @@ export function resolveOptions(given: BymaxAuthModuleOptions): ResolvedOptions {
 
     apiKeys: resolveApiKeys(userOptions.apiKeys),
     events: resolveEvents(userOptions.events),
+    tenants: resolveTenants(userOptions.tenants),
 
     registration: resolveRegistration(userOptions),
 

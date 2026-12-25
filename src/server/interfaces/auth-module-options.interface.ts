@@ -20,6 +20,7 @@ import type { OAuthOptions } from './oauth-options.interface'
 import type { OpenApiOptionGroup } from './openapi-options.interface'
 import type { PlatformOptionGroup } from './platform-options.interface'
 import type { BymaxAuthRateLimitOptions } from './rate-limit-options.interface'
+import type { WithTenantsOption } from './tenants-options.interface'
 import type { AuthUser } from './user-repository.interface'
 import type { RegistrationMode, WorkspaceOptions } from './workspace-options.interface'
 
@@ -69,7 +70,7 @@ export interface TenantResolverRequest {
 }
 
 export interface BymaxAuthModuleOptions
-  extends OpenApiOptionGroup, WithAuthEventsOption, PlatformOptionGroup {
+  extends OpenApiOptionGroup, WithAuthEventsOption, WithTenantsOption, PlatformOptionGroup {
   /**
    * Secret the Redis identifiers derive from. Optional; default: `jwt.secret`.
    *

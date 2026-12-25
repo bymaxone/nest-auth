@@ -66,7 +66,8 @@ export const ENUM_OPTIONS: Readonly<Record<string, readonly string[]>> = {
   'workspaces.memberEmailVisibility': ['managers', 'members'],
   'events.mode': ['best-effort', 'required'],
   'events.storeEmail': ['full', 'none'],
-  'events.storeIp': ['full', 'masked']
+  'events.storeIp': ['full', 'masked'],
+  'tenants.mode': ['off', 'observe']
 }
 
 /** The value at a dotted path, or `undefined` when a step is missing. */
