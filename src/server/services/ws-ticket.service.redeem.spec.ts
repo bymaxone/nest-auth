@@ -186,6 +186,7 @@ describe('WsTicketService.redeem against the present', () => {
       refusedAs(AUTH_ERROR_CODES.MFA_ENROLLMENT_REQUIRED)
     )
     expect(accountStatus.assertPlatformAccountUsable).toHaveBeenCalledWith('user-9')
+    expectEvent(warn, 'AUTH_WS_TICKET_REFUSED', { reason: 'mfa_enrollment_required' })
   })
 
   // Scenario: the same policy, a blocked unenrolled administrator. Expected: the status code first.

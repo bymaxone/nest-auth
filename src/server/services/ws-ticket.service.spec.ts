@@ -427,6 +427,7 @@ describe('WsTicketService', () => {
     // Why: a ticket opens a socket, which is never an enrolment route.
     it('should refuse an unenrolled administrator under required', async () => {
       mockPlatformOptions.mfa = 'required'
+      const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {})
       mockAccountStatus.assertPlatformAccountUsable.mockResolvedValue({
         role: 'super_admin',
         status: 'ACTIVE'
@@ -436,6 +437,8 @@ describe('WsTicketService', () => {
         response: { error: { code: AUTH_ERROR_CODES.MFA_ENROLLMENT_REQUIRED } }
       })
       expect(mockRedis.mintWsTicket).not.toHaveBeenCalled()
+      expectEvent(warnSpy, 'AUTH_WS_TICKET_REFUSED', { reason: 'mfa_enrollment_required' })
+      warnSpy.mockRestore()
     })
 
     // Scenario: platform.mfa is 'required', the administrator is blocked and unenrolled. Expected:

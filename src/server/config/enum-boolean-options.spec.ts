@@ -382,6 +382,11 @@ describe('what a refusal says', () => {
     expect(readControllerFlags(controllers)).toStrictEqual({})
   })
 
+  // Scenario: controllers is not an object. Expected: the error names the `controllers` option.
+  it('names the controllers option when it is not an object', () => {
+    expect(() => readControllerFlags(1)).toThrow('controllers must be an object')
+  })
+
   it('carries only the flags that are set, keeping a false one', () => {
     const flags = readControllerFlags({ auth: undefined, mfa: null, sessions: false, oauth: true })
 

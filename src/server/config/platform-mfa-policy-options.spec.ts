@@ -68,7 +68,8 @@ describe('platform.mfa and platform.checkStatus at boot', () => {
     'refuses %j: nobody to hold to it',
     (platform) => {
       expect(() => resolveOptions(build(platform, MFA))).toThrow(
-        "platform.mfa is 'required' but platform.enabled is not true"
+        "[BymaxAuthModule] platform.mfa is 'required' but platform.enabled is not true. " +
+          'Set platform.enabled to true, or remove platform.mfa.'
       )
     }
   )
@@ -83,6 +84,26 @@ describe('platform.mfa and platform.checkStatus at boot', () => {
     } as BymaxAuthModuleOptions
 
     expect(() => resolveOptions(options)).toThrow('mfa.encryptionKey and mfa.issuer')
+  })
+
+  // Scenario: 'required' without the mfa group. Expected: the whole message, both sentences.
+  // Why: the second sentence is the only guidance a host gets on how to fix its configuration.
+  it("refuses platform.mfa 'required' without the mfa group, with the whole message", () => {
+    expect(() => resolveOptions(build({ enabled: true, mfa: 'required' }))).toThrow(
+      "[BymaxAuthModule] platform.mfa is 'required' but the mfa group is not configured. " +
+        "Set mfa.encryptionKey and mfa.issuer, or set platform.mfa to 'optional'."
+    )
+  })
+
+  // Scenario: the plane on and no platform role hierarchy. Expected: refused with the whole message,
+  // naming the option and showing an example hierarchy.
+  it('refuses an enabled plane without roles.platformHierarchy, with the whole message', () => {
+    const given = { ...build({ enabled: true }), roles: { hierarchy: { MEMBER: [] } } }
+
+    expect(() => resolveOptions(given)).toThrow(
+      '[BymaxAuthModule] roles.platformHierarchy is required when platform.enabled is true. ' +
+        "Define the platform role hierarchy (e.g. { SUPER_ADMIN: ['SUPPORT'], SUPPORT: [] })."
+    )
   })
 
   // Scenario: 'required' with `mfa: null`, as a host reading its configuration may pass it.
