@@ -5,7 +5,8 @@
  * @layer Testing
  */
 
-import { createInMemoryPlatformUserStore } from './in-memory-platform-user-store'
+import type { createInMemoryPlatformUserStore } from './in-memory-platform-user-store'
+import { makeStore } from './__tests__/platform-test-store'
 import type { PlatformUserSeed } from './platform-user-conformance.types'
 
 const seed = (over: Partial<PlatformUserSeed> = {}): PlatformUserSeed => ({
@@ -27,7 +28,7 @@ async function threeDays(): Promise<{
   ids: string[]
   list: NonNullable<ReturnType<typeof createInMemoryPlatformUserStore>['list']>
 }> {
-  const store = createInMemoryPlatformUserStore()
+  const store = makeStore()
   const ids: string[] = []
   for (const day of [1, 2, 3]) {
     const row = await store.seed(
@@ -82,7 +83,7 @@ describe('the in-memory platform user store at its edges', () => {
 
   // Scenario: rows created at one instant. Expected: the larger id first, and a cursor resumes inside the run without repeating or skipping a row.
   it('orders equal creation times by descending id and resumes inside the run', async () => {
-    const store = createInMemoryPlatformUserStore()
+    const store = makeStore()
     const list = store.list as NonNullable<typeof store.list>
     for (const n of [1, 2, 3, 4]) await store.seed(seed({ email: `e${String(n)}@example.test` }))
 
@@ -110,7 +111,7 @@ describe('the in-memory platform user store at its edges', () => {
 
   // Scenario: rows without a platform id, without MFA secrets and without recovery codes. Expected: none of those keys exists, on the row a create or a seed answers and on the one a read answers.
   it('carries no key for a value it was not given', async () => {
-    const store = createInMemoryPlatformUserStore()
+    const store = makeStore()
     const seeded = await store.seed(seed())
     const create = store.create as NonNullable<typeof store.create>
     const created = await create({
@@ -131,7 +132,7 @@ describe('the in-memory platform user store at its edges', () => {
 
   // Scenario: a seed with an MFA secret and recovery codes. Expected: both are stored, and the stored codes are a copy.
   it('stores the MFA secret and the recovery codes of a seed', async () => {
-    const store = createInMemoryPlatformUserStore()
+    const store = makeStore()
     const codes = ['c1', 'c2']
     const row = await store.seed(
       seed({ mfaEnabled: true, mfaSecret: 'sec', mfaRecoveryCodes: codes })
@@ -146,7 +147,7 @@ describe('the in-memory platform user store at its edges', () => {
 
   // Scenario: the sole holder of the protected role is given that same role. Expected: ok, since nobody loses it.
   it('lets the last holder keep the protected role', async () => {
-    const store = createInMemoryPlatformUserStore()
+    const store = makeStore()
     const row = await store.seed(seed())
     const update = store.updateRole as NonNullable<typeof store.updateRole>
 
@@ -164,7 +165,7 @@ describe('the in-memory platform user store at its edges', () => {
 
   // Scenario: a guard that names no blocked status. Expected: no row counts as blocked, so a second holder in any status is a holder.
   it('counts no status as blocked when the guard names none, whatever the status is called', async () => {
-    const store = createInMemoryPlatformUserStore()
+    const store = makeStore()
     const row = await store.seed(seed())
     await store.seed(seed({ email: 'b@example.test', status: 'Stryker was here!' }))
     const update = store.updateRole as NonNullable<typeof store.updateRole>

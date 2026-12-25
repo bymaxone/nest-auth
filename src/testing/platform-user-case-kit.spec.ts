@@ -11,7 +11,13 @@ import type {
   ListPlatformUsersParams,
   SafeAuthPlatformUser
 } from '../server/interfaces/platform-user-repository.interface'
-import { codeOf, makePlatformKit, PlatformUserCaseSkipped } from './platform-user-case-kit'
+import {
+  codeOf,
+  isListedInOrder,
+  makePlatformKit,
+  PlatformUserCaseSkipped,
+  tieOrderIsSound
+} from './platform-user-case-kit'
 import type { PlatformUserPortAdapter, PlatformUserSeed } from './platform-user-conformance.types'
 
 describe('the error code the platform user kit reads from a refusal', () => {
@@ -197,5 +203,52 @@ describe('the kit a platform user case is arranged with', () => {
     expect(await kit.admins()).toEqual(['a', 'b'])
     await expect(kit.rowOf('zzz')).rejects.toThrow('list must return an account that was seeded')
     expect((await kit.rowOf('d')).id).toBe('d')
+  })
+})
+
+const UUID_A = '00000000-0000-4000-8000-00000000000a'
+const UUID_B = '00000000-0000-4000-8000-00000000000b'
+
+describe('the order a tied group may be listed in', () => {
+  // Scenario: ids written as numbers, listed 10 before 9. Expected: sound, as numbers; the same group is unsound under code units alone for UUIDs.
+  it.each([
+    ['one account', ['x'], true],
+    ['lower-case UUIDs, larger first', [UUID_B, UUID_A], true],
+    ['lower-case UUIDs, smaller first', [UUID_A, UUID_B], false],
+    ['integers as numbers, 10 before 9', ['10', '9'], true],
+    ['integers in ascending order', ['8', '9'], false],
+    ['mixed-case ids under collation', ['b2', 'A1'], true],
+    ['mixed-case ids against collation', ['A1', 'b2'], false],
+    ['the same id twice is not out of order', ['b', 'b'], true],
+    ['the same id twice under the language order alone', ['B', 'a', 'a'], false],
+    ['equal numbers written alike are not descending', ['07', '7'], false],
+    ['a number beside an id that is not one', ['10', 'x'], false],
+    ['an id that only starts with digits', ['9', '10x'], true]
+  ])('%s', (_name, ids, sound) => {
+    expect(tieOrderIsSound(ids)).toBe(sound)
+  })
+
+  const row = (id: string, day: number): { id: string; createdAt: Date } => ({
+    id,
+    createdAt: new Date(Date.UTC(2030, 0, day))
+  })
+  const seeded = (...ids: string[]): Array<{ id: string }> => ids.map((id) => ({ id }))
+
+  // Scenario: a listing that drops, repeats, reorders in time, or reorders a tie. Expected: only the complete, newest-first one is in order.
+  it.each([
+    ['complete and newest first', [row('b', 2), row('a', 1)], seeded('a', 'b'), true],
+    ['a row missing', [row('b', 2)], seeded('a', 'b'), false],
+    ['a row twice', [row('b', 2), row('b', 2)], seeded('a', 'b'), false],
+    ['oldest first', [row('a', 1), row('b', 2)], seeded('a', 'b'), false],
+    ['a tie in a sound order', [row(UUID_B, 1), row(UUID_A, 1)], seeded(UUID_A, UUID_B), true],
+    ['a tie in an unsound order', [row(UUID_A, 1), row(UUID_B, 1)], seeded(UUID_A, UUID_B), false],
+    [
+      'one newer row after an older one among three',
+      [row('c', 1), row('b', 2), row('a', 1)],
+      seeded('a', 'b', 'c'),
+      false
+    ]
+  ])('%s', (_name, listed, stored, expected) => {
+    expect(isListedInOrder(listed, stored)).toBe(expected)
   })
 })

@@ -7,10 +7,13 @@
  */
 
 import { answerRows } from './__tests__/platform-user-answer-rows'
+import { raceAnswerRows } from './__tests__/platform-user-race-answer-rows'
+import { raceFaultRows } from './__tests__/platform-user-race-fault-rows'
 import { faultRows, type FaultRow } from './__tests__/platform-user-fault-rows'
 import { storeRows } from './__tests__/platform-user-store-rows'
 import { perturbed } from './__tests__/platform-user-probes'
-import { createInMemoryPlatformUserStore } from './in-memory-platform-user-store'
+import type { createInMemoryPlatformUserStore } from './in-memory-platform-user-store'
+import { makeStore } from './__tests__/platform-test-store'
 import { platformUserPortConformanceCases } from './platform-user-conformance'
 import type {
   PlatformUserPortAdapter,
@@ -38,7 +41,7 @@ const tokens = (message: string): string => message.replace(UUID, '<id>').replac
 
 /** An adapter over a fresh in-memory store. */
 function freshAdapter(vocabulary: PlatformUserVocabulary): PlatformUserAdapterOver {
-  const store = createInMemoryPlatformUserStore()
+  const store = makeStore()
   return { store, adapter: { repository: store, seed: store.seed, reset: store.reset, vocabulary } }
 }
 
@@ -62,23 +65,24 @@ async function outcomeOf(adapter: PlatformUserPortAdapter, name: string): Promis
 
 describe('every platform kit assertion fails with its own message', () => {
   describe('when one answer of a correct store is altered', () => {
-    it.each(answerRows.map((row) => [`${row.name} @${row.at.call} ${row.at.kind}`, row] as const))(
-      '%s',
-      async (_label, row) => {
-        // Arrange
-        const { adapter } = freshAdapter(UPPER)
+    it.each(
+      [...answerRows, ...raceAnswerRows].map(
+        (row) => [`${row.name} @${row.at.call} ${row.at.kind}`, row] as const
+      )
+    )('%s', async (_label, row) => {
+      // Arrange
+      const { adapter } = freshAdapter(UPPER)
 
-        // Act
-        const message = await outcomeOf(perturbed(adapter, row.at), row.name)
+      // Act
+      const message = await outcomeOf(perturbed(adapter, row.at), row.name)
 
-        // Assert
-        expect(message).toBe(row.message)
-      }
-    )
+      // Assert
+      expect(message).toBe(row.message)
+    })
   })
 
   describe('when a store breaks one rule', () => {
-    const runs = [...faultRows, ...storeRows].flatMap((row) => [
+    const runs = [...faultRows, ...raceFaultRows, ...storeRows].flatMap((row) => [
       [`${row.name}: ${row.why}`, row, UPPER] as const,
       ...(row.lowerCase === true
         ? [[`${row.name}: ${row.why} (lower case)`, row, LOWER] as const]

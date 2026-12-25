@@ -24,7 +24,7 @@ export interface PlatformUserSeed {
   mfaEnabled: boolean
   /** When the account was created; the list order is built on it. */
   createdAt: Date
-  /** The password hash to store; the safe-projection case checks that no read returns it. */
+  /** The password hash to store; the safe-projection case checks that no listed row carries it. */
   passwordHash: string
   /** Secret fields the safe-projection case seeds so a store that selects them has something to leak. */
   mfaSecret?: string
@@ -52,6 +52,11 @@ export interface PlatformUserPortAdapter {
   seed: (account: PlatformUserSeed) => Promise<AuthPlatformUser>
   /** The role and status values the kit may use. */
   vocabulary: PlatformUserVocabulary
+  /**
+   * An id no account holds, for the not-found cases. Defaults to a random UUID; set it when the host's ids
+   * are not UUIDs, so a store that validates its id column does not refuse the lookup.
+   */
+  missingId?: string
   /**
    * Empties the platform users. Called before each case: platform accounts have no tenant, so a
    * case cannot isolate itself with a fresh one, and `count` and the last-admin rules read every row.

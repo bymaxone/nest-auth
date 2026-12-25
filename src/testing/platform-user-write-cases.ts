@@ -144,6 +144,28 @@ async function createConcurrent(kit: PlatformKit): Promise<void> {
   expectThat((await kit.collect()).length === 1, 'concurrent creates must leave one row')
 }
 
+/** Concurrent creates for one address spelled in three letter cases leave one account. */
+async function createConcurrentSpellings(kit: PlatformKit): Promise<void> {
+  const base = newAccount(kit).email
+  const spellings = [base, base.toUpperCase(), `${base.slice(0, 1).toUpperCase()}${base.slice(1)}`]
+  const create = kit.create()
+  const outcomes = await settleAll(
+    spellings.map(async (email) => await create(newAccount(kit, { email })))
+  )
+  expectThat(
+    outcomes.filter((o) => o.ok).length === 1,
+    'of concurrent creates for one address in different letter cases exactly one must be stored'
+  )
+  expectThat(
+    outcomes.every((o) => o.ok || codeOf(o.error) === EMAIL_TAKEN),
+    `the creates that lose the race must be refused with ${EMAIL_TAKEN}`
+  )
+  expectThat(
+    (await kit.collect()).length === 1,
+    'concurrent creates in different letter cases must leave one row'
+  )
+}
+
 async function roleWritesAndMisses(kit: PlatformKit): Promise<void> {
   const v = vocab(kit)
   const user = await kit.seed({ role: v.adminRole })
@@ -151,7 +173,7 @@ async function roleWritesAndMisses(kit: PlatformKit): Promise<void> {
   expectThat((await demote(kit, user.id)) === 'ok', 'a matching role write must answer ok')
   expectThat((await kit.rowOf(user.id)).role === v.memberRole, 'ok must have written the role')
   expectThat(
-    (await demote(kit, randomUUID())) === 'not_found',
+    (await demote(kit, kit.missingId)) === 'not_found',
     'a role write on an account that does not exist must answer not_found'
   )
 }
@@ -237,7 +259,7 @@ async function statusWritesAndMisses(kit: PlatformKit): Promise<void> {
     'ok must have written the status'
   )
   expectThat(
-    (await block(kit, randomUUID())) === 'not_found',
+    (await block(kit, kit.missingId)) === 'not_found',
     'a status write on an account that does not exist must answer not_found'
   )
 }
@@ -300,6 +322,162 @@ async function racingWrites(
   expectThat((await kit.admins()).length === 1, `${what}: exactly one admin must remain`)
 }
 
+/** A demotion and a block, each leaving the other account as the only admin, run together. */
+async function roleAndStatusShareTheGuard(kit: PlatformKit): Promise<void> {
+  const v = vocab(kit)
+  const [a, b] = [await kit.seed({ role: v.adminRole }), await kit.seed({ role: v.adminRole })]
+  const answers = (await settleAll([demote(kit, a.id), block(kit, b.id)])).map((o) => {
+    if (!o.ok) throw o.error
+    return o.value
+  })
+  expectThat(
+    [...answers].sort().join() === 'last_admin,ok',
+    `a role write and a status write that race to remove the last two admins: one must apply and the other must answer last_admin, got ${answers.join()}`
+  )
+  expectThat(
+    (await kit.admins()).length === 1,
+    'a role write and a status write must leave one admin'
+  )
+}
+
+/** Two writes for one account that carry the same expected pair, with other admins present. */
+async function sameAccountTwice(
+  kit: PlatformKit,
+  write: (userId: string) => Promise<string>,
+  stale: string
+): Promise<void> {
+  const v = vocab(kit)
+  const target = await kit.seed({ role: v.adminRole })
+  await kit.seed({ role: v.adminRole })
+  const answers = (await settleAll([write(target.id), write(target.id)])).map((o) => {
+    if (!o.ok) throw o.error
+    return o.value
+  })
+  expectThat(
+    [...answers].sort().join() === ['ok', stale].join(),
+    `two writes that expect the same role and status must not both apply: one ok and one ${stale}, got ${answers.join()}`
+  )
+}
+
+const sameAccountDemoted = async (kit: PlatformKit): Promise<void> => {
+  await sameAccountTwice(kit, async (u) => await demote(kit, u), 'role_changed')
+}
+
+const sameAccountBlocked = async (kit: PlatformKit): Promise<void> => {
+  await sameAccountTwice(kit, async (u) => await block(kit, u), 'status_changed')
+}
+
+/** The answers of writes that run together, in the order the writes were given. */
+async function answersOf(writes: Promise<string>[]): Promise<string[]> {
+  return (await settleAll(writes)).map((o) => {
+    if (!o.ok) throw o.error
+    return o.value
+  })
+}
+
+/** Promotes `userId` from the member role to the admin role. */
+async function promote(kit: PlatformKit, userId: string): Promise<string> {
+  const v = vocab(kit)
+  return await kit.roleWrite()({
+    userId,
+    expectedRole: v.memberRole,
+    expectedStatus: v.activeStatus,
+    role: v.adminRole
+  })
+}
+
+/** Two promotions of one member that expect the same pair: only one may apply. */
+async function memberPromotedTwice(kit: PlatformKit): Promise<void> {
+  const member = await kit.seed()
+  const answers = await answersOf([promote(kit, member.id), promote(kit, member.id)])
+  expectThat(
+    [...answers].sort().join() === 'ok,role_changed',
+    `two promotions that expect the same role and status must not both apply: one ok and one role_changed, got ${answers.join()}`
+  )
+}
+
+/** Two moves of one account out of the blocked status that expect the same pair: only one may apply. */
+async function accountUnblockedTwice(kit: PlatformKit): Promise<void> {
+  const v = vocab(kit)
+  const target = await kit.seed({ role: v.adminRole, status: v.blockedStatus })
+  const answers = await answersOf(
+    [0, 1].map(
+      async () =>
+        await block(kit, target.id, {
+          expectedStatus: v.blockedStatus,
+          status: v.activeStatus
+        })
+    )
+  )
+  expectThat(
+    [...answers].sort().join() === 'ok,status_changed',
+    `two moves out of the blocked status that expect the same role and status must not both apply: one ok and one status_changed, got ${answers.join()}`
+  )
+}
+
+/** A role write and a status write for one admin that expect the same pair: the loser names its own column. */
+async function roleAndStatusOnOneAdmin(kit: PlatformKit): Promise<void> {
+  const v = vocab(kit)
+  const target = await kit.seed({ role: v.adminRole })
+  await kit.seed({ role: v.adminRole })
+  const answers = await answersOf([demote(kit, target.id), block(kit, target.id)])
+  expectThat(
+    ['ok,status_changed', 'role_changed,ok'].includes(answers.join()),
+    `a role write and a status write that expect the same role and status must not both apply: the loser answers its own stale value, ok,status_changed or role_changed,ok, got ${answers.join()}`
+  )
+}
+
+/** A status no account holds, drawn for each case. */
+const unusedStatus = (): string => randomUUID()
+
+async function roleEveryBlockedStatus(kit: PlatformKit): Promise<void> {
+  const v = vocab(kit)
+  const sole = await kit.seed({ role: v.adminRole })
+  await kit.seed({ role: v.adminRole, status: v.blockedStatus })
+  const answer = await kit.roleWrite()({
+    userId: sole.id,
+    expectedRole: v.adminRole,
+    expectedStatus: v.activeStatus,
+    role: v.memberRole,
+    protectedRole: v.adminRole,
+    blockedStatuses: [unusedStatus(), v.blockedStatus]
+  })
+  expectThat(
+    answer === 'last_admin',
+    'every status in blockedStatuses is blocked, not only the first: an admin in the last one does not count as another holder'
+  )
+}
+
+async function statusEveryBlockedStatus(kit: PlatformKit): Promise<void> {
+  const v = vocab(kit)
+  const sole = await kit.seed({ role: v.adminRole })
+  const answer = await kit.statusWrite()({
+    userId: sole.id,
+    expectedRole: v.adminRole,
+    expectedStatus: v.activeStatus,
+    status: v.blockedStatus,
+    protectedRole: v.adminRole,
+    blockedStatuses: [unusedStatus(), v.blockedStatus]
+  })
+  expectThat(
+    answer === 'last_admin',
+    'every status in blockedStatuses is blocked, not only the first: writing the last one on the only admin must answer last_admin'
+  )
+  await kit.seed({ role: v.adminRole, status: v.blockedStatus })
+  const other = await kit.statusWrite()({
+    userId: sole.id,
+    expectedRole: v.adminRole,
+    expectedStatus: v.activeStatus,
+    status: v.blockedStatus,
+    protectedRole: v.adminRole,
+    blockedStatuses: [unusedStatus(), v.blockedStatus]
+  })
+  expectThat(
+    other === 'last_admin',
+    'every status in blockedStatuses is blocked, not only the first: an admin in the last one does not count as another holder'
+  )
+}
+
 const racingDemotions = async (kit: PlatformKit): Promise<void> => {
   await racingWrites(kit, async (u) => await demote(kit, u), 'two demotions')
 }
@@ -345,6 +523,7 @@ export const writeCases: PlatformKitCase[] = [
   { name: 'write.create-ok', run: createOk },
   { name: 'write.create-duplicate', run: createDuplicate },
   { name: 'write.create-concurrent', run: createConcurrent },
+  { name: 'write.create-concurrent-spellings', run: createConcurrentSpellings },
   { name: 'write.role.ok-and-not-found', run: roleWritesAndMisses },
   { name: 'write.role.pair-compare', run: rolePairCompare },
   { name: 'write.role.last-admin', run: roleLastAdmin },
@@ -355,6 +534,14 @@ export const writeCases: PlatformKitCase[] = [
   { name: 'write.status.blocked-sole-holder', run: statusBlockedSoleHolder },
   { name: 'write.concurrent.two-demotions-keep-an-admin', run: racingDemotions },
   { name: 'write.concurrent.two-blocks-keep-an-admin', run: racingBlocks },
+  { name: 'write.concurrent.role-and-status-share-the-guard', run: roleAndStatusShareTheGuard },
+  { name: 'write.concurrent.one-account-demoted-twice', run: sameAccountDemoted },
+  { name: 'write.concurrent.one-account-blocked-twice', run: sameAccountBlocked },
+  { name: 'write.concurrent.one-member-promoted-twice', run: memberPromotedTwice },
+  { name: 'write.concurrent.one-account-unblocked-twice', run: accountUnblockedTwice },
+  { name: 'write.concurrent.role-and-status-on-one-admin', run: roleAndStatusOnOneAdmin },
+  { name: 'write.role.every-blocked-status', run: roleEveryBlockedStatus },
+  { name: 'write.status.every-blocked-status', run: statusEveryBlockedStatus },
   { name: 'write.role.spelling-other-holder', run: roleOtherHolder },
   { name: 'write.status.spelling-written', run: statusWritten },
   { name: 'write.status.spelling-other-holder', run: statusOtherHolder }

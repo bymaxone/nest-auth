@@ -30,7 +30,7 @@ export interface FaultRow {
 }
 
 const taken = (): AuthException => new AuthException(AUTH_ERROR_CODES.EMAIL_ALREADY_EXISTS)
-const stranger = (): string => `stranger-${randomUUID()}@conformance.test`
+export const stranger = (): string => `stranger-${randomUUID()}@conformance.test`
 
 /** A `create` that answers what the good one stored, changed by `change`. */
 const createdAs =
@@ -54,7 +54,7 @@ const foundAs =
   })
 
 /** The list a good store answers, each row changed by `change`, given the stored row. */
-const listedAs =
+export const listedAs =
   (change: (item: Record<string, unknown>, stored: AuthPlatformUser | null) => unknown): Fault =>
   (good) => ({
     list: async (params) => {

@@ -137,6 +137,12 @@ export const BYMAX_AUTH_MEMBERSHIP_REPOSITORY = Symbol('BYMAX_AUTH_MEMBERSHIP_RE
 export const BYMAX_AUTH_USER_DIRECTORY_REPOSITORY = Symbol('BYMAX_AUTH_USER_DIRECTORY_REPOSITORY')
 
 /**
+ * Injection token for the optional {@link ITenantRegistry}, the list of tenants a deployment accepts.
+ * Provide it in `extraProviders`; without it no tenant is looked up and nothing about tenants changes.
+ */
+export const BYMAX_AUTH_TENANT_REGISTRY = Symbol('BYMAX_AUTH_TENANT_REGISTRY')
+
+/**
  * Injection token for the host's {@link IWorkspaceAuditRepository} implementation.
  *
  * Optional, and a feature switch: providing it in `extraProviders` mounts

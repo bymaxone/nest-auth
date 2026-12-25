@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto'
 import type { SafeAuthPlatformUser } from '../server/interfaces/platform-user-repository.interface'
 import {
   expectThat,
+  isListedInOrder,
   sortedIds,
   type PlatformKit,
   type PlatformKitCase
@@ -74,24 +75,84 @@ async function orderAndPaging(kit: PlatformKit): Promise<void> {
   expectThat(first.items.length <= PAGE_LIMIT, 'a page must hold at most `limit` rows')
   expectThat(first.nextCursor !== null, 'a page that leaves rows behind must answer a cursor')
   const walked = await kit.collect({ limit: PAGE_LIMIT })
-  const largerIdFirst = rows
-    .map((row) => row.id)
-    .sort()
-    .reverse()
-  const expected = [...rows].sort(
-    (x, y) =>
-      y.createdAt.getTime() - x.createdAt.getTime() ||
-      largerIdFirst.indexOf(x.id) - largerIdFirst.indexOf(y.id)
-  )
   expectThat(
-    walked.map((row) => row.id).join() === expected.map((row) => row.id).join(),
+    isListedInOrder(walked, rows),
     'rows must come in (createdAt DESC, id DESC) order, each exactly once across the pages'
+  )
+  const whole = await kit.collect()
+  expectThat(
+    walked.map((row) => row.id).join() === whole.map((row) => row.id).join(),
+    'the order must be the same with a limit of 100 as with small pages'
   )
   const second = await kit.list()({ limit: PAGE_LIMIT, cursor: first.nextCursor })
   expectThat(
     second.nextCursor === null,
     'a final page that exactly fills the limit must answer a null cursor'
   )
+}
+
+/** A tie of three at one instant, with a newer and an older account, walked at three page sizes. */
+async function tieAcrossPages(kit: PlatformKit): Promise<void> {
+  const tie = new Date(Date.UTC(2031, 5, 1))
+  const instants = [new Date(Date.UTC(2029, 0, 1)), tie, tie, tie, new Date(Date.UTC(2032, 0, 1))]
+  const rows = []
+  for (const createdAt of instants) rows.push(await kit.seed({ createdAt }))
+  expectThat(
+    rows.map((row) => Number(row.createdAt)).join() === instants.map(Number).join(),
+    'seed must store the createdAt it was given, or the tie is not a tie'
+  )
+  for (const limit of [1, 2, 3]) {
+    const walked = await kit.collect({ limit })
+    expectThat(
+      isListedInOrder(walked, rows),
+      `accounts created at one instant must each appear once, in order, when the page boundary falls inside the tie (limit ${String(limit)})`
+    )
+  }
+}
+
+/** Every page of every filtered, paged and cursor read, held to the safe projection. */
+async function safeWhenFiltered(kit: PlatformKit): Promise<void> {
+  const { activeStatus } = kit.adapter.vocabulary
+  const token = randomUUID()
+  const secrets = {
+    passwordHash: `hash-${token}`,
+    mfaSecret: `mfa-${token}`,
+    mfaRecoveryCodes: [`code-${token}`]
+  }
+  for (let count = 0; count < 3; count += 1) await kit.seed(secrets)
+  const reads = [
+    { query: 'staff' },
+    { statuses: [activeStatus] },
+    { query: 'staff', statuses: [activeStatus] }
+  ]
+  for (const read of reads) {
+    const pages = await kit.pages({ ...read, limit: 1 })
+    expectThat(
+      pages.length === 3,
+      'a filtered read must return the accounts that match, one page at a time'
+    )
+    expectSafeRows(
+      pages.flatMap((page) => page.items),
+      token
+    )
+  }
+}
+
+/** Matches older than the accounts the filter leaves out, read through a page smaller than the newer rows. */
+async function filterBeforeLimit(kit: PlatformKit): Promise<void> {
+  const { blockedStatus } = kit.adapter.vocabulary
+  for (let count = 0; count < 3; count += 1) {
+    await kit.seed({ name: `needle ${String(count)}`, status: blockedStatus })
+  }
+  for (let count = 0; count < 4; count += 1) await kit.seed()
+  const filters = [{ query: 'needle' }, { statuses: [blockedStatus] }]
+  for (const filter of filters) {
+    const pages = await kit.pages({ ...filter, limit: 2 })
+    expectThat(
+      pages.map((page) => page.items.length).join() === '2,1',
+      'a filter must apply before the page is cut: a page holds `limit` rows unless it is the last'
+    )
+  }
 }
 
 async function limitBounds(kit: PlatformKit): Promise<void> {
@@ -175,6 +236,9 @@ async function countTallies(kit: PlatformKit): Promise<void> {
 export const readCases: PlatformKitCase[] = [
   { name: 'read.list-safe-projection', run: safeProjection },
   { name: 'read.list-order-and-paging', run: orderAndPaging },
+  { name: 'read.list-tie-across-pages', run: tieAcrossPages },
+  { name: 'read.list-safe-when-filtered', run: safeWhenFiltered },
+  { name: 'read.list-filter-before-limit', run: filterBeforeLimit },
   { name: 'read.list-limit-bounds', run: limitBounds },
   { name: 'read.list-filters', run: filters },
   { name: 'read.list-cursor-restarts', run: cursorRestarts },

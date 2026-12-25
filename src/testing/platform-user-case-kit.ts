@@ -65,6 +65,10 @@ export interface PlatformKit {
   seed: (over?: Partial<PlatformUserSeed>) => Promise<AuthPlatformUser>
   /** Every row a query returns, following the cursor to the end. */
   collect: (query?: CollectQuery) => Promise<SafeAuthPlatformUser[]>
+  /** Every page a query returns, following the cursor to the end. */
+  pages: (query?: CollectQuery) => Promise<PlatformUserPage[]>
+  /** An id no account holds: the adapter's `missingId`, or a random UUID. */
+  missingId: string
   /** The row of one account as the port lists it; the case fails when the port does not list it. */
   rowOf: (id: string) => Promise<SafeAuthPlatformUser>
   /** The ids of the accounts that hold the admin role in a status that is not blocked. */
@@ -81,20 +85,67 @@ export interface PlatformKit {
   statusWrite: () => NonNullable<IPlatformUserRepository['updateStatusGuarded']>
 }
 
+/** Whether every neighbouring pair of `ids` is strictly descending under `compare`. */
+const descendingUnder = (
+  ids: readonly string[],
+  compare: (a: string, b: string) => number
+): boolean => ids.slice(1).every((id, at) => compare(ids[at] as string, id) > 0)
+
+/** Larger code units first: the order of a byte-wise or code-unit comparison. */
+const byCodeUnits = (a: string, b: string): number => (a < b ? -1 : 1)
+
+/** Whether an id is a whole number written in digits. */
+const isInteger = (id: string): boolean => /^\d+$/.test(id)
+
+/**
+ * Whether accounts created at one instant are listed in an order a sound store may give: larger id first
+ * under code units, or, when every id is an integer, as numbers, or under the runtime's language collation.
+ *
+ * @param ids - The ids of one tied group, in the order the store listed them.
+ * @returns Whether the group is in a sound order.
+ */
+export function tieOrderIsSound(ids: readonly string[]): boolean {
+  if (descendingUnder(ids, byCodeUnits)) return true
+  if (ids.every(isInteger) && descendingUnder(ids, (a, b) => (BigInt(a) > BigInt(b) ? 1 : -1))) {
+    return true
+  }
+  return descendingUnder(ids, (a, b) => a.localeCompare(b))
+}
+
+/**
+ * Whether `listed` holds every account of `seeded` once, newest first, with each group created at one
+ * instant in a sound tie order.
+ *
+ * @param listed - The rows a read returned, in order.
+ * @param seeded - The accounts the case stored.
+ * @returns Whether the listing is complete and in order.
+ */
+export function isListedInOrder(
+  listed: readonly { id: string; createdAt: Date }[],
+  seeded: readonly { id: string }[]
+): boolean {
+  if (sortedIds(listed).join() !== sortedIds(seeded).join()) return false
+  const times = listed.map((row) => row.createdAt.getTime())
+  if (times.slice(1).some((time, at) => time > (times[at] as number))) return false
+  return [...new Set(times)].every((time) =>
+    tieOrderIsSound(listed.filter((row) => row.createdAt.getTime() === time).map((row) => row.id))
+  )
+}
+
 /** The ids of rows, sorted. */
 export const sortedIds = (rows: readonly { id: string }[]): string[] =>
   rows.map((row) => row.id).sort()
 
-/** Every row a paged read returns, following the cursor to the end. */
+/** Every page a paged read returns, following the cursor to the end. */
 async function collectPages(
   read: (cursor: string | undefined) => Promise<PlatformUserPage>
-): Promise<SafeAuthPlatformUser[]> {
-  const rows: SafeAuthPlatformUser[] = []
+): Promise<PlatformUserPage[]> {
+  const pages: PlatformUserPage[] = []
   let cursor: string | undefined
-  for (let pages = 0; pages < MAX_PAGES; pages += 1) {
+  for (let count = 0; count < MAX_PAGES; count += 1) {
     const answer = await read(cursor)
-    rows.push(...answer.items)
-    if (answer.nextCursor === null) return rows
+    pages.push(answer)
+    if (answer.nextCursor === null) return pages
     cursor = answer.nextCursor
   }
   throw new Error(`the cursor did not end within ${MAX_PAGES} pages`)
@@ -136,16 +187,23 @@ export function makePlatformKit(
     needMethod(requireAll, method, found)
   const list = (): NonNullable<IPlatformUserRepository['list']> =>
     needs('list', repository.list?.bind(repository))
-  const collect: PlatformKit['collect'] = async (query = {}) =>
+  const pages: PlatformKit['pages'] = async (query = {}) =>
     await collectPages(
       async (cursor) =>
         await list()({ limit: 100, ...query, ...(cursor === undefined ? {} : { cursor }) })
     )
+  const collect: PlatformKit['collect'] = async (query) => {
+    const rows: SafeAuthPlatformUser[] = []
+    for (const page of await pages(query)) rows.push(...page.items)
+    return rows
+  }
   return {
     adapter,
     repository,
     seed: seedFactory(adapter),
     collect,
+    pages,
+    missingId: adapter.missingId ?? randomUUID(),
     rowOf: async (id): Promise<SafeAuthPlatformUser> => {
       const found = (await collect()).find((row) => row.id === id)
       expectThat(found !== undefined, 'list must return an account that was seeded')

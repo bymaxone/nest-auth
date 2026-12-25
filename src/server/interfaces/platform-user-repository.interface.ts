@@ -171,12 +171,16 @@ export interface UpdatePlatformRoleParams {
   /** The role to write. */
   role: string
   /**
-   * The role the platform must keep at least one non-blocked holder of. When the account holds it and no
-   * other account in a non-blocked status would hold it after the write, nothing is written and the
-   * answer is `'last_admin'`.
+   * The role the platform must keep at least one non-blocked holder of. The rule applies only when the
+   * write takes this role away from an account that holds it: if no other account holds it in a status that
+   * is not blocked, nothing is written and the answer is `'last_admin'`.
    */
   protectedRole?: string
-  /** The statuses that count as blocked, each compared ignoring letter case, as sign-in compares them. */
+  /**
+   * The statuses that count as blocked, each compared ignoring letter case, as sign-in compares them. A
+   * listed status that no account holds, or that the host's own status type does not have, is not an error
+   * and blocks nothing.
+   */
   blockedStatuses?: readonly string[]
 }
 
@@ -194,12 +198,16 @@ export interface UpdatePlatformStatusGuardedParams {
   /** The status to write. */
   status: string
   /**
-   * The role the platform must keep at least one non-blocked holder of. When `status` is blocked, the
-   * account holds this role and no other non-blocked account would, nothing is written and the answer is
-   * `'last_admin'`.
+   * The role the platform must keep at least one non-blocked holder of. The rule applies only when `status`
+   * is blocked and the account holds this role: if no other account holds it in a status that is not
+   * blocked, nothing is written and the answer is `'last_admin'`.
    */
   protectedRole?: string
-  /** The statuses that count as blocked, each compared ignoring letter case, as sign-in compares them. */
+  /**
+   * The statuses that count as blocked, each compared ignoring letter case, as sign-in compares them. A
+   * listed status that no account holds, or that the host's own status type does not have, is not an error
+   * and blocks nothing.
+   */
   blockedStatuses?: readonly string[]
 }
 
@@ -321,7 +329,13 @@ export interface IPlatformUserRepository {
    * Optional. One keyset page of platform administrators in `(createdAt DESC, id DESC)` order.
    *
    * MUST NOT select `passwordHash`, `mfaSecret` or `mfaRecoveryCodes`. A malformed cursor restarts from
-   * the first page. Platform administrators have no tenant, so the order does not name one.
+   * the first page. Platform administrators have no tenant, so the order does not name one. The filters are
+   * applied before the page is cut: a page holds `limit` rows unless it is the last, however many newer rows
+   * the filters leave out.
+   *
+   * Accounts created at one instant are ordered by one fixed total order on the id, larger id first. The
+   * conformance kit accepts code-unit order, numeric order when every id is an integer, or the runtime's
+   * language collation.
    */
   list?(params: ListPlatformUsersParams): Promise<PlatformUserPage>
 
