@@ -31,6 +31,8 @@ interface Setup {
   planeOff?: boolean
   /** The plane is on and no protected role is given. */
   noRole?: boolean
+  /** The plane is on and the host configures no platform hierarchy. */
+  noHierarchy?: boolean
   repo?: { [K in keyof IPlatformUserRepository]?: IPlatformUserRepository[K] | undefined } | null
 }
 
@@ -63,7 +65,9 @@ function build(setup: Setup = {}) {
   }
   const options = {
     roles:
-      setup.enabled === false ? { hierarchy: {} } : { hierarchy: {}, platformHierarchy: HIERARCHY },
+      setup.enabled === false || setup.noHierarchy === true
+        ? { hierarchy: {} }
+        : { hierarchy: {}, platformHierarchy: HIERARCHY },
     platform: {
       enabled: setup.planeOff === true ? false : (setup.enabled ?? true),
       mfa: 'optional',
@@ -165,6 +169,14 @@ describe('PlatformAdminActions.changeRole', () => {
     const error = await failure(() =>
       actions.changeRole({ id: target.id, role: 'SUPPORT' }, SUPPORT)
     )
+    expect(code(error)).toBe(AUTH_ERROR_CODES.INSUFFICIENT_ROLE)
+  })
+
+  /** With no platform hierarchy configured nothing is granted: an administrator reaches no one. */
+  it('refuses an administrator when the host configures no platform hierarchy', async () => {
+    const { actions, store } = build({ noHierarchy: true })
+    const target = await seed(store, 'SUPPORT')
+    const error = await failure(() => actions.suspend({ id: target.id }, SUPER))
     expect(code(error)).toBe(AUTH_ERROR_CODES.INSUFFICIENT_ROLE)
   })
 
