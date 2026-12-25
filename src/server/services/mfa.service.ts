@@ -429,7 +429,6 @@ export class MfaService {
     await pinned(this.recordEnabled(user, userId, context, tenantId, ip, userAgent))
   }
 
-  /** Stores `mfa_enabled`; a refusal in required mode reaches the caller. */
   private async recordEnabled(
     user: AuthUser | AuthPlatformUser,
     userId: string,
@@ -448,12 +447,7 @@ export class MfaService {
     )
   }
 
-  /**
-   * Ends the sessions the new factor outdates. When the sweep is refused the event is stored
-   * before the refusal is raised: the factor is already on, a repeat answers
-   * `MFA_ALREADY_ENABLED`, and no later call could store it. The sweep's refusal is the one the
-   * caller gets, and the notice and the hook do not fire, as for any failed sweep.
-   */
+  /** Ends the sessions the new factor outdates; a refused sweep still stores the event, since a repeat could not. */
   private async endSessionsOrRecord(
     user: AuthUser | AuthPlatformUser,
     userId: string,
