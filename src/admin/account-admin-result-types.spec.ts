@@ -14,6 +14,7 @@ import type {
   AdminUserSummary,
   ReverificationResult
 } from './account-admin.types'
+import type { PlatformAdministratorPage, PlatformAdministratorView } from './platform-admin.types'
 
 /** Fragments that mark a key as a credential, a factor's secret or a session's secret, whatever its spelling. */
 type SecretFragment = 'password' | 'secret' | 'token' | 'hash' | 'recovery' | 'credential' | 'otp'
@@ -49,7 +50,9 @@ export type NoSecretInAnyResult = [
   Expect<CarriesNoSecret<ReverificationResult>>,
   Expect<CarriesNoSecret<AdminSessionView>>,
   Expect<CarriesNoSecret<AdminMembershipView>>,
-  Expect<CarriesNoSecret<AdminOwnedWorkspaceView>>
+  Expect<CarriesNoSecret<AdminOwnedWorkspaceView>>,
+  Expect<CarriesNoSecret<PlatformAdministratorView>>,
+  Expect<CarriesNoSecret<PlatformAdministratorPage>>
 ]
 
 /** Types that carry a secret under different spellings and shapes; each must be reported as carrying one. */

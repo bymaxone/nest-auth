@@ -45,6 +45,7 @@ import type { AdminStatuses } from './admin-options'
 import { AuthAuditExportService } from './audit-export.service'
 import { AuthAdminService } from './auth-admin.service'
 import { PlatformAdminActions } from './platform-admin-actions'
+import { PlatformAdminCredentials } from './platform-admin-credentials'
 import {
   BYMAX_AUTH_ADMIN_PLATFORM_PROTECTED_ROLE,
   BYMAX_AUTH_ADMIN_PLATFORM_STATUSES,
@@ -316,6 +317,7 @@ function assemble(
       AccountSecurityActions,
       AccountDeletionActions,
       PlatformAdminActions,
+      PlatformAdminCredentials,
       PlatformAdminService,
       ...optionProviders,
       {

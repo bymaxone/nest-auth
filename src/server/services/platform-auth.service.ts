@@ -7,6 +7,7 @@ import {
 } from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { logoutPendingKey, logoutPendingTtlSeconds } from '../constants/logout-pending'
+import { sessionId } from '../constants/session-id'
 import { sessionIndexKey } from '../constants/user-keys'
 import { hmacSha256, sha256 } from '../crypto/secure-token'
 import type { PlatformLoginDto } from '../dto/platform-login.dto'
@@ -40,9 +41,13 @@ import { isMfaEnrollmentRequired } from '../utils/platform-mfa-policy'
 import { runDetached } from '../utils/run-detached'
 import { createEmptyHookContext } from '../utils/sanitize-headers'
 import { logoutAccessWrites, type EndedSessionAccess } from '../utils/session-access'
-import { revokeEverySession } from '../utils/session-revocation'
+import {
+  announceSessionsRevoked,
+  revokeEverySession,
+  revokeSparingOne
+} from '../utils/session-revocation'
 import { checked, pinned, PinnedAll } from '../utils/settle'
-import { raiseFirst, settleAfter, settleTogether } from '../utils/settle-writes'
+import { raiseFirst, settleAfter, settleTogether, settleWrites } from '../utils/settle-writes'
 import { AuthEventsRecorder } from './auth-events.recorder'
 import { BruteForceService } from './brute-force.service'
 import { PasswordService } from './password.service'
@@ -50,6 +55,9 @@ import { TokenManagerService } from './token-manager.service'
 
 /** What the two login events of the platform plane have in common. */
 const PASSWORD_LOGIN = { plane: 'platform', via: 'password' } as const
+
+/** How many times the spared session is looked up again after it rotated away mid-sweep. */
+const KEPT_SESSION_ATTEMPTS = 3
 
 /**
  * Core authentication service for platform administrators.
@@ -660,6 +668,74 @@ export class PlatformAuthService {
   async invalidatePlatformAccessTokens(userId: string): Promise<void> {
     // The platform plane carries no tenant, as `endSessions` says.
     await pinned(this.redis.bumpUserTokenEpoch(userId, undefined, 'platform'))
+  }
+
+  /**
+   * Ends every platform session of the admin but the one whose refresh family is `sid`, and advances
+   * the token epoch.
+   *
+   * The session is found by its family id, which is what the access token's `sid` claim carries:
+   * a scan reads the index once, then one record per live session until the one that names this
+   * admin and this family is found, and that one is spared; a lookup makes at most three scans. The
+   * removal itself is one script that re-reads the
+   * index, so a session written between the lookup and the script is ended too. A rotation is atomic
+   * (the old record goes and the successor joins the index in one script), so a spared session that
+   * rotates during the lookup or before the removal is found again by the next lookup, a bounded
+   * number of times. An absent or malformed `sid`, or one no live session of the admin carries after
+   * the last lookup, ends every session, the caller's included: sparing nothing is safer than
+   * sparing a session this method could not identify.
+   *
+   * The epoch is per admin, so the caller's current access token ends as well. The caller's refresh
+   * session stays, so the next refresh continues; a client that does not refresh sees one 401.
+   *
+   * If the index or a record cannot be read, every session is still ended before the original error
+   * is raised.
+   *
+   * @param userId - The platform admin's internal ID.
+   * @param sid - The family id of the session to keep, from the caller's verified access token.
+   */
+  async revokeOtherPlatformSessions(userId: string, sid: string | undefined): Promise<void> {
+    const reason = 'other_sessions_revoked'
+    const family = sessionId(sid)
+    for (let attempt = 0; family !== undefined && attempt < KEPT_SESSION_ATTEMPTS; attempt += 1) {
+      const kept = await pinned(this.liveSessionOf(userId, family, reason))
+      if (kept === undefined) continue
+      const done = await pinned(revokeSparingOne(this.redis, userId, undefined, kept, 'platform'))
+      if (done !== null) {
+        announceSessionsRevoked(this.hooks, this.logger, {
+          userId,
+          plane: 'platform',
+          reason,
+          sessionIds: done.revoked
+        })
+        return
+      }
+    }
+    await pinned(this.endSessions(userId, reason))
+  }
+
+  /**
+   * The hash of the admin's live refresh session of family `family`, or `undefined` when none holds it.
+   *
+   * A read the store refuses ends every session of the admin first, then raises the refusal.
+   */
+  private async liveSessionOf(
+    userId: string,
+    family: string,
+    reason: SessionRevocationReason
+  ): Promise<string | undefined> {
+    try {
+      const index = sessionIndexKey('platform', userId, this.options.hmacKey, undefined)
+      const members = (await pinned(this.redis.smembers(index))).filter((m) => m.startsWith('prt:'))
+      for (const member of members) {
+        const owner = await pinned(this.redis.readSessionOwner(member))
+        if (owner.userId === userId && owner.familyId === family) return member.slice('prt:'.length)
+      }
+      return undefined
+    } catch (refused: unknown) {
+      await pinned(settleWrites([(): Promise<unknown> => this.endSessions(userId, reason)]))
+      throw refused
+    }
   }
 
   /** {@link revokeAllPlatformSessions}, with the reason the host is told. */

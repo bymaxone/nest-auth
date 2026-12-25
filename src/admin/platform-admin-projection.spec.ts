@@ -45,6 +45,7 @@ describe('readPlatformPage', () => {
     ['x'],
     [{ query: 5 }],
     [{ query: '' }],
+    [{ query: 'q'.repeat(129) }],
     [{ cursor: 5 }],
     [{ cursor: 'c'.repeat(4097) }],
     [{ statuses: [] }],

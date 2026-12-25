@@ -27,16 +27,19 @@ import type {
 
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from './account-admin-input'
 import { assertActor, assertPlatformRoleWithinReach } from './admin-actor'
-import type { AdminActorInput } from './admin-actor'
+import type { AdminActor, AdminActorInput, SystemActor } from './admin-actor'
 import { AdminAuditRunner } from './admin-audit-runner'
 import type { AdminAuditRecord } from './admin-audit-runner'
 import { assertActiveIsNotBlocked, assertSuspendedIsBlocked } from './admin-options'
 import type { AdminStatuses } from './admin-options'
 import { PlatformAdminActions } from './platform-admin-actions'
+import { PlatformAdminCredentials } from './platform-admin-credentials'
 import { readCreateInput, readPlatformId, readPlatformPage } from './platform-admin-input'
 import type {
+  ChangeOwnPasswordInput,
   CreatePlatformAdministratorInput,
-  PlatformAdministratorListInput
+  PlatformAdministratorListInput,
+  SetPlatformAdministratorPasswordInput
 } from './platform-admin-input'
 import {
   BYMAX_AUTH_ADMIN_PLATFORM_PROTECTED_ROLE,
@@ -99,6 +102,7 @@ export class PlatformAdminService {
     @Inject(BYMAX_AUTH_PLATFORM_PASSWORD_PREPARER)
     private readonly passwords: IPlatformPasswordPreparer,
     private readonly actions: PlatformAdminActions,
+    private readonly credentials: PlatformAdminCredentials,
     @Optional()
     @Inject(BYMAX_AUTH_ADMIN_PLATFORM_USERS)
     private readonly users?: IPlatformUserRepository,
@@ -125,16 +129,35 @@ export class PlatformAdminService {
    */
   describeConfig(): PlatformAdminConfig {
     const users = this.users
+    const canList = typeof users?.list === 'function'
+    const canCount = typeof users?.count === 'function'
+    const canCreate = typeof users?.create === 'function'
+    const canChangeRole = this.actions.can('changeRole')
+    const canSuspend = this.actions.can('suspend')
+    const canReactivate = this.actions.can('reactivate')
+    const canRevokeSessions = this.actions.can('revokeSessions')
     return {
       isPlatformEnabled: this.options.platform.enabled,
       isRepositoryConfigured: users !== undefined,
-      canList: typeof users?.list === 'function',
-      canCount: typeof users?.count === 'function',
-      canCreate: typeof users?.create === 'function',
-      canChangeRole: this.actions.can('changeRole'),
-      canSuspend: this.actions.can('suspend'),
-      canReactivate: this.actions.can('reactivate'),
-      canRevokeSessions: this.actions.can('revokeSessions'),
+      isManagementConfigured:
+        this.options.platform.enabled &&
+        canList &&
+        canCount &&
+        canCreate &&
+        canChangeRole &&
+        canSuspend &&
+        canReactivate &&
+        canRevokeSessions,
+      canList,
+      canCount,
+      canCreate,
+      canChangeRole,
+      canSuspend,
+      canReactivate,
+      canRevokeSessions,
+      canResetMfa: this.credentials.can('resetMfa'),
+      canSetPassword: this.credentials.can('setPassword'),
+      canChangeOwnPassword: this.credentials.can('changeOwnPassword'),
       mfa: this.options.platform.mfa,
       checkStatus: this.options.platform.checkStatus,
       maxPageSize: MAX_PAGE_SIZE,
@@ -306,6 +329,47 @@ export class PlatformAdminService {
     actor: AdminActorInput
   ): Promise<PlatformAdministratorView> {
     return await this.actions.revokeSessions(input, actor)
+  }
+
+  /**
+   * Removes an administrator's second factor and ends every one of its sessions.
+   *
+   * @param input - `{ id }`.
+   * @param actor - A system caller, or a platform administrator other than the target whose role includes the target's.
+   * @returns The administrator afterwards.
+   * @throws {@link AuthException} see {@link PlatformAdminCredentials.resetMfa}.
+   */
+  async resetAdministratorMfa(
+    input: unknown,
+    actor: AdminActorInput
+  ): Promise<PlatformAdministratorView> {
+    return await this.credentials.resetMfa(input, actor)
+  }
+
+  /**
+   * Sets an administrator's password and ends every one of its sessions. For the system caller only.
+   *
+   * @param input - `{ id, password }`.
+   * @param actor - A system caller.
+   * @throws {@link AuthException} see {@link PlatformAdminCredentials.setPassword}.
+   */
+  async setAdministratorPassword(
+    input: SetPlatformAdministratorPasswordInput,
+    actor: SystemActor
+  ): Promise<void> {
+    await this.credentials.setPassword(input, actor)
+  }
+
+  /**
+   * Changes the calling administrator's own password after it proves the current one, and ends every
+   * other session and the caller's current access token.
+   *
+   * @param input - `{ currentPassword, newPassword, sid? }`.
+   * @param actor - A platform administrator.
+   * @throws {@link AuthException} see {@link PlatformAdminCredentials.changeOwnPassword}.
+   */
+  async changeOwnPassword(input: ChangeOwnPasswordInput, actor: AdminActor): Promise<void> {
+    await this.credentials.changeOwnPassword(input, actor)
   }
 
   /**

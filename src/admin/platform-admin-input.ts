@@ -104,6 +104,13 @@ export function readPlatformId(raw: unknown): string {
   return text(own(objectOf(raw), 'id'))
 }
 
+/** A password the platform sign-in would accept: a string of at most 128 characters, not blank, no unpaired surrogate. */
+function passwordOf(value: unknown): string {
+  if (typeof value !== 'string' || UNPAIRED.test(value)) throw invalid()
+  if (value.length > MAX_PASSWORD || !NOT_BLANK.test(value)) throw invalid()
+  return value
+}
+
 /** A name the console shows: 2 to 128 characters counted as the registration counts them, no control character. */
 function nameOf(value: unknown): string {
   if (typeof value !== 'string' || UNPAIRED.test(value) || CONTROL.test(value)) throw invalid()
@@ -126,16 +133,15 @@ export function readCreateInput(
 ): CreatePlatformAdministratorInput {
   const input = objectOf(raw)
   const email = own(input, 'email')
-  const password = own(input, 'password')
-  if (typeof email !== 'string' || typeof password !== 'string') throw invalid()
+  if (typeof email !== 'string') throw invalid()
   const normalised = email.trim().toLowerCase()
   // The platform sign-in takes the address through `@IsEmail` (which itself stops at 254 bytes, inside the
   // sign-in's own `@MaxLength(255)`), and the password
   // through `@Matches(/\S/)` and `@MaxLength(128)`: an account stored with anything else could never sign in.
   // The sign-in pipe refuses an unpaired surrogate in any string, and `isEmail` throws a raw `URIError` on one.
-  if (UNPAIRED.test(email) || UNPAIRED.test(password)) throw invalid()
+  if (UNPAIRED.test(email)) throw invalid()
   if (!isEmail(normalised)) throw invalid()
-  if (password.length > MAX_PASSWORD || !NOT_BLANK.test(password)) throw invalid()
+  const password = passwordOf(own(input, 'password'))
   const role = text(own(input, 'role'))
   if (!Object.hasOwn(hierarchy, role)) throw invalid()
   return { email: normalised, name: nameOf(own(input, 'name')), password, role }
@@ -173,4 +179,47 @@ export function readPlatformReason(raw: unknown): string | undefined {
   if (reason === undefined) return undefined
   if (typeof reason !== 'string' || reason.length > MAX_REASON) throw invalid()
   return reason
+}
+
+/** The parameters of a password set by the system caller. */
+export interface SetPlatformAdministratorPasswordInput {
+  id: string
+  password: string
+}
+
+/**
+ * Validates the `{ id, password }` of a password set.
+ *
+ * @param raw - The caller's input.
+ * @returns The id and the password as given.
+ * @throws {@link AuthException} `auth.validation` for a missing or mistyped id, or a password the sign-in could not take.
+ */
+export function readPasswordSet(raw: unknown): SetPlatformAdministratorPasswordInput {
+  return { id: readPlatformId(raw), password: passwordOf(own(objectOf(raw), 'password')) }
+}
+
+/** The parameters of an administrator changing its own password. */
+export interface ChangeOwnPasswordInput {
+  currentPassword: string
+  newPassword: string
+  /** The refresh family of the caller's session, from its verified access token; every session ends when absent. */
+  sid?: string
+}
+
+/**
+ * Validates the input of an administrator changing its own password.
+ *
+ * @param raw - The caller's input.
+ * @returns Both passwords as given, and `sid` when one was.
+ * @throws {@link AuthException} `auth.validation` for a password the sign-in could not take, or a `sid` that is not a string.
+ */
+export function readOwnPasswordChange(raw: unknown): ChangeOwnPasswordInput {
+  const input = objectOf(raw)
+  const sid = own(input, 'sid')
+  if (sid !== undefined && typeof sid !== 'string') throw invalid()
+  return {
+    currentPassword: passwordOf(own(input, 'currentPassword')),
+    newPassword: passwordOf(own(input, 'newPassword')),
+    ...(sid === undefined ? {} : { sid })
+  }
 }

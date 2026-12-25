@@ -57,3 +57,23 @@ export function assertPlatformOutranks(
     throw new AuthException(AUTH_ERROR_CODES.INSUFFICIENT_ROLE)
   }
 }
+
+/**
+ * Refuses every caller but the named system caller.
+ *
+ * @param actor - The caller, already accepted by `assertActor`.
+ * @throws {@link AuthException} `auth.forbidden` for a platform administrator.
+ */
+export function assertSystemCaller(actor: AdminActorInput): void {
+  if (own(actor, 'system') !== true) throw new AuthException(AUTH_ERROR_CODES.FORBIDDEN)
+}
+
+/**
+ * The id of the platform administrator `actor` is.
+ *
+ * @param actor - A caller `assertActor` accepted with `platformOnly` and no system caller.
+ * @returns The administrator's own id.
+ */
+export function ownIdOf(actor: AdminActorInput): string {
+  return String(own(actor, 'userId'))
+}
