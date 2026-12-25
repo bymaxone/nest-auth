@@ -28,6 +28,38 @@ const BLOCKED_STATUS_CODES = new Map<string, AuthErrorCode>([
   ['pending_approval', AUTH_ERROR_CODES.PENDING_APPROVAL]
 ])
 
+/** What an account may do right now, from its row alone. */
+export type EffectiveAccountState =
+  | { readonly kind: 'ok' }
+  | { readonly kind: 'blocked'; readonly status: string }
+  | { readonly kind: 'pending_deletion'; readonly deleteAfter: Date }
+
+/**
+ * Reads whether an account may act: a host block wins, then a scheduled deletion, else it may.
+ *
+ * `status` is never written by a scheduled deletion, so a ban or suspension applied meanwhile
+ * shows as itself and survives a cancel. A row whose adapter omits `deletionScheduledAt` is
+ * read as not scheduled; the scheduling path refuses such a row before it writes anything.
+ *
+ * @param user - The row's `status` and `deletionScheduledAt`.
+ * @param blockedStatuses - Configured statuses that deny authentication.
+ * @returns `blocked` with the stored status, `pending_deletion` with the due date, or `ok`.
+ */
+export function effectiveAccountState(
+  user: { readonly status: string; readonly deletionScheduledAt?: Date | null },
+  blockedStatuses: readonly string[]
+): EffectiveAccountState {
+  assertRootIsStandard()
+  const canonical = user.status.toLowerCase()
+  if (blockedStatuses.some((blocked) => blocked.toLowerCase() === canonical)) {
+    return { kind: 'blocked', status: user.status }
+  }
+  const due = user.deletionScheduledAt
+  return due === null || due === undefined
+    ? { kind: 'ok' }
+    : { kind: 'pending_deletion', deleteAfter: due }
+}
+
 /**
  * Throws when `status` is one of the configured blocked account statuses.
  *
@@ -52,11 +84,34 @@ const BLOCKED_STATUS_CODES = new Map<string, AuthErrorCode>([
 export function assertNotBlocked(status: string, blockedStatuses: readonly string[]): void {
   // Called after the lookup of the account by every flow that gates on its status, so the check sits here and not in each of them.
   assertRootIsStandard()
-  const canonical = status.toLowerCase()
+  // A status alone carries no scheduled deletion, so the state here is `ok` or `blocked`.
+  const state = effectiveAccountState({ status }, blockedStatuses)
+  if (state.kind === 'blocked') throw blockedException(state.status.toLowerCase())
+}
 
-  if (!blockedStatuses.some((blocked) => blocked.toLowerCase() === canonical)) {
-    return
-  }
+/**
+ * Throws when the account may not act: a host-blocked status, or a scheduled deletion.
+ *
+ * Unlike {@link assertNotBlocked} it reads the whole row, so a scheduled deletion refuses too, with
+ * the due date in `details.deleteAfter` since the row is in hand. A host block is reported first.
+ *
+ * @param user - The row's `status` and `deletionScheduledAt`.
+ * @param blockedStatuses - Configured statuses that deny authentication.
+ * @throws {@link AuthException} with the blocked-status code, or `auth.account_pending_deletion`, HTTP 403.
+ */
+export function assertAccountUsable(
+  user: { readonly status: string; readonly deletionScheduledAt?: Date | null },
+  blockedStatuses: readonly string[]
+): void {
+  const state = effectiveAccountState(user, blockedStatuses)
+  if (state.kind === 'ok') return
+  if (state.kind === 'blocked') throw blockedException(state.status.toLowerCase())
+  throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_PENDING_DELETION, {
+    deleteAfter: state.deleteAfter.toISOString()
+  })
+}
 
-  throw new AuthException(BLOCKED_STATUS_CODES.get(canonical) ?? AUTH_ERROR_CODES.ACCOUNT_INACTIVE)
+/** The refusal that names a blocked status, or the generic inactive one when it has no code. */
+function blockedException(canonical: string): AuthException {
+  return new AuthException(BLOCKED_STATUS_CODES.get(canonical) ?? AUTH_ERROR_CODES.ACCOUNT_INACTIVE)
 }

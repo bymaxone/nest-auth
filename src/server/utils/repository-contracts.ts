@@ -203,7 +203,9 @@ export const RECORD_CONTRACTS = {
       oauthProvider: '~string',
       oauthProviderId: '~string',
       lastLoginAt: '~date',
-      createdAt: '~date'
+      createdAt: '~date',
+      deletionScheduledAt: 'date|null?',
+      deletionStartedAt: 'date|null?'
     },
     nested: {}
   },
@@ -494,7 +496,9 @@ const SAFE_USER = {
     oauthProvider: '~string',
     oauthProviderId: '~string',
     lastLoginAt: '~date',
-    createdAt: '~date'
+    createdAt: '~date',
+    deletionScheduledAt: 'date|null?',
+    deletionStartedAt: 'date|null?'
   },
   nested: {}
 } as const satisfies Contract<SafeAuthUser>

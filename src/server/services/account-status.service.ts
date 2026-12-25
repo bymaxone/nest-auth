@@ -12,6 +12,7 @@ import {
   GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
+import { PENDING_DELETION_STATUS_MARKER } from '../constants/pending-deletion'
 import { userSubject } from '../constants/user-subject'
 import { hmacSha256 } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
@@ -20,7 +21,11 @@ import type { IPlatformUserRepository } from '../interfaces/platform-user-reposi
 import type { IUserRepository } from '../interfaces/user-repository.interface'
 import { logStore } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
-import { assertNotBlocked } from '../utils/assert-not-blocked'
+import {
+  assertAccountUsable,
+  assertNotBlocked,
+  effectiveAccountState
+} from '../utils/assert-not-blocked'
 import { checked, pinned, PinnedAll } from '../utils/settle'
 
 /**
@@ -205,7 +210,11 @@ export class AccountStatusService {
         // The account is gone; the token outlived it.
         throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
       }
-      status = userRecord.status
+      // The cache holds the effective state: a host block under its own status, else the marker
+      // for a scheduled deletion, else the status.
+      const state = effectiveAccountState(userRecord, this.options.blockedStatuses)
+      status =
+        state.kind === 'pending_deletion' ? PENDING_DELETION_STATUS_MARKER : userRecord.status
       await pinned(this.fillCache(statusKey, status, cacheTtl))
       if (requireVerified) {
         verified = userRecord.emailVerified ? '1' : '0'
@@ -215,6 +224,10 @@ export class AccountStatusService {
 
     // Passed as stored, not normalized here: `assertNotBlocked` canonicalizes both sides itself,
     // so folding the case first does the same work twice and puts the case rule in two places.
+    // The cached marker carries no due date: the row is not in hand on this path.
+    if (status === PENDING_DELETION_STATUS_MARKER) {
+      throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_PENDING_DELETION)
+    }
     assertNotBlocked(status, this.options.blockedStatuses)
 
     // Email verification is a gate on API access, not only on `login`. Registration mints a
@@ -264,7 +277,7 @@ export class AccountStatusService {
   }): Promise<void> {
     const user = await pinned(this.userRepo.findById({ id: ref.userId, tenantId: ref.tenantId }))
     if (!user) throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
-    assertNotBlocked(user.status, this.options.blockedStatuses)
+    assertAccountUsable(user, this.options.blockedStatuses)
     if (this.options.emailVerification.required && !user.emailVerified) {
       throw new AuthException(AUTH_ERROR_CODES.EMAIL_NOT_VERIFIED)
     }

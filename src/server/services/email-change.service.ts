@@ -33,7 +33,7 @@ import {
   readIndexValue,
   storeEmailChange
 } from '../redis/email-change.script'
-import { assertNotBlocked } from '../utils/assert-not-blocked'
+import { assertAccountUsable } from '../utils/assert-not-blocked'
 import { stringifyJson } from '../utils/captured-builtins'
 import { redactedChannelError } from '../utils/describe-error'
 import { sendWithLocale } from '../utils/email-locale'
@@ -214,7 +214,7 @@ export class EmailChangeService implements OnModuleInit {
     this.assertStillBound(context, user)
     // Standing is re-read too: a token minted before a suspension must not move the recovery
     // address (where a password reset goes) of an account that has since been blocked.
-    assertNotBlocked(user.status, this.options.blockedStatuses)
+    assertAccountUsable(user, this.options.blockedStatuses)
     // Re-checked here and not only at request time: the two are separated by the whole TTL,
     // and whoever registers the address in between would otherwise lose it to this change.
     await pinned(this.assertAddressIsFree(user, context.newEmail))

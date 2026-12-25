@@ -40,6 +40,21 @@ export interface AuthUser {
   /** Account lifecycle status (e.g. 'active', 'suspended', 'pending'). Application-defined. */
   status: string
 
+  /**
+   * When the account's scheduled deletion falls due, or `null` when none is scheduled.
+   *
+   * Read by every gate that decides whether the account may act, so an adapter must return
+   * `null`, never leave it out: a row that omits it is read as not scheduled. Optional only so an
+   * existing adapter keeps compiling; it is required once `accountDeletion.graceDays` is above 0.
+   */
+  deletionScheduledAt?: Date | null
+
+  /**
+   * When the deferred deletion began its irreversible steps, or `null` before that. Once set, a
+   * cancel is refused. Same rule as `deletionScheduledAt`: return `null`, never leave it out.
+   */
+  deletionStartedAt?: Date | null
+
   /** Tenant identifier that scopes the user to a specific organization. */
   tenantId: string
 
