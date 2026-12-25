@@ -6,8 +6,15 @@
  */
 
 import { NoReferrerInterceptor } from './no-referrer.interceptor'
+import { partial } from '../oauth/__tests__/partial'
 
 import type { CallHandler, ExecutionContext } from '@nestjs/common'
+import type { HttpArgumentsHost } from '@nestjs/common/interfaces/features/arguments-host.interface'
+
+/** A handler that answers with the given stream, or runs the given body. */
+function handler(handle: () => unknown): CallHandler {
+  return partial<CallHandler>({ handle: handle as never })
+}
 
 function makeContext(): { ctx: ExecutionContext; headers: Record<string, string> } {
   const headers: Record<string, string> = {}
@@ -16,9 +23,8 @@ function makeContext(): { ctx: ExecutionContext; headers: Record<string, string>
       headers[name] = value
     }
   }
-  const ctx = {
-    switchToHttp: () => ({ getResponse: () => response })
-  } as unknown as ExecutionContext
+  const http = partial<HttpArgumentsHost>({ getResponse: (() => response) as never })
+  const ctx = partial<ExecutionContext>({ switchToHttp: () => http })
   return { ctx, headers }
 }
 
@@ -30,7 +36,7 @@ describe('NoReferrerInterceptor', () => {
   it('should stamp no-referrer and return the handler stream untouched', () => {
     const { ctx, headers } = makeContext()
     const stream = Symbol('handler-stream')
-    const next = { handle: () => stream } as unknown as CallHandler
+    const next = handler(() => stream)
 
     expect(interceptor.intercept(ctx, next)).toBe(stream)
     expect(headers).toEqual({ 'Referrer-Policy': 'no-referrer' })
@@ -40,12 +46,10 @@ describe('NoReferrerInterceptor', () => {
   // set before the handler is called.
   it('should stamp the policy before the handler runs', () => {
     const { ctx, headers } = makeContext()
-    const next = {
-      handle: () => {
-        expect(headers['Referrer-Policy']).toBe('no-referrer')
-        throw new Error('handler failed')
-      }
-    } as unknown as CallHandler
+    const next = handler(() => {
+      expect(headers['Referrer-Policy']).toBe('no-referrer')
+      throw new Error('handler failed')
+    })
 
     expect(() => interceptor.intercept(ctx, next)).toThrow('handler failed')
   })
