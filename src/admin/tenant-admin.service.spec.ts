@@ -285,6 +285,18 @@ describe('TenantAdminService', () => {
       expect(tenant.metadata).not.toBe(stored.metadata)
     })
 
+    it('keeps a metadata entry whose key is __proto__ as an own entry', async () => {
+      const registry = await seeded()
+      const metadata = JSON.parse('{"__proto__":"kept","plan":"free"}') as Record<string, string>
+      const row = { ...(await registry.findById('acme-id'))!, metadata }
+      Object.assign(registry, { findById: jest.fn().mockResolvedValue(row) })
+
+      const tenant = await serviceOf(registry).getTenant({ tenantId: 'acme-id' }, PLATFORM)
+
+      expect(Object.keys(tenant.metadata).sort()).toEqual(['__proto__', 'plan'])
+      expect(Object.getPrototypeOf(tenant.metadata)).toBe(Object.prototype)
+    })
+
     it('returns a tenant that has no host label', async () => {
       const registry = await seeded()
       const row = { ...(await registry.findById('acme-id'))!, hostLabel: null }

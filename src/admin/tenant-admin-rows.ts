@@ -47,12 +47,14 @@ function domains(row: Record<string, unknown>): string[] {
 function metadata(row: Record<string, unknown>): Record<string, string> {
   const value: unknown = Reflect.get(row, 'metadata')
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw fault()
-  const out: Record<string, string> = {}
-  for (const [key, item] of Object.entries(value)) {
+  const entries = Object.entries(value)
+  const out: [string, string][] = []
+  for (const [key, item] of entries) {
     if (typeof item !== 'string') throw fault()
-    out[key] = item
+    out.push([key, item])
   }
-  return out
+  // `fromEntries` defines each key as an own property, so a key named `__proto__` is kept.
+  return Object.fromEntries(out)
 }
 
 function statusOf(row: Record<string, unknown>): TenantStatus {
