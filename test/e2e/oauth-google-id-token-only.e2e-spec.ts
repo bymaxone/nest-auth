@@ -38,7 +38,7 @@ describe('Google by ID token alone (E2E)', () => {
           tokenDelivery: mode,
           oauth: { google: { idTokenAudiences: [GOOGLE_AUDIENCE] } }
         },
-        { controllers: { auth: true, oauth: true } }
+        { controllers: { auth: true, oauth: true, capabilities: true } }
       ))
     })
 
@@ -73,6 +73,15 @@ describe('Google by ID token alone (E2E)', () => {
 
       expect(res.status).toBe(200)
       expect(res.body.user.email).toBe(`g-${mode}@example.com`)
+    })
+
+    // Scenario: a front end reads what the backend offers. Expected: Google by ID token and not by redirect.
+    it('lists Google under idTokenProviders and not under redirectProviders', async () => {
+      const res = await request(app.getHttpServer()).get('/capabilities')
+
+      expect(res.status).toBe(200)
+      expect(res.body.oauth.idTokenProviders).toEqual(['google'])
+      expect(res.body.oauth.redirectProviders).toEqual([])
     })
 
     // Scenario: the browser flow on a backend with no redirect credentials. Expected: the answer of any provider
