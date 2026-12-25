@@ -12,7 +12,7 @@ import {
   type TenantKit,
   type TenantKitCase
 } from './tenant-registry-case-kit'
-import { expectWhole } from './tenant-registry-state-helpers'
+import { expectWhole, scribbleOn, snapshot } from './tenant-registry-state-helpers'
 
 /** The cases that read a registry: lookups by id, label and domain, and what a lookup of nothing answers. */
 export const readCases: readonly TenantKitCase[] = [
@@ -149,6 +149,29 @@ export const readCases: readonly TenantKitCase[] = [
         must(second).metadata.a === '1',
         'changing a returned row must not change the stored one'
       )
+    }
+  },
+  {
+    name: 'read.lookups-are-copies',
+    run: async (kit: TenantKit): Promise<void> => {
+      const stored = await kit.store({
+        status: 'pending_deletion',
+        suspendedAt: new Date(Date.UTC(2031, 2, 3)),
+        deletionScheduledFor: new Date(Date.UTC(2032, 4, 5))
+      })
+      const kept = snapshot(stored)
+      const lookups = [
+        async () => await kit.registry.findById(stored.id),
+        async () => await kit.registry.findByHostLabel(String(stored.hostLabel)),
+        async () => await kit.registry.findByDomain(String(stored.domains[0]))
+      ]
+      for (const lookup of lookups) scribbleOn(must(await lookup()))
+      for (const lookup of lookups)
+        expectWhole(
+          await lookup(),
+          kept,
+          'a lookup after a caller changed the rows lookups returned'
+        )
     }
   }
 ]

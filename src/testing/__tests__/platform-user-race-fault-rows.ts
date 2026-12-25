@@ -163,6 +163,11 @@ export const raceFaultRows: readonly FaultRow[] = [
     (p, s) => p.query === undefined && s === 'ACTIVE'
   ),
   ...filteredLeaks('read.list-safe-when-filtered', (p, s) => p.query === 'staff' && s === 'ACTIVE'),
+  ...filteredLeaks(
+    'read.list-safe-when-filtered',
+    (p) => p.query === 'staff' && p.limit !== undefined && p.limit > 1
+  ),
+  ...filteredLeaks('read.list-safe-when-filtered', (_p, s) => s.includes('SUSPENDED')),
   {
     name: 'write.concurrent.one-account-demoted-twice',
     why: 'the first write is the one that loses',

@@ -163,6 +163,35 @@ describe('a broken registry fails the case that states its rule', () => {
     )
   })
 
+  describe('a registry whose lookups share one part of the row they hold', () => {
+    /** Every lookup answers a new row whose part named by `shared` is the one the registry first read. */
+    const sharing = (
+      shared: 'domains' | 'suspendedAt' | 'deletionScheduledFor'
+    ): ITenantRegistry => {
+      const base = sound()
+      const held = new Map<string, AuthTenant[typeof shared]>()
+      const through = async (row: AuthTenant | null): Promise<AuthTenant | null> => {
+        if (row === null) return null
+        const part = held.get(row.id) ?? row[shared]
+        held.set(row.id, part)
+        return { ...row, [shared]: part }
+      }
+      return {
+        ...base,
+        findById: async (id) => await through(await base.findById(id)),
+        findByHostLabel: async (label) => await through(await base.findByHostLabel(label)),
+        findByDomain: async (domain) => await through(await base.findByDomain(domain))
+      }
+    }
+    it.each(['domains', 'suspendedAt', 'deletionScheduledFor'] as const)(
+      'hands out the same %s to every caller',
+      async (shared) => {
+        const failed = await failuresOf(sharing(shared))
+        expect(failed['read.lookups-are-copies']).toMatch(/^a lookup after a caller changed/u)
+      }
+    )
+  })
+
   describe('a search that is not a case-insensitive prefix of the label or the name', () => {
     /** A registry whose list filters in memory with the given test, on one unbounded page. */
     const searching = (keeps: (row: AuthTenant, search: string) => boolean): ITenantRegistry => {

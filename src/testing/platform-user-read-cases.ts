@@ -112,7 +112,7 @@ async function tieAcrossPages(kit: PlatformKit): Promise<void> {
 
 /** Every page of every filtered, paged and cursor read, held to the safe projection. */
 async function safeWhenFiltered(kit: PlatformKit): Promise<void> {
-  const { activeStatus } = kit.adapter.vocabulary
+  const { activeStatus, blockedStatus } = kit.adapter.vocabulary
   const token = randomUUID()
   const secrets = {
     passwordHash: `hash-${token}`,
@@ -120,15 +120,26 @@ async function safeWhenFiltered(kit: PlatformKit): Promise<void> {
     mfaRecoveryCodes: [`code-${token}`]
   }
   for (let count = 0; count < 3; count += 1) await kit.seed(secrets)
+  // Blocked accounts that the query `staff` does not match, so the reads below count them by status only.
+  for (let count = 0; count < 2; count += 1)
+    await kit.seed({
+      ...secrets,
+      status: blockedStatus,
+      name: `other ${String(count)}`,
+      email: `other-${randomUUID()}@conformance.test`
+    })
   const reads = [
-    { query: 'staff' },
-    { statuses: [activeStatus] },
-    { query: 'staff', statuses: [activeStatus] }
+    { read: { query: 'staff' }, limit: 1, rows: 3 },
+    { read: { statuses: [activeStatus] }, limit: 1, rows: 3 },
+    { read: { query: 'staff', statuses: [activeStatus] }, limit: 1, rows: 3 },
+    { read: { query: 'staff' }, limit: 2, rows: 3 },
+    { read: { statuses: [activeStatus, blockedStatus] }, limit: 2, rows: 5 }
   ]
-  for (const read of reads) {
-    const pages = await kit.pages({ ...read, limit: 1 })
+  for (const { read, limit, rows } of reads) {
+    const pages = await kit.pages({ ...read, limit })
     expectThat(
-      pages.length === 3,
+      pages.length === Math.ceil(rows / limit) &&
+        pages.flatMap((page) => page.items).length === rows,
       'a filtered read must return the accounts that match, one page at a time'
     )
     expectSafeRows(
