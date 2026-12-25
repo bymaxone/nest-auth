@@ -346,6 +346,14 @@ describe('BymaxAuthAdminModule.forRootAsync platform option', () => {
     await moduleRef.close()
   })
 
+  // Scenario: the factory returns a platform status that is blank. Expected: boot fails naming
+  // `platform.statuses`, not the account plane's `statuses`.
+  it('names platform.statuses when the factory returns a blank platform status', async () => {
+    await expect(boot({ platform: { statuses: { active: '  ' } } }, HIERARCHY)).rejects.toThrow(
+      'BymaxAuthAdminModule: platform.statuses.active must be a non-blank string of at most 64 characters.'
+    )
+  })
+
   // Scenario: upgrade case (b), through the factory: the host's `blockedStatuses` lacks the platform plane's
   // default `suspended`. Expected: boot fails naming both options; the status in another letter case boots;
   // so does a host that binds no platform repository.

@@ -201,6 +201,14 @@ describe('readAdministrator policy fields', () => {
     expect(readAdministrator({ ...ROW, status }, POLICY).isBlocked).toBe(expected)
   })
 
+  /** One matching entry among several is enough: a blocked status need not equal every entry. */
+  it('reports a status isBlocked when it matches only one of several blocked statuses', () => {
+    const policy = { ...POLICY, blockedStatuses: ['banned', 'Suspended'] }
+
+    expect(readAdministrator({ ...ROW, status: 'suspended' }, policy).isBlocked).toBe(true)
+    expect(readAdministrator({ ...ROW, status: 'active' }, policy).isBlocked).toBe(false)
+  })
+
   /** Enrolment is demanded only when the plane requires a factor and none is enrolled. */
   it.each([
     [true, false, true],
