@@ -19,7 +19,6 @@ import {
   BYMAX_AUTH_PLATFORM_USER_REPOSITORY,
   BYMAX_AUTH_USER_REPOSITORY,
   guardUserDirectory,
-  guardPlatformUserRepository,
   guardUserRepository
 } from '@bymax-one/nest-auth'
 import type {
@@ -47,6 +46,7 @@ import { AuthAuditExportService } from './audit-export.service'
 import { AuthAdminService } from './auth-admin.service'
 import { BYMAX_AUTH_ADMIN_PLATFORM_USERS } from './platform-admin-options'
 import { PlatformAdminService } from './platform-admin.service'
+import { guardAdminPlatformUsers } from './platform-user-writes'
 import { BYMAX_AUTH_ADMIN_PROTECTED_ROLE, resolveProtectedRole } from './protected-role'
 
 /** What `BymaxAuthAdminModule.forRoot` takes. */
@@ -265,7 +265,7 @@ function assemble(
       {
         provide: BYMAX_AUTH_ADMIN_PLATFORM_USERS,
         useFactory: (users?: IPlatformUserRepository): IPlatformUserRepository | undefined =>
-          users === undefined ? undefined : guardPlatformUserRepository(users),
+          users === undefined ? undefined : guardAdminPlatformUsers(users),
         inject: [{ token: BYMAX_AUTH_PLATFORM_USER_REPOSITORY, optional: true }]
       }
     ],

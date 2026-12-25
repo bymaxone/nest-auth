@@ -8,7 +8,7 @@
  * names, so the host decides who may see it. There is no HTTP route: the write is for a bootstrap script
  * or an operator console that the host protects itself, because a route that creates the most privileged
  * identity unauthenticated is a takeover primitive. The password goes through the library's own policy
- * and hash, and appears in no log, no audit detail and no error.
+ * and hash, and appears in no log, no audit detail and no error the caller receives.
  */
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 
@@ -50,6 +50,7 @@ import type {
   PlatformAdministratorPage,
   PlatformAdministratorView
 } from './platform-admin.types'
+import { finishedCreate } from './platform-user-writes'
 
 /** What the platform administration reads of the authentication module's options. */
 type PlatformOptions = Pick<ResolvedOptions, 'roles' | 'platform'>
@@ -61,6 +62,8 @@ const SCOPE = { platformOnly: true, system: true } as const
 interface StoredRow {
   created: boolean
   row: unknown
+  /** The guard's refusal of a row the host had already stored; the caller still receives it. */
+  unreadable?: unknown
 }
 
 /** The id of a row that cannot be projected, when it holds a non-empty string. */
@@ -219,14 +222,19 @@ export class PlatformAdminService {
   }
 
   /**
-   * Projects what the store answered and closes the audit record. Once `create` has resolved the account
-   * exists, so a row that cannot be projected is still audited as created; after a refused create nothing
-   * was made, so the same fault closes as failed.
+   * Projects what the store answered and closes the audit record. Once the host's `create` has resolved the
+   * account exists, whether the guard refused to copy the row (`unreadable`) or the projection faults on it, so
+   * the audit says created, with the id only when the host's row held one, and the caller still gets the fault.
+   * After a create the host refused nothing was made, so the same fault closes as failed.
    */
   private async conclude(
     record: AdminAuditRecord,
     stored: StoredRow
   ): Promise<PlatformAdministratorCreated> {
+    if (stored.unreadable !== undefined) {
+      await record.close('succeeded', { created: true, ...idOf(stored.row) })
+      throw stored.unreadable
+    }
     let administrator: PlatformAdministratorView
     try {
       administrator = readAdministrator(stored.row)
@@ -250,6 +258,9 @@ export class PlatformAdminService {
     try {
       return { created: true, row: await create(data) }
     } catch (error) {
+      // The host stored the row and the guard refused to copy it: the account exists, so the audit says so.
+      const done = finishedCreate(data)
+      if (done.finished) return { created: true, row: done.row, unreadable: error }
       if (!(error instanceof AuthException) || !isTaken(error)) throw error
     }
     // A row that vanished between the refusal and this read is `null`, which the projection faults on.

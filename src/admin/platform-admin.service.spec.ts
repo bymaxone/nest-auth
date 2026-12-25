@@ -16,6 +16,7 @@ import type { AdminAuditEvent, IPlatformUserRepository } from '@bymax-one/nest-a
 import { PlatformLoginDto } from '../server/dto/platform-login.dto'
 import { AdminAuditRunner } from './admin-audit-runner'
 import { PlatformAdminService } from './platform-admin.service'
+import { guardAdminPlatformUsers } from './platform-user-writes'
 
 const PLATFORM = { plane: 'platform', userId: 'p1', role: 'SUPER' } as const
 const LOW = { plane: 'platform', userId: 'p2', role: 'SUPPORT' } as const
@@ -97,7 +98,8 @@ function build(setup: Setup = {}) {
           roles: { hierarchy: { MEMBER: [] }, platformHierarchy: HIERARCHY },
           platform: { enabled: true, mfa: setup.mfa ?? 'optional', checkStatus: true }
         }
-  const service = new PlatformAdminService(runner, options as never, STATUSES, passwords, repo)
+  const guarded = repo === undefined ? undefined : guardAdminPlatformUsers(repo)
+  const service = new PlatformAdminService(runner, options as never, STATUSES, passwords, guarded)
   return { service, events, passwords, repo: repo as jest.Mocked<IPlatformUserRepository> }
 }
 
@@ -322,8 +324,11 @@ describe('PlatformAdminService.createAdministrator', () => {
     expect(events[0]?.actor).toEqual({ id: 'bootstrap' })
   })
 
-  /** The password appears in no audit event, no log line and no error, on success or failure. */
-  it('never exposes the password', async () => {
+  /**
+   * The password appears in no audit event, no log line and no error the caller receives. Through the guard an
+   * untyped repository failure reaches the caller as `auth.internal`, which carries nothing of its message.
+   */
+  it('keeps the password out of every audit event, log line and surfaced error', async () => {
     const spies = (['log', 'warn', 'error', 'debug', 'verbose'] as const).map((level) =>
       jest.spyOn(Logger.prototype, level).mockImplementation(() => undefined)
     )
@@ -336,7 +341,7 @@ describe('PlatformAdminService.createAdministrator', () => {
     const seen = JSON.stringify([ok.events, bad.events, spies.map((s) => s.mock.calls)])
     expect(seen).not.toContain(PASSWORD)
     expect(seen).not.toContain('ops@example.com')
-    expect(error.message).toBe(`boom ${PASSWORD}`)
+    expect(JSON.stringify([error.message, error.getResponse()])).not.toContain(PASSWORD)
     spies.forEach((s) => s.mockRestore())
   })
 
@@ -396,6 +401,23 @@ describe('PlatformAdminService.createAdministrator', () => {
     ['an empty id', { id: '' }, { role: 'SUPPORT', created: true }],
     ['a non-text id', { id: 7 }, { role: 'SUPPORT', created: true }],
     ['a row that is text', 'stored', { role: 'SUPPORT', created: true }],
+    ['undefined', undefined, { role: 'SUPPORT', created: true }],
+    [
+      'no password hash',
+      { ...ROW, passwordHash: undefined },
+      { role: 'SUPPORT', created: true, id: 'p9' }
+    ],
+    [
+      'a numeric second factor flag',
+      { ...ROW, mfaEnabled: 0 },
+      { role: 'SUPPORT', created: true, id: 'p9' }
+    ],
+    ['a null role', { ...ROW, role: null }, { role: 'SUPPORT', created: true, id: 'p9' }],
+    [
+      'a creation time that is not a date',
+      { ...ROW, createdAt: 'not a date' },
+      { role: 'SUPPORT', created: true, id: 'p9' }
+    ],
     [
       'an id that throws when read',
       Object.defineProperty({}, 'id', {
@@ -420,15 +442,17 @@ describe('PlatformAdminService.createAdministrator', () => {
     expect(events[1]).toMatchObject({ outcome: 'succeeded', details: { created: true } })
   })
 
-  /** Any other store failure is audited as failed and surfaces unchanged. */
-  it.each([new AuthException(AUTH_ERROR_CODES.FORBIDDEN), new Error('down')])(
-    'audits a failed create: %s',
-    async (cause) => {
-      const { service, events } = build({ repo: { create: jest.fn().mockRejectedValue(cause) } })
-      await expect(service.createAdministrator(INPUT, SYSTEM)).rejects.toBe(cause)
-      expect(events.map((e) => e.outcome)).toEqual(['requested', 'failed'])
-    }
-  )
+  /** Any other store failure is audited as failed; a typed refusal surfaces as it is, any other becomes internal. */
+  it.each([
+    [new AuthException(AUTH_ERROR_CODES.FORBIDDEN), AUTH_ERROR_CODES.FORBIDDEN],
+    [new Error('down'), AUTH_ERROR_CODES.INTERNAL]
+  ])('audits a failed create: %s', async (cause, code) => {
+    const { service, events } = build({ repo: { create: jest.fn().mockRejectedValue(cause) } })
+    await expect(service.createAdministrator(INPUT, SYSTEM)).rejects.toMatchObject({
+      response: { error: { code } }
+    })
+    expect(events.map((e) => e.outcome)).toEqual(['requested', 'failed'])
+  })
 
   /** A rejected password is audited as failed and nothing is stored. */
   it('stores nothing when the policy refuses the password', async () => {
@@ -542,12 +566,14 @@ describe('PlatformAdminService create: who may grant, and what may sign in', () 
     }
   })
 
-  /** Any failure other than a taken e-mail surfaces as it is: the existing row is never answered for it. */
+  /** Any failure other than a taken e-mail surfaces: the existing row is never answered for it. */
   it.each([[new AuthException(AUTH_ERROR_CODES.INTERNAL)], [new Error('store down')]])(
     'rethrows a store failure that is not a taken e-mail (%s)',
     async (cause) => {
       const { service, repo } = build({ repo: { create: jest.fn().mockRejectedValue(cause) } })
-      await expect(service.createAdministrator(INPUT, SYSTEM)).rejects.toBe(cause)
+      await expect(service.createAdministrator(INPUT, SYSTEM)).rejects.toMatchObject({
+        response: { error: { code: AUTH_ERROR_CODES.INTERNAL } }
+      })
       expect(repo.findByEmail).not.toHaveBeenCalled()
     }
   )

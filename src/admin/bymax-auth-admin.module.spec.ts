@@ -90,7 +90,7 @@ const PLATFORM_USERS_PROVIDER = {
 }
 
 /** Boots the admin module beside a main module with the platform plane on and, optionally, its repository. */
-function compilePlatform(repository: object | undefined) {
+function compilePlatform(repository: object | undefined, hooks: object = {}) {
   const auth = BymaxAuthModule.registerAsync({
     useFactory: () => ({
       jwt: { secret: 'xY9!kL2@mN5#pQ8$rS1%tU4^vW7&zA0B' },
@@ -102,7 +102,7 @@ function compilePlatform(repository: object | undefined) {
       { provide: BYMAX_AUTH_REDIS_CLIENT, useValue: {} },
       { provide: BYMAX_AUTH_USER_REPOSITORY, useValue: {} },
       { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: completeEmailProvider() },
-      { provide: BYMAX_AUTH_HOOKS, useValue: {} },
+      { provide: BYMAX_AUTH_HOOKS, useValue: hooks },
       ...(repository === undefined
         ? []
         : [{ provide: BYMAX_AUTH_PLATFORM_USER_REPOSITORY, useValue: repository }])
@@ -140,6 +140,27 @@ describe('BymaxAuthAdminModule platform administration', () => {
       canList: false,
       roles: ['SUPER']
     })
+  })
+
+  // Scenario: the host stores the administrator and answers a row the guard cannot copy (no `passwordHash`).
+  // Expected: the caller gets `auth.internal`, and the trail says the account was created, not failed.
+  it('audits a create whose stored row the guard refuses as created', async () => {
+    const outcomes: { outcome: string; details?: unknown }[] = []
+    const create = jest.fn().mockResolvedValue({ id: 'p7', email: 'a@b.co' })
+    const moduleRef = await compilePlatform(
+      { create, findByEmail: jest.fn() },
+      { onAdminAction: (e: { outcome: string; details?: unknown }) => void outcomes.push(e) }
+    )
+    const input = { email: 'a@b.co', name: 'Ada', password: 'a-long-enough-pass-1', role: 'SUPER' }
+
+    const refused = moduleRef
+      .get(PlatformAdminService)
+      .createAdministrator(input, { system: true, name: 'ops' })
+
+    await expect(refused).rejects.toMatchObject({ response: { error: { code: 'auth.internal' } } })
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(outcomes.map((e) => e.outcome)).toEqual(['requested', 'succeeded'])
+    expect(outcomes[1]?.details).toEqual({ role: 'SUPER', created: true, id: 'p7' })
   })
 
   // Scenario: no platform repository bound. Expected: the service still boots and reports it.
