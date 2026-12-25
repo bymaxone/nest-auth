@@ -4,6 +4,7 @@
  * @layer Testing
  */
 
+import type { AuthTenant } from '../server/interfaces/tenant-registry.interface'
 import { TENANT_STATUSES } from '../shared/constants/tenant-statuses'
 import {
   allOf,
@@ -161,9 +162,11 @@ export const readCases: readonly TenantKitCase[] = [
       })
       const kept = snapshot(stored)
       const lookups = [
-        async () => await kit.registry.findById(stored.id),
-        async () => await kit.registry.findByHostLabel(String(stored.hostLabel)),
-        async () => await kit.registry.findByDomain(String(stored.domains[0]))
+        async (): Promise<AuthTenant | null> => await kit.registry.findById(stored.id),
+        async (): Promise<AuthTenant | null> =>
+          await kit.registry.findByHostLabel(String(stored.hostLabel)),
+        async (): Promise<AuthTenant | null> =>
+          await kit.registry.findByDomain(String(stored.domains[0]))
       ]
       for (const lookup of lookups) scribbleOn(must(await lookup()))
       for (const lookup of lookups)
