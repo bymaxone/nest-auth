@@ -1,103 +1,89 @@
-/**
- * normaliseHost — unit tests
- *
- * The normaliser is the one place a host string becomes a lookup key, so the cases pin what is
- * accepted, what is returned as written, and every shape that must answer `null`.
- */
-
 import { normaliseHost } from './normalise-host'
 
 describe('normaliseHost', () => {
-  // Scenario: plain hosts in any case, with and without a trailing dot. Expected: lower case,
-  // one dot stripped, no port.
   it.each([
-    ['acme.example.com', 'acme.example.com'],
-    ['ACME.Example.COM', 'acme.example.com'],
-    ['acme.example.com.', 'acme.example.com'],
-    ['localhost', 'localhost']
-  ])('should normalise %p to host %p', (input, host) => {
-    expect(normaliseHost(input)).toStrictEqual({ host, port: null })
+    ['example.com', { host: 'example.com', port: null }],
+    ['EXAMPLE.com', { host: 'example.com', port: null }],
+    ['example.com.', { host: 'example.com', port: null }],
+    ['example.com:8443', { host: 'example.com', port: '8443' }],
+    ['example.com:443', { host: 'example.com', port: '443' }],
+    ['example.com:80', { host: 'example.com', port: '80' }],
+    ['bücher.example', { host: 'xn--bcher-kva.example', port: null }],
+    ['[::1]', { host: '[::1]', port: null }],
+    ['[::1]:3000', { host: '[::1]', port: '3000' }],
+    ['127.1', { host: '127.0.0.1', port: null }],
+    ['127.0.0.1:8080', { host: '127.0.0.1', port: '8080' }],
+    ['localhost:65535', { host: 'localhost', port: '65535' }],
+    ['ACME.Example.COM', { host: 'acme.example.com', port: null }],
+    ['acme.example.com:00080', { host: 'acme.example.com', port: '00080' }],
+    ['Bücher.example', { host: 'xn--bcher-kva.example', port: null }],
+    ['0x7f.1', { host: '127.0.0.1', port: null }],
+    ['127.0.0.1', { host: '127.0.0.1', port: null }],
+    ['my_container:3000', { host: 'my_container', port: '3000' }]
+  ])('reads %s', (input, expected) => {
+    expect(normaliseHost(input)).toEqual(expected)
   })
 
-  // Scenario: a port is present. Expected: returned as written, a default port is not removed.
-  it.each([
-    ['acme.example.com:8080', '8080'],
-    ['acme.example.com:443', '443'],
-    ['acme.example.com:0', '0'],
-    ['acme.example.com:00080', '00080'],
-    ['acme.example.com:65535', '65535']
-  ])('should return the port of %p as written', (input, port) => {
-    expect(normaliseHost(input)).toStrictEqual({ host: 'acme.example.com', port })
-  })
-
-  // Scenario: an internationalised host. Expected: its ASCII (punycode) form.
-  it('should convert an internationalised host to ASCII', () => {
-    expect(normaliseHost('Bücher.example')).toStrictEqual({
-      host: 'xn--bcher-kva.example',
-      port: null
-    })
-  })
-
-  // Scenario: IP hosts. Expected: a numeric host comes back as URL canonicalises it, a bracketed
-  // IPv6 keeps its brackets.
-  it.each([
-    ['127.0.0.1', '127.0.0.1', null],
-    ['0x7f.1', '127.0.0.1', null],
-    ['[::1]', '[::1]', null],
-    ['[::1]:8080', '[::1]', '8080']
-  ])('should canonicalise the IP host %p', (input, host, port) => {
-    expect(normaliseHost(input)).toStrictEqual({ host, port })
-  })
-
-  // Scenario: shapes that are not a bare host[:port]. Expected: null, never a partial answer.
   it.each([
     ['empty', ''],
-    ['userinfo', 'user@acme.example.com'],
-    ['userinfo with password', 'user:pw@acme.example.com'],
-    ['path', 'acme.example.com/path'],
-    ['query', 'acme.example.com?x=1'],
-    ['fragment', 'acme.example.com#x'],
-    ['scheme', 'https://acme.example.com'],
-    ['backslash', 'acme.example.com\\evil.com'],
-    ['percent', 'acme%2eexample.com'],
-    ['space', 'acme example.com'],
-    ['leading space', ' acme.example.com'],
-    ['tab', 'acme.example.com\t'],
-    ['newline', 'acme.example.com\n'],
-    ['null byte', 'acme.example.com\u0000'],
-    ['control character', 'acme\u0007.example.com'],
+    ['userinfo', 'user@example.com'],
+    ['path', 'example.com/x'],
+    ['query', 'example.com?x=1'],
+    ['fragment', 'example.com#x'],
+    ['backslash', 'example.com\\x'],
+    ['percent', 'ex%61mple.com'],
+    ['space', 'exa mple.com'],
+    ['tab', 'example.com\t'],
+    ['newline', 'exam\nple.com'],
+    ['control', 'example\u0000.com'],
     ['empty label', 'a..b'],
-    ['two trailing dots', 'a..'],
+    ['trailing empty label', 'a..'],
+    ['leading dot', '.example.com'],
     ['only a dot', '.'],
-    ['leading dot', '.acme.example.com'],
-    ['empty port', 'acme.example.com:'],
-    ['non-digit port', 'acme.example.com:80a'],
-    ['signed port', 'acme.example.com:+80'],
-    ['six-digit port', 'acme.example.com:123456'],
-    ['port above 65535', 'acme.example.com:65536'],
-    ['two ports', 'acme.example.com:80:90'],
+    ['port without digits', 'example.com:'],
+    ['port with letters', 'example.com:80a'],
+    ['port too long', 'example.com:123456'],
+    ['port above 65535', 'example.com:65536'],
+    ['port zero', 'example.com:0'],
     ['unbracketed IPv6', '::1'],
     ['unbracketed IPv6 with port', '2001:db8::1:80'],
-    ['bracket not closed', '[::1'],
-    ['text after the bracket', '[::1]x'],
+    ['bad bracket', '[::1'],
+    ['bracket then junk', '[::1]x'],
+    ['scheme', 'https://example.com'],
+    [
+      'host over 253 characters',
+      `${'a'.repeat(63)}.${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(63)}.com`
+    ],
+    ['a label URL refuses', 'exa_mple.com\u0080'],
+    ['userinfo with password', 'user:pw@acme.example.com'],
+    ['leading space', ' acme.example.com'],
+    ['signed port', 'acme.example.com:+80'],
+    ['two ports', 'acme.example.com:80:90'],
     ['bracketed non-IPv6', '[acme]'],
     ['wildcard', '*.example.com'],
-    ['space inside a label', 'a b.example.com']
-  ])('should answer null for %s', (_name, input) => {
+    ['a no-break space', 'acme\u00a0.example.com'],
+    ['an ideographic space', 'acme.example.com\u3000'],
+    ['a zero-width no-break space URL would drop', 'acme\ufeff.example.com'],
+    ['a comma in the host', 'a,b.example.com'],
+    ['a semicolon in the host', 'a;b.example.com'],
+    ['an asterisk inside a label', 'a*b.example.com'],
+    ['two ideographic full stops', 'a\u3002\u3002b'],
+    ['a leading ideographic full stop', '\u3002example.com'],
+    ['a trailing pair of ideographic full stops', 'example.com\u3002\u3002']
+  ])('refuses %s', (_name, input) => {
     expect(normaliseHost(input)).toBeNull()
   })
 
-  // Scenario: length of an ASCII host. Expected: 253 characters pass, 254 do not.
-  it('should accept an ASCII host of 253 characters and refuse one of 254', () => {
-    const label = 'a'.repeat(63)
-    const ok = `${label}.${label}.${label}.${'a'.repeat(61)}`
-    expect(ok).toHaveLength(253)
-    expect(normaliseHost(ok)).toStrictEqual({ host: ok, port: null })
-    expect(normaliseHost(`${ok}a`)).toBeNull()
-  })
+  it.each([[undefined], [null], [42], [{}], [['a.example.com']]])(
+    'answers null for the non-string %p, without throwing',
+    (input) => {
+      expect(Reflect.apply(normaliseHost, undefined, [input])).toBeNull()
+    }
+  )
 
-  // Scenario: input that is not a string, from a host that lies about types. Expected: null.
-  it.each([[undefined], [null], [42], [{}]])('should answer null for non-string %p', (input) => {
-    expect(normaliseHost(input as unknown as string)).toBeNull()
+  it('accepts a host of exactly 253 characters', () => {
+    const host = `${'a'.repeat(63)}.${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(61)}`
+    expect(host).toHaveLength(253)
+    expect(normaliseHost(host)).toEqual({ host, port: null })
   })
 })
