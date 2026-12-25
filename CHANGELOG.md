@@ -99,6 +99,10 @@ what moves, and that note is the compatibility contract until strict SemVer begi
     that implements the OAuth state record adds `originHost` to `os:`,
     the `oh:` record and the `GET oauth/handoff` route before it turns the mode on, and takes the new code and
     throttle row from `conformance/`.
+  - **With the mode off, `GET oauth/handoff` answers `404`** for any query, a malformed or missing `code` included, and leaves
+    the `oauth_state` cookie as it was.
+  - **The client does not refresh after a `401` from the handoff route** (`oauth/handoff` joins the refresh skip list,
+    under the consumer's `routePrefix`): a refresh would replay a code the first request already spent.
   - **A sign-in in flight during a deploy.** An `os:` record written before the upgrade has no `originHost`: with the
     mode on, the central callback refuses it (`401 auth.oauth_failed`) and the user starts the sign-in again; a record
     that has an `originHost` is refused with the mode off, so a rollback does the same.

@@ -48,6 +48,14 @@ async function codeOf(error: Promise<unknown>): Promise<string> {
 }
 
 describe('mintHandoff', () => {
+  it.each([10, 120])('keeps the record for the %i seconds it is asked for', async (seconds) => {
+    const { redis, deps } = fixture()
+
+    await mintHandoff(deps, RECORD, seconds)
+
+    expect((redis.setIfAbsent.mock.calls[0] as [string, string, number])[2]).toBe(seconds)
+  })
+
   it('writes the record under oh:{sha256(code)} with the ttl, and answers a 64-hex code', async () => {
     const { redis, deps } = fixture()
 

@@ -5,6 +5,7 @@
  * @layer Test
  */
 
+import { GUARDS_METADATA, INTERCEPTORS_METADATA } from '@nestjs/common/constants'
 import { Test } from '@nestjs/testing'
 import type { Request, Response } from 'express'
 
@@ -16,7 +17,9 @@ import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import { AuthRateLimitGuard } from '../guards/auth-rate-limit.guard'
 import { TrustedOriginGuard } from '../guards/trusted-origin.guard'
+import { NoReferrerInterceptor } from '../interceptors/no-referrer.interceptor'
 import { TokenDeliveryService } from '../services/token-delivery.service'
+import { CentralCallbackGuard } from './central-callback.guard'
 import { partial } from './__tests__/partial'
 import { OAuthController } from './oauth.controller'
 import { OAuthService } from './oauth.service'
@@ -246,6 +249,27 @@ describe('OAuthController in the central callback mode', () => {
       const outage = new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE)
       service.redeemHandoff.mockRejectedValue(outage)
       await expect(controller.handoff({ code: CODE }, req(), res)).rejects.toBe(outage)
+    })
+
+    it('hides the handoff route behind the mode guard, and only that route', () => {
+      expect(Reflect.getMetadata(GUARDS_METADATA, OAuthController.prototype.handoff)).toEqual([
+        CentralCallbackGuard
+      ])
+      expect(
+        Reflect.getMetadata(GUARDS_METADATA, OAuthController.prototype.callback)
+      ).toBeUndefined()
+    })
+
+    it('stamps no-referrer on the handoff route alone', () => {
+      expect(Reflect.getMetadata(INTERCEPTORS_METADATA, OAuthController.prototype.handoff)).toEqual(
+        [NoReferrerInterceptor]
+      )
+      expect(
+        Reflect.getMetadata(INTERCEPTORS_METADATA, OAuthController.prototype.callback)
+      ).toBeUndefined()
+      expect(
+        Reflect.getMetadata(INTERCEPTORS_METADATA, OAuthController.prototype.initiate)
+      ).toBeUndefined()
     })
 
     it('declares the handoff throttle under both decorators, and ahead of the provider routes', () => {

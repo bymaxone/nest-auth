@@ -139,6 +139,33 @@ async function mint(app: INestApplication, host = APP): Promise<{ code: string; 
   return { code: codeFrom(res.headers['location']), cookie }
 }
 
+/** Signs the account in once, then gives it a second factor, so the next sign-in meets the challenge. */
+async function turnOnSecondFactor(f: Fixture): Promise<void> {
+  const first = await mint(f.app)
+  await handoff(f.app, first.code, APP, first.cookie)
+  const user = await f.repo.findByEmail({ email: PROFILE.email, tenantId: 'tenant-1' })
+  await f.repo.updateMfa({
+    id: (user as { id: string }).id,
+    tenantId: 'tenant-1',
+    data: { mfaEnabled: true, mfaSecret: 'x', mfaRecoveryCodes: [] }
+  })
+  f.hook.current = { action: 'link' }
+}
+
+/** The headers the handoff answers carry whatever the outcome. */
+function expectHandoffHeaders(res: { headers: Record<string, unknown> }): void {
+  expect(res.headers['cache-control']).toBe('no-store')
+  expect(res.headers['referrer-policy']).toBe('no-referrer')
+}
+
+/** The `name=value` pairs of a response, as one `Cookie` header. */
+function jarOf(setCookie: string | string[] | undefined): string {
+  return [setCookie ?? []]
+    .flat()
+    .map((c) => c.split(';')[0])
+    .join('; ')
+}
+
 describe('central OAuth callback (E2E)', () => {
   let f: Fixture
 
@@ -377,9 +404,42 @@ describe('central OAuth callback (E2E)', () => {
       expectAuthError(res, 'auth.validation')
     })
 
-    it('refuses every code while the mode is off', async () => {
+    it.each([
+      ['a well-formed code', 'a'.repeat(64)],
+      ['a malformed code', 'not-a-code']
+    ])(
+      'answers 404 for %s while the mode is off, and leaves the state cookie alone',
+      async (_n, code) => {
+        f = await boot(null, {}, { errorRedirectUrl: '/login' })
+        const res = await handoff(f.app, code, APP, `oauth_state=${'e'.repeat(64)}`)
+        expect(res.status).toBe(404)
+        expect(res.headers['location']).toBeUndefined()
+        expect(res.headers['set-cookie']).toBeUndefined()
+      }
+    )
+
+    it('answers 404 for a request with no code while the mode is off', async () => {
       f = await boot(null)
-      expectAuthError(await handoff(f.app, 'a'.repeat(64), APP), 'auth.oauth_failed')
+      const res = await request(f.app.getHttpServer()).get('/oauth/handoff').set('Host', APP)
+      expect(res.status).toBe(404)
+    })
+
+    it('answers 404 while the mode is configured but off', async () => {
+      f = await boot({ enabled: false })
+      expect((await handoff(f.app, 'a'.repeat(64), APP)).status).toBe(404)
+    })
+
+    it('refuses a code whose record lapsed, and opens no session', async () => {
+      f = await boot()
+      const { code, cookie } = await mint(f.app)
+      await f.redis.pexpire(keyOf(f, 'oh', sha256(code)), 1)
+      await new Promise((resolve) => setTimeout(resolve, 20))
+
+      const res = await handoff(f.app, code, APP, cookie)
+
+      expectAuthError(res, 'auth.oauth_failed')
+      expect(cookieValue(res.headers['set-cookie'], 'access_token')).toBeUndefined()
+      expect(await f.repo.findByEmail({ email: PROFILE.email, tenantId: 'tenant-1' })).toBeTruthy()
     })
 
     it('refuses an account that was banned between the callback and the handoff, as oauth_failed', async () => {
@@ -401,15 +461,7 @@ describe('central OAuth callback (E2E)', () => {
 
     it('hands an account with a second factor the challenge, not a session', async () => {
       f = await boot()
-      const first = await mint(f.app)
-      await handoff(f.app, first.code, APP, first.cookie)
-      const user = await f.repo.findByEmail({ email: PROFILE.email, tenantId: 'tenant-1' })
-      await f.repo.updateMfa({
-        id: (user as { id: string }).id,
-        tenantId: 'tenant-1',
-        data: { mfaEnabled: true, mfaSecret: 'x', mfaRecoveryCodes: [] }
-      })
-      f.hook.current = { action: 'link' }
+      await turnOnSecondFactor(f)
 
       const second = await mint(f.app)
       const res = await handoff(f.app, second.code, APP, second.cookie)
@@ -417,6 +469,106 @@ describe('central OAuth callback (E2E)', () => {
       expect(res.status).toBe(200)
       expect(res.body).toMatchObject({ mfaRequired: true })
       expect(cookieValue(res.headers['set-cookie'], 'access_token')).toBeUndefined()
+    })
+
+    it('refuses a code redeemed on another host, and the record is spent for the right host too', async () => {
+      f = await boot()
+      const { code, cookie } = await mint(f.app)
+      expectAuthError(await handoff(f.app, code, OTHER, cookie), 'auth.oauth_failed')
+      expectAuthError(await handoff(f.app, code, APP, cookie), 'auth.oauth_failed')
+    })
+
+    it('refuses a foreign cookie, and the record is spent for the right cookie too', async () => {
+      f = await boot()
+      const { code, cookie } = await mint(f.app)
+      const foreign = `oauth_state=${'e'.repeat(64)}`
+      expectAuthError(await handoff(f.app, code, APP, foreign), 'auth.oauth_failed')
+      expectAuthError(await handoff(f.app, code, APP, cookie), 'auth.oauth_failed')
+    })
+
+    it('lets exactly one of two simultaneous redemptions of one code and cookie sign in, and opens one session', async () => {
+      f = await boot()
+      const { code, cookie } = await mint(f.app)
+
+      const both = await Promise.all([
+        handoff(f.app, code, APP, cookie),
+        handoff(f.app, code, APP, cookie)
+      ])
+
+      const won = both.filter((res) => res.status === 200)
+      const lost = both.filter((res) => res.status !== 200)
+      expect(won).toHaveLength(1)
+      expect(lost).toHaveLength(1)
+      expect(cookieValue(won[0]?.headers['set-cookie'], 'access_token')).toBeDefined()
+      expectAuthError(lost[0] as (typeof both)[number], 'auth.oauth_failed')
+      expect(cookieValue(lost[0]?.headers['set-cookie'], 'access_token')).toBeUndefined()
+      expect(cookieValue(lost[0]?.headers['set-cookie'], 'refresh_token')).toBeUndefined()
+      const sessions = await request(f.app.getHttpServer())
+        .get('/sessions')
+        .set('Cookie', jarOf(won[0]?.headers['set-cookie']))
+      expect(sessions.status).toBe(200)
+      expect(sessions.body as unknown[]).toHaveLength(1)
+    })
+  })
+
+  describe('the handoff response headers', () => {
+    it('carries no-store and no-referrer on a success that redirects', async () => {
+      f = await boot({}, {}, { successRedirectUrl: '/dashboard' })
+      const { code, cookie } = await mint(f.app)
+      const res = await handoff(f.app, code, APP, cookie)
+      expect(res.status).toBe(302)
+      expect(res.headers['location']).toBe('/dashboard')
+      expectHandoffHeaders(res)
+    })
+
+    it('carries no-store and no-referrer on a success that answers JSON', async () => {
+      f = await boot()
+      const { code, cookie } = await mint(f.app)
+      const res = await handoff(f.app, code, APP, cookie)
+      expect(res.status).toBe(200)
+      expectHandoffHeaders(res)
+    })
+
+    it('carries no-store and no-referrer on the second-factor challenge', async () => {
+      f = await boot()
+      await turnOnSecondFactor(f)
+      const { code, cookie } = await mint(f.app)
+      const res = await handoff(f.app, code, APP, cookie)
+      expect(res.body).toMatchObject({ mfaRequired: true })
+      expectHandoffHeaders(res)
+    })
+
+    it('carries no-store and no-referrer on a refusal answered as 401', async () => {
+      f = await boot()
+      const { code } = await mint(f.app)
+      const res = await handoff(f.app, code, APP)
+      expectAuthError(res, 'auth.oauth_failed')
+      expectHandoffHeaders(res)
+    })
+
+    it('carries no-store and no-referrer on a refusal redirected to the error page', async () => {
+      f = await boot({}, {}, { errorRedirectUrl: '/login' })
+      const { code } = await mint(f.app)
+      const res = await handoff(f.app, code, APP)
+      expect(res.status).toBe(302)
+      expect(res.headers['location']).toBe('/login?error=oauth_failed')
+      expectHandoffHeaders(res)
+    })
+
+    it('carries no-store and no-referrer on a malformed code refused before the handler runs', async () => {
+      f = await boot()
+      const res = await handoff(f.app, 'not-a-code')
+      expectAuthError(res, 'auth.validation')
+      expectHandoffHeaders(res)
+    })
+
+    it('leaves the headers of the central callback as they were', async () => {
+      f = await boot()
+      const { state } = await start(f.app)
+      const res = await callback(f.app, state)
+      expect(res.status).toBe(302)
+      expect(res.headers['cache-control']).toBe('no-store')
+      expect(res.headers['referrer-policy']).toBeUndefined()
     })
   })
 

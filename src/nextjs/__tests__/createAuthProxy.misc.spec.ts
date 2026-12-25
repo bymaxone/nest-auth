@@ -203,6 +203,25 @@ describe('createAuthProxy — classifier branches', () => {
     expect(response.headers.get('location')).toBeNull()
   })
 
+  // The central callback sends a browser with no session to `/auth/oauth/handoff`, as the provider
+  // sends it to the ordinary callback. Neither is a public route, and neither is redirected.
+  it.each(['/auth/oauth/handoff?code=' + 'a'.repeat(64), '/auth/oauth/google/callback?code=x'])(
+    'leaves the navigation to %s alone when the browser has no session',
+    async (path) => {
+      const { proxy } = createAuthProxy({
+        ...DEFAULT_PROXY_CONFIG,
+        publicRoutes: ['/about', '/auth/login'],
+        publicRoutesRedirectIfAuthenticated: ['/auth/login']
+      })
+
+      const response = await proxy(
+        makeMockRequest({ url: `https://app.example.com${path}` }) as never
+      )
+
+      expect(response.headers.get('location')).toBeNull()
+    }
+  )
+
   // Public route defined with a trailing slash matches by prefix.
   it('matches a public route defined with a trailing slash by prefix', async () => {
     const { proxy } = createAuthProxy({

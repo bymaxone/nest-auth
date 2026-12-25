@@ -58,6 +58,7 @@ import { AuthException } from '../errors/auth-exception'
 import { AuthRateLimitGuard } from '../guards/auth-rate-limit.guard'
 import { RequestEncodingGuard } from '../guards/request-encoding.guard'
 import { TrustedOriginGuard } from '../guards/trusted-origin.guard'
+import { NoReferrerInterceptor } from '../interceptors/no-referrer.interceptor'
 import { NoStoreInterceptor } from '../interceptors/no-store.interceptor'
 import { RequestDeadlineInterceptor } from '../interceptors/request-deadline.interceptor'
 import type { AuthResult, OAuthMfaChallengeResult } from '../interfaces/auth-result.interface'
@@ -73,6 +74,7 @@ import { resolveClientAddress } from '../utils/client-address'
 import { cookieOptions } from '../utils/dependency-options'
 import { assertRootIsStandard } from '../utils/object-prototype-guard'
 import { checked, Pinned, pinned } from '../utils/settle'
+import { CentralCallbackGuard } from './central-callback.guard'
 import { withErrorParam } from './oauth-error-redirect'
 import { OAuthService } from './oauth.service'
 
@@ -171,6 +173,8 @@ export class OAuthController {
   @AuthRateLimit(AUTH_THROTTLE_CONFIGS.oauthHandoff)
   @HttpCode(HttpStatus.OK)
   @Get('handoff')
+  @UseGuards(CentralCallbackGuard)
+  @UseInterceptors(NoReferrerInterceptor)
   @Pinned()
   async handoff(
     @Query() query: OAuthHandoffQueryDto,

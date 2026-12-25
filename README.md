@@ -2143,6 +2143,11 @@ auth.oauth_failed`, or redirects to `errorRedirectUrl` when one is set, with the
   the handoff, before the sign-in is recorded. If the event store is down at that moment under `required`, the
   handoff answers `503`, the membership is already written, no session exists and the code is spent; a new
   sign-in works once the store is back.
+- **Mode off.** `GET oauth/handoff` answers `404` for any query, a malformed or missing `code` included, and leaves the
+  `oauth_state` cookie as it was.
+- **Response headers.** Every answer of `GET oauth/handoff` that reaches the route carries `Cache-Control: no-store` and
+  `Referrer-Policy: no-referrer`, a refusal and a malformed code included. The throttle's own `429`, the
+  trusted-origin guard's `403` and the mode-off `404` are answered before the route and carry neither.
 - **Rate limit.** `GET oauth/handoff` is limited to 10 a minute per address (`oauthHandoff`).
 
 ---

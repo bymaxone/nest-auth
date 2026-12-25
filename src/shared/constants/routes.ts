@@ -357,6 +357,8 @@ const AUTH_REFRESH_SKIP_CONTROLLER_PATHS = [
   'mfa/challenge',
   // Invitation acceptance issues tokens
   'invitations/accept',
+  // A refresh would replay a handoff code that the first request already spent.
+  'oauth/handoff',
   // The address-change confirmation is public: the holder is proving control of a mailbox,
   // not of a session.
   'email/change/confirm',
