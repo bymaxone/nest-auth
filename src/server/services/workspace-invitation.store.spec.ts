@@ -189,6 +189,7 @@ describe('WorkspaceInvitationStore', () => {
 
       await store.countPending(WORKSPACE_REF)
 
+      expect(spy).toHaveBeenCalledTimes(1)
       const call: readonly unknown[] = spy.mock.calls[0] ?? []
       const [script, keys, args] = call
       const commands = [...String(script).matchAll(/redis\.call\(\s*'([A-Za-z]+)'/g)].map(

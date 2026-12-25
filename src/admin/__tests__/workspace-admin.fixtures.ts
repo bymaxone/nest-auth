@@ -30,7 +30,7 @@ export const ROW = {
   ownerUserIds: ['u1', 'u2'],
   ownerCount: 2
 }
-/** A count answer: five workspaces split across the four statuses. */
+/** A count answer: five workspaces in total, counted by status. */
 export const COUNTS = {
   total: 5,
   byStatus: { active: 3, pending_deletion: 1, suspended: 1, deleted: 0 }
