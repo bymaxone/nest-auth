@@ -44,11 +44,11 @@ type SessionSelector = { sessionHash: string } | { sessionId: string }
 function selectorOf(input: unknown): SessionSelector {
   const hash: unknown = Reflect.get(Object(input), 'sessionHash')
   const id: unknown = Reflect.get(Object(input), 'sessionId')
-  if (hash !== undefined && id === undefined) {
+  if (id === undefined) {
     if (typeof hash !== 'string' || !SESSION_HASH.test(hash)) throw invalid()
     return { sessionHash: hash }
   }
-  if (id !== undefined && hash === undefined) {
+  if (typeof hash === 'undefined') {
     if (typeof id !== 'string' || !SESSION_ID.test(id)) throw invalid()
     return { sessionId: id }
   }
