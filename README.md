@@ -2349,10 +2349,13 @@ async function main(): Promise<void> {
   }
 }
 
-void main()
+main().catch((error: unknown) => {
+  console.error(error instanceof Error ? error.message : 'create-platform-admin failed')
+  process.exitCode = 1
+})
 ```
 
-Running it twice is safe: the second run answers `created: false` and leaves the stored password as it was. The account is active and has no second factor, so under `platform.mfa: 'required'` its first sign-in is enrolment-only.
+The `role` passed must be a key of `roles.platformHierarchy` (the script uses `'SUPER_ADMIN'`). Running it twice is safe: the second run answers `created: false` and leaves the stored password as it was. The account is active and has no second factor, so under `platform.mfa: 'required'` its first sign-in is enrolment-only.
 
 **The platform plane has its own `statuses` and `protectedRole`.** `BymaxAuthAdminModule.forRoot({ auth, platform: { statuses, protectedRole } })` (and the same object returned by a `forRootAsync` factory under `platform`) names the status strings of platform administrators, default `'active'` and `'suspended'`, and the platform role whose last non-blocked holder a role change or a suspension protects. `protectedRole` must be a key of `roles.platformHierarchy`; when it is omitted it is the one role that includes every other, and with the platform plane enabled and neither, the module refuses to start. With the plane off it is not read, so a host that never enabled it still boots. With the platform plane enabled and a platform user repository bound, `platform.statuses.suspended` must be one of `blockedStatuses` and `platform.statuses.active` must not be (both compared ignoring letter case), or the module fails at boot, as the account plane's does. `platform` takes only `statuses` and `protectedRole`: any other key fails at boot with a message that names the key (`platform has an unknown key '<key>'`) and lists `statuses` and `protectedRole` as the only keys, and the refusals about `statuses` are worded `platform.statuses`. `createAdministrator` stores `platform.statuses.active`.
 

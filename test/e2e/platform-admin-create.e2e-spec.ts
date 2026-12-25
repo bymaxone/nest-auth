@@ -113,8 +113,8 @@ describe('createAdministrator on the real modules (E2E)', () => {
   const service = (): PlatformAdminService => app.get(PlatformAdminService, { strict: false })
   const input = { email: EMAIL, name: 'Ops One', password: FIRST, role: 'SUPER' }
 
-  // Scenario: the account is created. Expected: it is active and has no second factor. Why: the
-  // issue's first behaviour; enrolment is the administrator's own step, never the creator's.
+  // Scenario: the account is created. Expected: it is active and has no second factor. Why:
+  // enrolment is the administrator's own step, never the creator's.
   it('stores the account active, without a second factor', async () => {
     const created = await service().createAdministrator(input, SYSTEM)
 
