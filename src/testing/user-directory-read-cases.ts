@@ -96,9 +96,8 @@ async function orderAndPaging(kit: DirectoryKit): Promise<void> {
   expectThat(first.items.length <= PAGE_LIMIT, 'a page must hold at most `limit` rows')
   expectThat(first.nextCursor !== null, 'a page that leaves rows behind must answer a cursor')
   const walked = await kit.collect({ tenantId, limit: PAGE_LIMIT })
-  // `<` compares UTF-16 code units, the order the port names, and not the locale's.
-  const largerIdFirst = (x: { id: string }, y: { id: string }): number =>
-    x.id < y.id ? 1 : x.id > y.id ? -1 : 0
+  // `<` compares UTF-16 code units, the order the port names, and not the locale's; ids are distinct.
+  const largerIdFirst = (x: { id: string }, y: { id: string }): number => (x.id < y.id ? 1 : -1)
   const expected = [...rows].sort(
     (x, y) => y.createdAt.getTime() - x.createdAt.getTime() || largerIdFirst(x, y)
   )
