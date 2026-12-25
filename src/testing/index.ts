@@ -1,6 +1,7 @@
 /**
  * @fileoverview Public entry of `@bymax-one/nest-auth/testing`: the workspace, API key and user directory
- * conformance kits and their in-memory reference stores (not for production).
+ * conformance kits (workspace, API key, user directory and platform user) and their in-memory reference
+ * stores (not for production). It imports nothing at run time but `node:` built-ins.
  *
  * @layer Testing
  */
@@ -49,7 +50,10 @@ export {
 } from './platform-user-conformance'
 export { PlatformUserCaseSkipped } from './platform-user-case-kit'
 export { createInMemoryPlatformUserStore } from './in-memory-platform-user-store'
-export type { InMemoryPlatformUserStore } from './in-memory-platform-user-store'
+export type {
+  InMemoryPlatformUserStore,
+  InMemoryPlatformUserStoreOptions
+} from './in-memory-platform-user-store'
 export type {
   PlatformUserCaseResult,
   PlatformUserCaseStatus,

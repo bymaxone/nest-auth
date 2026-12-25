@@ -17,6 +17,7 @@
 // `node:zlib`'s brotli matches what npm/CDN compression produces on the wire.
 
 import { readFileSync, statSync } from 'node:fs'
+import { isBuiltin } from 'node:module'
 import { build } from 'esbuild'
 import { brotliCompressSync, constants } from 'node:zlib'
 import { fileURLToPath } from 'node:url'
@@ -379,8 +380,8 @@ const BUDGETS = [
   // The workspace, API key, user directory and platform user ports' conformance kits and the in-memory
   // reference stores, 30 B above the measured 24,181 B. It holds the user directory kit's across-tenants tie
   // case with its optional `seedWithId`, and the platform user kit with its last-holder cases. It is a test-time
-  // subpath: a host's production bundle never imports it. It reads the library's error class from the main
-  // entry, so that stays external.
+  // subpath: a host's production bundle never imports it. It imports nothing at run time but Node built-ins,
+  // which `testingImportProblems` checks on the built file.
   { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 24_211 },
   // 30 B above the measured 5,868 B, which holds the platform cookie names and paths of cookie delivery.
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_898 },
@@ -619,6 +620,25 @@ function treeShakingProblems() {
   return problems
 }
 
+/**
+ * @returns {string[]} The modules `dist/testing/index.mjs` imports that are not Node built-ins, empty when none.
+ *   A package there would be a peer every test-time consumer had to install, for kits that need none.
+ */
+function testingImportProblems() {
+  const text = readFileSync(resolve(ROOT, 'dist/testing/index.mjs'), 'utf8')
+  const specifiers = [
+    ...text.matchAll(/\b(?:import|export)\b[^'"`;]*?\bfrom\s*['"]([^'"]+)['"]/g),
+    ...text.matchAll(/\bimport\s*['"]([^'"]+)['"]/g),
+    ...text.matchAll(/\bimport\(\s*['"]([^'"]+)['"]\s*\)/g)
+  ].map((m) => m[1])
+  return specifiers
+    .filter((specifier) => !isBuiltin(specifier))
+    .map(
+      (s) =>
+        `dist/testing/index.mjs imports "${s}"; the testing entry may import only Node built-ins`
+    )
+}
+
 /** @returns {Promise<string[]>} What is wrong with the error classes, empty when nothing is. */
 async function errorClassProblems() {
   const problems = []
@@ -711,6 +731,7 @@ async function isolationProblems() {
 
 const nameProblems = [
   ...treeShakingProblems(),
+  ...testingImportProblems(),
   ...(await errorClassProblems()),
   ...(await isolationProblems())
 ]

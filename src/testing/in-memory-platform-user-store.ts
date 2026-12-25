@@ -3,6 +3,10 @@
  * reference to compare their own against. It implements the optional methods too, so the conformance
  * kit runs every case against it.
  *
+ * The store imports nothing at run time but `node:crypto`, so the testing entry has no dependency on the
+ * main entry. The error for a taken address is built by the host, from its own `AuthException`, so a host
+ * that checks `instanceof` on it recognises it.
+ *
  * Every write runs synchronously inside one call, so each is atomic the way a database
  * compare-and-set is: two writes started together are applied one after the other.
  *
@@ -11,7 +15,6 @@
 
 import { randomUUID } from 'node:crypto'
 
-import { AUTH_ERROR_CODES, AuthException } from '@bymax-one/nest-auth'
 import type {
   AuthPlatformUser,
   CreatePlatformUserData,
@@ -25,9 +28,17 @@ import type {
   UpdatePlatformRoleResult,
   UpdatePlatformStatusGuardedParams,
   UpdatePlatformStatusGuardedResult
-} from '@bymax-one/nest-auth'
-
+} from '../server/interfaces/platform-user-repository.interface'
 import type { PlatformUserSeed } from './platform-user-conformance.types'
+
+/** What the store needs from the host. */
+export interface InMemoryPlatformUserStoreOptions {
+  /**
+   * Builds the error `create` throws when the address is taken: the host's own
+   * `new AuthException(AUTH_ERROR_CODES.EMAIL_ALREADY_EXISTS)`. Called once per refused create.
+   */
+  emailTaken: () => Error
+}
 
 /** The in-memory store: the port, a way to store an account as given, and a reset. */
 export interface InMemoryPlatformUserStore extends IPlatformUserRepository {
@@ -60,12 +71,28 @@ type Position = readonly [time: number, id: string]
 /** The position of a row. */
 const positionOf = (row: AuthPlatformUser): Position => [row.createdAt.getTime(), row.id]
 
-/** Newest first, the larger id (by its UTF-8 bytes) first among equal times; the one order the sort and the cursor share. */
-function byPosition(a: Position, b: Position): number {
-  const byTime = b[0] - a[0]
-  if (byTime !== 0) return byTime
-  return Buffer.compare(Buffer.from(b[1]), Buffer.from(a[1]))
+/** How a store gives out ids and orders two of them: the default is a UUID, larger bytes first. */
+export interface PlatformStoreBehavior {
+  /** The id of the next account. */
+  newId: () => string
+  /** Orders two ids; the listing puts the larger one first among accounts created at the same instant. */
+  compareIds: (a: string, b: string) => number
 }
+
+/** UUIDs, ordered by their UTF-8 bytes. */
+const DEFAULT_BEHAVIOR: PlatformStoreBehavior = {
+  newId: randomUUID,
+  compareIds: (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b))
+}
+
+/** Newest first, the larger id first among equal times; the one order the sort and the cursor share. */
+const byPosition =
+  (compareIds: PlatformStoreBehavior['compareIds']) =>
+  (a: Position, b: Position): number => {
+    const byTime = b[0] - a[0]
+    if (byTime !== 0) return byTime
+    return compareIds(b[1], a[1])
+  }
 
 /** Encodes the position after a row. */
 const encodeCursor = (row: AuthPlatformUser): string =>
@@ -117,17 +144,9 @@ const hasOtherHolder = (
     (row) => row.id !== userId && row.role === role && !isBlocked(row.status, blocked)
   )
 
-/** The lookups and the plain updates. */
-function makePlainMethods(
-  rows: Rows
-): Pick<
-  IPlatformUserRepository,
-  'findById' | 'findByEmail' | 'updateLastLogin' | 'updatePassword' | 'updateMfa' | 'updateStatus'
-> {
-  const methods: Pick<
-    IPlatformUserRepository,
-    'findById' | 'findByEmail' | 'updateLastLogin' | 'updatePassword' | 'updateMfa' | 'updateStatus'
-  > = {
+/** The lookups. */
+function makeLookups(rows: Rows): Pick<IPlatformUserRepository, 'findById' | 'findByEmail'> {
+  const methods: Pick<IPlatformUserRepository, 'findById' | 'findByEmail'> = {
     findById: async (id) => {
       const row = rows.get(id)
       return row === undefined ? null : copy(row)
@@ -135,14 +154,35 @@ function makePlainMethods(
     findByEmail: async (email) => {
       const row = byEmail(rows, email)
       return row === undefined ? null : copy(row)
-    },
+    }
+  }
+  return methods
+}
+
+/** The plain updates, each of which stamps `updatedAt`. */
+function makePlainUpdates(
+  rows: Rows
+): Pick<
+  IPlatformUserRepository,
+  'updateLastLogin' | 'updatePassword' | 'updateMfa' | 'updateStatus'
+> {
+  const methods: Pick<
+    IPlatformUserRepository,
+    'updateLastLogin' | 'updatePassword' | 'updateMfa' | 'updateStatus'
+  > = {
     updateLastLogin: async (id) => {
       const row = rows.get(id)
-      if (row !== undefined) row.lastLoginAt = new Date()
+      if (row !== undefined) {
+        row.lastLoginAt = new Date()
+        row.updatedAt = new Date()
+      }
     },
     updatePassword: async (id, passwordHash) => {
       const row = rows.get(id)
-      if (row !== undefined) row.passwordHash = passwordHash
+      if (row !== undefined) {
+        row.passwordHash = passwordHash
+        row.updatedAt = new Date()
+      }
     },
     updateMfa: async (id, data: UpdatePlatformMfaData) => {
       const row = rows.get(id)
@@ -152,25 +192,33 @@ function makePlainMethods(
         else row.mfaSecret = data.mfaSecret
         if (data.mfaRecoveryCodes === null) delete row.mfaRecoveryCodes
         else row.mfaRecoveryCodes = [...data.mfaRecoveryCodes]
+        row.updatedAt = new Date()
       }
     },
     updateStatus: async (id, status) => {
       const row = rows.get(id)
-      if (row !== undefined) row.status = status
+      if (row !== undefined) {
+        row.status = status
+        row.updatedAt = new Date()
+      }
     }
   }
   return methods
 }
 
 /** The `create` method: the address is unique ignoring letter case. */
-function makeCreate(rows: Rows): (data: CreatePlatformUserData) => Promise<AuthPlatformUser> {
+function makeCreate(
+  rows: Rows,
+  emailTaken: () => Error,
+  newId: () => string
+): (data: CreatePlatformUserData) => Promise<AuthPlatformUser> {
   return async (data) => {
     if (byEmail(rows, data.email) !== undefined) {
-      throw new AuthException(AUTH_ERROR_CODES.EMAIL_ALREADY_EXISTS)
+      throw emailTaken()
     }
     const now = new Date()
     const row: AuthPlatformUser = {
-      id: randomUUID(),
+      id: newId(),
       email: data.email,
       name: data.name,
       passwordHash: data.passwordHash,
@@ -188,7 +236,11 @@ function makeCreate(rows: Rows): (data: CreatePlatformUserData) => Promise<AuthP
 }
 
 /** The `list` method: newest first, filtered, paged by a cursor. */
-function makeList(rows: Rows): (params: ListPlatformUsersParams) => Promise<PlatformUserPage> {
+function makeList(
+  rows: Rows,
+  compareIds: PlatformStoreBehavior['compareIds']
+): (params: ListPlatformUsersParams) => Promise<PlatformUserPage> {
+  const order = byPosition(compareIds)
   return async (params) => {
     const statuses = params.statuses
     const matching = [...rows.values()]
@@ -197,10 +249,10 @@ function makeList(rows: Rows): (params: ListPlatformUsersParams) => Promise<Plat
           matchesText(row, params.query) &&
           (statuses === undefined || statuses.includes(row.status))
       )
-      .sort((a, b) => byPosition(positionOf(a), positionOf(b)))
+      .sort((a, b) => order(positionOf(a), positionOf(b)))
     const after = decodeCursor(params.cursor)
     const rest =
-      after === null ? matching : matching.filter((row) => byPosition(positionOf(row), after) > 0)
+      after === null ? matching : matching.filter((row) => order(positionOf(row), after) > 0)
     const page = rest.slice(0, params.limit)
     const last = page.at(-1)
     const nextCursor = rest.length > page.length && last !== undefined ? encodeCursor(last) : null
@@ -272,11 +324,14 @@ function makeUpdateStatusGuarded(
 }
 
 /** The `seed` and `reset` helpers. */
-function makeHelpers(rows: Rows): Pick<InMemoryPlatformUserStore, 'seed' | 'reset'> {
+function makeHelpers(
+  rows: Rows,
+  newId: () => string
+): Pick<InMemoryPlatformUserStore, 'seed' | 'reset'> {
   const helpers: Pick<InMemoryPlatformUserStore, 'seed' | 'reset'> = {
     seed: async (account) => {
       const row: AuthPlatformUser = {
-        id: randomUUID(),
+        id: newId(),
         email: account.email,
         name: account.name,
         passwordHash: account.passwordHash,
@@ -304,20 +359,41 @@ function makeHelpers(rows: Rows): Pick<InMemoryPlatformUserStore, 'seed' | 'rese
 /**
  * Creates an empty in-memory platform user store.
  *
- * @returns A repository that implements every optional method, plus `seed` and `reset`.
+ * @param options - The host's error for a taken address. @returns A repository that implements every optional method, plus `seed` and `reset`.
  * @example
- * const store = createInMemoryPlatformUserStore()
+ * const store = createInMemoryPlatformUserStore({
+ *   emailTaken: () => new AuthException(AUTH_ERROR_CODES.EMAIL_ALREADY_EXISTS)
+ * })
  * const report = await runPlatformUserPortConformance({ repository: store, seed: store.seed, vocabulary, reset: store.reset })
  */
-export function createInMemoryPlatformUserStore(): InMemoryPlatformUserStore {
-  const rows: Rows = new Map()
+export function createInMemoryPlatformUserStore(
+  options: InMemoryPlatformUserStoreOptions
+): InMemoryPlatformUserStore {
+  return buildPlatformUserStore(options, DEFAULT_BEHAVIOR)
+}
+
+/**
+ * Builds the store with its own ids and id order. The entry point does not export it: a spec uses it to
+ * show that the kit accepts a sound store whose ids are integers or whose order is a language collation.
+ *
+ * @param options - The host's error for a taken address.
+ * @param behavior - How the store gives out ids and orders them.
+ * @param rows - The rows the store keeps; a spec passes its own map to build a store broken in one way.
+ * @returns The store.
+ */
+export function buildPlatformUserStore(
+  options: InMemoryPlatformUserStoreOptions,
+  behavior: PlatformStoreBehavior,
+  rows: Map<string, AuthPlatformUser> = new Map()
+): InMemoryPlatformUserStore {
   return {
-    ...makePlainMethods(rows),
-    create: makeCreate(rows),
-    list: makeList(rows),
+    ...makeLookups(rows),
+    ...makePlainUpdates(rows),
+    create: makeCreate(rows, options.emailTaken, behavior.newId),
+    list: makeList(rows, behavior.compareIds),
     count: makeCount(rows),
     updateRole: makeUpdateRole(rows),
     updateStatusGuarded: makeUpdateStatusGuarded(rows),
-    ...makeHelpers(rows)
+    ...makeHelpers(rows, behavior.newId)
   }
 }

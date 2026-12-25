@@ -6,6 +6,7 @@
  */
 
 import { createInMemoryPlatformUserStore } from './in-memory-platform-user-store'
+import { makeStore } from './__tests__/platform-test-store'
 import type { PlatformUserSeed } from './platform-user-conformance.types'
 
 /** The most pages a walk may follow before it fails. */
@@ -25,7 +26,7 @@ const seed = (over: Partial<PlatformUserSeed> = {}): PlatformUserSeed => ({
 describe('the in-memory platform user store', () => {
   // Scenario: a stored row is read by id and by e-mail address in another letter case. Expected: the full row, hash included, and null for a stranger.
   it('finds a row by id and by e-mail ignoring case, and answers null otherwise', async () => {
-    const store = createInMemoryPlatformUserStore()
+    const store = makeStore()
     const row = await store.seed(seed({ mfaSecret: 's', mfaRecoveryCodes: ['c'] }))
 
     expect(await store.findById(row.id)).toEqual(row)
@@ -36,7 +37,7 @@ describe('the in-memory platform user store', () => {
 
   // Scenario: a caller changes the row it was handed. Expected: the stored row does not change.
   it('answers copies, so a caller cannot change a stored row through an answer', async () => {
-    const store = createInMemoryPlatformUserStore()
+    const store = makeStore()
     const row = await store.seed(seed({ mfaRecoveryCodes: ['c'] }))
     const read = await store.findById(row.id)
     if (read === null) throw new Error('the row must exist')
@@ -53,7 +54,7 @@ describe('the in-memory platform user store', () => {
 
   // Scenario: the four plain updates. Expected: each writes its field, and an unknown id changes nothing and does not throw.
   it('applies the plain updates and ignores an unknown id', async () => {
-    const store = createInMemoryPlatformUserStore()
+    const store = makeStore()
     const row = await store.seed(seed())
 
     await store.updatePassword(row.id, 'new-hash')
@@ -81,7 +82,7 @@ describe('the in-memory platform user store', () => {
 
   // Scenario: MFA is switched off with nulls. Expected: the secret and the recovery codes are gone, not stored as null.
   it('removes the MFA secret and the recovery codes when they are set to null', async () => {
-    const store = createInMemoryPlatformUserStore()
+    const store = makeStore()
     const row = await store.seed(
       seed({ mfaEnabled: true, mfaSecret: 's', mfaRecoveryCodes: ['c'] })
     )
@@ -96,7 +97,7 @@ describe('the in-memory platform user store', () => {
 
   // Scenario: create with a platform id, then reset. Expected: the id is stored; after reset nothing is left and the address is free.
   it('stores the platform id of a created row, and reset empties the store', async () => {
-    const store = createInMemoryPlatformUserStore()
+    const store = makeStore()
     const created = await (store.create as NonNullable<typeof store.create>)({
       email: 'p@example.test',
       name: 'P',
@@ -123,7 +124,7 @@ describe('the in-memory platform user store', () => {
     [Buffer.from('{"a":1}').toString('base64url')],
     [Buffer.from('["x",1]').toString('base64url')]
   ])('restarts at the first page for the cursor %s', async (cursor) => {
-    const store = createInMemoryPlatformUserStore()
+    const store = makeStore()
     const first = await store.seed(seed({ email: 'a@example.test' }))
     await store.seed(seed({ email: 'b@example.test', createdAt: new Date(Date.UTC(2031, 0, 1)) }))
 
@@ -135,7 +136,7 @@ describe('the in-memory platform user store', () => {
 
   // Scenario: a page boundary inside a run of equal times. Expected: the next page continues after the last row, with no gap and no repeat.
   it('continues after the last row of a page through equal creation times', async () => {
-    const store = createInMemoryPlatformUserStore()
+    const store = makeStore()
     for (const n of [1, 2, 3, 4, 5]) await store.seed(seed({ email: `u${String(n)}@example.test` }))
     const list = store.list as NonNullable<typeof store.list>
 
@@ -156,7 +157,7 @@ describe('the in-memory platform user store', () => {
 
   // Scenario: an empty query and a missing one. Expected: both return every row.
   it('treats an empty query as no query', async () => {
-    const store = createInMemoryPlatformUserStore()
+    const store = makeStore()
     await store.seed(seed())
     const list = store.list as NonNullable<typeof store.list>
 
@@ -166,7 +167,7 @@ describe('the in-memory platform user store', () => {
 
   // Scenario: a role write with no protectedRole on the last holder, and a promotion to the protected role. Expected: neither is last_admin.
   it('writes the role without a guard when none is given, and bumps updatedAt', async () => {
-    const store = createInMemoryPlatformUserStore()
+    const store = makeStore()
     const row = await store.seed(seed())
     const write = store.updateRole as NonNullable<typeof store.updateRole>
 
@@ -185,7 +186,7 @@ describe('the in-memory platform user store', () => {
 
   // Scenario: the guard names a protected role but no blocked statuses. Expected: no status is blocked, so the only holder is the last one.
   it('counts no status as blocked when the guard names none', async () => {
-    const store = createInMemoryPlatformUserStore()
+    const store = makeStore()
     const sole = await store.seed(seed())
     await store.seed(seed({ email: 'b@example.test', status: 'SUSPENDED' }))
 
@@ -198,5 +199,79 @@ describe('the in-memory platform user store', () => {
     })
 
     expect(answer).toBe('ok')
+  })
+})
+
+describe('the in-memory platform user store, modification time and refusals', () => {
+  // Past, so that the clock the store reads is always later than the seeded row.
+  const FIRST = new Date(Date.UTC(2020, 0, 1))
+  const row = (): PlatformUserSeed => ({
+    email: 'ada@example.test',
+    name: 'Ada',
+    role: 'ADMIN',
+    status: 'ACTIVE',
+    mfaEnabled: false,
+    createdAt: FIRST,
+    passwordHash: 'hash'
+  })
+
+  // Scenario: each of the writes that change a row. Expected: updatedAt moves forward, since a reader orders and audits by it.
+  it.each([
+    ['updateLastLogin', (s: ReturnType<typeof makeStore>, id: string) => s.updateLastLogin(id)],
+    [
+      'updatePassword',
+      (s: ReturnType<typeof makeStore>, id: string) => s.updatePassword(id, 'new')
+    ],
+    [
+      'updateMfa',
+      (s: ReturnType<typeof makeStore>, id: string) =>
+        s.updateMfa(id, { mfaEnabled: true, mfaSecret: 's', mfaRecoveryCodes: ['c'] })
+    ],
+    [
+      'updateStatus',
+      (s: ReturnType<typeof makeStore>, id: string) => s.updateStatus(id, 'SUSPENDED')
+    ]
+  ])('%s sets updatedAt', async (_name, write) => {
+    const store = makeStore()
+    const { id } = await store.seed(row())
+    const before = (await store.findById(id))?.updatedAt as Date
+    await new Promise((resolve) => setTimeout(resolve, 3))
+
+    await write(store, id)
+
+    expect(((await store.findById(id))?.updatedAt as Date).getTime()).toBeGreaterThan(
+      before.getTime()
+    )
+  })
+
+  // Scenario: a taken address, twice. Expected: the store throws what the host's factory built, once per refusal, so the error is the host's own.
+  it('throws what the factory builds for every taken address', async () => {
+    const made: Error[] = []
+    const store = createInMemoryPlatformUserStore({
+      emailTaken: () => {
+        const error = new Error('taken')
+        made.push(error)
+        return error
+      }
+    })
+    await store.seed(row())
+    const data = {
+      email: 'ADA@example.test',
+      name: 'B',
+      passwordHash: 'h',
+      role: 'ADMIN',
+      status: 'ACTIVE'
+    }
+
+    const first = await (store.create as NonNullable<typeof store.create>)(data).catch(
+      (e: unknown) => e
+    )
+    const second = await (store.create as NonNullable<typeof store.create>)(data).catch(
+      (e: unknown) => e
+    )
+
+    expect(made).toHaveLength(2)
+    expect(first).toBe(made[0])
+    expect(second).toBe(made[1])
   })
 })

@@ -10,7 +10,8 @@ import { answerRows } from './__tests__/platform-user-answer-rows'
 import { faultRows, type FaultRow } from './__tests__/platform-user-fault-rows'
 import { storeRows } from './__tests__/platform-user-store-rows'
 import { perturbed } from './__tests__/platform-user-probes'
-import { createInMemoryPlatformUserStore } from './in-memory-platform-user-store'
+import type { createInMemoryPlatformUserStore } from './in-memory-platform-user-store'
+import { makeStore } from './__tests__/platform-test-store'
 import { platformUserPortConformanceCases } from './platform-user-conformance'
 import type {
   PlatformUserPortAdapter,
@@ -38,7 +39,7 @@ const tokens = (message: string): string => message.replace(UUID, '<id>').replac
 
 /** An adapter over a fresh in-memory store. */
 function freshAdapter(vocabulary: PlatformUserVocabulary): PlatformUserAdapterOver {
-  const store = createInMemoryPlatformUserStore()
+  const store = makeStore()
   return { store, adapter: { repository: store, seed: store.seed, reset: store.reset, vocabulary } }
 }
 

@@ -53,6 +53,11 @@ export interface PlatformUserPortAdapter {
   /** The role and status values the kit may use. */
   vocabulary: PlatformUserVocabulary
   /**
+   * An id no account holds, for the not-found cases. Defaults to a random UUID; set it when the host's ids
+   * are not UUIDs, so a store that validates its id column does not refuse the lookup.
+   */
+  missingId?: string
+  /**
    * Empties the platform users. Called before each case: platform accounts have no tenant, so a
    * case cannot isolate itself with a fresh one, and `count` and the last-admin rules read every row.
    * It deletes every platform user of the database it points at, so point the kit at a disposable one.

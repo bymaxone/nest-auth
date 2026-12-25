@@ -9,7 +9,9 @@
 import { AUTH_ERROR_CODES } from '../server/errors/auth-error-codes'
 import { AuthException } from '../server/errors/auth-exception'
 import type { IPlatformUserRepository } from '../server/interfaces/platform-user-repository.interface'
-import { createInMemoryPlatformUserStore } from './in-memory-platform-user-store'
+import type { createInMemoryPlatformUserStore } from './in-memory-platform-user-store'
+import { MATRIX } from './__tests__/platform-matrix-rows'
+import { makeStore } from './__tests__/platform-test-store'
 import {
   platformUserConformanceCaseNames,
   platformUserPortConformanceCases,
@@ -41,7 +43,7 @@ const adapterOf = (store: Store, repository: IPlatformUserRepository): PlatformU
 function broken(
   change: (good: Store) => Partial<IPlatformUserRepository>
 ): PlatformUserPortAdapter {
-  const store = createInMemoryPlatformUserStore()
+  const store = makeStore()
   return adapterOf(store, { ...store, ...change(store) })
 }
 
@@ -226,7 +228,7 @@ const FAULTS: Record<string, (good: Store) => Partial<IPlatformUserRepository>> 
 
 describe('platform user conformance kit', () => {
   it('passes every case on the in-memory store, with requireAll', async () => {
-    const store = createInMemoryPlatformUserStore()
+    const store = makeStore()
 
     const report = await runPlatformUserPortConformance(adapterOf(store, store), {
       requireAll: true
@@ -242,7 +244,9 @@ describe('platform user conformance kit', () => {
   })
 
   it('has a broken store for every case', () => {
-    expect(Object.keys(FAULTS).sort()).toEqual([...platformUserConformanceCaseNames].sort())
+    // The cases about concurrency and ordering need a store that owns its rows; the matrix spec holds those.
+    const covered = [...Object.keys(FAULTS), ...MATRIX.map((row) => row.failsIn)]
+    expect([...new Set(covered)].sort()).toEqual([...platformUserConformanceCaseNames].sort())
   })
 
   it.each(Object.entries(FAULTS))(
@@ -255,7 +259,7 @@ describe('platform user conformance kit', () => {
   )
 
   it('skips the cases of every optional method an adapter lacks, and fails them under requireAll', async () => {
-    const store = createInMemoryPlatformUserStore()
+    const store = makeStore()
     const {
       list: _l,
       count: _c,
@@ -279,7 +283,7 @@ describe('platform user conformance kit', () => {
   })
 
   it('empties the store before each case', async () => {
-    const store = createInMemoryPlatformUserStore()
+    const store = makeStore()
     const reset = jest.spyOn(store, 'reset')
 
     for (const c of platformUserPortConformanceCases(adapterOf(store, store))) await c.run()
@@ -313,7 +317,7 @@ describe('platform user conformance kit', () => {
 
   // Scenario: a host whose vocabulary is lower case. Expected: the spelling cases respell it in upper case and the store still passes.
   it('passes on a store with a lower-case vocabulary', async () => {
-    const store = createInMemoryPlatformUserStore()
+    const store = makeStore()
     const lower: PlatformUserVocabulary = {
       adminRole: 'admin',
       memberRole: 'member',
