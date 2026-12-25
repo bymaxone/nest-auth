@@ -201,8 +201,9 @@ async function acrossTenants(k: CaseKit): Promise<void> {
 }
 
 /**
- * Pages the two tenants one row at a time. Every row must come once and the walk must end, so a list that ignores
- * its cursor or ends early is caught; each row carries the size and owner of its own tenant's workspace.
+ * Pages the two tenants one row at a time. The two pages must hold every row once and the second must end the
+ * walk, so a list that ignores its cursor, ends early or never ends is caught; each row carries the size and owner
+ * of its own tenant's workspace.
  */
 async function pagesOfOne(
   listAcross: NonNullable<IWorkspaceRepository['listAcrossTenants']>,
@@ -210,24 +211,22 @@ async function pagesOfOne(
   [a, b]: [Arranged, Arranged]
 ): Promise<void> {
   await k.join(a.ref, k.memberRole)
-  const rows: WorkspaceDirectoryRow[] = []
-  let cursor: string | undefined
-  for (let pages = 0; pages < 5; pages += 1) {
-    const page = await listAcross({
+  const read = (cursor?: string): ReturnType<typeof listAcross> =>
+    listAcross({
       ownerRole: k.ownerRole,
       limit: 1,
       tenantIds: [a.ref.tenantId, b.ref.tenantId],
       ...(cursor === undefined ? {} : { cursor })
     })
-    rows.push(...page.items)
-    if (page.nextCursor === null) break
-    cursor = page.nextCursor
-  }
+  const first = await read()
+  const second = first.nextCursor === null ? first : await read(first.nextCursor)
+  const rows = [...first.items, ...second.items]
   expectEqual(
     idsOf(rows),
     [b.ref.workspaceId, a.ref.workspaceId],
     'one row at a time reaches every row once'
   )
+  expectEqual(second.nextCursor, null, 'the second page ends the walk')
   expectEqual(
     rows.map((r) => [r.memberCount, r.ownerUserIds]),
     [

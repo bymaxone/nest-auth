@@ -386,6 +386,18 @@ describe('the directory conformance kit', () => {
       'one row at a time reaches every row once'
     ],
     [
+      'an across-tenants list whose second page does not end',
+      (ws) => ({
+        ...ws,
+        listAcrossTenants: async (p) => {
+          const page = await ws.listAcrossTenants!(p)
+          return p.cursor === undefined ? page : { ...page, nextCursor: 'again' }
+        }
+      }),
+      'w.across.tenants',
+      'the second page ends the walk'
+    ],
+    [
       'an across-tenants list that reports no member',
       (ws) => ({
         ...ws,
