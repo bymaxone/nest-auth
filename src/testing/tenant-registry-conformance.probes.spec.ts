@@ -15,7 +15,7 @@ import type {
 } from '../server/interfaces/tenant-registry.interface'
 import { makeTenantKit } from './tenant-registry-case-kit'
 import { nearMissCases } from './tenant-registry-near-miss-cases'
-import { storeNewest } from './tenant-registry-state-helpers'
+import { scribbleOn, storeNewest } from './tenant-registry-state-helpers'
 
 /** What a registry was asked for, by lookup. */
 interface Asked {
@@ -112,6 +112,41 @@ describe('a registry without a list', () => {
     const states = report.results.filter((r) => r.name.startsWith('state.'))
     expect(states.length).toBeGreaterThan(0)
     expect(states.filter((r) => r.status !== 'passed')).toEqual([])
+  })
+})
+
+describe('scribbleOn', () => {
+  const held = (status: AuthTenant['status']): AuthTenant => ({
+    id: 'a',
+    status,
+    displayName: 'Ab',
+    hostLabel: 'h',
+    version: 3,
+    domains: ['d.example'],
+    metadata: {},
+    createdAt: new Date(5),
+    suspendedAt: null,
+    deletionScheduledFor: null
+  })
+
+  it('changes the status, the names and the version of an active row', () => {
+    const row = held('active')
+    scribbleOn(row)
+    expect(row).toMatchObject({
+      status: 'suspended',
+      displayName: 'AbAb',
+      hostLabel: 'hh',
+      version: 1003
+    })
+    expect(row.domains).toEqual(['d.example', 'a'])
+    expect(row.metadata).toEqual({ a: 'a' })
+    expect(row.createdAt.getTime()).toBe(0)
+  })
+
+  it('changes the status of a suspended row to active, and a missing host label to text', () => {
+    const row = { ...held('suspended'), hostLabel: null }
+    scribbleOn(row)
+    expect(row).toMatchObject({ status: 'active', hostLabel: 'nullnull' })
   })
 })
 

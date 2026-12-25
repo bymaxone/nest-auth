@@ -152,7 +152,10 @@ function aliasing(field: 'domains' | 'metadata' | 'createdAt'): FullRegistry {
  * back on it before each answer: the lists and the dates, and every plain field but `kept`. With no `kept`,
  * every plain field is shared.
  */
-function sharingTheOuterRow(kept: keyof AuthTenant | null): FullRegistry {
+function sharingTheOuterRow(
+  kept: keyof AuthTenant | null,
+  only?: AuthTenant['status']
+): FullRegistry {
   const b = sound()
   const held = new Map<string, { outer: AuthTenant; inner: AuthTenant }>()
   return {
@@ -167,7 +170,7 @@ function sharingTheOuterRow(kept: keyof AuthTenant | null): FullRegistry {
         snapshot(entry.inner)
       const restored = { domains, metadata, createdAt, suspendedAt, deletionScheduledFor }
       if (kept === null) return Object.assign(entry.outer, restored)
-      Reflect.deleteProperty(plain, kept)
+      if (only === undefined || entry.inner.status === only) Reflect.deleteProperty(plain, kept)
       return Object.assign(entry.outer, restored, plain)
     }
   }
@@ -332,14 +335,18 @@ export const wrongResidue: readonly WrongStore[] = perCase([
     cases: ['write.update.conflict', 'write.update.concurrent.domain-case'],
     message: /differs in version/
   },
-  ...([null, 'status', 'displayName', 'hostLabel', 'version'] as const).map(
-    (field): WrongStore => ({
-      name: `a registry that answers the stored row itself, with ${field ?? 'every plain field'} left as a reader set it`,
-      make: () => sharingTheOuterRow(field),
-      cases: ['state.own-copy'],
-      message: /must return every field/
-    })
-  ),
+  ...(['active', 'suspended'] as const).map((only): WrongStore => ({
+    name: `a registry that answers the stored row itself, with the status of an ${only} tenant left as a reader set it`,
+    make: () => sharingTheOuterRow('status', only),
+    cases: ['state.own-copy'],
+    message: /must return every field/
+  })),
+  ...([null, 'displayName', 'hostLabel', 'version'] as const).map((field): WrongStore => ({
+    name: `a registry that answers the stored row itself, with ${field ?? 'every plain field'} left as a reader set it`,
+    make: () => sharingTheOuterRow(field),
+    cases: ['state.own-copy'],
+    message: /must return every field/
+  })),
   ...(['domains', 'metadata', 'createdAt'] as const).map((field): WrongStore => ({
     name: `a registry that hands every reader the same ${field} of a row`,
     make: () => aliasing(field),

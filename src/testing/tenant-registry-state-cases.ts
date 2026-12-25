@@ -225,8 +225,8 @@ const createRows: StateRow[] = [
 async function ownCopyOf(kit: TenantKit, status: AuthTenant['status']): Promise<AuthTenant> {
   const input = kit.fresh({
     status,
-    suspendedAt: status === 'active' ? null : new Date(Date.UTC(2031, 2, 3)),
-    deletionScheduledFor: status === 'active' ? null : new Date(Date.UTC(2032, 4, 5)),
+    suspendedAt: new Date(Date.UTC(2031, 2, 3)),
+    deletionScheduledFor: new Date(Date.UTC(2032, 4, 5)),
     domains: [freshDomain(kit), freshDomain(kit)],
     metadata: mapOf(tag(kit), tag(kit))
   })
