@@ -19,6 +19,7 @@ import {
   freshId,
   OTHER_NAME,
   WorkspaceCaseSkipped,
+  type ArrangedWorkspace as Arranged,
   type CaseKit
 } from './case-kit'
 import type { KitCase } from './workspace-cases'
@@ -158,6 +159,7 @@ async function countByStatus(k: CaseKit): Promise<void> {
   await k.workspace()
   const held = await k.workspace()
   await k.setStatus(held.ref, 'active', 'suspended')
+  await k.workspace({ tenantId: freshId() })
   const after = await count({ tenantId: k.tenantId })
   expectEqual(
     Object.keys(after.byStatus).sort(),
@@ -167,7 +169,7 @@ async function countByStatus(k: CaseKit): Promise<void> {
   expectEqual(
     [after.total, after.byStatus.active, after.byStatus.suspended],
     [before.total + 2, before.byStatus.active + 1, before.byStatus.suspended + 1],
-    'the counts moved by what was made'
+    'the counts moved by what was made in this tenant only'
   )
   const sum = Object.values(after.byStatus).reduce((a, b) => a + b, 0)
   expectEqual(after.total, sum, 'the total is the sum of the states')
@@ -193,8 +195,47 @@ async function acrossTenants(k: CaseKit): Promise<void> {
     tenantIds: [b.ref.tenantId]
   })
   expectEqual(idsOf(onlyB.items), [b.ref.workspaceId], '`tenantIds` narrows the list')
+  await pagesOfOne(listAcross, k, [a, b])
   const counts = await countAcross()
   expectTrue(counts.tenants >= 2 && counts.total >= 2, 'the count spans tenants')
+}
+
+/**
+ * Pages the two tenants one row at a time. Every row must come once and the walk must end, so a list that ignores
+ * its cursor or ends early is caught; each row carries the size and owner of its own tenant's workspace.
+ */
+async function pagesOfOne(
+  listAcross: NonNullable<IWorkspaceRepository['listAcrossTenants']>,
+  k: CaseKit,
+  [a, b]: [Arranged, Arranged]
+): Promise<void> {
+  await k.join(a.ref, k.memberRole)
+  const rows: WorkspaceDirectoryRow[] = []
+  let cursor: string | undefined
+  for (let pages = 0; pages < 5; pages += 1) {
+    const page = await listAcross({
+      ownerRole: k.ownerRole,
+      limit: 1,
+      tenantIds: [a.ref.tenantId, b.ref.tenantId],
+      ...(cursor === undefined ? {} : { cursor })
+    })
+    rows.push(...page.items)
+    if (page.nextCursor === null) break
+    cursor = page.nextCursor
+  }
+  expectEqual(
+    idsOf(rows),
+    [b.ref.workspaceId, a.ref.workspaceId],
+    'one row at a time reaches every row once'
+  )
+  expectEqual(
+    rows.map((r) => [r.memberCount, r.ownerUserIds]),
+    [
+      [1, [b.ownerId]],
+      [2, [a.ownerId]]
+    ],
+    'each row carries the size and owner of its own tenant'
+  )
 }
 
 /** The cases of the directory reads, one per rule. */

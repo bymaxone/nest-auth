@@ -202,10 +202,14 @@ export interface IWorkspaceRepository {
   updateStatus(params: UpdateWorkspaceStatusParams): Promise<UpdateWorkspaceStatusResult>
 
   /**
-   * The workspaces of one tenant, newest first, each with its member count and owners. Optional. Rows of
-   * another tenant must never be returned.
+   * The workspaces of one tenant, each with its member count and owners. Optional. Rows of another tenant must
+   * never be returned.
    *
-   * @param params - The tenant, the filters, the owner role and the page.
+   * The order must be total: newest first, then workspace id. Two workspaces of one tenant created at the same
+   * instant must keep the same relative order on every page, or a page boundary between them drops or repeats one.
+   *
+   * @param params - The tenant, the filters, the owner role and the page. A cursor may hold at most 4096
+   *   characters; the service refuses a longer one before it reaches the repository.
    * @returns One page, with the cursor of the next or `null` on the last.
    */
   list?(params: ListWorkspacesParams): Promise<WorkspaceDirectoryPage>
@@ -226,7 +230,8 @@ export interface IWorkspaceRepository {
    * a workspace of the same id created at the same instant, and a key of instant and id alone drops one of them at a
    * page boundary.
    *
-   * @param params - The filters, the owner role, the tenants and the page.
+   * @param params - The filters, the owner role, the tenants and the page. A cursor may hold at most 4096
+   *   characters; the service refuses a longer one before it reaches the repository.
    * @returns One page, rows of any tenant asked for.
    */
   listAcrossTenants?(params: ListWorkspacesAcrossTenantsParams): Promise<WorkspaceDirectoryPage>

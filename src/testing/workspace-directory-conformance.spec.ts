@@ -356,6 +356,48 @@ describe('the directory conformance kit', () => {
       '`tenantIds` narrows the list'
     ],
     [
+      'a count that reads every tenant',
+      (ws) => ({
+        ...ws,
+        count: async () => {
+          const { total, byStatus } = await ws.countAcrossTenants!()
+          return { total, byStatus }
+        }
+      }),
+      'w.count.by-status',
+      'in this tenant only'
+    ],
+    [
+      'an across-tenants list that ignores the cursor',
+      (ws) => ({
+        ...ws,
+        listAcrossTenants: (p) => ws.listAcrossTenants!({ ...p, cursor: undefined as never })
+      }),
+      'w.across.tenants',
+      'one row at a time reaches every row once'
+    ],
+    [
+      'an across-tenants list that ends after one page',
+      (ws) => ({
+        ...ws,
+        listAcrossTenants: async (p) => ({ ...(await ws.listAcrossTenants!(p)), nextCursor: null })
+      }),
+      'w.across.tenants',
+      'one row at a time reaches every row once'
+    ],
+    [
+      'an across-tenants list that reports no member',
+      (ws) => ({
+        ...ws,
+        listAcrossTenants: async (p) => {
+          const page = await ws.listAcrossTenants!(p)
+          return { ...page, items: page.items.map((r) => ({ ...r, memberCount: 0 })) }
+        }
+      }),
+      'w.across.tenants',
+      'each row carries the size and owner of its own tenant'
+    ],
+    [
       'an across-tenants count of no tenant',
       withCountAcross((c) => ({ ...c, tenants: 0, total: 0 })),
       'w.across.tenants',
