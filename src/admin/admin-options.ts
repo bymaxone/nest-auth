@@ -79,19 +79,10 @@ export function resolveAdminStatuses(
         `BymaxAuthAdminModule: ${label} has an unknown key '${key}'; it may hold only \`active\` and \`suspended\`.`
     )
   }
-  const own = given ?? {}
+  const resolved = { ...DEFAULT_ADMIN_STATUSES, ...given }
   return {
-    // Read by property access, so a getter on a prototype counts; a key present with `undefined` is refused.
-    active: cleanStatus(
-      label,
-      'active',
-      'active' in own ? own.active : DEFAULT_ADMIN_STATUSES.active
-    ),
-    suspended: cleanStatus(
-      label,
-      'suspended',
-      'suspended' in own ? own.suspended : DEFAULT_ADMIN_STATUSES.suspended
-    )
+    active: cleanStatus(label, 'active', resolved.active),
+    suspended: cleanStatus(label, 'suspended', resolved.suspended)
   }
 }
 

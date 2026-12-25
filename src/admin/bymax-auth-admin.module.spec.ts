@@ -247,7 +247,7 @@ describe('BymaxAuthAdminModule platform administration', () => {
     await expect(compilePlatform(undefined, {}, { admin })).resolves.toBeDefined()
   })
 
-  // Scenario: upgrade cases (b) and (c) through `forRoot`: statuses.suspended 'held' with blockedStatuses
+  // Scenario: through `forRoot`, statuses.suspended 'held' with blockedStatuses
   // ['held'] leaves the platform default `suspended` unblocked; a plane that is off ignores a platform
   // hierarchy with no single top role. Expected: the first refuses at boot, the second boots.
   it('refuses the platform default suspended status a host never blocked, and ignores a disabled plane', async () => {
