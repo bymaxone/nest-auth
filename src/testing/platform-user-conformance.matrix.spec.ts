@@ -44,8 +44,18 @@ describe('the platform user port matrix', () => {
     expect(report.results.find((r) => r.name === failsIn)?.status).toBe('failed')
   })
 
-  // The defects are real: a store with none of them is the shipped one, and passes every case.
-  it('passes every case on a store with no defect', async () => {
+  // Control: the hand-written list, role, status and create methods in place and no defect. A wrong store
+  // above fails for its defect only if this one passes every case.
+  it('passes every case on the hand-written methods with no defect', async () => {
+    const report = await runPlatformUserPortConformance(adapterOf(brokenStore(['handWritten'])), {
+      requireAll: true
+    })
+
+    expect(report.results.filter((r) => r.status !== 'passed')).toEqual([])
+  })
+
+  // The shipped store is the other control.
+  it('passes every case on the shipped store', async () => {
     const report = await runPlatformUserPortConformance(adapterOf(brokenStore([])), {
       requireAll: true
     })

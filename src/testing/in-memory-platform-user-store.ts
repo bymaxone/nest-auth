@@ -359,7 +359,8 @@ function makeHelpers(
 /**
  * Creates an empty in-memory platform user store.
  *
- * @param options - The host's error for a taken address. @returns A repository that implements every optional method, plus `seed` and `reset`.
+ * @param options - The host's error for a taken address.
+ * @returns A repository that implements every optional method, plus `seed` and `reset`.
  * @example
  * const store = createInMemoryPlatformUserStore({
  *   emailTaken: () => new AuthException(AUTH_ERROR_CODES.EMAIL_ALREADY_EXISTS)
