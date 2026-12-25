@@ -232,7 +232,7 @@ export class PlatformAdminService {
     stored: StoredRow
   ): Promise<PlatformAdministratorCreated> {
     if (stored.unreadable !== undefined) {
-      await record.close('succeeded', { created: true, ...idOf(stored.row) })
+      await record.close('succeeded', { created: stored.created, ...idOf(stored.row) })
       throw stored.unreadable
     }
     let administrator: PlatformAdministratorView
