@@ -358,10 +358,12 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // reads, 281 B over the measured 242,441.
 // It also carries platform cookie delivery: the delivery resolution and its boot checks, the cookie helpers, the origin
 // guard, the cookie interceptor and the cookie scheme descriptions of the OpenAPI document.
-// The server line holds the measured entry, 247,243 B, plus 30 B of headroom. The embedded package version can move
+// It also carries the repository guard's reads of the platform user port's optional methods (`create`, `list`,
+// `count`, `updateRole` and `updateStatusGuarded`).
+// The server line holds the measured entry, 248,497 B, plus 30 B of headroom. The embedded package version can move
 // the compressed size without changing the raw length.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 248_492 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 248_527 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, the account actions with the protected-role and actor-reach rules, the address mask, the module and
@@ -375,15 +377,17 @@ const BUDGETS = [
   // re-exports live in the server entry, so none of them is bundled.
   { name: 'rate-limit (limit description)', path: 'dist/rate-limit/index.mjs', brotli: 1_353 },
   // The workspace, API key, user directory and platform user ports' conformance kits and the in-memory
-  // reference stores, 30 B above the measured 23,572 B. It is a test-time subpath: a host's production bundle
-  // never imports it. It reads the library's error class from the main entry, so that stays external.
-  { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 23_602 },
-  // 30 B above the measured 5,844 B, which holds the platform cookie names and paths of cookie delivery.
-  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_874 },
-  // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of 9,294 B, which holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls, the workspace audit read and the account and invitation clients together. A consumer pays only
+  // reference stores, 30 B above the measured 24,181 B. It holds the user directory kit's across-tenants tie
+  // case with its optional `seedWithId`, and the platform user kit with its last-holder cases. It is a test-time
+  // subpath: a host's production bundle never imports it. It reads the library's error class from the main
+  // entry, so that stays external.
+  { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 24_211 },
+  // 30 B above the measured 5,868 B, which holds the platform cookie names and paths of cookie delivery.
+  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 5_898 },
+  // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of 9,324 B, which holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls, the workspace audit read and the account and invitation clients together. A consumer pays only
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
   // as a whole.
-  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 9_324 },
+  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 9_354 },
   // The react entry is every provider and hook, compressed as shipped: 30 B above its measurement of
   // 5,884 B.
   { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 5_914 },
