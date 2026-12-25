@@ -376,9 +376,9 @@ const BUDGETS = [
   // re-exports live in the server entry, so none of them is bundled.
   { name: 'rate-limit (limit description)', path: 'dist/rate-limit/index.mjs', brotli: 1_353 },
   // The workspace, API key, user directory and tenant registry ports' conformance kits and the in-memory reference stores,
-  // 30 B above the measured 31,799 B, which includes the tenant registry kit's read, near-miss, update, create, list, no-search, search, race, state and limit cases, the write and state helpers they share, and the across-tenants tie case with its optional `seedWithId` and its four stored rows, the
+  // 30 B above the measured 31,867 B, which includes the tenant registry kit's read, near-miss, update, create, list, no-search, search, race, state and limit cases, the write and state helpers they share, and the across-tenants tie case with its optional `seedWithId` and its four stored rows, the
   // predicate that leaves it out of the list, and the store's tenant-and-id keys. It is a test-time subpath: a host's production bundle never imports it.
-  { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 31_829 },
+  { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 31_897 },
   // 30 B above the measured 6,269 B, which holds the platform cookie names and paths of cookie delivery and the tenant vocabulary and error codes.
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 6_299 },
   // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of 9,294 B, which holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls, the workspace audit read and the account and invitation clients together. A consumer pays only
