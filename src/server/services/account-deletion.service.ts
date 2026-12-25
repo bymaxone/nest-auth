@@ -61,10 +61,13 @@ export type AccountDeletionCaller = Pick<DashboardJwtPayload, 'sub' | 'tenantId'
  *    issued. A revocation that fails aborts the deletion: the row is never removed while a session
  *    of it may still be live.
  * 5. The library's own records of the account are dropped: a pending MFA enrolment, the one-time
- *    codes of a pending email verification or password reset, and the cached account status.
+ *    codes of a pending email verification or password reset, the tenant's pending invitation
+ *    addressed to the account's e-mail, and the cached account status.
  * 6. `IUserRepository.delete` removes or anonymises the row, and the cached account status is
  *    dropped again, since a status read between step 5 and the removal fills it anew.
- * 7. `afterAccountDeletion` is told, without being awaited.
+ * 7. Every session is revoked once more, best effort: a failure only logs, and `onSessionsRevoked`
+ *    runs a second time, so a sign-in that finished before the row went is ended too.
+ * 8. `afterAccountDeletion` is told, without being awaited.
  *
  * Steps 3 to 5 can run again without harm: a retry finds no membership left to remove and drops
  * records that are already gone. Step 4 advances the token epoch and announces
