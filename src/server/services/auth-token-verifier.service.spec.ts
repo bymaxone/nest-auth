@@ -63,7 +63,8 @@ const mockAccountStatus = {
 }
 
 const mockOptions = {
-  jwt: { algorithm: 'HS256', issuer: 'iss', audience: 'aud', previousSecrets: [] }
+  jwt: { algorithm: 'HS256', issuer: 'iss', audience: 'aud', previousSecrets: [] },
+  platform: { mfa: 'optional' as 'optional' | 'required' }
 }
 
 /** Builds a verifier over the shared doubles. */
@@ -372,6 +373,77 @@ describe('AuthTokenVerifierService', () => {
       expect(mockRevocation.isAccessTokenRevoked).toHaveBeenCalledTimes(1)
     }
   )
+
+  // -------------------------------------------------------------------------
+  // platform.mfa: 'required' — enrolment-only access on the platform plane
+  // -------------------------------------------------------------------------
+
+  describe("platform.mfa 'required'", () => {
+    beforeEach(() => {
+      mockOptions.platform.mfa = 'required'
+      mockJwt.verify.mockReturnValue({ ...PLATFORM_PAYLOAD })
+    })
+
+    afterEach(() => {
+      mockOptions.platform.mfa = 'optional'
+    })
+
+    // Scenario: an unenrolled administrator, no option. Expected: auth.mfa_enrollment_required.
+    it('refuses an unenrolled administrator by default', async () => {
+      const thrown = await verifier
+        .verifyAccessToken('tok', { plane: 'platform' })
+        .catch((e: unknown) => e)
+
+      expect(errorCodeOf(thrown)).toBe(AUTH_ERROR_CODES.MFA_ENROLLMENT_REQUIRED)
+    })
+
+    // Scenario: allowMfaEnrollment true, for a host's own enrolment route. Expected: admitted.
+    it('admits an unenrolled administrator when allowMfaEnrollment is true', async () => {
+      await expect(
+        verifier.verifyAccessToken('tok', { plane: 'platform', allowMfaEnrollment: true })
+      ).resolves.toMatchObject({ plane: 'platform' })
+    })
+
+    // Scenario: requireMfa false. Expected: the whole second-factor policy is skipped, as before.
+    it('does not apply when requireMfa is false', async () => {
+      await expect(
+        verifier.verifyAccessToken('tok', { plane: 'platform', requireMfa: false })
+      ).resolves.toMatchObject({ plane: 'platform' })
+    })
+
+    // Scenario: an enrolled, verified administrator. Expected: admitted.
+    it('admits an enrolled, verified administrator', async () => {
+      mockJwt.verify.mockReturnValue({ ...PLATFORM_PAYLOAD, mfaEnabled: true, mfaVerified: true })
+
+      await expect(verifier.verifyAccessToken('tok', { plane: 'platform' })).resolves.toMatchObject(
+        {
+          plane: 'platform'
+        }
+      )
+    })
+
+    // Scenario: the dashboard plane under the platform policy. Expected: untouched.
+    it('leaves the dashboard plane alone', async () => {
+      mockJwt.verify.mockReturnValue({ ...DASHBOARD_PAYLOAD })
+
+      await expect(
+        verifier.verifyAccessToken('tok', { plane: 'dashboard' })
+      ).resolves.toMatchObject({ plane: 'dashboard' })
+    })
+
+    // Scenario: a blocked, unenrolled administrator. Expected: the status code wins.
+    it('gives a blocked administrator the status code first', async () => {
+      mockAccountStatus.assertPlatformAccountUsable.mockRejectedValue(
+        new AuthException(AUTH_ERROR_CODES.ACCOUNT_SUSPENDED)
+      )
+
+      const thrown = await verifier
+        .verifyAccessToken('tok', { plane: 'platform' })
+        .catch((e: unknown) => e)
+
+      expect(errorCodeOf(thrown)).toBe(AUTH_ERROR_CODES.ACCOUNT_SUSPENDED)
+    })
+  })
 
   // -------------------------------------------------------------------------
   // Ordering — which refusal wins when two apply

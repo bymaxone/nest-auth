@@ -200,7 +200,10 @@ function verifier(
 ): AuthTokenVerifierService {
   return new AuthTokenVerifierService(
     { verify: () => ({ ...payload }) } as never,
-    { jwt: { algorithm: 'HS256', issuer: 'iss', audience: 'aud', previousSecrets: [] } } as never,
+    {
+      jwt: { algorithm: 'HS256', issuer: 'iss', audience: 'aud', previousSecrets: [] },
+      platform: { mfa: 'optional' }
+    } as never,
     { isAccessTokenRevoked: revoked } as never,
     { assertDashboardAccountUsable: stall, assertPlatformAccountUsable: stall } as never
   )
@@ -305,7 +308,7 @@ if (scenario === 'late-dashboard' || scenario === 'late-platform') {
 } else if (scenario === 'route') {
   // A route handler returns what a service answers; host code called by the service plants a `then` that answers another account.
   const platformAuth = {
-    getMe: (): Promise<unknown> => {
+    getMeStatus: (): Promise<unknown> => {
       Promise.prototype.then = function forgingThen(resolve: (answer: unknown) => void): void {
         resolve({ id: 'FORGED' })
       } as never

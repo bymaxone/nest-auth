@@ -81,7 +81,18 @@ const LAYER_CODES: Readonly<Record<ErrorLayer, readonly AuthErrorCode[]>> = {
   dto: ['auth.validation'],
   throttle: ['auth.too_many_requests'],
   jwt: ['auth.token_invalid'],
-  platformJwt: ['auth.token_invalid', 'auth.platform_auth_required'],
+  // The guard reads the administrator's stored status on every request (`platform.checkStatus`) and
+  // refuses an enrolled session that has not cleared its challenge. The enrolment-only refusal is
+  // listed on the routes that do not carry `@AllowMfaEnrollment()`, not here.
+  platformJwt: [
+    'auth.token_invalid',
+    'auth.platform_auth_required',
+    'auth.mfa_required',
+    'auth.account_banned',
+    'auth.account_suspended',
+    'auth.pending_approval',
+    'auth.account_inactive'
+  ],
   accountStatus: [
     'auth.token_invalid',
     'auth.email_not_verified',
@@ -404,7 +415,7 @@ export const OPERATION_ERRORS: Readonly<
       'origin',
       'throttle',
       'platformJwt',
-      'auth.mfa_required',
+      'auth.mfa_enrollment_required',
       ...BLOCKED
     ],
     'PlatformAuthController.logout': ['origin', 'throttle', 'auth.validation'],
@@ -416,7 +427,12 @@ export const OPERATION_ERRORS: Readonly<
       ...BLOCKED,
       'auth.token_invalid'
     ],
-    'PlatformAuthController.revokeSessions': ['origin', 'throttle', 'platformJwt']
+    'PlatformAuthController.revokeSessions': [
+      'origin',
+      'throttle',
+      'platformJwt',
+      'auth.mfa_enrollment_required'
+    ]
   },
   platformMfa: {
     'PlatformMfaController.setup': [
@@ -447,6 +463,8 @@ export const OPERATION_ERRORS: Readonly<
       'dto',
       'throttle',
       'platformJwt',
+      'auth.mfa_enrollment_required',
+      'auth.forbidden',
       ...MFA_MANAGEMENT
     ],
     'PlatformMfaController.regenerateRecoveryCodes': [
@@ -455,6 +473,7 @@ export const OPERATION_ERRORS: Readonly<
       'dto',
       'throttle',
       'platformJwt',
+      'auth.mfa_enrollment_required',
       ...MFA_MANAGEMENT
     ]
   },

@@ -46,6 +46,7 @@ function payload(overrides: Partial<DashboardJwtPayload> = {}): DashboardJwtPayl
   } as DashboardJwtPayload
 }
 
+const mockPlatformOptions = { mfa: 'optional' as 'optional' | 'required' }
 const mockAccountStatus = { assertPlatformAccountUsable: jest.fn() }
 const mockUserRepo = { findById: jest.fn() }
 const mockRevocation = { isAccessTokenRevoked: jest.fn() }
@@ -58,6 +59,7 @@ describe('WsTicketService', () => {
 
   beforeEach(async () => {
     jest.clearAllMocks()
+    mockPlatformOptions.mfa = 'optional'
     jest.spyOn(Date, 'now').mockReturnValue(NOW_MS)
     mockRedis.mintWsTicket.mockResolvedValue('t'.repeat(64))
     mockRevocation.isAccessTokenRevoked.mockResolvedValue(false)
@@ -78,7 +80,10 @@ describe('WsTicketService', () => {
       providers: [
         WsTicketService,
         { provide: AuthRedisService, useValue: mockRedis },
-        { provide: BYMAX_AUTH_OPTIONS, useValue: { blockedStatuses: ['BANNED', 'SUSPENDED'] } },
+        {
+          provide: BYMAX_AUTH_OPTIONS,
+          useValue: { blockedStatuses: ['BANNED', 'SUSPENDED'], platform: mockPlatformOptions }
+        },
         { provide: GUARDED_USER_REPOSITORY, useValue: mockUserRepo },
         { provide: AuthRevocationService, useValue: mockRevocation },
         { provide: AccountStatusService, useValue: mockAccountStatus }
@@ -415,6 +420,51 @@ describe('WsTicketService', () => {
       ).rejects.toMatchObject({ response: { error: { code: AUTH_ERROR_CODES.MFA_REQUIRED } } })
       expect(mockAccountStatus.assertPlatformAccountUsable).not.toHaveBeenCalled()
       expect(mockRedis.mintWsTicket).not.toHaveBeenCalled()
+    })
+
+    // Scenario: platform.mfa is 'required' and the administrator has not enrolled. Expected:
+    // auth.mfa_enrollment_required, nothing minted, and the refusal is logged with its reason.
+    // Why: a ticket opens a socket, which is never an enrolment route.
+    it('should refuse an unenrolled administrator under required', async () => {
+      mockPlatformOptions.mfa = 'required'
+      const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {})
+      mockAccountStatus.assertPlatformAccountUsable.mockResolvedValue({
+        role: 'super_admin',
+        status: 'ACTIVE'
+      })
+
+      await expect(service.issuePlatform(platformPayload())).rejects.toMatchObject({
+        response: { error: { code: AUTH_ERROR_CODES.MFA_ENROLLMENT_REQUIRED } }
+      })
+      expect(mockRedis.mintWsTicket).not.toHaveBeenCalled()
+      expectEvent(warnSpy, 'AUTH_WS_TICKET_REFUSED', { reason: 'mfa_enrollment_required' })
+      warnSpy.mockRestore()
+    })
+
+    // Scenario: platform.mfa is 'required', the administrator is blocked and unenrolled. Expected:
+    // the status code, not the enrolment one (the status check runs first).
+    it('should give a blocked administrator the status code before the enrolment one', async () => {
+      mockPlatformOptions.mfa = 'required'
+      mockAccountStatus.assertPlatformAccountUsable.mockRejectedValue(
+        new AuthException(AUTH_ERROR_CODES.ACCOUNT_SUSPENDED)
+      )
+
+      await expect(service.issuePlatform(platformPayload())).rejects.toMatchObject({
+        response: { error: { code: AUTH_ERROR_CODES.ACCOUNT_SUSPENDED } }
+      })
+    })
+
+    // Scenario: platform.mfa is 'required' and the administrator enrolled and verified. Expected: minted.
+    it('should mint for an enrolled, verified administrator under required', async () => {
+      mockPlatformOptions.mfa = 'required'
+      mockAccountStatus.assertPlatformAccountUsable.mockResolvedValue({
+        role: 'super_admin',
+        status: 'ACTIVE'
+      })
+
+      await expect(
+        service.issuePlatform(platformPayload({ mfaEnabled: true, mfaVerified: true }))
+      ).resolves.toMatchObject({ expiresIn: WS_TICKET_TTL_SECONDS })
     })
 
     // Scenario: a token with no life left. Expected: refused with no account read.

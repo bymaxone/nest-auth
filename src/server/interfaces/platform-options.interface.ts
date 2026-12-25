@@ -40,6 +40,28 @@ export interface PlatformOptionGroup {
     tokenDelivery?: 'bearer' | 'cookie'
 
     /**
+     * Whether a platform administrator must have a second factor.
+     *
+     * - `'optional'` — an administrator may sign in without MFA. One who has enrolled is still
+     *   held to it on every request. This is the default.
+     * - `'required'` — an administrator who has not enrolled can sign in and reach only the routes
+     *   that enrol (`GET me`, `POST mfa/setup`, `POST mfa/verify-enable`); every other platform
+     *   route answers `403 auth.mfa_enrollment_required`, and `POST mfa/disable` answers
+     *   `403 auth.forbidden`. Requires `platform.enabled: true` and the `mfa` group.
+     *
+     * Default: `'optional'`
+     */
+    mfa?: 'optional' | 'required'
+
+    /**
+     * Whether every platform request re-reads the administrator's status and refuses one whose
+     * account is blocked, suspended or gone. The read is never cached. Set `false` only when the
+     * host ends a blocked administrator's session by another means.
+     * Default: `true`
+     */
+    checkStatus?: boolean
+
+    /**
      * The origins allowed to make a state-changing request to a platform route in cookie mode,
      * each a full origin (`'https://admin.example.com'`) compared verbatim with the request's
      * `Origin` header, or with the origin of its `Referer` when there is no `Origin`. No wildcards.

@@ -213,7 +213,7 @@ export function resolveOptions(given: BymaxAuthModuleOptions): ResolvedOptions {
   validateIdentifierKey(userOptions.identifierKey)
   validateMfaEncryptionKey(userOptions.mfa)
   validateRolesHierarchy(userOptions.roles)
-  validatePlatformAdmin(userOptions.platform, userOptions.roles)
+  validatePlatformAdmin(userOptions.platform, userOptions.roles, userOptions.mfa)
   validateOptionValues(userOptions)
   validatePasswordMinLength(userOptions.password)
   validatePasswordCostFactor(userOptions.password)

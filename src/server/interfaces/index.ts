@@ -17,7 +17,12 @@ export type {
   UpdatePlatformMfaData,
   IPlatformUserRepository
 } from './platform-user-repository.interface'
-export type { AuthResult, PlatformAuthResult, MfaChallengeResult } from './auth-result.interface'
+export type {
+  AuthResult,
+  PlatformAuthResult,
+  PlatformMeResult,
+  MfaChallengeResult
+} from './auth-result.interface'
 export type {
   AuthenticatedRequest,
   PlatformAuthenticatedRequest

@@ -43,11 +43,25 @@ export interface PlatformAuthProviderProps {
 
 interface PlatformState {
   admin: AuthPlatformUserClient | null
+  mfaEnrollmentRequired: boolean
   status: AuthStatus
   lastValidation: Date | null
 }
 
-const INITIAL: PlatformState = { admin: null, status: 'loading', lastValidation: null }
+const INITIAL: PlatformState = {
+  admin: null,
+  mfaEnrollmentRequired: false,
+  status: 'loading',
+  lastValidation: null
+}
+
+/** The state of a session the server has ended, or that never was: no administrator, no duty. */
+const ENDED: PlatformState = {
+  admin: null,
+  mfaEnrollmentRequired: false,
+  status: 'unauthenticated',
+  lastValidation: null
+}
 
 /** The statuses that say the session is gone; any other failure decides nothing about it. */
 const FINAL_STATUSES: readonly number[] = [401, 403, 404]
@@ -56,13 +70,9 @@ const FINAL_STATUSES: readonly number[] = [401, 403, 404]
 const isFinalAnswer = (error: unknown): boolean =>
   error instanceof AuthClientError && FINAL_STATUSES.includes(error.status)
 
-/** The state that follows a settled answer: the administrator, or none. */
-function settled(admin: AuthPlatformUserClient | null): PlatformState {
-  return {
-    admin,
-    status: admin === null ? 'unauthenticated' : 'authenticated',
-    lastValidation: admin === null ? null : new Date()
-  }
+/** The state that follows a server answer naming an administrator, stamped with the time of it. */
+function settled(admin: AuthPlatformUserClient, mfaEnrollmentRequired: boolean): PlatformState {
+  return { admin, mfaEnrollmentRequired, status: 'authenticated', lastValidation: new Date() }
 }
 
 /** What the probe hook hands the provider. */
@@ -108,13 +118,16 @@ function usePlatformProbe(
     async (signal?: AbortSignal): Promise<void> => {
       const mine = ++generation.current
       try {
+        // The answer is held whole: it is the administrator plus the flag the server computed.
         const admin = await client.getMe(signal === undefined ? undefined : { signal })
-        if (mine === generation.current) setState(settled(admin))
+        if (mine === generation.current) {
+          setState(settled(admin, admin.mfaEnrollmentRequired === true))
+        }
       } catch (error) {
         if (mine !== generation.current) return
         if (isFinalAnswer(error)) {
           if (latest.current.admin !== null) signalSessionExpired(expired.current)
-          setState(settled(null))
+          setState(ENDED)
         } else {
           setState((held) =>
             held.status === 'loading' ? { ...held, status: 'unauthenticated' } : held
@@ -172,7 +185,7 @@ async function endSession(
   } finally {
     if (isCurrent() && closing === signedIn.current) {
       generation.current += 1
-      setState(settled(null))
+      setState(ENDED)
     }
   }
 }
@@ -212,7 +225,7 @@ export function PlatformAuthProvider({
         generation.current += 1
         if ('mfaRequired' in result) return result
         signedIn.current = result.admin
-        setState(settled(result.admin))
+        setState(settled(result.admin, result.mfaEnrollmentRequired === true))
         return { admin: result.admin }
       },
       async mfaChallenge(mfaTempToken, code): Promise<PlatformSignedIn> {
@@ -220,7 +233,7 @@ export function PlatformAuthProvider({
         if (heldClient.current !== client) return { admin: result.admin }
         generation.current += 1
         signedIn.current = result.admin
-        setState(settled(result.admin))
+        setState(settled(result.admin, result.mfaEnrollmentRequired === true))
         return { admin: result.admin }
       },
       logout: (): Promise<void> =>

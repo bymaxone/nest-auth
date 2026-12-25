@@ -63,6 +63,7 @@ const AUTH_RESULT = {
 function makeOptions(tokenDelivery: 'cookie' | 'bearer' | 'both') {
   return {
     tokenDelivery,
+    platform: { mfa: 'optional' as 'optional' | 'required' },
     jwt: {
       accessCookieMaxAgeMs: 900_000,
       refreshExpiresInDays: 7,
@@ -906,6 +907,13 @@ describe('TokenDeliveryService', () => {
       rawRefreshToken: 'raw-platform-refresh-uuid'
     }
 
+    const BEARER_BODY = {
+      admin: SAFE_ADMIN,
+      accessToken: 'platform.access.jwt',
+      refreshToken: 'raw-platform-refresh-uuid',
+      mfaEnrollmentRequired: false
+    }
+
     // Verifies that deliverPlatformAuthResponse returns admin, accessToken, and refreshToken
     // where refreshToken is the renamed rawRefreshToken.
     it('should return { admin, accessToken, refreshToken } with refreshToken equal to rawRefreshToken', async () => {
@@ -913,11 +921,7 @@ describe('TokenDeliveryService', () => {
 
       const result = service.deliverPlatformAuthResponse(PLATFORM_RESULT)
 
-      expect(result).toEqual({
-        admin: SAFE_ADMIN,
-        accessToken: 'platform.access.jwt',
-        refreshToken: 'raw-platform-refresh-uuid'
-      })
+      expect(result).toEqual(BEARER_BODY)
       expect(result.refreshToken).toBe(PLATFORM_RESULT.rawRefreshToken)
     })
 
@@ -957,11 +961,7 @@ describe('TokenDeliveryService', () => {
       const bearerResult = bearerService.deliverPlatformAuthResponse(PLATFORM_RESULT)
       const bothResult = bothService.deliverPlatformAuthResponse(PLATFORM_RESULT)
 
-      const expected = {
-        admin: SAFE_ADMIN,
-        accessToken: 'platform.access.jwt',
-        refreshToken: 'raw-platform-refresh-uuid'
-      }
+      const expected = BEARER_BODY
       expect(cookieResult).toEqual(expected)
       expect(bearerResult).toEqual(expected)
       expect(bothResult).toEqual(expected)

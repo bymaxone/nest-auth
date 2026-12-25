@@ -86,6 +86,7 @@ export class MfaManagementService {
    * @param context - Which repository to use: `'dashboard'` or `'platform'`.
    * @param tenantId - The tenant on the dashboard plane; absent on the platform plane.
    * @param mfa - The resolved MFA configuration (cipher keys and TOTP window).
+   * @throws `FORBIDDEN` on the platform plane while `platform.mfa` is `'required'`.
    * @throws `TOKEN_INVALID` if the user is not found.
    * @throws `MFA_NOT_ENABLED` if MFA is not currently active.
    * @throws `ACCOUNT_LOCKED` if the brute-force threshold has been reached.
@@ -101,6 +102,10 @@ export class MfaManagementService {
     mfa: MfaConfig
   ): Promise<void> {
     assertPlaneTenant(context, tenantId)
+    // Switching the factor off would put the administrator back outside the policy.
+    if (context === 'platform' && this.options.platform.mfa === 'required') {
+      throw new AuthException(AUTH_ERROR_CODES.FORBIDDEN)
+    }
     const scope: AccountScope = { userId, context, tenantId }
     const user = await pinned(this.records.loadAccount(context, userId, tenantId))
     if (!user.mfaEnabled) throw new AuthException(AUTH_ERROR_CODES.MFA_NOT_ENABLED)
@@ -144,6 +149,9 @@ export class MfaManagementService {
    *   notification is what makes it an event the owner can detect and dispute.
    * - **It is logged** under its own prefix, so an administrative removal is distinguishable
    *   from a user-initiated one in the library's own log.
+   *
+   * Stays allowed under `platform.mfa: 'required'`, which closes {@link disable}: it is the way
+   * out for a lost authenticator, and the account must then enrol again.
    *
    * The `afterMfaDisabled` hook fires too, so consumer-side alerting keeps working. It is not
    * given a separate hook: the consumer is the one calling this method, so they already know

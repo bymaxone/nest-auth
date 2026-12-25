@@ -23,6 +23,7 @@ import type { WorkspaceRoleList } from '../interfaces/workspace-options.interfac
 import { assertTenantBinding, tenantBindingEnforced } from '../utils/assert-tenant-binding'
 import type { HandshakeLike } from '../utils/handshake-request'
 import { assertRootIsStandard, refusedOr } from '../utils/object-prototype-guard'
+import { assertPlatformMfaPolicy } from '../utils/platform-mfa-policy'
 import { assertWorkspaceId } from '../utils/resolve-request-workspace'
 import { checked, pinned, PinnedAll } from '../utils/settle'
 import { verifyWithRotation } from '../utils/verify-with-rotation'
@@ -124,6 +125,20 @@ export interface VerifyAccessTokenOptions {
    * @defaultValue true
    */
   readonly checkStatus?: boolean
+
+  /**
+   * Whether an administrator who has not enrolled in MFA is admitted while `platform.mfa` is
+   * `'required'`. Platform plane only; ignored on the dashboard and under `'optional'`.
+   *
+   * Under `'required'` the verifier refuses such an administrator with
+   * `403 auth.mfa_enrollment_required`, after the account's status check, as the HTTP guard does,
+   * so a socket cannot be opened by an account that may not use the rest of the plane. Pass
+   * `true` only for a surface that is part of enrolment itself. It has no effect when
+   * `requireMfa` is `false`.
+   *
+   * @defaultValue false
+   */
+  readonly allowMfaEnrollment?: boolean
 
   /**
    * The request the credential arrived on — a Socket.IO `handshake`, an Express request, or any
@@ -289,7 +304,13 @@ export class AuthTokenVerifierService {
     token: string,
     options: VerifyAccessTokenOptions
   ): Promise<VerifiedAccessToken | VerifiedWorkspaceAccessToken> {
-    const { plane, requireMfa = true, checkStatus = true, workspace } = options
+    const {
+      plane,
+      requireMfa = true,
+      checkStatus = true,
+      allowMfaEnrollment = false,
+      workspace
+    } = options
 
     const admit =
       workspace === undefined
@@ -307,7 +328,9 @@ export class AuthTokenVerifierService {
       })
     }
     if (plane === 'platform')
-      return checked(await pinned(this.verifyPlatform(token, requireMfa, checkStatus)))
+      return checked(
+        await pinned(this.verifyPlatform(token, requireMfa, checkStatus, allowMfaEnrollment))
+      )
 
     // Neither, which TypeScript rules out and a runtime does not: a JavaScript consumer, or one
     // deriving the plane from a namespace segment or a config value it never narrowed. Written as
@@ -451,13 +474,15 @@ export class AuthTokenVerifierService {
    * @param token - The compact JWT.
    * @param requireMfa - Whether to apply the MFA policy.
    * @param checkStatus - Whether to consult the administrator's current status.
+   * @param allowMfaEnrollment - Whether an administrator who must enrol and has not is admitted.
    * @returns The verified platform payload.
    * @throws {@link AuthException} as {@link verifyAccessToken} documents.
    */
   private async verifyPlatform(
     token: string,
     requireMfa: boolean,
-    checkStatus: boolean
+    checkStatus: boolean,
+    allowMfaEnrollment: boolean
   ): Promise<VerifiedAccessToken> {
     const payload = this.verifySignature<PlatformJwtPayload>(token)
 
@@ -479,7 +504,10 @@ export class AuthTokenVerifierService {
 
     if (checkStatus) await pinned(this.accountStatus.assertPlatformAccountUsable(payload.sub))
 
-    if (requireMfa) this.assertMfaVerified(payload)
+    if (requireMfa) {
+      this.assertMfaVerified(payload)
+      assertPlatformMfaPolicy(this.options.platform.mfa, payload.mfaEnabled, allowMfaEnrollment)
+    }
 
     const verified = { plane: 'platform', payload } as const
     return checked(verified)

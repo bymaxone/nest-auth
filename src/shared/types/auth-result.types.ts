@@ -81,6 +81,13 @@ export interface PlatformAuthResult {
   admin: AuthPlatformUserClient
 
   /**
+   * `true` when the server's `platform.mfa` is `'required'` and this administrator has not enrolled:
+   * every route but `GET /platform/me` and the two enrolment routes answers
+   * `403 auth.mfa_enrollment_required` until they do. Absent from a server that predates the option.
+   */
+  mfaEnrollmentRequired?: boolean
+
+  /**
    * Short-lived JWT access token, or empty string when the server is
    * configured for HttpOnly cookie delivery.
    *
@@ -94,6 +101,16 @@ export interface PlatformAuthResult {
    */
   accessToken: string
 }
+
+/**
+ * What `GET /platform/me` answers: the administrator and whether they still have to enrol in MFA.
+ *
+ * @remarks
+ * `mfaEnrollmentRequired` is the same flag the sign-in answer carries, computed again from the
+ * server's current option and the stored account, so it follows a policy change or an enrolment
+ * without a new sign-in. Absent from a server that predates the option.
+ */
+export type PlatformMeClient = AuthPlatformUserClient & { mfaEnrollmentRequired?: boolean }
 
 /**
  * Result returned when authentication requires MFA verification.

@@ -22,6 +22,10 @@ import { DEFAULT_OPTIONS } from './default-options'
 export interface ResolvedPlatformOptions {
   readonly enabled: boolean
   readonly tokenDelivery: 'bearer' | 'cookie'
+  /** The second-factor policy of the platform plane. */
+  readonly mfa: 'optional' | 'required'
+  /** Whether every request re-reads the administrator's status. */
+  readonly checkStatus: boolean
   readonly trustedOrigins: readonly string[]
   readonly cookies: {
     readonly accessTokenName: string
@@ -127,6 +131,8 @@ export function resolvePlatformOptions(
   return {
     enabled: given?.enabled ?? defaults.enabled,
     tokenDelivery: given?.tokenDelivery ?? defaults.tokenDelivery,
+    mfa: given?.mfa ?? defaults.mfa,
+    checkStatus: given?.checkStatus ?? defaults.checkStatus,
     trustedOrigins: [...(given?.trustedOrigins ?? defaults.trustedOrigins)],
     cookies: {
       accessTokenName:

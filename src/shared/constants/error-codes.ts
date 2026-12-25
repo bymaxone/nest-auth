@@ -43,6 +43,7 @@ export const AUTH_ERROR_CODES = {
 
   // MFA
   MFA_REQUIRED: 'auth.mfa_required',
+  MFA_ENROLLMENT_REQUIRED: 'auth.mfa_enrollment_required',
   MFA_INVALID_CODE: 'auth.mfa_invalid_code',
   MFA_ALREADY_ENABLED: 'auth.mfa_already_enabled',
   MFA_NOT_ENABLED: 'auth.mfa_not_enabled',
@@ -217,6 +218,7 @@ export const AUTH_ERROR_STATUS: Readonly<Record<AuthErrorCode, number>> = {
   'auth.email_change_token_invalid': 400,
   'auth.email_change_not_pending': 404,
   'auth.mfa_required': 403,
+  'auth.mfa_enrollment_required': 403,
   'auth.mfa_invalid_code': 401,
   'auth.mfa_already_enabled': 409,
   'auth.mfa_not_enabled': 400,

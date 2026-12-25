@@ -138,6 +138,7 @@ export type {
   MfaChallengeResult,
   OAuthMfaChallengeResult,
   PlatformAuthResult,
+  PlatformMeResult,
   RotatedTokenResult
 } from './interfaces/auth-result.interface'
 export type {
@@ -372,6 +373,10 @@ export { IS_PUBLIC_KEY, Public } from './decorators/public.decorator'
 export { RequestEncoding } from './decorators/request-encoding.decorator'
 export type { RequestEncodingPolicy } from './decorators/request-encoding.decorator'
 export { ROLES_KEY, Roles } from './decorators/roles.decorator'
+export {
+  ALLOW_MFA_ENROLLMENT_KEY,
+  AllowMfaEnrollment
+} from './decorators/allow-mfa-enrollment.decorator'
 export { SKIP_MFA_KEY, SkipMfa } from './decorators/skip-mfa.decorator'
 
 // ---------------------------------------------------------------------------

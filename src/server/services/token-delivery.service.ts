@@ -13,6 +13,7 @@ import type {
   PlatformAuthResult
 } from '../interfaces/auth-result.interface'
 import { cookieOptions } from '../utils/dependency-options'
+import { isMfaEnrollmentRequired } from '../utils/platform-mfa-policy'
 import {
   clearPlatformMfaTempCookie,
   clearPlatformSessionCookies,
@@ -69,6 +70,12 @@ export interface PlatformBearerAuthResponse {
   admin: PlatformAuthResult['admin']
   accessToken: string
   refreshToken: string
+  /**
+   * `true` when `platform.mfa` is `'required'` and the administrator has not enrolled, so the
+   * client sends them to enrolment instead of the console. Computed from the current option and
+   * account, never carried in a token.
+   */
+  mfaEnrollmentRequired: boolean
 }
 
 /**
@@ -77,6 +84,8 @@ export interface PlatformBearerAuthResponse {
  */
 export interface PlatformCookieAuthResponse {
   admin: PlatformAuthResult['admin']
+  /** As on {@link PlatformBearerAuthResponse}. */
+  mfaEnrollmentRequired: boolean
 }
 
 /**
@@ -205,7 +214,11 @@ export class TokenDeliveryService {
       accessToken: result.accessToken,
       // Rename rawRefreshToken → refreshToken so internal naming conventions
       // do not leak into the serialised HTTP response shape.
-      refreshToken: result.rawRefreshToken
+      refreshToken: result.rawRefreshToken,
+      mfaEnrollmentRequired: isMfaEnrollmentRequired(
+        this.options.platform.mfa,
+        result.admin.mfaEnabled
+      )
     }
   }
 
@@ -296,7 +309,13 @@ export class TokenDeliveryService {
     result: PlatformAuthResult
   ): PlatformCookieAuthResponse {
     setPlatformSessionCookies(res, this.options, result.accessToken, result.rawRefreshToken)
-    return { admin: result.admin }
+    return {
+      admin: result.admin,
+      mfaEnrollmentRequired: isMfaEnrollmentRequired(
+        this.options.platform.mfa,
+        result.admin.mfaEnabled
+      )
+    }
   }
 
   /**

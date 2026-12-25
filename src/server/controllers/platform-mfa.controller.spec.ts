@@ -195,6 +195,17 @@ describe('PlatformMfaController', () => {
   describe('disable', () => {
     const dto = { code: '111222' }
 
+    // Scenario: the service refuses because platform.mfa is 'required'. Expected: the route answers
+    // that refusal unchanged (403 auth.forbidden); the controller adds no policy of its own.
+    it('should answer the service refusal as 403 auth.forbidden', async () => {
+      mockMfaService.disable.mockRejectedValue(new AuthException(AUTH_ERROR_CODES.FORBIDDEN))
+
+      const call = controller.disable(PLATFORM_JWT_PAYLOAD as never, dto as never, mockReq)
+
+      await expect(call).rejects.toMatchObject({ status: 403 })
+      await expect(call).rejects.toThrow(AuthException)
+    })
+
     // Verifies that disable delegates with the platform context flag.
     it('should call mfaService.disable with userId, code, ip, userAgent, and platform context', async () => {
       mockMfaService.disable.mockResolvedValue(undefined)
