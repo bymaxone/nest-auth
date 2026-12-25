@@ -95,6 +95,7 @@ describe('the newest rows', () => {
     const second = await storeNewest(kit, 1)
     const instants = [...first, ...second].map((row) => row.createdAt.getTime())
     expect(instants.every((at) => at > Date.UTC(2100, 0, 1))).toBe(true)
+    expect(instants.every((at) => at - Date.UTC(2100, 0, 1) < Date.now())).toBe(true)
     expect(instants).toEqual([...instants].sort((a, b) => a - b))
     expect(new Set(instants).size).toBe(3)
   })

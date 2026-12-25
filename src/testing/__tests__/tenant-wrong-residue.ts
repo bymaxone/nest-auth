@@ -127,8 +127,31 @@ const dropped = (key: keyof TenantPatch, name: string): WrongStore => ({
   message: /the row update returns must return every field/
 })
 
+/** A store that hands the same object for one field of a row back to every reader of that row version. */
+function aliasing(field: 'domains' | 'metadata' | 'createdAt'): FullRegistry {
+  const b = sound()
+  const kept = new Map<string, unknown>()
+  const share = <T extends AuthTenant | null>(row: T): T => {
+    if (row === null) return row
+    const key = `${row.id}:${row.version}`
+    if (!kept.has(key)) kept.set(key, row[field])
+    return { ...row, [field]: kept.get(key) }
+  }
+  return {
+    ...b,
+    create: async (input) => share(await b.create(input)),
+    findById: async (id) => share(await b.findById(id)),
+    findByHostLabel: async (label) => share(await b.findByHostLabel(label)),
+    findByDomain: async (domain) => share(await b.findByDomain(domain))
+  }
+}
+
+/** One store per listed case, so that each case must be the one that fails. */
+const perCase = (stores: readonly WrongStore[]): WrongStore[] =>
+  stores.flatMap((store) => store.cases.map((name) => ({ ...store, cases: [name] })))
+
 /** The wrong stores whose mark only a full read of the state, or a create after it, can see. */
-export const wrongResidue: readonly WrongStore[] = [
+export const wrongResidue: readonly WrongStore[] = perCase([
   {
     name: 'a store that keeps the id of a refused write reserved',
     make: () => reserving('id'),
@@ -168,7 +191,7 @@ export const wrongResidue: readonly WrongStore[] = [
     message: /update must answer stale/
   },
   {
-    name: 'a create refused for its id that overwrites only the metadata of the holder',
+    name: 'a create refused for its id that merges its metadata into the holder',
     make: () => {
       const b = sound()
       return {
@@ -177,7 +200,9 @@ export const wrongResidue: readonly WrongStore[] = [
           const holder = await b.findById(input.id)
           if (holder !== null)
             await b
-              .update(holder.id, holder.version, { metadata: input.metadata })
+              .update(holder.id, holder.version, {
+                metadata: { ...holder.metadata, ...input.metadata }
+              })
               .catch(() => undefined)
           return await b.create(input)
         }
@@ -280,5 +305,11 @@ export const wrongResidue: readonly WrongStore[] = [
       }),
     cases: ['write.update.conflict', 'write.update.concurrent.domain-case'],
     message: /differs in version/
-  }
-]
+  },
+  ...(['domains', 'metadata', 'createdAt'] as const).map((field): WrongStore => ({
+    name: `a registry that hands every reader the same ${field} of a row`,
+    make: () => aliasing(field),
+    cases: ['state.own-copy'],
+    message: /must return every field/
+  }))
+])
