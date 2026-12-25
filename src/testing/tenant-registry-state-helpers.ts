@@ -139,7 +139,7 @@ export function scribbleOn(row: AuthTenant): void {
   Array.prototype.push.call(row.domains, row.id)
   Object.assign(row.metadata, { [row.id]: row.id })
   for (const instant of [row.createdAt, row.suspendedAt, row.deletionScheduledFor])
-    if (instant !== null) instant.setTime(0)
+    if (instant !== null) Date.prototype.setTime.call(instant, 0)
 }
 
 /** A deep copy of a row, so a case can compare with what it was before a caller changed what it was handed. */

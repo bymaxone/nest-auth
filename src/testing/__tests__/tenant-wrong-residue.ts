@@ -194,18 +194,17 @@ export const wrongResidue: readonly WrongStore[] = perCase([
     name: 'a create refused for its id that merges its metadata into the holder',
     make: () => {
       const b = sound()
+      const merged = new Map<string, Record<string, string>>()
+      const overlay = <T extends AuthTenant | null>(row: T): T =>
+        row === null ? row : { ...row, metadata: { ...row.metadata, ...merged.get(row.id) } }
       return {
         ...b,
         create: async (input) => {
           const holder = await b.findById(input.id)
-          if (holder !== null)
-            await b
-              .update(holder.id, holder.version, {
-                metadata: { ...holder.metadata, ...input.metadata }
-              })
-              .catch(() => undefined)
+          if (holder !== null) merged.set(holder.id, { ...input.metadata })
           return await b.create(input)
-        }
+        },
+        findById: async (id) => overlay(await b.findById(id))
       }
     },
     cases: ['state.create.refused.id'],
