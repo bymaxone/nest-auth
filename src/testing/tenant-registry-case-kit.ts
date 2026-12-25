@@ -164,7 +164,9 @@ export function makeTenantKit(adapter: TenantRegistryPortAdapter, requireAll: bo
     store: async (over): Promise<AuthTenant> => {
       const row = fresh(over)
       const arrange =
-        registry.create === undefined && adapter.seed !== undefined ? adapter.seed : creator()
+        registry.create === undefined && adapter.seed !== undefined
+          ? adapter.seed.bind(adapter)
+          : creator()
       return await arrange(row)
     },
     creator,

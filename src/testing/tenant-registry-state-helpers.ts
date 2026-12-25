@@ -134,12 +134,19 @@ export async function expectState(kit: TenantKit, state: ExpectedState): Promise
   await claimFree(kit, state.free)
 }
 
-/** Changes what a registry could have left shared in a row it handed out, as a caller that owns the row may. */
+/** Changes every top-level field of a row, and what its lists and dates hold, as a caller that owns the row may. */
 export function scribbleOn(row: AuthTenant): void {
   Array.prototype.push.call(row.domains, row.id)
   Object.assign(row.metadata, { [row.id]: row.id })
   for (const instant of [row.createdAt, row.suspendedAt, row.deletionScheduledFor])
     if (instant !== null) Date.prototype.setTime.call(instant, 0)
+  Object.assign(row, {
+    id: `${row.id}-scribbled`,
+    hostLabel: `${row.hostLabel ?? 'none'}-scribbled`,
+    displayName: `${row.displayName}-scribbled`,
+    status: row.status === 'active' ? 'suspended' : 'active',
+    version: row.version + 1000
+  })
 }
 
 /** A deep copy of a row, so a case can compare with what it was before a caller changed what it was handed. */

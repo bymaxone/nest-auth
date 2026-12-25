@@ -14,6 +14,7 @@ import type {
 } from '../../server/interfaces/tenant-registry.interface'
 import { tenantConflict, type TenantConflictField } from '../../shared/utils/tenant-conflict'
 import { sound, type FullRegistry, type WrongStore } from './tenant-wrong-store-tools'
+import { snapshot } from '../tenant-registry-state-helpers'
 
 /** A tenant that says nothing but what it is given. */
 const bare = (id: string, over: Partial<NewAuthTenant>): NewAuthTenant => ({
@@ -146,6 +147,35 @@ function aliasing(field: 'domains' | 'metadata' | 'createdAt'): FullRegistry {
   }
 }
 
+/**
+ * A registry whose lookup by id answers one stored row object for every reader, and puts fresh copies of
+ * the lists and the dates back on it before each answer, so only the plain fields of the row are shared.
+ */
+function sharingTheOuterRow(): FullRegistry {
+  const b = sound()
+  const kept = new Map<string, { held: AuthTenant; inner: AuthTenant }>()
+  return {
+    ...b,
+    findById: async (id) => {
+      const row = await b.findById(id)
+      if (row === null) return row
+      const key = `${row.id}:${row.version}`
+      const entry = kept.get(key) ?? { held: row, inner: snapshot(row) }
+      kept.set(key, entry)
+      const { domains, metadata, createdAt, suspendedAt, deletionScheduledFor } = snapshot(
+        entry.inner
+      )
+      return Object.assign(entry.held, {
+        domains,
+        metadata,
+        createdAt,
+        suspendedAt,
+        deletionScheduledFor
+      })
+    }
+  }
+}
+
 /** One store per listed case, so that each case must be the one that fails. */
 const perCase = (stores: readonly WrongStore[]): WrongStore[] =>
   stores.flatMap((store) => store.cases.map((name) => ({ ...store, cases: [name] })))
@@ -242,7 +272,7 @@ export const wrongResidue: readonly WrongStore[] = perCase([
       }
     },
     cases: ['state.own-copy'],
-    message: /the item list returns must return every field/
+    message: /list must return a stored tenant exactly once/
   },
   {
     name: 'a create refused for an upper-case domain that leaves a row under its id',
@@ -304,6 +334,12 @@ export const wrongResidue: readonly WrongStore[] = perCase([
       }),
     cases: ['write.update.conflict', 'write.update.concurrent.domain-case'],
     message: /differs in version/
+  },
+  {
+    name: 'a registry that answers the stored row itself with its lists and dates copied',
+    make: sharingTheOuterRow,
+    cases: ['state.own-copy'],
+    message: /must return every field/
   },
   ...(['domains', 'metadata', 'createdAt'] as const).map((field): WrongStore => ({
     name: `a registry that hands every reader the same ${field} of a row`,

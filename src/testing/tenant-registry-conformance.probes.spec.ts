@@ -8,7 +8,11 @@
 
 import { createInMemoryTenantRegistry } from './in-memory-tenant-registry'
 import { runTenantRegistryPortConformance } from './tenant-registry-conformance'
-import type { ITenantRegistry } from '../server/interfaces/tenant-registry.interface'
+import type {
+  AuthTenant,
+  ITenantRegistry,
+  NewAuthTenant
+} from '../server/interfaces/tenant-registry.interface'
 import { makeTenantKit } from './tenant-registry-case-kit'
 import { nearMissCases } from './tenant-registry-near-miss-cases'
 import { storeNewest } from './tenant-registry-state-helpers'
@@ -108,5 +112,22 @@ describe('a registry without a list', () => {
     const states = report.results.filter((r) => r.name.startsWith('state.'))
     expect(states.length).toBeGreaterThan(0)
     expect(states.filter((r) => r.status !== 'passed')).toEqual([])
+  })
+})
+
+describe('an adapter written as a class', () => {
+  it('has its seed called on the adapter, so a seed that reads its own state works', async () => {
+    class SeedingAdapter {
+      private readonly held = createInMemoryTenantRegistry().registry
+      readonly registry: ITenantRegistry = (({ create: _create, ...rest }) => rest)(this.held)
+      async seed(row: NewAuthTenant): Promise<AuthTenant> {
+        return await (this.held.create as NonNullable<ITenantRegistry['create']>)(row)
+      }
+    }
+    const report = await runTenantRegistryPortConformance(new SeedingAdapter())
+    expect(report.results.filter((r) => r.status === 'failed')).toEqual([])
+    expect(
+      report.results.filter((r) => r.name.startsWith('read.') && r.status === 'passed').length
+    ).toBeGreaterThan(0)
   })
 })

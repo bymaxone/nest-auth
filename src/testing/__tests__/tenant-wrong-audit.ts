@@ -105,7 +105,10 @@ const bare = (id: string, over: Partial<NewAuthTenant>): NewAuthTenant => ({
   ...over
 })
 
-/** The wrong stores the third audit found, each with the cases that must fail for it. */
+/**
+ * Wrong stores that each break a promise through a read path, a field or an outcome that the rule of that
+ * promise does not name, each with the cases that must fail for it.
+ */
 export const wrongAudit: readonly WrongStore[] = [
   {
     name: 'a findById that trims the id',
