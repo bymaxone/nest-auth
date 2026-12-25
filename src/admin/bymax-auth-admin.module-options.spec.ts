@@ -64,13 +64,13 @@ describe('BymaxAuthAdminModule.forRoot options', () => {
     ).toThrow(
       new Error(
         "BymaxAuthAdminModule: forRoot received an unknown option 'token'; " +
-          'it may take only `auth`, `isGlobal`, `statuses` and `protectedRole`.'
+          'it may take only `auth`, `isGlobal`, `statuses`, `protectedRole` and `platform`.'
       )
     )
     expect(() => BymaxAuthAdminModule.forRoot(null as never)).toThrow(
       new Error(
         'BymaxAuthAdminModule: forRoot options must be an object with the key `auth` and the optional keys ' +
-          '`isGlobal`, `statuses` and `protectedRole`.'
+          '`isGlobal`, `statuses`, `protectedRole` and `platform`.'
       )
     )
   })
@@ -92,7 +92,10 @@ describe('BymaxAuthAdminModule.forRoot options', () => {
     ['an undefined protectedRole', { auth, protectedRole: undefined }],
     ['an undefined isGlobal', { auth, isGlobal: undefined }],
     ['an empty statuses', { auth, statuses: {} }],
-    ['one status', { auth, statuses: { suspended: 'HOLD' } }]
+    ['one status', { auth, statuses: { suspended: 'HOLD' } }],
+    ['an undefined platform', { auth, platform: undefined }],
+    ['an empty platform', { auth, platform: {} }],
+    ['both platform keys', { auth, platform: { statuses: { active: 'ON' }, protectedRole: 'R' } }]
   ])('registers with %s', (_name, given) => {
     expect(BymaxAuthAdminModule.forRoot(given as never).module).toBe(BymaxAuthAdminModule)
   })
@@ -143,7 +146,7 @@ describe('BymaxAuthAdminModule.forRootAsync options', () => {
       BymaxAuthAdminModule.forRootAsync({ auth, useFactory, protectedRole: 'SECRET-ROLE' } as never)
     ).toThrow(
       "BymaxAuthAdminModule: forRootAsync received an unknown option 'protectedRole'; it may take only " +
-        '`auth`, `isGlobal`, `imports`, `inject` and `useFactory`, and `statuses` and `protectedRole` ' +
+        '`auth`, `isGlobal`, `imports`, `inject` and `useFactory`, and `statuses`, `protectedRole` and `platform` ' +
         "come from the factory's result."
     )
   })
@@ -158,5 +161,46 @@ describe('BymaxAuthAdminModule.forRootAsync options', () => {
     ['an undefined inject', { auth, useFactory, inject: undefined }]
   ])('registers with %s', (_name, given) => {
     expect(BymaxAuthAdminModule.forRootAsync(given as never).module).toBe(BymaxAuthAdminModule)
+  })
+})
+
+describe('BymaxAuthAdminModule.forRoot platform option', () => {
+  // Scenario: `platform` is not an object, is an array, or holds a key it does not take.
+  // Expected: the exact message, naming the key and never the value.
+  it('words each refusal in full and keeps the value out', () => {
+    expect(() => BymaxAuthAdminModule.forRoot({ auth, platform: 'value' } as never)).toThrow(
+      new Error(
+        'BymaxAuthAdminModule: platform must be an object with the optional keys `statuses` and `protectedRole`.'
+      )
+    )
+    expect(() => BymaxAuthAdminModule.forRoot({ auth, platform: [] } as never)).toThrow(
+      /platform must be an object/
+    )
+    expect(() =>
+      BymaxAuthAdminModule.forRoot({
+        auth,
+        platform: { token: 'value-that-must-not-print' }
+      } as never)
+    ).toThrow(
+      new Error(
+        "BymaxAuthAdminModule: platform has an unknown key 'token'; it may hold only `statuses` and `protectedRole`."
+      )
+    )
+  })
+
+  // Scenario: a platform status that is blank or unknown-keyed. Expected: the message names `platform.statuses`,
+  // not `statuses`, so the host knows which plane to fix.
+  it('names platform.statuses in a status refusal', () => {
+    expect(() =>
+      BymaxAuthAdminModule.forRoot({ auth, platform: { statuses: { active: ' ' } } })
+    ).toThrow(
+      'BymaxAuthAdminModule: platform.statuses.active must be a non-blank string of at most 64 characters.'
+    )
+    expect(() =>
+      BymaxAuthAdminModule.forRoot({ auth, platform: { statuses: { gone: 'x' } } as never })
+    ).toThrow(/platform\.statuses has an unknown key 'gone'/)
+    expect(() =>
+      BymaxAuthAdminModule.forRoot({ auth, platform: { statuses: 'x' } as never })
+    ).toThrow(/platform\.statuses must be an object/)
   })
 })

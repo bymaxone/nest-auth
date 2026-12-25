@@ -61,32 +61,36 @@ export function assertKnownKeys(
  * Fills the statuses a host left out with the defaults.
  *
  * @param given - What the host passed.
+ * @param label - The option's name in an error message; `'platform.statuses'` for the platform plane.
  * @returns Both statuses, trimmed.
  * @throws Error naming the option when `given` is not an object or holds a key other than `active` and
  * `suspended`, or when a given status is blank or longer than 64 characters.
  */
-export function resolveAdminStatuses(given: Partial<AdminStatuses> | undefined): AdminStatuses {
+export function resolveAdminStatuses(
+  given: Partial<AdminStatuses> | undefined,
+  label = 'statuses'
+): AdminStatuses {
   if (given !== undefined) {
     assertKnownKeys(
       given,
       STATUS_KEYS,
-      'BymaxAuthAdminModule: statuses must be an object with the optional keys `active` and `suspended`.',
+      `BymaxAuthAdminModule: ${label} must be an object with the optional keys \`active\` and \`suspended\`.`,
       (key) =>
-        `BymaxAuthAdminModule: statuses has an unknown key '${key}'; it may hold only \`active\` and \`suspended\`.`
+        `BymaxAuthAdminModule: ${label} has an unknown key '${key}'; it may hold only \`active\` and \`suspended\`.`
     )
   }
   const resolved = { ...DEFAULT_ADMIN_STATUSES, ...given }
   return {
-    active: cleanStatus('active', resolved.active),
-    suspended: cleanStatus('suspended', resolved.suspended)
+    active: cleanStatus(label, 'active', resolved.active),
+    suspended: cleanStatus(label, 'suspended', resolved.suspended)
   }
 }
 
 /** One status, trimmed, or the boot error that names its option. */
-function cleanStatus(name: string, value: unknown): string {
+function cleanStatus(label: string, name: string, value: unknown): string {
   if (typeof value !== 'string' || value.trim() === '' || value.length > 64) {
     throw new Error(
-      `BymaxAuthAdminModule: statuses.${name} must be a non-blank string of at most 64 characters.`
+      `BymaxAuthAdminModule: ${label}.${name} must be a non-blank string of at most 64 characters.`
     )
   }
   return value.trim()
@@ -98,16 +102,18 @@ function cleanStatus(name: string, value: unknown): string {
  *
  * @param statuses - The resolved statuses.
  * @param blockedStatuses - `blockedStatuses` of the authentication module, as resolved.
+ * @param label - The option's name in the message; `'platform.statuses'` for the platform plane.
  * @throws Error naming both options when `statuses.suspended` is not in `blockedStatuses`, compared case-insensitively.
  */
 export function assertSuspendedIsBlocked(
   statuses: AdminStatuses,
-  blockedStatuses: readonly string[]
+  blockedStatuses: readonly string[],
+  label = 'statuses'
 ): void {
   const wanted = statuses.suspended.toLowerCase()
   if (blockedStatuses.some((blocked) => blocked.toLowerCase() === wanted)) return
   throw new Error(
-    `BymaxAuthAdminModule: statuses.suspended ('${statuses.suspended}') is not in blockedStatuses, ` +
+    `BymaxAuthAdminModule: ${label}.suspended ('${statuses.suspended}') is not in blockedStatuses, ` +
       'so a suspended account could still sign in. Add it to blockedStatuses or choose another suspended status.'
   )
 }

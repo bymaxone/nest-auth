@@ -17,8 +17,13 @@ export interface PlatformAdministratorView {
   status: string
   /** Whether a second factor is enrolled; the secret and the recovery codes are never read out. */
   mfaEnabled: boolean
+  /** Whether the account's status is one of `blockedStatuses`, so it cannot sign in. */
+  isBlocked: boolean
+  /** Whether the next sign-in is sent to enrolment: `platform.mfa` is `'required'` and no factor is enrolled. */
+  mfaEnrollmentRequired: boolean
   lastLoginAt: string | null
   createdAt: string
+  updatedAt: string
 }
 
 /** One page of administrators and the cursor of the next, `null` on the last page. */
@@ -61,5 +66,7 @@ export interface PlatformAdminConfig {
   maxPageSize: number
   defaultPageSize: number
   statuses: AdminStatuses
+  /** The platform role whose last non-blocked holder is protected; `null` when the plane is disabled. */
+  protectedRole: string | null
   roles: string[]
 }

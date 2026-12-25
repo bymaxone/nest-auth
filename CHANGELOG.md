@@ -20,6 +20,14 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Breaking
 
+- **Apply to a derived backend:** `BymaxAuthAdminModule` now resolves the platform plane's own statuses and protected
+  role, so a host that enabled `platform` and changed nothing in its admin options can fail at boot in two ways.
+  (a) `roles.platformHierarchy` has no single role that includes every other and `platform.protectedRole` is not
+  given: name one with `BymaxAuthAdminModule.forRoot({ auth, platform: { protectedRole: 'SUPER' } })`, or give the
+  hierarchy a top role. (b) `blockedStatuses` has no `'suspended'` in any letter case, for example a host with
+  `statuses.suspended: 'held'` and `blockedStatuses: ['held']`, because `platform.statuses` does not inherit from
+  `statuses`: add `'suspended'` to `blockedStatuses`, or set `platform: { statuses: { suspended: 'held' } }`. The
+  check (b) applies only once a platform user repository is bound, and neither applies while `platform.enabled` is false.
 - **Apply to a derived backend:** `UpdateEmailVerifiedGuardedParams` has a required `expectedRole`, and
   `UpdateEmailVerifiedGuardedResult` has `'role_changed'`. A host store compares `expectedRole` in the same write
   as the flag and answers `'role_changed'` on a mismatch (either answer is valid when both differ). A store that
@@ -29,7 +37,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   already refused for its factory's result, `forRootAsync` refuses its own unknown options, and both refuse a
   malformed `statuses`. The boot
   stops, with a `BymaxAuthAdminModule:` message that names the key and never prints a value, when `forRoot` is
-  given an option other than `auth`, `isGlobal`, `statuses` and `protectedRole` (a misspelled `protectedRoles`
+  given an option other than `auth`, `isGlobal`, `statuses`, `protectedRole` and `platform` (a misspelled `protectedRoles`
   used to leave the default role in force without a word), or when `statuses` (in `forRoot` or in the factory's
   result) is `null`, a string, a number, an array or any other non-object (`statuses: null`, which a host may read from
   its configuration, used to boot with the defaults), or holds a key other than `active` and `suspended` (`{ suspend: 'held' }` used to boot
@@ -70,6 +78,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 ### Added
 
 - `PlatformAdminService`, exported by `BymaxAuthAdminModule` (`@bymax-one/nest-auth/admin`): `describeConfig`, `listAdministrators`, `countAdministrators`, `getAdministrator` and `createAdministrator` for platform administrators, with their input and result types. No route is mounted. Rows are projected field by field, so a host's `passwordHash`, `mfaSecret` and `mfaRecoveryCodes` never leave the service; a missing repository method answers `501 auth.feature_not_configured` before any hash or audit event; `getAdministrator` takes `{ id }`. `createAdministrator` refuses what `PlatformLoginDto` would refuse, so a stored administrator can always sign in. It is audited as `platform.admin.create` (the `succeeded` event carries `created` and the administrator's `id`), answers `created: false` for a taken e-mail and fails closed (`503`) without an `onAdminAction` hook.
+- `BymaxAuthAdminModule` takes `platform: { statuses?, protectedRole? }` (also from a `forRootAsync` factory), the platform plane's own status names (default `'active'` and `'suspended'`) and protected role (default: the one role of `roles.platformHierarchy` that includes every other; the module fails at boot when the plane is enabled and none does). `platform.statuses.suspended` must be in `blockedStatuses` once a platform user repository is bound. `PlatformAdministratorView` gains `isBlocked`, `mfaEnrollmentRequired` and `updatedAt`, and `describeConfig()` reports `protectedRole`; a host row without `updatedAt` now ends as `auth.internal`. `createAdministrator` stores `platform.statuses.active`.
 - `guardPlatformUserRepository(repository)` and the `BYMAX_AUTH_PLATFORM_PASSWORD_PREPARER` token with its `IPlatformPasswordPreparer` type, exported from the main entry. The main module now also exports `BYMAX_AUTH_PLATFORM_USER_REPOSITORY` when the host supplied it, so the admin module can read it.
 - `platform.mfa: 'optional' | 'required'` (default `'optional'`). Under `'required'`, an administrator without MFA is refused everywhere except the routes that enrol, marked with the new `@AllowMfaEnrollment()` decorator with `403 auth.mfa_enrollment_required`, on the guard, `AuthTokenVerifierService.verifyAccessToken` on the platform plane (option `allowMfaEnrollment`, default `false`), and both the issue and the redeem of a platform WebSocket ticket. The option is read on every request and the rule travels in no token, so changing `platform.mfa` takes effect at once. The administrator's own `mfaEnabled` is read from the access token (and from the ticket's snapshot), so a change of the account reaches the guard with the next token: the refresh restamps it, or the sessions end. `GET platform/me` and the login answer read the stored account. `POST platform/mfa/disable` answers `403 auth.forbidden` while the policy is `'required'`.
 - The platform login answer (bearer and cookie) and `GET platform/me` carry `mfaEnrollmentRequired`. `createPlatformAuthClient().getMe()` returns it (`PlatformMeClient`) and `usePlatformSession()` exposes it.

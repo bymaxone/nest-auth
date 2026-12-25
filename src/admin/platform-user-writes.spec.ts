@@ -91,7 +91,7 @@ describe('guardAdminPlatformUsers', () => {
     )
 
     await expect(users.create?.(data)).rejects.toMatchObject({
-      response: expect.anything()
+      response: { error: { code: 'auth.internal' } }
     })
 
     expect(finishedCreate(data)).toEqual({ finished: false })

@@ -29,6 +29,24 @@ describe('resolveProtectedRole', () => {
     expect(() => resolveProtectedRole('ROOT', HIERARCHY)).toThrow(/protectedRole "ROOT"/)
   })
 
+  it('names the option the host set, in both refusals', () => {
+    expect(() =>
+      resolveProtectedRole('ROOT', HIERARCHY, 'roles.platformHierarchy', 'platform.protectedRole')
+    ).toThrow(
+      'BymaxAuthAdminModule: platform.protectedRole "ROOT" is not a role of roles.platformHierarchy.'
+    )
+    expect(() =>
+      resolveProtectedRole(
+        undefined,
+        { A: [], B: [] },
+        'roles.platformHierarchy',
+        'platform.protectedRole'
+      )
+    ).toThrow(
+      'BymaxAuthAdminModule: platform.protectedRole is not set and no single role of roles.platformHierarchy includes every other.'
+    )
+  })
+
   it('refuses a blank or non-string name', () => {
     expect(() => resolveProtectedRole('  ', HIERARCHY)).toThrow(/protectedRole/)
     expect(() => Reflect.apply(resolveProtectedRole, undefined, [7, HIERARCHY])).toThrow(
