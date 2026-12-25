@@ -130,6 +130,8 @@ does not list.
 | `server/utils/verify-with-rotation.ts:79`                       | `index`                       | loop counter, bounded by the length of `previousSecrets`                                                                                                                                              |
 | `shared/utils/error-body.ts:100`                                | `field`                       | `field` is one of `FLAT_TEXT_FIELDS`, a constant tuple                                                                                                                                                |
 | `shared/utils/error-body.ts:101`                                | `field`                       | `field` is one of `FLAT_TEXT_FIELDS`, a constant tuple                                                                                                                                                |
+| `testing/platform-user-case-kit.ts:92`                          | `at`                          | loop counter of `every`, always below the length of the array it indexes                                                                                                                              |
+| `testing/platform-user-case-kit.ts:129`                         | `at`                          | loop counter of `some`, always below the length of the array it indexes                                                                                                                               |
 
 ## `@typescript-eslint/no-empty-function`
 
