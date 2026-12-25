@@ -1,8 +1,8 @@
 /**
- * @fileoverview The directory kit fails on every adapter that leaks across tenants: each value the two list reads
- * and the tenant count return, read over every tenant or by workspace id alone, and each filter applied without
- * the tenant. A cell that cannot apply has no row: a count holds no workspace id, and the across-tenants list takes
- * no `workspaceId`.
+ * @fileoverview The directory kit fails on each leak in the table below: the values the two list reads and the
+ * tenant count return, read over every tenant or by workspace id alone, and each filter applied without the
+ * tenant. A cell that cannot apply has no row: the across-tenants list takes no `workspaceId`. The table is what
+ * the kit promises; a leak outside it is not promised.
  *
  * @layer Test
  */
@@ -59,14 +59,22 @@ function countReading(statuses: readonly Status[]): Wrap {
   })
 }
 
-/** A list that reads the fields named from every membership of the workspace id, whatever the tenant. */
-function membersByIdOnly(fields: readonly Field[], method: 'list' | 'listAcrossTenants'): Wrap {
+/**
+ * A list that reads the fields named from every membership of the workspace id, whatever the tenant; with
+ * `severalRows`, only on a page of more than one row, as a query batched over the page does.
+ */
+function membersByIdOnly(
+  fields: readonly Field[],
+  method: 'list' | 'listAcrossTenants',
+  severalRows = false
+): Wrap {
   return (ws, ms) => {
     const tenants = new Set<string>()
     const widen = async (
       page: WorkspaceDirectoryPage,
       ownerRole: string
     ): Promise<WorkspaceDirectoryPage> => {
+      if (severalRows && page.items.length < 2) return page
       const items: WorkspaceDirectoryRow[] = []
       for (const r of page.items) {
         const all = []
@@ -107,12 +115,13 @@ function membersByIdOnly(fields: readonly Field[], method: 'list' | 'listAcrossT
   }
 }
 
-/** A tenant list that reads every tenant whenever `filter` is set. */
-function listLeakingWith(filter: 'statuses' | 'query' | 'workspaceId'): Wrap {
+/** A tenant list that reads every tenant whenever every filter named is set. */
+function listLeakingWith(...filters: ('statuses' | 'query' | 'workspaceId')[]): Wrap {
+  const filter = filters.includes('workspaceId') ? 'workspaceId' : 'statuses'
   return (ws) => ({
     ...ws,
     list: async (p) => {
-      if (p[filter] === undefined) return ws.list!(p)
+      if (filters.some((f) => p[f] === undefined)) return ws.list!(p)
       if (filter !== 'workspaceId') return ws.listAcrossTenants!(acrossOf(p))
       const { cursor, ...rest } = acrossOf(p)
       void cursor
@@ -121,6 +130,57 @@ function listLeakingWith(filter: 'statuses' | 'query' | 'workspaceId'): Wrap {
     }
   })
 }
+
+const keyOf = (r: WorkspaceDirectoryRow): string =>
+  JSON.stringify([r.workspace.tenantId, r.workspace.id])
+
+/** Every row of every tenant, newest first. */
+async function everyRow(ws: IWorkspaceRepository): Promise<WorkspaceDirectoryRow[]> {
+  return (await ws.listAcrossTenants!({ ownerRole: OWNER, limit: 100 })).items
+}
+
+/** A count whose states are read from every workspace that holds the id of one of the tenant's. */
+const countJoiningById: Wrap = (ws) => ({
+  ...ws,
+  count: async (p) => {
+    const rows = await everyRow(ws)
+    const ids = new Set(
+      rows.filter((r) => r.workspace.tenantId === p.tenantId).map((r) => r.workspace.id)
+    )
+    const n = (s: Status): number =>
+      rows.filter((r) => ids.has(r.workspace.id) && r.workspace.status === s).length
+    const byStatus = {
+      active: n('active'),
+      suspended: n('suspended'),
+      pending_deletion: n('pending_deletion'),
+      deleted: n('deleted')
+    }
+    return { total: sum(byStatus), byStatus }
+  }
+})
+
+/** A tenant list that pages by its own cursor, and reads every tenant from the second page on. */
+const cursorDroppingTenant: Wrap = (ws) => ({
+  ...ws,
+  list: async (p) => {
+    const { cursor, ...base } = acrossOf(p)
+    if (cursor === undefined) {
+      const page = await ws.list!(p)
+      const last = page.items[page.items.length - 1]
+      return last === undefined || page.nextCursor === null
+        ? page
+        : { ...page, nextCursor: keyOf(last) }
+    }
+    const rows = (await ws.listAcrossTenants!({ ...base, limit: 100 })).items
+    const from = rows.findIndex((r) => keyOf(r) === cursor) + 1
+    const items = rows.slice(from, from + p.limit)
+    const last = items[items.length - 1]
+    return {
+      items,
+      nextCursor: last === undefined || from + p.limit >= rows.length ? null : keyOf(last)
+    }
+  }
+})
 
 /** An across-tenants list that drops what `drop` says it drops. */
 function acrossDropping(
@@ -179,6 +239,56 @@ const LEAKS: ReadonlyArray<readonly [string, Wrap, string, string?]> = [
   ],
   ['a list that reads every tenant when `query` is set', listLeakingWith('query'), 'w.list.query'],
   [
+    'a list that reads every tenant when `statuses` and `query` are set together',
+    listLeakingWith('statuses', 'query'),
+    'w.list.statuses-filter',
+    'both filters together'
+  ],
+  [
+    'a list that reads every tenant once a cursor is present',
+    cursorDroppingTenant,
+    'w.list.pages-cover-all',
+    'every workspace once'
+  ],
+  [
+    'a count whose states join the workspace id alone',
+    countJoiningById,
+    OF_COUNT,
+    'the counts moved by what was made in this tenant only'
+  ],
+  ...FIELDS.map(
+    (f) =>
+      [
+        `a list whose ${f[0]} reads by workspace id alone on a page of several rows`,
+        membersByIdOnly(f, 'list', true),
+        OF_ROWS,
+        'the same size and owners in the plain list'
+      ] as const
+  ),
+  ...FIELDS.map(
+    (f) =>
+      [
+        `an across list whose ${f[0]} reads by workspace id alone on a page of several rows`,
+        membersByIdOnly(f, 'listAcrossTenants', true),
+        OF_ACROSS,
+        'the size and owner of each tenant on one page'
+      ] as const
+  ),
+  [
+    'an across list that reads every tenant when `statuses` and `query` are set together',
+    acrossDropping((p) =>
+      p.statuses !== undefined && p.query !== undefined ? withoutTenants(p) : p
+    ),
+    'w.across.filters',
+    'both filters together'
+  ],
+  [
+    'an across list that reads every tenant when three are named',
+    acrossDropping((p) => ((p.tenantIds?.length ?? 0) >= 3 ? withoutTenants(p) : p)),
+    'w.across.filters',
+    'three tenants named'
+  ],
+  [
     'a list that reads the workspace id over every tenant',
     listLeakingWith('workspaceId'),
     'w.list.workspace-id'
@@ -218,7 +328,7 @@ const LEAKS: ReadonlyArray<readonly [string, Wrap, string, string?]> = [
       p.statuses === undefined && p.query === undefined ? p : withoutTenants(p)
     ),
     'w.across.filters',
-    'active only'
+    'suspended only'
   ],
   [
     'an across list that reads every tenant when one is named',

@@ -76,8 +76,13 @@ const idsOf = (rows: WorkspaceDirectoryRow[]): string[] => rows.map((r) => r.wor
 const keysOf = (rows: WorkspaceDirectoryRow[]): string[][] =>
   rows.map((r) => [r.workspace.tenantId, r.workspace.id])
 
-/** Pages of two cover every workspace once, newest first, ties by id. */
+/**
+ * Pages of two cover every workspace of the tenant once, newest first, ties by id. A workspace of another tenant
+ * is older than all of them, so a later page that reads past the tenant reaches it.
+ */
 async function pagesCoverAll(k: CaseKit): Promise<void> {
+  await k.workspace({ tenantId: freshId() })
+  await k.pause()
   const made = [await k.workspace(), await k.workspace(), await k.workspace()]
   const rows = await listAll(k, k.tenantId)
   expectEqual(
@@ -116,6 +121,8 @@ async function statusesFilter(k: CaseKit): Promise<void> {
   const onlyActive = idsOf(await listAll(k, k.tenantId, { statuses: ['active'] }))
   expectEqual(onlySuspended, [held.ref.workspaceId], 'suspended only')
   expectEqual(onlyActive, [active.ref.workspaceId], 'active only')
+  const both = idsOf(await listAll(k, k.tenantId, { statuses: ['suspended'], query: 'CONFORM' }))
+  expectEqual(both, [held.ref.workspaceId], 'both filters together')
 }
 
 /** Gives a workspace another name. */
@@ -170,6 +177,14 @@ async function ownersAndMembers(k: CaseKit): Promise<void> {
   const [row] = await listAll(k, k.tenantId, { workspaceId: made.ref.workspaceId }, 5)
   expectEqual(row?.ownerUserIds, owners.slice(0, 3), 'three owners, oldest membership first')
   expectEqual([row?.ownerCount, row?.memberCount], [4, 5], 'the full owner and member counts')
+  const plain = await listAll(k, k.tenantId, {}, 5)
+  const inPage = plain.find((r) => r.workspace.id === made.ref.workspaceId)
+  expectEqual(plain.length, 2, 'the plain list holds more than one row')
+  expectEqual(
+    [inPage?.memberCount, inPage?.ownerUserIds, inPage?.ownerCount],
+    [5, owners.slice(0, 3), 4],
+    'the same size and owners in the plain list'
+  )
 }
 
 /** `count` reports every state, `0` where none, and the total is their sum. */
@@ -182,6 +197,8 @@ async function countByStatus(k: CaseKit): Promise<void> {
   const elsewhere = freshId()
   for (const status of STATES)
     await moveTo(k, (await k.workspace({ tenantId: elsewhere })).ref, status)
+  const sharing = await k.workspace({ tenantId: freshId(), workspaceId: held.ref.workspaceId })
+  await moveTo(k, sharing.ref, 'deleted')
   const after = await count({ tenantId: k.tenantId })
   expectEqual(
     Object.keys(after.byStatus).sort(),
@@ -216,6 +233,7 @@ async function acrossTenants(k: CaseKit): Promise<void> {
   const a = await k.workspace()
   await k.pause()
   const b = await k.workspace({ tenantId: freshId(), workspaceId: a.ref.workspaceId })
+  await k.join(a.ref, k.memberRole)
   const both = await listAcross({
     ownerRole: k.ownerRole,
     limit: 100,
@@ -228,6 +246,14 @@ async function acrossTenants(k: CaseKit): Promise<void> {
       [a.ref.tenantId, a.ref.workspaceId]
     ],
     'both tenants listed, newest first, though they hold one workspace id'
+  )
+  expectEqual(
+    both.items.map((r) => [r.memberCount, r.ownerUserIds, r.ownerCount]),
+    [
+      [1, [b.ownerId], 1],
+      [2, [a.ownerId], 1]
+    ],
+    'the size and owner of each tenant on one page'
   )
   const onlyB = await listAcross({
     ownerRole: k.ownerRole,
@@ -254,7 +280,6 @@ async function pagesOfOne(
   k: CaseKit,
   [a, b]: [Arranged, Arranged]
 ): Promise<void> {
-  await k.join(a.ref, k.memberRole)
   const read = (cursor?: string): ReturnType<typeof listAcross> =>
     listAcross({
       ownerRole: k.ownerRole,
@@ -292,6 +317,8 @@ async function acrossFilters(k: CaseKit): Promise<void> {
   await moveTo(k, b.ref, 'suspended')
   await rename(k, b)
   await k.workspace({ tenantId: freshId() })
+  const c = await k.workspace({ tenantId: freshId() })
+  await moveTo(k, c.ref, 'suspended')
   const read = async (extra: Partial<ListWorkspacesParams>, only = [a, b]): Promise<string[][]> =>
     keysOf(
       (
@@ -312,6 +339,17 @@ async function acrossFilters(k: CaseKit): Promise<void> {
   expectEqual(await read({ statuses: ['active'] }), mine, 'active only')
   expectEqual(await read({ query: 'CONFORM' }), mine, 'the name filter')
   expectEqual(await read({ statuses: ['suspended'] }, [a]), [], 'a filter keeps the tenants named')
+  expectEqual(
+    await read({ statuses: ['suspended'], query: 'CONFORM' }),
+    [],
+    'both filters together'
+  )
+  const named = [a, b, c]
+  expectEqual(
+    (await read({}, named)).map(String).sort(),
+    named.map((w) => String([w.ref.tenantId, w.ref.workspaceId])).sort(),
+    'three tenants named'
+  )
 }
 
 /** The cases of the directory reads, one per rule. */

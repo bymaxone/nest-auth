@@ -423,6 +423,22 @@ describe('the directory conformance kit', () => {
         }
       }),
       'w.across.tenants',
+      'the size and owner of each tenant on one page'
+    ],
+    [
+      'an across-tenants list that reports no member on a page of one row',
+      (ws) => ({
+        ...ws,
+        listAcrossTenants: async (p) => {
+          const page = await ws.listAcrossTenants!(p)
+          const one = page.items.length === 1
+          return {
+            ...page,
+            items: page.items.map((r) => (one ? { ...r, memberCount: 0 } : r))
+          }
+        }
+      }),
+      'w.across.tenants',
       'each row carries the size and owner of its own tenant'
     ],
     [
