@@ -252,6 +252,36 @@ describe('MfaService — the factor changes record events', () => {
     expect(mockHooks.afterMfaEnabled).toHaveBeenCalledTimes(1)
   })
 
+  // Scenario: the sweep that follows the enable is refused, on each plane. Expected: the event is
+  // stored anyway (a repeat answers MFA_ALREADY_ENABLED and could never store it), the caller gets the
+  // sweep's refusal, and the notice and the hook stay where they are, after the sweep.
+  it.each(PLANES)('stores mfa_enabled on the %s plane when the sweep is refused', async (plane) => {
+    const who = WHO[plane]
+    const code = arrangeEnable(plane)
+    mockRedis.revokeSessionsAndBumpEpoch.mockRejectedValueOnce(new Error('sweep down'))
+
+    await expect(
+      service.verifyAndEnable(who.id, code, '1.2.3.4', 'ua', plane, who.tenantId)
+    ).rejects.toThrow('sweep down')
+
+    expect(recorded()).toEqual([
+      expect.objectContaining({ type: 'mfa_enabled', plane, userId: who.id, ip: '1.2.3.4' })
+    ])
+    expect(mockHooks.afterMfaEnabled).not.toHaveBeenCalled()
+  })
+
+  // Scenario: the sweep and the append are both refused. Expected: the caller gets the sweep's error.
+  it('answers the sweep refusal when the append is refused too', async () => {
+    const code = arrangeEnable('dashboard')
+    mockRedis.revokeSessionsAndBumpEpoch.mockRejectedValueOnce(new Error('sweep down'))
+    settle.mockRejectedValue(new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE))
+
+    await expect(
+      service.verifyAndEnable('user-1', code, 'ip', 'ua', 'dashboard', 'tenant-1')
+    ).rejects.toThrow('sweep down')
+    expect(settle).toHaveBeenCalledTimes(1)
+  })
+
   // Scenario: an account turns the factor off, on each plane. Expected: one mfa_disabled, and the hook fires.
   it.each(PLANES)('records mfa_disabled on the %s plane and fires the hook', async (plane) => {
     const who = WHO[plane]

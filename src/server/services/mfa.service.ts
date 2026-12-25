@@ -379,7 +379,7 @@ export class MfaService {
     // bump a stolen access token keeps clearing every MFA-gated route for its remaining lifetime.
     // Scoped to the caller's plane: the id spaces of the two repositories may collide, and an
     // unscoped revoke would log out the unrelated account sharing the id.
-    await pinned(this.endSessionsForNewFactor(userId, tenantId, context))
+    await pinned(this.endSessionsOrRecord(user, userId, context, tenantId, ip, userAgent))
 
     await pinned(this.announceEnabled(user, userId, context, tenantId, ip, userAgent))
   }
@@ -426,6 +426,18 @@ export class MfaService {
       )
     }
 
+    await pinned(this.recordEnabled(user, userId, context, tenantId, ip, userAgent))
+  }
+
+  /** Stores `mfa_enabled`; a refusal in required mode reaches the caller. */
+  private async recordEnabled(
+    user: AuthUser | AuthPlatformUser,
+    userId: string,
+    context: 'dashboard' | 'platform',
+    tenantId: string | undefined,
+    ip: string,
+    userAgent: string
+  ): Promise<void> {
     await pinned(
       recordAccountEvent(
         this.events,
@@ -434,6 +446,32 @@ export class MfaService {
         { ip, userAgent }
       )
     )
+  }
+
+  /**
+   * Ends the sessions the new factor outdates. When the sweep is refused the event is stored
+   * before the refusal is raised: the factor is already on, a repeat answers
+   * `MFA_ALREADY_ENABLED`, and no later call could store it. The sweep's refusal is the one the
+   * caller gets, and the notice and the hook do not fire, as for any failed sweep.
+   */
+  private async endSessionsOrRecord(
+    user: AuthUser | AuthPlatformUser,
+    userId: string,
+    context: 'dashboard' | 'platform',
+    tenantId: string | undefined,
+    ip: string,
+    userAgent: string
+  ): Promise<void> {
+    try {
+      await pinned(this.endSessionsForNewFactor(userId, tenantId, context))
+    } catch (error: unknown) {
+      try {
+        await pinned(this.recordEnabled(user, userId, context, tenantId, ip, userAgent))
+      } catch {
+        // The sweep's refusal outranks the append's.
+      }
+      throw error
+    }
   }
 
   /** Ends every session of the account whose second factor was just turned on. */

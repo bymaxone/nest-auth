@@ -392,7 +392,7 @@ export class MfaManagementService {
     if (refused) throw refused.error
   }
 
-  /** Records the removal of the factor, after the sessions ended, so a refusal in required mode leaves it removed. */
+  /** Records the removal of the factor between the two session sweeps, so a refusal in required mode leaves it removed. */
   private async recordRemoval(
     type: 'mfa_disabled' | 'mfa_reset',
     scope: AccountScope,

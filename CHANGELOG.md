@@ -128,7 +128,8 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   answers `503 auth.service_unavailable` with the factor already changed; for `mfa_challenge_failed` it answers
   `503 auth.service_unavailable` instead of `auth.mfa_invalid_code`, with the failure already counted. A record
   never replaces or delays a hook, a notice or a session sweep: the closing sweep of a disable or reset runs
-  whether or not the append is refused, and the event is stored whether or not that sweep is refused.
+  whether or not the append is refused, and the event of an enable, a disable or a reset is stored whether or
+  not its session sweep is refused (when both are refused the caller gets the sweep's error).
   **Apply to a derived backend:** nothing is required; a host that enabled `events` receives these types.
 - The authentication event port, second part: the module now records `login`, `login_failed`, `lockout`,
   `logout` and `refresh_token_reuse`, on the dashboard and the platform plane, and `register` and
