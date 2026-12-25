@@ -116,17 +116,13 @@ export class AccountDeletionActions {
    * removed (`auth.last_admin` from the directory, `auth.insufficient_role` or
    * `auth.account_state_conflict` after a role change) leaves the account in place but without its
    * sessions, memberships, one-time codes, pending MFA enrolment and pending invitation; repeating the
-   * call does not undo that. Known limit, two windows: the last-holder check before the teardown is a
-   * count, so two callers removing the last two holders at once both pass it and the loser of
-   * `deleteGuarded` has already lost all of that; and a role changed to the protected role during the
-   * teardown is caught only by `deleteGuarded`. The row is not reserved: rolling a reservation back
-   * could reactivate an account another administrator suspended.
-   * The sessions are ended again once the row is gone, so `onSessionsRevoked` runs twice for one removal
-   * and must accept a repeat; a sign-in that read the row before the removal and issues its session after
-   * that second pass is not ended. Its refresh is refused because the account is not found, and its
-   * access token is refused at the first status check that reads the account: normally right after the
-   * removal, at the latest when a cached status expires (`userStatusCacheTtlSeconds`), since a check
-   * that read the row before the removal can fill the cache after it is dropped and the drop is best effort.
+   * call does not undo that. Known limit: the last-holder check is a count, so two callers removing the
+   * last two holders at once both pass it, and a role changed to the protected role meanwhile is caught
+   * only by `deleteGuarded`. The row is not reserved: rolling a reservation back could reactivate an
+   * account another administrator suspended.
+   * The sessions end again once the row is gone, so `onSessionsRevoked` runs twice and must accept a
+   * repeat. A sign-in that read the row earlier and issues its session after that pass is refused at its
+   * refresh and at the first status check that reads the account (`userStatusCacheTtlSeconds` at most).
    *
    * @param ref - The tenant and the account.
    * @param actor - The caller, who may not name itself nor an account whose role includes its own and
