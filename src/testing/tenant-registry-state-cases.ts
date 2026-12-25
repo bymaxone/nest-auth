@@ -79,8 +79,9 @@ const refusedUpdates: StateRow[] = [
         'stale'
       )
   },
-  // A store that tries the version only for some patches would pass the case above, whose patch moves the
-  // row to `pending_deletion`: these three move it to `suspended`, whole and as the exact pairs.
+  // A store that tries the version only for some patches would pass the case above, whose patch sets every
+  // field: these three stale updates move the row to `suspended`, set the exact pair status and
+  // `suspendedAt`, and set the exact pair `pending_deletion` and `deletionScheduledFor`.
   {
     name: 'state.update.refused.stale-suspend',
     run: async (kit) =>
