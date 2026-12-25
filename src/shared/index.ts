@@ -26,6 +26,12 @@ export type { AuthErrorCode } from './constants/error-codes'
 
 export { AUTH_CODE_RESEND_COOLDOWN_SECONDS } from './constants/code-delivery'
 
+export { TENANT_STATUSES } from './constants/tenant-statuses'
+export type { TenantStatus } from './constants/tenant-statuses'
+export { isTenantConflict, TENANT_CONFLICT_FIELDS, tenantConflict } from './utils/tenant-conflict'
+export type { TenantConflictError, TenantConflictField } from './utils/tenant-conflict'
+export type { AuthTenantClient } from './types/tenant.types'
+
 export { fillRoute, pathSegment } from './utils/fill-route'
 export { trimSlashes } from './utils/trim-slashes'
 
