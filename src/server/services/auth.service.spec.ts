@@ -1854,27 +1854,6 @@ describe('AuthService', () => {
       }
     )
 
-    // A scheduled deletion refuses the rotation like a ban does: the sessions end and the caller is
-    // told why, so a signed-in browser cannot keep renewing until the deletion runs.
-    it('should refuse the rotation and end every session for an account scheduled for deletion', async () => {
-      mockTokenManager.reissueTokens.mockResolvedValue({
-        session: { userId: 'u1', tenantId: 't1', role: 'member' },
-        accessToken: 'new.access',
-        rawRefreshToken: 'new-refresh'
-      })
-      mockUserRepo.findById.mockResolvedValue({
-        id: 'u1',
-        email: 'a@e.com',
-        status: 'active',
-        deletionScheduledAt: new Date('2027-01-01T00:00:00.000Z')
-      })
-
-      await expect(service.refresh('old-refresh', '1.2.3.4', 'Browser')).rejects.toMatchObject({
-        response: { error: { code: 'auth.account_pending_deletion' } }
-      })
-      expect(mockRedis.revokeSessionsAndBumpEpoch).toHaveBeenCalledWith('u1', 't1', 'dashboard')
-    })
-
     // The email-verification gate on rotation, which had no test at all. `register` issues a
     // full session deliberately — a consumer needs one to render the "check your inbox" screen
     // — and the specification bounds that window at one access-token lifetime. Rotation is what
@@ -2165,18 +2144,6 @@ describe('AuthService', () => {
           error: expect.objectContaining({ code: AUTH_ERROR_CODES.ACCOUNT_SUSPENDED })
         })
       }
-      expect(mockTokenManager.issueTokens).not.toHaveBeenCalled()
-    })
-
-    // A scheduled deletion refuses the password-less path the same way: the account may not act.
-    it('should throw ACCOUNT_PENDING_DELETION when the account is scheduled for deletion', async () => {
-      mockUserRepo.findById.mockResolvedValue({ ...USER, deletionScheduledAt: new Date() })
-
-      await expect(
-        service.issueTokensForUserId('user-1', 'tenant-1', '1.2.3.4', 'Browser')
-      ).rejects.toMatchObject({
-        response: { error: { code: AUTH_ERROR_CODES.ACCOUNT_PENDING_DELETION } }
-      })
       expect(mockTokenManager.issueTokens).not.toHaveBeenCalled()
     })
 

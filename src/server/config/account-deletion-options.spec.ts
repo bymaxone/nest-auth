@@ -78,6 +78,18 @@ describe('assertAccountDeletionOptions', () => {
     ).toThrow(/accountDeletion\.graceDays.*oauth.*controllers\.passwordReset/)
   })
 
+  it('reads an omitted passwordReset flag as mounted, as the module does', () => {
+    expect(() =>
+      assertAccountDeletionOptions(resolved({ graceDays: 7, oauth: {} }), { accountDeletion: true })
+    ).not.toThrow()
+  })
+
+  it('refuses a grace period when the accountDeletion flag is omitted', () => {
+    expect(() => assertAccountDeletionOptions(resolved({ graceDays: 7 }), {})).toThrow(
+      /requires controllers\.accountDeletion/
+    )
+  })
+
   it('accepts OAuth with a grace period while password reset is on', () => {
     expect(() =>
       assertAccountDeletionOptions(resolved({ graceDays: 7, oauth: {} }), on)

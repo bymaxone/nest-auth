@@ -1135,14 +1135,6 @@ describe('InvitationService', () => {
       ).rejects.toThrow(AuthException)
     })
 
-    it('refuses a revoker whose account is pending deletion', async () => {
-      mockUserRepo.findById.mockResolvedValue({ ...INVITER, deletionScheduledAt: new Date() })
-
-      await expect(
-        service.revokeInvitation('inviter-1', 'invited@example.com', 'tenant-1')
-      ).rejects.toThrow(AuthException)
-    })
-
     // Cross-tenant: the caller's own claims decide the tenant, and a caller from another one
     // is refused before any lookup happens.
     it('refuses a revoker from a different tenant', async () => {

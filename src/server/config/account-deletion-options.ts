@@ -6,6 +6,7 @@
 
 import { PENDING_DELETION_STATUS_MARKER } from '../constants/pending-deletion'
 import type { BymaxAuthModuleOptions } from '../interfaces/auth-module-options.interface'
+import type { ControllerFlags } from '../interfaces/controller-flags.interface'
 import type { ResolvedOptions } from './resolved-options'
 
 /** The longest grace period the module accepts, in days. */
@@ -43,13 +44,12 @@ export function resolveAccountDeletion(
   return { graceDays }
 }
 
-/** Which controllers the host mounted, as far as account deletion depends on them. */
-export interface AccountDeletionMounts {
-  /** `controllers.accountDeletion` is on. */
-  readonly accountDeletion: boolean
-  /** `controllers.passwordReset` is on. */
-  readonly passwordReset: boolean
-}
+/**
+ * The controller flags account deletion depends on, as the host wrote them. The deletion
+ * controller is mounted only when its flag is `true`; the reset controller is mounted unless its
+ * flag is `false`.
+ */
+export type AccountDeletionMounts = Pick<ControllerFlags, 'accountDeletion' | 'passwordReset'>
 
 /**
  * Refuses a grace period the module could not honour. Nothing is checked while `graceDays` is `0`.
@@ -63,7 +63,7 @@ export interface AccountDeletionMounts {
  * issues sessions for password-less accounts keeps the reset controller on for the same reason.
  *
  * @param resolved - The resolved options.
- * @param mounts - Which controllers are mounted.
+ * @param mounts - The host's controller flags.
  * @throws {Error} Naming the options that disagree.
  */
 export function assertAccountDeletionOptions(
@@ -71,7 +71,7 @@ export function assertAccountDeletionOptions(
   mounts: AccountDeletionMounts
 ): void {
   if (resolved.accountDeletion.graceDays === 0) return
-  if (!mounts.accountDeletion) {
+  if (mounts.accountDeletion !== true) {
     throw new Error(
       '[BymaxAuthModule] accountDeletion.graceDays above 0 requires controllers.accountDeletion: true.'
     )
@@ -83,7 +83,7 @@ export function assertAccountDeletionOptions(
         'pending deletion; remove it.'
     )
   }
-  if (resolved.oauth !== undefined && !mounts.passwordReset) {
+  if (resolved.oauth !== undefined && mounts.passwordReset === false) {
     throw new Error(
       '[BymaxAuthModule] accountDeletion.graceDays above 0 together with oauth requires ' +
         'controllers.passwordReset: an OAuth account sets a password only by resetting it, and ' +

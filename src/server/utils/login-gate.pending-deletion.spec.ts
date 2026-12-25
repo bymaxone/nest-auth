@@ -41,7 +41,8 @@ async function codeOf(run: () => unknown): Promise<{ code: string; details: unkn
 
 describe('assertMayLogin — scheduled deletion', () => {
   const emit = jest.fn()
-  const failures = { emit } as unknown as LoginFailureReporter
+  const reporter: Pick<LoginFailureReporter, 'emit'> = { emit }
+  const failures = reporter as LoginFailureReporter
 
   beforeEach(() => emit.mockReset().mockResolvedValue(undefined))
 
@@ -84,10 +85,9 @@ describe('assertMaySignIn — scheduled deletion', () => {
 describe('linkAccount — scheduled deletion', () => {
   it('refuses before it writes a link onto an account pending deletion', async () => {
     const linkOAuth = jest.fn()
-    const deps = {
-      userRepo: { linkOAuth } as unknown as IUserRepository,
-      logger: { log: jest.fn(), warn: jest.fn() } as unknown as Logger
-    }
+    const userRepo: Partial<IUserRepository> = { linkOAuth }
+    const logger: Pick<Logger, 'log' | 'warn'> = { log: jest.fn(), warn: jest.fn() }
+    const deps = { userRepo: userRepo as IUserRepository, logger: logger as Logger }
     const profile = { providerId: 'sub', email: 'a@b.c' } as OAuthProfile
 
     const refusal = await codeOf(() =>

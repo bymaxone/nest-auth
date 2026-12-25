@@ -46,6 +46,68 @@ interface Row {
 const DUE = new Date('2027-01-10T00:00:00.000Z')
 const LATER = new Date('2027-02-10T00:00:00.000Z')
 
+/** The state every method of one store works on. */
+interface StoreState {
+  readonly rows: Map<string, Row>
+  readonly broken: Rule | undefined
+  /** The row a method acts on; a store that breaks `rule` ignores the tenant. */
+  find(rule: Rule, tenantId: string, id: string): Row | undefined
+}
+
+type ScheduleParams = { id: string; tenantId: string; deleteAfter: Date; expectedStatus: string }
+type CancelParams = { id: string; tenantId: string }
+type BeginParams = { id: string; tenantId: string; expectedDeletionScheduledAt: Date }
+
+async function scheduleOn(
+  { broken, find }: StoreState,
+  p: ScheduleParams
+): Promise<ScheduleUserDeletionOutcome> {
+  const row = find('schedule.scope', p.tenantId, p.id)
+  if (!row) return 'not_found'
+  const mismatch = row.status !== p.expectedStatus && broken !== 'schedule.status'
+  if (mismatch && broken === 'schedule.date-before-status') return 'status_changed'
+  if (row.deletionScheduledAt && broken !== 'schedule.first-date') return 'already_scheduled'
+  if (mismatch) return 'status_changed'
+  // A broken store yields between its check and its write, as a read-then-update does.
+  if (broken === 'schedule.one-winner') await Promise.resolve()
+  row.deletionScheduledAt = p.deleteAfter
+  if (broken === 'schedule.status-untouched') row.status = 'pending_deletion'
+  return 'scheduled'
+}
+
+async function cancelOn(
+  { broken, find }: StoreState,
+  p: CancelParams
+): Promise<CancelScheduledDeletionOutcome> {
+  const row = find('cancel.scope', p.tenantId, p.id)
+  if (!row) return 'not_found'
+  if (!row.deletionScheduledAt && broken !== 'cancel.repeat') return 'not_scheduled'
+  if (row.deletionStartedAt && broken !== 'cancel.begun') return 'in_progress'
+  if (broken === 'cancel.vs-claim') await Promise.resolve()
+  row.deletionScheduledAt = broken === 'cancel.clears-date' ? undefined : null
+  return 'cancelled'
+}
+
+async function beginOn(
+  { broken, find }: StoreState,
+  p: BeginParams
+): Promise<BeginUserDeletionOutcome> {
+  const row = find('begin.scope', p.tenantId, p.id)
+  if (!row) return 'not_found'
+  if (broken === 'begin.claimed-other-date' && row.deletionStartedAt) return 'already_begun'
+  const date = row.deletionScheduledAt
+  const matches =
+    broken === 'begin.exact-date'
+      ? date != null
+      : date?.getTime() === p.expectedDeletionScheduledAt.getTime()
+  if (!matches && !(broken === 'begin.after-cancel' && date == null)) return 'not_scheduled'
+  if (row.deletionStartedAt && broken !== 'begin.repeat') return 'already_begun'
+  if (broken === 'begin.one-winner') await Promise.resolve()
+  row.deletionStartedAt = new Date()
+  if (broken === 'begin.date-kept') row.deletionScheduledAt = null
+  return 'begun'
+}
+
 /**
  * A store with the three deletion methods. `broken` names the one rule it violates; `undefined`
  * is the correct store.
@@ -53,9 +115,13 @@ const LATER = new Date('2027-02-10T00:00:00.000Z')
 function createStore(broken?: Rule) {
   const rows = new Map<string, Row>()
   const key = (tenantId: string, id: string): string => `${tenantId}/${id}`
-  const find = (rule: Rule, tenantId: string, id: string): Row | undefined => {
-    if (broken === rule) return [...rows.values()].find((row) => row.id === id)
-    return rows.get(key(tenantId, id))
+  const state: StoreState = {
+    rows,
+    broken,
+    find: (rule, tenantId, id) =>
+      broken === rule
+        ? [...rows.values()].find((row) => row.id === id)
+        : rows.get(key(tenantId, id))
   }
   return {
     seed(tenantId: string, id: string, status = 'active'): void {
@@ -68,56 +134,9 @@ function createStore(broken?: Rule) {
       })
     },
     read: (tenantId: string, id: string): Row | undefined => rows.get(key(tenantId, id)),
-    async scheduleDeletion(p: {
-      id: string
-      tenantId: string
-      deleteAfter: Date
-      expectedStatus: string
-    }): Promise<ScheduleUserDeletionOutcome> {
-      const row = find('schedule.scope', p.tenantId, p.id)
-      if (!row) return 'not_found'
-      const mismatch = row.status !== p.expectedStatus && broken !== 'schedule.status'
-      if (mismatch && broken === 'schedule.date-before-status') return 'status_changed'
-      if (row.deletionScheduledAt && broken !== 'schedule.first-date') return 'already_scheduled'
-      if (mismatch) return 'status_changed'
-      // A broken store yields between its check and its write, as a read-then-update does.
-      if (broken === 'schedule.one-winner') await Promise.resolve()
-      row.deletionScheduledAt = p.deleteAfter
-      if (broken === 'schedule.status-untouched') row.status = 'pending_deletion'
-      return 'scheduled'
-    },
-    async cancelScheduledDeletion(p: {
-      id: string
-      tenantId: string
-    }): Promise<CancelScheduledDeletionOutcome> {
-      const row = find('cancel.scope', p.tenantId, p.id)
-      if (!row) return 'not_found'
-      if (!row.deletionScheduledAt && broken !== 'cancel.repeat') return 'not_scheduled'
-      if (row.deletionStartedAt && broken !== 'cancel.begun') return 'in_progress'
-      if (broken === 'cancel.vs-claim') await Promise.resolve()
-      row.deletionScheduledAt = broken === 'cancel.clears-date' ? undefined : null
-      return 'cancelled'
-    },
-    async beginDeletion(p: {
-      id: string
-      tenantId: string
-      expectedDeletionScheduledAt: Date
-    }): Promise<BeginUserDeletionOutcome> {
-      const row = find('begin.scope', p.tenantId, p.id)
-      if (!row) return 'not_found'
-      if (broken === 'begin.claimed-other-date' && row.deletionStartedAt) return 'already_begun'
-      const date = row.deletionScheduledAt
-      const matches =
-        broken === 'begin.exact-date'
-          ? date != null
-          : date?.getTime() === p.expectedDeletionScheduledAt.getTime()
-      if (!matches && !(broken === 'begin.after-cancel' && date == null)) return 'not_scheduled'
-      if (row.deletionStartedAt && broken !== 'begin.repeat') return 'already_begun'
-      if (broken === 'begin.one-winner') await Promise.resolve()
-      row.deletionStartedAt = new Date()
-      if (broken === 'begin.date-kept') row.deletionScheduledAt = null
-      return 'begun'
-    }
+    scheduleDeletion: (p: ScheduleParams) => scheduleOn(state, p),
+    cancelScheduledDeletion: (p: CancelParams) => cancelOn(state, p),
+    beginDeletion: (p: BeginParams) => beginOn(state, p)
   }
 }
 
