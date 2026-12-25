@@ -58,4 +58,21 @@ describe('the command line', () => {
     assert.equal(result.status, 1)
     assert.match(result.stderr, /The public declarations changed: kept/)
   })
+
+  it('reports a change spread across a very large declaration file', () => {
+    const names = Array.from({ length: 4500 }, (_, index) => `member${index}`)
+    const declare = (type) =>
+      names.map((name) => `export declare const ${name}: ${type}\n`).join('')
+    const previous = packageAt(scratch(), '1.0.0', declare('string'))
+    const current = packageAt(scratch(), '1.0.1', declare('number'))
+
+    const result = spawnSync(process.execPath, [SCRIPT, '--against', previous], {
+      cwd: current,
+      encoding: 'utf8'
+    })
+
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /The public declarations changed: member0, member1,/)
+    assert.doesNotMatch(result.stderr, /RangeError/)
+  })
 })
