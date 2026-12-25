@@ -398,6 +398,22 @@ describe('the directory conformance kit', () => {
       'the second page ends the walk'
     ],
     [
+      'an across-tenants list that keeps one row per workspace id',
+      (ws) => ({
+        ...ws,
+        listAcrossTenants: async (p) => {
+          const page = await ws.listAcrossTenants!(p)
+          const seen = new Set<string>()
+          return {
+            ...page,
+            items: page.items.filter((r) => !seen.has(r.workspace.id) && seen.add(r.workspace.id))
+          }
+        }
+      }),
+      'w.across.tenants',
+      'though they hold one workspace id'
+    ],
+    [
       'an across-tenants list that reports no member',
       (ws) => ({
         ...ws,

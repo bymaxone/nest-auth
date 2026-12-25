@@ -214,8 +214,15 @@ export interface CaseKit {
   need: (hook: HookName) => void
   /** A fresh user id, or the one given, prepared through the `prepareUser` hook for the tenant. */
   user: (tenantId?: string, userId?: string) => Promise<string>
-  /** A fresh workspace with a fresh owner, through `createWithOwner`. */
-  workspace: (opts?: { ownerId?: string; tenantId?: string }) => Promise<ArrangedWorkspace>
+  /**
+   * A fresh workspace with a fresh owner, through `createWithOwner`. A workspace id is unique only inside its
+   * tenant, so `workspaceId` may name an id another tenant holds.
+   */
+  workspace: (opts?: {
+    ownerId?: string
+    tenantId?: string
+    workspaceId?: string
+  }) => Promise<ArrangedWorkspace>
   /** A member added through `create`: a fresh user unless `userId` names one. */
   join: (ref: WorkspaceRef, role?: string, userId?: string) => Promise<string>
   /** Suspends a membership through the hook; call {@link CaseKit.need} first. */
@@ -289,7 +296,7 @@ function arrangeHelpers(
     workspace: async (opts = {}): Promise<ArrangedWorkspace> => {
       const tenantId = opts.tenantId ?? base.tenantId
       const ownerId = opts.ownerId ?? (await base.user(tenantId))
-      const ref = { tenantId, workspaceId: freshId() }
+      const ref = { tenantId, workspaceId: opts.workspaceId ?? freshId() }
       const result = await a.workspaces.createWithOwner({
         ...ref,
         name: WORKSPACE_NAME,

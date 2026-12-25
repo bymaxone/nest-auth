@@ -68,6 +68,10 @@ async function listAll(
 
 const idsOf = (rows: WorkspaceDirectoryRow[]): string[] => rows.map((r) => r.workspace.id)
 
+/** Each row's tenant and id, for reads over tenants that may hold one workspace id. */
+const keysOf = (rows: WorkspaceDirectoryRow[]): string[][] =>
+  rows.map((r) => [r.workspace.tenantId, r.workspace.id])
+
 /** Pages of two cover every workspace once, newest first, ties by id. */
 async function pagesCoverAll(k: CaseKit): Promise<void> {
   const made = [await k.workspace(), await k.workspace(), await k.workspace()]
@@ -181,20 +185,30 @@ async function acrossTenants(k: CaseKit): Promise<void> {
   const countAcross = need(k, 'countAcrossTenants')
   const a = await k.workspace()
   await k.pause()
-  const b = await k.workspace({ tenantId: freshId() })
+  const b = await k.workspace({ tenantId: freshId(), workspaceId: a.ref.workspaceId })
   const both = await listAcross({
     ownerRole: k.ownerRole,
     limit: 100,
     tenantIds: [a.ref.tenantId, b.ref.tenantId]
   })
-  const ids = idsOf(both.items)
-  expectEqual(ids, [b.ref.workspaceId, a.ref.workspaceId], 'both tenants listed, newest first')
+  expectEqual(
+    keysOf(both.items),
+    [
+      [b.ref.tenantId, b.ref.workspaceId],
+      [a.ref.tenantId, a.ref.workspaceId]
+    ],
+    'both tenants listed, newest first, though they hold one workspace id'
+  )
   const onlyB = await listAcross({
     ownerRole: k.ownerRole,
     limit: 100,
     tenantIds: [b.ref.tenantId]
   })
-  expectEqual(idsOf(onlyB.items), [b.ref.workspaceId], '`tenantIds` narrows the list')
+  expectEqual(
+    keysOf(onlyB.items),
+    [[b.ref.tenantId, b.ref.workspaceId]],
+    '`tenantIds` narrows the list'
+  )
   await pagesOfOne(listAcross, k, [a, b])
   const counts = await countAcross()
   expectTrue(counts.tenants >= 2 && counts.total >= 2, 'the count spans tenants')
@@ -222,8 +236,11 @@ async function pagesOfOne(
   const second = first.nextCursor === null ? first : await read(first.nextCursor)
   const rows = [...first.items, ...second.items]
   expectEqual(
-    idsOf(rows),
-    [b.ref.workspaceId, a.ref.workspaceId],
+    keysOf(rows),
+    [
+      [b.ref.tenantId, b.ref.workspaceId],
+      [a.ref.tenantId, a.ref.workspaceId]
+    ],
     'one row at a time reaches every row once'
   )
   expectEqual(second.nextCursor, null, 'the second page ends the walk')
