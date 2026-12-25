@@ -162,8 +162,10 @@ describe('TenantRegistryCache', () => {
     '%s ignores an owner entry whose row no longer holds the name',
     async (method, name, changed) => {
       const fake = fakeRedis()
-      const cache = new TenantRegistryCache(fakeRegistry([ROW]), fake.redis, 30)
+      const rows: AuthTenant[] = [ROW]
+      const cache = new TenantRegistryCache(fakeRegistry(rows), fake.redis, 30)
       await cache[method](name)
+      rows[0] = changed
       fake.store.set(idKey('acme-id'), JSON.stringify({ t: 'row', row: { ...toWire(changed) } }))
 
       expect(await cache[method](name)).toBeNull()
@@ -244,3 +246,80 @@ function toWire(row: AuthTenant): Record<string, unknown> {
     deletionScheduledFor: gate.deletionScheduledFor?.toISOString() ?? null
   }
 }
+
+describe('TenantRegistryCache — a name that moves to a row the cache holds stale', () => {
+  // Scenario: row A is cached with label x; the host renames it to y. Expected: y resolves to A on
+  // the first lookup and on every one after, never to null while the id entry ages out.
+  it.each([
+    ['label', 'findByHostLabel', 'y', { hostLabel: 'y' }],
+    ['domain', 'findByDomain', 'new.example.org', { domains: ['new.example.org'] }]
+  ] as const)('keeps resolving a renamed %s', async (_kind, method, name, change) => {
+    const { redis } = fakeRedis()
+    const rows: AuthTenant[] = [ROW]
+    const registry = fakeRegistry(rows)
+    const cache = new TenantRegistryCache(registry, redis, 30)
+    await cache.findById('acme-id')
+
+    rows[0] = { ...ROW, ...change, version: 4 }
+
+    await expect(cache[method](name)).resolves.toMatchObject({ id: 'acme-id' })
+    await expect(cache[method](name)).resolves.toMatchObject({ id: 'acme-id' })
+    await expect(cache[method](name)).resolves.toMatchObject({ id: 'acme-id' })
+  })
+
+  // Scenario: a name the tenant released. Expected: null, as before.
+  it.each([
+    ['label', 'findByHostLabel', 'acme', { hostLabel: 'y' }],
+    ['domain', 'findByDomain', 'acme.example.org', { domains: [] as string[] }]
+  ] as const)('answers null for a released %s', async (_kind, method, name, change) => {
+    const fake = fakeRedis()
+    const rows: AuthTenant[] = [ROW]
+    const cache = new TenantRegistryCache(fakeRegistry(rows), fake.redis, 30)
+    await expect(cache[method](name)).resolves.toMatchObject({ id: 'acme-id' })
+
+    rows[0] = { ...ROW, ...change, version: 4 }
+    fake.store.set(idKey('acme-id'), JSON.stringify({ t: 'row', row: { ...toWire(rows[0]) } }))
+
+    await expect(cache[method](name)).resolves.toBeNull()
+    await expect(cache[method](name)).resolves.toBeNull()
+  })
+
+  // Scenario: the store answers a row that does not hold the name asked. Expected: null, not an error.
+  it.each([
+    ['label', 'findByHostLabel'],
+    ['domain', 'findByDomain']
+  ] as const)('answers null when the store returns a row without the %s', async (_k, method) => {
+    const { redis } = fakeRedis()
+    const cache = new TenantRegistryCache(fakeRegistry([ROW]), redis, 30)
+    const registry = fakeRegistry([ROW])
+    registry.findByHostLabel.mockResolvedValue(ROW)
+    registry.findByDomain.mockResolvedValue(ROW)
+
+    await expect(new TenantRegistryCache(registry, redis, 30)[method]('other')).resolves.toBeNull()
+    expect(cache).toBeDefined()
+  })
+
+  // Scenario: a store answers a row whose id is not the id asked. Expected: the registry is unavailable.
+  it('reports the registry as unavailable when findById answers another id', async () => {
+    const { redis } = fakeRedis()
+    const registry = fakeRegistry([])
+    registry.findById.mockResolvedValue(ROW)
+
+    await expect(
+      new TenantRegistryCache(registry, redis, 30).findById('other-id')
+    ).rejects.toMatchObject({
+      response: { error: { code: AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE } }
+    })
+  })
+
+  // Scenario: no cache and the store answers a row without the name. Expected: null.
+  it('answers null without a cache when the store row lacks the name', async () => {
+    const { redis } = fakeRedis()
+    const registry = fakeRegistry([ROW])
+    registry.findByHostLabel.mockResolvedValue(ROW)
+
+    await expect(
+      new TenantRegistryCache(registry, redis, 0).findByHostLabel('other')
+    ).resolves.toBeNull()
+  })
+})

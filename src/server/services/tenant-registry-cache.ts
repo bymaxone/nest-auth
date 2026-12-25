@@ -2,10 +2,10 @@
  * @fileoverview The shared cache in front of the tenant registry, for the fields the gate reads.
  *
  * A lookup reads the entry with one GET and, on a miss, reads the store and fills the entry with
- * `SET NX EX`, so a fill never overwrites a row a writer has just published. A name entry (a label
- * or a domain) holds only the owning id and is checked against the id entry on every hit, so a
- * name a tenant gave up needs no write to stop resolving. Nothing is ever deleted; an entry ages
- * out after `cacheTtlSeconds`, and `0` turns the cache off.
+ * `SET NX EX`. A name entry (a label or a domain) holds only the owning id and is checked against
+ * the id entry on every hit; when the owner's row no longer holds the name, the store is read by
+ * that name instead, so a renamed label resolves at once and a released one resolves to nothing.
+ * Nothing is ever deleted; an entry ages out after `cacheTtlSeconds`, and `0` turns the cache off.
  *
  * @layer Services
  */
@@ -133,7 +133,7 @@ export class TenantRegistryCache {
    * @throws {AuthException} `auth.tenant_registry_unavailable` when the store cannot answer.
    */
   async findById(id: string): Promise<GateTenant | null> {
-    return checked(await pinned(this.lookup('id', id, (key) => this.registry.findById(key))))
+    return checked(await pinned(this.lookup('id', id, (key) => this.registry.findById(key), id)))
   }
 
   /**
@@ -144,10 +144,16 @@ export class TenantRegistryCache {
    * @throws {AuthException} `auth.tenant_registry_unavailable` when the store cannot answer.
    */
   async findByHostLabel(label: string): Promise<GateTenant | null> {
-    const owner = await pinned(
-      this.lookupOwner('label', label, (key) => this.registry.findByHostLabel(key))
+    return checked(
+      await pinned(
+        this.lookupOwner(
+          'label',
+          label,
+          (key) => this.registry.findByHostLabel(key),
+          (row) => row.hostLabel === label
+        )
+      )
     )
-    return checked(owner !== null && owner.hostLabel === label ? owner : null)
   }
 
   /**
@@ -158,28 +164,41 @@ export class TenantRegistryCache {
    * @throws {AuthException} `auth.tenant_registry_unavailable` when the store cannot answer.
    */
   async findByDomain(domain: string): Promise<GateTenant | null> {
-    const owner = await pinned(
-      this.lookupOwner('domain', domain, (key) => this.registry.findByDomain(key))
+    return checked(
+      await pinned(
+        this.lookupOwner(
+          'domain',
+          domain,
+          (key) => this.registry.findByDomain(key),
+          (row) => row.domains.includes(domain)
+        )
+      )
     )
-    return checked(owner !== null && owner.domains.includes(domain) ? owner : null)
   }
 
   private cacheKey(kind: Kind, value: string): string {
     return `tn:${kind}:${sha256(value)}`
   }
 
-  /** A name entry names its owner; the owner's own entry is what is believed. */
+  /** A name entry names its owner; the owner's own entry is believed only while it still holds the name. */
   private async lookupOwner(
     kind: 'label' | 'domain',
     value: string,
-    read: (key: string) => Promise<AuthTenant | null>
+    read: (key: string) => Promise<AuthTenant | null>,
+    holds: (row: GateTenant) => boolean
   ): Promise<GateTenant | null> {
-    if (this.ttlSeconds === 0) return checked(await pinned(this.fromStore(read, value)))
+    if (this.ttlSeconds === 0) {
+      const direct = await pinned(this.fromStore(read, value))
+      return checked(direct !== null && holds(direct) ? direct : null)
+    }
     const cached = decode(await pinned(this.redis.get(this.cacheKey(kind, value))))
     if (cached?.t === 'absent') return null
-    if (cached?.t === 'owner') return checked(await pinned(this.findById(cached.id)))
+    if (cached?.t === 'owner') {
+      const owner = await pinned(this.findById(cached.id))
+      if (owner !== null && holds(owner)) return checked(owner)
+    }
     const found = await pinned(this.fromStore(read, value))
-    if (found === null) {
+    if (found === null || !holds(found)) {
       await pinned(this.fill(kind, value, { t: 'absent' }))
       return null
     }
@@ -191,13 +210,14 @@ export class TenantRegistryCache {
   private async lookup(
     kind: 'id',
     value: string,
-    read: (key: string) => Promise<AuthTenant | null>
+    read: (key: string) => Promise<AuthTenant | null>,
+    expectId: string
   ): Promise<GateTenant | null> {
-    if (this.ttlSeconds === 0) return checked(await pinned(this.fromStore(read, value)))
+    if (this.ttlSeconds === 0) return checked(await pinned(this.fromStore(read, value, expectId)))
     const cached = decode(await pinned(this.redis.get(this.cacheKey(kind, value))))
     if (cached?.t === 'absent') return null
     if (cached?.t === 'row') return checked(cached.row)
-    const found = await pinned(this.fromStore(read, value))
+    const found = await pinned(this.fromStore(read, value, expectId))
     await pinned(
       this.fill(kind, value, found === null ? { t: 'absent' } : { t: 'row', row: found })
     )
@@ -206,11 +226,13 @@ export class TenantRegistryCache {
 
   private async fromStore(
     read: (key: string) => Promise<AuthTenant | null>,
-    value: string
+    value: string,
+    expectId?: string
   ): Promise<GateTenant | null> {
     const settled = await pinned(withDeadline(() => read(value), TENANT_STORE_DEADLINE_MS))
     try {
       const row = settled.value
+      if (row !== null && expectId !== undefined && row.id !== expectId) throw new Error('id')
       return checked(row === null ? null : toGateTenant(row))
     } catch {
       throw new AuthException(AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE)
