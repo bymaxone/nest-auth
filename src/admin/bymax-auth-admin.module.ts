@@ -298,6 +298,16 @@ function platformProviders(fixed: BymaxAuthAdminPlatformOptions | undefined): Pr
   ]
 }
 
+/** The services the module exports; the late-options token and every other provider stay internal. */
+const EXPORTED_SERVICES = [
+  AdminAuditRunner,
+  AuthAdminService,
+  AuthAccountAdminService,
+  AuthAuditExportService,
+  PlatformAdminService,
+  WorkspaceAdminService
+]
+
 /** The module both registrations return: everything but where the late options come from. */
 function assemble(
   auth: DynamicModule,
@@ -341,13 +351,6 @@ function assemble(
         inject: [{ token: BYMAX_AUTH_PLATFORM_USER_REPOSITORY, optional: true }]
       }
     ],
-    exports: [
-      AdminAuditRunner,
-      AuthAdminService,
-      AuthAccountAdminService,
-      AuthAuditExportService,
-      PlatformAdminService,
-      WorkspaceAdminService
-    ]
+    exports: [...EXPORTED_SERVICES]
   }
 }
