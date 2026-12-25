@@ -102,8 +102,8 @@ function pageRows(
 }
 
 /**
- * The directory reads over the store's maps. Newest first, ties by id and then tenant, so the order is total
- * across tenants; a cursor pages one list only.
+ * The directory reads over the store's maps. Newest first, ties by the encoded pair of id and tenant, so the
+ * order is total across tenants; a cursor pages one list only.
  *
  * @param workspaces - The store's workspaces.
  * @param members - The store's memberships.
