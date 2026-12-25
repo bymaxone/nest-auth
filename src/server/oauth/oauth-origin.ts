@@ -22,7 +22,11 @@ export interface OriginRules {
   readonly secureCookies: boolean
 }
 
-const DEFAULT_PORTS: Readonly<Record<string, string>> = { http: '80', https: '443' }
+/** The default port of an http(s) scheme, or `undefined` for any other text, an inherited member's name included. */
+function defaultPortOf(scheme: string): string | undefined {
+  if (scheme === 'https') return '443'
+  return scheme === 'http' ? '80' : undefined
+}
 
 /** The host as written, with its port only when the request had one. */
 function hostAsWritten(host: NormalisedHost): string {
@@ -49,7 +53,7 @@ export async function vetOrigin(
   scheme: string,
   hostText: string
 ): Promise<string | null> {
-  const defaultPort = DEFAULT_PORTS[scheme]
+  const defaultPort = defaultPortOf(scheme)
   if (defaultPort === undefined || (scheme === 'http' && rules.secureCookies)) return null
   const host = normaliseHost(hostText)
   if (host === null) return null

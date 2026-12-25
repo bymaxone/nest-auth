@@ -35,7 +35,10 @@ describe('vetOrigin', () => {
     ['another port', 'https', 'app.example.com:8443'],
     ['a host that does not parse', 'https', 'app.example.com/x'],
     ['an empty host', 'https', ''],
-    ['a scheme that is not http(s)', 'javascript', 'app.example.com']
+    ['a scheme that is not http(s)', 'javascript', 'app.example.com'],
+    ['a scheme named after an inherited member', 'constructor', 'app.example.com'],
+    ['a scheme named toString', 'toString', 'app.example.com'],
+    ['a scheme named __proto__', '__proto__', 'app.example.com']
   ])('refuses %s', async (_name, scheme, host) => {
     await expect(vetOrigin(rules(), scheme, host)).resolves.toBeNull()
   })
