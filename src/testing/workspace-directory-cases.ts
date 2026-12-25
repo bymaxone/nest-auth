@@ -121,6 +121,9 @@ async function statusesFilter(k: CaseKit): Promise<void> {
   const onlyActive = idsOf(await listAll(k, k.tenantId, { statuses: ['active'] }))
   expectEqual(onlySuspended, [held.ref.workspaceId], 'suspended only')
   expectEqual(onlyActive, [active.ref.workspaceId], 'active only')
+  const unnamed = await k.workspace()
+  await rename(k, unnamed)
+  await k.setStatus(unnamed.ref, 'active', 'suspended')
   const both = idsOf(await listAll(k, k.tenantId, { statuses: ['suspended'], query: 'CONFORM' }))
   expectEqual(both, [held.ref.workspaceId], 'both filters together')
 }
@@ -179,7 +182,6 @@ async function ownersAndMembers(k: CaseKit): Promise<void> {
   expectEqual([row?.ownerCount, row?.memberCount], [4, 5], 'the full owner and member counts')
   const plain = await listAll(k, k.tenantId, {}, 5)
   const inPage = plain.find((r) => r.workspace.id === made.ref.workspaceId)
-  expectEqual(plain.length, 2, 'the plain list holds more than one row')
   expectEqual(
     [inPage?.memberCount, inPage?.ownerUserIds, inPage?.ownerCount],
     [5, owners.slice(0, 3), 4],

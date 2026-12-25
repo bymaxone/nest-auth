@@ -330,6 +330,12 @@ const LEAKS: ReadonlyArray<readonly [string, Wrap, string, string?]> = [
     'suspended only'
   ],
   [
+    'an across list that ignores `statuses` when it names active',
+    acrossDropping((p) => (p.statuses?.includes('active') === true ? withoutStatuses(p) : p)),
+    'w.across.filters',
+    'active only'
+  ],
+  [
     'an across list that ignores `query`',
     acrossDropping(withoutQuery),
     'w.across.filters',
