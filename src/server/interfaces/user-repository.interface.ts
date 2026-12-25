@@ -568,6 +568,19 @@ export interface IUserRepository {
    * overwritten. It must not change `status`. Optional: required at boot when
    * `accountDeletion.graceDays` is above zero.
    *
+   * Requirements, each one a rule an adapter can get wrong without any error:
+   * 1. **Tenant scope.** Only the row of `id` inside `tenantId` is read or written; the same `id` in
+   *    another tenant is `not_found` and stays untouched.
+   * 2. **Status compare.** A row whose `status` differs from `expectedStatus` is left untouched and
+   *    answers `status_changed`.
+   * 3. **First date wins.** A row that already carries a date answers `already_scheduled` and keeps
+   *    that date, whatever `deleteAfter` the repeat carries. When 2 and 3 both apply, the answer is
+   *    `already_scheduled`.
+   * 4. **Status untouched.** A write that took effect changes the date and nothing else, `status`
+   *    included.
+   * 5. **One winner.** When several calls run at once on the same row, exactly one answers
+   *    `scheduled` and the others `already_scheduled`: the check and the write are one step.
+   *
    * @param params - See {@link ScheduleUserDeletionParams}.
    * @returns `scheduled` when the write took effect; `already_scheduled` when the row already
    *   carries a date (it is left as it was); `status_changed` when `status` no longer equals
@@ -579,6 +592,16 @@ export interface IUserRepository {
    * Clears the scheduled deletion, in one conditional write that takes effect only while the row
    * is scheduled and its deletion has not begun. Optional: required at boot when
    * `accountDeletion.graceDays` is above zero.
+   *
+   * Requirements:
+   * 1. **Tenant scope.** The same `id` in another tenant is `not_found` and stays untouched.
+   * 2. **Clears the date, only the date.** `status` keeps its value, and the row reads back with
+   *    `deletionScheduledAt` equal to `null`, never left out.
+   * 3. **Repeat.** A second call on a row that carries no date answers `not_scheduled`.
+   * 4. **Begun is final.** Once `beginDeletion` took effect the answer is `in_progress` and the date
+   *    stays as it was.
+   * 5. **One winner against a claim.** A cancel and a `beginDeletion` that run at once on the same
+   *    row cannot both take effect.
    *
    * @param params - See {@link TenantScopedUserRef}.
    * @returns `cancelled` when the date was cleared; `not_scheduled` when the row carried none;
@@ -592,6 +615,17 @@ export interface IUserRepository {
    * while the row's date still equals `expectedDeletionScheduledAt` and no claim was made before,
    * so a cancel and a finalize that race cannot both win. Optional: required at boot when
    * `accountDeletion.graceDays` is above zero.
+   *
+   * Requirements:
+   * 1. **Tenant scope.** The same `id` in another tenant is `not_found` and stays untouched.
+   * 2. **Exact date.** The claim takes effect only when the stored date equals
+   *    `expectedDeletionScheduledAt` as an instant; any other date, or none, answers
+   *    `not_scheduled` and writes nothing.
+   * 3. **Date kept.** A claim does not clear or move the date.
+   * 4. **Repeat.** A second call on a claimed row answers `already_begun`.
+   * 5. **One winner.** Calls that run at once on the same row: exactly one answers `begun`, the
+   *    others `already_begun`.
+   * 6. **After a cancel.** A claim for a date that a cancel cleared answers `not_scheduled`.
    *
    * @param params - See {@link BeginUserDeletionParams}.
    * @returns `begun` when this call holds the claim; `already_begun` when an earlier call does;
