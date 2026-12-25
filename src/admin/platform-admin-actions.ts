@@ -172,11 +172,9 @@ export class PlatformAdminActions {
   }
 
   /**
-   * Reactivates an administrator. Before the write of the active status it ends every session of a suspended
-   * account, on each row a lost race re-reads, so a suspension whose own sweep failed never lets old sessions
-   * come back; a sweep that fails leaves the account suspended and the call failed. An account that is already
-   * active is left alone and revokes nothing, and one whose status is neither the active nor the suspended one
-   * is refused, so a status the host set for another reason is never unblocked here.
+   * Reactivates an administrator. A suspended account has every session ended first, after the reach check and
+   * on each row a lost race re-reads; if that fails it stays suspended and the call fails. An active account
+   * revokes nothing, and a status that is neither the active nor the suspended one is refused.
    *
    * @param input - `{ id }`.
    * @param actor - A system caller, or a platform administrator other than the target whose role includes the target's.
@@ -264,7 +262,7 @@ export class PlatformAdminActions {
 
   /**
    * Writes `status` over the status and role the row was read with, for a row that is active or suspended.
-   * `sweep`, when given, runs first on a row that is suspended, after the reach check and before the write.
+   * `sweep` runs first on a suspended row.
    */
   private async writeStatus(
     actor: AdminActorInput,

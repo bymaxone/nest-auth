@@ -364,7 +364,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // It also carries the four tenant error codes and the tenant vocabulary.
 // It also carries `guardPlatformUserRepository` and the platform password preparer, which the platform administration
 // of the admin subpath reads through the shared runtime.
-// The server line holds the measured entry, 249,169 B, plus 30 B of headroom. The embedded package version can move
+// The server line holds the measured entry, 249,233 B, plus 30 B of headroom. The embedded package version can move
 // the compressed size without changing the raw length.
 const BUDGETS = [
   { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 249_263 },
@@ -377,9 +377,9 @@ const BUDGETS = [
   // `createUser` that keeps the event store's refusal. Everything else it needs is read from the server entry, so
   // none of it is bundled. It also carries `PlatformAdminService`: the reads and the create of platform
   // administrators, their input check, the field-by-field row projection and the guarded repository provider,
-  // and the noting wrapper that keeps the create's answer when the guard refuses to copy it, 20,960 B measured,
-  // plus 30 B.
-  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 23_619 },
+  // and the noting wrapper that keeps the create's answer when the guard refuses to copy it, and the role,
+  // status and session writes with the reach rule they share, 23,631 B measured, plus 30 B.
+  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 23_661 },
   // The description service, the `planes` check and the module, 30 B above the measured 1,323 B. The marker and the predicate it
   // re-exports live in the server entry, so none of them is bundled.
   { name: 'rate-limit (limit description)', path: 'dist/rate-limit/index.mjs', brotli: 1_353 },
