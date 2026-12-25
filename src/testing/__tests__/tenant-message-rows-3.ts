@@ -1,5 +1,5 @@
 /**
- * @fileoverview Part 3 of 19 of the exact failure messages of the tenant registry kit's assertions: each row
+ * @fileoverview Part 3 of 14 of the exact failure messages of the tenant registry kit's assertions: each row
  * names a case, the answer to alter, how, and what the case then says. Spec-only data.
  *
  * @layer Testing
@@ -18,126 +18,6 @@ export const tenantMessageRows3: readonly TenantMessageRow[] = [
     name: 'write.create.concurrent.domain',
     at: { call: 1, kind: 'accept' },
     message: 'concurrent writes that take one domain must have exactly one winner, not 2'
-  },
-  {
-    name: 'write.update.not-found',
-    at: { call: 0, kind: 'null' },
-    message: 'update must answer not_found for an unknown id'
-  },
-  {
-    name: 'write.update.not-found',
-    at: { call: 0, kind: 'text' },
-    message: 'update must answer not_found for an unknown id'
-  },
-  {
-    name: 'write.update.stale',
-    at: { call: 0, kind: 'text' },
-    message: "update answered 'not_found' for the stored version"
-  },
-  {
-    name: 'write.update.stale',
-    at: { call: 0, kind: 'field:id:null' },
-    message: "update answered 'not_found' for the stored version"
-  },
-  {
-    name: 'write.update.stale',
-    at: { call: 0, kind: 'field:id:text' },
-    message: "update answered 'not_found' for the stored version"
-  },
-  {
-    name: 'write.update.stale',
-    at: { call: 0, kind: 'field:version:null' },
-    message: "update answered 'stale' for the stored version"
-  },
-  {
-    name: 'write.update.stale',
-    at: { call: 0, kind: 'field:version:text' },
-    message: "update answered 'stale' for the stored version"
-  },
-  {
-    name: 'write.update.stale',
-    at: { call: 1, kind: 'text' },
-    message: "update answered 'perturbed' for the stored version"
-  },
-  {
-    name: 'write.update.stale',
-    at: { call: 1, kind: 'field:id:null' },
-    message: 'update must answer stale for a version that is not the stored one, above or below it'
-  },
-  {
-    name: 'write.update.stale',
-    at: { call: 1, kind: 'field:id:text' },
-    message: 'update must answer stale for a version that is not the stored one, above or below it'
-  },
-  {
-    name: 'write.update.stale',
-    at: { call: 1, kind: 'field:displayName:null' },
-    message: 'the arrangement must store a second version'
-  },
-  {
-    name: 'write.update.stale',
-    at: { call: 1, kind: 'field:displayName:text' },
-    message: 'the arrangement must store a second version'
-  },
-  {
-    name: 'write.update.stale',
-    at: { call: 1, kind: 'field:version:null' },
-    message: 'the arrangement must store a second version'
-  },
-  {
-    name: 'write.update.stale',
-    at: { call: 1, kind: 'field:version:text' },
-    message: 'the arrangement must store a second version'
-  },
-  {
-    name: 'write.update.stale',
-    at: { call: 2, kind: 'null' },
-    message: 'update must answer stale for a version that is not the stored one, above or below it'
-  },
-  {
-    name: 'write.update.stale',
-    at: { call: 2, kind: 'text' },
-    message: 'update must answer stale for a version that is not the stored one, above or below it'
-  },
-  {
-    name: 'write.update.stale',
-    at: { call: 3, kind: 'null' },
-    message: 'update must answer stale for a version that is not the stored one, above or below it'
-  },
-  {
-    name: 'write.update.stale',
-    at: { call: 3, kind: 'text' },
-    message: 'update must answer stale for a version that is not the stored one, above or below it'
-  },
-  {
-    name: 'write.update.stale',
-    at: { call: 4, kind: 'null' },
-    message: 'a stored tenant was expected, and the lookup returned null'
-  },
-  {
-    name: 'write.update.stale',
-    at: { call: 4, kind: 'text' },
-    message: 'a stale update must write nothing'
-  },
-  {
-    name: 'write.update.stale',
-    at: { call: 4, kind: 'field:displayName:null' },
-    message: 'a stale update must write nothing'
-  },
-  {
-    name: 'write.update.stale',
-    at: { call: 4, kind: 'field:displayName:text' },
-    message: 'a stale update must write nothing'
-  },
-  {
-    name: 'write.update.stale',
-    at: { call: 4, kind: 'field:version:null' },
-    message: 'a stale update must write nothing'
-  },
-  {
-    name: 'write.update.stale',
-    at: { call: 4, kind: 'field:version:text' },
-    message: 'a stale update must write nothing'
   },
   {
     name: 'write.update.applies',
@@ -549,5 +429,125 @@ export const tenantMessageRows3: readonly TenantMessageRow[] = [
     name: 'write.update.bumps-version',
     at: { call: 4, kind: 'field:version:null' },
     message: 'the stored version must be the one an update of metadata returned'
+  },
+  {
+    name: 'write.update.bumps-version',
+    at: { call: 4, kind: 'field:version:text' },
+    message: 'the stored version must be the one an update of metadata returned'
+  },
+  {
+    name: 'write.update.bumps-version',
+    at: { call: 5, kind: 'text' },
+    message: "update answered 'perturbed' for the stored version"
+  },
+  {
+    name: 'write.update.bumps-version',
+    at: { call: 5, kind: 'field:id:null' },
+    message: "update answered 'not_found' for the stored version"
+  },
+  {
+    name: 'write.update.bumps-version',
+    at: { call: 5, kind: 'field:id:text' },
+    message: "update answered 'not_found' for the stored version"
+  },
+  {
+    name: 'write.update.bumps-version',
+    at: { call: 5, kind: 'field:version:null' },
+    message: 'an update of displayName must bump the version by exactly 1'
+  },
+  {
+    name: 'write.update.bumps-version',
+    at: { call: 5, kind: 'field:version:text' },
+    message: 'an update of displayName must bump the version by exactly 1'
+  },
+  {
+    name: 'write.update.bumps-version',
+    at: { call: 6, kind: 'null' },
+    message: 'a stored tenant was expected, and the lookup returned null'
+  },
+  {
+    name: 'write.update.bumps-version',
+    at: { call: 6, kind: 'text' },
+    message: 'the stored version must be the one an update of displayName returned'
+  },
+  {
+    name: 'write.update.bumps-version',
+    at: { call: 6, kind: 'field:version:null' },
+    message: 'the stored version must be the one an update of displayName returned'
+  },
+  {
+    name: 'write.update.bumps-version',
+    at: { call: 6, kind: 'field:version:text' },
+    message: 'the stored version must be the one an update of displayName returned'
+  },
+  {
+    name: 'write.update.bumps-version',
+    at: { call: 7, kind: 'text' },
+    message: "update answered 'perturbed' for the stored version"
+  },
+  {
+    name: 'write.update.bumps-version',
+    at: { call: 7, kind: 'field:id:null' },
+    message: "update answered 'not_found' for the stored version"
+  },
+  {
+    name: 'write.update.bumps-version',
+    at: { call: 7, kind: 'field:id:text' },
+    message: "update answered 'not_found' for the stored version"
+  },
+  {
+    name: 'write.update.bumps-version',
+    at: { call: 7, kind: 'field:version:null' },
+    message: 'an update of hostLabel must bump the version by exactly 1'
+  },
+  {
+    name: 'write.update.bumps-version',
+    at: { call: 7, kind: 'field:version:text' },
+    message: 'an update of hostLabel must bump the version by exactly 1'
+  },
+  {
+    name: 'write.update.bumps-version',
+    at: { call: 8, kind: 'null' },
+    message: 'a stored tenant was expected, and the lookup returned null'
+  },
+  {
+    name: 'write.update.bumps-version',
+    at: { call: 8, kind: 'text' },
+    message: 'the stored version must be the one an update of hostLabel returned'
+  },
+  {
+    name: 'write.update.bumps-version',
+    at: { call: 8, kind: 'field:version:null' },
+    message: 'the stored version must be the one an update of hostLabel returned'
+  },
+  {
+    name: 'write.update.bumps-version',
+    at: { call: 8, kind: 'field:version:text' },
+    message: 'the stored version must be the one an update of hostLabel returned'
+  },
+  {
+    name: 'write.update.bumps-version',
+    at: { call: 9, kind: 'text' },
+    message: "update answered 'perturbed' for the stored version"
+  },
+  {
+    name: 'write.update.bumps-version',
+    at: { call: 9, kind: 'field:version:null' },
+    message: 'an update of status+suspendedAt must bump the version by exactly 1'
+  },
+  {
+    name: 'write.update.bumps-version',
+    at: { call: 9, kind: 'field:version:text' },
+    message: 'an update of status+suspendedAt must bump the version by exactly 1'
+  },
+  {
+    name: 'write.update.bumps-version',
+    at: { call: 10, kind: 'null' },
+    message: 'a stored tenant was expected, and the lookup returned null'
+  },
+  {
+    name: 'write.update.bumps-version',
+    at: { call: 10, kind: 'text' },
+    message: 'the stored version must be the one an update of status+suspendedAt returned'
   }
 ]

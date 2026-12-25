@@ -269,7 +269,7 @@ export const wrongAudit: readonly WrongStore[] = [
         }
         return await call()
       }),
-    cases: ['state.update.refused.stale', 'write.update.stale'],
+    cases: ['state.update.refused.stale', 'state.sequence'],
     message: /findById must return every field|must write nothing/
   },
   {
@@ -309,8 +309,8 @@ export const wrongAudit: readonly WrongStore[] = [
             patch.status === undefined ? patch : { ...patch, domains: [], metadata: {} }
           )
       ),
-    cases: ['state.update.applied.status'],
-    message: /the row update returns must return every field/
+    cases: ['state.sequence'],
+    message: /step \d+ .*expected .*received/
   },
   {
     name: 'an update of the label that also empties the domains and the metadata',
@@ -323,8 +323,8 @@ export const wrongAudit: readonly WrongStore[] = [
             patch.hostLabel === undefined ? patch : { ...patch, domains: [], metadata: {} }
           )
       ),
-    cases: ['state.update.applied.host-label'],
-    message: /the row update returns must return every field/
+    cases: ['state.sequence'],
+    message: /step \d+ .*expected .*received/
   },
   {
     name: 'a findByDomain and findByHostLabel that hand out one cached object',
@@ -358,8 +358,8 @@ export const wrongAudit: readonly WrongStore[] = [
           patch.displayName === current.displayName
         return repeats ? current : await call()
       }),
-    cases: ['state.update.applied.display-name-repeated'],
-    message: /differs in version/
+    cases: ['state.sequence'],
+    message: /version expected/
   }
 ]
 

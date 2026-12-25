@@ -134,7 +134,11 @@ export async function expectState(kit: TenantKit, state: ExpectedState): Promise
   await claimFree(kit, state.free)
 }
 
-/** Changes every top-level field of a row, and what its lists and dates hold, as a caller that owns the row may. */
+/**
+ * Changes every top-level field of a row except its id, and what its lists and dates hold, as a caller that
+ * owns the row may. The id stays: a row the registry shares with a lookup is found by it, so a changed id would
+ * make the lookups of that row miss and the case would report a missing row instead of a shared one.
+ */
 export function scribbleOn(row: AuthTenant): void {
   Array.prototype.push.call(row.domains, row.id)
   Object.assign(row.metadata, { [row.id]: row.id })
@@ -161,12 +165,11 @@ export function snapshot(row: AuthTenant): AuthTenant {
   }
 }
 
-/** A tenant with every field set: suspended, a label, two domains, metadata and both instants. */
+/** A suspended tenant with a label, two domains, metadata and the instant it was suspended; its deletion instant is unset, as the port requires of a tenant that is not pending_deletion. */
 export async function storeHeld(kit: TenantKit): Promise<AuthTenant> {
   return await kit.store({
     status: 'suspended',
     suspendedAt: new Date(Date.UTC(2031, 2, 3)),
-    deletionScheduledFor: new Date(Date.UTC(2032, 4, 5)),
     domains: [freshDomain(kit), freshDomain(kit)],
     metadata: mapOf(tag(kit), tag(kit))
   })

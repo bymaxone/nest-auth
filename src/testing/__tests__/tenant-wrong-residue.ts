@@ -121,11 +121,11 @@ function sharing(): { share: (row: AuthTenant) => AuthTenant } {
   }
 }
 
-const dropped = (key: keyof TenantPatch, name: string): WrongStore => ({
+const dropped = (key: keyof TenantPatch): WrongStore => ({
   name: `an update that leaves the ${key} of the patch out`,
   make: () => dropping(key),
-  cases: [`state.update.applied.${name}`],
-  message: /the row update returns must return every field/
+  cases: ['state.sequence'],
+  message: /step \d+ .*expected .*received/
 })
 
 /** A store that hands the same object for one field of a row back to every reader of that row version. */
@@ -233,10 +233,10 @@ export const wrongResidue: readonly WrongStore[] = perCase([
     cases: ['state.create.refused.host-label', 'state.update.refused.stale'],
     message: /must be free for one create to take together/
   },
-  dropped('displayName', 'display-name'),
-  dropped('metadata', 'metadata'),
-  dropped('suspendedAt', 'suspended-at'),
-  dropped('deletionScheduledFor', 'deletion-scheduled-for'),
+  dropped('displayName'),
+  dropped('metadata'),
+  dropped('suspendedAt'),
+  dropped('deletionScheduledFor'),
   {
     name: 'an update that applies a version higher than the stored one',
     make: () => {
@@ -368,7 +368,7 @@ export const wrongResidue: readonly WrongStore[] = perCase([
     cases: ['write.update.conflict', 'write.update.concurrent.domain-case'],
     message: /differs in version/
   },
-  ...(['active', 'suspended'] as const).map((only): WrongStore => ({
+  ...(['active', 'pending_deletion'] as const).map((only): WrongStore => ({
     name: `a registry that answers the stored row itself, with the status of an ${only} tenant left as a reader set it`,
     make: () => sharingTheOuterRow('status', only),
     cases: ['state.own-copy'],

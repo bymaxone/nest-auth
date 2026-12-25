@@ -61,6 +61,8 @@ export const nearMissCases: readonly TenantKitCase[] = [
           ['a subdomain of a stored domain', `x.${domain}`],
           ['the parent of a stored domain', domain.slice(domain.indexOf('.') + 1)],
           ['a stored domain with a label after it', `${domain}.x`],
+          ['a stored domain behind `www.`', `www.${domain}`],
+          ['a stored label under an unrelated domain', `${String(row.hostLabel)}.unrelated.test`],
           ...patterns(domain)
         ],
         'findByDomain'
@@ -77,6 +79,7 @@ export const nearMissCases: readonly TenantKitCase[] = [
         [
           ['a proper prefix of a stored label', label.slice(0, -1)],
           ['a stored label with one more character', `${label}x`],
+          ['a stored label under an unrelated domain', `${label}.unrelated.test`],
           ...patterns(label)
         ],
         'findByHostLabel'

@@ -27,6 +27,7 @@ import { noSearchCases } from './tenant-registry-no-search-cases'
 import { raceCases } from './tenant-registry-race-cases'
 import { readCases } from './tenant-registry-read-cases'
 import { searchCases } from './tenant-registry-search-cases'
+import { sequenceCases } from './tenant-registry-sequence-cases'
 import { stateCases } from './tenant-registry-state-cases'
 import { updateCases } from './tenant-registry-update-cases'
 
@@ -40,6 +41,7 @@ const CASES: readonly TenantKitCase[] = [
   ...searchCases,
   ...raceCases,
   ...stateCases,
+  ...sequenceCases,
   ...limitCases
 ]
 

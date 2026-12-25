@@ -12,6 +12,7 @@ import {
   type TenantKit,
   type TenantKitCase
 } from './tenant-registry-case-kit'
+import { expectWhole } from './tenant-registry-state-helpers'
 
 /** The cases that read a registry: lookups by id, label and domain, and what a lookup of nothing answers. */
 export const readCases: readonly TenantKitCase[] = [
@@ -109,6 +110,31 @@ export const readCases: readonly TenantKitCase[] = [
         allOf(Number.isInteger(found.version), found.version >= 1),
         'version must be an integer from 1'
       )
+    }
+  },
+  {
+    name: 'read.every-status',
+    run: async (kit: TenantKit): Promise<void> => {
+      const instant = new Date(Date.UTC(2031, 2, 3))
+      const arranged = [
+        ['active', {}],
+        ['suspended', { suspendedAt: instant }],
+        [
+          'pending_deletion',
+          { suspendedAt: instant, deletionScheduledFor: new Date(Date.UTC(2032, 4, 5)) }
+        ]
+      ] as const
+      for (const [status, extra] of arranged) {
+        const stored = await kit.store({ status, ...extra })
+        const wanted = { ...stored, status, ...extra }
+        const lookups = [
+          ['findById', await kit.registry.findById(stored.id)],
+          ['findByHostLabel', await kit.registry.findByHostLabel(String(stored.hostLabel))],
+          ['findByDomain', await kit.registry.findByDomain(String(stored.domains[0]))]
+        ] as const
+        for (const [lookup, found] of lookups)
+          expectWhole(found, wanted, `${lookup} of a ${status} tenant`)
+      }
     }
   },
   {

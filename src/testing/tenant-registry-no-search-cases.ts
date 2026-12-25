@@ -44,6 +44,27 @@ export const noSearchCases: readonly TenantKitCase[] = [
     }
   },
   {
+    name: 'list.no-search.status-pages',
+    run: async (kit: TenantKit): Promise<void> => {
+      const rows = await storeNewest(kit, 4, (n) => (n % 2 === 0 ? suspendedNow() : {}))
+      const seen: string[] = []
+      let cursor: string | undefined
+      for (let page = 0; page < 2; page += 1) {
+        const answer = await kit.lister()({
+          limit: 1,
+          status: 'suspended',
+          ...(cursor === undefined ? {} : { cursor })
+        })
+        seen.push(idsOf(answer.items))
+        cursor = answer.nextCursor ?? undefined
+      }
+      expectThat(
+        seen.join() === [rows[2], rows[0]].map((row) => String(row?.id)).join(),
+        'following the cursor of a list with a status and no search must keep the status on every page'
+      )
+    }
+  },
+  {
     name: 'list.no-search.pages',
     run: async (kit: TenantKit): Promise<void> => {
       const rows = await storeNewest(kit, 3)

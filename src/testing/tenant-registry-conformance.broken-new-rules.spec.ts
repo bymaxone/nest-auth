@@ -6,6 +6,13 @@
  */
 
 import { limitEnforcing, wrongDomainCase, wrongLimits } from './__tests__/tenant-wrong-limits'
+import {
+  createOnlySound,
+  deletionChecked,
+  readOnlySound,
+  seedAndUpdateSound,
+  wrongHeldState
+} from './__tests__/tenant-wrong-held-state'
 import { wrongLists } from './__tests__/tenant-wrong-lists'
 import { failuresOf, sound, type WrongStore } from './__tests__/tenant-wrong-store-tools'
 import { wrongWrites } from './__tests__/tenant-wrong-writes'
@@ -58,5 +65,32 @@ describe('an adapter whose create cuts what it stores while its seed does not', 
     expect(report.results.filter((r) => r.status === 'failed').map((r) => r.name)).toContain(
       'limits.hold-largest-values'
     )
+  })
+})
+
+describe('a registry whose rows the kit arranges and compares through the port', () => {
+  const failedOf = async (adapter: Parameters<typeof runTenantRegistryPortConformance>[0]) =>
+    (await runTenantRegistryPortConformance(adapter)).results.filter((r) => r.status === 'failed')
+
+  it.each([
+    ['one that checks the deletion rule with a CHECK', () => ({ registry: deletionChecked() })],
+    ['a read-only registry', readOnlySound],
+    ['a registry with a seed and an update but no create', seedAndUpdateSound],
+    ['a registry with a create and no update', createOnlySound]
+  ] as const)('%s passes every case it can run', async (_name, make) => {
+    expect(await failedOf(make())).toEqual([])
+  })
+
+  it('runs every case on a read-only registry that a lookup alone can answer, and skips the rest', async () => {
+    const report = await runTenantRegistryPortConformance(readOnlySound())
+    expect(report.results.find((r) => r.name === 'read.every-status')?.status).toBe('passed')
+    expect(report.skipped).toBeGreaterThan(0)
+  })
+
+  it.each(wrongHeldState.map((store) => [store.name, store] as const))('%s', async (_n, store) => {
+    const failed = await failedOf(store.make())
+    const hit = failed.filter((r) => store.cases.includes(r.name))
+    expect(hit.length).toBeGreaterThan(0)
+    expect(hit.some((r) => store.message.test(String(r.error)))).toBe(true)
   })
 })

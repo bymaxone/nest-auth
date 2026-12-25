@@ -30,38 +30,6 @@ import {
 /** The cases that update a tenant. */
 export const updateCases: readonly TenantKitCase[] = [
   {
-    name: 'write.update.not-found',
-    run: async (kit: TenantKit): Promise<void> => {
-      expectThat(
-        (await kit.updater()(kit.fresh().id, 1, {})) === 'not_found',
-        'update must answer not_found for an unknown id'
-      )
-    }
-  },
-  {
-    name: 'write.update.stale',
-    run: async (kit: TenantKit): Promise<void> => {
-      const first = await kit.store()
-      const second = kit.fresh().displayName
-      const row = await kit.change(first, renamed(second))
-      expectThat(
-        allOf(row.displayName === second, row.version === first.version + 1),
-        'the arrangement must store a second version'
-      )
-      for (const version of [row.version + 1, row.version - 1]) {
-        expectThat(
-          (await kit.updater()(row.id, version, renamed(kit.fresh().displayName))) === 'stale',
-          'update must answer stale for a version that is not the stored one, above or below it'
-        )
-      }
-      const found = await kit.registry.findById(row.id)
-      expectThat(
-        allOf(must(found).version === row.version, must(found).displayName === row.displayName),
-        'a stale update must write nothing'
-      )
-    }
-  },
-  {
     name: 'write.update.applies',
     run: async (kit: TenantKit): Promise<void> => {
       const row = await kit.store({
@@ -118,29 +86,6 @@ export const updateCases: readonly TenantKitCase[] = [
     }
   },
   {
-    name: 'write.update.replaces-lists',
-    run: async (kit: TenantKit): Promise<void> => {
-      const row = await kit.store({
-        metadata: Object.assign(mapOf(tag(kit), tag(kit)), mapOf(tag(kit), tag(kit)))
-      })
-      const fresh = freshDomain(kit)
-      const next = await kit.change(row, { domains: [fresh], metadata: { c: '3' } })
-      const wanted = { ...row, domains: [fresh], metadata: { c: '3' } }
-      expectSameRow(next, wanted, 'a row an update returns, from a patch that replaces the lists,')
-      expectSameRow(
-        await kit.registry.findById(row.id),
-        wanted,
-        'a row an update stores, from a patch that replaces the lists,'
-      )
-      expectThat(
-        (await kit.registry.findByDomain(String(row.domains[0]))) === null,
-        'a domain given up must stop resolving'
-      )
-      const taker = await settle(kit.creator()(kit.fresh({ domains: row.domains })))
-      expectThat(taker !== 'rejected', 'a domain a patch replaced must be free for another tenant')
-    }
-  },
-  {
     name: 'write.update.keeps-own-values',
     run: async (kit: TenantKit): Promise<void> => {
       const row = await kit.store()
@@ -191,27 +136,6 @@ export const updateCases: readonly TenantKitCase[] = [
       )
       const taker = await settle(kit.creator()(kit.fresh({ hostLabel: row.hostLabel })))
       expectThat(taker !== 'rejected', 'a label cleared by a patch must be free for another tenant')
-    }
-  },
-  {
-    name: 'write.update.clears-domains',
-    run: async (kit: TenantKit): Promise<void> => {
-      const row = await kit.store()
-      const next = await kit.change(row, { domains: [] })
-      expectThat(next.domains.length === 0, 'an empty domain list in a patch must clear the list')
-      expectThat(
-        (await kit.registry.findByDomain(String(row.domains[0]))) === null,
-        'a domain cleared by a patch must stop resolving'
-      )
-      expectThat(
-        must(await kit.registry.findById(row.id)).domains.length === 0,
-        'the domains cleared by a patch must be stored as cleared'
-      )
-      const taker = await settle(kit.creator()(kit.fresh({ domains: row.domains })))
-      expectThat(
-        taker !== 'rejected',
-        'a domain cleared by a patch must be free for another tenant'
-      )
     }
   },
   {

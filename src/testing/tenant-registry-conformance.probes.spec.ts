@@ -81,6 +81,8 @@ describe('the near-miss cases', () => {
       `x.${domain}`,
       domain.slice(domain.indexOf('.') + 1),
       `${domain}.x`,
+      `www.${domain}`,
+      `${String(stored.label)}.unrelated.test`,
       ...patterns(domain)
     ])
   })
@@ -88,7 +90,12 @@ describe('the near-miss cases', () => {
   it('ask for the prefix and the extension of the label, and for the patterns', async () => {
     const { asked, stored } = await askedBy('read.near-miss.label')
     const label = String(stored.label)
-    expect(asked.findByHostLabel).toEqual([label.slice(0, -1), `${label}x`, ...patterns(label)])
+    expect(asked.findByHostLabel).toEqual([
+      label.slice(0, -1),
+      `${label}x`,
+      `${label}.unrelated.test`,
+      ...patterns(label)
+    ])
   })
 })
 

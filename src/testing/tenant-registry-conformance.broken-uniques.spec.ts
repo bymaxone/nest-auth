@@ -18,6 +18,9 @@ import { createInMemoryTenantRegistry } from './in-memory-tenant-registry'
 import { runTenantRegistryPortConformance } from './tenant-registry-conformance'
 
 /** The registry of a correct in-memory store, to override one method of. */
+/** A failure of the scripted sequence names its step and what each side answered. */
+const SEQUENCE_STEP = /state\.sequence step \d+ \(.*\): /
+
 const sound = (): Required<ITenantRegistry> => createInMemoryTenantRegistry().registry
 
 /** The failures a run of the kit reports for a registry, by case name. */
@@ -198,9 +201,7 @@ describe('a registry that echoes a value it did not give up', () => {
         return domains?.length === 0 ? rest : patch
       })
     )
-    expect(failed['write.update.clears-domains']).toBe(
-      'a domain cleared by a patch must stop resolving'
-    )
+    expect(failed['state.sequence']).toMatch(SEQUENCE_STEP)
   })
 
   it('stores a cleared label that it still resolves by the old label', async () => {

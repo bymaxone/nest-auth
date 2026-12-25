@@ -212,8 +212,8 @@ export const wrongWrites: readonly WrongStore[] = [
         (p) => p.domains !== undefined,
         (row) => [...row.domains]
       ),
-    cases: ['write.update.replaces-lists'],
-    message: /free for another tenant/
+    cases: ['state.sequence'],
+    message: /step \d+ .*expected .*received/
   },
   {
     name: 'an update that never releases the domains it cleared',
@@ -222,8 +222,8 @@ export const wrongWrites: readonly WrongStore[] = [
         (p) => p.domains?.length === 0,
         (row) => [...row.domains]
       ),
-    cases: ['write.update.clears-domains'],
-    message: /free for another tenant/
+    cases: ['state.sequence'],
+    message: /step \d+ .*expected .*received/
   },
   {
     name: 'an update that never releases a label it cleared',

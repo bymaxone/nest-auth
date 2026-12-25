@@ -55,6 +55,143 @@ describe('in-memory tenant registry', () => {
     expect(moved).toMatchObject({ status: 'suspended', displayName: 'Keep', metadata: { a: '1' } })
   })
 
+  describe('update', () => {
+    const held = async (
+      over: Partial<NewAuthTenant> = {}
+    ): Promise<ReturnType<typeof createInMemoryTenantRegistry>['registry']> => {
+      const { registry } = createInMemoryTenantRegistry()
+      await registry.create(
+        tenant({
+          id: 'a',
+          hostLabel: 'one',
+          domains: ['a.test', 'b.test'],
+          metadata: { x: '1', y: '2' },
+          ...over
+        })
+      )
+      return registry
+    }
+
+    it('answers not_found for an id it does not hold, and stores nothing', async () => {
+      const registry = await held()
+      expect(await registry.update('missing', 1, { domains: ['ghost.test'] })).toBe('not_found')
+      expect(await registry.findByDomain('ghost.test')).toBeNull()
+      expect(await registry.findById('missing')).toBeNull()
+    })
+
+    it('answers stale for a version above and for a version below, and writes nothing', async () => {
+      const registry = await held()
+      await registry.update('a', 1, { displayName: 'Second' })
+      expect(await registry.update('a', 3, { displayName: 'Above' })).toBe('stale')
+      expect(await registry.update('a', 1, { displayName: 'Below' })).toBe('stale')
+      expect(await registry.findById('a')).toMatchObject({ displayName: 'Second', version: 2 })
+    })
+
+    it('replaces the domains, and a domain it drops stops resolving and is free', async () => {
+      const { registry } = createInMemoryTenantRegistry()
+      await registry.create(tenant({ id: 'a', domains: ['a.test', 'b.test'] }))
+      const next = await registry.update('a', 1, { domains: ['c.test'] })
+      expect(next).toMatchObject({ domains: ['c.test'], version: 2 })
+      expect(await registry.findByDomain('a.test')).toBeNull()
+      expect(await registry.findByDomain('b.test')).toBeNull()
+      expect((await registry.findByDomain('c.test'))?.id).toBe('a')
+      const taker = await registry.create(tenant({ id: 'b', domains: ['a.test', 'b.test'] }))
+      expect(taker.domains).toEqual(['a.test', 'b.test'])
+    })
+
+    it('empties the domains with an empty list, and frees them', async () => {
+      const registry = await held()
+      expect(await registry.update('a', 1, { domains: [] })).toMatchObject({ domains: [] })
+      expect(await registry.findByDomain('a.test')).toBeNull()
+      expect((await registry.findById('a'))?.domains).toEqual([])
+      await expect(registry.create(tenant({ id: 'b', domains: ['a.test'] }))).resolves.toBeDefined()
+    })
+
+    it('replaces the metadata whole instead of merging it', async () => {
+      const registry = await held()
+      expect(await registry.update('a', 1, { metadata: { x: '9' } })).toMatchObject({
+        metadata: { x: '9' }
+      })
+      expect((await registry.findById('a'))?.metadata).toEqual({ x: '9' })
+    })
+
+    it('clears the label with null, and frees it', async () => {
+      const registry = await held()
+      expect(await registry.update('a', 1, { hostLabel: null })).toMatchObject({ hostLabel: null })
+      expect(await registry.findByHostLabel('one')).toBeNull()
+      await expect(registry.create(tenant({ id: 'b', hostLabel: 'one' }))).resolves.toBeDefined()
+    })
+
+    it('moves a label to another value and frees the old one', async () => {
+      const registry = await held()
+      await registry.update('a', 1, { hostLabel: 'two' })
+      expect(await registry.findByHostLabel('one')).toBeNull()
+      expect((await registry.findByHostLabel('two'))?.id).toBe('a')
+    })
+
+    it('applies every key of a patch to the row and bumps the version once', async () => {
+      const registry = await held()
+      const suspendedAt = new Date(Date.UTC(2031, 1, 2))
+      const deletionScheduledFor = new Date(Date.UTC(2032, 3, 4))
+      const next = await registry.update('a', 1, {
+        displayName: 'New',
+        status: 'pending_deletion',
+        suspendedAt,
+        deletionScheduledFor
+      })
+      expect(next).toEqual({
+        id: 'a',
+        hostLabel: 'one',
+        domains: ['a.test', 'b.test'],
+        displayName: 'New',
+        status: 'pending_deletion',
+        createdAt: new Date(Date.UTC(2030, 0, 1)),
+        suspendedAt,
+        deletionScheduledFor,
+        metadata: { x: '1', y: '2' },
+        version: 2
+      })
+      expect(await registry.findById('a')).toEqual(next)
+    })
+
+    it('clears a deletion instant that a patch sets to null', async () => {
+      const at = new Date(Date.UTC(2032, 3, 4))
+      const registry = await held({ status: 'pending_deletion', deletionScheduledFor: at })
+      const next = await registry.update('a', 1, { status: 'active', deletionScheduledFor: null })
+      expect(next).toMatchObject({ status: 'active', deletionScheduledFor: null })
+    })
+
+    it('treats a patch that repeats a value the row holds as no collision, and still bumps', async () => {
+      const registry = await held()
+      const next = await registry.update('a', 1, { hostLabel: 'one', domains: ['a.test'] })
+      expect(next).toMatchObject({ hostLabel: 'one', domains: ['a.test'], version: 2 })
+    })
+
+    it('refuses a value another tenant holds, naming it, and writes nothing', async () => {
+      const registry = await held()
+      await registry.create(tenant({ id: 'b', hostLabel: 'two', domains: ['c.test'] }))
+      const label = await registry.update('a', 1, { hostLabel: 'two' }).catch((e: unknown) => e)
+      expect(isTenantConflict(label) && label.field).toBe('hostLabel')
+      const domain = await registry
+        .update('a', 1, { displayName: 'Lost', domains: ['c.test'] })
+        .catch((e: unknown) => e)
+      expect(isTenantConflict(domain) && domain.field).toBe('domain')
+      expect(await registry.findById('a')).toMatchObject({ displayName: 'Name a', version: 1 })
+    })
+
+    it('hands out a row of its own, not the one it holds', async () => {
+      const registry = await held()
+      const next = await registry.update('a', 1, { displayName: 'Own' })
+      if (typeof next === 'string') throw new Error(next)
+      ;(next.domains as string[]).push('mutated.test')
+      Object.assign(next, { displayName: 'Mutated' })
+      expect(await registry.findById('a')).toMatchObject({
+        displayName: 'Own',
+        domains: ['a.test', 'b.test']
+      })
+    })
+  })
+
   it('forgets every tenant on reset', async () => {
     const { registry, reset } = createInMemoryTenantRegistry()
     await registry.create(tenant({ id: 'a' }))

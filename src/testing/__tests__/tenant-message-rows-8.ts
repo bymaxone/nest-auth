@@ -1,5 +1,5 @@
 /**
- * @fileoverview Part 8 of 19 of the exact failure messages of the tenant registry kit's assertions: each row
+ * @fileoverview Part 8 of 14 of the exact failure messages of the tenant registry kit's assertions: each row
  * names a case, the answer to alter, how, and what the case then says. Spec-only data.
  *
  * @layer Testing
@@ -9,404 +9,6 @@ import type { TenantMessageRow } from './tenant-message-rows'
 
 /** Part 8 of the pinned failure messages: each row alters one answer of a correct registry and names what the case then says. */
 export const tenantMessageRows8: readonly TenantMessageRow[] = [
-  {
-    name: 'list.filter.status',
-    at: { call: 4, kind: 'field:items:text' },
-    message: 'the status filter must drop the other statuses'
-  },
-  {
-    name: 'list.filter.status',
-    at: { call: 4, kind: 'field:items:empty' },
-    message: 'the status filter must drop the other statuses'
-  },
-  {
-    name: 'list.filter.status',
-    at: { call: 4, kind: 'field:items:dup' },
-    message: 'the status filter must drop the other statuses'
-  },
-  {
-    name: 'list.filter.status',
-    at: { call: 4, kind: 'field:nextCursor:text' },
-    message: 'the status filter must drop the other statuses'
-  },
-  {
-    name: 'list.filter.status-pages',
-    at: { call: 1, kind: 'text' },
-    message: 'the status filter must apply to every page, not only the first'
-  },
-  {
-    name: 'list.filter.status-pages',
-    at: { call: 1, kind: 'field:id:null' },
-    message: 'the status filter must apply to every page, not only the first'
-  },
-  {
-    name: 'list.filter.status-pages',
-    at: { call: 1, kind: 'field:id:text' },
-    message: 'the status filter must apply to every page, not only the first'
-  },
-  {
-    name: 'list.filter.status-pages',
-    at: { call: 3, kind: 'text' },
-    message: 'the status filter must apply to every page, not only the first'
-  },
-  {
-    name: 'list.filter.status-pages',
-    at: { call: 3, kind: 'field:id:null' },
-    message: 'the status filter must apply to every page, not only the first'
-  },
-  {
-    name: 'list.filter.status-pages',
-    at: { call: 3, kind: 'field:id:text' },
-    message: 'the status filter must apply to every page, not only the first'
-  },
-  {
-    name: 'list.filter.status-pages',
-    at: { call: 4, kind: 'field:items:text' },
-    message: 'the status filter must apply to every page, not only the first'
-  },
-  {
-    name: 'list.filter.status-pages',
-    at: { call: 4, kind: 'field:items:empty' },
-    message: 'the status filter must apply to every page, not only the first'
-  },
-  {
-    name: 'list.filter.status-pages',
-    at: { call: 4, kind: 'field:items:dup' },
-    message: 'the status filter must apply to every page, not only the first'
-  },
-  {
-    name: 'list.filter.status-pages',
-    at: { call: 4, kind: 'field:nextCursor:null' },
-    message: 'the status filter must apply to every page, not only the first'
-  },
-  {
-    name: 'list.filter.status-pages',
-    at: { call: 4, kind: 'field:nextCursor:text' },
-    message: 'the status filter must apply to every page, not only the first'
-  },
-  {
-    name: 'list.filter.status-pages',
-    at: { call: 5, kind: 'field:items:text' },
-    message: 'the status filter must apply to every page, not only the first'
-  },
-  {
-    name: 'list.filter.status-pages',
-    at: { call: 5, kind: 'field:items:empty' },
-    message: 'the status filter must apply to every page, not only the first'
-  },
-  {
-    name: 'list.filter.status-pages',
-    at: { call: 5, kind: 'field:items:dup' },
-    message: 'the status filter must apply to every page, not only the first'
-  },
-  {
-    name: 'list.filter.status-pages',
-    at: { call: 5, kind: 'field:nextCursor:text' },
-    message: 'the status filter must apply to every page, not only the first'
-  },
-  {
-    name: 'count.by-status',
-    at: { call: 0, kind: 'text' },
-    message: 'countByStatus must carry a number for every status'
-  },
-  {
-    name: 'count.by-status',
-    at: { call: 0, kind: 'field:active:null' },
-    message: 'countByStatus must carry a number for every status'
-  },
-  {
-    name: 'count.by-status',
-    at: { call: 0, kind: 'field:active:text' },
-    message: 'countByStatus must carry a number for every status'
-  },
-  {
-    name: 'count.by-status',
-    at: { call: 0, kind: 'field:suspended:null' },
-    message: 'countByStatus must carry a number for every status'
-  },
-  {
-    name: 'count.by-status',
-    at: { call: 0, kind: 'field:suspended:text' },
-    message: 'countByStatus must carry a number for every status'
-  },
-  {
-    name: 'count.by-status',
-    at: { call: 0, kind: 'field:pending_deletion:null' },
-    message: 'countByStatus must carry a number for every status'
-  },
-  {
-    name: 'count.by-status',
-    at: { call: 0, kind: 'field:pending_deletion:text' },
-    message: 'countByStatus must carry a number for every status'
-  },
-  {
-    name: 'count.by-status',
-    at: { call: 1, kind: 'text' },
-    message: "update answered 'not_found' for the stored version"
-  },
-  {
-    name: 'count.by-status',
-    at: { call: 1, kind: 'field:id:null' },
-    message: "update answered 'not_found' for the stored version"
-  },
-  {
-    name: 'count.by-status',
-    at: { call: 1, kind: 'field:id:text' },
-    message: "update answered 'not_found' for the stored version"
-  },
-  {
-    name: 'count.by-status',
-    at: { call: 1, kind: 'field:version:null' },
-    message: "update answered 'stale' for the stored version"
-  },
-  {
-    name: 'count.by-status',
-    at: { call: 1, kind: 'field:version:text' },
-    message: "update answered 'stale' for the stored version"
-  },
-  {
-    name: 'count.by-status',
-    at: { call: 2, kind: 'text' },
-    message: "update answered 'perturbed' for the stored version"
-  },
-  {
-    name: 'count.by-status',
-    at: { call: 2, kind: 'field:id:null' },
-    message: "update answered 'not_found' for the stored version"
-  },
-  {
-    name: 'count.by-status',
-    at: { call: 2, kind: 'field:id:text' },
-    message: "update answered 'not_found' for the stored version"
-  },
-  {
-    name: 'count.by-status',
-    at: { call: 2, kind: 'field:version:null' },
-    message: "update answered 'stale' for the stored version"
-  },
-  {
-    name: 'count.by-status',
-    at: { call: 2, kind: 'field:version:text' },
-    message: "update answered 'stale' for the stored version"
-  },
-  {
-    name: 'count.by-status',
-    at: { call: 3, kind: 'text' },
-    message: 'a suspended tenant must be counted once, as suspended'
-  },
-  {
-    name: 'count.by-status',
-    at: { call: 3, kind: 'field:active:null' },
-    message: 'a suspended tenant must be counted once, as suspended'
-  },
-  {
-    name: 'count.by-status',
-    at: { call: 3, kind: 'field:active:text' },
-    message: 'a suspended tenant must be counted once, as suspended'
-  },
-  {
-    name: 'count.by-status',
-    at: { call: 3, kind: 'field:suspended:null' },
-    message: 'a suspended tenant must be counted once, as suspended'
-  },
-  {
-    name: 'count.by-status',
-    at: { call: 3, kind: 'field:suspended:text' },
-    message: 'a suspended tenant must be counted once, as suspended'
-  },
-  {
-    name: 'count.by-status',
-    at: { call: 3, kind: 'field:pending_deletion:text' },
-    message:
-      'a tenant scheduled for deletion must leave its previous status and be counted as pending_deletion'
-  },
-  {
-    name: 'count.by-status',
-    at: { call: 4, kind: 'text' },
-    message: "update answered 'perturbed' for the stored version"
-  },
-  {
-    name: 'count.by-status',
-    at: { call: 5, kind: 'text' },
-    message:
-      'a tenant scheduled for deletion must leave its previous status and be counted as pending_deletion'
-  },
-  {
-    name: 'count.by-status',
-    at: { call: 5, kind: 'field:active:null' },
-    message:
-      'a tenant scheduled for deletion must leave its previous status and be counted as pending_deletion'
-  },
-  {
-    name: 'count.by-status',
-    at: { call: 5, kind: 'field:active:text' },
-    message:
-      'a tenant scheduled for deletion must leave its previous status and be counted as pending_deletion'
-  },
-  {
-    name: 'count.by-status',
-    at: { call: 5, kind: 'field:suspended:null' },
-    message:
-      'a tenant scheduled for deletion must leave its previous status and be counted as pending_deletion'
-  },
-  {
-    name: 'count.by-status',
-    at: { call: 5, kind: 'field:suspended:text' },
-    message:
-      'a tenant scheduled for deletion must leave its previous status and be counted as pending_deletion'
-  },
-  {
-    name: 'count.by-status',
-    at: { call: 5, kind: 'field:pending_deletion:null' },
-    message:
-      'a tenant scheduled for deletion must leave its previous status and be counted as pending_deletion'
-  },
-  {
-    name: 'count.by-status',
-    at: { call: 5, kind: 'field:pending_deletion:text' },
-    message:
-      'a tenant scheduled for deletion must leave its previous status and be counted as pending_deletion'
-  },
-  {
-    name: 'count.by-status.stored',
-    at: { call: 0, kind: 'text' },
-    message: 'a tenant stored as pending_deletion must be counted once, as pending_deletion'
-  },
-  {
-    name: 'count.by-status.stored',
-    at: { call: 0, kind: 'field:active:null' },
-    message: 'a tenant stored as pending_deletion must be counted once, as pending_deletion'
-  },
-  {
-    name: 'count.by-status.stored',
-    at: { call: 0, kind: 'field:active:text' },
-    message: 'a tenant stored as pending_deletion must be counted once, as pending_deletion'
-  },
-  {
-    name: 'count.by-status.stored',
-    at: { call: 0, kind: 'field:suspended:null' },
-    message: 'a tenant stored as pending_deletion must be counted once, as pending_deletion'
-  },
-  {
-    name: 'count.by-status.stored',
-    at: { call: 0, kind: 'field:suspended:text' },
-    message: 'a tenant stored as pending_deletion must be counted once, as pending_deletion'
-  },
-  {
-    name: 'count.by-status.stored',
-    at: { call: 0, kind: 'field:pending_deletion:text' },
-    message: 'a tenant stored as pending_deletion must be counted once, as pending_deletion'
-  },
-  {
-    name: 'count.by-status.stored',
-    at: { call: 2, kind: 'text' },
-    message: 'a tenant stored as pending_deletion must be counted once, as pending_deletion'
-  },
-  {
-    name: 'count.by-status.stored',
-    at: { call: 2, kind: 'field:active:null' },
-    message: 'a tenant stored as pending_deletion must be counted once, as pending_deletion'
-  },
-  {
-    name: 'count.by-status.stored',
-    at: { call: 2, kind: 'field:active:text' },
-    message: 'a tenant stored as pending_deletion must be counted once, as pending_deletion'
-  },
-  {
-    name: 'count.by-status.stored',
-    at: { call: 2, kind: 'field:suspended:null' },
-    message: 'a tenant stored as pending_deletion must be counted once, as pending_deletion'
-  },
-  {
-    name: 'count.by-status.stored',
-    at: { call: 2, kind: 'field:suspended:text' },
-    message: 'a tenant stored as pending_deletion must be counted once, as pending_deletion'
-  },
-  {
-    name: 'count.by-status.stored',
-    at: { call: 2, kind: 'field:pending_deletion:null' },
-    message: 'a tenant stored as pending_deletion must be counted once, as pending_deletion'
-  },
-  {
-    name: 'count.by-status.stored',
-    at: { call: 2, kind: 'field:pending_deletion:text' },
-    message: 'a tenant stored as pending_deletion must be counted once, as pending_deletion'
-  },
-  {
-    name: 'list.filter.search',
-    at: { call: 2, kind: 'text' },
-    message: 'search must match a prefix of the label or the name, ignoring case'
-  },
-  {
-    name: 'list.filter.search',
-    at: { call: 2, kind: 'field:items:null' },
-    message: 'search must match a prefix of the label or the name, ignoring case'
-  },
-  {
-    name: 'list.filter.search',
-    at: { call: 2, kind: 'field:items:text' },
-    message: 'search must match a prefix of the label or the name, ignoring case'
-  },
-  {
-    name: 'list.filter.search',
-    at: { call: 2, kind: 'field:items:empty' },
-    message: 'search must match a prefix of the label or the name, ignoring case'
-  },
-  {
-    name: 'list.filter.search',
-    at: { call: 2, kind: 'field:items:dup' },
-    message: 'search must match a prefix of the label or the name, ignoring case'
-  },
-  {
-    name: 'list.filter.search',
-    at: { call: 2, kind: 'field:nextCursor:text' },
-    message: 'search must match a prefix of the label or the name, ignoring case'
-  },
-  {
-    name: 'list.filter.search',
-    at: { call: 3, kind: 'text' },
-    message: 'search must be a prefix, not a substring'
-  },
-  {
-    name: 'list.filter.search',
-    at: { call: 3, kind: 'field:items:null' },
-    message: 'search must be a prefix, not a substring'
-  },
-  {
-    name: 'list.filter.search',
-    at: { call: 3, kind: 'field:items:text' },
-    message: 'search must be a prefix, not a substring'
-  },
-  {
-    name: 'list.filter.search-display-name',
-    at: { call: 0, kind: 'text' },
-    message: 'search must match a tenant with no label by its name'
-  },
-  {
-    name: 'list.filter.search-display-name',
-    at: { call: 0, kind: 'field:id:null' },
-    message: 'search must match a tenant with no label by its name'
-  },
-  {
-    name: 'list.filter.search-display-name',
-    at: { call: 0, kind: 'field:id:text' },
-    message: 'search must match a tenant with no label by its name'
-  },
-  {
-    name: 'list.filter.search-display-name',
-    at: { call: 1, kind: 'field:items:text' },
-    message: 'search must match a tenant with no label by its name'
-  },
-  {
-    name: 'list.filter.search-display-name',
-    at: { call: 1, kind: 'field:items:empty' },
-    message: 'search must match a tenant with no label by its name'
-  },
-  {
-    name: 'list.filter.search-display-name',
-    at: { call: 1, kind: 'field:items:dup' },
-    message: 'search must match a tenant with no label by its name'
-  },
   {
     name: 'list.filter.search-display-name',
     at: { call: 1, kind: 'field:nextCursor:text' },
@@ -516,5 +118,408 @@ export const tenantMessageRows8: readonly TenantMessageRow[] = [
     name: 'list.filter.search-display-name-case',
     at: { call: 3, kind: 'field:items:dup' },
     message: 'an upper-case search must match a name written in lower case'
+  },
+  {
+    name: 'list.filter.search-display-name-case',
+    at: { call: 3, kind: 'field:nextCursor:text' },
+    message: 'an upper-case search must match a name written in lower case'
+  },
+  {
+    name: 'list.filter.search-pages',
+    at: { call: 0, kind: 'text' },
+    message: 'the search filter must apply to every page, not only the first'
+  },
+  {
+    name: 'list.filter.search-pages',
+    at: { call: 0, kind: 'field:id:null' },
+    message: 'the search filter must apply to every page, not only the first'
+  },
+  {
+    name: 'list.filter.search-pages',
+    at: { call: 0, kind: 'field:id:text' },
+    message: 'the search filter must apply to every page, not only the first'
+  },
+  {
+    name: 'list.filter.search-pages',
+    at: { call: 2, kind: 'text' },
+    message: 'the search filter must apply to every page, not only the first'
+  },
+  {
+    name: 'list.filter.search-pages',
+    at: { call: 2, kind: 'field:id:null' },
+    message: 'the search filter must apply to every page, not only the first'
+  },
+  {
+    name: 'list.filter.search-pages',
+    at: { call: 2, kind: 'field:id:text' },
+    message: 'the search filter must apply to every page, not only the first'
+  },
+  {
+    name: 'list.filter.search-pages',
+    at: { call: 4, kind: 'text' },
+    message: 'the search filter must apply to every page, not only the first'
+  },
+  {
+    name: 'list.filter.search-pages',
+    at: { call: 4, kind: 'field:id:null' },
+    message: 'the search filter must apply to every page, not only the first'
+  },
+  {
+    name: 'list.filter.search-pages',
+    at: { call: 4, kind: 'field:id:text' },
+    message: 'the search filter must apply to every page, not only the first'
+  },
+  {
+    name: 'list.filter.search-pages',
+    at: { call: 6, kind: 'field:items:text' },
+    message: 'the search filter must apply to every page, not only the first'
+  },
+  {
+    name: 'list.filter.search-pages',
+    at: { call: 6, kind: 'field:items:empty' },
+    message: 'the search filter must apply to every page, not only the first'
+  },
+  {
+    name: 'list.filter.search-pages',
+    at: { call: 6, kind: 'field:items:dup' },
+    message: 'the search filter must apply to every page, not only the first'
+  },
+  {
+    name: 'list.filter.search-pages',
+    at: { call: 6, kind: 'field:nextCursor:null' },
+    message: 'the search filter must apply to every page, not only the first'
+  },
+  {
+    name: 'list.filter.search-pages',
+    at: { call: 6, kind: 'field:nextCursor:text' },
+    message: 'the search filter must apply to every page, not only the first'
+  },
+  {
+    name: 'list.filter.search-pages',
+    at: { call: 7, kind: 'field:items:text' },
+    message: 'the search filter must apply to every page, not only the first'
+  },
+  {
+    name: 'list.filter.search-pages',
+    at: { call: 7, kind: 'field:items:empty' },
+    message: 'the search filter must apply to every page, not only the first'
+  },
+  {
+    name: 'list.filter.search-pages',
+    at: { call: 7, kind: 'field:items:dup' },
+    message: 'the search filter must apply to every page, not only the first'
+  },
+  {
+    name: 'list.filter.search-pages',
+    at: { call: 7, kind: 'field:nextCursor:null' },
+    message: 'the search filter must apply to every page, not only the first'
+  },
+  {
+    name: 'list.filter.search-pages',
+    at: { call: 7, kind: 'field:nextCursor:text' },
+    message: 'the search filter must apply to every page, not only the first'
+  },
+  {
+    name: 'list.filter.search-pages',
+    at: { call: 8, kind: 'field:items:text' },
+    message: 'the search filter must apply to every page, not only the first'
+  },
+  {
+    name: 'list.filter.search-pages',
+    at: { call: 8, kind: 'field:items:empty' },
+    message: 'the search filter must apply to every page, not only the first'
+  },
+  {
+    name: 'list.filter.search-pages',
+    at: { call: 8, kind: 'field:items:dup' },
+    message: 'the search filter must apply to every page, not only the first'
+  },
+  {
+    name: 'list.filter.search-pages',
+    at: { call: 8, kind: 'field:nextCursor:text' },
+    message: 'the search filter must apply to every page, not only the first'
+  },
+  {
+    name: 'list.filter.search-literal',
+    at: { call: 0, kind: 'text' },
+    message: 'a search ending in "%" must match only a name that has it there'
+  },
+  {
+    name: 'list.filter.search-literal',
+    at: { call: 0, kind: 'field:id:null' },
+    message: 'a search ending in "%" must match only a name that has it there'
+  },
+  {
+    name: 'list.filter.search-literal',
+    at: { call: 0, kind: 'field:id:text' },
+    message: 'a search ending in "%" must match only a name that has it there'
+  },
+  {
+    name: 'list.filter.search-literal',
+    at: { call: 1, kind: 'text' },
+    message: 'a search ending in "_" must match only a name that has it there'
+  },
+  {
+    name: 'list.filter.search-literal',
+    at: { call: 1, kind: 'field:id:null' },
+    message: 'a search ending in "_" must match only a name that has it there'
+  },
+  {
+    name: 'list.filter.search-literal',
+    at: { call: 1, kind: 'field:id:text' },
+    message: 'a search ending in "_" must match only a name that has it there'
+  },
+  {
+    name: 'list.filter.search-literal',
+    at: { call: 2, kind: 'text' },
+    message: 'a search ending in "\\\\" must match only a name that has it there'
+  },
+  {
+    name: 'list.filter.search-literal',
+    at: { call: 2, kind: 'field:id:null' },
+    message: 'a search ending in "\\\\" must match only a name that has it there'
+  },
+  {
+    name: 'list.filter.search-literal',
+    at: { call: 2, kind: 'field:id:text' },
+    message: 'a search ending in "\\\\" must match only a name that has it there'
+  },
+  {
+    name: 'list.filter.search-literal',
+    at: { call: 3, kind: 'text' },
+    message: 'a search ending in "a" must match only a name that has it there'
+  },
+  {
+    name: 'list.filter.search-literal',
+    at: { call: 3, kind: 'field:id:null' },
+    message: 'a search ending in "a" must match only a name that has it there'
+  },
+  {
+    name: 'list.filter.search-literal',
+    at: { call: 3, kind: 'field:id:text' },
+    message: 'a search ending in "a" must match only a name that has it there'
+  },
+  {
+    name: 'list.filter.search-literal',
+    at: { call: 4, kind: 'field:items:text' },
+    message: 'a search ending in "%" must match only a name that has it there'
+  },
+  {
+    name: 'list.filter.search-literal',
+    at: { call: 4, kind: 'field:items:empty' },
+    message: 'a search ending in "%" must match only a name that has it there'
+  },
+  {
+    name: 'list.filter.search-literal',
+    at: { call: 4, kind: 'field:items:dup' },
+    message: 'a search ending in "%" must match only a name that has it there'
+  },
+  {
+    name: 'list.filter.search-literal',
+    at: { call: 4, kind: 'field:nextCursor:text' },
+    message: 'a search ending in "%" must match only a name that has it there'
+  },
+  {
+    name: 'list.filter.search-literal',
+    at: { call: 5, kind: 'field:items:text' },
+    message: 'a search ending in "_" must match only a name that has it there'
+  },
+  {
+    name: 'list.filter.search-literal',
+    at: { call: 5, kind: 'field:items:empty' },
+    message: 'a search ending in "_" must match only a name that has it there'
+  },
+  {
+    name: 'list.filter.search-literal',
+    at: { call: 5, kind: 'field:items:dup' },
+    message: 'a search ending in "_" must match only a name that has it there'
+  },
+  {
+    name: 'list.filter.search-literal',
+    at: { call: 5, kind: 'field:nextCursor:text' },
+    message: 'a search ending in "_" must match only a name that has it there'
+  },
+  {
+    name: 'list.filter.search-literal',
+    at: { call: 6, kind: 'field:items:text' },
+    message: 'a search ending in "\\\\" must match only a name that has it there'
+  },
+  {
+    name: 'list.filter.search-literal',
+    at: { call: 6, kind: 'field:items:empty' },
+    message: 'a search ending in "\\\\" must match only a name that has it there'
+  },
+  {
+    name: 'list.filter.search-literal',
+    at: { call: 6, kind: 'field:items:dup' },
+    message: 'a search ending in "\\\\" must match only a name that has it there'
+  },
+  {
+    name: 'list.filter.search-literal',
+    at: { call: 6, kind: 'field:nextCursor:text' },
+    message: 'a search ending in "\\\\" must match only a name that has it there'
+  },
+  {
+    name: 'list.filter.search-literal',
+    at: { call: 7, kind: 'field:items:text' },
+    message: 'a search ending in "a" must match only a name that has it there'
+  },
+  {
+    name: 'list.filter.search-literal',
+    at: { call: 7, kind: 'field:items:empty' },
+    message: 'a search ending in "a" must match only a name that has it there'
+  },
+  {
+    name: 'list.filter.search-literal',
+    at: { call: 7, kind: 'field:items:dup' },
+    message: 'a search ending in "a" must match only a name that has it there'
+  },
+  {
+    name: 'list.filter.search-literal',
+    at: { call: 7, kind: 'field:nextCursor:text' },
+    message: 'a search ending in "a" must match only a name that has it there'
+  },
+  {
+    name: 'limits.hold-largest-values',
+    at: { call: 0, kind: 'null' },
+    message: 'a stored tenant was expected, and the lookup returned null'
+  },
+  {
+    name: 'limits.hold-largest-values',
+    at: { call: 0, kind: 'field:id:null' },
+    message:
+      'the row stored with the largest legal values must hold every field as given, but differs in id'
+  },
+  {
+    name: 'limits.hold-largest-values',
+    at: { call: 0, kind: 'field:id:text' },
+    message:
+      'the row stored with the largest legal values must hold every field as given, but differs in id'
+  },
+  {
+    name: 'limits.hold-largest-values',
+    at: { call: 0, kind: 'field:hostLabel:null' },
+    message:
+      'the row stored with the largest legal values must hold every field as given, but differs in hostLabel'
+  },
+  {
+    name: 'limits.hold-largest-values',
+    at: { call: 0, kind: 'field:hostLabel:text' },
+    message:
+      'the row stored with the largest legal values must hold every field as given, but differs in hostLabel'
+  },
+  {
+    name: 'limits.hold-largest-values',
+    at: { call: 0, kind: 'field:domains:text' },
+    message:
+      'the row stored with the largest legal values must hold every field as given, but differs in domains'
+  },
+  {
+    name: 'limits.hold-largest-values',
+    at: { call: 0, kind: 'field:domains:empty' },
+    message:
+      'the row stored with the largest legal values must hold every field as given, but differs in domains'
+  },
+  {
+    name: 'limits.hold-largest-values',
+    at: { call: 0, kind: 'field:domains:dup' },
+    message:
+      'the row stored with the largest legal values must hold every field as given, but differs in domains'
+  },
+  {
+    name: 'limits.hold-largest-values',
+    at: { call: 0, kind: 'field:displayName:null' },
+    message:
+      'the row stored with the largest legal values must hold every field as given, but differs in displayName'
+  },
+  {
+    name: 'limits.hold-largest-values',
+    at: { call: 0, kind: 'field:displayName:text' },
+    message:
+      'the row stored with the largest legal values must hold every field as given, but differs in displayName'
+  },
+  {
+    name: 'limits.hold-largest-values',
+    at: { call: 0, kind: 'field:status:null' },
+    message:
+      'the row stored with the largest legal values must hold every field as given, but differs in status'
+  },
+  {
+    name: 'limits.hold-largest-values',
+    at: { call: 0, kind: 'field:status:text' },
+    message:
+      'the row stored with the largest legal values must hold every field as given, but differs in status'
+  },
+  {
+    name: 'limits.hold-largest-values',
+    at: { call: 0, kind: 'field:createdAt:null' },
+    message:
+      'the row stored with the largest legal values must hold every field as given, but differs in createdAt'
+  },
+  {
+    name: 'limits.hold-largest-values',
+    at: { call: 0, kind: 'field:metadata:text' },
+    message:
+      'the row stored with the largest legal values must hold every field as given, but differs in metadata'
+  },
+  {
+    name: 'limits.hold-largest-values',
+    at: { call: 1, kind: 'null' },
+    message: 'a stored tenant was expected, and the lookup returned null'
+  },
+  {
+    name: 'limits.hold-largest-values',
+    at: { call: 1, kind: 'field:id:null' },
+    message: 'the stored largest row must hold every field as given, but differs in id'
+  },
+  {
+    name: 'limits.hold-largest-values',
+    at: { call: 1, kind: 'field:id:text' },
+    message: 'the stored largest row must hold every field as given, but differs in id'
+  },
+  {
+    name: 'limits.hold-largest-values',
+    at: { call: 1, kind: 'field:hostLabel:null' },
+    message: 'the stored largest row must hold every field as given, but differs in hostLabel'
+  },
+  {
+    name: 'limits.hold-largest-values',
+    at: { call: 1, kind: 'field:hostLabel:text' },
+    message: 'the stored largest row must hold every field as given, but differs in hostLabel'
+  },
+  {
+    name: 'limits.hold-largest-values',
+    at: { call: 1, kind: 'field:domains:text' },
+    message: 'the stored largest row must hold every field as given, but differs in domains'
+  },
+  {
+    name: 'limits.hold-largest-values',
+    at: { call: 1, kind: 'field:domains:empty' },
+    message: 'the stored largest row must hold every field as given, but differs in domains'
+  },
+  {
+    name: 'limits.hold-largest-values',
+    at: { call: 1, kind: 'field:domains:dup' },
+    message: 'the stored largest row must hold every field as given, but differs in domains'
+  },
+  {
+    name: 'limits.hold-largest-values',
+    at: { call: 1, kind: 'field:displayName:null' },
+    message: 'the stored largest row must hold every field as given, but differs in displayName'
+  },
+  {
+    name: 'limits.hold-largest-values',
+    at: { call: 1, kind: 'field:displayName:text' },
+    message: 'the stored largest row must hold every field as given, but differs in displayName'
+  },
+  {
+    name: 'limits.hold-largest-values',
+    at: { call: 1, kind: 'field:status:null' },
+    message: 'the stored largest row must hold every field as given, but differs in status'
+  },
+  {
+    name: 'limits.hold-largest-values',
+    at: { call: 1, kind: 'field:status:text' },
+    message: 'the stored largest row must hold every field as given, but differs in status'
   }
 ]

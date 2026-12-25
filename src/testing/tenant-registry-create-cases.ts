@@ -14,6 +14,7 @@ import {
 } from './tenant-registry-case-kit'
 import { upperCaseStored } from './tenant-registry-state-helpers'
 import {
+  expectLoserLeftNothing,
   expectOneWinner,
   expectSameRow,
   freshDomain,
@@ -143,7 +144,9 @@ export const createCases: readonly TenantKitCase[] = [
     run: async (kit: TenantKit): Promise<void> => {
       const create = kit.creator()
       const input = kit.fresh()
-      await expectOneWinner([create(input), create(kit.fresh({ id: input.id }))], 'id')
+      const rival = kit.fresh({ id: input.id })
+      await expectOneWinner([create(input), create(rival)], 'id')
+      await expectLoserLeftNothing(kit, [input, rival])
     }
   },
   {
@@ -151,10 +154,9 @@ export const createCases: readonly TenantKitCase[] = [
     run: async (kit: TenantKit): Promise<void> => {
       const create = kit.creator()
       const label = String(kit.fresh().hostLabel)
-      await expectOneWinner(
-        [create(kit.fresh({ hostLabel: label })), create(kit.fresh({ hostLabel: label }))],
-        'hostLabel'
-      )
+      const offered = [kit.fresh({ hostLabel: label }), kit.fresh({ hostLabel: label })] as const
+      await expectOneWinner(offered.map(create), 'hostLabel')
+      await expectLoserLeftNothing(kit, offered)
     }
   },
   {
@@ -162,10 +164,9 @@ export const createCases: readonly TenantKitCase[] = [
     run: async (kit: TenantKit): Promise<void> => {
       const create = kit.creator()
       const domain = freshDomain(kit)
-      await expectOneWinner(
-        [create(kit.fresh({ domains: [domain] })), create(kit.fresh({ domains: [domain] }))],
-        'domain'
-      )
+      const offered = [kit.fresh({ domains: [domain] }), kit.fresh({ domains: [domain] })] as const
+      await expectOneWinner(offered.map(create), 'domain')
+      await expectLoserLeftNothing(kit, offered)
     }
   },
   {
@@ -178,14 +179,12 @@ export const createCases: readonly TenantKitCase[] = [
         labels: [offered.hostLabel]
       })
       const domain = freshDomain(kit)
-      await expectOneWinner(
-        [
-          create(kit.fresh({ domains: [domain] })),
-          create(kit.fresh({ domains: [shouted(domain)] }))
-        ],
-        'domain',
-        stored
-      )
+      const pair = [
+        kit.fresh({ domains: [domain] }),
+        kit.fresh({ domains: [shouted(domain)] })
+      ] as const
+      await expectOneWinner(pair.map(create), 'domain', stored)
+      await expectLoserLeftNothing(kit, pair)
     }
   }
 ]

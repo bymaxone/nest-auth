@@ -1,5 +1,5 @@
 /**
- * @fileoverview Part 1 of 19 of the exact failure messages of the tenant registry kit's assertions: each row
+ * @fileoverview Part 1 of 14 of the exact failure messages of the tenant registry kit's assertions: each row
  * names a case, the answer to alter, how, and what the case then says. Spec-only data.
  *
  * @layer Testing

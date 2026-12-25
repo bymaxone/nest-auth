@@ -104,7 +104,7 @@ export type TenantUpdateFailure = 'not_found' | 'stale'
  * The three lookups are required. `create` and `update` are optional for a registry another system
  * writes; a caller must refuse an operator write when they are absent. `list` and `countByStatus` are
  * optional for the same reason. A row a call returns is the caller's own: changing it does not change the
- * stored one.
+ * stored one. The returned row is a mutable copy: a frozen row fails the conformance kit.
  */
 export interface ITenantRegistry {
   /**

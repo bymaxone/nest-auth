@@ -15,6 +15,9 @@ import { createInMemoryTenantRegistry } from './in-memory-tenant-registry'
 import { runTenantRegistryPortConformance } from './tenant-registry-conformance'
 
 /** The registry of a correct in-memory store, to override one method of. */
+/** A failure of the scripted sequence names its step and what each side answered. */
+const SEQUENCE_STEP = /state\.sequence step \d+ \(.*\): /
+
 const sound = (): Required<ITenantRegistry> => createInMemoryTenantRegistry().registry
 
 /** The failures a run of the kit reports for a registry, by case name. */
@@ -101,9 +104,7 @@ describe('a broken registry fails the case that states its rule', () => {
         return await base.update(id, use, patch)
       }
     })
-    expect(failed['write.update.stale']).toBe(
-      'update must answer stale for a version that is not the stored one, above or below it'
-    )
+    expect(failed['state.sequence']).toMatch(SEQUENCE_STEP)
   })
 
   it('a registry that hands out the row it holds', async () => {
@@ -216,9 +217,7 @@ describe('a broken registry fails the case that states its rule', () => {
         return await base.update(id, version, merged)
       }
     })
-    expect(failed['write.update.replaces-lists']).toBe(
-      'a row an update returns, from a patch that replaces the lists, must hold every field as given, but differs in domains'
-    )
+    expect(failed['state.sequence']).toMatch(SEQUENCE_STEP)
   })
 
   it('an update that merges metadata instead of replacing it', async () => {
@@ -236,9 +235,7 @@ describe('a broken registry fails the case that states its rule', () => {
         return await base.update(id, version, merged)
       }
     })
-    expect(failed['write.update.replaces-lists']).toBe(
-      'a row an update returns, from a patch that replaces the lists, must hold every field as given, but differs in metadata'
-    )
+    expect(failed['state.sequence']).toMatch(SEQUENCE_STEP)
   })
 
   it('a create that drops the metadata it was given', async () => {
@@ -263,9 +260,7 @@ describe('a broken registry fails the case that states its rule', () => {
           patch.metadata === undefined ? patch : { ...patch, metadata: {} }
         )
     })
-    expect(failed['write.update.replaces-lists']).toBe(
-      'a row an update returns, from a patch that replaces the lists, must hold every field as given, but differs in metadata'
-    )
+    expect(failed['state.sequence']).toMatch(SEQUENCE_STEP)
   })
 
   it('an update that stores the right metadata key with another value', async () => {
@@ -284,9 +279,7 @@ describe('a broken registry fails the case that states its rule', () => {
               }
         )
     })
-    expect(failed['write.update.replaces-lists']).toBe(
-      'a row an update returns, from a patch that replaces the lists, must hold every field as given, but differs in metadata'
-    )
+    expect(failed['state.sequence']).toMatch(SEQUENCE_STEP)
   })
 
   it('a row whose version is not an integer', async () => {
@@ -310,9 +303,7 @@ describe('a broken registry fails the case that states its rule', () => {
         return await base.update(id, version, rest)
       }
     })
-    expect(failed['write.update.replaces-lists']).toBe(
-      'a row an update returns, from a patch that replaces the lists, must hold every field as given, but differs in domains'
-    )
+    expect(failed['state.sequence']).toMatch(SEQUENCE_STEP)
   })
 
   it.each([0, -1])('a row whose version is %i', async (version) => {

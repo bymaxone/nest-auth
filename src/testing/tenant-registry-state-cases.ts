@@ -26,69 +26,6 @@ interface StateRow {
   run: (kit: TenantKit) => Promise<ExpectedState>
 }
 
-/** The patch of each key of `TenantPatch`; a key without a patch does not compile. */
-const PATCHES: Record<keyof TenantPatch, { name: string; patch: (kit: TenantKit) => TenantPatch }> =
-  {
-    displayName: { name: 'display-name', patch: (kit) => ({ displayName: tag(kit) }) },
-    hostLabel: {
-      name: 'host-label',
-      patch: (kit) => ({ hostLabel: String(kit.fresh().hostLabel) })
-    },
-    domains: { name: 'domains', patch: (kit) => ({ domains: [freshDomain(kit)] }) },
-    metadata: { name: 'metadata', patch: (kit) => ({ metadata: mapOf(tag(kit), tag(kit)) }) },
-    status: { name: 'status', patch: () => ({ status: 'pending_deletion' }) },
-    suspendedAt: {
-      name: 'suspended-at',
-      patch: () => ({ suspendedAt: new Date(Date.UTC(2033, 1, 2)) })
-    },
-    deletionScheduledFor: {
-      name: 'deletion-scheduled-for',
-      patch: () => ({ deletionScheduledFor: new Date(Date.UTC(2034, 3, 4)) })
-    }
-  }
-
-/** A row as an applied patch leaves it: the patch laid over it and the version one higher. */
-const applied = (row: AuthTenant, patch: TenantPatch): AuthTenant => ({
-  ...row,
-  ...(patch.displayName === undefined ? {} : { displayName: patch.displayName }),
-  ...(patch.hostLabel === undefined ? {} : { hostLabel: patch.hostLabel }),
-  ...(patch.domains === undefined ? {} : { domains: [...patch.domains] }),
-  ...(patch.metadata === undefined ? {} : { metadata: { ...patch.metadata } }),
-  ...(patch.status === undefined ? {} : { status: patch.status }),
-  ...(patch.suspendedAt === undefined ? {} : { suspendedAt: patch.suspendedAt }),
-  ...(patch.deletionScheduledFor === undefined
-    ? {}
-    : { deletionScheduledFor: patch.deletionScheduledFor }),
-  version: row.version + 1
-})
-
-/** One update that applies: from a held row, with the given patch. */
-async function applyPatch(
-  kit: TenantKit,
-  patchOf: (held: AuthTenant) => TenantPatch
-): Promise<ExpectedState> {
-  const held = await storeHeld(kit)
-  const patch = patchOf(held)
-  const next = await kit.change(held, patch)
-  const wanted = applied(held, patch)
-  expectWhole(next, wanted, 'the row update returns')
-  const given = patch.domains === undefined ? [] : held.domains
-  const label = patch.hostLabel === undefined ? [] : [held.hostLabel]
-  return { rows: [wanted], free: { labels: label, domains: given } }
-}
-
-const appliedRows: StateRow[] = [
-  ...Object.values(PATCHES).map(({ name, patch }) => ({
-    name: `state.update.applied.${name}`,
-    run: async (kit: TenantKit) => await applyPatch(kit, () => patch(kit))
-  })),
-  {
-    name: 'state.update.applied.display-name-repeated',
-    run: async (kit: TenantKit) =>
-      await applyPatch(kit, (held) => ({ displayName: held.displayName }))
-  }
-]
-
 /** The refusal of an update with every key set to a free value: nothing of it may be stored. */
 async function refuseUpdate(
   kit: TenantKit,
@@ -204,7 +141,7 @@ const createRows: StateRow[] = [
     name: 'state.create.applied',
     run: async (kit: TenantKit): Promise<ExpectedState> => {
       const input = kit.fresh({
-        status: 'suspended',
+        status: 'pending_deletion',
         suspendedAt: new Date(Date.UTC(2031, 2, 3)),
         deletionScheduledFor: new Date(Date.UTC(2032, 4, 5)),
         domains: [freshDomain(kit), freshDomain(kit)],
@@ -226,7 +163,7 @@ async function ownCopyOf(kit: TenantKit, status: AuthTenant['status']): Promise<
   const input = kit.fresh({
     status,
     suspendedAt: new Date(Date.UTC(2031, 2, 3)),
-    deletionScheduledFor: new Date(Date.UTC(2032, 4, 5)),
+    deletionScheduledFor: status === 'pending_deletion' ? new Date(Date.UTC(2032, 4, 5)) : null,
     domains: [freshDomain(kit), freshDomain(kit)],
     metadata: mapOf(tag(kit), tag(kit))
   })
@@ -238,7 +175,7 @@ async function ownCopyOf(kit: TenantKit, status: AuthTenant['status']): Promise<
     kept,
     'the stored row after the row create returned was changed'
   )
-  const next = await kit.change(kept, PATCHES.displayName.patch(kit))
+  const next = await kit.change(kept, { displayName: tag(kit) })
   const wanted = snapshot(next)
   const read = [
     next,
@@ -255,21 +192,18 @@ async function ownCopyOf(kit: TenantKit, status: AuthTenant['status']): Promise<
 const ownCopy: StateRow = {
   name: 'state.own-copy',
   run: async (kit) => {
-    const rows = [await ownCopyOf(kit, 'suspended'), await ownCopyOf(kit, 'active')]
+    const rows = [await ownCopyOf(kit, 'pending_deletion'), await ownCopyOf(kit, 'active')]
     scribbleOn(await kit.creator()(kit.fresh()))
     return { rows, free: {} }
   }
 }
 
 /** The state cases: each row runs one write and ends in the same read of the whole state. */
-export const stateCases: readonly TenantKitCase[] = [
-  ...createRows,
-  ...appliedRows,
-  ...refusedUpdates,
-  ownCopy
-].map((row) => ({
-  name: row.name,
-  run: async (kit: TenantKit): Promise<void> => {
-    await expectState(kit, await row.run(kit))
-  }
-}))
+export const stateCases: readonly TenantKitCase[] = [...createRows, ...refusedUpdates, ownCopy].map(
+  (row) => ({
+    name: row.name,
+    run: async (kit: TenantKit): Promise<void> => {
+      await expectState(kit, await row.run(kit))
+    }
+  })
+)

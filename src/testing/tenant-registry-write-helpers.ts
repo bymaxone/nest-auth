@@ -118,3 +118,41 @@ export function expectSameRow(
   )
   return row
 }
+
+/**
+ * Asserts that the loser of a create race left nothing: of the two tenants offered, the one whose row is
+ * stored is the winner, and the loser's id, label and domains resolve to nothing unless the winner holds them.
+ */
+export async function expectLoserLeftNothing(
+  kit: TenantKit,
+  offered: readonly [NewAuthTenant, NewAuthTenant]
+): Promise<void> {
+  const { registry } = kit
+  const [stored0, stored1] = [
+    await registry.findById(offered[0].id),
+    await registry.findById(offered[1].id)
+  ]
+  const won = (input: NewAuthTenant, row: AuthTenant | null): boolean =>
+    row !== null && row.displayName === input.displayName
+  const [winner, loser] = won(offered[0], stored0)
+    ? [offered[0], offered[1]]
+    : [offered[1], offered[0]]
+  expectThat(
+    won(winner, won(offered[0], stored0) ? stored0 : stored1),
+    'a create race must store its winner'
+  )
+  const held = new Set(winner.domains.map((domain) => domain.toLowerCase()))
+  const message = 'the loser of a create race must leave its id, label and domains free'
+  expectThat(loser.id === winner.id || (await registry.findById(loser.id)) === null, message)
+  expectThat(
+    loser.hostLabel === null ||
+      loser.hostLabel.toLowerCase() === winner.hostLabel?.toLowerCase() ||
+      (await registry.findByHostLabel(loser.hostLabel)) === null,
+    message
+  )
+  for (const domain of loser.domains)
+    expectThat(
+      held.has(domain.toLowerCase()) || (await registry.findByDomain(domain)) === null,
+      message
+    )
+}
