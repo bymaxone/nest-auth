@@ -98,6 +98,76 @@ describe('the ID-token audiences at boot', () => {
     ).not.toThrow()
   })
 
+  // Scenario: Google with audiences and none of the redirect credentials, under each token delivery. Expected: resolved.
+  // Why: a backend whose only client is a native app has no web client and no secret to give.
+  it.each(['bearer', 'cookie', 'both'] as const)(
+    'takes Google by audiences alone with tokenDelivery %s',
+    (tokenDelivery) => {
+      const resolved = resolveOptions({
+        ...withOAuth({ google: { idTokenAudiences: ['ios-client'] } }),
+        tokenDelivery
+      })
+
+      expect(resolved.oauth?.google?.idTokenAudiences).toEqual(['ios-client'])
+      expect(resolved.oauth?.google?.clientId).toBeUndefined()
+    }
+  )
+
+  // Scenario: one or two of the three credentials, with and without audiences. Expected: refused naming the first one
+  // missing. Why: a half-set group would silently leave the redirect flow off.
+  it.each([
+    ['clientSecret', { clientId: 'id' }],
+    ['clientId', { clientSecret: 'secret' }],
+    ['callbackUrl', { clientId: 'id', clientSecret: 'secret' }],
+    ['clientId', { callbackUrl: 'https://app.example/cb', idTokenAudiences: ['ios'] }]
+  ])('refuses Google without its %s', (field, google) => {
+    expect(() => resolveOptions(withOAuth({ google }))).toThrow(`oauth.google.${field} is required`)
+  })
+
+  // Scenario: credentials the host wrote as empty strings, even with audiences present. Expected: refused naming the
+  // empty field. Why: an unset environment variable must not turn the redirect flow off without saying so.
+  it.each([
+    ['clientId', { clientId: '', clientSecret: '', callbackUrl: '' }],
+    ['clientSecret', { ...GOOGLE, clientSecret: '' }],
+    ['callbackUrl', { ...GOOGLE, callbackUrl: '' }]
+  ])('refuses an empty Google %s even with audiences', (field, credentials) => {
+    expect(() =>
+      resolveOptions(withOAuth({ google: { ...credentials, idTokenAudiences: ['ios'] } }))
+    ).toThrow(`oauth.google.${field} is required`)
+  })
+
+  // Scenario: a credential given as `undefined`. Expected: the same as one left out.
+  it('counts an undefined credential as not given', () => {
+    const google = { idTokenAudiences: ['ios'], clientId: undefined }
+
+    expect(() => resolveOptions(withOAuth({ google }))).not.toThrow()
+    expect(() => resolveOptions(withOAuth({ google: { ...google, clientSecret: 's' } }))).toThrow(
+      'oauth.google.clientId is required'
+    )
+  })
+
+  // Scenario: a Google block with neither credentials nor audiences. Expected: refused, naming both ways to configure it.
+  it('refuses a Google block with neither credentials nor audiences', () => {
+    expect(() => resolveOptions(withOAuth({ google: {} }))).toThrow(
+      '[BymaxAuthModule] oauth.google needs either the redirect credentials (clientId, clientSecret and callbackUrl) or oauth.google.idTokenAudiences.'
+    )
+  })
+
+  // Scenario: audiences alone, but empty. Expected: refused as any empty list is.
+  it('refuses empty audiences without credentials', () => {
+    expect(() => resolveOptions(withOAuth({ google: { idTokenAudiences: [] } }))).toThrow(
+      'oauth.google.idTokenAudiences must list at least one client ID'
+    )
+  })
+
+  // Scenario: another provider key given by audiences alone. Expected: still refused for its credentials. Why: the
+  // split is Google's only.
+  it('keeps the three credentials required for any other provider', () => {
+    expect(() => resolveOptions(withOAuth({ github: { idTokenAudiences: ['a'] } }))).toThrow(
+      'oauth.github.clientId is required'
+    )
+  })
+
   // Scenario: empty lists, a blank client ID, and Apple without its list. Expected: refused at boot by the path.
   it.each([
     ['oauth.google.idTokenAudiences', { google: { ...GOOGLE, idTokenAudiences: [] } }],

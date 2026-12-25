@@ -2097,8 +2097,9 @@ the configured `tokenDelivery`, or with the MFA challenge. No redirect, no brows
 ```typescript
 oauth: {
   google: {
-    clientId, clientSecret, callbackUrl,           // the redirect flow, still required
+    // A backend whose only client is a native app: the audiences alone, no web client and no secret.
     idTokenAudiences: ['<ios-client-id>', '<android-client-id>']
+    // Add clientId, clientSecret and callbackUrl (all three) only to offer the browser redirect flow too.
   },
   apple: { audiences: ['com.example.app'] },     // the bundle IDs / Services IDs of your apps
   idTokenMaxAgeSeconds: 600,                     // 60..3600, default 600
@@ -2179,8 +2180,11 @@ The tenant resolves as in password login: `tenantIdResolver` when you set one, t
 - **Replay.** In `'server'` mode a token is bound to a nonce this server issued and spent, so a
   leaked token cannot be replayed. In `'client'` mode the library keeps no record of the tokens it
   accepted, so a leaked token can be replayed until it is `idTokenMaxAgeSeconds` old.
-- **Google needs its redirect fields** (`clientId`, `clientSecret`, `callbackUrl`) even when you
-  use only native sign-in.
+- **Google's redirect flow needs all three credentials** (`clientId`, `clientSecret`, `callbackUrl`);
+  with `idTokenAudiences` alone it is not offered: `GET oauth/google` and its callback answer
+  `401 auth.oauth_failed` as for any provider that is not configured, and the discovery document lists
+  Google under `idTokenProviders` only. One or two of the three, an empty one (an unset environment
+  variable) or a group with neither the credentials nor audiences stops the boot, naming the field.
 
 ---
 

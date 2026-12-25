@@ -41,11 +41,15 @@ function validateIdTokenAudiences(path: string, value: unknown, required: boolea
 /**
  * Checks the audience list of one provider block.
  *
+ * Google is configured either with the three redirect credentials or with audiences alone. A credential the host
+ * left out (absent or `undefined`) is not given; an empty string is given and empty, so an unset environment
+ * variable never turns the redirect flow off without saying so.
+ *
  * @param provider - The provider's key in the `oauth` block.
  * @param config - The provider block, already checked to be an object.
- * @returns `true` when the provider is Apple, whose block holds nothing else to check.
+ * @returns `true` when the provider holds nothing else to check: Apple, and Google with audiences alone.
  * @throws {Error} Naming the option, for a list that is empty, holds an empty entry, or is missing
- *   for Apple.
+ *   for Apple, or for a Google block with neither the credentials nor audiences.
  */
 export function validateIdTokenAudiencesOf(
   provider: string,
@@ -56,6 +60,17 @@ export function validateIdTokenAudiencesOf(
     validateIdTokenAudiences('oauth.apple.audiences', config['audiences'], true)
     return true
   }
+  const audiencesOnly =
+    provider === 'google' &&
+    config['clientId'] === undefined &&
+    config['clientSecret'] === undefined &&
+    config['callbackUrl'] === undefined
+  if (audiencesOnly && config['idTokenAudiences'] === undefined) {
+    throw new Error(
+      `[BymaxAuthModule] oauth.google needs either the redirect credentials (clientId, clientSecret and ` +
+        `callbackUrl) or oauth.google.idTokenAudiences.`
+    )
+  }
   validateIdTokenAudiences(`oauth.${provider}.idTokenAudiences`, config['idTokenAudiences'], false)
-  return false
+  return audiencesOnly
 }
