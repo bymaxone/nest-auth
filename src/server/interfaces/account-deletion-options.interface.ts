@@ -16,6 +16,12 @@ export interface AccountDeletionOptions {
    * Above `0` the user repository must implement `scheduleDeletion`, `cancelScheduledDeletion` and
    * `beginDeletion`, and `controllers.accountDeletion` must be on; the module refuses to boot
    * otherwise.
+   *
+   * Known limit: cancelling a deletion takes the account's password. The module checks at startup
+   * that `controllers.passwordReset` is on when `oauth` is configured, but it cannot see a host
+   * that signs password-less accounts in through `issueTokensForUserId`. Such a host must give
+   * those accounts a way to set a password (keep the password-reset controller on, or its own
+   * flow), or they cannot cancel a scheduled deletion.
    */
   graceDays?: number
 }
