@@ -1,0 +1,127 @@
+import { originOfRequest, vetOrigin, type OriginRules } from './oauth-origin'
+
+function rules(central: Partial<OriginRules['central']> = {}, secureCookies = true): OriginRules {
+  return {
+    secureCookies,
+    central: {
+      enabled: true,
+      allowedHosts: ['app.example.com', '*.tenants.example.com', 'dev.example.com:3000'],
+      handoffTtlSeconds: 60,
+      ...central
+    }
+  }
+}
+
+describe('vetOrigin', () => {
+  it.each([
+    ['https', 'app.example.com', 'https://app.example.com'],
+    ['https', 'APP.example.com:443', 'https://app.example.com'],
+    ['https', 'a.tenants.example.com', 'https://a.tenants.example.com'],
+    ['https', 'dev.example.com:3000', 'https://dev.example.com:3000']
+  ])('answers the canonical origin of %s://%s', async (scheme, host, expected) => {
+    await expect(vetOrigin(rules(), scheme, host)).resolves.toBe(expected)
+  })
+
+  it.each([
+    ['a host that is not listed', 'https', 'evil.example.com'],
+    ['the apex of a wildcard', 'https', 'tenants.example.com'],
+    ['two labels under a wildcard', 'https', 'a.b.tenants.example.com'],
+    ['another port', 'https', 'app.example.com:8443'],
+    ['a host that does not parse', 'https', 'app.example.com/x'],
+    ['an empty host', 'https', ''],
+    ['a scheme that is not http(s)', 'javascript', 'app.example.com']
+  ])('refuses %s', async (_name, scheme, host) => {
+    await expect(vetOrigin(rules(), scheme, host)).resolves.toBeNull()
+  })
+
+  it('refuses http when the cookies are secure, and judges the port by the scheme otherwise', async () => {
+    await expect(vetOrigin(rules(), 'http', 'app.example.com')).resolves.toBeNull()
+    await expect(vetOrigin(rules({}, false), 'http', 'app.example.com')).resolves.toBe(
+      'http://app.example.com'
+    )
+    await expect(
+      vetOrigin(
+        rules({ allowedHosts: ['app.example.com:443'] }, false),
+        'http',
+        'app.example.com:80'
+      )
+    ).resolves.toBeNull()
+  })
+
+  it('judges the port against the scheme the server redirects to, not the entry alone', async () => {
+    const withPort = rules({ allowedHosts: ['app.example.com:443'] }, false)
+    await expect(vetOrigin(withPort, 'https', 'app.example.com')).resolves.toBe(
+      'https://app.example.com'
+    )
+    await expect(vetOrigin(withPort, 'http', 'app.example.com')).resolves.toBeNull()
+  })
+
+  describe('isAllowedHost', () => {
+    const only = (isAllowedHost: (host: string) => boolean | Promise<boolean>): OriginRules =>
+      rules({ allowedHosts: [], isAllowedHost })
+
+    it('allows on a strict true, called with the host and port as written', async () => {
+      const ask = jest.fn().mockResolvedValue(true)
+      await expect(vetOrigin(only(ask), 'https', 'X.example.org:8443')).resolves.toBe(
+        'https://x.example.org:8443'
+      )
+      expect(ask).toHaveBeenCalledWith('x.example.org:8443')
+    })
+
+    it('is not asked when the list already allows the host', async () => {
+      const ask = jest.fn().mockResolvedValue(false)
+      await expect(
+        vetOrigin(rules({ isAllowedHost: ask }), 'https', 'app.example.com')
+      ).resolves.toBe('https://app.example.com')
+      expect(ask).not.toHaveBeenCalled()
+    })
+
+    it('refuses when it throws', async () => {
+      const ask = jest.fn(() => {
+        throw new Error('boom')
+      })
+      await expect(vetOrigin(only(ask), 'https', 'x.example.org')).resolves.toBeNull()
+    })
+
+    it('refuses when it rejects', async () => {
+      const ask = jest.fn().mockRejectedValue(new Error('boom'))
+      await expect(vetOrigin(only(ask), 'https', 'x.example.org')).resolves.toBeNull()
+    })
+
+    it.each([[false], ['yes'], [1], [{}], [undefined]])('refuses the answer %p', async (answer) => {
+      const ask = jest.fn().mockResolvedValue(answer)
+      await expect(vetOrigin(only(ask as never), 'https', 'x.example.org')).resolves.toBeNull()
+    })
+  })
+
+  it('keeps an entry that does not parse out of the list', async () => {
+    await expect(
+      vetOrigin(rules({ allowedHosts: ['https://app.example.com'] }), 'https', 'app.example.com')
+    ).resolves.toBeNull()
+  })
+})
+
+describe('originOfRequest', () => {
+  it('reads the scheme and host the server decided, never a forwarded header', async () => {
+    const req = {
+      protocol: 'http',
+      host: 'app.example.com',
+      headers: { 'x-forwarded-proto': 'https', 'x-forwarded-host': 'app.example.com' }
+    }
+    await expect(
+      originOfRequest(req as never, rules({ allowedHosts: ['app.example.com:443'] }, false))
+    ).resolves.toBeNull()
+  })
+
+  it('answers the origin of an allowed request', async () => {
+    await expect(
+      originOfRequest({ protocol: 'https', host: 'app.example.com' } as never, rules())
+    ).resolves.toBe('https://app.example.com')
+  })
+
+  it('refuses a request without a host', async () => {
+    await expect(
+      originOfRequest({ protocol: 'https', host: undefined } as never, rules())
+    ).resolves.toBeNull()
+  })
+})

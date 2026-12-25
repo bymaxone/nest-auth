@@ -59,6 +59,11 @@ const EXPECTED_LOG_EVENTS = {
     fields: ['reason']
   },
   AUTH_WS_TICKET_REFUSED: { level: 'warn', message: 'ws-ticket: refused', fields: ['reason'] },
+  AUTH_OAUTH_HANDOFF_REFUSED: {
+    level: 'warn',
+    message: 'oauth: handoff refused',
+    fields: ['reason']
+  },
   AUTH_OAUTH_STATE_REFUSED: {
     level: 'warn',
     message: 'oauth: callback state refused',

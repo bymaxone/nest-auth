@@ -1,0 +1,255 @@
+/**
+ * @fileoverview `OAuthController` in the central callback mode: the callback redirects to the host the flow
+ * started on and touches no state cookie, and the handoff route redeems the code there.
+ *
+ * @layer Test
+ */
+
+import { Test } from '@nestjs/testing'
+import type { Request, Response } from 'express'
+
+import { BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
+import type { ResolvedOptions } from '../config/resolved-options'
+import { AUTH_RATE_LIMIT_KEY } from '../decorators/auth-rate-limit.decorator'
+import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
+import { AuthException } from '../errors/auth-exception'
+import { AuthRateLimitGuard } from '../guards/auth-rate-limit.guard'
+import { TrustedOriginGuard } from '../guards/trusted-origin.guard'
+import { TokenDeliveryService } from '../services/token-delivery.service'
+import { OAuthController } from './oauth.controller'
+import { OAuthService } from './oauth.service'
+
+const service = {
+  initiateOAuth: jest.fn(),
+  handleCallback: jest.fn(),
+  handleCentralCallback: jest.fn(),
+  redeemHandoff: jest.fn(),
+  signInWithIdToken: jest.fn(),
+  issueIdTokenNonce: jest.fn()
+}
+const delivery = { deliverAuthResponse: jest.fn() }
+const CODE = 'a'.repeat(64)
+const STATE = 's'.repeat(64)
+
+describe('OAuthController in the central callback mode', () => {
+  let controller: OAuthController
+  let oauth: Record<string, unknown>
+  const res = {
+    redirect: jest.fn(),
+    cookie: jest.fn(),
+    clearCookie: jest.fn()
+  } as unknown as Response
+  const req = (cookies: Record<string, string> = {}): Request =>
+    ({
+      ip: '1.2.3.4',
+      headers: { 'user-agent': 'UA' },
+      cookies,
+      protocol: 'https',
+      host: 'app.example.com'
+    }) as unknown as Request
+
+  async function build(): Promise<void> {
+    const module = await Test.createTestingModule({
+      controllers: [OAuthController],
+      providers: [
+        { provide: OAuthService, useValue: service },
+        { provide: TokenDeliveryService, useValue: delivery },
+        {
+          provide: BYMAX_AUTH_OPTIONS,
+          useValue: {
+            routePrefix: 'auth',
+            secureCookies: true,
+            cookies: {},
+            oauth: {
+              centralCallback: { enabled: true, allowedHosts: ['app.example.com'] },
+              ...oauth
+            }
+          } as unknown as ResolvedOptions
+        }
+      ]
+    })
+      .overrideGuard(TrustedOriginGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(AuthRateLimitGuard)
+      .useValue({ canActivate: () => true })
+      .compile()
+    controller = module.get(OAuthController)
+  }
+
+  beforeEach(async () => {
+    jest.resetAllMocks()
+    oauth = {}
+    await build()
+  })
+
+  describe('the callback', () => {
+    it('redirects to the address the service answers and reads no state cookie', async () => {
+      service.handleCentralCallback.mockResolvedValue(
+        'https://app.example.com/auth/oauth/handoff?code=x'
+      )
+
+      const out = await controller.callback(
+        'google',
+        { code: 'c', state: STATE } as never,
+        req(),
+        res
+      )
+
+      expect(out).toBeUndefined()
+      expect(service.handleCentralCallback).toHaveBeenCalledWith('google', 'c', STATE, {
+        ip: '1.2.3.4',
+        userAgent: 'UA',
+        headers: { 'user-agent': 'UA' }
+      })
+      expect(res.redirect).toHaveBeenCalledWith('https://app.example.com/auth/oauth/handoff?code=x')
+      expect(res.clearCookie).not.toHaveBeenCalled()
+      expect(service.handleCallback).not.toHaveBeenCalled()
+    })
+
+    it('does not clear a state cookie that happens to be present', async () => {
+      service.handleCentralCallback.mockResolvedValue('https://app.example.com/x')
+      await controller.callback(
+        'google',
+        { code: 'c', state: STATE } as never,
+        req({ oauth_state: STATE }),
+        res
+      )
+      expect(res.clearCookie).not.toHaveBeenCalled()
+    })
+
+    it('passes no code when the provider answered with an error, even if it sent one', async () => {
+      service.handleCentralCallback.mockResolvedValue(
+        'https://app.example.com/login?error=oauth_failed'
+      )
+
+      await controller.callback(
+        'google',
+        { code: 'c', state: STATE, error: 'access_denied' } as never,
+        req(),
+        res
+      )
+
+      expect(service.handleCentralCallback.mock.calls[0]?.[1]).toBeUndefined()
+    })
+
+    it('passes no code when the provider sent none', async () => {
+      service.handleCentralCallback.mockResolvedValue('https://app.example.com/x')
+      await controller.callback('google', { state: STATE } as never, req(), res)
+      expect(service.handleCentralCallback.mock.calls[0]?.[1]).toBeUndefined()
+    })
+
+    it('sends a failure to the configured error page', async () => {
+      oauth = { errorRedirectUrl: '/login' }
+      await build()
+      service.handleCentralCallback.mockRejectedValue(
+        new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
+      )
+
+      await controller.callback('google', { code: 'c', state: STATE } as never, req(), res)
+
+      expect(res.redirect).toHaveBeenCalledWith('/login?error=oauth_failed')
+    })
+
+    it('rethrows a failure when no error page is configured', async () => {
+      const failure = new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
+      service.handleCentralCallback.mockRejectedValue(failure)
+      await expect(
+        controller.callback('google', { code: 'c', state: STATE } as never, req(), res)
+      ).rejects.toBe(failure)
+    })
+  })
+
+  describe('the handoff route', () => {
+    it('redeems the code with the state cookie and spends that cookie', async () => {
+      service.redeemHandoff.mockResolvedValue({ user: { id: 'u' } })
+      delivery.deliverAuthResponse.mockReturnValue({ user: { id: 'u' } })
+
+      const out = await controller.handoff({ code: CODE }, req({ oauth_state: STATE }), res)
+
+      expect(out).toEqual({ user: { id: 'u' } })
+      expect(service.redeemHandoff).toHaveBeenCalledWith(CODE, expect.anything(), STATE, {
+        ip: '1.2.3.4',
+        userAgent: 'UA'
+      })
+      expect(res.clearCookie).toHaveBeenCalledTimes(1)
+    })
+
+    it('passes an empty user agent when the request carries none', async () => {
+      service.redeemHandoff.mockResolvedValue({ user: { id: 'u' } })
+      delivery.deliverAuthResponse.mockReturnValue({})
+      const bare = { ...req(), headers: {} } as unknown as Request
+
+      await controller.handoff({ code: CODE }, bare, res)
+
+      expect(service.redeemHandoff).toHaveBeenCalledWith(CODE, bare, undefined, {
+        ip: '1.2.3.4',
+        userAgent: ''
+      })
+    })
+
+    it('redeems without a cookie and clears none', async () => {
+      service.redeemHandoff.mockResolvedValue({ user: { id: 'u' } })
+      delivery.deliverAuthResponse.mockReturnValue({})
+
+      await controller.handoff({ code: CODE }, req(), res)
+
+      expect(service.redeemHandoff.mock.calls[0]?.[2]).toBeUndefined()
+      expect(res.clearCookie).not.toHaveBeenCalled()
+    })
+
+    it('follows the success redirect when one is configured', async () => {
+      oauth = { successRedirectUrl: '/app' }
+      await build()
+      service.redeemHandoff.mockResolvedValue({ user: { id: 'u' } })
+      delivery.deliverAuthResponse.mockReturnValue({})
+
+      expect(await controller.handoff({ code: CODE }, req(), res)).toBeUndefined()
+      expect(res.redirect).toHaveBeenCalledWith('/app')
+    })
+
+    it('hands an MFA challenge to the client, with the temp cookie', async () => {
+      service.redeemHandoff.mockResolvedValue({ mfaRequired: true, mfaTempToken: 'tmp' })
+
+      const out = await controller.handoff({ code: CODE }, req(), res)
+
+      expect(out).toEqual({ mfaRequired: true, mfaTempToken: 'tmp' })
+      expect(res.cookie).toHaveBeenCalled()
+      expect(delivery.deliverAuthResponse).not.toHaveBeenCalled()
+    })
+
+    it('redirects an MFA challenge to the configured page', async () => {
+      oauth = { mfaRedirectUrl: '/mfa' }
+      await build()
+      service.redeemHandoff.mockResolvedValue({ mfaRequired: true, mfaTempToken: 'tmp' })
+
+      expect(await controller.handoff({ code: CODE }, req(), res)).toBeUndefined()
+      expect(res.redirect).toHaveBeenCalledWith('/mfa')
+    })
+
+    it('sends a refusal to the error page, and the cookie is spent all the same', async () => {
+      oauth = { errorRedirectUrl: '/login' }
+      await build()
+      service.redeemHandoff.mockRejectedValue(new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED))
+
+      await controller.handoff({ code: CODE }, req({ oauth_state: STATE }), res)
+
+      expect(res.redirect).toHaveBeenCalledWith('/login?error=oauth_failed')
+      expect(res.clearCookie).toHaveBeenCalledTimes(1)
+    })
+
+    it('lets an unavailable store through as the error it is', async () => {
+      const outage = new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE)
+      service.redeemHandoff.mockRejectedValue(outage)
+      await expect(controller.handoff({ code: CODE }, req(), res)).rejects.toBe(outage)
+    })
+
+    it('declares the handoff throttle under both decorators, and ahead of the provider routes', () => {
+      expect(Reflect.getMetadata(AUTH_RATE_LIMIT_KEY, OAuthController.prototype.handoff)).toEqual({
+        limit: 10,
+        ttl: 60_000
+      })
+      const names = Object.getOwnPropertyNames(OAuthController.prototype)
+      expect(names.indexOf('handoff')).toBeLessThan(names.indexOf('initiate'))
+    })
+  })
+})

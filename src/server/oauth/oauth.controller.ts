@@ -49,6 +49,7 @@ import { Public } from '../decorators/public.decorator'
 import { SkipMfa } from '../decorators/skip-mfa.decorator'
 import { Throttle } from '../decorators/throttle.decorator'
 import { OAuthCallbackQueryDto } from '../dto/oauth-callback-query.dto'
+import { OAuthHandoffQueryDto } from '../dto/oauth-handoff-query.dto'
 import { OAuthIdTokenNonceDto } from '../dto/oauth-id-token-nonce.dto'
 import { OAuthIdTokenDto } from '../dto/oauth-id-token.dto'
 import { OAuthInitiateQueryDto } from '../dto/oauth-initiate-query.dto'
@@ -68,11 +69,11 @@ import type {
   CookieAuthResponse
 } from '../services/token-delivery.service'
 import { TokenDeliveryService } from '../services/token-delivery.service'
-import { URLOf } from '../utils/captured-builtins'
 import { resolveClientAddress } from '../utils/client-address'
 import { cookieOptions } from '../utils/dependency-options'
 import { assertRootIsStandard } from '../utils/object-prototype-guard'
 import { checked, Pinned, pinned } from '../utils/settle'
+import { withErrorParam } from './oauth-error-redirect'
 import { OAuthService } from './oauth.service'
 
 // ---------------------------------------------------------------------------
@@ -87,47 +88,6 @@ function isOAuthMfaChallenge(
   result: AuthResult | OAuthMfaChallengeResult
 ): result is OAuthMfaChallengeResult {
   return 'mfaRequired' in result && result.mfaRequired === true
-}
-
-/**
- * Extracts the short error code suffix from an `AuthException` code string.
- *
- * `AuthException` codes follow the `auth.<code>` convention (e.g.
- * `auth.oauth_failed`). For URL query parameters we surface just the suffix
- * (`oauth_failed`) so consumers can build user-facing pages without exposing
- * the internal `auth.` namespace prefix. Codes without a dot are returned
- * verbatim as a defence-in-depth fallback.
- */
-function extractErrorCode(exception: AuthException): string {
-  const response = exception.getResponse()
-  if (typeof response !== 'object' || response === null) {
-    return 'oauth_failed'
-  }
-  const envelope = response as { error?: { code?: unknown } }
-  const code = envelope.error?.code
-  if (typeof code !== 'string' || code.length === 0) {
-    return 'oauth_failed'
-  }
-  const dotIndex = code.indexOf('.')
-  return dotIndex >= 0 ? code.slice(dotIndex + 1) : code
-}
-
-/**
- * Appends an `error` query parameter to a redirect URL while preserving any
- * existing query string. Uses the WHATWG `URL` constructor for absolute URLs
- * (`http(s)://...`) and a placeholder base for same-origin relative paths
- * (`/dashboard?foo=bar`), since `URL` rejects bare paths without a base.
- */
-function appendErrorQueryParam(url: string, errorCode: string): string {
-  if (url.startsWith('/')) {
-    const dummyBase = 'http://placeholder.invalid'
-    const parsed = new URLOf(url, dummyBase)
-    parsed.searchParams.set('error', errorCode)
-    return parsed.pathname + parsed.search + parsed.hash
-  }
-  const parsed = new URLOf(url)
-  parsed.searchParams.set('error', errorCode)
-  return parsed.toString()
 }
 
 /**
@@ -190,6 +150,52 @@ export class OAuthController {
     @Inject(TokenDeliveryService) private readonly tokenDelivery: TokenDeliveryService,
     @Inject(BYMAX_AUTH_OPTIONS) private readonly options: ResolvedOptions
   ) {}
+
+  // ---------------------------------------------------------------------------
+  // GET /oauth/handoff
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Finishes a sign-in the central callback started, on the host the sign-in began on.
+   *
+   * Declared before `:provider` so that `handoff` is never read as a provider name. The browser arrives with the
+   * single-use `code` the callback minted and the `oauth_state` cookie this host planted; the service checks both,
+   * and the response is the ordinary sign-in: cookies and a redirect to `successRedirectUrl` or `mfaRedirectUrl`.
+   * A refused handoff answers `auth.oauth_failed`, and redirects to `errorRedirectUrl` when one is configured.
+   *
+   * @param query - The validated code.
+   * @param req - The request: its host, its `oauth_state` cookie and its address.
+   * @param res - The response in passthrough mode.
+   */
+  @Throttle(AUTH_THROTTLE_CONFIGS.oauthHandoff)
+  @AuthRateLimit(AUTH_THROTTLE_CONFIGS.oauthHandoff)
+  @HttpCode(HttpStatus.OK)
+  @Get('handoff')
+  @Pinned()
+  async handoff(
+    @Query() query: OAuthHandoffQueryDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response
+  ): Promise<
+    CookieAuthResponse | BearerAuthResponse | BothAuthResponse | OAuthMfaChallengeResult | undefined
+  > {
+    assertRootIsStandard()
+    const stateCookie = readOAuthStateCookie(req)
+    // The cookie is spent whatever the outcome, as it is at the ordinary callback.
+    if (stateCookie !== undefined) this.clearOAuthStateCookie(res)
+    let result: AuthResult | OAuthMfaChallengeResult
+    try {
+      result = await pinned(
+        this.oauthService.redeemHandoff(query.code, req, stateCookie, {
+          ip: resolveClientAddress(req),
+          userAgent: String(req.headers['user-agent'] ?? '').slice(0, 512)
+        })
+      )
+    } catch (err) {
+      return this.handleCallbackFailure(res, err)
+    }
+    return this.finishSignIn(res, req, result)
+  }
 
   // ---------------------------------------------------------------------------
   // GET /oauth/:provider
@@ -285,6 +291,11 @@ export class OAuthController {
 
     const stateCookie = readOAuthStateCookie(req)
 
+    // The central callback arrives on a host that never held the state cookie, so it neither reads nor clears one.
+    if (this.options.oauth?.centralCallback?.enabled === true) {
+      return await pinned(this.centralCallback(provider, query, req, res, { ip, userAgent }))
+    }
+
     // The state cookie is single-use: it is spent the moment the callback is handled, whatever
     // the outcome. Clearing it up front keeps a failed attempt from leaving a stale cookie
     // behind for the next flow, whose freshly minted state would then never match.
@@ -336,33 +347,7 @@ export class OAuthController {
       return this.handleCallbackFailure(res, err)
     }
 
-    // MFA branch — issue the temp token cookie and either redirect or return JSON.
-    if (isOAuthMfaChallenge(result)) {
-      this.setMfaTempCookie(res, result.mfaTempToken)
-
-      const mfaRedirectUrl = this.options.oauth?.mfaRedirectUrl
-      if (mfaRedirectUrl !== undefined) {
-        res.redirect(mfaRedirectUrl)
-        return undefined
-      }
-      // SPA path: return the temp token in the body so the client can drive
-      // the challenge flow client-side (e.g. read it back from the cookie or
-      // pass it through sessionStorage to the MFA challenge form).
-      return { mfaRequired: true, mfaTempToken: result.mfaTempToken }
-    }
-
-    const body = this.tokenDelivery.deliverAuthResponse(res, result, req)
-
-    // When successRedirectUrl is configured, follow up the cookie-setting
-    // response with a 302 to that URL. Returning undefined keeps Nest from
-    // serialising a body — the redirect headers carry the full response.
-    const redirectUrl = this.options.oauth?.successRedirectUrl
-    if (redirectUrl !== undefined) {
-      res.redirect(redirectUrl)
-      return undefined
-    }
-
-    return body
+    return this.finishSignIn(res, req, result)
   }
 
   // ---------------------------------------------------------------------------
@@ -435,6 +420,81 @@ export class OAuthController {
   // Private helpers
   // ---------------------------------------------------------------------------
 
+  /**
+   * Delivers a finished sign-in: the MFA temp cookie and challenge, or the session cookies, then the configured
+   * redirect or the body. Shared by the ordinary callback and the handoff.
+   */
+  private finishSignIn(
+    res: Response,
+    req: Request,
+    result: AuthResult | OAuthMfaChallengeResult
+  ):
+    | CookieAuthResponse
+    | BearerAuthResponse
+    | BothAuthResponse
+    | OAuthMfaChallengeResult
+    | undefined {
+    // MFA branch — issue the temp token cookie and either redirect or return JSON.
+    if (isOAuthMfaChallenge(result)) {
+      this.setMfaTempCookie(res, result.mfaTempToken)
+
+      const mfaRedirectUrl = this.options.oauth?.mfaRedirectUrl
+      if (mfaRedirectUrl !== undefined) {
+        res.redirect(mfaRedirectUrl)
+        return undefined
+      }
+      // SPA path: return the temp token in the body so the client can drive
+      // the challenge flow client-side (e.g. read it back from the cookie or
+      // pass it through sessionStorage to the MFA challenge form).
+      return { mfaRequired: true, mfaTempToken: result.mfaTempToken }
+    }
+
+    const body = this.tokenDelivery.deliverAuthResponse(res, result, req)
+
+    // When successRedirectUrl is configured, follow up the cookie-setting
+    // response with a 302 to that URL. Returning undefined keeps Nest from
+    // serialising a body — the redirect headers carry the full response.
+    const redirectUrl = this.options.oauth?.successRedirectUrl
+    if (redirectUrl !== undefined) {
+      res.redirect(redirectUrl)
+      return undefined
+    }
+
+    return body
+  }
+
+  /**
+   * The callback of the central mode: resolves the sign-in and redirects the browser to the host it started on.
+   * A provider that answered with an error, or without a code, spends the state and sends the browser back too.
+   */
+  private async centralCallback(
+    provider: string,
+    query: OAuthCallbackQueryDto,
+    req: Request,
+    res: Response,
+    client: { ip: string; userAgent: string }
+  ): Promise<undefined> {
+    if (query.error !== undefined) {
+      logEvent(this.logger, 'AUTH_OAUTH_PROVIDER_ERROR', {
+        error: authorizationErrorCode(query.error)
+      })
+    }
+    try {
+      const location = await pinned(
+        this.oauthService.handleCentralCallback(
+          provider,
+          query.error === undefined ? query.code : undefined,
+          query.state,
+          { ...client, headers: req.headers as Record<string, string | string[] | undefined> }
+        )
+      )
+      res.redirect(location)
+      return undefined
+    } catch (err) {
+      return this.handleCallbackFailure(res, err)
+    }
+  }
+
   /** The exchange of the callback: the service call, pinned, so the handler awaits it with the language's own constructor. */
   private exchange(
     provider: string,
@@ -469,9 +529,7 @@ export class OAuthController {
    */
   private handleCallbackFailure(res: Response, err: unknown): undefined {
     if (err instanceof AuthException && this.options.oauth?.errorRedirectUrl !== undefined) {
-      const errorCode = extractErrorCode(err)
-      const redirectTo = appendErrorQueryParam(this.options.oauth.errorRedirectUrl, errorCode)
-      res.redirect(redirectTo)
+      res.redirect(withErrorParam(this.options.oauth.errorRedirectUrl, err))
       return undefined
     }
     throw err

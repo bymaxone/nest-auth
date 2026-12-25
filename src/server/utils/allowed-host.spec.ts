@@ -14,6 +14,21 @@ function ask(entry: string, requested: string, defaultPort = '443'): boolean {
 }
 
 describe('parseAllowedHost', () => {
+  it.each(['*.com', '*.io:8443', '*.xn--p1ai', '*.example.'])(
+    'refuses a wildcard over a single-label host: %s',
+    (entry) => {
+      expect(parseAllowedHost(entry)).toBeNull()
+    }
+  )
+
+  it('keeps the wildcard over localhost, which is how a development host is written', () => {
+    expect(parseAllowedHost('*.localhost:3000')).toEqual({
+      wildcard: true,
+      host: 'localhost',
+      port: '3000'
+    })
+  })
+
   it.each([
     ['a.example.com', { wildcard: false, host: 'a.example.com', port: null }],
     ['A.Example.com.', { wildcard: false, host: 'a.example.com', port: null }],

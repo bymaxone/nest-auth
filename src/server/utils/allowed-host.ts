@@ -21,13 +21,17 @@ const IP_LIKE = /^(?:\[|[0-9.]+$)/u
  * Reads one allow-list entry: `host[:port]`, or `*.host[:port]` with the wildcard as the first label only.
  *
  * @param entry - The entry as the host wrote it.
- * @returns The entry, or `null` when it is not one of those two forms. A wildcard over an IP address is not one.
+ * @returns The entry, or `null` when it is not one of those two forms. A wildcard over an IP address, or over a
+ *   single-label host other than `localhost`, is not one.
  */
 export function parseAllowedHost(entry: string): AllowedHostEntry | null {
   const wildcard = entry.startsWith('*.')
   const parsed = normaliseHost(wildcard ? entry.slice(2) : entry)
   if (parsed === null || parsed.host.includes('*')) return null
   if (wildcard && IP_LIKE.test(parsed.host)) return null
+  // `*.com` would hand a browser to any host under a top-level domain; `localhost` is the one
+  // single-label name a development host is written with.
+  if (wildcard && !parsed.host.includes('.') && parsed.host !== 'localhost') return null
   return { wildcard, host: parsed.host, port: parsed.port }
 }
 

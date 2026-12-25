@@ -1426,6 +1426,7 @@
     "revokeAllSessions": "5/60",
     "oauthInitiate": "10/60",
     "oauthCallback": "10/60",
+    "oauthHandoff": "10/60",
     "oauthIdToken": "5/60",
     "oauthIdTokenNonce": "10/60",
     "workspaceList": "30/60",

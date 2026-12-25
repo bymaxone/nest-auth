@@ -221,7 +221,9 @@ describe('oauth.centralCallback', () => {
       ['a wildcard with nothing after it', '*.'],
       ['a bare wildcard', '*'],
       ['a wildcard inside a label', 'a*.example.com'],
-      ['a wildcard of a single label', '*.com:']
+      ['a wildcard of a single label', '*.com:'],
+      ['a wildcard over a top-level domain', '*.com'],
+      ['a wildcard over a top-level domain with a port', '*.io:8443']
     ])('refuses an allowedHosts entry that is %s', (_name, entry) => {
       expect(() => resolveOptions(given({}, { allowedHosts: [entry] }))).toThrow(
         /oauth\.centralCallback\.allowedHosts/

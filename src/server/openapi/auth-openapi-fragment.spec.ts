@@ -76,6 +76,15 @@ const securityOf = (
     Object.entries(fragment.operations).map(([name, op]) => [name, op['security']])
   )
 
+/** The OAuth operations carry no credential of their own: the provider's answer, the state or the code is the proof. */
+const OAUTH_SECURITY = {
+  'OAuthController.initiate': PUBLIC,
+  'OAuthController.callback': PUBLIC,
+  'OAuthController.handoff': PUBLIC,
+  'OAuthController.nonce': PUBLIC,
+  'OAuthController.token': PUBLIC
+}
+
 describe('buildAuthOpenApiFragment', () => {
   // Verifies the fragment self-describes its contract revision. A fragment crossing a package
   // boundary is data, and only the value travelling at runtime can say which shape it is.
@@ -278,10 +287,7 @@ describe('buildAuthOpenApiFragment', () => {
       'AccountDeletionController.deleteAccount': ACCESS,
       'AccountDeletionController.readStatus': ACCESS,
       'ProfileController.update': ACCESS,
-      'OAuthController.initiate': PUBLIC,
-      'OAuthController.callback': PUBLIC,
-      'OAuthController.nonce': PUBLIC,
-      'OAuthController.token': PUBLIC
+      ...OAUTH_SECURITY
     })
   })
 

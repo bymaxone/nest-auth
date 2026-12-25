@@ -18,7 +18,13 @@ export interface OAuthCentralCallbackOptions {
   /**
    * The hosts a sign-in may start on and be handed back to: an exact host with an optional port, or one leading
    * wildcard label (`*.example.com` matches exactly one label: not `example.com`, not `a.b.example.com`).
-   * An entry without a port matches a request without a port or the scheme's default port.
+   * Ports are compared as the origin has them, and the scheme is the one the server redirects to (from
+   * `req.protocol`, which follows `trust proxy`): `a.example.com:443` also allows `a.example.com` over https, and
+   * an entry without a port allows only the scheme's default port.
+   *
+   * A wildcard over a single-label host (`*.com`) is refused at boot, except `*.localhost`. A wildcard is safe
+   * only over a domain whose every subdomain you control: over a shared suffix such as `co.uk` or `vercel.app`
+   * it admits other people's hosts, and the code cannot tell without a list of suffixes.
    */
   allowedHosts?: string[]
   /**

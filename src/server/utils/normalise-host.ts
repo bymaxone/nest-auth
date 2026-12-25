@@ -18,12 +18,22 @@ export interface NormalisedHost {
 
 const FORBIDDEN_CHARS = new Set(['\\', '%', '/', '?', '#', '@'])
 
-/** Whether the input has a control character, a space, DEL or a character that starts another part of an address. */
+/** Every Unicode blank, including the ones `URL` drops without a word (U+FEFF) or maps to a space. */
+const BLANK = /\s/u
+/** What a host `URL` returns may hold: a name, or a bracketed IPv6 literal. */
+const HOST_CHARS = /^(?:\[[0-9a-f:.]+\]|[a-z0-9._-]+)$/u
+
+/** Whether the input has a control character, a blank, DEL or a character that starts another part of an address. */
 function hasForbidden(input: string): boolean {
   return [...input].some((char) => {
     const code = char.charCodeAt(0)
-    return code <= 0x20 || code === 0x7f || FORBIDDEN_CHARS.has(char)
+    return code <= 0x20 || code === 0x7f || BLANK.test(char) || FORBIDDEN_CHARS.has(char)
   })
+}
+
+/** Whether the text is a name with no empty label, as written or as `URL` rewrote it (U+3002 becomes a dot). */
+function hasEmptyLabel(name: string): boolean {
+  return name === '' || name.startsWith('.') || name.includes('..')
 }
 const PORT = /^[0-9]{1,5}$/u
 const MAX_HOST_LENGTH = 253
@@ -33,12 +43,12 @@ const MAX_HOST_LENGTH = 253
  * @returns The host and port, or `null` when the input is not exactly that.
  */
 export function normaliseHost(input: string): NormalisedHost | null {
-  if (input === '' || hasForbidden(input)) return null
+  if (typeof input !== 'string' || input === '' || hasForbidden(input)) return null
   const split = splitPort(input)
   if (split === null) return null
   const { name, port } = split
   if (port !== null && (!PORT.test(port) || Number(port) < 1 || Number(port) > 65535)) return null
-  if (name === '' || name.startsWith('.') || name.includes('..')) return null
+  if (hasEmptyLabel(name)) return null
   let host: string
   try {
     host = new URLOf(`http://${name}`).hostname
@@ -46,7 +56,8 @@ export function normaliseHost(input: string): NormalisedHost | null {
     return null
   }
   if (host.endsWith('.')) host = host.slice(0, -1)
-  if (host === '' || host.endsWith('.') || host.length > MAX_HOST_LENGTH) return null
+  if (hasEmptyLabel(host) || host.endsWith('.') || host.length > MAX_HOST_LENGTH) return null
+  if (!HOST_CHARS.test(host)) return null
   return { host, port }
 }
 

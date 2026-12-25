@@ -70,6 +70,10 @@ describe('isHandoffRecord', () => {
       'an oauthLogin with a non-boolean',
       record({ oauthLogin: { linkedBySubject: 1, emailClaimed: true } })
     ],
+    [
+      'an oauthLogin with a non-boolean emailClaimed',
+      record({ oauthLogin: { linkedBySubject: true, emailClaimed: 'y' } })
+    ],
     ['an invitation with a short hash', record({ invitation: { hash: 'abc', hostAsked: true } })],
     [
       'an invitation with a non-boolean hostAsked',

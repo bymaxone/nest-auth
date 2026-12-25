@@ -13,7 +13,13 @@ describe('normaliseHost', () => {
     ['[::1]:3000', { host: '[::1]', port: '3000' }],
     ['127.1', { host: '127.0.0.1', port: null }],
     ['127.0.0.1:8080', { host: '127.0.0.1', port: '8080' }],
-    ['localhost:65535', { host: 'localhost', port: '65535' }]
+    ['localhost:65535', { host: 'localhost', port: '65535' }],
+    ['ACME.Example.COM', { host: 'acme.example.com', port: null }],
+    ['acme.example.com:00080', { host: 'acme.example.com', port: '00080' }],
+    ['Bücher.example', { host: 'xn--bcher-kva.example', port: null }],
+    ['0x7f.1', { host: '127.0.0.1', port: null }],
+    ['127.0.0.1', { host: '127.0.0.1', port: null }],
+    ['my_container:3000', { host: 'my_container', port: '3000' }]
   ])('reads %s', (input, expected) => {
     expect(normaliseHost(input)).toEqual(expected)
   })
@@ -48,10 +54,32 @@ describe('normaliseHost', () => {
       'host over 253 characters',
       `${'a'.repeat(63)}.${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(63)}.com`
     ],
-    ['a label URL refuses', 'exa_mple.com\u0080']
+    ['a label URL refuses', 'exa_mple.com\u0080'],
+    ['userinfo with password', 'user:pw@acme.example.com'],
+    ['leading space', ' acme.example.com'],
+    ['signed port', 'acme.example.com:+80'],
+    ['two ports', 'acme.example.com:80:90'],
+    ['bracketed non-IPv6', '[acme]'],
+    ['wildcard', '*.example.com'],
+    ['a no-break space', 'acme\u00a0.example.com'],
+    ['an ideographic space', 'acme.example.com\u3000'],
+    ['a zero-width no-break space URL would drop', 'acme\ufeff.example.com'],
+    ['a comma in the host', 'a,b.example.com'],
+    ['a semicolon in the host', 'a;b.example.com'],
+    ['an asterisk inside a label', 'a*b.example.com'],
+    ['two ideographic full stops', 'a\u3002\u3002b'],
+    ['a leading ideographic full stop', '\u3002example.com'],
+    ['a trailing pair of ideographic full stops', 'example.com\u3002\u3002']
   ])('refuses %s', (_name, input) => {
     expect(normaliseHost(input)).toBeNull()
   })
+
+  it.each([[undefined], [null], [42], [{}], [['a.example.com']]])(
+    'answers null for the non-string %p, without throwing',
+    (input) => {
+      expect(Reflect.apply(normaliseHost, undefined, [input])).toBeNull()
+    }
+  )
 
   it('accepts a host of exactly 253 characters', () => {
     const host = `${'a'.repeat(63)}.${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(61)}`
