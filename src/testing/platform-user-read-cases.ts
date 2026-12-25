@@ -133,7 +133,9 @@ async function safeWhenFiltered(kit: PlatformKit): Promise<void> {
     { read: { statuses: [activeStatus] }, limit: 1, rows: 3 },
     { read: { query: 'staff', statuses: [activeStatus] }, limit: 1, rows: 3 },
     { read: { query: 'staff' }, limit: 2, rows: 3 },
-    { read: { statuses: [activeStatus, blockedStatus] }, limit: 2, rows: 5 }
+    { read: { statuses: [activeStatus, blockedStatus] }, limit: 2, rows: 5 },
+    { read: { query: 'other ' }, limit: 1, rows: 2 },
+    { read: { query: 'other-' }, limit: 1, rows: 2 }
   ]
   for (const { read, limit, rows } of reads) {
     const pages = await kit.pages({ ...read, limit })

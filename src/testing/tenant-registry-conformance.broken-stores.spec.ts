@@ -77,14 +77,14 @@ describe('a broken registry fails the case that states its rule', () => {
   })
 
   describe('an update that tries the version only for some patches', () => {
-    /** A store whose `update` applies the patch whatever the version when `ignores` holds for it. */
+    /** A store whose `update` applies the patch when `ignores` holds for it and the version is above the stored one. */
     const lenient = (ignores: (patch: TenantPatch) => boolean): ITenantRegistry => {
       const base = sound()
       return {
         ...base,
         update: async (id, version, patch) => {
           const current = await base.findById(id)
-          return ignores(patch) && current !== null
+          return ignores(patch) && current !== null && version > current.version
             ? await base.update(id, current.version, patch)
             : await base.update(id, version, patch)
         }
@@ -107,10 +107,13 @@ describe('a broken registry fails the case that states its rule', () => {
         'state.update.refused.stale-schedule-pair'
       ]
     ]
-    it.each(cases)('ignores the version when the patch %s', async (_name, ignores, failing) => {
-      const failed = await failuresOf(lenient(ignores))
-      expect(Object.keys(failed)).toContain(failing)
-    })
+    it.each(cases)(
+      'accepts a version above the stored one when the patch %s',
+      async (_name, ignores, failing) => {
+        const failed = await failuresOf(lenient(ignores))
+        expect(Object.keys(failed)).toContain(failing)
+      }
+    )
   })
 
   it('a losing update that answers not_found instead of stale', async () => {

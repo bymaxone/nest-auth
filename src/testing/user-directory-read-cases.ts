@@ -86,23 +86,19 @@ async function safeProjection(kit: DirectoryKit): Promise<void> {
 async function orderAndPaging(kit: DirectoryKit): Promise<void> {
   const tenantId = kit.freshTenant()
   const same = new Date(Date.UTC(2031, 5, 1))
-  const rows = [
-    await kit.seed(tenantId, { createdAt: new Date(Date.UTC(2031, 5, 2)) }),
-    await kit.seed(tenantId, { createdAt: same }),
-    await kit.seed(tenantId, { createdAt: same }),
-    await kit.seed(tenantId)
-  ]
+  const newest = await kit.seed(tenantId, { createdAt: new Date(Date.UTC(2031, 5, 2)) })
+  const tiedA = await kit.seed(tenantId, { createdAt: same })
+  const tiedB = await kit.seed(tenantId, { createdAt: same })
+  const oldest = await kit.seed(tenantId)
   const first = await kit.directory.list({ tenantId, limit: PAGE_LIMIT })
   expectThat(first.items.length <= PAGE_LIMIT, 'a page must hold at most `limit` rows')
   expectThat(first.nextCursor !== null, 'a page that leaves rows behind must answer a cursor')
   const walked = await kit.collect({ tenantId, limit: PAGE_LIMIT })
-  // `<` compares UTF-16 code units, the order the port names, and not the locale's; ids are distinct.
-  const largerIdFirst = (x: { id: string }, y: { id: string }): number => (x.id < y.id ? 1 : -1)
-  const expected = [...rows].sort(
-    (x, y) => y.createdAt.getTime() - x.createdAt.getTime() || largerIdFirst(x, y)
-  )
+  // The two rows that share an instant come larger id first, in the code-unit order the port names.
+  const [smaller, larger] = ascending(tiedA.id, tiedB.id)
+  const expected = [newest.id, larger, smaller, oldest.id]
   expectThat(
-    walked.map((row) => row.id).join() === expected.map((row) => row.id).join(),
+    walked.map((row) => row.id).join() === expected.join(),
     'rows must come in (createdAt DESC, id DESC) order, each exactly once across the pages'
   )
   const second = await kit.directory.list({
