@@ -132,4 +132,44 @@ describe('administrative revocation of one session by its id (E2E)', () => {
       await app.close()
     }
   })
+
+  it('answers 404 for an id the session held before it refreshed, and ends it by the new id', async () => {
+    const repo = createMockUserRepository()
+    const app = await bootApp(repo)
+    try {
+      const http = app.getHttpServer()
+      const registered = await request(http)
+        .post('/register')
+        .send({ email: 'target@example.com', password: PASSWORD, name: 'Target', tenantId: 't1' })
+        .expect(201)
+      const first = registered.body as { refreshToken: string; user: { id: string } }
+      const admin = app.get(AuthAccountAdminService, { strict: false })
+      const ref = { tenantId: 't1', userId: first.user.id }
+      const oldId = createHash('sha256').update(first.refreshToken).digest('hex').slice(0, 8)
+      expect(((await admin.getUser(ref, PLATFORM)).sessions ?? []).map((s) => s.id)).toEqual([
+        oldId
+      ])
+
+      const refreshed = await request(http)
+        .post('/refresh')
+        .send({ refreshToken: first.refreshToken })
+        .expect(200)
+      const rotated = refreshed.body as { refreshToken: string }
+      const newId = createHash('sha256').update(rotated.refreshToken).digest('hex').slice(0, 8)
+      expect(newId).not.toBe(oldId)
+
+      await expect(
+        admin.revokeUserSession(ref, PLATFORM, { sessionId: oldId })
+      ).rejects.toMatchObject({
+        response: { error: { code: 'auth.session_not_found' } }
+      })
+      expect(((await admin.getUser(ref, PLATFORM)).sessions ?? []).map((s) => s.id)).toEqual([
+        newId
+      ])
+      await admin.revokeUserSession(ref, PLATFORM, { sessionId: newId })
+      await request(http).post('/refresh').send({ refreshToken: rotated.refreshToken }).expect(401)
+    } finally {
+      await app.close()
+    }
+  })
 })

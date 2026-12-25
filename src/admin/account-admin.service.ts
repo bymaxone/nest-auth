@@ -304,7 +304,8 @@ export class AuthAccountAdminService {
    * @param input - Exactly one of `sessionId`, the `id` an `AdminSessionView` carries (what `getUser`
    *   returns), or `sessionHash`; both or neither answers `auth.validation`.
    * @returns The account as it stands afterwards.
-   * @throws {@link AuthException} `auth.session_not_found` when the account owns no such session,
+   * @throws {@link AuthException} `auth.session_not_found` when the account owns no such session (a `sessionId` goes stale when the
+   *   session refreshes: read the account again and use the new id),
    *   `auth.account_state_conflict` when two of its sessions share the `sessionId`.
    */
   async revokeUserSession(

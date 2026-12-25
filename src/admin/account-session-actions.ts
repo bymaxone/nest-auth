@@ -121,7 +121,8 @@ export class AccountSessionActions {
    * @param input - Exactly one of `sessionId`, the `id` of an `AdminSessionView`, or `sessionHash`, the
    *   64-character hash a session listing of the owner side reports. Both or neither is `auth.validation`.
    * @returns The account as it stands afterwards.
-   * @throws {@link AuthException} `auth.session_not_found` when the account owns no such session,
+   * @throws {@link AuthException} `auth.session_not_found` when the account owns no such session (a `sessionId` goes stale when the
+   *   session refreshes: read the account again and use the new id),
    *   `auth.account_state_conflict` when two of its sessions share the `sessionId` (neither is ended).
    */
   async revokeOne(
