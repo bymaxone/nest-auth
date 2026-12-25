@@ -70,6 +70,7 @@ import { BruteForceService } from './brute-force.service'
 import { OtpService } from './otp.service'
 import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
+import { TenantGateService } from './tenant-gate.service'
 import { CREDENTIAL_PROVED, TokenManagerService } from './token-manager.service'
 
 /** Minimum response time in ms for anti-enumeration endpoints. */
@@ -163,7 +164,10 @@ export class AuthService {
     @Inject(AccountStatusService) private readonly accountStatus: AccountStatusService,
     @Inject(AuthEventsRecorder)
     @Optional()
-    private readonly events: AuthEventsRecorder | null = null
+    private readonly events: AuthEventsRecorder | null = null,
+    @Inject(TenantGateService)
+    @Optional()
+    private readonly tenantGate: TenantGateService | null = null
   ) {
     this.failures = new LoginFailureReporter(bruteForce, hooks, options, this.logger, events)
     this.accounts = new AccountCreator(
@@ -1221,7 +1225,9 @@ export class AuthService {
   }
 
   private async resolveTenantId(dtoTenantId: string | undefined, req: Request): Promise<string> {
-    return await pinned(resolveTenantId(dtoTenantId, req, this.options.tenantIdResolver))
+    return await pinned(
+      resolveTenantId(dtoTenantId, req, this.options.tenantIdResolver, this.tenantGate)
+    )
   }
 
   private buildHookContext(opts: {

@@ -43,6 +43,7 @@ import { logEvent } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { AuthEventsRecorder } from '../services/auth-events.recorder'
 import { SessionService } from '../services/session.service'
+import { TenantGateService } from '../services/tenant-gate.service'
 import { TokenManagerService } from '../services/token-manager.service'
 import { WorkspaceInvitationAcceptService } from '../services/workspace-invitation-accept.service'
 import { stringifyJson } from '../utils/captured-builtins'
@@ -102,7 +103,10 @@ export class OAuthService {
     private readonly idTokenVerifiers: readonly OAuthIdTokenVerifier[] | null = null,
     @Inject(AuthEventsRecorder)
     @Optional()
-    private readonly events: AuthEventsRecorder | null = null
+    private readonly events: AuthEventsRecorder | null = null,
+    @Inject(TenantGateService)
+    @Optional()
+    private readonly tenantGate: TenantGateService | null = null
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -149,7 +153,9 @@ export class OAuthService {
     // reset flows: a deployment that derives the tenant from the request has stated that the
     // caller's value is not to be trusted. The resolved value is what goes into the state record,
     // so the callback cannot be talked into a different tenant either.
-    tenantId = await pinned(resolveTenantId(tenantId, req, this.options.tenantIdResolver))
+    tenantId = await pinned(
+      resolveTenantId(tenantId, req, this.options.tenantIdResolver, this.tenantGate)
+    )
     const invitation = this.hashInvitation(workspaceInvitation)
 
     // Generate a 64-char hex nonce for CSRF protection.
@@ -321,7 +327,7 @@ export class OAuthService {
   ): Promise<{ nonce: string; expiresIn: number }> {
     this.resolveIdTokenVerifier(provider)
     const tenantId = await pinned(
-      resolveTenantId(tenantIdInput, req, this.options.tenantIdResolver)
+      resolveTenantId(tenantIdInput, req, this.options.tenantIdResolver, this.tenantGate)
     )
     const nonce = await pinned(mintNonce(this.redis, `${provider}:${tenantId}`))
     return checked({ nonce, expiresIn: ID_TOKEN_NONCE_TTL_SECONDS })
@@ -359,7 +365,7 @@ export class OAuthService {
   ): Promise<AuthResult | OAuthMfaChallengeResult> {
     const verifier = this.resolveIdTokenVerifier(provider)
     const resolver = this.options.tenantIdResolver
-    const tenantId = await pinned(resolveTenantId(input.tenantId, req, resolver))
+    const tenantId = await pinned(resolveTenantId(input.tenantId, req, resolver, this.tenantGate))
     const serverNonce = this.options.oauth?.idTokenNonce !== 'client'
     if (serverNonce) requireNonce(input.nonce)
     const claim = await pinned(verifier.verifyIdToken(input))

@@ -48,6 +48,7 @@ import { codeLifetimeSeconds } from './code-delivery.service'
 import { OtpService } from './otp.service'
 import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
+import { TenantGateService } from './tenant-gate.service'
 
 // ---------------------------------------------------------------------------
 // Module-level constants
@@ -122,7 +123,10 @@ export class PasswordResetService {
     @Inject(PasswordService) private readonly passwordService: PasswordService,
     @Inject(AuthRedisService) private readonly redis: AuthRedisService,
     @Inject(SessionService) private readonly sessionService: SessionService,
-    @Inject(BruteForceService) private readonly bruteForce: BruteForceService
+    @Inject(BruteForceService) private readonly bruteForce: BruteForceService,
+    @Inject(TenantGateService)
+    @Optional()
+    private readonly tenantGate: TenantGateService | null = null
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -156,7 +160,9 @@ export class PasswordResetService {
     // not to be trusted. Without this a caller on one tenant could drive reset mail at accounts
     // in another, and a reset started under the resolved tenant could never be completed —
     // the stored context and this step would disagree about which tenant it belonged to.
-    const tenantId = await pinned(resolveTenantId(dto.tenantId, req, this.options.tenantIdResolver))
+    const tenantId = await pinned(
+      resolveTenantId(dto.tenantId, req, this.options.tenantIdResolver, this.tenantGate)
+    )
     // The address is canonicalized here for the same reason the tenant is resolved here: every
     // control on this path is keyed on it. The OTP record, its five-attempt ceiling and the
     // resend cooldown all hang off `hmac(len(tenantId):tenantId:email)`, so left raw, `USER@x.com` and
@@ -209,7 +215,9 @@ export class PasswordResetService {
     // not to be trusted. Without this a caller on one tenant could drive reset mail at accounts
     // in another, and a reset started under the resolved tenant could never be completed —
     // the stored context and this step would disagree about which tenant it belonged to.
-    const tenantId = await pinned(resolveTenantId(dto.tenantId, req, this.options.tenantIdResolver))
+    const tenantId = await pinned(
+      resolveTenantId(dto.tenantId, req, this.options.tenantIdResolver, this.tenantGate)
+    )
     dto = { ...dto, tenantId, email: normalizeEmail(dto.email) }
     // The proof is classified first, without being looked up or spent: more than one, none, or one
     // the configured method does not accept is refused as an invalid token whatever password the
@@ -258,7 +266,9 @@ export class PasswordResetService {
     // not to be trusted. Without this a caller on one tenant could drive reset mail at accounts
     // in another, and a reset started under the resolved tenant could never be completed —
     // the stored context and this step would disagree about which tenant it belonged to.
-    const tenantId = await pinned(resolveTenantId(dto.tenantId, req, this.options.tenantIdResolver))
+    const tenantId = await pinned(
+      resolveTenantId(dto.tenantId, req, this.options.tenantIdResolver, this.tenantGate)
+    )
     dto = { ...dto, tenantId, email: normalizeEmail(dto.email) }
     const identifier = this.otpIdentifier(tenantId, dto.email)
     await pinned(this.otpService.verify(PASSWORD_RESET_PURPOSE, identifier, dto.otp))
@@ -310,7 +320,9 @@ export class PasswordResetService {
     // not to be trusted. Without this a caller on one tenant could drive reset mail at accounts
     // in another, and a reset started under the resolved tenant could never be completed —
     // the stored context and this step would disagree about which tenant it belonged to.
-    const tenantId = await pinned(resolveTenantId(dto.tenantId, req, this.options.tenantIdResolver))
+    const tenantId = await pinned(
+      resolveTenantId(dto.tenantId, req, this.options.tenantIdResolver, this.tenantGate)
+    )
     dto = { ...dto, tenantId, email: normalizeEmail(dto.email) }
     const start = Date.now()
 
