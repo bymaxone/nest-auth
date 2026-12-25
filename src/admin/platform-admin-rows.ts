@@ -15,6 +15,12 @@ import type {
   PlatformAdministratorView
 } from './platform-admin.types'
 
+/** What the projection needs of the authentication module to tell what an account's sign-in will meet. */
+export interface AdministratorViewPolicy {
+  blockedStatuses: readonly string[]
+  mfaRequired: boolean
+}
+
 function fault(cause?: unknown): AuthException {
   return new AuthException(AUTH_ERROR_CODES.INTERNAL, undefined, { cause })
 }
@@ -35,24 +41,35 @@ function instant(value: unknown): string | null {
  * Projects one row.
  *
  * @param item - What the repository answered.
+ * @param policy - The blocked statuses and the MFA policy, for `isBlocked` and `mfaEnrollmentRequired`.
  * @returns The safe view.
  * @throws {@link AuthException} `auth.internal` when a required field is missing or mistyped.
  */
-export function readAdministrator(item: unknown): PlatformAdministratorView {
+export function readAdministrator(
+  item: unknown,
+  policy: AdministratorViewPolicy
+): PlatformAdministratorView {
   try {
     const row = item as Record<string, unknown>
     const created = instant(row['createdAt'])
+    const updated = instant(row['updatedAt'])
     const mfaEnabled: unknown = row['mfaEnabled']
-    if (created === null || typeof mfaEnabled !== 'boolean') throw fault()
+    if (created === null || updated === null || typeof mfaEnabled !== 'boolean') throw fault()
+    const status = str(row, 'status')
     return {
       id: str(row, 'id'),
       email: str(row, 'email'),
       name: typeof row['name'] === 'string' ? row['name'] : '',
       role: str(row, 'role'),
-      status: str(row, 'status'),
+      status,
       mfaEnabled,
+      isBlocked: policy.blockedStatuses.some(
+        (blocked) => blocked.toLowerCase() === status.toLowerCase()
+      ),
+      mfaEnrollmentRequired: policy.mfaRequired && !mfaEnabled,
       lastLoginAt: instant(row['lastLoginAt']),
-      createdAt: created
+      createdAt: created,
+      updatedAt: updated
     }
   } catch (error) {
     throw error instanceof AuthException ? error : fault(error)
@@ -64,17 +81,25 @@ export function readAdministrator(item: unknown): PlatformAdministratorView {
  *
  * @param answer - What `list` answered.
  * @param limit - The page size that was asked.
+ * @param policy - As for {@link readAdministrator}.
  * @returns The projected page.
  * @throws {@link AuthException} `auth.internal` for a malformed page or a row.
  */
-export function readAdministratorPage(answer: unknown, limit: number): PlatformAdministratorPage {
+export function readAdministratorPage(
+  answer: unknown,
+  limit: number,
+  policy: AdministratorViewPolicy
+): PlatformAdministratorPage {
   try {
     const { items, nextCursor } = answer as { items: unknown; nextCursor: unknown }
     if (!Array.isArray(items) || items.length > limit) throw fault()
     if (nextCursor !== null && nextCursor !== undefined && typeof nextCursor !== 'string') {
       throw fault()
     }
-    return { items: (items as unknown[]).map(readAdministrator), nextCursor: nextCursor ?? null }
+    return {
+      items: (items as unknown[]).map((item) => readAdministrator(item, policy)),
+      nextCursor: nextCursor ?? null
+    }
   } catch (error) {
     throw error instanceof AuthException ? error : fault(error)
   }

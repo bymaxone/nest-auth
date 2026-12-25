@@ -34,6 +34,7 @@ const ROW = {
   mfaEnabled: false,
   lastLoginAt: null,
   createdAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-02T00:00:00.000Z',
   passwordHash: 'HASH-SECRET',
   mfaSecret: 'MFA-SECRET',
   mfaRecoveryCodes: ['RECOVERY-SECRET']
@@ -45,8 +46,11 @@ const VIEW = {
   role: 'SUPPORT',
   status: 'active',
   mfaEnabled: false,
+  isBlocked: false,
+  mfaEnrollmentRequired: false,
   lastLoginAt: null,
-  createdAt: '2026-01-01T00:00:00.000Z'
+  createdAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-02T00:00:00.000Z'
 }
 const INPUT = { email: ' Ops@Example.com ', name: 'Ops', password: PASSWORD, role: 'SUPPORT' }
 
@@ -56,6 +60,8 @@ interface Setup {
   mfa?: 'optional' | 'required'
   /** A deployment with the platform plane off and no platform hierarchy. */
   bare?: boolean
+  blocked?: string[]
+  statuses?: { active: string; suspended: string }
 }
 
 function codeOf(error: unknown): unknown {
@@ -92,16 +98,59 @@ function build(setup: Setup = {}) {
     setup.bare === true
       ? {
           roles: { hierarchy: {} },
-          platform: { enabled: false, mfa: 'optional', checkStatus: false }
+          platform: { enabled: false, mfa: 'optional', checkStatus: false },
+          blockedStatuses: ['suspended']
         }
       : {
           roles: { hierarchy: { MEMBER: [] }, platformHierarchy: HIERARCHY },
-          platform: { enabled: true, mfa: setup.mfa ?? 'optional', checkStatus: true }
+          platform: { enabled: true, mfa: setup.mfa ?? 'optional', checkStatus: true },
+          blockedStatuses: setup.blocked ?? ['suspended']
         }
   const guarded = repo === undefined ? undefined : guardAdminPlatformUsers(repo)
-  const service = new PlatformAdminService(runner, options as never, STATUSES, passwords, guarded)
+  const service = new PlatformAdminService(
+    runner,
+    options as never,
+    setup.statuses ?? STATUSES,
+    passwords,
+    guarded,
+    setup.bare === true ? undefined : 'SUPER'
+  )
   return { service, events, passwords, repo: repo as jest.Mocked<IPlatformUserRepository> }
 }
+
+describe('PlatformAdminService boot check and policy fields', () => {
+  /** A suspension the sign-in gate does not block is refused when a repository is bound and the plane is on. */
+  it('refuses a platform suspended status that is not blocked', () => {
+    expect(() => build({ blocked: ['banned'] })).toThrow(
+      "platform.statuses.suspended ('suspended') is not in blockedStatuses"
+    )
+  })
+
+  /** Without a repository nothing can suspend, and with the plane off nothing signs in: neither is checked. */
+  it('does not check a deployment that cannot suspend', () => {
+    expect(() => build({ blocked: [], repo: null })).not.toThrow()
+    expect(() => build({ blocked: [], bare: true })).not.toThrow()
+  })
+
+  /** The view tells a dashboard what the next sign-in will meet. */
+  it('projects isBlocked and mfaEnrollmentRequired from the policy', async () => {
+    const { service } = build({
+      mfa: 'required',
+      repo: { findById: jest.fn().mockResolvedValue({ ...ROW, status: 'Suspended' }) }
+    })
+    await expect(service.getAdministrator({ id: 'p9' }, SYSTEM)).resolves.toMatchObject({
+      isBlocked: true,
+      mfaEnrollmentRequired: true
+    })
+  })
+
+  /** A created administrator is stored with the platform's own active status, not the account plane's. */
+  it('creates with the platform active status', async () => {
+    const { service, repo } = build({ statuses: { active: 'on', suspended: 'suspended' } })
+    await service.createAdministrator(INPUT, PLATFORM)
+    expect(repo.create).toHaveBeenCalledWith(expect.objectContaining({ status: 'on' }))
+  })
+})
 
 describe('PlatformAdminService.describeConfig', () => {
   /** A fully wired deployment reports every capability and no secret. */
@@ -118,6 +167,7 @@ describe('PlatformAdminService.describeConfig', () => {
       maxPageSize: 100,
       defaultPageSize: 25,
       statuses: STATUSES,
+      protectedRole: 'SUPER',
       roles: ['SUPER', 'SUPPORT']
     })
   })
