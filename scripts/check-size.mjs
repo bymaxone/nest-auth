@@ -380,7 +380,8 @@ const BUDGETS = [
   // and the noting wrapper that keeps the create's answer when the guard refuses to copy it, and the role,
   // status and session writes with the reach rule they share, and the credential writes (the second-factor reset,
   // the password set and the own-password change with the availability checks and the re-read that refuses a
-  // concurrent recovery write), 25,433 B measured, plus 30 B.
+  // concurrent recovery write), and the session-by-id selector of `revokeUserSession` with its lookup among the
+  // account's own sessions, 25,817 B measured, plus 30 B.
   { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 25_847 },
   // The description service, the `planes` check and the module, 30 B above the measured 1,323 B. The marker and the predicate it
   // re-exports live in the server entry, so none of them is bundled.
