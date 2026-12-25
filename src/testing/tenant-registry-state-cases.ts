@@ -221,32 +221,38 @@ const createRows: StateRow[] = [
   }))
 ]
 
+/** One tenant of the given status: every row a write or a read returns for it is the caller's own. */
+async function ownCopyOf(kit: TenantKit, status: AuthTenant['status']): Promise<AuthTenant> {
+  const input = kit.fresh({
+    status,
+    suspendedAt: status === 'active' ? null : new Date(Date.UTC(2031, 2, 3)),
+    deletionScheduledFor: status === 'active' ? null : new Date(Date.UTC(2032, 4, 5)),
+    domains: [freshDomain(kit), freshDomain(kit)],
+    metadata: mapOf(tag(kit), tag(kit))
+  })
+  scribbleOn(await kit.creator()(input))
+  const stored = await kit.registry.findById(input.id)
+  expectThat(stored !== null, 'a created tenant must be found')
+  const next = await kit.change(stored, PATCHES.displayName.patch(kit))
+  const wanted = snapshot(next)
+  const read = [
+    next,
+    await kit.registry.findById(input.id),
+    await kit.registry.findByHostLabel(String(input.hostLabel)),
+    await kit.registry.findByDomain(String(input.domains[0])),
+    ...(kit.registry.list === undefined ? [] : await kit.collect(wanted.displayName))
+  ]
+  for (const row of read) if (row !== null) scribbleOn(row)
+  return wanted
+}
+
 /** The returned rows of every write and read of one tenant are the caller's own: changing them changes nothing stored. */
 const ownCopy: StateRow = {
   name: 'state.own-copy',
   run: async (kit) => {
-    const input = kit.fresh({
-      status: 'suspended',
-      suspendedAt: new Date(Date.UTC(2031, 2, 3)),
-      deletionScheduledFor: new Date(Date.UTC(2032, 4, 5)),
-      domains: [freshDomain(kit), freshDomain(kit)],
-      metadata: mapOf(tag(kit), tag(kit))
-    })
-    scribbleOn(await kit.creator()(input))
-    const stored = await kit.registry.findById(input.id)
-    expectThat(stored !== null, 'a created tenant must be found')
-    const next = await kit.change(stored, PATCHES.displayName.patch(kit))
-    const wanted = snapshot(next)
-    const read = [
-      next,
-      await kit.registry.findById(input.id),
-      await kit.registry.findByHostLabel(String(input.hostLabel)),
-      await kit.registry.findByDomain(String(input.domains[0])),
-      ...(kit.registry.list === undefined ? [] : await kit.collect(wanted.displayName))
-    ]
-    for (const row of read) if (row !== null) scribbleOn(row)
+    const rows = [await ownCopyOf(kit, 'suspended'), await ownCopyOf(kit, 'active')]
     scribbleOn(await kit.creator()(kit.fresh()))
-    return { rows: [wanted], free: {} }
+    return { rows, free: {} }
   }
 }
 

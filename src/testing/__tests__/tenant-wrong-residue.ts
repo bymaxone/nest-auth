@@ -148,30 +148,27 @@ function aliasing(field: 'domains' | 'metadata' | 'createdAt'): FullRegistry {
 }
 
 /**
- * A registry whose lookup by id answers one stored row object for every reader, and puts fresh copies of
- * the lists and the dates back on it before each answer, so only the plain fields of the row are shared.
+ * A registry whose lookup by id answers one stored row object for every reader, and puts the stored value
+ * back on it before each answer: the lists and the dates, and every plain field but `kept`. With no `kept`,
+ * every plain field is shared.
  */
-function sharingTheOuterRow(): FullRegistry {
+function sharingTheOuterRow(kept: keyof AuthTenant | null): FullRegistry {
   const b = sound()
-  const kept = new Map<string, { held: AuthTenant; inner: AuthTenant }>()
+  const held = new Map<string, { outer: AuthTenant; inner: AuthTenant }>()
   return {
     ...b,
     findById: async (id) => {
       const row = await b.findById(id)
       if (row === null) return row
       const key = `${row.id}:${row.version}`
-      const entry = kept.get(key) ?? { held: row, inner: snapshot(row) }
-      kept.set(key, entry)
-      const { domains, metadata, createdAt, suspendedAt, deletionScheduledFor } = snapshot(
-        entry.inner
-      )
-      return Object.assign(entry.held, {
-        domains,
-        metadata,
-        createdAt,
-        suspendedAt,
-        deletionScheduledFor
-      })
+      const entry = held.get(key) ?? { outer: row, inner: snapshot(row) }
+      held.set(key, entry)
+      const { domains, metadata, createdAt, suspendedAt, deletionScheduledFor, ...plain } =
+        snapshot(entry.inner)
+      const restored = { domains, metadata, createdAt, suspendedAt, deletionScheduledFor }
+      if (kept === null) return Object.assign(entry.outer, restored)
+      Reflect.deleteProperty(plain, kept)
+      return Object.assign(entry.outer, restored, plain)
     }
   }
 }
@@ -272,7 +269,7 @@ export const wrongResidue: readonly WrongStore[] = perCase([
       }
     },
     cases: ['state.own-copy'],
-    message: /list must return a stored tenant exactly once/
+    message: /the item list returns must return every field/
   },
   {
     name: 'a create refused for an upper-case domain that leaves a row under its id',
@@ -335,12 +332,14 @@ export const wrongResidue: readonly WrongStore[] = perCase([
     cases: ['write.update.conflict', 'write.update.concurrent.domain-case'],
     message: /differs in version/
   },
-  {
-    name: 'a registry that answers the stored row itself with its lists and dates copied',
-    make: sharingTheOuterRow,
-    cases: ['state.own-copy'],
-    message: /must return every field/
-  },
+  ...([null, 'status', 'displayName', 'hostLabel', 'version'] as const).map(
+    (field): WrongStore => ({
+      name: `a registry that answers the stored row itself, with ${field ?? 'every plain field'} left as a reader set it`,
+      make: () => sharingTheOuterRow(field),
+      cases: ['state.own-copy'],
+      message: /must return every field/
+    })
+  ),
   ...(['domains', 'metadata', 'createdAt'] as const).map((field): WrongStore => ({
     name: `a registry that hands every reader the same ${field} of a row`,
     make: () => aliasing(field),

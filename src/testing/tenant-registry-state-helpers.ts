@@ -141,9 +141,8 @@ export function scribbleOn(row: AuthTenant): void {
   for (const instant of [row.createdAt, row.suspendedAt, row.deletionScheduledFor])
     if (instant !== null) Date.prototype.setTime.call(instant, 0)
   Object.assign(row, {
-    id: `${row.id}-scribbled`,
-    hostLabel: `${row.hostLabel ?? 'none'}-scribbled`,
-    displayName: `${row.displayName}-scribbled`,
+    hostLabel: String(row.hostLabel).repeat(2),
+    displayName: row.displayName + row.displayName,
     status: row.status === 'active' ? 'suspended' : 'active',
     version: row.version + 1000
   })
