@@ -30,8 +30,17 @@ export const MFA_OUTCOMES = ['success', 'invalid', 'locked'] as const
 export type LoginOutcome = (typeof LOGIN_OUTCOMES)[number]
 /** What a refresh attempt ended as, one of {@link REFRESH_OUTCOMES}. */
 export type RefreshOutcome = (typeof REFRESH_OUTCOMES)[number]
-/** Why a tenant lookup would be refused once the gate enforces; observe mode reports these two. */
-export const TENANT_REFUSAL_REASONS = ['unregistered_observed', 'registry_unavailable'] as const
+/**
+ * Why a tenant lookup would be refused once the gate enforces; observe mode reports these four and
+ * refuses nothing. The plain `suspended`, `pending_deletion` and `not_found` are reserved for the
+ * stage that really refuses.
+ */
+export const TENANT_REFUSAL_REASONS = [
+  'unregistered_observed',
+  'suspended_observed',
+  'pending_deletion_observed',
+  'registry_unavailable'
+] as const
 
 /** What an MFA verification ended as, one of {@link MFA_OUTCOMES}. */
 export type MfaOutcome = (typeof MFA_OUTCOMES)[number]

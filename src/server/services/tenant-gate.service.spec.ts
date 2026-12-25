@@ -46,16 +46,16 @@ function fakeRedis(): { redis: AuthRedisService; gets: string[] } {
   return { redis, gets }
 }
 
-async function seeded(): Promise<ITenantRegistry> {
+async function seeded(status: 'active' | 'suspended' = 'suspended'): Promise<ITenantRegistry> {
   const { registry } = createInMemoryTenantRegistry()
   await registry.create({
     id: 'acme-id',
     hostLabel: 'acme',
     domains: ['shop.acme.example'],
     displayName: 'Acme',
-    status: 'suspended',
+    status,
     createdAt: new Date('2026-01-01T00:00:00Z'),
-    suspendedAt: new Date('2026-02-01T00:00:00Z'),
+    suspendedAt: status === 'suspended' ? new Date('2026-02-01T00:00:00Z') : null,
     deletionScheduledFor: null,
     metadata: {}
   })
@@ -86,6 +86,19 @@ function gateOf(
 ): { gate: TenantGateService; gets: string[]; redis: AuthRedisService } {
   const { redis, gets } = fakeRedis()
   return { gate: new TenantGateService(options, redis, registry, tally), gets, redis }
+}
+
+/** Changes a seeded row through the registry's own write, reading its version first. */
+async function updated(
+  registry: ITenantRegistry,
+  id: string,
+  patch: Record<string, unknown>
+): Promise<void> {
+  const row = await registry.findById(id)
+  const write = registry as unknown as {
+    update: (id: string, version: number, patch: unknown) => Promise<unknown>
+  }
+  await write.update(id, row?.version ?? 0, patch)
 }
 
 const OBSERVE = { mode: 'observe', cacheTtlSeconds: 30 }
@@ -380,14 +393,129 @@ describe('TenantGateService.assertUsable', () => {
     expect(info).not.toHaveBeenCalled()
   })
 
-  it('lets a registered tenant through silently', async () => {
+  it('lets an active tenant through silently', async () => {
     const tally = new AuthMetricsTally()
-    const { gate } = gateOf(optionsOf(OBSERVE), await seeded(), tally)
+    const { gate } = gateOf(optionsOf(OBSERVE), await seeded('active'), tally)
 
     await gate.assertUsable('acme-id')
 
-    expect(tally.snapshot().tenantRefusals.unregistered_observed).toBe(0)
+    expect(tally.snapshot().tenantRefusals).toEqual({
+      unregistered_observed: 0,
+      suspended_observed: 0,
+      pending_deletion_observed: 0,
+      registry_unavailable: 0
+    })
     expect(info).not.toHaveBeenCalled()
+  })
+
+  it('counts a suspended tenant on every lookup and logs it once per window, still letting it through', async () => {
+    const tally = new AuthMetricsTally()
+    const { gate } = gateOf(optionsOf(OBSERVE), await seeded('suspended'), tally)
+
+    await expect(gate.assertUsable('acme-id')).resolves.toBeUndefined()
+    await gate.assertUsable('acme-id')
+
+    expect(tally.snapshot().tenantRefusals.suspended_observed).toBe(2)
+    expect(tally.snapshot().tenantRefusals.unregistered_observed).toBe(0)
+    expect(info).toHaveBeenCalledTimes(1)
+    expect(info.mock.calls[0]?.[0]).toMatchObject({
+      event: 'AUTH_TENANT_UNUSABLE',
+      tenantId: 'acme-id',
+      reason: 'suspended_observed'
+    })
+  })
+
+  it('counts a tenant that is pending deletion under its own reason', async () => {
+    const tally = new AuthMetricsTally()
+    const registry = await seeded('active')
+    const { gate } = gateOf(optionsOf(OBSERVE), registry, tally)
+    await updated(registry, 'acme-id', {
+      status: 'pending_deletion',
+      deletionScheduledFor: new Date('2026-03-01T00:00:00Z')
+    })
+
+    await gate.assertUsable('acme-id')
+
+    expect(tally.snapshot().tenantRefusals.pending_deletion_observed).toBe(1)
+    expect(info.mock.calls[0]?.[0]).toMatchObject({
+      event: 'AUTH_TENANT_UNUSABLE',
+      reason: 'pending_deletion_observed'
+    })
+  })
+
+  it('logs again inside one window when the reason a tenant is unusable changes', async () => {
+    const registry = await seeded('active')
+    const { gate } = gateOf(optionsOf({ mode: 'observe', cacheTtlSeconds: 0 }), registry)
+    const events = (): string[] =>
+      info.mock.calls.map(([line]) => {
+        const { event, reason } = line as { event: string; reason?: string }
+        return `${event}:${reason ?? ''}`
+      })
+
+    await gate.assertUsable('acme-id')
+    await updated(registry, 'acme-id', { status: 'suspended', suspendedAt: new Date() })
+    await gate.assertUsable('acme-id')
+    await gate.assertUsable('acme-id')
+    await updated(registry, 'acme-id', {
+      status: 'pending_deletion',
+      deletionScheduledFor: new Date('2026-03-01T00:00:00Z')
+    })
+    await gate.assertUsable('acme-id')
+
+    expect(events()).toEqual([
+      'AUTH_TENANT_UNUSABLE:suspended_observed',
+      'AUTH_TENANT_UNUSABLE:pending_deletion_observed'
+    ])
+  })
+
+  it('logs a tenant that goes from unregistered to suspended inside one window', async () => {
+    const { registry } = createInMemoryTenantRegistry()
+    const { gate } = gateOf(optionsOf({ mode: 'observe', cacheTtlSeconds: 0 }), registry)
+
+    await gate.assertUsable('acme-id')
+    await registry.create({
+      id: 'acme-id',
+      hostLabel: 'acme',
+      domains: [],
+      displayName: 'Acme',
+      status: 'suspended',
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+      suspendedAt: new Date('2026-02-01T00:00:00Z'),
+      deletionScheduledFor: null,
+      metadata: {}
+    })
+    await gate.assertUsable('acme-id')
+
+    expect(info.mock.calls.map(([line]) => (line as { event: string }).event)).toEqual([
+      'AUTH_TENANT_UNREGISTERED',
+      'AUTH_TENANT_UNUSABLE'
+    ])
+  })
+
+  it('counts a lookup once when only the once-per-window write fails', async () => {
+    const tally = new AuthMetricsTally()
+    const { gate, redis } = gateOf(optionsOf(OBSERVE), await seeded(), tally)
+    const fill = redis.setIfAbsent.bind(redis)
+    // Only the once-per-window marker fails; the cache fill that reads the registry still works.
+    Object.assign(redis, {
+      setIfAbsent: jest.fn((key: string, value: string, ttl: number) =>
+        /^tn:(unreg|suspended_observed|pending_deletion_observed):/u.test(key)
+          ? Promise.reject(new Error('redis down'))
+          : fill(key, value, ttl)
+      )
+    })
+
+    await expect(gate.assertUsable('ghost')).resolves.toBeUndefined()
+    await expect(gate.assertUsable('acme-id')).resolves.toBeUndefined()
+
+    const counts = tally.snapshot().tenantRefusals
+    expect(counts.unregistered_observed).toBe(1)
+    expect(counts.suspended_observed).toBe(1)
+    expect(counts.registry_unavailable).toBe(0)
+    expect(warn.mock.calls.map(([line]) => (line as { operation: string }).operation)).toEqual([
+      'tenant_registry_observe',
+      'tenant_registry_observe'
+    ])
   })
 
   it('counts every unregistered lookup and logs once per window', async () => {

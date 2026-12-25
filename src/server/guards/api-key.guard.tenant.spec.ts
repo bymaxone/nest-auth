@@ -63,9 +63,13 @@ function build(options: {
   row: ReturnType<typeof makeRow>
   resolver?: (req: unknown) => unknown
   installationScopes?: string[]
+  auditMode?: 'best-effort' | 'required'
 }): { guard: ApiKeyGuard; events: ApiKeyAccessEvent[] } {
   const repo = new MemoryApiKeyRepository([options.row])
-  const opts = makeOptions({ installationScopes: options.installationScopes ?? [] })
+  const opts = makeOptions({
+    installationScopes: options.installationScopes ?? [],
+    ...(options.auditMode === undefined ? {} : { auditMode: options.auditMode })
+  })
   if (options.resolver !== undefined) {
     ;(opts as { tenantIdResolver?: unknown }).tenantIdResolver = options.resolver
   }
@@ -110,26 +114,38 @@ describe('ApiKeyGuard ownership', () => {
       )
     })
 
-    it('lets a Redis outage 503 through, never an invalid key', async () => {
-      const { guard } = build({
-        row: TENANT_KEY,
-        resolver: () => Promise.reject(new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE))
-      })
+    describe.each([
+      ['a Redis outage', AUTH_ERROR_CODES.SERVICE_UNAVAILABLE],
+      ['a registry outage', AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE]
+    ] as const)('%s', (_name, code) => {
+      it.each(['best-effort', 'required'] as const)(
+        'answers its 503 and still writes the denied audit event in %s mode',
+        async (auditMode) => {
+          const errors: unknown[] = []
+          jest.spyOn(Logger.prototype, 'error').mockImplementation((m) => {
+            errors.push(m)
+          })
+          const { guard, events } = build({
+            row: TENANT_KEY,
+            auditMode,
+            resolver: () => Promise.reject(new AuthException(code))
+          })
 
-      expect(await codeOf(guard.canActivate(contextFor('read', request())))).toBe(
-        AUTH_ERROR_CODES.SERVICE_UNAVAILABLE
-      )
-    })
+          expect(await codeOf(guard.canActivate(contextFor('read', request())))).toBe(code)
 
-    it('lets the registry-unavailable 503 through, never an invalid key', async () => {
-      const { guard } = build({
-        row: TENANT_KEY,
-        resolver: () =>
-          Promise.reject(new AuthException(AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE))
-      })
-
-      expect(await codeOf(guard.canActivate(contextFor('read', request())))).toBe(
-        AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE
+          expect(events).toHaveLength(1)
+          expect(events[0]).toMatchObject({
+            outcome: 'denied',
+            reason: 'store_error',
+            keyId: TENANT_KEY.id,
+            tenantId: 'a',
+            method: 'GET',
+            route: '/videos/:id'
+          })
+          expect(errors).toEqual([
+            eventOf('AUTH_STORE_FAILED', { operation: 'api_key_tenant', detail: '<error>' })
+          ])
+        }
       )
     })
   })

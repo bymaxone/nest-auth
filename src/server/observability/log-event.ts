@@ -72,6 +72,7 @@ export type StoreOperation =
   | 'account_status_cache_write'
   | 'api_key_last_used_flush'
   | 'api_key_lookup'
+  | 'api_key_tenant'
   | 'cache_invalidation'
   | 'dead_member_prune'
   | 'grace_pointer_prune'

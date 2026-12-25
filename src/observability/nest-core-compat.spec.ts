@@ -71,6 +71,8 @@ describe('observability against @bymax-one/nest-core', () => {
     )
     expect(text).toContain('bymax_auth_bruteforce_lockouts_total 0')
     expect(text).toContain('bymax_auth_tenant_refusals_total{reason="unregistered_observed"} 0')
+    expect(text).toContain('bymax_auth_tenant_refusals_total{reason="suspended_observed"} 0')
+    expect(text).toContain('bymax_auth_tenant_refusals_total{reason="pending_deletion_observed"} 0')
     expect(text).toContain('bymax_auth_tenant_refusals_total{reason="registry_unavailable"} 0')
   })
 
@@ -117,7 +119,7 @@ describe('observability against @bymax-one/nest-core', () => {
       samples.map((line) => /outcome="([^"]*)"/.exec(line)?.[1]).filter(Boolean)
     )
 
-    expect(samples).toHaveLength(2 * (5 + 4 + 3) + 3)
+    expect(samples).toHaveLength(2 * (5 + 4 + 3) + 5)
     expect([...planes].sort()).toEqual(['dashboard', 'platform'])
     expect([...outcomes].sort()).toEqual(
       [

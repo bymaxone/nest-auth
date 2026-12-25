@@ -60,6 +60,13 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Fixed
 
+- The service-key guard no longer turns an outage of the host's `tenantIdResolver` into `401 auth.api_key_invalid`. A resolver
+  that throws `auth.service_unavailable` or `auth.tenant_registry_unavailable` now gets that 503, and the request ends as a
+  `denied` `onApiKeyRequest` event with reason `store_error` that names the key and its tenant (`AUTH_STORE_FAILED`, operation
+  `api_key_tenant`), as an outage of the key lookup already does. Any other resolver fault, and an unknown host, still answer
+  `401 auth.api_key_invalid`. **Apply to a derived backend:** a client that retries only on 503 now retries a service call made
+  during a resolver outage; an alert on `auth.api_key_invalid` stops counting those calls, and an audit consumer that counts
+  `store_error` sees them.
 - `createInMemoryUserDirectoryStore` keys its rows by tenant and id together and lists the rows of two tenants that share an instant and an id by tenant id, the larger first, with the tenant in the cursor. A cursor minted before this change is malformed and restarts from the first page.
 - The last-holder rule of the directory writes (`updateStatusGuarded`, `updateRole`, `deleteGuarded`) compares a status to `blockedStatuses` ignoring letter case, in `createInMemoryUserDirectoryStore` and in the admin module. When the row just read holds exactly `statuses.active` or `statuses.suspended`, the module hands the directory the configured `blockedStatuses` plus its own `statuses.suspended` spelling if the list does not hold that exact spelling, so an account the module suspended counts as blocked for a store that compares exactly. For any other row the list goes through unchanged, so a column that cannot hold that spelling (an upper-case enum under the default `statuses`) does not receive it, provided both `statuses` entries are spellings the column can hold: with `active: 'ACTIVE'` and the default `suspended`, the appended `'suspended'` is still sent and an enum rejects it. A row the host wrote in a spelling of its own is covered by the port rule, which the kit does not check: the kit changes the spelling of the list, never of a row. When the target's status is neither `statuses.active` nor `statuses.suspended` exactly (`'ACTIVE'` under the defaults counts), a store that compares exactly may count a holder this module suspended as active, so the last working holder can be demoted. For a removal, the module's own check, which ignores letter case, still refuses when every holder fits in the first page it reads.
 - `createAuthValidationPipe()` no longer leaves Nest to import `class-validator` and `class-transformer`
@@ -83,8 +90,8 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - **Tenant registry reads, in observe mode.** A host that binds `BYMAX_AUTH_TENANT_REGISTRY` and sets
   `tenants.mode: 'observe'` gets a gate that looks every resolved tenant up in the registry through a bounded cache
   (only the gate fields are cached; fills use `NX`) and reports an unregistered tenant instead of
-  refusing it: the `AUTH_TENANT_UNREGISTERED` event (level `log`, once per window per tenant) and the
-  `bymax_auth_tenant_refusals_total{reason}` counter (`unregistered_observed`, `registry_unavailable`). Nothing is refused yet; `mode: 'enforce'` arrives in a later release.
+  refusing it: the `AUTH_TENANT_UNREGISTERED` and `AUTH_TENANT_UNUSABLE` events (level `log`, once per window per tenant and reason) and the
+  `bymax_auth_tenant_refusals_total{reason}` counter (`unregistered_observed`, `suspended_observed`, `pending_deletion_observed`, `registry_unavailable`). Nothing is refused yet; `mode: 'enforce'` arrives in a later release.
   An IP host is no tenant and never reaches the registry or the cache.
 - `registryTenantResolver(...)` resolves the tenant from the request host against the registry, and the optional
   `controllers.tenantProbe` route answers only whether a tenant exists for a host (it needs `registryTenantResolver`).

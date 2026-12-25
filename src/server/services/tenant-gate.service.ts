@@ -23,7 +23,7 @@ import { BYMAX_AUTH_OPTIONS, BYMAX_AUTH_TENANT_REGISTRY } from '../bymax-auth.co
 import type { ResolvedOptions } from '../config/resolved-options'
 import { sha256 } from '../crypto/secure-token'
 import type { ITenantRegistry } from '../interfaces/tenant-registry.interface'
-import { AuthMetricsTally } from '../observability/auth-metrics-tally'
+import { AuthMetricsTally, type TenantRefusalReason } from '../observability/auth-metrics-tally'
 import { logEvent, logStore } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { normaliseHost } from '../utils/normalise-host'
@@ -32,6 +32,19 @@ import { Pinned, checked, pinned } from '../utils/settle'
 import { TenantRegistryCache, type GateTenant } from './tenant-registry-cache'
 
 const IPV4 = /^\d{1,3}(?:\.\d{1,3}){3}$/u
+
+/** What observe mode reports about a tenant it let through. */
+type ObservedReason = Extract<
+  TenantRefusalReason,
+  'unregistered_observed' | 'suspended_observed' | 'pending_deletion_observed'
+>
+
+/** The reason a looked-up tenant would be refused once the gate enforces, or `null` for a usable one. */
+function observedReason(tenant: GateTenant | null): ObservedReason | null {
+  if (tenant === null) return 'unregistered_observed'
+  if (tenant.status === 'suspended') return 'suspended_observed'
+  return tenant.status === 'pending_deletion' ? 'pending_deletion_observed' : null
+}
 
 /**
  * Looks tenants up through the registry and its cache.
@@ -160,29 +173,41 @@ export class TenantGateService implements OnModuleInit, OnModuleDestroy {
   /**
    * Reports the tenant a credential flow resolved.
    *
-   * In `observe` mode nothing is refused: an unregistered tenant is logged once per window and
-   * counted, and a registry failure is logged and let through.
+   * In `observe` mode nothing is refused. A tenant the registry does not hold, one that is suspended
+   * and one that is pending deletion are each counted on every lookup and logged once per window
+   * and reason; a registry failure is counted and logged, and the flow goes on.
    *
    * @param tenantId - The id the host's resolver decided.
    */
   @Pinned()
   async assertUsable(tenantId: string): Promise<void> {
     if (this.cache === null) return
+    let reason: ObservedReason | null
     try {
-      if ((await pinned(this.cache.findById(tenantId))) !== null) return
-      this.tally?.tenantRefusal('unregistered_observed')
-      await pinned(this.logOncePerWindow(tenantId))
+      reason = observedReason(await pinned(this.cache.findById(tenantId)))
     } catch (error: unknown) {
       this.tally?.tenantRefusal('registry_unavailable')
+      logStore(this.logger, 'AUTH_STORE_DEGRADED', 'tenant_registry_observe', error)
+      return
+    }
+    if (reason === null) return
+    // The registry answered, so the lookup is counted whatever happens to the log below.
+    this.tally?.tenantRefusal(reason)
+    try {
+      await pinned(this.logOncePerWindow(tenantId, reason))
+    } catch (error: unknown) {
       logStore(this.logger, 'AUTH_STORE_DEGRADED', 'tenant_registry_observe', error)
     }
   }
 
-  private async logOncePerWindow(tenantId: string): Promise<void> {
+  private async logOncePerWindow(tenantId: string, reason: ObservedReason): Promise<void> {
     const ttl = Math.max(1, this.options.tenants.cacheTtlSeconds)
-    const first = await pinned(this.redis.setIfAbsent(`tn:unreg:${sha256(tenantId)}`, '1', ttl))
-    if (first) {
-      logEvent(this.logger, 'AUTH_TENANT_UNREGISTERED', { tenantId: tenantId.slice(0, 128) })
-    }
+    const key = `tn:${reason === 'unregistered_observed' ? 'unreg' : reason}:${sha256(tenantId)}`
+    const first = await pinned(this.redis.setIfAbsent(key, '1', ttl))
+    if (!first) return
+    const id = tenantId.slice(0, 128)
+    if (reason === 'unregistered_observed')
+      logEvent(this.logger, 'AUTH_TENANT_UNREGISTERED', { tenantId: id })
+    else logEvent(this.logger, 'AUTH_TENANT_UNUSABLE', { tenantId: id, reason })
   }
 }

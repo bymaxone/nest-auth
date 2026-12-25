@@ -357,6 +357,11 @@ export const AUTH_LOG_EVENTS = {
     message: 'a request resolved to a tenant the registry does not hold',
     fields: ['tenantId']
   },
+  AUTH_TENANT_UNUSABLE: {
+    level: 'log',
+    message: 'a request resolved to a tenant that is suspended or pending deletion',
+    fields: ['tenantId', 'reason']
+  },
   AUTH_PROVIDER_MISSING: {
     level: 'warn',
     message: 'no email provider is configured',

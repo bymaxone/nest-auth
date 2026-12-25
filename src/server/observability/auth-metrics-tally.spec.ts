@@ -25,7 +25,12 @@ describe('AuthMetricsTally', () => {
       expect(Object.values(snapshot.logins[plane]).every((count) => count === 0)).toBe(true)
     }
     expect(snapshot.lockouts).toBe(0)
-    expect(snapshot.tenantRefusals).toEqual({ unregistered_observed: 0, registry_unavailable: 0 })
+    expect(snapshot.tenantRefusals).toEqual({
+      unregistered_observed: 0,
+      suspended_observed: 0,
+      pending_deletion_observed: 0,
+      registry_unavailable: 0
+    })
   })
 
   // Scenario: one event of each kind on one plane. Expected: exactly that count moves, on that plane only.
@@ -68,6 +73,8 @@ describe('AuthMetricsTally', () => {
 
     expect(tally.snapshot().tenantRefusals).toEqual({
       unregistered_observed: 2,
+      suspended_observed: 0,
+      pending_deletion_observed: 0,
       registry_unavailable: 1
     })
   })
