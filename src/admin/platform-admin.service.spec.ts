@@ -15,6 +15,7 @@ import type { AdminAuditEvent, IPlatformUserRepository } from '@bymax-one/nest-a
 
 import { PlatformLoginDto } from '../server/dto/platform-login.dto'
 import { AdminAuditRunner } from './admin-audit-runner'
+import { PlatformAdminActions } from './platform-admin-actions'
 import { PlatformAdminService } from './platform-admin.service'
 import { guardAdminPlatformUsers } from './platform-user-writes'
 
@@ -107,13 +108,23 @@ function build(setup: Setup = {}) {
           blockedStatuses: setup.blocked ?? ['suspended']
         }
   const guarded = repo === undefined ? undefined : guardAdminPlatformUsers(repo)
+  const protectedRole = setup.bare === true ? undefined : 'SUPER'
+  const actions = new PlatformAdminActions(
+    runner,
+    options as never,
+    setup.statuses ?? STATUSES,
+    guarded,
+    protectedRole,
+    undefined
+  )
   const service = new PlatformAdminService(
     runner,
     options as never,
     setup.statuses ?? STATUSES,
     passwords,
+    actions,
     guarded,
-    setup.bare === true ? undefined : 'SUPER'
+    protectedRole
   )
   return { service, events, passwords, repo: repo as jest.Mocked<IPlatformUserRepository> }
 }
@@ -124,6 +135,16 @@ describe('PlatformAdminService boot check and policy fields', () => {
     expect(() => build({ blocked: ['banned'] })).toThrow(
       "platform.statuses.suspended ('suspended') is not in blockedStatuses"
     )
+  })
+
+  /** An active status the sign-in gate blocks would lock out every account created with it. */
+  it('refuses a platform active status that is blocked', () => {
+    expect(() =>
+      build({
+        statuses: { active: 'inactive', suspended: 'suspended' },
+        blocked: ['suspended', 'Inactive']
+      })
+    ).toThrow("platform.statuses.active ('inactive') is in blockedStatuses")
   })
 
   /** Without a repository nothing can suspend, and with the plane off nothing signs in: neither is checked. */
@@ -162,6 +183,10 @@ describe('PlatformAdminService.describeConfig', () => {
       canList: true,
       canCount: true,
       canCreate: true,
+      canChangeRole: false,
+      canSuspend: false,
+      canReactivate: false,
+      canRevokeSessions: false,
       mfa: 'required',
       checkStatus: true,
       maxPageSize: 100,
@@ -654,5 +679,27 @@ describe('PlatformAdminService create: who may grant, and what may sign in', () 
       ['AUTH_PLATFORM_ADMIN_CREATE created=false']
     ])
     log.mockRestore()
+  })
+})
+
+describe('PlatformAdminService delegates the four actions', () => {
+  // Scenario: each action method on a repository that lacks the guarded writes. Expected: the answer is
+  // the action's own 501 naming its first missing part, which shows the call reached PlatformAdminActions
+  // with the same input and caller.
+  it.each([
+    ['changeAdministratorRole', 'updateRole', { id: 'p1', role: 'SUPPORT' }],
+    ['suspendAdministrator', 'updateStatusGuarded', { id: 'p1' }],
+    ['reactivateAdministrator', 'updateStatusGuarded', { id: 'p1' }],
+    ['revokeAdministratorSessions', 'platformAuth', { id: 'p1' }]
+  ] as const)('should send %s to the action', async (method, missing, input) => {
+    const { service } = build()
+    const error = await failure(() => service[method](input, SYSTEM))
+    expect(codeOf(error)).toEqual({
+      error: {
+        code: AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED,
+        details: { missing: [missing] },
+        message: expect.any(String)
+      }
+    })
   })
 })

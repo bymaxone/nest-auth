@@ -648,6 +648,20 @@ export class PlatformAuthService {
     await pinned(this.endSessions(userId, 'all_sessions_revoked'))
   }
 
+  /**
+   * Ends the platform admin's outstanding access tokens and keeps the refresh sessions.
+   *
+   * Only the token epoch advances, so a token stamped before the call is refused at once. The admin's
+   * sessions stay, and the next refresh stamps whatever role the row holds then; a role change calls this
+   * so the old role stops working without signing the admin out.
+   *
+   * @param userId - The platform admin's internal ID.
+   */
+  async invalidatePlatformAccessTokens(userId: string): Promise<void> {
+    // The platform plane carries no tenant, as `endSessions` says.
+    await pinned(this.redis.bumpUserTokenEpoch(userId, undefined, 'platform'))
+  }
+
   /** {@link revokeAllPlatformSessions}, with the reason the host is told. */
   private async endSessions(userId: string, reason: SessionRevocationReason): Promise<void> {
     // The platform plane carries no tenant: its admins are cross-tenant by definition, which

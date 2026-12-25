@@ -19,7 +19,7 @@ export interface PlatformAdministratorView {
   mfaEnabled: boolean
   /** Whether the account's status is one of `blockedStatuses`, so it cannot sign in. */
   isBlocked: boolean
-  /** Whether the next sign-in is sent to enrolment: `platform.mfa` is `'required'` and no factor is enrolled. */
+  /** Whether `platform.mfa` is `'required'` and no factor is enrolled, so an account that can sign in is sent to enrolment first. */
   mfaEnrollmentRequired: boolean
   lastLoginAt: string | null
   createdAt: string
@@ -60,6 +60,14 @@ export interface PlatformAdminConfig {
    * `roles.platformHierarchy` (every role is refused otherwise).
    */
   canCreate: boolean
+  /** Whether `changeAdministratorRole` would not answer `501`: repository, `updateRole`, the plane and the platform sessions. */
+  canChangeRole: boolean
+  /** Whether `suspendAdministrator` would not answer `501`: repository, `updateStatusGuarded`, the plane and the platform sessions. */
+  canSuspend: boolean
+  /** Whether `reactivateAdministrator` would not answer `501`: repository, `updateStatusGuarded` and the plane. */
+  canReactivate: boolean
+  /** Whether `revokeAdministratorSessions` would not answer `501`: a repository and the platform sessions. */
+  canRevokeSessions: boolean
   /** `platform.mfa`: `'required'` sends a first sign-in to enrolment. */
   mfa: 'optional' | 'required'
   checkStatus: boolean
