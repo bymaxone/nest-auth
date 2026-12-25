@@ -11,6 +11,7 @@ import { Test } from '@nestjs/testing'
 import {
   BYMAX_AUTH_EMAIL_PROVIDER,
   BYMAX_AUTH_HOOKS,
+  BYMAX_AUTH_PLATFORM_USER_REPOSITORY,
   BYMAX_AUTH_REDIS_CLIENT,
   BYMAX_AUTH_USER_DIRECTORY_REPOSITORY,
   BYMAX_AUTH_USER_REPOSITORY,
@@ -28,6 +29,10 @@ import { AuthAdminService } from './auth-admin.service'
 import { BymaxAuthAdminModule } from './bymax-auth-admin.module'
 import { BYMAX_AUTH_USER_DIRECTORY_REPOSITORY as ADMIN_ENTRY_DIRECTORY_TOKEN } from './index'
 import type { BymaxAuthAdminResolvedOptions } from './bymax-auth-admin.module'
+import {
+  BYMAX_AUTH_ADMIN_PLATFORM_PROTECTED_ROLE,
+  BYMAX_AUTH_ADMIN_PLATFORM_STATUSES
+} from './platform-admin-options'
 import { BYMAX_AUTH_ADMIN_PROTECTED_ROLE } from './protected-role'
 
 /** A host configuration service whose values arrive late. */
@@ -45,16 +50,24 @@ const ABSENT = Symbol('ABSENT')
 @Module({ providers: [LateConfig], exports: [LateConfig] })
 class LateConfigModule {}
 
-/** Boots both modules, the admin one with its options read from `LateConfig`. */
-function boot(
-  given: unknown,
-  hierarchy: Record<string, string[]>,
-  opts: { directory?: boolean; blockedStatuses?: string[]; optionalAbsent?: boolean } = {}
-) {
-  const auth = BymaxAuthModule.registerAsync({
+/** What the boot helper can switch on in the main module. */
+interface BootOptions {
+  directory?: boolean
+  blockedStatuses?: string[]
+  optionalAbsent?: boolean
+  platformHierarchy?: Record<string, string[]>
+  platformRepository?: boolean
+  planeOff?: boolean
+}
+
+/** The main module's registration for a boot case. */
+function mainModule(hierarchy: Record<string, string[]>, opts: BootOptions) {
+  const platform = opts.platformHierarchy
+  return BymaxAuthModule.registerAsync({
     useFactory: () => ({
       jwt: { secret: 'xY9!kL2@mN5#pQ8$rS1%tU4^vW7&zA0B' },
-      roles: { hierarchy },
+      roles: { hierarchy, ...(platform === undefined ? {} : { platformHierarchy: platform }) },
+      ...(platform === undefined ? {} : { platform: { enabled: opts.planeOff !== true } }),
       rateLimit: { enabled: false },
       ...(opts.blockedStatuses === undefined ? {} : { blockedStatuses: opts.blockedStatuses })
     }),
@@ -63,6 +76,9 @@ function boot(
       { provide: BYMAX_AUTH_USER_REPOSITORY, useValue: {} },
       { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: completeEmailProvider() },
       { provide: BYMAX_AUTH_HOOKS, useValue: {} },
+      ...(opts.platformRepository === true
+        ? [{ provide: BYMAX_AUTH_PLATFORM_USER_REPOSITORY, useValue: { findById: jest.fn() } }]
+        : []),
       ...(opts.directory === true
         ? [
             {
@@ -73,6 +89,11 @@ function boot(
         : [])
     ]
   })
+}
+
+/** Boots both modules, the admin one with its options read from `LateConfig`. */
+function boot(given: unknown, hierarchy: Record<string, string[]>, opts: BootOptions = {}) {
+  const auth = mainModule(hierarchy, opts)
   return Test.createTestingModule({
     imports: [
       auth,
@@ -230,12 +251,12 @@ describe('BymaxAuthAdminModule.forRootAsync', () => {
     await expect(boot(null, { ADMIN: [] })).rejects.toMatchObject({
       message:
         'BymaxAuthAdminModule: the forRootAsync factory must return an object with the optional keys ' +
-        '`statuses` and `protectedRole`.'
+        '`statuses`, `protectedRole` and `platform`.'
     })
     await expect(boot({ protectedRoles: 'ADMIN' }, { ADMIN: [] })).rejects.toMatchObject({
       message:
         "BymaxAuthAdminModule: the forRootAsync factory returned an unknown key 'protectedRoles'; " +
-        'it may return only `statuses` and `protectedRole`.'
+        'it may return only `statuses`, `protectedRole` and `platform`.'
     })
   })
 
@@ -281,5 +302,105 @@ describe('BymaxAuthAdminModule.forRootAsync', () => {
   // Scenario: the admin entry re-exports the directory token. Expected: the same value as the main entry.
   it('re-exports the directory token as the same value', () => {
     expect(ADMIN_ENTRY_DIRECTORY_TOKEN).toBe(BYMAX_AUTH_USER_DIRECTORY_REPOSITORY)
+  })
+})
+
+describe('BymaxAuthAdminModule.forRootAsync platform option', () => {
+  const HIERARCHY = { MEMBER: [] as string[] }
+
+  // Scenario: the factory returns `platform` with a status and a role. Expected: the platform tokens carry the
+  // resolved values and the account ones stay at their defaults.
+  it('resolves the platform statuses and protected role from the factory', async () => {
+    const moduleRef = await boot(
+      { platform: { statuses: { active: ' on ' }, protectedRole: 'LOW' } },
+      HIERARCHY,
+      { platformHierarchy: { TOP: ['LOW'], LOW: [] } }
+    )
+
+    expect(moduleRef.get(BYMAX_AUTH_ADMIN_PLATFORM_STATUSES)).toEqual({
+      active: 'on',
+      suspended: 'suspended'
+    })
+    expect(moduleRef.get(BYMAX_AUTH_ADMIN_PLATFORM_PROTECTED_ROLE)).toBe('LOW')
+    expect(moduleRef.get(BYMAX_AUTH_ADMIN_STATUSES)).toEqual({
+      active: 'active',
+      suspended: 'suspended'
+    })
+    await moduleRef.close()
+  })
+
+  // Scenario: no `platform` from the factory, one platform role includes every other. Expected: it is the default.
+  it('defaults the platform protected role to the role that includes every other', async () => {
+    const moduleRef = await boot({}, HIERARCHY, { platformHierarchy: { TOP: ['LOW'], LOW: [] } })
+
+    expect(moduleRef.get(BYMAX_AUTH_ADMIN_PLATFORM_PROTECTED_ROLE)).toBe('TOP')
+    await moduleRef.close()
+  })
+
+  // Scenario: the platform plane is off. Expected: boot succeeds and there is no platform protected role, even
+  // though a role was named: a host that never enabled the plane must still boot.
+  it('leaves the platform protected role unset when the plane is off', async () => {
+    const moduleRef = await boot({ platform: { protectedRole: 'LOW' } }, HIERARCHY)
+
+    expect(moduleRef.get(BYMAX_AUTH_ADMIN_PLATFORM_PROTECTED_ROLE)).toBeUndefined()
+    await moduleRef.close()
+  })
+
+  // Scenario: the factory returns a platform status that is blank. Expected: boot fails naming
+  // `platform.statuses`, not the account plane's `statuses`.
+  it('names platform.statuses when the factory returns a blank platform status', async () => {
+    await expect(boot({ platform: { statuses: { active: '  ' } } }, HIERARCHY)).rejects.toThrow(
+      'BymaxAuthAdminModule: platform.statuses.active must be a non-blank string of at most 64 characters.'
+    )
+  })
+
+  // Scenario: through the factory, the host's `blockedStatuses` lacks the platform plane's
+  // default `suspended`. Expected: boot fails naming both options; the status in another letter case boots;
+  // so does a host that binds no platform repository.
+  it('refuses a platform suspended status the sign-in gate does not block', async () => {
+    const plane = { platformHierarchy: { TOP: [] }, platformRepository: true }
+
+    await expect(boot({}, HIERARCHY, { ...plane, blockedStatuses: ['held'] })).rejects.toThrow(
+      "platform.statuses.suspended ('suspended') is not in blockedStatuses"
+    )
+    const cased = await boot({}, HIERARCHY, { ...plane, blockedStatuses: ['SUSPENDED'] })
+    await cased.close()
+    const unbound = await boot({}, HIERARCHY, {
+      platformHierarchy: { TOP: [] },
+      blockedStatuses: ['held']
+    })
+    await unbound.close()
+  })
+
+  // Scenario: the plane is off and its hierarchy has no single top role. Expected: it boots.
+  it('boots with the plane off and no single top platform role', async () => {
+    const moduleRef = await boot({}, HIERARCHY, {
+      platformHierarchy: { A: [], B: [] },
+      planeOff: true
+    })
+
+    expect(moduleRef.get(BYMAX_AUTH_ADMIN_PLATFORM_PROTECTED_ROLE)).toBeUndefined()
+    await moduleRef.close()
+  })
+
+  // Scenario: a wrong role, an ambiguous hierarchy and a misspelled key. Expected: boot fails naming the platform.
+  it.each([
+    [
+      { platform: { protectedRole: 'NOPE' } },
+      { TOP: ['LOW'], LOW: [] },
+      'platform.protectedRole "NOPE" is not a role of roles.platformHierarchy.'
+    ],
+    [
+      {},
+      { A: [], B: [] },
+      'platform.protectedRole is not set and no single role of roles.platformHierarchy includes every other.'
+    ],
+    [
+      { platform: { protectedRoles: 'x' } },
+      { A: [] },
+      "platform has an unknown key 'protectedRoles'"
+    ]
+  ])('refuses %j', async (given, platformHierarchy, message) => {
+    await expect(boot(given, HIERARCHY, { platformHierarchy })).rejects.toThrow(message)
   })
 })

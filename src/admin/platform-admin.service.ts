@@ -30,19 +30,24 @@ import { assertActor, assertPlatformRoleWithinReach } from './admin-actor'
 import type { AdminActorInput } from './admin-actor'
 import { AdminAuditRunner } from './admin-audit-runner'
 import type { AdminAuditRecord } from './admin-audit-runner'
-import { BYMAX_AUTH_ADMIN_STATUSES } from './admin-options'
+import { assertSuspendedIsBlocked } from './admin-options'
 import type { AdminStatuses } from './admin-options'
 import { readCreateInput, readPlatformId, readPlatformPage } from './platform-admin-input'
 import type {
   CreatePlatformAdministratorInput,
   PlatformAdministratorListInput
 } from './platform-admin-input'
-import { BYMAX_AUTH_ADMIN_PLATFORM_USERS } from './platform-admin-options'
+import {
+  BYMAX_AUTH_ADMIN_PLATFORM_PROTECTED_ROLE,
+  BYMAX_AUTH_ADMIN_PLATFORM_STATUSES,
+  BYMAX_AUTH_ADMIN_PLATFORM_USERS
+} from './platform-admin-options'
 import {
   readAdministrator,
   readAdministratorCounts,
   readAdministratorPage
 } from './platform-admin-rows'
+import type { AdministratorViewPolicy } from './platform-admin-rows'
 import type {
   PlatformAdminConfig,
   PlatformAdministratorCounts,
@@ -53,7 +58,7 @@ import type {
 import { finishedCreate } from './platform-user-writes'
 
 /** What the platform administration reads of the authentication module's options. */
-type PlatformOptions = Pick<ResolvedOptions, 'roles' | 'platform'>
+type PlatformOptions = Pick<ResolvedOptions, 'roles' | 'platform' | 'blockedStatuses'>
 
 /** Only a platform administrator or a named system caller reaches this surface. */
 const SCOPE = { platformOnly: true, system: true } as const
@@ -88,13 +93,28 @@ export class PlatformAdminService {
   constructor(
     private readonly audit: AdminAuditRunner,
     @Inject(BYMAX_AUTH_OPTIONS) private readonly options: PlatformOptions,
-    @Inject(BYMAX_AUTH_ADMIN_STATUSES) private readonly statuses: AdminStatuses,
+    @Inject(BYMAX_AUTH_ADMIN_PLATFORM_STATUSES) private readonly statuses: AdminStatuses,
     @Inject(BYMAX_AUTH_PLATFORM_PASSWORD_PREPARER)
     private readonly passwords: IPlatformPasswordPreparer,
     @Optional()
     @Inject(BYMAX_AUTH_ADMIN_PLATFORM_USERS)
-    private readonly users?: IPlatformUserRepository
-  ) {}
+    private readonly users?: IPlatformUserRepository,
+    @Optional()
+    @Inject(BYMAX_AUTH_ADMIN_PLATFORM_PROTECTED_ROLE)
+    private readonly protectedRole?: string
+  ) {
+    // A suspension that leaves the account able to sign in is not one; only a bound repository can suspend.
+    if (users !== undefined && options.platform.enabled) {
+      assertSuspendedIsBlocked(statuses, options.blockedStatuses, 'platform.statuses')
+    }
+  }
+
+  private get policy(): AdministratorViewPolicy {
+    return {
+      blockedStatuses: this.options.blockedStatuses,
+      mfaRequired: this.options.platform.mfa === 'required'
+    }
+  }
 
   /**
    * Reports what this deployment can do on the platform plane.
@@ -115,6 +135,7 @@ export class PlatformAdminService {
       maxPageSize: MAX_PAGE_SIZE,
       defaultPageSize: DEFAULT_PAGE_SIZE,
       statuses: { ...this.statuses },
+      protectedRole: this.protectedRole ?? null,
       roles: Object.keys(this.options.roles.platformHierarchy ?? {})
     }
   }
@@ -135,7 +156,7 @@ export class PlatformAdminService {
     assertActor(actor, SCOPE)
     const list = this.requireMethod('list', (users) => users.list)
     const page = readPlatformPage(params)
-    return readAdministratorPage(await list(page), page.limit)
+    return readAdministratorPage(await list(page), page.limit, this.policy)
   }
 
   /**
@@ -168,7 +189,7 @@ export class PlatformAdminService {
     const findById = this.requireMethod('findById', (users) => users.findById)
     const row = await findById(readPlatformId(input))
     if (row === null) throw new AuthException(AUTH_ERROR_CODES.USER_NOT_FOUND)
-    return readAdministrator(row)
+    return readAdministrator(row, this.policy)
   }
 
   /**
@@ -222,10 +243,13 @@ export class PlatformAdminService {
   }
 
   /**
-   * Projects what the store answered and closes the audit record. Once the host's `create` has resolved the
-   * account exists, whether the guard refused to copy the row (`unreadable`) or the projection faults on it, so
-   * the audit says created, with the id only when the host's row held one, and the caller still gets the fault.
-   * After a create the host refused nothing was made, so the same fault closes as failed.
+   * Projects what the store answered and closes the audit record. This holds for a host that follows the
+   * port: its `create` throws when the e-mail is taken, so a `create` that resolved means the account exists,
+   * whether the guard refused to copy the row (`unreadable`) or the projection faults on it. The audit then
+   * says created, with the id only when the host's row held one, and the caller still gets the fault. A host
+   * that resolves `null` for a taken e-mail instead is audited `created: true` with no id; the library cannot
+   * tell the two apart, and that is accepted. After a create the host refused nothing was made, so the same
+   * fault closes as failed.
    */
   private async conclude(
     record: AdminAuditRecord,
@@ -237,7 +261,7 @@ export class PlatformAdminService {
     }
     let administrator: PlatformAdministratorView
     try {
-      administrator = readAdministrator(stored.row)
+      administrator = readAdministrator(stored.row, this.policy)
     } catch (error) {
       if (stored.created) await record.close('succeeded', { created: true, ...idOf(stored.row) })
       else await record.close('failed')

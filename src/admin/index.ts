@@ -5,6 +5,7 @@
  */
 
 export { BymaxAuthAdminModule } from './bymax-auth-admin.module'
+export type { BymaxAuthAdminPlatformOptions } from './platform-admin-options'
 export type {
   BymaxAuthAdminModuleAsyncOptions,
   BymaxAuthAdminModuleOptions,
