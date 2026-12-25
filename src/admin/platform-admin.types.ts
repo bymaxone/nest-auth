@@ -60,13 +60,13 @@ export interface PlatformAdminConfig {
    * `roles.platformHierarchy` (every role is refused otherwise).
    */
   canCreate: boolean
-  /** Whether `changeAdministratorRole` would not answer `501`: repository, `updateRole`, the plane and the platform sessions. */
+  /** Whether `changeAdministratorRole` would not answer `501`: a repository with `findById` and `updateRole`, the plane with its protected role and the platform sessions. */
   canChangeRole: boolean
-  /** Whether `suspendAdministrator` would not answer `501`: repository, `updateStatusGuarded`, the plane and the platform sessions. */
+  /** Whether `suspendAdministrator` would not answer `501`: a repository with `findById` and `updateStatusGuarded`, the plane with its protected role and the platform sessions. */
   canSuspend: boolean
-  /** Whether `reactivateAdministrator` would not answer `501`: repository, `updateStatusGuarded`, the plane and the platform sessions. */
+  /** Whether `reactivateAdministrator` would not answer `501`: a repository with `findById` and `updateStatusGuarded`, the plane with its protected role and the platform sessions. */
   canReactivate: boolean
-  /** Whether `revokeAdministratorSessions` would not answer `501`: a repository, the plane and the platform sessions. */
+  /** Whether `revokeAdministratorSessions` would not answer `501`: a repository with `findById`, the plane with its protected role and the platform sessions. */
   canRevokeSessions: boolean
   /** Whether `resetAdministratorMfa` would not answer `501`: a repository, the plane and the second-factor service. */
   canResetMfa: boolean
