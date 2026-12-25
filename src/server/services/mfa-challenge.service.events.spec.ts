@@ -8,6 +8,7 @@
 
 import { createHash } from 'node:crypto'
 
+import { Logger } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 
 import {
@@ -108,7 +109,7 @@ function codeOf(error: AuthException): unknown {
   return (error.getResponse() as { error: { code: string } }).error.code
 }
 
-describe('MfaService.challenge — the login record', () => {
+describe('MfaService.challenge — the login and failure records', () => {
   let service: MfaService
   const settleEvent = jest.fn()
 
@@ -213,12 +214,58 @@ describe('MfaService.challenge — the login record', () => {
     })
   })
 
-  // Scenario: a wrong code. Expected: nothing recorded, so a login that never happened leaves no row.
-  it('records nothing for a wrong code', async () => {
+  // Scenario: a wrong code on each plane. Expected: one mfa_challenge_failed for the account and no
+  // login, so a sign-in that never happened leaves no login row.
+  it.each([
+    ['dashboard', 'tenant-1', 'user-1'],
+    ['platform', '', 'admin-1']
+  ] as const)(
+    'records one mfa_challenge_failed and no login on %s',
+    async (plane, tenantId, userId) => {
+      arrange(plane)
+
+      await refusalOf(service.challenge('temp.jwt', '000000', '1.2.3.4', 'ua'))
+
+      expect(settleEvent.mock.calls.map((call) => call[0] as unknown)).toEqual([
+        {
+          type: 'mfa_challenge_failed',
+          plane,
+          tenantId,
+          userId,
+          email: 'A@Example.com',
+          ip: '1.2.3.4',
+          userAgent: 'ua'
+        }
+      ])
+      expect(mockTokenManager.issueTokens).not.toHaveBeenCalled()
+    }
+  )
+
+  // Scenario: required mode refuses the append of a failed challenge. Expected: the failure was
+  // already counted, no session opens, the invalid-code line was logged, and the caller gets
+  // service_unavailable in place of the invalid-code refusal.
+  it('counts and logs a wrong code before the store refuses its append', async () => {
     arrange('dashboard')
+    settleEvent.mockRejectedValue(new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE))
+    const logged = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
 
-    await refusalOf(service.challenge('temp.jwt', '000000', '1.2.3.4', 'ua'))
+    const error = await refusalOf(service.challenge('temp.jwt', '000000', 'ip', 'ua'))
 
+    expect(codeOf(error)).toBe(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE)
+    expect(mockBruteForce.recordFailure).toHaveBeenCalledTimes(1)
+    expect(logged).toHaveBeenCalledWith(expect.objectContaining({ event: 'AUTH_MFA_CODE_INVALID' }))
+    expect(mockTokenManager.issueTokens).not.toHaveBeenCalled()
+  })
+
+  // Scenario: the account is locked out of the challenge. Expected: the attempt is refused before
+  // the code is read, so nothing is recorded.
+  it('records nothing for a locked-out challenge', async () => {
+    arrange('dashboard')
+    mockBruteForce.isLockedOut.mockResolvedValue(true)
+
+    const error = await refusalOf(service.challenge('temp.jwt', '000000', 'ip', 'ua'))
+
+    expect(codeOf(error)).toBe(AUTH_ERROR_CODES.ACCOUNT_LOCKED)
     expect(settleEvent).not.toHaveBeenCalled()
   })
 

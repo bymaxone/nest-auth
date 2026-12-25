@@ -30,6 +30,7 @@ import { MFA_LOG_CONTEXT } from '../utils/mfa-log-context'
 import { verifyRecoveryCode } from '../utils/mfa-recovery-codes'
 import { platformUserAsSafeUser, toSafePlatformUser, toSafeUser } from '../utils/mfa-safe-user'
 import { decryptWithRotation, encryptMfaSecret, holdsSecret } from '../utils/mfa-secret-cipher'
+import { recordAccountEvent } from '../utils/record-account-event'
 import { runDetached } from '../utils/run-detached'
 import { checked, pinned, PinnedAll } from '../utils/settle'
 import { AuthEventsRecorder } from './auth-events.recorder'
@@ -189,7 +190,7 @@ export class MfaChallengeService {
     const { valid, spentDigest } = await pinned(
       this.checkCode(user, scope, opened.secret, code, mfa)
     )
-    if (!valid) await pinned(this.refuseWrongCode(scope))
+    if (!valid) await pinned(this.refuseWrongCode(scope, user.email, ip, userAgent))
     await pinned(this.flowLockout.reset('challenge', context, userId, tenantId))
 
     await pinned(this.consumeOrRefuse(tempTokenJti))
@@ -258,12 +259,28 @@ export class MfaChallengeService {
    * until the lockout surfaces `ACCOUNT_LOCKED`.
    *
    * @param scope - The plane, account and tenant the challenge belongs to.
+   * @param email - The address of the account, for the event.
+   * @param ip - The request's address.
+   * @param userAgent - The request's agent.
    * @throws {@link AuthException} `MFA_INVALID_CODE`, always.
    */
-  private async refuseWrongCode(scope: ChallengeScope): Promise<never> {
+  private async refuseWrongCode(
+    scope: ChallengeScope,
+    email: string,
+    ip: string,
+    userAgent: string
+  ): Promise<never> {
     const { userId, context, tenantId } = scope
     await pinned(this.flowLockout.recordFailure('challenge', context, userId, tenantId))
     logEvent(this.logger, 'AUTH_MFA_CODE_INVALID', { plane: context, flow: 'challenge' })
+    await pinned(
+      recordAccountEvent(
+        this.events,
+        'mfa_challenge_failed',
+        { userId, plane: context, tenantId, email },
+        { ip, userAgent }
+      )
+    )
     throw new AuthException(AUTH_ERROR_CODES.MFA_INVALID_CODE)
   }
 

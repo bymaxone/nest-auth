@@ -364,10 +364,12 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // It also carries the four tenant error codes and the tenant vocabulary.
 // It also carries `guardPlatformUserRepository` and the platform password preparer, which the platform administration
 // of the admin subpath reads through the shared runtime.
-// The server line holds the measured entry, 249,233 B, plus 30 B of headroom. The embedded package version can move
+// It also carries the second-factor event records (`record-account-event`, the one module that entered the bundle) and
+// their four call sites, 428 B over the previous line, 249,874, and no prose that could live in an erased file.
+// The server line holds the measured entry, 250,302 B, plus 30 B of headroom. The embedded package version can move
 // the compressed size without changing the raw length.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 249_874 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 250_332 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, the account actions with the protected-role and actor-reach rules, the address mask, the module and
