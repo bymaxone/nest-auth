@@ -4,6 +4,8 @@
  * @layer Testing
  */
 
+import { createHash } from 'node:crypto'
+
 import type { MembershipPage } from '../server/interfaces/membership-repository.interface'
 
 /** The key a page is ordered by: an instant, then an id. */
@@ -15,7 +17,8 @@ export function byKey(a: PageKey, b: PageKey): number {
 }
 
 /**
- * Reads a cursor, which holds the list it was issued for and the key of the last row it returned.
+ * Reads a cursor, which holds the digest of the list it was issued for (see {@link scopeOf}) and the key
+ * of the last row it returned, so its length does not grow with the list's filters.
  *
  * @returns The key to continue after, or `null` for a cursor that is malformed or was issued for
  *   another list, which restarts the list instead of widening it.
@@ -32,7 +35,10 @@ function readCursor(cursor: string | undefined, scope: string): PageKey | null {
   }
 }
 
-/** The scope of a cursor: the list it pages and the ids that narrow it, so no list takes another's. */
+/**
+ * The scope of a cursor: a digest of the list it pages and the ids and filters that narrow it, so no list
+ * takes another's and the cursor's length does not grow with them.
+ */
 export const scopeOf = (
   list:
     | 'listForUser'
@@ -41,7 +47,10 @@ export const scopeOf = (
     | 'listWorkspaces'
     | 'listWorkspacesAcrossTenants',
   ...ids: string[]
-): string => JSON.stringify([list, ...ids])
+): string =>
+  createHash('sha256')
+    .update(JSON.stringify([list, ...ids]))
+    .digest('base64url')
 
 /** One keyset page of rows, ordered ascending by `keyOf`, for the list named by `scope`. */
 export function pageOf<T>(
