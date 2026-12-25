@@ -18,7 +18,10 @@ import type {
   WorkspaceDirectoryPage,
   WorkspaceDirectoryRow
 } from '../server/interfaces/workspace-directory.interface'
-import type { IMembershipRepository } from '../server/interfaces/membership-repository.interface'
+import type {
+  AuthMembership,
+  IMembershipRepository
+} from '../server/interfaces/membership-repository.interface'
 import type { IWorkspaceRepository } from '../server/interfaces/workspace-repository.interface'
 
 type Wrap = (ws: IWorkspaceRepository, ms: IMembershipRepository) => IWorkspaceRepository
@@ -59,6 +62,24 @@ function countReading(statuses: readonly Status[]): Wrap {
   })
 }
 
+/** A row whose `fields` are read from `all`, the memberships of its workspace id in every tenant. */
+function readFrom(
+  r: WorkspaceDirectoryRow,
+  all: AuthMembership[],
+  ownerRole: string,
+  fields: readonly Field[]
+): WorkspaceDirectoryRow {
+  const owners = all.filter((m) => m.role === ownerRole && m.status === 'active')
+  return {
+    ...r,
+    memberCount: fields.includes('memberCount') ? all.length : r.memberCount,
+    ownerUserIds: fields.includes('ownerUserIds')
+      ? owners.slice(0, 3).map((m) => m.userId)
+      : r.ownerUserIds,
+    ownerCount: fields.includes('ownerCount') ? owners.length : r.ownerCount
+  }
+}
+
 /**
  * A list that reads the fields named from every membership of the workspace id, whatever the tenant; with
  * `severalRows`, only on a page of more than one row, as a query batched over the page does.
@@ -77,7 +98,7 @@ function membersByIdOnly(
       if (severalRows && page.items.length < 2) return page
       const items: WorkspaceDirectoryRow[] = []
       for (const r of page.items) {
-        const all = []
+        const all: AuthMembership[] = []
         for (const tenantId of tenants) {
           const held = await ms.listForWorkspace({
             tenantId,
@@ -87,15 +108,7 @@ function membersByIdOnly(
           all.push(...held.items)
         }
         all.sort((x, y) => x.createdAt.getTime() - y.createdAt.getTime())
-        const owners = all.filter((m) => m.role === ownerRole && m.status === 'active')
-        items.push({
-          ...r,
-          memberCount: fields.includes('memberCount') ? all.length : r.memberCount,
-          ownerUserIds: fields.includes('ownerUserIds')
-            ? owners.slice(0, 3).map((m) => m.userId)
-            : r.ownerUserIds,
-          ownerCount: fields.includes('ownerCount') ? owners.length : r.ownerCount
-        })
+        items.push(readFrom(r, all, ownerRole, fields))
       }
       return { ...page, items }
     }
