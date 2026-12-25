@@ -378,8 +378,8 @@ const BUDGETS = [
   // none of it is bundled. It also carries `PlatformAdminService`: the reads and the create of platform
   // administrators, their input check, the field-by-field row projection and the guarded repository provider,
   // and the noting wrapper that keeps the create's answer when the guard refuses to copy it, and the role,
-  // status and session writes with the reach rule they share, 23,631 B measured, plus 30 B.
-  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 23_661 },
+  // status and session writes with the reach rule they share, 23,639 B measured, plus 30 B.
+  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 23_669 },
   // The description service, the `planes` check and the module, 30 B above the measured 1,323 B. The marker and the predicate it
   // re-exports live in the server entry, so none of them is bundled.
   { name: 'rate-limit (limit description)', path: 'dist/rate-limit/index.mjs', brotli: 1_353 },
