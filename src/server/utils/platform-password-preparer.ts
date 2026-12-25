@@ -6,6 +6,7 @@
 
 import type { IPlatformPasswordPreparer } from '../interfaces/platform-password-preparer.interface'
 import type { PasswordService } from '../services/password.service'
+import { pinned } from './settle'
 
 /**
  * Builds the preparer the `admin` subpath receives, from the password service of the same module.
@@ -18,8 +19,9 @@ export function preparerOf(
 ): IPlatformPasswordPreparer {
   return {
     prepare: async (plain: string, field: string): Promise<string> => {
-      await passwords.assertAcceptable(plain, field)
-      return passwords.hash(plain)
+      await pinned(passwords.assertAcceptable(plain, field))
+      const hash = await pinned(passwords.hash(plain))
+      return hash
     }
   }
 }

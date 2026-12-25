@@ -1,0 +1,243 @@
+/**
+ * The administrative surface of the platform plane: who may sign in to the operator's own console.
+ *
+ * Layer: service.
+ *
+ * Reads and one write, every one of them taking the caller as an argument and refusing a caller of the
+ * wrong plane. There is no HTTP route: the write is for a bootstrap script or an operator console that
+ * the host protects itself, because a route that creates the most privileged identity unauthenticated
+ * is a takeover primitive. The password goes through the library's own policy and hash, and appears in
+ * no log, no audit detail and no error.
+ */
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
+
+import {
+  AUTH_ERROR_CODES,
+  AuthException,
+  BYMAX_AUTH_OPTIONS,
+  BYMAX_AUTH_PLATFORM_PASSWORD_PREPARER
+} from '@bymax-one/nest-auth'
+import type {
+  CreatePlatformUserData,
+  IPlatformPasswordPreparer,
+  IPlatformUserRepository,
+  ResolvedOptions
+} from '@bymax-one/nest-auth'
+
+import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from './account-admin-input'
+import { assertActor, assertPlatformRoleWithinReach } from './admin-actor'
+import type { AdminActorInput } from './admin-actor'
+import { AdminAuditRunner } from './admin-audit-runner'
+import { BYMAX_AUTH_ADMIN_STATUSES } from './admin-options'
+import type { AdminStatuses } from './admin-options'
+import { readCreateInput, readPlatformId, readPlatformPage } from './platform-admin-input'
+import type {
+  CreatePlatformAdministratorInput,
+  PlatformAdministratorListInput
+} from './platform-admin-input'
+import { BYMAX_AUTH_ADMIN_PLATFORM_USERS } from './platform-admin-options'
+import {
+  readAdministrator,
+  readAdministratorCounts,
+  readAdministratorPage
+} from './platform-admin-rows'
+import type {
+  PlatformAdminConfig,
+  PlatformAdministratorCounts,
+  PlatformAdministratorCreated,
+  PlatformAdministratorPage,
+  PlatformAdministratorView
+} from './platform-admin.types'
+
+/** What the platform administration reads of the authentication module's options. */
+type PlatformOptions = Pick<ResolvedOptions, 'roles' | 'platform'>
+
+/** Only a platform administrator or a named system caller reaches this surface. */
+const SCOPE = { platformOnly: true, system: true } as const
+
+type Method = 'list' | 'count' | 'create'
+
+/** The administrative reads and the create on platform administrators. */
+@Injectable()
+export class PlatformAdminService {
+  private readonly logger = new Logger('BymaxAuthAdmin')
+
+  constructor(
+    private readonly audit: AdminAuditRunner,
+    @Inject(BYMAX_AUTH_OPTIONS) private readonly options: PlatformOptions,
+    @Inject(BYMAX_AUTH_ADMIN_STATUSES) private readonly statuses: AdminStatuses,
+    @Inject(BYMAX_AUTH_PLATFORM_PASSWORD_PREPARER)
+    private readonly passwords: IPlatformPasswordPreparer,
+    @Optional()
+    @Inject(BYMAX_AUTH_ADMIN_PLATFORM_USERS)
+    private readonly users?: IPlatformUserRepository
+  ) {}
+
+  /**
+   * Reports what this deployment can do on the platform plane.
+   *
+   * @returns Which optional repository methods are implemented, the page bounds, the status names and
+   *   the platform roles. It carries no secret.
+   */
+  describeConfig(): PlatformAdminConfig {
+    const users = this.users
+    return {
+      isPlatformEnabled: this.options.platform.enabled,
+      isRepositoryConfigured: users !== undefined,
+      canList: typeof users?.list === 'function',
+      canCount: typeof users?.count === 'function',
+      canCreate: typeof users?.create === 'function',
+      mfa: this.options.platform.mfa,
+      checkStatus: this.options.platform.checkStatus,
+      maxPageSize: MAX_PAGE_SIZE,
+      defaultPageSize: DEFAULT_PAGE_SIZE,
+      statuses: { ...this.statuses },
+      roles: Object.keys(this.options.roles.platformHierarchy ?? {})
+    }
+  }
+
+  /**
+   * Lists platform administrators, newest first.
+   *
+   * @param params - Optional `query`, `statuses` (never empty), `cursor` and `limit` (1..100, default 25).
+   * @param actor - A platform administrator or a system caller.
+   * @returns One page and the cursor of the next.
+   * @throws {@link AuthException} `auth.forbidden`, `auth.validation`, `auth.feature_not_configured`
+   *   when the repository has no `list`, `auth.internal` for a malformed answer.
+   */
+  async listAdministrators(
+    params: PlatformAdministratorListInput | undefined,
+    actor: AdminActorInput
+  ): Promise<PlatformAdministratorPage> {
+    assertActor(actor, SCOPE)
+    const list = this.requireMethod('list', (users) => users.list)
+    const page = readPlatformPage(params)
+    return readAdministratorPage(await list(page), page.limit)
+  }
+
+  /**
+   * Counts every platform administrator.
+   *
+   * @param actor - A platform administrator or a system caller.
+   * @returns The total and the tallies by status and by role.
+   * @throws {@link AuthException} as {@link PlatformAdminService.listAdministrators}.
+   */
+  async countAdministrators(actor: AdminActorInput): Promise<PlatformAdministratorCounts> {
+    assertActor(actor, SCOPE)
+    const count = this.requireMethod('count', (users) => users.count)
+    return readAdministratorCounts(await count())
+  }
+
+  /**
+   * Reads one platform administrator.
+   *
+   * @param input - `{ id }`, the administrator's id.
+   * @param actor - A platform administrator or a system caller.
+   * @returns The safe view.
+   * @throws {@link AuthException} `auth.user_not_found` when there is none, plus the refusals of
+   *   {@link PlatformAdminService.listAdministrators}.
+   */
+  async getAdministrator(
+    input: { id: string },
+    actor: AdminActorInput
+  ): Promise<PlatformAdministratorView> {
+    assertActor(actor, SCOPE)
+    const users = this.requireRepository()
+    const row = await users.findById(readPlatformId(input))
+    if (row === null) throw new AuthException(AUTH_ERROR_CODES.USER_NOT_FOUND)
+    return readAdministrator(row)
+  }
+
+  /**
+   * Creates a platform administrator, or answers the one that already holds the e-mail.
+   *
+   * The refusals that need no audit and no hash come first: the caller, the repository's `create`, the
+   * input and the role's reach. Then `requested` is recorded, the password is checked against the
+   * policy and hashed, and the row is stored with `statuses.active` and no second factor. A taken
+   * e-mail changes nothing and answers `created: false` with the existing row, whatever else was passed.
+   *
+   * @param input - E-mail, name, password and a role of `roles.platformHierarchy`.
+   * @param actor - A system caller, or a platform administrator whose role includes `input.role`.
+   * @returns Whether this call stored the row, and the row.
+   * @throws {@link AuthException} `auth.feature_not_configured`, `auth.forbidden`, `auth.validation`,
+   *   `auth.password_compromised`, `auth.audit_unavailable` without an `onAdminAction` hook,
+   *   `auth.audit_failed`.
+   */
+  async createAdministrator(
+    input: CreatePlatformAdministratorInput,
+    actor: AdminActorInput
+  ): Promise<PlatformAdministratorCreated> {
+    const caller = assertActor(actor, SCOPE)
+    const create = this.requireMethod('create', (users) => users.create)
+    const users = this.requireRepository()
+    const hierarchy = this.options.roles.platformHierarchy ?? {}
+    const wanted = readCreateInput(input, hierarchy)
+    assertPlatformRoleWithinReach(actor, wanted.role, hierarchy)
+    const record = await this.audit.open({
+      action: 'platform.admin.create',
+      actor: caller,
+      target: { type: 'platform_user' },
+      details: { role: wanted.role }
+    })
+    try {
+      const data: CreatePlatformUserData = {
+        email: wanted.email,
+        name: wanted.name,
+        passwordHash: await this.passwords.prepare(wanted.password, 'password'),
+        role: wanted.role,
+        status: this.statuses.active
+      }
+      const outcome = await this.store(create, users, data)
+      const { id } = outcome.administrator
+      await record.close('succeeded', { created: outcome.created, id })
+      // The log guard takes literal text only, so the id travels in the audit event and the line says which outcome.
+      if (outcome.created) this.logger.log('AUTH_PLATFORM_ADMIN_CREATE created=true')
+      else this.logger.log('AUTH_PLATFORM_ADMIN_CREATE created=false')
+      return outcome
+    } catch (error) {
+      await record.close('failed')
+      throw error
+    }
+  }
+
+  private async store(
+    create: NonNullable<IPlatformUserRepository['create']>,
+    users: IPlatformUserRepository,
+    data: CreatePlatformUserData
+  ): Promise<PlatformAdministratorCreated> {
+    try {
+      return { created: true, administrator: readAdministrator(await create(data)) }
+    } catch (error) {
+      if (!(error instanceof AuthException) || !isTaken(error)) throw error
+    }
+    const existing = await users.findByEmail(data.email)
+    // A row that vanished between the refusal and this read is `null`, which the projection faults on.
+    return { created: false, administrator: readAdministrator(existing) }
+  }
+
+  private requireRepository(): IPlatformUserRepository {
+    if (this.users === undefined) {
+      throw new AuthException(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED, { missing: ['repository'] })
+    }
+    return this.users
+  }
+
+  /** The repository's method, bound; no repository is `501` naming it, a missing method `501` naming that. */
+  private requireMethod<F extends (...args: never[]) => unknown>(
+    name: Method,
+    pick: (users: IPlatformUserRepository) => F | undefined
+  ): F {
+    const users = this.requireRepository()
+    const method = pick(users)
+    if (typeof method !== 'function') {
+      throw new AuthException(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED, { missing: [name] })
+    }
+    return method.bind(users) as F
+  }
+}
+
+/** Whether the repository refused the create because the address is already held. */
+function isTaken(error: AuthException): boolean {
+  const body = error.getResponse() as { error: { code: unknown } }
+  return body.error.code === AUTH_ERROR_CODES.EMAIL_ALREADY_EXISTS
+}

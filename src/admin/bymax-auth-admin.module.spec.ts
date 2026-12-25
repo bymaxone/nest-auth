@@ -15,6 +15,7 @@ import {
   BYMAX_AUTH_OPTIONS,
   BYMAX_AUTH_REDIS_CLIENT,
   BYMAX_AUTH_USER_DIRECTORY_REPOSITORY,
+  BYMAX_AUTH_PLATFORM_USER_REPOSITORY,
   BYMAX_AUTH_USER_REPOSITORY,
   BymaxAuthModule
 } from '@bymax-one/nest-auth'
@@ -27,6 +28,8 @@ import { AccountSecurityActions } from './account-security-actions'
 import { AccountSessionActions } from './account-session-actions'
 import { AuthAccountAdminService } from './account-admin.service'
 import { AuthAuditExportService } from './audit-export.service'
+import { BYMAX_AUTH_ADMIN_PLATFORM_USERS } from './platform-admin-options'
+import { PlatformAdminService } from './platform-admin.service'
 import { AdminAuditRunner } from './admin-audit-runner'
 import {
   BYMAX_AUTH_ADMIN_DIRECTORY,
@@ -72,6 +75,81 @@ function compileWith(blockedStatuses: string[] | undefined, bound: boolean) {
   }).compile()
 }
 
+/** The guarded user repository the module provides for the account surface. */
+const USERS_PROVIDER = {
+  provide: BYMAX_AUTH_ADMIN_USERS,
+  useFactory: expect.any(Function),
+  inject: [BYMAX_AUTH_USER_REPOSITORY]
+}
+
+/** The guarded platform user repository the module provides, read only when the host bound one. */
+const PLATFORM_USERS_PROVIDER = {
+  provide: BYMAX_AUTH_ADMIN_PLATFORM_USERS,
+  useFactory: expect.any(Function),
+  inject: [{ token: BYMAX_AUTH_PLATFORM_USER_REPOSITORY, optional: true }]
+}
+
+/** Boots the admin module beside a main module with the platform plane on and, optionally, its repository. */
+function compilePlatform(repository: object | undefined) {
+  const auth = BymaxAuthModule.registerAsync({
+    useFactory: () => ({
+      jwt: { secret: 'xY9!kL2@mN5#pQ8$rS1%tU4^vW7&zA0B' },
+      roles: { hierarchy: { MEMBER: [] }, platformHierarchy: { SUPER: [] } },
+      platform: { enabled: true },
+      rateLimit: { enabled: false }
+    }),
+    extraProviders: [
+      { provide: BYMAX_AUTH_REDIS_CLIENT, useValue: {} },
+      { provide: BYMAX_AUTH_USER_REPOSITORY, useValue: {} },
+      { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: completeEmailProvider() },
+      { provide: BYMAX_AUTH_HOOKS, useValue: {} },
+      ...(repository === undefined
+        ? []
+        : [{ provide: BYMAX_AUTH_PLATFORM_USER_REPOSITORY, useValue: repository }])
+    ]
+  })
+  return Test.createTestingModule({
+    imports: [auth, BymaxAuthAdminModule.forRoot({ auth })]
+  }).compile()
+}
+
+describe('BymaxAuthAdminModule platform administration', () => {
+  // Scenario: a host row that carries its secrets, read through the booted module. Expected: the guarded
+  // repository answers a plain copy and the service projects the safe view, so nothing replayable leaves.
+  it('wires the platform repository and the password preparer', async () => {
+    const row = {
+      id: 'p1',
+      email: 'a@b.co',
+      name: 'A',
+      role: 'SUPER',
+      status: 'active',
+      mfaEnabled: false,
+      lastLoginAt: null,
+      createdAt: new Date(0),
+      passwordHash: 'HASH-SECRET'
+    }
+    const moduleRef = await compilePlatform({ findById: jest.fn().mockResolvedValue(row) })
+    const service = moduleRef.get(PlatformAdminService)
+
+    const view = await service.getAdministrator({ id: 'p1' }, { system: true, name: 'ops' })
+
+    expect(JSON.stringify(view)).not.toContain('SECRET')
+    expect(service.describeConfig()).toMatchObject({
+      isPlatformEnabled: true,
+      isRepositoryConfigured: true,
+      canList: false,
+      roles: ['SUPER']
+    })
+  })
+
+  // Scenario: no platform repository bound. Expected: the service still boots and reports it.
+  it('boots without a platform repository', async () => {
+    const moduleRef = await compilePlatform(undefined)
+
+    expect(moduleRef.get(PlatformAdminService).describeConfig().isRepositoryConfigured).toBe(false)
+  })
+})
+
 describe('BymaxAuthAdminModule', () => {
   // Scenario: the default registration, and a global one. Expected: it imports the registration it was
   // given, provides and exports the runner, and is global only when asked.
@@ -100,6 +178,7 @@ describe('BymaxAuthAdminModule', () => {
         AccountSessionActions,
         AccountSecurityActions,
         AccountDeletionActions,
+        PlatformAdminService,
         {
           provide: BYMAX_AUTH_ADMIN_PROTECTED_ROLE,
           inject: [BYMAX_AUTH_OPTIONS],
@@ -114,13 +193,16 @@ describe('BymaxAuthAdminModule', () => {
           useFactory: expect.any(Function),
           inject: [{ token: BYMAX_AUTH_USER_DIRECTORY_REPOSITORY, optional: true }]
         },
-        {
-          provide: BYMAX_AUTH_ADMIN_USERS,
-          useFactory: expect.any(Function),
-          inject: [BYMAX_AUTH_USER_REPOSITORY]
-        }
+        USERS_PROVIDER,
+        PLATFORM_USERS_PROVIDER
       ],
-      exports: [AdminAuditRunner, AuthAdminService, AuthAccountAdminService, AuthAuditExportService]
+      exports: [
+        AdminAuditRunner,
+        AuthAdminService,
+        AuthAccountAdminService,
+        AuthAuditExportService,
+        PlatformAdminService
+      ]
     })
   })
 
