@@ -230,10 +230,15 @@ async function ownCopyOf(kit: TenantKit, status: AuthTenant['status']): Promise<
     domains: [freshDomain(kit), freshDomain(kit)],
     metadata: mapOf(tag(kit), tag(kit))
   })
-  scribbleOn(await kit.creator()(input))
-  const stored = await kit.registry.findById(input.id)
-  expectThat(stored !== null, 'a created tenant must be found')
-  const next = await kit.change(stored, PATCHES.displayName.patch(kit))
+  const created = await kit.creator()(input)
+  const kept = snapshot(created)
+  scribbleOn(created)
+  expectWhole(
+    await kit.registry.findById(input.id),
+    kept,
+    'the stored row after the row create returned was changed'
+  )
+  const next = await kit.change(kept, PATCHES.displayName.patch(kit))
   const wanted = snapshot(next)
   const read = [
     next,

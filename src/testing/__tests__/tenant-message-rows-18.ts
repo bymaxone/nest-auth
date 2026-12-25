@@ -378,18 +378,69 @@ export const tenantMessageRows18: readonly TenantMessageRow[] = [
   },
   {
     name: 'state.own-copy',
+    at: { call: 0, kind: 'field:id:null' },
+    message:
+      'the stored row after the row create returned was changed must return every field and the version as stored, but differs in id'
+  },
+  {
+    name: 'state.own-copy',
+    at: { call: 0, kind: 'field:hostLabel:null' },
+    message:
+      'the stored row after the row create returned was changed must return every field and the version as stored, but differs in hostLabel'
+  },
+  {
+    name: 'state.own-copy',
+    at: { call: 0, kind: 'field:domains:empty' },
+    message:
+      'the stored row after the row create returned was changed must return every field and the version as stored, but differs in domains'
+  },
+  {
+    name: 'state.own-copy',
+    at: { call: 0, kind: 'field:displayName:null' },
+    message:
+      'the stored row after the row create returned was changed must return every field and the version as stored, but differs in displayName'
+  },
+  {
+    name: 'state.own-copy',
+    at: { call: 0, kind: 'field:status:null' },
+    message:
+      'the stored row after the row create returned was changed must return every field and the version as stored, but differs in status'
+  },
+  {
+    name: 'state.own-copy',
+    at: { call: 0, kind: 'field:suspendedAt:null' },
+    message:
+      'the stored row after the row create returned was changed must return every field and the version as stored, but differs in suspendedAt'
+  },
+  {
+    name: 'state.own-copy',
+    at: { call: 0, kind: 'field:deletionScheduledFor:null' },
+    message:
+      'the stored row after the row create returned was changed must return every field and the version as stored, but differs in deletionScheduledFor'
+  },
+  {
+    name: 'state.own-copy',
+    at: { call: 0, kind: 'field:metadata:text' },
+    message:
+      'the stored row after the row create returned was changed must return every field and the version as stored, but differs in metadata'
+  },
+  {
+    name: 'state.own-copy',
+    at: { call: 0, kind: 'field:version:null' },
+    message:
+      'the stored row after the row create returned was changed must return every field and the version as stored, but differs in version'
+  },
+  {
+    name: 'state.own-copy',
     at: { call: 1, kind: 'null' },
-    message: 'a created tenant must be found'
+    message:
+      'the stored row after the row create returned was changed must return the stored tenant, and it returned null'
   },
   {
     name: 'state.own-copy',
-    at: { call: 1, kind: 'text' },
-    message: "update answered 'not_found' for the stored version"
-  },
-  {
-    name: 'state.own-copy',
-    at: { call: 1, kind: 'field:version:null' },
-    message: "update answered 'stale' for the stored version"
+    at: { call: 1, kind: 'field:createdAt:null' },
+    message:
+      'the stored row after the row create returned was changed must return every field and the version as stored, but differs in createdAt'
   },
   {
     name: 'state.own-copy',
@@ -517,50 +568,5 @@ export const tenantMessageRows18: readonly TenantMessageRow[] = [
     at: { call: 16, kind: 'field:version:null' },
     message:
       'findByHostLabel must return every field and the version as stored, but differs in version'
-  },
-  {
-    name: 'state.own-copy',
-    at: { call: 17, kind: 'null' },
-    message: 'findByDomain must return the stored tenant, and it returned null'
-  },
-  {
-    name: 'state.own-copy',
-    at: { call: 17, kind: 'field:id:null' },
-    message: 'findByDomain must return every field and the version as stored, but differs in id'
-  },
-  {
-    name: 'state.own-copy',
-    at: { call: 17, kind: 'field:hostLabel:null' },
-    message:
-      'findByDomain must return every field and the version as stored, but differs in hostLabel'
-  },
-  {
-    name: 'state.own-copy',
-    at: { call: 17, kind: 'field:domains:text' },
-    message:
-      'findByDomain must return every field and the version as stored, but differs in domains'
-  },
-  {
-    name: 'state.own-copy',
-    at: { call: 17, kind: 'field:displayName:null' },
-    message:
-      'findByDomain must return every field and the version as stored, but differs in displayName'
-  },
-  {
-    name: 'state.own-copy',
-    at: { call: 17, kind: 'field:status:null' },
-    message: 'findByDomain must return every field and the version as stored, but differs in status'
-  },
-  {
-    name: 'state.own-copy',
-    at: { call: 17, kind: 'field:createdAt:null' },
-    message:
-      'findByDomain must return every field and the version as stored, but differs in createdAt'
-  },
-  {
-    name: 'state.own-copy',
-    at: { call: 17, kind: 'field:suspendedAt:null' },
-    message:
-      'findByDomain must return every field and the version as stored, but differs in suspendedAt'
   }
 ]

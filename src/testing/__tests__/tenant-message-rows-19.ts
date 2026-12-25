@@ -11,6 +11,51 @@ import type { TenantMessageRow } from './tenant-message-rows'
 export const tenantMessageRows19: readonly TenantMessageRow[] = [
   {
     name: 'state.own-copy',
+    at: { call: 17, kind: 'null' },
+    message: 'findByDomain must return the stored tenant, and it returned null'
+  },
+  {
+    name: 'state.own-copy',
+    at: { call: 17, kind: 'field:id:null' },
+    message: 'findByDomain must return every field and the version as stored, but differs in id'
+  },
+  {
+    name: 'state.own-copy',
+    at: { call: 17, kind: 'field:hostLabel:null' },
+    message:
+      'findByDomain must return every field and the version as stored, but differs in hostLabel'
+  },
+  {
+    name: 'state.own-copy',
+    at: { call: 17, kind: 'field:domains:text' },
+    message:
+      'findByDomain must return every field and the version as stored, but differs in domains'
+  },
+  {
+    name: 'state.own-copy',
+    at: { call: 17, kind: 'field:displayName:null' },
+    message:
+      'findByDomain must return every field and the version as stored, but differs in displayName'
+  },
+  {
+    name: 'state.own-copy',
+    at: { call: 17, kind: 'field:status:null' },
+    message: 'findByDomain must return every field and the version as stored, but differs in status'
+  },
+  {
+    name: 'state.own-copy',
+    at: { call: 17, kind: 'field:createdAt:null' },
+    message:
+      'findByDomain must return every field and the version as stored, but differs in createdAt'
+  },
+  {
+    name: 'state.own-copy',
+    at: { call: 17, kind: 'field:suspendedAt:null' },
+    message:
+      'findByDomain must return every field and the version as stored, but differs in suspendedAt'
+  },
+  {
+    name: 'state.own-copy',
     at: { call: 17, kind: 'field:deletionScheduledFor:null' },
     message:
       'findByDomain must return every field and the version as stored, but differs in deletionScheduledFor'

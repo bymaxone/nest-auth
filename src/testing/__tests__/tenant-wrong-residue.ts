@@ -176,6 +176,39 @@ function sharingTheOuterRow(
   }
 }
 
+/**
+ * A store whose create hands back the very object it keeps: a caller that changes the answer changes
+ * the stored row, and every later read, write and list answers from that row.
+ */
+function sharingTheCreateResult(): FullRegistry {
+  const b = sound()
+  const live = new Map<string, AuthTenant>()
+  const copies = (match: (row: AuthTenant) => boolean): AuthTenant[] =>
+    [...live.values()].filter(match).map(snapshot)
+  return {
+    ...b,
+    create: async (input) => {
+      const row = await b.create(input)
+      live.set(row.id, row)
+      return row
+    },
+    findById: async (id) => copies((row) => row.id === id)[0] ?? null,
+    findByHostLabel: async (label) => copies((row) => row.hostLabel === label)[0] ?? null,
+    findByDomain: async (domain) => copies((row) => row.domains.includes(domain))[0] ?? null,
+    update: async (id, version, patch) => {
+      const row = live.get(id)
+      if (row === undefined) return 'not_found'
+      if (row.version !== version) return 'stale'
+      Object.assign(row, patch, { version: version + 1 })
+      return snapshot(row)
+    },
+    list: async (params) => ({
+      items: copies((row) => row.displayName.includes(params.search ?? '')),
+      nextCursor: null
+    })
+  }
+}
+
 /** One store per listed case, so that each case must be the one that fails. */
 const perCase = (stores: readonly WrongStore[]): WrongStore[] =>
   stores.flatMap((store) => store.cases.map((name) => ({ ...store, cases: [name] })))
@@ -347,6 +380,12 @@ export const wrongResidue: readonly WrongStore[] = perCase([
     cases: ['state.own-copy'],
     message: /must return every field/
   })),
+  {
+    name: 'a registry whose create answers the row it stores',
+    make: () => sharingTheCreateResult(),
+    cases: ['state.own-copy'],
+    message: /must return every field/
+  },
   ...(['domains', 'metadata', 'createdAt'] as const).map((field): WrongStore => ({
     name: `a registry that hands every reader the same ${field} of a row`,
     make: () => aliasing(field),
