@@ -371,6 +371,9 @@ export const USER_REPOSITORY_CONTRACT: RepositoryContract<IUserRepository> = {
   linkOAuth: 'void',
   createWithOAuth: USER,
   delete: 'void',
+  scheduleDeletion: 'string',
+  cancelScheduledDeletion: 'string',
+  beginDeletion: 'string',
   updateProfile: 'void',
   getLocale: 'string|null',
   findManyByIds: { list: USER }

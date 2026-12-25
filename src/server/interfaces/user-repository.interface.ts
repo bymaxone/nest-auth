@@ -305,6 +305,31 @@ export interface LinkOAuthParams extends TenantScopedUserRef {
   providerId: string
 }
 
+/** Input of {@link IUserRepository.scheduleDeletion}. */
+export interface ScheduleUserDeletionParams extends TenantScopedUserRef {
+  /** The instant the deletion falls due. */
+  deleteAfter: Date
+  /** The `status` the library read; the write is refused when the row no longer holds it. */
+  expectedStatus: string
+}
+
+/** What {@link IUserRepository.scheduleDeletion} answers. */
+export type ScheduleUserDeletionOutcome =
+  'scheduled' | 'already_scheduled' | 'status_changed' | 'not_found'
+
+/** What {@link IUserRepository.cancelScheduledDeletion} answers. */
+export type CancelScheduledDeletionOutcome =
+  'cancelled' | 'not_scheduled' | 'in_progress' | 'not_found'
+
+/** Input of {@link IUserRepository.beginDeletion}. */
+export interface BeginUserDeletionParams extends TenantScopedUserRef {
+  /** The date the library read from the row; the claim is refused when the row holds another. */
+  expectedDeletionScheduledAt: Date
+}
+
+/** What {@link IUserRepository.beginDeletion} answers. */
+export type BeginUserDeletionOutcome = 'begun' | 'already_begun' | 'not_scheduled' | 'not_found'
+
 /**
  * Repository contract for dashboard/tenant user persistence.
  *
@@ -535,6 +560,45 @@ export interface IUserRepository {
    * @param params - See {@link TenantScopedUserRef}.
    */
   delete?(params: TenantScopedUserRef): Promise<void>
+
+  /**
+   * Records that the account is scheduled for deletion on `deleteAfter`, in one conditional write:
+   * it takes effect only while the row is not scheduled and its `status` still equals
+   * `expectedStatus`, so a ban that lands between the library's read and this write is not
+   * overwritten. It must not change `status`. Optional: required at boot when
+   * `accountDeletion.graceDays` is above zero.
+   *
+   * @param params - See {@link ScheduleUserDeletionParams}.
+   * @returns `scheduled` when the write took effect; `already_scheduled` when the row already
+   *   carries a date (it is left as it was); `status_changed` when `status` no longer equals
+   *   `expectedStatus`; `not_found` when no such account exists.
+   */
+  scheduleDeletion?(params: ScheduleUserDeletionParams): Promise<ScheduleUserDeletionOutcome>
+
+  /**
+   * Clears the scheduled deletion, in one conditional write that takes effect only while the row
+   * is scheduled and its deletion has not begun. Optional: required at boot when
+   * `accountDeletion.graceDays` is above zero.
+   *
+   * @param params - See {@link TenantScopedUserRef}.
+   * @returns `cancelled` when the date was cleared; `not_scheduled` when the row carried none;
+   *   `in_progress` when the deletion had already begun (the date is left as it was); `not_found`
+   *   when no such account exists.
+   */
+  cancelScheduledDeletion?(params: TenantScopedUserRef): Promise<CancelScheduledDeletionOutcome>
+
+  /**
+   * Claims the deletion of a scheduled account, in one conditional write that takes effect only
+   * while the row's date still equals `expectedDeletionScheduledAt` and no claim was made before,
+   * so a cancel and a finalize that race cannot both win. Optional: required at boot when
+   * `accountDeletion.graceDays` is above zero.
+   *
+   * @param params - See {@link BeginUserDeletionParams}.
+   * @returns `begun` when this call holds the claim; `already_begun` when an earlier call does;
+   *   `not_scheduled` when the row carries no date or a different one; `not_found` when no such
+   *   account exists.
+   */
+  beginDeletion?(params: BeginUserDeletionParams): Promise<BeginUserDeletionOutcome>
 
   /**
    * Replaces the account's display name. Optional: implement it to enable `controllers.profile`,
