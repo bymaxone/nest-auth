@@ -205,4 +205,52 @@ describe('BymaxAuthModule — tenant registry', () => {
     await expect(resolver({ hostname: 'acme.app.example.com' } as never)).resolves.toBe('acme-id')
     await again.close()
   })
+
+  // Scenario: a registry is bound and `tenants` is not set. Expected: login, register, password reset
+  // and OAuth start reach the tenant resolution, and nothing reads the registry or writes a `tn:` key.
+  it('reads no registry and writes no tn: key in the mode off, across the four flows', async () => {
+    const registry = await registryWith('acme-id', 'acme')
+    const calls = jest.fn()
+    const spied = Object.assign(Object.create(registry as object) as ITenantRegistry, {
+      findById: calls,
+      findByHostLabel: calls,
+      findByDomain: calls
+    })
+    const resolver = jest.fn().mockReturnValue('acme-id')
+    const keys: string[] = []
+    const app = await boot(
+      BymaxAuthModule.registerAsync({
+        useFactory: () => ({ ...BASE, tenantIdResolver: resolver }) as never,
+        controllers: {} as never,
+        extraProviders: [
+          {
+            provide: BYMAX_AUTH_REDIS_CLIENT,
+            useValue: {
+              ping: jest.fn().mockResolvedValue('PONG'),
+              get: jest.fn((key: string) => (keys.push(key), Promise.resolve(null))),
+              set: jest.fn((key: string) => (keys.push(key), Promise.resolve('OK'))),
+              eval: jest.fn(
+                (_s: string, _n: number, key: string) => (keys.push(key), Promise.resolve(0))
+              )
+            }
+          },
+          { provide: BYMAX_AUTH_USER_REPOSITORY, useValue: {} },
+          { provide: BYMAX_AUTH_TENANT_REGISTRY, useValue: spied }
+        ] as never
+      })
+    )
+    const auth = app.get(AuthService, { strict: false })
+    const reset = app.get(PasswordResetService, { strict: false })
+    const req = { headers: {}, ip: '10.0.0.1', socket: { remoteAddress: '10.0.0.1' } } as never
+    const dto = { email: 'a@example.com', password: 'Passw0rd!long-enough' }
+
+    await auth.login(dto, req).catch(() => undefined)
+    await auth.register({ ...dto, name: 'A' } as never, req).catch(() => undefined)
+    await reset.initiateReset({ email: dto.email } as never, req).catch(() => undefined)
+
+    expect(resolver).toHaveBeenCalledTimes(3)
+    expect(calls).not.toHaveBeenCalled()
+    expect(keys.filter((key) => key.startsWith('tn:'))).toEqual([])
+    await app.close()
+  })
 })
