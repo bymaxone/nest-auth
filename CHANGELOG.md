@@ -77,6 +77,9 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   `admin`, so a log filter or alert on `via: 'password'` stops counting administrator-created accounts. An id_token
   sign-in that creates an account still logs `via: 'oauth'`, as an OAuth redirect does.
 - The client's skip match ignores one trailing slash: `/auth/platform/ws-ticket/` is the route the server serves for `/auth/platform/ws-ticket`, so a tenant wrapper no longer sends its token to it or refreshes on its 401, and a platform wrapper skips `/auth/platform/login/` as it skips `/auth/platform/login`.
+- The client's skip match ignores letter case, as the server's router does: `/auth/Platform/ws-ticket` is served as `/auth/platform/ws-ticket`, so a tenant wrapper no longer sends its token to it or refreshes on its 401.
+- A relative input always stays on the origin of `baseUrl`, in `createAuthFetch` and `createBearerAuthFetch`. Apply: an input without a leading `/` after a `baseUrl` with no path (`@other.test/x`, `.other.test/x`, `x`) or a protocol-relative one (`//other.test/x`) is now refused with a `TypeError`, as a rejected promise before any request is made; write the leading `/`. A `baseUrl` with a path, an absolute `http(s)://` input, a `URL` and a `Request` are unchanged.
+- The `createBearerAuthFetch` documentation lists the routes its skip list holds, and says that `sessions/*`, `account/delete` and the OAuth token route are not on it.
 
 ### Added
 

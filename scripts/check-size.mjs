@@ -279,25 +279,24 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // route groups and never the aggregate `AUTH_ROUTES`, because the aggregate keeps every route
 // family, the 16 workspace routes among them, in a frontend that uses none.
 // Every line of `BUDGETS` and `SURFACES` holds its measured size plus 28 to 30 B. The client, react
-// and nextjs entries measure 7,339, 4,853 and 9,541 B against 7,367, 4,883 and 9,571 B, because each entry file holds the whole
+// and nextjs entry lines sit above the surface lines because each entry file holds the whole
 // workspace surface (the workspace client, the provider and its hooks, the access reader and the
 // landing hint), which a frontend that imports none of it never ships. The react workspace surface
-// measures 2,814 B against its 2,844 B line, and that provider carries the load abort, the account
+// has a line of its own, and that provider carries the load abort, the account
 // key, the unmount cleanup and the revalidation of the session before a broadcast reloads the list,
 // each of which keeps another account's or a dead provider's state from being shown. The per-subpath
 // notes above are point-in-time calibration records; the two arrays below hold the budgets.
-// The client auth surface measures 4,401 B against its 4,431 B line. It includes what keeps
+// The client auth surface line includes what keeps
 // the headers, body and signal of a `Request` input, labels only a string body or an absent one as
 // JSON, and returns the 401 of a stream body instead of sending it again.
-// The three react lines hold the measured brotli size plus about 30 bytes: the auth surface measures
-// 1,541 B against 1,571 B, the workspace surface 2,814 B against 2,844 B and the
-// entry file 4,853 B against 4,883 B. The provider owns the abort of its revalidation request and
+// The three react lines hold the measured brotli size plus about 30 bytes: the auth surface, the
+// workspace surface and the entry file. The provider owns the abort of its revalidation request and
 // the identity a revalidation answers for. A budget is a measured size plus headroom, so a
 // change that crosses it states the new measurement here.
 // The native sign-in surface (`createIdTokenClient`) has a line of its own, with its measurement. It is a
 // line of its own because a web frontend never imports it: `createAuthClient` does not reach it, and its
 // line measures the entry without it. The client entry file holds it as well; with
-// the bearer client beside it, the entry measures 7,339 B and its line holds 7,367 B.
+// the bearer client beside it, the entry has its own line, which holds both.
 // The cookie-mode refresh is bounded by the request timeout (`createAuthFetch`), which the auth
 // surface and the native sign-in surface both carry; their lines hold the measurements.
 //
@@ -454,9 +453,8 @@ const SURFACES = [
     brotli: 2_844
   },
   // The bearer lines are what a native app ships, and a cookie frontend never imports them. Each
-  // holds its measurement with headroom: the wrapper with the memory store 3,667 B (budget 3,683 B),
-  // the client with the memory store 5,964 B (5,994 B) and the compose point alone 1,644 B (1,674 B),
-  // most of it the shared error-code table that every client import carries. The client reuses the typed methods of `createAuthClient`
+  // holds its measurement with headroom: the wrapper with the memory store, the client with the memory
+  // store and the compose point alone, most of it the shared error-code table that every client import carries. The client reuses the typed methods of `createAuthClient`
   // through `clientOver`, not `createAuthClient` itself, so neither bearer line carries the cookie
   // wrapper. The `createAuthClient` line holds its measurement.
   {
@@ -479,7 +477,7 @@ const SURFACES = [
     exports: ['persistAuthResult'],
     brotli: 1_770
   },
-  // 3,540 B (budget 3,570 B), which includes the shared error reader that reads the flat envelope.
+  // The line includes the shared error reader that reads the flat envelope.
   {
     name: 'client  native sign-in surface (createIdTokenClient)',
     from: 'dist/client/index.mjs',

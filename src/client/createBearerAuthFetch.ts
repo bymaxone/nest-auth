@@ -583,7 +583,7 @@ function wrapperOf(deps: WrapperDeps): AuthFetch {
       typeof input === 'string' || input instanceof URL ? resolved : input
     const writes = writeCountOf(store)
     const session = sessionOf(store)
-    // The skip list holds the routes that issue or end a session (and the platform plane), so a
+    // The skip list holds the credential-issuing and public routes (and the platform plane), so a
     // dashboard token never goes to them unasked.
     const tokens =
       inScope(resolved) && !shouldSkipRefreshOnUrl(resolved, skip) ? await readTokens(store) : null
@@ -659,9 +659,11 @@ export function createBearerTransport<R extends AuthTokens = BearerAuthResult>(
  * Create a fetch wrapper for a client that holds its own tokens, such as a React Native app.
  *
  * Every request to `baseUrl` carries `Authorization: Bearer <accessToken>` read from the store,
- * except the routes on the wrapper's skip list: the routes that issue or end a session, the public
- * verification, reset and confirmation routes, and, for a tenant wrapper, the whole platform
- * surface, whose credential is another plane's. An expired-token 401 rotates the pair once,
+ * except the routes on the wrapper's skip list: register, login, refresh and logout, the public
+ * verification, password-reset, invitation-accept and email-change-confirm routes, the MFA
+ * challenge, and, for a tenant wrapper, the whole platform surface, whose credential is another
+ * plane's. Other routes, such as `sessions/*`, `account/delete` and the OAuth token route, are not
+ * on it and carry the token. An expired-token 401 rotates the pair once,
  * whatever the number of requests that failed together, writes the new pair to the store, and
  * retries each request once. The store is cleared only when the refresh token is refused, or is asked
  * to clear when it refuses the rotated pair, since the token the server consumed must not stay in it. A request is never
