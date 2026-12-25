@@ -377,7 +377,7 @@ const BUDGETS = [
   // `createUser` that keeps the event store's refusal. Everything else it needs is read from the server entry, so
   // none of it is bundled. It also carries `PlatformAdminService`: the reads and the create of platform
   // administrators, their input check, the field-by-field row projection and the guarded repository provider,
-  // 20,615 B measured, plus 30 B.
+  // 20,624 B measured, plus 21 B.
   { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 20_645 },
   // The description service, the `planes` check and the module, 30 B above the measured 1,323 B. The marker and the predicate it
   // re-exports live in the server entry, so none of them is bundled.
