@@ -117,6 +117,22 @@ describe('PlatformAdminActions.changeRole', () => {
     expect(events[1]?.details).toMatchObject({ to: 'AUDITOR', unchanged: false })
   })
 
+  /** A failure after the write is audited as failed and surfaced; the write stands, and a repeat completes it. */
+  it('audits a failed token invalidation, keeps the role write and completes on a repeat', async () => {
+    const { actions, store, auth, events } = build()
+    await seed(store, 'SUPER')
+    const target = await seed(store, 'SUPPORT')
+    auth.invalidatePlatformAccessTokens.mockRejectedValueOnce(new Error('redis down'))
+    await expect(actions.changeRole({ id: target.id, role: 'AUDITOR' }, SYSTEM)).rejects.toThrow(
+      'redis down'
+    )
+    expect(events.map((e) => e.outcome)).toEqual(['requested', 'failed'])
+    expect((await store.findById(target.id))?.role).toBe('AUDITOR')
+    await actions.changeRole({ id: target.id, role: 'AUDITOR' }, SYSTEM)
+    expect(events[3]?.outcome).toBe('succeeded')
+    expect(events[3]?.details).toMatchObject({ unchanged: true })
+  })
+
   /** A repeat with the role already held runs the write and ends the tokens again, and says nothing changed. */
   it('runs the same steps for the role already held', async () => {
     const { actions, store, events, auth } = build()
@@ -528,6 +544,19 @@ describe('PlatformAdminActions 501 and capability flags', () => {
     const error = await failure(() => call(actions, action))
     expect(error.getResponse()).toMatchObject({ error: { details: { missing: [missing] } } })
   })
+
+  /** Every call reads the row through `findById`, so a repository without it is refused before the audit. */
+  it.each(ACTIONS)(
+    'answers 501 naming findById for %s, with the flag false and no audit event',
+    async (action) => {
+      const { actions, events } = build({ repo: { findById: undefined } })
+      const error = await failure(() => call(actions, action))
+      expect(code(error)).toBe(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED)
+      expect(error.getResponse()).toMatchObject({ error: { details: { missing: ['findById'] } } })
+      expect(actions.can(action)).toBe(false)
+      expect(events).toEqual([])
+    }
+  )
 })
 
 describe('PlatformAdminActions audit trail and input bounds', () => {

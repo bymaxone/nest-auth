@@ -92,7 +92,7 @@ describe('resolveAdminStatuses', () => {
     expect(resolveAdminStatuses(new Held())).toEqual({ active: 'LIVE', suspended: 'HELD' })
   })
 
-  // Scenario: a key present with the value undefined. Expected: refused, as before the getter fix.
+  // Scenario: a key present with the value undefined. Expected: refused, not replaced by the default.
   it('refuses a key present with the value undefined', () => {
     expect(() => resolveAdminStatuses({ active: undefined } as never)).toThrow(
       'statuses.active must be a non-blank string'

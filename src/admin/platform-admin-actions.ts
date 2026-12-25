@@ -236,6 +236,7 @@ export class PlatformAdminActions {
     const needs = needsOf(action)
     if (!this.options.platform.enabled || this.protectedRole === undefined) return 'platform'
     if (this.users === undefined) return 'repository'
+    if (typeof Reflect.get(this.users, 'findById') !== 'function') return 'findById'
     if (needs.method !== undefined && typeof Reflect.get(this.users, needs.method) !== 'function') {
       return needs.method
     }
