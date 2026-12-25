@@ -123,7 +123,8 @@ export class AccountDeletionActions {
    * rollback could reactivate an account another administrator suspended.
    * The sessions are ended again once the row is gone, so `onSessionsRevoked` runs twice for one removal
    * and must accept a repeat; a sign-in that read the row before the removal and issues its session after
-   * that second pass is not ended.
+   * that second pass is not ended, and its refresh and its first status check are refused because the
+   * account is not found.
    *
    * @param ref - The tenant and the account.
    * @param actor - The caller, who may not name itself nor an account whose role includes its own and
