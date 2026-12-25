@@ -68,6 +68,12 @@ export interface PlatformAdminConfig {
   canReactivate: boolean
   /** Whether `revokeAdministratorSessions` would not answer `501`: a repository, the plane and the platform sessions. */
   canRevokeSessions: boolean
+  /** Whether `resetAdministratorMfa` would not answer `501`: a repository, the plane and the second-factor service. */
+  canResetMfa: boolean
+  /** Whether `setAdministratorPassword` would not answer `501`: a repository, the plane and the platform sessions. */
+  canSetPassword: boolean
+  /** Whether `changeOwnPassword` would not answer `501`: a repository, the plane, the platform sessions and the re-proof service. */
+  canChangeOwnPassword: boolean
   /** `platform.mfa`: `'required'` sends a first sign-in to enrolment. */
   mfa: 'optional' | 'required'
   checkStatus: boolean

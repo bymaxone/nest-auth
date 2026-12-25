@@ -34,6 +34,7 @@ import {
   BYMAX_AUTH_ADMIN_PLATFORM_USERS
 } from './platform-admin-options'
 import { PlatformAdminActions } from './platform-admin-actions'
+import { PlatformAdminCredentials } from './platform-admin-credentials'
 import { PlatformAdminService } from './platform-admin.service'
 import { AdminAuditRunner } from './admin-audit-runner'
 import {
@@ -276,6 +277,38 @@ describe('BymaxAuthAdminModule platform administration', () => {
   })
 })
 
+/** What `forRoot` registers, in order. */
+const EXPECTED_PROVIDERS = [
+  AdminAuditRunner,
+  AuthAdminService,
+  AuthAccountAdminService,
+  AuthAuditExportService,
+  AccountActions,
+  AccountSessionActions,
+  AccountSecurityActions,
+  AccountDeletionActions,
+  PlatformAdminActions,
+  PlatformAdminCredentials,
+  PlatformAdminService,
+  {
+    provide: BYMAX_AUTH_ADMIN_PROTECTED_ROLE,
+    inject: [BYMAX_AUTH_OPTIONS],
+    useFactory: expect.any(Function)
+  },
+  {
+    provide: BYMAX_AUTH_ADMIN_STATUSES,
+    useValue: { active: 'active', suspended: 'suspended' }
+  },
+  ...PLATFORM_OPTION_PROVIDERS,
+  {
+    provide: BYMAX_AUTH_ADMIN_DIRECTORY,
+    useFactory: expect.any(Function),
+    inject: [{ token: BYMAX_AUTH_USER_DIRECTORY_REPOSITORY, optional: true }]
+  },
+  USERS_PROVIDER,
+  PLATFORM_USERS_PROVIDER
+]
+
 describe('BymaxAuthAdminModule', () => {
   // Scenario: the default registration, and a global one. Expected: it imports the registration it was
   // given, provides and exports the runner, and is global only when asked.
@@ -295,35 +328,7 @@ describe('BymaxAuthAdminModule', () => {
       module: BymaxAuthAdminModule,
       global: expected,
       imports: [auth],
-      providers: [
-        AdminAuditRunner,
-        AuthAdminService,
-        AuthAccountAdminService,
-        AuthAuditExportService,
-        AccountActions,
-        AccountSessionActions,
-        AccountSecurityActions,
-        AccountDeletionActions,
-        PlatformAdminActions,
-        PlatformAdminService,
-        {
-          provide: BYMAX_AUTH_ADMIN_PROTECTED_ROLE,
-          inject: [BYMAX_AUTH_OPTIONS],
-          useFactory: expect.any(Function)
-        },
-        {
-          provide: BYMAX_AUTH_ADMIN_STATUSES,
-          useValue: { active: 'active', suspended: 'suspended' }
-        },
-        ...PLATFORM_OPTION_PROVIDERS,
-        {
-          provide: BYMAX_AUTH_ADMIN_DIRECTORY,
-          useFactory: expect.any(Function),
-          inject: [{ token: BYMAX_AUTH_USER_DIRECTORY_REPOSITORY, optional: true }]
-        },
-        USERS_PROVIDER,
-        PLATFORM_USERS_PROVIDER
-      ],
+      providers: EXPECTED_PROVIDERS,
       exports: [
         AdminAuditRunner,
         AuthAdminService,

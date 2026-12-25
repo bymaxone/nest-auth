@@ -40,7 +40,8 @@ import {
   BYMAX_AUTH_ADMIN_PLATFORM_STATUSES,
   BYMAX_AUTH_ADMIN_PLATFORM_USERS
 } from './platform-admin-options'
-import { readAdministrator, viewPolicyOf } from './platform-admin-rows'
+import { viewPolicyOf } from './platform-admin-rows'
+import { auditedWrite, readStored } from './platform-admin-support'
 import type { PlatformAdministratorView } from './platform-admin.types'
 
 /** How many times a write that lost a race re-reads the administrator before it gives up. */
@@ -329,11 +330,7 @@ export class PlatformAdminActions {
     users: IPlatformUserRepository,
     id: string
   ): Promise<PlatformAdministratorView> {
-    const found = await users.findById(id)
-    if (found === null) throw new AuthException(AUTH_ERROR_CODES.USER_NOT_FOUND)
-    const view = readAdministrator(found, viewPolicyOf(this.options))
-    if (view.id !== id) throw new AuthException(AUTH_ERROR_CODES.INTERNAL)
-    return view
+    return (await readStored(users, id, viewPolicyOf(this.options))).view
   }
 
   /** Runs `run` between the audit events of `action`; the closing event says whether the write changed nothing. */
@@ -344,23 +341,9 @@ export class PlatformAdminActions {
     details: Record<string, string> | undefined,
     run: () => Promise<Outcome>
   ): Promise<PlatformAdministratorView> {
-    const record = await this.audit.open({
-      action,
-      actor: caller,
-      target: { type: 'platform_user', id },
-      details
+    return await auditedWrite(this.audit, action, caller, id, details, async () => {
+      const { view, unchanged } = await run()
+      return { value: view, ...(unchanged === undefined ? {} : { unchanged }) }
     })
-    let done: Outcome
-    try {
-      done = await run()
-    } catch (error) {
-      await record.close('failed')
-      throw error
-    }
-    await record.close(
-      'succeeded',
-      done.unchanged === undefined ? undefined : { unchanged: done.unchanged }
-    )
-    return done.view
   }
 }

@@ -81,26 +81,28 @@ export async function revokeEverySession(
  *
  * @param redis - The store.
  * @param userId - The account.
- * @param tenantId - The tenant of the dashboard account.
+ * @param tenantId - The tenant of the dashboard account; absent on the platform plane.
  * @param keptHash - The hash of the session to spare.
+ * @param plane - Which identity plane the account belongs to.
  * @returns The script's answer: the epoch and the sessions removed, or `null` when the kept session is not indexed.
  */
 export async function revokeSparingOne(
   redis: Pick<AuthRedisService, 'revokeSessionsAndBumpEpoch' | 'bumpUserTokenEpoch'>,
   userId: string,
-  tenantId: string,
-  keptHash: string
+  tenantId: string | undefined,
+  keptHash: string,
+  plane: 'dashboard' | 'platform' = 'dashboard'
 ): Promise<{ epoch: number; revoked: string[] } | null> {
   try {
     return checked(
-      await pinned(redis.revokeSessionsAndBumpEpoch(userId, tenantId, 'dashboard', keptHash))
+      await pinned(redis.revokeSessionsAndBumpEpoch(userId, tenantId, plane, keptHash))
     )
   } catch (refused: unknown) {
     await pinned(
       settleWrites([
-        (): Promise<unknown> => redis.bumpUserTokenEpoch(userId, tenantId, 'dashboard'),
+        (): Promise<unknown> => redis.bumpUserTokenEpoch(userId, tenantId, plane),
         (): Promise<unknown> =>
-          redis.revokeSessionsAndBumpEpoch(userId, tenantId, 'dashboard', keptHash, false)
+          redis.revokeSessionsAndBumpEpoch(userId, tenantId, plane, keptHash, false)
       ])
     )
     throw refused

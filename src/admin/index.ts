@@ -17,8 +17,10 @@ export { AuthAccountAdminService } from './account-admin.service'
 export type { ListUsersInput } from './account-admin.service'
 export { PlatformAdminService } from './platform-admin.service'
 export type {
+  ChangeOwnPasswordInput,
   CreatePlatformAdministratorInput,
-  PlatformAdministratorListInput
+  PlatformAdministratorListInput,
+  SetPlatformAdministratorPasswordInput
 } from './platform-admin-input'
 export type {
   PlatformAdminConfig,

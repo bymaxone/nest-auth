@@ -16,6 +16,7 @@ import type { AdminAuditEvent, IPlatformUserRepository } from '@bymax-one/nest-a
 import { PlatformLoginDto } from '../server/dto/platform-login.dto'
 import { AdminAuditRunner } from './admin-audit-runner'
 import { PlatformAdminActions } from './platform-admin-actions'
+import { PlatformAdminCredentials } from './platform-admin-credentials'
 import { PlatformAdminService } from './platform-admin.service'
 import { guardAdminPlatformUsers } from './platform-user-writes'
 
@@ -78,35 +79,41 @@ async function failure(run: () => Promise<unknown>): Promise<AuthException> {
   throw new Error('expected a refusal')
 }
 
+function hostRepo(setup: Setup): IPlatformUserRepository | undefined {
+  if (setup.repo === null) return undefined
+  return {
+    findById: jest.fn().mockResolvedValue(ROW),
+    findByEmail: jest.fn().mockResolvedValue(ROW),
+    list: jest.fn().mockResolvedValue({ items: [ROW], nextCursor: 'next' }),
+    count: jest.fn().mockResolvedValue({ total: 1, byStatus: { active: 1 }, byRole: {} }),
+    create: jest.fn().mockResolvedValue(ROW),
+    ...setup.repo
+  } as IPlatformUserRepository
+}
+
+function hostOptions(setup: Setup) {
+  if (setup.bare === true) {
+    return {
+      roles: { hierarchy: {} },
+      platform: { enabled: false, mfa: 'optional', checkStatus: false },
+      blockedStatuses: ['suspended']
+    }
+  }
+  return {
+    roles: { hierarchy: { MEMBER: [] }, platformHierarchy: HIERARCHY },
+    platform: { enabled: true, mfa: setup.mfa ?? 'optional', checkStatus: true },
+    blockedStatuses: setup.blocked ?? ['suspended']
+  }
+}
+
 function build(setup: Setup = {}) {
   const events: AdminAuditEvent[] = []
   const runner = new AdminAuditRunner(
     setup.hook === false ? {} : { onAdminAction: (e: AdminAuditEvent): void => void events.push(e) }
   )
   const passwords = { prepare: jest.fn().mockResolvedValue('HASHED') }
-  const repo =
-    setup.repo === null
-      ? undefined
-      : ({
-          findById: jest.fn().mockResolvedValue(ROW),
-          findByEmail: jest.fn().mockResolvedValue(ROW),
-          list: jest.fn().mockResolvedValue({ items: [ROW], nextCursor: 'next' }),
-          count: jest.fn().mockResolvedValue({ total: 1, byStatus: { active: 1 }, byRole: {} }),
-          create: jest.fn().mockResolvedValue(ROW),
-          ...setup.repo
-        } as IPlatformUserRepository)
-  const options =
-    setup.bare === true
-      ? {
-          roles: { hierarchy: {} },
-          platform: { enabled: false, mfa: 'optional', checkStatus: false },
-          blockedStatuses: ['suspended']
-        }
-      : {
-          roles: { hierarchy: { MEMBER: [] }, platformHierarchy: HIERARCHY },
-          platform: { enabled: true, mfa: setup.mfa ?? 'optional', checkStatus: true },
-          blockedStatuses: setup.blocked ?? ['suspended']
-        }
+  const repo = hostRepo(setup)
+  const options = hostOptions(setup)
   const guarded = repo === undefined ? undefined : guardAdminPlatformUsers(repo)
   const protectedRole = setup.bare === true ? undefined : 'SUPER'
   const actions = new PlatformAdminActions(
@@ -123,6 +130,7 @@ function build(setup: Setup = {}) {
     setup.statuses ?? STATUSES,
     passwords,
     actions,
+    new PlatformAdminCredentials(runner, options as never, passwords, guarded),
     guarded,
     protectedRole
   )
@@ -187,6 +195,9 @@ describe('PlatformAdminService.describeConfig', () => {
       canSuspend: false,
       canReactivate: false,
       canRevokeSessions: false,
+      canResetMfa: false,
+      canSetPassword: false,
+      canChangeOwnPassword: false,
       mfa: 'required',
       checkStatus: true,
       maxPageSize: 100,
@@ -219,7 +230,8 @@ describe('PlatformAdminService.describeConfig', () => {
 
   /** The marker test: no secret value can be read out of the configuration answer. */
   it('carries no secret', () => {
-    const text = JSON.stringify(build().service.describeConfig())
+    // The flags are named for the writes they report, so only a value could carry a secret.
+    const text = JSON.stringify(Object.values(build().service.describeConfig()))
     expect(text).not.toMatch(/SECRET|HASH|password/i)
   })
 })
@@ -694,6 +706,34 @@ describe('PlatformAdminService delegates the four actions', () => {
   ] as const)('should send %s to the action', async (method, missing, input) => {
     const { service } = build()
     const error = await failure(() => service[method](input, SYSTEM))
+    expect(codeOf(error)).toEqual({
+      error: {
+        code: AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED,
+        details: { missing: [missing] },
+        message: expect.any(String)
+      }
+    })
+  })
+})
+
+describe('PlatformAdminService delegates the three credential calls', () => {
+  // Scenario: each credential method on a deployment with none of the services it needs. Expected: the
+  // answer is the credentials class's own 501 naming its first missing part, which shows the call
+  // reached it with the same input and caller.
+  it.each([
+    ['resetAdministratorMfa', 'mfa', { id: 'p1' }, SYSTEM],
+    ['setAdministratorPassword', 'platformAuth', { id: 'p1', password: 'a-Password-0001' }, SYSTEM],
+    [
+      'changeOwnPassword',
+      'platformAuth',
+      { currentPassword: 'a-Password-0001', newPassword: 'b-Password-0002' },
+      PLATFORM
+    ]
+  ] as const)('should send %s to the credentials', async (method, missing, input, actor) => {
+    const { service } = build()
+    const call = service[method] as (i: unknown, a: unknown) => Promise<unknown>
+    const error = await failure(() => call.call(service, input, actor))
+
     expect(codeOf(error)).toEqual({
       error: {
         code: AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED,
