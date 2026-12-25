@@ -2068,8 +2068,8 @@ label and domain (including values that only resemble a stored one), the rows ev
 version, the copy a caller may change, `create` and `update` with their conflicts, stale and not-found answers, two writes racing for
 one label or domain, the list with and without a search, its status filter and its cursor while newer rows are written, and the
 size limits. One scripted sequence runs against the registry and against the in-memory reference, and after every step the
-answer and the three lookups must equal the reference's. A read-only registry is
-compared on the whole row of a tenant in each status through the three lookups, arranged with `seed`. A case that needs an optional write or read is skipped and counted without it, and `requireAll` turns the skip into a
+answer and the lookups must equal the reference's. A read-only registry is
+compared on the whole row of a tenant in each status through the lookups, arranged with `seed`. A case that needs an optional write or read is skipped and counted without it, and `requireAll` turns the skip into a
 failure. The cases that need the newest rows give their tenants a `createdAt` far in the future, so they
 work on a database that already holds rows. `tenantRegistryPortConformanceCases(adapter)` returns `{ name, run }` pairs, and
 `createInMemoryTenantRegistry()` is the reference store the kit is verified against. **It is not for production.** A passing kit
