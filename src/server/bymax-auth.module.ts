@@ -129,17 +129,21 @@ function hasProviderToken(providers: Provider[], token: symbol): boolean {
 }
 
 /**
- * The user ports the module exports: the host's repository always, the account directory the
- * `admin` subpath reads only when the host supplied one, and that subpath's drop of pending codes.
+ * The user ports the module exports: the host's repository always, the account directory and the
+ * platform user repository the `admin` subpath reads only when the host supplied them, and that
+ * subpath's drop of pending codes.
  *
  * @param providers - The host's `extraProviders`.
  * @returns The tokens to export.
  */
 function userPortExports(providers: Provider[]): symbol[] {
-  const own = [BYMAX_AUTH_USER_REPOSITORY, ...ADMIN_CAPABILITY_TOKENS]
-  return hasProviderToken(providers, BYMAX_AUTH_USER_DIRECTORY_REPOSITORY)
-    ? [...own, BYMAX_AUTH_USER_DIRECTORY_REPOSITORY]
-    : own
+  return [
+    BYMAX_AUTH_USER_REPOSITORY,
+    ...ADMIN_CAPABILITY_TOKENS,
+    ...[BYMAX_AUTH_USER_DIRECTORY_REPOSITORY, BYMAX_AUTH_PLATFORM_USER_REPOSITORY].filter((token) =>
+      hasProviderToken(providers, token)
+    )
+  ]
 }
 
 /**

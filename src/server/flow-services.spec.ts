@@ -4,9 +4,14 @@
  * @layer Test
  */
 
-import { BYMAX_AUTH_ACCOUNT_PROVISIONER } from './bymax-auth.constants'
+import {
+  BYMAX_AUTH_ACCOUNT_PROVISIONER,
+  BYMAX_AUTH_PLATFORM_PASSWORD_PREPARER
+} from './bymax-auth.constants'
 import { FLOW_SERVICES } from './flow-services'
+import type { IPlatformPasswordPreparer } from './interfaces/platform-password-preparer.interface'
 import { AuthService } from './services/auth.service'
+import { PasswordService } from './services/password.service'
 import { bindAccountCreator } from './utils/account-creator'
 
 describe('FLOW_SERVICES', () => {
@@ -36,5 +41,24 @@ describe('FLOW_SERVICES', () => {
     await expect(provisioner.provisionKeepingRefusal(input)).resolves.toBe(kept)
     expect(provisionKeepingRefusal).toHaveBeenCalledWith(input)
     expect(provider.inject).toEqual([AuthService])
+  })
+
+  // Scenario: the preparer token's factory gets the password service. Expected: the value it builds runs the
+  // service's acceptability check then its hash, and the token injects that service.
+  it('builds the platform preparer token from the password service', async () => {
+    const provider = FLOW_SERVICES.find(
+      (entry) =>
+        typeof entry === 'object' &&
+        'provide' in entry &&
+        entry.provide === BYMAX_AUTH_PLATFORM_PASSWORD_PREPARER
+    ) as { inject: unknown[]; useFactory: (passwords: unknown) => IPlatformPasswordPreparer }
+    const passwords = {
+      assertAcceptable: jest.fn().mockResolvedValue(undefined),
+      hash: jest.fn().mockResolvedValue('HASHED')
+    }
+    const preparer = provider.useFactory(passwords)
+    await expect(preparer.prepare('secret', 'password')).resolves.toBe('HASHED')
+    expect(passwords.assertAcceptable).toHaveBeenCalledWith('secret', 'password')
+    expect(provider.inject).toEqual([PasswordService])
   })
 })

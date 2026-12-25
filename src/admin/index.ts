@@ -14,6 +14,18 @@ export { AuthAdminService } from './auth-admin.service'
 export type { CreateUserInput } from './auth-admin.service'
 export { AuthAccountAdminService } from './account-admin.service'
 export type { ListUsersInput } from './account-admin.service'
+export { PlatformAdminService } from './platform-admin.service'
+export type {
+  CreatePlatformAdministratorInput,
+  PlatformAdministratorListInput
+} from './platform-admin-input'
+export type {
+  PlatformAdminConfig,
+  PlatformAdministratorCounts,
+  PlatformAdministratorCreated,
+  PlatformAdministratorPage,
+  PlatformAdministratorView
+} from './platform-admin.types'
 export { AuthAuditExportService, WORKSPACE_AUDIT_EXPORT_ACTION } from './audit-export.service'
 export type {
   AuditExportFilter,

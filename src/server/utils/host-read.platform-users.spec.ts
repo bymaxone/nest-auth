@@ -12,7 +12,7 @@ import type {
   AuthPlatformUser,
   IPlatformUserRepository
 } from '../interfaces/platform-user-repository.interface'
-import { guardRepository } from './host-read'
+import { guardPlatformUserRepository, guardRepository } from './host-read'
 import {
   PLATFORM_USER_REPOSITORY_CONTRACT,
   type ErasedRepositoryContract
@@ -156,5 +156,26 @@ describe('the platform user repository read through the guard', () => {
     expect(repository.count).toBeUndefined()
     expect(repository.updateRole).toBeUndefined()
     expect(repository.updateStatusGuarded).toBeUndefined()
+  })
+})
+
+describe('guardPlatformUserRepository', () => {
+  // Scenario: the exported guard on a host row that carries a hash. Expected: the read answers a copy, so the
+  // caller holds no reference to what the host keeps, and the method set is the host's own.
+  it('reads the host repository the way the library does', async () => {
+    const repository = guardPlatformUserRepository({
+      findById: async () => ROW,
+      findByEmail: async () => null,
+      updateLastLogin: async () => undefined,
+      updateMfa: async () => undefined,
+      updatePassword: async () => undefined,
+      updateStatus: async () => undefined
+    })
+
+    const row = await repository.findById('p1')
+
+    expect(row).toEqual(ROW)
+    expect(row).not.toBe(ROW)
+    expect(repository.list).toBeUndefined()
   })
 })

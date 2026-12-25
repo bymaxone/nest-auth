@@ -62,6 +62,15 @@ export const BYMAX_AUTH_HOOKS = Symbol('BYMAX_AUTH_HOOKS')
 export const BYMAX_AUTH_ACCOUNT_PROVISIONER = Symbol('BYMAX_AUTH_ACCOUNT_PROVISIONER')
 
 /**
+ * Token for the platform password preparer (`IPlatformPasswordPreparer`): the narrow door the `admin`
+ * subpath hashes a platform administrator's password through, so `PasswordService` never has to be exported.
+ * Always provided by `BymaxAuthModule`.
+ *
+ * For the platform account writes of `@bymax-one/nest-auth/admin`.
+ */
+export const BYMAX_AUTH_PLATFORM_PASSWORD_PREPARER = Symbol('BYMAX_AUTH_PLATFORM_PASSWORD_PREPARER')
+
+/**
  * Injection token for the password breach checker (`IPasswordBreachChecker`).
  *
  * Optional. When the consumer supplies none, the module registers a checker that approves
