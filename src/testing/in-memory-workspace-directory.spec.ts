@@ -80,6 +80,40 @@ describe('directoryPort', () => {
     expect(second.nextCursor).toBeNull()
   })
 
+  // Scenario: an id and a tenant id carry the separator a joined key would use, so two different pairs join to
+  // the same text at the same instant. Expected: both rows still come back across a page boundary.
+  it('keeps pairs whose joined ids read the same apart across a page boundary', async () => {
+    const make = (tenantId: string, id: string): AuthWorkspace =>
+      ({
+        id,
+        tenantId,
+        name: 'Acme',
+        status: 'active',
+        createdAt: AT,
+        deletionScheduledAt: null
+      }) as AuthWorkspace
+    const port = directoryPort(
+      new Map([
+        ['x', make('c', 'a\u0000b')],
+        ['y', make('b\u0000c', 'a')]
+      ]),
+      new Map()
+    )
+
+    const first = await port.listAcrossTenants!({ ownerRole: 'OWNER', limit: 1 })
+    const second = await port.listAcrossTenants!({
+      ownerRole: 'OWNER',
+      limit: 1,
+      cursor: first.nextCursor ?? ''
+    })
+
+    expect([...first.items, ...second.items].map((r) => r.workspace.tenantId).sort()).toEqual([
+      'b\u0000c',
+      'c'
+    ])
+    expect(second.nextCursor).toBeNull()
+  })
+
   const workspaceOf = (
     tenantId: string,
     id: string,

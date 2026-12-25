@@ -90,7 +90,7 @@ function pageRows(
 ): WorkspaceDirectoryPage {
   const found = pageOf(
     rows,
-    (w) => [-w.createdAt.getTime(), `${w.id}\u0000${w.tenantId}`],
+    (w) => [-w.createdAt.getTime(), JSON.stringify([w.id, w.tenantId])],
     scope,
     p.cursor,
     p.limit
