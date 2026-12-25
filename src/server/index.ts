@@ -138,6 +138,7 @@ export type {
   MfaChallengeResult,
   OAuthMfaChallengeResult,
   PlatformAuthResult,
+  PlatformMeResult,
   RotatedTokenResult
 } from './interfaces/auth-result.interface'
 export type {
@@ -349,6 +350,7 @@ export { SelfOrAdminGuard } from './guards/self-or-admin.guard'
 export { AuthRateLimitGuard } from './guards/auth-rate-limit.guard'
 export { RequestEncodingGuard } from './guards/request-encoding.guard'
 export { TrustedOriginGuard } from './guards/trusted-origin.guard'
+export { PlatformOriginGuard } from './guards/platform-origin.guard'
 export { UserStatusGuard } from './guards/user-status.guard'
 export { WorkspaceGuard } from './guards/workspace.guard'
 export { WsWorkspaceGuard } from './guards/ws-workspace.guard'
@@ -379,6 +381,10 @@ export { IS_PUBLIC_KEY, Public } from './decorators/public.decorator'
 export { RequestEncoding } from './decorators/request-encoding.decorator'
 export type { RequestEncodingPolicy } from './decorators/request-encoding.decorator'
 export { ROLES_KEY, Roles } from './decorators/roles.decorator'
+export {
+  ALLOW_MFA_ENROLLMENT_KEY,
+  AllowMfaEnrollment
+} from './decorators/allow-mfa-enrollment.decorator'
 export { SKIP_MFA_KEY, SkipMfa } from './decorators/skip-mfa.decorator'
 
 // ---------------------------------------------------------------------------
@@ -537,6 +543,8 @@ export type {
   BothAuthResponse,
   CookieAuthResponse,
   PlatformBearerAuthResponse,
+  PlatformCookieAuthResponse,
+  PlatformCookieMfaRequiredResponse,
   RegistrationResponse
 } from './services/token-delivery.service'
 // NOTE: OAuthService is only registered in the NestJS container when

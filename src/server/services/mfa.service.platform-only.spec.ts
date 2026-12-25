@@ -251,4 +251,62 @@ describe('MfaService.challengePlatformOnly', () => {
 
     expect(challenge).toHaveBeenCalledTimes(1)
   })
+
+  // Scenario: a platform-plane temp token reaches the dashboard-only entry point with a valid code.
+  // Expected: MFA_TEMP_TOKEN_INVALID with the token read once and nothing spent. Why: the dashboard
+  // route would otherwise answer a platform session's tokens in a body.
+  it('should refuse a platform-plane temp token on the dashboard-only entry with nothing spent', async () => {
+    mockTokenManager.verifyMfaTempToken.mockResolvedValue(PLATFORM_TOKEN)
+
+    await expect(
+      service.challengeDashboardOnly('platform.temp.jwt', '123456', '1.2.3.4', 'ua')
+    ).rejects.toMatchObject({
+      response: { error: { code: AUTH_ERROR_CODES.MFA_TEMP_TOKEN_INVALID } }
+    })
+
+    expect(mockTokenManager.verifyMfaTempToken).toHaveBeenCalledTimes(1)
+    expect(mockTokenManager.verifyMfaTempToken).toHaveBeenCalledWith('platform.temp.jwt')
+    for (const [, collaborator] of SIDE_EFFECTS) expect(collaborator).not.toHaveBeenCalled()
+  })
+
+  // Scenario: the token does not verify. Expected: the verifier's own error, nothing spent.
+  it('should propagate a verification error on the dashboard-only entry with nothing spent', async () => {
+    const error = new AuthException(AUTH_ERROR_CODES.MFA_TEMP_TOKEN_INVALID)
+    mockTokenManager.verifyMfaTempToken.mockRejectedValue(error)
+
+    await expect(
+      service.challengeDashboardOnly('bad.temp.jwt', '123456', '1.2.3.4', 'ua')
+    ).rejects.toBe(error)
+
+    for (const [, collaborator] of SIDE_EFFECTS) expect(collaborator).not.toHaveBeenCalled()
+  })
+
+  // Scenario: a dashboard token and the challenge answers a dashboard result. Expected: the result
+  // is returned, and the token is read twice, once for the plane and once by the challenge.
+  it('should complete a dashboard-plane challenge on the dashboard-only entry', async () => {
+    mockTokenManager.verifyMfaTempToken.mockResolvedValue(DASHBOARD_TOKEN)
+    const dashboardResult = { user: { id: 'user-1' } }
+    const challenge = jest
+      .spyOn(challengeFlow, 'challenge')
+      .mockResolvedValue(dashboardResult as never)
+
+    const result = await service.challengeDashboardOnly('dash.temp.jwt', '123456', '1.2.3.4', 'ua')
+
+    expect(result).toBe(dashboardResult)
+    expect(challenge).toHaveBeenCalledTimes(1)
+    expect(mockTokenManager.verifyMfaTempToken).toHaveBeenCalledWith('dash.temp.jwt')
+  })
+
+  // Scenario: the token reads as a dashboard one but the challenge answers a platform-shaped
+  // result. Expected: MFA_TEMP_TOKEN_INVALID and nothing of that result is returned.
+  it('should refuse a platform-shaped result for a dashboard-plane token', async () => {
+    mockTokenManager.verifyMfaTempToken.mockResolvedValue(DASHBOARD_TOKEN)
+    jest.spyOn(challengeFlow, 'challenge').mockResolvedValue(PLATFORM_RESULT as never)
+
+    await expect(
+      service.challengeDashboardOnly('dash.temp.jwt', '123456', '1.2.3.4', 'ua')
+    ).rejects.toMatchObject({
+      response: { error: { code: AUTH_ERROR_CODES.MFA_TEMP_TOKEN_INVALID } }
+    })
+  })
 })

@@ -13,8 +13,10 @@ import {
 import type { Request } from 'express'
 
 import { AUTH_THROTTLE_CONFIGS } from '../constants/throttle-configs'
+import { AllowMfaEnrollment } from '../decorators/allow-mfa-enrollment.decorator'
 import { AuthRateLimit } from '../decorators/auth-rate-limit.decorator'
 import { CurrentUser } from '../decorators/current-user.decorator'
+import { PlatformCookieDelivery } from '../decorators/platform-cookie-delivery.decorator'
 import { RequestEncoding } from '../decorators/request-encoding.decorator'
 import { Throttle } from '../decorators/throttle.decorator'
 import { MfaDisableDto } from '../dto/mfa-disable.dto'
@@ -23,9 +25,10 @@ import { MfaSetupDto } from '../dto/mfa-setup.dto'
 import { MfaVerifyDto } from '../dto/mfa-verify.dto'
 import { AuthRateLimitGuard } from '../guards/auth-rate-limit.guard'
 import { JwtPlatformGuard } from '../guards/jwt-platform.guard'
+import { PlatformOriginGuard } from '../guards/platform-origin.guard'
 import { RequestEncodingGuard } from '../guards/request-encoding.guard'
-import { TrustedOriginGuard } from '../guards/trusted-origin.guard'
 import { NoStoreInterceptor } from '../interceptors/no-store.interceptor'
+import { PlatformCookieDeliveryInterceptor } from '../interceptors/platform-cookie-delivery.interceptor'
 import { RequestDeadlineInterceptor } from '../interceptors/request-deadline.interceptor'
 import type { PlatformJwtPayload } from '../interfaces/jwt-payload.interface'
 import { createAuthValidationPipe } from '../pipes/auth-validation.pipe'
@@ -65,9 +68,9 @@ import { Pinned, pinned } from '../utils/settle'
  *
  * @layer Controller
  */
-@UseInterceptors(NoStoreInterceptor, RequestDeadlineInterceptor)
+@UseInterceptors(NoStoreInterceptor, RequestDeadlineInterceptor, PlatformCookieDeliveryInterceptor)
 @Controller('platform/mfa')
-@UseGuards(RequestEncodingGuard, TrustedOriginGuard, AuthRateLimitGuard)
+@UseGuards(RequestEncodingGuard, PlatformOriginGuard, AuthRateLimitGuard)
 @UsePipes(createAuthValidationPipe({ forbidUnknownValues: true }))
 export class PlatformMfaController {
   constructor(@Inject(MfaService) private readonly mfaService: MfaService) {}
@@ -83,6 +86,7 @@ export class PlatformMfaController {
    * @throws `MFA_ALREADY_ENABLED` if MFA is already active on the account.
    */
   @UseGuards(JwtPlatformGuard)
+  @AllowMfaEnrollment()
   @Throttle(AUTH_THROTTLE_CONFIGS.mfaSetup)
   @AuthRateLimit(AUTH_THROTTLE_CONFIGS.mfaSetup)
   @RequestEncoding('when-body')
@@ -111,9 +115,11 @@ export class PlatformMfaController {
    * @throws `MFA_INVALID_CODE` if the submitted TOTP code is invalid.
    */
   @UseGuards(JwtPlatformGuard)
+  @AllowMfaEnrollment()
   @Throttle(AUTH_THROTTLE_CONFIGS.mfaVerifyEnable)
   @AuthRateLimit(AUTH_THROTTLE_CONFIGS.mfaVerifyEnable)
   @HttpCode(HttpStatus.NO_CONTENT)
+  @PlatformCookieDelivery('end')
   @Post('verify-enable')
   @Pinned()
   async verifyEnable(
@@ -135,6 +141,7 @@ export class PlatformMfaController {
    * @param user - JWT payload of the authenticated platform admin.
    * @param dto - Contains the 6-digit TOTP code confirming the action.
    * @param req - Incoming request (provides IP and User-Agent for hooks).
+   * @throws `FORBIDDEN` while `platform.mfa` is `'required'` (refused by the service).
    * @throws `MFA_NOT_ENABLED` if MFA is not currently active on the account.
    * @throws `ACCOUNT_LOCKED` if the brute-force threshold has been reached.
    * @throws `MFA_INVALID_CODE` if the submitted TOTP code is incorrect.
@@ -143,6 +150,7 @@ export class PlatformMfaController {
   @Throttle(AUTH_THROTTLE_CONFIGS.mfaDisable)
   @AuthRateLimit(AUTH_THROTTLE_CONFIGS.mfaDisable)
   @HttpCode(HttpStatus.NO_CONTENT)
+  @PlatformCookieDelivery('end')
   @Post('disable')
   @Pinned()
   async disable(

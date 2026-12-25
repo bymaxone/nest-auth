@@ -42,7 +42,20 @@ const EXPECTED_DEFAULTS = {
   bruteForce: { maxAttempts: 5, windowSeconds: 900 },
   passwordReset: { method: 'token', tokenTtlSeconds: 600, otpTtlSeconds: 600, otpLength: 6 },
   emailVerification: { required: true, otpTtlSeconds: 600 },
-  platform: { enabled: false },
+  platform: {
+    enabled: false,
+    tokenDelivery: 'bearer',
+    mfa: 'optional',
+    checkStatus: true,
+    trustedOrigins: [],
+    cookies: {
+      accessTokenName: 'platform_access_token',
+      refreshTokenName: 'platform_refresh_token',
+      accessCookiePath: '/',
+      refreshCookiePath: '/auth/platform',
+      mfaTempCookiePath: '/auth/platform/mfa'
+    }
+  },
   emailChange: { tokenTtlSeconds: 3_600 },
   invitations: { enabled: false, tokenTtlSeconds: 172_800 },
   apiKeys: {

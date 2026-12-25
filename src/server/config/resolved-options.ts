@@ -24,6 +24,7 @@ import { withoutInheritedKeys } from './no-inherited-keys'
 import { OAUTH_NON_PROVIDER_KEYS, validateIdTokenAudiencesOf } from './oauth-id-token-options'
 import { readOptions, validateOptionValues } from './option-values'
 import { overDefaults } from './over-defaults'
+import { resolvePlatformDelivery } from './platform-delivery'
 import { validatePlatformAdmin } from './platform-options'
 import { validateSecretStrength } from './secret-strength'
 import { assertArray, assertKnownChildren, assertObject } from './shape-checks'
@@ -97,7 +98,7 @@ export type ResolvedOptions = Omit<
   bruteForce: Required<NonNullable<BymaxAuthModuleOptions['bruteForce']>>
   passwordReset: Required<NonNullable<BymaxAuthModuleOptions['passwordReset']>>
   emailVerification: Required<NonNullable<BymaxAuthModuleOptions['emailVerification']>>
-  platform: Required<NonNullable<BymaxAuthModuleOptions['platform']>>
+  platform: ReturnType<typeof resolvePlatformDelivery>
   invitations: ResolvedInvitationOptions
   apiKeys: Required<NonNullable<BymaxAuthModuleOptions['apiKeys']>>
   events: ResolvedEventsOptions
@@ -212,7 +213,7 @@ export function resolveOptions(given: BymaxAuthModuleOptions): ResolvedOptions {
   validateIdentifierKey(userOptions.identifierKey)
   validateMfaEncryptionKey(userOptions.mfa)
   validateRolesHierarchy(userOptions.roles)
-  validatePlatformAdmin(userOptions.platform, userOptions.roles)
+  validatePlatformAdmin(userOptions.platform, userOptions.roles, userOptions.mfa)
   validateOptionValues(userOptions)
   validatePasswordMinLength(userOptions.password)
   validatePasswordCostFactor(userOptions.password)
@@ -235,6 +236,8 @@ export function resolveOptions(given: BymaxAuthModuleOptions): ResolvedOptions {
   validateProductionCookiesAreSecure(userOptions)
   validateCookiePrefixes(userOptions)
   validateTrustedOrigins(userOptions)
+  const secure = userOptions.secureCookies ?? isProductionDeployment(userOptions)
+  const platform = resolvePlatformDelivery(userOptions, secure)
   validateAccessLifetimeAgainstEpochRetention(userOptions.jwt)
 
   // mfa is destructured out so the base spread injects no raw shape; it is re-added below.
@@ -296,10 +299,7 @@ export function resolveOptions(given: BymaxAuthModuleOptions): ResolvedOptions {
       ...userOptions.emailVerification
     },
 
-    platform: {
-      ...DEFAULT_OPTIONS.platform,
-      ...userOptions.platform
-    },
+    platform,
 
     invitations: {
       ...DEFAULT_OPTIONS.invitations,
@@ -331,7 +331,7 @@ export function resolveOptions(given: BymaxAuthModuleOptions): ResolvedOptions {
     rateLimit: withClientIpSource({ ...DEFAULT_OPTIONS.rateLimit, ...userOptions.rateLimit }),
 
     environment: userOptions.environment ?? 'production',
-    secureCookies: userOptions.secureCookies ?? isProductionDeployment(userOptions),
+    secureCookies: secure,
 
     hmacKey: deriveHmacKey(userOptions.identifierKey ?? userOptions.jwt.secret),
     previousHmacKeys: (userOptions.jwt.previousSecrets ?? []).map(deriveHmacKey),

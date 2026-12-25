@@ -367,12 +367,15 @@ export const honorsForeignCursor: Mutation = (base) => ({
   list: async (p) => {
     if (p.cursor === undefined) return await base.list(p)
     try {
-      const [, at, id] = JSON.parse(Buffer.from(p.cursor, 'base64url').toString()) as [
+      const [, at, id, rowTenantId] = JSON.parse(Buffer.from(p.cursor, 'base64url').toString()) as [
         string,
         number,
+        string,
         string
       ]
-      const cursor = Buffer.from(JSON.stringify([p.tenantId, at, id])).toString('base64url')
+      const cursor = Buffer.from(JSON.stringify([p.tenantId, at, id, rowTenantId])).toString(
+        'base64url'
+      )
       return await base.list({ ...p, cursor })
     } catch {
       return await base.list(p)
@@ -412,7 +415,9 @@ const rawRow = (row: SafeAuthUser, seeded: Seeded): SafeAuthUser => {
 
 /** A cursor in the form the reference store mints for a tenant's list. */
 const encodeCursorLike = (tenantId: string, row: SafeAuthUser): string =>
-  Buffer.from(JSON.stringify([tenantId, row.createdAt.getTime(), row.id])).toString('base64url')
+  Buffer.from(JSON.stringify([tenantId, row.createdAt.getTime(), row.id, row.tenantId])).toString(
+    'base64url'
+  )
 
 const mapPage = (
   page: UserDirectoryPage,

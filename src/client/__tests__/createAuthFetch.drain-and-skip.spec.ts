@@ -59,4 +59,24 @@ describe('shouldSkipRefreshOnUrl', () => {
       true
     )
   })
+
+  // The server's router ignores one trailing slash (Express's default, strict routing off), so
+  // `/auth/platform/ws-ticket/` reaches the same handler as `/auth/platform/ws-ticket`. A match that
+  // read the slash as part of the name would send the token to a route the list withholds it from,
+  // and start a refresh on its 401.
+  it('skips a listed suffix followed by one slash', () => {
+    expect(shouldSkipRefreshOnUrl('https://api.example.com/v1/auth/login/', ['/auth/login'])).toBe(
+      true
+    )
+  })
+
+  // One slash is trimmed, never searched for. Two slashes are a path the server answers with a 404
+  // (Express 5, default routing), the same name in the middle of a longer path is another route,
+  // and a name that merely ends in a listed word is another route too.
+  it.each(['/v1/auth/login//', '/v1/auth/login/extra', '/v1/auth/login-help/', '/v1/xauth/login/'])(
+    'does not skip %s',
+    (path) => {
+      expect(shouldSkipRefreshOnUrl(`https://api.example.com${path}`, ['/auth/login'])).toBe(false)
+    }
+  )
 })

@@ -296,10 +296,11 @@ export interface IPlatformUserRepository {
    * Used by operator-level administration flows to suspend or reactivate
    * platform admin accounts.
    *
-   * Changing the status ends the administrator's access only at the next refresh or login, which
-   * are refused at once for a blocked status. An access token already issued keeps working until
-   * it expires (`jwt.accessExpiresIn`, 15 minutes by default). After changing a status, call
-   * `PlatformAuthService.revokeAllPlatformSessions(id)` to end that access immediately.
+   * A blocked status refuses the administrator's next request, refresh and login: `JwtPlatformGuard`
+   * reads the status on every request. Only with `platform.checkStatus: false` does an access token
+   * already issued last until it expires (`jwt.accessExpiresIn`, 15 minutes by default). After
+   * changing a status, call `PlatformAuthService.revokeAllPlatformSessions(id)` to end the refresh
+   * sessions and the issued access tokens.
    *
    * @param id - The platform administrator's unique identifier.
    * @param status - New status value (e.g. 'active', 'suspended').

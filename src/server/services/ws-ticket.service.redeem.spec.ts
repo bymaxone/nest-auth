@@ -47,6 +47,8 @@ function platformSnapshot(): WsTicketSnapshot {
   return { ...rest, plane: 'platform' }
 }
 
+const mockPlatformOptions = { mfa: 'optional' as 'optional' | 'required' }
+
 const refusedAs = (code: string): object => ({ response: { error: { code } } })
 
 describe('WsTicketService.redeem against the present', () => {
@@ -55,6 +57,7 @@ describe('WsTicketService.redeem against the present', () => {
 
   beforeEach(async () => {
     jest.resetAllMocks()
+    mockPlatformOptions.mfa = 'optional'
     jest.spyOn(Date, 'now').mockReturnValue(NOW_MS)
     warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {})
     redis.redeemWsTicket.mockResolvedValue(snapshot())
@@ -65,7 +68,10 @@ describe('WsTicketService.redeem against the present', () => {
       providers: [
         WsTicketService,
         { provide: AuthRedisService, useValue: redis },
-        { provide: BYMAX_AUTH_OPTIONS, useValue: { blockedStatuses: ['SUSPENDED'] } },
+        {
+          provide: BYMAX_AUTH_OPTIONS,
+          useValue: { blockedStatuses: ['SUSPENDED'], platform: mockPlatformOptions }
+        },
         { provide: GUARDED_USER_REPOSITORY, useValue: userRepo },
         { provide: AuthRevocationService, useValue: revocation },
         { provide: AccountStatusService, useValue: accountStatus }
@@ -168,6 +174,48 @@ describe('WsTicketService.redeem against the present', () => {
     await service.redeem('t', undefined, options)
 
     expect(accountStatus.assertPlatformAccountUsable).toHaveBeenCalledWith('user-9')
+  })
+
+  // Scenario: platform.mfa is 'required' and the platform snapshot says the administrator never
+  // enrolled. Expected: refused with auth.mfa_enrollment_required after the account check passed.
+  it('refuses an unenrolled platform snapshot under required', async () => {
+    mockPlatformOptions.mfa = 'required'
+    redis.redeemWsTicket.mockResolvedValue(platformSnapshot())
+
+    await expect(service.redeem('t', undefined, { plane: 'platform' })).rejects.toMatchObject(
+      refusedAs(AUTH_ERROR_CODES.MFA_ENROLLMENT_REQUIRED)
+    )
+    expect(accountStatus.assertPlatformAccountUsable).toHaveBeenCalledWith('user-9')
+    expectEvent(warn, 'AUTH_WS_TICKET_REFUSED', { reason: 'mfa_enrollment_required' })
+  })
+
+  // Scenario: the same policy, a blocked unenrolled administrator. Expected: the status code first.
+  it('gives a blocked platform snapshot the status code before the enrolment one', async () => {
+    mockPlatformOptions.mfa = 'required'
+    redis.redeemWsTicket.mockResolvedValue(platformSnapshot())
+    accountStatus.assertPlatformAccountUsable.mockRejectedValue(
+      new AuthException(AUTH_ERROR_CODES.ACCOUNT_BANNED)
+    )
+
+    await expect(service.redeem('t', undefined, { plane: 'platform' })).rejects.toMatchObject(
+      refusedAs(AUTH_ERROR_CODES.ACCOUNT_BANNED)
+    )
+  })
+
+  // Scenario: 'required' and an enrolled platform snapshot. Expected: redeemed.
+  it('admits an enrolled platform snapshot under required', async () => {
+    mockPlatformOptions.mfa = 'required'
+    redis.redeemWsTicket.mockResolvedValue({ ...platformSnapshot(), mfaEnabled: true })
+
+    await expect(service.redeem('t', undefined, { plane: 'platform' })).resolves.toBeDefined()
+  })
+
+  // Scenario: 'required' and a dashboard snapshot without MFA. Expected: unchanged, redeemed. Why:
+  // the policy is the platform's; the dashboard plane has its own and this option does not touch it.
+  it('leaves a dashboard ticket alone under required', async () => {
+    mockPlatformOptions.mfa = 'required'
+
+    await expect(service.redeem('t')).resolves.toBeDefined()
   })
 
   it.each([[{}], [{ plane: 'dashboard' as const }], [undefined]])(

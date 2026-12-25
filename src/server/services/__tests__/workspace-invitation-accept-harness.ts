@@ -24,6 +24,7 @@ import type {
 } from '../../interfaces/workspace-invitation.interface'
 import type { IWorkspaceRepository } from '../../interfaces/workspace-repository.interface'
 import { AuthRedisService } from '../../redis/auth-redis.service'
+import type { AuthEventsRecorder } from '../auth-events.recorder'
 import { MembershipService } from '../membership.service'
 import type { PasswordService } from '../password.service'
 import type { SessionService } from '../session.service'
@@ -200,11 +201,13 @@ function stubCollaborators(): Pick<
  * @param sessionsEnabled - Whether sessions are on.
  * @param hooks - The host hooks to give the service.
  * @param workspaces - Workspace settings to add or override.
+ * @param authEvents - The authentication event recorder, when the deployment has one.
  */
 export function build(
   sessionsEnabled = false,
   hooks: Harness['hooks'] = {},
-  workspaces: Parameters<typeof workspaceOptions>[0] = {}
+  workspaces: Parameters<typeof workspaceOptions>[0] = {},
+  authEvents: Pick<AuthEventsRecorder, 'settle'> | null = null
 ): Harness {
   const options = workspaceOptions(workspaces)
   Object.assign(options.sessions, { enabled: sessionsEnabled })
@@ -233,7 +236,8 @@ export function build(
     repositories.workspaces as Partial<IWorkspaceRepository> as IWorkspaceRepository,
     repositories.memberships as Partial<IMembershipRepository> as IMembershipRepository,
     hooks as Partial<IAuthHooks> as IAuthHooks,
-    options
+    options,
+    authEvents as Partial<AuthEventsRecorder> as AuthEventsRecorder | null
   )
   return { service, store, ...repositories, ...others, hooks }
 }

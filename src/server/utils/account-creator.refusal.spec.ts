@@ -8,6 +8,7 @@
 
 import { Logger } from '@nestjs/common'
 
+import { expectEvent } from '../__tests__/log-events'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import { AccountCreator } from './account-creator'
@@ -116,5 +117,27 @@ describe('AccountCreator when the register append is refused', () => {
     await expect(
       creator.announceRegistration(SAFE_USER, 't1', {} as never)
     ).resolves.toBeUndefined()
+  })
+
+  // Scenario: an administrator provisions an account. Expected: the log line carries via 'admin', as the event does.
+  it('logs an administrator-provisioned account with via admin', async () => {
+    const logSpy = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined)
+    const { creator } = build(jest.fn().mockResolvedValue(undefined))
+
+    await creator.provision(INPUT)
+
+    expectEvent(logSpy, 'AUTH_USER_REGISTERED', { userId: 'u1', tenantId: 't1', via: 'admin' })
+    logSpy.mockRestore()
+  })
+
+  // Scenario: a self-registration announces. Expected: the log line carries via 'password'.
+  it('logs a self-registration with via password', async () => {
+    const logSpy = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined)
+    const { creator } = build(jest.fn().mockResolvedValue(undefined))
+
+    await creator.announceRegistration(SAFE_USER, 't1', {} as never)
+
+    expectEvent(logSpy, 'AUTH_USER_REGISTERED', { userId: 'u1', tenantId: 't1', via: 'password' })
+    logSpy.mockRestore()
   })
 })

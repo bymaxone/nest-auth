@@ -479,6 +479,66 @@ export class MfaService {
     )
   }
 
+  /**
+   * The challenge for an entry point that must not issue a platform session: a platform temp
+   * token is refused with `MFA_TEMP_TOKEN_INVALID` before anything is spent. See
+   * {@link MfaChallengeService.challengeDashboardOnly}.
+   *
+   * @param mfaTempToken - Short-lived MFA challenge JWT.
+   * @param code - 6-digit TOTP code or `dddd-dddd-dddd` recovery code.
+   * @param ip - Client IP address for session audit.
+   * @param userAgent - User-Agent header for session description.
+   * @returns The dashboard auth result.
+   * @throws `MFA_TEMP_TOKEN_INVALID` if the token is invalid, already consumed or for the platform plane.
+   * @throws `ACCOUNT_LOCKED` if the brute-force threshold has been reached.
+   * @throws `MFA_INVALID_CODE` if the submitted code is incorrect.
+   */
+  async challengeDashboardOnly(
+    mfaTempToken: string,
+    code: string,
+    ip: string,
+    userAgent: string
+  ): Promise<AuthResult> {
+    return checked(
+      await pinned(
+        this.challengeFlow.challengeDashboardOnly(
+          mfaTempToken,
+          code,
+          ip,
+          userAgent,
+          this.mfaOptions
+        )
+      )
+    )
+  }
+
+  /**
+   * The challenge for the dashboard route, which answers its tokens in a response body. With
+   * `platform.tokenDelivery: 'cookie'` a platform session's tokens may never reach a body, so a
+   * platform temp token is refused with `MFA_TEMP_TOKEN_INVALID` before anything is spent, as
+   * {@link MfaService.challengeDashboardOnly} does. With `'bearer'` either plane is answered, as
+   * {@link MfaService.challenge} does.
+   *
+   * @param mfaTempToken - Short-lived MFA challenge JWT.
+   * @param code - 6-digit TOTP code or `dddd-dddd-dddd` recovery code.
+   * @param ip - Client IP address for session audit.
+   * @param userAgent - User-Agent header for session description.
+   * @returns `AuthResult` for dashboard context; `PlatformAuthResult` for platform context in bearer delivery.
+   * @throws `MFA_TEMP_TOKEN_INVALID` if the token is invalid, already consumed, or for the platform plane in cookie delivery.
+   * @throws `ACCOUNT_LOCKED` if the brute-force threshold has been reached.
+   * @throws `MFA_INVALID_CODE` if the submitted code is incorrect.
+   */
+  redeemTempToken(
+    mfaTempToken: string,
+    code: string,
+    ip: string,
+    userAgent: string
+  ): Promise<AuthResult | PlatformAuthResult> {
+    return this.options.platform.tokenDelivery === 'cookie'
+      ? this.challengeDashboardOnly(mfaTempToken, code, ip, userAgent)
+      : this.challenge(mfaTempToken, code, ip, userAgent)
+  }
+
   // ---------------------------------------------------------------------------
   // disable, resetMfa, regenerateRecoveryCodes — changes to an existing enrolment
   // ---------------------------------------------------------------------------

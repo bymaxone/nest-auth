@@ -147,6 +147,7 @@ describe('security hardening — adversarial', () => {
       jwtService,
       delivery,
       new AuthRevocationService(permissiveRedis as unknown as AuthRedisService),
+      { assertPlatformAccountUsable: jest.fn().mockResolvedValue(undefined) } as never,
       new Reflector(),
       options as never
     )

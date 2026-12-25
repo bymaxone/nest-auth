@@ -6,17 +6,20 @@
  * one is refused. The scenarios: one redemption only; a bare redeem (a dashboard gateway) refused;
  * logout and revoke-all each stop a ticket nobody redeemed yet; `WsJwtGuard`, a dashboard guard,
  * refuses it; the route itself refuses a token of another plane and a platform token whose MFA
- * challenge was not completed.
+ * challenge was not completed; the cookie client's refresh skip list keeps it off the route, with and
+ * without a trailing slash, while an ordinary route still refreshes.
  *
  * @layer Test
  */
 
 import { randomUUID } from 'node:crypto'
+import type { AddressInfo } from 'node:net'
 
 import { Reflector } from '@nestjs/core'
 import { JwtService } from '@nestjs/jwt'
 import request from 'supertest'
 
+import { createAuthFetch } from '../../src/client/createAuthFetch'
 import { BYMAX_AUTH_OPTIONS } from '../../src/server/bymax-auth.constants'
 import type { ResolvedOptions } from '../../src/server/config/resolved-options'
 import { WsJwtGuard } from '../../src/server/guards/ws-jwt.guard'
@@ -56,6 +59,7 @@ describe('platform WebSocket ticket (E2E)', () => {
   })
 
   afterEach(async () => {
+    jest.restoreAllMocks()
     await boot?.app.close()
   })
 
@@ -195,5 +199,59 @@ describe('platform WebSocket ticket (E2E)', () => {
       refusedAs('auth.token_invalid')
     )
     expect(client.data).toStrictEqual({})
+  })
+
+  /** Builds the cookie client against the listening app and records every URL it fetches. */
+  function cookieClientOnTheApp(): {
+    authFetch: typeof fetch
+    base: string
+    calls: string[]
+    onSessionExpired: jest.Mock
+  } {
+    const { port } = boot.app.getHttpServer().address() as AddressInfo
+    const base = `http://127.0.0.1:${port}`
+    const calls: string[] = []
+    const real = globalThis.fetch
+    jest.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      calls.push(`${init?.method ?? 'GET'} ${String(input)}`)
+      return real(input, init)
+    })
+    const onSessionExpired = jest.fn()
+    const authFetch = createAuthFetch({
+      baseUrl: base,
+      routePrefix: '',
+      refreshEndpoint: `${base}/refresh`,
+      credentials: 'omit',
+      onSessionExpired
+    })
+    return { authFetch, base, calls, onSessionExpired }
+  }
+
+  // Scenario: the cookie client calls the real ticket route, with and without a trailing slash, and the
+  // server answers 401 (no administrator token). Expected: one request each and no refresh attempt.
+  // Why: the route is on the skip list, and the server serves `/platform/ws-ticket/` as the same route.
+  it.each(['/platform/ws-ticket', '/platform/ws-ticket/'])(
+    'does not refresh after a 401 from %s',
+    async (path) => {
+      const { authFetch, base, calls, onSessionExpired } = cookieClientOnTheApp()
+
+      const res = await authFetch(`${base}${path}`, { method: 'POST', body: '{}' })
+
+      expect(res.status).toBe(401)
+      expect(calls).toStrictEqual([`POST ${base}${path}`])
+      expect(onSessionExpired).not.toHaveBeenCalled()
+    }
+  )
+
+  // Scenario: the control. The same client calls an ordinary route that is not on the skip list and the
+  // server answers 401. Expected: the refresh endpoint is called. Why: it shows the two cases above stay
+  // off the refresh because of the skip list and not because refreshing never happens here.
+  it('refreshes after a 401 from an ordinary route', async () => {
+    const { authFetch, base, calls } = cookieClientOnTheApp()
+
+    const res = await authFetch(`${base}/sessions`)
+
+    expect(res.status).toBe(401)
+    expect(calls).toContain(`POST ${base}/refresh`)
   })
 })
