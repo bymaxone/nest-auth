@@ -79,7 +79,7 @@ export function validateOAuthCentralCallback(userOptions: BymaxAuthModuleOptions
     )
   }
   validateAllowList(central)
-  validateProviderHosts(userOptions)
+  validateProviderHosts({ ...userOptions.oauth })
 }
 
 function validateAllowList(central: OAuthCentralCallbackOptions): void {
@@ -99,9 +99,9 @@ function validateAllowList(central: OAuthCentralCallbackOptions): void {
   }
 }
 
-function validateProviderHosts(userOptions: BymaxAuthModuleOptions): void {
+function validateProviderHosts(oauth: object): void {
   const seen = new Map<string, string>()
-  for (const [provider, config] of Object.entries(userOptions.oauth ?? {})) {
+  for (const [provider, config] of Object.entries(oauth)) {
     if (OAUTH_NON_PROVIDER_KEYS.has(provider)) continue
     const callbackUrl = (config as { callbackUrl?: unknown }).callbackUrl
     if (typeof callbackUrl !== 'string') continue

@@ -203,6 +203,16 @@ describe('oauth.centralCallback', () => {
       )
     })
 
+    it('accepts an ID-token-only provider, which has no callback URL', () => {
+      const oauth = {
+        google: { ...GOOGLE },
+        apple: { audiences: ['com.example.app'] },
+        centralCallback: { enabled: true, allowedHosts: ['*.example.com'] }
+      }
+
+      expect(() => resolveOptions(given({ oauth }))).not.toThrow()
+    })
+
     it('accepts providers with one host, paths and case aside', () => {
       const oauth = {
         google: { ...GOOGLE },
