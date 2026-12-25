@@ -59,9 +59,10 @@ function fallback(have: Provider[], token: symbol, useClass: Type<object>): Prov
 }
 
 /**
- * The defaults for the tokens the host left out: the no-op mailer and hooks, and a breach checker
- * that approves every password, so the credential path never reaches the network unless the host
- * wires a real checker (e.g. `HibpBreachChecker`).
+ * The defaults for the tokens the host left out: the no-op mailer and hooks, and
+ * `CommonPasswordChecker`, an offline check that refuses common, sequential and repeated
+ * passwords. The credential path makes no network call unless the host wires a real checker
+ * (e.g. `HibpBreachChecker`).
  *
  * @param have - The host's `extraProviders`.
  * @returns The fallback providers, none for a token `have` already declares.
