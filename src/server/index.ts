@@ -154,7 +154,15 @@ export type {
 export type { OAuthProfile, OAuthProviderPlugin } from './interfaces/oauth-provider.interface'
 export type {
   AuthPlatformUser,
+  CreatePlatformUserData,
+  ListPlatformUsersParams,
+  UpdatePlatformRoleParams,
+  UpdatePlatformRoleResult,
+  UpdatePlatformStatusGuardedParams,
+  UpdatePlatformStatusGuardedResult,
   IPlatformUserRepository,
+  PlatformUserCounts,
+  PlatformUserPage,
   SafeAuthPlatformUser,
   UpdatePlatformMfaData
 } from './interfaces/platform-user-repository.interface'

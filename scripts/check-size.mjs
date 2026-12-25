@@ -17,6 +17,7 @@
 // `node:zlib`'s brotli matches what npm/CDN compression produces on the wire.
 
 import { readFileSync, statSync } from 'node:fs'
+import { isBuiltin } from 'node:module'
 import { build } from 'esbuild'
 import { brotliCompressSync, constants } from 'node:zlib'
 import { fileURLToPath } from 'node:url'
@@ -358,11 +359,13 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // reads, 281 B over the measured 242,441.
 // It also carries platform cookie delivery: the delivery resolution and its boot checks, the cookie helpers, the origin
 // guard, the cookie interceptor and the cookie scheme descriptions of the OpenAPI document.
+// It also carries the repository guard's reads of the platform user port's optional methods (`create`, `list`,
+// `count`, `updateRole` and `updateStatusGuarded`).
 // It also carries the four tenant error codes and the tenant vocabulary.
-// The server line holds the measured entry, 249,001 B, plus 30 B of headroom. The embedded package version can move
+// The server line holds the measured entry, 248,981 B, plus 30 B of headroom. The embedded package version can move
 // the compressed size without changing the raw length.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 249_031 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 249_011 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, the account actions with the protected-role and actor-reach rules, the address mask, the module and
@@ -375,16 +378,16 @@ const BUDGETS = [
   // The description service, the `planes` check and the module, 30 B above the measured 1,323 B. The marker and the predicate it
   // re-exports live in the server entry, so none of them is bundled.
   { name: 'rate-limit (limit description)', path: 'dist/rate-limit/index.mjs', brotli: 1_353 },
-  // The workspace, API key, user directory and tenant registry ports' conformance kits and the in-memory reference stores,
-  // 30 B above the measured 33,775 B, which includes the tenant registry kit's read, near-miss, update, create, list, no-search, search, race, state and limit cases, the write and state helpers they share, and the across-tenants tie case with its optional `seedWithId` and its four stored rows, the
-  // predicate that leaves it out of the list, and the store's tenant-and-id keys. It is a test-time subpath: a host's production bundle never imports it.
-  { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 33_805 },
+  // The workspace, API key, user directory, tenant registry and platform user ports' conformance kits and the in-memory
+  // reference stores, 30 B above the measured 39,101 B, which includes the platform user kit with its last-holder, race and filter cases, and the tenant registry kit's read, near-miss, update, create, list, no-search, search, race, state and limit cases, the write and state helpers they share, and the across-tenants tie case with its optional `seedWithId` and its four stored rows, the
+  // predicate that leaves it out of the list, and the store's tenant-and-id keys. It is a test-time subpath: a host's production bundle never imports it. It imports nothing at run time but Node built-ins, which `testingImportProblems` checks on the built file.
+  { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 39_131 },
   // 30 B above the measured 6,269 B, which holds the platform cookie names and paths of cookie delivery and the tenant vocabulary and error codes.
   { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 6_299 },
   // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of 9,294 B, which holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls, the workspace audit read and the account and invitation clients together. A consumer pays only
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
   // as a whole.
-  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 9_324 },
+  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 9_354 },
   // The react entry is every provider and hook, compressed as shipped: 30 B above its measurement of
   // 5,884 B.
   { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 5_914 },
@@ -616,6 +619,25 @@ function treeShakingProblems() {
   return problems
 }
 
+/**
+ * @returns {string[]} The modules `dist/testing/index.mjs` imports that are not Node built-ins, empty when none.
+ *   A package there would be a peer every test-time consumer had to install, for kits that need none.
+ */
+function testingImportProblems() {
+  const text = readFileSync(resolve(ROOT, 'dist/testing/index.mjs'), 'utf8')
+  const specifiers = [
+    ...text.matchAll(/\b(?:import|export)\b[^'"`;]*?\bfrom\s*['"]([^'"]+)['"]/g),
+    ...text.matchAll(/\bimport\s*['"]([^'"]+)['"]/g),
+    ...text.matchAll(/\bimport\(\s*['"]([^'"]+)['"]\s*\)/g)
+  ].map((m) => m[1])
+  return specifiers
+    .filter((specifier) => !isBuiltin(specifier))
+    .map(
+      (s) =>
+        `dist/testing/index.mjs imports "${s}"; the testing entry may import only Node built-ins`
+    )
+}
+
 /** @returns {Promise<string[]>} What is wrong with the error classes, empty when nothing is. */
 async function errorClassProblems() {
   const problems = []
@@ -708,6 +730,7 @@ async function isolationProblems() {
 
 const nameProblems = [
   ...treeShakingProblems(),
+  ...testingImportProblems(),
   ...(await errorClassProblems()),
   ...(await isolationProblems())
 ]

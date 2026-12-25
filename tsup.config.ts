@@ -87,8 +87,8 @@ export default defineConfig([
     treeshake: true,
     sourcemap: false
   },
-  // Testing entry — the workspace port's conformance kit and its in-memory reference store. It reads
-  // only types from the server tree and has no runtime dependency, so nothing is external to it.
+  // Testing entry — the conformance kits of the ports and their in-memory reference stores. It reads only
+  // types from the server tree and has no runtime dependency, so nothing is external to it.
   {
     entry: { 'testing/index': 'src/testing/index.ts' },
     format: ['esm'],

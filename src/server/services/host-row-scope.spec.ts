@@ -235,6 +235,9 @@ describe('a row outside the request is dropped', () => {
       'an aggregate across every tenant by design',
     'PLATFORM_USER_REPOSITORY_CONTRACT.findById': 'a platform user belongs to no tenant',
     'PLATFORM_USER_REPOSITORY_CONTRACT.findByEmail': 'a platform user belongs to no tenant',
+    'PLATFORM_USER_REPOSITORY_CONTRACT.create': 'a write: the answer is the row this call created',
+    'PLATFORM_USER_REPOSITORY_CONTRACT.list': 'a platform user belongs to no tenant',
+    'PLATFORM_USER_REPOSITORY_CONTRACT.count': 'an aggregate: no row carries a tenant',
     'API_KEY_REPOSITORY_CONTRACT.findById':
       "ApiKeyService compares the key's tenant with the caller's",
     'API_KEY_REPOSITORY_CONTRACT.create': 'a write: the answer is the row this call created',
