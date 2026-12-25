@@ -3,7 +3,9 @@
  * out. Zero keeps the immediate deletion; a value above it schedules.
  */
 
-import { resolveAccountDeletion } from './account-deletion-options'
+import { PENDING_DELETION_STATUS_MARKER } from '../constants/pending-deletion'
+import { assertAccountDeletionOptions, resolveAccountDeletion } from './account-deletion-options'
+import type { ResolvedOptions } from './resolved-options'
 
 describe('resolveAccountDeletion', () => {
   it('defaults to an immediate deletion', () => {
@@ -24,4 +26,61 @@ describe('resolveAccountDeletion', () => {
       )
     }
   )
+})
+
+describe('assertAccountDeletionOptions', () => {
+  const resolved = (over: {
+    graceDays?: number
+    blockedStatuses?: string[]
+    oauth?: object
+  }): ResolvedOptions =>
+    ({
+      accountDeletion: { graceDays: over.graceDays ?? 0 },
+      blockedStatuses: over.blockedStatuses ?? ['BANNED'],
+      oauth: over.oauth
+    }) as ResolvedOptions
+  const on = { accountDeletion: true, passwordReset: true }
+
+  it('asks nothing of a host that deletes at once', () => {
+    expect(() =>
+      assertAccountDeletionOptions(resolved({ oauth: {} }), {
+        accountDeletion: false,
+        passwordReset: false
+      })
+    ).not.toThrow()
+  })
+
+  it('accepts a grace period with its controller and a way back to a password', () => {
+    expect(() => assertAccountDeletionOptions(resolved({ graceDays: 7 }), on)).not.toThrow()
+  })
+
+  it('refuses a grace period without controllers.accountDeletion', () => {
+    expect(() =>
+      assertAccountDeletionOptions(resolved({ graceDays: 7 }), { ...on, accountDeletion: false })
+    ).toThrow(/accountDeletion\.graceDays.*requires controllers\.accountDeletion/)
+  })
+
+  it('refuses the reserved pending marker among the blocked statuses, in any case', () => {
+    expect(() =>
+      assertAccountDeletionOptions(
+        resolved({ graceDays: 7, blockedStatuses: [PENDING_DELETION_STATUS_MARKER.toUpperCase()] }),
+        on
+      )
+    ).toThrow(/blockedStatuses contains the status the library reserves/)
+  })
+
+  it('refuses OAuth with a grace period while password reset is off', () => {
+    expect(() =>
+      assertAccountDeletionOptions(resolved({ graceDays: 7, oauth: {} }), {
+        ...on,
+        passwordReset: false
+      })
+    ).toThrow(/accountDeletion\.graceDays.*oauth.*controllers\.passwordReset/)
+  })
+
+  it('accepts OAuth with a grace period while password reset is on', () => {
+    expect(() =>
+      assertAccountDeletionOptions(resolved({ graceDays: 7, oauth: {} }), on)
+    ).not.toThrow()
+  })
 })
