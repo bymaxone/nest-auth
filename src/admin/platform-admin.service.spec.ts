@@ -53,6 +53,8 @@ interface Setup {
   repo?: { [K in keyof IPlatformUserRepository]?: IPlatformUserRepository[K] | undefined } | null
   hook?: boolean
   mfa?: 'optional' | 'required'
+  /** A deployment with the platform plane off and no platform hierarchy. */
+  bare?: boolean
 }
 
 function codeOf(error: unknown): unknown {
@@ -84,11 +86,17 @@ function build(setup: Setup = {}) {
           count: jest.fn().mockResolvedValue({ total: 1, byStatus: { active: 1 }, byRole: {} }),
           create: jest.fn().mockResolvedValue(ROW),
           ...setup.repo
-        } as unknown as IPlatformUserRepository)
-  const options = {
-    roles: { hierarchy: { MEMBER: [] }, platformHierarchy: HIERARCHY },
-    platform: { enabled: true, mfa: setup.mfa ?? 'optional', checkStatus: true }
-  }
+        } as IPlatformUserRepository)
+  const options =
+    setup.bare === true
+      ? {
+          roles: { hierarchy: {} },
+          platform: { enabled: false, mfa: 'optional', checkStatus: false }
+        }
+      : {
+          roles: { hierarchy: { MEMBER: [] }, platformHierarchy: HIERARCHY },
+          platform: { enabled: true, mfa: setup.mfa ?? 'optional', checkStatus: true }
+        }
   const service = new PlatformAdminService(runner, options as never, STATUSES, passwords, repo)
   return { service, events, passwords, repo: repo as jest.Mocked<IPlatformUserRepository> }
 }
@@ -126,11 +134,10 @@ describe('PlatformAdminService.describeConfig', () => {
     })
     const none = build({ repo: null }).service
     expect(none.describeConfig()).toMatchObject({ isRepositoryConfigured: false, canList: false })
-    ;(none as unknown as { options: object }).options = {
-      roles: { hierarchy: {} },
-      platform: { enabled: false, mfa: 'optional', checkStatus: false }
-    }
-    expect(none.describeConfig()).toMatchObject({ isPlatformEnabled: false, roles: [] })
+    expect(build({ bare: true }).service.describeConfig()).toMatchObject({
+      isPlatformEnabled: false,
+      roles: []
+    })
   })
 
   /** The marker test: no secret value can be read out of the configuration answer. */
@@ -406,11 +413,7 @@ describe('PlatformAdminService.createAdministrator', () => {
 
   /** A deployment without a platform hierarchy has no role to grant. */
   it('refuses every role when the platform has no hierarchy', async () => {
-    const { service, events } = build()
-    ;(service as unknown as { options: object }).options = {
-      roles: { hierarchy: {} },
-      platform: { enabled: false, mfa: 'optional', checkStatus: false }
-    }
+    const { service, events } = build({ bare: true })
     await expect(service.createAdministrator(INPUT, SYSTEM)).rejects.toBeInstanceOf(AuthException)
     expect(events).toHaveLength(0)
   })
