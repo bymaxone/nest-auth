@@ -505,7 +505,7 @@ describe('central OAuth callback with a required event store (E2E)', () => {
     })
     const owner = signUp.body as { accessToken?: string; user: { id: string } }
     await f.repo.updateEmailVerified({ id: owner.user.id, tenantId: 'tenant-1', verified: true })
-    const cookies = signUp.headers['set-cookie'] as unknown as string[]
+    const cookies = [signUp.headers['set-cookie'] ?? []].flat()
     const jar = cookies.map((c) => c.split(';')[0]).join('; ')
     const created = await request(http)
       .post('/workspaces')

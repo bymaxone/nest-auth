@@ -10,7 +10,8 @@ import type { Request } from 'express'
 import { sha256 } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
-import type { AuthRedisService } from '../redis/auth-redis.service'
+import type { ResolvedOptions } from '../config/resolved-options'
+import type { IUserRepository } from '../interfaces/user-repository.interface'
 import {
   handoffLocation,
   handoffRecord,
@@ -18,6 +19,8 @@ import {
   redeemHandoffSignIn,
   type RedeemDeps
 } from './oauth-central'
+import { partial } from './__tests__/partial'
+import type { SignInDeps } from './oauth-sign-in'
 import type { HandoffRecord } from './oauth-handoff-record'
 
 const STATE = 's'.repeat(64)
@@ -75,32 +78,34 @@ function build(overrides: {
           handoffTtlSeconds: 60,
           ...overrides.central
         }
-  const deps = {
-    sign: {
+  const deps: RedeemDeps = {
+    sign: partial<SignInDeps>({
       hooks: null,
-      userRepo: { findById },
-      tokenManager: { issueMfaTempToken },
-      sessionService: {},
-      options: {
+      userRepo: partial<IUserRepository>({ findById }),
+      tokenManager: partial<SignInDeps['tokenManager']>({ issueMfaTempToken }),
+      sessionService: partial<SignInDeps['sessionService']>({}),
+      options: partial<SignInDeps['options']>({
         blockedStatuses: ['BANNED'],
         emailVerification: { required: overrides.emailRequired === true }
-      },
+      }),
       logger: new Logger('t')
-    },
-    options: {
+    }),
+    options: partial<ResolvedOptions>({
       secureCookies: true,
-      oauth: central === undefined ? undefined : { centralCallback: central },
-      tenantIdResolver: overrides.resolver
-    },
+      ...(central === undefined
+        ? {}
+        : { oauth: partial<NonNullable<ResolvedOptions['oauth']>>({ centralCallback: central }) }),
+      ...(overrides.resolver === undefined ? {} : { tenantIdResolver: overrides.resolver })
+    }),
     invitations: null,
-    redis: { getdel } as unknown as AuthRedisService,
+    redis: partial<RedeemDeps['redis']>({ getdel }),
     logger: new Logger('t')
-  } as unknown as RedeemDeps
+  }
   return { deps, getdel, findById, issueMfaTempToken, warn }
 }
 
 const req = (host = 'app.example.com'): Request =>
-  ({ protocol: 'https', host, headers: { 'x-a': '1' } }) as unknown as Request
+  partial<Request>({ protocol: 'https', host, headers: { 'x-a': '1' } })
 
 async function failure(promise: Promise<unknown>): Promise<unknown> {
   return promise.then(

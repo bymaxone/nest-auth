@@ -10,6 +10,7 @@ import { Test } from '@nestjs/testing'
 import type { Request, Response } from 'express'
 
 import { OAUTH_PLUGINS } from './oauth.constants'
+import { partial } from './__tests__/partial'
 import { OAuthService } from './oauth.service'
 import {
   BYMAX_AUTH_HOOKS,
@@ -136,7 +137,7 @@ async function codeOf(promise: Promise<unknown>): Promise<string | undefined> {
 const req = (host: string, protocol = 'https'): Request =>
   ({ headers: {}, protocol, host }) as Request
 const res = (): Response =>
-  ({ cookie: jest.fn(), redirect: jest.fn(), setHeader: jest.fn() }) as unknown as Response
+  partial<Response>({ cookie: jest.fn(), redirect: jest.fn(), setHeader: jest.fn() })
 
 describe('OAuthService in the central callback mode', () => {
   let warn: jest.SpyInstance

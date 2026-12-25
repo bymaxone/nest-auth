@@ -7,7 +7,7 @@
  * @layer OAuth
  */
 
-import type { Logger } from '@nestjs/common'
+import type { LoggerService } from '@nestjs/common'
 
 import { sha256, timingSafeCompare } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
@@ -21,9 +21,9 @@ import { isStoredOAuthState, type StoredOAuthState } from './oauth-state'
 /** What the state steps read and log through. */
 export interface OAuthStateDeps {
   /** The store the state record lives in. */
-  readonly redis: AuthRedisService
+  readonly redis: Pick<AuthRedisService, 'getdel' | 'setIfAbsent'>
   /** The service's logger, so a line keeps the service's name. */
-  readonly logger: Logger
+  readonly logger: Pick<LoggerService, 'log' | 'warn' | 'error'>
 }
 
 /** A state record that names the origin its flow started on, as the central callback requires. */

@@ -10,7 +10,8 @@ import { sha256 } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { AuthRedisService } from '../redis/auth-redis.service'
-import { consumeCentralState, consumeState } from './oauth-state-store'
+import { partial } from './__tests__/partial'
+import { consumeCentralState, consumeState, type OAuthStateDeps } from './oauth-state-store'
 
 const STATE = 's'.repeat(64)
 const RECORD = { provider: 'google', tenantId: 't1', codeVerifier: 'v' }
@@ -21,7 +22,10 @@ function fixture(raw: unknown) {
   return {
     redis,
     logger,
-    deps: { redis: redis as unknown as AuthRedisService, logger: logger as unknown as Logger }
+    deps: {
+      redis: partial<OAuthStateDeps['redis']>(redis),
+      logger: partial<OAuthStateDeps['logger']>(logger)
+    }
   }
 }
 

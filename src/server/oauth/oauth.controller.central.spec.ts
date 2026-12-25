@@ -9,6 +9,7 @@ import { Test } from '@nestjs/testing'
 import type { Request, Response } from 'express'
 
 import { BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
+import type { ResolvedCentralCallback } from '../config/oauth-central-callback-options'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { AUTH_RATE_LIMIT_KEY } from '../decorators/auth-rate-limit.decorator'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
@@ -16,6 +17,7 @@ import { AuthException } from '../errors/auth-exception'
 import { AuthRateLimitGuard } from '../guards/auth-rate-limit.guard'
 import { TrustedOriginGuard } from '../guards/trusted-origin.guard'
 import { TokenDeliveryService } from '../services/token-delivery.service'
+import { partial } from './__tests__/partial'
 import { OAuthController } from './oauth.controller'
 import { OAuthService } from './oauth.service'
 
@@ -34,11 +36,11 @@ const STATE = 's'.repeat(64)
 describe('OAuthController in the central callback mode', () => {
   let controller: OAuthController
   let oauth: Record<string, unknown>
-  const res = {
+  const res = partial<Response>({
     redirect: jest.fn(),
     cookie: jest.fn(),
     clearCookie: jest.fn()
-  } as unknown as Response
+  })
   const req = (cookies: Record<string, string> = {}): Request =>
     ({
       ip: '1.2.3.4',
@@ -56,15 +58,18 @@ describe('OAuthController in the central callback mode', () => {
         { provide: TokenDeliveryService, useValue: delivery },
         {
           provide: BYMAX_AUTH_OPTIONS,
-          useValue: {
+          useValue: partial<ResolvedOptions>({
             routePrefix: 'auth',
             secureCookies: true,
-            cookies: {},
-            oauth: {
-              centralCallback: { enabled: true, allowedHosts: ['app.example.com'] },
+            cookies: partial<ResolvedOptions['cookies']>({}),
+            oauth: partial<NonNullable<ResolvedOptions['oauth']>>({
+              centralCallback: partial<ResolvedCentralCallback>({
+                enabled: true,
+                allowedHosts: ['app.example.com']
+              }),
               ...oauth
-            }
-          } as unknown as ResolvedOptions
+            })
+          })
         }
       ]
     })

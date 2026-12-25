@@ -33,7 +33,7 @@ function fixture() {
   const logger = { warn: jest.fn(), log: jest.fn(), error: jest.fn() }
   return {
     redis,
-    deps: { redis: redis as unknown as AuthRedisService, logger: logger as unknown as Logger },
+    deps: { redis, logger },
     logger
   }
 }

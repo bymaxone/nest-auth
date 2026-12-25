@@ -5,7 +5,7 @@
  * @layer OAuth
  */
 
-import type { Logger } from '@nestjs/common'
+import type { LoggerService } from '@nestjs/common'
 import type { Request } from 'express'
 
 import { AUTH_OAUTH_ROUTES } from '../../shared/constants/routes'
@@ -92,8 +92,8 @@ export interface RedeemDeps {
   readonly sign: SignInDeps
   readonly options: ResolvedOptions
   readonly invitations: WorkspaceInvitationAcceptService | null
-  readonly redis: AuthRedisService
-  readonly logger: Logger
+  readonly redis: Pick<AuthRedisService, 'getdel' | 'setIfAbsent'>
+  readonly logger: Pick<LoggerService, 'log' | 'warn' | 'error'>
 }
 
 function refuse(deps: RedeemDeps, reason: string): never {
