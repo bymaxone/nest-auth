@@ -151,7 +151,7 @@ const withoutTenants = (
 
 const FIELDS: readonly (readonly Field[])[] = [['memberCount'], ['ownerUserIds'], ['ownerCount']]
 
-const LEAKS: ReadonlyArray<readonly [string, Wrap, string]> = [
+const LEAKS: ReadonlyArray<readonly [string, Wrap, string, string?]> = [
   ['a count that reads every tenant', countReading(STATES), OF_COUNT],
   ...STATES.map(
     (s) => [`a count that reads ${s} over every tenant`, countReading([s]), OF_COUNT] as const
@@ -200,32 +200,54 @@ const LEAKS: ReadonlyArray<readonly [string, Wrap, string]> = [
       ] as const
   ),
   ['an across list that ignores the tenants named', acrossDropping(withoutTenants), OF_ACROSS],
-  ['an across list that ignores `statuses`', acrossDropping(withoutStatuses), 'w.across.filters'],
-  ['an across list that ignores `query`', acrossDropping(withoutQuery), 'w.across.filters'],
+  [
+    'an across list that ignores `statuses`',
+    acrossDropping(withoutStatuses),
+    'w.across.filters',
+    'suspended only'
+  ],
+  [
+    'an across list that ignores `query`',
+    acrossDropping(withoutQuery),
+    'w.across.filters',
+    'the name filter'
+  ],
   [
     'an across list that reads every tenant when a filter is set',
     acrossDropping((p) =>
       p.statuses === undefined && p.query === undefined ? p : withoutTenants(p)
     ),
-    'w.across.filters'
+    'w.across.filters',
+    'active only'
+  ],
+  [
+    'an across list that reads every tenant when one is named',
+    acrossDropping((p) => (p.tenantIds?.length === 1 ? withoutTenants(p) : p)),
+    'w.across.filters',
+    'a filter keeps the tenants named'
   ]
 ]
 
 describe('the directory kit against adapters that leak across tenants', () => {
   // Scenario: a read leaks one value across tenants, or by workspace id alone. Expected: the case that guards it fails.
-  it.each(LEAKS)('fails on %s', async (_name, wrap, caseName) => {
-    const store = createInMemoryWorkspaceStore()
-    const adapter: WorkspacePortAdapter = {
-      workspaces: wrap(store.workspaces, store.memberships),
-      memberships: store.memberships,
-      ownerRole: OWNER,
-      memberRole: MEMBER,
-      reset: store.reset,
-      hooks: { suspendMembership: store.suspendMembership, enforcesOwnerCap: true }
+  it.each(LEAKS.map(([n, w, c, t = '']) => [n, w, c, t] as const))(
+    'fails on %s',
+    async (_name, wrap, caseName, sentence) => {
+      const store = createInMemoryWorkspaceStore()
+      const adapter: WorkspacePortAdapter = {
+        workspaces: wrap(store.workspaces, store.memberships),
+        memberships: store.memberships,
+        ownerRole: OWNER,
+        memberRole: MEMBER,
+        reset: store.reset,
+        hooks: { suspendMembership: store.suspendMembership, enforcesOwnerCap: true }
+      }
+
+      const report = await runWorkspaceDirectoryConformance(adapter, { requireAll: true })
+
+      const result = report.results.find((r) => r.name === caseName)
+      expect(result?.status).toBe('failed')
+      expect(result?.error).toContain(sentence)
     }
-
-    const report = await runWorkspaceDirectoryConformance(adapter, { requireAll: true })
-
-    expect(report.results.find((r) => r.name === caseName)?.status).toBe('failed')
-  })
+  )
 })

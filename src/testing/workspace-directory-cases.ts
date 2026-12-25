@@ -311,7 +311,7 @@ async function acrossFilters(k: CaseKit): Promise<void> {
   )
   expectEqual(await read({ statuses: ['active'] }), mine, 'active only')
   expectEqual(await read({ query: 'CONFORM' }), mine, 'the name filter')
-  expectEqual(await read({ statuses: ['active'] }, [a]), mine, 'a filter keeps the tenants named')
+  expectEqual(await read({ statuses: ['suspended'] }, [a]), [], 'a filter keeps the tenants named')
 }
 
 /** The cases of the directory reads, one per rule. */
