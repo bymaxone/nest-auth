@@ -1309,9 +1309,8 @@ absent, answers tokens in the body and the OpenAPI document describes the bearer
   cleared its challenge is refused with `403 auth.mfa_required` under both policy values.
   `platform.mfa: 'required'` also refuses an administrator who has not enrolled with
   `403 auth.mfa_enrollment_required`, on the guard, on `AuthTokenVerifierService.verifyAccessToken` for the platform plane, and when a
-  WebSocket ticket is issued or redeemed. Only `GET /platform/me`, `POST /platform/mfa/setup` and
-  `POST /platform/mfa/verify-enable` carry `@AllowMfaEnrollment()`, so an administrator can enrol; a route of
-  yours takes the same decorator. The token carries no claim for this: the answer to login and to `GET /platform/me`
+  WebSocket ticket is issued or redeemed. The routes an administrator needs in order to enrol carry
+  `@AllowMfaEnrollment()`; a route of yours takes the same decorator. The token carries no claim for this: the answer to login and to `GET /platform/me`
   carries `mfaEnrollmentRequired`, and `POST /platform/mfa/disable` answers `403 auth.forbidden` while the policy is
   `'required'`. `verifyAccessToken` takes `allowMfaEnrollment` (default `false`) for a route that is an enrolment route.
 - **What is set.** Login sets an access cookie and a refresh cookie and answers `{ admin }`
