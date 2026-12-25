@@ -220,6 +220,7 @@ describe('the order a tied group may be listed in', () => {
     ['mixed-case ids under collation', ['b2', 'A1'], true],
     ['mixed-case ids against collation', ['A1', 'b2'], false],
     ['the same id twice is not out of order', ['b', 'b'], true],
+    ['the same id twice under the language order alone', ['B', 'a', 'a'], false],
     ['equal numbers written alike are not descending', ['07', '7'], false],
     ['a number beside an id that is not one', ['10', 'x'], false],
     ['an id that only starts with digits', ['9', '10x'], true]
