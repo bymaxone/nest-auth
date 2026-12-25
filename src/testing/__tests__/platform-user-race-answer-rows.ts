@@ -111,6 +111,96 @@ export const raceAnswerRows: readonly AnswerRow[] = [
       'two writes that expect the same role and status must not both apply: one ok and one status_changed, got ok,perturbed'
   },
   {
+    name: 'write.concurrent.one-member-promoted-twice',
+    at: { call: 0, kind: 'text' },
+    message:
+      'two promotions that expect the same role and status must not both apply: one ok and one role_changed, got not_found,not_found'
+  },
+  {
+    name: 'write.concurrent.one-member-promoted-twice',
+    at: { call: 1, kind: 'null' },
+    message:
+      'two promotions that expect the same role and status must not both apply: one ok and one role_changed, got ,role_changed'
+  },
+  {
+    name: 'write.concurrent.one-member-promoted-twice',
+    at: { call: 1, kind: 'text' },
+    message:
+      'two promotions that expect the same role and status must not both apply: one ok and one role_changed, got perturbed,role_changed'
+  },
+  {
+    name: 'write.concurrent.one-member-promoted-twice',
+    at: { call: 2, kind: 'null' },
+    message:
+      'two promotions that expect the same role and status must not both apply: one ok and one role_changed, got ok,'
+  },
+  {
+    name: 'write.concurrent.one-member-promoted-twice',
+    at: { call: 2, kind: 'text' },
+    message:
+      'two promotions that expect the same role and status must not both apply: one ok and one role_changed, got ok,perturbed'
+  },
+  {
+    name: 'write.concurrent.one-account-unblocked-twice',
+    at: { call: 0, kind: 'text' },
+    message:
+      'two moves out of the blocked status that expect the same role and status must not both apply: one ok and one status_changed, got not_found,not_found'
+  },
+  {
+    name: 'write.concurrent.one-account-unblocked-twice',
+    at: { call: 1, kind: 'null' },
+    message:
+      'two moves out of the blocked status that expect the same role and status must not both apply: one ok and one status_changed, got ,status_changed'
+  },
+  {
+    name: 'write.concurrent.one-account-unblocked-twice',
+    at: { call: 1, kind: 'text' },
+    message:
+      'two moves out of the blocked status that expect the same role and status must not both apply: one ok and one status_changed, got perturbed,status_changed'
+  },
+  {
+    name: 'write.concurrent.one-account-unblocked-twice',
+    at: { call: 2, kind: 'null' },
+    message:
+      'two moves out of the blocked status that expect the same role and status must not both apply: one ok and one status_changed, got ok,'
+  },
+  {
+    name: 'write.concurrent.one-account-unblocked-twice',
+    at: { call: 2, kind: 'text' },
+    message:
+      'two moves out of the blocked status that expect the same role and status must not both apply: one ok and one status_changed, got ok,perturbed'
+  },
+  {
+    name: 'write.concurrent.role-and-status-on-one-admin',
+    at: { call: 0, kind: 'text' },
+    message:
+      'a role write and a status write that expect the same role and status must not both apply: the loser answers its own stale value, ok,status_changed or role_changed,ok, got not_found,not_found'
+  },
+  {
+    name: 'write.concurrent.role-and-status-on-one-admin',
+    at: { call: 2, kind: 'null' },
+    message:
+      'a role write and a status write that expect the same role and status must not both apply: the loser answers its own stale value, ok,status_changed or role_changed,ok, got ,status_changed'
+  },
+  {
+    name: 'write.concurrent.role-and-status-on-one-admin',
+    at: { call: 2, kind: 'text' },
+    message:
+      'a role write and a status write that expect the same role and status must not both apply: the loser answers its own stale value, ok,status_changed or role_changed,ok, got perturbed,status_changed'
+  },
+  {
+    name: 'write.concurrent.role-and-status-on-one-admin',
+    at: { call: 3, kind: 'null' },
+    message:
+      'a role write and a status write that expect the same role and status must not both apply: the loser answers its own stale value, ok,status_changed or role_changed,ok, got ok,'
+  },
+  {
+    name: 'write.concurrent.role-and-status-on-one-admin',
+    at: { call: 3, kind: 'text' },
+    message:
+      'a role write and a status write that expect the same role and status must not both apply: the loser answers its own stale value, ok,status_changed or role_changed,ok, got ok,perturbed'
+  },
+  {
     name: 'write.role.every-blocked-status',
     at: { call: 0, kind: 'text' },
     message:

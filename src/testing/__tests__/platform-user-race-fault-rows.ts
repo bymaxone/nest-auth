@@ -12,6 +12,7 @@ import { AUTH_ERROR_CODES } from '../../server/errors/auth-error-codes'
 import { AuthException } from '../../server/errors/auth-exception'
 import type { IPlatformUserRepository as Repository } from '../../server/interfaces/platform-user-repository.interface'
 import { listedAs, stranger, type Fault, type FaultRow } from './platform-user-fault-rows'
+import { locksOnlyTheRemovals, rechecksOnlyItsColumn } from './platform-user-stale-pair-stores'
 
 type ListParams = Parameters<NonNullable<Repository['list']>>[0]
 type Create = NonNullable<Repository['create']>
@@ -173,6 +174,69 @@ export const raceFaultRows: readonly FaultRow[] = [
     why: 'the first write is the one that loses',
     message: null,
     fault: firstWriteWaits('updateStatusGuarded')
+  },
+  {
+    name: 'write.concurrent.one-member-promoted-twice',
+    why: 'the first write is the one that loses',
+    message: null,
+    fault: firstWriteWaits('updateRole')
+  },
+  {
+    name: 'write.concurrent.one-account-unblocked-twice',
+    why: 'the first write is the one that loses',
+    message: null,
+    fault: firstWriteWaits('updateStatusGuarded')
+  },
+  {
+    name: 'write.concurrent.role-and-status-on-one-admin',
+    why: 'the role write is the one that loses',
+    message: null,
+    fault: firstWriteWaits('updateRole')
+  },
+  {
+    name: 'write.concurrent.role-and-status-on-one-admin',
+    why: 'the status write is the one that loses',
+    message: null,
+    fault: firstWriteWaits('updateStatusGuarded')
+  },
+  {
+    name: 'write.concurrent.one-member-promoted-twice',
+    why: 'a promotion takes no lock and reads, compares, waits, writes',
+    message:
+      'two promotions that expect the same role and status must not both apply: one ok and one role_changed, got ok,ok',
+    fault: locksOnlyTheRemovals
+  },
+  {
+    name: 'write.concurrent.one-account-unblocked-twice',
+    why: 'an unblock takes no lock and reads, compares, waits, writes',
+    message:
+      'two moves out of the blocked status that expect the same role and status must not both apply: one ok and one status_changed, got ok,ok',
+    fault: locksOnlyTheRemovals
+  },
+  {
+    name: 'write.concurrent.role-and-status-on-one-admin',
+    why: 'both writes remove standing and are locked, so one loses',
+    message: null,
+    fault: locksOnlyTheRemovals
+  },
+  {
+    name: 'write.concurrent.role-and-status-on-one-admin',
+    why: 'each write re-checks only the column it writes',
+    message:
+      'a role write and a status write that expect the same role and status must not both apply: the loser answers its own stale value, ok,status_changed or role_changed,ok, got ok,ok',
+    fault: rechecksOnlyItsColumn
+  },
+  {
+    name: 'write.concurrent.one-member-promoted-twice',
+    why: 'a repeated promotion is stopped by the role column',
+    message: null,
+    fault: rechecksOnlyItsColumn
+  },
+  {
+    name: 'write.concurrent.one-account-unblocked-twice',
+    why: 'a repeated unblock is stopped by the status column',
+    message: null,
+    fault: rechecksOnlyItsColumn
   },
   {
     name: 'write.status.every-blocked-status',

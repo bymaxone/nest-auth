@@ -6,6 +6,10 @@
  * @layer Testing
  */
 
+import {
+  locksOnlyTheRemovals,
+  rechecksOnlyItsColumn
+} from './__tests__/platform-user-stale-pair-stores'
 import { AUTH_ERROR_CODES } from '../server/errors/auth-error-codes'
 import { AuthException } from '../server/errors/auth-exception'
 import type { IPlatformUserRepository } from '../server/interfaces/platform-user-repository.interface'
@@ -65,6 +69,10 @@ const exactSpellingOnly = (blocked: readonly string[] | undefined): string[] =>
 
 /** The one defect each case must catch, as a change to the good port. */
 const FAULTS: Record<string, (good: Store) => Partial<IPlatformUserRepository>> = {
+  'write.concurrent.one-member-promoted-twice': (good) => locksOnlyTheRemovals(good, vocabulary),
+  'write.concurrent.one-account-unblocked-twice': (good) => locksOnlyTheRemovals(good, vocabulary),
+  'write.concurrent.role-and-status-on-one-admin': (good) =>
+    rechecksOnlyItsColumn(good, vocabulary),
   'read.list-safe-projection': (good) => ({
     list: async (p) => {
       const page = await (good.list as NonNullable<Store['list']>)(p)
