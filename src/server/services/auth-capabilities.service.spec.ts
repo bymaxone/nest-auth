@@ -511,6 +511,7 @@ const DECISION: Readonly<Record<keyof ResolvedOptions, 'exposed' | 'withheld'>> 
   invitations: 'withheld',
   apiKeys: 'withheld',
   events: 'withheld',
+  accountDeletion: 'withheld',
   workspaces: 'exposed',
   registration: 'exposed',
   emailChange: 'withheld',

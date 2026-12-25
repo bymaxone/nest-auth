@@ -12,6 +12,7 @@ import type {
   Provider
 } from '@nestjs/common'
 
+import type { WithAccountDeletionOption } from './account-deletion-options.interface'
 import type { ApiKeyOptions } from './api-key-options.interface'
 import type { WithAuthEventsOption } from './auth-events-options.interface'
 import type { ControllerFlags } from './controller-flags.interface'
@@ -69,7 +70,7 @@ export interface TenantResolverRequest {
 }
 
 export interface BymaxAuthModuleOptions
-  extends OpenApiOptionGroup, WithAuthEventsOption, PlatformOptionGroup {
+  extends OpenApiOptionGroup, WithAccountDeletionOption, WithAuthEventsOption, PlatformOptionGroup {
   /**
    * Secret the Redis identifiers derive from. Optional; default: `jwt.secret`.
    *

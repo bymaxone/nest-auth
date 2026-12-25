@@ -15,6 +15,10 @@ import type { ResolvedInvitationOptions } from '../interfaces/invitation-options
 import type { ClientIpSource } from '../interfaces/rate-limit-options.interface'
 import type { RegistrationMode } from '../interfaces/workspace-options.interface'
 import { hasOwn } from '../utils/captured-builtins'
+import {
+  resolveAccountDeletion,
+  type ResolvedAccountDeletionOptions
+} from './account-deletion-options'
 import { resolveApiKeys, validateApiKeys } from './api-key-options'
 import { DEFAULT_OPTIONS } from './default-options'
 import { describeReceived } from './describe-received'
@@ -69,6 +73,7 @@ export type ResolvedOptions = Omit<
   | 'invitations'
   | 'apiKeys'
   | 'events'
+  | 'accountDeletion'
   | 'workspaces'
   | 'registration'
   | 'controllers'
@@ -102,6 +107,7 @@ export type ResolvedOptions = Omit<
   invitations: ResolvedInvitationOptions
   apiKeys: Required<NonNullable<BymaxAuthModuleOptions['apiKeys']>>
   events: ResolvedEventsOptions
+  accountDeletion: ResolvedAccountDeletionOptions
   /** The workspace group with defaults applied; absent while the feature is off. */
   workspaces?: ResolvedWorkspaceOptions
   /** Who may create an account on their own. */
@@ -308,6 +314,7 @@ export function resolveOptions(given: BymaxAuthModuleOptions): ResolvedOptions {
 
     apiKeys: resolveApiKeys(userOptions.apiKeys),
     events: resolveEvents(userOptions.events),
+    accountDeletion: resolveAccountDeletion(userOptions.accountDeletion),
 
     registration: resolveRegistration(userOptions),
 
