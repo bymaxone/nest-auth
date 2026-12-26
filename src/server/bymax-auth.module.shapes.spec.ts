@@ -5,6 +5,8 @@
  * @layer Test
  */
 
+import { Test } from '@nestjs/testing'
+
 import { BymaxAuthModule } from './bymax-auth.module'
 import {
   BYMAX_AUTH_EMAIL_PROVIDER,
@@ -112,5 +114,29 @@ describe('BymaxAuthModule.registerAsync shapes', () => {
     })
 
     expect(reads).toEqual({ auth: 1, passwordReset: 1, sessions: 1, oauth: 1, workspaces: 1 })
+  })
+
+  // Scenario: Google by audiences, with the three credentials present and `undefined`, as three unset environment
+  // variables read into the block. Expected: the call refuses it naming the first credential. Why: the web flow would
+  // otherwise be off with nothing said; leaving the keys out is how a host asks for ID tokens alone.
+  it('refuses Google credentials given as undefined beside idTokenAudiences', async () => {
+    const options = {
+      ...OPTIONS,
+      oauth: {
+        google: {
+          clientId: undefined,
+          clientSecret: undefined,
+          callbackUrl: undefined,
+          idTokenAudiences: ['ios-client']
+        }
+      }
+    }
+    const module = BymaxAuthModule.registerAsync({
+      useFactory: () => untyped<BymaxAuthModuleOptions>(options),
+      extraProviders: REQUIRED
+    })
+    const compiled = Test.createTestingModule({ imports: [module] }).compile()
+
+    await expect(compiled).rejects.toThrow(/oauth\.google\.clientId is required/)
   })
 })

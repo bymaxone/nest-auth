@@ -393,11 +393,12 @@ export class MfaRecordService {
    * `verifyAndEnable`, `disable` and `regenerateRecoveryCodes` open: an operator who suspended a
    * compromised account would buy nothing against an attacker still holding an unexpired access
    * token, who could turn the second factor off — or enrol their own authenticator over it — for
-   * the token's remaining lifetime. Nothing else covers that window: no status change bumps the
-   * token epoch, so the per-request check is the only defence, and neither MFA controller
-   * composes `UserStatusGuard` (the platform plane has no status guard at all). Every other
-   * authority-bearing route in the library does gate on status; changing an authentication
-   * factor is at least as privileged as minting an invitation.
+   * the token's remaining lifetime. The route guards check status on every request (`UserStatusGuard`
+   * on the dashboard routes, `JwtPlatformGuard` on the platform ones, unless `platform.checkStatus` is
+   * off), but `challenge` carries no access token and a host can call this service directly, so the
+   * gate here is the one that holds for every entry point. Every other authority-bearing route in the
+   * library gates on status; changing an authentication factor is at least as privileged as minting an
+   * invitation.
    *
    * Gating the fetch rather than the callers is deliberate: a method added later inherits the
    * check instead of having to remember it.

@@ -368,13 +368,16 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // subpath inject the repository.
 // It also carries the second-factor event records: `record-account-event`, the one module that entered the bundle,
 // and its four call sites.
-// The server line holds the measured entry, 252,573 B, plus 30 B of headroom. It includes the second session
+// The server line holds the measured entry, 252,858 B, plus 30 B of headroom. It includes the second session
 // revocation after the row's removal, the invitation withdrawal of both deletion paths, the comments that
 // state where that withdrawal runs, and the lockout verdict settled together with the count in both logins,
-// the second-factor flows, the e-mail change, the password change and the re-authentication prompt.
+// the second-factor flows, the e-mail change, the password change and the re-authentication prompt. It also
+// carries the Google sign-in options that take ID-token audiences without redirect credentials: the options
+// check, the redirect-credentials helper and the capability read, and the refusal of a credential
+// given as `undefined` or as a value that is not a string.
 // The embedded package version can move the compressed size without changing the raw length.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 252_603 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 252_888 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, the account actions with the protected-role and actor-reach rules, the address mask, the module and

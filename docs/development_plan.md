@@ -1121,7 +1121,7 @@ Add to `index.ts`:
    - DELETE `/sessions` (JwtPlatformGuard)
 2. The `/mfa/challenge` endpoint reuses `MfaService.challenge()` — the `context: 'platform'` in the temp token directs the flow
 3. All endpoints use `TokenDeliveryService` for token delivery and extraction (same pattern as the `AuthController`)
-4. **Known limitation — post-login status check:** There is no `PlatformUserStatusGuard` equivalent to the dashboard's `UserStatusGuard`. If an admin is banned after login, the existing JWT remains valid until it expires (`accessExpiresIn`, default 15min). **Mitigation:** the host app MUST call `revokeAllPlatformSessions()` when changing an admin's status. Document in the README
+4. **Status check on every request:** `JwtPlatformGuard` reads the administrator's status on each request (unless `platform.checkStatus` is `false`), so a banned or suspended administrator is refused at once, not when the access token expires. Revoking the sessions with `revokeAllPlatformSessions()` ends the refresh path
 
 ### 6.2 OAuth Module
 

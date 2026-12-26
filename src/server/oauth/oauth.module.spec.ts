@@ -32,9 +32,10 @@ import { OAuthService } from './oauth.service'
 // ---------------------------------------------------------------------------
 
 type GoogleConfig = {
-  clientId: string
-  clientSecret: string
-  callbackUrl: string
+  clientId?: string
+  clientSecret?: string
+  callbackUrl?: string
+  idTokenAudiences?: string[]
   scope?: string[]
 }
 
@@ -69,6 +70,12 @@ describe('buildOAuthPlugins', () => {
     expect(plugins).toHaveLength(1)
     expect(plugins[0]).toBeInstanceOf(GoogleOAuthPlugin)
     expect((plugins[0] as GoogleOAuthPlugin).name).toBe('google')
+  })
+
+  // Verifies that the redirect plugin is not registered when Google is configured by audiences alone,
+  // so GET oauth/google answers as for a provider that is not configured.
+  it('should return no plugin when oauth.google has audiences and no redirect credentials', () => {
+    expect(buildOAuthPlugins(makeOptions({ idTokenAudiences: ['ios-client'] }))).toEqual([])
   })
 
   // Verifies that a custom scope array from oauth.google.scope is forwarded to the plugin.
