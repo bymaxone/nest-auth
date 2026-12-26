@@ -2893,19 +2893,30 @@ The `role` passed must be a key of `roles.platformHierarchy` (the script uses `'
 - **Exports.** `@bymax-one/nest-auth/admin` exports `AuthEventsAdminService` and the types `AuthEventView`, `AuthEventViewAcrossTenants`, `AuthEventsPage`, `ListAuthEventsInput`, `ListAuthEventsAcrossTenantsInput` and `AuthEventsConfig`.
 
 ```ts
-import { Body, Controller, Post, Req, UseGuards } from '@nestjs/common'
+import { Body, Controller, Post, UseGuards } from '@nestjs/common'
+import {
+  CurrentUser,
+  JwtPlatformGuard,
+  PlatformRoles,
+  PlatformRolesGuard
+} from '@bymax-one/nest-auth'
+import type { PlatformJwtPayload } from '@bymax-one/nest-auth'
 import { AuthEventsAdminService } from '@bymax-one/nest-auth/admin'
-import type { ListAuthEventsAcrossTenantsInput } from '@bymax-one/nest-auth/admin'
+import type { AdminActorInput, ListAuthEventsAcrossTenantsInput } from '@bymax-one/nest-auth/admin'
 
-@Controller('operations/auth-events')
-export class OperationsAuthEventsController {
+@Controller('platform/auth-events')
+@UseGuards(JwtPlatformGuard, PlatformRolesGuard)
+@PlatformRoles('super_admin')
+export class PlatformAuthEventsController {
   constructor(private readonly events: AuthEventsAdminService) {}
 
   @Post('search')
-  @UseGuards(PlatformAdminGuard) // the host's own guard; the service checks the actor again
-  search(@Body() body: ListAuthEventsAcrossTenantsInput, @Req() req: { user: unknown }) {
-    // `req.user` is the platform actor the host's guard verified: { plane: 'platform', userId, role }
-    return this.events.listEventsAcrossTenants(body, req.user as never)
+  search(
+    @CurrentUser() caller: PlatformJwtPayload,
+    @Body() body: ListAuthEventsAcrossTenantsInput
+  ) {
+    const actor: AdminActorInput = { plane: 'platform', userId: caller.sub, role: caller.role }
+    return this.events.listEventsAcrossTenants(body, actor)
   }
 }
 ```
