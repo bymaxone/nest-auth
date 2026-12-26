@@ -242,6 +242,27 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   `Promise<void>` must return that boolean.
 - `WorkspaceAdminService` in `@bymax-one/nest-auth/admin` (#578, stage 1): read-only administrative reads of workspaces. `listWorkspaces`, `countWorkspaces`, `getWorkspace`, `listMembers` and `listPendingInvitations` read one tenant; `listWorkspacesAcrossTenants` and `countWorkspacesAcrossTenants` serve a platform actor; a system actor is refused with `auth.forbidden`. Every bound is refused, never clamped, and a row from the host that is malformed or from another tenant fails with `auth.internal`, with three answers otherwise: a workspace of another tenant is `404 auth.workspace_not_found` in `getWorkspace`, `listMembers` and `listPendingInvitations`, `listMembers` drops a foreign membership row before it counts the page against the limit, and an owner of another tenant keeps its id with an empty name and e-mail. `listMembers` rebuilds each membership field by field. The order of `listAcrossTenants` must be total, tenant included. The reads write nothing, except that `listPendingInvitations` prunes expired entries from the invitation index. These reads are not audited and return e-mail addresses in full, so the host's controller must not log the results. The admin entry also exports the `Admin*` result types, `ListWorkspacesInput`, `WorkspaceReference` and `RawWorkspaceListParams`. `@bymax-one/nest-auth` exports `guardWorkspaceRepository`, the directory types (`WorkspaceDirectoryRow`, `WorkspaceCounts` and the parameter types) and `InvitationPage`, and its module now exports `BYMAX_AUTH_WORKSPACE_REPOSITORY` when workspaces are on. `@bymax-one/nest-auth/testing` adds `runWorkspaceDirectoryConformance`, `workspaceDirectoryConformanceCases` and `workspaceDirectoryCaseNames`, and the in-memory store implements the directory methods.
   **Apply to a derived backend:** `IWorkspaceRepository` gains optional methods, `list`, `count`, `listAcrossTenants` and `countAcrossTenants`. Nothing breaks without them; a host that wants the workspace reads implements them and checks them with `runWorkspaceDirectoryConformance`.
+- `platform.tokenDelivery: 'cookie'` (with `platform.trustedOrigins` and `platform.cookies`): a platform administrator's
+  session can live in `HttpOnly`, `SameSite=Strict`, host-only cookies instead of a token pair in the body. Login,
+  MFA challenge, refresh, logout, `DELETE /platform/sessions`, MFA enable and MFA disable set or clear the cookies;
+  no token appears in a body (the dashboard `POST /mfa/challenge` refuses a platform temp token with
+  `401 auth.mfa_temp_token_invalid` before anything is spent, and bearer delivery answers it as before), and the cookies are cleared only when the request succeeded, so a wrong MFA code or
+  a store that cannot write leaves the session usable. `PlatformOriginGuard` (exported) refuses a state-changing cross-site request,
+  and a same-site or header-less one whose `Origin` (or `Referer` origin) is not in `platform.trustedOrigins`,
+  with `403 auth.untrusted_origin`, a body that is not JSON with `415` (documented in the OpenAPI document of cookie delivery only, refresh and logout included). `JwtPlatformGuard` applies the same origin check; the JSON requirement is `PlatformOriginGuard`'s alone.
+  On the platform routes it replaces the dashboard's `TrustedOriginGuard`: in cookie delivery `cookies.trustedOrigins`
+  is not asked for as well, and in bearer delivery the dashboard check applies as before.
+  Boot fails when cookie delivery has no `trustedOrigins`, when a `trustedOrigins` entry is not a bare origin
+  (scheme, host and non-default port only), when a platform cookie name collides with a dashboard
+  one, when a cookie path does not start with `/` or has an empty segment (one trailing slash is allowed), when `tokenDelivery` is set without `platform.enabled`, or when `refreshCookiePath`, `mfaTempCookiePath` or
+  `accessCookiePath` does not reach into its routes; under a Nest global prefix or a version
+  segment write the whole path (`/api/auth/platform`), as the library cannot see the prefix. A path that is only
+  the prefix (`/api`) is refused, because the library cannot tell it from a mistake. Cookie delivery logs one warning at boot about `cookie-parser`. New
+  exports: `PlatformCookieAuthResponse`, `PlatformCookieMfaRequiredResponse`, and the default cookie names from
+  `@bymax-one/nest-auth/shared`. The OpenAPI document gains two cookie security schemes in cookie delivery only.
+  This is **wire contract version 17**: `platformLogin` names the cookie delivery and a new `platformCookies` block pins the cookie names, attributes and default paths, so a backend that pins the version can tell.
+  **Apply to a consumer:** none. The default is `'bearer'`, and every platform response, and the OpenAPI document,
+  is unchanged without the option.
 
 ### Changed
 
@@ -272,30 +293,14 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   `rateLimit.writeExternalMarker: true`, which writes it as before, with the caveat that it is shared by every
   application of the process and fails closed; applications that share a controller class must set it the
   same, and a mix is refused at startup. An application that runs no core limiter changes nothing.
+- **Breaking:** the conformance kit of `@bymax-one/nest-auth/testing` now requires a store to honour
+  `excludeStatuses` in `listSoleOwned`, so a host that runs the kit in CI fails until its store does.
+  **Apply to a derived backend:** in your `listSoleOwned` query, leave out every workspace whose status
+  is in `excludeStatuses` (and `deleted`, always) before you page; an absent or empty list leaves out
+  only `deleted`.
 
 ### Added
 
-- `platform.tokenDelivery: 'cookie'` (with `platform.trustedOrigins` and `platform.cookies`): a platform administrator's
-  session can live in `HttpOnly`, `SameSite=Strict`, host-only cookies instead of a token pair in the body. Login,
-  MFA challenge, refresh, logout, `DELETE /platform/sessions`, MFA enable and MFA disable set or clear the cookies;
-  no token appears in a body (the dashboard `POST /mfa/challenge` refuses a platform temp token with
-  `401 auth.mfa_temp_token_invalid` before anything is spent, and bearer delivery answers it as before), and the cookies are cleared only when the request succeeded, so a wrong MFA code or
-  a store that cannot write leaves the session usable. `PlatformOriginGuard` (exported) refuses a state-changing cross-site request,
-  and a same-site or header-less one whose `Origin` (or `Referer` origin) is not in `platform.trustedOrigins`,
-  with `403 auth.untrusted_origin`, a body that is not JSON with `415` (documented in the OpenAPI document of cookie delivery only, refresh and logout included). `JwtPlatformGuard` applies the same origin check; the JSON requirement is `PlatformOriginGuard`'s alone.
-  On the platform routes it replaces the dashboard's `TrustedOriginGuard`: in cookie delivery `cookies.trustedOrigins`
-  is not asked for as well, and in bearer delivery the dashboard check applies as before.
-  Boot fails when cookie delivery has no `trustedOrigins`, when a `trustedOrigins` entry is not a bare origin
-  (scheme, host and non-default port only), when a platform cookie name collides with a dashboard
-  one, when a cookie path does not start with `/` or has an empty segment (one trailing slash is allowed), when `tokenDelivery` is set without `platform.enabled`, or when `refreshCookiePath`, `mfaTempCookiePath` or
-  `accessCookiePath` does not reach into its routes; under a Nest global prefix or a version
-  segment write the whole path (`/api/auth/platform`), as the library cannot see the prefix. A path that is only
-  the prefix (`/api`) is refused, because the library cannot tell it from a mistake. Cookie delivery logs one warning at boot about `cookie-parser`. New
-  exports: `PlatformCookieAuthResponse`, `PlatformCookieMfaRequiredResponse`, and the default cookie names from
-  `@bymax-one/nest-auth/shared`. The OpenAPI document gains two cookie security schemes in cookie delivery only.
-  This is **wire contract version 17**: `platformLogin` names the cookie delivery and a new `platformCookies` block pins the cookie names, attributes and default paths, so a backend that pins the version can tell.
-  **Apply to a consumer:** none. The default is `'bearer'`, and every platform response, and the OpenAPI document,
-  is unchanged without the option.
 - A startup warning, `AUTH_RATE_LIMIT_MARKER_UNREAD`, for an application that limits a route with `@AuthRateLimit`
   while `rateLimit.writeExternalMarker` is `false` and no `@bymax-one/nest-core` limiter is wired in it: a limiter
   that is not core's and skips a route by reading the handler metadata now finds it absent and counts the route a
@@ -379,6 +384,12 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 - The `limit` of `WorkspacePageParams` was documented as clamped by the server. The HTTP routes
   answer 400 for a value outside 1 to 100; the comment now says so. No behavior changes.
+- Account deletion no longer fails with `409 auth.last_owner` and `details.more: true` for an account
+  that solely owns thousands of workspaces already pending deletion. `listSoleOwned` takes an optional
+  `excludeStatuses`, and the sole-owner read passes `['pending_deletion']`, so the store skips those
+  rows before it pages and the read reaches the last page. The service stays correct on a store that
+  ignores the filter (it drops those rows itself), but then keeps the old page limit. **Apply to a
+  derived backend:** see the **Breaking** entry under Changed.
 
 ## [1.10.0] - 2026-12-20
 
@@ -387,20 +398,9 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - `POST /platform/mfa/challenge` answers `auth.mfa_temp_token_invalid` to `{"mfaTempToken":null}`; it
   answered `500 auth.internal`. A spec now posts `null` into every optional field of every body DTO.
   **Apply to a derived backend:** none.
-- Account deletion no longer fails with `409 auth.last_owner` and `details.more: true` for an account
-  that solely owns thousands of workspaces already pending deletion. `listSoleOwned` takes an optional
-  `excludeStatuses`, and the sole-owner read passes `['pending_deletion']`, so the store skips those
-  rows before it pages and the read reaches the last page. The service stays correct on a store that
-  ignores the filter (it drops those rows itself), but then keeps the old page limit. **Apply to a
-  derived backend:** see the **Breaking** entry under Changed.
 
 ### Changed
 
-- **Breaking:** the conformance kit of `@bymax-one/nest-auth/testing` now requires a store to honour
-  `excludeStatuses` in `listSoleOwned`, so a host that runs the kit in CI fails until its store does.
-  **Apply to a derived backend:** in your `listSoleOwned` query, leave out every workspace whose status
-  is in `excludeStatuses` (and `deleted`, always) before you page; an absent or empty list leaves out
-  only `deleted`.
 - Suspend, reactivate and role change answer `409 auth.account_state_conflict` when three compare-and-set
   attempts in a row lose to a concurrent write; they answered `500 auth.internal`. **Apply to a derived
   backend:** none, unless a client treats that 500 as a retry signal.
