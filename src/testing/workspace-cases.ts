@@ -282,36 +282,46 @@ async function statusLostCasRace(k: CaseKit): Promise<void> {
 async function statusOperatorRoundTrip(k: CaseKit): Promise<void> {
   const { ref } = await k.workspace()
   const operator = { actorPlane: 'platform', actorId: 'operator-1' } as const
+  const suspended = {
+    ...audit.workspace(ref, null),
+    ...operator,
+    type: 'workspace.suspended',
+    reason: 'a reason'
+  } as const
+  const reactivated = {
+    ...audit.workspace(ref, null),
+    ...operator,
+    type: 'workspace.reactivated'
+  } as const
   const move = (
     status: 'suspended' | 'active',
-    expectedStatus: 'active' | 'suspended'
+    expectedStatus: 'active' | 'suspended',
+    event: typeof suspended | typeof reactivated
   ): Promise<string> =>
-    k.ws.updateStatus({
-      ...ref,
-      status,
-      expectedStatus,
-      deletionScheduledAt: null,
-      audit:
-        status === 'suspended'
-          ? {
-              ...audit.workspace(ref, null),
-              ...operator,
-              type: 'workspace.suspended',
-              reason: 'a reason'
-            }
-          : { ...audit.workspace(ref, null), ...operator, type: 'workspace.reactivated' }
-    })
-  expectEqual(await move('suspended', 'active'), 'ok', 'an operator suspends an active workspace')
+    k.ws.updateStatus({ ...ref, status, expectedStatus, deletionScheduledAt: null, audit: event })
+  expectEqual(
+    await move('suspended', 'active', suspended),
+    'ok',
+    'an operator suspends an active workspace'
+  )
   expectEqual((await k.ws.findById(ref))?.status, 'suspended', 'the workspace is suspended')
-  expectEqual(await move('suspended', 'active'), 'status_conflict', 'a repeat finds it moved')
-  expectEqual(await move('active', 'suspended'), 'ok', 'an operator reactivates it')
+  expectEqual(
+    await move('suspended', 'active', suspended),
+    'status_conflict',
+    'a repeat finds it moved'
+  )
+  expectEqual(await move('active', 'suspended', reactivated), 'ok', 'an operator reactivates it')
   const found = await k.ws.findById(ref)
   expectEqual(
     [found?.status, found?.deletionScheduledAt],
     ['active', null],
     'it is active with no schedule'
   )
-  expectEqual(await move('active', 'suspended'), 'status_conflict', 'a second repeat conflicts')
+  expectEqual(
+    await move('active', 'suspended', reactivated),
+    'status_conflict',
+    'a second repeat conflicts'
+  )
 }
 
 /** The workspace port's cases. */
