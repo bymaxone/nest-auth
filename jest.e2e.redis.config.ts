@@ -79,7 +79,7 @@ const config: Config = {
     // A grace recovery while the account's sessions are ended: the order of the scripts and the
     // epoch the write compares.
     '<rootDir>/real-redis/grace-recovery-revocation.e2e-spec.ts',
-    // A central-callback handoff code redeemed by two connections at once: `GETDEL` lets one win.
+    // A central-callback handoff code redeemed by two connections at once: the `getdel` Lua script, run whole by the server, lets one win.
     '<rootDir>/real-redis/oauth-handoff-race.e2e-spec.ts'
   ],
   testPathIgnorePatterns: ['/node_modules/'],

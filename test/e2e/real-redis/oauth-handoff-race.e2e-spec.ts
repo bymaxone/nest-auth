@@ -1,7 +1,8 @@
 /**
  * @fileoverview Two connections redeem one handoff code at the same moment, against a REAL Redis.
  *
- * The code is spent by `GETDEL`, one command. `ioredis-mock` runs in one event loop and cannot show that two
+ * The code is spent by `AuthRedisService.getdel`, a Lua script the server runs whole, with no other command in
+ * between. `ioredis-mock` runs in one event loop and cannot show that two
  * clients, each with a socket of its own, are told apart by the server: only a real server can. Each round mints a
  * fresh code, sends the two redemptions together, and expects exactly one session.
  *
@@ -26,7 +27,7 @@ import { sha256 } from '../../../src/server/crypto/secure-token'
 import type { IAuthHooks } from '../../../src/server/interfaces/auth-hooks.interface'
 import type { OAuthProviderPlugin } from '../../../src/server/interfaces/oauth-provider.interface'
 import { OAUTH_PLUGINS } from '../../../src/server/oauth/oauth.constants'
-import { bootstrapTestApp } from '../setup'
+import { bootstrapTestApp, expectAuthError } from '../setup'
 
 const APP = 'app.example.com'
 const CENTRAL = 'auth.example.com'
@@ -38,11 +39,9 @@ interface Booted {
   close: () => Promise<void>
 }
 
-/** One application over a Redis connection of its own, in `namespace`, over `users` when given. */
-async function boot(namespace: string, account: { n: number }, users?: unknown): Promise<Booted> {
-  const client = new Redis(process.env['BYMAX_E2E_REDIS_URL'] as string)
-  const hooks: IAuthHooks = { onOAuthLogin: async () => ({ action: 'create' }) }
-  const plugin: OAuthProviderPlugin = {
+/** A `google` provider whose profile follows `account.n`, so each round signs in a new person. */
+function accountPlugin(account: { n: number }): OAuthProviderPlugin {
+  return {
     name: 'google',
     authorizeUrl: (state: string) => `https://idp.example.com/a?state=${state}`,
     exchangeCode: async () => ({ access_token: 'at', token_type: 'Bearer' }),
@@ -54,6 +53,13 @@ async function boot(namespace: string, account: { n: number }, users?: unknown):
       emailVerified: true
     })
   }
+}
+
+/** One application over a Redis connection of its own, in `namespace`, over `users` when given. */
+async function boot(namespace: string, account: { n: number }, users?: unknown): Promise<Booted> {
+  const client = new Redis(process.env['BYMAX_E2E_REDIS_URL'] as string)
+  const hooks: IAuthHooks = { onOAuthLogin: async () => ({ action: 'create' }) }
+  const plugin = accountPlugin(account)
   const booted = await bootstrapTestApp(
     {
       redisNamespace: namespace,
@@ -148,7 +154,12 @@ describe('a handoff code redeemed by two connections at once (E2E, real Redis)',
         redeem(second.app, code, cookie)
       ])
 
-      expect(answers.map((a) => a.status).sort()).toEqual([200, 401])
+      const won = answers.filter((a) => a.status === 200)
+      const lost = answers.filter((a) => a.status !== 200)
+      expect(won).toHaveLength(1)
+      expect(lost).toHaveLength(1)
+      expect(String(won[0]?.headers['set-cookie'])).toContain('access_token=')
+      expectAuthError(lost[0] as { status: number; body: unknown }, 'auth.oauth_failed')
       expect(await probe.exists(key)).toBe(0)
     }
   )
