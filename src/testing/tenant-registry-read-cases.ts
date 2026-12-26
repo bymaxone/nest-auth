@@ -170,8 +170,7 @@ export const readCases: readonly TenantKitCase[] = [
       ]
       // Twice: a registry that answers a copy on the first read of a key and the object it holds on the next
       // is only caught by the second pass.
-      for (let pass = 0; pass < 2; pass += 1)
-        for (const lookup of lookups) scribbleOn(must(await lookup()))
+      for (const lookup of [...lookups, ...lookups]) scribbleOn(must(await lookup()))
       for (const lookup of lookups)
         expectWhole(
           await lookup(),
