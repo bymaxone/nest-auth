@@ -146,8 +146,10 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   `{ sessionHash }` (both or neither is `auth.validation`). The id is resolved only among the sessions of that
   account in that tenant, after the actor checks and inside the audited run: no match is `auth.session_not_found`,
   two sessions sharing the id end neither and answer `auth.account_state_conflict`, and a store fault while listing
-  is raised as itself. The hash appears in no result, audit event or error. **Apply to a derived backend:** nothing
-  to change; `{ sessionHash }` keeps working and no wire contract moves.
+  is raised as itself. The hash appears in no result, audit event or error. The id is a prefix of the refresh-token
+  hash, so it changes when the session refreshes: on `auth.session_not_found`, read the account again with `getUser`
+  and use the new id. **Apply to a derived backend:** nothing to change; `{ sessionHash }` keeps working and no wire
+  contract moves.
 - **`oauth.google` accepts `idTokenAudiences` alone.** A backend whose only client is a native app no longer has to
   configure the browser redirect flow to accept Google ID tokens: `oauth: { google: { idTokenAudiences: [...] } }`
   boots in every `tokenDelivery`, registers the ID-token verifier and no redirect plugin, so `GET oauth/google` and its
