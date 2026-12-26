@@ -75,6 +75,18 @@ describe('assertAccountDeletionOptions', () => {
         resolved({ graceDays: 7, blockedStatuses: [PENDING_DELETION_STATUS_MARKER.toUpperCase()] }),
         on
       )
+    ).toThrow(
+      '[BymaxAuthModule] blockedStatuses contains the status the library reserves for an account ' +
+        'pending deletion; remove it.'
+    )
+  })
+
+  it('finds the reserved marker among other blocked statuses', () => {
+    expect(() =>
+      assertAccountDeletionOptions(
+        resolved({ graceDays: 7, blockedStatuses: ['BANNED', PENDING_DELETION_STATUS_MARKER] }),
+        on
+      )
     ).toThrow(/blockedStatuses contains the status the library reserves/)
   })
 
@@ -84,7 +96,17 @@ describe('assertAccountDeletionOptions', () => {
         ...on,
         passwordReset: false
       })
-    ).toThrow(/accountDeletion\.graceDays.*oauth.*controllers\.passwordReset/)
+    ).toThrow(
+      '[BymaxAuthModule] accountDeletion.graceDays above 0 together with oauth requires ' +
+        'controllers.passwordReset: an OAuth account sets a password only by resetting it, and ' +
+        'cancelling a deletion takes the password.'
+    )
+  })
+
+  it('asks no password reset of a host without OAuth', () => {
+    expect(() =>
+      assertAccountDeletionOptions(resolved({ graceDays: 7 }), { ...on, passwordReset: false })
+    ).toThrow(NO_SCHEDULING)
   })
 
   it('reads an omitted passwordReset flag as mounted, as the module does', () => {

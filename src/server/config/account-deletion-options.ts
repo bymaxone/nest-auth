@@ -32,7 +32,6 @@ export function resolveAccountDeletion(
   const graceDays = user?.graceDays
   if (graceDays === undefined) return { graceDays: 0 }
   if (
-    typeof graceDays !== 'number' ||
     !Number.isSafeInteger(graceDays) ||
     graceDays < 0 ||
     graceDays > MAX_ACCOUNT_DELETION_GRACE_DAYS
