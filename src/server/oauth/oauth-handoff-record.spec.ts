@@ -96,6 +96,32 @@ describe('isHandoffRecord', () => {
     expect(isHandoffRecord(value)).toBe(false)
   })
 
+  it.each(HANDOFF_RECORD_KEYS.filter((key) => key !== 'invitation'))(
+    'refuses a record that carries no %s key at all',
+    (key) => {
+      const { [key]: _removed, ...rest } = record()
+
+      expect(isHandoffRecord(rest)).toBe(false)
+    }
+  )
+
+  it('refuses a record that carries one required key and nothing else', () => {
+    expect(isHandoffRecord({ v: 1 })).toBe(false)
+  })
+
+  it('accepts an epoch of zero', () => {
+    expect(isHandoffRecord(record({ epoch: 0 }))).toBe(true)
+  })
+
+  it.each([
+    ['a digest with text before it', `x${HASH}`],
+    ['a digest with text after it', `${HASH}x`],
+    ['a digest of 65 characters', `${HASH}a`]
+  ])('refuses %s, as the state hash and as the invitation hash', (_name, digest) => {
+    expect(isHandoffRecord(record({ stateHash: digest }))).toBe(false)
+    expect(isHandoffRecord(record({ invitation: { hash: digest, hostAsked: true } }))).toBe(false)
+  })
+
   it('narrows to the record type', () => {
     const value: unknown = record()
     if (!isHandoffRecord(value)) throw new Error('expected a record')

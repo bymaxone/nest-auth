@@ -71,7 +71,6 @@ export async function originOfRequest(
   req: Pick<Request, 'protocol' | 'host'>,
   rules: OriginRules
 ): Promise<string | null> {
-  if (typeof req.host !== 'string') return null
   return await pinned(vetOrigin(rules, req.protocol, req.host))
 }
 

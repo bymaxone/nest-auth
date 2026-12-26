@@ -21,6 +21,7 @@ import { OAuthService } from './oauth.service'
 const service = {
   initiateOAuth: jest.fn(),
   handleCallback: jest.fn(),
+  redeemHandoff: jest.fn(),
   signInWithIdToken: jest.fn(),
   issueIdTokenNonce: jest.fn()
 }
@@ -83,6 +84,10 @@ describe('OAuthController while a key is planted on Object.prototype', () => {
         controller.callback('google', { code: 'c', state: 's' } as never, req, res)
     ],
     [
+      'the redemption of a handoff code',
+      (): Promise<unknown> => controller.handoff({ code: 'a'.repeat(64) }, req, res)
+    ],
+    [
       'the start of the flow',
       (): Promise<unknown> => controller.initiate('google', { tenantId: 't' } as never, req, res)
     ],
@@ -103,6 +108,7 @@ describe('OAuthController while a key is planted on Object.prototype', () => {
       error: { code: AUTH_ERROR_CODES.INTERNAL }
     })
     expect(service.handleCallback).not.toHaveBeenCalled()
+    expect(service.redeemHandoff).not.toHaveBeenCalled()
     expect(service.initiateOAuth).not.toHaveBeenCalled()
     expect(service.signInWithIdToken).not.toHaveBeenCalled()
     expect(service.issueIdTokenNonce).not.toHaveBeenCalled()

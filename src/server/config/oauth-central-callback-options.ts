@@ -35,9 +35,7 @@ const REDIRECT_KEYS = ['successRedirectUrl', 'mfaRedirectUrl', 'errorRedirectUrl
 function isPathOnly(value: string): boolean {
   if (!value.startsWith('/')) return false
   const rest = value.slice(1)
-  if (rest.length === 0) return true
-  const first = rest.charCodeAt(0)
-  if (first <= 0x20 || first === 0x7f || rest[0] === '/' || rest[0] === '\\') return false
+  if (rest.startsWith('/') || rest.charCodeAt(0) <= 0x20) return false
   return ![...rest].some((char) => {
     const code = char.charCodeAt(0)
     return code < 0x20 || code === 0x7f || char === '\\'

@@ -111,7 +111,7 @@ async function assertSameBrowser(
 ): Promise<void> {
   const rules = { central, secureCookies: deps.options.secureCookies }
   const origin = await pinned(originOfRequest(req, rules))
-  if (origin === null || origin !== record.originHost) refuse(deps, 'host_mismatch')
+  if (origin !== record.originHost) refuse(deps, 'host_mismatch')
   if (stateCookie === undefined || !timingSafeCompare(sha256(stateCookie), record.stateHash)) {
     refuse(deps, 'cookie_mismatch')
   }

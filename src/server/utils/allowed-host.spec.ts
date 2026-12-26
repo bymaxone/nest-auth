@@ -19,6 +19,31 @@ function ask(entry: string, requested: string, defaultPort = '443'): boolean {
   return allows(read(entry), host, defaultPort)
 }
 
+describe('parseAllowedHost — a wildcard over a host that merely looks like an address', () => {
+  it.each([['*.1password.com'], ['*.example.co1'], ['*.9lives.example.com']])(
+    'reads %s as a wildcard',
+    (entry) => {
+      expect(parseAllowedHost(entry)?.wildcard).toBe(true)
+    }
+  )
+})
+
+describe('allows — a wildcard label', () => {
+  const wildcard = { wildcard: true, host: 'example.com', port: null } as const
+
+  it('refuses a request whose host is the suffix alone', () => {
+    expect(allows(wildcard, { host: '.example.com', port: null }, '443')).toBe(false)
+  })
+
+  it('refuses a request with two labels in front', () => {
+    expect(allows(wildcard, { host: 'a.b.example.com', port: null }, '443')).toBe(false)
+  })
+
+  it('allows a request with one label in front', () => {
+    expect(allows(wildcard, { host: 'a.example.com', port: null }, '443')).toBe(true)
+  })
+})
+
 describe('parseAllowedHost', () => {
   it.each(['*.com', '*.io:8443', '*.xn--p1ai', '*.example.'])(
     'refuses a wildcard over a single-label host: %s',

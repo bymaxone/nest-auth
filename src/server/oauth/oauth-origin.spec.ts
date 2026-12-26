@@ -4,7 +4,7 @@
  * @layer Test
  */
 
-import { originOfRequest, vetOrigin, type OriginRules } from './oauth-origin'
+import { originOfRequest, vetOrigin, vetStoredOrigin, type OriginRules } from './oauth-origin'
 
 function rules(central: Partial<OriginRules['central']> = {}, secureCookies = true): OriginRules {
   return {
@@ -57,6 +57,17 @@ describe('vetOrigin', () => {
     ).resolves.toBeNull()
   })
 
+  it('drops the port of http when it is 80 and keeps another', async () => {
+    const plain = rules({ allowedHosts: ['app.example.com', 'app.example.com:8080'] }, false)
+
+    await expect(vetOrigin(plain, 'http', 'app.example.com:80')).resolves.toBe(
+      'http://app.example.com'
+    )
+    await expect(vetOrigin(plain, 'http', 'app.example.com:8080')).resolves.toBe(
+      'http://app.example.com:8080'
+    )
+  })
+
   it('judges the port against the scheme the server redirects to, not the entry alone', async () => {
     const withPort = rules({ allowedHosts: ['app.example.com:443'] }, false)
     await expect(vetOrigin(withPort, 'https', 'app.example.com')).resolves.toBe(
@@ -75,6 +86,14 @@ describe('vetOrigin', () => {
         'https://x.example.org:8443'
       )
       expect(ask).toHaveBeenCalledWith('x.example.org:8443')
+    })
+
+    it('is called with the host alone when the request had no port', async () => {
+      const ask = jest.fn().mockResolvedValue(true)
+
+      await vetOrigin(only(ask), 'https', 'x.example.org')
+
+      expect(ask).toHaveBeenCalledWith('x.example.org')
     })
 
     it('is not asked when the list already allows the host', async () => {
@@ -132,5 +151,31 @@ describe('originOfRequest', () => {
     await expect(
       originOfRequest({ protocol: 'https', host: undefined } as never, rules())
     ).resolves.toBeNull()
+  })
+})
+
+describe('vetStoredOrigin', () => {
+  it.each([
+    ['https://app.example.com', 'https://app.example.com'],
+    ['https://a.tenants.example.com', 'https://a.tenants.example.com'],
+    ['https://dev.example.com:3000', 'https://dev.example.com:3000'],
+    ['https://app.example.com:443', 'https://app.example.com']
+  ])('answers the canonical origin of the stored %s', async (stored, expected) => {
+    await expect(vetStoredOrigin(rules(), stored)).resolves.toBe(expected)
+  })
+
+  it('answers http for a stored http origin when the cookies are not secure', async () => {
+    await expect(vetStoredOrigin(rules({}, false), 'http://app.example.com')).resolves.toBe(
+      'http://app.example.com'
+    )
+    await expect(vetStoredOrigin(rules(), 'http://app.example.com')).resolves.toBeNull()
+  })
+
+  it.each([
+    ['a host the list dropped', 'https://gone.example.com'],
+    ['text that is no URL', 'not a url'],
+    ['a scheme that is not http(s)', 'ftp://app.example.com']
+  ])('refuses %s', async (_name, stored) => {
+    await expect(vetStoredOrigin(rules(), stored)).resolves.toBeNull()
   })
 })

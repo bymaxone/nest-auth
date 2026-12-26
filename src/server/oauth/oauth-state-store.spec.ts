@@ -10,6 +10,7 @@ import { sha256 } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { AuthRedisService } from '../redis/auth-redis.service'
+import { expectEvent } from '../__tests__/log-events'
 import { partial } from './__tests__/partial'
 import { consumeCentralState, consumeState, type OAuthStateDeps } from './oauth-state-store'
 
@@ -83,5 +84,69 @@ describe('consumeState with the central callback on', () => {
     await refused(consumeCentralState(other.deps, 'google', STATE))
     const none = fixture(null)
     await refused(consumeCentralState(none.deps, 'google', STATE))
+  })
+})
+
+describe('what the log says when a state is refused', () => {
+  const ORIGIN = 'https://app.example.com'
+
+  it('says not_bound for a state the cookie does not match', async () => {
+    const { deps, logger } = fixture(RECORD)
+
+    await refused(consumeState(deps, 'google', STATE, 'other'))
+
+    expectEvent(logger.warn, 'AUTH_OAUTH_STATE_REFUSED', {
+      reason: 'not_bound'
+    })
+  })
+
+  it('says invalid_or_expired for a state with no record', async () => {
+    const { deps, logger } = fixture(null)
+
+    await refused(consumeCentralState(deps, 'google', STATE))
+
+    expectEvent(logger.warn, 'AUTH_OAUTH_STATE_REFUSED', {
+      reason: 'invalid_or_expired'
+    })
+  })
+
+  it('says provider_mismatch for a record minted for another provider', async () => {
+    const { deps, logger } = fixture({ ...RECORD, provider: 'apple', originHost: ORIGIN })
+
+    await refused(consumeCentralState(deps, 'google', STATE))
+
+    expectEvent(logger.warn, 'AUTH_OAUTH_STATE_REFUSED', {
+      reason: 'provider_mismatch'
+    })
+  })
+
+  it('says unparseable for a record that is not JSON, and refuses it', async () => {
+    const redis = { getdel: jest.fn().mockResolvedValue('{not json') }
+    const logger = { warn: jest.fn() }
+    const deps = {
+      redis: partial<OAuthStateDeps['redis']>(redis),
+      logger: partial<OAuthStateDeps['logger']>(logger)
+    }
+
+    await refused(consumeCentralState(deps, 'google', STATE))
+
+    expectEvent(logger.warn, 'AUTH_OAUTH_STATE_REFUSED', {
+      reason: 'unparseable'
+    })
+  })
+
+  it('says origin_missing and origin_unexpected for the two halves that must not mix', async () => {
+    const missing = fixture(RECORD)
+    const unexpected = fixture({ ...RECORD, originHost: ORIGIN })
+
+    await refused(consumeCentralState(missing.deps, 'google', STATE))
+    await refused(consumeState(unexpected.deps, 'google', STATE, STATE))
+
+    expectEvent(missing.logger.warn, 'AUTH_OAUTH_STATE_REFUSED', {
+      reason: 'origin_missing'
+    })
+    expectEvent(unexpected.logger.warn, 'AUTH_OAUTH_STATE_REFUSED', {
+      reason: 'origin_unexpected'
+    })
   })
 })

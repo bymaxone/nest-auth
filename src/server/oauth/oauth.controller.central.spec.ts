@@ -5,10 +5,12 @@
  * @layer Test
  */
 
+import { Logger } from '@nestjs/common'
 import { GUARDS_METADATA, INTERCEPTORS_METADATA } from '@nestjs/common/constants'
 import { Test } from '@nestjs/testing'
 import type { Request, Response } from 'express'
 
+import { expectEvent } from '../__tests__/log-events'
 import { BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
 import type { ResolvedCentralCallback } from '../config/oauth-central-callback-options'
 import type { ResolvedOptions } from '../config/resolved-options'
@@ -140,6 +142,31 @@ describe('OAuthController in the central callback mode', () => {
       expect(service.handleCentralCallback.mock.calls[0]?.[1]).toBeUndefined()
     })
 
+    it('writes the provider error to the log, and the code the provider sent', async () => {
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {})
+      service.handleCentralCallback.mockResolvedValue('https://app.example.com/x')
+
+      await controller.callback(
+        'google',
+        { state: STATE, error: 'access_denied' } as never,
+        req(),
+        res
+      )
+
+      expectEvent(warn, 'AUTH_OAUTH_PROVIDER_ERROR', { error: 'access_denied' }, ['google'])
+      warn.mockRestore()
+    })
+
+    it('writes no provider error when the provider sent none', async () => {
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {})
+      service.handleCentralCallback.mockResolvedValue('https://app.example.com/x')
+
+      await controller.callback('google', { code: 'c', state: STATE } as never, req(), res)
+
+      expect(warn).not.toHaveBeenCalled()
+      warn.mockRestore()
+    })
+
     it('passes no code when the provider sent none', async () => {
       service.handleCentralCallback.mockResolvedValue('https://app.example.com/x')
       await controller.callback('google', { state: STATE } as never, req(), res)
@@ -192,6 +219,19 @@ describe('OAuthController in the central callback mode', () => {
       expect(service.redeemHandoff).toHaveBeenCalledWith(CODE, bare, undefined, {
         ip: '1.2.3.4',
         userAgent: ''
+      })
+    })
+
+    it('cuts a user agent longer than 512 characters', async () => {
+      service.redeemHandoff.mockResolvedValue({ user: { id: 'u' } })
+      delivery.deliverAuthResponse.mockReturnValue({})
+      const long = { ...req(), headers: { 'user-agent': 'u'.repeat(600) } } as Request
+
+      await controller.handoff({ code: CODE }, long, res)
+
+      expect(service.redeemHandoff).toHaveBeenCalledWith(CODE, long, undefined, {
+        ip: '1.2.3.4',
+        userAgent: 'u'.repeat(512)
       })
     })
 
