@@ -17,7 +17,10 @@ import type {
 export type PagingFault =
   'offsetCursor' | 'skipsRowPerPage' | 'cursorOnInstantOnly' | 'cursorNamesRowId' | 'unorderedTies'
 
-/** Every row the reference store holds for `params`, newest first. */
+/** The most pages `everyRow` follows: a store whose cursor never advances would otherwise grow the result until the process runs out of memory. */
+const MAX_PAGES = 1000
+
+/** Every row the reference store holds for `params`, newest first; throws when the store keeps naming a next page. */
 async function everyRow(
   inner: IAuthEventRepository,
   params: ListAuthEventsParams,
@@ -27,12 +30,14 @@ async function everyRow(
   delete base.cursor
   const all: AuthEventRecord[] = []
   let cursor: string | undefined
-  do {
+  for (let pages = 0; ; pages += 1) {
+    if (pages === MAX_PAGES)
+      throw new Error(`the reference store named a next page ${MAX_PAGES} times`)
     const page = await inner.list(cursor === undefined ? base : { ...base, cursor }, options)
     all.push(...page.items)
     cursor = page.nextCursor ?? undefined
-  } while (cursor !== undefined)
-  return all
+    if (cursor === undefined) return all
+  }
 }
 
 /** The rows with the ties of an instant ordered by id, ascending for an odd page size. */
