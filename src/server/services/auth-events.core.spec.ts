@@ -163,9 +163,17 @@ describe('authentication core events', () => {
       const bruteForce = Reflect.get(r, 'bruteForce') as { settleFailure: jest.Mock }
       bruteForce.settleFailure
         .mockResolvedValueOnce({ crossed: true, locked: false })
-        .mockResolvedValueOnce({ crossed: false, locked: false })
+        .mockResolvedValueOnce({ crossed: false, locked: true })
       const who = { email: 'a@b.co', tenantId: 't1', userId: 'u1' }
-      await Promise.all([r.record('bf', who, CONTEXT), r.record('bf', who, CONTEXT)])
+      const [crossing, over] = await Promise.allSettled([
+        r.record('bf', who, CONTEXT),
+        r.record('bf', who, CONTEXT)
+      ])
+      expect(crossing.status).toBe('fulfilled')
+      expect(over).toMatchObject({
+        status: 'rejected',
+        reason: { response: { error: { code: 'auth.account_locked' } } }
+      })
       await settle()
       expect(appended(append).filter((e) => e.type === 'lockout')).toHaveLength(1)
       expect(hooks.onLockout).toHaveBeenCalledTimes(1)

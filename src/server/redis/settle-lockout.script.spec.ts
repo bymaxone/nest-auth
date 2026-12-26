@@ -4,14 +4,15 @@
  *
  * Whether it holds against concurrent callers is measured against a real server in
  * `test/e2e/real-redis/lockout-settle.e2e-spec.ts`.
+ *
+ * @layer Test
  */
 
 import RedisMock from 'ioredis-mock'
 
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
-import type { AuthRedisService } from './auth-redis.service'
-import { SETTLE_LOCKOUT_SCRIPT, settleLockout } from './settle-lockout.script'
+import { settleLockout } from './settle-lockout.script'
 
 let port = 7600
 
@@ -20,7 +21,7 @@ describe('settleLockout', () => {
   const store = {
     eval: (script: string, keys: string[], args: string[]): Promise<unknown> =>
       redis.eval(script, keys.length, ...keys, ...args)
-  } as unknown as AuthRedisService
+  } as never
 
   beforeEach(() => {
     redis = new RedisMock({ port: port++ })
@@ -76,9 +77,5 @@ describe('settleLockout', () => {
       error: { code: AUTH_ERROR_CODES.INTERNAL }
     })
     expect(await redis.get('c')).toBe('oops')
-  })
-
-  it('exposes the script it runs', () => {
-    expect(SETTLE_LOCKOUT_SCRIPT).toContain("redis.call('GET', KEYS[1])")
   })
 })

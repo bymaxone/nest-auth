@@ -118,7 +118,9 @@ describe('lockout verdict under parallel guesses (real Redis)', () => {
 
       expect(after.code).toBe('auth.account_locked')
       expect(after.status).toBe(lockedDuring?.status)
-      expect(typeof after.retryAfterSeconds).toBe(typeof lockedDuring?.retryAfterSeconds)
+      expect(lockedDuring).toBeDefined()
+      expect(after.retryAfterSeconds).toBeGreaterThan(0)
+      expect(lockedDuring?.retryAfterSeconds).toBeGreaterThan(0)
     })
 
     // Scenario: the account sits at the limit and the right password arrives together with wrong

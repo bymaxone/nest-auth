@@ -164,7 +164,7 @@ export class PlatformAuthService {
     }
     // A correct password found at the limit is refused as a wrong one over the limit is.
     const { locked } = await pinned(this.bruteForce.settleSuccess(bfId, { reset: false }))
-    if (locked) await pinned(this.refuseLocked(bfId, dto.email, ip, userAgent, admin.id))
+    if (locked) await pinned(this.refuseLocked(bfId, dto.email, ip, userAgent))
 
     // The epoch, then the record: a removal that finished while the password was compared is in
     // the record the checks below run on, and one that finishes later is seen by the session write.
@@ -204,7 +204,7 @@ export class PlatformAuthService {
   ): Promise<void> {
     const { crossed, locked } = await pinned(this.bruteForce.settleFailure(bfId))
     // An attempt over the limit is answered as locked and logs no refusal.
-    if (locked) await pinned(this.refuseLocked(bfId, email, ip, userAgent, userId))
+    if (locked) await pinned(this.refuseLocked(bfId, email, ip, userAgent))
     logEvent(this.logger, 'AUTH_LOGIN_INVALID_CREDENTIALS', { plane: 'platform' })
     // The failure record and the lockout event are both attempted whatever the store answers, and
     // the first refusal is raised after both; started together, two hung appends cost one deadline.
@@ -224,12 +224,12 @@ export class PlatformAuthService {
     bfId: string,
     email: string,
     ip: string,
-    userAgent: string,
-    userId?: string
+    userAgent: string
   ): Promise<never> {
     logEvent(this.logger, 'AUTH_LOGIN_LOCKED', { plane: 'platform' })
     const retryAfterSeconds = await pinned(this.bruteForce.getRemainingLockoutSeconds(bfId))
-    await pinned(this.recordFailed(email, 'locked_out', ip, userAgent, userId))
+    // `locked_out` names no account, as on the dashboard and for the pre-check.
+    await pinned(this.recordFailed(email, 'locked_out', ip, userAgent))
     throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_LOCKED, { retryAfterSeconds })
   }
 

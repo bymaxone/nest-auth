@@ -8,11 +8,8 @@
  * @layer Test
  */
 
-import type { Logger } from '@nestjs/common'
-
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
-import type { BruteForceService } from '../services/brute-force.service'
 import { LoginFailureReporter } from './login-failure'
 
 const WHO = { email: 'a@example.com', tenantId: 't1' }
@@ -27,10 +24,10 @@ function build(settled: { crossed: boolean; locked: boolean }, admitted = { lock
   const hooks = { onLoginFailed: jest.fn(), onLockout: jest.fn() }
   const logger = { warn: jest.fn(), log: jest.fn(), error: jest.fn() }
   const reporter = new LoginFailureReporter(
-    bruteForce as unknown as BruteForceService,
+    bruteForce as never,
     hooks,
     { bruteForce: { maxAttempts: 5, windowSeconds: 900 } },
-    logger as unknown as Logger
+    logger as never
   )
   return { reporter, bruteForce, hooks }
 }
@@ -47,18 +44,28 @@ async function refusal(promise: Promise<unknown>): Promise<{ code: string; retry
   return { code: body.error.code, retry: body.error.details?.retryAfterSeconds }
 }
 
+/** The one `onLoginFailed` a locked answer makes: `locked_out`, and no user id. */
+function expectLockedOut(hooks: { onLoginFailed: jest.Mock }): void {
+  expect(hooks.onLoginFailed).toHaveBeenCalledTimes(1)
+  const details = hooks.onLoginFailed.mock.calls[0]?.[0] as Record<string, unknown>
+  expect(details).toMatchObject({ reason: 'locked_out', email: WHO.email })
+  expect(details).not.toHaveProperty('userId')
+}
+
 describe('LoginFailureReporter', () => {
   /**
    * Scenario: a wrong password finds the counter over the limit. Expected: `account_locked` with
-   * the seconds left, no `login_failed` hook and no second lockout announcement.
+   * the seconds left, one `onLoginFailed` with `locked_out` that names no account, and no lockout
+   * announcement.
    */
-  it('answers a failure over the limit as locked, announcing nothing', async () => {
+  it('answers a failure over the limit as locked, announcing no lockout', async () => {
     const { reporter, hooks } = build({ crossed: false, locked: true })
 
     const { code, retry } = await refusal(reporter.record('bf', WHO, CONTEXT))
 
     expect(code).toBe(AUTH_ERROR_CODES.ACCOUNT_LOCKED)
     expect(retry).toBe(420)
+    expectLockedOut(hooks)
     expect(hooks.onLockout).not.toHaveBeenCalled()
   })
 
@@ -80,11 +87,16 @@ describe('LoginFailureReporter', () => {
    * the counter is asked for, not reset.
    */
   it('refuses a right password found at the limit', async () => {
-    const { reporter, bruteForce } = build({ crossed: false, locked: false }, { locked: true })
+    const { reporter, bruteForce, hooks } = build(
+      { crossed: false, locked: false },
+      { locked: true }
+    )
 
-    const { code } = await refusal(reporter.admit('bf', WHO, CONTEXT))
+    const { code, retry } = await refusal(reporter.admit('bf', WHO, CONTEXT))
 
     expect(code).toBe(AUTH_ERROR_CODES.ACCOUNT_LOCKED)
+    expect(retry).toBe(420)
+    expectLockedOut(hooks)
     expect(bruteForce.settleSuccess).toHaveBeenCalledWith('bf', { reset: false })
   })
 
