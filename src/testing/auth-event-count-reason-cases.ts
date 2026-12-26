@@ -14,7 +14,7 @@ import {
   type AuthEventKitCase
 } from './auth-event-case-kit'
 
-/** The offset of the first instant of a count case, a whole second after the start of the day. */
+/** The offset of the first instant of a count case, one minute after the start of the day. */
 const BASE = 60_000
 
 /** The rows of a count as `type|reason|count`, sorted, for comparing and for a failure message. */
@@ -29,7 +29,7 @@ function expectCounts(got: readonly AuthEventReasonCount[], want: string[], what
   )
 }
 
-/** Appends `count` events of one type and reason for the case's tenant, or for `over`. */
+/** Appends `count` events of one type and reason for the case's tenant, a millisecond apart from `at`. */
 async function putMany(
   kit: AuthEventKit,
   count: number,
@@ -67,17 +67,18 @@ const groupCases: AuthEventKitCase[] = [
     )
   }),
   defineCase('count-reason.plane-is-not-a-group', async (kit) => {
-    await putMany(kit, 1, 'login_failed', 'locked_out')
+    const spot = kit.spot()
+    await putMany(kit, 1, 'login_failed', 'locked_out', spot.at)
     await kit.put({
       tenantId: '',
       plane: 'platform',
       userId: null,
       type: 'login_failed',
       reason: 'locked_out',
-      at: kit.instant(BASE)
+      at: kit.instant(spot.at)
     })
     expectCounts(
-      await kit.repository.countByReason({ ...kit.window, tenantIds: [kit.own, ''] }),
+      await kit.repository.countByReason({ ...spot.window, tenantIds: [kit.own, ''] }),
       ['login_failed|locked_out|2'],
       'the plane of an event is not a group of a count'
     )
@@ -133,11 +134,12 @@ const readCases: AuthEventKitCase[] = [
   }),
   defineCase('count-reason.scope', async (kit) => {
     const other = kit.tenant()
-    await putMany(kit, 2, 'login', null)
-    await kit.put({ tenantId: other, type: 'login', at: kit.instant(BASE) })
-    await kit.put({ tenantId: '', plane: 'platform', userId: null, at: kit.instant(BASE) })
+    const spot = kit.spot()
+    await putMany(kit, 2, 'login', null, spot.at)
+    await kit.put({ tenantId: other, type: 'login', at: kit.instant(spot.at) })
+    await kit.put({ tenantId: '', plane: 'platform', userId: null, at: kit.instant(spot.at) })
     const read = (scope: object): Promise<AuthEventReasonCount[]> =>
-      kit.repository.countByReason({ ...kit.window, ...scope })
+      kit.repository.countByReason({ ...spot.window, ...scope })
     expectCounts(
       await read({ tenantId: kit.own }),
       ['login|null|2'],

@@ -34,8 +34,6 @@ export type CountFault =
   | 'ipUsersAreEvents'
   | 'ipUsersOfBusiest'
 
-/** The count faults, for a defect list to tell them from the others. */
-
 /** A page of the reference store; counts above it are the ones a capped store gets wrong. */
 const PAGE = 100
 

@@ -16,7 +16,7 @@ import {
   type AuthEventKitCase
 } from './auth-event-case-kit'
 
-/** The offset of the first instant of a count case, a whole second after the start of the day. */
+/** The offset of the first instant of a count case, one minute after the start of the day. */
 const BASE = 60_000
 
 /** The rows of a count as `ip|count|distinctUsers`, for comparing and for a failure message. */
@@ -81,12 +81,12 @@ const groupCases: AuthEventKitCase[] = [
     )
   }),
   defineCase('count-ip.top-n', async (kit) => {
-    for (const [index, ip] of ['a', 'b', 'c', 'd', 'e'].entries()) {
+    for (const [index, ip] of [10, 11, 12, 13, 14].entries()) {
       await putFrom(kit, `203.0.113.${ip}`, 5 - index, undefined, BASE + index * 10)
     }
     expectIps(
       await kit.repository.countByIp({ ...kit.window, tenantId: kit.own, topN: 3 }),
-      ['203.0.113.a|5|5', '203.0.113.b|4|4', '203.0.113.c|3|3'],
+      ['203.0.113.10|5|5', '203.0.113.11|4|4', '203.0.113.12|3|3'],
       'a count keeps the `topN` busiest addresses',
       true
     )
@@ -175,17 +175,18 @@ const readCases: AuthEventKitCase[] = [
   }),
   defineCase('count-ip.scope', async (kit) => {
     const other = kit.tenant()
-    await putFrom(kit, '203.0.113.7', 2)
-    await kit.put({ tenantId: other, ip: '203.0.113.8', at: kit.instant(BASE) })
+    const spot = kit.spot()
+    await putFrom(kit, '203.0.113.7', 2, undefined, spot.at)
+    await kit.put({ tenantId: other, ip: '203.0.113.8', at: kit.instant(spot.at) })
     await kit.put({
       tenantId: '',
       plane: 'platform',
       userId: null,
       ip: '203.0.113.9',
-      at: kit.instant(BASE)
+      at: kit.instant(spot.at)
     })
     const read = (scope: object): Promise<AuthEventIpCount[]> =>
-      kit.repository.countByIp({ ...kit.window, ...scope, topN: 100 })
+      kit.repository.countByIp({ ...spot.window, ...scope, topN: 100 })
     expectIps(
       await read({ tenantId: kit.own }),
       ['203.0.113.7|2|2'],

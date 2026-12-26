@@ -72,4 +72,43 @@ describe('runAuthEventPortConformance', () => {
       error: 'plain text'
     })
   })
+  it('passes a sound store that already holds platform events of the same day', async () => {
+    const random = jest.spyOn(Math, 'random')
+    const day = Date.UTC(2010, 6, 15)
+    const { adapter, repository } = createInMemoryAuthEventStore()
+    const platform = (at: number): Promise<void> =>
+      repository.append({
+        id: '00000000-0000-4000-8000-00000000000' + (at % 10),
+        at: new Date(day + at).toISOString(),
+        type: 'login',
+        plane: 'platform',
+        tenantId: '',
+        userId: null,
+        email: null,
+        reason: null,
+        ip: '203.0.113.99',
+        userAgent: 'seed',
+        sessionFamily: null,
+        via: 'password'
+      })
+    await platform(60_000)
+    await platform(3_600_000)
+    const wanted = [
+      'count-reason.scope',
+      'count-reason.plane-is-not-a-group',
+      'count-ip.scope',
+      'purge.platform-scope'
+    ]
+
+    try {
+      const cases = authEventPortConformanceCases(adapter).filter((c) => wanted.includes(c.name))
+      for (const c of cases) {
+        random.mockReturnValueOnce(0.5).mockReturnValueOnce(0.5).mockReturnValueOnce(0.5)
+        await c.run()
+      }
+      expect(cases).toHaveLength(wanted.length)
+    } finally {
+      jest.restoreAllMocks()
+    }
+  })
 })

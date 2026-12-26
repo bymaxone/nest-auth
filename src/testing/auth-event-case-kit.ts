@@ -87,6 +87,12 @@ export interface AuthEventKit {
   own: string
   /** The window of the case: one random day between 2001 and 2019. */
   window: { from: string; to: string }
+  /**
+   * A random whole second of the day and the window of the ten milliseconds from it. A read of the platform plane
+   * over the whole day can meet the rows of another case; a read of this window cannot, to within
+   * the chance that two cases pick the same second.
+   */
+  spot: () => { at: number; window: { from: string; to: string } }
   /** The instant `offsetMs` after the start of the window. */
   instant: (offsetMs: number) => string
   /** A fresh tenant id, for a case that needs several. */
@@ -237,6 +243,10 @@ export function makeAuthEventKit(adapter: AuthEventPortAdapter, requireAll: bool
     repository,
     own,
     window,
+    spot: (): { at: number; window: { from: string; to: string } } => {
+      const at = 1000 * (1 + Math.floor(Math.random() * (DAY_MS / 1000 - 2)))
+      return { at, window: { from: instant(at), to: instant(at + 10) } }
+    },
     instant,
     tenant: () => `tenant-${randomUUID()}`,
     event,

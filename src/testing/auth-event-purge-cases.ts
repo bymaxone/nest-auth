@@ -139,7 +139,11 @@ const scopeCases: AuthEventKitCase[] = [
       'a purge of the empty tenant deletes platform events only'
     )
     expectRows(
-      await kit.read({ tenantId: '', plane: 'platform' }),
+      await kit.read({
+        tenantId: '',
+        plane: 'platform',
+        to: before(kit, BASE + 5000).toISOString()
+      }),
       [],
       'a purge of the empty tenant deletes the platform events older than `before`'
     )

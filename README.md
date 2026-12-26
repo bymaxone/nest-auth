@@ -98,7 +98,7 @@ pnpm add @bymax-one/nest-auth
 
 ## 📦 Subpath Exports
 
-One package, eight entry points — import only what your app needs:
+One package, nine entry points — import only what your app needs:
 
 | Subpath           | Import                               | Purpose                                                                                                                                |      Dependencies       |
 | ----------------- | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- | :---------------------: |
