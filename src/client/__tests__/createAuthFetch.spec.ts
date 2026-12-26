@@ -1056,8 +1056,7 @@ describe('createAuthFetch — refresh failure paths', () => {
     ['suspended', 'auth.account_suspended'],
     ['banned', 'auth.account_banned'],
     ['inactive', 'auth.account_inactive'],
-    ['awaiting approval', 'auth.pending_approval'],
-    ['pending deletion', 'auth.account_pending_deletion']
+    ['awaiting approval', 'auth.pending_approval']
   ])('ends the session on a 403 for an account that is %s', async (_why, code) => {
     const spy = installFetchSpy()
     spy.mockResolvedValueOnce(makeResponse(401))

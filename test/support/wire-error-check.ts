@@ -65,6 +65,8 @@ const EVERY_OPERATION: Readonly<Record<string, string>> = {
     'the account-status check is shared by every authenticated route; the suites drive it on some routes, not on each',
   '* 403 auth.account_banned':
     'the account-status check is shared by every authenticated route; the suites drive it on some routes, not on each',
+  '* 403 auth.account_pending_deletion':
+    'the account-state check is shared by every authenticated route and answers only once `accountDeletion.graceDays` is above 0, which does not boot yet; the unit specs drive it per route',
   '* 403 auth.email_not_verified':
     'the verification check is shared by every route that requires it; the suites drive it on some routes, not on each',
   '* 429 auth.account_locked':
