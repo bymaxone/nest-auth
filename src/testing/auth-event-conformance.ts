@@ -21,6 +21,8 @@ import type {
   AuthEventConformanceReport,
   AuthEventPortAdapter
 } from './auth-event-conformance.types'
+import { countIpCases } from './auth-event-count-ip-cases'
+import { countReasonCases } from './auth-event-count-reason-cases'
 import { filterCases } from './auth-event-filter-cases'
 import { pageCases } from './auth-event-page-cases'
 import { purgeCases } from './auth-event-purge-cases'
@@ -33,7 +35,9 @@ const CASES = [
   ...filterCases,
   ...windowCases,
   ...pageCases,
-  ...purgeCases
+  ...purgeCases,
+  ...countReasonCases,
+  ...countIpCases
 ]
 
 /** The rule ids the kit checks, in run order. */

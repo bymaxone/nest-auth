@@ -7,6 +7,7 @@
  * @layer Testing
  */
 
+import { countedWrongly, type CountFault } from './broken-auth-event-count'
 import type {
   AuthEventRecord,
   IAuthEventRepository,
@@ -62,6 +63,7 @@ export type Defect =
   | 'purgeLeavesCounters'
   | PagingFault
   | PurgeFault
+  | CountFault
 
 /** The paging faults, which replace the page the reference store cuts. */
 const PAGING: readonly PagingFault[] = [
@@ -284,6 +286,7 @@ export function brokenAuthEventAdapter(defects: readonly Defect[]): AuthEventPor
   let flight = 0
   const repository: IAuthEventRepository = {
     ...inner,
+    ...countedWrongly(inner, has),
     ...(has('purgeLeavesCounters')
       ? { countByReason: counters.countByReason, countByIp: counters.countByIp }
       : {}),

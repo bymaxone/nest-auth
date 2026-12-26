@@ -22,6 +22,8 @@ const PAGE_CUT = 'it needs a page cut at the limit'
 const ORDER = 'it checks the order of the rows it reads'
 const FOLLOWS = 'it follows a cursor over rows'
 
+const NULL_COUNT = 'it counts events of a type that carries no reason'
+const ACCOUNTS = 'it counts addresses with different numbers of accounts'
 const READS_PLATFORM = 'it reads the platform event back'
 
 export const MATRIX: MatrixRow[] = [
@@ -44,6 +46,18 @@ export const MATRIX: MatrixRow[] = [
       {
         name: 'append.every-type',
         because: 'it compares the null reason of the types that carry none'
+      },
+      { name: 'count-reason.null-reason', because: NULL_COUNT },
+      { name: 'count-reason.window', because: NULL_COUNT },
+      { name: 'count-reason.types', because: NULL_COUNT },
+      { name: 'count-reason.scope', because: NULL_COUNT },
+      {
+        name: 'count-ip.distinct-users',
+        because: 'it counts an event with no account as an account'
+      },
+      {
+        name: 'count-ip.scope',
+        because: 'it counts a platform event with no account as an account'
       }
     ]
   },
@@ -53,6 +67,9 @@ export const MATRIX: MatrixRow[] = [
     defects: ['platformTenantMangled'],
     failsIn: 'append.platform-row',
     alsoFails: [
+      { name: 'count-ip.scope', because: READS_PLATFORM },
+      { name: 'count-reason.plane-is-not-a-group', because: READS_PLATFORM },
+      { name: 'count-reason.scope', because: READS_PLATFORM },
       { name: 'list.scope.platform-tenant-is-a-tenant', because: READS_PLATFORM },
       { name: 'list.scope.tenant-ids', because: READS_PLATFORM },
       { name: 'list.scope.plane', because: READS_PLATFORM }
@@ -69,7 +86,13 @@ export const MATRIX: MatrixRow[] = [
     wrongStore: 'the address is written in lower case',
     defects: ['lowercasesIp'],
     failsIn: 'append.text-verbatim',
-    alsoFails: [{ name: 'list.filter.ip', because: 'it filters on an address in capitals' }]
+    alsoFails: [
+      { name: 'list.filter.ip', because: 'it filters on an address in capitals' },
+      {
+        name: 'count-ip.groups-by-stored-address',
+        because: 'it counts an address in capitals apart from the same one in lower case'
+      }
+    ]
   },
   {
     rule: 'append: the record is copied, a later change by the caller changes nothing stored',
@@ -471,6 +494,137 @@ export const MATRIX: MatrixRow[] = [
     defects: ['purgeEmptyIsMinusOne'],
     failsIn: 'purge.empty',
     alsoFails: [{ name: 'purge.limit', because: 'its last call finds nothing left' }]
+  },
+  {
+    rule: 'count: a group is a type and a reason',
+    wrongStore: 'the reasons of a type are added into one row',
+    defects: ['countMergesReasons'],
+    failsIn: 'count-reason.groups'
+  },
+  {
+    rule: 'count: a type with no reason counts under a null reason',
+    wrongStore: 'a null reason is answered as the empty string',
+    defects: ['countNullReasonIsEmpty'],
+    failsIn: 'count-reason.null-reason',
+    alsoFails: [
+      { name: 'count-reason.window', because: NULL_COUNT },
+      { name: 'count-reason.types', because: NULL_COUNT },
+      { name: 'count-reason.scope', because: NULL_COUNT }
+    ]
+  },
+  {
+    rule: 'count: the window takes `from` and leaves `to`',
+    wrongStore: 'the instant `to` is counted',
+    defects: ['countToInclusive'],
+    failsIn: 'count-reason.window'
+  },
+  {
+    rule: 'count: only the types asked for are counted',
+    wrongStore: 'the types are ignored',
+    defects: ['countIgnoresTypes'],
+    failsIn: 'count-reason.types'
+  },
+  {
+    rule: 'count: the scope of the read is kept',
+    wrongStore: 'the tenants of the read are ignored',
+    defects: ['countIgnoresTenant'],
+    failsIn: 'count-reason.scope'
+  },
+  {
+    rule: 'count: a count is exact beyond a page',
+    wrongStore: 'a count stops at 100',
+    defects: ['countCapsAtPage'],
+    failsIn: 'count-reason.exact-beyond-a-page'
+  },
+  {
+    rule: 'count: nothing to count answers no row',
+    wrongStore: 'an empty count answers a row of zero',
+    defects: ['countEmptyIsZeroRow'],
+    failsIn: 'count-reason.empty'
+  },
+  {
+    rule: 'count: tenants and the platform add up, they are not groups',
+    wrongStore: 'each tenant of the read has rows of its own',
+    defects: ['countGroupsByTenant'],
+    failsIn: 'count-reason.plane-is-not-a-group',
+    alsoFails: [{ name: 'count-reason.scope', because: 'it adds the counts of two tenants' }]
+  },
+  {
+    rule: 'count-ip: the busiest address comes first',
+    wrongStore: 'the busiest address comes last',
+    defects: ['ipBusiestLast'],
+    failsIn: 'count-ip.busiest-first',
+    alsoFails: [{ name: 'count-ip.top-n', because: 'it reads the busiest addresses in order' }]
+  },
+  {
+    rule: 'count-ip: `topN` cuts the list',
+    wrongStore: 'every address comes back',
+    defects: ['ipIgnoresTopN'],
+    failsIn: 'count-ip.top-n',
+    alsoFails: [{ name: 'count-ip.top-n-one', because: 'it cuts the list at one' }]
+  },
+  {
+    rule: 'count-ip: `topN` is not exceeded',
+    wrongStore: 'one address more than `topN` comes back',
+    defects: ['ipTopNOneMore'],
+    failsIn: 'count-ip.top-n-one',
+    alsoFails: [{ name: 'count-ip.top-n', because: 'it cuts the list at three' }]
+  },
+  {
+    rule: 'count-ip: distinct users are accounts, not events',
+    wrongStore: 'the distinct users of an address are its events',
+    defects: ['ipUsersAreEvents'],
+    failsIn: 'count-ip.distinct-users',
+    alsoFails: [{ name: 'count-ip.scope', because: 'it counts a platform event with no account' }]
+  },
+  {
+    rule: 'count-ip: the accounts of an address are its own',
+    wrongStore: 'every address answers the largest number of accounts',
+    defects: ['ipUsersOfBusiest'],
+    failsIn: 'count-ip.distinct-per-address',
+    alsoFails: [
+      { name: 'count-ip.groups-by-stored-address', because: ACCOUNTS },
+      { name: 'count-ip.busiest-first', because: ACCOUNTS },
+      { name: 'count-ip.top-n', because: ACCOUNTS },
+      { name: 'count-ip.types', because: ACCOUNTS },
+      { name: 'count-ip.scope', because: ACCOUNTS }
+    ]
+  },
+  {
+    rule: 'count-ip: an address is a group as stored',
+    wrongStore: 'addresses that differ in case are added into one row',
+    defects: ['ipFoldsCase'],
+    failsIn: 'count-ip.groups-by-stored-address'
+  },
+  {
+    rule: 'count-ip: nothing to count answers no row',
+    wrongStore: 'an empty count answers a row of zero',
+    defects: ['ipEmptyIsZeroRow'],
+    failsIn: 'count-ip.empty'
+  },
+  {
+    rule: 'count-ip: a count is exact beyond a page',
+    wrongStore: 'a count stops at 100',
+    defects: ['ipCapsAtPage'],
+    failsIn: 'count-ip.exact-beyond-a-page'
+  },
+  {
+    rule: 'count-ip: the window takes `from` and leaves `to`',
+    wrongStore: 'the instant `to` is counted',
+    defects: ['ipToInclusive'],
+    failsIn: 'count-ip.window'
+  },
+  {
+    rule: 'count-ip: only the types asked for are counted',
+    wrongStore: 'the types are ignored',
+    defects: ['ipIgnoresTypes'],
+    failsIn: 'count-ip.types'
+  },
+  {
+    rule: 'count-ip: the scope of the read is kept',
+    wrongStore: 'the tenants of the read are ignored',
+    defects: ['ipIgnoresTenant'],
+    failsIn: 'count-ip.scope'
   },
   {
     rule: 'purge: counts follow the rows',
