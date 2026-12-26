@@ -103,7 +103,8 @@ export interface AuthEventsOptions {
 export interface WithAuthEventsOption {
   /**
    * The authentication event log: sign-ins, failed sign-ins, lockouts, logouts, registrations,
-   * refresh-token reuse and account deletions, appended through a repository the host implements.
+   * refresh-token reuse, account deletions and the second factor (its enabling, disabling and reset,
+   * and a wrong code at the challenge), appended through a repository the host implements.
    *
    * Opt-in. Enabling it also requires `BYMAX_AUTH_EVENT_REPOSITORY` in `extraProviders`, so a
    * half-configured feature fails at startup instead of recording nothing.
