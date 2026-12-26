@@ -5,6 +5,8 @@
  * Goal: every branch answers the verdict the counter's own answer dictates, and calls the counter
  * operations in the order the design needs.
  * Mocks: the brute-force counter, as plain functions with a recorded call order.
+ *
+ * @layer Test
  */
 
 import { settleCode, settleReproof } from './lockout-verdict'

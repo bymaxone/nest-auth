@@ -329,10 +329,8 @@ describe('re-proof and second-factor verdicts under parallel guesses (real Redis
         expect(count(answers, 'auth.account_locked')).toBe(PARALLEL - MAX)
       })
 
-      // Scenario: PARALLEL right removal codes. Expected: the counter never reaches the limit and
-      // none is locked; the code is spent once and the rest are replays counted as failures, so at
-      // most `maxAttempts` of them are answered as invalid before the rest are locked.
-      it('spends a right removal code once and counts its replays', async () => {
+      // Scenario: parallel attempts with the same right removal code. Expected: exactly one succeeds.
+      it('spends a right removal code once', async () => {
         const { secret, access } = await plane.enrol()
         const code = codeFor(secret)
 
