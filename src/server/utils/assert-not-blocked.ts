@@ -49,6 +49,7 @@ export function effectiveAccountState(
   user: { readonly status: string; readonly deletionScheduledAt?: Date | null },
   blockedStatuses: readonly string[]
 ): EffectiveAccountState {
+  // Called after the lookup of the account by every flow that gates on its status, so the check sits here and not in each of them.
   assertRootIsStandard()
   const canonical = user.status.toLowerCase()
   if (blockedStatuses.some((blocked) => blocked.toLowerCase() === canonical)) {
@@ -82,8 +83,6 @@ export function effectiveAccountState(
  * @throws {@link AuthException} with the matching status code and HTTP 403.
  */
 export function assertNotBlocked(status: string, blockedStatuses: readonly string[]): void {
-  // Called after the lookup of the account by every flow that gates on its status, so the check sits here and not in each of them.
-  assertRootIsStandard()
   // A status alone carries no scheduled deletion, so the state here is `ok` or `blocked`.
   const state = effectiveAccountState({ status }, blockedStatuses)
   if (state.kind === 'blocked') throw blockedException(state.status.toLowerCase())
