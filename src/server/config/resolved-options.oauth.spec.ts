@@ -131,9 +131,11 @@ describe('the ID-token audiences at boot', () => {
     ['clientSecret', { ...GOOGLE, clientSecret: '' }],
     ['callbackUrl', { ...GOOGLE, callbackUrl: '' }]
   ])('refuses an empty Google %s even with audiences', (field, credentials) => {
-    expect(() =>
+    const attempt = (): unknown =>
       resolveOptions(withOAuth({ google: { ...credentials, idTokenAudiences: ['ios'] } }))
-    ).toThrow(`oauth.google.${field} is required`)
+
+    expect(attempt).toThrow(`oauth.google.${field} is required`)
+    expect(attempt).toThrow('leave all three of clientId, clientSecret and callbackUrl out')
   })
 
   // Scenario: one credential, or all three, present in the block holding `undefined` beside audiences, as they are
