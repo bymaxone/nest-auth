@@ -355,7 +355,7 @@ export interface IAuthHooks {
   ): Promise<void> | void
 
   /**
-   * Called when an identifier crosses the brute-force threshold and is locked out.
+   * Called once per lockout, by the failure that crosses the brute-force threshold.
    *
    * The single highest-value moment for alerting: one account under sustained attack, or —
    * seen across many identifiers at once — a credential-stuffing run in progress. It is also

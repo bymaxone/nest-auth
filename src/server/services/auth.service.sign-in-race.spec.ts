@@ -52,7 +52,8 @@ function passwordStub(compare: (hash: string) => Promise<boolean>) {
 function bruteForceStub() {
   return {
     isLockedOut: jest.fn().mockResolvedValue(false),
-    recordFailure: jest.fn().mockResolvedValue(undefined),
+    settleFailure: jest.fn().mockResolvedValue({ crossed: false, locked: false }),
+    settleSuccess: jest.fn().mockResolvedValue({ locked: false }),
     resetFailures: jest.fn().mockResolvedValue(undefined),
     getRemainingLockoutSeconds: jest.fn().mockResolvedValue(0)
   }
@@ -184,7 +185,7 @@ describe('AuthService.login against a reset in flight', () => {
     )
 
     expect(tokens.issueTokens).not.toHaveBeenCalled()
-    expect(bruteForce.recordFailure).not.toHaveBeenCalled()
+    expect(bruteForce.settleFailure).not.toHaveBeenCalled()
   })
 
   /**
@@ -221,7 +222,7 @@ describe('AuthService.login against a reset in flight', () => {
     )
 
     expect(tokens.issueTokens).not.toHaveBeenCalled()
-    expect(bruteForce.recordFailure).not.toHaveBeenCalled()
+    expect(bruteForce.settleFailure).not.toHaveBeenCalled()
   })
 
   /**
