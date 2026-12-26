@@ -77,6 +77,22 @@ describe('AuthEventsAdminService.listEventsAcrossTenants', () => {
     expect(r.seen).toHaveLength(0)
   })
 
+  it('refuses a dashboard actor when its tenant is planted on Object.prototype', async () => {
+    const r = rig({ items: [record(1)] })
+    Object.defineProperty(Object.prototype, 'tenantId', {
+      value: MEMBER.tenantId,
+      configurable: true
+    })
+    try {
+      const refused = await refusal(r.service.listEventsAcrossTenants(ACROSS, MEMBER as never))
+      expect(refused.status).toBe(403)
+      expect(refused.code).toBe('auth.forbidden')
+      expect(r.calls).toEqual([])
+    } finally {
+      delete (Object.prototype as { tenantId?: string }).tenantId
+    }
+  })
+
   // Scenario: a list of tenants that breaks its bounds.
   // Expected: 400 before the store or the audit hook.
   it.each([
