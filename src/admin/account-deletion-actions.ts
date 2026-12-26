@@ -25,6 +25,7 @@ import {
   hmacSha256
 } from '@bymax-one/nest-auth'
 import type {
+  AdminAuditActor,
   HookContext,
   IAuthHooks,
   IUserDirectoryRepository,
@@ -113,8 +114,15 @@ export class AccountDeletionActions {
    * the host's handler must be idempotent.
    * `afterAccountDeletion` is told without being awaited. A refusal that comes after the memberships are
    * removed (`auth.last_admin` from the directory, `auth.insufficient_role` or
-   * `auth.account_state_conflict` after a role change) leaves the account signed out and without
-   * memberships; repeating the call does not undo that.
+   * `auth.account_state_conflict` after a role change) leaves the account in place but without its
+   * sessions, memberships, one-time codes, pending MFA enrolment and pending invitation; repeating the
+   * call does not undo that. Known limit: the last-holder check is a count, so two callers removing the
+   * last two holders at once both pass it, and a role changed to the protected role meanwhile is caught
+   * only by `deleteGuarded`. The row is not reserved: rolling a reservation back could reactivate an
+   * account another administrator suspended.
+   * The sessions end again once the row is gone, so `onSessionsRevoked` runs twice and must accept a
+   * repeat. A sign-in that read the row earlier and issues its session after that pass is refused at its
+   * refresh and at the first status check that reads the account (`userStatusCacheTtlSeconds` at most).
    *
    * @param ref - The tenant and the account.
    * @param actor - The caller, who may not name itself nor an account whose role includes its own and
@@ -140,7 +148,7 @@ export class AccountDeletionActions {
         const first = readRow(account, tenantId, this.options.blockedStatuses)
         assertOutranks(actor, first.role, this.options.roles.hierarchy)
         await this.assertNotOnlyHolder(directory, first)
-        const context = hookContext(first)
+        const context = hookContext(first, caller)
         await this.assertAllowed(account as NonNullable<Account>, context)
         const row = await this.reauthorize(actor, tenantId, userId)
         await this.assertNotOnlyHolder(directory, row)
@@ -148,6 +156,7 @@ export class AccountDeletionActions {
         await this.removal.revokeSessions({ userId, tenantId })
         await this.dropLibraryRecords(row)
         await this.removeRow(actor, directory, row)
+        await this.revokeAfterRemoval(tenantId, userId)
         await this.dropCachedStatus(tenantId, userId)
         return this.announce(row, context)
       }
@@ -286,8 +295,8 @@ export class AccountDeletionActions {
 
   /**
    * Drops what the library keeps about the account outside its sessions: a pending MFA enrolment, the
-   * one-time codes of a pending verification or reset, which are keyed by address and not by account,
-   * and the cached status.
+   * one-time codes of a pending verification or reset and the tenant's pending invitation, which are
+   * keyed by address and not by account, and the cached status.
    */
   private async dropLibraryRecords(row: UnlockedRow): Promise<void> {
     const { tenantId } = row
@@ -295,7 +304,21 @@ export class AccountDeletionActions {
     await this.mfa?.discardSetup(row.id, tenantId)
     await this.dropCode('email_verification', address)
     await this.dropCode('password_reset', address)
+    await this.removal.withdrawInvitation({ tenantId, email: row.email })
     await this.accountStatus.invalidate({ userId: row.id, tenantId })
+  }
+
+  /**
+   * Ends the sessions once more now that the row is gone: a sign-in that finished between the first
+   * revocation and the removal holds a live access token and refresh session of an account that no
+   * longer exists. The account is deleted, so a failure only logs.
+   */
+  private async revokeAfterRemoval(tenantId: string, userId: string): Promise<void> {
+    try {
+      await this.removal.revokeSessions({ userId, tenantId })
+    } catch {
+      this.logger.warn('AUTH_STORE_FAILED session_revocation')
+    }
   }
 
   /** Drops the cached status again once the row is gone; the account is deleted, so a failure only logs. */
@@ -336,8 +359,8 @@ export class AccountDeletionActions {
   }
 }
 
-/** The request metadata a hook receives for a removal no request made: the account, on the dashboard plane. */
-function hookContext(row: UnlockedRow): HookContext {
+/** The request metadata a hook receives for a removal no request made: the account, on the dashboard plane, and who removed it. */
+function hookContext(row: UnlockedRow, actor: AdminAuditActor): HookContext {
   return {
     userId: row.id,
     email: row.email,
@@ -345,6 +368,7 @@ function hookContext(row: UnlockedRow): HookContext {
     plane: 'dashboard',
     ip: '',
     userAgent: '',
-    sanitizedHeaders: {}
+    sanitizedHeaders: {},
+    actor
   }
 }

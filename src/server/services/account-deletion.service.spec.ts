@@ -68,6 +68,7 @@ let otp: { invalidate: jest.Mock }
 let mfa: { discardSetup: jest.Mock } | undefined
 let memberships: { removeAllForUser: jest.Mock } | undefined
 let events: { settle: jest.Mock }
+let invitations: { withdrawInvitationFor: jest.Mock }
 let hooks: IAuthHooks | null
 
 function build(): AccountDeletionService {
@@ -82,7 +83,8 @@ function build(): AccountDeletionService {
     memberships as never,
     mfa as never,
     undefined,
-    events as never
+    events as never,
+    invitations as never
   )
 }
 
@@ -126,6 +128,7 @@ describe('AccountDeletionService', () => {
     }
     mfa = { discardSetup: step('discardSetup') }
     events = { settle: step('settle') }
+    invitations = { withdrawInvitationFor: step('withdrawInvitationFor', false) }
     memberships = { removeAllForUser: step('removeAllForUser', []) }
     hooks = {
       beforeAccountDeletion: jest.fn(() => {
@@ -185,11 +188,20 @@ describe('AccountDeletionService', () => {
         'discardSetup user-1 tenant-1',
         `invalidateOtp email_verification ${ADDRESS}`,
         `invalidateOtp password_reset ${ADDRESS}`,
+        'withdrawInvitationFor',
         'invalidate',
         'delete',
+        'revokeSessionsAndBumpEpoch',
         'invalidate',
         'settle'
       ])
+    })
+
+    // The invitation of a tenant is keyed by tenant and address, so the account's removal names both.
+    it('withdraws the tenant invitation addressed to the account', async () => {
+      await build().deleteAccount(CALLER, 'right', CONTEXT)
+
+      expect(invitations.withdrawInvitationFor).toHaveBeenCalledWith('tenant-1', USER.email)
     })
 
     // The one-time codes are issued under the lower-cased address; a stored address with capitals
@@ -239,6 +251,22 @@ describe('AccountDeletionService', () => {
       expect(first).toHaveLength(2)
       expect(second).toHaveLength(2)
       expect(first.filter((key) => second.includes(key))).toEqual([])
+    })
+
+    // A sign-in between the first revocation and the removal holds a live token; the second revocation
+    // ends it, and a failure of it cannot undo a removal that already happened.
+    it('completes and logs when the sessions cannot be ended once the row is gone', async () => {
+      const errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
+      jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined)
+      redis.revokeSessionsAndBumpEpoch
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(new Error('redis down'))
+
+      await expect(build().deleteAccount(CALLER, 'right', CONTEXT)).resolves.toBeUndefined()
+      await flush()
+
+      expect(eventsReceived(errorSpy)).toContain('AUTH_STORE_FAILED')
+      expect(hooks?.afterAccountDeletion).toHaveBeenCalled()
     })
 
     // A status read between the first invalidation and the row's removal fills the cache again.
@@ -431,6 +459,16 @@ describe('AccountDeletionService', () => {
 
       await expect(build().deleteAccount(CALLER, 'right', CONTEXT)).rejects.toBe(failure)
       expect(otp.invalidate).not.toHaveBeenCalled()
+      expect(userRepo.delete).not.toHaveBeenCalled()
+    })
+
+    // A withdrawal that fails leaves the row, like any other record, so a retry withdraws it and finishes.
+    it('raises a failed invitation withdrawal and keeps the row', async () => {
+      const failure = new Error('invitation store down')
+      invitations.withdrawInvitationFor.mockRejectedValueOnce(failure)
+
+      await expect(build().deleteAccount(CALLER, 'right', CONTEXT)).rejects.toBe(failure)
+      expect(accountStatus.invalidate).toHaveBeenCalledTimes(1)
       expect(userRepo.delete).not.toHaveBeenCalled()
     })
 
