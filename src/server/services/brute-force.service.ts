@@ -8,7 +8,8 @@ import { AuthMetricsTally } from '../observability/auth-metrics-tally'
 import { logEvent } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { integerReply } from '../redis/integer-reply'
-import { pinned, PinnedAll } from '../utils/settle'
+import { settleLockout } from '../redis/settle-lockout.script'
+import { checked, pinned, PinnedAll } from '../utils/settle'
 
 /**
  * Redis key prefix for brute-force lockout counters.
@@ -23,6 +24,20 @@ const LOCKOUT_PREFIX = 'lf:'
  * Prevents oversized Redis keys. SHA-256 hex strings are always 64 chars.
  */
 const MAX_IDENTIFIER_LENGTH = 512
+
+/** What one failed attempt did to the counter; see {@link BruteForceService.settleFailure}. */
+export interface FailureSettlement {
+  /** `true` for the one failure that brought the counter to the threshold. */
+  readonly crossed: boolean
+  /** `true` when the counter was already at the threshold, so this attempt is answered as locked. */
+  readonly locked: boolean
+}
+
+/** What a correct answer found; see {@link BruteForceService.settleSuccess}. */
+export interface SuccessSettlement {
+  /** `true` when the counter was at the threshold, so the answer is refused as locked and nothing changed. */
+  readonly locked: boolean
+}
 
 /**
  * Guards authentication endpoints against brute-force attacks by tracking
@@ -41,8 +56,11 @@ const MAX_IDENTIFIER_LENGTH = 512
  * 1. Redis keys are plaintext — raw PII should not appear there.
  * 2. Colons (`:`) in identifiers would corrupt the namespaced key structure.
  *
- * **Lockout check order:** Always call `isLockedOut` before `recordFailure` to
- * prevent an extra increment on an already-locked account.
+ * **Lockout check order:** Call `isLockedOut` before `recordFailure` to prevent an extra
+ * increment on an already-locked account. That pair alone does not hold when attempts run in
+ * parallel: each one can pass the check before any of them has counted. Where the answer is
+ * decided between the check and the count, settle it with `settleFailure` and `settleSuccess`,
+ * which decide on what the counter holds when the answer is known.
  *
  * @layer Service
  */
@@ -65,6 +83,9 @@ export class BruteForceService {
   /**
    * Returns `true` when the identifier has reached or exceeded the failure threshold.
    *
+   * This is a read, and parallel attempts can all read `false` before the first has counted; it is
+   * the cheap early answer, not the bound. See {@link settleFailure}.
+   *
    * @param identifier - The value to check. Must not contain `:` or newline characters
    *   and must be at most 512 bytes. Use a hashed value for PII inputs.
    * @returns `true` if the identifier is locked out, `false` otherwise.
@@ -83,11 +104,30 @@ export class BruteForceService {
    * only on the first increment. Subsequent failures do not extend the window,
    * preventing an attacker from perpetually deferring the lockout expiry.
    *
+   * Paired with `isLockedOut` this does not bound parallel attempts: they can all pass the check
+   * before the first has counted. Use {@link settleFailure} where the verdict is computed between
+   * the check and the count.
+   *
    * @param identifier - The value to penalize. Must not contain `:` or newline
    *   characters and must be at most 512 bytes. Use a hashed value for PII inputs.
    * @returns `true` for the one failure that reaches the threshold, `false` for every other.
    */
   async recordFailure(identifier: string): Promise<boolean> {
+    return (await pinned(this.settleFailure(identifier))).crossed
+  }
+
+  /**
+   * Counts a failed attempt and reports whether the attempt was over the limit.
+   *
+   * The count and the verdict are one step: of any number of simultaneous attempts, only those
+   * that bring the counter to `maxAttempts` or below are answered as ordinary failures; each later
+   * one finds `locked: true` and is to be answered as the lockout is, whatever the answer was.
+   *
+   * @param identifier - The value to penalize; the same rules as {@link recordFailure}.
+   * @returns `crossed` for the one failure that reaches the threshold, and `locked` for each that
+   *   finds the counter already past it.
+   */
+  async settleFailure(identifier: string): Promise<FailureSettlement> {
     this.validateIdentifier(identifier)
     const count = await pinned(
       this.redis.incrWithFixedTtl(`${LOCKOUT_PREFIX}${identifier}`, this.windowSeconds)
@@ -96,7 +136,31 @@ export class BruteForceService {
     // attempts follow it.
     const crossed = count === this.maxAttempts
     if (crossed) this.tally?.lockout()
-    return crossed
+    return checked({ crossed, locked: count > this.maxAttempts })
+  }
+
+  /**
+   * Settles a correct answer against the counter: refused when the counter is at the threshold,
+   * accepted otherwise.
+   *
+   * A refused answer changes nothing, so a correct guess made after the limit is answered exactly
+   * as a wrong one is. An accepted answer deletes the counter when `reset` is set; a flow that
+   * resets later, after further checks, leaves it and calls {@link resetFailures} itself.
+   *
+   * @param identifier - The value to settle; the same rules as {@link recordFailure}.
+   * @param options - `reset`: delete the counter when the answer is accepted.
+   * @returns `locked` when the counter was at the threshold.
+   * @throws {@link AuthException} `auth.internal` when the stored counter is no integer.
+   */
+  async settleSuccess(
+    identifier: string,
+    options: { readonly reset: boolean }
+  ): Promise<SuccessSettlement> {
+    this.validateIdentifier(identifier)
+    const locked = await pinned(
+      settleLockout(this.redis, `${LOCKOUT_PREFIX}${identifier}`, this.maxAttempts, options.reset)
+    )
+    return checked({ locked })
   }
 
   /**

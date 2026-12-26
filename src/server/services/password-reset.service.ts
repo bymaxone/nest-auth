@@ -32,6 +32,7 @@ import { classifyResetProof } from '../utils/classify-reset-proof'
 import { describeChannelStatus } from '../utils/describe-error'
 import { sendDetached } from '../utils/detached-send'
 import { sendWithLocale } from '../utils/email-locale'
+import { settleReproof } from '../utils/lockout-verdict'
 import { toSafeUser } from '../utils/mfa-safe-user'
 import { normalizeEmail } from '../utils/normalize-email'
 import { resendCooldownKey } from '../utils/resend-cooldown'
@@ -540,9 +541,7 @@ export class PasswordResetService {
     await pinned(this.notifyPasswordChanged(user))
   }
 
-  /**
-   * Counts a failed proof of the current password and refuses a locked account, a wrong password included.
-   */
+  /** Settles the current-password proof against its counter; refuses a wrong or a locked one. */
   private async assertCurrentPassword(
     userId: string,
     tenantId: string,
@@ -558,19 +557,19 @@ export class PasswordResetService {
     // within a tenant, so two tenants' user `1` need two budgets, or failures against one lock the
     // other out with no credential. `userSubject` is injective over (tenant, user).
     const bfIdentifier = reproofCounterId('change-password', userId, tenantId, this.options.hmacKey)
-    if (await pinned(this.bruteForce.isLockedOut(bfIdentifier))) {
+    const verdict = await pinned(
+      settleReproof(this.bruteForce, bfIdentifier, () =>
+        this.passwordService.compare(currentPassword, passwordHash)
+      )
+    )
+    if (verdict === 'locked') {
       logEvent(this.logger, 'AUTH_ACCOUNT_LOCKED', { flow: 'change_password' })
       throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_LOCKED)
     }
-
-    const ok = await pinned(this.passwordService.compare(currentPassword, passwordHash))
-    if (!ok) {
-      await pinned(this.bruteForce.recordFailure(bfIdentifier))
+    if (verdict === 'wrong') {
       logEvent(this.logger, 'AUTH_PASSWORD_REJECTED', { flow: 'change_password' })
       throw new AuthException(AUTH_ERROR_CODES.INVALID_CREDENTIALS)
     }
-
-    await pinned(this.bruteForce.resetFailures(bfIdentifier))
   }
 
   /**

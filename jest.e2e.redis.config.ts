@@ -76,9 +76,15 @@ const config: Config = {
     // A session-issuing request the consumer's deadline cut while its store replies slowly: a
     // proxy in front of the real server holds every reply.
     '<rootDir>/real-redis/deadline-cut.e2e-spec.ts',
+    // The lockout verdict of the two sign-in flows under parallel guesses: the count and the
+    // verdict are one step, and a right answer at the limit is refused as a wrong one is.
+    '<rootDir>/real-redis/lockout-settle.e2e-spec.ts',
     // A grace recovery while the account's sessions are ended: the order of the scripts and the
     // epoch the write compares.
-    '<rootDir>/real-redis/grace-recovery-revocation.e2e-spec.ts'
+    '<rootDir>/real-redis/grace-recovery-revocation.e2e-spec.ts',
+    // The suites in this folder run only under this config, because the base config ignores the folder,
+    // so each one is matched by the folder and not by name.
+    '<rootDir>/real-redis/**/*.e2e-spec.ts'
   ],
   testPathIgnorePatterns: ['/node_modules/'],
   // The container, the Docker client and one ioredis connection per bootstrap leave handles

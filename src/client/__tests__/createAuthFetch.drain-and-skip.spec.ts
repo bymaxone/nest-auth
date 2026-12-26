@@ -79,4 +79,25 @@ describe('shouldSkipRefreshOnUrl', () => {
       expect(shouldSkipRefreshOnUrl(`https://api.example.com${path}`, ['/auth/login'])).toBe(false)
     }
   )
+
+  // The server's router ignores letter case too (Express's default, case-sensitive routing off), so
+  // `/auth/Platform/ws-ticket` is served by the handler `/auth/platform/ws-ticket` names. A match
+  // that compared case would send the token to a route the list withholds it from.
+  it.each(['/v1/Auth/Login', '/v1/AUTH/LOGIN/', '/v1/auth/loGin'])('skips %s', (path) => {
+    expect(shouldSkipRefreshOnUrl(`https://api.example.com${path}`, ['/auth/login'])).toBe(true)
+  })
+
+  // A suffix a consumer wrote in capitals matches the lower-case path the same way.
+  it('skips when the listed suffix is written in another case', () => {
+    expect(shouldSkipRefreshOnUrl('https://api.example.com/v1/auth/login', ['/Auth/Login'])).toBe(
+      true
+    )
+  })
+
+  // Case never makes a different name the same name.
+  it('does not skip a name that only ends in a listed word in another case', () => {
+    expect(shouldSkipRefreshOnUrl('https://api.example.com/v1/XAuth/Login', ['/auth/login'])).toBe(
+      false
+    )
+  })
 })

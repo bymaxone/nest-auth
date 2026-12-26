@@ -408,6 +408,15 @@ describe('AuthCapabilitiesService', () => {
       }
     )
 
+    it('lists Google for ID tokens only when it has audiences and no redirect credentials', () => {
+      const options = withOAuth({ google: { idTokenAudiences: ['aud'] } })
+
+      expect(describeOf(options, { oauth: true }).oauth).toEqual({
+        redirectProviders: [],
+        idTokenProviders: ['google']
+      })
+    })
+
     it('does not list Google without its block', () => {
       expect(describeOf(withOAuth({ apple: { audiences: ['a'] } }), { oauth: true }).oauth).toEqual(
         { redirectProviders: [], idTokenProviders: ['apple'] }

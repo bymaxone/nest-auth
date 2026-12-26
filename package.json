@@ -1,6 +1,6 @@
 {
   "name": "@bymax-one/nest-auth",
-  "version": "1.11.0",
+  "version": "1.12.1",
   "description": "Full-stack authentication and authorization package for NestJS, React and Next.js — JWT, MFA, OAuth, sessions, multi-tenant SaaS ready",
   "author": "Bymax One <support@bymax.one>",
   "license": "MIT",
@@ -77,7 +77,7 @@
     "gen:openapi-schemas": "UPDATE_OPENAPI_SCHEMAS=1 node --experimental-vm-modules node_modules/jest/bin/jest.js src/server/openapi/request-schemas.conformance.spec.ts",
     "gen:openapi-security": "UPDATE_OPENAPI_SECURITY=1 node --experimental-vm-modules node_modules/jest/bin/jest.js src/server/openapi/operation-security.conformance.spec.ts",
     "format:check": "prettier --check .",
-    "lint": "eslint --max-warnings 0 src && node --test scripts/check-lint-exceptions.test.mjs scripts/check-dist-fresh.test.mjs scripts/check-mutation-directives.test.mjs scripts/check-trufflehog-version.test.mjs scripts/check-marker-parity.test.mjs && node --test scripts/git-env-isolation.test.mjs && node scripts/check-trufflehog-version.mjs",
+    "lint": "eslint --max-warnings 0 src && node --test scripts/check-lint-exceptions.test.mjs scripts/check-dist-fresh.test.mjs scripts/check-mutation-directives.test.mjs scripts/check-trufflehog-version.test.mjs scripts/check-marker-parity.test.mjs scripts/check-published-surface.test.mjs && node --test scripts/git-env-isolation.test.mjs && node scripts/check-trufflehog-version.mjs",
     "check:mutants": "node scripts/check-mutation-directives.mjs",
     "lint:fix": "eslint src --fix",
     "mutation": "stryker run",

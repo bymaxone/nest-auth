@@ -212,6 +212,12 @@ describe('a row outside the request is dropped', () => {
     'AUTH_EVENT_REPOSITORY_CONTRACT.countByIp': 'an aggregate: no row is returned',
     'MEMBERSHIP_REPOSITORY_CONTRACT.removeAllForUser':
       "the answer is the rows this call itself removed, not a read of the request's scope",
+    'WORKSPACE_REPOSITORY_CONTRACT.list':
+      'WorkspaceAdminService answers auth.internal for a row of another tenant (workspace-admin.service.spec.ts)',
+    'WORKSPACE_REPOSITORY_CONTRACT.count': 'an aggregate: no row is returned',
+    'WORKSPACE_REPOSITORY_CONTRACT.listAcrossTenants':
+      'reads every tenant by design; WorkspaceAdminService checks each row against a given tenantIds',
+    'WORKSPACE_REPOSITORY_CONTRACT.countAcrossTenants': 'an aggregate: no row is returned',
     'WORKSPACE_REPOSITORY_CONTRACT.createWithOwner':
       'a write: the answer is the row this call created',
     'WORKSPACE_REPOSITORY_CONTRACT.findById':

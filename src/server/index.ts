@@ -315,6 +315,14 @@ export type {
   WorkspaceRef,
   WorkspaceStatus
 } from './interfaces/workspace-repository.interface'
+export type {
+  CountWorkspacesParams,
+  ListWorkspacesAcrossTenantsParams,
+  ListWorkspacesParams,
+  WorkspaceCounts,
+  WorkspaceDirectoryPage,
+  WorkspaceDirectoryRow
+} from './interfaces/workspace-directory.interface'
 
 // ---------------------------------------------------------------------------
 // Providers
@@ -437,6 +445,7 @@ export { ProfileService } from './services/profile.service'
 // keyed by an HMAC of `dashboardLockoutSubject` under the library's own `hmacKey` — a key no
 // consumer can derive, which made the lockout unclearable from outside until v1.0.12.
 export { BruteForceService } from './services/brute-force.service'
+export type { FailureSettlement, SuccessSettlement } from './services/brute-force.service'
 export { CodeDeliveryService } from './services/code-delivery.service'
 // NOTE: MfaService is only registered in the NestJS container when
 // controllers.mfa: true OR controllers.platform: true. Importing it here for
@@ -659,7 +668,8 @@ export { stampJobContext } from './utils/workspace-job'
 export {
   guardPlatformUserRepository,
   guardUserDirectory,
-  guardUserRepository
+  guardUserRepository,
+  guardWorkspaceRepository
 } from './utils/host-read'
 export type { WorkspaceJobContext } from './interfaces/workspace-job-context.interface'
 export { MembershipBumpFailedError, MembershipService } from './services/membership.service'
@@ -679,6 +689,7 @@ export type {
   WorkspaceAuditResponse,
   WorkspaceAuditView
 } from './utils/workspace-views'
+export type { InvitationPage } from './utils/workspace-invitation-page'
 export type {
   AcceptedInvitation,
   AcceptedSignup,

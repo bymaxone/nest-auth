@@ -57,6 +57,8 @@ import type { BymaxAuthAdminPlatformOptions } from './platform-admin-options'
 import { PlatformAdminService } from './platform-admin.service'
 import { guardAdminPlatformUsers } from './platform-user-writes'
 import { BYMAX_AUTH_ADMIN_PROTECTED_ROLE, resolveProtectedRole } from './protected-role'
+import { workspaceAdminProviders } from './workspace-admin-providers'
+import { WorkspaceAdminService } from './workspace-admin.service'
 
 /** What `BymaxAuthAdminModule.forRoot` takes. */
 export interface BymaxAuthAdminModuleOptions {
@@ -296,6 +298,16 @@ function platformProviders(fixed: BymaxAuthAdminPlatformOptions | undefined): Pr
   ]
 }
 
+/** The services the module exports; the late-options token and every other provider stay internal. */
+const EXPORTED_SERVICES = [
+  AdminAuditRunner,
+  AuthAdminService,
+  AuthAccountAdminService,
+  AuthAuditExportService,
+  PlatformAdminService,
+  WorkspaceAdminService
+]
+
 /** The module both registrations return: everything but where the late options come from. */
 function assemble(
   auth: DynamicModule,
@@ -319,6 +331,7 @@ function assemble(
       PlatformAdminActions,
       PlatformAdminCredentials,
       PlatformAdminService,
+      ...workspaceAdminProviders(),
       ...optionProviders,
       {
         provide: BYMAX_AUTH_ADMIN_DIRECTORY,
@@ -338,12 +351,6 @@ function assemble(
         inject: [{ token: BYMAX_AUTH_PLATFORM_USER_REPOSITORY, optional: true }]
       }
     ],
-    exports: [
-      AdminAuditRunner,
-      AuthAdminService,
-      AuthAccountAdminService,
-      AuthAuditExportService,
-      PlatformAdminService
-    ]
+    exports: [...EXPORTED_SERVICES]
   }
 }

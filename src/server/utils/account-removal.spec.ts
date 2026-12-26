@@ -12,6 +12,7 @@ import { BYMAX_AUTH_ACCOUNT_REMOVAL as ADMIN_TOKEN } from '../../admin/account-r
 import { BYMAX_AUTH_HOOKS } from '../bymax-auth.constants'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { AuthEventsRecorder } from '../services/auth-events.recorder'
+import { InvitationService } from '../services/invitation.service'
 import { ACCOUNT_REMOVAL, BYMAX_AUTH_ACCOUNT_REMOVAL, type AccountRemoval } from './account-removal'
 import { ADMIN_CAPABILITIES, ADMIN_CAPABILITY_TOKENS } from './admin-capabilities'
 
@@ -19,7 +20,8 @@ const REF = { userId: 'u1', tenantId: 't1' }
 
 function bind(
   hooks: unknown,
-  settle: jest.Mock = jest.fn().mockResolvedValue(undefined)
+  settle: jest.Mock = jest.fn().mockResolvedValue(undefined),
+  invitations: unknown = undefined
 ): {
   removal: AccountRemoval
   settle: jest.Mock
@@ -30,9 +32,11 @@ function bind(
     bumpUserTokenEpoch: jest.fn().mockResolvedValue(1)
   }
   const factory = (
-    ACCOUNT_REMOVAL as { useFactory: (r: unknown, e: unknown, h: unknown) => AccountRemoval }
+    ACCOUNT_REMOVAL as {
+      useFactory: (r: unknown, e: unknown, h: unknown, i: unknown) => AccountRemoval
+    }
   ).useFactory
-  return { removal: factory(redis, { settle }, hooks), settle, redis }
+  return { removal: factory(redis, { settle }, hooks, invitations), settle, redis }
 }
 
 describe('account removal', () => {
@@ -51,7 +55,8 @@ describe('account removal', () => {
     expect(provider.inject).toEqual([
       AuthRedisService,
       AuthEventsRecorder,
-      { token: BYMAX_AUTH_HOOKS, optional: true }
+      { token: BYMAX_AUTH_HOOKS, optional: true },
+      { token: InvitationService, optional: true }
     ])
   })
 
@@ -120,5 +125,21 @@ describe('account removal', () => {
     const { removal } = bind(null, jest.fn().mockRejectedValue(new Error('store down')))
     await expect(removal.logDeleted(REF)).rejects.toThrow('store down')
     expect(log).toHaveBeenCalledTimes(1)
+  })
+
+  // Scenario: invitations are enabled. Expected: the withdrawal names the tenant and the address of the removed account.
+  it('withdraws the tenant invitation addressed to the account', async () => {
+    const withdrawInvitationFor = jest.fn().mockResolvedValue(true)
+    const { removal } = bind(null, undefined, { withdrawInvitationFor })
+    await removal.withdrawInvitation({ tenantId: 't1', email: 'Ann@Example.com' })
+    expect(withdrawInvitationFor).toHaveBeenCalledWith('t1', 'Ann@Example.com')
+  })
+
+  // Scenario: invitations are not enabled, so there is no invitation service. Expected: the withdrawal does nothing and does not throw.
+  it('does nothing when invitations are not enabled', async () => {
+    const { removal } = bind(null)
+    await expect(
+      removal.withdrawInvitation({ tenantId: 't1', email: 'ann@example.com' })
+    ).resolves.toBeUndefined()
   })
 })

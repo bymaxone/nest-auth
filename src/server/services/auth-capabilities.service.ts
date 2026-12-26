@@ -13,6 +13,7 @@ import type { AuthCapabilities } from '../../shared/types/capabilities.types'
 import { BYMAX_AUTH_OPTIONS, BYMAX_AUTH_REGISTERED_CONTROLLERS } from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { sha256 } from '../crypto/secure-token'
+import { hasGoogleRedirectCredentials } from '../oauth/google/google-redirect-credentials'
 import type { RegisteredControllers } from '../openapi/auth-openapi-fragment'
 
 /** The block of {@link AuthCapabilities} that describes who may register. */
@@ -99,11 +100,7 @@ export function describeOAuth(
   const oauth = options.oauth
   const google = oauth?.google
   if (!mounted.oauth || oauth === undefined) return { redirectProviders: [], idTokenProviders: [] }
-  const redirectable =
-    google !== undefined &&
-    google.clientId !== '' &&
-    google.clientSecret !== '' &&
-    google.callbackUrl !== ''
+  const redirectable = hasGoogleRedirectCredentials(google)
   const idTokenProviders: ('google' | 'apple')[] = []
   if ((google?.idTokenAudiences?.length ?? 0) > 0) idTokenProviders.push('google')
   if ((oauth.apple?.audiences.length ?? 0) > 0) idTokenProviders.push('apple')

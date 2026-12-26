@@ -22,6 +22,15 @@ async function failureOf(row: Row): Promise<string> {
     seeded.set(stored.id, account)
     return stored
   }
+  const seedWithId: typeof store.adapter.seedWithId = async (account, id) => {
+    seen.add(account.tenantId)
+    const stored = await (store.adapter.seedWithId as NonNullable<typeof store.adapter.seedWithId>)(
+      account,
+      id
+    )
+    seeded.set(stored.id, account)
+    return stored
+  }
   const directory = {
     ...store.directory,
     ...row.mutate(
@@ -31,7 +40,7 @@ async function failureOf(row: Row): Promise<string> {
     )
   }
   const found = userDirectoryPortConformanceCases(
-    { ...store.adapter, seed, directory },
+    { ...store.adapter, seed, seedWithId, directory },
     { requireAll: true }
   ).find((c) => c.name === row.name)
   return (
