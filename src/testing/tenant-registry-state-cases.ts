@@ -12,7 +12,6 @@ import {
   expectState,
   expectWhole,
   type ExpectedState,
-  freeOf,
   fullPatch,
   scribbleOn,
   snapshot,
@@ -31,7 +30,7 @@ async function refuseUpdate(
   kit: TenantKit,
   id: (held: AuthTenant, other: AuthTenant) => string,
   version: (held: AuthTenant) => number,
-  patch: (full: Required<TenantPatch>, other: AuthTenant) => Required<TenantPatch>,
+  patch: (full: Required<TenantPatch>, other: AuthTenant) => TenantPatch,
   expected: 'not_found' | 'stale' | 'hostLabel' | 'domain'
 ): Promise<ExpectedState> {
   const [held, other] = [await storeHeld(kit), await storeHeld(kit)]
@@ -44,10 +43,13 @@ async function refuseUpdate(
       (await kit.conflictOf(call)) === expected,
       `taking a held ${expected} must conflict on \`${expected}\``
     )
-  const free = freeOf(wanted, other.domains)
+  const labels = wanted.hostLabel === undefined ? [] : [wanted.hostLabel]
   return {
     rows: [held, other],
-    free: { ...free, labels: free.labels.filter((label) => label !== other.hostLabel) }
+    free: {
+      labels: labels.filter((label) => label !== other.hostLabel),
+      domains: (wanted.domains ?? []).filter((domain) => !other.domains.includes(domain))
+    }
   }
 }
 
@@ -74,6 +76,45 @@ const refusedUpdates: StateRow[] = [
         (held) => held.id,
         (held) => held.version + 1,
         (full) => full,
+        'stale'
+      )
+  },
+  // A store that tries the version only for some patches would pass the case above, whose patch sets every
+  // field: these three stale updates move the row to `suspended`, set the exact pair status and
+  // `suspendedAt`, and set the exact pair `pending_deletion` and `deletionScheduledFor`.
+  {
+    name: 'state.update.refused.stale-suspend',
+    run: async (kit) =>
+      await refuseUpdate(
+        kit,
+        (held) => held.id,
+        (held) => held.version + 1,
+        (full) => ({ ...full, status: 'suspended' }),
+        'stale'
+      )
+  },
+  {
+    name: 'state.update.refused.stale-suspend-pair',
+    run: async (kit) =>
+      await refuseUpdate(
+        kit,
+        (held) => held.id,
+        (held) => held.version + 1,
+        (full) => ({ status: 'suspended', suspendedAt: full.suspendedAt }),
+        'stale'
+      )
+  },
+  {
+    name: 'state.update.refused.stale-schedule-pair',
+    run: async (kit) =>
+      await refuseUpdate(
+        kit,
+        (held) => held.id,
+        (held) => held.version + 1,
+        (full) => ({
+          status: 'pending_deletion',
+          deletionScheduledFor: full.deletionScheduledFor
+        }),
         'stale'
       )
   },

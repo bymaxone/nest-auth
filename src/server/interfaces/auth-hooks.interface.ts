@@ -19,7 +19,7 @@
  * @layer Interface
  */
 
-import type { AdminAuditEvent } from './admin-audit.interface'
+import type { AdminAuditActor, AdminAuditEvent } from './admin-audit.interface'
 import type { SessionAlertInfo } from './email-provider.interface'
 import type { OAuthProfile } from './oauth-provider.interface'
 import type { SafeAuthUser } from './user-repository.interface'
@@ -47,7 +47,6 @@ export interface HookContext {
    * platform access token carries no tenant claim at all and reads `undefined`. A consumer
    * correlating a hook against a live connection by comparing those two values matches nothing on
    * the platform plane and silently skips every platform admin.
-   *
    * Branch on this rather than on the shape of `tenantId`. Absent only on a context a consumer
    * built itself.
    */
@@ -70,6 +69,8 @@ export interface HookContext {
    * and all keys are normalized to lowercase.
    */
   sanitizedHeaders: Record<string, string | string[] | undefined>
+  /** The caller of `deleteUser` on its deletion hooks and `member.removed` events; absent on the account's own deletion. */
+  actor?: AdminAuditActor
   /**
    * `true` only on the {@link IAuthHooks.beforeWorkspaceCreate} call made before an invitation
    * signup creates its account. The `user` of that call is provisional: its `id` is empty, so it
@@ -354,7 +355,7 @@ export interface IAuthHooks {
   ): Promise<void> | void
 
   /**
-   * Called when an identifier crosses the brute-force threshold and is locked out.
+   * Called once per lockout, by the failure that crosses the brute-force threshold.
    *
    * The single highest-value moment for alerting: one account under sustained attack, or —
    * seen across many identifiers at once — a credential-stuffing run in progress. It is also
@@ -371,9 +372,9 @@ export interface IAuthHooks {
       /** The tenant the lockout is scoped to. */
       tenantId: string
       /**
-       * Seconds until the window expires and attempts are accepted again. When the remaining
-       * time cannot be read from the store this is the configured `bruteForce.windowSeconds`,
-       * an upper bound, rather than the exact remainder.
+       * Seconds until the window expires and attempts are accepted again; `0` means the lock had
+       * already ended when it was read. When the remainder cannot be read from the store this is
+       * the configured `bruteForce.windowSeconds`, an upper bound, rather than the exact remainder.
        */
       retryAfterSeconds: number
     },

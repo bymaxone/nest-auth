@@ -296,6 +296,36 @@ describe('a registry whose status filter does not hold on every page', () => {
     )
   })
 
+  it('drops the filter from the third page on', async () => {
+    const base = sound()
+    let reads = 0
+    const failed = await failuresOf({
+      ...base,
+      list: async (params) => {
+        reads += 1
+        const { status: _dropped, ...unfiltered } = params
+        return reads % 3 === 0 ? await base.list(unfiltered) : await base.list(params)
+      }
+    })
+    expect(failed['list.filter.status-pages']).toBe(
+      'the status filter must apply to every page, not only the first'
+    )
+  })
+
+  it('applies the filter for one status only', async () => {
+    const base = sound()
+    const failed = await failuresOf({
+      ...base,
+      list: async (params) => {
+        const { status: _dropped, ...unfiltered } = params
+        return await base.list(params.status === 'suspended' ? unfiltered : params)
+      }
+    })
+    expect(failed['list.filter.status-pages']).toBe(
+      'the status filter must apply to every page, not only the first'
+    )
+  })
+
   it('filters a page after cutting it, so a page holds fewer rows than the limit', async () => {
     const base = sound()
     const failed = await failuresOf({

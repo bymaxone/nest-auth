@@ -244,7 +244,8 @@ export class AuthAccountAdminService {
   }
 
   /**
-   * Reactivates a suspended account.
+   * Reactivates a suspended account: every session ends first, and if that fails the account stays suspended
+   * and the call fails. An active account revokes nothing.
    *
    * @param ref - The tenant and the account.
    * @param actor - The caller.

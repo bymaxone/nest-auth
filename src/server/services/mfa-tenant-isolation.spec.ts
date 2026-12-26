@@ -24,15 +24,49 @@ class CounterStore {
   isLockedOut = (id: string): Promise<boolean> =>
     Promise.resolve((this.counts.get(id) ?? 0) >= THRESHOLD)
 
-  recordFailure = (id: string): Promise<void> => {
-    this.counts.set(id, (this.counts.get(id) ?? 0) + 1)
-    return Promise.resolve()
+  settleFailure = (id: string): Promise<{ crossed: boolean; locked: boolean }> => {
+    const count = (this.counts.get(id) ?? 0) + 1
+    this.counts.set(id, count)
+    return Promise.resolve({ crossed: count === THRESHOLD, locked: count > THRESHOLD })
+  }
+
+  settleSuccess = (id: string, options: { reset: boolean }): Promise<{ locked: boolean }> => {
+    const locked = (this.counts.get(id) ?? 0) >= THRESHOLD
+    if (!locked && options.reset) this.counts.delete(id)
+    return Promise.resolve({ locked })
   }
 
   resetFailures = (id: string): Promise<void> => {
     this.counts.delete(id)
     return Promise.resolve()
   }
+}
+
+/** One wrong code, counted against the account's counter for the flow. */
+function fail(
+  service: MfaFlowLockoutService,
+  flow: MfaFlow,
+  plane: 'dashboard' | 'platform',
+  userId: string,
+  tenantId: string | undefined
+): Promise<unknown> {
+  return service.settleCode(flow, plane, userId, tenantId, {
+    valid: false,
+    claim: () => Promise.resolve(true)
+  })
+}
+
+/** One right, unspent code, which clears the account's counter for the flow when it is not locked. */
+function succeed(
+  service: MfaFlowLockoutService,
+  flow: MfaFlow,
+  userId: string,
+  tenantId: string | undefined
+): Promise<unknown> {
+  return service.settleCode(flow, 'dashboard', userId, tenantId, {
+    valid: true,
+    claim: () => Promise.resolve(true)
+  })
 }
 
 describe('the MFA failure counters across tenants', () => {
@@ -51,7 +85,7 @@ describe('the MFA failure counters across tenants', () => {
       const service = lockout()
 
       for (let attempt = 0; attempt < THRESHOLD; attempt += 1) {
-        await service.recordFailure(flow, 'dashboard', '1', 'tenant-b')
+        await fail(service, flow, 'dashboard', '1', 'tenant-b')
       }
 
       await expect(service.isLockedOut(flow, 'dashboard', '1', 'tenant-b')).resolves.toBe(true)
@@ -64,10 +98,10 @@ describe('the MFA failure counters across tenants', () => {
   it.each(FLOWS)('keeps tenant A’s %s failures when tenant B resets its own', async (flow) => {
     const service = lockout()
     for (let attempt = 0; attempt < THRESHOLD; attempt += 1) {
-      await service.recordFailure(flow, 'dashboard', '1', 'tenant-a')
+      await fail(service, flow, 'dashboard', '1', 'tenant-a')
     }
 
-    await service.reset(flow, 'dashboard', '1', 'tenant-b')
+    await succeed(service, flow, '1', 'tenant-b')
 
     await expect(service.isLockedOut(flow, 'dashboard', '1', 'tenant-a')).resolves.toBe(true)
   })
@@ -76,7 +110,7 @@ describe('the MFA failure counters across tenants', () => {
   it('keeps the three flows of one account apart', async () => {
     const service = lockout()
     for (let attempt = 0; attempt < THRESHOLD; attempt += 1) {
-      await service.recordFailure('challenge', 'dashboard', '1', 'tenant-a')
+      await fail(service, 'challenge', 'dashboard', '1', 'tenant-a')
     }
 
     await expect(service.isLockedOut('disable', 'dashboard', '1', 'tenant-a')).resolves.toBe(false)
@@ -88,11 +122,11 @@ describe('the MFA failure counters across tenants', () => {
   it.each(FLOWS)('counts each %s failure once on the platform plane', async (flow) => {
     const service = lockout()
     for (let attempt = 0; attempt < THRESHOLD - 1; attempt += 1) {
-      await service.recordFailure(flow, 'platform', 'a1', undefined)
+      await fail(service, flow, 'platform', 'a1', undefined)
     }
     await expect(service.isLockedOut(flow, 'platform', 'a1', undefined)).resolves.toBe(false)
 
-    await service.recordFailure(flow, 'platform', 'a1', undefined)
+    await fail(service, flow, 'platform', 'a1', undefined)
 
     await expect(service.isLockedOut(flow, 'platform', 'a1', undefined)).resolves.toBe(true)
   })

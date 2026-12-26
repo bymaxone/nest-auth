@@ -22,12 +22,10 @@ const DECISIONS = new Set([
   'auth.service.ts#isAccountLockedOut',
   'auth.service.ts#getAccountLockoutSeconds',
   'platform-auth.service.ts#login',
+  'platform-auth.service.ts#refuseLocked',
   'mfa-flow-lockout.service.ts#isLockedOut',
   'mfa-challenge.service.ts#assertNotLocked',
-  'mfa-management.service.ts#spendTotpAttempt',
-  'reauthentication.service.ts#assertReauthenticated',
-  'email-change.service.ts#reproveCaller',
-  'password-reset.service.ts#assertCurrentPassword'
+  'mfa-management.service.ts#spendTotpAttempt'
 ])
 
 /** The `file#method` of every lockout read in `source` that is not inside a `try` block. */
