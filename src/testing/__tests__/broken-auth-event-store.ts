@@ -207,9 +207,16 @@ interface Memory {
 /** The page type of the port. */
 type Page = Awaited<ReturnType<IAuthEventRepository['list']>>
 
-/** A cursor that carries the whole query along with the place. */
-const embed = (cursor: string, params: ListAuthEventsParams): string =>
-  Buffer.from(JSON.stringify({ query: params, cursor })).toString('base64url')
+/**
+ * A cursor that carries the whole query along with the place. The query leaves out the cursor the
+ * read came with: carrying it would double the cursor at every page, so a store whose cursor never
+ * advances would exhaust memory in a few dozen pages instead of failing at the page limit.
+ */
+function embed(cursor: string, params: ListAuthEventsParams): string {
+  const query: Partial<ListAuthEventsParams> = { ...params }
+  delete query.cursor
+  return Buffer.from(JSON.stringify({ query, cursor })).toString('base64url')
+}
 
 /** The place inside a cursor `embed` wrote. */
 function unembed(cursor: string): string {
