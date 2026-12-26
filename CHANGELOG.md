@@ -57,13 +57,20 @@ what moves, and that note is the compatibility contract until strict SemVer begi
     types `ScheduleUserDeletionParams`, `ScheduleUserDeletionOutcome`, `CancelScheduledDeletionOutcome`,
     `BeginUserDeletionParams` and `BeginUserDeletionOutcome`.
   - The error code `auth.account_pending_deletion` (`403`). An account with a recorded due date is refused
-    wherever the account must be usable to act; password reset and logout stay open.
+    on the dashboard sign-in, refresh, MFA and OAuth routes and on every route behind an access token; password
+    reset and logout stay open. An API key does not read the account state of the user who created it, as it
+    does not for a blocked account today.
   - The event types `account_deletion_scheduled` and `account_deletion_cancelled` in the event vocabulary.
   - The e-mail kind `accountDeletionScheduled` (a notice with the due date, no credential), the optional
     `IEmailProvider.sendAccountDeletionScheduledNotification(tenantId, email, deleteAfter, locale?)`, and the
     catalogue entry of the default provider.
     **Apply to a derived backend:** code with an exhaustive `Record` over `AuthEmailKind`, or a full
-    `AuthEmailCatalogue`, must add `accountDeletionScheduled`. Nothing else is required.
+    `AuthEmailCatalogue`, must add `accountDeletionScheduled`. `deletionScheduledAt` and `deletionStartedAt`
+    become reserved names on the user row, typed `Date | null` and checked whatever `graceDays` is: a string
+    in either column makes the account read fail, and a date in `deletionScheduledAt` refuses the account. A
+    host that writes the date itself must call `AccountStatusService.invalidate({ userId, tenantId })` and
+    revoke the account's sessions, since the status cache and the issued tokens do not learn of it otherwise.
+    Nothing else is required.
 
 ### Documentation
 

@@ -493,8 +493,8 @@ export function attachTimeout(
 /**
  * The 403 codes that mean the session is over rather than this attempt being refused.
  *
- * `AuthService.refresh` revokes EVERY session for the user before rethrowing a blocked-status
- * error, so by the time one of these reaches a client there is nothing left to refresh. Treating
+ * `AuthService.refresh` revokes EVERY session for the user before rethrowing a blocked-status or
+ * pending-deletion error, so by the time one of these reaches a client there is nothing left to refresh. Treating
  * them as retryable would leave a signed-out user staring at failures with no redirect.
  *
  * The other 403 a refresh can answer is `auth.untrusted_origin`, from the origin guard that covers
@@ -503,6 +503,7 @@ export function attachTimeout(
  * decides and the status alone does not.
  */
 export const TERMINAL_REFRESH_CODES: ReadonlySet<string> = new Set([
+  AUTH_ERROR_CODES.ACCOUNT_PENDING_DELETION,
   AUTH_ERROR_CODES.ACCOUNT_INACTIVE,
   AUTH_ERROR_CODES.ACCOUNT_SUSPENDED,
   AUTH_ERROR_CODES.ACCOUNT_BANNED,

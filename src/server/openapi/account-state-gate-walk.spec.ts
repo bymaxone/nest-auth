@@ -69,11 +69,16 @@ describe('routes outside an access token and a scheduled deletion', () => {
 
   const refusing = Object.entries(DASHBOARD_PUBLIC).filter(([, [kind]]) => kind === 'refuses')
 
-  it.each(refusing)('%s names a spec that exists and pins the refusal', (_route, [, specPath]) => {
-    const file = join(__dirname, '../../..', specPath)
-    expect(existsSync(file)).toBe(true)
-    expect(readFileSync(file, 'utf8')).toMatch(/account_pending_deletion|ACCOUNT_PENDING_DELETION/)
-  })
+  it.each(refusing)(
+    '%s names a spec that exists and names the pending-deletion code',
+    (_route, [, specPath]) => {
+      const file = join(__dirname, '../../..', specPath)
+      expect(existsSync(file)).toBe(true)
+      expect(readFileSync(file, 'utf8')).toMatch(
+        /account_pending_deletion|ACCOUNT_PENDING_DELETION/
+      )
+    }
+  )
 
   it('gives every route that is not refused a reason', () => {
     const others = Object.entries(DASHBOARD_PUBLIC).filter(([, [kind]]) => kind !== 'refuses')
