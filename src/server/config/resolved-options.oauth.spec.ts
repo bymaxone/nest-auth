@@ -136,14 +136,40 @@ describe('the ID-token audiences at boot', () => {
     ).toThrow(`oauth.google.${field} is required`)
   })
 
-  // Scenario: a credential given as `undefined`. Expected: the same as one left out.
-  it('counts an undefined credential as not given', () => {
-    const google = { idTokenAudiences: ['ios'], clientId: undefined }
+  // Scenario: one credential, or all three, present in the block holding `undefined` beside audiences, as they are
+  // when a host reads three environment variables that are not set. Expected: refused naming the first such field,
+  // and saying that the keys are to be left out for ID tokens alone. Why: a key that is there is a credential given
+  // without a value; only a block with none of the three keys is Google by audiences alone.
+  it.each([
+    ['clientId', { clientId: undefined }],
+    ['clientId', { clientId: undefined, clientSecret: undefined, callbackUrl: undefined }],
+    [
+      'clientSecret',
+      { clientId: 'id', clientSecret: undefined, callbackUrl: 'https://app.example/cb' }
+    ],
+    ['callbackUrl', { clientId: 'id', clientSecret: 'secret', callbackUrl: undefined }],
+    ['clientId', { clientId: null, clientSecret: 'secret', callbackUrl: 'https://app.example/cb' }]
+  ])('refuses a Google %s given as undefined, even with audiences', (field, credentials) => {
+    const attempt = (): unknown =>
+      resolveOptions(withOAuth({ google: { ...credentials, idTokenAudiences: ['ios'] } }))
 
-    expect(() => resolveOptions(withOAuth({ google }))).not.toThrow()
-    expect(() => resolveOptions(withOAuth({ google: { ...google, clientSecret: 's' } }))).toThrow(
-      'oauth.google.clientId is required'
-    )
+    expect(attempt).toThrow(`oauth.google.${field} is required`)
+    expect(attempt).toThrow('leave all three of clientId, clientSecret and callbackUrl out')
+  })
+
+  // Scenario: a credential that is not a string, in each of the three places. Expected: refused naming the field and
+  // the type, never the value. Why: the redirect plugin is built only from strings, so any other value would pass the
+  // boot and leave the web flow off with nothing said.
+  it.each([
+    ['clientId', { ...GOOGLE, clientId: 12345 }, 'a number'],
+    ['clientSecret', { ...GOOGLE, clientSecret: Buffer.from('s3cr3t-value') }, 'an object'],
+    ['callbackUrl', { ...GOOGLE, callbackUrl: new URL('https://app.example/cb') }, 'an object'],
+    ['callbackUrl', { ...GOOGLE, callbackUrl: true }, 'a boolean']
+  ])('refuses a Google %s that is not a string', (field, google, described) => {
+    const attempt = (): unknown => resolveOptions(withOAuth({ google }))
+
+    expect(attempt).toThrow(`oauth.google.${field} must be a string (received ${described})`)
+    expect(attempt).not.toThrow(/s3cr3t-value|12345|app\.example/)
   })
 
   // Scenario: a Google block with neither credentials nor audiences. Expected: refused, naming both ways to configure it.

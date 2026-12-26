@@ -2190,8 +2190,10 @@ The tenant resolves as in password login: `tenantIdResolver` when you set one, t
 - **Google's redirect flow needs all three credentials** (`clientId`, `clientSecret`, `callbackUrl`);
   with `idTokenAudiences` alone it is not offered: `GET oauth/google` and its callback answer
   `401 auth.oauth_failed` as for any provider that is not configured, and the discovery document lists
-  Google under `idTokenProviders` only. One or two of the three, an empty one (an unset environment
-  variable) or a group with neither the credentials nor audiences stops the boot, naming the field.
+  Google under `idTokenProviders` only. One or two of the three, an empty one, one given as `undefined` or
+  as a value that is not a string, or a group with neither the credentials nor audiences stops the boot,
+  naming the field. To sign in by ID token alone, leave all three keys out of the block; a key that is present
+  holding `undefined` (an environment variable that is not set) is refused, not read as left out.
 
 ---
 
