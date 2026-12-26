@@ -4,6 +4,7 @@
  * @layer Testing
  */
 
+import type { AuthTenant } from '../server/interfaces/tenant-registry.interface'
 import { TENANT_STATUSES } from '../shared/constants/tenant-statuses'
 import {
   allOf,
@@ -12,7 +13,7 @@ import {
   type TenantKit,
   type TenantKitCase
 } from './tenant-registry-case-kit'
-import { expectWhole } from './tenant-registry-state-helpers'
+import { expectWhole, scribbleOn, snapshot } from './tenant-registry-state-helpers'
 
 /** The cases that read a registry: lookups by id, label and domain, and what a lookup of nothing answers. */
 export const readCases: readonly TenantKitCase[] = [
@@ -149,6 +150,33 @@ export const readCases: readonly TenantKitCase[] = [
         must(second).metadata.a === '1',
         'changing a returned row must not change the stored one'
       )
+    }
+  },
+  {
+    name: 'read.lookups-are-copies',
+    run: async (kit: TenantKit): Promise<void> => {
+      const stored = await kit.store({
+        status: 'pending_deletion',
+        suspendedAt: new Date(Date.UTC(2031, 2, 3)),
+        deletionScheduledFor: new Date(Date.UTC(2032, 4, 5))
+      })
+      const kept = snapshot(stored)
+      const lookups = [
+        async (): Promise<AuthTenant | null> => await kit.registry.findById(stored.id),
+        async (): Promise<AuthTenant | null> =>
+          await kit.registry.findByHostLabel(String(stored.hostLabel)),
+        async (): Promise<AuthTenant | null> =>
+          await kit.registry.findByDomain(String(stored.domains[0]))
+      ]
+      // Twice: a registry that answers a copy on the first read of a key and the object it holds on the next
+      // is only caught by the second pass.
+      for (const lookup of [...lookups, ...lookups]) scribbleOn(must(await lookup()))
+      for (const lookup of lookups)
+        expectWhole(
+          await lookup(),
+          kept,
+          'a lookup after a caller changed the rows lookups returned'
+        )
     }
   }
 ]

@@ -248,12 +248,12 @@ export const raceAnswerRows: readonly AnswerRow[] = [
   },
   {
     name: 'read.list-safe-when-filtered',
-    at: { call: 3, kind: 'text' },
+    at: { call: 5, kind: 'text' },
     message: 'a filtered read must return the accounts that match, one page at a time'
   },
   {
     name: 'read.list-safe-when-filtered',
-    at: { call: 3, kind: 'field:items:text' },
+    at: { call: 5, kind: 'field:items:text' },
     message:
       'a listed row must carry only the safe fields of an account, not even a secret key as undefined'
   },
