@@ -48,6 +48,25 @@ export type {
   RequireReverificationOptions,
   ReverificationResult
 } from './account-admin.types'
+export { WorkspaceAdminService } from './workspace-admin.service'
+export type { ListWorkspacesInput, WorkspaceReference } from './workspace-admin.service'
+export type { RawWorkspaceListParams } from './workspace-admin-input'
+export type {
+  AdminWorkspaceConfig,
+  AdminWorkspaceCounts,
+  AdminWorkspaceCountsAcrossTenants,
+  AdminWorkspaceOwner,
+  AdminWorkspacePage,
+  AdminWorkspaceSummary
+} from './workspace-admin.types'
+export type {
+  CountWorkspacesParams,
+  ListWorkspacesAcrossTenantsParams,
+  ListWorkspacesParams,
+  WorkspaceCounts,
+  WorkspaceDirectoryPage,
+  WorkspaceDirectoryRow
+} from '@bymax-one/nest-auth'
 export type { AdminStatuses } from './admin-options'
 export type { AdminActor, AdminActorInput, SystemActor } from './admin-actor'
 export type {

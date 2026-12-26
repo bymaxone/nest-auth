@@ -50,6 +50,17 @@ describe('WorkspaceInvitationService', () => {
   })
 
   describe('invite', () => {
+    it('counts the invitations pending in a workspace', async () => {
+      const h = build()
+      h.users.findByEmail.mockResolvedValue(user('existing'))
+      expect(await h.service.countPending(WORKSPACE_REF)).toBe(0)
+
+      await h.service.invite(WORKSPACE_REF, OWNER, 'a@example.com', 'editor', CONTEXT)
+      await h.service.invite(WORKSPACE_REF, OWNER, 'b@example.com', 'editor', CONTEXT)
+
+      expect(await h.service.countPending(WORKSPACE_REF)).toBe(2)
+    })
+
     it('stores the record under the token digest and mails the token with what the message states', async () => {
       const h = build()
       h.users.findByEmail.mockResolvedValue(user('existing'))

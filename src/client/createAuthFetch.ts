@@ -26,6 +26,7 @@ import {
 
 import { readErrorCodeFrom } from '../shared/utils/error-body'
 import { isTimerDelay, MAX_TIMER_DELAY_MS } from '../shared/utils/timer-delay'
+import { joinOnBase } from './joinOnBase'
 
 /**
  * Configuration options for {@link createAuthFetch}.
@@ -169,10 +170,9 @@ export const JSON_HEADERS: Readonly<Record<string, string>> = Object.freeze({
  * portion matches.
  *
  * One trailing slash does not change the answer: Express's default routing serves `/auth/login/`
- * as `/auth/login`. Two slashes are another path there (a 404), so they are not trimmed.
+ * as `/auth/login`, and ignores letter case. Two slashes are another path there (a 404): not trimmed.
  *
- * Defensive: invalid URLs are treated as non-skipped — calling code
- * can let the underlying `fetch` produce its own clearer error.
+ * Defensive: an invalid URL is not skipped, so the underlying `fetch` reports it more clearly.
  */
 export function shouldSkipRefreshOnUrl(url: string, suffixes: readonly string[]): boolean {
   let pathname: string
@@ -185,11 +185,11 @@ export function shouldSkipRefreshOnUrl(url: string, suffixes: readonly string[])
     return false
   }
 
-  // Exactly one final slash is dropped (see above); the rest is matched as written.
-  const trimmed = pathname.replace(/\/$/, '')
+  // One final slash is dropped and case is ignored (see above); the rest is matched as written.
+  const trimmed = pathname.replace(/\/$/, '').toLowerCase()
 
   for (const suffix of suffixes) {
-    if (trimmed.endsWith(suffix)) {
+    if (trimmed.endsWith(suffix.toLowerCase())) {
       return true
     }
   }
@@ -276,14 +276,15 @@ export async function readErrorCode(response: Response): Promise<string | undefi
 }
 
 /**
- * Resolve the request URL into the absolute string used by the
- * skip-list check. Always returns a string so downstream logic does
- * not need to branch on `RequestInfo` shapes.
+ * Resolve the request URL into the string the skip-list check reads, whatever the input shape. A
+ * relative string input is joined on `baseUrl` and always stays on its host.
+ *
+ * @throws {TypeError} When the join would leave the host of `baseUrl`.
  */
 export function resolveRequestUrl(input: RequestInfo | URL, baseUrl: string | undefined): string {
   if (typeof input === 'string') {
     if (baseUrl === undefined || /^https?:\/\//i.test(input)) return input
-    return `${baseUrl}${input}`
+    return joinOnBase(baseUrl, input)
   }
   if (input instanceof URL) {
     return input.toString()
@@ -714,10 +715,8 @@ export function createAuthFetch(config: AuthFetchConfig = {}): AuthFetch {
     const plan = planRequest(input, init, defaultHeaders, credentials)
     const url = resolveRequestUrl(input, baseUrl)
 
-    // A string input is sent as resolved: `resolveRequestUrl` returns it unchanged unless
-    // `baseUrl` was applied to a relative path. A `URL` or a `Request` is forwarded as-is,
-    // so it reaches `fetch` unmodified. URL semantics (scheme, origin, validation) remain
-    // `fetch`'s responsibility — the skip-list check operates on pathname only.
+    // A string input is sent as resolved; a `URL` or a `Request` is forwarded as-is. Their URL
+    // semantics stay `fetch`'s responsibility: the skip-list check operates on pathname only.
     const targetForFetch: RequestInfo | URL = typeof input === 'string' ? url : input
 
     const firstAttempt = attachTimeout(plan.init, timeoutMs)

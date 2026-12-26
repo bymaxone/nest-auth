@@ -7,7 +7,8 @@
 
 import { MEMBER, OWNER } from './__tests__/workspace-conformance.mutants'
 import { audit, freshId, makeCaseKit, type CaseKit } from './case-kit'
-import { byKey, createInMemoryWorkspaceStore } from './in-memory-workspace-store'
+import { byKey } from './in-memory-paging'
+import { createInMemoryWorkspaceStore } from './in-memory-workspace-store'
 
 /** A kit over a fresh store, with the store itself. */
 function fresh(): { store: ReturnType<typeof createInMemoryWorkspaceStore>; k: CaseKit } {
