@@ -50,7 +50,7 @@ import { removeStoredSession } from '../utils/remove-session'
 import { claimFirstCodeCooldown, resendCooldownKey } from '../utils/resend-cooldown'
 import { resolveTenantId } from '../utils/resolve-tenant-id'
 import { runDetached } from '../utils/run-detached'
-import { createEmptyHookContext, sanitizeHeaders } from '../utils/sanitize-headers'
+import { sanitizeHeaders } from '../utils/sanitize-headers'
 import { logoutAccessWrites, type EndedSessionAccess } from '../utils/session-access'
 import { revokeEverySession } from '../utils/session-revocation'
 import { detached, checked, pinned, PinnedAll } from '../utils/settle'
@@ -63,6 +63,7 @@ import {
   type VerificationSenderDeps,
   verificationIdentifier
 } from '../utils/verification-code-sender'
+import { finishEmailVerified, recordUnlock } from '../utils/verification-events'
 import { answerVerificationResend } from '../utils/verification-resend'
 import { AccountStatusService } from './account-status.service'
 import { AuthEventsRecorder } from './auth-events.recorder'
@@ -1036,15 +1037,8 @@ export class AuthService {
 
     logEvent(this.logger, 'AUTH_EMAIL_VERIFIED', { userId: user.id, tenantId })
 
-    if (this.hooks?.afterEmailVerified) {
-      const notify = this.hooks.afterEmailVerified.bind(this.hooks)
-      const verified = toSafeUser({ ...user, emailVerified: true }) // as written above
-      runDetached(
-        this.logger,
-        () => notify(verified, { ...createEmptyHookContext(), plane: 'dashboard' }),
-        'afterEmailVerified'
-      )
-    }
+    const { events, hooks, logger } = this
+    await pinned(finishEmailVerified({ events, hooks, logger }, user, tenantId, req))
   }
 
   /**
@@ -1107,6 +1101,7 @@ export class AuthService {
     const identifier = this.lockoutIdentifier(tenantId, normalizeEmail(email))
     await pinned(this.bruteForce.resetFailures(identifier))
     logEvent(this.logger, 'AUTH_ACCOUNT_UNLOCKED', { tenantId })
+    await pinned(recordUnlock(this.events, tenantId, email))
   }
 
   /**

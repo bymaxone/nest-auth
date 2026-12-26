@@ -14,7 +14,8 @@ import { pinned } from './settle'
 
 /** The account an event is about. */
 export interface AccountEventSubject {
-  userId: string
+  /** Absent when the call names the account by its address only. */
+  userId: string | undefined
   plane: AuthEventPlane
   /** Absent on the platform plane. */
   tenantId: string | undefined
@@ -27,6 +28,9 @@ export interface AccountEventClient {
   ip: string
   userAgent: string
 }
+
+/** The client of a call that arrives with no request: both fields empty. */
+export const NO_REQUEST: AccountEventClient = { ip: '', userAgent: '' }
 
 /**
  * Records `type` for `subject`, awaited so that `events.mode: 'required'` refuses the call.
@@ -48,10 +52,32 @@ export async function recordAccountEvent(
       type,
       plane: subject.plane,
       tenantId: subject.tenantId ?? '',
-      userId: subject.userId,
+      ...(subject.userId === undefined ? {} : { userId: subject.userId }),
       email: subject.email,
       ip: client.ip,
       userAgent: client.userAgent
     })
   )
+}
+
+/**
+ * Runs `record`, then `rest` whatever `record` did, and raises the refusal of `record` once
+ * `rest` has finished. A failure of `rest` wins: the later write's own error is the one a caller
+ * has to act on, and a refused record never keeps a session sweep or a notice from running.
+ *
+ * @param record - The append, which `events.mode: 'required'` may refuse.
+ * @param rest - What still has to run after the account changed.
+ */
+export async function recordBeside(
+  record: () => Promise<void>,
+  rest: () => Promise<void>
+): Promise<void> {
+  let refused: { error: unknown } | undefined
+  try {
+    await pinned(record())
+  } catch (error: unknown) {
+    refused = { error }
+  }
+  await pinned(rest())
+  if (refused) throw refused.error
 }
