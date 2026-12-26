@@ -53,11 +53,9 @@ export function normaliseHost(input: string): NormalisedHost | null {
   return { host, port }
 }
 
-/** Whether the text is one to five digits and not zero; `URL` refuses what is above 65535. */
+/** Whether the text is one to five digits and not zero (an empty text reads as zero); `URL` refuses what is above 65535. */
 function isPort(port: string): boolean {
-  return (
-    port.length > 0 && port.length <= MAX_PORT_DIGITS && !NOT_A_DIGIT.test(port) && Number(port) > 0
-  )
+  return port.length <= MAX_PORT_DIGITS && !NOT_A_DIGIT.test(port) && Number(port) > 0
 }
 
 /**
