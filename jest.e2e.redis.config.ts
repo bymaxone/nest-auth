@@ -78,7 +78,9 @@ const config: Config = {
     '<rootDir>/real-redis/deadline-cut.e2e-spec.ts',
     // A grace recovery while the account's sessions are ended: the order of the scripts and the
     // epoch the write compares.
-    '<rootDir>/real-redis/grace-recovery-revocation.e2e-spec.ts'
+    '<rootDir>/real-redis/grace-recovery-revocation.e2e-spec.ts',
+    // A central-callback handoff code redeemed by two connections at once: `GETDEL` lets one win.
+    '<rootDir>/real-redis/oauth-handoff-race.e2e-spec.ts'
   ],
   testPathIgnorePatterns: ['/node_modules/'],
   // The container, the Docker client and one ioredis connection per bootstrap leave handles

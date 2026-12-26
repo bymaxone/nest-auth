@@ -588,6 +588,31 @@ describe('central OAuth callback (E2E)', () => {
       expect((await handoff(f.app, code, APP, cookie)).status).toBe(200)
     })
   })
+
+  describe('the central host as the originating host', () => {
+    // Scenario: the central host is also a host a sign-in starts on. Expected: the same three steps as for any
+    // other host (state, callback, handoff), the handoff record included, with no shortcut past it.
+    it('signs in on the central host when the flow started there, through the handoff', async () => {
+      f = await boot({ allowedHosts: [CENTRAL] })
+      const { state, cookie } = await start(f.app, CENTRAL)
+
+      const returned = await callback(f.app, state)
+      expect(returned.status).toBe(302)
+      expect(returned.headers['location']).toMatch(
+        new RegExp(`^http://${CENTRAL}/auth/oauth/handoff\\?code=[0-9a-f]{64}$`)
+      )
+      expect(cookieValue(returned.headers['set-cookie'], 'access_token')).toBeUndefined()
+      const code = codeFrom(returned.headers['location'])
+      expect(await f.redis.get(keyOf(f, 'oh', sha256(code)))).not.toBeNull()
+
+      const res = await handoff(f.app, code, CENTRAL, cookie)
+
+      expect(res.status).toBe(200)
+      expect(cookieValue(res.headers['set-cookie'], 'access_token')).toBeDefined()
+      expect(await f.redis.get(keyOf(f, 'oh', sha256(code)))).toBeNull()
+      expectAuthError(await handoff(f.app, code, CENTRAL, cookie), 'auth.oauth_failed')
+    })
+  })
 })
 
 describe('central OAuth callback with a required event store (E2E)', () => {

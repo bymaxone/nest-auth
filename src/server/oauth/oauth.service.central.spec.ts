@@ -220,6 +220,16 @@ describe('OAuthService in the central callback mode', () => {
       expect(users.updateLastLogin).not.toHaveBeenCalled()
     })
 
+    it('exchanges the code with the verifier the state record holds, and with no other', async () => {
+      const service = await build()
+      redis.getdel.mockResolvedValue(stored({ codeVerifier: 'verifier-from-the-record' }))
+
+      await service.handleCentralCallback('google', 'provider-code', STATE, CLIENT)
+
+      expect(plugin.exchangeCode).toHaveBeenCalledTimes(1)
+      expect(plugin.exchangeCode).toHaveBeenCalledWith('provider-code', 'verifier-from-the-record')
+    })
+
     it('refuses a state written before the upgrade, which holds no origin', async () => {
       const service = await build()
       redis.getdel.mockResolvedValue(
