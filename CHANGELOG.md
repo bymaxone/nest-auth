@@ -242,6 +242,9 @@ auth.mfa_state_conflict`. A recovery code, or a secret held under a retired key,
   the sweep beside it is refused (when both are refused the caller gets the sweep's error).
   **Apply to a derived backend:** nothing is required; a host that enabled `events` receives these types.
 
+- `runUserDeletionPortConformance`, `userDeletionPortConformanceCases`, `userDeletionConformanceCaseNames`, `createInMemoryUserDeletionStore` and the `UserDeletion*` types in `@bymax-one/nest-auth/testing`: the conformance kit for `scheduleDeletion`, `cancelScheduledDeletion` and `beginDeletion`, with a reference in-memory store. It judges the tenant scope, the status compare, the first date that wins, the claim mark, the date compared as an instant, the one winner among calls made at once and a cancel racing a claim. A pass on one run does not prove an adapter atomic.
+  **Apply to a derived backend:** nothing is required; a host that writes the three methods runs the kit with `requireAll: true`.
+
 ### Changed
 
 - **The conformance kits in `@bymax-one/nest-auth/testing` are stricter; no production entry changes.** An adapter or store that passed the 1.12.0 kits can fail them now, and the failure is a defect in the adapter that the earlier cases did not see.
