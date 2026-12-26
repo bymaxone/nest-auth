@@ -18,6 +18,10 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ## [Unreleased]
 
+### Documentation
+
+- Two README snippets now compile. `BymaxAuthModule.registerAsync` was shown with an empty object in the `BymaxAuthAdminModule` and `BymaxAuthRateLimitModule` examples, which the type rejects; both pass `{ useFactory: authOptions }`. The published-surface gate had stopped compiling the documentation snippets, and now does.
+
 ## [1.12.1] - 2026-12-26
 
 ### Fixed

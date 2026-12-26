@@ -2199,8 +2199,13 @@ The tenant resolves as in password login: `tenantIdResolver` when you set one, t
 import { BymaxAuthModule } from '@bymax-one/nest-auth'
 import { BymaxAuthAdminModule } from '@bymax-one/nest-auth/admin'
 
+// `authOptions` is your options factory, the function you would pass to `registerAsync` as `useFactory`.
 @Module({
-  imports: [BymaxAuthAdminModule.forRoot({ auth: BymaxAuthModule.registerAsync({/* … */}) })]
+  imports: [
+    BymaxAuthAdminModule.forRoot({
+      auth: BymaxAuthModule.registerAsync({ useFactory: authOptions })
+    })
+  ]
 })
 export class AppModule {}
 ```
@@ -2390,7 +2395,8 @@ import {
   AuthRateLimitDescriptionService
 } from '@bymax-one/nest-auth/rate-limit'
 
-const auth = BymaxAuthModule.registerAsync({/* … */})
+// `authOptions` is your options factory, the function you would pass to `registerAsync` as `useFactory`.
+const auth = BymaxAuthModule.registerAsync({ useFactory: authOptions })
 
 @Module({ imports: [auth, BymaxAuthRateLimitModule.forRoot({ auth, isGlobal: true })] })
 export class AppModule {}
