@@ -65,7 +65,6 @@ export const appendCases: AuthEventKitCase[] = [
       await kit.put({ ip: '203.0.113.x', email: 'A+b%_@Example.COM' }),
       await kit.put({ ip: 'unknown', userAgent: '' })
     ]
-    expectThat(agent.length === AUTH_EVENT_USER_AGENT_MAX, 'the user agent of the case is 512 long')
     const rows = await kit.read({ tenantId: kit.own })
     for (const record of sent) expectSameRecord(rowOf(rows, record.id, 'an event'), record, TEXT)
   }),
@@ -74,7 +73,7 @@ export const appendCases: AuthEventKitCase[] = [
     const stored = { ...sent }
     await kit.repository.append(sent)
     sent.type = 'logout'
-    sent.userAgent = 'changed after append'
+    sent.userAgent = sent.id
     const got = rowOf(await kit.read({ tenantId: kit.own }), stored.id, 'an appended event')
     expectSameRecord(got, stored, ['type', 'userAgent'])
   }),

@@ -25,7 +25,7 @@ function closeIds(): [string, string] {
 /** The filter cases, in run order. */
 export const filterCases: AuthEventKitCase[] = [
   defineCase('list.filter.types', async (kit) => {
-    const login = await kit.put({ type: 'login' })
+    const login = await kit.put()
     const logout = await kit.put({ type: 'logout' })
     const register = await kit.put({ type: 'register' })
     const mine = { tenantId: kit.own }
@@ -40,7 +40,7 @@ export const filterCases: AuthEventKitCase[] = [
     const revoked = await kit.put({ type: 'sessions_revoked', reason: 'logout' })
     const locked = await kit.put({ type: 'login_failed', reason: 'locked_out' })
     await kit.put({ type: 'logout', reason: null })
-    await kit.put({ type: 'login', reason: null })
+    await kit.put()
     const mine = { tenantId: kit.own }
     expectRows(
       await kit.read({ ...mine, reasons: ['logout'] }),
@@ -163,7 +163,7 @@ export const filterCases: AuthEventKitCase[] = [
   }),
   defineCase('list.filter.before-limit', async (kit) => {
     const wanted = await kit.put({ type: 'logout' })
-    for (let count = 0; count < 5; count += 1) await kit.put({ type: 'login' })
+    for (let count = 0; count < 5; count += 1) await kit.put()
     const page = await kit.repository.list({
       ...kit.window,
       tenantId: kit.own,

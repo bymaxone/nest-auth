@@ -67,6 +67,7 @@ function alter(result: unknown, kind: string, appended: readonly AuthEventRecord
   if (kind === 'only-extra') {
     return withRows(result, strangerTo(rows as AuthEventRecord[], appended))
   }
+  if (kind === 'any-row') return withRows(result, [...rows, {}])
   if (kind === 'empty-rows') return withRows(result, [])
   if (kind === 'rev-rows') return withRows(result, [...rows].reverse())
   if (kind === 'dup-rows') return withRows(result, [...rows, ...rows.slice(0, 1)])

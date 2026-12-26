@@ -230,5 +230,42 @@ export const CALL_SCRIPTS: Readonly<Record<string, readonly string[]>> = {
     'append "#7" {"at":"+60000","plane":"platform","tenantId":"","userId":null}',
     'purge {"before":"+65000","limit":100}',
     'list {"from":"+0","to":"+0","limit":100,"tenantIds":["tenant-#2","tenant-#5",""]}'
+  ],
+  'count-ip.window': [
+    'append "#1" {"at":"+59000","tenantId":"tenant-#2","userId":"#3"}',
+    'append "#4" {"at":"+60000","tenantId":"tenant-#2","userId":"#5"}',
+    'append "#6" {"at":"+61000","tenantId":"tenant-#2","userId":"#7"}',
+    'append "#8" {"at":"+62000","tenantId":"tenant-#2","userId":"#9"}',
+    'countByIp {"tenantId":"tenant-#2","from":"+60000","to":"+62000","topN":5}'
+  ],
+  'purge.limit': [
+    'append "#1" {"at":"+60000","tenantId":"tenant-#2","userId":"#3"}',
+    'append "#4" {"at":"+61000","tenantId":"tenant-#2","userId":"#5"}',
+    'append "#6" {"at":"+62000","tenantId":"tenant-#2","userId":"#7"}',
+    'append "#8" {"at":"+63000","tenantId":"tenant-#2","userId":"#9"}',
+    'append "#10" {"at":"+64000","tenantId":"tenant-#2","userId":"#11"}',
+    'purge {"tenantId":"tenant-#2","before":"+70000","limit":2}',
+    'list {"from":"+0","to":"+0","limit":100,"tenantId":"tenant-#2"}',
+    'purge {"tenantId":"tenant-#2","before":"+70000","limit":2}',
+    'purge {"tenantId":"tenant-#2","before":"+70000","limit":2}',
+    'purge {"tenantId":"tenant-#2","before":"+70000","limit":2}'
+  ],
+  'purge.limit-keeps-newer': [
+    'append "#1" {"at":"+60000","tenantId":"tenant-#2","userId":"#3"}',
+    'append "#4" {"at":"+61000","tenantId":"tenant-#2","userId":"#5"}',
+    'append "#6" {"at":"+70000","tenantId":"tenant-#2","userId":"#7"}',
+    'append "#8" {"at":"+71000","tenantId":"tenant-#2","userId":"#9"}',
+    'append "#10" {"at":"+72000","tenantId":"tenant-#2","userId":"#11"}',
+    'purge {"tenantId":"tenant-#2","before":"+65000","limit":3}',
+    'list {"from":"+0","to":"+0","limit":100,"tenantId":"tenant-#2"}'
+  ],
+  'purge.returns-deleted-count': [
+    'append "#1" {"at":"+60000","tenantId":"tenant-#2","userId":"#3"}',
+    'append "#4" {"at":"+61000","tenantId":"tenant-#2","userId":"#5"}',
+    'append "#6" {"at":"+62000","tenantId":"tenant-#2","userId":"#7"}',
+    'append "#8" {"at":"+70000","tenantId":"tenant-#2","userId":"#9"}',
+    'append "#10" {"at":"+71000","tenantId":"tenant-#2","userId":"#11"}',
+    'purge {"tenantId":"tenant-#2","before":"+65000","limit":100}',
+    'list {"from":"+0","to":"+0","limit":100,"tenantId":"tenant-#2"}'
   ]
 }

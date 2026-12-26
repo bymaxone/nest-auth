@@ -63,11 +63,12 @@ function matchesFilter(row: AuthEventRecord, filter: AuthEventsFilter): boolean 
   )
 }
 
-/** Orders two places, newest first: later instant first, then the larger id. */
-function newestFirst(a: Place, b: Place): number {
-  if (a[0] !== b[0]) return b[0] - a[0]
-  return a[1] < b[1] ? 1 : -1
-}
+/** Whether `place` comes after `other` in a newest-first read: an earlier instant, or the smaller id at the same one. */
+const comesAfter = (place: Place, other: Place): boolean =>
+  place[0] < other[0] || (place[0] === other[0] && place[1] < other[1])
+
+/** Orders two distinct places, newest first: later instant first, then the larger id. */
+const newestFirst = (a: Place, b: Place): number => (comesAfter(a, b) ? 1 : -1)
 
 /** The place of a row. */
 const placeOf = (row: AuthEventRecord): Place => [Date.parse(row.at), row.id]
@@ -151,7 +152,7 @@ export function createInMemoryAuthEventStore(): InMemoryAuthEventStore {
         .sort((a, b) => newestFirst(placeOf(a), placeOf(b)))
       const after = readCursor(params.cursor)
       const rest =
-        after === null ? matched : matched.filter((row) => newestFirst(placeOf(row), after) > 0)
+        after === null ? matched : matched.filter((row) => comesAfter(placeOf(row), after))
       const items = rest.slice(0, params.limit)
       const last = items.at(-1)
       return {
@@ -172,7 +173,6 @@ export function createInMemoryAuthEventStore(): InMemoryAuthEventStore {
             (tenantId === undefined || row.tenantId === tenantId) &&
             Date.parse(row.at) < before.getTime()
         )
-        .sort((a, b) => newestFirst(placeOf(b), placeOf(a)))
         .slice(0, limit)
       const gone = new Set(doomed.map((row) => row.id))
       rows = rows.filter((row) => !gone.has(row.id))
