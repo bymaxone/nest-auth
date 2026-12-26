@@ -110,7 +110,9 @@ describe('BruteForceService', () => {
     })
 
     it('rejects an identifier that would build a different key', async () => {
-      await expect(service.settleFailure('a:b')).rejects.toBeInstanceOf(AuthException)
+      await expect(service.settleFailure('a:b')).rejects.toMatchObject({
+        response: { error: { code: AUTH_ERROR_CODES.FORBIDDEN } }
+      })
       expect(mockRedis.incrWithFixedTtl).not.toHaveBeenCalled()
     })
   })
@@ -130,9 +132,10 @@ describe('BruteForceService', () => {
     })
 
     it('rejects an identifier that would build a different key', async () => {
-      await expect(service.settleSuccess('a\nb', { reset: true })).rejects.toBeInstanceOf(
-        AuthException
-      )
+      await expect(service.settleSuccess('a\nb', { reset: true })).rejects.toMatchObject({
+        response: { error: { code: AUTH_ERROR_CODES.FORBIDDEN } }
+      })
+      expect(mockRedis.eval).not.toHaveBeenCalled()
     })
   })
 
