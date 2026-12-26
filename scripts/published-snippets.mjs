@@ -5,8 +5,7 @@
  * @layer scripts
  *
  * The `tsc` command is not used. `typescript` here is an alias of `@typescript/typescript6`, whose
- * `bin/` carries `tsc6` and no `tsc`; spawning the old path exited with MODULE_NOT_FOUND, the gate
- * read no `error TS` line in that output and reported every snippet compiled. A compiler that does
+ * `bin/` carries `tsc6` and no `tsc`, so the compiler is loaded as a library. A compiler that does
  * not run must fail the gate, so every function here throws instead of returning an empty answer.
  * The command also stops after the syntax errors, so one unparsable snippet would hide the type
  * errors of every other one; the library returns the syntactic and the semantic diagnostics together.

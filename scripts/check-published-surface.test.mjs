@@ -111,8 +111,8 @@ describe('check-published-surface: the snippet compiler', () => {
   })
 
   /**
-   * Regression: the gate once spawned `node_modules/typescript/bin/tsc`, which the alias package does not
-   * ship, read no `error TS` line in the failure and printed "compiled". A wrong call must now fail.
+   * A wrong call in a documented snippet fails the gate with the snippet, line and TS code; the
+   * compiler must really run for that, which is what this case holds.
    */
   it('fails a snippet with a type error', () => {
     const { status, out } = runGate(fakePackage([`${IMPORT}greet(42)`]))

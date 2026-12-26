@@ -18,6 +18,12 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ## [Unreleased]
 
+### Documentation
+
+- Two README snippets now compile. `BymaxAuthModule.registerAsync` was shown with an empty object in the `BymaxAuthAdminModule` and `BymaxAuthRateLimitModule` examples, which the type rejects; both pass `{ useFactory: authOptions }`. The published-surface gate had stopped compiling the documentation snippets, and now does.
+
+## [1.12.1] - 2026-12-26
+
 ### Fixed
 
 - The dashboard login and the platform login now settle the lockout verdict when the password is judged, not before. The check that refused a locked identifier ran ahead of the password comparison and the count after it, so attempts that arrived together were all judged against the same state and the limit bounded them less than `bruteForce.maxAttempts` says. The count and the verdict are now one step: at most `maxAttempts` attempts are answered as wrong credentials, each later one is answered as locked, and a correct password found at the limit is answered as locked as well, without changing the counter. Any application that exposes these two logins is affected, since the lockout is the bound on guessing.
@@ -26,11 +32,14 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   A right second-factor code clears the counter in a step of its own after the code is spent, so a right code accepted under the limit can also clear a lock that parallel wrong codes raise in that moment; the bound of `maxAttempts` holds per counter lifetime.
   **Apply to a derived backend:** nothing is required. No exported signature changes; a host that calls `ReauthenticationService` or the other exported services directly gets the same verdict rule.
 - `onLockout` runs once per lockout, for the failure that reaches the threshold. Before, a failure that arrived together with it and found the lock already closed ran the hook too.
+  **Apply to a derived backend:** a host that counted `onLockout` calls to measure refused attempts now sees one per lockout; count the `locked_out` reason of `login_failed` for the refused ones.
 - A wrong password over the limit, on either login, now records the `login_failed` event with the reason `locked_out` and no user id, and logs `AUTH_LOGIN_LOCKED`. On the dashboard login, `onLoginFailed` gets the same reason, also without the user id. Before, it was recorded as `invalid_credentials` with the user id and logged `AUTH_LOGIN_INVALID_CREDENTIALS`.
   **Apply to a derived backend:** an alert or a count keyed on `invalid_credentials` to see refused guesses, in the `login_failed` event or in `onLoginFailed`, must also count `locked_out`.
-- Reactivating a suspended account (`reactivateUser`, `AccountActions.reactivate`) now ends its sessions first, so sessions that outlived a suspension whose revocation had failed do not become usable again; `onSessionsRevoked` fires for that sweep, and the call fails with the account still suspended if the revocation fails. Reactivating an active account revokes nothing, and the sweep ends only the sessions that exist when it runs. **Apply to a derived backend:** a host that wrapped `reactivateUser` to end sessions itself can drop that step; one that relied on reactivation keeping sessions alive must now sign its users in again.
+- Reactivating a suspended account (`AuthAccountAdminService.reactivateUser`) now ends its sessions first, so sessions that outlived a suspension whose revocation had failed do not become usable again; `onSessionsRevoked` fires for that sweep, and the call fails with the account still suspended if the revocation fails. Reactivating an active account revokes nothing, and the sweep ends only the sessions that exist when it runs.
+  **Apply to a derived backend:** a host that wrapped `reactivateUser` to end sessions itself can drop that step; one that relied on reactivation keeping sessions alive must now sign its users in again.
 - The client's skip match ignores letter case, as the server's router does: `/auth/Platform/ws-ticket` is served as `/auth/platform/ws-ticket`, so a tenant wrapper no longer sends its token to it or refreshes on its 401.
-- A relative input always stays on the host of `baseUrl`, in `createAuthFetch` and `createBearerAuthFetch`. The join is still a concatenation; it is refused with a `TypeError`, as a rejected promise before any request is made, when the joined URL lands on another protocol or host than `baseUrl` or does not parse. Apply: after a `baseUrl` with no path, an input such as `@other.test/x`, `.other.test/x` or `x` is refused, and so is a protocol-relative input after an empty `baseUrl` (`//other.test/x`) or `/` (`/other.test/x`); write the leading `/`. With an empty `baseUrl`, an input that names a scheme (`http:other.test`, `https:other.test`, `data:,x`) and an absolute URL with a leading space are refused too; they were sent before. `?q`, `#h` and an empty input after `https://api.example.com` stay on the host and are sent. A `baseUrl` with a path, an absolute `http(s)://` input, a `URL` and a `Request` are not affected, and `//other.test/x` after `https://api.example.com` stays on that host.
+- A relative input always stays on the host of `baseUrl`, in `createAuthFetch` and `createBearerAuthFetch`. The join is still a concatenation; it is refused with a `TypeError`, as a rejected promise before any request is made, when the joined URL lands on another protocol or host than `baseUrl` or does not parse.
+  **Apply to a derived backend:** after a `baseUrl` with no path, an input such as `@other.test/x`, `.other.test/x` or `x` is refused, and so is a protocol-relative input after an empty `baseUrl` (`//other.test/x`) or `/` (`/other.test/x`); write the leading `/`. With an empty `baseUrl`, an input that names a scheme (`http:other.test`, `https:other.test`, `data:,x`) and an absolute URL with a leading space are refused too; they were sent before. `?q`, `#h` and an empty input after `https://api.example.com` stay on the host and are sent. A `baseUrl` with a path, an absolute `http(s)://` input, a `URL` and a `Request` are not affected, and `//other.test/x` after `https://api.example.com` stays on that host.
 - The `createBearerAuthFetch` documentation now says which routes its skip list holds.
 - An account's removal, `POST /account/delete` and `AuthAccountAdminService.deleteUser`, withdraws the tenant's pending invitation addressed to the account's e-mail, with the one-time codes it already dropped. Before, an invitation issued to the address survived the removal and stayed pending for it. The withdrawal runs only in a process that mounts `controllers.invitations`; without it that process withdraws nothing, and an invitation another instance or service holds on the same Redis index stays pending. `AccountDeletionService` takes the `InvitationService` as a new optional last constructor parameter, so a host that builds it by hand needs no change.
   **Apply to a derived backend:** nothing is required: `AccountRemoval` and its token are not exported from the server or the admin entry point, so no host provides its own. Only invitations of that tenant and address are withdrawn. A withdrawal that fails stops the removal before the row goes, as the other records do, and a retry finishes it.
@@ -44,9 +53,9 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - The authentication event port, third part (second-factor events): the module now records `mfa_enabled`,
   `mfa_disabled`, `mfa_reset` and `mfa_challenge_failed`, on the dashboard and the platform plane, with the same
   options and `events.types` as the earlier types. `mfa_challenge_failed` is stored for a wrong code at the MFA
-  challenge, with the address of the account and no reason; a locked-out attempt records nothing. The other three
+  challenge, with the e-mail address of the account and no reason; a locked-out attempt records nothing. The other three
   are stored after the change, its notice and its hook, and `mfa_disabled` and `mfa_reset` only by the call that
-  cleared the factor: a reset of an account with no factor records nothing. `mfa_reset` stores the address
+  cleared the factor: a reset of an account with no factor records nothing. `mfa_reset` stores the client address
   `unknown` and an empty agent, since an administrator's call carries no request. With `events.mode: 'required'` a
   refused append answers `503 auth.service_unavailable` with the factor already changed; for `mfa_challenge_failed`
   it answers `503 auth.service_unavailable` instead of `auth.mfa_invalid_code`, with the failure already counted. A
@@ -57,7 +66,8 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Changed
 
-- **The conformance kits in `@bymax-one/nest-auth/testing` are stricter; no production entry changes.** An adapter or store that passed the 1.12.0 kits can fail them now, and the failure is a defect in the adapter that the earlier cases did not see. **Apply to a derived backend:** run the kit against your adapter and fix what it names.
+- **The conformance kits in `@bymax-one/nest-auth/testing` are stricter; no production entry changes.** An adapter or store that passed the 1.12.0 kits can fail them now, and the failure is a defect in the adapter that the earlier cases did not see.
+  **Apply to a derived backend:** run the kit against your adapter and fix what it names.
   - New tenant registry cases. `read.lookups-are-copies`: `findById`, `findByHostLabel` and `findByDomain` must return a copy, so that a caller who changes the returned row, its dates or its `domains` array does not change what the registry holds. `state.update.refused.stale-suspend`, `state.update.refused.stale-suspend-pair` and `state.update.refused.stale-schedule-pair`: an `update` that carries a version above the stored one must be refused as stale for every patch, including one that only moves the row to `suspended` with its `suspendedAt`, or to `pending_deletion` with its `deletionScheduledFor`, not only for a patch that sets every field.
   - Cases that check more. `list.filter.status-pages` walks one row per page for each of `active` and `suspended`, so a status filter that is lost after the first page, or applied to one status only, now fails. `read.list-safe-when-filtered` on the platform user kit reads with a limit of one and of two, with a two-status filter and with a query that matches blocked accounts, and requires the exact number of pages and rows. For the user directory, `listAcrossTenants` must return the newest account first across the tenants and across the pages, with and without `tenantIds`, `read.across-tenants-list` gives the older accounts the larger ids when the adapter has `seedWithId`, so a list that orders by id before the creation instant fails it, and `read.across-tenants-tie` seeds rows that share an instant and an id across tenants.
   - The platform user spelling cases (`blockedStatus` in another letter case) now pass on a blocked status that has no equivalent other spelling, such as `'straße'`, which upper-cases to `'STRASSE'`, because a correct store does not count that spelling as blocked.
@@ -65,8 +75,6 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 ### Documentation
 
 - The 1.12.0 notes for the testing entry, completed. The kit case `read.across-tenants-tie` seeds accounts of two tenants that share one instant, with the same ids in both tenants, not two ids. `seedWithId(account, id)` is a new required member of the exported `InMemoryUserDirectoryStore`, so a host that builds that type by hand or types a test double against it must add it to keep compiling; the store `createInMemoryUserDirectoryStore` returns has it. The tenant registry kit exports `runTenantRegistryPortConformance`, `tenantRegistryPortConformanceCases`, `tenantRegistryConformanceCaseNames`, `TenantRegistryCaseSkipped` and the `TenantRegistryPortAdapter` and `InMemoryTenantRegistry` types. The optional methods `IPlatformUserRepository` gains are `create`, `list`, `count`, `updateRole` and `updateStatusGuarded`.
-
-- Two README snippets now compile. `BymaxAuthModule.registerAsync` was shown with an empty object in the `BymaxAuthAdminModule` and `BymaxAuthRateLimitModule` examples, which the type rejects; both pass `{ useFactory: authOptions }`. The published-surface gate had stopped compiling the documentation snippets, and now does.
 
 ## [1.12.0] - 2026-12-25
 
@@ -7359,7 +7367,8 @@ ever installable.
 - Phase 4 password-reset tests cover: both `token` and `otp` flows, mutual exclusivity validation, `verifiedToken` exchange, resend cooldown, anti-enumeration (no error on unknown email), and session invalidation on reset
 - Phase 5 tests cover: platform login with MFA path and brute-force lockout, `JwtPlatformGuard` cross-context rejection, `PlatformRolesGuard` hierarchy enforcement, OAuth CSRF state lifecycle, `onOAuthLogin` hook resolution strategies, and invitation role-authorization + acceptance single-use enforcement
 
-[Unreleased]: https://github.com/bymaxone/nest-auth/compare/v1.12.0...HEAD
+[Unreleased]: https://github.com/bymaxone/nest-auth/compare/v1.12.1...HEAD
+[1.12.1]: https://github.com/bymaxone/nest-auth/compare/v1.12.0...v1.12.1
 [1.12.0]: https://github.com/bymaxone/nest-auth/compare/v1.11.0...v1.12.0
 [1.11.0]: https://github.com/bymaxone/nest-auth/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/bymaxone/nest-auth/compare/v1.9.0...v1.10.0
