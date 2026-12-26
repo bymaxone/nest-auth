@@ -224,7 +224,7 @@ describe('workspace lifecycle routes (E2E)', () => {
       const id = await createWorkspace(alice)
       await addMember(id, bob, 'editor')
       const compare = jest.spyOn(app.get(PasswordService, { strict: false }), 'compare')
-      const failure = jest.spyOn(app.get(MfaFlowLockoutService, { strict: false }), 'recordFailure')
+      const failure = jest.spyOn(app.get(MfaFlowLockoutService, { strict: false }), 'reprove')
 
       const res = await post(`/workspaces/${id}/schedule-deletion`, bob, { password: 'Wrong-1!' })
 

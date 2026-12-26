@@ -262,8 +262,8 @@ export class MfaChallengeService {
    *
    * @throws {@link AuthException} `ACCOUNT_LOCKED`, always, with no retry hint.
    */
-  private refuseLocked(scope: ChallengeScope): never {
-    logEvent(this.logger, 'AUTH_MFA_LOCKED', { plane: scope.context, flow: 'challenge' })
+  private refuseLocked({ context }: ChallengeScope): never {
+    logEvent(this.logger, 'AUTH_MFA_LOCKED', { plane: context, flow: 'challenge' })
     throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_LOCKED)
   }
 
