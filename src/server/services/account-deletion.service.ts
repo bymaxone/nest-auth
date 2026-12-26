@@ -95,7 +95,8 @@ export class AccountDeletionService implements OnModuleInit {
     @Optional() @Inject(WorkspaceService) private readonly workspaces?: WorkspaceService,
     // Last and optional, so a caller may omit it without shifting any other argument; omitted, nothing is recorded.
     @Optional() @Inject(AuthEventsRecorder) private readonly events?: AuthEventsRecorder,
-    // Registered only with `controllers.invitations`; without it no tenant invitation exists to withdraw.
+    // Registered only with `controllers.invitations`, so only a process that mounts it withdraws; an invitation
+    // held on the same Redis index by another instance or service is not seen from a process without it.
     @Optional() @Inject(InvitationService) private readonly invitations?: InvitationService
   ) {}
 

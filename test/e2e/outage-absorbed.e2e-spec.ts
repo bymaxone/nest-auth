@@ -5,8 +5,8 @@
  *
  *   - a logout whose session-metadata cleanup cannot reach the store still answers 204: the
  *     revocation writes that decide the logout succeeded;
- *   - a failed login whose lockout state cannot be read afterwards still answers its 401: the two
- *     reads exist only to feed an event hook.
+ *   - a failed login whose lockout state cannot be read afterwards still answers its 401: the
+ *     read exists only to feed an event hook.
  *
  * The contract states the rule (`serviceUnavailable.absorption`): a call whose result the answer
  * does not depend on is logged and absorbed, one it does depend on never is. The typed 503 is what
@@ -24,20 +24,21 @@ import { bootstrapTestApp } from './setup'
 
 const UNAVAILABLE = (): AuthException => new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE)
 const PASSWORD = 'Absorbed123!-xyz'
+const MAX_ATTEMPTS = 5
 
 describe('an outage that is absorbed on a path that otherwise answers 503 (E2E)', () => {
   let app: INestApplication
+  let onLockout: jest.Mock
 
   beforeEach(async () => {
-    // The lockout reads that follow a failed login exist only to feed `onLockout`, so they run only
-    // when the host defines it.
+    // The lockout read that follows the failure which reaches the threshold exists only to feed
+    // `onLockout`, so it runs only when the host defines it.
+    onLockout = jest.fn()
     const boot = await bootstrapTestApp(
       { tokenDelivery: 'bearer', sessions: { enabled: true } },
       {
         mutateBuilder: (builder) =>
-          builder
-            .overrideProvider(BYMAX_AUTH_HOOKS)
-            .useValue({ onLockout: jest.fn() }) as typeof builder
+          builder.overrideProvider(BYMAX_AUTH_HOOKS).useValue({ onLockout }) as typeof builder
       }
     )
     app = boot.app
@@ -81,32 +82,29 @@ describe('an outage that is absorbed on a path that otherwise answers 503 (E2E)'
     expect(res.status).toBe(204)
   })
 
-  // Scenario: a wrong password, then the store fails the lockout reads that only feed the
-  // onLockout hook. Expected: the caller still gets the 401 a healthy store gives, never a 503.
-  it('answers a failed login 401 when only the lockout reads after it fail', async () => {
+  // Scenario: the wrong password that reaches the threshold, then the store cannot answer the
+  // TTL read that feeds `onLockout`. Expected: the caller still gets the 401 a healthy store gives,
+  // never a 503, and the hook still runs, with the counter's own lifetime as the seconds left.
+  it('answers a failed login 401 when only the lockout read after it fails', async () => {
     await register()
+    const wrong = (): request.Test =>
+      request(app.getHttpServer())
+        .post('/login')
+        .send({ email: 'absorbed@example.com', password: 'not-the-password', tenantId: 't1' })
+    for (let attempt = 1; attempt < MAX_ATTEMPTS; attempt += 1) {
+      expect((await wrong()).status).toBe(401)
+    }
     const redis = app.get(AuthRedisService)
-    const read = redis.get.bind(redis)
-    let lockoutReads = 0
-    jest.spyOn(redis, 'get').mockImplementation((key) => {
-      if (key.startsWith('lf:')) {
-        lockoutReads += 1
-        // The first read is the pre-check, which is security state and fails closed; every later
-        // read feeds the hook.
-        if (lockoutReads > 1) return Promise.reject(UNAVAILABLE())
-      }
-      return read(key)
-    })
+    const ttl = jest.spyOn(redis, 'ttl').mockRejectedValue(UNAVAILABLE())
 
-    const res = await request(app.getHttpServer())
-      .post('/login')
-      .send({ email: 'absorbed@example.com', password: 'not-the-password', tenantId: 't1' })
+    const res = await wrong()
 
-    expect(lockoutReads).toBeGreaterThan(1)
+    expect(ttl).toHaveBeenCalled()
     expect(res.status).toBe(401)
     expect((res.body as { error: { code: string } }).error.code).toBe(
       AUTH_ERROR_CODES.INVALID_CREDENTIALS
     )
+    expect(onLockout).toHaveBeenCalledTimes(1)
   })
 
   // Scenario: the same pre-check failing. Expected: 503, because the counter is security state and
