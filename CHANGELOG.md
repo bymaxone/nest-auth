@@ -18,6 +18,12 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ## [Unreleased]
 
+### Fixed
+
+- The client's skip match ignores letter case, as the server's router does: `/auth/Platform/ws-ticket` is served as `/auth/platform/ws-ticket`, so a tenant wrapper no longer sends its token to it or refreshes on its 401.
+- A relative input always stays on the host of `baseUrl`, in `createAuthFetch` and `createBearerAuthFetch`. Apply: after a `baseUrl` with no path, an input without a leading `/` (`@other.test/x`, `.other.test/x`, `x`) is now refused with a `TypeError`, as a rejected promise before any request is made, and so is a protocol-relative input after an empty `baseUrl` (`//other.test/x`) or `/` (`/other.test/x`); write the leading `/`. A `baseUrl` with a path, an absolute `http(s)://` input, a `URL` and a `Request` are not affected, and `//other.test/x` after `https://api.example.com` stays on that host.
+- The `createBearerAuthFetch` documentation now says which routes its skip list holds.
+
 ## [1.12.0] - 2026-12-25
 
 ### Breaking
@@ -79,9 +85,6 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   `admin`, so a log filter or alert on `via: 'password'` stops counting administrator-created accounts. An id_token
   sign-in that creates an account still logs `via: 'oauth'`, as an OAuth redirect does.
 - The client's skip match ignores one trailing slash: `/auth/platform/ws-ticket/` is the route the server serves for `/auth/platform/ws-ticket`, so a tenant wrapper no longer sends its token to it or refreshes on its 401, and a platform wrapper skips `/auth/platform/login/` as it skips `/auth/platform/login`.
-- The client's skip match ignores letter case, as the server's router does: `/auth/Platform/ws-ticket` is served as `/auth/platform/ws-ticket`, so a tenant wrapper no longer sends its token to it or refreshes on its 401.
-- A relative input always stays on the host of `baseUrl`, in `createAuthFetch` and `createBearerAuthFetch`. Apply: after a `baseUrl` with no path, an input without a leading `/` (`@other.test/x`, `.other.test/x`, `x`) is now refused with a `TypeError`, as a rejected promise before any request is made, and so is a protocol-relative input after an empty `baseUrl` (`//other.test/x`) or `/` (`/other.test/x`); write the leading `/`. A `baseUrl` with a path, an absolute `http(s)://` input, a `URL` and a `Request` are not affected, and `//other.test/x` after `https://api.example.com` stays on that host.
-- The `createBearerAuthFetch` documentation now says which routes its skip list holds.
 
 ### Added
 
