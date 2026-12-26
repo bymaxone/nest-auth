@@ -60,6 +60,9 @@ if ARGV[5] ~= '' then
 end
 return 1`
 
+/** The size of a set, read where it lives so no member crosses the wire. */
+const COUNT_SCRIPT = `return redis.call('SCARD', KEYS[1])`
+
 /** Reads and writes workspace invitation records; it makes no authorization decision. */
 @PinnedAll()
 @Injectable()
@@ -184,6 +187,19 @@ export class WorkspaceInvitationStore {
     }
     await pinned(this.redis.pruneDeadMembers(set, dead))
     return checked(live)
+  }
+
+  /**
+   * How many invitations the workspace's index names, counted from the index alone with no record read.
+   *
+   * The index is a plain set: a record that expired stays in it until a listing drops it, so the count is an
+   * upper bound, never less than the pending invitations.
+   *
+   * @param ref - The workspace.
+   * @returns The number of members of the index, from one `SCARD`.
+   */
+  async countPending(ref: WorkspaceRef): Promise<number> {
+    return integerReply(await pinned(this.redis.eval(COUNT_SCRIPT, [this.setKey(ref)], [])))
   }
 
   private indexKey(ref: WorkspaceRef, email: string): string {
