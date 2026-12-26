@@ -67,6 +67,11 @@ describe('resolveTenants', () => {
     expect(reservedLabels).toStrictEqual([...RESERVED_TENANT_LABELS, 'shop'])
   })
 
+  // Scenario: a one-character label, the shortest a host label can be. Expected: accepted.
+  it.each([['a'], ['9'], ['a-b'], ['a'.repeat(63)]])('accepts the label %s', (label) => {
+    expect(resolveTenants({ reservedLabels: [label] }).reservedLabels).toContain(label)
+  })
+
   // Scenario: the resolved list is handed around. Expected: nobody can edit the built-in names.
   it('freezes the resolved list', () => {
     expect(Object.isFrozen(resolveTenants({ reservedLabels: ['shop'] }).reservedLabels)).toBe(true)

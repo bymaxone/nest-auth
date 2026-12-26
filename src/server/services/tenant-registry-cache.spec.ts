@@ -185,6 +185,50 @@ describe('TenantRegistryCache', () => {
       'a row with an unknown status',
       JSON.stringify({ t: 'row', row: { ...toWire(ROW), status: 'zombie' } })
     ],
+    ['a row that is null', JSON.stringify({ t: 'row', row: null })],
+    ['an owner whose id is not a string', JSON.stringify({ t: 'owner', id: 5 })],
+    ['a string scalar', JSON.stringify('acme')],
+    ['an array', JSON.stringify([])],
+    [
+      'a row whose id is not a string',
+      JSON.stringify({ t: 'row', row: { ...toWire(ROW), id: 7 } })
+    ],
+    [
+      'a row whose status is not a string',
+      JSON.stringify({ t: 'row', row: { ...toWire(ROW), status: 1 } })
+    ],
+    [
+      'a row with no status',
+      JSON.stringify({ t: 'row', row: { ...toWire(ROW), status: undefined } })
+    ],
+    [
+      'a row whose version is a fraction',
+      JSON.stringify({ t: 'row', row: { ...toWire(ROW), version: 1.5 } })
+    ],
+    [
+      'a row whose version is a string',
+      JSON.stringify({ t: 'row', row: { ...toWire(ROW), version: '3' } })
+    ],
+    [
+      'a row whose host label is a number',
+      JSON.stringify({ t: 'row', row: { ...toWire(ROW), hostLabel: 4 } })
+    ],
+    [
+      'a row whose domains are not a list',
+      JSON.stringify({ t: 'row', row: { ...toWire(ROW), domains: 'a.example.org' } })
+    ],
+    [
+      'a row whose domains hold a non-string',
+      JSON.stringify({ t: 'row', row: { ...toWire(ROW), domains: ['a.example.org', 3] } })
+    ],
+    [
+      'a row whose deletion date is a number',
+      JSON.stringify({ t: 'row', row: { ...toWire(ROW), deletionScheduledFor: 0 } })
+    ],
+    [
+      'a row with no deletion date',
+      JSON.stringify({ t: 'row', row: { ...toWire(ROW), deletionScheduledFor: undefined } })
+    ],
     [
       'a row with a bad date',
       JSON.stringify({ t: 'row', row: { ...toWire(ROW), deletionScheduledFor: 'nope' } })

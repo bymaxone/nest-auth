@@ -212,9 +212,12 @@ describe('TenantAdminService', () => {
         findByDomain: jest.fn()
       }
 
-      for (const registry of [undefined, bare]) {
+      for (const [registry, missing] of [
+        [undefined, ['registry']],
+        [bare, ['list']]
+      ] as const) {
         await expect(serviceOf(registry).listTenants({}, PLATFORM)).rejects.toMatchObject({
-          response: { error: { code: 'auth.feature_not_configured' } }
+          response: { error: { code: 'auth.feature_not_configured', details: { missing } } }
         })
       }
     })
@@ -226,7 +229,8 @@ describe('TenantAdminService', () => {
       const failure = serviceOf(registry).listTenants({}, PLATFORM)
 
       await expect(failure).rejects.toMatchObject({
-        response: { error: { code: 'auth.tenant_registry_unavailable' } }
+        response: { error: { code: 'auth.tenant_registry_unavailable' } },
+        cause: expect.objectContaining({ message: 'secret dsn' })
       })
       await expect(
         failure.catch((error: unknown) => JSON.stringify(code(error)))
@@ -245,6 +249,47 @@ describe('TenantAdminService', () => {
       await expect(serviceOf(registry).listTenants({ limit: 1 }, PLATFORM)).rejects.toMatchObject({
         response: { error: { code: 'auth.internal' } }
       })
+    })
+
+    it.each([
+      ['a null page', null],
+      ['a page holding a null row', { items: [null], nextCursor: null }],
+      ['a page whose items are not a list', { items: { length: 0 }, nextCursor: null }]
+    ])('answers auth.internal with no cause for %s', async (_name, answer) => {
+      const registry = await seeded()
+      Object.assign(registry, { list: jest.fn().mockResolvedValue(answer) })
+
+      const failure = await serviceOf(registry)
+        .listTenants({ limit: 1 }, PLATFORM)
+        .catch((error: unknown) => error)
+
+      expect(code(failure)).toMatchObject({ error: { code: 'auth.internal' } })
+      expect((failure as Error).cause).toBeUndefined()
+    })
+
+    it('answers auth.internal for a page of valid rows above the limit', async () => {
+      const registry = await seeded()
+      const rows = [await registry.findById('acme-id'), await registry.findById('beta-id')]
+      Object.assign(registry, {
+        list: jest.fn().mockResolvedValue({ items: rows, nextCursor: null })
+      })
+
+      await expect(serviceOf(registry).listTenants({ limit: 1 }, PLATFORM)).rejects.toMatchObject({
+        response: { error: { code: 'auth.internal' } }
+      })
+    })
+
+    it('accepts a search, a cursor and a limit at exactly their ceilings', async () => {
+      const registry = await seeded()
+      const list = jest.fn().mockResolvedValue({ items: [], nextCursor: null })
+      Object.assign(registry, { list })
+      const search = 'a'.repeat(63)
+      const cursor = 'c'.repeat(4096)
+
+      await expect(
+        serviceOf(registry).listTenants({ search, cursor, limit: 100 }, PLATFORM)
+      ).resolves.toEqual({ items: [], nextCursor: null })
+      expect(list).toHaveBeenCalledWith(expect.objectContaining({ search, cursor, limit: 100 }))
     })
 
     it('wraps a page whose accessor throws as auth.internal', async () => {
@@ -337,7 +382,10 @@ describe('TenantAdminService', () => {
 
       await expect(
         serviceOf(registry).getTenant({ tenantId: 'acme-id' }, PLATFORM)
-      ).rejects.toMatchObject({ response: { error: { code: 'auth.tenant_registry_unavailable' } } })
+      ).rejects.toMatchObject({
+        response: { error: { code: 'auth.tenant_registry_unavailable' } },
+        cause: expect.objectContaining({ message: 'down' })
+      })
     })
 
     const GOOD = {
@@ -380,7 +428,33 @@ describe('TenantAdminService', () => {
       ).rejects.toMatchObject({ response: { error: { code: 'auth.internal' } } })
     })
 
-    it('wraps a thrown accessor as auth.internal', async () => {
+    it.each([
+      ['a text row', 'x'],
+      ['a numeric row', 7]
+    ])('answers auth.internal with no cause for %s', async (_name, row) => {
+      const registry = await seeded()
+      Object.assign(registry, { findById: jest.fn().mockResolvedValue(row) })
+
+      const failure = await serviceOf(registry)
+        .getTenant({ tenantId: 'acme-id' }, PLATFORM)
+        .catch((error: unknown) => error)
+
+      expect(code(failure)).toMatchObject({ error: { code: 'auth.internal' } })
+      expect((failure as Error).cause).toBeUndefined()
+    })
+
+    it('keeps the domains of a row as a copy', async () => {
+      const registry = await seeded()
+      const row = { ...GOOD, domains: ['a.example', 'b.example'] }
+      Object.assign(registry, { findById: jest.fn().mockResolvedValue(row) })
+
+      const tenant = await serviceOf(registry).getTenant({ tenantId: 'acme-id' }, PLATFORM)
+
+      expect(tenant.domains).toEqual(['a.example', 'b.example'])
+      expect(tenant.domains).not.toBe(row.domains)
+    })
+
+    it('wraps a thrown accessor as auth.internal, keeping the cause', async () => {
       const registry = await seeded()
       const hostile = { ...GOOD }
       Object.defineProperty(hostile, 'displayName', {
@@ -392,7 +466,10 @@ describe('TenantAdminService', () => {
 
       await expect(
         serviceOf(registry).getTenant({ tenantId: 'acme-id' }, PLATFORM)
-      ).rejects.toMatchObject({ response: { error: { code: 'auth.internal' } } })
+      ).rejects.toMatchObject({
+        response: { error: { code: 'auth.internal' } },
+        cause: expect.objectContaining({ message: 'boom' })
+      })
     })
   })
 
@@ -404,9 +481,12 @@ describe('TenantAdminService', () => {
         findByDomain: jest.fn()
       }
 
-      for (const registry of [undefined, bare]) {
+      for (const [registry, missing] of [
+        [undefined, ['registry']],
+        [bare, ['countByStatus']]
+      ] as const) {
         await expect(serviceOf(registry).countTenants(PLATFORM)).rejects.toMatchObject({
-          response: { error: { code: 'auth.feature_not_configured' } }
+          response: { error: { code: 'auth.feature_not_configured', details: { missing } } }
         })
       }
     })

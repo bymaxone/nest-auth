@@ -87,6 +87,8 @@ describe('observability against @bymax-one/nest-core', () => {
     tally.refresh('platform', 'reuse_detected')
     tally.mfa('dashboard', 'invalid')
     tally.lockout()
+    tally.tenantRefusal('suspended_observed')
+    tally.tenantRefusal('suspended_observed')
 
     const first = await registry.metrics()
     const second = await registry.metrics()
@@ -100,6 +102,7 @@ describe('observability against @bymax-one/nest-core', () => {
         'bymax_auth_mfa_verifications_total{plane="dashboard",outcome="invalid"} 1'
       )
       expect(text).toContain('bymax_auth_bruteforce_lockouts_total 1')
+      expect(text).toContain('bymax_auth_tenant_refusals_total{reason="suspended_observed"} 2')
     }
   })
 

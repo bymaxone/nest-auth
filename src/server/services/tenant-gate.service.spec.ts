@@ -110,7 +110,20 @@ function boundOf(gate: TenantGateService): unknown {
 
 const OBSERVE = { mode: 'observe', cacheTtlSeconds: 30 }
 
+const PROBE_NEEDS_RESOLVER =
+  '[BymaxAuthModule] controllers.tenantProbe needs registryTenantResolver as the tenantIdResolver: ' +
+  'the probe answers from the same base domain the resolver holds.'
+
 describe('TenantGateService boot checks', () => {
+  it('does not inspect a registry in mode off, even one that lacks a method', () => {
+    const { gate } = gateOf(
+      optionsOf({}),
+      Reflect.apply(Object, undefined, [{}]) as ITenantRegistry
+    )
+
+    expect(() => gate.onModuleInit()).not.toThrow()
+  })
+
   it('does nothing in mode off with no registry and no resolver slot', () => {
     const { gate } = gateOf(optionsOf({}), undefined)
 
@@ -121,7 +134,10 @@ describe('TenantGateService boot checks', () => {
   it('refuses a mode that needs a registry when none is provided', () => {
     const { gate } = gateOf(optionsOf(OBSERVE), undefined)
 
-    expect(() => gate.onModuleInit()).toThrow(/no BYMAX_AUTH_TENANT_REGISTRY provider/u)
+    expect(() => gate.onModuleInit()).toThrow(
+      "[BymaxAuthModule] tenants.mode is 'observe' but no BYMAX_AUTH_TENANT_REGISTRY provider is registered. " +
+        'Provide an ITenantRegistry in extraProviders, or set tenants.mode to off.'
+    )
   })
 
   it.each(['findById', 'findByHostLabel', 'findByDomain'] as const)(
@@ -131,7 +147,10 @@ describe('TenantGateService boot checks', () => {
       delete registry[method]
       const { gate } = gateOf(optionsOf(OBSERVE), registry as ITenantRegistry)
 
-      expect(() => gate.onModuleInit()).toThrow(new RegExp(`ITenantRegistry\\.${method}`, 'u'))
+      expect(() => gate.onModuleInit()).toThrow(
+        `[BymaxAuthModule] tenants.mode is 'observe' but the bound registry has no ITenantRegistry.${method}(). ` +
+          'Implement it, or set tenants.mode to off.'
+      )
     }
   )
 
@@ -142,7 +161,7 @@ describe('TenantGateService boot checks', () => {
     })
     const { gate } = gateOf(options, await seeded())
 
-    expect(() => gate.onModuleInit()).toThrow(/tenantProbe needs registryTenantResolver/u)
+    expect(() => gate.onModuleInit()).toThrow(PROBE_NEEDS_RESOLVER)
   })
 
   it('refuses the probe with no tenant id resolver at all', async () => {
@@ -151,20 +170,24 @@ describe('TenantGateService boot checks', () => {
       await seeded()
     )
 
-    expect(() => gate.onModuleInit()).toThrow(/tenantProbe needs registryTenantResolver/u)
+    expect(() => gate.onModuleInit()).toThrow(PROBE_NEEDS_RESOLVER)
   })
 
   it('refuses the probe with the mode off', () => {
     const { gate } = gateOf(optionsOf({}, { controllers: { tenantProbe: true } }), undefined)
 
-    expect(() => gate.onModuleInit()).toThrow(/controllers\.tenantProbe needs tenants\.mode/u)
+    expect(() => gate.onModuleInit()).toThrow(
+      '[BymaxAuthModule] controllers.tenantProbe needs tenants.mode other than off.'
+    )
   })
 
   it('refuses a registry resolver with the mode off', () => {
     const resolver = registryTenantResolver({ baseDomain: 'app.example.com' })
     const { gate } = gateOf(optionsOf({}, { tenantIdResolver: resolver }), undefined)
 
-    expect(() => gate.onModuleInit()).toThrow(/registryTenantResolver needs tenants\.mode/u)
+    expect(() => gate.onModuleInit()).toThrow(
+      '[BymaxAuthModule] registryTenantResolver needs tenants.mode other than off.'
+    )
   })
 
   it('binds a resolver, releases it on close and binds it again on the next start', async () => {
@@ -193,7 +216,9 @@ describe('TenantGateService boot checks', () => {
     const options = optionsOf(OBSERVE, { tenantIdResolver: resolver })
     gateOf(options, registry).gate.onModuleInit()
 
-    expect(() => gateOf(options, registry).gate.onModuleInit()).toThrow(/bound to another module/u)
+    expect(() => gateOf(options, registry).gate.onModuleInit()).toThrow(
+      '[BymaxAuthModule] this registryTenantResolver is bound to another module; create one resolver per module.'
+    )
   })
 
   it('does not release a resolver another gate holds', async () => {
@@ -219,7 +244,7 @@ describe('TenantGateService.resolveHost', () => {
     await expect(gate.resolveHost('acme.app.example.com', 'app.example.com')).resolves.toBeNull()
   })
 
-  it.each(['127.0.0.1', '[::1]'])(
+  it.each(['127.0.0.1', '10.20.30.40', '1.2.3.4', '[::1]'])(
     'answers no tenant for the IP host %s before any read',
     async (host) => {
       const registry = await seeded()
@@ -266,6 +291,27 @@ describe('TenantGateService.resolveHost', () => {
     })
     await expect(gate.resolveHost('other.example', null)).resolves.toBeNull()
   })
+
+  it.each(['x1.2.3.4', 'shop.1.2.3.4', '1.2.3.4.example', '1.2.3.45.6'])(
+    'does not take %s for an IP address: it is a name a tenant may own',
+    async (domain) => {
+      const registry = await seeded()
+      await registry.create?.({
+        id: 'numeric-id',
+        hostLabel: null,
+        domains: [domain],
+        displayName: 'Numeric',
+        status: 'active',
+        createdAt: new Date('2026-01-03T00:00:00Z'),
+        suspendedAt: null,
+        deletionScheduledFor: null,
+        metadata: {}
+      })
+      const { gate } = gateOf(optionsOf(OBSERVE), registry)
+
+      await expect(gate.resolveHost(domain, null)).resolves.toMatchObject({ id: 'numeric-id' })
+    }
+  )
 
   it('applies the host-supplied reserved labels', async () => {
     const { gate } = gateOf(optionsOf({ ...OBSERVE, reservedLabels: ['acme'] }), await seeded())
@@ -537,6 +583,24 @@ describe('TenantGateService.assertUsable', () => {
     const logged = info.mock.calls[0]?.[0] as { event: string; tenantId: string }
     expect(logged.event).toBe('AUTH_TENANT_UNREGISTERED')
     expect(logged.tenantId).toHaveLength(128)
+  })
+
+  it.each([
+    [30, 30],
+    [0, 1]
+  ])('opens the once-per-window mark for %s ttl seconds as %s', async (ttl, expected) => {
+    const { gate, redis } = gateOf(
+      optionsOf({ mode: 'observe', cacheTtlSeconds: ttl }),
+      await seeded()
+    )
+
+    await gate.assertUsable('ghost')
+
+    expect(redis.setIfAbsent).toHaveBeenCalledWith(
+      expect.stringMatching(/^tn:unreg:/u),
+      '1',
+      expected
+    )
   })
 
   it('works without a tally and with a cache ttl of 0', async () => {

@@ -36,6 +36,15 @@ describe('TenantProbeController', () => {
     expect(probe).toHaveBeenCalledWith('Acme.Example.com')
   })
 
+  it('hands a host of exactly 253 characters to the gate', async () => {
+    const probe = jest.fn().mockResolvedValue(true)
+    const { controller, res } = setup(probe)
+    const host = 'a'.repeat(253)
+
+    await expect(controller.probe(host, res)).resolves.toEqual({ exists: true })
+    expect(probe).toHaveBeenCalledWith(host)
+  })
+
   it('answers false for a host nobody owns', async () => {
     const { controller, res } = setup(jest.fn().mockResolvedValue(false))
 

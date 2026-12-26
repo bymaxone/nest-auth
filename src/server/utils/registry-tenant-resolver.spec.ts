@@ -40,7 +40,15 @@ describe('registryTenantResolver', () => {
     const resolver = registryTenantResolver({ baseDomain: 'app.example.com' })
 
     await expect(resolver(REQ('acme.app.example.com'))).rejects.toMatchObject({
-      response: { error: { code: 'auth.feature_not_configured' } }
+      response: {
+        error: {
+          code: 'auth.feature_not_configured',
+          details: {
+            reason:
+              'registryTenantResolver is not bound to a started module; pass it to tenantIdResolver directly, never wrapped'
+          }
+        }
+      }
     })
   })
 

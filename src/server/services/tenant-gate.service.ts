@@ -147,7 +147,7 @@ export class TenantGateService implements OnModuleInit, OnModuleDestroy {
   @Pinned()
   async resolveHost(host: string, baseDomain: string | null): Promise<GateTenant | null> {
     if (this.cache === null || host.startsWith('[') || IPV4.test(host)) return null
-    if (baseDomain !== null && host === baseDomain) return null
+    if (host === baseDomain) return null
     if (baseDomain !== null && host.endsWith(`.${baseDomain}`)) {
       const label = host.slice(0, host.length - baseDomain.length - 1)
       if (label.includes('.') || this.options.tenants.reservedLabels.includes(label)) return null
