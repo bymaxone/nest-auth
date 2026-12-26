@@ -177,7 +177,8 @@ export class AuthAuditExportService {
    * export closes `failed` with no row. Only a cursor equal to the one just sent is detected: a
    * repository that alternates between pages repeats rows up to the cap. Aborting `signal` writes
    * no closing event by itself: it closes `failed` at the next `next()` and `succeeded` with
-   * `completed: false` at `return()`.
+   * `completed: false` at `return()`. An abort that lands after the last row of the last page has no
+   * row left to stop, so the walk finishes `succeeded` with `completed: true`.
    *
    * Pulling the first row records `requested`; a closing event follows when the walk ends. A consumer
    * that stops early closes it as `succeeded` with `completed: false`; one that abandons the iterator

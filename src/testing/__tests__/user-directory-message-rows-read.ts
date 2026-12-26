@@ -207,6 +207,22 @@ const across: Row[] = [
     message:
       "listAcrossTenants must return exactly the named tenants' accounts, each once across the pages",
     mutate: afterAcross((page) => ({ ...page, items: [...page.items, ...page.items.slice(0, 1)] }))
+  },
+  {
+    name: 'read.across-tenants-list',
+    why: 'the named tenants are listed oldest first within each page',
+    message: 'listAcrossTenants must list newest first across the tenants and across the pages',
+    mutate: afterAcross((page, p) =>
+      p.tenantIds === undefined ? page : { ...page, items: [...page.items].reverse() }
+    )
+  },
+  {
+    name: 'read.across-tenants-list',
+    why: 'every tenant is listed oldest first',
+    message: 'listAcrossTenants must list newest first when no tenantIds is given',
+    mutate: afterAcross((page, p) =>
+      p.tenantIds === undefined ? { ...page, items: [...page.items].reverse() } : page
+    )
   }
 ]
 

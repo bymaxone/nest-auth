@@ -86,27 +86,19 @@ async function safeProjection(kit: DirectoryKit): Promise<void> {
 async function orderAndPaging(kit: DirectoryKit): Promise<void> {
   const tenantId = kit.freshTenant()
   const same = new Date(Date.UTC(2031, 5, 1))
-  const rows = [
-    await kit.seed(tenantId, { createdAt: new Date(Date.UTC(2031, 5, 2)) }),
-    await kit.seed(tenantId, { createdAt: same }),
-    await kit.seed(tenantId, { createdAt: same }),
-    await kit.seed(tenantId)
-  ]
+  const newest = await kit.seed(tenantId, { createdAt: new Date(Date.UTC(2031, 5, 2)) })
+  const tiedA = await kit.seed(tenantId, { createdAt: same })
+  const tiedB = await kit.seed(tenantId, { createdAt: same })
+  const oldest = await kit.seed(tenantId)
   const first = await kit.directory.list({ tenantId, limit: PAGE_LIMIT })
   expectThat(first.items.length <= PAGE_LIMIT, 'a page must hold at most `limit` rows')
   expectThat(first.nextCursor !== null, 'a page that leaves rows behind must answer a cursor')
   const walked = await kit.collect({ tenantId, limit: PAGE_LIMIT })
-  const largerIdFirst = rows
-    .map((row) => row.id)
-    .sort()
-    .reverse()
-  const expected = [...rows].sort(
-    (x, y) =>
-      y.createdAt.getTime() - x.createdAt.getTime() ||
-      largerIdFirst.indexOf(x.id) - largerIdFirst.indexOf(y.id)
-  )
+  // The two rows that share an instant come larger id first, in the code-unit order the port names.
+  const [smaller, larger] = ascending(tiedA.id, tiedB.id)
+  const expected = [newest.id, larger, smaller, oldest.id]
   expectThat(
-    walked.map((row) => row.id).join() === expected.map((row) => row.id).join(),
+    walked.map((row) => row.id).join() === expected.join(),
     'rows must come in (createdAt DESC, id DESC) order, each exactly once across the pages'
   )
   const second = await kit.directory.list({
@@ -225,19 +217,29 @@ async function counts(kit: DirectoryKit): Promise<void> {
 async function acrossTenantsList(kit: DirectoryKit): Promise<void> {
   const [a, b, c] = [kit.freshTenant(), kit.freshTenant(), kit.freshTenant()]
   const [token, secret] = [randomUUID(), randomUUID()]
+  // Fixed, distinct instants, so the order of the pages is the one the port names and not the clock's.
+  const at = (day: number): { createdAt: Date } => ({ createdAt: new Date(Date.UTC(2031, 2, day)) })
   const named = { name: `Across ${token}`, ...secretsOf(secret) }
-  const inA = [await kit.seed(a, named), await kit.seed(a, named)]
-  const inB = await kit.seed(b, named)
-  const inC = await kit.seed(c, named)
+  const inA = [await kit.seed(a, { ...named, ...at(1) }), await kit.seed(a, { ...named, ...at(4) })]
+  const inB = await kit.seed(b, { ...named, ...at(3) })
+  const inC = await kit.seed(c, { ...named, ...at(2) })
   const narrowed = await kit.collectAcross({ tenantIds: [a, b], query: token, limit: 2 })
   expectThat(
     sortedIds(narrowed).join() === sortedIds([...inA, inB]).join(),
     "listAcrossTenants must return exactly the named tenants' accounts, each once across the pages"
   )
+  expectThat(
+    keysOf(narrowed).join() === keysOf([inA[1], inB, inA[0]] as SafeAuthUser[]).join(),
+    'listAcrossTenants must list newest first across the tenants and across the pages'
+  )
   const every = await kit.collectAcross({ query: token })
   expectThat(
     sortedIds(every).join() === sortedIds([...inA, inB, inC]).join(),
     'listAcrossTenants must read every tenant when no tenantIds is given'
+  )
+  expectThat(
+    keysOf(every).join() === keysOf([inA[1], inB, inC, inA[0]] as SafeAuthUser[]).join(),
+    'listAcrossTenants must list newest first when no tenantIds is given'
   )
   expectSafeRows(every, secret, 'an across-tenants row')
 }
@@ -250,7 +252,11 @@ const ascending = (a: string, b: string): [string, string] => [a, b].sort() as [
 
 async function acrossTenantsTie(kit: DirectoryKit): Promise<void> {
   const [lo, hi] = ascending(kit.freshTenant(), kit.freshTenant())
-  const [small, big] = ascending(randomUUID(), randomUUID())
+  const [small, mid, big] = [randomUUID(), randomUUID(), randomUUID()].sort() as [
+    string,
+    string,
+    string
+  ]
   const asked = [lo, hi]
   const token = randomUUID()
   const tied = { name: `Tie ${token}`, createdAt: new Date(Date.UTC(2031, 0, 1)) }
@@ -266,13 +272,15 @@ async function acrossTenantsTie(kit: DirectoryKit): Promise<void> {
   // order, oldest or newest first, nor tenant before id is the order the port names.
   for (const [id, tenantId] of [
     [big, lo],
+    [mid, hi],
     [big, hi],
     [small, hi],
+    [mid, lo],
     [small, lo]
   ] as const) {
     await kit.seedWithId(tenantId, id, tied)
   }
-  const expected = [`${hi}/${big}`, `${lo}/${big}`, `${hi}/${small}`, `${lo}/${small}`]
+  const expected = [big, mid, small].flatMap((id) => [`${hi}/${id}`, `${lo}/${id}`])
   for (const limit of [1, 100]) {
     const keys = keysOf(await kit.collectAcross({ tenantIds: asked, query: token, limit }))
     expectThat(
