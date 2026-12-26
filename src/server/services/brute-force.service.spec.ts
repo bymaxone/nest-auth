@@ -16,7 +16,8 @@ const mockRedis = {
   get: jest.fn(),
   del: jest.fn(),
   ttl: jest.fn(),
-  incrWithFixedTtl: jest.fn()
+  incrWithFixedTtl: jest.fn(),
+  eval: jest.fn()
 }
 
 const mockOptions = {
@@ -88,6 +89,50 @@ describe('BruteForceService', () => {
       mockRedis.get.mockResolvedValue('10')
 
       expect(await service.isLockedOut(IDENTIFIER)).toBe(true)
+    })
+  })
+
+  // ---------------------------------------------------------------------------
+  // settleFailure and settleSuccess
+  // ---------------------------------------------------------------------------
+
+  describe('settleFailure', () => {
+    // Scenario: counts 4, 5 and 6 against a limit of 5. Expected: only 5 crosses; 6 is locked.
+    it.each([
+      [4, { crossed: false, locked: false }],
+      [5, { crossed: true, locked: false }],
+      [6, { crossed: false, locked: true }]
+    ])('answers a count of %i as %j', async (count, expected) => {
+      mockRedis.incrWithFixedTtl.mockResolvedValue(count)
+
+      expect(await service.settleFailure(IDENTIFIER)).toEqual(expected)
+      expect(mockRedis.incrWithFixedTtl).toHaveBeenCalledWith(KEY, 900)
+    })
+
+    it('rejects an identifier that would build a different key', async () => {
+      await expect(service.settleFailure('a:b')).rejects.toBeInstanceOf(AuthException)
+      expect(mockRedis.incrWithFixedTtl).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('settleSuccess', () => {
+    // Scenario: the script's verdict reaches the caller, with the reset flag and the limit.
+    it.each([true, false])('answers what the counter says, with reset %s', async (reset) => {
+      mockRedis.eval.mockResolvedValueOnce(1).mockResolvedValueOnce(0)
+
+      expect(await service.settleSuccess(IDENTIFIER, { reset })).toEqual({ locked: true })
+      expect(await service.settleSuccess(IDENTIFIER, { reset })).toEqual({ locked: false })
+      expect(mockRedis.eval).toHaveBeenCalledWith(
+        expect.any(String),
+        [KEY],
+        ['5', reset ? '1' : '0']
+      )
+    })
+
+    it('rejects an identifier that would build a different key', async () => {
+      await expect(service.settleSuccess('a\nb', { reset: true })).rejects.toBeInstanceOf(
+        AuthException
+      )
     })
   })
 

@@ -17,7 +17,7 @@
     "src/server/redis/auth-redis.service.spec.ts": 1302,
     "src/server/redis/auth-redis.service.ts": 979,
     "src/server/services/auth.service.spec.ts": 3593,
-    "src/server/services/auth.service.ts": 1303,
+    "src/server/services/auth.service.ts": 1293,
     "src/server/services/invitation.service.spec.ts": 1544,
     "src/server/services/mfa.service.spec.ts": 4586,
     "src/server/services/password-reset.service.spec.ts": 2575,

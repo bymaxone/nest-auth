@@ -134,12 +134,8 @@ export class PlatformAuthService {
 
     const bfId = this.lockoutIdentifier(dto.email)
 
-    const locked = await pinned(this.bruteForce.isLockedOut(bfId))
-    if (locked) {
-      logEvent(this.logger, 'AUTH_LOGIN_LOCKED', { plane: 'platform' })
-      const retryAfterSeconds = await pinned(this.bruteForce.getRemainingLockoutSeconds(bfId))
-      await pinned(this.recordFailed(dto.email, 'locked_out', ip, userAgent))
-      throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_LOCKED, { retryAfterSeconds })
+    if (await pinned(this.bruteForce.isLockedOut(bfId))) {
+      await pinned(this.refuseLocked(bfId, dto.email, ip, userAgent))
     }
 
     let admin = await pinned(this.platformUserRepo.findByEmail(dto.email))
@@ -166,6 +162,9 @@ export class PlatformAuthService {
       await pinned(this.refuseCredentials(bfId, dto.email, ip, userAgent, admin.id))
       throw new AuthException(AUTH_ERROR_CODES.INVALID_CREDENTIALS)
     }
+    // A correct password found at the limit is refused as a wrong one over the limit is.
+    const { locked } = await pinned(this.bruteForce.settleSuccess(bfId, { reset: false }))
+    if (locked) await pinned(this.refuseLocked(bfId, dto.email, ip, userAgent, admin.id))
 
     // The epoch, then the record: a removal that finished while the password was compared is in
     // the record the checks below run on, and one that finishes later is seen by the session write.
@@ -203,7 +202,9 @@ export class PlatformAuthService {
     userAgent: string,
     userId?: string
   ): Promise<void> {
-    const crossed = await pinned(this.bruteForce.recordFailure(bfId))
+    const { crossed, locked } = await pinned(this.bruteForce.settleFailure(bfId))
+    // An attempt over the limit is answered as locked and logs no refusal.
+    if (locked) await pinned(this.refuseLocked(bfId, email, ip, userAgent, userId))
     logEvent(this.logger, 'AUTH_LOGIN_INVALID_CREDENTIALS', { plane: 'platform' })
     // The failure record and the lockout event are both attempted whatever the store answers, and
     // the first refusal is raised after both; started together, two hung appends cost one deadline.
@@ -213,6 +214,23 @@ export class PlatformAuthService {
         this.recordLockout(crossed, email, ip, userAgent, userId)
       ])
     )
+  }
+
+  /**
+   * Answers an attempt on a locked account with `ACCOUNT_LOCKED` and the seconds left. The
+   * pre-check, an attempt over the limit and a correct password found at the limit all end here.
+   */
+  private async refuseLocked(
+    bfId: string,
+    email: string,
+    ip: string,
+    userAgent: string,
+    userId?: string
+  ): Promise<never> {
+    logEvent(this.logger, 'AUTH_LOGIN_LOCKED', { plane: 'platform' })
+    const retryAfterSeconds = await pinned(this.bruteForce.getRemainingLockoutSeconds(bfId))
+    await pinned(this.recordFailed(email, 'locked_out', ip, userAgent, userId))
+    throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_LOCKED, { retryAfterSeconds })
   }
 
   /** Records the lockout once, for the failure that reached the threshold. */

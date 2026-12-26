@@ -61,8 +61,10 @@ function build(
   }
   const bruteForce = {
     isLockedOut: jest.fn().mockResolvedValue(false),
-    recordFailure: jest.fn().mockResolvedValue(undefined),
-    resetFailures: jest.fn().mockResolvedValue(undefined)
+    settleFailure: jest.fn().mockResolvedValue({ crossed: false, locked: false }),
+    settleSuccess: jest.fn().mockResolvedValue({ locked: false }),
+    resetFailures: jest.fn().mockResolvedValue(undefined),
+    getRemainingLockoutSeconds: jest.fn().mockResolvedValue(600)
   }
   const service = new PlatformAuthService(
     repo as never,
@@ -91,6 +93,7 @@ async function code(promise: Promise<unknown>): Promise<unknown> {
 describe('PlatformAuthService.login against a change in flight', () => {
   beforeEach(() => {
     jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined)
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
     jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
   })
 
@@ -135,7 +138,7 @@ describe('PlatformAuthService.login against a change in flight', () => {
     )
 
     expect(tokens.issuePlatformTokens).not.toHaveBeenCalled()
-    expect(bruteForce.recordFailure).not.toHaveBeenCalled()
+    expect(bruteForce.settleFailure).not.toHaveBeenCalled()
   })
 
   /**
@@ -167,7 +170,7 @@ describe('PlatformAuthService.login against a change in flight', () => {
     )
 
     expect(tokens.issuePlatformTokens).not.toHaveBeenCalled()
-    expect(bruteForce.recordFailure).not.toHaveBeenCalled()
+    expect(bruteForce.settleFailure).not.toHaveBeenCalled()
   })
 
   /** Scenario: the administrator was banned during the comparison. Expected: judged on the reloaded record. */
@@ -195,5 +198,37 @@ describe('PlatformAuthService.login against a change in flight', () => {
     })
 
     expect(tokens.issueMfaTempToken).toHaveBeenCalledWith(ADMIN.id, 'platform', 2)
+  })
+
+  /**
+   * Scenario: the wrong password is the attempt that finds the counter already past the limit.
+   * Expected: `account_locked` with no session, the same answer a right password gets at the limit.
+   */
+  it('answers a wrong password over the limit as locked', async () => {
+    const { service, tokens, bruteForce } = build(undefined, [])
+    bruteForce.settleFailure.mockResolvedValueOnce({ crossed: false, locked: true })
+
+    await expect(code(service.login(DTO, '1.2.3.4', 'jest'))).resolves.toBe(
+      AUTH_ERROR_CODES.ACCOUNT_LOCKED
+    )
+
+    expect(tokens.issuePlatformTokens).not.toHaveBeenCalled()
+  })
+
+  /**
+   * Scenario: the right password arrives once the counter is at the limit. Expected:
+   * `account_locked`, no session, and the counter is not reset.
+   */
+  it('refuses a right password found at the limit as locked, leaving the counter', async () => {
+    const { service, tokens, bruteForce } = build()
+    bruteForce.settleSuccess.mockResolvedValueOnce({ locked: true })
+
+    await expect(code(service.login(DTO, '1.2.3.4', 'jest'))).resolves.toBe(
+      AUTH_ERROR_CODES.ACCOUNT_LOCKED
+    )
+
+    expect(bruteForce.settleSuccess).toHaveBeenCalledWith(expect.any(String), { reset: false })
+    expect(bruteForce.resetFailures).not.toHaveBeenCalled()
+    expect(tokens.issuePlatformTokens).not.toHaveBeenCalled()
   })
 })

@@ -337,18 +337,10 @@ export class AuthService {
 
     const context = this.buildHookContext({ tenantId, email: dto.email, ip, userAgent, req })
 
-    const locked = await pinned(this.bruteForce.isLockedOut(bfIdentifier))
-    if (locked) {
-      logEvent(this.logger, 'AUTH_LOGIN_LOCKED', { plane: 'dashboard' })
-      const remainingSeconds = await pinned(
-        this.bruteForce.getRemainingLockoutSeconds(bfIdentifier)
-      )
+    if (await pinned(this.bruteForce.isLockedOut(bfIdentifier))) {
       await pinned(
-        this.failures.emit({ email: dto.email, tenantId, reason: 'locked_out' }, context)
+        this.failures.refuseLocked(bfIdentifier, { email: dto.email, tenantId }, context)
       )
-      throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_LOCKED, {
-        retryAfterSeconds: remainingSeconds
-      })
     }
 
     if (this.hooks?.beforeLogin) {
@@ -372,17 +364,15 @@ export class AuthService {
     const passwordMatch = await pinned(
       this.passwordService.compare(dto.password, found.passwordHash)
     )
+    const who = { email: dto.email, tenantId, userId: found.id }
     if (!passwordMatch) {
+      // Counted first: an attempt over the limit is answered as locked and logs no refusal.
+      await pinned(this.failures.record(bfIdentifier, who, context))
       logEvent(this.logger, 'AUTH_LOGIN_INVALID_CREDENTIALS', { plane: 'dashboard' })
-      await pinned(
-        this.failures.record(
-          bfIdentifier,
-          { email: dto.email, tenantId, userId: found.id },
-          context
-        )
-      )
       throw new AuthException(AUTH_ERROR_CODES.INVALID_CREDENTIALS)
     }
+    // A correct password found at the limit is refused as a wrong one over the limit is.
+    await pinned(this.failures.admit(bfIdentifier, who, context))
 
     // Read the epoch, then the record, and judge the record: a reset that finished while the
     // password was being compared is in it, and one that finishes later is seen by the session write.

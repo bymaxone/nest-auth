@@ -445,6 +445,7 @@ export { ProfileService } from './services/profile.service'
 // keyed by an HMAC of `dashboardLockoutSubject` under the library's own `hmacKey` — a key no
 // consumer can derive, which made the lockout unclearable from outside until v1.0.12.
 export { BruteForceService } from './services/brute-force.service'
+export type { FailureSettlement, SuccessSettlement } from './services/brute-force.service'
 export { CodeDeliveryService } from './services/code-delivery.service'
 // NOTE: MfaService is only registered in the NestJS container when
 // controllers.mfa: true OR controllers.platform: true. Importing it here for
