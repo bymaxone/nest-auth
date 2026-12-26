@@ -1,10 +1,12 @@
 /**
  * @fileoverview Runs the rules of the authentication event port against any adapter a host writes:
  * what `append` stores, how a read is scoped to a tenant, several tenants, the platform plane or none,
- * and how it filters and takes its window.
+ * how it filters and takes its window, how it orders and pages, and what `purge` deletes.
  *
  * Every case arranges its own rows under a tenant of its own and inside one random day, so the cases
- * need no empty store; a case that has to touch rows outside its window needs the adapter's `reset`.
+ * need no empty store; the case that purges across every tenant needs the adapter's `reset`. The case
+ * `purge.platform-scope` deletes the platform events dated before its day without it, so the database
+ * must be disposable either way.
  *
  * @layer Testing
  */
@@ -20,10 +22,19 @@ import type {
   AuthEventPortAdapter
 } from './auth-event-conformance.types'
 import { filterCases } from './auth-event-filter-cases'
+import { pageCases } from './auth-event-page-cases'
+import { purgeCases } from './auth-event-purge-cases'
 import { scopeCases } from './auth-event-scope-cases'
 import { windowCases } from './auth-event-window-cases'
 
-const CASES = [...appendCases, ...scopeCases, ...filterCases, ...windowCases]
+const CASES = [
+  ...appendCases,
+  ...scopeCases,
+  ...filterCases,
+  ...windowCases,
+  ...pageCases,
+  ...purgeCases
+]
 
 /** The rule ids the kit checks, in run order. */
 export const authEventConformanceCaseNames: readonly string[] = CASES.map((c) => c.name)

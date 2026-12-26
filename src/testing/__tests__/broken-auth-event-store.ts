@@ -12,7 +12,10 @@ import type {
   IAuthEventRepository,
   ListAuthEventsParams
 } from '../../server/interfaces/auth-event-repository.interface'
+import type { AuthEventPortAdapter } from '../auth-event-conformance.types'
 import { createInMemoryAuthEventStore } from '../in-memory-auth-event-store'
+import { pagedWrongly, type PagingFault } from './broken-auth-event-paging'
+import { purgedWrongly, type PurgeFault } from './broken-auth-event-purge'
 
 /** The ways the store can be broken. */
 export type Defect =
@@ -48,6 +51,26 @@ export type Defect =
   | 'fromExclusive'
   | 'toInclusive'
   | 'secondPrecision'
+  | 'oldestFirst'
+  | 'ignoresLimit'
+  | 'cursorWhenFull'
+  | 'cursorEmbedsQuery'
+  | 'emptyPageCursor'
+  | 'rawRows'
+  | 'returnsOwnObjects'
+  | 'refusesSignal'
+  | 'purgeLeavesCounters'
+  | PagingFault
+  | PurgeFault
+
+/** The paging faults, which replace the page the reference store cuts. */
+const PAGING: readonly PagingFault[] = [
+  'offsetCursor',
+  'skipsRowPerPage',
+  'cursorOnInstantOnly',
+  'cursorNamesRowId',
+  'unorderedTies'
+]
 
 /** Lets every append already started reach its next step: the gap a non-atomic store leaves open. */
 const gap = async (): Promise<void> => {
@@ -173,22 +196,102 @@ function afterTests(params: ListAuthEventsParams): RowTest[] {
   ]
 }
 
+/** What a broken store remembers between calls. */
+interface Memory {
+  aliases: Map<string, AuthEventRecord>
+  owned: Map<string, AuthEventRecord>
+}
+
+/** The page type of the port. */
+type Page = Awaited<ReturnType<IAuthEventRepository['list']>>
+
+/** A cursor that carries the whole query along with the place. */
+const embed = (cursor: string, params: ListAuthEventsParams): string =>
+  Buffer.from(JSON.stringify({ query: params, cursor })).toString('base64url')
+
+/** The place inside a cursor `embed` wrote. */
+function unembed(cursor: string): string {
+  const parsed: unknown = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'))
+  return typeof parsed === 'object' &&
+    parsed !== null &&
+    'cursor' in parsed &&
+    typeof parsed.cursor === 'string'
+    ? parsed.cursor
+    : cursor
+}
+
+/** The row a store returns: its alias for the caller's object, or its own copy of the row it keeps. */
+function returned(
+  row: AuthEventRecord,
+  has: (d: Defect) => boolean,
+  memory: Memory
+): AuthEventRecord {
+  const alias = memory.aliases.get(row.id)
+  if (alias !== undefined) return alias
+  if (!has('returnsOwnObjects')) return row
+  const kept = memory.owned.get(row.id) ?? row
+  memory.owned.set(row.id, kept)
+  return kept
+}
+
+/** The page as a broken store hands it back: the rows, their order and the cursor. */
+function shaped(
+  page: Page,
+  params: ListAuthEventsParams,
+  has: (d: Defect) => boolean,
+  memory: Memory
+): Page {
+  let items = page.items.map((row) => returned(row, has, memory))
+  if (has('oldestFirst')) items = [...items].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+  if (has('rawRows')) items = items.map((row) => ({ ...row, _id: row.id }))
+  let nextCursor = page.nextCursor
+  const last = items[items.length - 1]
+  if (
+    has('cursorWhenFull') &&
+    nextCursor === null &&
+    last !== undefined &&
+    items.length === params.limit
+  ) {
+    nextCursor = Buffer.from(JSON.stringify([Date.parse(last.at), last.id])).toString('base64url')
+  }
+  if (has('cursorEmbedsQuery') && nextCursor !== null) nextCursor = embed(nextCursor, params)
+  if (has('emptyPageCursor') && items.length === 0) nextCursor = ''
+  return { items, nextCursor }
+}
+
+/** The read as a broken store sends it to the reference store. */
+function sent(params: ListAuthEventsParams, has: (d: Defect) => boolean): ListAuthEventsParams {
+  const next = { ...params }
+  if (has('ignoresLimit')) next.limit = 1000
+  if (has('cursorEmbedsQuery') && next.cursor !== undefined) next.cursor = unembed(next.cursor)
+  return next
+}
+
 /**
  * A store over the reference store with the given defects.
  *
  * @param defects - The ways to break it; none gives a sound store.
- * @returns The broken port.
+ * @returns The broken port with a `reset` that empties the store under it.
  */
-export function brokenAuthEventStore(defects: readonly Defect[]): IAuthEventRepository {
+export function brokenAuthEventAdapter(defects: readonly Defect[]): AuthEventPortAdapter {
   const has = (d: Defect): boolean => defects.includes(d)
-  const inner = createInMemoryAuthEventStore().repository
-  const aliases = new Map<string, AuthEventRecord>()
+  const store = createInMemoryAuthEventStore()
+  const inner = store.repository
+  const memory: Memory = { aliases: new Map(), owned: new Map() }
+  const fault = PAGING.find(has)
+  const counterStore = createInMemoryAuthEventStore()
+  const counters = counterStore.repository
   let flight = 0
-  return {
+  const repository: IAuthEventRepository = {
     ...inner,
+    ...(has('purgeLeavesCounters')
+      ? { countByReason: counters.countByReason, countByIp: counters.countByIp }
+      : {}),
+    purge: async (params) => await purgedWrongly(inner, params, has),
     append: async (event) => {
       const row = written(event, has)
-      if (has('keepsCallersObject')) aliases.set(event.id, event)
+      if (has('keepsCallersObject')) memory.aliases.set(event.id, event)
+      if (has('purgeLeavesCounters')) await counters.append(row)
       if (!has('losesRacingAppends')) return await inner.append(row)
       const clash = flight > 0
       flight += 1
@@ -197,16 +300,25 @@ export function brokenAuthEventStore(defects: readonly Defect[]): IAuthEventRepo
       if (!clash) await inner.append(row)
     },
     list: async (params, options) => {
+      if (has('refusesSignal') && options !== undefined) throw new Error('not a filter')
       const wide = has('filterAfterLimit') ? withoutFilters(params) : params
-      const { params: next, after } = filtered(scoped(wide, has), has)
+      const { params: next, after } = filtered(scoped(sent(wide, has), has), has)
       if (has('filterAfterLimit')) after.push(...afterTests(params))
-      const page = await inner.list(next, options)
-      return {
-        ...page,
-        items: page.items
-          .filter((row) => after.every((test) => test(row)))
-          .map((item) => aliases.get(item.id) ?? item)
-      }
+      const page =
+        fault === undefined
+          ? await inner.list(next, options)
+          : await pagedWrongly(inner, fault, next, options)
+      return shaped(
+        { ...page, items: page.items.filter((row) => after.every((t) => t(row))) },
+        params,
+        has,
+        memory
+      )
     }
   }
+  const reset = async (): Promise<void> => {
+    await store.reset()
+    await counterStore.reset()
+  }
+  return { repository, reset }
 }

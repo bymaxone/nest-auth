@@ -13,13 +13,15 @@ import type { IAuthEventRepository } from '../server/interfaces/auth-event-repos
  * Cases isolate themselves with a tenant id of their own and a window of one random day between 2001 and
  * 2019, so they run against a store that holds other rows. Point the kit at a test database: it appends
  * rows dated 2001 to 2019, so a store that expires rows with a TTL, or that partitions on `at` and drops
- * or refuses old partitions, would lose or reject them.
+ * or refuses old partitions, would lose or reject them. The case `purge.platform-scope` deletes every
+ * platform event dated before its day, whoever wrote it, and runs without `reset`: the database must be
+ * disposable even when the adapter has none.
  */
 export interface AuthEventPortAdapter {
   /** The authentication event port under test. */
   repository: IAuthEventRepository
   /**
-   * Deletes every event of the store. A case that has to touch rows outside its window needs it:
+   * Deletes every event of the store. The case that deletes across every tenant needs it:
    * without it the case is skipped, and `requireAll` turns the skip into a failure. It deletes
    * everything the database holds, so point the kit at a disposable one.
    */

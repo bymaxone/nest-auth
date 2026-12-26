@@ -18,6 +18,10 @@ export interface MatrixRow {
   alsoFails?: { name: string; because: string }[]
 }
 
+const PAGE_CUT = 'it needs a page cut at the limit'
+const ORDER = 'it checks the order of the rows it reads'
+const FOLLOWS = 'it follows a cursor over rows'
+
 const READS_PLATFORM = 'it reads the platform event back'
 
 export const MATRIX: MatrixRow[] = [
@@ -27,7 +31,8 @@ export const MATRIX: MatrixRow[] = [
     defects: ['dropsVia'],
     failsIn: 'append.round-trip',
     alsoFails: [
-      { name: 'list.filter.session-family', because: 'it reads the family back to filter on it' }
+      { name: 'list.filter.session-family', because: 'it reads the family back to filter on it' },
+      { name: 'list.page.cursor-small', because: 'it filters on the family it wrote' }
     ]
   },
   {
@@ -135,7 +140,8 @@ export const MATRIX: MatrixRow[] = [
     failsIn: 'list.scope.tenant-ids',
     alsoFails: [
       { name: 'list.scope.fifty-tenants', because: 'it lists fifty tenants' },
-      { name: 'list.scope.plane', because: 'it lists the tenant and the empty tenant' }
+      { name: 'list.scope.plane', because: 'it lists the tenant and the empty tenant' },
+      { name: 'list.page.cursor-survives-purge', because: 'it lists two tenants' }
     ]
   },
   {
@@ -272,5 +278,204 @@ export const MATRIX: MatrixRow[] = [
     wrongStore: 'the instant is stored to the second',
     defects: ['secondPrecision'],
     failsIn: 'list.window.millisecond-precision'
+  },
+  {
+    rule: 'list: newest first',
+    wrongStore: 'rows come back oldest first',
+    defects: ['oldestFirst'],
+    failsIn: 'list.order.newest-first',
+    alsoFails: [
+      { name: 'list.page.every-row-once', because: ORDER },
+      { name: 'list.page.cursor-survives-append', because: ORDER },
+      { name: 'list.page.cursor-survives-purge', because: ORDER }
+    ]
+  },
+  {
+    rule: 'list: a page holds at most `limit` rows',
+    wrongStore: 'the limit is ignored and every row comes back',
+    defects: ['ignoresLimit'],
+    failsIn: 'list.page.limit',
+    alsoFails: [
+      { name: 'list.page.last-page-has-no-cursor', because: PAGE_CUT },
+      { name: 'list.page.cursor-survives-append', because: PAGE_CUT },
+      { name: 'list.page.cursor-survives-purge', because: PAGE_CUT },
+      { name: 'list.page.cursor-small', because: PAGE_CUT }
+    ]
+  },
+  {
+    rule: 'list: the page with the final row has no cursor',
+    wrongStore: 'a full page always carries a cursor',
+    defects: ['cursorWhenFull'],
+    failsIn: 'list.page.last-page-has-no-cursor'
+  },
+  {
+    rule: 'list: pages give every row once',
+    wrongStore: 'the cursor skips a row after every page',
+    defects: ['skipsRowPerPage'],
+    failsIn: 'list.page.every-row-once',
+    alsoFails: [
+      { name: 'list.page.last-page-has-no-cursor', because: FOLLOWS },
+      { name: 'list.page.ties-across-pages', because: FOLLOWS },
+      { name: 'list.page.tie-order-deterministic', because: FOLLOWS },
+      { name: 'list.page.cursor-survives-append', because: FOLLOWS },
+      { name: 'list.page.cursor-survives-purge', because: FOLLOWS },
+      {
+        name: 'list.page.cursor-small',
+        because: 'it gives no cursor when one row is left after the page'
+      }
+    ]
+  },
+  {
+    rule: 'list: rows sharing an instant are neither dropped nor repeated across pages',
+    wrongStore: 'the cursor holds the instant alone',
+    defects: ['cursorOnInstantOnly'],
+    failsIn: 'list.page.ties-across-pages',
+    alsoFails: [
+      { name: 'list.page.tie-order-deterministic', because: 'it pages over rows that tie' }
+    ]
+  },
+  {
+    rule: 'list: rows sharing an instant keep one order whatever the page size',
+    wrongStore: 'ties are ordered by the page size',
+    defects: ['unorderedTies'],
+    failsIn: 'list.page.tie-order-deterministic',
+    alsoFails: [
+      {
+        name: 'list.page.cursor-survives-purge',
+        because: 'its cursor names the row the case purges'
+      }
+    ]
+  },
+  {
+    rule: 'list: a cursor keeps its place when events are appended',
+    wrongStore: 'the cursor is an offset into the newest-first rows',
+    defects: ['offsetCursor'],
+    failsIn: 'list.page.cursor-survives-append',
+    alsoFails: [{ name: 'list.page.cursor-survives-purge', because: 'the purge moves the offset' }]
+  },
+  {
+    rule: 'list: a cursor keeps its place when the row it names is purged',
+    wrongStore: 'the cursor names a row id and restarts when that row is gone',
+    defects: ['cursorNamesRowId'],
+    failsIn: 'list.page.cursor-survives-purge'
+  },
+  {
+    rule: 'list: the cursor is small',
+    wrongStore: 'the cursor carries the whole query',
+    defects: ['cursorEmbedsQuery'],
+    failsIn: 'list.page.cursor-small'
+  },
+  {
+    rule: 'list: an empty window answers no rows and no cursor',
+    wrongStore: 'an empty page carries an empty cursor',
+    defects: ['emptyPageCursor'],
+    failsIn: 'list.page.empty',
+    alsoFails: [
+      {
+        name: 'list.filter.email',
+        because: 'its read of a query that matches no row ends on an empty page'
+      },
+      {
+        name: 'list.scope.plane-and-tenant',
+        because: 'its read of a query that matches no row ends on an empty page'
+      },
+      {
+        name: 'purge.platform-scope',
+        because: 'its read of a query that matches no row ends on an empty page'
+      },
+      {
+        name: 'purge.unscoped-all-tenants',
+        because: 'its read of a query that matches no row ends on an empty page'
+      }
+    ]
+  },
+  {
+    rule: 'list: a row has the twelve fields of an event and no other',
+    wrongStore: 'rows come back with the store column `_id`',
+    defects: ['rawRows'],
+    failsIn: 'list.row-shape'
+  },
+  {
+    rule: 'list: a read returns copies',
+    wrongStore: 'the store returns the objects it keeps',
+    defects: ['returnsOwnObjects'],
+    failsIn: 'list.copy-out'
+  },
+  {
+    rule: 'list: a read accepts a signal',
+    wrongStore: 'the second argument is refused',
+    defects: ['refusesSignal'],
+    failsIn: 'list.signal-accepted'
+  },
+  {
+    rule: 'purge: a row at `before` stays',
+    wrongStore: '`before` is inclusive',
+    defects: ['purgeInclusive'],
+    failsIn: 'purge.older-than-before-only',
+    alsoFails: [{ name: 'purge.reads-agree', because: 'it purges up to a row and counts the rest' }]
+  },
+  {
+    rule: 'purge: the answer is the rows deleted',
+    wrongStore: 'the answer is the limit asked for',
+    defects: ['purgeReturnsLimit'],
+    failsIn: 'purge.returns-deleted-count',
+    alsoFails: [
+      { name: 'purge.older-than-before-only', because: 'it reads the answer' },
+      { name: 'purge.limit', because: 'it reads the answer' },
+      { name: 'purge.tenant-scope', because: 'it reads the answer' },
+      { name: 'purge.unscoped-all-tenants', because: 'it reads the answer' }
+    ]
+  },
+  {
+    rule: 'purge: a call deletes at most `limit` rows',
+    wrongStore: 'the limit is ignored',
+    defects: ['purgeIgnoresLimit'],
+    failsIn: 'purge.limit'
+  },
+  {
+    rule: 'purge: a bounded call never deletes a row at or after `before`',
+    wrongStore: 'a bounded call deletes the oldest rows whatever `before` says',
+    defects: ['purgeLimitIgnoresBefore'],
+    failsIn: 'purge.limit-keeps-newer',
+    alsoFails: [
+      { name: 'purge.older-than-before-only', because: 'it keeps a row at `before`' },
+      { name: 'purge.returns-deleted-count', because: 'it keeps rows after `before`' },
+      { name: 'purge.reads-agree', because: 'it keeps a row at `before`' }
+    ]
+  },
+  {
+    rule: 'purge: only the tenant asked for is purged',
+    wrongStore: 'the tenant is ignored',
+    defects: ['purgeIgnoresTenant'],
+    failsIn: 'purge.tenant-scope',
+    alsoFails: [
+      { name: 'purge.platform-scope', because: 'it keeps the rows of a tenant' },
+      { name: 'list.page.cursor-survives-purge', because: 'it purges one of two tenants it reads' }
+    ]
+  },
+  {
+    rule: 'purge: the empty tenant is the platform only',
+    wrongStore: 'the empty tenant is read as no tenant',
+    defects: ['emptyTenantPurgesAll'],
+    failsIn: 'purge.platform-scope'
+  },
+  {
+    rule: 'purge: no tenant purges every tenant and the platform',
+    wrongStore: 'no tenant is read as the platform',
+    defects: ['unscopedPurgesPlatformOnly'],
+    failsIn: 'purge.unscoped-all-tenants'
+  },
+  {
+    rule: 'purge: nothing to delete answers 0',
+    wrongStore: 'an empty purge answers -1',
+    defects: ['purgeEmptyIsMinusOne'],
+    failsIn: 'purge.empty',
+    alsoFails: [{ name: 'purge.limit', because: 'its last call finds nothing left' }]
+  },
+  {
+    rule: 'purge: counts follow the rows',
+    wrongStore: 'the counters are not decremented',
+    defects: ['purgeLeavesCounters'],
+    failsIn: 'purge.reads-agree'
   }
 ]

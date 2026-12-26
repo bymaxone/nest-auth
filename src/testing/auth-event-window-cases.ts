@@ -7,7 +7,7 @@
 
 import { defineCase, expectRows, type AuthEventKitCase } from './auth-event-case-kit'
 
-/** The offset of the first instant of a window case, a whole second after the start of the day. */
+/** The offset of the first instant of a window case, one minute after the start of the day. */
 const BASE = 60_000
 
 /** The window cases, in run order. */

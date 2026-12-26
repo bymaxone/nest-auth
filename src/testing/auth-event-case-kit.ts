@@ -130,6 +130,20 @@ export function expectRows(
   )
 }
 
+/** Asserts that `rows` are the `expected` records in that order, naming the first place they differ. */
+export function expectOrder(
+  rows: readonly { id: string }[],
+  expected: readonly { id: string }[],
+  message: string
+): void {
+  const at = rows.findIndex((row, index) => row.id !== expected[index]?.id)
+  expectThat(
+    rows.length === expected.length && at === -1,
+    `${message}: expected ${expected.length} rows in order, got ${rows.length}` +
+      (at === -1 ? '' : `, the first difference at ${at}`)
+  )
+}
+
 /** A value as a failure message shows it: JSON, cut at 60 characters with its length. */
 function shown(value: unknown): string {
   const json = JSON.stringify(value)
