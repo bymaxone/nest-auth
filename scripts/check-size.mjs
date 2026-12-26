@@ -366,8 +366,8 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // It also carries the workspace directory read: the contract entries of the four optional repository reads,
 // the guard that copies a host's answer, the invitation index count and the export helper that lets the admin
 // subpath inject the repository.
-// It also carries the second-factor event records (`record-account-event`, the one module that entered the bundle)
-// and their four call sites, with no prose that could live in an erased file.
+// It also carries the second-factor event records: `record-account-event`, the one module that entered the bundle,
+// and its four call sites.
 // The server line holds the measured entry, 250,987 B, plus 30 B of headroom. It includes the second session revocation after
 // the row's removal and the invitation withdrawal of both deletion paths. The embedded package version can move
 // the compressed size without changing the raw length.
