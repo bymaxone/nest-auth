@@ -410,7 +410,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   `excludeStatuses`, and the sole-owner read passes `['pending_deletion']`, so the store skips those
   rows before it pages and the read reaches the last page. The service stays correct on a store that
   ignores the filter (it drops those rows itself), but then keeps the old page limit. **Apply to a
-  derived backend:** see the **Breaking** entry under Changed.
+  derived backend:** see the **Breaking** entry under Breaking.
 
 ## [1.10.0] - 2026-12-20
 
