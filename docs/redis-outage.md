@@ -103,7 +103,7 @@ absorbed, and a call the answer does depend on never is. The two cases a literal
 table would get wrong are pinned in `test/e2e/outage-absorbed.e2e-spec.ts`: a logout whose
 session-metadata cleanup (`AuthService.revokeSessionMetadata`) fails still answers 204, because the
 revocation writes that decide it already succeeded; and a failed login whose lockout read fails
-still answers its 401. That read is the one TTL read of `LoginFailureReporter.fireLockoutHook`,
+still answers its 401. That read is the TTL read inside `LoginFailureReporter.fireLockoutHook`,
 made only for the failure that reaches the threshold and only when the host defines `onLockout`.
 The lockout pre-check before the password is judged is not
 absorbed and answers 503.
