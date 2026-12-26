@@ -66,6 +66,8 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 - The 1.12.0 notes for the testing entry, completed. The kit case `read.across-tenants-tie` seeds accounts of two tenants that share one instant, with the same ids in both tenants, not two ids. `seedWithId(account, id)` is a new required member of the exported `InMemoryUserDirectoryStore`, so a host that builds that type by hand or types a test double against it must add it to keep compiling; the store `createInMemoryUserDirectoryStore` returns has it. The tenant registry kit exports `runTenantRegistryPortConformance`, `tenantRegistryPortConformanceCases`, `tenantRegistryConformanceCaseNames`, `TenantRegistryCaseSkipped` and the `TenantRegistryPortAdapter` and `InMemoryTenantRegistry` types. The optional methods `IPlatformUserRepository` gains are `create`, `list`, `count`, `updateRole` and `updateStatusGuarded`.
 
+- Two README snippets now compile. `BymaxAuthModule.registerAsync` was shown with an empty object in the `BymaxAuthAdminModule` and `BymaxAuthRateLimitModule` examples, which the type rejects; both pass `{ useFactory: authOptions }`. The published-surface gate had stopped compiling the documentation snippets, and now does.
+
 ## [1.12.0] - 2026-12-25
 
 ### Breaking

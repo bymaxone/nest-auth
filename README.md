@@ -2200,7 +2200,11 @@ import { BymaxAuthModule } from '@bymax-one/nest-auth'
 import { BymaxAuthAdminModule } from '@bymax-one/nest-auth/admin'
 
 @Module({
-  imports: [BymaxAuthAdminModule.forRoot({ auth: BymaxAuthModule.registerAsync({/* … */}) })]
+  imports: [
+    BymaxAuthAdminModule.forRoot({
+      auth: BymaxAuthModule.registerAsync({ useFactory: authOptions })
+    })
+  ]
 })
 export class AppModule {}
 ```
@@ -2390,7 +2394,7 @@ import {
   AuthRateLimitDescriptionService
 } from '@bymax-one/nest-auth/rate-limit'
 
-const auth = BymaxAuthModule.registerAsync({/* … */})
+const auth = BymaxAuthModule.registerAsync({ useFactory: authOptions })
 
 @Module({ imports: [auth, BymaxAuthRateLimitModule.forRoot({ auth, isGlobal: true })] })
 export class AppModule {}
