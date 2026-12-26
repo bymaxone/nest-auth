@@ -403,6 +403,10 @@ export class InvitationService {
    * the address belongs to, which has already been authorized. Nothing is logged here, since the
    * removal logs itself.
    *
+   * This method performs no authorization: it trusts its caller to have established the right to remove the
+   * address's invitation, so a caller acting for a signed-in user goes through `revokeInvitation`, which
+   * judges the revoker and logs.
+   *
    * @param tenantId - The tenant the invitation was issued for.
    * @param email - The address, normalized at this boundary.
    * @returns `true` when a pending invitation was removed, `false` when none was.
