@@ -208,3 +208,16 @@ describe('a member losing a race to a suspension', () => {
     )
   })
 })
+
+describe('finalizeDeletion after an operator change', () => {
+  it.each([
+    ['a suspended workspace', workspaceRow({ status: 'suspended' })],
+    ['a workspace reactivated with no schedule', workspaceRow({ deletionScheduledAt: null })]
+  ])('keeps %s: nothing is finalized', async (_name, found) => {
+    const { service, workspaces } = build()
+    workspaces.findById.mockResolvedValue(found)
+
+    await expect(service.finalizeDeletion(WORKSPACE_REF)).resolves.toBe('not_pending')
+    expect(workspaces.updateStatus).not.toHaveBeenCalled()
+  })
+})

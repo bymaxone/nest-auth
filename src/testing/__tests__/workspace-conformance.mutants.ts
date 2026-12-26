@@ -314,6 +314,15 @@ export const workspaceMutants: Record<string, Mutant> = {
         })
     }
   }),
+  'ws.status.operator-round-trip': ({ ws }) => ({
+    ws: {
+      updateStatus: async (p) =>
+        ws.updateStatus({
+          ...p,
+          expectedStatus: (await ws.findById(p))?.status ?? p.expectedStatus
+        })
+    }
+  }),
   'ws.status.stale-instant-conflict': ({ ws }) => ({
     ws: { updateStatus: (p) => ws.updateStatus(omit(p, 'expectedDeletionScheduledAt')) }
   }),

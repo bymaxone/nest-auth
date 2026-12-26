@@ -273,6 +273,45 @@ async function statusLostCasRace(k: CaseKit): Promise<void> {
   expectEqual((await k.ws.findById(ref))?.status, winner, "the stored status is the winner's")
 }
 
+/**
+ * An operator suspends and reactivates a workspace: no member actor, the audit event carries the
+ * operator, and reactivating stores no schedule. A repeat finds the status already moved.
+ */
+async function statusOperatorRoundTrip(k: CaseKit): Promise<void> {
+  const { ref } = await k.workspace()
+  const operator = { actorPlane: 'platform', actorId: 'operator-1' } as const
+  const move = (
+    status: 'suspended' | 'active',
+    expectedStatus: 'active' | 'suspended'
+  ): Promise<string> =>
+    k.ws.updateStatus({
+      ...ref,
+      status,
+      expectedStatus,
+      deletionScheduledAt: null,
+      audit:
+        status === 'suspended'
+          ? {
+              ...audit.workspace(ref, null),
+              ...operator,
+              type: 'workspace.suspended',
+              reason: 'a reason'
+            }
+          : { ...audit.workspace(ref, null), ...operator, type: 'workspace.reactivated' }
+    })
+  expectEqual(await move('suspended', 'active'), 'ok', 'an operator suspends an active workspace')
+  expectEqual((await k.ws.findById(ref))?.status, 'suspended', 'the workspace is suspended')
+  expectEqual(await move('suspended', 'active'), 'status_conflict', 'a repeat finds it moved')
+  expectEqual(await move('active', 'suspended'), 'ok', 'an operator reactivates it')
+  const found = await k.ws.findById(ref)
+  expectEqual(
+    [found?.status, found?.deletionScheduledAt],
+    ['active', null],
+    'it is active with no schedule'
+  )
+  expectEqual(await move('active', 'suspended'), 'status_conflict', 'a second repeat conflicts')
+}
+
 /** The workspace port's cases. */
 export const workspaceCases: KitCase[] = [
   { name: 'ws.create.active-with-owner', run: createActiveWithOwner },
@@ -290,5 +329,6 @@ export const workspaceCases: KitCase[] = [
   { name: 'ws.status.demoted-actor-actor_changed', run: statusDemotedActor },
   { name: 'ws.status.no-actor-skips-check', run: statusNoActor },
   { name: 'ws.status.missing-not-found', run: statusMissing },
-  { name: 'ws.status.lost-cas-race', run: statusLostCasRace }
+  { name: 'ws.status.lost-cas-race', run: statusLostCasRace },
+  { name: 'ws.status.operator-round-trip', run: statusOperatorRoundTrip }
 ]
