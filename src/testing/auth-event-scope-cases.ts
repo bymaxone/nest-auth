@@ -43,20 +43,22 @@ export const scopeCases: AuthEventKitCase[] = [
   }),
   defineCase('list.scope.platform-tenant-is-a-tenant', async (kit) => {
     const platform = await kit.put({ tenantId: '' })
-    const dashboard = await kit.put()
+    await kit.put()
     const rows = await kit.read({ tenantId: '' })
     rowOf(rows, platform.id, 'the platform event of a read of the empty tenant')
     expectThat(
-      rows.every((row) => row.tenantId === '') && hasNoneOf(rows, [dashboard]),
+      rows.every((row) => row.tenantId === ''),
       'the empty tenant names the platform plane, never an absent tenant'
     )
   }),
   defineCase('list.scope.tenant-excludes-platform', async (kit) => {
-    const platform = await kit.put({ tenantId: '' })
+    await kit.put({ tenantId: '' })
     const mine = await kit.put()
-    const rows = await kit.read({ tenantId: kit.own })
-    expectRows(rows, [mine], 'a read of a tenant returns that tenant only')
-    expectThat(hasNoneOf(rows, [platform]), 'a read of a tenant never returns the platform plane')
+    expectRows(
+      await kit.read({ tenantId: kit.own }),
+      [mine],
+      'a read of a tenant returns that tenant only'
+    )
   }),
   defineCase('list.scope.tenant-ids', async (kit) => {
     const [first, second, third] = [kit.own, kit.tenant(), kit.tenant()]

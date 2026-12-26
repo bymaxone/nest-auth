@@ -86,7 +86,10 @@ describe('createInMemoryAuthEventStore', () => {
     'not a cursor',
     Buffer.from('{}').toString('base64url'),
     Buffer.from('[1]').toString('base64url'),
-    Buffer.from('[1,2]').toString('base64url')
+    Buffer.from('[1,2]').toString('base64url'),
+    Buffer.from('[0,"z",3]').toString('base64url'),
+    Buffer.from('7').toString('base64url'),
+    Buffer.from('null').toString('base64url')
   ])('restarts the list on the malformed cursor %p', async (cursor) => {
     const { repository } = createInMemoryAuthEventStore()
     await repository.append(event())

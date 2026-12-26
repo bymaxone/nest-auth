@@ -66,7 +66,7 @@ function matchesFilter(row: AuthEventRecord, filter: AuthEventsFilter): boolean 
 /** Orders two places, newest first: later instant first, then the larger id. */
 function newestFirst(a: Place, b: Place): number {
   if (a[0] !== b[0]) return b[0] - a[0]
-  return Number(a[1] < b[1]) - Number(a[1] > b[1])
+  return a[1] < b[1] ? 1 : -1
 }
 
 /** The place of a row. */
@@ -80,10 +80,10 @@ const cursorAfter = (row: AuthEventRecord): string =>
 function readCursor(cursor: string | undefined): Place | null {
   if (cursor === undefined) return null
   try {
-    const parsed: unknown = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'))
-    if (!Array.isArray(parsed) || parsed.length !== 2) return null
-    const [at, id] = parsed as unknown[]
-    return typeof at === 'number' && typeof id === 'string' ? [at, id] : null
+    const [at, id, ...extra] = JSON.parse(
+      Buffer.from(cursor, 'base64url').toString('utf8')
+    ) as unknown[]
+    return extra.length === 0 && typeof at === 'number' && typeof id === 'string' ? [at, id] : null
   } catch {
     return null
   }
@@ -116,20 +116,14 @@ function reasonCounts(rows: readonly AuthEventRecord[]): AuthEventReasonCount[] 
 
 /** Counts the rows by address, the busiest first. */
 function ipCounts(rows: readonly AuthEventRecord[], topN: number | undefined): AuthEventIpCount[] {
-  const groups = new Map<string, { count: number; users: Set<string> }>()
-  for (const row of rows) {
-    const group = groups.get(row.ip) ?? { count: 0, users: new Set<string>() }
-    group.count += 1
-    if (row.userId !== null) group.users.add(row.userId)
-    groups.set(row.ip, group)
-  }
-  const counted = [...groups].map(([ip, g]) => ({
-    ip,
-    count: g.count,
-    distinctUsers: g.users.size
-  }))
-  counted.sort((a, b) => b.count - a.count || Number(a.ip > b.ip) - Number(a.ip < b.ip))
-  return topN === undefined ? counted : counted.slice(0, topN)
+  const addresses = [...new Set(rows.map((row) => row.ip))].sort()
+  const counted = addresses.map((ip) => {
+    const own = rows.filter((row) => row.ip === ip)
+    const users = new Set(own.flatMap((row) => (row.userId === null ? [] : [row.userId])))
+    return { ip, count: own.length, distinctUsers: users.size }
+  })
+  counted.sort((a, b) => b.count - a.count)
+  return counted.slice(0, topN)
 }
 
 /**
