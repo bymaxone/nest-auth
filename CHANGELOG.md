@@ -125,7 +125,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   `unlock` is a service method with no route, so it stores the placeholder address and an empty agent, and it has
   no account id since the call names the account by its address. Each is stored after the change it describes and
   after its hook or notice. `PasswordResetService.changePassword` takes an optional trailing `client` (address and
-  agent) that the route passes; a host that calls it directly without one stores the placeholder.
+  agent, typed `AccountEventClient`, now exported) that the route passes; a host that calls it directly without one stores the placeholder.
   With `events.mode: 'required'` a refused append answers `503 auth.service_unavailable` with the change already
   written. A record never keeps a notice, a hook or a session sweep from running, and when the sweep or the
   notice beside a record is refused too, the caller gets that error rather than the append's.
