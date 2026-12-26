@@ -134,7 +134,9 @@ export function projectPage(
   if (!Array.isArray(items)) throw unavailable()
   if (
     nextCursor !== null &&
-    (typeof nextCursor !== 'string' || nextCursor.length > MAX_STORE_CURSOR)
+    (typeof nextCursor !== 'string' ||
+      nextCursor.length === 0 ||
+      nextCursor.length > MAX_STORE_CURSOR)
   ) {
     throw unavailable()
   }

@@ -35,7 +35,8 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   and `describeConfig` reports whether the store is configured and reachable and the bounds it enforces. A caller sees a network and a
   keyed handle for each address, never the address. A cursor is sealed to the tenant, the window and every filter. A row the store
   returns outside the tenant or the filters is left out and counted. Every read is audited as `auth.events.read` through
-  `onAdminAction` before the store is asked, so a host with no hook gets `503 auth.audit_unavailable`.
+  `onAdminAction` before the store is asked, so a host with no hook gets `503 auth.audit_unavailable`. A store cursor that is empty or
+  longer than 1,024 characters answers `503`; the sealed cursor a caller sends back may be up to 8,308 characters.
   **Apply to a derived backend:** nothing is required. The main module now exports `BYMAX_AUTH_EVENT_REPOSITORY` when the host binds
   it, so the admin module reads the instance the host supplied.
 - `HookContext.actor`, the `AdminAuditActor` that removed an account, on `beforeAccountDeletion` and `afterAccountDeletion` when `AuthAccountAdminService.deleteUser` made the removal, so a host's audit or legal-hold hook can say who acted. The same context reaches `onWorkspaceEvent` for the `member.removed` event of each membership the removal drops, so that hook also carries the actor. It is additive and optional; it is absent on the account's own deletion and on every hook outside a removal made by `deleteUser`.

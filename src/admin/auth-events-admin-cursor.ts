@@ -22,8 +22,21 @@ const VERSION = 1
 /** The domain of the seal, so it can never equal another HMAC the library computes under the same key. */
 const DOMAIN = 'auth-event-cursor'
 
-/** The longest store cursor sealed, so the sealed form stays within what a read accepts. */
-export const MAX_STORE_CURSOR = 2000
+/** The longest store cursor the port allows: a non-empty string of at most this many characters. */
+export const MAX_STORE_CURSOR = 1024
+
+/** The bytes the sealed form adds around the store cursor: `{"v":1,"c":"`, `","m":"`, the 64-digit seal and `"}`. */
+const SEALED_FRAME_BYTES = 12 + 7 + 64 + 2
+
+/** The most bytes one character of a store cursor takes once JSON-escaped: `\u0001` is six. */
+const MAX_ESCAPED_BYTES = 6
+
+/**
+ * The longest sealed cursor a caller can hold: the base64url length of the largest sealed form of a store cursor of
+ * {@link MAX_STORE_CURSOR} characters, every one of them escaped to six bytes.
+ */
+export const MAX_SEALED_CURSOR =
+  Math.ceil((MAX_STORE_CURSOR * MAX_ESCAPED_BYTES + SEALED_FRAME_BYTES) / 3) * 4
 
 const DIGEST = /^[0-9a-f]{64}$/
 

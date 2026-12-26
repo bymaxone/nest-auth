@@ -87,6 +87,32 @@ export interface Rig {
   answer: { value: unknown | (() => Promise<unknown>) }
 }
 
+/** A repository whose `list` records what it was asked and answers `answer`; every other port method fails the test. */
+function eventStore(
+  calls: ListAuthEventsParams[],
+  signals: (AbortSignal | undefined)[],
+  answer: Rig['answer']
+): IAuthEventRepository {
+  const never = (name: string) => (): never => {
+    throw new Error(`the event read called ${name}`)
+  }
+  return {
+    append: never('append'),
+    countByReason: never('countByReason'),
+    countByIp: never('countByIp'),
+    purge: never('purge'),
+    list: jest.fn(async (params: ListAuthEventsParams, options?: { signal?: AbortSignal }) => {
+      calls.push(params)
+      signals.push(options?.signal)
+      const value = answer.value
+      return (typeof value === 'function' ? await (value as () => Promise<unknown>)() : value) as {
+        items: AuthEventRecord[]
+        nextCursor: string | null
+      }
+    })
+  }
+}
+
 /** Builds the service over a store that answers `answer`, and a hook that records every audit event. */
 export function rig(
   over: {
@@ -103,14 +129,7 @@ export function rig(
   const answer: Rig['answer'] = {
     value: { items: over.items ?? [], nextCursor: over.nextCursor ?? null }
   }
-  const store = {
-    list: jest.fn(async (params: ListAuthEventsParams, options?: { signal?: AbortSignal }) => {
-      calls.push(params)
-      signals.push(options?.signal)
-      const value = answer.value
-      return typeof value === 'function' ? await (value as () => Promise<unknown>)() : value
-    })
-  } as unknown as IAuthEventRepository
+  const store = eventStore(calls, signals, answer)
   const hooks: IAuthHooks =
     over.hook === null
       ? {}

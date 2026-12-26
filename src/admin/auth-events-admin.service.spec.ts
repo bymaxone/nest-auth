@@ -223,7 +223,8 @@ describe('AuthEventsAdminService.listEvents', () => {
     ['no page', null],
     ['items that are not a list', { items: 'x', nextCursor: null }],
     ['a cursor that is not text', { items: [], nextCursor: 7 }],
-    ['a cursor too long to seal', { items: [], nextCursor: 'c'.repeat(2001) }]
+    ['a cursor that is empty', { items: [], nextCursor: '' }],
+    ['a cursor over 1024 characters', { items: [], nextCursor: 'c'.repeat(1025) }]
   ])('answers 503 when the store answers %s', async (_name, value) => {
     const r = rig()
     r.answer.value = value

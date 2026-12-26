@@ -9,7 +9,8 @@ import { isIP } from 'node:net'
 import { AUTH_EVENT_TYPES, AUTH_EVENT_VOCABULARY } from '@bymax-one/nest-auth'
 import type { AuthEventPlane, AuthEventType, AuthEventsFilter } from '@bymax-one/nest-auth'
 
-import { invalid, readCursor, text } from './account-admin-input'
+import { invalid, text } from './account-admin-input'
+import { MAX_SEALED_CURSOR } from './auth-events-admin-cursor'
 import { isMaskedAddress } from './auth-events-admin-masked'
 import { maskAddress, UNKNOWN_ADDRESS } from './mask-address'
 
@@ -157,6 +158,13 @@ function readWindow(raw: object, bounds: EventReadBounds): { fromMs: number; toM
   return { fromMs, toMs }
 }
 
+/** Reads the sealed cursor of a caller: text no longer than the largest sealed form of a store cursor, or absent. */
+function readSealedCursor(value: unknown): string | undefined {
+  if (value === undefined) return undefined
+  if (typeof value !== 'string' || value.length > MAX_SEALED_CURSOR) throw invalid()
+  return value
+}
+
 /**
  * Validates the filters and the page of a read of the event log.
  *
@@ -178,7 +186,7 @@ export function readEventQuery(raw: unknown, bounds: EventReadBounds): EventQuer
   const ip = own(raw, 'ip')
   const sessionFamily = own(raw, 'sessionFamily')
   const plane = own(raw, 'plane')
-  const cursor = readCursor(own(raw, 'cursor'))
+  const cursor = readSealedCursor(own(raw, 'cursor'))
   const tenantId = own(raw, 'tenantId')
   return {
     filter: {
