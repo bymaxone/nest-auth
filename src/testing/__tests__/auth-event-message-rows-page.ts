@@ -72,8 +72,7 @@ export const PAGE_MESSAGES: MessageRow[] = [
   {
     defects: ['firstTenantIdOnly'],
     name: 'list.page.cursor-survives-purge',
-    message:
-      'a purge of the row a cursor points at loses nothing of the rest: expected 2 rows in order, got 0'
+    message: 'a page that is not the last has a cursor'
   },
   {
     defects: ['oldestFirst'],
@@ -103,19 +102,17 @@ export const PAGE_MESSAGES: MessageRow[] = [
   {
     defects: ['ignoresLimit'],
     name: 'list.page.last-page-has-no-cursor',
-    message: 'the last page holds the final rows and no cursor, and no empty page follows'
+    message: 'a page that is not the last has a cursor'
   },
   {
     defects: ['ignoresLimit'],
     name: 'list.page.cursor-survives-append',
-    message:
-      'events appended after a page change nothing in the rest of its stream: expected 4 rows in order, got 8, the first difference at 0'
+    message: 'a page that is not the last has a cursor'
   },
   {
     defects: ['ignoresLimit'],
     name: 'list.page.cursor-survives-purge',
-    message:
-      'a purge of the row a cursor points at loses nothing of the rest: expected 2 rows in order, got 3, the first difference at 0'
+    message: 'a page that is not the last has a cursor'
   },
   {
     defects: ['ignoresLimit'],

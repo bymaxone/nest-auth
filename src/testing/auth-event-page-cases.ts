@@ -37,6 +37,12 @@ const ROW_KEYS = [
   'via'
 ]
 
+/** The cursor of a page that is not the last, which a store that has none fails the case at. */
+function cursorAfter(page: { nextCursor: string | null }): string {
+  expectThat(page.nextCursor !== null, 'a page that is not the last has a cursor')
+  return String(page.nextCursor)
+}
+
 /** Appends `count` events a second apart, the first at `BASE`, and returns them oldest first. */
 async function putRun(kit: AuthEventKit, count: number): Promise<AuthEventRecord[]> {
   const sent: AuthEventRecord[] = []
@@ -87,9 +93,13 @@ const orderCases: AuthEventKitCase[] = [
     const exact = await kit.repository.list({ ...mine, limit: 4 })
     expectThat(exact.nextCursor === null, 'a page that holds the final row has no cursor')
     const first = await kit.repository.list({ ...mine, limit: 2 })
-    const last = await kit.repository.list({ ...mine, limit: 2, cursor: first.nextCursor ?? '' })
+    const last = await kit.repository.list({
+      ...mine,
+      limit: 2,
+      cursor: cursorAfter(first)
+    })
     expectThat(
-      first.nextCursor !== null && last.items.length === 2 && last.nextCursor === null,
+      last.items.length === 2 && last.nextCursor === null,
       'the last page holds the final rows and no cursor, and no empty page follows'
     )
   }),
@@ -116,7 +126,7 @@ const cursorCases: AuthEventKitCase[] = [
     const sent = await putTies(kit, 5)
     const got = await idsByPages(kit, 2)
     expectThat(
-      got.length === 5 && sortedIds(got.map((id) => ({ id }))).join() === sortedIds(sent).join(),
+      sortedIds(got.map((id) => ({ id }))).join() === sortedIds(sent).join(),
       'rows that share an instant and straddle a page are neither dropped nor repeated'
     )
   }),
@@ -136,7 +146,11 @@ const cursorCases: AuthEventKitCase[] = [
     const first = await kit.repository.list({ ...mine, limit: 2 })
     await kit.put({ at: kit.instant(BASE + 10_000) })
     await kit.put({ at: kit.instant(BASE + 11_000) })
-    const rest = await kit.repository.list({ ...mine, limit: 100, cursor: first.nextCursor ?? '' })
+    const rest = await kit.repository.list({
+      ...mine,
+      limit: 100,
+      cursor: cursorAfter(first)
+    })
     expectOrder(
       rest.items,
       [...sent].reverse().slice(2),
@@ -157,7 +171,11 @@ const cursorCases: AuthEventKitCase[] = [
       before: new Date(Date.parse(kit.instant(BASE + 4000)) + 1),
       limit: 100
     })
-    const rest = await kit.repository.list({ ...both, limit: 100, cursor: first.nextCursor ?? '' })
+    const rest = await kit.repository.list({
+      ...both,
+      limit: 100,
+      cursor: cursorAfter(first)
+    })
     expectOrder(
       rest.items,
       [third, fourth],
@@ -217,7 +235,7 @@ const returnedCases: AuthEventKitCase[] = [
     first.items.length = 0
     const again = await kit.repository.list(mine)
     expectThat(
-      again.items.length === 1 && again.items.every((row) => row.type === sent.type),
+      again.items.length === 1 && again.items[0]?.type === sent.type,
       'changing a row or the array a read returned changes nothing stored'
     )
   }),

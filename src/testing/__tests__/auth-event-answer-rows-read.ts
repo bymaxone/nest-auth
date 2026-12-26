@@ -429,11 +429,6 @@ export const READ_ANSWERS: readonly AnswerRow[] = [
     message: 'a page that holds the final row has no cursor'
   },
   {
-    name: 'list.page.last-page-has-no-cursor',
-    at: { call: 5, kind: 'field:nextCursor:null' },
-    message: 'the last page holds the final rows and no cursor, and no empty page follows'
-  },
-  {
     name: 'list.page.every-row-once',
     at: { call: 7, kind: 'empty-rows' },
     message:
@@ -468,18 +463,6 @@ export const READ_ANSWERS: readonly AnswerRow[] = [
     name: 'list.page.tie-order-deterministic',
     at: { call: 18, kind: 'empty-rows' },
     message: 'rows that share an instant keep one order, with pages of 6'
-  },
-  {
-    name: 'list.page.cursor-survives-append',
-    at: { call: 6, kind: 'field:nextCursor:null' },
-    message:
-      'events appended after a page change nothing in the rest of its stream: expected 4 rows in order, got 8, the first difference at 0'
-  },
-  {
-    name: 'list.page.cursor-survives-purge',
-    at: { call: 5, kind: 'field:nextCursor:null' },
-    message:
-      'a purge of the row a cursor points at loses nothing of the rest: expected 2 rows in order, got 3, the first difference at 0'
   },
   {
     name: 'list.page.cursor-small',

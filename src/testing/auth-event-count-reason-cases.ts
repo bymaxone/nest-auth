@@ -21,10 +21,10 @@ const BASE = 60_000
 const flat = (rows: readonly AuthEventReasonCount[]): string[] =>
   rows.map((row) => `${row.type}|${row.reason ?? 'null'}|${row.count}`).sort()
 
-/** Asserts that `got` holds exactly the `type|reason|count` rows named. */
+/** Asserts that `got` holds exactly the `type|reason|count` rows named, which are given sorted. */
 function expectCounts(got: readonly AuthEventReasonCount[], want: string[], what: string): void {
   expectThat(
-    flat(got).join() === [...want].sort().join(),
+    flat(got).join() === want.join(),
     `${what}: expected ${want.join(' ')}, got ${flat(got).join(' ')}`
   )
 }

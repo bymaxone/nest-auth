@@ -10,15 +10,9 @@ import type { AuthEventRecord } from '../../server/interfaces/auth-event-reposit
 import type { AuthEventPortAdapter } from '../auth-event-conformance.types'
 import { applyKind } from './message-probes'
 
-/** One answer of the port, as the correct store gave it. */
-export interface RecordedCall {
-  readonly method: string
-  readonly result: unknown
-}
-
 /** The call to alter and how. */
 export interface Perturbation {
-  readonly call: number
+  readonly call: number | readonly number[]
   readonly kind: string
 }
 
@@ -49,6 +43,7 @@ const withRows = (result: unknown, rows: unknown[]): unknown =>
 const alterRow = (row: unknown, field: string, how: string): unknown => {
   if (!isRecord(row)) return row
   if (how === 'null') return { ...row, [field]: null }
+  if (how === 'undef') return { ...row, [field]: undefined }
   if (how === 'num')
     return { ...row, [field]: typeof row[field] === 'number' ? Number(row[field]) + 1 : 1 }
   return { ...row, [field]: 'perturbed' }
@@ -57,6 +52,10 @@ const alterRow = (row: unknown, field: string, how: string): unknown => {
 /** An answer altered the way a kind says. */
 function alter(result: unknown, kind: string, appended: readonly AuthEventRecord[]): unknown {
   const rows = rowsOf(result)
+  const cursor = /^cursor:(empty|\d+)$/.exec(kind)
+  if (cursor !== null && isRecord(result)) {
+    return { ...result, nextCursor: cursor[1] === 'empty' ? '' : 'x'.repeat(Number(cursor[1])) }
+  }
   if (rows === undefined || kind.startsWith('field:') || kind === 'null' || kind === 'text') {
     return applyKind(result, kind)
   }
@@ -103,57 +102,13 @@ function wrap(
   return { ...adapter, repository }
 }
 
-/** An adapter that records every answer its repository gives, in call order. */
-export function recording(
-  adapter: AuthEventPortAdapter,
-  into: RecordedCall[]
-): AuthEventPortAdapter {
-  return wrap(
-    adapter,
-    (index, method, result) => {
-      into[index] = { method, result }
-      return result
-    },
-    []
-  )
-}
-
 /** An adapter that alters the one answer a perturbation names. */
 export function perturbed(adapter: AuthEventPortAdapter, p: Perturbation): AuthEventPortAdapter {
   const appended: AuthEventRecord[] = []
   return wrap(
     adapter,
-    (index, _method, result) => (index === p.call ? alter(result, p.kind, appended) : result),
+    (index, _method, result) =>
+      [p.call].flat().includes(index) ? alter(result, p.kind, appended) : result,
     appended
   )
-}
-
-/** The kinds that make sense for one answer. */
-export function kindsFor(result: unknown): string[] {
-  if (result === undefined) return []
-  if (typeof result === 'number') return ['null', 'num']
-  const rows = rowsOf(result)
-  if (rows === undefined) return ['null', 'text']
-  const kinds = [
-    'null',
-    'empty-rows',
-    'rev-rows',
-    'dup-rows',
-    'drop-first',
-    'drop-last',
-    'extra',
-    'only-extra'
-  ]
-  if (isRecord(result))
-    kinds.push('field:nextCursor:null', 'field:nextCursor:text', 'field:items:null')
-  const first = rows[0]
-  if (isRecord(first)) {
-    for (const [field, value] of Object.entries(first)) {
-      const how = typeof value === 'number' ? ['text', 'null', 'num'] : ['text', 'null']
-      for (const position of ['first', 'last']) {
-        for (const h of how) kinds.push(`${position}:${field}:${h}`)
-      }
-    }
-  }
-  return kinds
 }

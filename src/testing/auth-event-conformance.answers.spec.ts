@@ -10,6 +10,7 @@
  */
 
 import { COUNT_ANSWERS } from './__tests__/auth-event-answer-rows-count'
+import { CURSOR_ANSWERS } from './__tests__/auth-event-answer-rows-cursor'
 import { READ_ANSWERS } from './__tests__/auth-event-answer-rows-read'
 import { perturbed } from './__tests__/auth-event-probes'
 import { authEventPortConformanceCases } from './auth-event-conformance'
@@ -23,7 +24,7 @@ const tokens = (message: string): string => message.replace(UUID, '<id>').replac
 
 describe('an altered answer of a correct store fails the kit with its own message', () => {
   it.each(
-    [...READ_ANSWERS, ...COUNT_ANSWERS].map(
+    [...READ_ANSWERS, ...COUNT_ANSWERS, ...CURSOR_ANSWERS].map(
       (row) => [`${row.name} @${row.at.call} ${row.at.kind}`, row] as const
     )
   )('%s', async (_label, row) => {
@@ -41,5 +42,25 @@ describe('an altered answer of a correct store fails the kit with its own messag
 
     // Assert
     expect(said).toBe(row.message)
+  })
+
+  it('accepts a cursor of exactly 1,024 characters', async () => {
+    // Arrange
+    const store = createInMemoryAuthEventStore()
+    const found = authEventPortConformanceCases(
+      perturbed(store, { call: 2, kind: 'cursor:1024' }),
+      {
+        requireAll: true
+      }
+    ).find((c) => c.name === 'list.page.cursor-small')
+
+    // Act
+    const said = await found?.run().then(
+      () => 'the case passed',
+      (error: unknown) => (error instanceof Error ? error.message : String(error))
+    )
+
+    // Assert
+    expect(said).toBe('the case passed')
   })
 })

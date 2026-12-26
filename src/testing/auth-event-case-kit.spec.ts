@@ -76,7 +76,18 @@ describe('the authentication event case kit', () => {
 
     expect(makeAuthEventKit({ repository, reset }, false).resetter()).toBe(reset)
     expect(() => makeAuthEventKit({ repository }, false).resetter()).toThrow(AuthEventCaseSkipped)
+    expect(() => makeAuthEventKit({ repository }, false).resetter()).toThrow(
+      'needs the optional `reset`'
+    )
     expect(() => makeAuthEventKit({ repository }, true).resetter()).toThrow('requireAll')
+  })
+
+  it('a skipped case is named, and says which optional hook it needs', () => {
+    const skipped = new AuthEventCaseSkipped('purge')
+
+    expect(skipped).toBeInstanceOf(Error)
+    expect(skipped.name).toBe('AuthEventCaseSkipped')
+    expect(skipped.message).toBe('needs the optional `purge`')
   })
 
   it('pages stops with a failure when the cursor never ends', async () => {
