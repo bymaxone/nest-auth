@@ -55,17 +55,10 @@ export const HANDOFF_RECORD_KEYS: readonly string[] = [
   'invitation'
 ]
 
-const REQUIRED_KEYS = HANDOFF_RECORD_KEYS.filter((key) => key !== 'invitation')
-
-/** Whether `value` is a plain object whose own keys are all in `allowed` and include `required`. */
-function hasExactKeys(
-  value: unknown,
-  required: readonly string[],
-  allowed: readonly string[]
-): value is Record<string, unknown> {
+/** Whether `value` is a plain object whose own keys are all in `allowed`; the field checks refuse a missing key. */
+function hasOnlyKeys(value: unknown, allowed: readonly string[]): value is Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const keys = Object.keys(value)
-  return keys.every((key) => allowed.includes(key)) && required.every((key) => keys.includes(key))
+  return Object.keys(value).every((key) => allowed.includes(key))
 }
 
 function isText(value: unknown): value is string {
@@ -78,7 +71,7 @@ function isDigest(value: unknown): value is string {
 
 /** Narrows an unknown value to {@link HandoffRecord} after `JSON.parse`; the key set is exact. */
 export function isHandoffRecord(value: unknown): value is HandoffRecord {
-  if (!hasExactKeys(value, REQUIRED_KEYS, HANDOFF_RECORD_KEYS)) return false
+  if (!hasOnlyKeys(value, HANDOFF_RECORD_KEYS)) return false
   const { epoch, oauthLogin, invitation } = value
   if (value['v'] !== 1) return false
   if (!isText(value['userId']) || !isText(value['tenantId'])) return false
@@ -87,13 +80,13 @@ export function isHandoffRecord(value: unknown): value is HandoffRecord {
   if (typeof epoch !== 'number' || !Number.isSafeInteger(epoch) || epoch < 0) return false
   if (typeof value['created'] !== 'boolean') return false
   const loginKeys = ['linkedBySubject', 'emailClaimed']
-  if (!hasExactKeys(oauthLogin, loginKeys, loginKeys)) return false
+  if (!hasOnlyKeys(oauthLogin, loginKeys)) return false
   if (typeof oauthLogin['linkedBySubject'] !== 'boolean') return false
   if (typeof oauthLogin['emailClaimed'] !== 'boolean') return false
   if (!('invitation' in value)) return true
   const invitationKeys = ['hash', 'hostAsked']
   return (
-    hasExactKeys(invitation, invitationKeys, invitationKeys) &&
+    hasOnlyKeys(invitation, invitationKeys) &&
     isDigest(invitation['hash']) &&
     typeof invitation['hostAsked'] === 'boolean'
   )

@@ -29,7 +29,7 @@ function given(
       ...oauthExtra
     },
     ...top
-  } as unknown as BymaxAuthModuleOptions
+  } as BymaxAuthModuleOptions
 }
 
 describe('oauth.centralCallback — what a refusal says', () => {
@@ -37,6 +37,16 @@ describe('oauth.centralCallback — what a refusal says', () => {
     expect(() => resolveOptions(given({ isAllowedHost: 'yes' }))).toThrow(
       new Error(
         '[BymaxAuthModule] oauth.centralCallback.isAllowedHost must be a function (received a string).'
+      )
+    )
+  })
+
+  it('explains the range of the handoff lifetime', () => {
+    expect(() => resolveOptions(given({ handoffTtlSeconds: 5 }))).toThrow(
+      new Error(
+        '[BymaxAuthModule] oauth.centralCallback.handoffTtlSeconds must be a whole number between 10 and 120 ' +
+          'inclusive (received 5). It is how long a handoff code can be redeemed on the originating host: the ' +
+          'code is a bearer of a sign-in, so a long window is a long time to steal and use it.'
       )
     )
   })
