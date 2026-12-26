@@ -11,7 +11,9 @@ empty `id`, `role` and `status`. Test the flag rather than looking the user up b
 
 `onWorkspaceEvent(event,
 context)` receives, after what it reports has happened, `workspace.created`, `.renamed`,
-`.deletion_scheduled`, `.restored` and `.deleted`; `member.invited`, `invitation.resent`,
+`.deletion_scheduled`, `.restored`, `.deleted`, `.suspended` and `.reactivated` (the last two, and a
+`.restored` an operator made, carry `actorUserId: null` and name the operator in `actorPlane` and `actorId`;
+`.suspended` may carry the `reason`); `member.invited`, `invitation.resent`,
 `.revoked` and `.accepted`; `member.role_changed`, `.removed` and `.left`; `ownership.transferred`;
 `workspace.switched`; and `access.denied` (with the `surface`, the public `code` and a host-only
 `reason`). It is best-effort and informational. The repository gets no audit row from a
@@ -62,6 +64,10 @@ auth.last_owner` with `details.workspaces` (`{ id, name, status }`, at most 100;
   (the caller is no longer an owner), `auth.workspace_not_found` (the workspace is gone or no longer
   active) or `auth.workspace_pending_deletion` (it was scheduled meanwhile). Entries applied before it
   stay applied; send the same request again and they are skipped.
+- **A suspended workspace keeps its data.** `finalizeDeletion` answers `not_pending` for it, and a workspace an
+  operator reactivated is `active` with no schedule, so it stays `not_pending` until an owner schedules a deletion
+  again. A member's `scheduleDeletion` or `restore` that loses a race to a suspension answers
+  `409 auth.workspace_status_conflict`; where it reads the suspended status first it answers as before.
 - **A suspended workspace can be handed over, not deleted.** Only an active workspace can be scheduled
   for deletion, so a `delete` entry for a suspended one is refused with `403 auth.workspace_suspended`
   before anything is written. A `transfer` entry for it is accepted. If no active member can receive
