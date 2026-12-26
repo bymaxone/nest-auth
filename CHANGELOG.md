@@ -147,9 +147,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   again answers `409 auth.email_already_exists`; they sign in with the password they chose, and, when the invitation
   is still unspent, accept it from that session. A password registration stores `register` and no `login`, though it
   opens a session, and `AuthService.issueTokensForUserId`, which the consumer calls, stores no event. `types` accepts
-  other names, which record nothing. The vocabulary also names `mfa_challenge_failed`, `mfa_enabled`,
-  `mfa_disabled`, `mfa_reset`, `password_changed`, `password_reset`, `email_verified`, `email_changed`,
-  `sessions_revoked` and `unlock`; this version records none of them, so listing one in `types` yields no row.
+  other names, which record nothing.
   A `register` record carries the address as login normalizes it. A logout answered `503` has already revoked the sessions; the cookies stay but no
   longer work, and a retry clears them without a second event. A dashboard session stored without a tenant records
   `tenantId: ''`. The `lockout` event is stored once, for the failure that reaches the threshold, while
