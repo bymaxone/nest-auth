@@ -73,7 +73,10 @@ describe("enrolling under platform.mfa 'required' (E2E)", () => {
       .send({ code: generateHotp(secret, step) })
       .expect(204)
 
-    expect((await request(http).get('/platform/me').set('Authorization', bearer)).status).toBe(401)
+    expectAuthError(
+      await request(http).get('/platform/me').set('Authorization', bearer),
+      'auth.token_invalid'
+    )
     const again = await request(http)
       .post('/platform/login')
       .send({ email: EMAIL, password: PASSWORD })

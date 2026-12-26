@@ -2068,8 +2068,8 @@ reference store the kit is verified against. **It is not for production.**
 A host that writes its own `ITenantRegistry` runs `runTenantRegistryPortConformance(adapter, { requireAll: true })` from the
 same entry point. The adapter is `{ registry, seed?, reset? }`: `seed` creates a row for a read-only registry whose rows another
 system writes, and a registry with `create` is arranged with `create` even when `seed` is given. The kit checks the lookups by id,
-label and domain (including values that only resemble a stored one), the rows every read and write returns field by field with their
-version, the copy a caller may change, `create` and `update` with their conflicts, stale and not-found answers, two writes racing for
+label and domain (including values that only resemble a stored one), the rows every lookup returns field by field with their version and as
+copies a caller may change, and, for a registry with writes, the row `create` returns and the rows `list` returns field by field, `create` and `update` with their conflicts, stale and not-found answers, two writes racing for
 one label or domain, the list with and without a search, its status filter and its cursor while newer rows are written, and the
 size limits. One scripted sequence runs against the registry and against the in-memory reference, and after every step the
 answer and the lookups must equal the reference's. A read-only registry is compared on the whole row of a tenant in each status

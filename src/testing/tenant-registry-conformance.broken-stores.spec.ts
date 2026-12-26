@@ -14,6 +14,7 @@ import type {
 import { tenantConflict } from '../shared/utils/tenant-conflict'
 import { createInMemoryTenantRegistry } from './in-memory-tenant-registry'
 import { runTenantRegistryPortConformance } from './tenant-registry-conformance'
+import { snapshot } from './tenant-registry-state-helpers'
 
 /** The registry of a correct in-memory store, to override one method of. */
 /** A failure of the scripted sequence names its step and what each side answered. */
@@ -163,6 +164,32 @@ describe('a broken registry fails the case that states its rule', () => {
     })
     expect(failed['read.row-is-a-copy']).toBe(
       'changing a returned row must not change the stored one'
+    )
+  })
+
+  describe('a registry that answers a copy on a first read and the object it holds on the next', () => {
+    /** A read-only cache in front of one lookup: a miss answers a copy of the row, a hit the cached object. */
+    const caching = (lookup: 'findByHostLabel' | 'findByDomain'): ITenantRegistry => {
+      const base = sound()
+      const cached = new Map<string, AuthTenant>()
+      return {
+        ...base,
+        [lookup]: async (key: string) => {
+          const hit = cached.get(key)
+          if (hit !== undefined) return hit
+          const row = await base[lookup](key)
+          if (row === null) return null
+          cached.set(key, snapshot(row))
+          return row
+        }
+      }
+    }
+    it.each(['findByHostLabel', 'findByDomain'] as const)(
+      'is refused when %s is the cached one',
+      async (lookup) => {
+        const failed = await failuresOf(caching(lookup))
+        expect(failed['read.lookups-are-copies']).toMatch(/^a lookup after a caller changed/u)
+      }
     )
   })
 
