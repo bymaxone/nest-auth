@@ -19,7 +19,7 @@
  * @layer Interface
  */
 
-import type { AdminAuditEvent } from './admin-audit.interface'
+import type { AdminAuditActor, AdminAuditEvent } from './admin-audit.interface'
 import type { SessionAlertInfo } from './email-provider.interface'
 import type { OAuthProfile } from './oauth-provider.interface'
 import type { SafeAuthUser } from './user-repository.interface'
@@ -47,7 +47,6 @@ export interface HookContext {
    * platform access token carries no tenant claim at all and reads `undefined`. A consumer
    * correlating a hook against a live connection by comparing those two values matches nothing on
    * the platform plane and silently skips every platform admin.
-   *
    * Branch on this rather than on the shape of `tenantId`. Absent only on a context a consumer
    * built itself.
    */
@@ -70,6 +69,8 @@ export interface HookContext {
    * and all keys are normalized to lowercase.
    */
   sanitizedHeaders: Record<string, string | string[] | undefined>
+  /** The caller of `deleteUser` on its deletion hooks and `member.removed` events; absent on the account's own deletion. */
+  actor?: AdminAuditActor
   /**
    * `true` only on the {@link IAuthHooks.beforeWorkspaceCreate} call made before an invitation
    * signup creates its account. The `user` of that call is provisional: its `id` is empty, so it

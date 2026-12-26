@@ -340,4 +340,18 @@ describe('platform user conformance kit', () => {
 
     expect(report.results.filter((r) => r.status !== 'passed')).toEqual([])
   })
+
+  // Scenario: a blocked status whose upper-case spelling is not equal to it ignoring letter case ('straße' -> 'STRASSE').
+  // Expected: the spelling cases leave it as it is, and a correct store passes them.
+  it('passes on a store whose blocked status has no other spelling equal to it', async () => {
+    const store = makeStore()
+    const sharp: PlatformUserVocabulary = { ...vocabulary, blockedStatus: 'straße' }
+
+    const report = await runPlatformUserPortConformance(
+      { repository: store, seed: store.seed, reset: store.reset, vocabulary: sharp },
+      { requireAll: true }
+    )
+
+    expect(report.results.filter((r) => r.status !== 'passed')).toEqual([])
+  })
 })

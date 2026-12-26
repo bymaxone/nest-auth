@@ -231,6 +231,17 @@ export class WorkspaceInvitationService {
   }
 
   /**
+   * Counts the workspace's pending invitations without listing them. An upper bound: it may include an
+   * invitation that expired, until the next listing drops it.
+   *
+   * @param ref - The workspace.
+   * @returns The size of the workspace's invitation index.
+   */
+  async countPending(ref: WorkspaceRef): Promise<number> {
+    return await pinned(this.store.countPending(ref))
+  }
+
+  /**
    * Tells a token holder what the token is for, without signing in.
    *
    * Every token that cannot be previewed, whether it never existed, expired, was consumed, or names

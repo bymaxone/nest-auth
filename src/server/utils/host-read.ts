@@ -36,6 +36,7 @@ import { AuthException } from '../errors/auth-exception'
 import type { IPlatformUserRepository } from '../interfaces/platform-user-repository.interface'
 import type { IUserDirectoryRepository } from '../interfaces/user-directory-repository.interface'
 import type { IUserRepository } from '../interfaces/user-repository.interface'
+import type { IWorkspaceRepository } from '../interfaces/workspace-repository.interface'
 import {
   applyFunction,
   createObject,
@@ -644,6 +645,17 @@ export function guardUserDirectory(host: IUserDirectoryRepository): IUserDirecto
  */
 export function guardUserRepository(host: IUserRepository): IUserRepository {
   return guardRepository(host, USER_REPOSITORY_CONTRACT)
+}
+
+/**
+ * The host's {@link IWorkspaceRepository} read through the guard: a method that cannot be read ends as
+ * `auth.internal`, and an answer is a plain copy.
+ *
+ * @param host - The workspace repository the host bound.
+ * @returns A repository with the same methods, answering with plain copies; a failed read is `auth.internal`.
+ */
+export function guardWorkspaceRepository(host: IWorkspaceRepository): IWorkspaceRepository {
+  return guardRepository(host, WORKSPACE_REPOSITORY_CONTRACT)
 }
 
 /**

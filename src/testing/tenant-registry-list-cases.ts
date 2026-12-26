@@ -149,19 +149,27 @@ export const listCases: readonly TenantKitCase[] = [
   {
     name: 'list.filter.status-pages',
     run: async (kit: TenantKit): Promise<void> => {
-      const { tag, rows } = await storeGroup(kit, 4, (n) => (n % 2 === 0 ? suspendedNow() : {}))
-      const pages = await kit.pages(tag, 1, 'active')
-      expectThat(
-        pages
-          .flat()
-          .map((row) => row.id)
-          .join() === [rows[3], rows[1]].join(),
-        'the status filter must apply to every page, not only the first'
-      )
-      expectThat(
-        pages.every((page) => page.length === 1),
-        'every page must hold `limit` rows of the filter, never fewer'
-      )
+      const { tag, rows } = await storeGroup(kit, 6, (n) => (n % 2 === 0 ? suspendedNow() : {}))
+      // Three pages of one row for each status, so a filter lost on a later page, or kept for one status
+      // only, changes the rows the walk returns.
+      const walks = [
+        ['active', [rows[5], rows[3], rows[1]]],
+        ['suspended', [rows[4], rows[2], rows[0]]]
+      ] as const
+      for (const [status, expected] of walks) {
+        const pages = await kit.pages(tag, 1, status)
+        expectThat(
+          pages
+            .flat()
+            .map((row) => row.id)
+            .join() === expected.join(),
+          'the status filter must apply to every page, not only the first'
+        )
+        expectThat(
+          pages.every((page) => page.length === 1),
+          'every page must hold `limit` rows of the filter, never fewer'
+        )
+      }
     }
   },
   {

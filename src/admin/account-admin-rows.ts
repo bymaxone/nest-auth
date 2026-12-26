@@ -16,7 +16,13 @@ import type { AdminUserSummary } from './account-admin.types'
 /** A row before its lockout is known. */
 export type UnlockedRow = Omit<AdminUserSummary, 'lockout'>
 
-function fault(cause?: unknown): AuthException {
+/**
+ * The error for an answer the host's repository got wrong.
+ *
+ * @param cause - What was wrong, kept as the error's cause and never in its message.
+ * @returns `auth.internal`.
+ */
+export function fault(cause?: unknown): AuthException {
   return new AuthException(AUTH_ERROR_CODES.INTERNAL, undefined, { cause })
 }
 
@@ -98,7 +104,14 @@ export function readRow(
   }
 }
 
-function count(value: unknown): number {
+/**
+ * Reads a count: a safe non-negative integer.
+ *
+ * @param value - What the host answered.
+ * @returns The number.
+ * @throws {@link AuthException} `auth.internal` for anything else.
+ */
+export function count(value: unknown): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw fault()
   return value
 }

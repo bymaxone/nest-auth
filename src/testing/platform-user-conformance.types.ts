@@ -40,7 +40,10 @@ export interface PlatformUserVocabulary {
   memberRole: string
   /** A status that is not blocked. */
   activeStatus: string
-  /** A status the host counts as blocked; the spelling cases also pass it in another letter case. */
+  /**
+   * A status the host counts as blocked; the spelling cases also pass it in another letter case. They
+   * prove nothing for a status with no other letter case, such as `'42'` or `'ß'`, and pass on it.
+   */
   blockedStatus: string
 }
 
