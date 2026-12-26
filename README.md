@@ -2054,7 +2054,7 @@ optional `list` is skipped and counted without it, and `requireAll` turns the sk
 
 A host that writes its own `IUserDirectoryRepository` runs `runUserDirectoryPortConformance(adapter, { requireAll: true })`
 from the same entry point. The adapter is `{ directory, seed, seedWithId?, vocabulary, reset? }`: `seed` creates an account the directory
-then holds, `seedWithId` (optional) creates one under an id the case names, and `vocabulary` names the host's admin and member roles and its active and blocked statuses. The kit checks
+then holds, `seedWithId` (optional) creates one under an id the case names (the across-tenants tie case needs it, and the across-tenants list case uses it to give the older accounts the larger ids, and runs with the adapter's own ids without it), and `vocabulary` names the host's admin and member roles and its active and blocked statuses. The kit checks
 tenant isolation and the safe projection of `list` (a row may carry only the `SafeAuthUser` fields), its order,
 paging, limits, filters and cursor rules, the `count` tallies, the optional `listAcrossTenants` and `countAcrossTenants`,
 and the guarded `updateRole`, `updateStatusGuarded` and `updateEmailVerifiedGuarded` writes: the compare-and-set checks, the blocked-status guard and the
