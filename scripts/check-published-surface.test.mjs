@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { codeOf, judge, loadCompiler } from './published-snippets.mjs'
+import { codeOf, compileGate, judge, loadCompiler } from './published-snippets.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO = join(HERE, '..')
@@ -183,5 +183,19 @@ describe('published-snippets: the helper', () => {
     })
     assert.deepEqual(real, ['b.ts(1,1): error TS2345: y'])
     assert.equal(context, 2)
+  })
+})
+
+describe('published-snippets: compileGate', () => {
+  /** A consumer tsconfig that is not valid JSON stops the gate with the reason, not with an empty program. */
+  it('throws naming the tsconfig when it cannot be read', () => {
+    const gate = mkdtempSync(join(tmpdir(), 'published-badcfg-'))
+    roots.push(gate)
+    writeFileSync(join(gate, 'tsconfig.json'), '{ "compilerOptions": ')
+
+    assert.throws(
+      () => compileGate(loadCompiler(REPO), gate, gate),
+      /the consumer tsconfig could not be read: .*tsconfig\.json/
+    )
   })
 })

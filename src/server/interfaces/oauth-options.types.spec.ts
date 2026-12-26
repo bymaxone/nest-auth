@@ -31,13 +31,17 @@ describe('the oauth.google options type', () => {
     type Fits<T> = [T] extends [Google] ? true : false
     const fit: [
       Fits<{ clientId: string }>,
+      Fits<{ clientSecret: string }>,
+      Fits<{ callbackUrl: string }>,
       Fits<{ clientId: string; clientSecret: string }>,
+      Fits<{ clientId: string; callbackUrl: string }>,
+      Fits<{ clientSecret: string; callbackUrl: string }>,
       Fits<{ callbackUrl: string; idTokenAudiences: string[] }>,
       Fits<object>,
       Fits<{ idTokenAudiences: string[]; scope: string[] }>,
       Fits<{ idTokenAudiences: string[] }>
-    ] = [false, false, false, false, false, true]
+    ] = [false, false, false, false, false, false, false, false, false, true]
 
-    expect(fit).toStrictEqual([false, false, false, false, false, true])
+    expect(fit).toStrictEqual([false, false, false, false, false, false, false, false, false, true])
   })
 })
