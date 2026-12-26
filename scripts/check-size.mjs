@@ -368,7 +368,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // subpath inject the repository.
 // It also carries the second-factor event records: `record-account-event`, the one module that entered the bundle,
 // and its four call sites.
-// The server line holds the measured entry, 252,560 B, plus 30 B of headroom. It includes the second session
+// The server line holds the measured entry, 252,573 B, plus 30 B of headroom. It includes the second session
 // revocation after the row's removal, the invitation withdrawal of both deletion paths, the comments that
 // state where that withdrawal runs, and the lockout verdict settled together with the count in both logins,
 // the second-factor flows, the e-mail change, the password change and the re-authentication prompt.
