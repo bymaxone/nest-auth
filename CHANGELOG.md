@@ -46,7 +46,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   and has to narrow it.
 - **Scheduled account deletion, the first part (#580).** The server core is in; the schedule itself does not run
   yet, so the module refuses any `accountDeletion.graceDays` above `0` at boot (`0` is the only accepted value and
-  `DELETE account` deletes at once, as before).
+  `POST /account/delete` deletes at once, as before).
   What is added:
   - `accountDeletion: { graceDays }` (an integer from `0` to `90`, default `0`), of which only `0` boots.
     The requirements a value above `0` will carry are already checked before the refusal:
@@ -56,9 +56,8 @@ what moves, and that note is the compatibility contract until strict SemVer begi
     `beginDeletion`, the optional columns `deletionScheduledAt` and `deletionStartedAt` on `AuthUser`, and the
     types `ScheduleUserDeletionParams`, `ScheduleUserDeletionOutcome`, `CancelScheduledDeletionOutcome`,
     `BeginUserDeletionParams` and `BeginUserDeletionOutcome`.
-  - The error code `auth.account_pending_deletion` (`403`). An account with a recorded due date is refused at
-    sign-in, refresh, MFA challenge, e-mail change confirmation, OAuth sign-in and linking, and token issue by
-    id; password reset and logout stay open.
+  - The error code `auth.account_pending_deletion` (`403`). An account with a recorded due date is refused
+    wherever the account must be usable to act; password reset and logout stay open.
   - The event types `account_deletion_scheduled` and `account_deletion_cancelled` in the event vocabulary.
   - The e-mail kind `accountDeletionScheduled` (a notice with the due date, no credential), the optional
     `IEmailProvider.sendAccountDeletionScheduledNotification(tenantId, email, deleteAfter, locale?)`, and the
