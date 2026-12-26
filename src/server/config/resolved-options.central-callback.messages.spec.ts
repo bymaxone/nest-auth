@@ -147,7 +147,17 @@ describe('oauth.centralCallback — the path of a redirect address', () => {
     )
   })
 
-  it.each([['/'], ['/a'], ['/a/b?c=d#e'], ['/!x']])('accepts %s', (url) => {
+  it('names the key and the reason when a space follows the slash', () => {
+    expect(() => resolveOptions(given({}, { successRedirectUrl: '/ evil.test/x' }))).toThrow(
+      new Error(
+        `[BymaxAuthModule] oauth.successRedirectUrl must be a path with a single leading '/' when ` +
+          `oauth.centralCallback is enabled: the browser comes back to the host the sign-in started on, ` +
+          `and an absolute address would send it somewhere else.`
+      )
+    )
+  })
+
+  it.each([['/'], ['/a'], ['/a/b?c=d#e'], ['/!x'], ['/a b']])('accepts %s', (url) => {
     expect(() => resolveOptions(given({}, { successRedirectUrl: url }))).not.toThrow()
   })
 })

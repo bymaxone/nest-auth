@@ -52,6 +52,16 @@ describe('withErrorParam', () => {
     expect(withErrorParam('/login', exception)).toBe('/login?error=oauth_failed')
   })
 
+  // Scenario: the answer is a function that carries an error code as a property. Expected: oauth_failed. Why: only a
+  // plain object is an envelope, and a code a callable carries is not one the library issued.
+  it('falls back to oauth_failed when the answer is a function carrying a code', () => {
+    const exception = new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
+    const callable = Object.assign(() => undefined, { error: { code: 'auth.smuggled' } })
+    jest.spyOn(exception, 'getResponse').mockReturnValue(callable as never)
+
+    expect(withErrorParam('/login', exception)).toBe('/login?error=oauth_failed')
+  })
+
   it('falls back to oauth_failed when the exception answers nothing', () => {
     const exception = new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
     jest.spyOn(exception, 'getResponse').mockReturnValue(null as never)

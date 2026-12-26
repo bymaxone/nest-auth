@@ -26,8 +26,7 @@ function extractErrorCode(exception: AuthException): string {
   if (typeof code !== 'string' || code.length === 0) {
     return 'oauth_failed'
   }
-  const dotIndex = code.indexOf('.')
-  return dotIndex >= 0 ? code.slice(dotIndex + 1) : code
+  return code.slice(code.indexOf('.') + 1)
 }
 
 /**
