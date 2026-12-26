@@ -131,13 +131,13 @@ describe('readEventQuery', () => {
     ['a limit over the ceiling', { limit: 101 }],
     ['a limit that is not whole', { limit: 1.5 }],
     ['a limit that is text', { limit: '5' }],
-    ['a cursor over 8308 characters', { cursor: 'c'.repeat(8309) }]
+    ['a cursor over 8306 characters', { cursor: 'c'.repeat(8307) }]
   ])('refuses %s', (_name, extra) => {
     expect(refused({ ...BASE, ...extra })).toBe(true)
   })
 
-  it('accepts a cursor of exactly 8308 characters', () => {
-    expect(readEventQuery({ ...BASE, cursor: 'c'.repeat(8308) }, BOUNDS).cursor).toHaveLength(8308)
+  it('accepts a cursor of exactly 8306 characters', () => {
+    expect(readEventQuery({ ...BASE, cursor: 'c'.repeat(8306) }, BOUNDS).cursor).toHaveLength(8306)
   })
 
   it('accepts the largest page size', () => {

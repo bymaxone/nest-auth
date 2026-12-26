@@ -32,11 +32,12 @@ const SEALED_FRAME_BYTES = 12 + 7 + 64 + 2
 const MAX_ESCAPED_BYTES = 6
 
 /**
- * The longest sealed cursor a caller can hold: the base64url length of the largest sealed form of a store cursor of
- * {@link MAX_STORE_CURSOR} characters, every one of them escaped to six bytes.
+ * The longest sealed cursor a caller can hold: the unpadded base64url length of the largest sealed form of a store
+ * cursor of {@link MAX_STORE_CURSOR} characters, every one of them escaped to six bytes.
  */
-export const MAX_SEALED_CURSOR =
-  Math.ceil((MAX_STORE_CURSOR * MAX_ESCAPED_BYTES + SEALED_FRAME_BYTES) / 3) * 4
+export const MAX_SEALED_CURSOR = Math.ceil(
+  ((MAX_STORE_CURSOR * MAX_ESCAPED_BYTES + SEALED_FRAME_BYTES) * 4) / 3
+)
 
 const DIGEST = /^[0-9a-f]{64}$/
 

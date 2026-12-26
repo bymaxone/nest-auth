@@ -112,10 +112,10 @@ describe('the cursor of an event read', () => {
     expect(r.calls.at(-1)).not.toHaveProperty('cursor')
   })
 
-  it('refuses a cursor over 8308 characters before the store is asked', async () => {
+  it('refuses a cursor over 8306 characters before the store is asked', async () => {
     const r = rig()
     await expect(
-      r.service.listEvents({ ...QUERY, cursor: 'c'.repeat(8309) }, MEMBER)
+      r.service.listEvents({ ...QUERY, cursor: 'c'.repeat(8307) }, MEMBER)
     ).rejects.toMatchObject({ status: 400 })
     expect(r.calls).toHaveLength(0)
   })
@@ -125,7 +125,7 @@ describe('the cursor of an event read', () => {
     const store = '\u0001'.repeat(1024)
     r.answer.value = { items: [record(1)], nextCursor: store }
     const page = await r.service.listEvents(QUERY, MEMBER)
-    expect(page.nextCursor?.length).toBeLessThanOrEqual(8308)
+    expect(page.nextCursor).toHaveLength(8306)
     await r.service.listEvents({ ...QUERY, cursor: page.nextCursor as string }, MEMBER)
     expect(r.calls.at(-1)).toMatchObject({ cursor: store })
   })
