@@ -20,7 +20,7 @@ describe('WorkspaceAdminService status changes: edges', () => {
 
     await env.service.suspendWorkspace(REF, PLATFORM)
 
-    const audited = env.audit.run.mock.calls[0]?.[0] as { target: unknown }
+    const audited = env.audit.open.mock.calls[0]?.[0] as { target: unknown }
     expect(audited.target).toEqual({ type: 'workspace', id: 'w1', tenantId: 't1' })
     expect(env.lifecycle.changeStatusForOperator.mock.calls[0]?.[1]).toEqual({
       tenantId: 't1',

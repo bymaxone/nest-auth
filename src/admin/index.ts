@@ -52,6 +52,7 @@ export { WorkspaceAdminService } from './workspace-admin.service'
 export type { ListWorkspacesInput, WorkspaceReference } from './workspace-admin.service'
 export type { RawWorkspaceListParams } from './workspace-admin-input'
 export type {
+  AdminWorkspaceChange,
   AdminWorkspaceConfig,
   AdminWorkspaceCounts,
   AdminWorkspaceCountsAcrossTenants,

@@ -19,9 +19,9 @@ describe('WorkspaceAdminService status changes', () => {
     it('audits first, writes as the platform operator and returns the workspace', async () => {
       const env = setup()
       const order: string[] = []
-      env.audit.run.mockImplementation(async (_a: unknown, run: () => Promise<unknown>) => {
+      env.audit.open.mockImplementation(async () => {
         order.push('audit')
-        return await run()
+        return { close: env.audit.close }
       })
       env.lifecycle.changeStatusForOperator.mockImplementation(async () => {
         order.push('write')
@@ -48,7 +48,7 @@ describe('WorkspaceAdminService status changes', () => {
 
       await env.service.suspendWorkspace(REF, PLATFORM, { reason: 'secret reason' })
 
-      const audited = env.audit.run.mock.calls[0]?.[0] as Record<string, unknown>
+      const audited = env.audit.open.mock.calls[0]?.[0] as Record<string, unknown>
       expect(audited['action']).toBe('auth.workspace.suspended')
       expect(JSON.stringify(audited)).not.toContain('secret reason')
     })
@@ -59,7 +59,7 @@ describe('WorkspaceAdminService status changes', () => {
       await expect(codeOf(env.service.suspendWorkspace(REF, DASH))).resolves.toBe(
         AUTH_ERROR_CODES.FORBIDDEN
       )
-      expect(env.audit.run).not.toHaveBeenCalled()
+      expect(env.audit.open).not.toHaveBeenCalled()
     })
 
     it.each([[''], ['x'.repeat(501)], [3], ['a\u0000b'], ['\ud800']])(
@@ -70,13 +70,13 @@ describe('WorkspaceAdminService status changes', () => {
         await expect(codeOf(env.service.suspendWorkspace(REF, PLATFORM, { reason }))).resolves.toBe(
           AUTH_ERROR_CODES.VALIDATION
         )
-        expect(env.audit.run).not.toHaveBeenCalled()
+        expect(env.audit.open).not.toHaveBeenCalled()
       }
     )
 
     it('writes nothing when the audit cannot be recorded', async () => {
       const env = setup()
-      env.audit.run.mockRejectedValue(new Error('no sink'))
+      env.audit.open.mockRejectedValue(new Error('no sink'))
 
       await expect(env.service.suspendWorkspace(REF, PLATFORM)).rejects.toThrow('no sink')
       expect(env.lifecycle.changeStatusForOperator).not.toHaveBeenCalled()
@@ -144,14 +144,95 @@ describe('WorkspaceAdminService status changes', () => {
       await expect(codeOf(env.service.suspendWorkspace(REF, PLATFORM))).resolves.toBe(expected)
       expect(env.access.invalidateWorkspace).not.toHaveBeenCalled()
     })
+  })
 
-    it('refuses before anything when the directory is not configured', async () => {
+  describe('with no directory on the repository', () => {
+    const NAMED = {
+      id: 'w1',
+      tenantId: 't1',
+      name: 'Acme',
+      createdAt: '2026-01-01T00:00:00.000Z'
+    }
+    const later = (over: object) => ({ ...WORKSPACE, ...over })
+
+    // Scenario: the host implements no `list`. Expected: each action writes, then answers with the workspace's own
+    // fields read back through `findById`, and none of the four directory members is present, not even as null.
+    it.each([
+      [
+        'suspendWorkspace',
+        (service: ReturnType<typeof setup>['service']) => service.suspendWorkspace(REF, PLATFORM),
+        row({}),
+        later({ status: 'suspended' }),
+        { ...NAMED, status: 'suspended', deletionScheduledAt: null }
+      ],
+      [
+        'reactivateWorkspace',
+        (service: ReturnType<typeof setup>['service']) =>
+          service.reactivateWorkspace(REF, PLATFORM),
+        row({ status: 'suspended' }),
+        later({}),
+        { ...NAMED, status: 'active', deletionScheduledAt: null }
+      ],
+      [
+        'restoreWorkspace',
+        (service: ReturnType<typeof setup>['service']) => service.restoreWorkspace(REF, PLATFORM),
+        row({ status: 'pending_deletion', deletionScheduledAt: FUTURE }),
+        later({}),
+        { ...NAMED, status: 'active', deletionScheduledAt: null }
+      ]
+    ])('%s answers the workspace fields alone', async (_name, call, before, after, expected) => {
       const env = setup({ repo: { list: undefined } })
+      env.repo['findById']?.mockResolvedValueOnce(before).mockResolvedValue(after)
+
+      const answer = await call(env.service)
+
+      expect(answer).toStrictEqual(expected)
+      expect(env.lifecycle.changeStatusForOperator).toHaveBeenCalledTimes(1)
+      expect(env.users.findById).not.toHaveBeenCalled()
+    })
+
+    // Scenario: the read-back finds another tenant's row or none. Expected: 404, as everywhere else.
+    it.each([
+      ['another tenant', row({ tenantId: 't2' })],
+      ['no workspace', null],
+      ['an undefined answer', undefined]
+    ])('answers 404 when the read-back finds %s', async (_n, again) => {
+      const env = setup({ repo: { list: undefined } })
+      env.repo['findById']?.mockResolvedValueOnce(row({})).mockResolvedValueOnce(again)
 
       await expect(codeOf(env.service.suspendWorkspace(REF, PLATFORM))).resolves.toBe(
+        AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND
+      )
+    })
+
+    // Scenario: `getWorkspace` on the same host. Expected: still 501.
+    it('keeps getWorkspace at 501', async () => {
+      const env = setup({ repo: { list: undefined } })
+
+      await expect(codeOf(env.service.getWorkspace(REF, PLATFORM))).resolves.toBe(
         AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED
       )
-      expect(env.audit.run).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('with a directory that fails', () => {
+    // Scenario: the write goes through and `list` then fails. Expected: the call fails with that error, the
+    // closing event is `succeeded` (the write was made), and a repeat answers as the JSDoc says.
+    it('fails after the write; a repeat of suspend succeeds and of restore answers 409', async () => {
+      const env = setup()
+      env.repo['list']?.mockRejectedValueOnce(new Error('list down'))
+
+      await expect(env.service.suspendWorkspace(REF, PLATFORM)).rejects.toThrow('list down')
+      expect(env.lifecycle.changeStatusForOperator).toHaveBeenCalledTimes(1)
+      expect(env.audit.close).toHaveBeenCalledWith('succeeded', { from: 'active' })
+
+      env.repo['findById']?.mockResolvedValue(row({ status: 'suspended' }))
+      await expect(env.service.suspendWorkspace(REF, PLATFORM)).resolves.toMatchObject({ id: 'w1' })
+
+      env.repo['findById']?.mockResolvedValue(row({}))
+      await expect(codeOf(env.service.restoreWorkspace(REF, PLATFORM))).resolves.toBe(
+        AUTH_ERROR_CODES.WORKSPACE_STATUS_CONFLICT
+      )
     })
   })
 
@@ -166,7 +247,7 @@ describe('WorkspaceAdminService status changes', () => {
         { ref: REF, actor: { plane: 'platform', id: 'p1' }, action: 'reactivate' },
         expect.anything()
       )
-      expect(env.audit.run.mock.calls[0]?.[0]).toMatchObject({
+      expect(env.audit.open.mock.calls[0]?.[0]).toMatchObject({
         action: 'auth.workspace.reactivated'
       })
     })
@@ -215,7 +296,7 @@ describe('WorkspaceAdminService status changes', () => {
         { ref: REF, actor: { plane, id }, action: 'restore', expectedDeletionScheduledAt: FUTURE },
         expect.anything()
       )
-      expect(env.audit.run.mock.calls[0]?.[0]).toMatchObject({ action: 'auth.workspace.restored' })
+      expect(env.audit.open.mock.calls[0]?.[0]).toMatchObject({ action: 'auth.workspace.restored' })
     })
 
     it('restores a workspace that records no instant', async () => {
