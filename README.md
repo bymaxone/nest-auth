@@ -100,17 +100,17 @@ pnpm add @bymax-one/nest-auth
 
 One package, eight entry points — import only what your app needs:
 
-| Subpath           | Import                               | Purpose                                                                                                          |      Dependencies       |
-| ----------------- | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------- | :---------------------: |
-| **Server**        | `@bymax-one/nest-auth`               | NestJS module, guards, decorators, services                                                                      |   NestJS 12, ioredis    |
-| **Shared**        | `@bymax-one/nest-auth/shared`        | Types, constants, error codes                                                                                    |          None           |
-| **Client**        | `@bymax-one/nest-auth/client`        | Fetch-based auth client                                                                                          |          None           |
-| **React**         | `@bymax-one/nest-auth/react`         | Hooks & AuthProvider                                                                                             |        React 19         |
-| **Next.js**       | `@bymax-one/nest-auth/nextjs`        | Proxy, route handlers, JWT helpers                                                                               |       Next.js 16        |
-| **Observability** | `@bymax-one/nest-auth/observability` | Metrics contributor and readiness indicator (optional)                                                           | `@prometheus-io/client` |
-| **Admin**         | `@bymax-one/nest-auth/admin`         | Audited administrative actions for a back office (optional)                                                      |        NestJS 12        |
-| **Rate limit**    | `@bymax-one/nest-auth/rate-limit`    | Which limits the library enforces, and the marker a global limiter reads (optional)                              |        NestJS 12        |
-| **Testing**       | `@bymax-one/nest-auth/testing`       | Conformance kits for the workspace, API key, user directory, tenant registry and platform user ports (test-time) |          None           |
+| Subpath           | Import                               | Purpose                                                                                                                                |      Dependencies       |
+| ----------------- | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- | :---------------------: |
+| **Server**        | `@bymax-one/nest-auth`               | NestJS module, guards, decorators, services                                                                                            |   NestJS 12, ioredis    |
+| **Shared**        | `@bymax-one/nest-auth/shared`        | Types, constants, error codes                                                                                                          |          None           |
+| **Client**        | `@bymax-one/nest-auth/client`        | Fetch-based auth client                                                                                                                |          None           |
+| **React**         | `@bymax-one/nest-auth/react`         | Hooks & AuthProvider                                                                                                                   |        React 19         |
+| **Next.js**       | `@bymax-one/nest-auth/nextjs`        | Proxy, route handlers, JWT helpers                                                                                                     |       Next.js 16        |
+| **Observability** | `@bymax-one/nest-auth/observability` | Metrics contributor and readiness indicator (optional)                                                                                 | `@prometheus-io/client` |
+| **Admin**         | `@bymax-one/nest-auth/admin`         | Audited administrative actions for a back office (optional)                                                                            |        NestJS 12        |
+| **Rate limit**    | `@bymax-one/nest-auth/rate-limit`    | Which limits the library enforces, and the marker a global limiter reads (optional)                                                    |        NestJS 12        |
+| **Testing**       | `@bymax-one/nest-auth/testing`       | Conformance kits for the workspace, API key, user directory, tenant registry, platform user and authentication event ports (test-time) |          None           |
 
 ```
 shared (zero deps)
@@ -2021,6 +2021,11 @@ The platform user port has its own kit, `runPlatformUserPortConformance`, with a
 (`createInMemoryPlatformUserStore`, which takes a function that builds your own `AuthException` for a
 taken address) to compare against. A host whose ids are not UUIDs sets
 `missingId` on the adapter to an id that no account holds, in the shape its ids have.
+The authentication event port has one too, `runAuthEventPortConformance`, with an in-memory store
+(`createInMemoryAuthEventStore`, for tests and not for production) to compare against. Hand it
+`{ repository, reset }`. Point it at a disposable test database: it writes events dated 2001 to 2019, so
+a store with a TTL, or with partitions on `at` that drop or refuse old rows, loses them; the case
+`purge.platform-scope` deletes every platform event dated before its day; and `reset` empties the database.
 
 ```ts
 import { runWorkspacePortConformance } from '@bymax-one/nest-auth/testing'
