@@ -19,6 +19,7 @@ import {
   BYMAX_AUTH_OPTIONS
 } from '@bymax-one/nest-auth'
 import type {
+  AdminAuditActor,
   AuthEventType,
   IAuthEventRepository,
   ListAuthEventsParams,
@@ -28,15 +29,19 @@ import type {
 import { assertActor } from './admin-actor'
 import type { AdminActorInput } from './admin-actor'
 import { AdminAuditRunner } from './admin-audit-runner'
+import type { AdminAuditedAction } from './admin-audit-runner'
 import { openCursor, sealCursor } from './auth-events-admin-cursor'
 import type { EventScope } from './auth-events-admin-cursor'
 import { readEventQuery } from './auth-events-admin-input'
 import type { EventQuery } from './auth-events-admin-input'
-import { projectPage } from './auth-events-admin-rows'
+import { projectAcrossPage, projectPage } from './auth-events-admin-rows'
 import type { ProjectedPage } from './auth-events-admin-rows'
 import type {
   AuthEventsConfig,
   AuthEventsPage,
+  AuthEventView,
+  AuthEventViewAcrossTenants,
+  ListAuthEventsAcrossTenantsInput,
   ListAuthEventsInput
 } from './auth-events-admin.types'
 import { boundedRace } from './bounded-race'
@@ -44,10 +49,33 @@ import { boundedRace } from './bounded-race'
 /** The audit action of a read of the log. */
 const READ_ACTION = 'auth.events.read'
 
+/** What the audit record of a read holds: the scope, the window and the page, never a tenant id or a filter value. */
+function auditDetails(
+  query: EventQuery,
+  audited: { scope: string; tenantCount: number }
+): Readonly<Record<string, string | number | boolean | null>> {
+  return {
+    scope: audited.scope,
+    tenantCount: audited.tenantCount,
+    from: query.filter.from,
+    to: query.filter.to,
+    pageSize: query.limit,
+    hasCursor: query.cursor !== undefined
+  }
+}
+
 /** How far back the reachability probe looks, in milliseconds. */
 const PROBE_WINDOW_MS = 1000
 
 type EventsOptions = Pick<ResolvedOptions, 'events' | 'hmacKey'>
+
+/** Reads the store's answer into the views of one kind of read. */
+type Projector<View extends AuthEventView> = (
+  answer: unknown,
+  query: EventQuery,
+  scope: EventScope,
+  key: string
+) => ProjectedPage<View>
 
 /**
  * Reads the authentication event log for an operator console.
@@ -108,12 +136,61 @@ export class AuthEventsAdminService {
    *   `auth.service_unavailable` when the store fails, answers a malformed page or does not answer within `timeoutMs`.
    */
   async listEvents(params: ListAuthEventsInput, actor: AdminActorInput): Promise<AuthEventsPage> {
-    const { events, hmacKey } = this.options
-    const query = readEventQuery(params, events)
+    const query = readEventQuery(params, this.options.events)
     const tenantId = query.tenantId as string
     const auditActor = assertActor(actor, { tenantId, requireTenant: true })
-    const store = this.requireStore()
     const scope: EventScope = { kind: 'tenant', tenantId }
+    return this.page(query, scope, auditActor, projectPage, {
+      target: { type: 'auth_events', tenantId },
+      scope: 'tenant',
+      tenantCount: 1
+    })
+  }
+
+  /**
+   * Lists the events of several tenants, or of every tenant and the platform plane, newest first. Only a platform actor
+   * may call: a dashboard actor and the system caller are refused before the store is asked.
+   *
+   * Each view names its tenant. A row of the platform plane carries the empty tenant, so a read that names `tenantIds`
+   * never returns one and a read that names none does. A row the store returns outside the tenants named, or the filters,
+   * is left out and counted in the audit trail. A caller paging through results keeps the same `from`, `to` and
+   * `tenantIds`.
+   *
+   * @param params - The tenants, the window, the filters and the page.
+   * @param actor - The caller: a platform actor.
+   * @returns One page of views.
+   * @throws {@link AuthException} As {@link AuthEventsAdminService.listEvents}, and `auth.validation` for a list of tenants
+   *   that is empty, longer than 50, repeats a tenant or holds a malformed id.
+   */
+  async listEventsAcrossTenants(
+    params: ListAuthEventsAcrossTenantsInput,
+    actor: AdminActorInput
+  ): Promise<AuthEventsPage<AuthEventViewAcrossTenants>> {
+    const query = readEventQuery(params, this.options.events, true)
+    const auditActor = assertActor(actor, { platformOnly: true })
+    const { tenantIds } = query
+    const scope: EventScope =
+      tenantIds === undefined ? { kind: 'all' } : { kind: 'tenants', tenantIds }
+    return this.page(query, scope, auditActor, projectAcrossPage, {
+      target: { type: 'auth_events' },
+      scope: tenantIds === undefined ? 'all' : 'tenants',
+      tenantCount: tenantIds?.length ?? 0
+    })
+  }
+
+  /**
+   * One audited read: the audit `requested` first, then the store under `timeoutMs`, then the rows that stay inside the
+   * scope, then the audit `succeeded` or `failed`.
+   */
+  private async page<View extends AuthEventView>(
+    query: EventQuery,
+    scope: EventScope,
+    auditActor: AdminAuditActor,
+    project: Projector<View>,
+    audited: { target: AdminAuditedAction['target']; scope: string; tenantCount: number }
+  ): Promise<AuthEventsPage<View>> {
+    const { hmacKey } = this.options
+    const store = this.requireStore()
     const window = [query.fromMs, query.toMs] as const
     const resume =
       query.cursor === undefined
@@ -122,19 +199,13 @@ export class AuthEventsAdminService {
     const record = await this.audit.open({
       action: READ_ACTION,
       actor: auditActor,
-      target: { type: 'auth_events', tenantId },
-      details: {
-        scope: 'tenant',
-        tenantCount: 1,
-        from: query.filter.from,
-        to: query.filter.to,
-        pageSize: query.limit,
-        hasCursor: query.cursor !== undefined
-      }
+      target: audited.target,
+      details: auditDetails(query, audited)
     })
     try {
       const page = this.project(
-        await this.read(store, this.paramsOf(query, tenantId, resume)),
+        project,
+        await this.read(store, this.paramsOf(query, scope, resume)),
         query,
         scope
       )
@@ -152,24 +223,30 @@ export class AuthEventsAdminService {
   }
 
   /** The page of the store's answer; a throw while reading it, such as a getter that throws, is `service_unavailable`. */
-  private project(answer: unknown, query: EventQuery, scope: EventScope): ProjectedPage {
+  private project<View extends AuthEventView>(
+    project: Projector<View>,
+    answer: unknown,
+    query: EventQuery,
+    scope: EventScope
+  ): ProjectedPage<View> {
     try {
-      return projectPage(answer, query, scope, this.options.hmacKey)
+      return project(answer, query, scope, this.options.hmacKey)
     } catch (cause) {
       if (cause instanceof AuthException) throw cause
       throw new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE, undefined, { cause })
     }
   }
 
-  /** The parameters of the store's `list`. */
+  /** The parameters of the store's `list`: the filters, the scope as the port names it, the page. */
   private paramsOf(
     query: EventQuery,
-    tenantId: string,
+    scope: EventScope,
     cursor: string | undefined
   ): ListAuthEventsParams {
     return {
       ...query.filter,
-      tenantId,
+      ...(scope.kind === 'tenant' ? { tenantId: scope.tenantId } : {}),
+      ...(scope.kind === 'tenants' ? { tenantIds: scope.tenantIds } : {}),
       limit: query.limit,
       ...(cursor === undefined ? {} : { cursor })
     }

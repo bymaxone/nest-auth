@@ -63,6 +63,8 @@ export type {
   AuthEventsConfig,
   AuthEventsPage,
   AuthEventView,
+  AuthEventViewAcrossTenants,
+  ListAuthEventsAcrossTenantsInput,
   ListAuthEventsInput
 } from './auth-events-admin.types'
 export { WorkspaceAdminService } from './workspace-admin.service'

@@ -2884,6 +2884,32 @@ The `role` passed must be a key of `roles.platformHierarchy` (the script uses `'
 - **`describeConfig()`** reports, with one bounded probe of the store, whether the store is configured and reachable and every bound the reads enforce (`AuthEventsConfig`). The probe asks for one row and discards the answer unread.
 - **The audit hook sees tenant ids and counts, and the caller sees e-mail addresses in full.** The controller must not log the results.
 
+#### Reading across tenants: `listEventsAcrossTenants`
+
+- **`listEventsAcrossTenants(params, actor)`** returns one page of `AuthEventViewAcrossTenants` (an `AuthEventView` with the `tenantId` of its row), newest first, for a **platform actor only**. A dashboard actor and the system caller are refused with `403 auth.forbidden` before the store is asked. `params` is `ListAuthEventsAcrossTenantsInput`: the same window, filters and page as `listEvents`, with `tenantIds` in place of `tenantId`; a call that sends `tenantId`, or `tenantIds` to `listEvents`, is `400 auth.validation`.
+- **`tenantIds` is one to 50 distinct ids of 1 to 128 characters, or absent.** Absent reads every tenant and the platform plane. A row of the platform plane carries the empty tenant (`tenantId: ''`), so it is returned only when `tenantIds` is absent.
+- **A caller paging keeps the same `from`, `to` and `tenantIds`.** The cursor is sealed to the kind of read and the tenants it named, in any order, so a read that names other tenants, or none, restarts at the first page.
+- **The audit record names the scope, never a tenant.** `auth.events.read` carries `scope` (`tenants` or `all`) and `tenantCount`, with no tenant id and no filter value; the same `503` applies when the host has no `onAdminAction` hook.
+- **Exports.** `@bymax-one/nest-auth/admin` exports `AuthEventsAdminService` and the types `AuthEventView`, `AuthEventViewAcrossTenants`, `AuthEventsPage`, `ListAuthEventsInput`, `ListAuthEventsAcrossTenantsInput` and `AuthEventsConfig`.
+
+```ts
+import { Body, Controller, Post, Req, UseGuards } from '@nestjs/common'
+import { AuthEventsAdminService } from '@bymax-one/nest-auth/admin'
+import type { ListAuthEventsAcrossTenantsInput } from '@bymax-one/nest-auth/admin'
+
+@Controller('operations/auth-events')
+export class OperationsAuthEventsController {
+  constructor(private readonly events: AuthEventsAdminService) {}
+
+  @Post('search')
+  @UseGuards(PlatformAdminGuard) // the host's own guard; the service checks the actor again
+  search(@Body() body: ListAuthEventsAcrossTenantsInput, @Req() req: { user: unknown }) {
+    // `req.user` is the platform actor the host's guard verified: { plane: 'platform', userId, role }
+    return this.events.listEventsAcrossTenants(body, req.user as never)
+  }
+}
+```
+
 ## ⏱️ Rate limit (what the library limits, and what a global limiter skips)
 
 `@bymax-one/nest-auth/rate-limit` tells a host's own limiter which routes this library already limits, and describes those limits for an administration screen.
