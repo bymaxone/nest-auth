@@ -16,6 +16,8 @@ export interface AccountRemoval {
   revokeSessions(ref: RemovedAccountRef): Promise<void>
   /** Logs `AUTH_ACCOUNT_DELETED` and records the event for an account whose row is gone. */
   logDeleted(ref: RemovedAccountRef): Promise<void>
+  /** Withdraws the tenant's pending invitation addressed to the account; does nothing when invitations are off. */
+  withdrawInvitation(ref: { tenantId: string; email: string }): Promise<void>
 }
 
 /**

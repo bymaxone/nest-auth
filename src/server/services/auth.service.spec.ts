@@ -2049,9 +2049,9 @@ describe('AuthService', () => {
       })
       mockUserRepo.findById.mockResolvedValue(null)
 
-      await expect(service.refresh('old-refresh', '1.2.3.4', 'Browser')).rejects.toThrow(
-        AuthException
-      )
+      await expect(service.refresh('old-refresh', '1.2.3.4', 'Browser')).rejects.toMatchObject({
+        response: { error: { code: AUTH_ERROR_CODES.TOKEN_INVALID } }
+      })
       expect(mockRedis.revokeSessionsAndBumpEpoch).toHaveBeenCalledWith('u1', 't1', 'dashboard')
     })
   })
