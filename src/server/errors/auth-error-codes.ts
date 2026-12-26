@@ -347,6 +347,13 @@ export const AUTH_ERROR_CODES = {
   WORKSPACE_SUSPENDED: 'auth.workspace_suspended',
 
   /**
+   * A workspace is not in the status an action starts from: an owner scheduling the deletion of a
+   * workspace that is suspended, an operator suspending one that is pending deletion, or a change
+   * that lost a race with another. Nothing was written.
+   */
+  WORKSPACE_STATUS_CONFLICT: 'auth.workspace_status_conflict',
+
+  /**
    * An unexpected internal failure. The cause is logged and never serialized.
    *
    * Raised only by {@link AuthExceptionFilter}, which a host registers to give unhandled
@@ -488,6 +495,7 @@ export const AUTH_ERROR_STATUS: Readonly<Record<AuthErrorCode, number>> = {
   'auth.workspace_limit_reached': 403,
   'auth.workspace_pending_deletion': 409,
   'auth.workspace_suspended': 403,
+  'auth.workspace_status_conflict': 409,
   'auth.internal': 500,
   'auth.service_unavailable': 503,
   'auth.feature_not_configured': 501,
@@ -569,6 +577,7 @@ export const AUTH_ERROR_MESSAGES: Readonly<Record<AuthErrorCode, string>> = {
     'Workspace limit reached. Workspaces pending deletion count toward the limit.',
   'auth.workspace_pending_deletion': 'Workspace is scheduled for deletion',
   'auth.workspace_suspended': 'Workspace is suspended',
+  'auth.workspace_status_conflict': 'The workspace is not in the status this action starts from',
   'auth.internal': 'Internal server error',
   'auth.service_unavailable': 'Service temporarily unavailable',
   'auth.feature_not_configured': 'This feature is not configured on this server',

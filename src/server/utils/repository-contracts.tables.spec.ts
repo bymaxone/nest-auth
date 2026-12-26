@@ -122,6 +122,8 @@ const AUDIT_EVENT = {
     type: 'string',
     at: 'string',
     actorUserId: '~id',
+    actorPlane: 'string?',
+    actorId: 'string?',
     email: 'string?',
     role: 'string?',
     userId: '~id',

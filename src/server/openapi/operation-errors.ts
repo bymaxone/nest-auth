@@ -630,6 +630,7 @@ export const OPERATION_ERRORS: Readonly<
       'jwt',
       'accountStatus',
       'workspace',
+      'auth.workspace_status_conflict',
       ...REAUTH
     ],
     'WorkspaceController.restore': [
@@ -638,7 +639,8 @@ export const OPERATION_ERRORS: Readonly<
       'throttle',
       'jwt',
       'accountStatus',
-      'workspace'
+      'workspace',
+      'auth.workspace_status_conflict'
     ],
     'WorkspaceController.changeRole': [
       'origin',

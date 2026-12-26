@@ -18,6 +18,8 @@ export const WORKSPACE_AUDIT_TYPES = [
   'workspace.deletion_scheduled',
   'workspace.restored',
   'workspace.deleted',
+  'workspace.suspended',
+  'workspace.reactivated',
   'member.invited',
   'invitation.resent',
   'invitation.revoked',

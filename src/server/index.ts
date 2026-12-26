@@ -704,6 +704,7 @@ export type {
 export type { WorkspaceInviteData } from './interfaces/email-provider.interface'
 export type {
   FinalizeResult,
+  OperatorWorkspaceChange,
   ScheduledDeletion,
   WorkspaceAccessView
 } from './services/workspace.service'
