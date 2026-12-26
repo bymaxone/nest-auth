@@ -66,6 +66,14 @@ export interface AdminUserDetail extends AdminUserSummary {
   soleOwnedWorkspaces: AdminOwnedWorkspaceView[] | null
 }
 
+/**
+ * The input that names one session to end: exactly one of the two keys. A call with neither, or with both,
+ * does not compile; a value that is not a string, or a key that arrives from untyped code, answers
+ * `auth.validation` at run time.
+ */
+export type SessionRevocationInput =
+  { sessionHash: string; sessionId?: never } | { sessionId: string; sessionHash?: never }
+
 /** What `requireEmailReverification` can be asked for besides marking the address unverified. */
 export interface RequireReverificationOptions {
   /** Hand the account a new verification code once the address is marked unverified. */

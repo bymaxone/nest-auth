@@ -1,7 +1,7 @@
 /**
  * @fileoverview Proves an administrator ends one session of an account by the `id` `getUser` reports: that
  * session's refresh token stops working and the account's other session keeps working, through the real
- * module and the real session store.
+ * module and the real session service over an in-memory Redis (`ioredis-mock`), not a live server.
  *
  * @layer Test
  */
