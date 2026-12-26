@@ -111,4 +111,29 @@ describe('runAuthEventPortConformance', () => {
       jest.restoreAllMocks()
     }
   })
+  it.each([
+    ['no options', undefined],
+    ['empty options', {}],
+    ['requireAll false', { requireAll: false }]
+  ])('skips a case that needs reset when given %s', async (_label, options) => {
+    const { repository } = createInMemoryAuthEventStore()
+    const found = authEventPortConformanceCases({ repository }, options).find(
+      (c) => c.name === 'purge.unscoped-all-tenants'
+    )
+
+    await expect(found?.run()).rejects.toBeInstanceOf(AuthEventCaseSkipped)
+  })
+
+  it('fails a case that needs reset when requireAll is true', async () => {
+    const { repository } = createInMemoryAuthEventStore()
+    const found = authEventPortConformanceCases({ repository }, { requireAll: true }).find(
+      (c) => c.name === 'purge.unscoped-all-tenants'
+    )
+
+    const error: unknown = await found?.run().catch((caught: unknown) => caught)
+
+    expect(error).toBeInstanceOf(Error)
+    expect(error).not.toBeInstanceOf(AuthEventCaseSkipped)
+    expect((error as Error).message).toContain('requireAll')
+  })
 })

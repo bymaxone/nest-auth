@@ -11,6 +11,7 @@
 import type { AuthEventRecord } from '../server/interfaces/auth-event-repository.interface'
 import {
   AuthEventCaseSkipped,
+  expectOrder,
   expectRows,
   expectSameRecord,
   expectThat,
@@ -99,5 +100,85 @@ describe('the authentication event case kit', () => {
     expect(a.id).not.toBe(kit.event().id)
     expect(a.plane).toBe('dashboard')
     expect(platform.plane).toBe('platform')
+  })
+  it('expectOrder names the first place the rows differ, and only when there is one', () => {
+    const rows = [{ id: 'a' }, { id: 'b' }, { id: 'c' }]
+
+    expect(() => expectOrder(rows, rows, 'm')).not.toThrow()
+    expect(() => expectOrder([{ id: 'b' }, { id: 'a' }], [{ id: 'a' }, { id: 'b' }], 'm')).toThrow(
+      new Error('m: expected 2 rows in order, got 2, the first difference at 0')
+    )
+    expect(() => expectOrder([rows[0]!, rows[2]!, rows[1]!], rows, 'm')).toThrow(
+      new Error('m: expected 3 rows in order, got 3, the first difference at 1')
+    )
+    expect(() => expectOrder([rows[0]!], rows.slice(0, 2), 'm')).toThrow(
+      new Error('m: expected 2 rows in order, got 1')
+    )
+  })
+
+  it('shows a value whole up to 60 characters and cut with its length beyond', () => {
+    const sent = (userAgent: string): AuthEventRecord => ({ userAgent }) as AuthEventRecord
+    const failure = (userAgent: string): unknown => {
+      try {
+        expectSameRecord(sent(''), sent(userAgent), ['userAgent'])
+      } catch (error) {
+        return error instanceof Error ? error.message : error
+      }
+      return undefined
+    }
+
+    expect(failure('u'.repeat(58))).toBe(`userAgent came back as "", stored as "${'u'.repeat(58)}"`)
+    expect(failure('u'.repeat(59))).toBe(
+      `userAgent came back as "", stored as ${`"${'u'.repeat(59)}"`.slice(0, 60)}... (61 characters)`
+    )
+  })
+
+  it('asks the cursor of an endless read for exactly 200 pages', async () => {
+    const { repository } = createInMemoryAuthEventStore()
+    let calls = 0
+    const endless = {
+      ...repository,
+      list: async () => {
+        calls += 1
+        return { items: [], nextCursor: 'again' }
+      }
+    }
+
+    await expect(makeAuthEventKit({ repository: endless }, false).pages({})).rejects.toThrow()
+    expect(calls).toBe(200)
+  })
+
+  describe('the day and the spot a kit draws', () => {
+    afterEach(() => jest.restoreAllMocks())
+
+    it('starts the earliest day on 1 January 2001 and the latest on 28 December 2019', () => {
+      const { repository } = createInMemoryAuthEventStore()
+      const first = jest.spyOn(Math, 'random').mockReturnValue(0)
+      const earliest = makeAuthEventKit({ repository }, false)
+      first.mockReturnValue(0.999999)
+      const latest = makeAuthEventKit({ repository }, false)
+
+      expect(earliest.window.from).toBe(new Date(Date.UTC(2001, 0, 1)).toISOString())
+      expect(latest.window.from).toBe(new Date(Date.UTC(2019, 11, 28)).toISOString())
+      expect(latest.window.to).toBe(new Date(Date.UTC(2019, 11, 29)).toISOString())
+    })
+
+    it('puts the spot on a whole second of the day, ten milliseconds wide', () => {
+      const { repository } = createInMemoryAuthEventStore()
+      const random = jest.spyOn(Math, 'random').mockReturnValue(0)
+      const kit = makeAuthEventKit({ repository }, false)
+      const start = Date.UTC(2001, 0, 1)
+
+      const first = kit.spot()
+      random.mockReturnValue(0.999999)
+      const last = kit.spot()
+
+      expect(first.at).toBe(1000)
+      expect(last.at).toBe(86_398_000)
+      expect(first.window).toEqual({
+        from: new Date(start + 1000).toISOString(),
+        to: new Date(start + 1010).toISOString()
+      })
+    })
   })
 })
