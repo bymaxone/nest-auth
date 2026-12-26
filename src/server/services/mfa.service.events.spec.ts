@@ -425,24 +425,27 @@ describe('MfaService — the factor changes record events', () => {
     }
   )
 
-  // Scenario: the append is refused in required mode. Expected: the closing sweep still runs, so no
+  // Scenario: the append is refused in required mode. Expected: both session sweeps have run, so no
   // session survives the removed factor, and the caller gets service_unavailable.
-  it.each(REMOVALS)('sweeps the sessions after a refused %s append', async (removal) => {
-    const { code, stored } = totp()
-    storeAccount('dashboard', true, stored)
-    settle.mockRejectedValue(new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE))
+  it.each(REMOVALS)(
+    'completes both session sweeps when the %s append is refused',
+    async (removal) => {
+      const { code, stored } = totp()
+      storeAccount('dashboard', true, stored)
+      settle.mockRejectedValue(new AuthException(AUTH_ERROR_CODES.SERVICE_UNAVAILABLE))
 
-    const refused =
-      removal === 'disable'
-        ? service.disable('user-1', code, 'ip', 'ua', 'dashboard', 'tenant-1')
-        : service.resetMfa('user-1', 'dashboard', 'tenant-1')
-    const error = await refusalOf(refused)
+      const refused =
+        removal === 'disable'
+          ? service.disable('user-1', code, 'ip', 'ua', 'dashboard', 'tenant-1')
+          : service.resetMfa('user-1', 'dashboard', 'tenant-1')
+      const error = await refusalOf(refused)
 
-    expect(error.getResponse()).toMatchObject({
-      error: expect.objectContaining({ code: AUTH_ERROR_CODES.SERVICE_UNAVAILABLE })
-    })
-    expect(mockRedis.revokeSessionsAndBumpEpoch).toHaveBeenCalledTimes(2)
-  })
+      expect(error.getResponse()).toMatchObject({
+        error: expect.objectContaining({ code: AUTH_ERROR_CODES.SERVICE_UNAVAILABLE })
+      })
+      expect(mockRedis.revokeSessionsAndBumpEpoch).toHaveBeenCalledTimes(2)
+    }
+  )
 
   // Scenario: required mode and an append that never settles, on each plane. Expected: the closing
   // sweep has already run while the append is pending, so ending sessions never waits for the log.
