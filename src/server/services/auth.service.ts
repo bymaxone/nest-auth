@@ -366,9 +366,9 @@ export class AuthService {
     )
     const who = { email: dto.email, tenantId, userId: found.id }
     if (!passwordMatch) {
-      // Counted first: an attempt over the limit is answered as locked and logs no refusal.
-      await pinned(this.failures.record(bfIdentifier, who, context))
-      logEvent(this.logger, 'AUTH_LOGIN_INVALID_CREDENTIALS', { plane: 'dashboard' })
+      // Counted first: an attempt over the limit is answered as locked and logs no refusal. The
+      // reporter writes the refusal line itself, before the appends a refused store can fail.
+      await pinned(this.failures.record(bfIdentifier, who, context, { logRefusal: true }))
       throw new AuthException(AUTH_ERROR_CODES.INVALID_CREDENTIALS)
     }
     // A correct password found at the limit is refused as a wrong one over the limit is.
