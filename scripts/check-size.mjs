@@ -383,8 +383,7 @@ const BUDGETS = [
   // status and session writes with the reach rule they share, and the credential writes (the second-factor reset,
   // the password set and the own-password change with the availability checks and the re-read that refuses a
   // concurrent recovery write. It also carries `WorkspaceAdminService`, the read-only workspace directory with its
-  // input checks, row checks and bounded fan-out, 2,765 B over the 25,433 B measured without it: 28,249 B measured,
-  // plus 30 B.
+  // input checks, row checks and bounded fan-out, 28,249 B measured, plus 30 B.
   { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 28_279 },
   // The description service, the `planes` check and the module, 30 B above the measured 1,323 B. The marker and the predicate it
   // re-exports live in the server entry, so none of them is bundled.
