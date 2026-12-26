@@ -14,6 +14,7 @@ import {
   GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
+import { verifyTotp } from '../crypto/totp'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
@@ -26,6 +27,7 @@ import type { AuthUser, IUserRepository } from '../interfaces/user-repository.in
 import { logEvent } from '../observability/log-event'
 import { markingPlane, onPlane } from '../observability/observed-outcome'
 import { recordLogin } from '../utils/announce-login'
+import type { LockoutVerdict } from '../utils/lockout-verdict'
 import { MFA_LOG_CONTEXT } from '../utils/mfa-log-context'
 import { verifyRecoveryCode } from '../utils/mfa-recovery-codes'
 import { platformUserAsSafeUser, toSafePlatformUser, toSafeUser } from '../utils/mfa-safe-user'
@@ -187,11 +189,13 @@ export class MfaChallengeService {
     }
 
     const opened = decryptWithRotation(user.mfaSecret, mfa)
-    const { valid, spentDigest } = await pinned(
+    const { verdict, spentDigest } = await pinned(
       this.checkCode(user, scope, opened.secret, code, mfa)
     )
-    if (!valid) await pinned(this.refuseWrongCode(scope, user.email, ip, userAgent))
-    await pinned(this.flowLockout.reset('challenge', context, userId, tenantId))
+    // A wrong code and a right one tried after the limit are answered by the same function as the
+    // early read, and the counter was already settled with the verdict.
+    if (verdict === 'locked') this.refuseLocked(scope)
+    if (verdict === 'wrong') await pinned(this.refuseWrongCode(scope, user.email, ip, userAgent))
 
     await pinned(this.consumeOrRefuse(tempTokenJti))
     await pinned(this.settleRecovery(scope, opened, spentDigest, mfa))
@@ -249,13 +253,22 @@ export class MfaChallengeService {
   private async assertNotLocked(scope: ChallengeScope): Promise<void> {
     const { userId, context, tenantId } = scope
     if (await pinned(this.flowLockout.isLockedOut('challenge', context, userId, tenantId))) {
-      logEvent(this.logger, 'AUTH_MFA_LOCKED', { plane: context, flow: 'challenge' })
-      throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_LOCKED)
+      this.refuseLocked(scope)
     }
   }
 
   /**
-   * Counts a wrong code and refuses it. The temp token stays alive: the user can retry under it
+   * Answers a challenge the counter has locked, whether the read or the settled attempt found it.
+   *
+   * @throws {@link AuthException} `ACCOUNT_LOCKED`, always, with no retry hint.
+   */
+  private refuseLocked({ context }: ChallengeScope): never {
+    logEvent(this.logger, 'AUTH_MFA_LOCKED', { plane: context, flow: 'challenge' })
+    throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_LOCKED)
+  }
+
+  /**
+   * Refuses a wrong code, already counted by the settle. The temp token stays alive: the user can retry under it
    * until the lockout surfaces `ACCOUNT_LOCKED`.
    *
    * @param scope - The plane, account and tenant the challenge belongs to.
@@ -271,7 +284,6 @@ export class MfaChallengeService {
     userAgent: string
   ): Promise<never> {
     const { userId, context, tenantId } = scope
-    await pinned(this.flowLockout.recordFailure('challenge', context, userId, tenantId))
     logEvent(this.logger, 'AUTH_MFA_CODE_INVALID', { plane: context, flow: 'challenge' })
     await pinned(
       recordAccountEvent(
@@ -293,7 +305,7 @@ export class MfaChallengeService {
    * @param secretBase32 - The decrypted TOTP secret.
    * @param code - The submitted code.
    * @param mfa - The resolved MFA configuration.
-   * @returns Whether the code is valid, and the stored recovery digest it matched (`undefined`
+   * @returns The settled verdict, and the stored recovery digest the code matched (`undefined`
    *   for TOTP and for a recovery code that matched nothing).
    */
   private async checkCode(
@@ -302,20 +314,16 @@ export class MfaChallengeService {
     secretBase32: string,
     code: string,
     mfa: MfaConfig
-  ): Promise<{ valid: boolean; spentDigest: string | undefined }> {
+  ): Promise<{ verdict: LockoutVerdict; spentDigest: string | undefined }> {
     const { userId, context, tenantId } = scope
     if (/^\d{6}$/.test(code)) {
-      const valid = await pinned(
-        this.records.verifyTotpWithAntiReplay(
-          context,
-          userId,
-          secretBase32,
-          code,
-          mfa.totpWindow,
-          tenantId
-        )
+      const verdict = await pinned(
+        this.flowLockout.settleCode('challenge', context, userId, tenantId, {
+          valid: verifyTotp(secretBase32, code, mfa.totpWindow),
+          claim: () => this.records.claimTotp(context, userId, code, mfa.totpWindow, tenantId)
+        })
       )
-      return checked({ valid, spentDigest: undefined })
+      return checked({ verdict, spentDigest: undefined })
     }
     const recoveryCodes = user.mfaRecoveryCodes
     const recoveryIndex = await pinned(
@@ -323,10 +331,13 @@ export class MfaChallengeService {
     )
     // `-1` (no match) reads as `undefined`, like every index outside the list.
     const spentDigest = recoveryCodes?.[recoveryIndex]
-    const valid =
-      spentDigest !== undefined &&
-      (await pinned(this.records.claimRecoveryCode(context, userId, code, tenantId)))
-    return checked({ valid, spentDigest })
+    const verdict = await pinned(
+      this.flowLockout.settleCode('challenge', context, userId, tenantId, {
+        valid: spentDigest !== undefined,
+        claim: () => this.records.claimRecoveryCode(context, userId, code, tenantId)
+      })
+    )
+    return checked({ verdict, spentDigest })
   }
 
   /**

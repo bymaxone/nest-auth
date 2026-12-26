@@ -40,15 +40,22 @@ export class LoginFailureReporter {
    * who trips the lock and walks away would otherwise never produce the event, and the account
    * would sit locked with nothing having announced it.
    *
+   * @param options - `logRefusal` writes the `AUTH_LOGIN_INVALID_CREDENTIALS` log line for the
+   *   refusal, after the locked check and before the appends.
    * @throws {@link AuthException} `ACCOUNT_LOCKED` for an attempt over the limit.
    */
   async record(
     bfIdentifier: string,
     who: { email: string; tenantId: string; userId?: string },
-    context: HookContext
+    context: HookContext,
+    options: { logRefusal?: boolean } = {}
   ): Promise<void> {
     const { crossed, locked } = await pinned(this.bruteForce.settleFailure(bfIdentifier))
     if (locked) await pinned(this.refuseLocked(bfIdentifier, who, context))
+    // Written before the appends: with `events.mode: 'required'` a refused append raises out of
+    // this method, and the refusal is still on the log.
+    if (options.logRefusal)
+      logEvent(this.logger, 'AUTH_LOGIN_INVALID_CREDENTIALS', { plane: 'dashboard' })
     // Both run, and the login_failed record is handed to the store first. With `events.mode:
     // 'required'` a refused append is raised only after the hooks and the second append were
     // attempted, so a store outage cannot swallow the lockout announcement; started together,
@@ -128,7 +135,8 @@ export class LoginFailureReporter {
    * The read here exists only to feed the hook, so a store that cannot answer it must cost the hook
    * its exact seconds and nothing else. The count itself is security state and stays fail-closed.
    * The lock is known, since this failure closed it, so an unreadable TTL gives the counter's own
-   * lifetime, `windowSeconds`, a truthful upper bound where `0` would read as "not locked".
+   * lifetime, `windowSeconds`, a truthful upper bound. A TTL that was read and is `0` is passed on
+   * as it is: the lock has ended since, and the hook still runs because the lock did happen.
    */
   private async fireLockoutHook(
     bfIdentifier: string,

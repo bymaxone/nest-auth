@@ -372,9 +372,9 @@ export interface IAuthHooks {
       /** The tenant the lockout is scoped to. */
       tenantId: string
       /**
-       * Seconds until the window expires and attempts are accepted again. When the remaining
-       * time cannot be read from the store this is the configured `bruteForce.windowSeconds`,
-       * an upper bound, rather than the exact remainder.
+       * Seconds until the window expires and attempts are accepted again; `0` means the lock had
+       * already ended when it was read. When the remainder cannot be read from the store this is
+       * the configured `bruteForce.windowSeconds`, an upper bound, rather than the exact remainder.
        */
       retryAfterSeconds: number
     },
