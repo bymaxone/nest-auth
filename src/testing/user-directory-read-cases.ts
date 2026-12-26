@@ -275,13 +275,11 @@ async function acrossTenantsTie(kit: DirectoryKit): Promise<void> {
     before.length === 0,
     'listAcrossTenants must not return an account of a tenant not asked for'
   )
-  // The ids alternate which tenant stores first, then the second tenant's rows follow in the opposite id
-  // order, so neither storage order, oldest or newest first, nor tenant before id is the order the port names.
+  // The ids alternate which tenant stores first, then the other tenant's row of each id follows in the same
+  // id order, so neither storage order, oldest or newest first, nor tenant before id is the order the port names.
   const first = ids.map((id, i) => [id, i % 2 === 0 ? lo : hi] as const)
   for (const [id, tenantId] of first) await kit.seedWithId(tenantId, id, tied)
-  for (const [id, tenantId] of [...first].reverse()) {
-    await kit.seedWithId(tenantId === lo ? hi : lo, id, tied)
-  }
+  for (const [id, tenantId] of first) await kit.seedWithId(tenantId === lo ? hi : lo, id, tied)
   const expected = ids.flatMap((id) => [`${hi}/${id}`, `${lo}/${id}`])
   for (const limit of [1, 100]) {
     const keys = keysOf(await kit.collectAcross({ tenantIds: asked, query: token, limit }))
