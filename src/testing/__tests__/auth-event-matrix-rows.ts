@@ -25,7 +25,10 @@ export const MATRIX: MatrixRow[] = [
     rule: 'append: every field of the record is stored',
     wrongStore: 'via and sessionFamily are not written',
     defects: ['dropsVia'],
-    failsIn: 'append.round-trip'
+    failsIn: 'append.round-trip',
+    alsoFails: [
+      { name: 'list.filter.session-family', because: 'it reads the family back to filter on it' }
+    ]
   },
   {
     rule: 'append: a null field stays null',
@@ -60,7 +63,8 @@ export const MATRIX: MatrixRow[] = [
     rule: 'append: the address is stored as given',
     wrongStore: 'the address is written in lower case',
     defects: ['lowercasesIp'],
-    failsIn: 'append.text-verbatim'
+    failsIn: 'append.text-verbatim',
+    alsoFails: [{ name: 'list.filter.ip', because: 'it filters on an address in capitals' }]
   },
   {
     rule: 'append: the record is copied, a later change by the caller changes nothing stored',
@@ -163,5 +167,110 @@ export const MATRIX: MatrixRow[] = [
     wrongStore: 'a plane filter replaces the tenant of the read',
     defects: ['planeShadowsTenant'],
     failsIn: 'list.scope.plane-and-tenant'
+  },
+  {
+    rule: 'list: a read of several types returns each of them',
+    wrongStore: 'only the first type is read',
+    defects: ['typesFirstOnly'],
+    failsIn: 'list.filter.types'
+  },
+  {
+    rule: 'list: a reason matches the reason of a row, not its type',
+    wrongStore: 'a null reason matches the type name',
+    defects: ['reasonOrType'],
+    failsIn: 'list.filter.reasons'
+  },
+  {
+    rule: 'list: a type and a reason apply together',
+    wrongStore: 'the two are joined with OR',
+    defects: ['typesOrReasons'],
+    failsIn: 'list.filter.types-and-reasons'
+  },
+  {
+    rule: 'list: an account is matched exactly',
+    wrongStore: 'a truncated id is compared',
+    defects: ['userIdPrefix'],
+    failsIn: 'list.filter.user-id'
+  },
+  {
+    rule: 'list: an address is matched exactly, letter case included',
+    wrongStore: 'the comparison folds letter case',
+    defects: ['emailInsensitive'],
+    failsIn: 'list.filter.email'
+  },
+  {
+    rule: 'list: an address is matched exactly, `%` and `_` included',
+    wrongStore: 'the address is a `LIKE` pattern',
+    defects: ['emailLike'],
+    failsIn: 'list.filter.email'
+  },
+  {
+    rule: 'list: an address is matched exactly, `.` included',
+    wrongStore: 'the address is a regular expression',
+    defects: ['emailRegex'],
+    failsIn: 'list.filter.email'
+  },
+  {
+    rule: 'list: a network address is matched exactly, a longer one is another',
+    wrongStore: 'the address is a prefix',
+    defects: ['ipPrefix'],
+    failsIn: 'list.filter.ip'
+  },
+  {
+    rule: 'list: a network address is matched as stored, letter case included',
+    wrongStore: 'the address is normalised',
+    defects: ['ipNormalised'],
+    failsIn: 'list.filter.ip'
+  },
+  {
+    rule: 'list: a session family is matched exactly',
+    wrongStore: 'a truncated id is compared',
+    defects: ['sessionFamilyPrefix'],
+    failsIn: 'list.filter.session-family'
+  },
+  {
+    rule: 'list: every given filter applies',
+    wrongStore: 'only the first filter given applies',
+    defects: ['firstFilterOnly'],
+    failsIn: 'list.filter.combined',
+    alsoFails: [{ name: 'list.filter.types-and-reasons', because: 'it gives two filters' }]
+  },
+  {
+    rule: 'list: an absent filter excludes nothing, null fields included',
+    wrongStore: 'an absent account means "has an account"',
+    defects: ['absentUserIsNotNull'],
+    failsIn: 'list.filter.absent-means-all',
+    alsoFails: [
+      { name: 'append.nulls-kept', because: 'it reads the row with a null account back' },
+      { name: 'append.platform-row', because: 'it reads a platform row with a null account back' }
+    ]
+  },
+  {
+    rule: 'list: the filter applies before the page is cut',
+    wrongStore: 'the type filter is applied to a page already cut',
+    defects: ['filterAfterLimit'],
+    failsIn: 'list.filter.before-limit'
+  },
+  {
+    rule: 'list: `from` is inclusive',
+    wrongStore: '`from` is exclusive',
+    defects: ['fromExclusive'],
+    failsIn: 'list.window.from-inclusive',
+    alsoFails: [
+      { name: 'list.window.millisecond-precision', because: 'its window starts at a row' }
+    ]
+  },
+  {
+    rule: 'list: `to` is exclusive',
+    wrongStore: '`to` is inclusive',
+    defects: ['toInclusive'],
+    failsIn: 'list.window.to-exclusive',
+    alsoFails: [{ name: 'list.window.millisecond-precision', because: 'its window ends at a row' }]
+  },
+  {
+    rule: 'list: instants a millisecond apart are told apart',
+    wrongStore: 'the instant is stored to the second',
+    defects: ['secondPrecision'],
+    failsIn: 'list.window.millisecond-precision'
   }
 ]

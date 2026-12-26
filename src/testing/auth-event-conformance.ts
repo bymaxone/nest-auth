@@ -1,6 +1,7 @@
 /**
  * @fileoverview Runs the rules of the authentication event port against any adapter a host writes:
- * what `append` stores, and how a read is scoped to a tenant, several tenants, the platform plane or none.
+ * what `append` stores, how a read is scoped to a tenant, several tenants, the platform plane or none,
+ * and how it filters and takes its window.
  *
  * Every case arranges its own rows under a tenant of its own and inside one random day, so the cases
  * need no empty store; a case that has to touch rows outside its window needs the adapter's `reset`.
@@ -18,9 +19,11 @@ import type {
   AuthEventConformanceReport,
   AuthEventPortAdapter
 } from './auth-event-conformance.types'
+import { filterCases } from './auth-event-filter-cases'
 import { scopeCases } from './auth-event-scope-cases'
+import { windowCases } from './auth-event-window-cases'
 
-const CASES = [...appendCases, ...scopeCases]
+const CASES = [...appendCases, ...scopeCases, ...filterCases, ...windowCases]
 
 /** The rule ids the kit checks, in run order. */
 export const authEventConformanceCaseNames: readonly string[] = CASES.map((c) => c.name)
