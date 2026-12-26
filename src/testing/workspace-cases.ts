@@ -275,7 +275,9 @@ async function statusLostCasRace(k: CaseKit): Promise<void> {
 
 /**
  * An operator suspends and reactivates a workspace: no member actor, the audit event carries the
- * operator, and reactivating stores no schedule. A repeat finds the status already moved.
+ * operator, and reactivating stores no schedule. A repeat finds the status already moved. The audit
+ * row is not read back, because the port has no read for it: the kit does not verify that a store
+ * keeps the event's type, `actorPlane`, `actorId` or `reason`.
  */
 async function statusOperatorRoundTrip(k: CaseKit): Promise<void> {
   const { ref } = await k.workspace()

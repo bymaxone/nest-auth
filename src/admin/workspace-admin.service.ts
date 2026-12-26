@@ -1,9 +1,10 @@
 /**
- * @fileoverview The read side of the workspace administration: an operator's view of the workspaces of a
- * tenant, or of every tenant, with their owners, their size and their state.
+ * @fileoverview The workspace administration: an operator's view of the workspaces of a tenant, or of every
+ * tenant, with their owners, their size and their state, and the three status changes an operator can make.
  *
- * Nothing here is audited, and the only state a read touches is the invitation index, which a listing prunes of
+ * The reads are not audited, and the only state a read touches is the invitation index, which a listing prunes of
  * expired entries: a read is audited only when it returns another person's sessions, and no workspace read does.
+ * The three status changes (suspend, reactivate, restore) are audited before they write.
  *
  * @layer Admin
  */
@@ -105,13 +106,6 @@ function conflict(): AuthException {
   return new AuthException(AUTH_ERROR_CODES.WORKSPACE_STATUS_CONFLICT)
 }
 
-/** `{ key: value }` when the value is present, `{}` otherwise, for `exactOptionalPropertyTypes`. */
-function optional<K extends string, V>(entry: Record<K, V | undefined>): Partial<Record<K, V>> {
-  return Object.fromEntries(Object.entries(entry).filter(([, v]) => v !== undefined)) as Partial<
-    Record<K, V>
-  >
-}
-
 /** What names one workspace. */
 export interface WorkspaceReference {
   tenantId: string
@@ -122,7 +116,8 @@ type WorkspaceOptions = Pick<ResolvedOptions, 'workspaces'>
 
 /**
  * Reads workspaces for an operator console: the workspaces of one tenant, of every tenant, one workspace with
- * its owners, its members and its pending invitations.
+ * its owners, its members and its pending invitations. It also suspends, reactivates and restores a workspace;
+ * those three calls are audited as `auth.workspace.*` before they write, and the reads are not audited.
  *
  * It registers no controller and no guard. Every method takes the caller as an actor from the host's own
  * verified token: a dashboard actor reads only its own tenant, and a platform actor reads any tenant, or every
@@ -376,7 +371,10 @@ export class WorkspaceAdminService {
   ): Promise<AdminWorkspaceSummary> {
     const reason = readReason(input)
     return await this.change('suspend', ref, actor, (target, caller) =>
-      this.moveTo('suspended', target, caller, { action: 'suspend', ...optional({ reason }) })
+      this.moveTo('suspended', target, caller, {
+        action: 'suspend',
+        ...(reason === undefined ? {} : { reason })
+      })
     )
   }
 

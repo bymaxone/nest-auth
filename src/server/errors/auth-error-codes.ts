@@ -347,9 +347,11 @@ export const AUTH_ERROR_CODES = {
   WORKSPACE_SUSPENDED: 'auth.workspace_suspended',
 
   /**
-   * A workspace is not in the status an action starts from: an owner scheduling the deletion of a
-   * workspace that is suspended, an operator suspending one that is pending deletion, or a change
-   * that lost a race with another. Nothing was written.
+   * A workspace is not in the status an action starts from: an operator suspending or
+   * reactivating one that is pending deletion or deleted, or a change that lost a race with
+   * another (an owner scheduling or restoring while an operator suspends the workspace). An owner
+   * who reads the workspace as suspended before the write gets `403 auth.workspace_suspended` from
+   * the guard instead; the 409 is the lost race. Nothing was written.
    */
   WORKSPACE_STATUS_CONFLICT: 'auth.workspace_status_conflict',
 
