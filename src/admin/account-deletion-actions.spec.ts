@@ -152,6 +152,15 @@ describe('deleteUser order', () => {
     expect(s.removal.revokeSessions).toHaveBeenCalledWith({ userId: 'u1', tenantId: 't1' })
   })
 
+  // Scenario: an administrator removes a member. Expected: both sweeps, before and after the row, name the removed account and its tenant.
+  it('ends the sessions of the removed account and tenant before and after the row goes', async () => {
+    const s = build()
+    await s.actions.deleteUser(REF, DASH)
+    expect(s.removal.revokeSessions).toHaveBeenCalledTimes(2)
+    expect(s.removal.revokeSessions).toHaveBeenNthCalledWith(1, { userId: 'u1', tenantId: 't1' })
+    expect(s.removal.revokeSessions).toHaveBeenNthCalledWith(2, { userId: 'u1', tenantId: 't1' })
+  })
+
   // Scenario: a removal. Expected: `requested` then `succeeded` for `auth.user.deleted` naming the tenant and the account.
   it('audits the removal as auth.user.deleted', async () => {
     const s = build()

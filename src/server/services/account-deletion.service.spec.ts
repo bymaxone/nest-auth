@@ -197,6 +197,25 @@ describe('AccountDeletionService', () => {
       ])
     })
 
+    // The second sweep follows the row's removal and must name the same account and tenant as the first.
+    it('ends the sessions of the same account and tenant before and after the row goes', async () => {
+      await build().deleteAccount(CALLER, 'right', CONTEXT)
+
+      expect(redis.revokeSessionsAndBumpEpoch).toHaveBeenCalledTimes(2)
+      expect(redis.revokeSessionsAndBumpEpoch).toHaveBeenNthCalledWith(
+        1,
+        'user-1',
+        'tenant-1',
+        'dashboard'
+      )
+      expect(redis.revokeSessionsAndBumpEpoch).toHaveBeenNthCalledWith(
+        2,
+        'user-1',
+        'tenant-1',
+        'dashboard'
+      )
+    })
+
     // The invitation of a tenant is keyed by tenant and address, so the account's removal names both.
     it('withdraws the tenant invitation addressed to the account', async () => {
       await build().deleteAccount(CALLER, 'right', CONTEXT)
