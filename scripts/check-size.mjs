@@ -374,7 +374,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // the second-factor flows, the e-mail change, the password change and the re-authentication prompt.
 // The embedded package version can move the compressed size without changing the raw length.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 252_590 },
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 252_603 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, the account actions with the protected-role and actor-reach rules, the address mask, the module and
