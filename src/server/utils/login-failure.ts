@@ -8,6 +8,8 @@
 import type { Logger } from '@nestjs/common'
 
 import type { ResolvedOptions } from '../config/resolved-options'
+import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
+import { AuthException } from '../errors/auth-exception'
 import type { HookContext, IAuthHooks } from '../interfaces/auth-hooks.interface'
 import { logEvent } from '../observability/log-event'
 import type { AuthEventsRecorder } from '../services/auth-events.recorder'
@@ -27,20 +29,33 @@ export class LoginFailureReporter {
   ) {}
 
   /**
-   * Records a failed credential attempt against the brute-force counter, and emits the failure
-   * hooks the moment they are due — including {@link IAuthHooks.onLockout} on the attempt that
-   * crosses the threshold.
+   * Counts a failed credential attempt and announces it: {@link IAuthHooks.onLoginFailed} and the
+   * `login_failed` event, and, for the attempt that reaches the threshold, the lockout.
+   *
+   * An attempt that finds the counter already past the threshold is not announced as a failure. It
+   * is answered by {@link refuseLocked}, the same function that answers a correct guess made after
+   * the limit, so the two cannot be told apart by what they write or how long they take.
    *
    * The lockout signal has to be emitted here rather than on the *next* attempt: an attacker
    * who trips the lock and walks away would otherwise never produce the event, and the account
    * would sit locked with nothing having announced it.
+   *
+   * @param options - `logRefusal` writes the `AUTH_LOGIN_INVALID_CREDENTIALS` log line for the
+   *   refusal, after the locked check and before the appends.
+   * @throws {@link AuthException} `ACCOUNT_LOCKED` for an attempt over the limit.
    */
   async record(
     bfIdentifier: string,
     who: { email: string; tenantId: string; userId?: string },
-    context: HookContext
+    context: HookContext,
+    options: { logRefusal?: boolean } = {}
   ): Promise<void> {
-    const crossed = await pinned(this.bruteForce.recordFailure(bfIdentifier))
+    const { crossed, locked } = await pinned(this.bruteForce.settleFailure(bfIdentifier))
+    if (locked) await pinned(this.refuseLocked(bfIdentifier, who, context))
+    // Written before the appends: with `events.mode: 'required'` a refused append raises out of
+    // this method, and the refusal is still on the log.
+    if (options.logRefusal)
+      logEvent(this.logger, 'AUTH_LOGIN_INVALID_CREDENTIALS', { plane: 'dashboard' })
     // Both run, and the login_failed record is handed to the store first. With `events.mode:
     // 'required'` a refused append is raised only after the hooks and the second append were
     // attempted, so a store outage cannot swallow the lockout announcement; started together,
@@ -54,11 +69,50 @@ export class LoginFailureReporter {
   }
 
   /**
-   * Announces a lockout: the `lockout` event once, for the failure that reached the threshold, and
-   * {@link IAuthHooks.onLockout} for every failure that finds the account locked.
+   * Settles a correct password against the counter. At the threshold the password is not told to
+   * be right: the answer is the one {@link refuseLocked} gives, and the counter is left as it is.
    *
-   * The event does not depend on reading the lock back, so a store that cannot answer that read
-   * costs the hook and nothing else. Both are attempted and the first refusal is raised after both.
+   * The counter is only read here, because the caller resets it after the checks that follow a
+   * correct password.
+   *
+   * @throws {@link AuthException} `ACCOUNT_LOCKED` when the counter is at the threshold.
+   */
+  async admit(
+    bfIdentifier: string,
+    who: { email: string; tenantId: string; userId?: string },
+    context: HookContext
+  ): Promise<void> {
+    const { locked } = await pinned(this.bruteForce.settleSuccess(bfIdentifier, { reset: false }))
+    if (locked) await pinned(this.refuseLocked(bfIdentifier, who, context))
+  }
+
+  /**
+   * Answers an attempt on a locked account: the `locked_out` failure, and `ACCOUNT_LOCKED` with the
+   * seconds left. The pre-check, an attempt over the limit and a correct password found at the
+   * limit all end here, so what an attacker sees does not depend on which guess was right.
+   *
+   * @throws {@link AuthException} `ACCOUNT_LOCKED`, always.
+   */
+  async refuseLocked(
+    bfIdentifier: string,
+    who: { email: string; tenantId: string; userId?: string },
+    context: HookContext
+  ): Promise<never> {
+    logEvent(this.logger, 'AUTH_LOGIN_LOCKED', { plane: 'dashboard' })
+    const retryAfterSeconds = await pinned(this.bruteForce.getRemainingLockoutSeconds(bfIdentifier))
+    await pinned(
+      this.emit({ email: who.email, tenantId: who.tenantId, reason: 'locked_out' }, context)
+    )
+    throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_LOCKED, { retryAfterSeconds })
+  }
+
+  /**
+   * Announces a lockout, once, for the failure that reached the threshold: the `lockout` event and
+   * {@link IAuthHooks.onLockout}. Failures after it are answered as locked and announce nothing.
+   *
+   * The event does not depend on reading the TTL back, so a store that cannot answer that read
+   * costs the hook its exact seconds and nothing else. Both are attempted and the first refusal is
+   * raised after both.
    */
   private async announceLockout(
     crossed: boolean,
@@ -66,37 +120,23 @@ export class LoginFailureReporter {
     who: { email: string; tenantId: string; userId?: string },
     context: HookContext
   ): Promise<void> {
+    if (!crossed) return
     await pinned(
       settleTogether([
         this.fireLockoutHook(bfIdentifier, who, context),
-        this.storeLockout(crossed, who, context)
+        this.store({ type: 'lockout', plane: 'dashboard', ...this.subject(who, context) })
       ])
     )
   }
 
-  /** Stores the `lockout` event when the failure reached the threshold. */
-  private async storeLockout(
-    crossed: boolean,
-    who: { email: string; tenantId: string; userId?: string },
-    context: HookContext
-  ): Promise<void> {
-    if (crossed) {
-      await pinned(
-        this.store({ type: 'lockout', plane: 'dashboard', ...this.subject(who, context) })
-      )
-    }
-  }
-
   /**
-   * Fires {@link IAuthHooks.onLockout} when the failure just recorded found the window closed.
+   * Fires {@link IAuthHooks.onLockout} for the failure that closed the window.
    *
-   * The two reads here exist only to feed the hook, so a store that cannot answer them must cost
-   * the hook and nothing else. The pre-check and `recordFailure` are the opposite — counting is
-   * security state — and stay fail-closed.
-   *
-   * An unreadable flag leaves the lock unknown, so the hook is skipped. An unreadable TTL after
-   * the flag read `true` leaves it confirmed: the hook is still owed, and the counter's own
-   * lifetime, `windowSeconds`, is a truthful upper bound where `0` would read as "not locked".
+   * The read here exists only to feed the hook, so a store that cannot answer it must cost the hook
+   * its exact seconds and nothing else. The count itself is security state and stays fail-closed.
+   * The lock is known, since this failure closed it, so an unreadable TTL gives the counter's own
+   * lifetime, `windowSeconds`, a truthful upper bound. A TTL that was read and is `0` is passed on
+   * as it is: the lock has ended since, and the hook still runs because the lock did happen.
    */
   private async fireLockoutHook(
     bfIdentifier: string,
@@ -105,17 +145,13 @@ export class LoginFailureReporter {
   ): Promise<void> {
     if (!this.hooks?.onLockout) return
 
-    let locked = false
     let retryAfterSeconds = this.options.bruteForce.windowSeconds
     try {
-      locked = await pinned(this.bruteForce.isLockedOut(bfIdentifier))
-      if (locked)
-        retryAfterSeconds = await pinned(this.bruteForce.getRemainingLockoutSeconds(bfIdentifier))
+      retryAfterSeconds = await pinned(this.bruteForce.getRemainingLockoutSeconds(bfIdentifier))
     } catch (err: unknown) {
       // The library's own description of the failure: a store error's message can carry the host or the key.
       logEvent(this.logger, 'AUTH_LOCKOUT_STATE_UNREADABLE', { detail: describeChannelStatus(err) })
     }
-    if (!locked) return
 
     this.fireAndForget(
       () => this.hooks?.onLockout?.({ ...who, retryAfterSeconds }, context),

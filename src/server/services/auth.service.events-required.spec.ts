@@ -103,7 +103,8 @@ function infrastructure(crosses: boolean) {
   }
   const bruteForce = {
     isLockedOut: jest.fn().mockResolvedValue(false),
-    recordFailure: jest.fn().mockResolvedValue(crosses),
+    settleFailure: jest.fn().mockResolvedValue({ crossed: crosses, locked: false }),
+    settleSuccess: jest.fn().mockResolvedValue({ locked: false }),
     resetFailures: jest.fn().mockResolvedValue(undefined),
     getRemainingLockoutSeconds: jest.fn().mockResolvedValue(30)
   }
@@ -446,7 +447,8 @@ describe('PlatformAuthService.login refusals with events.mode required', () => {
       {
         isLockedOut: jest.fn().mockResolvedValue(state.locked),
         getRemainingLockoutSeconds: jest.fn().mockResolvedValue(30),
-        resetFailures: jest.fn().mockResolvedValue(undefined)
+        resetFailures: jest.fn().mockResolvedValue(undefined),
+        settleSuccess: jest.fn().mockResolvedValue({ locked: false })
       } as never,
       {} as never,
       {

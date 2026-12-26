@@ -46,7 +46,8 @@ function build(hooks: IAuthHooks | null, mfaEnabled = false): PlatformAuthServic
     } as never,
     {
       isLockedOut: jest.fn().mockResolvedValue(false),
-      resetFailures: jest.fn().mockResolvedValue(undefined)
+      resetFailures: jest.fn().mockResolvedValue(undefined),
+      settleSuccess: jest.fn().mockResolvedValue({ locked: false })
     } as never,
     {} as never,
     { hmacKey: 'k'.repeat(64), previousHmacKeys: [], blockedStatuses: [] } as never,

@@ -355,7 +355,7 @@ export interface IAuthHooks {
   ): Promise<void> | void
 
   /**
-   * Called when an identifier crosses the brute-force threshold and is locked out.
+   * Called once per lockout, by the failure that crosses the brute-force threshold.
    *
    * The single highest-value moment for alerting: one account under sustained attack, or —
    * seen across many identifiers at once — a credential-stuffing run in progress. It is also
@@ -372,9 +372,9 @@ export interface IAuthHooks {
       /** The tenant the lockout is scoped to. */
       tenantId: string
       /**
-       * Seconds until the window expires and attempts are accepted again. When the remaining
-       * time cannot be read from the store this is the configured `bruteForce.windowSeconds`,
-       * an upper bound, rather than the exact remainder.
+       * Seconds until the window expires and attempts are accepted again; `0` means the lock had
+       * already ended when it was read. When the remainder cannot be read from the store this is
+       * the configured `bruteForce.windowSeconds`, an upper bound, rather than the exact remainder.
        */
       retryAfterSeconds: number
     },

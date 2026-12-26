@@ -33,6 +33,7 @@ import { MfaService } from './mfa.service'
 import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
 import { TokenManagerService } from './token-manager.service'
+import { settleDefaults, settleMocks } from '../__tests__/settle-mocks'
 
 /** TEST FIXTURE ONLY: a structurally valid 32-byte AES-256-GCM key, not a credential. */
 const KEY = Buffer.from('nest-auth-test-encryption-key-32').toString('base64')
@@ -172,7 +173,7 @@ describe('MfaService — the factor changes record events', () => {
         { provide: TokenManagerService, useValue: { readEpoch: jest.fn().mockResolvedValue(0) } },
         {
           provide: BruteForceService,
-          useValue: { isLockedOut: jest.fn(), recordFailure: jest.fn(), resetFailures: jest.fn() }
+          useValue: { isLockedOut: jest.fn(), ...settleMocks(), resetFailures: jest.fn() }
         },
         { provide: PasswordService, useValue: { hash: jest.fn(), compare: jest.fn() } },
         { provide: SessionService, useValue: { createSession: jest.fn() } },

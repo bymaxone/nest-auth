@@ -10,6 +10,7 @@
 
 import { Logger } from '@nestjs/common'
 
+import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { MfaChallengeService } from './mfa-challenge.service'
 import { MfaManagementService } from './mfa-management.service'
 import { MfaRecordService } from './mfa-record.service'
@@ -17,7 +18,10 @@ import { ReauthenticationService } from './reauthentication.service'
 
 const KEY = 'k'.repeat(48)
 const OPTIONS = { hmacKey: KEY } as never
-const LOCKED = { isLockedOut: async (): Promise<boolean> => true } as never
+const LOCKED = {
+  isLockedOut: async (): Promise<boolean> => true,
+  reprove: async (): Promise<string> => 'locked'
+} as never
 
 /** The context of the logger instance the spied method was last called on. */
 function contextOf(spy: jest.SpyInstance): unknown {
@@ -34,7 +38,9 @@ describe('MFA log context', () => {
 
     await expect(
       service.assertReauthenticated('dashboard', 'u1', 'hash', 'secret', 't1', undefined)
-    ).rejects.toBeDefined()
+    ).rejects.toMatchObject({
+      response: { error: { code: AUTH_ERROR_CODES.ACCOUNT_LOCKED } }
+    })
 
     expect(contextOf(warn)).toBe('MfaService')
   })
@@ -71,7 +77,9 @@ describe('MFA log context', () => {
 
     await expect(
       service.challenge('token', '123456', '1.2.3.4', 'ua', {} as never)
-    ).rejects.toBeDefined()
+    ).rejects.toMatchObject({
+      response: { error: { code: AUTH_ERROR_CODES.ACCOUNT_LOCKED } }
+    })
 
     expect(contextOf(warn)).toBe('MfaService')
   })
@@ -94,7 +102,9 @@ describe('MFA log context', () => {
 
     await expect(
       service.disable('u1', '123456', '1.2.3.4', 'ua', 'dashboard', 't1', {} as never)
-    ).rejects.toBeDefined()
+    ).rejects.toMatchObject({
+      response: { error: { code: AUTH_ERROR_CODES.ACCOUNT_LOCKED } }
+    })
 
     expect(contextOf(warn)).toBe('MfaService')
   })

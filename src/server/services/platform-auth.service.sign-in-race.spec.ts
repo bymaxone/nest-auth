@@ -37,7 +37,8 @@ type Stored = typeof ADMIN | null
 /** A service over a store the test moves the moment the password comparison finishes. */
 function build(
   during: (store: { record: Stored; epoch: number }) => void = () => undefined,
-  accepted: string[] = [OLD]
+  accepted: string[] = [OLD],
+  events: unknown = null
 ) {
   const store: { record: Stored; epoch: number } = { record: ADMIN, epoch: 0 }
   const order: string[] = []
@@ -61,8 +62,10 @@ function build(
   }
   const bruteForce = {
     isLockedOut: jest.fn().mockResolvedValue(false),
-    recordFailure: jest.fn().mockResolvedValue(undefined),
-    resetFailures: jest.fn().mockResolvedValue(undefined)
+    settleFailure: jest.fn().mockResolvedValue({ crossed: false, locked: false }),
+    settleSuccess: jest.fn().mockResolvedValue({ locked: false }),
+    resetFailures: jest.fn().mockResolvedValue(undefined),
+    getRemainingLockoutSeconds: jest.fn().mockResolvedValue(600)
   }
   const service = new PlatformAuthService(
     repo as never,
@@ -71,7 +74,8 @@ function build(
     bruteForce as never,
     {} as never,
     { hmacKey: 'k'.repeat(64), previousHmacKeys: [], blockedStatuses: ['BANNED'] } as never,
-    null
+    null,
+    events as never
   )
   return { service, order, passwords, tokens, bruteForce }
 }
@@ -88,9 +92,17 @@ async function code(promise: Promise<unknown>): Promise<unknown> {
   return undefined
 }
 
+/** The one record a locked answer stores: `locked_out`, naming no account. */
+function expectLockedOutRecord(settle: jest.Mock): void {
+  expect(settle).toHaveBeenCalledTimes(1)
+  const stored = settle.mock.calls[0]?.[0] as Record<string, unknown>
+  expect(stored).toMatchObject({ type: 'login_failed', reason: 'locked_out', userId: null })
+}
+
 describe('PlatformAuthService.login against a change in flight', () => {
   beforeEach(() => {
     jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined)
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
     jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
   })
 
@@ -135,7 +147,7 @@ describe('PlatformAuthService.login against a change in flight', () => {
     )
 
     expect(tokens.issuePlatformTokens).not.toHaveBeenCalled()
-    expect(bruteForce.recordFailure).not.toHaveBeenCalled()
+    expect(bruteForce.settleFailure).not.toHaveBeenCalled()
   })
 
   /**
@@ -167,7 +179,7 @@ describe('PlatformAuthService.login against a change in flight', () => {
     )
 
     expect(tokens.issuePlatformTokens).not.toHaveBeenCalled()
-    expect(bruteForce.recordFailure).not.toHaveBeenCalled()
+    expect(bruteForce.settleFailure).not.toHaveBeenCalled()
   })
 
   /** Scenario: the administrator was banned during the comparison. Expected: judged on the reloaded record. */
@@ -195,5 +207,41 @@ describe('PlatformAuthService.login against a change in flight', () => {
     })
 
     expect(tokens.issueMfaTempToken).toHaveBeenCalledWith(ADMIN.id, 'platform', 2)
+  })
+
+  /**
+   * Scenario: the wrong password is the attempt that finds the counter already past the limit.
+   * Expected: `account_locked` with no session, the same answer a right password gets at the limit.
+   */
+  it('answers a wrong password over the limit as locked', async () => {
+    const events = { settle: jest.fn().mockResolvedValue(undefined), wants: () => true }
+    const { service, tokens, bruteForce } = build(undefined, [], events)
+    bruteForce.settleFailure.mockResolvedValueOnce({ crossed: false, locked: true })
+
+    await expect(code(service.login(DTO, '1.2.3.4', 'jest'))).resolves.toBe(
+      AUTH_ERROR_CODES.ACCOUNT_LOCKED
+    )
+
+    expect(tokens.issuePlatformTokens).not.toHaveBeenCalled()
+    expectLockedOutRecord(events.settle)
+  })
+
+  /**
+   * Scenario: the right password arrives once the counter is at the limit. Expected:
+   * `account_locked`, no session, and the counter is not reset.
+   */
+  it('refuses a right password found at the limit as locked, leaving the counter', async () => {
+    const events = { settle: jest.fn().mockResolvedValue(undefined), wants: () => true }
+    const { service, tokens, bruteForce } = build(undefined, undefined, events)
+    bruteForce.settleSuccess.mockResolvedValueOnce({ locked: true })
+
+    await expect(code(service.login(DTO, '1.2.3.4', 'jest'))).resolves.toBe(
+      AUTH_ERROR_CODES.ACCOUNT_LOCKED
+    )
+
+    expect(bruteForce.settleSuccess).toHaveBeenCalledWith(expect.any(String), { reset: false })
+    expect(bruteForce.resetFailures).not.toHaveBeenCalled()
+    expect(tokens.issuePlatformTokens).not.toHaveBeenCalled()
+    expectLockedOutRecord(events.settle)
   })
 })
