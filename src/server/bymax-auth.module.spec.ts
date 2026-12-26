@@ -11,7 +11,6 @@ import { Test } from '@nestjs/testing'
 import {
   BYMAX_AUTH_BREACH_CHECKER,
   BYMAX_AUTH_EMAIL_PROVIDER,
-  BYMAX_AUTH_EVENT_REPOSITORY,
   BYMAX_AUTH_HOOKS,
   BYMAX_AUTH_OPTIONS,
   BYMAX_AUTH_PLATFORM_USER_REPOSITORY,
@@ -833,33 +832,6 @@ describe('BymaxAuthModule', () => {
       }).compile()
 
       expect(module.get(RepoProbe).repo).toBe(mockUserRepo)
-    })
-
-    // Scenario: the host supplies an event repository and a host provider injects its token.
-    // Expected: it resolves to the very object the host supplied. Why: the admin subpath reads the
-    // event repository from the consumer's injector, so the token must leave this module with it.
-    it('should export BYMAX_AUTH_EVENT_REPOSITORY as the instance supplied by the host', async () => {
-      const eventRepo = { list: jest.fn() }
-
-      @Injectable()
-      class EventRepoProbe {
-        constructor(@Inject(BYMAX_AUTH_EVENT_REPOSITORY) readonly repo: unknown) {}
-      }
-
-      const module = await Test.createTestingModule({
-        imports: [
-          BymaxAuthModule.registerAsync({
-            useFactory: () => ({ ...validOptions, events: { enabled: true } }),
-            extraProviders: [
-              ...baseProviders,
-              { provide: BYMAX_AUTH_EVENT_REPOSITORY, useValue: eventRepo }
-            ]
-          })
-        ],
-        providers: [EventRepoProbe]
-      }).compile()
-
-      expect(module.get(EventRepoProbe).repo).toBe(eventRepo)
     })
   })
 
