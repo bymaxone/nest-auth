@@ -42,7 +42,18 @@ const REFUSED_ON_A_COOKIE_BASE: ReadonlyArray<readonly [string, string]> = [
   // Only http(s):// is absolute, so this joins to ftp://_placeholder/x; the base resolves to http://_placeholder: only the protocol differs.
   ['', 'ftp://_placeholder/x'],
   ['capacitor://localhost', '.other.test/x'],
-  ['capacitor://localhost', '@other.test/x']
+  ['capacitor://localhost', '@other.test/x'],
+  /* With an empty base the input resolves against the document, so a scheme in it is checked against both an http: and an https: document. */
+  ['', 'http:evil.test'],
+  ['', 'http:/evil.test'],
+  ['', 'HTTP:evil.test'],
+  ['', 'ht\ttp:evil.test'],
+  ['', 'https:evil.test'],
+  ['', 'https:/evil.test'],
+  ['', 'HTTPS:evil.test'],
+  ['', 'ht\ttps:evil.test'],
+  ['', 'data:,x'],
+  ['', ' https://other.test/x']
 ]
 
 async function refusal(promise: Promise<unknown>): Promise<Error> {
@@ -80,7 +91,20 @@ describe('a relative input stays on the host of baseUrl — cookie client', () =
     ['https://api.example.com/auth', '@other.test/x', 'https://api.example.com/auth@other.test/x'],
     ['/api', '/x', '/api/x'],
     [API, '//other.test/x', 'https://api.example.com//other.test/x'],
-    ['capacitor://localhost', '/x', 'capacitor://localhost/x']
+    ['capacitor://localhost', '/x', 'capacitor://localhost/x'],
+    ['', '/x', '/x'],
+    ['', '?q', '?q'],
+    ['', '#h', '#h'],
+    ['', '', ''],
+    ['/', '?q', '/?q'],
+    ['/', '#h', '/#h'],
+    ['/', '', '/'],
+    ['/api', '/x', '/api/x'],
+    ['/api', '?q', '/api?q'],
+    ['/api', '#h', '/api#h'],
+    ['/api', '', '/api'],
+    [API, '#h', 'https://api.example.com#h'],
+    [API, '', 'https://api.example.com']
   ])('sends %s + %s as %s', async (baseUrl, input, sent) => {
     /* A join that stays on the host of the base is sent as the concatenation. */
     // Arrange
@@ -131,5 +155,25 @@ describe('a relative input stays on the host of baseUrl — bearer client', () =
     // Assert
     expect(fetchSpy).toHaveBeenCalledTimes(1)
     expect(fetchSpy.mock.calls[0]?.[0]).toBe('https://api.example.com/x')
+    expect(new Headers(fetchSpy.mock.calls[0]?.[1]?.headers).get('authorization')).toBe(
+      'Bearer access-1'
+    )
+  })
+
+  it('sends the platform ticket route without the token, whatever the letter case', async () => {
+    /* The skip match ignores letter case, so a relative platform route carries no Authorization header. */
+    // Arrange
+    const authFetch = createBearerAuthFetch({
+      baseUrl: API,
+      tokenStore: createMemoryTokenStore(PAIR)
+    })
+
+    // Act
+    await authFetch('/auth/Platform/ws-ticket')
+
+    // Assert
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    expect(fetchSpy.mock.calls[0]?.[0]).toBe('https://api.example.com/auth/Platform/ws-ticket')
+    expect(new Headers(fetchSpy.mock.calls[0]?.[1]?.headers).get('authorization')).toBeNull()
   })
 })

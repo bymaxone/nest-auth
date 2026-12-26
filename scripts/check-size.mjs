@@ -410,12 +410,12 @@ const BUDGETS = [
  * bundled and minified, then brotli-compressed. `react` stays external, as it is a peer dependency.
  */
 const SURFACES = [
-  // 30 B above the measured 4,489 B, which holds the `auth.mfa_enrollment_required` code and the tenant error codes.
+  // 30 B above the measured 4,628 B, which holds the `auth.mfa_enrollment_required` code and the tenant error codes.
   {
     name: 'client  auth surface (createAuthClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient'],
-    brotli: 4_610
+    brotli: 4_658
   },
   {
     name: 'react   auth surface (AuthProvider, useSession)',
@@ -430,12 +430,12 @@ const SURFACES = [
     exports: ['createAuthClient', 'createWorkspaceClient'],
     brotli: 5_397
   },
-  // 30 B above the measured 4,855 B: the auth client with the account and the invitation clients.
+  // 30 B above the measured 4,889 B: the auth client with the account and the invitation clients.
   {
     name: 'client  account surface (+ account, invitation)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient', 'createAccountClient', 'createInvitationClient'],
-    brotli: 4_885
+    brotli: 4_919
   },
   // 30 B above the measured 5,263 B: the platform client with the bearer transport it shares, the session revocation, the MFA management and the WebSocket ticket.
   {

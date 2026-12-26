@@ -661,7 +661,8 @@ export function createBearerTransport<R extends AuthTokens = BearerAuthResult>(
  * Every request to `baseUrl` carries `Authorization: Bearer <accessToken>` read from the store,
  * except the routes on the wrapper's skip list: register, login, refresh and logout, the public
  * verification, password-reset, invitation-accept and email-change-confirm routes, the MFA
- * challenge, and, for a tenant wrapper, the whole platform surface, whose credential is another
+ * challenge, the two Next.js proxy routes `/api/auth/client-refresh` and `/api/auth/silent-refresh`,
+ * and, for a tenant wrapper, the whole platform surface, whose credential is another
  * plane's. Other routes, such as `sessions/*`, `account/delete` and the OAuth token route, are not
  * on it and carry the token. An expired-token 401 rotates the pair once,
  * whatever the number of requests that failed together, writes the new pair to the store, and
