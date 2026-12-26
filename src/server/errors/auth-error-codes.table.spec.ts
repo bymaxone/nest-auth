@@ -67,6 +67,7 @@ const EXPECTED_ERROR_CODES = {
   REGISTRATION_CLOSED: 'auth.registration_closed',
   WORKSPACE_LIMIT_REACHED: 'auth.workspace_limit_reached',
   WORKSPACE_PENDING_DELETION: 'auth.workspace_pending_deletion',
+  WORKSPACE_STATUS_CONFLICT: 'auth.workspace_status_conflict',
   WORKSPACE_SUSPENDED: 'auth.workspace_suspended',
   INTERNAL: 'auth.internal',
   SERVICE_UNAVAILABLE: 'auth.service_unavailable',

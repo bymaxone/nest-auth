@@ -236,6 +236,10 @@ const UNREACHED: Readonly<Record<string, readonly string[]>> = {
     'POST /workspaces/:workspaceId/transfer-ownership'
   ],
   '409 auth.last_owner': ['POST /workspaces/:workspaceId/transfer-ownership'],
+  '409 auth.workspace_status_conflict': [
+    'POST /workspaces/:workspaceId/restore',
+    'POST /workspaces/:workspaceId/schedule-deletion'
+  ],
   '403 auth.mfa_required': ['POST /ws-ticket']
 }
 
