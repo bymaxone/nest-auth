@@ -14,6 +14,7 @@ import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
 import { logEvent } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { AuthEventsRecorder } from '../services/auth-events.recorder'
+import { InvitationService } from '../services/invitation.service'
 import { revokeEverySession } from './session-revocation'
 import { pinned } from './settle'
 
@@ -32,6 +33,17 @@ export interface AccountRemoval {
    * With `events.mode: 'required'` a refused append raises `auth.service_unavailable`.
    */
   logDeleted(ref: RemovedAccountRef): Promise<void>
+  /**
+   * Withdraws the tenant's pending invitation addressed to the account, for the account's removal;
+   * does nothing when invitations are not enabled.
+   */
+  withdrawInvitation(ref: RemovedInvitationRef): Promise<void>
+}
+
+/** The tenant and the address a removed account's invitation was issued to. */
+export interface RemovedInvitationRef {
+  tenantId: string
+  email: string
 }
 
 /**
@@ -43,11 +55,17 @@ export const BYMAX_AUTH_ACCOUNT_REMOVAL = Symbol.for('@bymax-one/nest-auth:accou
 /** Binds the token to the removal steps of the account's own deletion. */
 export const ACCOUNT_REMOVAL: Provider = {
   provide: BYMAX_AUTH_ACCOUNT_REMOVAL,
-  inject: [AuthRedisService, AuthEventsRecorder, { token: BYMAX_AUTH_HOOKS, optional: true }],
+  inject: [
+    AuthRedisService,
+    AuthEventsRecorder,
+    { token: BYMAX_AUTH_HOOKS, optional: true },
+    { token: InvitationService, optional: true }
+  ],
   useFactory: (
     redis: AuthRedisService,
     events: AuthEventsRecorder,
-    hooks: IAuthHooks | null | undefined
+    hooks: IAuthHooks | null | undefined,
+    invitations: InvitationService | null | undefined
   ): AccountRemoval => {
     const logger = new Logger('AccountRemoval')
     return {
@@ -60,6 +78,9 @@ export const ACCOUNT_REMOVAL: Provider = {
             reason: 'account_deleted'
           })
         ),
+      withdrawInvitation: async ({ tenantId, email }): Promise<void> => {
+        await pinned(invitations?.withdrawInvitationFor(tenantId, email))
+      },
       logDeleted: ({ userId, tenantId }): Promise<void> => {
         logEvent(logger, 'AUTH_ACCOUNT_DELETED', { tenantId, userId })
         return pinned(

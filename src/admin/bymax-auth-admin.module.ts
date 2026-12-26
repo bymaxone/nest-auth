@@ -58,6 +58,8 @@ import { PlatformAdminService } from './platform-admin.service'
 import { guardAdminPlatformUsers } from './platform-user-writes'
 import { BYMAX_AUTH_ADMIN_PROTECTED_ROLE, resolveProtectedRole } from './protected-role'
 import { TenantAdminService } from './tenant-admin.service'
+import { workspaceAdminProviders } from './workspace-admin-providers'
+import { WorkspaceAdminService } from './workspace-admin.service'
 
 /** What `BymaxAuthAdminModule.forRoot` takes. */
 export interface BymaxAuthAdminModuleOptions {
@@ -297,14 +299,15 @@ function platformProviders(fixed: BymaxAuthAdminPlatformOptions | undefined): Pr
   ]
 }
 
-/** The providers that carry out the account and platform-admin actions the services delegate to. */
-const ACTION_PROVIDERS: Provider[] = [
-  AccountActions,
-  AccountSessionActions,
-  AccountSecurityActions,
-  AccountDeletionActions,
-  PlatformAdminActions,
-  PlatformAdminCredentials
+/** The services the module exports; the late-options token and every other provider stay internal. */
+const EXPORTED_SERVICES = [
+  AdminAuditRunner,
+  AuthAdminService,
+  AuthAccountAdminService,
+  AuthAuditExportService,
+  PlatformAdminService,
+  TenantAdminService,
+  WorkspaceAdminService
 ]
 
 /** The module both registrations return: everything but where the late options come from. */
@@ -323,9 +326,15 @@ function assemble(
       AuthAdminService,
       AuthAccountAdminService,
       AuthAuditExportService,
-      ...ACTION_PROVIDERS,
+      AccountActions,
+      AccountSessionActions,
+      AccountSecurityActions,
+      AccountDeletionActions,
+      PlatformAdminActions,
+      PlatformAdminCredentials,
       PlatformAdminService,
       TenantAdminService,
+      ...workspaceAdminProviders(),
       ...optionProviders,
       {
         provide: BYMAX_AUTH_ADMIN_DIRECTORY,
@@ -345,13 +354,6 @@ function assemble(
         inject: [{ token: BYMAX_AUTH_PLATFORM_USER_REPOSITORY, optional: true }]
       }
     ],
-    exports: [
-      AdminAuditRunner,
-      AuthAdminService,
-      AuthAccountAdminService,
-      AuthAuditExportService,
-      PlatformAdminService,
-      TenantAdminService
-    ]
+    exports: [...EXPORTED_SERVICES]
   }
 }

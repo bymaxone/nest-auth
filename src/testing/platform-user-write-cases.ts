@@ -17,14 +17,7 @@ import {
   type PlatformKit,
   type PlatformKitCase
 } from './platform-user-case-kit'
-
-/**
- * The status written in another letter case, or the status itself when no other spelling exists.
- * A guard that spells the blocked status differently must still count it as blocked.
- */
-function respelled(status: string): string {
-  return status === status.toUpperCase() ? status.toLowerCase() : status.toUpperCase()
-}
+import { respelled } from './user-directory-spelling-cases'
 
 const vocab = (kit: PlatformKit): PlatformKit['adapter']['vocabulary'] => kit.adapter.vocabulary
 

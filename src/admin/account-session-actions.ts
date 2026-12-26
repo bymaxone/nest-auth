@@ -9,7 +9,13 @@
 
 import { Inject, Injectable } from '@nestjs/common'
 
-import { AuthService, BYMAX_AUTH_OPTIONS, SessionService } from '@bymax-one/nest-auth'
+import {
+  AUTH_ERROR_CODES,
+  AuthException,
+  AuthService,
+  BYMAX_AUTH_OPTIONS,
+  SessionService
+} from '@bymax-one/nest-auth'
 import type { IUserRepository, ResolvedOptions } from '@bymax-one/nest-auth'
 
 import { auditedRun, readSummary, readTargetRow, scopeOf } from './account-action-support'
@@ -27,6 +33,27 @@ type SessionActionOptions = Pick<ResolvedOptions, 'roles' | 'blockedStatuses'>
 
 /** A session hash: the lowercase hex SHA-256 of a refresh token. */
 const SESSION_HASH = /^[0-9a-f]{64}$/
+
+/** A session id: the first 8 characters of its hash, as `AdminSessionView.id` carries them. */
+const SESSION_ID = /^[0-9a-f]{8}$/
+
+/** The session an input names: its full hash, or the id a listing shows. Exactly one of the two. */
+type SessionSelector = { sessionHash: string } | { sessionId: string }
+
+/** Reads which session an input names, or refuses it when it names none or names it twice. */
+function selectorOf(input: unknown): SessionSelector {
+  const hash: unknown = Reflect.get(Object(input), 'sessionHash')
+  const id: unknown = Reflect.get(Object(input), 'sessionId')
+  if (id === undefined) {
+    if (typeof hash !== 'string' || !SESSION_HASH.test(hash)) throw invalid()
+    return { sessionHash: hash }
+  }
+  if (typeof hash === 'undefined') {
+    if (typeof id !== 'string' || !SESSION_ID.test(id)) throw invalid()
+    return { sessionId: id }
+  }
+  throw invalid()
+}
 
 /** The administrative actions that clear a lockout or end sessions. */
 @Injectable()
@@ -91,17 +118,19 @@ export class AccountSessionActions {
    *
    * @param ref - The tenant and the account.
    * @param actor - The caller, who must outrank the account's role.
-   * @param input - The `sessionHash` of the session, as a session listing reports it.
+   * @param input - Exactly one of `sessionId`, the `id` of an `AdminSessionView`, or `sessionHash`, the
+   *   64-character hash a session listing of the owner side reports. Both or neither is `auth.validation`.
    * @returns The account as it stands afterwards.
-   * @throws {@link AuthException} `auth.session_not_found` when the account owns no such session.
+   * @throws {@link AuthException} `auth.session_not_found` when the account owns no such session (a `sessionId` goes stale when the
+   *   session refreshes: read the account again and use the new id),
+   *   `auth.account_state_conflict` when two of its sessions share the `sessionId` (neither is ended).
    */
   async revokeOne(
     ref: AccountRef,
     actor: AdminActorInput,
-    input: { sessionHash: unknown }
+    input: { sessionHash?: unknown; sessionId?: unknown }
   ): Promise<AdminUserSummary> {
-    const hash: unknown = Reflect.get(Object(input), 'sessionHash')
-    if (typeof hash !== 'string' || !SESSION_HASH.test(hash)) throw invalid()
+    const selector = selectorOf(input)
     const { tenantId, userId, caller } = scopeOf(ref, actor)
     return await auditedRun(
       this.audit,
@@ -111,10 +140,25 @@ export class AccountSessionActions {
       undefined,
       async () => {
         await this.target(actor, tenantId, userId)
-        await this.sessions.revokeOtherSession({ userId, tenantId, sessionHash: hash })
+        const sessionHash =
+          'sessionHash' in selector
+            ? selector.sessionHash
+            : await this.hashOf(selector.sessionId, tenantId, userId)
+        await this.sessions.revokeOtherSession({ userId, tenantId, sessionHash })
         return await this.summary(tenantId, userId)
       }
     )
+  }
+
+  /** The hash of the one session of this account that shows `id`; a listing fault is not a missing session. */
+  private async hashOf(id: string, tenantId: string, userId: string): Promise<string> {
+    const named = (await this.sessions.listSessions({ userId, tenantId })).filter(
+      (session) => session.id === id
+    )
+    const [only, ...rest] = named
+    if (only === undefined) throw new AuthException(AUTH_ERROR_CODES.SESSION_NOT_FOUND)
+    if (rest.length > 0) throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT)
+    return only.sessionHash
   }
 
   private async target(

@@ -53,6 +53,7 @@ function recorder() {
     otp: { invalidate: step('otp') },
     accountStatus: { invalidate: step('status') },
     revoke: step('revoke'),
+    withdraw: step('invitation'),
     remove: step('delete')
   }
 }
@@ -77,7 +78,8 @@ async function ownDeletion(): Promise<string[]> {
     r.memberships as never,
     r.mfa as never,
     undefined,
-    { settle: jest.fn(async () => undefined) } as never
+    { settle: jest.fn(async () => undefined) } as never,
+    { withdrawInvitationFor: (t: string, e: string) => r.withdraw(t, e) } as never
   )
   await service.deleteAccount({ sub: 'u1', tenantId: 't1', sid: 's1' }, 'pw', {
     ip: '',
@@ -94,7 +96,9 @@ async function adminRemoval(): Promise<string[]> {
     new AdminAuditRunner({ onAdminAction: () => undefined }),
     {
       revokeSessions: (p: { userId: string; tenantId: string }) => r.revoke(p.userId, p.tenantId),
-      logDeleted: jest.fn()
+      logDeleted: jest.fn(),
+      withdrawInvitation: (p: { tenantId: string; email: string }) =>
+        r.withdraw(p.tenantId, p.email)
     } as never,
     r.accountStatus as never,
     r.otp.invalidate as never,

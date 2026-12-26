@@ -17,7 +17,10 @@ import {
   BYMAX_AUTH_USER_DIRECTORY_REPOSITORY,
   BYMAX_AUTH_PLATFORM_USER_REPOSITORY,
   BYMAX_AUTH_USER_REPOSITORY,
-  BymaxAuthModule
+  BYMAX_AUTH_WORKSPACE_REPOSITORY,
+  BymaxAuthModule,
+  MembershipService,
+  WorkspaceInvitationService
 } from '@bymax-one/nest-auth'
 
 import { completeEmailProvider } from '../server/__tests__/complete-email-provider'
@@ -36,7 +39,6 @@ import {
 import { PlatformAdminActions } from './platform-admin-actions'
 import { PlatformAdminCredentials } from './platform-admin-credentials'
 import { PlatformAdminService } from './platform-admin.service'
-import { TenantAdminService } from './tenant-admin.service'
 import { AdminAuditRunner } from './admin-audit-runner'
 import {
   BYMAX_AUTH_ADMIN_DIRECTORY,
@@ -46,6 +48,9 @@ import {
 import { AuthAdminService } from './auth-admin.service'
 import { BymaxAuthAdminModule } from './bymax-auth-admin.module'
 import { BYMAX_AUTH_ADMIN_PROTECTED_ROLE } from './protected-role'
+import { BYMAX_AUTH_ADMIN_WORKSPACES } from './workspace-admin-tokens'
+import { TenantAdminService } from './tenant-admin.service'
+import { WorkspaceAdminService } from './workspace-admin.service'
 
 @Module({})
 class FakeAuthModule {}
@@ -81,6 +86,26 @@ function compileWith(blockedStatuses: string[] | undefined, bound: boolean) {
     imports: [auth, BymaxAuthAdminModule.forRoot({ auth })]
   }).compile()
 }
+
+/** The two providers of the workspace reads, as the module registers them. */
+const WORKSPACE_PROVIDERS = [
+  {
+    provide: BYMAX_AUTH_ADMIN_WORKSPACES,
+    useFactory: expect.any(Function),
+    inject: [{ token: BYMAX_AUTH_WORKSPACE_REPOSITORY, optional: true }]
+  },
+  {
+    provide: WorkspaceAdminService,
+    useFactory: expect.any(Function),
+    inject: [
+      BYMAX_AUTH_OPTIONS,
+      BYMAX_AUTH_ADMIN_WORKSPACES,
+      BYMAX_AUTH_ADMIN_USERS,
+      { token: MembershipService, optional: true },
+      { token: WorkspaceInvitationService, optional: true }
+    ]
+  }
+]
 
 /** The platform plane's status names and protected role, as `forRoot` registers them without `platform`. */
 const PLATFORM_OPTION_PROVIDERS = [
@@ -292,6 +317,7 @@ const EXPECTED_PROVIDERS = [
   PlatformAdminCredentials,
   PlatformAdminService,
   TenantAdminService,
+  ...WORKSPACE_PROVIDERS,
   {
     provide: BYMAX_AUTH_ADMIN_PROTECTED_ROLE,
     inject: [BYMAX_AUTH_OPTIONS],
@@ -337,7 +363,8 @@ describe('BymaxAuthAdminModule', () => {
         AuthAccountAdminService,
         AuthAuditExportService,
         PlatformAdminService,
-        TenantAdminService
+        TenantAdminService,
+        WorkspaceAdminService
       ]
     })
   })

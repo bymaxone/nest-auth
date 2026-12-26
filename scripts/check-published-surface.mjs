@@ -22,6 +22,7 @@ import { lookup } from 'node:dns/promises'
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { compileGate, judge, loadCompiler } from './published-snippets.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const PKG = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
@@ -57,9 +58,6 @@ const GATE_DIR = join(ROOT, '.docs-gate')
 /** The published type tests, compiled here against `dist/` as well. Empty when a
  * library has none — the check then covers only the README snippets. */
 const TYPE_TESTS_GLOB = existsSync(join(ROOT, 'test', 'types')) ? '../test/types/**/*.ts' : '*.ts'
-
-/** The repository's pinned compiler. */
-const TSC = join(ROOT, 'node_modules', 'typescript', 'bin', 'tsc')
 
 const failures = []
 /** Record a failure without stopping, so one run reports every problem. */
@@ -527,7 +525,6 @@ function scaffoldConsumer() {
         compilerOptions: {
           noEmit: true,
           rootDir: '..',
-          baseUrl: '.',
           paths: {},
           noUnusedLocals: false,
           // A README snippet may name a handler parameter it does not use; that is
@@ -610,23 +607,20 @@ function checkSnippets() {
   const isForeignModule = (line) => /error TS2307/.test(line) && !line.includes(PKG.name)
 
   try {
-    // The repository's own TypeScript, not `npx tsc`: npx may fetch a different
-    // version, and a gate that compiles against a compiler the project does not
-    // use is measuring the wrong thing.
-    execFileSync(process.execPath, [TSC, '-p', GATE_DIR], { cwd: ROOT, stdio: 'pipe' })
-    console.log(`  snippets: ${subjects.length} documented snippets compile against dist/`)
-  } catch (err) {
-    const lines = `${err.stdout ?? ''}${err.stderr ?? ''}`
-      .trim()
-      .split('\n')
-      .filter((l) => /error TS\d+/.test(l))
-    const real = lines.filter(
-      (l) =>
-        !CONTEXT_ONLY.has((/error (TS\d+)/.exec(l) ?? [])[1]) &&
-        !isForeignModule(l) &&
-        !isAbbreviatedLocalType(l, sources)
-    )
-    const context = lines.length - real.length
+    // The repository's own TypeScript, loaded as a library: `npx tsc` may fetch a different
+    // version, the installed alias ships no `tsc` binary, and the command stops after the syntax
+    // errors. A compiler that cannot run fails the gate; it is never read as "no errors".
+    let lines
+    try {
+      lines = compileGate(loadCompiler(ROOT), GATE_DIR, ROOT)
+    } catch (err) {
+      fail('snippets', `the snippets could not be compiled: ${err.message}`)
+      return
+    }
+    const { real, context } = judge(lines, {
+      contextOnly: CONTEXT_ONLY,
+      isIgnorable: (l) => isForeignModule(l) || isAbbreviatedLocalType(l, sources)
+    })
     if (real.length > 0) {
       fail(
         'snippets',

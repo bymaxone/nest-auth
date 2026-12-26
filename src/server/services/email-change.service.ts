@@ -37,6 +37,7 @@ import { assertNotBlocked } from '../utils/assert-not-blocked'
 import { stringifyJson } from '../utils/captured-builtins'
 import { redactedChannelError } from '../utils/describe-error'
 import { sendWithLocale } from '../utils/email-locale'
+import { settleReproof } from '../utils/lockout-verdict'
 import { normalizeEmail } from '../utils/normalize-email'
 import { runDetached } from '../utils/run-detached'
 import { createEmptyHookContext } from '../utils/sanitize-headers'
@@ -257,19 +258,19 @@ export class EmailChangeService implements OnModuleInit {
     // Namespaced by flow so it cannot lock the owner out of `login`, and by tenant-scoped subject
     // so two tenants' user `1` keep two budgets.
     const bfIdentifier = reproofCounterId('email-change', userId, tenantId, this.options.hmacKey)
-    if (await pinned(this.bruteForce.isLockedOut(bfIdentifier))) {
+    const verdict = await pinned(
+      settleReproof(this.bruteForce, bfIdentifier, () =>
+        this.passwordService.compare(currentPassword, passwordHash)
+      )
+    )
+    if (verdict === 'locked') {
       logEvent(this.logger, 'AUTH_ACCOUNT_LOCKED', { flow: 'email_change' })
       throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_LOCKED)
     }
-
-    const ok = await pinned(this.passwordService.compare(currentPassword, passwordHash))
-    if (!ok) {
-      await pinned(this.bruteForce.recordFailure(bfIdentifier))
+    if (verdict === 'wrong') {
       logEvent(this.logger, 'AUTH_PASSWORD_REJECTED', { flow: 'email_change' })
       throw new AuthException(AUTH_ERROR_CODES.INVALID_CREDENTIALS)
     }
-
-    await pinned(this.bruteForce.resetFailures(bfIdentifier))
   }
 
   /**

@@ -17,6 +17,7 @@ import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { AuthRedisService } from '../redis/auth-redis.service'
 import { EmailChangeService } from './email-change.service'
+import { settleDefaults, settleMocks } from '../__tests__/settle-mocks'
 
 const HMAC_KEY = 'test-hmac-key'
 const FIRST = 'first@example.com'
@@ -35,8 +36,7 @@ const mockEmailProvider = {
 const mockPasswordService = { compare: jest.fn() }
 const mockBruteForce = {
   isLockedOut: jest.fn(),
-  recordFailure: jest.fn(),
-  resetFailures: jest.fn()
+  ...settleMocks()
 }
 
 /** The account as the host's repository holds it; a case changes `passwordHash` to change the password. */
@@ -86,6 +86,7 @@ describe('a pending address change', () => {
     mockUserRepo.updateEmail.mockResolvedValue(undefined)
     mockPasswordService.compare.mockResolvedValue(true)
     mockBruteForce.isLockedOut.mockResolvedValue(false)
+    settleDefaults(mockBruteForce)
     mockEmailProvider.sendEmailChangeVerification.mockResolvedValue(undefined)
     mockEmailProvider.sendEmailChangedNotification.mockResolvedValue(undefined)
     store = {

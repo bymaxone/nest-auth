@@ -5,6 +5,7 @@
  */
 import type { Provider } from '@nestjs/common'
 
+import { BYMAX_AUTH_WORKSPACE_REPOSITORY } from './bymax-auth.constants'
 import { WorkspaceGuard } from './guards/workspace.guard'
 import { WsWorkspaceGuard } from './guards/ws-workspace.guard'
 import { MembershipService } from './services/membership.service'
@@ -14,6 +15,7 @@ import { WorkspaceAuditService } from './services/workspace-audit.service'
 import { WorkspaceCallerService } from './services/workspace-caller.service'
 import { WorkspaceDeniedEventsService } from './services/workspace-denied-events.service'
 import { WorkspaceEventsService } from './services/workspace-events.service'
+import { WorkspaceInvitationService } from './services/workspace-invitation.service'
 import { WorkspaceMemberIdentityService } from './services/workspace-member-identity.service'
 import { WorkspaceService } from './services/workspace.service'
 
@@ -51,4 +53,22 @@ export function workspaceProvidersOf(
 ): Provider[] {
   if (!includeWorkspaces) return []
   return includeAudit ? [...WORKSPACE_PROVIDERS, WorkspaceAuditService] : WORKSPACE_PROVIDERS
+}
+
+/**
+ * What the module exports of the workspace feature besides its access layer: the invitation service when
+ * invitations are on, and the host's workspace repository.
+ *
+ * @param workspaces - Whether workspaces are configured.
+ * @param invitations - Whether workspace invitations are on.
+ * @returns The tokens and providers to export.
+ */
+export function workspacePortExports(
+  workspaces: boolean,
+  invitations: boolean
+): (symbol | typeof WorkspaceInvitationService)[] {
+  return [
+    ...(invitations ? [WorkspaceInvitationService] : []),
+    ...(workspaces ? [BYMAX_AUTH_WORKSPACE_REPOSITORY] : [])
+  ]
 }

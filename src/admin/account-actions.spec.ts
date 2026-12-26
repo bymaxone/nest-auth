@@ -106,6 +106,7 @@ describe('suspend', () => {
     const s = build()
     await s.actions.suspend(REF, DASH, { reason: 'abuse' })
     expect(s.calls).toEqual(['write', 'invalidate', 'revoke'])
+    expect(s.auth.revokeAllSessions).toHaveBeenCalledWith({ userId: 'u1', tenantId: 't1' })
     expect(s.directory?.updateStatusGuarded).toHaveBeenCalledWith({
       tenantId: 't1',
       userId: 'u1',
@@ -256,11 +257,77 @@ describe('suspend', () => {
 })
 
 describe('reactivate', () => {
-  it('writes the active status then drops the cached status, without ending sessions', async () => {
+  it('ends the sessions of a suspended account, then writes active and drops the cached status', async () => {
     const s = build({ found: row({ status: 'suspended' }) })
     await s.actions.reactivate(REF, DASH)
-    expect(s.calls).toEqual(['write', 'invalidate'])
+    expect(s.calls).toEqual(['revoke', 'write', 'invalidate'])
+    expect(s.auth.revokeAllSessions).toHaveBeenCalledWith({ userId: 'u1', tenantId: 't1' })
     expect(s.events.at(-1)?.action).toBe('auth.user.reactivated')
+  })
+
+  /** A suspend whose revocation failed left the sessions alive; reactivating must not restore them. */
+  it('ends the sessions of a suspended account before writing active, and stays suspended when that fails', async () => {
+    const s = build({ found: row({ status: 'suspended' }) })
+    s.auth.revokeAllSessions.mockRejectedValue(new Error('redis down'))
+    await expect(s.actions.reactivate(REF, DASH)).rejects.toThrow('redis down')
+    expect(s.directory?.updateStatusGuarded).not.toHaveBeenCalled()
+    expect(s.events.at(-1)?.outcome).toBe('failed')
+  })
+
+  // Scenario: another write wins the race and the re-read row is still suspended. Expected: it sweeps again.
+  it('sweeps again when a lost race re-reads a row that is still suspended', async () => {
+    const updateStatusGuarded = jest
+      .fn()
+      .mockResolvedValueOnce('status_changed')
+      .mockResolvedValueOnce('ok')
+    const s = build({ found: row({ status: 'suspended' }), directory: { updateStatusGuarded } })
+    await s.actions.reactivate(REF, DASH)
+    expect(s.auth.revokeAllSessions).toHaveBeenCalledTimes(2)
+    expect(updateStatusGuarded).toHaveBeenCalledTimes(2)
+  })
+
+  // Scenario: the lost race left the account active. Expected: the first sweep stands and no second one runs.
+  it('sweeps nothing more when the re-read row is already active', async () => {
+    const updateStatusGuarded = jest
+      .fn()
+      .mockResolvedValueOnce('status_changed')
+      .mockResolvedValueOnce('ok')
+    const s = build({ directory: { updateStatusGuarded } })
+    s.users.findById
+      .mockResolvedValueOnce(row({ status: 'suspended' }))
+      .mockResolvedValueOnce(row({ status: 'active' }))
+    await s.actions.reactivate(REF, DASH)
+    expect(s.auth.revokeAllSessions).toHaveBeenCalledTimes(1)
+  })
+
+  // Scenario: the re-read row now holds a role the actor does not outrank. Expected: refused, no second sweep.
+  it('refuses a re-read row the actor no longer outranks, with no second sweep', async () => {
+    const updateStatusGuarded = jest.fn().mockResolvedValue('status_changed')
+    const s = build({ directory: { updateStatusGuarded } })
+    s.users.findById
+      .mockResolvedValueOnce(row({ status: 'suspended' }))
+      .mockResolvedValueOnce(row({ status: 'suspended', role: 'OWNER' }))
+    expect(codeOf(await code(s.actions.reactivate(REF, DASH)))).toBe(
+      AUTH_ERROR_CODES.INSUFFICIENT_ROLE
+    )
+    expect(s.auth.revokeAllSessions).toHaveBeenCalledTimes(1)
+    expect(updateStatusGuarded).toHaveBeenCalledTimes(1)
+  })
+
+  // Scenario: the account holds a status the host set, such as a ban. Expected: refused before any sweep.
+  it('refuses a banned account before any sweep', async () => {
+    const s = build({ found: row({ status: 'BANNED' }) })
+    expect(codeOf(await code(s.actions.reactivate(REF, DASH)))).toBe(
+      AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT
+    )
+    expect(s.auth.revokeAllSessions).not.toHaveBeenCalled()
+    expect(s.directory?.updateStatusGuarded).not.toHaveBeenCalled()
+  })
+
+  it('revokes nothing for an account that is already active', async () => {
+    const s = build({ found: row({ status: 'active' }) })
+    await s.actions.reactivate(REF, DASH)
+    expect(s.auth.revokeAllSessions).not.toHaveBeenCalled()
   })
 })
 
