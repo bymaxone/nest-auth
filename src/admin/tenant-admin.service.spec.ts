@@ -253,6 +253,7 @@ describe('TenantAdminService', () => {
 
     it.each([
       ['a null page', null],
+      ['an undefined page', undefined],
       ['a page holding a null row', { items: [null], nextCursor: null }],
       ['a page whose items are not a list', { items: { length: 0 }, nextCursor: null }]
     ])('answers auth.internal with no cause for %s', async (_name, answer) => {

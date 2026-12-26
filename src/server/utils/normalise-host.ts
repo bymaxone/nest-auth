@@ -29,7 +29,8 @@ const HOST_CHARS = /^(?:\[[0-9a-f:.]+\]|[a-z0-9._-]+)$/u
 function hasEmptyLabel(name: string): boolean {
   return name.startsWith('.') || name.includes('..')
 }
-const PORT = /^[0-9]{1,5}$/u
+const NOT_A_DIGIT = /\D/u
+const MAX_PORT_DIGITS = 5
 const MAX_HOST_LENGTH = 253
 
 /**
@@ -38,10 +39,8 @@ const MAX_HOST_LENGTH = 253
  */
 export function normaliseHost(input: string): NormalisedHost | null {
   if (typeof input !== 'string' || FORBIDDEN.test(input)) return null
-  const split = splitPort(input)
-  if (split === null) return null
-  const { port } = split
-  if (port !== null && (!PORT.test(port) || Number(port) < 1 || Number(port) > 65535)) return null
+  const port = portOf(input)
+  if (port !== null && !isPort(port)) return null
   let host: string
   try {
     host = new URLOf(`http://${input}`).hostname
@@ -54,17 +53,20 @@ export function normaliseHost(input: string): NormalisedHost | null {
   return { host, port }
 }
 
+/** Whether the text is one to five digits and not zero; `URL` refuses what is above 65535. */
+function isPort(port: string): boolean {
+  return (
+    port.length > 0 && port.length <= MAX_PORT_DIGITS && !NOT_A_DIGIT.test(port) && Number(port) > 0
+  )
+}
+
 /**
- * The port as written, or `null` for none. Text after a bracketed literal that is not `:port` is
- * refused here; anything else odd in a port (a second colon, a letter, a sign) fails `PORT`.
+ * The port as written, or `null` for none: the text after the first colon that follows the last `]`.
+ * Anything odd in what comes back (a second colon, a letter, a sign) fails `isPort`, and `URL`
+ * refuses what is left between a bracketed literal and its port.
  */
-function splitPort(input: string): { port: string | null } | null {
-  if (input.startsWith('[')) {
-    // Without a `]` the rest is the whole input, which starts with `[` and so is refused below.
-    const rest = input.slice(input.indexOf(']') + 1)
-    if (rest === '') return { port: null }
-    return rest.startsWith(':') ? { port: rest.slice(1) } : null
-  }
-  const colon = input.indexOf(':')
-  return { port: colon === -1 ? null : input.slice(colon + 1) }
+function portOf(input: string): string | null {
+  const rest = input.slice(input.lastIndexOf(']') + 1)
+  const colon = rest.indexOf(':')
+  return colon === -1 ? null : rest.slice(colon + 1)
 }

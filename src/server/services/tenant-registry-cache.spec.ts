@@ -229,6 +229,8 @@ describe('TenantRegistryCache', () => {
       'a row with no deletion date',
       JSON.stringify({ t: 'row', row: { ...toWire(ROW), deletionScheduledFor: undefined } })
     ],
+    ['a row entry with no row', JSON.stringify({ t: 'row' })],
+    ['a row under an unknown entry type', JSON.stringify({ t: 'mystery', row: toWire(ROW) })],
     [
       'a row with a bad date',
       JSON.stringify({ t: 'row', row: { ...toWire(ROW), deletionScheduledFor: 'nope' } })
@@ -241,6 +243,49 @@ describe('TenantRegistryCache', () => {
 
     expect((await cache.findById('acme-id'))?.id).toBe('acme-id')
     expect(registry.findById).toHaveBeenCalledTimes(1)
+  })
+
+  it('serves a cached row that has no host label without reading the store', async () => {
+    const fake = fakeRedis()
+    fake.store.set(
+      idKey('acme-id'),
+      JSON.stringify({ t: 'row', row: { ...toWire(ROW), hostLabel: null } })
+    )
+    const registry = fakeRegistry([ROW])
+    const cache = new TenantRegistryCache(registry, fake.redis, 30)
+
+    expect(await cache.findById('acme-id')).toMatchObject({ id: 'acme-id', hostLabel: null })
+    expect(registry.findById).not.toHaveBeenCalled()
+  })
+
+  it('treats an unknown entry type that carries an owner id as a miss', async () => {
+    const fake = fakeRedis()
+    fake.store.set(`tn:label:${sha256('acme')}`, JSON.stringify({ t: 'mystery', id: 'acme-id' }))
+    const registry = fakeRegistry([ROW])
+    const cache = new TenantRegistryCache(registry, fake.redis, 30)
+
+    expect((await cache.findByHostLabel('acme'))?.id).toBe('acme-id')
+    expect(registry.findByHostLabel).toHaveBeenCalledTimes(1)
+    expect(registry.findById).not.toHaveBeenCalled()
+  })
+
+  it('answers the same from the store with no cache as with one, for a name the row holds', async () => {
+    const { redis } = fakeRedis()
+    const registry = fakeRegistry([ROW])
+    const cache = new TenantRegistryCache(registry, redis, 0)
+
+    expect((await cache.findByHostLabel('acme'))?.id).toBe('acme-id')
+    expect((await cache.findByDomain('acme.example.org'))?.id).toBe('acme-id')
+  })
+
+  it('lets a library error from the cache through instead of the 503', async () => {
+    const { redis } = fakeRedis()
+    jest.mocked(redis.get).mockRejectedValue(new AuthException(AUTH_ERROR_CODES.INTERNAL))
+    const cache = new TenantRegistryCache(fakeRegistry([ROW]), redis, 30)
+
+    await expect(cache.findById('acme-id')).rejects.toMatchObject({
+      response: { error: { code: AUTH_ERROR_CODES.INTERNAL } }
+    })
   })
 
   it('reports the registry as unavailable when the store throws', async () => {

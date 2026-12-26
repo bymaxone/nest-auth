@@ -110,7 +110,7 @@ export function readTenant(answer: unknown): AuthTenant {
  */
 export function readTenantPage(answer: unknown, limit: number): TenantPage {
   try {
-    if (typeof answer !== 'object' || answer === null) throw fault()
+    if (answer === null || answer === undefined) throw fault()
     const { items, nextCursor } = answer as { items: unknown; nextCursor: unknown }
     if (!Array.isArray(items) || items.length > limit) throw fault()
     if (nextCursor !== null && nextCursor !== undefined && typeof nextCursor !== 'string') {

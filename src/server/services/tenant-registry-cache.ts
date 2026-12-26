@@ -76,7 +76,7 @@ function encode(entry: Entry): string {
 }
 
 function isRowWire(value: unknown): value is RowWire {
-  if (typeof value !== 'object' || value === null) return false
+  if (value === null || value === undefined) return false
   const row = value as Record<string, unknown>
   return (
     typeof row['id'] === 'string' &&
@@ -99,7 +99,7 @@ function decode(raw: string | null): Entry | null {
   } catch {
     return null
   }
-  if (typeof value !== 'object' || value === null) return null
+  if (value === null) return null
   const entry = value as { t?: unknown; id?: unknown; row?: unknown }
   if (entry.t === 'absent') return { t: 'absent' }
   if (entry.t === 'owner' && typeof entry.id === 'string') return { t: 'owner', id: entry.id }
@@ -250,7 +250,8 @@ export class TenantRegistryCache {
     const settled = await pinned(withDeadline(() => read(value), TENANT_STORE_DEADLINE_MS))
     try {
       const row = settled.value
-      if (row !== null && expectId !== undefined && row.id !== expectId) throw new Error('id')
+      if (row !== null && expectId !== undefined && row.id !== expectId)
+        throw new AuthException(AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE)
       return checked(row === null ? null : toGateTenant(row))
     } catch {
       throw new AuthException(AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE)
