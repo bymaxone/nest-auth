@@ -91,10 +91,11 @@ describe('PasswordResetService with a hook that throws synchronously', () => {
     const service = await build()
 
     await expect(
-      service['applyPasswordReset']('u1', 'tenant1', 'NewP@ssw0rd!', {
-        ip: '',
-        userAgent: ''
-      })
+      service['applyPasswordReset'](
+        { userId: 'u1', tenantId: 'tenant1', email: 'user@example.com' },
+        'NewP@ssw0rd!',
+        { ip: '', userAgent: '' }
+      )
     ).resolves.toBe(undefined)
 
     expectEvent(error, 'AUTH_HOOK_FAILED', { hook: 'afterPasswordReset', how: 'threw' })

@@ -155,8 +155,8 @@ describe('PasswordResetService account events', () => {
   describe.each(PROOFS)('a reset with %s', (_label, method, proof) => {
     const dto = { email: 'user@example.com', tenantId: 'tenant1', newPassword: 'NewPassword123!' }
 
-    // Scenario: a completed reset. Expected: one password_reset event for the account, with no address
-    // (the proof names none and no read is added for one) and the request's address and agent.
+    // Scenario: a completed reset. Expected: one password_reset event for the account with the
+    // address the proof was issued for and the request's address and agent.
     it('stores password_reset with the account and the request', async () => {
       const append = accepting()
       const service = await buildService(method, recorderOver(append, 'required'))
@@ -169,7 +169,7 @@ describe('PasswordResetService account events', () => {
           plane: 'dashboard',
           tenantId: 'tenant1',
           userId: 'u1',
-          email: null,
+          email: 'user@example.com',
           ip: '1.2.3.4',
           userAgent: 'TestBrowser'
         })
@@ -257,9 +257,9 @@ describe('PasswordResetService account events', () => {
       mockSessions.revokeAllExceptCurrent.mockResolvedValue(undefined)
     })
 
-    // Scenario: a completed change. Expected: one password_changed event with the account's stored
-    // address and no request, since the call carries none.
-    it('stores password_changed with the account and no request', async () => {
+    // Scenario: a change called without the client. Expected: one password_changed event with the
+    // account's stored address and the placeholders.
+    it('stores password_changed with the placeholders when no client is given', async () => {
       const append = accepting()
       const service = await buildService('token', recorderOver(append, 'required'))
 
@@ -274,6 +274,26 @@ describe('PasswordResetService account events', () => {
           email: 'user@example.com',
           ip: 'unknown',
           userAgent: ''
+        })
+      ])
+    })
+
+    // Scenario: a change called with the caller's address and agent. Expected: both are stored.
+    it('stores password_changed with the address and agent it is given', async () => {
+      const append = accepting()
+      const service = await buildService('token', recorderOver(append, 'required'))
+
+      await service.changePassword('u1', 'tenant1', dto, 'raw-refresh', {
+        ip: '9.8.7.6',
+        userAgent: 'ChangeBrowser'
+      })
+
+      expect(recorded(append)).toEqual([
+        expect.objectContaining({
+          type: 'password_changed',
+          email: 'user@example.com',
+          ip: '9.8.7.6',
+          userAgent: 'ChangeBrowser'
         })
       ])
     })

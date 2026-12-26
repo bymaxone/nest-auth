@@ -120,10 +120,12 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - `BymaxAuthAdminModule.forRootAsync({ auth, imports, inject, useFactory })`, which reads the options `forRoot` takes beyond `auth` and `isGlobal` from a factory, under the same boot checks as `forRoot`, and the exports `BymaxAuthAdminModuleAsyncOptions` and `BymaxAuthAdminResolvedOptions`. `@bymax-one/nest-auth/admin` also re-exports `BYMAX_AUTH_USER_DIRECTORY_REPOSITORY`, `IUserDirectoryRepository` and the directory parameter and result types from the main entry, so the token keeps one identity. The factory must return an object; a key it does not read fails the boot with a `BymaxAuthAdminModule:` message that never prints a value, and an unknown key, a misspelled one included, is named in it.
 - The authentication event port, fourth part (account events): the module now records `email_verified`, `unlock`,
   `password_changed`, `password_reset` and `email_changed` on the dashboard plane, with the same options and
-  `events.types` as the earlier types. `email_changed` carries the new address and the others the account's own;
-  `password_reset` has an empty address and `unlock` has no account id, since the call names the account by
-  its address. Each is stored after the change it describes and after its hook or notice. `password_changed`
-  and `unlock` come from a call that carries no request, so they store the placeholder address and an empty agent.
+  `events.types` as the earlier types. `email_changed` carries the new address and every other type the
+  account's own. The address and agent are those of the request, as `rateLimit.clientIpSource` resolves them;
+  `unlock` is a service method with no route, so it stores the placeholder address and an empty agent, and it has
+  no account id since the call names the account by its address. Each is stored after the change it describes and
+  after its hook or notice. `PasswordResetService.changePassword` takes an optional trailing `client` (address and
+  agent) that the route passes; a host that calls it directly without one stores the placeholder.
   With `events.mode: 'required'` a refused append answers `503 auth.service_unavailable` with the change already
   written. A record never keeps a notice, a hook or a session sweep from running, and when the sweep or the
   notice beside a record is refused too, the caller gets that error rather than the append's.

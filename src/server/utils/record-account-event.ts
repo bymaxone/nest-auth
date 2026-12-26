@@ -7,9 +7,12 @@
  * stores nothing when the host did not enable the event store.
  */
 
+import type { Request } from 'express'
+
 import type { AuthEventType } from '../constants/auth-events'
 import type { AuthEventPlane } from '../interfaces/auth-event-repository.interface'
 import type { AuthEventsRecorder } from '../services/auth-events.recorder'
+import { resolveClientAddress } from './client-address'
 import { pinned } from './settle'
 
 /** The account an event is about. */
@@ -32,19 +35,24 @@ export interface AccountEventClient {
 /** The client of a call that arrives with no request: both fields empty. */
 export const NO_REQUEST: AccountEventClient = { ip: '', userAgent: '' }
 
+/** The address, as `rateLimit.clientIpSource` resolves it, and the agent of a request. */
+export function requestClient(req: Request): AccountEventClient {
+  return { ip: resolveClientAddress(req), userAgent: String(req.headers['user-agent'] ?? '') }
+}
+
 /**
  * Records `type` for `subject`, awaited so that `events.mode: 'required'` refuses the call.
  *
  * @param events - The recorder, or `null` when the event store is off.
  * @param type - The event type.
  * @param subject - The account.
- * @param client - The request's address and agent.
+ * @param client - The request's address and agent; {@link NO_REQUEST} when the call has none.
  */
 export async function recordAccountEvent(
   events: AuthEventsRecorder | null,
   type: AuthEventType,
   subject: AccountEventSubject,
-  client: AccountEventClient
+  client: AccountEventClient = NO_REQUEST
 ): Promise<void> {
   if (!events) return
   await pinned(

@@ -29,7 +29,6 @@ import { AuthRedisService } from '../redis/auth-redis.service'
 import { answerResetRequest } from '../utils/answer-reset-request'
 import { stringifyJson } from '../utils/captured-builtins'
 import { classifyResetProof } from '../utils/classify-reset-proof'
-import { resolveClientAddress } from '../utils/client-address'
 import { describeChannelStatus } from '../utils/describe-error'
 import { sendDetached } from '../utils/detached-send'
 import { sendWithLocale } from '../utils/email-locale'
@@ -37,7 +36,7 @@ import { toSafeUser } from '../utils/mfa-safe-user'
 import { normalizeEmail } from '../utils/normalize-email'
 import { endOtherSessions, sendPasswordChangedNotice } from '../utils/password-effects'
 import type { PasswordEffects } from '../utils/password-effects'
-import { NO_REQUEST, recordAccountEvent, recordBeside } from '../utils/record-account-event'
+import { recordAccountEvent, recordBeside, requestClient } from '../utils/record-account-event'
 import type { AccountEventClient } from '../utils/record-account-event'
 import { resendCooldownKey } from '../utils/resend-cooldown'
 import { parseResetContext } from '../utils/reset-context'
@@ -231,10 +230,7 @@ export class PasswordResetService {
     // of the right kind reaches this check, at the route's three requests per five minutes.
     await pinned(this.passwordService.assertAcceptable(dto.newPassword, 'newPassword'))
 
-    const client = {
-      ip: resolveClientAddress(req),
-      userAgent: String(req.headers['user-agent'] ?? '')
-    }
+    const client = requestClient(req)
     const { email, newPassword } = dto
     if (proof.kind === 'token') {
       await pinned(this.resetWithToken(email, tenantId, proof.value, newPassword, client))
@@ -403,7 +399,7 @@ export class PasswordResetService {
     }
 
     await pinned(this.assertResetTokenStillBound(context))
-    await pinned(this.applyPasswordReset(context.userId, context.tenantId, newPassword, client))
+    await pinned(this.applyPasswordReset(context, newPassword, client))
   }
 
   /**
@@ -428,7 +424,8 @@ export class PasswordResetService {
       throw new AuthException(AUTH_ERROR_CODES.PASSWORD_RESET_TOKEN_INVALID)
     }
 
-    await pinned(this.applyPasswordReset(user.id, user.tenantId, newPassword, client))
+    const who = { userId: user.id, tenantId: user.tenantId, email: user.email }
+    await pinned(this.applyPasswordReset(who, newPassword, client))
   }
 
   /**
@@ -460,7 +457,7 @@ export class PasswordResetService {
     }
 
     await pinned(this.assertResetTokenStillBound(context))
-    await pinned(this.applyPasswordReset(context.userId, context.tenantId, newPassword, client))
+    await pinned(this.applyPasswordReset(context, newPassword, client))
   }
 
   /**
@@ -509,6 +506,7 @@ export class PasswordResetService {
    * @param userId - The authenticated account, taken from the verified token — never the body.
    * @param dto - Validated current and new password.
    * @param currentRefreshToken - The caller's raw refresh token, when the request carried one.
+   * @param client - The caller's address and agent. A direct call that omits it stores the placeholder.
    * @throws {@link AuthException} `INVALID_CREDENTIALS` when the current password does not
    *   match, or the account has no local password (an OAuth-only account has nothing to
    *   change; its credential belongs to the provider).
@@ -519,7 +517,8 @@ export class PasswordResetService {
     userId: string,
     tenantId: string,
     dto: ChangePasswordDto,
-    currentRefreshToken?: string
+    currentRefreshToken?: string,
+    client?: AccountEventClient
   ): Promise<void> {
     // Scoped, like every other read of an account. The unscoped form is why the write below had
     // no tenant to pass: a lookup by bare id cannot tell the caller which tenant it answered for.
@@ -544,8 +543,7 @@ export class PasswordResetService {
     const passwordHash = await pinned(this.passwordService.hash(dto.newPassword))
     await pinned(this.userRepo.updatePassword({ id: userId, tenantId, passwordHash }))
 
-    // The record sits beside the sweep and the notice: a refused append neither keeps them from
-    // running nor outranks a failure of theirs. The call carries no request, so no address.
+    // The record sits beside the sweep and the notice and outranks neither.
     await pinned(
       recordBeside(
         () =>
@@ -553,7 +551,7 @@ export class PasswordResetService {
             this.events,
             'password_changed',
             { userId, plane: 'dashboard', tenantId: user.tenantId, email: user.email },
-            NO_REQUEST
+            client
           ),
         async () => {
           // End every other session, and the access tokens with them. `revokeAllExceptCurrent`
@@ -684,23 +682,20 @@ export class PasswordResetService {
   }
 
   private async applyPasswordReset(
-    userId: string,
-    tenantId: string,
+    { userId, tenantId, email }: Pick<ResetContext, 'userId' | 'tenantId' | 'email'>,
     newPassword: string,
     client: AccountEventClient
   ): Promise<void> {
     // The breach check ran in `resetPassword`, before the proof was spent — see the note there.
     const passwordHash = await pinned(this.passwordService.hash(newPassword))
     await pinned(this.userRepo.updatePassword({ id: userId, tenantId, passwordHash }))
-    // The proof names no address, and reading the account for one would add a read to a path
-    // that already makes one below, so the record carries none.
     await pinned(
       recordBeside(
         () =>
           recordAccountEvent(
             this.events,
             'password_reset',
-            { userId, plane: 'dashboard', tenantId, email: null },
+            { userId, plane: 'dashboard', tenantId, email },
             client
           ),
         () => this.endSessionsAndNotify(userId, tenantId)

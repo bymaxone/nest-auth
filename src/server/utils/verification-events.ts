@@ -11,10 +11,9 @@ import type { Request } from 'express'
 import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
 import type { AuthUser } from '../interfaces/user-repository.interface'
 import type { AuthEventsRecorder } from '../services/auth-events.recorder'
-import { resolveClientAddress } from './client-address'
 import { toSafeUser } from './mfa-safe-user'
 import { normalizeEmail } from './normalize-email'
-import { NO_REQUEST, recordAccountEvent } from './record-account-event'
+import { NO_REQUEST, recordAccountEvent, requestClient } from './record-account-event'
 import { runDetached } from './run-detached'
 import { createEmptyHookContext } from './sanitize-headers'
 import { pinned } from './settle'
@@ -52,7 +51,7 @@ export async function finishEmailVerified(
       tail.events,
       'email_verified',
       { userId: user.id, plane: 'dashboard', tenantId, email: user.email },
-      { ip: resolveClientAddress(req), userAgent: String(req.headers['user-agent'] ?? '') }
+      requestClient(req)
     )
   )
 }
