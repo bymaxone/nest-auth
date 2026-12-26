@@ -18,6 +18,10 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ## [Unreleased]
 
+### Documentation
+
+- The text of `IAuthEventRepository` states the rules a store has to keep, which the reference implementation already follows: `append` copies the record; rows that share an instant keep one order, so paging skips none and repeats none; the cursor is opaque, never empty, at most 1,024 characters, and keeps its place when events are appended or purged between pages; `''` is the platform plane's tenant, never an absent one, for `list`, the counts and `purge`; and `from` and `to` arrive as `Date#toISOString` strings. `email` and `ip` are compared exactly and case-sensitively.
+
 ### Fixed
 
 - The dashboard login and the platform login now settle the lockout verdict when the password is judged, not before. The check that refused a locked identifier ran ahead of the password comparison and the count after it, so attempts that arrived together were all judged against the same state and the limit bounded them less than `bruteForce.maxAttempts` says. The count and the verdict are now one step: at most `maxAttempts` attempts are answered as wrong credentials, each later one is answered as locked, and a correct password found at the limit is answered as locked as well, without changing the counter. Any application that exposes these two logins is affected, since the lockout is the bound on guessing.
