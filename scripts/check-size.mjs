@@ -393,8 +393,9 @@ const BUDGETS = [
   // concurrent recovery write. It also carries `WorkspaceAdminService`, the read-only workspace directory with its
   // input checks, row checks and bounded fan-out, and the second revocation and the invitation withdrawal of
   // `deleteUser` with the doc comment that states its limits, and the session sweep that runs before a
-  // reactivation, 28,697 B measured, plus 30 B.
-  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 28_727 },
+  // reactivation, and the session-by-id selector of `revokeUserSession` with its lookup among the
+  // account's own sessions, 29,017 B measured, plus 30 B.
+  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 29_047 },
   // The description service, the `planes` check and the module, 30 B above the measured 1,323 B. The marker and the predicate it
   // re-exports live in the server entry, so none of them is bundled.
   { name: 'rate-limit (limit description)', path: 'dist/rate-limit/index.mjs', brotli: 1_353 },

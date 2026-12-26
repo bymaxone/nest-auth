@@ -75,9 +75,9 @@ function validateGoogleRedirectCredentials(config: Record<string, unknown>): voi
  * from an environment where it is not set), is a credential given without a value and is refused, so a missing
  * variable held in a key of the block never turns the redirect flow off without saying so.
  *
- * Known limit: the options are read through `readOwnOrClass`, which also reads the getters of a host class, and a
- * getter that returns `undefined` is read as a key that is absent. Three such getters beside `idTokenAudiences`
- * therefore boot with the redirect flow off.
+ * Known limit: the options are read through `readOwnOrClass`, which also reads what a host class or a Proxy
+ * answers, and an `undefined` that is not an own key of the block (a class getter, an inherited property, a Proxy)
+ * is read as an absent key. Three such values beside `idTokenAudiences` therefore boot with the redirect flow off.
  *
  * @param provider - The provider's key in the `oauth` block.
  * @param config - The provider block, already checked to be an object.

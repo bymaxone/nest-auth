@@ -18,6 +18,33 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ## [Unreleased]
 
+### Added
+
+- **`revokeUserSession` accepts `{ sessionId }`.** `AdminUserDetail.sessions[].id` is the first 8 characters of a session
+  hash, and the method took only the 64-character `sessionHash`, which no admin result carries, so a back office
+  could not end one session through `./admin` alone. The input is now exactly one of `{ sessionId }` or
+  `{ sessionHash }` (both or neither is `auth.validation`). The id is resolved only among the sessions of that
+  account in that tenant, after the actor checks and inside the audited run: no match is `auth.session_not_found`,
+  two sessions sharing the id end neither and answer `auth.account_state_conflict`, and a store fault while listing
+  is raised as itself. The hash appears in no result, audit event or error. The id is a prefix of the refresh-token
+  hash, so it changes when the session refreshes: on `auth.session_not_found`, read the account again with `getUser`
+  and use the new id. **Apply to a derived backend:** nothing to change; `{ sessionHash }` keeps working and no wire
+  contract moves.
+- **`oauth.google` accepts `idTokenAudiences` alone.** A backend whose only client is a native app no longer has to
+  configure the browser redirect flow to accept Google ID tokens: `oauth: { google: { idTokenAudiences: [...] } }`
+  boots in every `tokenDelivery`, registers the ID-token verifier and no redirect plugin, so `GET oauth/google` and its
+  callback answer `401 auth.oauth_failed` as for any provider that is not configured, and the discovery document lists
+  Google under `idTokenProviders` and not under `redirectProviders`. The three credentials stay all-or-none: one or two
+  of them, an empty one, one given as `undefined` or as a value that is not a string, or a Google group with neither
+  the credentials nor audiences stops the boot naming the field, and the message never holds the value. The option type
+  is now a union that keeps those forms out at compile time.
+  **Apply to a derived backend:** a configuration with the three credentials behaves as before, except that a value
+  that is not a string (a `URL`, a `Buffer`) is now refused at boot, where the redirect plugin was registered. To
+  sign in by ID token alone, leave all three keys out of the block; a key passed as `undefined`, such as an
+  unset environment variable read into it, is refused, not read as left out. A host that reads
+  `options.oauth.google.clientId`, `clientSecret` or `callbackUrl` as a `string` now sees `string | undefined`
+  and has to narrow it.
+
 ### Documentation
 
 - Two README snippets now compile. `BymaxAuthModule.registerAsync` was shown with an empty object in the `BymaxAuthAdminModule` and `BymaxAuthRateLimitModule` examples, which the type rejects; both pass `{ useFactory: authOptions }`. The published-surface gate had stopped compiling the documentation snippets, and now does.
@@ -140,21 +167,6 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Added
 
-- **`oauth.google` accepts `idTokenAudiences` alone.** A backend whose only client is a native app no longer has to
-  configure the browser redirect flow to accept Google ID tokens: `oauth: { google: { idTokenAudiences: [...] } }`
-  boots in every `tokenDelivery`, registers the ID-token verifier and no redirect plugin, so `GET oauth/google` and its
-  callback answer `401 auth.oauth_failed` as for any provider that is not configured, and the discovery document lists
-  Google under `idTokenProviders` and not under `redirectProviders`. The three credentials stay all-or-none: one or two
-  of them, an empty one, one given as `undefined` or as a value that is not a string, or a Google group with neither
-  the credentials nor audiences stops the boot naming the field, and the message never holds the value. The option type
-  is now a union that keeps those forms out at compile time.
-  **Apply to a derived backend:** a configuration with the three credentials behaves as before, except that a value
-  that is not a string (a `URL`, a `Buffer`) is now refused at boot, where the redirect plugin was registered. To
-  sign in by ID token alone, leave all three keys out of the block; a key passed as `undefined`, such as an
-  unset environment variable read into it, is refused, not read as left out. A host that reads
-  `options.oauth.google.clientId`, `clientSecret` or `callbackUrl` as a `string` now sees `string | undefined`
-  and has to narrow it.
-
 - `PlatformAdminService` gains `changeAdministratorRole({ id, role }, actor)`, `suspendAdministrator({ id, reason? }, actor)`, `reactivateAdministrator({ id }, actor)` and `revokeAdministratorSessions({ id }, actor)`, each answering the `PlatformAdministratorView`, audited (`platform.admin.role_changed`, `suspended`, `reactivated`, `sessions_revoked`) and answering `501 auth.feature_not_configured` with `details.missing` before any audit event when the deployment lacks a part. A platform administrator may act only on an administrator whose role its own role includes and not on itself, except to revoke its own sessions, and never past the last non-blocked holder of the protected role; a `SystemActor` is not bound by the first two. A role change ends the administrator's access tokens (the sessions stay, and the next refresh signs the role the row holds then); a suspension ends sessions and tokens, and a reactivation of a suspended administrator ends the sessions that exist at that moment before the status is restored. If a suspension fails while another status change of the same administrator is running, repeat it or call `revokeAdministratorSessions`. `PlatformAuthService.invalidatePlatformAccessTokens(userId)` advances only the platform token epoch. `describeConfig()` reports `canChangeRole`, `canSuspend`, `canReactivate` and `canRevokeSessions`. The `PlatformAdminService` constructor takes a `PlatformAdminActions` before its optional parts, which matters only to a host that constructs the service by hand.
 - `PlatformAdminService` gains `resetAdministratorMfa({ id }, actor)` (answers the administrator's view), `setAdministratorPassword({ id, password }, actor)` (`SystemActor` only; ends every session; the login lockout counter is not cleared) and `changeOwnPassword({ currentPassword, newPassword, sid? }, actor)` (a platform administrator; proves the current password, then ends the other sessions). They are audited as `platform.admin.mfa_reset`, `platform.admin.password_set` and `platform.admin.password_changed`, answer `501` with `details.missing` before the audit event when a part is absent (`findById`, the write the call ends in (`updateMfa` or `updatePassword`), `mfa`, `platformAuth` or `reauthentication`), and `503` without the audit hook before any hash or write. The epoch bump that ends the other sessions' access tokens also ends the caller's current access token; its refresh session stays. `changeOwnPassword` reads the row again after hashing the new password and answers `409 auth.account_state_conflict` when another password replaced the proved one, `403` when the account was blocked meanwhile and `404` when it was removed; the port has no compare-and-set, so a write landing between that read and the update is not detected (suspend, set the password, then reactivate). `resetAdministratorMfa` on a blocked administrator is refused by the second-factor service and changes nothing, and checks the actor's reach once. After a failed `changeOwnPassword` the new password may already be current. `describeConfig()` reports `canResetMfa`, `canSetPassword`, `canChangeOwnPassword` and `isManagementConfigured` (the plane is enabled and `canList`, `canCount`, `canCreate`, `canChangeRole`, `canSuspend`, `canReactivate` and `canRevokeSessions` all hold; the second-factor and password flags stay out). The `PlatformAdminService` constructor takes a `PlatformAdminCredentials` after `PlatformAdminActions`, which matters only to a host that constructs the service by hand.
 - `PlatformAuthService.revokeOtherPlatformSessions(userId, sid)` ends every refresh session of an administrator except the one named by `sid`, and announces `other_sessions_revoked`; without a matching `sid` it ends them all.
@@ -230,6 +242,27 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   `Promise<void>` must return that boolean.
 - `WorkspaceAdminService` in `@bymax-one/nest-auth/admin` (#578, stage 1): read-only administrative reads of workspaces. `listWorkspaces`, `countWorkspaces`, `getWorkspace`, `listMembers` and `listPendingInvitations` read one tenant; `listWorkspacesAcrossTenants` and `countWorkspacesAcrossTenants` serve a platform actor; a system actor is refused with `auth.forbidden`. Every bound is refused, never clamped, and a row from the host that is malformed or from another tenant fails with `auth.internal`, with three answers otherwise: a workspace of another tenant is `404 auth.workspace_not_found` in `getWorkspace`, `listMembers` and `listPendingInvitations`, `listMembers` drops a foreign membership row before it counts the page against the limit, and an owner of another tenant keeps its id with an empty name and e-mail. `listMembers` rebuilds each membership field by field. The order of `listAcrossTenants` must be total, tenant included. The reads write nothing, except that `listPendingInvitations` prunes expired entries from the invitation index. These reads are not audited and return e-mail addresses in full, so the host's controller must not log the results. The admin entry also exports the `Admin*` result types, `ListWorkspacesInput`, `WorkspaceReference` and `RawWorkspaceListParams`. `@bymax-one/nest-auth` exports `guardWorkspaceRepository`, the directory types (`WorkspaceDirectoryRow`, `WorkspaceCounts` and the parameter types) and `InvitationPage`, and its module now exports `BYMAX_AUTH_WORKSPACE_REPOSITORY` when workspaces are on. `@bymax-one/nest-auth/testing` adds `runWorkspaceDirectoryConformance`, `workspaceDirectoryConformanceCases` and `workspaceDirectoryCaseNames`, and the in-memory store implements the directory methods.
   **Apply to a derived backend:** `IWorkspaceRepository` gains optional methods, `list`, `count`, `listAcrossTenants` and `countAcrossTenants`. Nothing breaks without them; a host that wants the workspace reads implements them and checks them with `runWorkspaceDirectoryConformance`.
+- `platform.tokenDelivery: 'cookie'` (with `platform.trustedOrigins` and `platform.cookies`): a platform administrator's
+  session can live in `HttpOnly`, `SameSite=Strict`, host-only cookies instead of a token pair in the body. Login,
+  MFA challenge, refresh, logout, `DELETE /platform/sessions`, MFA enable and MFA disable set or clear the cookies;
+  no token appears in a body (the dashboard `POST /mfa/challenge` refuses a platform temp token with
+  `401 auth.mfa_temp_token_invalid` before anything is spent, and bearer delivery answers it as before), and the cookies are cleared only when the request succeeded, so a wrong MFA code or
+  a store that cannot write leaves the session usable. `PlatformOriginGuard` (exported) refuses a state-changing cross-site request,
+  and a same-site or header-less one whose `Origin` (or `Referer` origin) is not in `platform.trustedOrigins`,
+  with `403 auth.untrusted_origin`, a body that is not JSON with `415` (documented in the OpenAPI document of cookie delivery only, refresh and logout included). `JwtPlatformGuard` applies the same origin check; the JSON requirement is `PlatformOriginGuard`'s alone.
+  On the platform routes it replaces the dashboard's `TrustedOriginGuard`: in cookie delivery `cookies.trustedOrigins`
+  is not asked for as well, and in bearer delivery the dashboard check applies as before.
+  Boot fails when cookie delivery has no `trustedOrigins`, when a `trustedOrigins` entry is not a bare origin
+  (scheme, host and non-default port only), when a platform cookie name collides with a dashboard
+  one, when a cookie path does not start with `/` or has an empty segment (one trailing slash is allowed), when `tokenDelivery` is set without `platform.enabled`, or when `refreshCookiePath`, `mfaTempCookiePath` or
+  `accessCookiePath` does not reach into its routes; under a Nest global prefix or a version
+  segment write the whole path (`/api/auth/platform`), as the library cannot see the prefix. A path that is only
+  the prefix (`/api`) is refused, because the library cannot tell it from a mistake. Cookie delivery logs one warning at boot about `cookie-parser`. New
+  exports: `PlatformCookieAuthResponse`, `PlatformCookieMfaRequiredResponse`, and the default cookie names from
+  `@bymax-one/nest-auth/shared`. The OpenAPI document gains two cookie security schemes in cookie delivery only.
+  This is **wire contract version 17**: `platformLogin` names the cookie delivery and a new `platformCookies` block pins the cookie names, attributes and default paths, so a backend that pins the version can tell.
+  **Apply to a consumer:** none. The default is `'bearer'`, and every platform response, and the OpenAPI document,
+  is unchanged without the option.
 
 ### Changed
 
@@ -260,30 +293,14 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   `rateLimit.writeExternalMarker: true`, which writes it as before, with the caveat that it is shared by every
   application of the process and fails closed; applications that share a controller class must set it the
   same, and a mix is refused at startup. An application that runs no core limiter changes nothing.
+- **Breaking:** the conformance kit of `@bymax-one/nest-auth/testing` now requires a store to honour
+  `excludeStatuses` in `listSoleOwned`, so a host that runs the kit in CI fails until its store does.
+  **Apply to a derived backend:** in your `listSoleOwned` query, leave out every workspace whose status
+  is in `excludeStatuses` (and `deleted`, always) before you page; an absent or empty list leaves out
+  only `deleted`.
 
 ### Added
 
-- `platform.tokenDelivery: 'cookie'` (with `platform.trustedOrigins` and `platform.cookies`): a platform administrator's
-  session can live in `HttpOnly`, `SameSite=Strict`, host-only cookies instead of a token pair in the body. Login,
-  MFA challenge, refresh, logout, `DELETE /platform/sessions`, MFA enable and MFA disable set or clear the cookies;
-  no token appears in a body (the dashboard `POST /mfa/challenge` refuses a platform temp token with
-  `401 auth.mfa_temp_token_invalid` before anything is spent, and bearer delivery answers it as before), and the cookies are cleared only when the request succeeded, so a wrong MFA code or
-  a store that cannot write leaves the session usable. `PlatformOriginGuard` (exported) refuses a state-changing cross-site request,
-  and a same-site or header-less one whose `Origin` (or `Referer` origin) is not in `platform.trustedOrigins`,
-  with `403 auth.untrusted_origin`, a body that is not JSON with `415` (documented in the OpenAPI document of cookie delivery only, refresh and logout included). `JwtPlatformGuard` applies the same origin check; the JSON requirement is `PlatformOriginGuard`'s alone.
-  On the platform routes it replaces the dashboard's `TrustedOriginGuard`: in cookie delivery `cookies.trustedOrigins`
-  is not asked for as well, and in bearer delivery the dashboard check applies as before.
-  Boot fails when cookie delivery has no `trustedOrigins`, when a `trustedOrigins` entry is not a bare origin
-  (scheme, host and non-default port only), when a platform cookie name collides with a dashboard
-  one, when a cookie path does not start with `/` or has an empty segment (one trailing slash is allowed), when `tokenDelivery` is set without `platform.enabled`, or when `refreshCookiePath`, `mfaTempCookiePath` or
-  `accessCookiePath` does not reach into its routes; under a Nest global prefix or a version
-  segment write the whole path (`/api/auth/platform`), as the library cannot see the prefix. A path that is only
-  the prefix (`/api`) is refused, because the library cannot tell it from a mistake. Cookie delivery logs one warning at boot about `cookie-parser`. New
-  exports: `PlatformCookieAuthResponse`, `PlatformCookieMfaRequiredResponse`, and the default cookie names from
-  `@bymax-one/nest-auth/shared`. The OpenAPI document gains two cookie security schemes in cookie delivery only.
-  This is **wire contract version 17**: `platformLogin` names the cookie delivery and a new `platformCookies` block pins the cookie names, attributes and default paths, so a backend that pins the version can tell.
-  **Apply to a consumer:** none. The default is `'bearer'`, and every platform response, and the OpenAPI document,
-  is unchanged without the option.
 - A startup warning, `AUTH_RATE_LIMIT_MARKER_UNREAD`, for an application that limits a route with `@AuthRateLimit`
   while `rateLimit.writeExternalMarker` is `false` and no `@bymax-one/nest-core` limiter is wired in it: a limiter
   that is not core's and skips a route by reading the handler metadata now finds it absent and counts the route a
@@ -367,6 +384,12 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 - The `limit` of `WorkspacePageParams` was documented as clamped by the server. The HTTP routes
   answer 400 for a value outside 1 to 100; the comment now says so. No behavior changes.
+- Account deletion no longer fails with `409 auth.last_owner` and `details.more: true` for an account
+  that solely owns thousands of workspaces already pending deletion. `listSoleOwned` takes an optional
+  `excludeStatuses`, and the sole-owner read passes `['pending_deletion']`, so the store skips those
+  rows before it pages and the read reaches the last page. The service stays correct on a store that
+  ignores the filter (it drops those rows itself), but then keeps the old page limit. **Apply to a
+  derived backend:** see the **Breaking** entry under Changed.
 
 ## [1.10.0] - 2026-12-20
 
@@ -375,20 +398,9 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - `POST /platform/mfa/challenge` answers `auth.mfa_temp_token_invalid` to `{"mfaTempToken":null}`; it
   answered `500 auth.internal`. A spec now posts `null` into every optional field of every body DTO.
   **Apply to a derived backend:** none.
-- Account deletion no longer fails with `409 auth.last_owner` and `details.more: true` for an account
-  that solely owns thousands of workspaces already pending deletion. `listSoleOwned` takes an optional
-  `excludeStatuses`, and the sole-owner read passes `['pending_deletion']`, so the store skips those
-  rows before it pages and the read reaches the last page. The service stays correct on a store that
-  ignores the filter (it drops those rows itself), but then keeps the old page limit. **Apply to a
-  derived backend:** see the **Breaking** entry under Changed.
 
 ### Changed
 
-- **Breaking:** the conformance kit of `@bymax-one/nest-auth/testing` now requires a store to honour
-  `excludeStatuses` in `listSoleOwned`, so a host that runs the kit in CI fails until its store does.
-  **Apply to a derived backend:** in your `listSoleOwned` query, leave out every workspace whose status
-  is in `excludeStatuses` (and `deleted`, always) before you page; an absent or empty list leaves out
-  only `deleted`.
 - Suspend, reactivate and role change answer `409 auth.account_state_conflict` when three compare-and-set
   attempts in a row lose to a concurrent write; they answered `500 auth.internal`. **Apply to a derived
   backend:** none, unless a client treats that 500 as a retry signal.

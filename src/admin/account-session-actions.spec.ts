@@ -15,6 +15,7 @@ const HIERARCHY = { OWNER: ['ADMIN', 'MEMBER'], ADMIN: ['MEMBER'], MEMBER: [] }
 const DASH = { plane: 'dashboard', userId: 'a1', role: 'ADMIN', tenantId: 't1' } as const
 const REF = { tenantId: 't1', userId: 'u1' }
 const HASH = 'a'.repeat(64)
+const OTHER_HASH = 'b'.repeat(64)
 
 function row(over: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -43,7 +44,10 @@ function build(over: { found?: Record<string, unknown> | null; hook?: boolean } 
     unlockAccount: jest.fn().mockResolvedValue(undefined),
     revokeAllSessions: jest.fn().mockResolvedValue(undefined)
   }
-  const sessions = { revokeOtherSession: jest.fn().mockResolvedValue(undefined) }
+  const sessions = {
+    revokeOtherSession: jest.fn().mockResolvedValue(undefined),
+    listSessions: jest.fn().mockResolvedValue([])
+  }
   const users = {
     findById: jest.fn().mockResolvedValue(over.found === undefined ? row() : over.found)
   }
@@ -181,5 +185,95 @@ describe('revokeOne', () => {
       AUTH_ERROR_CODES.SESSION_NOT_FOUND
     )
     expect(s.events.at(-1)?.outcome).toBe('failed')
+  })
+})
+
+describe('revokeOne by session id', () => {
+  const listed = (hash: string): Record<string, unknown> => ({
+    id: hash.slice(0, 8),
+    sessionHash: hash,
+    device: 'Chrome',
+    ip: '203.0.113.9',
+    isCurrent: false,
+    createdAt: 1,
+    lastActivityAt: 2
+  })
+
+  it('ends the session whose id the account listing reports, and no other', async () => {
+    const s = build()
+    s.sessions.listSessions.mockResolvedValue([listed(HASH), listed(OTHER_HASH)])
+    await s.actions.revokeOne(REF, DASH, { sessionId: HASH.slice(0, 8) })
+    expect(s.sessions.listSessions).toHaveBeenCalledWith({ userId: 'u1', tenantId: 't1' })
+    expect(s.sessions.revokeOtherSession).toHaveBeenCalledTimes(1)
+    expect(s.sessions.revokeOtherSession).toHaveBeenCalledWith({
+      userId: 'u1',
+      tenantId: 't1',
+      sessionHash: HASH
+    })
+  })
+
+  it('answers session_not_found for an id the account does not hold, and audits it as failed', async () => {
+    const s = build()
+    s.sessions.listSessions.mockResolvedValue([listed(OTHER_HASH)])
+    expect(await code(s.actions.revokeOne(REF, DASH, { sessionId: HASH.slice(0, 8) }))).toBe(
+      AUTH_ERROR_CODES.SESSION_NOT_FOUND
+    )
+    expect(s.sessions.revokeOtherSession).not.toHaveBeenCalled()
+    expect(s.events.at(-1)?.outcome).toBe('failed')
+  })
+
+  it('ends neither session when two of the account share the id', async () => {
+    const s = build()
+    const twin = 'aaaaaaaa' + 'c'.repeat(56)
+    s.sessions.listSessions.mockResolvedValue([listed(HASH), listed(twin)])
+    expect(await code(s.actions.revokeOne(REF, DASH, { sessionId: 'aaaaaaaa' }))).toBe(
+      AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT
+    )
+    expect(s.sessions.revokeOtherSession).not.toHaveBeenCalled()
+  })
+
+  it('lets a store fault of the listing through, never as session_not_found', async () => {
+    const s = build()
+    const fault = new Error('redis down')
+    s.sessions.listSessions.mockRejectedValue(fault)
+    await expect(s.actions.revokeOne(REF, DASH, { sessionId: HASH.slice(0, 8) })).rejects.toBe(
+      fault
+    )
+    expect(s.sessions.revokeOtherSession).not.toHaveBeenCalled()
+    expect(s.events.at(-1)?.outcome).toBe('failed')
+  })
+
+  it('reads no session before the actor outranks the account', async () => {
+    const s = build({ found: row({ role: 'OWNER' }) })
+    expect(await code(s.actions.revokeOne(REF, DASH, { sessionId: HASH.slice(0, 8) }))).toBe(
+      AUTH_ERROR_CODES.INSUFFICIENT_ROLE
+    )
+    expect(s.sessions.listSessions).not.toHaveBeenCalled()
+  })
+
+  it('leaves the hash out of every audit event', async () => {
+    const s = build()
+    s.sessions.listSessions.mockResolvedValue([listed(HASH)])
+    await s.actions.revokeOne(REF, DASH, { sessionId: HASH.slice(0, 8) })
+    expect(JSON.stringify(s.events)).not.toContain(HASH)
+    s.sessions.listSessions.mockResolvedValue([])
+    await code(s.actions.revokeOne(REF, DASH, { sessionId: HASH.slice(0, 8) }))
+    expect(JSON.stringify(s.events)).not.toContain(HASH)
+  })
+
+  it.each([
+    [{ sessionId: HASH.slice(0, 8), sessionHash: HASH }],
+    [{}],
+    [{ sessionId: undefined, sessionHash: undefined }],
+    [{ sessionId: 7 }],
+    [{ sessionId: 'abc' }],
+    [{ sessionId: 'AAAAAAAA' }],
+    [{ sessionId: HASH }]
+  ])('refuses %p as a validation error before reading anything', async (input) => {
+    const s = build()
+    expect(await code(s.actions.revokeOne(REF, DASH, input as never))).toBe(
+      AUTH_ERROR_CODES.VALIDATION
+    )
+    expect(s.users.findById).not.toHaveBeenCalled()
   })
 })
