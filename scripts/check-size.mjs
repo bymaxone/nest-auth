@@ -366,8 +366,9 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // It also carries the workspace directory read: the contract entries of the four optional repository reads,
 // the guard that copies a host's answer, the invitation index count and the export helper that lets the admin
 // subpath inject the repository, 427 B over the measured 249,844.
-// The server line holds the measured entry, 250,479 B, plus 30 B of headroom. It includes the second session revocation after the row's removal and the invitation withdrawal of both deletion paths. The embedded package version can move
-// the compressed size without changing the raw length.
+// The server line holds the measured entry, 250,479 B, plus 30 B of headroom. It includes the second session
+// revocation after the row's removal and the invitation withdrawal of both deletion paths. The embedded package
+// version can move the compressed size without changing the raw length.
 const BUDGETS = [
   { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 250_509 },
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
