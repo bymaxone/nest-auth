@@ -50,6 +50,9 @@ export interface Env {
   repo: Record<string, jest.Mock>
   users: { findById: jest.Mock }
   members: { listMembers: jest.Mock }
+  lifecycle: { changeStatusForOperator: jest.Mock }
+  access: { invalidateWorkspace: jest.Mock }
+  audit: { run: jest.Mock }
   invitations: { countPending: jest.Mock; list?: jest.Mock } | undefined
 }
 
@@ -80,14 +83,20 @@ export function setup(over: Setup = {}): Env {
             countPending: jest.fn().mockResolvedValue(2),
             list: jest.fn().mockResolvedValue({ items: [], nextCursor: null })
           }
+  const lifecycle = { changeStatusForOperator: jest.fn().mockResolvedValue('applied') }
+  const access = { invalidateWorkspace: jest.fn().mockResolvedValue(undefined) }
+  const audit = { run: jest.fn(async (_audited: unknown, run: () => Promise<unknown>) => run()) }
   const service = new WorkspaceAdminService(
     (over.options ?? OPTIONS) as never,
     repo as never,
     users as never,
     members as never,
+    lifecycle as never,
+    access as never,
+    audit as never,
     invitations as never
   )
-  const env: Env = { service, repo, users, members, invitations }
+  const env: Env = { service, repo, users, members, lifecycle, access, audit, invitations }
   return env
 }
 

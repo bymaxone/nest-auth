@@ -15,22 +15,29 @@ import {
   AuthException,
   BYMAX_AUTH_OPTIONS,
   MembershipService,
-  WorkspaceInvitationService
+  WorkspaceAccessService,
+  WorkspaceInvitationService,
+  WorkspaceService
 } from '@bymax-one/nest-auth'
 import type {
+  AdminAuditActor,
   AuthMembership,
+  AuthWorkspace,
+  HookContext,
   IUserRepository,
   IWorkspaceRepository,
   InvitationPage,
   MembershipPage,
   ResolvedOptions,
-  WorkspaceDirectoryRow
+  WorkspaceDirectoryRow,
+  WorkspaceStatus
 } from '@bymax-one/nest-auth'
 
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, MAX_TENANT_IDS, text } from './account-admin-input'
 import { count, isOfAnotherTenant } from './account-admin-rows'
 import { assertActor } from './admin-actor'
 import type { AdminActorInput } from './admin-actor'
+import { AdminAuditRunner } from './admin-audit-runner'
 import { BYMAX_AUTH_ADMIN_USERS } from './admin-options'
 import { mapInChunks } from './bounded-map'
 import { boundedRace } from './bounded-race'
@@ -38,6 +45,7 @@ import {
   MAX_OWNERS_PER_ROW,
   WORKSPACE_STATUSES,
   readPageRequest,
+  readReason,
   readWorkspaceFilters,
   readWorkspaceRef,
   readWorkspaceTenantIds
@@ -71,6 +79,39 @@ type DirectoryMethod = 'list' | 'count' | 'listAcrossTenants' | 'countAcrossTena
 /** The tenant-scoped list parameters: the filters, and the tenant. */
 export type ListWorkspacesInput = RawWorkspaceListParams & { tenantId: string }
 
+/** The caller of a status change: how the audit names them, and how the workspace event does. */
+interface Operator {
+  audit: AdminAuditActor
+  actor: { plane: 'dashboard' | 'platform'; id: string }
+}
+
+function operatorOf(audit: AdminAuditActor): Operator {
+  // `assertActor` is called without `system`, so a caller that got here has a plane.
+  const plane = audit.plane === 'platform' ? 'platform' : 'dashboard'
+  return { audit, actor: { plane, id: audit.id } }
+}
+
+function contextOf(caller: Operator, ref: WorkspaceReference): HookContext {
+  return {
+    tenantId: ref.tenantId,
+    plane: caller.actor.plane,
+    ip: '',
+    userAgent: '',
+    sanitizedHeaders: {}
+  }
+}
+
+function conflict(): AuthException {
+  return new AuthException(AUTH_ERROR_CODES.WORKSPACE_STATUS_CONFLICT)
+}
+
+/** `{ key: value }` when the value is present, `{}` otherwise, for `exactOptionalPropertyTypes`. */
+function optional<K extends string, V>(entry: Record<K, V | undefined>): Partial<Record<K, V>> {
+  return Object.fromEntries(Object.entries(entry).filter(([, v]) => v !== undefined)) as Partial<
+    Record<K, V>
+  >
+}
+
 /** What names one workspace. */
 export interface WorkspaceReference {
   tenantId: string
@@ -99,6 +140,9 @@ export class WorkspaceAdminService {
     @Inject(BYMAX_AUTH_ADMIN_WORKSPACES) private readonly workspaces: IWorkspaceRepository,
     @Inject(BYMAX_AUTH_ADMIN_USERS) private readonly users: IUserRepository,
     @Inject(MembershipService) private readonly members: MembershipService,
+    @Inject(WorkspaceService) private readonly lifecycle: WorkspaceService,
+    @Inject(WorkspaceAccessService) private readonly access: WorkspaceAccessService,
+    @Inject(AdminAuditRunner) private readonly audit: AdminAuditRunner,
     @Optional()
     @Inject(WorkspaceInvitationService)
     private readonly invitations?: WorkspaceInvitationService
@@ -305,6 +349,154 @@ export class WorkspaceAdminService {
     if (invitations === undefined) throw new AuthException(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED)
     await this.requireWorkspace(target)
     return await invitations.list(target, request)
+  }
+
+  /**
+   * Suspends an active workspace: its members are refused until it is reactivated, and nothing is deleted.
+   * A platform actor only.
+   *
+   * It is audited as `auth.workspace.suspended`, before the write. The `reason` is kept in the workspace audit
+   * trail the repository writes, never in the `onAdminAction` details or a log. Suspending a workspace that is
+   * already suspended writes nothing and reports nothing, but ends the members' cached access again, so a
+   * repeat repairs a bump that failed. A suspended workspace keeps its data: `finalizeDeletion` answers
+   * `not_pending` for it.
+   *
+   * @param ref - The tenant and the workspace.
+   * @param actor - A platform actor.
+   * @param input - An optional `reason`, one to 500 characters.
+   * @returns The workspace as it stands afterwards.
+   * @throws {@link AuthException} `auth.forbidden` for a dashboard actor, `auth.validation`,
+   *   `auth.workspace_not_found` (also for another tenant's workspace), `auth.workspace_status_conflict` when the
+   *   workspace is neither active nor suspended, or `auth.feature_not_configured`.
+   */
+  async suspendWorkspace(
+    ref: WorkspaceReference,
+    actor: AdminActorInput,
+    input?: { reason?: unknown }
+  ): Promise<AdminWorkspaceSummary> {
+    const reason = readReason(input)
+    return await this.change('suspend', ref, actor, (target, caller) =>
+      this.moveTo('suspended', target, caller, { action: 'suspend', ...optional({ reason }) })
+    )
+  }
+
+  /**
+   * Returns a suspended workspace to `active`. A platform actor only.
+   *
+   * It stores no deletion schedule: a workspace that was suspended and reactivated is `active` with none, and
+   * `finalizeDeletion` answers `not_pending` for it until an owner schedules a deletion again. Reactivating
+   * an active workspace writes nothing and reports nothing, but ends the cached access again.
+   *
+   * @param ref - The tenant and the workspace.
+   * @param actor - A platform actor.
+   * @returns The workspace as it stands afterwards.
+   * @throws {@link AuthException} as {@link suspendWorkspace}.
+   */
+  async reactivateWorkspace(
+    ref: WorkspaceReference,
+    actor: AdminActorInput
+  ): Promise<AdminWorkspaceSummary> {
+    return await this.change('reactivate', ref, actor, (target, caller) =>
+      this.moveTo('active', target, caller, { action: 'reactivate' })
+    )
+  }
+
+  /**
+   * Restores a workspace scheduled for deletion, as an operator, while its grace period runs.
+   *
+   * A dashboard actor may restore a workspace of their own tenant. The workspace must be `pending_deletion`
+   * and not past its schedule; one that is active, suspended or deleted answers `409`, and one that does not
+   * exist, belongs to another tenant or is past its grace period answers `404`. When the write went through but
+   * the cache bump failed, the workspace is `active`, so a repeat answers `409`: call
+   * `WorkspaceAccessService.invalidateWorkspace` to repair the cache.
+   *
+   * @param ref - The tenant and the workspace.
+   * @param actor - A dashboard actor of the tenant, or a platform actor.
+   * @returns The workspace as it stands afterwards.
+   * @throws {@link AuthException} as {@link suspendWorkspace}, except `auth.forbidden` is for a dashboard
+   *   actor of another tenant.
+   */
+  async restoreWorkspace(
+    ref: WorkspaceReference,
+    actor: AdminActorInput
+  ): Promise<AdminWorkspaceSummary> {
+    return await this.change('restore', ref, actor, (target, caller) =>
+      this.restore(target, caller)
+    )
+  }
+
+  private async change(
+    verb: 'suspend' | 'reactivate' | 'restore',
+    ref: WorkspaceReference,
+    actor: AdminActorInput,
+    run: (target: WorkspaceReference, caller: Operator) => Promise<void>
+  ): Promise<AdminWorkspaceSummary> {
+    const target = readWorkspaceRef(ref)
+    const caller = operatorOf(
+      assertActor(actor, { tenantId: target.tenantId, platformOnly: verb !== 'restore' })
+    )
+    // Before the audit and the write: a host that never wired the directory cannot read the answer.
+    this.method('list')
+    const done = { suspend: 'suspended', reactivate: 'reactivated', restore: 'restored' } as const
+    await this.audit.run(
+      {
+        action: `auth.workspace.${done[verb]}`,
+        actor: caller.audit,
+        target: { type: 'workspace', id: target.workspaceId, tenantId: target.tenantId }
+      },
+      () => run(target, caller)
+    )
+    return await this.getWorkspace(target, actor)
+  }
+
+  private async moveTo(
+    status: 'suspended' | 'active',
+    target: WorkspaceReference,
+    caller: Operator,
+    change: { action: 'suspend'; reason?: string } | { action: 'reactivate' }
+  ): Promise<void> {
+    const from: WorkspaceStatus = status === 'suspended' ? 'active' : 'suspended'
+    const found = await this.read(target)
+    if (found.status === status) return await this.access.invalidateWorkspace(target)
+    if (found.status !== from) throw conflict()
+    const result = await this.lifecycle.changeStatusForOperator(
+      { ref: target, actor: caller.actor, ...change },
+      contextOf(caller, target)
+    )
+    if (result === 'applied') return
+    // A write that lost a race: the workspace may already hold the status this call wanted.
+    const now = await this.read(target)
+    if (now.status !== status) throw conflict()
+    await this.access.invalidateWorkspace(target)
+  }
+
+  private async restore(target: WorkspaceReference, caller: Operator): Promise<void> {
+    const found = await this.read(target)
+    if (found.status !== 'pending_deletion') throw conflict()
+    const due = found.deletionScheduledAt ?? null
+    if (due !== null && due.getTime() <= Date.now()) {
+      throw new AuthException(AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND)
+    }
+    const result = await this.lifecycle.changeStatusForOperator(
+      {
+        ref: target,
+        actor: caller.actor,
+        action: 'restore',
+        expectedDeletionScheduledAt: due
+      },
+      contextOf(caller, target)
+    )
+    if (result === 'applied') return
+    await this.read(target)
+    throw conflict()
+  }
+
+  private async read(ref: WorkspaceReference): Promise<AuthWorkspace> {
+    const found = await this.workspaces.findById(ref)
+    if (found === null || found === undefined || isOfAnotherTenant(found, ref.tenantId)) {
+      throw new AuthException(AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND)
+    }
+    return found
   }
 
   private scopeOf(params: { tenantId: unknown }, actor: AdminActorInput): string {
