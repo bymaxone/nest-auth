@@ -26,6 +26,7 @@ import { MfaService } from './mfa.service'
 import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
 import { TokenManagerService } from './token-manager.service'
+import { settleDefaults, settleMocks } from '../__tests__/settle-mocks'
 
 /** TEST FIXTURE ONLY: a structurally valid 32-byte AES-256-GCM key, not a credential. */
 const VALID_ENCRYPTION_KEY = Buffer.from('nest-auth-test-encryption-key-32').toString('base64')
@@ -105,7 +106,7 @@ const mockTokenManager = {
 
 const mockBruteForce = {
   isLockedOut: jest.fn(),
-  recordFailure: jest.fn(),
+  ...settleMocks(),
   resetFailures: jest.fn()
 }
 
@@ -165,7 +166,7 @@ describe('MfaService — challenge completion side effects', () => {
     })
     mockTokenManager.issueTokens.mockResolvedValue(MOCK_AUTH_RESULT)
     mockBruteForce.isLockedOut.mockResolvedValue(false)
-    mockBruteForce.recordFailure.mockResolvedValue(undefined)
+    settleDefaults(mockBruteForce)
     mockBruteForce.resetFailures.mockResolvedValue(undefined)
 
     const module = await Test.createTestingModule({

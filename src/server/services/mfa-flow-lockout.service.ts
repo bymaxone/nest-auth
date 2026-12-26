@@ -12,6 +12,12 @@ import { BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { userSubject } from '../constants/user-subject'
 import { hmacSha256 } from '../crypto/secure-token'
+import {
+  type CodeProof,
+  type LockoutVerdict,
+  settleCode,
+  settleReproof
+} from '../utils/lockout-verdict'
 import { pinned, PinnedAll } from '../utils/settle'
 import { BruteForceService } from './brute-force.service'
 
@@ -58,23 +64,37 @@ export class MfaFlowLockoutService {
     )
   }
 
-  /** Records a failed attempt against the account's counter for this flow. */
-  async recordFailure(
+  /**
+   * Settles a password re-proof (`reauth`) against the account's counter; see {@link settleReproof}.
+   *
+   * @param compare - Hashes and compares the submitted password.
+   */
+  async reprove(
     flow: MfaFlow,
     context: MfaFlowPlane,
     userId: string,
-    tenantId: string | undefined
-  ): Promise<void> {
-    await pinned(this.bruteForce.recordFailure(this.counterId(flow, context, userId, tenantId)))
+    tenantId: string | undefined,
+    compare: () => Promise<boolean>
+  ): Promise<LockoutVerdict> {
+    return await pinned(
+      settleReproof(this.bruteForce, this.counterId(flow, context, userId, tenantId), compare)
+    )
   }
 
-  /** Clears the account's counter for this flow, on a success. */
-  async reset(
+  /**
+   * Settles a second-factor code against the account's counter; see {@link settleCode}.
+   *
+   * @param proof - The code's verdict and the claim that spends it.
+   */
+  async settleCode(
     flow: MfaFlow,
     context: MfaFlowPlane,
     userId: string,
-    tenantId: string | undefined
-  ): Promise<void> {
-    await pinned(this.bruteForce.resetFailures(this.counterId(flow, context, userId, tenantId)))
+    tenantId: string | undefined,
+    proof: CodeProof
+  ): Promise<LockoutVerdict> {
+    return await pinned(
+      settleCode(this.bruteForce, this.counterId(flow, context, userId, tenantId), proof)
+    )
   }
 }

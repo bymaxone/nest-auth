@@ -23,6 +23,7 @@ import {
   callFactory,
   copyHostRecord,
   guardRepository,
+  guardWorkspaceRepository,
   hostEntityOf,
   hostHasKey,
   readHostOptions,
@@ -458,5 +459,51 @@ describe('withGuardedViews', () => {
   // Scenario: the host supplies no repository. Expected: nothing.
   it('adds nothing when the host supplied no repository', () => {
     expect(withGuardedViews([])).toEqual([])
+  })
+})
+
+describe('guardWorkspaceRepository', () => {
+  const WORKSPACE = {
+    id: 'w1',
+    tenantId: 't1',
+    name: 'Acme',
+    status: 'active',
+    createdAt: new Date(0),
+    deletionScheduledAt: null
+  }
+
+  // Scenario: a host whose directory read answers a well-formed page. Expected: a copy, not the host's rows.
+  it('answers a directory page with plain copies', async () => {
+    const row = { workspace: WORKSPACE, memberCount: 1, ownerUserIds: ['u1'], ownerCount: 1 }
+    const guarded = guardWorkspaceRepository({
+      list: async () => ({ items: [row], nextCursor: null })
+    } as never)
+
+    const page = await guarded.list?.({ tenantId: 't1', ownerRole: 'OWNER', limit: 5 })
+
+    expect(page).toEqual({ items: [row], nextCursor: null })
+    expect(page?.items[0]).not.toBe(row)
+  })
+
+  // Scenario: a host whose directory read throws its own error. Expected: `auth.internal`, text not repeated.
+  it('turns a failed read into auth.internal without the host text', async () => {
+    const guarded = guardWorkspaceRepository({
+      count: async () => {
+        throw fault
+      }
+    } as never)
+
+    const failure = await guarded.count?.({ tenantId: 't1' }).catch((error: unknown) => error)
+
+    expect(failure).toBeInstanceOf(AuthException)
+    expect(JSON.stringify((failure as AuthException).getResponse())).not.toContain(fault.message)
+  })
+
+  // Scenario: a host without the optional methods. Expected: they stay absent.
+  it('leaves an absent optional method absent', () => {
+    const guarded = guardWorkspaceRepository({ findById: async () => null } as never)
+
+    expect(guarded.list).toBeUndefined()
+    expect(guarded.countAcrossTenants).toBeUndefined()
   })
 })

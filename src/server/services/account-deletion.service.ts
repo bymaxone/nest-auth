@@ -38,6 +38,7 @@ import { raiseFirst, settleWrites } from '../utils/settle-writes'
 import { acceptsWorkspaceRole } from '../utils/workspace-access-decision'
 import { AccountStatusService } from './account-status.service'
 import { AuthEventsRecorder } from './auth-events.recorder'
+import { InvitationService } from './invitation.service'
 import { MAX_PAGE_SIZE, MembershipService } from './membership.service'
 import { MfaService } from './mfa.service'
 import { OtpService } from './otp.service'
@@ -60,10 +61,13 @@ export type AccountDeletionCaller = Pick<DashboardJwtPayload, 'sub' | 'tenantId'
  *    issued. A revocation that fails aborts the deletion: the row is never removed while a session
  *    of it may still be live.
  * 5. The library's own records of the account are dropped: a pending MFA enrolment, the one-time
- *    codes of a pending email verification or password reset, and the cached account status.
+ *    codes of a pending email verification or password reset, the tenant's pending invitation
+ *    addressed to the account's e-mail, and the cached account status.
  * 6. `IUserRepository.delete` removes or anonymises the row, and the cached account status is
  *    dropped again, since a status read between step 5 and the removal fills it anew.
- * 7. `afterAccountDeletion` is told, without being awaited.
+ * 7. Every session is revoked once more, best effort: a failure only logs, and `onSessionsRevoked`
+ *    runs a second time, so a sign-in that finished before the row went is ended too.
+ * 8. `afterAccountDeletion` is told, without being awaited.
  *
  * Steps 3 to 5 can run again without harm: a retry finds no membership left to remove and drops
  * records that are already gone. Step 4 advances the token epoch and announces
@@ -90,7 +94,10 @@ export class AccountDeletionService implements OnModuleInit {
     // Registered with the workspaces; without them an account owns none, so none needs resolving.
     @Optional() @Inject(WorkspaceService) private readonly workspaces?: WorkspaceService,
     // Last and optional, so a caller may omit it without shifting any other argument; omitted, nothing is recorded.
-    @Optional() @Inject(AuthEventsRecorder) private readonly events?: AuthEventsRecorder
+    @Optional() @Inject(AuthEventsRecorder) private readonly events?: AuthEventsRecorder,
+    // Registered only with `controllers.invitations`, so only a process that mounts it withdraws; an invitation
+    // held on the same Redis index by another instance or service is not seen from a process without it.
+    @Optional() @Inject(InvitationService) private readonly invitations?: InvitationService
   ) {}
 
   /**
@@ -165,6 +172,7 @@ export class AccountDeletionService implements OnModuleInit {
     )
     await pinned(this.dropLibraryRecords(user, ref.tenantId))
     await pinned(this.userRepo.delete?.({ id: user.id, tenantId: ref.tenantId }))
+    await pinned(this.revokeAfterRemoval(user.id, ref.tenantId))
     await pinned(this.dropCachedStatus(user.id, ref.tenantId))
 
     await pinned(this.announce(user, ref.tenantId, context))
@@ -279,8 +287,9 @@ export class AccountDeletionService implements OnModuleInit {
   /**
    * Drops what the library keeps about the account outside its sessions.
    *
-   * The one-time codes are keyed by tenant and address, not by the account, which is why they are
-   * dropped: a code left behind would still verify once the same address registers again. The
+   * The one-time codes and the tenant's pending invitation are keyed by tenant and address, not by the
+   * account, which is why they are dropped: a code left behind would still verify once the same address
+   * registers again, and an invitation left behind would stay pending for the address. The
    * email-change and password-reset tokens are keyed by their own hash and name the account by id;
    * they cannot be listed per account, and they fail on their own once the row is gone.
    */
@@ -295,10 +304,33 @@ export class AccountDeletionService implements OnModuleInit {
         },
         (): Promise<void> => this.otp.invalidate('email_verification', address),
         (): Promise<void> => this.otp.invalidate('password_reset', address),
+        async (): Promise<void> => {
+          await pinned(this.invitations?.withdrawInvitationFor(tenantId, user.email))
+        },
         (): Promise<void> => this.accountStatus.invalidate({ userId: user.id, tenantId })
       ])
     )
     raiseFirst(failures)
+  }
+
+  /**
+   * Ends every session once more after the row is gone: a sign-in that finished between the first
+   * revocation and the removal holds a live access token of an account that no longer exists.
+   * Best effort, since the account is already deleted.
+   */
+  private async revokeAfterRemoval(userId: string, tenantId: string): Promise<void> {
+    try {
+      await pinned(
+        revokeEverySession(this.redis, this.hooks, this.logger, {
+          userId,
+          tenantId,
+          plane: 'dashboard',
+          reason: 'account_deleted'
+        })
+      )
+    } catch (err: unknown) {
+      logStore(this.logger, 'AUTH_STORE_FAILED', 'redis', err)
+    }
   }
 
   /**

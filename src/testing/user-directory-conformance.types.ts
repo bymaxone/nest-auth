@@ -56,11 +56,13 @@ export interface UserDirectoryPortAdapter {
   /** Stores an account as given and returns the row the store holds, with its id. */
   seed: (account: UserDirectorySeed) => Promise<SafeAuthUser>
   /**
-   * Optional: stores an account under the id the kit names and returns its row. The case that accounts
-   * of different tenants can share an instant and an id needs it. The kit names a UUID, so a store whose
-   * ids have another format cannot run that case. A host whose user ids are unique across
-   * every tenant leaves it out, because the tie cannot arise there, and the case is then not part of the list: it
-   * is neither run, counted nor skipped, with or without `requireAll`.
+   * Optional: stores an account under the id the kit names and returns its row. Two cases use it. The
+   * tie case, where accounts of different tenants share an instant and an id, needs it. The
+   * across-tenants list case uses it to give the older accounts the larger ids, so a list that orders by
+   * id before the creation instant fails; without it that case still runs, with the ids the adapter's `seed`
+   * assigns. The kit names a UUID, so a store whose ids have another format cannot run the tie case.
+   * A host whose user ids are unique across every tenant leaves it out, because the tie cannot arise there,
+   * and the tie case is then not part of the list: it is neither run, counted nor skipped, with or without `requireAll`.
    */
   seedWithId?: (account: UserDirectorySeed, id: string) => Promise<SafeAuthUser>
   /** The role and status values the kit may use. */

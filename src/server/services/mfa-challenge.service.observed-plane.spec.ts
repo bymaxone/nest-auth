@@ -29,6 +29,7 @@ import { MfaService } from './mfa.service'
 import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
 import { TokenManagerService } from './token-manager.service'
+import { settleDefaults, settleMocks } from '../__tests__/settle-mocks'
 
 /** TEST FIXTURE ONLY: a structurally valid 32-byte AES-256-GCM key, not a credential. */
 const VALID_ENCRYPTION_KEY = Buffer.from('nest-auth-test-encryption-key-32').toString('base64')
@@ -75,8 +76,8 @@ const mockTokenManager = {
 }
 const mockBruteForce = {
   isLockedOut: jest.fn(),
-  recordFailure: jest.fn(),
-  resetFailures: jest.fn()
+  resetFailures: jest.fn(),
+  ...settleMocks()
 }
 const mockOptions = {
   jwt: { secret: JWT_SECRET },
@@ -118,7 +119,7 @@ describe('MfaService.challenge — the plane of a refusal', () => {
     mockRedis.setIfAbsent.mockResolvedValue(true)
     mockRedis.setnx.mockResolvedValue(true)
     mockBruteForce.isLockedOut.mockResolvedValue(false)
-    mockBruteForce.recordFailure.mockResolvedValue(undefined)
+    settleDefaults(mockBruteForce)
     mockTokenManager.consumeMfaTempToken.mockResolvedValue(true)
 
     const module = await Test.createTestingModule({

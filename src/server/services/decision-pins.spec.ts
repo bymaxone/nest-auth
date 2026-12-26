@@ -67,19 +67,24 @@ describe('the lockout read of the MFA-adjacent flows', () => {
     expect(answer.reads()).toBe(0)
   })
 
-  // Scenario: the record of a failure and the reset of a counter, each answered by a promise with a forged `then`.
-  // Expected: neither is asked for `then`.
+  // Scenario: the settle of a failure, the settle of a right code and the reset of a counter, each answered by a promise with a forged `then`.
+  // Expected: none is asked for `then`.
   it.each([
-    [
-      'recordFailure',
-      (s: MfaFlowLockoutService) => s.recordFailure('challenge', 'dashboard', 'u1', 't1')
-    ],
-    ['resetFailures', (s: MfaFlowLockoutService) => s.reset('challenge', 'dashboard', 'u1', 't1')]
-  ])('does not read then of the answer of %s', async (name, call) => {
-    const answer = forged(Promise.resolve(undefined), () => undefined)
-    const service = lockout({ [name]: jest.fn().mockReturnValue(answer.promise) })
+    ['settleFailure', false, { locked: false, crossed: false }],
+    ['settleSuccess', true, { locked: false }],
+    ['resetFailures', true, undefined]
+  ])('does not read then of the answer of %s', async (name, valid, settled) => {
+    const answer = forged(Promise.resolve(settled), () => settled)
+    const service = lockout({
+      settleSuccess: jest.fn().mockResolvedValue({ locked: false }),
+      resetFailures: jest.fn().mockResolvedValue(undefined),
+      [name]: jest.fn().mockReturnValue(answer.promise)
+    })
 
-    await call(service)
+    await service.settleCode('challenge', 'dashboard', 'u1', 't1', {
+      valid,
+      claim: () => Promise.resolve(true)
+    })
 
     expect(answer.reads()).toBe(0)
   })

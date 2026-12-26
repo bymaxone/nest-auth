@@ -48,6 +48,7 @@ import { MfaService } from './mfa.service'
 import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
 import { TokenManagerService } from './token-manager.service'
+import { settleDefaults, settleMocks } from '../__tests__/settle-mocks'
 
 // ---------------------------------------------------------------------------
 // Test fixtures
@@ -150,7 +151,7 @@ const mockTokenManager = {
 
 const mockBruteForce = {
   isLockedOut: jest.fn(),
-  recordFailure: jest.fn(),
+  ...settleMocks(),
   resetFailures: jest.fn()
 }
 
@@ -189,7 +190,7 @@ function primeDefaultMocks(): void {
   mockPlatformUserRepo.findById.mockResolvedValue(PLATFORM_ADMIN)
   mockPlatformUserRepo.updateMfa.mockResolvedValue(undefined)
   mockBruteForce.isLockedOut.mockResolvedValue(false)
-  mockBruteForce.recordFailure.mockResolvedValue(undefined)
+  settleDefaults(mockBruteForce)
   mockBruteForce.resetFailures.mockResolvedValue(undefined)
   mockEmailProvider.sendMfaEnabledNotification.mockResolvedValue(undefined)
   mockEmailProvider.sendMfaDisabledNotification.mockResolvedValue(undefined)
@@ -502,7 +503,7 @@ describe('MFA — integration smoke tests', () => {
     await expect(service.challenge('temp.token', '000000', '1.2.3.4', 'Browser')).rejects.toThrow(
       AuthException
     )
-    expect(mockBruteForce.recordFailure).toHaveBeenCalledTimes(1)
+    expect(mockBruteForce.settleFailure).toHaveBeenCalledTimes(1)
 
     // Second attempt: now locked → ACCOUNT_LOCKED thrown before TOTP check
     mockBruteForce.isLockedOut.mockResolvedValueOnce(true)
@@ -514,9 +515,9 @@ describe('MFA — integration smoke tests', () => {
         error: expect.objectContaining({ code: AUTH_ERROR_CODES.ACCOUNT_LOCKED })
       })
     }
-    // recordFailure must NOT be called again — lockout check exits early, so the count stays at
+    // settleFailure must NOT be called again — lockout check exits early, so the count stays at
     // the two records the first failure wrote.
-    expect(mockBruteForce.recordFailure).toHaveBeenCalledTimes(1)
+    expect(mockBruteForce.settleFailure).toHaveBeenCalledTimes(1)
   })
 
   // ---------------------------------------------------------------------------
@@ -544,7 +545,7 @@ describe('MFA — integration smoke tests', () => {
     })
     mockRedis.setnx.mockResolvedValue(true)
 
-    // Trigger a failed attempt so isLockedOut and recordFailure are called with a BF identifier
+    // Trigger a failed attempt so isLockedOut and settleFailure are called with a BF identifier
     await expect(service.challenge('temp.token', '000000', '1.2.3.4', 'Browser')).rejects.toThrow(
       AuthException
     )
@@ -563,10 +564,10 @@ describe('MFA — integration smoke tests', () => {
     const otherPlaneBfId = hmacSha256('challenge:platform:user-1', HMAC_KEY)
 
     expect(mockBruteForce.isLockedOut).toHaveBeenCalledWith(expectedBfId)
-    expect(mockBruteForce.recordFailure).toHaveBeenCalledWith(expectedBfId)
+    expect(mockBruteForce.settleFailure).toHaveBeenCalledWith(expectedBfId)
     // Must NOT use the plain (login), disable-namespaced, or other-plane identifiers
     expect(mockBruteForce.isLockedOut).not.toHaveBeenCalledWith(tenantLessBfId)
-    expect(mockBruteForce.recordFailure).not.toHaveBeenCalledWith(tenantLessBfId)
+    expect(mockBruteForce.settleFailure).not.toHaveBeenCalledWith(tenantLessBfId)
     expect(mockBruteForce.isLockedOut).not.toHaveBeenCalledWith(plainBfId)
     expect(mockBruteForce.isLockedOut).not.toHaveBeenCalledWith(disableBfId)
     expect(mockBruteForce.isLockedOut).not.toHaveBeenCalledWith(otherPlaneBfId)
@@ -669,7 +670,7 @@ describe('MFA — integration smoke tests', () => {
       service.disable('user-1', '000000', '1.2.3.4', 'Browser', 'dashboard', 'tenant-1')
     ).rejects.toThrow(AuthException)
     // The service must record a brute-force failure — confirming TOTP was attempted
-    expect(mockBruteForce.recordFailure).toHaveBeenCalled()
+    expect(mockBruteForce.settleFailure).toHaveBeenCalled()
     // The service must NOT have updated the MFA data (recovery not attempted)
     expect(mockUserRepo.updateMfa).not.toHaveBeenCalled()
   })

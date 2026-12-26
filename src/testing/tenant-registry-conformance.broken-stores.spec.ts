@@ -8,11 +8,13 @@
 import type {
   AuthTenant,
   ITenantRegistry,
-  NewAuthTenant
+  NewAuthTenant,
+  TenantPatch
 } from '../server/interfaces/tenant-registry.interface'
 import { tenantConflict } from '../shared/utils/tenant-conflict'
 import { createInMemoryTenantRegistry } from './in-memory-tenant-registry'
 import { runTenantRegistryPortConformance } from './tenant-registry-conformance'
+import { snapshot } from './tenant-registry-state-helpers'
 
 /** The registry of a correct in-memory store, to override one method of. */
 /** A failure of the scripted sequence names its step and what each side answered. */
@@ -75,6 +77,46 @@ describe('a broken registry fails the case that states its rule', () => {
     )
   })
 
+  describe('an update that tries the version only for some patches', () => {
+    /** A store whose `update` applies the patch when `ignores` holds for it and the version is above the stored one. */
+    const lenient = (ignores: (patch: TenantPatch) => boolean): ITenantRegistry => {
+      const base = sound()
+      return {
+        ...base,
+        update: async (id, version, patch) => {
+          const current = await base.findById(id)
+          return ignores(patch) && current !== null && version > current.version
+            ? await base.update(id, current.version, patch)
+            : await base.update(id, version, patch)
+        }
+      }
+    }
+    const cases: [string, (patch: TenantPatch) => boolean, string][] = [
+      [
+        'moves the row to suspended',
+        (p) => p.status === 'suspended',
+        'state.update.refused.stale-suspend'
+      ],
+      [
+        'sets the pair status and suspendedAt',
+        (p) => Object.keys(p).sort().join() === 'status,suspendedAt',
+        'state.update.refused.stale-suspend-pair'
+      ],
+      [
+        'sets the pair status and deletionScheduledFor',
+        (p) => Object.keys(p).sort().join() === 'deletionScheduledFor,status',
+        'state.update.refused.stale-schedule-pair'
+      ]
+    ]
+    it.each(cases)(
+      'accepts a version above the stored one when the patch %s',
+      async (_name, ignores, failing) => {
+        const failed = await failuresOf(lenient(ignores))
+        expect(Object.keys(failed)).toContain(failing)
+      }
+    )
+  })
+
   it('a losing update that answers not_found instead of stale', async () => {
     const base = sound()
     let seen = 0
@@ -122,6 +164,61 @@ describe('a broken registry fails the case that states its rule', () => {
     })
     expect(failed['read.row-is-a-copy']).toBe(
       'changing a returned row must not change the stored one'
+    )
+  })
+
+  describe('a registry that answers a copy on a first read and the object it holds on the next', () => {
+    /** A read-only cache in front of one lookup: a miss answers a copy of the row, a hit the cached object. */
+    const caching = (lookup: 'findByHostLabel' | 'findByDomain'): ITenantRegistry => {
+      const base = sound()
+      const cached = new Map<string, AuthTenant>()
+      return {
+        ...base,
+        [lookup]: async (key: string) => {
+          const hit = cached.get(key)
+          if (hit !== undefined) return hit
+          const row = await base[lookup](key)
+          if (row === null) return null
+          cached.set(key, snapshot(row))
+          return row
+        }
+      }
+    }
+    it.each(['findByHostLabel', 'findByDomain'] as const)(
+      'is refused when %s is the cached one',
+      async (lookup) => {
+        const failed = await failuresOf(caching(lookup))
+        expect(failed['read.lookups-are-copies']).toMatch(/^a lookup after a caller changed/u)
+      }
+    )
+  })
+
+  describe('a registry whose lookups share one part of the row they hold', () => {
+    /** Every lookup answers a new row whose part named by `shared` is the one the registry first read. */
+    const sharing = (
+      shared: 'domains' | 'suspendedAt' | 'deletionScheduledFor'
+    ): ITenantRegistry => {
+      const base = sound()
+      const held = new Map<string, AuthTenant[typeof shared]>()
+      const through = async (row: AuthTenant | null): Promise<AuthTenant | null> => {
+        if (row === null) return null
+        const part = held.get(row.id) ?? row[shared]
+        held.set(row.id, part)
+        return { ...row, [shared]: part }
+      }
+      return {
+        ...base,
+        findById: async (id) => await through(await base.findById(id)),
+        findByHostLabel: async (label) => await through(await base.findByHostLabel(label)),
+        findByDomain: async (domain) => await through(await base.findByDomain(domain))
+      }
+    }
+    it.each(['domains', 'suspendedAt', 'deletionScheduledFor'] as const)(
+      'hands out the same %s to every caller',
+      async (shared) => {
+        const failed = await failuresOf(sharing(shared))
+        expect(failed['read.lookups-are-copies']).toMatch(/^a lookup after a caller changed/u)
+      }
     )
   })
 

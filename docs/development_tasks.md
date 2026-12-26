@@ -2535,7 +2535,7 @@
 > 4. `POST /logout` — protected with `@UseGuards(JwtPlatformGuard)`. Calls `platformAuthService.logout()`. Uses `TokenDeliveryService` to clear cookies if applicable.
 > 5. `POST /refresh` — public, `@Throttle(AUTH_THROTTLE_CONFIGS.refresh)`. Calls `platformAuthService.refresh()`. Uses `TokenDeliveryService`.
 > 6. `DELETE /sessions` — protected with `@UseGuards(JwtPlatformGuard)`. Calls `platformAuthService.revokeAllPlatformSessions()`.
->    KNOWN LIMITATION: There is no `PlatformUserStatusGuard`. If an admin is banned after login, the JWT remains valid until it expires. Mitigation: the host app must call `revokeAllPlatformSessions()`. Add a JSDoc comment documenting this.
+>    `JwtPlatformGuard` reads the administrator's status on every request (unless `platform.checkStatus` is `false`), so a blocked administrator is refused at once. Document this in the JSDoc.
 >    All endpoints use `TokenDeliveryService` for token delivery and extraction (same pattern as `AuthController`).
 >    Acceptance criteria: 6 endpoints implemented, throttle on login/mfa/refresh, guards applied, TokenDeliveryService used in all.
 

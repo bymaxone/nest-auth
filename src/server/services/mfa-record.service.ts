@@ -357,10 +357,27 @@ export class MfaRecordService {
     tenantId: string | undefined
   ): Promise<boolean> {
     if (!verifyTotp(secretBase32, code, window)) return false
+    return await pinned(this.claimTotp(context, userId, code, window, tenantId))
+  }
 
-    // The HMAC ties the replay key to the tenant-scoped subject and the specific code — preventing
-    // cross-tenant AND cross-plane replay, and avoiding plaintext code storage in Redis. Two
-    // tenants' user `1` do not share a marker, so one cannot burn the other's code.
+  /**
+   * Marks a TOTP code as spent for the account, so a second submission inside the window is a replay.
+   *
+   * The marker is `tu:{hmac}` with `hmac = hmacSha256("{userSubject}:{code}", hmacKey)`, which ties it
+   * to the tenant-scoped subject and the specific code — preventing cross-tenant AND cross-plane
+   * replay, and avoiding plaintext code storage in Redis. Two tenants' user `1` do not share a
+   * marker, so one cannot burn the other's code. It checks nothing about the code itself: the caller
+   * has verified it and settles the failure counter around this claim.
+   *
+   * @returns `true` for the one submission that claimed the code, `false` for a replay.
+   */
+  async claimTotp(
+    context: 'dashboard' | 'platform',
+    userId: string,
+    code: string,
+    window: number,
+    tenantId: string | undefined
+  ): Promise<boolean> {
     const ttl = totpAntiReplayTtlSeconds(window)
     const replayKey = `tu:${hmacSha256(`${userSubject(context, userId, tenantId)}:${code}`, this.options.hmacKey)}`
     return await pinned(this.redis.setnx(replayKey, ttl))
@@ -376,11 +393,12 @@ export class MfaRecordService {
    * `verifyAndEnable`, `disable` and `regenerateRecoveryCodes` open: an operator who suspended a
    * compromised account would buy nothing against an attacker still holding an unexpired access
    * token, who could turn the second factor off — or enrol their own authenticator over it — for
-   * the token's remaining lifetime. Nothing else covers that window: no status change bumps the
-   * token epoch, so the per-request check is the only defence, and neither MFA controller
-   * composes `UserStatusGuard` (the platform plane has no status guard at all). Every other
-   * authority-bearing route in the library does gate on status; changing an authentication
-   * factor is at least as privileged as minting an invitation.
+   * the token's remaining lifetime. The route guards check status on every request (`UserStatusGuard`
+   * on the dashboard routes, `JwtPlatformGuard` on the platform ones, unless `platform.checkStatus` is
+   * off), but `challenge` carries no access token and a host can call this service directly, so the
+   * gate here is the one that holds for every entry point. Every other authority-bearing route in the
+   * library gates on status; changing an authentication factor is at least as privileged as minting an
+   * invitation.
    *
    * Gating the fetch rather than the callers is deliberate: a method added later inherits the
    * check instead of having to remember it.

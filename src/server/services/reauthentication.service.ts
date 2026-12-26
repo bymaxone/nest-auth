@@ -97,21 +97,18 @@ export class ReauthenticationService {
       return
     }
 
-    if (await pinned(this.lockout.isLockedOut('reauth', context, userId, tenantId))) {
+    // A missing password still pays the KDF, so "no password sent" and "wrong password" take
+    // the same time — otherwise the response separates them for free.
+    const verdict = await pinned(
+      this.lockout.reprove('reauth', context, userId, tenantId, () =>
+        this.passwordService.compare(password ?? '', passwordHash)
+      )
+    )
+    if (verdict === 'locked') {
       logEvent(this.logger, 'AUTH_ACCOUNT_LOCKED', { flow: 'reauthentication' })
       throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_LOCKED)
     }
-
-    // A missing password still pays the KDF, so "no password sent" and "wrong password" take
-    // the same time — otherwise the response separates them for free.
-    const supplied = password ?? ''
-    const matches = await pinned(this.passwordService.compare(supplied, passwordHash))
-    if (!matches) {
-      await pinned(this.lockout.recordFailure('reauth', context, userId, tenantId))
-      throw new AuthException(AUTH_ERROR_CODES.INVALID_CREDENTIALS)
-    }
-
-    await pinned(this.lockout.reset('reauth', context, userId, tenantId))
+    if (verdict === 'wrong') throw new AuthException(AUTH_ERROR_CODES.INVALID_CREDENTIALS)
   }
 
   /**

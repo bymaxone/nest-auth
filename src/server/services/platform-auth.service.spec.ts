@@ -6,9 +6,8 @@
  * grace-pointer cleanup), refresh (delegation), getMe (safe projection), and
  * revokeAllPlatformSessions (atomic delegation).
  *
- * Mocking strategy: all collaborators are plain jest mock objects. No real Redis,
- * no real JWT, no real password hash. The test module is rebuilt in beforeEach
- * so mocks are cleanly reset between every test.
+ * Mocking strategy: all collaborators are plain jest mock objects. No real Redis, JWT or
+ * password hash. The test module is rebuilt in beforeEach, so mocks reset between tests.
  */
 
 import { createHash } from 'node:crypto'
@@ -21,6 +20,7 @@ import {
   BYMAX_AUTH_OPTIONS,
   GUARDED_PLATFORM_USER_REPOSITORY
 } from '../bymax-auth.constants'
+import { settleDefaults, settleMocks } from '../__tests__/settle-mocks'
 import { hmacSha256, sha256 } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
@@ -126,7 +126,7 @@ const mockTokenManager = {
 }
 const mockBruteForce = {
   isLockedOut: jest.fn(),
-  recordFailure: jest.fn(),
+  ...settleMocks(),
   resetFailures: jest.fn(),
   getRemainingLockoutSeconds: jest.fn()
 }
@@ -245,7 +245,7 @@ describe('PlatformAuthService', () => {
     beforeEach(() => {
       // Default: not locked, admin found, password matches, no MFA, tokens issued
       mockBruteForce.isLockedOut.mockResolvedValue(false)
-      mockBruteForce.recordFailure.mockResolvedValue(undefined)
+      settleDefaults(mockBruteForce)
       mockBruteForce.resetFailures.mockResolvedValue(undefined)
       mockBruteForce.getRemainingLockoutSeconds.mockResolvedValue(120)
       mockPlatformUserRepo.findByEmail.mockResolvedValue(PLATFORM_ADMIN)
@@ -342,7 +342,7 @@ describe('PlatformAuthService', () => {
       expect(response.error.details.retryAfterSeconds).toBe(77)
     })
 
-    // Verifies INVALID_CREDENTIALS when the email is not found and recordFailure is called.
+    // Verifies INVALID_CREDENTIALS when the email is not found and settleFailure is called.
     it('should record failure and throw INVALID_CREDENTIALS when email is not found', async () => {
       mockPlatformUserRepo.findByEmail.mockResolvedValue(null)
       const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
@@ -356,7 +356,7 @@ describe('PlatformAuthService', () => {
       expect(caught).toBeInstanceOf(AuthException)
       const response = caught!.getResponse() as { error: { code: string } }
       expect(response.error.code).toBe(AUTH_ERROR_CODES.INVALID_CREDENTIALS)
-      expect(mockBruteForce.recordFailure).toHaveBeenCalled()
+      expect(mockBruteForce.settleFailure).toHaveBeenCalled()
       // Pin the email-not-found warn log so emptying its template is caught.
       expectEvent(warnSpy, 'AUTH_LOGIN_INVALID_CREDENTIALS', { plane: 'platform' }, [dto.email])
       warnSpy.mockRestore()
@@ -427,7 +427,7 @@ describe('PlatformAuthService', () => {
 
       expect(err).toBeInstanceOf(AuthException)
       expect(getErrorCode(err)).toBe(AUTH_ERROR_CODES.INVALID_CREDENTIALS)
-      expect(mockBruteForce.recordFailure).toHaveBeenCalled()
+      expect(mockBruteForce.settleFailure).toHaveBeenCalled()
     })
 
     // Verifies an MFA-enrolled admin whose account is blocked never receives a temp
@@ -463,7 +463,7 @@ describe('PlatformAuthService', () => {
       expect(mockPlatformUserRepo.findByEmail).toHaveBeenCalledWith('admin@example.com')
     })
 
-    // Verifies INVALID_CREDENTIALS when the password does not match and recordFailure is called.
+    // Verifies INVALID_CREDENTIALS when the password does not match and settleFailure is called.
     it('should record failure and throw INVALID_CREDENTIALS when password is wrong', async () => {
       mockPasswordService.compare.mockResolvedValue(false)
       const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
@@ -477,7 +477,7 @@ describe('PlatformAuthService', () => {
       expect(caught).toBeInstanceOf(AuthException)
       const response = caught!.getResponse() as { error: { code: string } }
       expect(response.error.code).toBe(AUTH_ERROR_CODES.INVALID_CREDENTIALS)
-      expect(mockBruteForce.recordFailure).toHaveBeenCalled()
+      expect(mockBruteForce.settleFailure).toHaveBeenCalled()
       // Pin the wrong-password warn log (a distinct call site from the email-not-found path).
       expectEvent(warnSpy, 'AUTH_LOGIN_INVALID_CREDENTIALS', { plane: 'platform' }, [dto.email])
       warnSpy.mockRestore()

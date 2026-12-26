@@ -64,6 +64,11 @@ export type {
   PlatformUserVocabulary
 } from './platform-user-conformance.types'
 export { WorkspaceCaseSkipped } from './case-kit'
+export {
+  runWorkspaceDirectoryConformance,
+  workspaceDirectoryCaseNames,
+  workspaceDirectoryConformanceCases
+} from './workspace-directory-conformance'
 export { createInMemoryWorkspaceStore } from './in-memory-workspace-store'
 export type { InMemoryWorkspaceStore } from './in-memory-workspace-store'
 export type {

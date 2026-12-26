@@ -245,7 +245,7 @@ describe('workspace member routes (E2E)', () => {
     it('refuses a non-owner and a malformed hand-over before the password is looked at', async () => {
       const { id, owner, editor, viewer } = await team()
       const compare = jest.spyOn(app.get(PasswordService, { strict: false }), 'compare')
-      const failure = jest.spyOn(app.get(MfaFlowLockoutService, { strict: false }), 'recordFailure')
+      const failure = jest.spyOn(app.get(MfaFlowLockoutService, { strict: false }), 'reprove')
       const transfer = (account: Account, body: object): request.Test =>
         send('post', `/workspaces/${id}/transfer-ownership`, account, body)
 

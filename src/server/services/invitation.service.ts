@@ -398,36 +398,60 @@ export class InvitationService {
   }
 
   /**
+   * Withdraws the pending invitation of a tenant addressed to `email`, for an account whose removal
+   * leaves the address with no owner. No revoker is judged: the caller is the removal of the account
+   * the address belongs to, which has already been authorized. Nothing is logged here, since the
+   * removal logs itself.
+   *
+   * This method performs no authorization: it trusts its caller to have established the right to remove the
+   * address's invitation, so a caller acting for a signed-in user goes through `revokeInvitation`, which
+   * judges the revoker and logs.
+   *
+   * @param tenantId - The tenant the invitation was issued for.
+   * @param email - The address, normalized at this boundary.
+   * @returns `true` when a pending invitation was removed, `false` when none was.
+   * @throws {@link AuthException} `TOO_MANY_REQUESTS` when the invitation changed during each attempt
+   *   to remove it.
+   */
+  async withdrawInvitationFor(tenantId: string, email: string): Promise<boolean> {
+    const indexKey = this.inviteeKey(normalizeEmail(email), tenantId)
+    return await pinned(this.withdrawPending(null, indexKey, tenantId, null))
+  }
+
+  /**
    * Removes the invitation the index names, when the revoker may withdraw what is there.
    *
    * The record and the index are removed in one step, and only while both are still what was read
    * and judged here. Anything written to the address in between is read and judged again.
    *
-   * @param revoker - The authenticated caller, in the tenant and in good standing.
+   * @param revoker - The authenticated caller, in the tenant and in good standing; `null` for the
+   *   removal of the invitee's own account, which judges no one and logs nothing.
    * @param indexKey - The invitee index key.
    * @param tenantId - The tenant, for the log.
-   * @param revokerUserId - Who revokes, for the log.
+   * @param revokerUserId - Who revokes, for the log; `null` with no revoker.
    * @returns `true` when this call removed a pending invitation, `false` when it removed none.
    * @throws {@link AuthException} `TOO_MANY_REQUESTS` when the invitation changed between the read
    *   and the removal, on every attempt.
    */
   private async withdrawPending(
-    revoker: { role: string; status: string },
+    revoker: { role: string; status: string } | null,
     indexKey: string,
     tenantId: string,
-    revokerUserId: string
+    revokerUserId: string | null
   ): Promise<boolean> {
     for (let attempt = 0; attempt < REVOKE_ATTEMPTS; attempt += 1) {
       const tokenHash = await pinned(this.redis.get(indexKey))
       if (tokenHash === null) return false
 
       const raw = await pinned(this.redis.get(`inv:${tokenHash}`))
-      if (raw !== null && this.refusesRevoker(revoker, raw)) return false
+      if (revoker !== null && raw !== null && this.refusesRevoker(revoker, raw)) return false
 
       const outcome = await pinned(withdrawInvitation(this.redis, indexKey, tokenHash, raw))
       if (outcome === 'changed') continue
       if (outcome === 'absent') return false
-      logEvent(this.logger, 'AUTH_INVITATION_REVOKED', { tenantId, actorUserId: revokerUserId })
+      if (revokerUserId !== null) {
+        logEvent(this.logger, 'AUTH_INVITATION_REVOKED', { tenantId, actorUserId: revokerUserId })
+      }
       return true
     }
     throw new AuthException(AUTH_ERROR_CODES.TOO_MANY_REQUESTS)

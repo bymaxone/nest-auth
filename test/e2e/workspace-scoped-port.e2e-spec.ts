@@ -30,6 +30,7 @@ import { readPort } from './port-ast'
 const INTERFACES = join(__dirname, '../../src/server/interfaces')
 const WORKSPACE_PORT = join(INTERFACES, 'workspace-repository.interface.ts')
 const MEMBERSHIP_PORT = join(INTERFACES, 'membership-repository.interface.ts')
+const DIRECTORY_TYPES = join(INTERFACES, 'workspace-directory.interface.ts')
 
 /** The keys, each of which must be typed exactly `string`, a method's payload has to require. */
 type KeyTable = Record<string, readonly string[]>
@@ -38,7 +39,13 @@ const WORKSPACE_KEYS: KeyTable = {
   createWithOwner: ['tenantId', 'workspaceId'],
   findById: ['tenantId', 'workspaceId'],
   rename: ['tenantId', 'workspaceId'],
-  updateStatus: ['tenantId', 'workspaceId']
+  updateStatus: ['tenantId', 'workspaceId'],
+  // The directory reads: one tenant's list and count are keyed by the tenant; the two across tenants name
+  // none, since a platform actor reads every tenant by design.
+  list: ['tenantId'],
+  count: ['tenantId'],
+  listAcrossTenants: [],
+  countAcrossTenants: []
 }
 
 const MEMBERSHIP_KEYS: KeyTable = {
@@ -80,6 +87,9 @@ function judge(port: ReturnType<typeof readPort>, table: KeyTable): Violation[] 
       violations.push({ method: method.name, problem: 'is not in the key table' })
       continue
     }
+    // A method with no key to name has nothing a payload must require: a read across every tenant is not
+    // scoped by one, and its optional tenantIds filter lives in a type alias the reader does not follow.
+    if (keys.length === 0 && method.params.length <= 1) continue
     const payload =
       method.params.length === 1 ? port.localTypes.get(method.params[0]?.type ?? '') : undefined
     if (payload === undefined) {
@@ -110,7 +120,7 @@ function judge(port: ReturnType<typeof readPort>, table: KeyTable): Violation[] 
 }
 
 describe('workspace-scoped ports', () => {
-  const workspacePort = readPort(WORKSPACE_PORT, 'IWorkspaceRepository')
+  const workspacePort = readPort(WORKSPACE_PORT, 'IWorkspaceRepository', [DIRECTORY_TYPES])
   const membershipPort = readPort(MEMBERSHIP_PORT, 'IMembershipRepository', [WORKSPACE_PORT])
 
   // Named, not counted: a port that parsed to some other interface with enough members would pass
