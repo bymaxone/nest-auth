@@ -38,14 +38,53 @@ function validateIdTokenAudiences(path: string, value: unknown, required: boolea
   }
 }
 
+/** The three redirect credentials of a provider block, in the order a refusal names them. */
+const REDIRECT_CREDENTIALS = ['clientId', 'clientSecret', 'callbackUrl'] as const
+
+/**
+ * Requires each redirect credential of a Google block that has any of them to be a non-empty string.
+ *
+ * @param config - The Google block, already checked to be an object.
+ * @throws {Error} Naming the first credential that is missing, empty or not a string; the message never holds the
+ *   value.
+ */
+function validateGoogleRedirectCredentials(config: Record<string, unknown>): void {
+  for (const field of REDIRECT_CREDENTIALS) {
+    const value = config[field]
+    if (typeof value === 'string' && value !== '') continue
+    const path = `oauth.google.${field}`
+    if (value === undefined || value === null || value === '') {
+      throw new Error(
+        `[BymaxAuthModule] ${path} is required when the 'google' OAuth provider is configured. ` +
+          `To sign in by ID token alone, leave all three of clientId, clientSecret and callbackUrl out of the block.`
+      )
+    }
+    // The kind only: describeReceived would print a number, and a credential's value is never put in a message.
+    const kind = typeof value
+    throw new Error(
+      `[BymaxAuthModule] ${path} must be a string (received ${kind === 'object' ? 'an' : 'a'} ${kind}).`
+    )
+  }
+}
+
 /**
  * Checks the audience list of one provider block.
  *
+ * Google is configured either with the three redirect credentials or with audiences alone. Audiences alone means
+ * none of the three keys is in the block: a key that is there, even holding `undefined` (a variable the host read
+ * from an environment where it is not set), is a credential given without a value and is refused, so a missing
+ * variable held in a key of the block never turns the redirect flow off without saying so.
+ *
+ * Known limit: the options are read through `readOwnOrClass`, which also reads the getters of a host class, and a
+ * getter that returns `undefined` is read as a key that is absent. Three such getters beside `idTokenAudiences`
+ * therefore boot with the redirect flow off.
+ *
  * @param provider - The provider's key in the `oauth` block.
  * @param config - The provider block, already checked to be an object.
- * @returns `true` when the provider is Apple, whose block holds nothing else to check.
+ * @returns `true` when the provider holds nothing else to check: Apple, and Google with audiences alone.
  * @throws {Error} Naming the option, for a list that is empty, holds an empty entry, or is missing
- *   for Apple.
+ *   for Apple, for a Google block with neither the credentials nor audiences, and for a Google credential that is
+ *   present without a string value.
  */
 export function validateIdTokenAudiencesOf(
   provider: string,
@@ -56,6 +95,15 @@ export function validateIdTokenAudiencesOf(
     validateIdTokenAudiences('oauth.apple.audiences', config['audiences'], true)
     return true
   }
+  const audiencesOnly =
+    provider === 'google' && REDIRECT_CREDENTIALS.every((field) => !Object.hasOwn(config, field))
+  if (audiencesOnly && config['idTokenAudiences'] === undefined) {
+    throw new Error(
+      `[BymaxAuthModule] oauth.google needs either the redirect credentials (clientId, clientSecret and ` +
+        `callbackUrl) or oauth.google.idTokenAudiences.`
+    )
+  }
+  if (provider === 'google' && !audiencesOnly) validateGoogleRedirectCredentials(config)
   validateIdTokenAudiences(`oauth.${provider}.idTokenAudiences`, config['idTokenAudiences'], false)
-  return false
+  return audiencesOnly
 }
