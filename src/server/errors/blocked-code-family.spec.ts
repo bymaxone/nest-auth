@@ -12,28 +12,59 @@
 import { globSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+import * as ts from 'typescript'
+
 const ROOT = join(__dirname, '../../..')
 const BANNED = /ACCOUNT_BANNED|auth\.account_banned/
 const PENDING = /ACCOUNT_PENDING_DELETION|auth\.account_pending_deletion/
 
-/** A literal that lists the blocked codes on purpose without the pending one, and why. */
-const EXCEPTIONS: ReadonlyArray<readonly [file: string, anchor: string, why: string]> = [
-  [
-    'src/server/openapi/operation-errors.ts',
-    'platformJwt: [',
-    'platform admins have no scheduled deletion'
-  ],
-  [
-    'src/server/openapi/operation-errors.ts',
-    'const BLOCKED: readonly',
-    'the platform plane keeps this list'
-  ],
-  [
-    'src/server/utils/assert-not-blocked.ts',
-    'BLOCKED_STATUS_CODES = new Map',
-    'a status to code map, not a list'
-  ]
-]
+/**
+ * A list that names the blocked codes on purpose without the pending one, keyed by the file and
+ * the name of the declaration or property that holds it. The name, not the text around it, so a
+ * file the mutation run has instrumented is still recognized.
+ */
+const EXCEPTIONS: Readonly<Record<string, string>> = {
+  'src/server/openapi/operation-errors.ts::platformJwt':
+    'platform admins have no scheduled deletion',
+  'src/server/openapi/operation-errors.ts::BLOCKED': 'the platform plane keeps this list',
+  'src/server/utils/assert-not-blocked.ts::BLOCKED_STATUS_CODES': 'a status to code map, not a list'
+}
+
+interface Literal {
+  readonly file: string
+  readonly owner: string
+  readonly body: string
+}
+
+/** The name of the nearest declaration or property that holds `node`, or an empty string. */
+function ownerOf(node: ts.Node, file: ts.SourceFile): string {
+  for (let up = node.parent; up !== undefined; up = up.parent) {
+    if ((ts.isVariableDeclaration(up) || ts.isPropertyAssignment(up)) && up.name !== undefined)
+      return up.name.getText(file)
+  }
+  return ''
+}
+
+/** Every array literal of a source file that names a banned account code. */
+function literalsOf(path: string): Literal[] {
+  const file = ts.createSourceFile(
+    path,
+    readFileSync(join(ROOT, path), 'utf8'),
+    ts.ScriptTarget.Latest,
+    true
+  )
+  const found: Literal[] = []
+  const visit = (node: ts.Node): void => {
+    if (ts.isArrayLiteralExpression(node) && BANNED.test(node.getText(file))) {
+      // The outermost list only: a pair inside a map is part of that list, not a list of its own.
+      found.push({ file: path, owner: ownerOf(node, file), body: node.getText(file) })
+      return
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(file)
+  return found
+}
 
 const sources = (): string[] =>
   globSync('src/**/*.ts', { cwd: ROOT }).filter(
@@ -41,37 +72,27 @@ const sources = (): string[] =>
   )
 
 describe('lists of the blocked-account codes', () => {
-  const literals = sources().flatMap((file) => {
-    const text = readFileSync(join(ROOT, file), 'utf8')
-    return [...text.matchAll(/\[[^[\]]*\]/g)]
-      .filter((match) => BANNED.test(match[0]))
-      .map((match) => ({
-        file,
-        head: text.slice(Math.max(0, match.index - 80), match.index + 1),
-        body: match[0]
-      }))
-  })
+  const literals = sources().flatMap(literalsOf)
 
   it('finds the lists it is meant to hold', () => {
-    expect(new Set(literals.map((literal) => literal.file))).toEqual(
-      new Set([
-        'src/client/createAuthFetch.ts',
-        'src/server/observability/observe-auth.ts',
-        'src/server/openapi/operation-errors.ts',
-        'src/server/utils/assert-not-blocked.ts'
-      ])
+    expect(literals.map((literal) => `${literal.file}::${literal.owner}`).sort()).toEqual(
+      [
+        'src/client/createAuthFetch.ts::TERMINAL_REFRESH_CODES',
+        'src/server/observability/observe-auth.ts::BLOCKED_CODES',
+        'src/server/openapi/operation-errors.ts::BLOCKED',
+        'src/server/openapi/operation-errors.ts::accountStatus',
+        'src/server/openapi/operation-errors.ts::platformJwt',
+        'src/server/utils/assert-not-blocked.ts::BLOCKED_STATUS_CODES'
+      ].sort()
     )
   })
 
-  it.each(literals.map((literal) => [literal.file, literal.body.slice(0, 40), literal] as const))(
-    '%s %j carries the pending-deletion code or is a named exception',
-    (_file, _start, literal) => {
-      const exception = EXCEPTIONS.find(
-        ([file, anchor]) => file === literal.file && literal.head.includes(anchor)
-      )
-      if (exception !== undefined) {
+  it.each(literals.map((literal) => [`${literal.file}::${literal.owner}`, literal] as const))(
+    '%s carries the pending-deletion code or is a named exception',
+    (key, literal) => {
+      if (Object.hasOwn(EXCEPTIONS, key)) {
         expect(PENDING.test(literal.body)).toBe(false)
-        expect(exception[2].length).toBeGreaterThan(10)
+        expect((EXCEPTIONS[key] ?? '').length).toBeGreaterThan(10)
       } else {
         expect(literal.body).toMatch(PENDING)
       }
