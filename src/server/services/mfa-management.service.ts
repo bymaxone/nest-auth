@@ -32,9 +32,11 @@ import { assertPlaneTenant } from '../utils/mfa-plane-tenant'
 import { DEFAULT_RECOVERY_CODE_COUNT, generateRecoveryCodes } from '../utils/mfa-recovery-codes'
 import { committedSafeUser, platformUserAsSafeUser, toSafeUser } from '../utils/mfa-safe-user'
 import { decryptMfaSecret } from '../utils/mfa-secret-cipher'
+import { recordAccountEvent } from '../utils/record-account-event'
 import { runDetached } from '../utils/run-detached'
 import { revokeEverySession } from '../utils/session-revocation'
 import { checked, pinned, PinnedAll } from '../utils/settle'
+import { AuthEventsRecorder } from './auth-events.recorder'
 import type { MfaConfig } from './mfa-challenge.service'
 import { MfaFlowLockoutService } from './mfa-flow-lockout.service'
 import { MfaRecordService } from './mfa-record.service'
@@ -62,7 +64,10 @@ export class MfaManagementService {
     @Inject(MfaRecordService) private readonly records: MfaRecordService,
     @Inject(BYMAX_AUTH_EMAIL_PROVIDER) private readonly emailProvider: IEmailProvider,
     @Inject(BYMAX_AUTH_HOOKS) private readonly hooks: IAuthHooks,
-    @Inject(GUARDED_USER_REPOSITORY) private readonly userRepo: IUserRepository
+    @Inject(GUARDED_USER_REPOSITORY) private readonly userRepo: IUserRepository,
+    @Inject(AuthEventsRecorder)
+    @Optional()
+    private readonly events: AuthEventsRecorder | null = null
   ) {}
 
   /**
@@ -113,11 +118,15 @@ export class MfaManagementService {
     // Stryker disable next-line StringLiteral: spendTotpAttempt compares its origin only to 'regenerateRecoveryCodes', so any other string (the empty one included) takes the same path and no test can tell them apart
     await pinned(this.spendTotpAttempt('disable', scope, user, code, mfa))
     await pinned(
-      this.removeFactor(scope, () => {
-        logEvent(this.logger, 'AUTH_MFA_DISABLED', { plane: context, userId })
-        this.notifyDisabled('mfa_disabled_notice', user)
-        this.fireDisabledHook(scope, user, ip, userAgent)
-      })
+      this.removeFactor(
+        scope,
+        () => {
+          logEvent(this.logger, 'AUTH_MFA_DISABLED', { plane: context, userId })
+          this.notifyDisabled('mfa_disabled_notice', user)
+          this.fireDisabledHook(scope, user, ip, userAgent)
+        },
+        () => this.recordRemoval('mfa_disabled', scope, user, ip, userAgent)
+      )
     )
   }
 
@@ -180,13 +189,17 @@ export class MfaManagementService {
     }
 
     await pinned(
-      this.removeFactor(scope, () => {
-        logEvent(this.logger, 'AUTH_MFA_RESET', { plane: context })
-        this.notifyDisabled('mfa_reset_notice', user)
-        // No request context: this call does not come from one. Empty rather than invented, so a
-        // consumer logging the hook cannot mistake a placeholder for a real address.
-        this.fireDisabledHook(scope, user, '', '')
-      })
+      this.removeFactor(
+        scope,
+        () => {
+          logEvent(this.logger, 'AUTH_MFA_RESET', { plane: context })
+          this.notifyDisabled('mfa_reset_notice', user)
+          // No request context: this call does not come from one. Empty rather than invented, so a
+          // consumer logging the hook cannot mistake a placeholder for a real address.
+          this.fireDisabledHook(scope, user, '', '')
+        },
+        () => this.recordRemoval('mfa_reset', scope, user, '', '')
+      )
     )
   }
 
@@ -346,13 +359,21 @@ export class MfaManagementService {
    * The sessions end first, so a refused call leaves the factor for a repeat to remove, notice and
    * hook included. A sign-in that completes between that sweep and the clear is issued under the
    * factor still enabled and nothing else ends it, so the sweep runs again after the clear. The
-   * owner is told between the two, so a refusal of the second sweep cannot lose the notice. A call
-   * that finds the factor already cleared by another announces nothing.
+   * owner is told between the two, so a refusal of the second sweep cannot lose the notice. The
+   * removal is stored after the second sweep, so ending sessions never waits for the event store. A
+   * call that finds the factor already cleared by another announces nothing.
    *
    * @param scope - The plane, account and tenant to clear.
    * @param announce - Tells the owner and the host; runs only for the call that cleared the factor.
+   * @param record - Stores the removal event; runs only for the call that cleared the factor, after
+   *   the closing sweep, which a refused or slow append never holds back. A refused sweep still
+   *   stores the event, and its refusal is the error the caller gets when both are refused.
    */
-  private async removeFactor(scope: AccountScope, announce: () => void): Promise<void> {
+  private async removeFactor(
+    scope: AccountScope,
+    announce: () => void,
+    record: () => Promise<void>
+  ): Promise<void> {
     const { userId, context, tenantId } = scope
     await pinned(this.endEverySession(scope))
     const cleared = await pinned(
@@ -362,7 +383,36 @@ export class MfaManagementService {
     )
     if (!cleared) return
     announce()
-    await pinned(this.endEverySession(scope))
+    try {
+      await pinned(this.endEverySession(scope))
+    } catch (error: unknown) {
+      try {
+        await pinned(record())
+      } catch {
+        // The sweep's refusal outranks the append's.
+      }
+      throw error
+    }
+    await pinned(record())
+  }
+
+  /** Records the removal of the factor after the closing session sweep, so a refusal in required mode leaves it removed. */
+  private async recordRemoval(
+    type: 'mfa_disabled' | 'mfa_reset',
+    scope: AccountScope,
+    user: AuthUser | AuthPlatformUser,
+    ip: string,
+    userAgent: string
+  ): Promise<void> {
+    const { userId, context, tenantId } = scope
+    await pinned(
+      recordAccountEvent(
+        this.events,
+        type,
+        { userId, plane: context, tenantId, email: user.email },
+        { ip, userAgent }
+      )
+    )
   }
 
   /** Ends every session of the account and its access tokens, under the reason `mfa_disabled`. */
