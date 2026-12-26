@@ -24,22 +24,20 @@ describe('the oauth.google options type', () => {
     expect(forms).toHaveLength(4)
   })
 
-  // Scenario: one or two credentials, an empty group and a scope without credentials. Expected: each line below
-  // fails to compile, which `@ts-expect-error` turns into a failing build if one ever compiles.
+  // Scenario: each refused form and one accepted form, tested against the type with a conditional type. Expected:
+  // the tuple annotation compiles only while every refused form does not fit and the accepted one does; a form that
+  // starts to fit turns its `false` into a type error, so the check needs no suppression comment.
   it('refuses a partial set of credentials, an empty group and a scope without credentials', () => {
-    const refused: unknown[] = [
-      // @ts-expect-error — one credential
-      { clientId: 'id' } satisfies Google,
-      // @ts-expect-error — two credentials
-      { clientId: 'id', clientSecret: 'secret' } satisfies Google,
-      // @ts-expect-error — one credential beside audiences
-      { callbackUrl: 'https://app.example/cb', idTokenAudiences: ['ios'] } satisfies Google,
-      // @ts-expect-error — neither credentials nor audiences
-      {} satisfies Google,
-      // @ts-expect-error — a scope without credentials
-      { idTokenAudiences: ['ios'], scope: ['openid'] } satisfies Google
-    ]
+    type Fits<T> = [T] extends [Google] ? true : false
+    const fit: [
+      Fits<{ clientId: string }>,
+      Fits<{ clientId: string; clientSecret: string }>,
+      Fits<{ callbackUrl: string; idTokenAudiences: string[] }>,
+      Fits<object>,
+      Fits<{ idTokenAudiences: string[]; scope: string[] }>,
+      Fits<{ idTokenAudiences: string[] }>
+    ] = [false, false, false, false, false, true]
 
-    expect(refused).toHaveLength(5)
+    expect(fit).toStrictEqual([false, false, false, false, false, true])
   })
 })
