@@ -73,8 +73,11 @@ function validateGoogleRedirectCredentials(config: Record<string, unknown>): voi
  * Google is configured either with the three redirect credentials or with audiences alone. Audiences alone means
  * none of the three keys is in the block: a key that is there, even holding `undefined` (a variable the host read
  * from an environment where it is not set), is a credential given without a value and is refused, so a missing
- * variable never turns the redirect flow off without saying so. A host class whose getter returns `undefined` is
- * read as a block without that key, which is why the option is read from the host's own properties.
+ * variable held in a key of the block never turns the redirect flow off without saying so.
+ *
+ * Known limit: the options are read through `readOwnOrClass`, which also reads the getters of a host class, and a
+ * getter that returns `undefined` is read as a key that is absent. Three such getters beside `idTokenAudiences`
+ * therefore boot with the redirect flow off.
  *
  * @param provider - The provider's key in the `oauth` block.
  * @param config - The provider block, already checked to be an object.

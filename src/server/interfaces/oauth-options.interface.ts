@@ -150,9 +150,9 @@ export interface OAuthOptions {
   /**
    * Google sign-in. Either the browser redirect flow (all three of `clientId`, `clientSecret` and
    * `callbackUrl`, with `idTokenAudiences` optional besides them) or the ID-token route alone (`idTokenAudiences`
-   * with none of the three keys in the block: leave an unused one out, never pass it as `undefined`). One or two of the three credentials, or a group with neither the credentials nor
-   * audiences, stops the boot. Without the credentials `GET oauth/google` and its callback answer as they do for
-   * any provider that is not configured.
+   * with none of the three keys in the block). An unused credential is left out, never passed as `undefined`.
+   * One or two of the three credentials, or a group with neither the credentials nor audiences, stops the boot.
+   * Without the credentials `GET oauth/google` and its callback answer as they do for any provider that is not configured.
    */
   google?: GoogleRedirectOptions | GoogleIdTokenOnlyOptions
 

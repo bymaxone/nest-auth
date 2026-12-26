@@ -2193,7 +2193,9 @@ The tenant resolves as in password login: `tenantIdResolver` when you set one, t
   Google under `idTokenProviders` only. One or two of the three, an empty one, one given as `undefined` or
   as a value that is not a string, or a group with neither the credentials nor audiences stops the boot,
   naming the field. To sign in by ID token alone, leave all three keys out of the block; a key that is present
-  holding `undefined` (an environment variable that is not set) is refused, not read as left out.
+  holding `undefined` (an environment variable that is not set) is refused, not read as left out. One limit: a
+  getter of a host class that returns `undefined` is read as a key that is absent, so three such getters beside
+  `idTokenAudiences` boot with the redirect flow off.
 
 ---
 
