@@ -160,7 +160,7 @@ describe('the ID-token audiences at boot', () => {
     )
   })
 
-  // Scenario: another provider key given by audiences alone. Expected: still refused for its credentials. Why: the
+  // Scenario: another provider key given by audiences alone. Expected: refused for its credentials. Why: the
   // split is Google's only.
   it('keeps the three credentials required for any other provider', () => {
     expect(() => resolveOptions(withOAuth({ github: { idTokenAudiences: ['a'] } }))).toThrow(
