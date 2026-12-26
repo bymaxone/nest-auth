@@ -18,6 +18,7 @@ import type { AuthEventType, AuthEventVia } from '@bymax-one/nest-auth'
 
 import { MAX_STORE_CURSOR } from './auth-events-admin-cursor'
 import type { EventScope } from './auth-events-admin-cursor'
+import { normalizeEmailFilter } from './auth-events-admin-input'
 import type { EventQuery } from './auth-events-admin-input'
 import { networkOf } from './auth-events-admin-masked'
 import type { AuthEventView } from './auth-events-admin.types'
@@ -59,7 +60,6 @@ function wellFormed(row: Row): boolean {
     !Number.isNaN(instant(row.at)) &&
     AUTH_EVENT_TYPES.includes(row.type as AuthEventType) &&
     (row.plane === 'dashboard' || row.plane === 'platform') &&
-    typeof row.tenantId === 'string' &&
     textOrNull(row.userId) !== undefined &&
     textOrNull(row.email) !== undefined &&
     textOrNull(row.reason) !== undefined &&
@@ -79,7 +79,7 @@ function inScope(row: Row, scope: EventScope): boolean {
 function matches(row: Row, query: EventQuery): boolean {
   const { filter } = query
   const at = instant(row.at)
-  const email = typeof row.email === 'string' ? row.email.trim().toLowerCase() : null
+  const email = typeof row.email === 'string' ? normalizeEmailFilter(row.email) : null
   return (
     at >= query.fromMs &&
     at < query.toMs &&
@@ -129,8 +129,7 @@ export function projectPage(
   scope: EventScope,
   key: string
 ): ProjectedPage {
-  if (typeof answer !== 'object' || answer === null) throw unavailable()
-  const { items, nextCursor } = answer as { items?: unknown; nextCursor?: unknown }
+  const { items, nextCursor } = (answer ?? {}) as { items?: unknown; nextCursor?: unknown }
   if (!Array.isArray(items)) throw unavailable()
   if (
     nextCursor !== null &&
@@ -142,9 +141,8 @@ export function projectPage(
   }
   const kept: AuthEventView[] = []
   for (const item of items as unknown[]) {
-    const row = typeof item === 'object' && item !== null ? (item as Row) : undefined
+    const row = (item ?? {}) as Row
     if (
-      row !== undefined &&
       kept.length < query.limit &&
       wellFormed(row) &&
       inScope(row, scope) &&

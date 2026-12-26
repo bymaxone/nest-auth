@@ -251,6 +251,20 @@ describe('AuthEventsAdminService.listEvents', () => {
     expect(r.seen[1]).toMatchObject({ details: { returned: 1, dropped: 5 } })
   })
 
+  it('logs under the BymaxAuthAdmin context and only when a row was left out', async () => {
+    const contexts: unknown[] = []
+    warn.mockImplementation(function (this: { context?: string }) {
+      contexts.push(this.context)
+    })
+    await rig({ items: [record(1)] }).service.listEvents(QUERY, MEMBER)
+    expect(warn).not.toHaveBeenCalled()
+    await rig({ items: [record(1), record(2, { tenantId: 't2' })] }).service.listEvents(
+      QUERY,
+      MEMBER
+    )
+    expect(contexts).toEqual(['BymaxAuthAdmin'])
+  })
+
   it('leaves out rows that break the email, address, user, reason, session and plane filters it sent', async () => {
     const r = rig({
       items: [

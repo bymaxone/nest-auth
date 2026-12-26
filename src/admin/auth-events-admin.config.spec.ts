@@ -36,6 +36,14 @@ describe('AuthEventsAdminService.describeConfig', () => {
     expect(config.reasons.login_failed).toEqual([...AUTH_EVENT_VOCABULARY.login_failed])
   })
 
+  it('hands out a copy of the enabled types', async () => {
+    const types = ['login', 'logout']
+    const config = await rig({ events: { types } }).service.describeConfig()
+    expect(config.types).toEqual(types)
+    config.types.push('login_failed')
+    expect(types).toEqual(['login', 'logout'])
+  })
+
   it('hands out copies, so a caller cannot change the vocabulary', async () => {
     const config = await rig().service.describeConfig()
     config.reasons.login_failed.push('planted')

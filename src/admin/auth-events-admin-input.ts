@@ -12,7 +12,7 @@ import type { AuthEventPlane, AuthEventType, AuthEventsFilter } from '@bymax-one
 import { invalid, text } from './account-admin-input'
 import { MAX_SEALED_CURSOR } from './auth-events-admin-cursor'
 import { isMaskedAddress } from './auth-events-admin-masked'
-import { maskAddress, UNKNOWN_ADDRESS } from './mask-address'
+import { maskAddress } from './mask-address'
 
 /** The keys a read accepts. Any other key is refused, so a misspelled filter never widens a read. */
 const KEYS: ReadonlySet<string> = new Set([
@@ -30,11 +30,11 @@ const KEYS: ReadonlySet<string> = new Set([
   'limit'
 ])
 
-/** An instant with a `Z` offset and at most millisecond precision. */
-const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/
+/** An instant with a `Z` offset and at most millisecond precision, in groups: year to second, then the fraction. */
+const INSTANT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?Z$/
 
-/** The longest email address accepted, as in RFC 5321. */
-const MAX_EMAIL = 254
+/** An email filter: no control character, one to 254 characters, as in RFC 5321. */
+const EMAIL_TEXT = /^[^\p{Cc}\p{Cs}]{1,254}$/u
 
 /** What the read side of the `events` group bounds. */
 export interface EventReadBounds {
@@ -64,13 +64,31 @@ function own(source: object, key: string): unknown {
   return Object.getOwnPropertyDescriptor(source, key)?.value
 }
 
-/** An ISO-8601 instant as milliseconds, or a refusal. A date the calendar does not have, such as 30 February, is refused. */
+/**
+ * An ISO-8601 instant as milliseconds, or a refusal. A date or a time the calendar does not have, such as 30 February or
+ * 24:00, is refused: the instant must read back as the fields it was written with.
+ */
 export function readInstant(value: unknown): number {
-  if (typeof value !== 'string' || !INSTANT.test(value)) throw invalid()
-  const ms = Date.parse(value)
-  if (Number.isNaN(ms) || new Date(ms).toISOString().slice(0, 10) !== value.slice(0, 10)) {
-    throw invalid()
-  }
+  const match = typeof value === 'string' ? INSTANT.exec(value) : null
+  if (match === null) throw invalid()
+  const [year, month, day, hour, minute, second] = match.slice(1, 7).map(Number) as [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number
+  ]
+  const ms = Date.UTC(
+    year,
+    month - 1,
+    day,
+    hour,
+    minute,
+    second,
+    Number((match[7] ?? '').padEnd(3, '0'))
+  )
+  if (new Date(ms).toISOString().slice(0, 19) !== match[0].slice(0, 19)) throw invalid()
   return ms
 }
 
@@ -113,8 +131,9 @@ function readReasons(value: unknown, types: readonly AuthEventType[] | undefined
 
 /** An email filter: normalized, one to 254 characters, no control character. */
 function readEmail(value: unknown): string {
-  const email = normalizeEmailFilter(text(value))
-  if (email === '' || email.length > MAX_EMAIL) throw invalid()
+  if (typeof value !== 'string' || !EMAIL_TEXT.test(value)) throw invalid()
+  const email = normalizeEmailFilter(value)
+  if (email === '') throw invalid()
   return email
 }
 
@@ -124,7 +143,6 @@ function readEmail(value: unknown): string {
  */
 function readAddress(value: unknown, storeIp: 'full' | 'masked'): string {
   const raw = text(value)
-  if (raw === UNKNOWN_ADDRESS) throw invalid()
   if (isMaskedAddress(raw)) return raw
   if (raw.includes('%') || isIP(raw) === 0) throw invalid()
   return storeIp === 'masked' ? maskAddress(raw) : raw

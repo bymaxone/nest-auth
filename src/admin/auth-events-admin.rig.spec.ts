@@ -56,6 +56,7 @@ export interface EventsOverride {
   maxLimit?: number
   maxWindowMs?: number
   defaultLimit?: number
+  types?: string[]
 }
 
 /** One stored event of tenant `t1`; `n` makes the id, the account and the address distinct. */

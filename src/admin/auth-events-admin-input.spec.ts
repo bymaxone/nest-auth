@@ -4,7 +4,7 @@
  * @layer Test
  */
 
-import { AuthException } from '@bymax-one/nest-auth'
+import { AUTH_EVENT_TYPES, AUTH_EVENT_VOCABULARY, AuthException } from '@bymax-one/nest-auth'
 
 import { normalizeEmail } from '../server/utils/normalize-email'
 import { normalizeEmailFilter, readEventQuery, readInstant } from './auth-events-admin-input'
@@ -94,7 +94,14 @@ describe('readEventQuery', () => {
     ['an instant with an offset', { ...BASE, from: '2026-12-19T00:00:00+01:00' }],
     ['an instant with no zone', { ...BASE, from: '2026-12-19T00:00:00' }],
     ['an instant of 4-digit fractions', { ...BASE, from: '2026-12-19T00:00:00.0001Z' }],
-    ['a day the calendar lacks', { ...BASE, from: '2026-02-30T00:00:00.000Z' }],
+    [
+      'a day the calendar lacks',
+      { ...BASE, from: '2026-02-30T00:00:00.000Z', to: '2026-03-03T00:00:00.000Z' }
+    ],
+    [
+      'a day the calendar lacks as the end',
+      { ...BASE, from: '2026-02-27T00:00:00.000Z', to: '2026-02-30T00:00:00.000Z' }
+    ],
     ['an instant that is a number', { ...BASE, from: 1 }],
     ['an empty window', { ...BASE, to: BASE.from }],
     ['a reversed window', { ...BASE, from: BASE.to, to: BASE.from }],
@@ -174,13 +181,68 @@ describe('readEventQuery', () => {
 })
 
 describe('readInstant', () => {
-  it('reads an instant with and without fractions of a second', () => {
-    expect(readInstant('2026-12-19T00:00:00Z')).toBe(Date.parse('2026-12-19T00:00:00.000Z'))
-    expect(readInstant('2026-12-19T00:00:00.5Z')).toBe(Date.parse('2026-12-19T00:00:00.500Z'))
+  it.each([
+    ['2026-12-19T00:00:00Z', '2026-12-19T00:00:00.000Z'],
+    ['2026-12-19T00:00:00.5Z', '2026-12-19T00:00:00.500Z'],
+    ['2026-12-19T00:00:00.05Z', '2026-12-19T00:00:00.050Z'],
+    ['2026-12-19T00:00:00.123Z', '2026-12-19T00:00:00.123Z'],
+    ['2026-12-19T23:59:59Z', '2026-12-19T23:59:59.000Z'],
+    ['2028-02-29T00:00:00Z', '2028-02-29T00:00:00.000Z']
+  ])('reads %s as %s', (value, iso) => {
+    expect(readInstant(value)).toBe(Date.parse(iso))
   })
 
-  it('refuses a month the calendar lacks', () => {
-    expect(() => readInstant('2026-13-01T00:00:00Z')).toThrow(AuthException)
+  it.each([
+    ['a month the calendar lacks', '2026-13-01T00:00:00Z'],
+    ['a day the calendar lacks', '2026-02-30T00:00:00Z'],
+    ['the 29th of February of a common year', '2026-02-29T00:00:00Z'],
+    ['the 31st of April', '2026-04-31T00:00:00Z'],
+    ['hour 24', '2026-12-19T24:00:00Z'],
+    ['minute 60', '2026-12-19T00:60:00Z'],
+    ['second 60', '2026-12-19T00:00:60Z'],
+    ['text before the instant', 'x2026-12-19T00:00:00Z'],
+    ['text after the instant', '2026-12-19T00:00:00Zx'],
+    ['an expanded year', '+002026-12-19T00:00:00Z'],
+    ['a year under 100', '0050-01-01T00:00:00Z']
+  ])('refuses %s', (_name, value) => {
+    expect(() => readInstant(value)).toThrow(AuthException)
+  })
+})
+
+describe('the bounds of the filters', () => {
+  it('accepts a page size of one', () => {
+    expect(readEventQuery({ ...BASE, limit: 1 }, BOUNDS).limit).toBe(1)
+  })
+
+  it('accepts every type and every reason at once', () => {
+    const reasons = Object.values(AUTH_EVENT_VOCABULARY).flat()
+    expect(refused({ ...BASE, types: [...AUTH_EVENT_TYPES] })).toBe(false)
+    expect(refused({ ...BASE, reasons: [...new Set(reasons)] })).toBe(false)
+  })
+
+  it('refuses a list longer than there are values without reading an item', () => {
+    const reads: string[] = []
+    const items = new Proxy(
+      Array.from({ length: AUTH_EVENT_TYPES.length + 1 }, () => 'login'),
+      {
+        get(target, key, receiver) {
+          if (typeof key === 'string' && /^\d+$/.test(key)) reads.push(key)
+          return Reflect.get(target, key, receiver) as unknown
+        }
+      }
+    )
+    expect(refused({ ...BASE, types: items })).toBe(true)
+    expect(reads).toEqual([])
+  })
+
+  it.each([
+    ['an email of 254 characters', `${'a'.repeat(248)}@x.com`, false],
+    ['an email of 255 characters', `${'a'.repeat(249)}@x.com`, true],
+    ['an email with a control character first', '\u0001a@x.com', true],
+    ['an email with a control character last', 'a@x.com\u0001', true],
+    ['an empty email', '', true]
+  ])('reads %s', (_name, email, isRefused) => {
+    expect(refused({ ...BASE, email })).toBe(isRefused)
   })
 })
 
@@ -194,12 +256,18 @@ describe('the email normalization', () => {
 })
 
 describe('the masked address forms', () => {
-  it.each(['198.51.100.x', '::ffff:198.51.100.x', '::x', '2001::x', '2001:db8:…:x'])(
-    'reads %s as masked',
-    (value) => {
-      expect(isMaskedAddress(value)).toBe(true)
-    }
-  )
+  it.each([
+    '198.51.100.x',
+    '::ffff:198.51.100.x',
+    '::FFFF:198.51.100.x',
+    '::x',
+    '2001::x',
+    'DB8::x',
+    '2001:db8:…:x',
+    '2001:DB8:…:x'
+  ])('reads %s as masked', (value) => {
+    expect(isMaskedAddress(value)).toBe(true)
+  })
 
   it.each(['198.51.100.7', '2001:db8::1', 'unknown', '', 'x', '198.51.100.xx'])(
     'does not read %j as masked',

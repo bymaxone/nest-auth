@@ -115,14 +115,17 @@ export function openCursor(
   window: readonly [number, number],
   cursor: string
 ): string | undefined {
-  let parsed: unknown
+  let parsed: Record<string, unknown> | null
   try {
-    parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'))
+    parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as Record<
+      string,
+      unknown
+    > | null
   } catch {
     return undefined
   }
-  if (typeof parsed !== 'object' || parsed === null) return undefined
-  const { v, c, m } = parsed as Record<string, unknown>
+  if (parsed === null) return undefined
+  const { v, c, m } = parsed
   if (v !== VERSION || typeof c !== 'string' || typeof m !== 'string' || !DIGEST.test(m)) {
     return undefined
   }

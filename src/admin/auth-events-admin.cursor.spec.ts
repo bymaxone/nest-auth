@@ -4,6 +4,9 @@
  * @layer Test
  */
 
+import { hmacSha256 } from '@bymax-one/nest-auth'
+import type { AuthEventsFilter } from '@bymax-one/nest-auth'
+
 import { openCursor, sealCursor } from './auth-events-admin-cursor'
 import { KEY, MEMBER, PLATFORM, QUERY, record, rig } from './auth-events-admin.rig.spec'
 
@@ -21,6 +24,11 @@ async function firstPage(
   r.answer.value = { items: [record(1)], nextCursor: 'store-1' }
   const page = await r.service.listEvents(input, actor as never)
   return page.nextCursor as string
+}
+
+/** The fields of a sealed cursor. */
+function unwrap(sealed: string): Record<string, unknown> {
+  return JSON.parse(Buffer.from(sealed, 'base64url').toString('utf8')) as Record<string, unknown>
 }
 
 describe('the cursor of an event read', () => {
@@ -172,5 +180,86 @@ describe('openCursor and sealCursor', () => {
   it('tells an absent filter from an empty-text one', () => {
     const a = sealCursor(KEY, T1, FILTER, WINDOW, 'x')
     expect(openCursor(KEY, T1, { ...FILTER, userId: '' }, WINDOW, a)).toBeUndefined()
+  })
+
+  it('is the seal of the documented structure, with every absent filter as null', () => {
+    const expected = hmacSha256(
+      JSON.stringify({
+        domain: 'auth-event-cursor',
+        version: 1,
+        scope: { kind: 'tenant', tenantId: 't1' },
+        window: [WINDOW[0], WINDOW[1]],
+        types: null,
+        reasons: null,
+        userId: null,
+        email: null,
+        ip: null,
+        sessionFamily: null,
+        plane: null,
+        store: 'abc'
+      }),
+      KEY
+    )
+    expect(unwrap(sealCursor(KEY, T1, FILTER, WINDOW, 'abc'))).toEqual({
+      v: 1,
+      c: 'abc',
+      m: expected
+    })
+  })
+
+  it('is the seal of the documented structure, with every filter and the lists sorted', () => {
+    const filter = {
+      ...FILTER,
+      types: ['logout', 'login'],
+      reasons: ['b', 'a'],
+      userId: 'u1',
+      email: 'e@x.com',
+      ip: '198.51.100.1',
+      sessionFamily: 'sf',
+      plane: 'dashboard'
+    } as AuthEventsFilter
+    const expected = hmacSha256(
+      JSON.stringify({
+        domain: 'auth-event-cursor',
+        version: 1,
+        scope: { kind: 'tenant', tenantId: 't1' },
+        window: [WINDOW[0], WINDOW[1]],
+        types: ['login', 'logout'],
+        reasons: ['a', 'b'],
+        userId: 'u1',
+        email: 'e@x.com',
+        ip: '198.51.100.1',
+        sessionFamily: 'sf',
+        plane: 'dashboard',
+        store: 'abc'
+      }),
+      KEY
+    )
+    expect(unwrap(sealCursor(KEY, T1, filter, WINDOW, 'abc')).m).toBe(expected)
+  })
+
+  it.each([
+    ['another version', { v: 2 }],
+    ['a seal followed by more text', { m: 'SEAL-zz' }],
+    ['a seal preceded by more text', { m: 'zz-SEAL' }]
+  ])('does not open a cursor with a good seal and %s', (_name, change) => {
+    const sealed = unwrap(sealCursor(KEY, T1, FILTER, WINDOW, 'abc'))
+    const mutated = Object.fromEntries(
+      Object.entries(change).map(([key, value]) => [
+        key,
+        typeof value === 'string' ? value.replace('SEAL', sealed.m as string) : value
+      ])
+    )
+    const forged = Buffer.from(JSON.stringify({ ...sealed, ...mutated })).toString('base64url')
+    expect(openCursor(KEY, T1, FILTER, WINDOW, forged)).toBeUndefined()
+  })
+
+  it.each([
+    ['JSON null', 'null'],
+    ['text that is not JSON', 'not json']
+  ])('does not open %s', (_name, text) => {
+    expect(
+      openCursor(KEY, T1, FILTER, WINDOW, Buffer.from(text).toString('base64url'))
+    ).toBeUndefined()
   })
 })
