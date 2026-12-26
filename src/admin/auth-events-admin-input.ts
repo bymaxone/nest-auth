@@ -1,0 +1,201 @@
+/**
+ * @fileoverview Validation of what a read of the authentication event log takes, before any port is called.
+ *
+ * @layer Admin
+ */
+
+import { isIP } from 'node:net'
+
+import { AUTH_EVENT_TYPES, AUTH_EVENT_VOCABULARY } from '@bymax-one/nest-auth'
+import type { AuthEventPlane, AuthEventType, AuthEventsFilter } from '@bymax-one/nest-auth'
+
+import { invalid, readCursor, text } from './account-admin-input'
+import { isMaskedAddress } from './auth-events-admin-masked'
+import { maskAddress, UNKNOWN_ADDRESS } from './mask-address'
+
+/** The keys a read accepts. Any other key is refused, so a misspelled filter never widens a read. */
+const KEYS: ReadonlySet<string> = new Set([
+  'tenantId',
+  'from',
+  'to',
+  'types',
+  'reasons',
+  'userId',
+  'email',
+  'ip',
+  'sessionFamily',
+  'plane',
+  'cursor',
+  'limit'
+])
+
+/** An instant with a `Z` offset and at most millisecond precision. */
+const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/
+
+/** The longest email address accepted, as in RFC 5321. */
+const MAX_EMAIL = 254
+
+/** What the read side of the `events` group bounds. */
+export interface EventReadBounds {
+  maxWindowMs: number
+  maxLimit: number
+  defaultLimit: number
+  storeIp: 'full' | 'masked'
+}
+
+/** A read that passed validation: what is asked of the store, and what the caller's paging is bound to. */
+export interface EventQuery {
+  /** The filters as the store receives them. */
+  filter: AuthEventsFilter
+  /** The page size. */
+  limit: number
+  /** The caller's cursor, still sealed. */
+  cursor?: string
+  /** The window, as instants. */
+  fromMs: number
+  toMs: number
+  /** The tenant the caller named, for the service to check against the actor; `undefined` when it is not a string. */
+  tenantId: string | undefined
+}
+
+/** The value of an own property, so a key planted on `Object.prototype` is never read. */
+function own(source: object, key: string): unknown {
+  return Object.getOwnPropertyDescriptor(source, key)?.value
+}
+
+/** An ISO-8601 instant as milliseconds, or a refusal. A date the calendar does not have, such as 30 February, is refused. */
+export function readInstant(value: unknown): number {
+  if (typeof value !== 'string' || !INSTANT.test(value)) throw invalid()
+  const ms = Date.parse(value)
+  if (Number.isNaN(ms) || new Date(ms).toISOString().slice(0, 10) !== value.slice(0, 10)) {
+    throw invalid()
+  }
+  return ms
+}
+
+/** The address as login normalizes it: trimmed and lowercased. Held in step with the server's by a spec. */
+export function normalizeEmailFilter(value: string): string {
+  return value.trim().toLowerCase()
+}
+
+/** A list with no repeat, each item accepted by `accept`, of at most `max` items. */
+function distinct<T extends string>(value: unknown, max: number, accept: (item: string) => T): T[] {
+  if (!Array.isArray(value) || value.length === 0 || value.length > max) throw invalid()
+  const out = value.map((item: unknown) => {
+    if (typeof item !== 'string') throw invalid()
+    return accept(item)
+  })
+  if (new Set(out).size !== out.length) throw invalid()
+  return out
+}
+
+/** The types of a read, from the vocabulary. */
+function readTypes(value: unknown): AuthEventType[] {
+  return distinct(value, AUTH_EVENT_TYPES.length, (item) => {
+    if (!AUTH_EVENT_TYPES.includes(item as AuthEventType)) throw invalid()
+    return item as AuthEventType
+  })
+}
+
+/** The reasons of a read: each belongs to a requested type, or to any type when none is requested. */
+function readReasons(value: unknown, types: readonly AuthEventType[] | undefined): string[] {
+  const allowed = new Set<string>(
+    Object.entries(AUTH_EVENT_VOCABULARY)
+      .filter(([type]) => types === undefined || types.includes(type as AuthEventType))
+      .flatMap(([, reasons]): readonly string[] => reasons)
+  )
+  return distinct(value, allowed.size, (item) => {
+    if (!allowed.has(item)) throw invalid()
+    return item
+  })
+}
+
+/** An email filter: normalized, one to 254 characters, no control character. */
+function readEmail(value: unknown): string {
+  const email = normalizeEmailFilter(text(value))
+  if (email === '' || email.length > MAX_EMAIL) throw invalid()
+  return email
+}
+
+/**
+ * An address filter in the form the store holds. `unknown` is refused: it names every row with no address, and
+ * one handle.
+ */
+function readAddress(value: unknown, storeIp: 'full' | 'masked'): string {
+  const raw = text(value)
+  if (raw === UNKNOWN_ADDRESS) throw invalid()
+  if (isMaskedAddress(raw)) return raw
+  if (raw.includes('%') || isIP(raw) === 0) throw invalid()
+  return storeIp === 'masked' ? maskAddress(raw) : raw
+}
+
+/** The plane of a read. */
+function readPlane(value: unknown): AuthEventPlane {
+  if (value !== 'dashboard' && value !== 'platform') throw invalid()
+  return value
+}
+
+/** The page size of a read: an integer from 1 to the ceiling, or the default when absent. */
+function readLimit(value: unknown, bounds: EventReadBounds): number {
+  if (value === undefined) return bounds.defaultLimit
+  if (
+    typeof value !== 'number' ||
+    !Number.isInteger(value) ||
+    value < 1 ||
+    value > bounds.maxLimit
+  ) {
+    throw invalid()
+  }
+  return value
+}
+
+/** The window of a read, as instants. */
+function readWindow(raw: object, bounds: EventReadBounds): { fromMs: number; toMs: number } {
+  const fromMs = readInstant(own(raw, 'from'))
+  const toMs = readInstant(own(raw, 'to'))
+  if (fromMs >= toMs || toMs - fromMs > bounds.maxWindowMs) throw invalid()
+  return { fromMs, toMs }
+}
+
+/**
+ * Validates the filters and the page of a read of the event log.
+ *
+ * @param raw - What the caller passed, including the tenant, which the service reads itself.
+ * @param bounds - The read side of the `events` options.
+ * @returns The query.
+ * @throws {@link AuthException} `auth.validation` for a key that is not a parameter, a value that is malformed or over its
+ *   bound, a window that is empty or wider than `maxWindowMs`, or an `ip` of `unknown`.
+ */
+export function readEventQuery(raw: unknown, bounds: EventReadBounds): EventQuery {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw invalid()
+  if (Object.keys(raw).some((key) => !KEYS.has(key))) throw invalid()
+  const { fromMs, toMs } = readWindow(raw, bounds)
+  const types = own(raw, 'types')
+  const parsedTypes = types === undefined ? undefined : readTypes(types)
+  const reasons = own(raw, 'reasons')
+  const userId = own(raw, 'userId')
+  const email = own(raw, 'email')
+  const ip = own(raw, 'ip')
+  const sessionFamily = own(raw, 'sessionFamily')
+  const plane = own(raw, 'plane')
+  const cursor = readCursor(own(raw, 'cursor'))
+  const tenantId = own(raw, 'tenantId')
+  return {
+    filter: {
+      from: new Date(fromMs).toISOString(),
+      to: new Date(toMs).toISOString(),
+      ...(parsedTypes === undefined ? {} : { types: parsedTypes }),
+      ...(reasons === undefined ? {} : { reasons: readReasons(reasons, parsedTypes) }),
+      ...(userId === undefined ? {} : { userId: text(userId) }),
+      ...(email === undefined ? {} : { email: readEmail(email) }),
+      ...(ip === undefined ? {} : { ip: readAddress(ip, bounds.storeIp) }),
+      ...(sessionFamily === undefined ? {} : { sessionFamily: text(sessionFamily) }),
+      ...(plane === undefined ? {} : { plane: readPlane(plane) })
+    },
+    limit: readLimit(own(raw, 'limit'), bounds),
+    ...(cursor === undefined ? {} : { cursor }),
+    fromMs,
+    toMs,
+    tenantId: typeof tenantId === 'string' ? tenantId : undefined
+  }
+}

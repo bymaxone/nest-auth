@@ -48,6 +48,13 @@ export type {
   RequireReverificationOptions,
   ReverificationResult
 } from './account-admin.types'
+export { AuthEventsAdminService } from './auth-events-admin.service'
+export type {
+  AuthEventsConfig,
+  AuthEventsPage,
+  AuthEventView,
+  ListAuthEventsInput
+} from './auth-events-admin.types'
 export { WorkspaceAdminService } from './workspace-admin.service'
 export type { ListWorkspacesInput, WorkspaceReference } from './workspace-admin.service'
 export type { RawWorkspaceListParams } from './workspace-admin-input'

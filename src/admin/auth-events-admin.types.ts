@@ -1,0 +1,113 @@
+/**
+ * @fileoverview What an operator console reads from the authentication event log: the parameters of a read, the row it
+ * shows and the configuration it reports.
+ *
+ * @layer Admin
+ */
+
+import type { AuthEventPlane, AuthEventType, AuthEventVia } from '@bymax-one/nest-auth'
+
+/**
+ * One event as the console shows it. The address is never returned: `ipMasked` names the network and `ipHandle`
+ * tells two rows of one address apart.
+ */
+export interface AuthEventView {
+  /** The event's id. */
+  id: string
+  /** When it happened, an ISO-8601 instant. */
+  at: string
+  /** What happened. */
+  type: AuthEventType
+  /** The plane the event belongs to. */
+  plane: AuthEventPlane
+  /** The account, or `null` when the event names none. */
+  userId: string | null
+  /** The address as login normalizes it, in full; `null` when the host stores none (`storeEmail: 'none'`) or the event has none. */
+  email: string | null
+  /** A reason of the type's closed vocabulary, or `null`. */
+  reason: string | null
+  /**
+   * The network of the address: `203.0.113.x` for IPv4, a prefix for IPv6, `unknown` when the event has no usable
+   * address.
+   */
+  ipMasked: string
+  /**
+   * A stable, non-reversible handle for "same address" grouping: the HMAC of the address the store holds, under the key
+   * derived from `identifierKey`. With `storeIp: 'masked'` the store holds the network, so the handle groups by network;
+   * rows with no address (`unknown`) all share one handle, so read `ipMasked` first.
+   */
+  ipHandle: string
+  /** The user agent, cleaned when recorded. */
+  userAgent: string
+  /** The session family the event belongs to, or `null`. */
+  sessionFamily: string | null
+  /** How the account authenticated, when the event says. */
+  via: AuthEventVia | null
+}
+
+/** One page of events, newest first. */
+export interface AuthEventsPage {
+  /** The events of the page. A store row outside what was asked is left out, so a page can hold fewer than `limit` rows. */
+  items: AuthEventView[]
+  /** The cursor of the next page, or `null` after the last one. */
+  nextCursor: string | null
+}
+
+/**
+ * The parameters of a read of one tenant's events.
+ *
+ * A caller paging through results keeps the same `from` and `to` on every page: a cursor is bound to the query, so a
+ * moving `to` restarts at the first page.
+ */
+export interface ListAuthEventsInput {
+  /** The tenant to read. A dashboard actor may read only their own. */
+  tenantId: string
+  /** The first instant, inclusive: an ISO-8601 string with a `Z` offset. */
+  from: string
+  /** The last instant, exclusive. `to - from` is at most `maxWindowMs`, and `from` is before `to`. */
+  to: string
+  /** Only these types: at most one of each, from the vocabulary. */
+  types?: readonly AuthEventType[]
+  /** Only these reasons; each must belong to at least one requested type, or to any type when `types` is absent. */
+  reasons?: readonly string[]
+  /** Only this account: 1 to 128 characters. */
+  userId?: string
+  /** Only this address, compared after the library's normalization; never a pattern. With `storeEmail: 'none'` it matches nothing. */
+  email?: string
+  /**
+   * Only this address, compared with the stored form: an address under `storeIp: 'full'`, the network under `'masked'`
+   * (an address is reduced to its network before the store is asked). After a switch from `'full'` to `'masked'` the masked
+   * filter does not match rows stored in full. `unknown` is refused.
+   */
+  ip?: string
+  /** Only this session family. */
+  sessionFamily?: string
+  /** Only this plane. */
+  plane?: AuthEventPlane
+  /** The `nextCursor` of the previous page. A cursor of another query restarts at the first page. */
+  cursor?: string
+  /** How many rows at most: 1 to `maxLimit`; absent means `defaultLimit`. A larger value is refused. */
+  limit?: number
+}
+
+/** What {@link AuthEventsAdminService.describeConfig} reports. */
+export interface AuthEventsConfig {
+  /** An event repository is bound and `events.enabled` is on. */
+  isStoreConfigured: boolean
+  /** One bounded read of the store answered. `false` with no store, or when the read failed or timed out. */
+  isStoreReachable: boolean
+  /** The types the host records. */
+  types: AuthEventType[]
+  /** The reasons of each type of the vocabulary. */
+  reasons: Record<AuthEventType, string[]>
+  /** The widest window of one read, in milliseconds. */
+  maxWindowMs: number
+  /** The most rows of one page. */
+  maxLimit: number
+  /** The page size when `limit` is absent. */
+  defaultLimit: number
+  /** How long the store may take to answer a read, in milliseconds. */
+  timeoutMs: number
+  /** How long the host keeps events, in days. Declared by the host and not enforced by the library. */
+  retentionDays: number
+}
