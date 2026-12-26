@@ -17,8 +17,11 @@ import { AuthException } from '../errors/auth-exception'
 import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
 import type { AuthResult, PlatformAuthResult } from '../interfaces/auth-result.interface'
 import type { IEmailProvider } from '../interfaces/email-provider.interface'
-import type { IPlatformUserRepository } from '../interfaces/platform-user-repository.interface'
-import type { IUserRepository } from '../interfaces/user-repository.interface'
+import type {
+  AuthPlatformUser,
+  IPlatformUserRepository
+} from '../interfaces/platform-user-repository.interface'
+import type { AuthUser, IUserRepository } from '../interfaces/user-repository.interface'
 import { logEvent } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { stringifyJson } from '../utils/captured-builtins'
@@ -28,9 +31,11 @@ import { DEFAULT_RECOVERY_CODE_COUNT, generateRecoveryCodes } from '../utils/mfa
 import { committedSafeUser } from '../utils/mfa-safe-user'
 import { decryptMfaSecret, encryptMfaSecret } from '../utils/mfa-secret-cipher'
 import { parsePlainRecoveryCodes, parseSetupData, type MfaSetupData } from '../utils/mfa-setup-data'
+import { recordAccountEvent } from '../utils/record-account-event'
 import { runDetached } from '../utils/run-detached'
 import { revokeEverySession } from '../utils/session-revocation'
 import { checked, pinned, PinnedAll } from '../utils/settle'
+import { AuthEventsRecorder } from './auth-events.recorder'
 import { MfaChallengeService } from './mfa-challenge.service'
 import { MfaFlowLockoutService } from './mfa-flow-lockout.service'
 import { MfaManagementService } from './mfa-management.service'
@@ -119,7 +124,10 @@ export class MfaService {
     @Inject(ReauthenticationService) private readonly reauthentication: ReauthenticationService,
     @Inject(SessionService) private readonly sessionService: SessionService,
     @Inject(BYMAX_AUTH_EMAIL_PROVIDER) private readonly emailProvider: IEmailProvider,
-    @Inject(BYMAX_AUTH_HOOKS) private readonly hooks: IAuthHooks
+    @Inject(BYMAX_AUTH_HOOKS) private readonly hooks: IAuthHooks,
+    @Inject(AuthEventsRecorder)
+    @Optional()
+    private readonly events: AuthEventsRecorder | null = null
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -371,8 +379,23 @@ export class MfaService {
     // bump a stolen access token keeps clearing every MFA-gated route for its remaining lifetime.
     // Scoped to the caller's plane: the id spaces of the two repositories may collide, and an
     // unscoped revoke would log out the unrelated account sharing the id.
-    await pinned(this.endSessionsForNewFactor(userId, tenantId, context))
+    await pinned(this.endSessionsOrRecord(user, userId, context, tenantId, ip, userAgent))
 
+    await pinned(this.announceEnabled(user, userId, context, tenantId, ip, userAgent))
+  }
+
+  /**
+   * Tells the owner, the host and the event store that the factor is on. The record comes last, so
+   * a refused append in required mode leaves the notice sent and the hook fired.
+   */
+  private async announceEnabled(
+    user: AuthUser | AuthPlatformUser,
+    userId: string,
+    context: 'dashboard' | 'platform',
+    tenantId: string | undefined,
+    ip: string,
+    userAgent: string
+  ): Promise<void> {
     logEvent(this.logger, 'AUTH_MFA_ENABLED', { plane: context, userId })
     notifyMfaChange(
       this.logger,
@@ -401,6 +424,47 @@ export class MfaService {
           }),
         'afterMfaEnabled'
       )
+    }
+
+    await pinned(this.recordEnabled(user, userId, context, tenantId, ip, userAgent))
+  }
+
+  private async recordEnabled(
+    user: AuthUser | AuthPlatformUser,
+    userId: string,
+    context: 'dashboard' | 'platform',
+    tenantId: string | undefined,
+    ip: string,
+    userAgent: string
+  ): Promise<void> {
+    await pinned(
+      recordAccountEvent(
+        this.events,
+        'mfa_enabled',
+        { userId, plane: context, tenantId, email: user.email },
+        { ip, userAgent }
+      )
+    )
+  }
+
+  /** Ends the sessions the new factor outdates; a refused sweep still stores the event, since a repeat could not. */
+  private async endSessionsOrRecord(
+    user: AuthUser | AuthPlatformUser,
+    userId: string,
+    context: 'dashboard' | 'platform',
+    tenantId: string | undefined,
+    ip: string,
+    userAgent: string
+  ): Promise<void> {
+    try {
+      await pinned(this.endSessionsForNewFactor(userId, tenantId, context))
+    } catch (error: unknown) {
+      try {
+        await pinned(this.recordEnabled(user, userId, context, tenantId, ip, userAgent))
+      } catch {
+        // The sweep's refusal outranks the append's.
+      }
+      throw error
     }
   }
 

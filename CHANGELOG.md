@@ -36,6 +36,19 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 - `HookContext.actor`, the `AdminAuditActor` that removed an account, on `beforeAccountDeletion` and `afterAccountDeletion` when `AuthAccountAdminService.deleteUser` made the removal, so a host's audit or legal-hold hook can say who acted. The same context reaches `onWorkspaceEvent` for the `member.removed` event of each membership the removal drops, so that hook also carries the actor. It is additive and optional; it is absent on the account's own deletion and on every hook outside a removal made by `deleteUser`.
   **Apply to a derived backend:** nothing is required; a hook that wants the actor reads `context.actor` and treats `undefined` as the account's own deletion.
+- The authentication event port, third part (second-factor events): the module now records `mfa_enabled`,
+  `mfa_disabled`, `mfa_reset` and `mfa_challenge_failed`, on the dashboard and the platform plane, with the same
+  options and `events.types` as the earlier types. `mfa_challenge_failed` is stored for a wrong code at the MFA
+  challenge, with the address of the account and no reason; a locked-out attempt records nothing. The other three
+  are stored after the change, its notice and its hook, and `mfa_disabled` and `mfa_reset` only by the call that
+  cleared the factor: a reset of an account with no factor records nothing. `mfa_reset` stores the address
+  `unknown` and an empty agent, since an administrator's call carries no request. With `events.mode: 'required'` a
+  refused append answers `503 auth.service_unavailable` with the factor already changed; for `mfa_challenge_failed`
+  it answers `503 auth.service_unavailable` instead of `auth.mfa_invalid_code`, with the failure already counted. A
+  record never replaces or delays a hook, a notice or a session sweep: the closing sweep of a disable or reset runs
+  whether or not the append is refused, and the event of an enable, a disable or a reset is stored whether or not
+  the sweep beside it is refused (when both are refused the caller gets the sweep's error).
+  **Apply to a derived backend:** nothing is required; a host that enabled `events` receives these types.
 
 ### Changed
 
