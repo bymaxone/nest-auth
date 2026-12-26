@@ -142,7 +142,7 @@ describe('check-published-surface: the snippet compiler', () => {
     assert.match(out, /snippet-02\.ts\(2,7\): error TS2345/)
   })
 
-  /** A snippet that does not parse and is otherwise correct stays a note, as before. */
+  /** A snippet that does not parse and is otherwise correct is reported as a note. */
   it('keeps an unparsable snippet as a note when nothing else is wrong', () => {
     const { status, out } = runGate(fakePackage([`${IMPORT}const unfinished = `]))
     assert.equal(status, 0, out)
