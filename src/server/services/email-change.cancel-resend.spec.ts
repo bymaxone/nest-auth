@@ -18,6 +18,7 @@ import type { EmailChangeLifecycleEvent } from '../interfaces/auth-hooks.interfa
 import { readIndexValue } from '../redis/email-change.script'
 import type { AuthRedisService } from '../redis/auth-redis.service'
 import { EmailChangeService } from './email-change.service'
+import { settleDefaults, settleMocks } from '../__tests__/settle-mocks'
 
 const HMAC_KEY = 'test-hmac-key'
 const FIRST = 'first@example.com'
@@ -37,8 +38,7 @@ const mockEmailProvider = {
 const mockPasswordService = { compare: jest.fn() }
 const mockBruteForce = {
   isLockedOut: jest.fn(),
-  recordFailure: jest.fn(),
-  resetFailures: jest.fn()
+  ...settleMocks()
 }
 const onEmailChangeLifecycle = jest.fn()
 
@@ -71,6 +71,7 @@ describe('cancelling and resending a pending address change', () => {
     mockUserRepo.findByEmail.mockResolvedValue(null)
     mockPasswordService.compare.mockResolvedValue(true)
     mockBruteForce.isLockedOut.mockResolvedValue(false)
+    settleDefaults(mockBruteForce)
     mockEmailProvider.sendEmailChangeVerification.mockResolvedValue(undefined)
     mockEmailProvider.sendEmailChangeCancelledNotification.mockResolvedValue(undefined)
     onEmailChangeLifecycle.mockResolvedValue(undefined)

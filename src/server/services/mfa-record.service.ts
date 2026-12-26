@@ -357,10 +357,27 @@ export class MfaRecordService {
     tenantId: string | undefined
   ): Promise<boolean> {
     if (!verifyTotp(secretBase32, code, window)) return false
+    return await pinned(this.claimTotp(context, userId, code, window, tenantId))
+  }
 
-    // The HMAC ties the replay key to the tenant-scoped subject and the specific code — preventing
-    // cross-tenant AND cross-plane replay, and avoiding plaintext code storage in Redis. Two
-    // tenants' user `1` do not share a marker, so one cannot burn the other's code.
+  /**
+   * Marks a TOTP code as spent for the account, so a second submission inside the window is a replay.
+   *
+   * The marker is `tu:{hmac}` with `hmac = hmacSha256("{userSubject}:{code}", hmacKey)`, which ties it
+   * to the tenant-scoped subject and the specific code — preventing cross-tenant AND cross-plane
+   * replay, and avoiding plaintext code storage in Redis. Two tenants' user `1` do not share a
+   * marker, so one cannot burn the other's code. It checks nothing about the code itself: the caller
+   * has verified it and settles the failure counter around this claim.
+   *
+   * @returns `true` for the one submission that claimed the code, `false` for a replay.
+   */
+  async claimTotp(
+    context: 'dashboard' | 'platform',
+    userId: string,
+    code: string,
+    window: number,
+    tenantId: string | undefined
+  ): Promise<boolean> {
     const ttl = totpAntiReplayTtlSeconds(window)
     const replayKey = `tu:${hmacSha256(`${userSubject(context, userId, tenantId)}:${code}`, this.options.hmacKey)}`
     return await pinned(this.redis.setnx(replayKey, ttl))

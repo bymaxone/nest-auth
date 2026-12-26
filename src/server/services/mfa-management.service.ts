@@ -15,6 +15,7 @@ import {
   GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
+import { verifyTotp } from '../crypto/totp'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
@@ -38,7 +39,7 @@ import { revokeEverySession } from '../utils/session-revocation'
 import { checked, pinned, PinnedAll } from '../utils/settle'
 import { AuthEventsRecorder } from './auth-events.recorder'
 import type { MfaConfig } from './mfa-challenge.service'
-import { MfaFlowLockoutService } from './mfa-flow-lockout.service'
+import { MfaFlowLockoutService, type MfaFlowPlane } from './mfa-flow-lockout.service'
 import { MfaRecordService } from './mfa-record.service'
 
 /** The plane, account and tenant an MFA change applies to. */
@@ -321,29 +322,32 @@ export class MfaManagementService {
     const { userId, context, tenantId } = scope
     const flow = origin === 'regenerateRecoveryCodes' ? 'recovery_codes' : 'disable'
     if (await pinned(this.flowLockout.isLockedOut('disable', context, userId, tenantId))) {
-      logEvent(this.logger, 'AUTH_MFA_LOCKED', { plane: context, flow })
-      throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_LOCKED)
+      this.refuseLocked(context, flow)
     }
     if (!user.mfaSecret) {
       // mfaEnabled is true but mfaSecret is absent — database inconsistency.
       throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
     }
-    const valid = await pinned(
-      this.records.verifyTotpWithAntiReplay(
-        context,
-        userId,
-        decryptMfaSecret(user.mfaSecret, mfa),
-        code,
-        mfa.totpWindow,
-        tenantId
-      )
+    const secret = decryptMfaSecret(user.mfaSecret, mfa)
+    // A wrong code, a replayed one and a right one tried after the limit are settled against the
+    // counter in the order the verdict needs; the locked answer is the one the early read gives.
+    const verdict = await pinned(
+      this.flowLockout.settleCode('disable', context, userId, tenantId, {
+        valid: verifyTotp(secret, code, mfa.totpWindow),
+        claim: () => this.records.claimTotp(context, userId, code, mfa.totpWindow, tenantId)
+      })
     )
-    if (!valid) {
-      await pinned(this.flowLockout.recordFailure('disable', context, userId, tenantId))
+    if (verdict === 'locked') this.refuseLocked(context, flow)
+    if (verdict === 'wrong') {
       logEvent(this.logger, 'AUTH_MFA_CODE_INVALID', { plane: context, flow })
       throw new AuthException(AUTH_ERROR_CODES.MFA_INVALID_CODE)
     }
-    await pinned(this.flowLockout.reset('disable', context, userId, tenantId))
+  }
+
+  /** Answers a change the counter has locked, whether the read or the settled attempt found it. */
+  private refuseLocked(context: MfaFlowPlane, flow: string): never {
+    logEvent(this.logger, 'AUTH_MFA_LOCKED', { plane: context, flow })
+    throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_LOCKED)
   }
 
   /**

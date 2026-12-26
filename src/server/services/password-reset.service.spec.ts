@@ -38,6 +38,7 @@ import { sleep } from '../utils/sleep'
 import type { Request } from 'express'
 import { eventsReceived, expectEvent } from '../__tests__/log-events'
 import { storedResetRecord } from './__tests__/reset-record-fixtures'
+import { settleDefaults, settleMocks } from '../__tests__/settle-mocks'
 
 const mockSleep = sleep as jest.MockedFunction<typeof sleep>
 
@@ -66,6 +67,7 @@ const JWT_SECRET = 'test-secret-32-characters-minimum'
 const HMAC_KEY = createHash('sha256')
   .update(`bymax-auth:hmac-key:v1:${JWT_SECRET}`, 'utf8')
   .digest('hex')
+const INVALID = { response: { error: { code: AUTH_ERROR_CODES.INVALID_CREDENTIALS } } }
 
 const mockOptions = {
   passwordReset: {
@@ -113,8 +115,7 @@ const mockPasswordService = {
 /** The current-password re-proof is counted like a login; unlocked unless a case says otherwise. */
 const mockBruteForce = {
   isLockedOut: jest.fn().mockResolvedValue(false),
-  recordFailure: jest.fn(),
-  resetFailures: jest.fn()
+  ...settleMocks()
 }
 
 const mockSessionService = {
@@ -178,6 +179,7 @@ describe('PasswordResetService', () => {
 
   beforeEach(async () => {
     jest.clearAllMocks()
+    settleDefaults(mockBruteForce)
 
     // Default mock implementations
     mockUserRepo.findByEmail.mockResolvedValue(null)
@@ -251,9 +253,7 @@ describe('PasswordResetService', () => {
 
       await expect(
         service.changePassword('u1', 'tenant-1', dto, 'raw-refresh')
-      ).rejects.toMatchObject({
-        response: { error: { code: AUTH_ERROR_CODES.INVALID_CREDENTIALS } }
-      })
+      ).rejects.toMatchObject(INVALID)
       expect(mockUserRepo.updatePassword).not.toHaveBeenCalled()
       expect(mockSessionService.revokeAllExceptCurrent).not.toHaveBeenCalled()
     })
@@ -266,9 +266,7 @@ describe('PasswordResetService', () => {
 
       await expect(
         service.changePassword('u1', 'tenant-1', dto, 'raw-refresh')
-      ).rejects.toMatchObject({
-        response: { error: { code: AUTH_ERROR_CODES.INVALID_CREDENTIALS } }
-      })
+      ).rejects.toMatchObject(INVALID)
       expect(mockPasswordService.compare).not.toHaveBeenCalled()
     })
 
@@ -292,23 +290,20 @@ describe('PasswordResetService', () => {
 
     it('counts a wrong current password against that budget', async () => {
       mockPasswordService.compare.mockResolvedValue(false)
-      mockBruteForce.recordFailure.mockClear()
 
       await expect(
         service.changePassword('u1', 'tenant-1', dto, 'raw-refresh')
-      ).rejects.toBeDefined()
+      ).rejects.toMatchObject(INVALID)
 
-      expect(mockBruteForce.recordFailure).toHaveBeenCalledTimes(1)
+      expect(mockBruteForce.settleFailure).toHaveBeenCalledTimes(1)
     })
 
     // Cleared on success, so a user who mistypes twice and then gets it right is not carrying
     // a budget toward a lockout they never earned.
     it('clears the budget once the current password is proved', async () => {
-      mockBruteForce.resetFailures.mockClear()
-
       await service.changePassword('u1', 'tenant-1', dto, 'raw-refresh')
 
-      expect(mockBruteForce.resetFailures).toHaveBeenCalledTimes(1)
+      expect(mockBruteForce.settleSuccess).toHaveBeenCalledWith(expect.any(String), { reset: true })
     })
 
     // A verified token whose subject no longer exists answers the same way, rather than
@@ -318,9 +313,7 @@ describe('PasswordResetService', () => {
 
       await expect(
         service.changePassword('u1', 'tenant-1', dto, 'raw-refresh')
-      ).rejects.toMatchObject({
-        response: { error: { code: AUTH_ERROR_CODES.INVALID_CREDENTIALS } }
-      })
+      ).rejects.toMatchObject(INVALID)
     })
 
     // ASVS v5 §7.4.3: a credential change offers to end every other session. The caller's device
@@ -392,9 +385,7 @@ describe('PasswordResetService', () => {
 
       await expect(
         service.changePassword('u1', 'tenant-1', dto, 'raw-refresh')
-      ).rejects.toMatchObject({
-        response: { error: { code: AUTH_ERROR_CODES.INVALID_CREDENTIALS } }
-      })
+      ).rejects.toMatchObject(INVALID)
       expect(mockSessionService.resolveLiveSession).not.toHaveBeenCalled()
     })
 
@@ -470,9 +461,11 @@ describe('PasswordResetService', () => {
     it('keys the failure budget to the account, the flow and the tenant', async () => {
       await service.changePassword('u1', 'tenant-1', dto, 'raw-refresh')
 
-      expect(mockBruteForce.resetFailures).toHaveBeenCalledWith(
-        hmacSha256(`reauth:change-password:${userSubject('dashboard', 'u1', 'tenant-1')}`, HMAC_KEY)
-      )
+      const subject = userSubject('dashboard', 'u1', 'tenant-1')
+      expect(mockBruteForce.settleSuccess.mock.calls[0]).toEqual([
+        hmacSha256(`reauth:change-password:${subject}`, HMAC_KEY),
+        { reset: true }
+      ])
     })
 
     // The tenant arm as its own failure: the same id in two tenants must not share one budget.
@@ -484,11 +477,11 @@ describe('PasswordResetService', () => {
     // isolation comes from the preimage this code is supposed to build.
     it('gives the same id in two tenants two different budgets', async () => {
       await service.changePassword('u1', 'tenant-1', dto, 'raw-refresh')
-      const first = mockBruteForce.resetFailures.mock.calls[0]?.[0]
+      const first = mockBruteForce.settleSuccess.mock.calls[0]?.[0]
 
-      mockBruteForce.resetFailures.mockClear()
+      mockBruteForce.settleSuccess.mockClear()
       await service.changePassword('u1', 'tenant-2', dto, 'raw-refresh')
-      const second = mockBruteForce.resetFailures.mock.calls[0]?.[0]
+      const second = mockBruteForce.settleSuccess.mock.calls[0]?.[0]
 
       expect(first).toBe(
         hmacSha256(`reauth:change-password:${userSubject('dashboard', 'u1', 'tenant-1')}`, HMAC_KEY)

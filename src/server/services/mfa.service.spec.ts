@@ -30,6 +30,7 @@ import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
 import { TokenManagerService } from './token-manager.service'
 import { eventOf, expectEvent } from '../__tests__/log-events'
+import { settleDefaults, settleMocks } from '../__tests__/settle-mocks'
 
 // ---------------------------------------------------------------------------
 // Test constants
@@ -125,7 +126,7 @@ const mockTokenManager = {
 
 const mockBruteForce = {
   isLockedOut: jest.fn(),
-  recordFailure: jest.fn(),
+  ...settleMocks(),
   resetFailures: jest.fn()
 }
 
@@ -239,7 +240,7 @@ describe('MfaService', () => {
     mockUserRepo.findById.mockResolvedValue(AUTH_USER_MFA_DISABLED)
     mockUserRepo.updateMfa.mockResolvedValue(undefined)
     mockBruteForce.isLockedOut.mockResolvedValue(false)
-    mockBruteForce.recordFailure.mockResolvedValue(undefined)
+    settleDefaults(mockBruteForce)
     mockBruteForce.resetFailures.mockResolvedValue(undefined)
     mockPasswordService.hash.mockResolvedValue('$scrypt$hashed')
     // The ordinary case for the flows under test: the caller re-proved their password.
@@ -342,22 +343,21 @@ describe('MfaService', () => {
     it('should count a wrong password against that budget and clear it on success', async () => {
       mockUserRepo.findById.mockResolvedValue(AUTH_USER_MFA_DISABLED)
       mockPasswordService.compare.mockResolvedValue(false)
-      mockBruteForce.recordFailure.mockClear()
+      mockBruteForce.settleFailure.mockClear()
 
       await expect(service.setup('user-1', 'dashboard', 'wrong', 'tenant-1')).rejects.toThrow(
         AuthException
       )
       // One counter: the tenant-scoped one. A tenant-less counter would be shared with the same user
       // id in another tenant.
-      expect(mockBruteForce.recordFailure).toHaveBeenCalledTimes(1)
+      expect(mockBruteForce.settleFailure).toHaveBeenCalledTimes(1)
 
       mockPasswordService.compare.mockResolvedValue(true)
       mockRedis.setIfAbsent.mockResolvedValue(true)
-      mockBruteForce.resetFailures.mockClear()
 
       await service.setup('user-1', 'dashboard', 'right', 'tenant-1')
       // Success clears the one counter the failure was recorded under.
-      expect(mockBruteForce.resetFailures).toHaveBeenCalledTimes(1)
+      expect(mockBruteForce.settleSuccess).toHaveBeenCalledWith(expect.any(String), { reset: true })
     })
 
     // Scenario: an account provisioned purely through OAuth, which has no local password.
@@ -1372,7 +1372,7 @@ describe('MfaService', () => {
         AuthException
       )
       // Brute-force identifier is an HMAC — verify it is hash-shaped (not the raw user ID).
-      expect(mockBruteForce.recordFailure).toHaveBeenCalledWith(
+      expect(mockBruteForce.settleFailure).toHaveBeenCalledWith(
         expect.stringMatching(/^[a-f0-9]{64}$/)
       )
     })
@@ -1511,7 +1511,7 @@ describe('MfaService', () => {
         service.challenge('mfa.temp.fresh', '111111', '1.2.3.4', 'Browser')
       ).rejects.toThrow(AuthException)
 
-      const identifiers = mockBruteForce.recordFailure.mock.calls.map((call) => call[0] as string)
+      const identifiers = mockBruteForce.settleFailure.mock.calls.map((call) => call[0] as string)
       // Two attempts, one counter each.
       expect(identifiers).toHaveLength(2)
       // Each login records the SAME key — nothing in the login path reset it between — so the
@@ -2213,7 +2213,7 @@ describe('MfaService', () => {
       // Anti-replay call: key must be 'tu:' + 64-char HMAC hex; TTL must be 90 seconds.
       expect(mockRedis.setnx).toHaveBeenCalledWith(expect.stringMatching(/^tu:[a-f0-9]{64}$/), 90)
       // Replayed codes count as failed attempts to prevent lockout bypass via known valid codes.
-      expect(mockBruteForce.recordFailure).toHaveBeenCalled()
+      expect(mockBruteForce.settleFailure).toHaveBeenCalled()
     })
 
     // Verifies that malformed recovery codes (non-6-digit strings with invalid format) are still
@@ -3184,7 +3184,7 @@ describe('MfaService', () => {
       await expect(
         service.disable('user-1', '000000', '1.2.3.4', 'Browser', 'dashboard', 'tenant-1')
       ).rejects.toThrow(AuthException)
-      expect(mockBruteForce.recordFailure).toHaveBeenCalled()
+      expect(mockBruteForce.settleFailure).toHaveBeenCalled()
       expectEvent(warnSpy, 'AUTH_MFA_CODE_INVALID', { plane: 'dashboard', flow: 'disable' })
       warnSpy.mockRestore()
     })
@@ -3674,7 +3674,7 @@ describe('MfaService', () => {
           'tenant-1'
         )
       ).rejects.toThrow(AuthException)
-      expect(mockBruteForce.recordFailure).toHaveBeenCalledWith(
+      expect(mockBruteForce.settleFailure).toHaveBeenCalledWith(
         hmacSha256('disable:dashboard:8:tenant-1:user-1', HMAC_KEY)
       )
       expectEvent(warnSpy, 'AUTH_MFA_CODE_INVALID', { plane: 'dashboard', flow: 'recovery_codes' })
@@ -4505,9 +4505,9 @@ describe('MfaService', () => {
       await expect(service.challenge('t.a', '000000', '1.2.3.4', 'B')).rejects.toThrow(
         AuthException
       )
-      const tenantA = mockBruteForce.recordFailure.mock.calls.map((c) => c[0] as string)
+      const tenantA = mockBruteForce.settleFailure.mock.calls.map((c) => c[0] as string)
 
-      mockBruteForce.recordFailure.mockClear()
+      mockBruteForce.settleFailure.mockClear()
       mockTokenManager.verifyMfaTempToken.mockResolvedValue({
         userId: 'user-1',
         context: 'dashboard',
@@ -4517,7 +4517,7 @@ describe('MfaService', () => {
       await expect(service.challenge('t.b', '000000', '1.2.3.4', 'B')).rejects.toThrow(
         AuthException
       )
-      const tenantB = mockBruteForce.recordFailure.mock.calls.map((c) => c[0] as string)
+      const tenantB = mockBruteForce.settleFailure.mock.calls.map((c) => c[0] as string)
 
       // The scoped identifier (recorded first) is tenant-specific and MUST differ; the legacy
       // identifier (recorded second) is shared across tenants — which is exactly the collision the
@@ -4551,7 +4551,7 @@ describe('MfaService', () => {
       await expect(service.challenge('p.fail', '000000', '1.2.3.4', 'B')).rejects.toThrow(
         AuthException
       )
-      expect(mockBruteForce.recordFailure).toHaveBeenCalledTimes(1)
+      expect(mockBruteForce.settleFailure).toHaveBeenCalledTimes(1)
     })
 
     // A code is a replay when it was already claimed on EITHER key. If the scoped marker is taken

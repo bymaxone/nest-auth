@@ -39,7 +39,7 @@
     "[\"src/server/services/mfa.service.ts\",[\"member\",\"MfaService\",\"verifyAndEnable\"]]": 65,
     "[\"src/server/services/platform-auth.service.ts\",[\"member\",\"PlatformAuthService\",\"login\"]]": 69,
     "[\"src/server/services/platform-auth.service.ts\",[\"member\",\"PlatformAuthService\",\"refresh\"]]": 53,
-    "[\"src/server/services/reauthentication.service.ts\",[\"member\",\"ReauthenticationService\",\"assertReauthenticated\"]]": 54,
+    "[\"src/server/services/reauthentication.service.ts\",[\"member\",\"ReauthenticationService\",\"assertReauthenticated\"]]": 51,
     "[\"src/server/services/token-manager.service.ts\",[\"member\",\"TokenManagerService\",\"issueTokens\"]]": 51,
     "[\"src/server/services/token-manager.service.ts\",[\"member\",\"TokenManagerService\",\"reissuePlatformTokens\"]]": 59,
     "[\"src/server/services/token-manager.service.ts\",[\"member\",\"TokenManagerService\",\"reissueTokens\"]]": 55,
