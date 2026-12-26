@@ -38,8 +38,8 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   options and `events.types` as the earlier types. `mfa_challenge_failed` is stored for a wrong code at the MFA
   challenge, with the address of the account and no reason; a locked-out attempt records nothing. The other three
   are stored after the change, its notice and its hook, and `mfa_disabled` and `mfa_reset` only by the call that
-  cleared the factor: a reset of an account with no factor records nothing. `mfa_reset` has an empty address and
-  agent, since an administrator's call carries no request. With `events.mode: 'required'` a refused append
+  cleared the factor: a reset of an account with no factor records nothing. `mfa_reset` stores the address
+  `unknown` and an empty agent, since an administrator's call carries no request. With `events.mode: 'required'` a refused append
   answers `503 auth.service_unavailable` with the factor already changed; for `mfa_challenge_failed` it answers
   `503 auth.service_unavailable` instead of `auth.mfa_invalid_code`, with the failure already counted. A record
   never replaces or delays a hook, a notice or a session sweep: the closing sweep of a disable or reset runs
