@@ -106,6 +106,7 @@ describe('suspend', () => {
     const s = build()
     await s.actions.suspend(REF, DASH, { reason: 'abuse' })
     expect(s.calls).toEqual(['write', 'invalidate', 'revoke'])
+    expect(s.auth.revokeAllSessions).toHaveBeenCalledWith({ userId: 'u1', tenantId: 't1' })
     expect(s.directory?.updateStatusGuarded).toHaveBeenCalledWith({
       tenantId: 't1',
       userId: 'u1',
@@ -260,6 +261,7 @@ describe('reactivate', () => {
     const s = build({ found: row({ status: 'suspended' }) })
     await s.actions.reactivate(REF, DASH)
     expect(s.calls).toEqual(['revoke', 'write', 'invalidate'])
+    expect(s.auth.revokeAllSessions).toHaveBeenCalledWith({ userId: 'u1', tenantId: 't1' })
     expect(s.events.at(-1)?.action).toBe('auth.user.reactivated')
   })
 
