@@ -196,9 +196,9 @@ export class TenantStatusActions {
    * @param input - `{ tenantId }`.
    * @param actor - A platform administrator or a system caller.
    * @returns The stored row; the row as it was when no deletion is scheduled.
-   * @throws {@link AuthException} as {@link TenantStatusActions.suspendTenant}; a deletion whose instant
-   *   has passed is refused with `details.field` `'status'`, as is a report that failed to be forgotten
-   *   with `auth.tenant_registry_unavailable`.
+   * @throws {@link AuthException} as {@link TenantStatusActions.suspendTenant}. A deletion whose instant
+   *   has passed answers `auth.tenant_conflict` with `details.field` `'status'`. A record of the report
+   *   that could not be removed answers `auth.tenant_registry_unavailable`, with nothing written.
    */
   async cancelTenantDeletion(input: TenantIdInput, actor: AdminActorInput): Promise<AuthTenant> {
     const caller = assertActor(actor, SCOPE)

@@ -4,6 +4,8 @@
  * @layer Admin
  */
 
+import { types } from 'node:util'
+
 import { invalid } from './account-admin-input'
 import { own } from './tenant-admin-input'
 import { readNewTenantId, recordOf } from './tenant-admin-write-input'
@@ -31,8 +33,8 @@ export interface StatusRequest {
  * @param raw - What the caller passed.
  * @param keys - The keys this write takes besides `tenantId`.
  * @returns The tenant id and the reason, `null` when none was given.
- * @throws {@link AuthException} `auth.validation` for any other key, a key not in `keys`, a reason that is empty, longer than
- *   256 characters or holds a control character, and an id that is malformed.
+ * @throws {@link AuthException} `auth.validation` for any other key, a key not in `keys`, a reason that is empty,
+ *   longer than 256 characters or holds a control character, and an id that is malformed.
  */
 export function readStatusRequest(
   raw: unknown,
@@ -64,7 +66,8 @@ export function readStatusRequest(
  *   instant sooner than `minDays` days from `now`.
  */
 export function readDeleteAfter(raw: unknown, minDays: number, now: Date): Date {
-  if (Object.prototype.toString.call(raw) !== '[object Date]') throw invalid()
+  // `types.isDate` reads the internal slot: an object that only claims `Symbol.toStringTag` of `'Date'` has none.
+  if (!types.isDate(raw)) throw invalid()
   const time = Date.prototype.getTime.call(raw) as number
   if (!Number.isFinite(time) || time < now.getTime() + minDays * DAY_MS) throw invalid()
   return new Date(time)

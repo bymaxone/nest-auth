@@ -5,7 +5,9 @@
  * reports `auth.tenant.deletion_due` through the host's `onAdminAction` hook, and the host purges. The
  * report is at least once: a claim of sixty seconds keeps concurrent lookups from reporting together, a
  * hook that throws leaves the claim to expire so a later lookup reports again, and a hook that returns
- * leaves a marker for ninety days. A lookup never fails because of the report.
+ * leaves a marker for ninety days. The wait for the hook is bounded at three seconds: a hook that does not
+ * answer in that time is logged, writes no marker and leaves the claim to expire, so it is reported again,
+ * and a lookup is delayed by at most that long. A lookup never fails because of the report.
  *
  * @layer Services
  */
@@ -16,11 +18,14 @@ import { sha256 } from '../crypto/secure-token'
 import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
 import { logStore } from '../observability/log-event'
 import type { AuthRedisService } from '../redis/auth-redis.service'
-import { pinned } from '../utils/settle'
+import { awaiting, pinned, withDeadline } from '../utils/settle'
 import type { GateTenant } from './tenant-registry-cache'
 
 /** How long one lookup holds the right to report, in seconds. */
 const CLAIM_SECONDS = 60
+
+/** How long a lookup waits for the host's hook, in milliseconds. */
+const REPORT_TIMEOUT_MS = 3000
 
 /** How long a reported instant is remembered, in seconds: ninety days. */
 const REPORTED_SECONDS = 90 * 24 * 60 * 60
@@ -67,23 +72,30 @@ export async function reportDeletionDue(
   tenant: GateTenant,
   now: Date
 ): Promise<void> {
-  const { deletionScheduledFor: scheduledFor } = tenant
-  if (tenant.status !== 'pending_deletion' || scheduledFor === null) return
-  const notify = hooks?.onAdminAction?.bind(hooks)
-  if (scheduledFor.getTime() > now.getTime() || notify === undefined) return
   try {
+    const { deletionScheduledFor: scheduledFor } = tenant
+    if (tenant.status !== 'pending_deletion' || scheduledFor === null) return
+    const notify = hooks?.onAdminAction?.bind(hooks)
+    if (scheduledFor.getTime() > now.getTime() || notify === undefined) return
     const key = markerKey(tenant.id, scheduledFor)
     if (!(await pinned(redis.setIfAbsent(key, '1', CLAIM_SECONDS)))) return
-    await pinned(
-      notify({
-        action: TENANT_DELETION_DUE_ACTION,
-        actor: { id: TENANT_DELETION_DUE_ACTOR },
-        target: { type: 'tenant', id: tenant.id },
-        outcome: 'succeeded',
-        at: now.toISOString(),
-        details: { deletionScheduledFor: scheduledFor.toISOString() }
-      })
+    const answered = await awaiting(
+      withDeadline(
+        async () =>
+          notify({
+            action: TENANT_DELETION_DUE_ACTION,
+            actor: { id: TENANT_DELETION_DUE_ACTOR },
+            target: { type: 'tenant', id: tenant.id },
+            outcome: 'succeeded',
+            at: now.toISOString(),
+            details: { deletionScheduledFor: scheduledFor.toISOString() }
+          }),
+        REPORT_TIMEOUT_MS,
+        'tenant deletion report timed out'
+      )
     )
+    // Read the box: a hook that threw or did not answer in time throws here and leaves the claim to expire.
+    void answered.value
     await pinned(redis.set(key, '1', REPORTED_SECONDS))
   } catch (error: unknown) {
     logStore(logger, 'AUTH_STORE_DEGRADED', 'tenant_deletion_due', error)

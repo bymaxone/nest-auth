@@ -301,6 +301,7 @@ describe('TenantStatusActions — scheduling and cancelling a deletion', () => {
   it.each([
     ['not a Date', '2030-01-01'],
     ['an invalid Date', new Date('nope')],
+    ['an object that only claims to be a Date', { [Symbol.toStringTag]: 'Date' }],
     ['absent', undefined]
   ])('refuses a deleteAfter that is %s', async (_n, deleteAfter) => {
     const h = await harness()

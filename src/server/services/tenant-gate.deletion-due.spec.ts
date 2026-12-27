@@ -130,6 +130,31 @@ describe('TenantGateService — deletion due', () => {
     expect(actions).toEqual([])
   })
 
+  // Scenario: with `cacheTtlSeconds` 0 a row is never encoded, so a registry row whose instant is a string reaches the report
+  // as the host wrote it. Expected: both lookups still answer; the report logs the fault and never throws.
+  it.each([
+    ['assertUsable', (gate: TenantGateService) => gate.assertUsable('acme-id')],
+    [
+      'resolveHost',
+      (gate: TenantGateService) => gate.resolveHost('acme.app.example.com', 'app.example.com')
+    ]
+  ])('%s answers for a row with a malformed instant when nothing is cached', async (_n, lookup) => {
+    const { hooks, actions } = reports()
+    const registry = await pending(new Date(Date.now() - 1000))
+    const row = await registry.findById('acme-id')
+    if (row === null) throw new Error('seed failed')
+    const bad = Object.assign({}, row, { deletionScheduledFor: '2026-01-01T00:00:00Z' })
+    const raw: ITenantRegistry = {
+      findById: () => Promise.resolve(bad),
+      findByHostLabel: () => Promise.resolve(bad),
+      findByDomain: () => Promise.resolve(bad)
+    }
+    const { gate } = gateOf(optionsOf({ mode: 'observe', cacheTtlSeconds: 0 }), raw, hooks)
+
+    await expect(lookup(gate)).resolves.not.toThrow()
+    expect(actions).toEqual([])
+  })
+
   it('forgets a reported instant, so the same instant reports again', async () => {
     const { hooks, actions } = reports()
     const at = new Date(Date.now() - 1000)

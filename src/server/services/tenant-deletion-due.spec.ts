@@ -152,6 +152,78 @@ describe('reportDeletionDue', () => {
     expect(events).toHaveLength(1)
   })
 
+  // Scenario: the host's hook never settles, or settles after the three seconds. Expected: the lookup is answered at the
+  // deadline, one entry is logged, no marker of ninety days is written and the claim is left to expire.
+  describe('a hook that does not answer in time', () => {
+    beforeEach(() => jest.useFakeTimers())
+    afterEach(() => jest.useRealTimers())
+
+    function logged(): number {
+      return [logger.warn, logger.error, logger.log].reduce(
+        (sum, method) => sum + jest.mocked(method).mock.calls.length,
+        0
+      )
+    }
+
+    it('answers at the deadline when the hook never settles', async () => {
+      const s = store()
+      const hooks: IAuthHooks = { onAdminAction: () => new Promise<void>(() => undefined) }
+
+      const lookup = reportDeletionDue(s.redis, hooks, logger, row(), NOW)
+      await jest.advanceTimersByTimeAsync(2999)
+      const early = jest.fn()
+      void lookup.then(early)
+      await jest.advanceTimersByTimeAsync(0)
+      expect(early).not.toHaveBeenCalled()
+      await jest.advanceTimersByTimeAsync(1)
+
+      await expect(lookup).resolves.toBeUndefined()
+      expect(logged()).toBe(1)
+      expect([...s.keys.values()]).toEqual([{ value: '1', ttl: 60 }])
+    })
+
+    it('writes no marker when the hook settles after the deadline', async () => {
+      const s = store()
+      let finish: () => void = () => undefined
+      const hooks: IAuthHooks = {
+        onAdminAction: () =>
+          new Promise<void>((resolve) => {
+            finish = resolve
+          })
+      }
+
+      const lookup = reportDeletionDue(s.redis, hooks, logger, row(), NOW)
+      await jest.advanceTimersByTimeAsync(3000)
+      await lookup
+      finish()
+      await jest.advanceTimersByTimeAsync(10)
+
+      expect(logged()).toBe(1)
+      expect([...s.keys.values()]).toEqual([{ value: '1', ttl: 60 }])
+    })
+  })
+
+  // Scenario: a row whose instant is not a Date reaches the report, as it can with the cache off. Expected: the lookup is
+  // answered and the fault is logged once, never thrown.
+  it.each([
+    ['a string', '2026-05-31T00:00:00Z'],
+    ['absent', undefined]
+  ])('logs a row whose instant is %s and does not throw', async (_name, instant) => {
+    const s = store()
+
+    await expect(
+      reportDeletionDue(
+        s.redis,
+        hooksOf([]),
+        logger,
+        Object.assign(row(), { deletionScheduledFor: instant }),
+        NOW
+      )
+    ).resolves.toBeUndefined()
+
+    expect(s.keys.size).toBe(0)
+  })
+
   it('reports again after the claim of a failed report is gone', async () => {
     const s = store()
     const events: AdminAuditEvent[] = []
