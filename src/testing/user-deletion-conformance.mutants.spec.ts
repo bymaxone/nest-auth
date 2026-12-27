@@ -250,6 +250,17 @@ const ROWS: readonly (readonly [Flaw, string, readonly string[]])[] = [
     ['schedule.tenant-scope']
   ],
   [
+    'cancelRefusesBesideAScheduledRow',
+    'cancel: a scheduled account answers cancelled beside another tenant',
+    [
+      'cancel.clears-date-only',
+      'cancel.tenant-scope',
+      'begin.after-cancel',
+      'race.cancel-against-begin'
+    ]
+  ],
+  ['cancelTouchesOnRepeat', 'a repeated cancel changes nothing', ['cancel.repeat-not-scheduled']],
+  [
     'beginChecksThenWrites',
     'begin 5: one winner among claims',
     ['begin.concurrent-one-winner', 'race.cancel-against-begin']
@@ -307,9 +318,11 @@ describe('user deletion conformance kit against a repository that breaks one rul
       'cancelNoop',
       'cancelNotFoundIsNotScheduled',
       'cancelOmitsDate',
+      'cancelRefusesBesideAScheduledRow',
       'cancelRepeatCancelled',
       'cancelTouchesBystander',
       'cancelTouchesOnRefusal',
+      'cancelTouchesOnRepeat',
       'cancelTouchesOtherTenant',
       'cancelWritesStatus',
       'scheduleChecksStatusFirst',

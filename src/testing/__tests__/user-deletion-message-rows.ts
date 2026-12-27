@@ -236,6 +236,20 @@ export const MESSAGE_ROWS: Readonly<Record<Flaw, Readonly<Record<string, string>
     'begin.date-before-mark':
       'a claimed row asked with another date must answer not_scheduled, never already_begun: expected "not_scheduled", got "already_begun"'
   },
+  cancelRefusesBesideAScheduledRow: {
+    'cancel.clears-date-only':
+      'cancelling a scheduled account must answer cancelled: expected "cancelled", got "not_scheduled"',
+    'cancel.tenant-scope':
+      'a cancel of the own account must answer cancelled: expected "cancelled", got "not_scheduled"',
+    'begin.after-cancel':
+      'arranging a cancel must answer cancelled: expected "cancelled", got "not_scheduled"',
+    'race.cancel-against-begin':
+      'a cancel and a claim at once must leave one of [{"answers":{"cancel":"cancelled","begin":"not_scheduled"},"scheduled":null,"claimed":false},{"answers":{"cancel":"in_progress","begin":"begun"},"scheduled":"<at>","claimed":true}], got {"answers":{"cancel":"not_scheduled","begin":"begun"},"scheduled":"<at>","claimed":true}: expected true, got false'
+  },
+  cancelTouchesOnRepeat: {
+    'cancel.repeat-not-scheduled':
+      'a repeated cancel: the row must be unchanged: expected {"status":"active","scheduled":null,"started":null}, got {"status":"touched","scheduled":null,"started":null}'
+  },
   scheduleTouchesOtherTenant: {
     'schedule.tenant-scope':
       'scheduling through another tenant: the row must be unchanged: expected {"status":"active","scheduled":null,"started":null}, got {"status":"touched","scheduled":null,"started":null}'

@@ -58,6 +58,8 @@ export type Flaw =
   | 'cancelTouchesBystander'
   | 'cancelTouchesOnRefusal'
   | 'cancelAnswersNotScheduled'
+  | 'cancelRefusesBesideAScheduledRow'
+  | 'cancelTouchesOnRepeat'
   | 'beginTouchesOtherTenant'
   | 'beginTouchesBystander'
   | 'beginTouchesOnRefusal'
@@ -82,6 +84,9 @@ const touch = (row: AuthUser): void => {
   row.status = 'touched'
 }
 
+/** The accounts a `cancelTouchesOnRepeat` store has already cancelled once. */
+const cancelledOnce = new Set<string>()
+
 /**
  * The effect of the touch flaws: the call answers as the port says and still changes a row it must
  * not: the same id in another tenant, or the row it refused.
@@ -98,6 +103,11 @@ function touches(
   if (row === undefined && flaw === `${op}TouchesOtherTenant`) others.forEach(touch)
   if (row !== undefined && !refused && flaw === `${op}TouchesBystander`) others.forEach(touch)
   if (row !== undefined && refused && flaw === `${op}TouchesOnRefusal`) touch(row)
+  if (op === 'cancel' && flaw === 'cancelTouchesOnRepeat' && row !== undefined) {
+    const key = `${ref.tenantId}:${ref.id}`
+    if (refused && cancelledOnce.has(key)) touch(row)
+    if (!refused) cancelledOnce.add(key)
+  }
 }
 
 /** The row a call acts on: the tenant's, or the first row with the id when the flaw ignores the tenant. */
@@ -160,6 +170,12 @@ function buildCancel(rows: Rows, flaw: Flaw | undefined) {
     const refusal = cancelRefusal(flaw, row)
     touches(rows, flaw, 'cancel', ref, row, refusal !== null)
     if (flaw === 'cancelAnswersNotScheduled') return 'not_scheduled'
+    if (flaw === 'cancelRefusesBesideAScheduledRow' && row !== undefined && refusal === null) {
+      const beside = [...rows.values()].some(
+        (r) => r.tenantId !== ref.tenantId && r.deletionScheduledAt != null
+      )
+      if (beside) return 'not_scheduled'
+    }
     if (flaw === 'cancelChecksThenWrites') await gate()
     if (refusal !== null || row === undefined) {
       const repeat = flaw === 'cancelRepeatCancelled' && refusal === 'not_scheduled'
