@@ -1,0 +1,212 @@
+/**
+ * @fileoverview The report that a scheduled deletion has come due: who reports, how often, and what a
+ * failing hook or store does to the lookup that found it.
+ *
+ * @layer Test
+ */
+
+import { Logger } from '@nestjs/common'
+
+import { stubOf } from '../__tests__/stub-of'
+import type { AdminAuditEvent } from '../interfaces/admin-audit.interface'
+import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
+import type { AuthRedisService } from '../redis/auth-redis.service'
+import { forgetDeletionDue, reportDeletionDue } from './tenant-deletion-due'
+import type { GateTenant } from './tenant-registry-cache'
+
+const NOW = new Date('2026-06-01T00:00:00Z')
+const DUE = new Date('2026-05-31T00:00:00Z')
+
+function row(patch: Partial<GateTenant> = {}): GateTenant {
+  return {
+    id: 'acme-id',
+    status: 'pending_deletion',
+    version: 3,
+    hostLabel: 'acme',
+    domains: [],
+    deletionScheduledFor: DUE,
+    ...patch
+  } as GateTenant
+}
+
+interface Store {
+  readonly redis: AuthRedisService
+  readonly keys: Map<string, { value: string; ttl: number | undefined }>
+  fails: 'none' | 'claim' | 'set' | 'del'
+}
+
+function store(): Store {
+  const keys = new Map<string, { value: string; ttl: number | undefined }>()
+  const state: Store = {
+    keys,
+    fails: 'none',
+    redis: stubOf<AuthRedisService>({
+      setIfAbsent: jest.fn((key: string, value: string, ttl: number) => {
+        if (state.fails === 'claim') return Promise.reject(new Error('redis down'))
+        if (keys.has(key)) return Promise.resolve(false)
+        keys.set(key, { value, ttl })
+        return Promise.resolve(true)
+      }),
+      set: jest.fn((key: string, value: string, ttl?: number) => {
+        if (state.fails === 'set') return Promise.reject(new Error('redis down'))
+        keys.set(key, { value, ttl })
+        return Promise.resolve()
+      }),
+      del: jest.fn((key: string) => {
+        if (state.fails === 'del') return Promise.reject(new Error('redis down'))
+        return Promise.resolve(keys.delete(key))
+      })
+    })
+  }
+  return state
+}
+
+const logger = new Logger('test')
+
+function hooksOf(events: AdminAuditEvent[], fails = false): IAuthHooks {
+  return {
+    onAdminAction: (event: AdminAuditEvent): Promise<void> => {
+      events.push(event)
+      return fails ? Promise.reject(new Error('audit down')) : Promise.resolve()
+    }
+  }
+}
+
+describe('reportDeletionDue', () => {
+  beforeEach(() => {
+    jest.spyOn(logger, 'warn').mockImplementation(() => undefined)
+    jest.spyOn(logger, 'error').mockImplementation(() => undefined)
+    jest.spyOn(logger, 'log').mockImplementation(() => undefined)
+  })
+
+  // Scenario: a lookup reads a pending row whose instant has passed. Expected: one event, a system
+  // actor, the tenant as target, the instant in the details; the reported marker lasts ninety days.
+  it('reports a due deletion once', async () => {
+    const s = store()
+    const events: AdminAuditEvent[] = []
+
+    await reportDeletionDue(s.redis, hooksOf(events), logger, row(), NOW)
+    await reportDeletionDue(s.redis, hooksOf(events), logger, row(), NOW)
+
+    expect(events).toEqual([
+      {
+        action: 'auth.tenant.deletion_due',
+        actor: { id: 'system' },
+        target: { type: 'tenant', id: 'acme-id' },
+        outcome: 'succeeded',
+        at: NOW.toISOString(),
+        details: { deletionScheduledFor: DUE.toISOString() }
+      }
+    ])
+    const [marker] = [...s.keys.values()]
+    expect(marker).toEqual({ value: '1', ttl: 90 * 86_400 })
+  })
+
+  it.each([
+    ['an active row', row({ status: 'active', deletionScheduledFor: null })],
+    ['a suspended row', row({ status: 'suspended', deletionScheduledFor: null })],
+    ['an instant still ahead', row({ deletionScheduledFor: new Date(NOW.getTime() + 1) })],
+    ['a pending row with no instant', row({ deletionScheduledFor: null })]
+  ])('reports nothing for %s', async (_name, tenant) => {
+    const s = store()
+    const events: AdminAuditEvent[] = []
+
+    await reportDeletionDue(s.redis, hooksOf(events), logger, tenant, NOW)
+
+    expect(events).toEqual([])
+    expect(s.keys.size).toBe(0)
+  })
+
+  it('reports at the instant itself', async () => {
+    const events: AdminAuditEvent[] = []
+    await reportDeletionDue(
+      store().redis,
+      hooksOf(events),
+      logger,
+      row({ deletionScheduledFor: NOW }),
+      NOW
+    )
+    expect(events).toHaveLength(1)
+  })
+
+  it.each([
+    ['no hooks', undefined],
+    ['hooks without onAdminAction', {}]
+  ])('claims nothing with %s', async (_name, hooks) => {
+    const s = store()
+    await reportDeletionDue(s.redis, hooks, logger, row(), NOW)
+    expect(s.keys.size).toBe(0)
+  })
+
+  // Scenario: the hook throws. Expected: the lookup is not failed, the claim is left to expire
+  // (sixty seconds) and no ninety-day marker is written, so a later lookup reports again.
+  it('leaves the claim to expire when the hook throws', async () => {
+    const s = store()
+    const events: AdminAuditEvent[] = []
+
+    await expect(
+      reportDeletionDue(s.redis, hooksOf(events, true), logger, row(), NOW)
+    ).resolves.toBeUndefined()
+
+    expect([...s.keys.values()]).toEqual([{ value: '1', ttl: 60 }])
+    expect(events).toHaveLength(1)
+  })
+
+  it('reports again after the claim of a failed report is gone', async () => {
+    const s = store()
+    const events: AdminAuditEvent[] = []
+    await reportDeletionDue(s.redis, hooksOf(events, true), logger, row(), NOW)
+    s.keys.clear()
+
+    await reportDeletionDue(s.redis, hooksOf(events), logger, row(), NOW)
+
+    expect(events).toHaveLength(2)
+  })
+
+  it.each(['claim', 'set'] as const)(
+    'never fails the lookup when the store fails at %s',
+    async (at) => {
+      const s = store()
+      s.fails = at
+
+      await expect(
+        reportDeletionDue(s.redis, hooksOf([]), logger, row(), NOW)
+      ).resolves.toBeUndefined()
+    }
+  )
+
+  it('a deletion scheduled again for another instant is reported again', async () => {
+    const s = store()
+    const events: AdminAuditEvent[] = []
+    await reportDeletionDue(s.redis, hooksOf(events), logger, row(), NOW)
+
+    await reportDeletionDue(
+      s.redis,
+      hooksOf(events),
+      logger,
+      row({ deletionScheduledFor: new Date(DUE.getTime() + 1000) }),
+      NOW
+    )
+
+    expect(events).toHaveLength(2)
+  })
+})
+
+describe('forgetDeletionDue', () => {
+  it('removes the marker of that instant, so the same instant reports again', async () => {
+    const s = store()
+    const events: AdminAuditEvent[] = []
+    await reportDeletionDue(s.redis, hooksOf(events), logger, row(), NOW)
+
+    await forgetDeletionDue(s.redis, 'acme-id', DUE)
+    await reportDeletionDue(s.redis, hooksOf(events), logger, row(), NOW)
+
+    expect(events).toHaveLength(2)
+  })
+
+  it('lets a store failure reach the caller', async () => {
+    const s = store()
+    s.fails = 'del'
+    await expect(forgetDeletionDue(s.redis, 'acme-id', DUE)).rejects.toThrow('redis down')
+  })
+})
