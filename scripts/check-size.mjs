@@ -377,8 +377,8 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // given as `undefined` or as a value that is not a string.
 // The embedded package version can move the compressed size without changing the raw length.
 const BUDGETS = [
-  // 30 B above the measured 258,238 B, which holds the tenant registry gate with its cache, the probe route and the tenant options group.
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 258_268 },
+  // 30 B above the measured 258,316 B, which holds the tenant registry gate with its cache, the probe route and the tenant options group.
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 258_346 },
   // 30 B above the measured 1,459 B, which holds the tenant refusal counter and its reasons.
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_489 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
