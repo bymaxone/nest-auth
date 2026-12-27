@@ -114,7 +114,7 @@ async function beginOn(
  */
 function createStore(broken?: Rule) {
   const rows = new Map<string, Row>()
-  const key = (tenantId: string, id: string): string => `${tenantId}/${id}`
+  const key = (tenantId: string, id: string): string => JSON.stringify([tenantId, id])
   const state: StoreState = {
     rows,
     broken,
@@ -278,5 +278,18 @@ describe('user deletion port rules', () => {
 
   it.each(RULES)('%s fails on a store that breaks it', async (rule) => {
     await expect(CASES[rule](rule)).rejects.toThrow()
+  })
+
+  // Scenario: two rows whose tenant and user ids join to the same text when a slash is the
+  // separator ('a/b' + 'c' and 'a' + 'b/c'). Expected: they stay two rows, so scheduling one
+  // leaves the other untouched.
+  it('keeps rows apart whose ids join to the same text', async () => {
+    const s = createStore()
+    s.seed('a/b', 'c')
+    s.seed('a', 'b/c')
+
+    expect(await schedule(s, { tenantId: 'a/b', id: 'c' })).toBe('scheduled')
+    expect(s.read('a/b', 'c')?.deletionScheduledAt).toEqual(DUE)
+    expect(s.read('a', 'b/c')?.deletionScheduledAt).toBeNull()
   })
 })

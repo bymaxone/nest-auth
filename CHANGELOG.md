@@ -58,7 +58,8 @@ what moves, and that note is the compatibility contract until strict SemVer begi
     `BeginUserDeletionParams` and `BeginUserDeletionOutcome`.
   - The error code `auth.account_pending_deletion` (`403`). An account with a recorded due date is refused
     on the dashboard sign-in, refresh, MFA, OAuth and e-mail change confirmation routes and on every route
-    behind an access token; password reset, e-mail verification and logout stay open. An API key does not
+    behind `UserStatusGuard`; a route behind `JwtAuthGuard` alone, such as `GET /me`, accepts the access
+    token until it expires. Password reset, e-mail verification and logout stay open. An API key does not
     read the account state of the user who created it, as it does not for a blocked account today.
   - The event types `account_deletion_scheduled` and `account_deletion_cancelled` in the event vocabulary.
   - The e-mail kind `accountDeletionScheduled` (a notice with the due date, no credential), the optional

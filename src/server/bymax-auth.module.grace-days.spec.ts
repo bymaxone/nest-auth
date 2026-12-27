@@ -18,11 +18,12 @@ const BASE: BymaxAuthModuleOptions = {
 }
 
 /** Compiles and initialises the module with the deletion route on and the given grace period. */
-async function boot(accountDeletion: BymaxAuthModuleOptions['accountDeletion']) {
+async function boot(accountDeletion: unknown) {
   const module = await Test.createTestingModule({
     imports: [
       BymaxAuthModule.registerAsync({
-        useFactory: () => (accountDeletion === undefined ? BASE : { ...BASE, accountDeletion }),
+        useFactory: () =>
+          accountDeletion === undefined ? BASE : Object.assign({}, BASE, { accountDeletion }),
         controllers: { accountDeletion: true },
         extraProviders: [
           {
@@ -46,6 +47,16 @@ describe('BymaxAuthModule: accountDeletion.graceDays at boot', () => {
   it.each([1, 30, 90])('refuses %s days', async (graceDays) => {
     await expect(boot({ graceDays })).rejects.toThrow(/does not schedule deletions/)
   })
+
+  // Scenario: the group written as a number or as text, by a host in JavaScript or through a cast.
+  // Expected: a refusal naming the option, because read as an object it would yield no grace period
+  // and the module would boot with the route deleting at once.
+  it.each([[30], ['30'], [true]])(
+    'refuses accountDeletion given as %p',
+    async (accountDeletion) => {
+      await expect(boot(accountDeletion)).rejects.toThrow(/accountDeletion/)
+    }
+  )
 
   it.each([[undefined], [{}], [{ graceDays: 0 }]])('boots with %p', async (accountDeletion) => {
     await expect(boot(accountDeletion)).resolves.toBeDefined()

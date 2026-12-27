@@ -64,7 +64,8 @@ export const OBJECT_GROUPS: readonly string[] = [
   'jwt',
   'mfa',
   'apiKeys',
-  'openapi'
+  'openapi',
+  'accountDeletion'
 ]
 
 /** The value at a dotted path, or `undefined` when a step is missing or is not an object. */
