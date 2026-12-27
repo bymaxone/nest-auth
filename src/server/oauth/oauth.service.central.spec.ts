@@ -216,9 +216,9 @@ describe('OAuthService in the central callback mode', () => {
 
       const location = await service.handleCentralCallback('google', 'code', STATE, CLIENT)
 
-      expect(location).toMatch(
-        new RegExp(`^${ORIGIN}/api/v2/auth/oauth/handoff\\?code=[0-9a-f]{64}$`)
-      )
+      const [address, code] = location.split('?code=')
+      expect(address).toBe(`${ORIGIN}/api/v2/auth/oauth/handoff`)
+      expect(code).toMatch(/^[0-9a-f]{64}$/)
     })
 
     it('leaves a handoff and answers the origin address, signing nobody in', async () => {
