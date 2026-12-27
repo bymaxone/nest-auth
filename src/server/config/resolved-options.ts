@@ -15,11 +15,11 @@ import type { ResolvedInvitationOptions } from '../interfaces/invitation-options
 import type { ClientIpSource } from '../interfaces/rate-limit-options.interface'
 import type { RegistrationMode } from '../interfaces/workspace-options.interface'
 import { hasOwn } from '../utils/captured-builtins'
-import { resolveApiKeys, validateApiKeys } from './api-key-options'
+import { validateApiKeys } from './api-key-options'
 import { DEFAULT_OPTIONS } from './default-options'
 import { describeReceived } from './describe-received'
 import { durationToSeconds } from './duration'
-import { resolveEvents, type ResolvedEventsOptions } from './events-options'
+import { resolveFeatureGroups, type ResolvedFeatureGroups } from './feature-groups'
 import { withoutInheritedKeys } from './no-inherited-keys'
 import { OAUTH_NON_PROVIDER_KEYS, validateIdTokenAudiencesOf } from './oauth-id-token-options'
 import { readOptions, validateOptionValues } from './option-values'
@@ -69,6 +69,7 @@ export type ResolvedOptions = Omit<
   | 'invitations'
   | 'apiKeys'
   | 'events'
+  | 'accountDeletion'
   | 'workspaces'
   | 'registration'
   | 'controllers'
@@ -100,8 +101,6 @@ export type ResolvedOptions = Omit<
   emailVerification: Required<NonNullable<BymaxAuthModuleOptions['emailVerification']>>
   platform: ReturnType<typeof resolvePlatformDelivery>
   invitations: ResolvedInvitationOptions
-  apiKeys: Required<NonNullable<BymaxAuthModuleOptions['apiKeys']>>
-  events: ResolvedEventsOptions
   /** The workspace group with defaults applied; absent while the feature is off. */
   workspaces?: ResolvedWorkspaceOptions
   /** Who may create an account on their own. */
@@ -149,7 +148,7 @@ export type ResolvedOptions = Omit<
   previousHmacKeys: string[]
   /** When provided, all sub-fields are resolved with defaults applied. */
   mfa?: Required<NonNullable<BymaxAuthModuleOptions['mfa']>>
-}
+} & ResolvedFeatureGroups
 
 // ----- Internal helpers -----
 
@@ -306,8 +305,7 @@ export function resolveOptions(given: BymaxAuthModuleOptions): ResolvedOptions {
       ...userOptions.invitations
     },
 
-    apiKeys: resolveApiKeys(userOptions.apiKeys),
-    events: resolveEvents(userOptions.events),
+    ...resolveFeatureGroups(userOptions),
 
     registration: resolveRegistration(userOptions),
 

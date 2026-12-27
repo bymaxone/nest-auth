@@ -19,6 +19,7 @@ export const AUTH_ERROR_CODES = {
   ACCOUNT_INACTIVE: 'auth.account_inactive',
   ACCOUNT_SUSPENDED: 'auth.account_suspended',
   ACCOUNT_BANNED: 'auth.account_banned',
+  ACCOUNT_PENDING_DELETION: 'auth.account_pending_deletion',
   PENDING_APPROVAL: 'auth.pending_approval',
 
   // Tokens and sessions
@@ -206,6 +207,7 @@ export const AUTH_ERROR_STATUS: Readonly<Record<AuthErrorCode, number>> = {
   'auth.account_inactive': 403,
   'auth.account_suspended': 403,
   'auth.account_banned': 403,
+  'auth.account_pending_deletion': 403,
   'auth.pending_approval': 403,
   'auth.token_expired': 401,
   'auth.token_revoked': 401,

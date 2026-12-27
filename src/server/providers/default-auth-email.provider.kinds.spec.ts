@@ -20,6 +20,7 @@ const EXPECTED_EMAIL_KINDS = [
   'emailChangeVerification',
   'emailChanged',
   'emailChangeCancelled',
+  'accountDeletionScheduled',
   'mfaEnabled',
   'mfaDisabled',
   'newSessionAlert',

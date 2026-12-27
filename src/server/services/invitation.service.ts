@@ -25,7 +25,7 @@ import { publishInvitation } from '../redis/publish-invitation.script'
 import type { InvitationPublication } from '../redis/publish-invitation.script'
 import { releaseIndex } from '../redis/release-index.script'
 import { withdrawInvitation } from '../redis/withdraw-invitation.script'
-import { assertNotBlocked } from '../utils/assert-not-blocked'
+import { assertAccountUsable } from '../utils/assert-not-blocked'
 import { hasOwn, parseJson, stringifyJson } from '../utils/captured-builtins'
 import { redactedChannelError } from '../utils/describe-error'
 import { normalizeEmail } from '../utils/normalize-email'
@@ -235,9 +235,9 @@ export class InvitationService {
    * @param user - The account to judge.
    * @returns `true` when the status is not one of the configured blocked ones.
    */
-  private inGoodStanding(user: { status: string }): boolean {
+  private inGoodStanding(user: { status: string; deletionScheduledAt?: Date | null }): boolean {
     try {
-      assertNotBlocked(user.status, this.options.blockedStatuses)
+      assertAccountUsable(user, this.options.blockedStatuses)
       return true
     } catch {
       return false

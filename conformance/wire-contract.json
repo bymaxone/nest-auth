@@ -156,7 +156,7 @@
     "key": "{namespace}:{userStatus|userEmailVerified}:{hmac_sha256(hmacKey, userSubject)}",
     "userSubject": "the dashboard arm of userSubjectPreimages; this cache has no platform counterpart",
     "hmacKey": "the identifier-HMAC key of hmacKeyDerivation, and the vectors below use its pinned derivedKeyHex",
-    "statusValue": "the status string exactly as the repository returned it; not case-folded and not trimmed (the blocked-status comparison canonicalizes at read time)",
+    "statusValue": "the status string exactly as the repository returned it; not case-folded and not trimmed (the blocked-status comparison canonicalizes at read time). While the account has a recorded deletion due date the entry holds the marker \u0001pending_deletion (U+0001 followed by pending_deletion) in its place, and a reader that finds the marker refuses the request with 403 auth.account_pending_deletion without reading the repository; a host status is never rewritten to it",
     "emailVerifiedValue": {
       "verified": "1",
       "unverified": "0"
@@ -1644,6 +1644,7 @@
       "auth.account_inactive",
       "auth.account_suspended",
       "auth.account_banned",
+      "auth.account_pending_deletion",
       "auth.pending_approval",
       "auth.token_expired",
       "auth.token_revoked",
@@ -1746,6 +1747,7 @@
       "auth.account_inactive": 403,
       "auth.account_suspended": 403,
       "auth.account_banned": 403,
+      "auth.account_pending_deletion": 403,
       "auth.pending_approval": 403,
       "auth.token_expired": 401,
       "auth.token_revoked": 401,

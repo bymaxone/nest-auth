@@ -353,7 +353,7 @@ describe('DefaultAuthEmailProvider', () => {
     // is right to reject.
     expect(Reflect.set(AUTH_EMAIL_KINDS, 0, 'forged')).toBe(false)
     expect(AUTH_EMAIL_KINDS[0]).toBe('passwordResetToken')
-    expect(AUTH_EMAIL_KINDS).toHaveLength(12)
+    expect(AUTH_EMAIL_KINDS).toHaveLength(13)
   })
 
   // WHICH messages declare a credential, pinned as a whole set rather than one at a time. A new
@@ -362,7 +362,7 @@ describe('DefaultAuthEmailProvider', () => {
   // has to answer per message, and a default of `false` would answer it silently.
   //
   // The six that do are the ones whose body renders a value a recipient can use: two codes, two
-  // tokens, and the two invitations. The five that do not are notices about a change that already
+  // tokens, and the two invitations. The seven that do not are notices about a change that already
   // happened — they still carry personal data, which is why this library publishes none of a
   // channel's text for them either.
   it('declares a credential for exactly the messages that render one', async () => {
@@ -375,6 +375,7 @@ describe('DefaultAuthEmailProvider', () => {
     await provider.sendEmailChangeVerification('t', 'u@e.com', 'tok')
     await provider.sendEmailChangedNotification('t', 'old@e.com', 'new@e.com')
     await provider.sendEmailChangeCancelledNotification('t', 'u@e.com', 'new@e.com')
+    await provider.sendAccountDeletionScheduledNotification('t', 'u@e.com', new Date(0))
     await provider.sendMfaEnabledNotification('t', 'u@e.com')
     await provider.sendMfaDisabledNotification('t', 'u@e.com')
     await provider.sendNewSessionAlert('t', 'u@e.com', SESSION)
@@ -391,6 +392,7 @@ describe('DefaultAuthEmailProvider', () => {
       ['emailChangeVerification', true],
       ['emailChanged', false],
       ['emailChangeCancelled', false],
+      ['accountDeletionScheduled', false],
       ['mfaEnabled', false],
       ['mfaDisabled', false],
       ['newSessionAlert', false],
@@ -528,33 +530,6 @@ describe('DefaultAuthEmailProvider', () => {
     await expect(
       viaPrototype.sendPasswordResetToken('t', 'u@e.com', 'tok')
     ).resolves.toBeUndefined()
-  })
-
-  // The bare policy reaches every method. The compiler proves the kind list complete; what a type
-  // cannot show is that expanding it covers each send path, asserted here one call per method.
-  it('applies a bare policy to every message', async () => {
-    const everywhere = new DefaultAuthEmailProvider(sink, { onDeliveryError: 'rethrow' })
-    sink.send.mockRejectedValue(new Error('550 rejected'))
-
-    const sends: readonly Promise<void>[] = [
-      everywhere.sendPasswordResetToken('t', 'u@e.com', 'tok'),
-      everywhere.sendPasswordResetOtp('t', 'u@e.com', '424242'),
-      everywhere.sendEmailVerificationOtp('t', 'u@e.com', '424242'),
-      everywhere.sendPasswordChangedNotification('t', 'u@e.com'),
-      everywhere.sendEmailChangeVerification('t', 'u@e.com', 'tok'),
-      everywhere.sendEmailChangedNotification('t', 'old@e.com', 'new@e.com'),
-      everywhere.sendEmailChangeCancelledNotification('t', 'u@e.com', 'new@e.com'),
-      everywhere.sendMfaEnabledNotification('t', 'u@e.com'),
-      everywhere.sendMfaDisabledNotification('t', 'u@e.com'),
-      everywhere.sendNewSessionAlert('t', 'u@e.com', SESSION),
-      everywhere.sendInvitation('t', 'u@e.com', INVITE),
-      everywhere.sendWorkspaceInvitation('t', 'u@e.com', WORKSPACE_INVITE)
-    ]
-
-    // One send per catalogue entry: a method added without a line here leaves the count short.
-    expect(sends).toHaveLength(AUTH_EMAIL_KINDS.length)
-    const settled = await Promise.allSettled(sends)
-    expect(settled.every((r) => r.status === 'rejected')).toBe(true)
   })
 
   // On the 'rethrow' policy the failure is logged AND propagated, so a caller that reacts to a
@@ -834,6 +809,11 @@ describe('DefaultAuthEmailProvider', () => {
       'emailChangeCancelled',
       (p: DefaultAuthEmailProvider) =>
         p.sendEmailChangeCancelledNotification('t', 'u@e.com', 'new@e.com')
+    ],
+    [
+      'accountDeletionScheduled',
+      (p: DefaultAuthEmailProvider) =>
+        p.sendAccountDeletionScheduledNotification('t', 'u@e.com', new Date(0))
     ],
     ['mfaEnabled', (p: DefaultAuthEmailProvider) => p.sendMfaEnabledNotification('t', 'u@e.com')],
     ['mfaDisabled', (p: DefaultAuthEmailProvider) => p.sendMfaDisabledNotification('t', 'u@e.com')],

@@ -44,6 +44,34 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   unset environment variable read into it, is refused, not read as left out. A host that reads
   `options.oauth.google.clientId`, `clientSecret` or `callbackUrl` as a `string` now sees `string | undefined`
   and has to narrow it.
+- **Scheduled account deletion, the first part (#580).** The server core is in; the schedule itself does not run
+  yet, so the module refuses any `accountDeletion.graceDays` above `0` at boot (`0` is the only accepted value and
+  `POST /account/delete` deletes at once, as before).
+  What is added:
+  - `accountDeletion: { graceDays }` (an integer from `0` to `90`, default `0`), of which only `0` boots.
+    The requirements a value above `0` will carry are already checked before the refusal:
+    `controllers.accountDeletion: true` and, together with `oauth`, a mounted password reset, so an account
+    that signed up through a provider can set a password to cancel with.
+  - Three optional methods on `IUserRepository`, `scheduleDeletion`, `cancelScheduledDeletion` and
+    `beginDeletion`, the optional columns `deletionScheduledAt` and `deletionStartedAt` on `AuthUser`, and the
+    types `ScheduleUserDeletionParams`, `ScheduleUserDeletionOutcome`, `CancelScheduledDeletionOutcome`,
+    `BeginUserDeletionParams` and `BeginUserDeletionOutcome`.
+  - The error code `auth.account_pending_deletion` (`403`). An account with a recorded due date is refused
+    on the dashboard sign-in, refresh, MFA, OAuth and e-mail change confirmation routes and on every route
+    behind `UserStatusGuard`; a route behind `JwtAuthGuard` alone, such as `GET /me`, accepts the access
+    token until it expires. Password reset, e-mail verification and logout stay open. An API key does not
+    read the account state of the user who created it, as it does not for a blocked account today.
+  - The event types `account_deletion_scheduled` and `account_deletion_cancelled` in the event vocabulary.
+  - The e-mail kind `accountDeletionScheduled` (a notice with the due date, no credential), the optional
+    `IEmailProvider.sendAccountDeletionScheduledNotification(tenantId, email, deleteAfter, locale?)`, and the
+    catalogue entry of the default provider.
+    **Apply to a derived backend:** code with an exhaustive `Record` over `AuthEmailKind`, or a full
+    `AuthEmailCatalogue`, must add `accountDeletionScheduled`. `deletionScheduledAt` and `deletionStartedAt`
+    become reserved names on the user row, typed `Date | null` and checked whatever `graceDays` is: a string
+    in either column makes the account read fail, and a date in `deletionScheduledAt` refuses the account. A
+    host that writes the date itself must call `AccountStatusService.invalidate({ userId, tenantId })` and
+    revoke the account's sessions, since the status cache and the issued tokens do not learn of it otherwise.
+    Nothing else is required.
 
 ### Documentation
 
@@ -389,7 +417,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   `excludeStatuses`, and the sole-owner read passes `['pending_deletion']`, so the store skips those
   rows before it pages and the read reaches the last page. The service stays correct on a store that
   ignores the filter (it drops those rows itself), but then keeps the old page limit. **Apply to a
-  derived backend:** see the **Breaking** entry under Changed.
+  derived backend:** see the **Breaking** entry under Breaking.
 
 ## [1.10.0] - 2026-12-20
 
