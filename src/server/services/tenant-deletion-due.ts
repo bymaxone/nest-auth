@@ -82,14 +82,16 @@ export async function reportDeletionDue(
     const answered = await awaiting(
       withDeadline(
         async () =>
-          notify({
-            action: TENANT_DELETION_DUE_ACTION,
-            actor: { id: TENANT_DELETION_DUE_ACTOR },
-            target: { type: 'tenant', id: tenant.id },
-            outcome: 'succeeded',
-            at: now.toISOString(),
-            details: { deletionScheduledFor: scheduledFor.toISOString() }
-          }),
+          void (await pinned(
+            notify({
+              action: TENANT_DELETION_DUE_ACTION,
+              actor: { id: TENANT_DELETION_DUE_ACTOR },
+              target: { type: 'tenant', id: tenant.id },
+              outcome: 'succeeded',
+              at: now.toISOString(),
+              details: { deletionScheduledFor: scheduledFor.toISOString() }
+            })
+          )),
         REPORT_TIMEOUT_MS,
         'tenant deletion report timed out'
       )
