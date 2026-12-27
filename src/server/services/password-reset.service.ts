@@ -36,7 +36,7 @@ import { toSafeUser } from '../utils/mfa-safe-user'
 import { normalizeEmail } from '../utils/normalize-email'
 import { endOtherSessions, sendPasswordChangedNotice } from '../utils/password-effects'
 import type { PasswordEffects } from '../utils/password-effects'
-import { recordAccountEvent, recordBeside, requestClient } from '../utils/record-account-event'
+import { recordAccountEvent, recordAfter, requestClient } from '../utils/record-account-event'
 import type { AccountEventClient } from '../utils/record-account-event'
 import { resendCooldownKey } from '../utils/resend-cooldown'
 import { parseResetContext } from '../utils/reset-context'
@@ -543,23 +543,23 @@ export class PasswordResetService {
     const passwordHash = await pinned(this.passwordService.hash(dto.newPassword))
     await pinned(this.userRepo.updatePassword({ id: userId, tenantId, passwordHash }))
 
-    // The record sits beside the sweep and the notice and outranks neither.
+    // The row follows the sweep and the notice, so a store that hangs or refuses never delays them.
     await pinned(
-      recordBeside(
-        () =>
-          recordAccountEvent(
-            this.events,
-            'password_changed',
-            { userId, plane: 'dashboard', tenantId: user.tenantId, email: user.email },
-            client
-          ),
+      recordAfter(
         async () => {
           // End every other session, and the access tokens with them. `revokeAllExceptCurrent`
           // bumps the epoch itself, which is what reaches the stateless access tokens — the ones
           // a session sweep alone leaves valid until they expire.
           await pinned(this.endOtherSessions(userId, user.tenantId, keptHash))
           await pinned(this.notifyPasswordChanged(user))
-        }
+        },
+        () =>
+          recordAccountEvent(
+            this.events,
+            'password_changed',
+            { userId, plane: 'dashboard', tenantId: user.tenantId, email: user.email },
+            client
+          )
       )
     )
   }
@@ -690,15 +690,15 @@ export class PasswordResetService {
     const passwordHash = await pinned(this.passwordService.hash(newPassword))
     await pinned(this.userRepo.updatePassword({ id: userId, tenantId, passwordHash }))
     await pinned(
-      recordBeside(
+      recordAfter(
+        () => this.endSessionsAndNotify(userId, tenantId),
         () =>
           recordAccountEvent(
             this.events,
             'password_reset',
             { userId, plane: 'dashboard', tenantId, email },
             client
-          ),
-        () => this.endSessionsAndNotify(userId, tenantId)
+          )
       )
     )
   }

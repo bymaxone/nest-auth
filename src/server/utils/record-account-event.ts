@@ -69,23 +69,28 @@ export async function recordAccountEvent(
 }
 
 /**
- * Runs `record`, then `rest` whatever `record` did, and raises the refusal of `record` once
- * `rest` has finished. A failure of `rest` wins: the later write's own error is the one a caller
- * has to act on, and a refused record never keeps a session sweep or a notice from running.
+ * Runs `rest`, then `record` whatever `rest` did, and raises `rest`'s failure once `record` has
+ * finished. The writes that protect the account (a session sweep, a notice) go first, so an append
+ * that is slow or refused never delays them; a failure of `rest` wins, because the later write's
+ * own error is the one a caller has to act on, and the row is still attempted.
  *
- * @param record - The append, which `events.mode: 'required'` may refuse.
- * @param rest - What still has to run after the account changed.
+ * @param rest - What has to run after the account changed.
+ * @param record - The append, which `events.mode: 'required'` may refuse; it runs second.
  */
-export async function recordBeside(
-  record: () => Promise<void>,
-  rest: () => Promise<void>
+export async function recordAfter(
+  rest: () => Promise<void>,
+  record: () => Promise<void>
 ): Promise<void> {
-  let refused: { error: unknown } | undefined
+  let failed: { error: unknown } | undefined
+  try {
+    await pinned(rest())
+  } catch (error: unknown) {
+    failed = { error }
+  }
   try {
     await pinned(record())
   } catch (error: unknown) {
-    refused = { error }
+    if (!failed) throw error
   }
-  await pinned(rest())
-  if (refused) throw refused.error
+  if (failed) throw failed.error
 }

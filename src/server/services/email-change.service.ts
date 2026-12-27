@@ -38,7 +38,7 @@ import { stringifyJson } from '../utils/captured-builtins'
 import { redactedChannelError } from '../utils/describe-error'
 import { sendWithLocale } from '../utils/email-locale'
 import { normalizeEmail } from '../utils/normalize-email'
-import { recordAccountEvent, recordBeside } from '../utils/record-account-event'
+import { recordAccountEvent, recordAfter } from '../utils/record-account-event'
 import { runDetached } from '../utils/run-detached'
 import { createEmptyHookContext } from '../utils/sanitize-headers'
 import { checked, pinned, PinnedAll } from '../utils/settle'
@@ -242,7 +242,7 @@ export class EmailChangeService implements OnModuleInit {
       expiresAt: null
     })
 
-    await pinned(this.recordAndNotify(user, oldEmail, context.newEmail, request))
+    await pinned(this.notifyAndRecord(user, oldEmail, context.newEmail, request))
   }
 
   /**
@@ -688,25 +688,25 @@ export class EmailChangeService implements OnModuleInit {
   }
 
   /**
-   * Stores `email_changed` beside the notice to the old address: a refused append never keeps the
-   * notice from going out, and a failure of the notice outranks it.
+   * Notifies the old address, then stores `email_changed`: a store that hangs or refuses never
+   * delays the notice, and a failure of the notice outranks the append's refusal.
    */
-  private async recordAndNotify(
+  private async notifyAndRecord(
     user: AuthUser,
     oldEmail: string,
     newEmail: string,
     request: HookContext | undefined
   ): Promise<void> {
     await pinned(
-      recordBeside(
+      recordAfter(
+        () => this.notifyOldAddress(user.id, user.tenantId, oldEmail, newEmail),
         () =>
           recordAccountEvent(
             this.events,
             'email_changed',
             { userId: user.id, plane: 'dashboard', tenantId: user.tenantId, email: newEmail },
             { ip: request?.ip ?? '', userAgent: request?.userAgent ?? '' }
-          ),
-        () => this.notifyOldAddress(user.id, user.tenantId, oldEmail, newEmail)
+          )
       )
     )
   }

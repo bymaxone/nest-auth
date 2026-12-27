@@ -364,8 +364,8 @@ export class MfaManagementService {
    *
    * @param scope - The plane, account and tenant to clear.
    * @param announce - Tells the owner and the host; runs only for the call that cleared the factor.
-   * @param record - Stores the removal event; runs only for the call that cleared the factor, beside
-   *   the closing sweep, so a refusal of either never keeps the other from running. The sweep's
+   * @param record - Stores the removal event; runs only for the call that cleared the factor, after
+   *   the closing sweep, so a store that hangs never keeps the sessions alive. The sweep's
    *   refusal is the error the caller gets when both are refused.
    */
   private async removeFactor(
@@ -382,17 +382,20 @@ export class MfaManagementService {
     )
     if (!cleared) return
     announce()
-    let refused: { readonly error: unknown } | undefined
     try {
-      await pinned(record())
-    } catch (error) {
-      refused = { error }
+      await pinned(this.endEverySession(scope))
+    } catch (error: unknown) {
+      try {
+        await pinned(record())
+      } catch {
+        // The sweep's refusal outranks the append's.
+      }
+      throw error
     }
-    await pinned(this.endEverySession(scope))
-    if (refused) throw refused.error
+    await pinned(record())
   }
 
-  /** Records the removal of the factor between the two session sweeps, so a refusal in required mode leaves it removed. */
+  /** Records the removal of the factor after the closing session sweep, so a refusal in required mode leaves it removed. */
   private async recordRemoval(
     type: 'mfa_disabled' | 'mfa_reset',
     scope: AccountScope,

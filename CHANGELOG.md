@@ -127,21 +127,9 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   after its hook or notice. `PasswordResetService.changePassword` takes an optional trailing `client` (address and
   agent, typed `AccountEventClient`, now exported) that the route passes; a host that calls it directly without one stores the placeholder.
   With `events.mode: 'required'` a refused append answers `503 auth.service_unavailable` with the change already
-  written. A record never keeps a notice, a hook or a session sweep from running, and when the sweep or the
-  notice beside a record is refused too, the caller gets that error rather than the append's.
-  **Apply to a derived backend:** nothing is required; a host that enabled `events` receives these types.
-- The authentication event port, third part (second-factor events): the module now records `mfa_enabled`,
-  `mfa_disabled`, `mfa_reset` and `mfa_challenge_failed`, on the dashboard and the platform plane, with the same
-  options and `events.types` as the earlier types. `mfa_challenge_failed` is stored for a wrong code at the MFA
-  challenge, with the address of the account and no reason; a locked-out attempt records nothing. The other three
-  are stored after the change, its notice and its hook, and `mfa_disabled` and `mfa_reset` only by the call that
-  cleared the factor: a reset of an account with no factor records nothing. `mfa_reset` has an empty address and
-  agent, since an administrator's call carries no request. With `events.mode: 'required'` a refused append
-  answers `503 auth.service_unavailable` with the factor already changed; for `mfa_challenge_failed` it answers
-  `503 auth.service_unavailable` instead of `auth.mfa_invalid_code`, with the failure already counted. A record
-  never replaces or delays a hook, a notice or a session sweep: the closing sweep of a disable or reset runs
-  whether or not the append is refused, and the event of an enable, a disable or a reset is stored whether or
-  not the sweep beside it is refused (when both are refused the caller gets the sweep's error).
+  written. A record never delays a session sweep or a notice: it runs after them, so an append that hangs or is
+  refused keeps neither from running, and when the sweep or the notice is refused too, the caller gets that
+  error rather than the append's.
   **Apply to a derived backend:** nothing is required; a host that enabled `events` receives these types.
 - The authentication event port, second part: the module now records `login`, `login_failed`, `lockout`,
   `logout` and `refresh_token_reuse`, on the dashboard and the platform plane, and `register` and

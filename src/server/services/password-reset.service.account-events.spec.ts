@@ -27,6 +27,7 @@ import type { ResolvedOptions } from '../config/resolved-options'
 import { AuthException } from '../errors/auth-exception'
 import type { AuthEventRecord } from '../interfaces/auth-event-repository.interface'
 import { AuthRedisService } from '../redis/auth-redis.service'
+import { pendingAppend } from './__tests__/pending-append'
 import { storedResetRecord } from './__tests__/reset-record-fixtures'
 import { AuthEventsRecorder } from './auth-events.recorder'
 import { BruteForceService } from './brute-force.service'
@@ -230,6 +231,21 @@ describe('PasswordResetService account events', () => {
       expect(recorded(append).map((event) => event.type)).toEqual(['password_reset'])
     })
 
+    // Scenario: the store never answers the append. Expected: the sweep and the notice are already
+    // done while it is pending, and the call ends once it settles.
+    it('ends the sessions and tells the owner without waiting for the append', async () => {
+      const pending = pendingAppend()
+      const service = await buildService(method, recorderOver(pending.append, 'required'))
+
+      const call = service.resetPassword({ ...dto, ...proof }, REQUEST)
+      await pending.reached()
+
+      expect(mockRedis.revokeSessionsAndBumpEpoch).toHaveBeenCalledTimes(1)
+      expect(mockEmail.sendPasswordChangedNotification).toHaveBeenCalledTimes(1)
+      pending.release()
+      await expect(call).resolves.toBeUndefined()
+    })
+
     // Scenario: best-effort mode and a refused append. Expected: the reset completes.
     it('completes when a best-effort append is refused', async () => {
       const service = await buildService(method, recorderOver(refusing(), 'best-effort'))
@@ -336,6 +352,34 @@ describe('PasswordResetService account events', () => {
 
       expect((caught as Error).message).toContain('sweep down')
       expect(append).toHaveBeenCalledTimes(1)
+    })
+
+    // Scenario: the store never answers the append. Expected: the other sessions are ended and the
+    // owner is told while it is pending, and the call ends once it settles.
+    it('ends the other sessions and tells the owner without waiting for the append', async () => {
+      const pending = pendingAppend()
+      const service = await buildService('token', recorderOver(pending.append, 'required'))
+
+      const call = service.changePassword('u1', 'tenant1', dto, 'raw-refresh')
+      await pending.reached()
+
+      expect(mockSessions.revokeAllExceptCurrent).toHaveBeenCalledTimes(1)
+      expect(mockEmail.sendPasswordChangedNotification).toHaveBeenCalledTimes(1)
+      pending.release()
+      await expect(call).resolves.toBeUndefined()
+    })
+
+    // Scenario: the sweep is refused but the store is healthy. Expected: the event is stored and the
+    // caller gets the sweep's error: the password did change.
+    it('stores the event when only the sweep is refused', async () => {
+      const append = accepting()
+      const service = await buildService('token', recorderOver(append, 'required'))
+      mockSessions.revokeAllExceptCurrent.mockRejectedValue(new Error('sweep down'))
+
+      const caught = await failureOf(service.changePassword('u1', 'tenant1', dto, 'raw-refresh'))
+
+      expect((caught as Error).message).toContain('sweep down')
+      expect(recorded(append).map((event) => event.type)).toEqual(['password_changed'])
     })
 
     // Scenario: no recorder is provided. Expected: the change completes.

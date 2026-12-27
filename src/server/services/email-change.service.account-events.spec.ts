@@ -22,6 +22,7 @@ import { sha256 } from '../crypto/secure-token'
 import { AuthException } from '../errors/auth-exception'
 import type { AuthEventRecord } from '../interfaces/auth-event-repository.interface'
 import { AuthRedisService } from '../redis/auth-redis.service'
+import { pendingAppend } from './__tests__/pending-append'
 import { AuthEventsRecorder } from './auth-events.recorder'
 import { BruteForceService } from './brute-force.service'
 import { EmailChangeService } from './email-change.service'
@@ -197,6 +198,20 @@ describe('EmailChangeService account events', () => {
     expect((caught as AuthException).getStatus()).toBe(503)
     expect(mockUserRepo.updateEmail).toHaveBeenCalledTimes(1)
     expect(mockEmail.sendEmailChangedNotification).toHaveBeenCalledTimes(1)
+  })
+
+  // Scenario: the store never answers the append. Expected: the old address is told while it is
+  // pending, and the call ends once it settles.
+  it('tells the old address without waiting for the append', async () => {
+    const pending = pendingAppend()
+    const service = await buildService(recorderOver(pending.append, 'required'))
+
+    const call = service.confirmChange({ token: TOKEN }, CLIENT)
+    await pending.reached()
+
+    expect(mockEmail.sendEmailChangedNotification).toHaveBeenCalledTimes(1)
+    pending.release()
+    await expect(call).resolves.toBeUndefined()
   })
 
   // Scenario: best-effort mode and a refused append. Expected: the change completes.
