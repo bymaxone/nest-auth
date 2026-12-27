@@ -4,6 +4,8 @@
  * @layer Test
  */
 
+import { Logger } from '@nestjs/common'
+
 import { stubOf } from '../__tests__/stub-of'
 import { createInMemoryTenantRegistry } from '../../testing/in-memory-tenant-registry'
 import { resolveOptions, type ResolvedOptions } from '../config/resolved-options'
@@ -130,30 +132,42 @@ describe('TenantGateService — deletion due', () => {
     expect(actions).toEqual([])
   })
 
-  // Scenario: with `cacheTtlSeconds` 0 a row is never encoded, so a registry row whose instant is a string reaches the report
-  // as the host wrote it. Expected: both lookups still answer; the report logs the fault and never throws.
+  // Scenario: with `cacheTtlSeconds` 0 a row is never encoded, so a registry row whose instant is a string reaches the
+  // report as the host wrote it. Expected: each lookup still answers as it would for any row, the hook is not called and
+  // the fault is logged once as a degraded `tenant_deletion_due`.
   it.each([
-    ['assertUsable', (gate: TenantGateService) => gate.assertUsable('acme-id')],
+    ['assertUsable', (gate: TenantGateService) => gate.assertUsable('acme-id'), undefined],
     [
       'resolveHost',
-      (gate: TenantGateService) => gate.resolveHost('acme.app.example.com', 'app.example.com')
+      (gate: TenantGateService) => gate.resolveHost('acme.app.example.com', 'app.example.com'),
+      expect.objectContaining({ id: 'acme-id', status: 'pending_deletion' }) as unknown
     ]
-  ])('%s answers for a row with a malformed instant when nothing is cached', async (_n, lookup) => {
-    const { hooks, actions } = reports()
-    const registry = await pending(new Date(Date.now() - 1000))
-    const row = await registry.findById('acme-id')
-    if (row === null) throw new Error('seed failed')
-    const bad = Object.assign({}, row, { deletionScheduledFor: '2026-01-01T00:00:00Z' })
-    const raw: ITenantRegistry = {
-      findById: () => Promise.resolve(bad),
-      findByHostLabel: () => Promise.resolve(bad),
-      findByDomain: () => Promise.resolve(bad)
-    }
-    const { gate } = gateOf(optionsOf({ mode: 'observe', cacheTtlSeconds: 0 }), raw, hooks)
+  ])(
+    '%s answers for a row with a malformed instant when nothing is cached',
+    async (_n, lookup, answer) => {
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+      jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined)
+      const { hooks, actions } = reports()
+      const registry = await pending(new Date(Date.now() - 1000))
+      const row = await registry.findById('acme-id')
+      if (row === null) throw new Error('seed failed')
+      const bad = Object.assign({}, row, { deletionScheduledFor: '2026-01-01T00:00:00Z' })
+      const raw: ITenantRegistry = {
+        findById: () => Promise.resolve(bad),
+        findByHostLabel: () => Promise.resolve(bad),
+        findByDomain: () => Promise.resolve(bad)
+      }
+      const { gate } = gateOf(optionsOf({ mode: 'observe', cacheTtlSeconds: 0 }), raw, hooks)
 
-    await expect(lookup(gate)).resolves.not.toThrow()
-    expect(actions).toEqual([])
-  })
+      await expect(lookup(gate)).resolves.toEqual(answer)
+
+      expect(actions).toEqual([])
+      const reported = warn.mock.calls.filter((call) =>
+        JSON.stringify(call).includes('tenant_deletion_due')
+      )
+      expect(reported).toHaveLength(1)
+    }
+  )
 
   it('forgets a reported instant, so the same instant reports again', async () => {
     const { hooks, actions } = reports()

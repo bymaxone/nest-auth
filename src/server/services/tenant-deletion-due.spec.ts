@@ -73,6 +73,14 @@ function hooksOf(events: AdminAuditEvent[], fails = false): IAuthHooks {
 }
 
 describe('reportDeletionDue', () => {
+  /** How many entries the logger took, whatever their level. */
+  function logged(): number {
+    return [logger.warn, logger.error, logger.log].reduce(
+      (sum, method) => sum + jest.mocked(method).mock.calls.length,
+      0
+    )
+  }
+
   beforeEach(() => {
     jest.spyOn(logger, 'warn').mockImplementation(() => undefined)
     jest.spyOn(logger, 'error').mockImplementation(() => undefined)
@@ -158,13 +166,6 @@ describe('reportDeletionDue', () => {
     beforeEach(() => jest.useFakeTimers())
     afterEach(() => jest.useRealTimers())
 
-    function logged(): number {
-      return [logger.warn, logger.error, logger.log].reduce(
-        (sum, method) => sum + jest.mocked(method).mock.calls.length,
-        0
-      )
-    }
-
     it('answers at the deadline when the hook never settles', async () => {
       const s = store()
       const hooks: IAuthHooks = { onAdminAction: () => new Promise<void>(() => undefined) }
@@ -221,6 +222,7 @@ describe('reportDeletionDue', () => {
       )
     ).resolves.toBeUndefined()
 
+    expect(logged()).toBe(1)
     expect(s.keys.size).toBe(0)
   })
 
