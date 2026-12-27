@@ -65,7 +65,7 @@ async function boot(
         google: {
           clientId: 'id',
           clientSecret: 'secret',
-          callbackUrl: `https://${CENTRAL}/oauth/google/callback`
+          callbackUrl: `https://${CENTRAL}/auth/oauth/google/callback`
         },
         ...(central === null
           ? {}
@@ -656,7 +656,7 @@ describe('central OAuth callback with a required event store (E2E)', () => {
           google: {
             clientId: 'id',
             clientSecret: 'secret',
-            callbackUrl: `https://${CENTRAL}/oauth/google/callback`
+            callbackUrl: `https://${CENTRAL}/auth/oauth/google/callback`
           },
           centralCallback: { enabled: true, allowedHosts: [APP] }
         }

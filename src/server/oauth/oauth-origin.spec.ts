@@ -14,6 +14,7 @@ function rules(central: Partial<OriginRules['central']> = {}, secureCookies = tr
       enabled: true,
       allowedHosts: ['app.example.com', '*.tenants.example.com', 'dev.example.com:3000'],
       handoffTtlSeconds: 60,
+      handoffPath: '/auth/oauth/handoff',
       ...central
     }
   }

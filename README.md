@@ -2201,6 +2201,7 @@ oauth: {
     enabled: true,
     allowedHosts: ['app.example.com', '*.preview.example.com'],
     // handoffTtlSeconds: 60   // 10 to 120
+    // handoffPath: '/api/oauth/handoff'   // when the mount is not /<routePrefix>: see "The handoff path"
   }
 }
 ```
@@ -2214,6 +2215,18 @@ browser ──GET app.example.com/auth/oauth/handoff?code=…──▶ origin ho
           code spent (GETDEL), host and oauth_state cookie compared, then the sign-in opens
 ```
 
+- **The handoff path.** The central callback redirects to `<originHost>/<routePrefix>/oauth/handoff?code=…`. The
+  library never applies `routePrefix`: the host mounts the controllers (`app.setGlobalPrefix`, `RouterModule`, a
+  proxy), and the library cannot see where. The default is therefore right only when the app mounts the library at
+  exactly `/<routePrefix>`. With `setGlobalPrefix('api')` alone and the default `routePrefix`, the handoff route is
+  `/api/oauth/handoff`, and the default would send the browser to `/auth/oauth/handoff` and a `404`. Set
+  `centralCallback.handoffPath` to the **whole public path** of the handoff route on the originating hosts, as
+  `cookies.refreshCookiePath` asks: `'/api/oauth/handoff'` for that mount, `'/api/auth/oauth/handoff'` for a mount
+  at `api/auth`. It must be a path with one leading `/`, no `?` and no `#`, and end in `/oauth/handoff`. Nothing is
+  derived from the `callbackUrl`, because a proxy may mount the central host differently from the originating hosts.
+  Boot refuses the case it can see: with `handoffPath` unset, a provider `callbackUrl` whose path ends in
+  `/oauth/<provider>/callback` and whose mount before that is not exactly `/<routePrefix>`; the error names the mount
+  found, the `routePrefix` and the path to write. `handoffPath` is the way out for a proxy that rewrites paths.
 - **The record holds no credential.** The `oh:` record names the account by id and holds no token, address or
   profile. It lives `handoffTtlSeconds` (default 60). The code is spent by the first read, so a replay is refused.
 - **The browser that started the flow finishes it.** The handoff compares the sha256 of the `oauth_state` cookie
@@ -2239,8 +2252,10 @@ browser ──GET app.example.com/auth/oauth/handoff?code=…──▶ origin ho
   `*.co.uk` or `*.vercel.app`: anyone can register a name under them. A wildcard over a single-label host is
   refused at boot, except `*.localhost`.
 - **Boot refuses the mode** unless the redirect URLs, where set, are paths; `tokenDelivery` is `cookie` or
-  `both`; every provider's `callbackUrl` has the same host; the `allowedHosts` entries parse; and there is an
-  `allowedHosts` or an `isAllowedHost`. A provider named `handoff` is refused in every mode.
+  `both`; every provider's `callbackUrl` has the same host; the `allowedHosts` entries parse; there is an
+  `allowedHosts` or an `isAllowedHost`; `handoffPath`, when set, is a path that ends in `/oauth/handoff`; and,
+  with `handoffPath` unset, no `callbackUrl` ends in `/oauth/<provider>/callback` after a mount other than `/<routePrefix>`. A
+  provider named `handoff` is refused in every mode.
 - **Refusals.** A start from a host that is not allowed answers `400 auth.oauth_origin_not_allowed`. A handoff
   that is refused for any reason about the code, the host, the browser or the account answers `401
 auth.oauth_failed`, or redirects to `errorRedirectUrl` when one is set, with the cause only in the

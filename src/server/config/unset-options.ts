@@ -237,7 +237,8 @@ const OAUTH_CENTRAL_KEYS = {
   enabled: true,
   allowedHosts: true,
   isAllowedHost: true,
-  handoffTtlSeconds: true
+  handoffTtlSeconds: true,
+  handoffPath: true
 } satisfies Keys<NonNullable<Group<'oauth'>['centralCallback']>>
 
 /** The keys of `oauth.apple`, read the same way as those of `oauth.google`. */

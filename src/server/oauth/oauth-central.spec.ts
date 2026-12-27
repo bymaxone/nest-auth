@@ -216,10 +216,12 @@ describe('handoffRecord', () => {
 })
 
 describe('handoffLocation', () => {
-  it('puts the code on the handoff route under the prefix, without doubling a slash', () => {
-    expect(handoffLocation(ORIGIN, 'auth', CODE)).toBe(`${ORIGIN}/auth/oauth/handoff?code=${CODE}`)
-    expect(handoffLocation(ORIGIN, '/api/auth', CODE)).toBe(
-      `${ORIGIN}/api/auth/oauth/handoff?code=${CODE}`
+  it('puts the code on the resolved handoff path of the origin', () => {
+    expect(handoffLocation(ORIGIN, '/auth/oauth/handoff', CODE)).toBe(
+      `${ORIGIN}/auth/oauth/handoff?code=${CODE}`
+    )
+    expect(handoffLocation(ORIGIN, '/api/v1/auth/oauth/handoff', CODE)).toBe(
+      `${ORIGIN}/api/v1/auth/oauth/handoff?code=${CODE}`
     )
   })
 })

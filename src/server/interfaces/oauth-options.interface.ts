@@ -42,6 +42,19 @@ export interface OAuthCentralCallbackOptions {
   isAllowedHost?: (host: string) => boolean | Promise<boolean>
   /** How long a handoff code lives, in seconds: an integer from 10 to 120. Defaults to 60. */
   handoffTtlSeconds?: number
+  /**
+   * The whole public path of the handoff route on the originating hosts, which the browser is sent to with the
+   * one-time code. It must be a path with one leading `/`, no query and no fragment, and end in `/oauth/handoff`.
+   * Defaults to `/<routePrefix>/oauth/handoff`, which is right only when the app mounts the library at exactly
+   * `/<routePrefix>`.
+   *
+   * The library never applies `routePrefix`: the host mounts the controllers, and the library cannot see where.
+   * With `app.setGlobalPrefix('api')` alone the path is `'/api/oauth/handoff'`; `'/api/auth/oauth/handoff'` is for a
+   * mount at `api/auth`. Boot refuses the case it can see: with this unset, a provider `callbackUrl` whose path ends
+   * in `/oauth/<provider>/callback` and whose mount before it is not exactly `/<routePrefix>`. Nothing is derived
+   * from the `callbackUrl`, because a proxy may mount the central host differently from the originating hosts.
+   */
+  handoffPath?: string
 }
 
 /** The ID-token audiences, shared by both forms of {@link OAuthOptions.google}. */

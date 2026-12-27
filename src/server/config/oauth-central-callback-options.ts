@@ -4,6 +4,7 @@
  * @layer Config
  */
 
+import { AUTH_OAUTH_ROUTES } from '../../shared/constants/routes'
 import type { BymaxAuthModuleOptions } from '../interfaces/auth-module-options.interface'
 import type {
   OAuthCentralCallbackOptions,
@@ -11,6 +12,7 @@ import type {
 } from '../interfaces/oauth-options.interface'
 import { parseAllowedHost } from '../utils/allowed-host'
 import { URLOf } from '../utils/captured-builtins'
+import { DEFAULT_OPTIONS } from './default-options'
 import { describeReceived } from './describe-received'
 import { OAUTH_NON_PROVIDER_KEYS } from './oauth-id-token-options'
 
@@ -20,10 +22,17 @@ export interface ResolvedCentralCallback {
   readonly allowedHosts: readonly string[]
   readonly isAllowedHost?: (host: string) => boolean | Promise<boolean>
   readonly handoffTtlSeconds: number
+  /** The whole public path of the handoff route on the originating hosts: the host's `handoffPath`, else `/<routePrefix>/oauth/handoff`. */
+  readonly handoffPath: string
 }
 
 /** The lifetime of a handoff code when the host sets none. */
 export const DEFAULT_HANDOFF_TTL_SECONDS = 60
+
+/** The path of `route` under the route prefix, with runs of slashes collapsed. */
+function underPrefix(routePrefix: string, route: string): string {
+  return `/${routePrefix}/${route}`.replace(/\/{2,}/g, '/')
+}
 
 /** The three redirect addresses the mode holds to paths. */
 const REDIRECT_KEYS = ['successRedirectUrl', 'mfaRedirectUrl', 'errorRedirectUrl'] as const
@@ -80,6 +89,56 @@ export function validateOAuthCentralCallback(userOptions: BymaxAuthModuleOptions
   }
   validateAllowList(central)
   validateProviderHosts({ ...userOptions.oauth })
+  const routePrefix = userOptions.routePrefix ?? DEFAULT_OPTIONS.routePrefix
+  if (central.handoffPath === undefined) {
+    validateCallbackMounts({ ...userOptions.oauth }, routePrefix)
+  } else {
+    validateHandoffPath(central.handoffPath)
+  }
+}
+
+/** The suffix every handoff path must end in: the handoff route, which the library mounts and the host cannot rename. */
+const HANDOFF_SUFFIX = `/${AUTH_OAUTH_ROUTES.handoff}`
+
+function validateHandoffPath(handoffPath: string): void {
+  if (!isPathOnly(handoffPath) || /[?#]/.test(handoffPath)) {
+    throw new Error(
+      `[BymaxAuthModule] oauth.centralCallback.handoffPath must be a path with a single leading '/' and ` +
+        `no query or fragment: the browser is sent to it on the host the sign-in started on.`
+    )
+  }
+  if (!handoffPath.replace(/\/{2,}/g, '/').endsWith(HANDOFF_SUFFIX)) {
+    throw new Error(
+      `[BymaxAuthModule] oauth.centralCallback.handoffPath must end in '${HANDOFF_SUFFIX}': that is the ` +
+        `route the library mounts, and a path that ends elsewhere would send the browser to a route that does not redeem the code.`
+    )
+  }
+}
+
+/**
+ * Refuses a `callbackUrl` whose mount is not `/<routePrefix>`, when `handoffPath` is not set. The library never
+ * applies `routePrefix`: the host mounts the controllers, so the callback path shows where they are mounted, and the
+ * default handoff address would miss the route and answer `404` whenever the two differ.
+ */
+function validateCallbackMounts(oauth: object, routePrefix: string): void {
+  const expected = underPrefix(routePrefix, 'oauth').slice(0, -'/oauth'.length)
+  for (const [provider, config] of Object.entries(oauth)) {
+    if (OAUTH_NON_PROVIDER_KEYS.has(provider)) continue
+    const callbackUrl = (config as { callbackUrl?: unknown }).callbackUrl
+    if (typeof callbackUrl !== 'string') continue
+    const tail = `/oauth/${provider}/callback`
+    const pathname = new URLOf(callbackUrl).pathname.replace(/\/{2,}/g, '/')
+    if (!pathname.endsWith(tail)) continue
+    const mount = pathname.slice(0, -tail.length)
+    if (mount !== expected) {
+      throw new Error(
+        `[BymaxAuthModule] oauth.${provider}.callbackUrl shows the controllers mounted at '${mount}/', but ` +
+          `routePrefix is '${routePrefix}' and the handoff redirect would go to '${expected}${HANDOFF_SUFFIX}' ` +
+          `and miss it. Set oauth.centralCallback.handoffPath to the whole public path of the handoff route on ` +
+          `the originating hosts, for example '${mount}${HANDOFF_SUFFIX}'.`
+      )
+    }
+  }
 }
 
 function validateAllowList(central: OAuthCentralCallbackOptions): void {
@@ -125,24 +184,35 @@ function validateProviderHosts(oauth: object): void {
  * Builds the block the services read, from options that already passed the checks above.
  *
  * @param central - The block the host wrote.
+ * @param routePrefix - The resolved route prefix, which the default handoff path is built from.
  */
 export function resolveCentralCallback(
-  central: OAuthCentralCallbackOptions
+  central: OAuthCentralCallbackOptions,
+  routePrefix: string
 ): ResolvedCentralCallback {
   return {
     enabled: central.enabled === true,
     allowedHosts: [...(central.allowedHosts ?? [])],
     ...(central.isAllowedHost === undefined ? {} : { isAllowedHost: central.isAllowedHost }),
-    handoffTtlSeconds: central.handoffTtlSeconds ?? DEFAULT_HANDOFF_TTL_SECONDS
+    handoffTtlSeconds: central.handoffTtlSeconds ?? DEFAULT_HANDOFF_TTL_SECONDS,
+    handoffPath: (
+      central.handoffPath ?? underPrefix(routePrefix, AUTH_OAUTH_ROUTES.handoff)
+    ).replace(/\/{2,}/g, '/')
   }
 }
 
-/** The `oauth` group with `centralCallback` replaced by what the services read; the rest is left as it is. */
-export function resolveOAuth(oauth: OAuthOptions): ResolvedOAuth {
-  const { centralCallback, ...rest } = oauth
-  return centralCallback === undefined
-    ? rest
-    : { ...rest, centralCallback: resolveCentralCallback(centralCallback) }
+/**
+ * The resolved `oauth` group, as the one key it adds to the options: nothing when the group is absent, else the
+ * group with `centralCallback` replaced by what the services read and the rest left as it is.
+ */
+export function resolveOAuth(userOptions: BymaxAuthModuleOptions): { oauth?: ResolvedOAuth } {
+  if (userOptions.oauth === undefined) return {}
+  const { centralCallback, ...rest } = userOptions.oauth
+  if (centralCallback === undefined) return { oauth: rest }
+  const routePrefix = userOptions.routePrefix ?? DEFAULT_OPTIONS.routePrefix
+  return {
+    oauth: { ...rest, centralCallback: resolveCentralCallback(centralCallback, routePrefix) }
+  }
 }
 
 /** The `oauth` group after {@link resolveOAuth}. */

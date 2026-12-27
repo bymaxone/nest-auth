@@ -94,6 +94,7 @@ async function build(
               enabled: true,
               allowedHosts: ['app.example.com'],
               handoffTtlSeconds: 45,
+              handoffPath: '/auth/oauth/handoff',
               ...central
             }
           })
@@ -209,6 +210,17 @@ describe('OAuthService in the central callback mode', () => {
   })
 
   describe('the central callback', () => {
+    it('answers the origin address at the handoff path the host wrote', async () => {
+      const service = await build({}, { handoffPath: '/api/v2/auth/oauth/handoff' })
+      redis.getdel.mockResolvedValue(stored())
+
+      const location = await service.handleCentralCallback('google', 'code', STATE, CLIENT)
+
+      expect(location).toMatch(
+        new RegExp(`^${ORIGIN}/api/v2/auth/oauth/handoff\\?code=[0-9a-f]{64}$`)
+      )
+    })
+
     it('leaves a handoff and answers the origin address, signing nobody in', async () => {
       const service = await build()
       redis.getdel.mockResolvedValue(stored())

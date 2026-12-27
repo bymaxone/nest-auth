@@ -28,6 +28,7 @@ export const TEXT_OPTIONS: readonly string[] = [
   'platform.cookies.accessCookiePath',
   'platform.cookies.refreshCookiePath',
   'platform.cookies.mfaTempCookiePath',
+  'oauth.centralCallback.handoffPath',
   'mfa.issuer',
   'apiKeys.pepper',
   'redisNamespace',

@@ -261,7 +261,7 @@ export function resolveOptions(given: BymaxAuthModuleOptions): ResolvedOptions {
 
   const resolved: ResolvedOptions = withoutInheritedKeys({
     ...userOptionsWithoutMfa,
-    ...(userOptions.oauth === undefined ? {} : { oauth: resolveOAuth(userOptions.oauth) }),
+    ...resolveOAuth(userOptions),
 
     jwt: {
       ...DEFAULT_OPTIONS.jwt,

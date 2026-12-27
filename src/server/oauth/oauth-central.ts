@@ -8,7 +8,6 @@
 import type { LoggerService } from '@nestjs/common'
 import type { Request } from 'express'
 
-import { AUTH_OAUTH_ROUTES } from '../../shared/constants/routes'
 import type { ResolvedCentralCallback } from '../config/oauth-central-callback-options'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { timingSafeCompare, sha256 } from '../crypto/secure-token'
@@ -82,10 +81,9 @@ export function handoffRecord(
   }
 }
 
-/** Where the browser goes to redeem a code: the origin it started on, under the route prefix. */
-export function handoffLocation(origin: string, routePrefix: string, code: string): string {
-  const path = `/${routePrefix}/${AUTH_OAUTH_ROUTES.handoff}`.replace(/\/{2,}/g, '/')
-  return `${origin}${path}?code=${code}`
+/** Where the browser goes to redeem a code: the origin it started on, at the resolved handoff path. */
+export function handoffLocation(origin: string, handoffPath: string, code: string): string {
+  return `${origin}${handoffPath}?code=${code}`
 }
 
 /** What the redemption reads. */

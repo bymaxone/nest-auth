@@ -75,7 +75,7 @@ beforeAll(async () => {
         google: {
           clientId: 'id',
           clientSecret: 'secret',
-          callbackUrl: `https://${CENTRAL}/oauth/google/callback`
+          callbackUrl: `https://${CENTRAL}/auth/oauth/google/callback`
         },
         centralCallback: { enabled: true, allowedHosts: [APP] }
       }

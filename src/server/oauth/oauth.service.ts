@@ -387,7 +387,7 @@ export class OAuthService {
           rules.central.handoffTtlSeconds
         )
       )
-      return checked(handoffLocation(origin, this.options.routePrefix, handoff))
+      return checked(handoffLocation(origin, rules.central.handoffPath, handoff))
     } catch (err: unknown) {
       const errorUrl = this.options.oauth?.errorRedirectUrl
       if (!(err instanceof AuthException) || errorUrl === undefined) throw err

@@ -103,14 +103,14 @@ what moves, and that note is the compatibility contract until strict SemVer begi
     Nothing else is required.
 - **`oauth.centralCallback`: one provider redirect for many hosts.** With `enabled: true`, the provider returns to one
   central host, which stores a one-time `oh:{sha256(code)}` record (it names the account by id, with no token, address
-  or profile; TTL `handoffTtlSeconds`, 10 to 120, default 60) and redirects the browser to `<originHost>/<routePrefix>/oauth/handoff?code=`. That route,
+  or profile; TTL `handoffTtlSeconds`, 10 to 120, default 60) and redirects the browser to `<originHost>/<routePrefix>/oauth/handoff?code=` (or to `oauth.centralCallback.handoffPath`, the whole public path of that route, when the app is not mounted at exactly `/<routePrefix>`: under `setGlobalPrefix('api')` alone it is `/api/oauth/handoff`). That route,
   `GET oauth/handoff` (`AUTH_OAUTH_ROUTES.handoff`, throttle row `oauthHandoff`, 10 a minute per address), spends the
   code, compares the host and the sha256 of the `oauth_state` cookie, and only then signs the account in. Options:
-  `allowedHosts`, `isAllowedHost` (only a strict `true` allows a host) and `handoffTtlSeconds`. An entry without a
+  `allowedHosts`, `isAllowedHost` (only a strict `true` allows a host), `handoffTtlSeconds` and `handoffPath`. An entry without a
   port allows only the default port of the scheme the server redirects to. Boot refuses the mode unless the redirect
   URLs are paths, `tokenDelivery` is `cookie` or `both`, every provider's `callbackUrl` shares one host, the
   `allowedHosts` entries parse (a wildcard over a single-label host is refused, except `*.localhost`) and one of the
-  two host rules is set; a provider named `handoff` is refused in every mode. Capability `auth.oauth.centralCallback`.
+  two host rules is set, `handoffPath` (when set) is a path that ends in `/oauth/handoff`, and, with `handoffPath` unset, no provider `callbackUrl` ends in `/oauth/<provider>/callback` after a mount other than `/<routePrefix>`; a provider named `handoff` is refused in every mode. Capability `auth.oauth.centralCallback`.
   See the README section "Central OAuth callback".
   - **Wire contract (version stays 17).** New `oh:` record; `originHost` on the `os:` record; the code
     `auth.oauth_origin_not_allowed` (400, initiation only); the throttle row `oauthHandoff`; the log event
