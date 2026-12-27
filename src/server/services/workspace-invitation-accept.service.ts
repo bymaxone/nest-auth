@@ -37,7 +37,7 @@ import type {
   WorkspaceRef
 } from '../interfaces/workspace-repository.interface'
 import { logEvent } from '../observability/log-event'
-import { assertNotBlocked } from '../utils/assert-not-blocked'
+import { assertAccountUsable } from '../utils/assert-not-blocked'
 import { freezeObject, hasOwn } from '../utils/captured-builtins'
 import { ownMembership } from '../utils/host-scope'
 import { toSafeUser } from '../utils/mfa-safe-user'
@@ -630,9 +630,12 @@ function refOf(record: StoredWorkspaceInvitation): WorkspaceRef {
 }
 
 /** Whether an account's status is outside the blocked set. */
-function isInGoodStanding(user: { status: string }, blocked: readonly string[]): boolean {
+function isInGoodStanding(
+  user: { status: string; deletionScheduledAt?: Date | null },
+  blocked: readonly string[]
+): boolean {
   try {
-    assertNotBlocked(user.status, blocked)
+    assertAccountUsable(user, blocked)
     return true
   } catch {
     return false

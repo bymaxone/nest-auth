@@ -8,6 +8,8 @@
  * @layer Config
  */
 
+import type { ControllerFlags } from '../interfaces/controller-flags.interface'
+import { assertAccountDeletionOptions } from './account-deletion-options'
 import type { ResolvedOptions } from './resolved-options'
 
 /**
@@ -44,4 +46,25 @@ export function assertEventProvider(resolved: ResolvedOptions, provided: boolean
       : '[BymaxAuthModule] events.enabled: true requires BYMAX_AUTH_EVENT_REPOSITORY in ' +
           'extraProviders. Provide your IAuthEventRepository implementation.'
   )
+}
+
+/**
+ * Runs the startup checks of the optional features that a flag and a provider or controller
+ * must agree on: API keys, events and scheduled account deletion.
+ *
+ * @param resolved - The resolved options.
+ * @param apiKeysProvided - Whether `BYMAX_AUTH_API_KEY_REPOSITORY` is in `extraProviders`.
+ * @param eventsProvided - Whether `BYMAX_AUTH_EVENT_REPOSITORY` is in `extraProviders`.
+ * @param flags - The host's controller flags.
+ * @throws {Error} From the first check that fails.
+ */
+export function assertFeatureProviders(
+  resolved: ResolvedOptions,
+  apiKeysProvided: boolean,
+  eventsProvided: boolean,
+  flags: ControllerFlags
+): void {
+  assertApiKeyProvider(resolved, apiKeysProvided)
+  assertEventProvider(resolved, eventsProvided)
+  assertAccountDeletionOptions(resolved, flags)
 }

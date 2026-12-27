@@ -27,7 +27,7 @@ import type {
 import type { AuthUser, IUserRepository } from '../interfaces/user-repository.interface'
 import { logStore } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
-import { assertNotBlocked } from '../utils/assert-not-blocked'
+import { assertAccountUsable, assertNotBlocked } from '../utils/assert-not-blocked'
 import { MFA_LOG_CONTEXT } from '../utils/mfa-log-context'
 import { assertDashboardTenant } from '../utils/mfa-plane-tenant'
 import { encryptMfaSecret, holdsSecret, type MfaSecretKeys } from '../utils/mfa-secret-cipher'
@@ -427,7 +427,7 @@ export class MfaRecordService {
       // nothing, so the read cannot accept `string | undefined` on the strength of prose.
       const user = await pinned(this.userRepo.findById({ id: userId, tenantId }))
       if (!user) throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
-      assertNotBlocked(user.status, this.options.blockedStatuses)
+      assertAccountUsable(user, this.options.blockedStatuses)
       return checked(user)
     }
 

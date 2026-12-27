@@ -96,6 +96,7 @@ const LAYER_CODES: Readonly<Record<ErrorLayer, readonly AuthErrorCode[]>> = {
   accountStatus: [
     'auth.token_invalid',
     'auth.email_not_verified',
+    'auth.account_pending_deletion',
     'auth.account_banned',
     'auth.account_suspended',
     'auth.pending_approval',
@@ -199,6 +200,13 @@ const BLOCKED: readonly AuthErrorCode[] = [
   'auth.account_inactive'
 ]
 
+/**
+ * The codes a blocked user account answers with: {@link BLOCKED} plus the refusal of an account
+ * whose deletion is scheduled. Platform admins have no scheduled deletion, so the platform routes
+ * keep {@link BLOCKED}.
+ */
+const USER_BLOCKED: readonly AuthErrorCode[] = [...BLOCKED, 'auth.account_pending_deletion']
+
 /** The codes of a step-up re-authentication (`ReauthenticationService`). */
 const REAUTH: readonly AuthErrorCode[] = [
   'auth.reauthentication_required',
@@ -206,24 +214,31 @@ const REAUTH: readonly AuthErrorCode[] = [
   'auth.invalid_credentials'
 ]
 
-/** The codes the MFA record and secret checks share across every MFA operation. */
+/** The codes the MFA record and secret checks answer on the platform plane. */
 const MFA_RECORD: readonly AuthErrorCode[] = [
   'auth.token_invalid',
   ...BLOCKED,
   'auth.mfa_state_conflict'
 ]
 
-/** The codes of disabling MFA or regenerating recovery codes, on either plane. */
-const MFA_MANAGEMENT: readonly AuthErrorCode[] = [
-  ...MFA_RECORD,
+/** The same checks on the user plane, where an account pending deletion is refused as well. */
+const USER_MFA_RECORD: readonly AuthErrorCode[] = [
+  'auth.token_invalid',
+  ...USER_BLOCKED,
+  'auth.mfa_state_conflict'
+]
+
+/** The codes of disabling MFA or regenerating recovery codes, given the plane's record codes. */
+const mfaManagement = (record: readonly AuthErrorCode[]): readonly AuthErrorCode[] => [
+  ...record,
   'auth.mfa_not_enabled',
   'auth.account_locked',
   'auth.mfa_invalid_code'
 ]
 
-/** The codes of an MFA challenge, on either plane. */
-const MFA_CHALLENGE: readonly AuthErrorCode[] = [
-  ...MFA_RECORD,
+/** The codes of an MFA challenge, given the plane's record codes. */
+const mfaChallenge = (record: readonly AuthErrorCode[]): readonly AuthErrorCode[] => [
+  ...record,
   'auth.mfa_temp_token_invalid',
   'auth.account_locked',
   'auth.mfa_not_enabled',
@@ -273,7 +288,7 @@ export const OPERATION_ERRORS: Readonly<
       'throttle',
       'auth.account_locked',
       'auth.invalid_credentials',
-      ...BLOCKED,
+      ...USER_BLOCKED,
       'auth.email_not_verified'
     ],
     'AuthController.logout': ['origin', 'throttle', 'auth.validation'],
@@ -283,7 +298,7 @@ export const OPERATION_ERRORS: Readonly<
       'auth.validation',
       'auth.refresh_token_invalid',
       'auth.token_invalid',
-      ...BLOCKED,
+      ...USER_BLOCKED,
       'auth.email_not_verified'
     ],
     'AuthController.me': ['jwt'],
@@ -333,7 +348,7 @@ export const OPERATION_ERRORS: Readonly<
       'jwt',
       'accountStatus',
       'auth.validation',
-      ...MFA_RECORD,
+      ...USER_MFA_RECORD,
       'auth.mfa_already_enabled',
       ...REAUTH,
       'auth.mfa_setup_required'
@@ -346,12 +361,18 @@ export const OPERATION_ERRORS: Readonly<
       'jwt',
       'accountStatus',
       'auth.validation',
-      ...MFA_RECORD,
+      ...USER_MFA_RECORD,
       'auth.mfa_already_enabled',
       'auth.mfa_setup_required',
       'auth.mfa_invalid_code'
     ],
-    'MfaController.challenge': ['origin', 'encoding', 'dto', 'throttle', ...MFA_CHALLENGE],
+    'MfaController.challenge': [
+      'origin',
+      'encoding',
+      'dto',
+      'throttle',
+      ...mfaChallenge(USER_MFA_RECORD)
+    ],
     'MfaController.disable': [
       'origin',
       'encoding',
@@ -360,7 +381,7 @@ export const OPERATION_ERRORS: Readonly<
       'jwt',
       'accountStatus',
       'auth.validation',
-      ...MFA_MANAGEMENT
+      ...mfaManagement(USER_MFA_RECORD)
     ],
     'MfaController.regenerateRecoveryCodes': [
       'origin',
@@ -370,7 +391,7 @@ export const OPERATION_ERRORS: Readonly<
       'jwt',
       'accountStatus',
       'auth.validation',
-      ...MFA_MANAGEMENT
+      ...mfaManagement(USER_MFA_RECORD)
     ]
   },
   sessions: {
@@ -407,7 +428,7 @@ export const OPERATION_ERRORS: Readonly<
       'encoding',
       'dto',
       'throttle',
-      ...MFA_CHALLENGE,
+      ...mfaChallenge(MFA_RECORD),
       'auth.platform_auth_required'
     ],
     'PlatformAuthController.me': ['platformJwt'],
@@ -465,7 +486,7 @@ export const OPERATION_ERRORS: Readonly<
       'platformJwt',
       'auth.mfa_enrollment_required',
       'auth.forbidden',
-      ...MFA_MANAGEMENT
+      ...mfaManagement(MFA_RECORD)
     ],
     'PlatformMfaController.regenerateRecoveryCodes': [
       'origin',
@@ -474,7 +495,7 @@ export const OPERATION_ERRORS: Readonly<
       'throttle',
       'platformJwt',
       'auth.mfa_enrollment_required',
-      ...MFA_MANAGEMENT
+      ...mfaManagement(MFA_RECORD)
     ]
   },
   invitations: {
@@ -550,7 +571,7 @@ export const OPERATION_ERRORS: Readonly<
       'dto',
       'throttle',
       'auth.email_change_token_invalid',
-      ...BLOCKED,
+      ...USER_BLOCKED,
       'auth.email_already_exists'
     ],
     'EmailChangeController.cancelChange': ['origin', 'throttle', 'jwt', 'accountStatus'],
@@ -578,7 +599,7 @@ export const OPERATION_ERRORS: Readonly<
       'auth.oauth_failed',
       'auth.registration_closed',
       'auth.oauth_email_mismatch',
-      ...BLOCKED,
+      ...USER_BLOCKED,
       ...WORKSPACE_ACCEPT
     ],
     'OAuthController.nonce': ['origin', 'encoding', 'dto', 'throttle', 'auth.oauth_failed'],
@@ -591,7 +612,7 @@ export const OPERATION_ERRORS: Readonly<
       'auth.registration_closed',
       'auth.oauth_email_mismatch',
       'auth.email_not_verified',
-      ...BLOCKED
+      ...USER_BLOCKED
     ]
   },
   workspaces: {

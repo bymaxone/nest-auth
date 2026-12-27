@@ -15,11 +15,11 @@ import type { ResolvedInvitationOptions } from '../interfaces/invitation-options
 import type { ClientIpSource } from '../interfaces/rate-limit-options.interface'
 import type { RegistrationMode } from '../interfaces/workspace-options.interface'
 import { hasOwn } from '../utils/captured-builtins'
-import { resolveApiKeys, validateApiKeys } from './api-key-options'
+import { validateApiKeys } from './api-key-options'
 import { DEFAULT_OPTIONS } from './default-options'
 import { describeReceived } from './describe-received'
 import { durationToSeconds } from './duration'
-import { resolveEvents, type ResolvedEventsOptions } from './events-options'
+import { resolveFeatureGroups, type ResolvedFeatureGroups } from './feature-groups'
 import { withoutInheritedKeys } from './no-inherited-keys'
 import { OAUTH_NON_PROVIDER_KEYS, validateIdTokenAudiencesOf } from './oauth-id-token-options'
 import { readOptions, validateOptionValues } from './option-values'
@@ -29,7 +29,6 @@ import { validatePlatformAdmin } from './platform-options'
 import { validateSecretStrength } from './secret-strength'
 import { assertArray, assertKnownChildren, assertObject } from './shape-checks'
 import { validateTenantBinding } from './tenant-binding-options'
-import { resolveTenants, type ResolvedTenantsOptions } from './tenants-options'
 import {
   resolveRegistration,
   resolveWorkspaceOptions,
@@ -71,6 +70,7 @@ export type ResolvedOptions = Omit<
   | 'invitations'
   | 'apiKeys'
   | 'events'
+  | 'accountDeletion'
   | 'tenants'
   | 'workspaces'
   | 'registration'
@@ -103,10 +103,6 @@ export type ResolvedOptions = Omit<
   emailVerification: Required<NonNullable<BymaxAuthModuleOptions['emailVerification']>>
   platform: ReturnType<typeof resolvePlatformDelivery>
   invitations: ResolvedInvitationOptions
-  apiKeys: Required<NonNullable<BymaxAuthModuleOptions['apiKeys']>>
-  events: ResolvedEventsOptions
-  /** The tenant registry group with defaults applied. */
-  tenants: ResolvedTenantsOptions
   /** The workspace group with defaults applied; absent while the feature is off. */
   workspaces?: ResolvedWorkspaceOptions
   /** Who may create an account on their own. */
@@ -154,7 +150,7 @@ export type ResolvedOptions = Omit<
   previousHmacKeys: string[]
   /** When provided, all sub-fields are resolved with defaults applied. */
   mfa?: Required<NonNullable<BymaxAuthModuleOptions['mfa']>>
-}
+} & ResolvedFeatureGroups
 
 // ----- Internal helpers -----
 
@@ -310,9 +306,7 @@ export function resolveOptions(given: BymaxAuthModuleOptions): ResolvedOptions {
       ...userOptions.invitations
     },
 
-    apiKeys: resolveApiKeys(userOptions.apiKeys),
-    events: resolveEvents(userOptions.events),
-    tenants: resolveTenants(userOptions.tenants),
+    ...resolveFeatureGroups(userOptions),
 
     registration: resolveRegistration(userOptions),
 

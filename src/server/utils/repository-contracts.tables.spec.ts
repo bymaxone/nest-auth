@@ -60,7 +60,9 @@ const USER = {
     oauthProvider: '~string',
     oauthProviderId: '~string',
     lastLoginAt: '~date',
-    createdAt: '~date'
+    createdAt: '~date',
+    deletionScheduledAt: 'date|null?',
+    deletionStartedAt: 'date|null?'
   },
   nested: {}
 }

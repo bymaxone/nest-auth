@@ -46,6 +46,9 @@ export const AUTH_ERROR_CODES = {
   /** User account status is BANNED. */
   ACCOUNT_BANNED: 'auth.account_banned',
 
+  /** The account has a scheduled deletion and may not act until it is cancelled or carried out. */
+  ACCOUNT_PENDING_DELETION: 'auth.account_pending_deletion',
+
   /** User account is pending manual approval. */
   PENDING_APPROVAL: 'auth.pending_approval',
 
@@ -438,6 +441,7 @@ export const AUTH_ERROR_STATUS: Readonly<Record<AuthErrorCode, number>> = {
   'auth.account_inactive': 403,
   'auth.account_suspended': 403,
   'auth.account_banned': 403,
+  'auth.account_pending_deletion': 403,
   'auth.pending_approval': 403,
   'auth.token_expired': 401,
   'auth.token_revoked': 401,
@@ -516,6 +520,7 @@ export const AUTH_ERROR_MESSAGES: Readonly<Record<AuthErrorCode, string>> = {
   'auth.account_inactive': 'Account inactive',
   'auth.account_suspended': 'Account suspended',
   'auth.account_banned': 'Account banned',
+  'auth.account_pending_deletion': 'Account scheduled for deletion',
   'auth.pending_approval': 'Account pending approval',
   'auth.token_expired': 'Token expired',
   'auth.token_revoked': 'Token revoked',

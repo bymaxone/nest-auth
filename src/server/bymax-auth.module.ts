@@ -27,7 +27,7 @@ import {
   BYMAX_AUTH_WORKSPACE_REPOSITORY
 } from './bymax-auth.constants'
 import { AuthCapabilityContributor } from './capabilities/auth-capability.contributor'
-import { assertApiKeyProvider, assertEventProvider } from './config/feature-providers'
+import { assertFeatureProviders } from './config/feature-providers'
 import { withHiddenConstructor } from './config/no-inherited-keys'
 import { validateRegistrationShapes } from './config/provider-shape'
 import { resolveOptions, type ResolvedOptions } from './config/resolved-options'
@@ -416,8 +416,7 @@ export class BymaxAuthModule {
           )
         }
 
-        assertApiKeyProvider(resolved, includeApiKeys)
-        assertEventProvider(resolved, includeEvents)
+        assertFeatureProviders(resolved, includeApiKeys, includeEvents, controllerFlags)
 
         // Cross-validate: workspaces are registered by their two repository providers and
         // configured by `workspaces.enabled`; the flag and the providers must agree.

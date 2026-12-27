@@ -13,15 +13,14 @@ import type {
 } from '@nestjs/common'
 
 import type { ApiKeyOptions } from './api-key-options.interface'
-import type { WithAuthEventsOption } from './auth-events-options.interface'
 import type { ControllerFlags } from './controller-flags.interface'
+import type { WithFeatureOptions } from './feature-options.interface'
 import type { InvitationOptions } from './invitation-options.interface'
 import type { OAuthOptions } from './oauth-options.interface'
 import type { OpenApiOptionGroup } from './openapi-options.interface'
 import type { PlatformOptionGroup } from './platform-options.interface'
 import type { BymaxAuthRateLimitOptions } from './rate-limit-options.interface'
 import type { TenantResolverRequest } from './tenant-resolver-request.interface'
-import type { WithTenantsOption } from './tenants-options.interface'
 import type { AuthUser } from './user-repository.interface'
 import type { RegistrationMode, WorkspaceOptions } from './workspace-options.interface'
 
@@ -54,7 +53,7 @@ export type { TenantResolverRequest } from './tenant-resolver-request.interface'
  * ```
  */
 export interface BymaxAuthModuleOptions
-  extends OpenApiOptionGroup, WithAuthEventsOption, WithTenantsOption, PlatformOptionGroup {
+  extends OpenApiOptionGroup, WithFeatureOptions, PlatformOptionGroup {
   /**
    * Secret the Redis identifiers derive from. Optional; default: `jwt.secret`.
    *
