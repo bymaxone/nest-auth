@@ -4,9 +4,13 @@
  * A lookup reads the entry with one GET and, on a miss, reads the store and fills the entry with
  * `SET NX EX`. A name entry (a label or a domain) holds only the owning id and is checked against
  * the id entry on every hit; when the cached owner row no longer holds the name, the store is read
- * by that name instead. The owner's row itself is believed until its entry ages out, so a rename or
- * a release is seen after at most `cacheTtlSeconds`. Nothing is ever deleted; an entry ages out
- * after `cacheTtlSeconds`, and `0` turns the cache off.
+ * by that name instead. The owner's row itself is believed until its entry ages out. A write made
+ * through the library overwrites the tenant's entries at once (`SET EX`, the id entry first, then
+ * the label and each domain), so those writes are seen on the next lookup. A change made to the store
+ * by anything else, a rename or a release included, is seen after at most `cacheTtlSeconds`, plus
+ * the time of a store read already in flight, up to {@link TENANT_STORE_DEADLINE_MS}: that read may
+ * fill an entry from the row it started with. Nothing is ever deleted; an entry ages out after
+ * `cacheTtlSeconds`, and `0` turns the cache off.
  *
  * @layer Services
  */
@@ -193,6 +197,36 @@ export class TenantRegistryCache {
     } catch (error) {
       return asUnavailable(error)
     }
+  }
+
+  /**
+   * Overwrites the entries of a tenant the library has just written: its id entry first, then its
+   * host label and each of its domains. A cached "absent" for any of them is replaced, so a tenant
+   * that was created is found on the next lookup. Writes nothing when `cacheTtlSeconds` is `0`.
+   *
+   * @param tenant - The row the registry returned for the write.
+   * @throws {AuthException} `auth.tenant_registry_unavailable` when the cache cannot be written; the
+   *   entries written before the failure stay, and a repeat of the write completes the rest.
+   */
+  async remember(tenant: AuthTenant): Promise<void> {
+    if (this.ttlSeconds === 0) return
+    try {
+      const row = toGateTenant(tenant)
+      await pinned(this.overwrite('id', row.id, { t: 'row', row }))
+      const names: [Kind, string][] = [
+        ...(row.hostLabel === null ? [] : [['label', row.hostLabel] as [Kind, string]]),
+        ...row.domains.map((domain): [Kind, string] => ['domain', domain])
+      ]
+      for (const [kind, value] of names) {
+        await pinned(this.overwrite(kind, value, { t: 'owner', id: row.id }))
+      }
+    } catch (error) {
+      asUnavailable(error)
+    }
+  }
+
+  private async overwrite(kind: Kind, value: string, entry: Entry): Promise<void> {
+    await pinned(this.redis.set(this.cacheKey(kind, value), encode(entry), this.ttlSeconds))
   }
 
   private cacheKey(kind: Kind, value: string): string {

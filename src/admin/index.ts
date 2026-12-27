@@ -19,6 +19,7 @@ export { PlatformAdminService } from './platform-admin.service'
 export { TenantAdminService } from './tenant-admin.service'
 export type { TenantAdminConfig } from './tenant-admin.service'
 export type { TenantListInput } from './tenant-admin-input'
+export type { CreateTenantInput, UpdateTenantInput } from './tenant-admin.actions'
 export type {
   ChangeOwnPasswordInput,
   CreatePlatformAdministratorInput,

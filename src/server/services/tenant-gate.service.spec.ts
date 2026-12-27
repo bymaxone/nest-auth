@@ -47,6 +47,10 @@ function fakeRedis(): { redis: AuthRedisService; gets: string[] } {
       if (store.has(key)) return Promise.resolve(false)
       store.set(key, value)
       return Promise.resolve(true)
+    }),
+    set: jest.fn((key: string, value: string) => {
+      store.set(key, value)
+      return Promise.resolve()
     })
   })
   return { redis, gets }
@@ -725,5 +729,26 @@ describe('TenantGateService.assertUsable', () => {
       event: 'AUTH_STORE_DEGRADED',
       operation: 'tenant_registry_observe'
     })
+  })
+})
+
+describe('TenantGateService.remember', () => {
+  it('writes the id entry first and then the label and the domain of the tenant it is given', async () => {
+    const registry = await seeded('active')
+    const { gate, redis } = gateOf(optionsOf(OBSERVE), registry)
+    const row = await registry.findById('acme-id')
+
+    await gate.remember(row!)
+
+    expect(jest.mocked(redis.set)).toHaveBeenCalledTimes(3)
+    expect(jest.mocked(redis.set).mock.calls.map((call) => call[2])).toEqual([30, 30, 30])
+  })
+
+  it('does nothing in mode off, where no cache is kept', async () => {
+    const { gate, redis } = gateOf(optionsOf({}), undefined)
+    const row = await (await seeded('active')).findById('acme-id')
+
+    await expect(gate.remember(row!)).resolves.toBeUndefined()
+    expect(redis.set).not.toHaveBeenCalled()
   })
 })

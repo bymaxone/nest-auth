@@ -236,6 +236,9 @@ const CONTRIBUTORS = [AuthOpenApiContributor, AuthCapabilityContributor]
 /** What the invitation system registers: the service and the guard that holds its routes to `invitations.requiredRole`. */
 const INVITATION_PROVIDERS: Provider[] = [InvitationService, InvitationRoleGuard]
 
+/** What the optional subpaths read: the tally and probe of observability, and the gate the administrative subpath overwrites. */
+const SUBPATH_EXPORTS = [...OBSERVABILITY_EXPORTS, TenantGateService]
+
 @Module({})
 export class BymaxAuthModule {
   /**
@@ -652,8 +655,8 @@ export class BymaxAuthModule {
         SessionService,
         // The same value `GET capabilities` answers, for a host that serves it on its own path.
         AuthCapabilitiesService,
-        // Read by the optional observability subpath.
-        ...OBSERVABILITY_EXPORTS,
+        // Read by the optional observability and administrative subpaths.
+        ...SUBPATH_EXPORTS,
         // Export ReauthenticationService so a host module can guard its own destructive routes
         // with the same password check and lockout counter the library uses.
         ReauthenticationService,

@@ -3,7 +3,7 @@
  *
  * Layer: service.
  *
- * Reads only, every one of them but `describeConfig()` taking the caller as an argument and refusing
+ * Every method but `describeConfig()` takes the caller as an argument and refuses
  * a caller that is not a platform administrator or a named system caller. `describeConfig()` takes no
  * actor and shows which registry methods are implemented, so the host decides who may see it. There is
  * no HTTP route: a host mounts thin controllers behind its own platform-plane guard.
@@ -24,12 +24,13 @@ import { assertActor } from './admin-actor'
 import type { AdminActorInput } from './admin-actor'
 import { readTenantId, readTenantPage as readPageInput } from './tenant-admin-input'
 import type { TenantListInput } from './tenant-admin-input'
+import { askRegistry, requireMethod, requireRegistry } from './tenant-admin-port'
 import { readTenant, readTenantCounts, readTenantPage } from './tenant-admin-rows'
+import { TenantAdminActions } from './tenant-admin.actions'
+import type { CreateTenantInput, UpdateTenantInput } from './tenant-admin.actions'
 
 /** Only a platform administrator or a named system caller reaches this surface. */
 const SCOPE = { platformOnly: true, system: true } as const
-
-type Method = 'list' | 'countByStatus'
 
 /** What the tenant administration can do in this deployment. */
 export interface TenantAdminConfig {
@@ -39,6 +40,10 @@ export interface TenantAdminConfig {
   canList: boolean
   /** Whether the registry implements `countByStatus`. */
   canCount: boolean
+  /** Whether the registry implements `create`, so `createTenant` can run. */
+  canCreate: boolean
+  /** Whether the registry implements `update`, so `updateTenant` can run. */
+  canUpdate: boolean
   /** The mode of `tenants.mode`. */
   mode: ResolvedOptions['tenants']['mode']
   maxPageSize: number
@@ -52,7 +57,8 @@ export class TenantAdminService {
     @Inject(BYMAX_AUTH_OPTIONS) private readonly options: Pick<ResolvedOptions, 'tenants'>,
     @Optional()
     @Inject(BYMAX_AUTH_TENANT_REGISTRY)
-    private readonly registry?: ITenantRegistry | null
+    private readonly registry: ITenantRegistry | null | undefined,
+    @Inject(TenantAdminActions) private readonly actions: TenantAdminActions
   ) {}
 
   /**
@@ -66,6 +72,8 @@ export class TenantAdminService {
       isRegistryConfigured: this.registry != null,
       canList: typeof this.registry?.list === 'function',
       canCount: typeof this.registry?.countByStatus === 'function',
+      canCreate: this.actions.canCreate(),
+      canUpdate: this.actions.canUpdate(),
       mode: this.options.tenants.mode,
       maxPageSize: MAX_PAGE_SIZE,
       defaultPageSize: DEFAULT_PAGE_SIZE
@@ -87,9 +95,9 @@ export class TenantAdminService {
     actor: AdminActorInput
   ): Promise<TenantPage> {
     assertActor(actor, SCOPE)
-    const list = this.requireMethod('list', (registry) => registry.list)
+    const list = requireMethod(this.registry, 'list', (registry) => registry.list)
     const page = readPageInput(params)
-    return readTenantPage(await this.ask(() => list(page)), page.limit)
+    return readTenantPage(await askRegistry(() => list(page)), page.limit)
   }
 
   /**
@@ -103,9 +111,9 @@ export class TenantAdminService {
    */
   async getTenant(input: { tenantId: string }, actor: AdminActorInput): Promise<AuthTenant> {
     assertActor(actor, SCOPE)
-    const registry = this.requireRegistry()
+    const registry = requireRegistry(this.registry)
     const id = readTenantId(input)
-    const row = await this.ask(() => registry.findById(id))
+    const row = await askRegistry(() => registry.findById(id))
     if (row === null) throw new AuthException(AUTH_ERROR_CODES.TENANT_NOT_FOUND)
     return readTenant(row)
   }
@@ -119,37 +127,42 @@ export class TenantAdminService {
    */
   async countTenants(actor: AdminActorInput): Promise<Record<TenantStatus, number>> {
     assertActor(actor, SCOPE)
-    const count = this.requireMethod('countByStatus', (registry) => registry.countByStatus)
-    return readTenantCounts(await this.ask(() => count()))
+    const count = requireMethod(
+      this.registry,
+      'countByStatus',
+      (registry) => registry.countByStatus
+    )
+    return readTenantCounts(await askRegistry(() => count()))
   }
 
-  private requireRegistry(): ITenantRegistry {
-    if (this.registry == null) {
-      throw new AuthException(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED, { missing: ['registry'] })
-    }
-    return this.registry
+  /**
+   * Creates a tenant in the `active` status.
+   *
+   * @param input - `id`, `displayName` and optionally `hostLabel`, `domains` and `metadata`.
+   * @param actor - A platform administrator or a system caller.
+   * @returns The stored row.
+   * @throws {@link AuthException} See {@link TenantAdminActions.createTenant}.
+   */
+  createTenant(input: CreateTenantInput, actor: AdminActorInput): Promise<AuthTenant> {
+    return this.actions.createTenant(input, actor)
   }
 
-  private requireMethod<F extends (...args: never[]) => unknown>(
-    name: Method,
-    pick: (registry: ITenantRegistry) => F | undefined
-  ): F {
-    const registry = this.requireRegistry()
-    const method = pick(registry)
-    if (typeof method !== 'function') {
-      throw new AuthException(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED, { missing: [name] })
-    }
-    return method.bind(registry) as F
-  }
-
-  /** Runs one registry read; the host's failure is never echoed to the caller. */
-  private async ask<T>(read: () => Promise<T>): Promise<T> {
-    try {
-      return await read()
-    } catch (error) {
-      throw new AuthException(AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE, undefined, {
-        cause: error
-      })
-    }
+  /**
+   * Changes the display name, host label, domains or metadata of a tenant.
+   *
+   * @param tenantId - The tenant.
+   * @param expectedVersion - The version the caller read.
+   * @param patch - The fields to replace.
+   * @param actor - A platform administrator or a system caller.
+   * @returns The stored row.
+   * @throws {@link AuthException} See {@link TenantAdminActions.updateTenant}.
+   */
+  updateTenant(
+    tenantId: string,
+    expectedVersion: number,
+    patch: UpdateTenantInput,
+    actor: AdminActorInput
+  ): Promise<AuthTenant> {
+    return this.actions.updateTenant(tenantId, expectedVersion, patch, actor)
   }
 }

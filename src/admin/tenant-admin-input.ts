@@ -34,7 +34,14 @@ export interface TenantPageParams {
   limit: number
 }
 
-function own(source: object, key: string): unknown {
+/**
+ * Reads an own data property, never one inherited or computed.
+ *
+ * @param source - The object to read.
+ * @param key - The property name.
+ * @returns The value, or `undefined` when `source` has no such own data property.
+ */
+export function own(source: object, key: string): unknown {
   return Object.getOwnPropertyDescriptor(source, key)?.value
 }
 

@@ -9,6 +9,8 @@ import type { ITenantRegistry } from '@bymax-one/nest-auth'
 
 import type { ResolvedOptions } from '../server/config/resolved-options'
 import { createInMemoryTenantRegistry } from '../testing/in-memory-tenant-registry'
+import { AdminAuditRunner } from './admin-audit-runner'
+import { TenantAdminActions } from './tenant-admin.actions'
 import { TenantAdminService } from './tenant-admin.service'
 
 const PLATFORM = { plane: 'platform', userId: 'staff-1', role: 'SUPER' } as const
@@ -47,7 +49,20 @@ function serviceOf(
   registry: ITenantRegistry | undefined,
   mode: 'off' | 'observe' = 'observe'
 ): TenantAdminService {
-  return new TenantAdminService(optionsOf(mode), registry)
+  return new TenantAdminService(
+    optionsOf(mode),
+    registry,
+    new TenantAdminActions(optionsOf(mode), new AdminAuditRunner({}), undefined, registry)
+  )
+}
+
+/** A service whose writes run on the same registry, with no audit hook and no cache. */
+function build(
+  options: Pick<ResolvedOptions, 'tenants'>,
+  registry: ITenantRegistry | null | undefined
+): TenantAdminService {
+  const actions = new TenantAdminActions(options, new AdminAuditRunner({}), undefined, registry)
+  return new TenantAdminService(options, registry, actions)
 }
 
 /** The tenants group a service reads, with the mode given. */
@@ -111,6 +126,8 @@ describe('TenantAdminService', () => {
         isRegistryConfigured: true,
         canList: true,
         canCount: true,
+        canCreate: true,
+        canUpdate: true,
         mode: 'observe',
         maxPageSize: 100,
         defaultPageSize: 25
@@ -128,12 +145,14 @@ describe('TenantAdminService', () => {
       expect(serviceOf(bare).describeConfig()).toMatchObject({
         isRegistryConfigured: true,
         canList: false,
-        canCount: false
+        canCount: false,
+        canCreate: false,
+        canUpdate: false
       })
     })
 
     it('treats a registry bound as null like no registry', async () => {
-      const service = new TenantAdminService(optionsOf('observe'), null)
+      const service = build(optionsOf('observe'), null)
 
       expect(service.describeConfig()).toMatchObject({ isRegistryConfigured: false })
       await expect(service.listTenants({}, PLATFORM)).rejects.toMatchObject({
@@ -146,6 +165,8 @@ describe('TenantAdminService', () => {
         isRegistryConfigured: false,
         canList: false,
         canCount: false,
+        canCreate: false,
+        canUpdate: false,
         mode: 'off'
       })
     })

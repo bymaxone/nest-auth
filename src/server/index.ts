@@ -560,6 +560,9 @@ export type {
 // Exported because `UserStatusGuard` depends on it, and so a consumer that already holds a
 // verified payload can re-ask the one question whose answer changes while a stream is open.
 export { AccountStatusService } from './services/account-status.service'
+// Exported for the administrative subpath, which overwrites the cached entries of a tenant it has
+// written; it is not a surface for a host.
+export { TenantGateService } from './services/tenant-gate.service'
 export { WS_TICKET_TTL_SECONDS } from './interfaces/ws-ticket.interface'
 export type { WsTicketPlane, WsTicketSnapshot } from './interfaces/ws-ticket.interface'
 export type { HandshakeLike } from './utils/handshake-request'
