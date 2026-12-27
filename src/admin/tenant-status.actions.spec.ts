@@ -151,6 +151,13 @@ const rejected = (code: string, details?: object): object => ({
 })
 
 const ID = { tenantId: 'acme-id' }
+
+type Method = 'suspendTenant' | 'resumeTenant' | 'scheduleTenantDeletion' | 'cancelTenantDeletion'
+
+/** Calls a write with an input the types forbid. */
+function loose(h: Harness, method: Method, input: unknown): Promise<AuthTenant> {
+  return Reflect.apply(h.actions[method], h.actions, [input, PLATFORM]) as Promise<AuthTenant>
+}
 const SUSPENDED_AT = new Date('2026-02-01T00:00:00Z')
 
 describe('TenantStatusActions — suspend and resume', () => {
@@ -217,8 +224,8 @@ describe('TenantStatusActions — suspend and resume', () => {
 
   it('refuses a reason of 257 characters, an empty one and one with a control character', async () => {
     const h = await harness()
-    for (const reason of ['x'.repeat(257), '', 'a\nb', 7 as unknown as string]) {
-      await expect(h.actions.suspendTenant({ ...ID, reason }, PLATFORM)).rejects.toMatchObject(
+    for (const reason of ['x'.repeat(257), '', 'a\nb', 7]) {
+      await expect(loose(h, 'suspendTenant', { ...ID, reason })).rejects.toMatchObject(
         rejected('auth.validation')
       )
     }
@@ -236,9 +243,9 @@ describe('TenantStatusActions — suspend and resume', () => {
       'acme',
       []
     ]) {
-      await expect(
-        h.actions.resumeTenant(input as unknown as { tenantId: string }, PLATFORM)
-      ).rejects.toMatchObject(rejected('auth.validation'))
+      await expect(loose(h, 'resumeTenant', input)).rejects.toMatchObject(
+        rejected('auth.validation')
+      )
     }
     expect(h.order).toEqual([])
   })
@@ -294,9 +301,9 @@ describe('TenantStatusActions — scheduling and cancelling a deletion', () => {
     ['absent', undefined]
   ])('refuses a deleteAfter that is %s', async (_n, deleteAfter) => {
     const h = await harness()
-    await expect(
-      h.actions.scheduleTenantDeletion({ ...ID, deleteAfter } as never, PLATFORM)
-    ).rejects.toMatchObject(rejected('auth.validation'))
+    await expect(loose(h, 'scheduleTenantDeletion', { ...ID, deleteAfter })).rejects.toMatchObject(
+      rejected('auth.validation')
+    )
     expect(h.order).toEqual([])
   })
 

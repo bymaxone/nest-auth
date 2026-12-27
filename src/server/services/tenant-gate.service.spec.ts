@@ -10,7 +10,6 @@ import { stubOf } from '../__tests__/stub-of'
 import { createInMemoryTenantRegistry } from '../../testing/in-memory-tenant-registry'
 import { resolveOptions, type ResolvedOptions } from '../config/resolved-options'
 import { AuthMetricsTally } from '../observability/auth-metrics-tally'
-import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
 import type { AuthRedisService } from '../redis/auth-redis.service'
 import type { ITenantRegistry, TenantPatch } from '../interfaces/tenant-registry.interface'
 import type { TenantResolverRequest } from '../interfaces/tenant-resolver-request.interface'
@@ -53,7 +52,6 @@ function fakeRedis(): { redis: AuthRedisService; gets: string[] } {
       store.set(key, value)
       return Promise.resolve()
     }),
-    del: jest.fn((key: string) => Promise.resolve(store.delete(key))),
     eval: jest.fn((_script: string, keys: string[], args: string[]) => {
       store.set(keys[0] ?? '', args[0] ?? '')
       return Promise.resolve(1)
@@ -99,17 +97,12 @@ function gateOf(
   options: ResolvedOptions,
   registry: ITenantRegistry | undefined,
   tally?: AuthMetricsTally,
-  probe = false,
-  hooks?: IAuthHooks
+  probe = false
 ): { gate: TenantGateService; gets: string[]; redis: AuthRedisService } {
   const { redis, gets } = fakeRedis()
   // The probe flag travels in the controllers record the module provides, never in the options.
   const mounted = stubOf<RegisteredControllers>({ tenantProbe: probe })
-  return {
-    gate: new TenantGateService(options, redis, mounted, registry, tally, hooks),
-    gets,
-    redis
-  }
+  return { gate: new TenantGateService(options, redis, mounted, registry, tally), gets, redis }
 }
 
 /** Changes a seeded row through the registry's own write, reading its version first. */
@@ -775,99 +768,5 @@ describe('TenantGateService.remember', () => {
     await expect(gate.remember(row!)).resolves.toBeUndefined()
     expect(redis.set).not.toHaveBeenCalled()
     expect(redis.eval).not.toHaveBeenCalled()
-  })
-})
-
-describe('TenantGateService — deletion due', () => {
-  async function pending(at: Date): Promise<ITenantRegistry> {
-    const registry = await seeded('active')
-    await updated(registry, 'acme-id', { status: 'pending_deletion', deletionScheduledFor: at })
-    return registry
-  }
-
-  const reports = (): { hooks: IAuthHooks; actions: string[] } => {
-    const actions: string[] = []
-    return {
-      actions,
-      hooks: { onAdminAction: (event) => void actions.push(event.action) }
-    }
-  }
-
-  // Scenario: both lookups see a pending row whose instant has passed. Expected: one report between
-  // them, from either path.
-  it('reports from assertUsable and from resolveHost, once in all', async () => {
-    const { hooks, actions } = reports()
-    const { gate } = gateOf(
-      optionsOf(OBSERVE),
-      await pending(new Date(Date.now() - 1000)),
-      undefined,
-      false,
-      hooks
-    )
-
-    await gate.assertUsable('acme-id')
-    await gate.resolveHost('acme.app.example.com', 'app.example.com')
-    await gate.assertUsable('acme-id')
-
-    expect(actions).toEqual(['auth.tenant.deletion_due'])
-  })
-
-  it('reports from resolveHost alone', async () => {
-    const { hooks, actions } = reports()
-    const { gate } = gateOf(
-      optionsOf(OBSERVE),
-      await pending(new Date(Date.now() - 1000)),
-      undefined,
-      false,
-      hooks
-    )
-
-    await gate.resolveHost('acme.app.example.com', 'app.example.com')
-
-    expect(actions).toEqual(['auth.tenant.deletion_due'])
-  })
-
-  it('does not report an instant still ahead', async () => {
-    const { hooks, actions } = reports()
-    const { gate } = gateOf(
-      optionsOf(OBSERVE),
-      await pending(new Date(Date.now() + 86_400_000)),
-      undefined,
-      false,
-      hooks
-    )
-
-    await gate.assertUsable('acme-id')
-
-    expect(actions).toEqual([])
-  })
-
-  it('forgets a reported instant, so the same instant reports again', async () => {
-    const { hooks, actions } = reports()
-    const at = new Date(Date.now() - 1000)
-    const { gate } = gateOf(optionsOf(OBSERVE), await pending(at), undefined, false, hooks)
-    await gate.assertUsable('acme-id')
-
-    await gate.forgetDeletionDue('acme-id', at)
-    await gate.assertUsable('acme-id')
-
-    expect(actions).toHaveLength(2)
-  })
-
-  it('forgets nothing when no registry is bound', async () => {
-    const { gate, redis } = gateOf(optionsOf({}), undefined)
-
-    await expect(gate.forgetDeletionDue('acme-id', new Date())).resolves.toBeUndefined()
-
-    expect(redis.del).not.toHaveBeenCalled()
-  })
-
-  it('turns a store failure while forgetting into auth.tenant_registry_unavailable', async () => {
-    const { gate, redis } = gateOf(optionsOf(OBSERVE), await seeded())
-    jest.mocked(redis.del).mockRejectedValueOnce(new Error('redis down'))
-
-    await expect(gate.forgetDeletionDue('acme-id', new Date())).rejects.toMatchObject({
-      response: { error: { code: 'auth.tenant_registry_unavailable' } }
-    })
   })
 })
