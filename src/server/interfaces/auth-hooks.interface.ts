@@ -607,12 +607,7 @@ export interface IAuthHooks {
    */
   onApiKeyLifecycle?(event: ApiKeyLifecycleEvent, context?: HookContext): Promise<void> | void
 
-  /**
-   * Audits an administrative write (see {@link AdminAuditEvent}); awaited before it. Absent: those writes are refused.
-   *
-   * `auth.tenant.deletion_due` is the one event that follows no write: a lookup that reads a tenant whose scheduled
-   * deletion has come due reports it, at least once, with the actor `system`, and waits at most three seconds for it.
-   */
+  /** Audits an administrative write ({@link AdminAuditEvent}), awaited before it; `auth.tenant.deletion_due` follows no write and comes from a lookup (3 s wait). Absent: writes are refused. */
   onAdminAction?(event: AdminAuditEvent, context?: HookContext): Promise<void> | void
 
   /**
