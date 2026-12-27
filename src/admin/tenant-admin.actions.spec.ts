@@ -53,47 +53,43 @@ interface Harness {
   readonly cache: { fails: boolean }
 }
 
-/** A service over the in-memory registry, recording audit events, registry calls and cache writes in one list. */
-function harness(setup: Setup = {}): Harness {
-  const order: string[] = []
-  const events: AdminAuditEvent[] = []
-  const { registry: memory } = createInMemoryTenantRegistry()
-  const base = setup.registry === undefined ? memory : setup.registry
-  const registry: ITenantRegistry | null =
-    base === null
-      ? null
-      : {
-          findById: (id) => (order.push('registry:findById'), base.findById(id)),
-          findByHostLabel: (l) => base.findByHostLabel(l),
-          findByDomain: (d) => base.findByDomain(d),
-          ...(base.create === undefined
-            ? {}
-            : {
-                create: (row) => (order.push('registry:create'), base.create!(row))
-              }),
-          ...(base.update === undefined
-            ? {}
-            : {
-                update: (id, v, patch) => (
-                  order.push('registry:update'),
-                  base.update!(id, v, patch)
-                )
-              })
-        }
-  const hooks: IAuthHooks =
-    setup.hook === 'none'
+/** Wraps a registry so each write and the id read is appended to `order`; `null` stays `null`. */
+function recordingRegistry(base: ITenantRegistry | null, order: string[]): ITenantRegistry | null {
+  if (base === null) return null
+  return {
+    findById: (id) => (order.push('registry:findById'), base.findById(id)),
+    findByHostLabel: (l) => base.findByHostLabel(l),
+    findByDomain: (d) => base.findByDomain(d),
+    ...(base.create === undefined
+      ? {}
+      : { create: (row) => (order.push('registry:create'), base.create!(row)) }),
+    ...(base.update === undefined
       ? {}
       : {
-          onAdminAction: (event: AdminAuditEvent): Promise<void> => {
-            order.push(`event:${event.outcome}`)
-            events.push(event)
-            return setup.hook === 'throws'
-              ? Promise.reject(new Error('audit down'))
-              : Promise.resolve()
-          }
-        }
-  const cache = { fails: setup.cacheFails === true }
-  const gate = stubOf<TenantGateService>({
+          update: (id, v, patch) => (order.push('registry:update'), base.update!(id, v, patch))
+        })
+  }
+}
+
+/** The audit hook of a setup: absent, rejecting, or recording each outcome into `order` and `events`. */
+function recordingHooks(setup: Setup, order: string[], events: AdminAuditEvent[]): IAuthHooks {
+  if (setup.hook === 'none') return {}
+  return {
+    onAdminAction: (event: AdminAuditEvent): Promise<void> => {
+      order.push(`event:${event.outcome}`)
+      events.push(event)
+      return setup.hook === 'throws' ? Promise.reject(new Error('audit down')) : Promise.resolve()
+    }
+  }
+}
+
+/** A gate whose `remember` appends `cache:<id>` to `order` and rejects while `cache.fails` is set. */
+function recordingGate(
+  setup: Setup,
+  order: string[],
+  cache: { fails: boolean }
+): TenantGateService {
+  return stubOf<TenantGateService>({
     baseDomain: setup.baseDomain ?? null,
     remember: jest.fn((row: AuthTenant) => {
       order.push(`cache:${row.id}`)
@@ -102,6 +98,16 @@ function harness(setup: Setup = {}): Harness {
         : Promise.resolve()
     })
   })
+}
+
+/** A service over the in-memory registry, recording audit events, registry calls and cache writes in one list. */
+function harness(setup: Setup = {}): Harness {
+  const order: string[] = []
+  const events: AdminAuditEvent[] = []
+  const { registry: memory } = createInMemoryTenantRegistry()
+  const base = setup.registry === undefined ? memory : setup.registry
+  const registry = recordingRegistry(base, order)
+  const cache = { fails: setup.cacheFails === true }
   const options: Pick<ResolvedOptions, 'tenants'> = {
     tenants: {
       mode: 'observe',
@@ -110,7 +116,12 @@ function harness(setup: Setup = {}): Harness {
       minDeletionDelayDays: 0
     }
   }
-  const actions = new TenantAdminActions(options, new AdminAuditRunner(hooks), gate, registry)
+  const actions = new TenantAdminActions(
+    options,
+    new AdminAuditRunner(recordingHooks(setup, order, events)),
+    recordingGate(setup, order, cache),
+    registry
+  )
   return {
     service: new TenantAdminService(options, registry, actions),
     registry: base ?? memory,
@@ -517,8 +528,6 @@ describe('TenantAdminActions — createTenant', () => {
   })
 
   it('writes without a gate (no cache is kept)', async () => {
-    const options = harness().service
-    expect(options).toBeDefined()
     const { registry } = createInMemoryTenantRegistry()
     const resolved: Pick<ResolvedOptions, 'tenants'> = {
       tenants: { mode: 'off', reservedLabels: [], cacheTtlSeconds: 0, minDeletionDelayDays: 0 }

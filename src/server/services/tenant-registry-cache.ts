@@ -6,7 +6,9 @@
  * the id entry on every hit; when the cached owner row no longer holds the name, the store is read
  * by that name instead. The owner's row itself is believed until its entry ages out. A write made
  * through the library overwrites the tenant's entries at once (`SET EX`, the id entry first, then
- * the label and each domain), so those writes are seen on the next lookup. A change made to the store
+ * the label and each domain), so a lookup that follows it reads the written row. Two writers that cross,
+ * one overwriting the cache with a newer row before the other overwrites it with an older one, leave
+ * the older row cached for up to `cacheTtlSeconds`. A change made to the store
  * by anything else, a rename or a release included, is seen after at most `cacheTtlSeconds`, plus
  * the time of a store read already in flight, up to {@link TENANT_STORE_DEADLINE_MS}: that read may
  * fill an entry from the row it started with. Nothing is ever deleted; an entry ages out after
@@ -206,7 +208,8 @@ export class TenantRegistryCache {
    *
    * @param tenant - The row the registry returned for the write.
    * @throws {AuthException} `auth.tenant_registry_unavailable` when the cache cannot be written; the
-   *   entries written before the failure stay, and a repeat of the write completes the rest.
+   *   entries written before the failure stay and the registry write stands. A repeated create answers a
+   *   collision on `id`; an update with the version the registry now holds overwrites them again.
    */
   async remember(tenant: AuthTenant): Promise<void> {
     if (this.ttlSeconds === 0) return
