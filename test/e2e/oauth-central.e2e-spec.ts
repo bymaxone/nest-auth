@@ -409,6 +409,9 @@ describe('central OAuth callback (E2E)', () => {
       f = await boot()
       const res = await handoff(f.app, 'not-a-code')
       expectAuthError(res, 'auth.validation')
+      expect(res.body.error.details).toEqual([
+        { field: 'code', message: 'code must be 64 lowercase hexadecimal characters' }
+      ])
     })
 
     it.each([

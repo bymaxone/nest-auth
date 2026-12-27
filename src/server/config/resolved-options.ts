@@ -436,7 +436,6 @@ function withholdSecrets(resolved: ResolvedOptions): void {
   const oauth = Object.fromEntries(
     Object.entries(resolved.oauth).map(([provider, config]): [string, unknown] => {
       if (Object(config) !== config) return [provider, config] // a primitive or null: nothing to hide
-      if (provider === 'centralCallback') return [provider, config] // already the copy resolveOAuth made
       const copy: Record<string, unknown> = { ...(config as Record<string, unknown>) }
       withholdFromSerialization(copy, 'clientSecret')
       return [provider, copy]
