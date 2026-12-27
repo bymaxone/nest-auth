@@ -65,7 +65,9 @@ export const OBJECT_GROUPS: readonly string[] = [
   'mfa',
   'apiKeys',
   'openapi',
-  'accountDeletion'
+  'accountDeletion',
+  'events',
+  'tenants'
 ]
 
 /** The value at a dotted path, or `undefined` when a step is missing or is not an object. */

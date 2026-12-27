@@ -49,7 +49,11 @@ const DASHBOARD_PUBLIC: Readonly<Record<string, readonly [Disposition, string]>>
   'POST /workspaces/invitations/preview': ['no-account', 'reads an invitation token only'],
   'GET /oauth/:provider': ['no-account', 'redirects to the provider'],
   'POST /oauth/:provider/nonce': ['no-account', 'issues a nonce, names no account'],
-  'GET /capabilities': ['no-account', 'describes the deployment']
+  'GET /capabilities': ['no-account', 'describes the deployment'],
+  'GET /tenants/probe': [
+    'no-account',
+    'answers whether a tenant exists for a host, names no account'
+  ]
 }
 
 /** Routes of the platform plane, which has no scheduled deletion. */

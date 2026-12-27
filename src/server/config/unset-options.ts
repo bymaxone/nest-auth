@@ -46,6 +46,7 @@ const TOP_KEYS = {
   apiKeys: true,
   events: true,
   accountDeletion: true,
+  tenants: true,
   roles: true,
   blockedStatuses: true,
   redisNamespace: true,
@@ -137,7 +138,8 @@ const GROUP_KEYS = {
     workspaceInvitations: true,
     accountDeletion: true,
     profile: true,
-    capabilities: true
+    capabilities: true,
+    tenantProbe: true
   } satisfies Keys<Group<'controllers'>>,
   rateLimit: {
     enabled: true,
@@ -178,6 +180,12 @@ const GROUP_KEYS = {
   accountDeletion: {
     graceDays: true
   } satisfies Keys<Group<'accountDeletion'>>,
+  tenants: {
+    mode: true,
+    reservedLabels: true,
+    cacheTtlSeconds: true,
+    minDeletionDelayDays: true
+  } satisfies Keys<Group<'tenants'>>,
   workspaces: {
     enabled: true,
     roles: true,

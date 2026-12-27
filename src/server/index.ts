@@ -211,6 +211,9 @@ export type {
 export { ANY_WORKSPACE_MEMBER } from './constants/workspace-roles'
 export { AUTH_EVENT_TYPES, AUTH_EVENT_VIAS, AUTH_EVENT_VOCABULARY } from './constants/auth-events'
 export type { AuthEventsOptions } from './interfaces/auth-events-options.interface'
+export type { TenantsMode, TenantsOptions } from './interfaces/tenants-options.interface'
+export { registryTenantResolver } from './utils/registry-tenant-resolver'
+export type { RegistryTenantResolverConfig } from './utils/registry-tenant-resolver'
 export type {
   AuthEventIpCount,
   AuthEventPlane,
@@ -478,9 +481,15 @@ export {
   AuthMetricsTally,
   LOGIN_OUTCOMES,
   MFA_OUTCOMES,
-  REFRESH_OUTCOMES
+  REFRESH_OUTCOMES,
+  TENANT_REFUSAL_REASONS
 } from './observability/auth-metrics-tally'
-export type { LoginOutcome, MfaOutcome, RefreshOutcome } from './observability/auth-metrics-tally'
+export type {
+  LoginOutcome,
+  MfaOutcome,
+  RefreshOutcome,
+  TenantRefusalReason
+} from './observability/auth-metrics-tally'
 export { AuthHealthProbe } from './observability/auth-health-probe'
 // NOTE: `InvitationService` is only registered when `controllers.invitations` is enabled.
 // Same caveat as the services above.

@@ -7,6 +7,8 @@
 
 import type { WithAccountDeletionOption } from './account-deletion-options.interface'
 import type { WithAuthEventsOption } from './auth-events-options.interface'
+import type { WithTenantsOption } from './tenants-options.interface'
 
-/** Adds the `events` and `accountDeletion` options to the module options. */
-export interface WithFeatureOptions extends WithAuthEventsOption, WithAccountDeletionOption {}
+/** Adds the `events`, `accountDeletion` and `tenants` options to the module options. */
+export interface WithFeatureOptions
+  extends WithAuthEventsOption, WithAccountDeletionOption, WithTenantsOption {}

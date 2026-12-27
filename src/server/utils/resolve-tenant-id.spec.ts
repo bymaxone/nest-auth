@@ -103,4 +103,42 @@ describe('resolveTenantId', () => {
   it('uses the resolver even when the body value is null', async () => {
     await expect(resolveTenantId(null, REQUEST, () => 'resolved')).resolves.toBe('resolved')
   })
+
+  // Observe mode reports the tenant a flow resolved and changes nothing about the answer, on both
+  // the resolver path and the body path.
+  it.each([
+    ['a resolver', () => resolveTenantId(undefined, REQUEST, () => 'resolved', observer)],
+    ['the body', () => resolveTenantId('from-body', REQUEST, undefined, observer)]
+  ])('tells the observer which tenant %s decided', async (_name, call) => {
+    const told: string[] = []
+    observer.assertUsable = (id: string) => {
+      told.push(id)
+      return Promise.resolve()
+    }
+
+    const decided = await call()
+
+    expect(told).toEqual([decided])
+  })
+
+  it('does not tell the observer about a request it refused', async () => {
+    const told: string[] = []
+    observer.assertUsable = (id: string) => {
+      told.push(id)
+      return Promise.resolve()
+    }
+
+    await expect(resolveTenantId(undefined, REQUEST, undefined, observer)).rejects.toBeInstanceOf(
+      AuthException
+    )
+    expect(told).toEqual([])
+  })
+
+  it('works with no observer and with a null one', async () => {
+    await expect(resolveTenantId('t', REQUEST, undefined, null)).resolves.toBe('t')
+  })
 })
+
+const observer = {
+  assertUsable: (_tenantId: string): Promise<void> => Promise.resolve()
+}

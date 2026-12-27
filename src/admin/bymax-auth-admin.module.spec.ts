@@ -49,6 +49,7 @@ import { AuthAdminService } from './auth-admin.service'
 import { BymaxAuthAdminModule } from './bymax-auth-admin.module'
 import { BYMAX_AUTH_ADMIN_PROTECTED_ROLE } from './protected-role'
 import { BYMAX_AUTH_ADMIN_WORKSPACES } from './workspace-admin-tokens'
+import { TenantAdminService } from './tenant-admin.service'
 import { WorkspaceAdminService } from './workspace-admin.service'
 
 @Module({})
@@ -315,6 +316,7 @@ const EXPECTED_PROVIDERS = [
   PlatformAdminActions,
   PlatformAdminCredentials,
   PlatformAdminService,
+  TenantAdminService,
   ...WORKSPACE_PROVIDERS,
   {
     provide: BYMAX_AUTH_ADMIN_PROTECTED_ROLE,
@@ -361,6 +363,7 @@ describe('BymaxAuthAdminModule', () => {
         AuthAccountAdminService,
         AuthAuditExportService,
         PlatformAdminService,
+        TenantAdminService,
         WorkspaceAdminService
       ]
     })
