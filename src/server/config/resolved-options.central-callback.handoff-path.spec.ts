@@ -29,7 +29,7 @@ function given(
       centralCallback: { enabled: true, allowedHosts: ['*.example.com'], ...central }
     },
     ...over
-  } as unknown as BymaxAuthModuleOptions
+  } as BymaxAuthModuleOptions
 }
 
 function handoffPathOf(options: BymaxAuthModuleOptions): string | undefined {
