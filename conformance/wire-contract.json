@@ -1424,7 +1424,8 @@
     "workspaceInvitationPreview": "20/60",
     "workspaceInvitationAccept": "10/60",
     "workspaceInvitationAcceptSignup": "5/60",
-    "capabilities": "60/60"
+    "capabilities": "60/60",
+    "tenantProbe": "20/60"
   },
   "accessTokenClaims": {
     "$comment": [

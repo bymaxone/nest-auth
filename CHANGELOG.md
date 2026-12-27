@@ -18,8 +18,30 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ## [Unreleased]
 
+### Fixed
+
+- A non-object `events` (text, a boolean, a number or an array) is now refused at boot with an error that names the option and what it received; it used to boot with the defaults and drop the value without a word, so `events.mode: 'required'` written as text was lost. **Apply to a derived backend:** a host that passes anything but an object as `events` now fails at boot; pass the group as an object or leave it out.
+- The service-key guard no longer turns an outage of the host's `tenantIdResolver` into `401 auth.api_key_invalid`. A resolver
+  that throws `auth.service_unavailable` or `auth.tenant_registry_unavailable` now gets that 503, and the request ends as a
+  `denied` `onApiKeyRequest` event with reason `store_error` that names the key and its tenant, and an `AUTH_STORE_FAILED` log line with operation
+  `api_key_tenant`; an outage of the key lookup already ends as a `store_error` event, without a key. Any other resolver fault, and an unknown host, still answer
+  `401 auth.api_key_invalid`. **Apply to a derived backend:** a client that retries only on 503 now retries a service call made
+  during a resolver outage; an alert on `auth.api_key_invalid` stops counting those calls, and an audit consumer that counts
+  `store_error` sees them.
+
 ### Added
 
+- **Tenant registry reads, in observe mode.** A host that binds `BYMAX_AUTH_TENANT_REGISTRY` and sets
+  `tenants.mode: 'observe'` gets a gate that looks every resolved tenant up in the registry through a bounded cache
+  (only the gate fields are cached; fills use `NX`) and reports an unregistered tenant instead of
+  refusing it: the `AUTH_TENANT_UNREGISTERED` and `AUTH_TENANT_UNUSABLE` events (level `log`, once per window per tenant and reason) and the
+  `bymax_auth_tenant_refusals_total{reason}` counter. Nothing is refused.
+  An IP host is no tenant and never reaches the registry or the cache.
+- `registryTenantResolver(...)` resolves the tenant from the request host against the registry, and the optional
+  `controllers.tenantProbe` route answers only whether a tenant exists for a host (it needs `registryTenantResolver`).
+- `TenantAdminService` on `@bymax-one/nest-auth/admin`: `listTenants`, `getTenant` and `countTenants`, for a
+  platform administrator or a named system caller only, and `describeConfig()`, which takes no caller. A registry that does not
+  implement `list` or `countByStatus` answers `auth.feature_not_configured`.
 - **`revokeUserSession` accepts `{ sessionId }`.** `AdminUserDetail.sessions[].id` is the first 8 characters of a session
   hash, and the method took only the 64-character `sessionHash`, which no admin result carries, so a back office
   could not end one session through `./admin` alone. The input is now exactly one of `{ sessionId }` or

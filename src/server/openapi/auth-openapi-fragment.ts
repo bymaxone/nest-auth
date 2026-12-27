@@ -123,6 +123,7 @@ export interface RegisteredControllers {
   accountDeletion: boolean
   profile: boolean
   capabilities: boolean
+  tenantProbe: boolean
 }
 
 /** One OpenAPI object, copied into the document and never interpreted. */
@@ -311,6 +312,9 @@ export const OPERATIONS: Readonly<
   },
   capabilities: {
     'CapabilitiesController.describe': 'none'
+  },
+  tenantProbe: {
+    'TenantProbeController.probe': 'none'
   },
   oauth: {
     'OAuthController.initiate': 'none',

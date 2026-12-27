@@ -69,27 +69,15 @@ import { AuthEventsRecorder } from './auth-events.recorder'
 import { BruteForceService } from './brute-force.service'
 import { OtpService } from './otp.service'
 import { PasswordService } from './password.service'
+import type { RevokeAllSessionsParams } from './revoke-all-sessions-params'
 import { SessionService } from './session.service'
+import { TenantGateService } from './tenant-gate.service'
 import { CREDENTIAL_PROVED, TokenManagerService } from './token-manager.service'
+
+export type { RevokeAllSessionsParams } from './revoke-all-sessions-params'
 
 /** Minimum response time in ms for anti-enumeration endpoints. */
 const ANTI_ENUM_MIN_MS = 300
-
-/**
- * Names the account whose sessions {@link AuthService.revokeAllSessions} ends.
- *
- * An object for the same reason the five `SessionService` entry points take one: two
- * unconstrained `string`s side by side can be swapped without the compiler noticing, and
- * `revokeAllSessions(user.tenantId, user.id)` compiled, derived an unrelated subject, and
- * returned normally — a "sign out everywhere" reported as done that revoked nothing, or that
- * revoked a colliding account instead.
- */
-export interface RevokeAllSessionsParams {
-  /** Internal user ID whose sessions and access tokens are ending. */
-  userId: string
-  /** Tenant that user belongs to; scopes both the session index and the token epoch. */
-  tenantId: string
-}
 
 /**
  * Core authentication service for dashboard (tenant) users.
@@ -163,7 +151,10 @@ export class AuthService {
     @Inject(AccountStatusService) private readonly accountStatus: AccountStatusService,
     @Inject(AuthEventsRecorder)
     @Optional()
-    private readonly events: AuthEventsRecorder | null = null
+    private readonly events: AuthEventsRecorder | null = null,
+    @Inject(TenantGateService)
+    @Optional()
+    private readonly tenantGate: TenantGateService | null = null
   ) {
     this.failures = new LoginFailureReporter(bruteForce, hooks, options, this.logger, events)
     this.accounts = new AccountCreator(
@@ -1211,7 +1202,9 @@ export class AuthService {
   }
 
   private async resolveTenantId(dtoTenantId: string | undefined, req: Request): Promise<string> {
-    return await pinned(resolveTenantId(dtoTenantId, req, this.options.tenantIdResolver))
+    return await pinned(
+      resolveTenantId(dtoTenantId, req, this.options.tenantIdResolver, this.tenantGate)
+    )
   }
 
   private buildHookContext(opts: {

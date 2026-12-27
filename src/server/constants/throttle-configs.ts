@@ -159,6 +159,9 @@ export const AUTH_THROTTLE_CONFIGS = {
   /** GET /auth/capabilities — 60 requests per minute per IP. A cacheable read of one fixed value. */
   capabilities: { default: { limit: 60, ttl: 60_000 } },
 
+  /** GET /auth/tenants/probe — 20 requests per minute per IP. Each miss in the cache asks the registry. */
+  tenantProbe: { default: { limit: 20, ttl: 60_000 } },
+
   /** GET /auth/sessions — 30 requests per minute per IP. */
   listSessions: { default: { limit: 30, ttl: 60_000 } },
 

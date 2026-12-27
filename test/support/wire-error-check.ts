@@ -41,9 +41,14 @@ export const FOREIGN_SUITES: Readonly<Record<string, string>> = {
  * Whether a recorded code is outside what the fragment declares per operation: a server error,
  * which every operation can answer and the document describes once, or `auth.internal`, the
  * filter's answer for an exception that is not this library's, at whatever status it carried.
+ * A server error an operation declares for itself is not outside it, and is compared.
  */
-function undeclaredByDesign(error: ObservedError): boolean {
-  return error.status >= 500 || error.code === 'auth.internal'
+function undeclaredByDesign(error: ObservedError, declared: DeclaredErrors): boolean {
+  if (error.code === 'auth.internal') return true
+  if (error.status < 500) return false
+  const operation = operationOf(error, declared)
+  const codes = operation === undefined ? undefined : declared[operation]?.[String(error.status)]
+  return codes?.includes(error.code) !== true
 }
 
 /**
@@ -290,7 +295,8 @@ export function compareWireErrors(
   const problems: string[] = []
   const seen = new Set<string>()
   for (const error of observed) {
-    if (Object.hasOwn(FOREIGN_SUITES, baseName(error.suite)) || undeclaredByDesign(error)) continue
+    if (Object.hasOwn(FOREIGN_SUITES, baseName(error.suite)) || undeclaredByDesign(error, declared))
+      continue
     const operation = operationOf(error, declared)
     if (operation === undefined) continue
     const pair = `${operation} ${error.status} ${error.code}`
