@@ -16,6 +16,7 @@ import {
   BYMAX_AUTH_OPTIONS,
   GUARDED_USER_REPOSITORY
 } from '../bymax-auth.constants'
+import { settleDefaults, settleMocks } from '../__tests__/settle-mocks'
 import { removeStoredSession } from '../utils/remove-session'
 import { hmacSha256, sha256 } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
@@ -123,7 +124,7 @@ const mockTokenManager = {
 
 const mockBruteForce = {
   isLockedOut: jest.fn(),
-  recordFailure: jest.fn(),
+  ...settleMocks(),
   resetFailures: jest.fn(),
   getRemainingLockoutSeconds: jest.fn()
 }
@@ -741,7 +742,7 @@ describe('AuthService', () => {
 
     beforeEach(() => {
       mockBruteForce.isLockedOut.mockResolvedValue(false)
-      mockBruteForce.recordFailure.mockResolvedValue(undefined)
+      settleDefaults(mockBruteForce)
       mockBruteForce.resetFailures.mockResolvedValue(undefined)
       mockBruteForce.getRemainingLockoutSeconds.mockResolvedValue(0)
       mockHooks.beforeLogin.mockResolvedValue(undefined)
@@ -882,8 +883,8 @@ describe('AuthService', () => {
     // event, and the account would sit locked with nothing having announced it.
     it('emits onLockout on the attempt that crosses the threshold', async () => {
       mockPasswordService.compare.mockResolvedValue(false)
-      // Not locked on entry, locked once the failure is recorded.
-      mockBruteForce.isLockedOut.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+      // Not locked on entry; the failure settled is the one that reaches the threshold.
+      mockBruteForce.settleFailure.mockResolvedValueOnce({ crossed: true, locked: false })
       mockBruteForce.getRemainingLockoutSeconds.mockResolvedValue(900)
 
       await expect(service.login(dto, mockReq)).rejects.toThrow(AuthException)
@@ -917,7 +918,7 @@ describe('AuthService', () => {
         expect(err).toBeInstanceOf(AuthException)
         expect(getErrorCode(err)).toBe(AUTH_ERROR_CODES.INVALID_CREDENTIALS)
         // …and the attempt counted, which is what stops unlimited probing of those states.
-        expect(mockBruteForce.recordFailure).toHaveBeenCalled()
+        expect(mockBruteForce.settleFailure).toHaveBeenCalled()
       }
     )
 
@@ -978,6 +979,8 @@ describe('AuthService', () => {
       beforeEach(() => {
         warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
         mockPasswordService.compare.mockResolvedValue(false)
+        // Every failure here is the one that reaches the threshold.
+        mockBruteForce.settleFailure.mockResolvedValue({ crossed: true, locked: false })
       })
 
       afterEach(() => {
@@ -987,17 +990,16 @@ describe('AuthService', () => {
       const unreadableWarnings = (): string[] =>
         eventsReceived(warnSpy).filter((event) => event === 'AUTH_LOCKOUT_STATE_UNREADABLE')
 
-      it('skips the hook and still refuses when the lockout flag cannot be read', async () => {
-        // First read is the pre-check, which stays fail-closed; the second feeds the hook.
-        mockBruteForce.isLockedOut.mockResolvedValueOnce(false).mockRejectedValueOnce(fault)
+      it('still refuses, and warns once, when the remaining time cannot be read', async () => {
+        mockBruteForce.getRemainingLockoutSeconds.mockRejectedValueOnce(fault)
 
         const err = await service.login(dto, mockReq).catch((e: unknown) => e)
         await Promise.resolve()
 
         expect(getErrorCode(err)).toBe(AUTH_ERROR_CODES.INVALID_CREDENTIALS)
-        expect(mockBruteForce.recordFailure).toHaveBeenCalledTimes(1)
+        expect(mockBruteForce.settleFailure).toHaveBeenCalledTimes(1)
         expect(mockHooks.onLoginFailed).toHaveBeenCalledTimes(1)
-        expect(mockHooks.onLockout).not.toHaveBeenCalled()
+        expect(mockHooks.onLockout).toHaveBeenCalledTimes(1)
         expect(unreadableWarnings()).toHaveLength(1)
         // The event carries the library's description of the fault and nothing the fault carried: no
         // address, no key, no host, and not even the class name the channel chose.
@@ -1021,7 +1023,7 @@ describe('AuthService', () => {
       })
 
       it('describes a fault that is not an Error by its type', async () => {
-        mockBruteForce.isLockedOut.mockResolvedValueOnce(false).mockRejectedValueOnce('ECONNRESET')
+        mockBruteForce.getRemainingLockoutSeconds.mockRejectedValueOnce('ECONNRESET')
 
         const err = await service.login(dto, mockReq).catch((e: unknown) => e)
 
@@ -1035,9 +1037,7 @@ describe('AuthService', () => {
       })
 
       it('announces the lock with the configured window when its TTL cannot be read', async () => {
-        // Once the flag read true the lock is confirmed; the window is the counter's own
-        // lifetime, so it is a truthful upper bound where 0 would read as "not locked".
-        mockBruteForce.isLockedOut.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+        // The window is the counter's own lifetime: an upper bound, where 0 would read "not locked".
         mockBruteForce.getRemainingLockoutSeconds.mockRejectedValueOnce(fault)
 
         const err = await service.login(dto, mockReq).catch((e: unknown) => e)
@@ -1054,8 +1054,8 @@ describe('AuthService', () => {
         expect(serialized(warnSpy)).not.toContain('10.0.0.7')
       })
 
-      it('lets a fault in recordFailure itself reach the caller', async () => {
-        mockBruteForce.recordFailure.mockRejectedValueOnce(fault)
+      it('lets a fault in settleFailure itself reach the caller', async () => {
+        mockBruteForce.settleFailure.mockRejectedValueOnce(fault)
 
         await expect(service.login(dto, mockReq)).rejects.toBe(fault)
         expect(mockHooks.onLockout).not.toHaveBeenCalled()
@@ -1065,7 +1065,7 @@ describe('AuthService', () => {
         mockBruteForce.isLockedOut.mockRejectedValueOnce(fault)
 
         await expect(service.login(dto, mockReq)).rejects.toBe(fault)
-        expect(mockBruteForce.recordFailure).not.toHaveBeenCalled()
+        expect(mockBruteForce.settleFailure).not.toHaveBeenCalled()
       })
     })
 
@@ -1083,7 +1083,7 @@ describe('AuthService', () => {
     ])('still locks out when the onLockout hook %s', async (_label, how, impl) => {
       const errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
       mockPasswordService.compare.mockResolvedValue(false)
-      mockBruteForce.isLockedOut.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+      mockBruteForce.settleFailure.mockResolvedValueOnce({ crossed: true, locked: false })
       mockBruteForce.getRemainingLockoutSeconds.mockResolvedValue(900)
       mockHooks.onLockout.mockImplementation(impl)
 
@@ -1180,7 +1180,7 @@ describe('AuthService', () => {
 
       const touched = [
         ...mockBruteForce.isLockedOut.mock.calls,
-        ...mockBruteForce.recordFailure.mock.calls,
+        ...mockBruteForce.settleFailure.mock.calls,
         ...mockBruteForce.resetFailures.mock.calls
       ].map((call) => call[0] as string)
       expect(touched.length).toBeGreaterThan(0)
@@ -1201,7 +1201,7 @@ describe('AuthService', () => {
     it('should throw INVALID_CREDENTIALS on wrong password', async () => {
       mockPasswordService.compare.mockResolvedValue(false)
       await expect(service.login(dto, mockReq)).rejects.toThrow(AuthException)
-      expect(mockBruteForce.recordFailure).toHaveBeenCalled()
+      expect(mockBruteForce.settleFailure).toHaveBeenCalled()
     })
 
     // Scenario: wrong password. Expected: the thrown code is exactly INVALID_CREDENTIALS and the warn log is
@@ -1228,7 +1228,7 @@ describe('AuthService', () => {
     it('should throw INVALID_CREDENTIALS when user not found', async () => {
       mockUserRepo.findByEmail.mockResolvedValue(null)
       await expect(service.login(dto, mockReq)).rejects.toThrow(AuthException)
-      expect(mockBruteForce.recordFailure).toHaveBeenCalled()
+      expect(mockBruteForce.settleFailure).toHaveBeenCalled()
     })
 
     // Verifies the timing-oracle defense: the "user not found" branch runs a decoy
@@ -2049,9 +2049,9 @@ describe('AuthService', () => {
       })
       mockUserRepo.findById.mockResolvedValue(null)
 
-      await expect(service.refresh('old-refresh', '1.2.3.4', 'Browser')).rejects.toThrow(
-        AuthException
-      )
+      await expect(service.refresh('old-refresh', '1.2.3.4', 'Browser')).rejects.toMatchObject({
+        response: { error: { code: AUTH_ERROR_CODES.TOKEN_INVALID } }
+      })
       expect(mockRedis.revokeSessionsAndBumpEpoch).toHaveBeenCalledWith('u1', 't1', 'dashboard')
     })
   })
@@ -3485,7 +3485,7 @@ describe('AuthService', () => {
     })
 
     // Raised in review, and a real contract break. The underlying TTL belongs to the FAILURE
-    // COUNTER, which `recordFailure` creates on the first failed attempt — so the raw value is
+    // COUNTER, which `settleFailure` creates on the first failed attempt — so the raw value is
     // positive from one failure onward, long before the threshold. Returned unchecked, a console
     // would show "locked for 14 minutes" beside an account whose next attempt would succeed, and
     // the two reads would contradict each other on the same account.

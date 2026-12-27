@@ -41,6 +41,7 @@ import { PasswordResetService } from './services/password-reset.service'
 import { PasswordService } from './services/password.service'
 import { SessionService } from './services/session.service'
 import { TokenManagerService } from './services/token-manager.service'
+import { settleDefaults, settleMocks } from './__tests__/settle-mocks'
 
 interface RecordEncoding {
   key?: string
@@ -174,8 +175,7 @@ const mockEmailProvider = {
 const mockPasswordService = { compare: jest.fn() }
 const mockBruteForce = {
   isLockedOut: jest.fn(),
-  recordFailure: jest.fn(),
-  resetFailures: jest.fn()
+  ...settleMocks()
 }
 const mockJwt = { sign: jest.fn(), verify: jest.fn(), decode: jest.fn() }
 
@@ -199,6 +199,7 @@ beforeEach(() => {
   mockEmailProvider.sendPasswordResetToken.mockResolvedValue(undefined)
   mockPasswordService.compare.mockResolvedValue(true)
   mockBruteForce.isLockedOut.mockResolvedValue(false)
+  settleDefaults(mockBruteForce)
 })
 
 /** Compiles a testing module over the shared doubles and returns one service from it. */

@@ -33,7 +33,8 @@ const FLAG_OF: Readonly<Record<string, keyof RegisteredControllers>> = {
   WorkspaceAuditController: 'workspaceAudit',
   AccountDeletionController: 'accountDeletion',
   ProfileController: 'profile',
-  CapabilitiesController: 'capabilities'
+  CapabilitiesController: 'capabilities',
+  TenantProbeController: 'tenantProbe'
 }
 
 /** The DTO class names a controller's handlers take as a request body, in route-metadata order. */

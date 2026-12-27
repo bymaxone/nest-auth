@@ -326,6 +326,22 @@ describe('WsTicketService', () => {
       expect(mockRedis.mintWsTicket).not.toHaveBeenCalled()
     })
 
+    it('refuses to mint for an account pending deletion', async () => {
+      mockUserRepo.findById.mockResolvedValue({
+        id: 'user-1',
+        email: 'u@example.com',
+        tenantId: 'tenant-1',
+        role: 'MEMBER',
+        status: 'ACTIVE',
+        deletionScheduledAt: new Date()
+      })
+
+      await expect(service.issue(payload())).rejects.toMatchObject({
+        response: { error: { code: AUTH_ERROR_CODES.ACCOUNT_PENDING_DELETION } }
+      })
+      expect(mockRedis.mintWsTicket).not.toHaveBeenCalled()
+    })
+
     // The account was deleted while the token was still inside its lifetime.
     it('refuses to mint when the account is gone', async () => {
       mockUserRepo.findById.mockResolvedValue(null)

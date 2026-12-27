@@ -32,6 +32,7 @@ import { MfaService } from './mfa.service'
 import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
 import { TokenManagerService } from './token-manager.service'
+import { settleDefaults, settleMocks } from '../__tests__/settle-mocks'
 
 /** TEST FIXTURE ONLY: a structurally valid 32-byte AES-256-GCM key, not a credential. */
 const CURRENT_KEY = Buffer.from('nest-auth-test-encryption-key-32').toString('base64')
@@ -154,7 +155,7 @@ const mockTokenManager = {
 }
 const mockBruteForce = {
   isLockedOut: jest.fn(),
-  recordFailure: jest.fn(),
+  ...settleMocks(),
   resetFailures: jest.fn()
 }
 const mockPasswordService = { hash: jest.fn(), compare: jest.fn() }
@@ -241,7 +242,7 @@ describe('MfaService — re-encryption against a concurrent MFA transition', () 
     mockTokenManager.consumeMfaTempToken.mockResolvedValue(true)
     mockTokenManager.issueTokens.mockResolvedValue(AUTH_RESULT)
     mockBruteForce.isLockedOut.mockResolvedValue(false)
-    mockBruteForce.recordFailure.mockResolvedValue(undefined)
+    settleDefaults(mockBruteForce)
     mockBruteForce.resetFailures.mockResolvedValue(undefined)
     mockPasswordService.compare.mockResolvedValue(true)
     mockEmailProvider.sendMfaDisabledNotification.mockResolvedValue(undefined)

@@ -24,6 +24,7 @@ import {
   GUARDED_USER_REPOSITORY
 } from '../server/bymax-auth.constants'
 import { AuthRedisService } from '../server/redis/auth-redis.service'
+import { AuthEventsRecorder } from '../server/services/auth-events.recorder'
 import { MFA_COLLABORATORS } from '../server/services/__tests__/mfa-collaborators'
 import { MfaService } from '../server/services/mfa.service'
 import { createInMemoryPlatformUserStore } from '../testing/in-memory-platform-user-store'
@@ -75,7 +76,8 @@ async function world() {
       { provide: GUARDED_PLATFORM_USER_REPOSITORY, useValue: store },
       { provide: AuthRedisService, useValue: redis },
       { provide: BYMAX_AUTH_EMAIL_PROVIDER, useValue: { sendMfaDisabledNotification: jest.fn() } },
-      { provide: BYMAX_AUTH_HOOKS, useValue: hooks }
+      { provide: BYMAX_AUTH_HOOKS, useValue: hooks },
+      { provide: AuthEventsRecorder, useValue: null }
     ]
   })
     .useMocker(() => ({}))

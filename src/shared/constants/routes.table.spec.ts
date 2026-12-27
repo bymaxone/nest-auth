@@ -34,7 +34,8 @@ const EXPECTED_DASHBOARD_ROUTES = {
   wsTicket: 'ws-ticket',
   verifyEmail: 'verify-email',
   resendVerification: 'resend-verification',
-  capabilities: 'capabilities'
+  capabilities: 'capabilities',
+  tenantProbe: 'tenants/probe'
 }
 
 /** The reviewed value. Edit it and `AUTH_MFA_ROUTES` together, in one change. */
@@ -137,7 +138,8 @@ const EXPECTED_ROUTES = {
     wsTicket: 'ws-ticket',
     verifyEmail: 'verify-email',
     resendVerification: 'resend-verification',
-    capabilities: 'capabilities'
+    capabilities: 'capabilities',
+    tenantProbe: 'tenants/probe'
   },
   mfa: {
     setup: 'mfa/setup',

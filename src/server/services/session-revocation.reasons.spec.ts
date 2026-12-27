@@ -213,11 +213,13 @@ describe('the flows that end every session', () => {
     await enable['endSessionsForNewFactor']('a1', undefined, 'platform')
     await disable['removeFactor'](
       { userId: 'u1', tenantId: 't1', context: 'dashboard' },
-      () => undefined
+      () => undefined,
+      () => Promise.resolve()
     )
     await disable['removeFactor'](
       { userId: 'a1', tenantId: undefined, context: 'platform' },
-      () => undefined
+      () => undefined,
+      () => Promise.resolve()
     )
 
     expect(events()).toStrictEqual([
@@ -244,13 +246,16 @@ describe('the flows that end every session', () => {
       const records = { transition: async () => wrote }
       const disable = build(MfaManagementService, {}, null, redis, {}, records, {}, hooks)
       const announce = jest.fn()
+      const record = jest.fn(() => Promise.resolve())
 
       await disable['removeFactor'](
         { userId: 'u1', tenantId: 't1', context: 'dashboard' },
-        announce
+        announce,
+        record
       )
 
       expect(announce).toHaveBeenCalledTimes(told)
+      expect(record).toHaveBeenCalledTimes(told)
       expect(events()).toStrictEqual(
         Array.from({ length: sweeps }, () => ({
           userId: 'u1',

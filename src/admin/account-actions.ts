@@ -110,7 +110,10 @@ export class AccountActions {
   }
 
   /**
-   * Reactivates an account: writes the active status and drops the cached status.
+   * Reactivates an account. A suspended account has every session ended first, after the reach check and on
+   * each row a lost race re-reads; if that fails the account stays suspended and the call fails. Then it writes
+   * the active status and drops the cached status. An active account revokes nothing. The sweep ends only the
+   * sessions that exist when it runs.
    *
    * @param ref - The tenant and the account.
    * @param actor - The caller.
@@ -127,7 +130,9 @@ export class AccountActions {
       async () => {
         const row = await this.readTarget(tenantId, userId)
         assertOutranks(actor, row.role, this.options.roles.hierarchy)
-        await this.writeStatus(actor, row, this.statuses.active)
+        await this.writeStatus(actor, row, this.statuses.active, async () => {
+          await this.auth.revokeAllSessions({ userId, tenantId })
+        })
         await this.accountStatus.invalidate({ userId, tenantId })
         return await this.summary(tenantId, userId)
       }
@@ -213,7 +218,8 @@ export class AccountActions {
   private async writeStatus(
     actor: AdminActorInput,
     first: UnlockedRow,
-    status: string
+    status: string,
+    sweep?: () => Promise<void>
   ): Promise<void> {
     const directory = this.requireWrites()
     let row = first
@@ -221,6 +227,7 @@ export class AccountActions {
       if (row.status !== this.statuses.active && row.status !== this.statuses.suspended) {
         throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT)
       }
+      if (sweep !== undefined && row.status === this.statuses.suspended) await sweep()
       const answer = await directory.updateStatusGuarded?.({
         tenantId: row.tenantId,
         userId: row.id,

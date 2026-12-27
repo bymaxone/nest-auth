@@ -164,6 +164,14 @@ export const SUCCESS_RESPONSES: ReadonlyMap<string, Readonly<Record<string, obje
       '304': { description: 'The caller already holds the current value (`If-None-Match`).' }
     }
   ],
+  [
+    'TenantProbeController.probe',
+    json('200', 'Whether a tenant owns the host, whatever its status.', {
+      type: 'object',
+      required: ['exists'],
+      properties: { exists: { type: 'boolean' } }
+    })
+  ],
   ['PasswordResetController.forgotPassword', delivery],
   ['PasswordResetController.resendOtp', delivery],
   [

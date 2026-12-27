@@ -37,6 +37,7 @@ import { EmailChangePendingController } from '../controllers/email-change-pendin
 import { AccountDeletionController } from '../controllers/account-deletion.controller'
 import { ProfileController } from '../controllers/profile.controller'
 import { CapabilitiesController } from '../controllers/capabilities.controller'
+import { TenantProbeController } from '../controllers/tenant-probe.controller'
 import { InvitationController } from '../controllers/invitation.controller'
 import { MfaController } from '../controllers/mfa.controller'
 import { PasswordResetController } from '../controllers/password-reset.controller'
@@ -63,6 +64,7 @@ const CONTROLLERS: Readonly<Record<string, new (...args: never[]) => object>> = 
   AccountDeletionController,
   ProfileController,
   CapabilitiesController,
+  TenantProbeController,
   OAuthController,
   WorkspaceController,
   WorkspaceInvitationController,
@@ -85,7 +87,8 @@ const EVERYTHING: RegisteredControllers = {
   workspaceAudit: true,
   accountDeletion: true,
   profile: true,
-  capabilities: true
+  capabilities: true,
+  tenantProbe: true
 }
 
 /** Enough resolved options for the fragment builder, which reads these fields. */

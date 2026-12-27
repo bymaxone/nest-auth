@@ -15,6 +15,7 @@ import { userSubject } from '../constants/user-subject'
 import { hmacSha256 } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthRedisService } from '../redis/auth-redis.service'
+import { settleMocks } from '../__tests__/settle-mocks'
 
 const HMAC_KEY = 'k'.repeat(48)
 const SID = '11111111-2222-4333-8444-555555555555'
@@ -24,14 +25,17 @@ const OTHER_SID = '99999999-2222-4333-8444-555555555555'
 async function build(): Promise<{
   service: ReauthenticationService
   redis: { get: jest.Mock }
-  brute: { isLockedOut: jest.Mock; recordFailure: jest.Mock; resetFailures: jest.Mock }
+  brute: {
+    isLockedOut: jest.Mock
+    settleFailure: jest.Mock
+    settleSuccess: jest.Mock
+  }
   password: { compare: jest.Mock }
 }> {
   const redis = { get: jest.fn().mockResolvedValue(null) }
   const brute = {
     isLockedOut: jest.fn().mockResolvedValue(false),
-    recordFailure: jest.fn().mockResolvedValue(undefined),
-    resetFailures: jest.fn().mockResolvedValue(undefined)
+    ...settleMocks()
   }
   const password = { compare: jest.fn().mockResolvedValue(true) }
   const moduleRef = await Test.createTestingModule({
@@ -68,9 +72,9 @@ describe('ReauthenticationService', () => {
       ).resolves.toBeUndefined()
 
       const { scoped, tenantLess } = reauthCounters('u1', 't1')
-      expect(brute.resetFailures.mock.calls).toEqual([[scoped]])
-      expect(brute.resetFailures).not.toHaveBeenCalledWith(tenantLess)
-      expect(brute.recordFailure).not.toHaveBeenCalled()
+      expect(brute.settleSuccess.mock.calls).toEqual([[scoped, { reset: true }]])
+      expect(brute.settleSuccess).not.toHaveBeenCalledWith(tenantLess, expect.anything())
+      expect(brute.settleFailure).not.toHaveBeenCalled()
     })
 
     it('refuses a wrong password with INVALID_CREDENTIALS and counts the failure', async () => {
@@ -84,9 +88,9 @@ describe('ReauthenticationService', () => {
       })
 
       const { scoped, tenantLess } = reauthCounters('u1', 't1')
-      expect(brute.recordFailure.mock.calls).toEqual([[scoped]])
-      expect(brute.recordFailure).not.toHaveBeenCalledWith(tenantLess)
-      expect(brute.resetFailures).not.toHaveBeenCalled()
+      expect(brute.settleFailure.mock.calls).toEqual([[scoped]])
+      expect(brute.settleFailure).not.toHaveBeenCalledWith(tenantLess)
+      expect(brute.settleSuccess).not.toHaveBeenCalled()
     })
 
     it('compares an absent password too, so the refusal costs the same as a wrong one', async () => {
