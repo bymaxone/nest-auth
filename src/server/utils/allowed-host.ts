@@ -1,6 +1,8 @@
 /**
  * The allow-list of hosts a central OAuth callback may hand a browser back to: how an entry is read, and
  * whether a requested host is one of them.
+ *
+ * @layer Utility
  */
 
 import { normaliseHost, type NormalisedHost } from './normalise-host'

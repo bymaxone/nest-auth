@@ -21,6 +21,7 @@ import { Logger } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 import type { Request, Response } from 'express'
 
+import { OAuthCallbackFlow } from './oauth-callback-flow'
 import { OAuthController } from './oauth.controller'
 import { OAuthService } from './oauth.service'
 import { expectEvent } from '../__tests__/log-events'
@@ -58,12 +59,16 @@ const mockTokenDelivery = {
  * as `unknown` via the cast so the fixture does not need to mirror the full
  * options tree.
  */
-function buildOptions(oauth?: ResolvedOptions['oauth']): ResolvedOptions {
+function buildOptions(
+  oauth?: ResolvedOptions['oauth'],
+  overrides: Record<string, unknown> = {}
+): ResolvedOptions {
   return {
     oauth,
     routePrefix: 'auth',
     secureCookies: false,
-    cookies: { sameSite: 'lax', mfaTempCookiePath: '/auth/mfa' }
+    cookies: { sameSite: 'lax', mfaTempCookiePath: '/auth/mfa' },
+    ...overrides
   } as unknown as ResolvedOptions
 }
 
@@ -76,13 +81,17 @@ describe('OAuthController', () => {
    * the default `buildOptions()` produces an empty options object so the
    * controller falls through to returning the JSON body (legacy contract).
    */
-  async function bootstrap(oauth?: ResolvedOptions['oauth']): Promise<void> {
+  async function bootstrap(
+    oauth?: ResolvedOptions['oauth'],
+    overrides?: Record<string, unknown>
+  ): Promise<void> {
     const module = await Test.createTestingModule({
       controllers: [OAuthController],
       providers: [
         { provide: OAuthService, useValue: mockOAuthService },
         { provide: TokenDeliveryService, useValue: mockTokenDelivery },
-        { provide: BYMAX_AUTH_OPTIONS, useValue: buildOptions(oauth) }
+        OAuthCallbackFlow,
+        { provide: BYMAX_AUTH_OPTIONS, useValue: buildOptions(oauth, overrides) }
       ]
     })
       .overrideGuard(TrustedOriginGuard)
@@ -749,28 +758,13 @@ describe('OAuthController', () => {
      * challenge URL (e.g. `/api/auth/mfa/challenge`).
      */
     it('should scope the mfa_temp_token cookie path to cookies.mfaTempCookiePath', async () => {
-      const module = await Test.createTestingModule({
-        controllers: [OAuthController],
-        providers: [
-          { provide: OAuthService, useValue: mockOAuthService },
-          { provide: TokenDeliveryService, useValue: mockTokenDelivery },
-          {
-            provide: BYMAX_AUTH_OPTIONS,
-            useValue: {
-              oauth: {},
-              routePrefix: 'auth',
-              secureCookies: true,
-              cookies: { sameSite: 'strict', mfaTempCookiePath: '/api/auth/mfa' }
-            } as unknown as ResolvedOptions
-          }
-        ]
-      })
-        .overrideGuard(TrustedOriginGuard)
-        .useValue({ canActivate: () => true })
-        .overrideGuard(AuthRateLimitGuard)
-        .useValue({ canActivate: () => true })
-        .compile()
-      controller = module.get(OAuthController)
+      await bootstrap(
+        {},
+        {
+          secureCookies: true,
+          cookies: { sameSite: 'strict', mfaTempCookiePath: '/api/auth/mfa' }
+        }
+      )
 
       const mockReq = makeReq()
       const mockRes = {

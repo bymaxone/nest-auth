@@ -11,7 +11,7 @@
     "src/server/conformance.spec.ts": 1341,
     "src/server/controllers/mfa.controller.spec.ts": 868,
     "src/server/interfaces/auth-module-options.interface.ts": 892,
-    "src/server/oauth/oauth.controller.spec.ts": 1078,
+    "src/server/oauth/oauth.controller.spec.ts": 1072,
     "src/server/oauth/oauth.service.spec.ts": 1532,
     "src/server/providers/default-auth-email.provider.spec.ts": 1107,
     "src/server/redis/auth-redis.service.spec.ts": 1302,

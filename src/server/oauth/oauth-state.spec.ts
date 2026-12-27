@@ -1,3 +1,9 @@
+/**
+ * @fileoverview Tests for {@link isStoredOAuthState}: the `originHost` field of a stored OAuth state.
+ *
+ * @layer Test
+ */
+
 import { isStoredOAuthState } from './oauth-state'
 
 const BASE = { provider: 'google', tenantId: 't1', codeVerifier: 'v' }

@@ -131,6 +131,16 @@ function codeFrom(location: string | undefined): string {
   return new URL(String(location), 'http://x').searchParams.get('code') ?? ''
 }
 
+/** Asserts the redirect is exactly `http://<host>/auth/oauth/handoff?code=<64 hex>` and carries nothing else. */
+function expectHandoffLocation(location: unknown, host: string): void {
+  const url = new URL(String(location))
+  expect(url.origin).toBe(`http://${host}`)
+  expect(url.pathname).toBe('/auth/oauth/handoff')
+  expect([...url.searchParams.keys()]).toEqual(['code'])
+  expect(url.searchParams.get('code')).toMatch(/^[0-9a-f]{64}$/)
+  expect(url.hash).toBe('')
+}
+
 /** Runs the flow up to the handoff code. */
 async function mint(app: INestApplication, host = APP): Promise<{ code: string; cookie: string }> {
   const { state, cookie } = await start(app, host)
@@ -271,9 +281,7 @@ describe('central OAuth callback (E2E)', () => {
       const res = await callback(f.app, state)
 
       expect(res.status).toBe(302)
-      expect(String(res.headers['location'])).toMatch(
-        new RegExp(`^http://${APP}/auth/oauth/handoff\\?code=[0-9a-f]{64}$`)
-      )
+      expectHandoffLocation(res.headers['location'], APP)
       expect(res.headers['set-cookie']).toBeUndefined()
     })
 
@@ -598,9 +606,7 @@ describe('central OAuth callback (E2E)', () => {
 
       const returned = await callback(f.app, state)
       expect(returned.status).toBe(302)
-      expect(returned.headers['location']).toMatch(
-        new RegExp(`^http://${CENTRAL}/auth/oauth/handoff\\?code=[0-9a-f]{64}$`)
-      )
+      expectHandoffLocation(returned.headers['location'], CENTRAL)
       expect(cookieValue(returned.headers['set-cookie'], 'access_token')).toBeUndefined()
       const code = codeFrom(returned.headers['location'])
       expect(await f.redis.get(keyOf(f, 'oh', sha256(code)))).not.toBeNull()

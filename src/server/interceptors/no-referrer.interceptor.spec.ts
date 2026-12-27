@@ -3,6 +3,8 @@
  *
  * The property under test: the route it guards answers with `Referrer-Policy: no-referrer`
  * before its handler runs, so no outcome of that route leaks its address to the next page.
+ *
+ * @layer Test
  */
 
 import { NoReferrerInterceptor } from './no-referrer.interceptor'

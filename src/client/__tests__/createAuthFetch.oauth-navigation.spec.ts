@@ -2,6 +2,8 @@
  * The central callback sends the browser to `/auth/oauth/handoff`. A 401 from it is final: a refresh
  * would replay a code the first request already spent, so the client neither refreshes nor retries.
  * The provider callback is reached the same way and keeps the refresh handling every other route has.
+ *
+ * @layer Test
  */
 
 import { createAuthFetch } from '../createAuthFetch'

@@ -1,3 +1,9 @@
+/**
+ * Validation of the post-callback redirect addresses of `oauth` and of the central callback that holds them to paths.
+ *
+ * @layer Config
+ */
+
 import type { BymaxAuthModuleOptions } from '../interfaces/auth-module-options.interface'
 import { validateOAuthCentralCallback } from './oauth-central-callback-options'
 

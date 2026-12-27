@@ -41,7 +41,7 @@ function oauthWith(extra: Record<string, unknown>, central: unknown = {}): Recor
 
 describe('oauth.centralCallback', () => {
   describe('defaults', () => {
-    it('is off, with a 60 second handoff, when the block is absent', () => {
+    it('leaves the block undefined when it is absent', () => {
       const options = given({ oauth: { google: { ...GOOGLE } } })
 
       expect(resolveOptions(options).oauth?.centralCallback).toBeUndefined()

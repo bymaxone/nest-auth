@@ -23,6 +23,7 @@ import { NoReferrerInterceptor } from '../interceptors/no-referrer.interceptor'
 import { TokenDeliveryService } from '../services/token-delivery.service'
 import { CentralCallbackGuard } from './central-callback.guard'
 import { partial } from './__tests__/partial'
+import { OAuthCallbackFlow } from './oauth-callback-flow'
 import { OAuthController } from './oauth.controller'
 import { OAuthService } from './oauth.service'
 
@@ -61,6 +62,7 @@ describe('OAuthController in the central callback mode', () => {
       providers: [
         { provide: OAuthService, useValue: service },
         { provide: TokenDeliveryService, useValue: delivery },
+        OAuthCallbackFlow,
         {
           provide: BYMAX_AUTH_OPTIONS,
           useValue: partial<ResolvedOptions>({

@@ -130,6 +130,8 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   - Under `events.mode: 'required'`, an invitation is completed before the sign-in is recorded: a failing event store
     at the handoff answers `503`, leaves the membership written, opens no session and spends the code; a new sign-in
     works afterwards.
+  - **Log context.** `AUTH_OAUTH_PROVIDER_ERROR` is logged under the Nest context `OAuthCallbackFlow`, not
+    `OAuthController`; the event name and its fields do not change. A log filter on the context should match both.
 
 ### Documentation
 

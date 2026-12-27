@@ -15,6 +15,7 @@ import { AuthException } from '../errors/auth-exception'
 import { AuthRateLimitGuard } from '../guards/auth-rate-limit.guard'
 import { TrustedOriginGuard } from '../guards/trusted-origin.guard'
 import { TokenDeliveryService } from '../services/token-delivery.service'
+import { OAuthCallbackFlow } from './oauth-callback-flow'
 import { OAuthController } from './oauth.controller'
 import { OAuthService } from './oauth.service'
 
@@ -42,6 +43,7 @@ describe('OAuthController while a key is planted on Object.prototype', () => {
       providers: [
         { provide: OAuthService, useValue: service },
         { provide: TokenDeliveryService, useValue: {} },
+        OAuthCallbackFlow,
         {
           provide: BYMAX_AUTH_OPTIONS,
           useValue: Object.assign({} as ResolvedOptions, {
