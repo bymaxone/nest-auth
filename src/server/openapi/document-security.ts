@@ -51,7 +51,7 @@ export interface AuthDocumentSecurityParams {
    */
   readonly guard: AuthGuardFamily
   /**
-   * The value passed to `BymaxAuthModule.forRoot({ tokenDelivery })` — **including `undefined`**.
+   * The `tokenDelivery` the `useFactory` of `BymaxAuthModule.registerAsync()` returns — **including `undefined`**.
    *
    * Optional there, so a deployment that never set it is relying on the library's default, and
    * this accepts the option exactly as it is written rather than making the caller narrow it. A

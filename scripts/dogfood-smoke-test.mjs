@@ -208,7 +208,7 @@ try {
   const { empty, unexpected } = judgeListing(contentLines, ALLOWED_TARBALL_PATHS)
   if (empty) {
     fail(
-      'The tarball listing is empty, so nothing was checked (is the `npm pack --dry-run` output format unchanged?)'
+      'The tarball listing is empty, so nothing was checked (did the tarball or the `npm pack --dry-run` output change shape?)'
     )
   } else if (unexpected.length === 0) {
     pass(`Tarball contains only dist/ + meta files (${contentLines.length} entries)`)

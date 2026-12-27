@@ -74,7 +74,7 @@ export const AUTH_SECURITY_SCHEMES = {
 } as const
 
 /**
- * The delivery setting, as `BymaxAuthModule.forRoot` accepts it.
+ * The delivery setting, as the options `BymaxAuthModule.registerAsync()` resolves accept it.
  *
  * Aliased from the option rather than restated as a literal union, so a mode added there reaches
  * every derivation below it without anyone remembering to widen a second copy.

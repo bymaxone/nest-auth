@@ -507,8 +507,7 @@ export const AUTH_ERROR_STATUS: Readonly<Record<AuthErrorCode, number>> = {
  * in error responses. Messages are in English; they are end-user facing defaults.
  *
  * This object is `Readonly` — do NOT mutate it directly to support other
- * locales. Instead, pass a `messages` override map to `BymaxAuthModule.forRoot()`
- * (planned for a future version) or handle i18n at the NestJS filter layer.
+ * locales. Instead, translate on the `code` in a NestJS exception filter.
  */
 export const AUTH_ERROR_MESSAGES: Readonly<Record<AuthErrorCode, string>> = {
   'auth.invalid_credentials': 'Invalid email or password',

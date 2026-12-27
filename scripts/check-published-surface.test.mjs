@@ -198,4 +198,36 @@ describe('published-snippets: compileGate', () => {
       /the consumer tsconfig could not be read: .*tsconfig\.json/
     )
   })
+
+  /** A readable tsconfig that holds an option the compiler refuses is reported with each reason. */
+  it('throws listing the errors of a tsconfig that is readable but invalid', () => {
+    const gate = mkdtempSync(join(tmpdir(), 'published-invalidcfg-'))
+    roots.push(gate)
+    writeFileSync(
+      join(gate, 'tsconfig.json'),
+      '{ "compilerOptions": { "target": "not-a-target" } }'
+    )
+
+    assert.throws(
+      () => compileGate(loadCompiler(REPO), gate, gate),
+      /the consumer tsconfig is invalid:\n {2}error TS6046/
+    )
+  })
+
+  /** A project that lists no file compiles nothing, which must not read as a clean compile. */
+  it('throws when the consumer project lists no file', () => {
+    const gate = mkdtempSync(join(tmpdir(), 'published-nofiles-'))
+    roots.push(gate)
+    // An empty `files` list is itself an error unless the project has references, which is the shape
+    // that parses cleanly and still names nothing to compile.
+    writeFileSync(
+      join(gate, 'tsconfig.json'),
+      '{ "files": [], "references": [{ "path": "./elsewhere" }] }'
+    )
+
+    assert.throws(
+      () => compileGate(loadCompiler(REPO), gate, gate),
+      /the consumer project lists no file, so nothing was compiled/
+    )
+  })
 })
