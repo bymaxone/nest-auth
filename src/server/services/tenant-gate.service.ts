@@ -196,7 +196,7 @@ export class TenantGateService implements OnModuleInit, OnModuleDestroy {
       found = checked(await pinned(this.cache.findByDomain(host)))
     }
     await pinned(this.noteDue(found))
-    return found
+    return checked(found)
   }
 
   /**

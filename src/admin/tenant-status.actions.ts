@@ -33,7 +33,7 @@ import type {
 import { assertActor } from './admin-actor'
 import type { AdminActorInput } from './admin-actor'
 import { AdminAuditRunner } from './admin-audit-runner'
-import { askRegistry, requireMethod } from './tenant-admin-port'
+import { askRegistry, requireMethod, requireRegistry } from './tenant-admin-port'
 import { readDeleteAfter, readStatusRequest } from './tenant-admin-status-input'
 import {
   auditedTenantWrite,
@@ -261,11 +261,8 @@ export class TenantStatusActions {
   }
 
   private finder(): (id: string) => Promise<AuthTenant | null> {
-    const registry = this.registry
-    if (registry === null || registry === undefined) {
-      throw new AuthException(AUTH_ERROR_CODES.FEATURE_NOT_CONFIGURED)
-    }
-    return (id) => registry.findById(id)
+    const bound = requireRegistry(this.registry)
+    return (id) => bound.findById(id)
   }
 
   private async read(

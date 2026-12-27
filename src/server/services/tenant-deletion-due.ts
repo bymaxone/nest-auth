@@ -69,21 +69,20 @@ export async function reportDeletionDue(
 ): Promise<void> {
   const { deletionScheduledFor: scheduledFor } = tenant
   if (tenant.status !== 'pending_deletion' || scheduledFor === null) return
-  if (scheduledFor.getTime() > now.getTime() || hooks?.onAdminAction === undefined) return
+  const notify = hooks?.onAdminAction?.bind(hooks)
+  if (scheduledFor.getTime() > now.getTime() || notify === undefined) return
   try {
     const key = markerKey(tenant.id, scheduledFor)
     if (!(await pinned(redis.setIfAbsent(key, '1', CLAIM_SECONDS)))) return
     await pinned(
-      Promise.resolve(
-        hooks.onAdminAction({
-          action: TENANT_DELETION_DUE_ACTION,
-          actor: { id: TENANT_DELETION_DUE_ACTOR },
-          target: { type: 'tenant', id: tenant.id },
-          outcome: 'succeeded',
-          at: now.toISOString(),
-          details: { deletionScheduledFor: scheduledFor.toISOString() }
-        })
-      )
+      notify({
+        action: TENANT_DELETION_DUE_ACTION,
+        actor: { id: TENANT_DELETION_DUE_ACTOR },
+        target: { type: 'tenant', id: tenant.id },
+        outcome: 'succeeded',
+        at: now.toISOString(),
+        details: { deletionScheduledFor: scheduledFor.toISOString() }
+      })
     )
     await pinned(redis.set(key, '1', REPORTED_SECONDS))
   } catch (error: unknown) {
