@@ -208,12 +208,12 @@ export class TenantGateService implements OnModuleInit, OnModuleDestroy {
   ): Promise<TenantProbeResponse> {
     if (typeof host !== 'string' || host.length > MAX_PROBE_HOST_LENGTH) {
       res.setHeader('Cache-Control', PROBE_CACHE_CONTROL)
-      return { exists: false }
+      return checked({ exists: false })
     }
     try {
       const exists = await pinned(this.probe(host))
       res.setHeader('Cache-Control', PROBE_CACHE_CONTROL)
-      return { exists }
+      return checked({ exists })
     } catch (error: unknown) {
       if (error instanceof AuthException) res.setHeader('Cache-Control', 'no-store')
       throw error

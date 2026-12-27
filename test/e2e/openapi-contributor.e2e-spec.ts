@@ -27,6 +27,7 @@ import { AUTH_CONTROLLERS } from '../../src/server/bymax-auth.module'
 import { createInMemoryTenantRegistry } from '../../src/testing/in-memory-tenant-registry'
 import { AuthOpenApiContributor } from '../../src/server/openapi/auth-openapi.contributor'
 import { OPENAPI_CONTRIBUTOR_METADATA } from '../../src/server/openapi/auth-openapi-fragment'
+import { registryTenantResolver } from '../../src/server/utils/registry-tenant-resolver'
 import { bootstrapTestApp, createMockEmailProvider, createMockUserRepository } from './setup'
 import type { BootstrappedTestApp } from './setup'
 import { memoryAuditRepository } from './workspace-audit-memory'
@@ -64,6 +65,7 @@ const CONTROLLERS: Readonly<Record<string, Type<object>>> = Object.fromEntries(
 /** The options every optional controller needs before the module will mount it. */
 const EVERY_FEATURE = {
   tenants: { mode: 'observe' as const },
+  tenantIdResolver: registryTenantResolver({ baseDomain: 'app.example.com' }),
   platform: { enabled: true },
   workspaces: {
     enabled: true,

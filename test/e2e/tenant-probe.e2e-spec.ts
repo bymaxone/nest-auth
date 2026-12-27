@@ -8,6 +8,7 @@
 import request from 'supertest'
 
 import { BYMAX_AUTH_TENANT_REGISTRY } from '../../src/server/bymax-auth.constants'
+import { registryTenantResolver } from '../../src/server/utils/registry-tenant-resolver'
 import type { ITenantRegistry } from '../../src/server/interfaces/tenant-registry.interface'
 import { createInMemoryTenantRegistry } from '../../src/testing/in-memory-tenant-registry'
 import type { BootstrappedTestApp } from './setup'
@@ -16,7 +17,10 @@ import { bootstrapTestApp } from './setup'
 /** Boots the application with the probe mounted over the given registry. */
 function bootWith(registry: ITenantRegistry): Promise<BootstrappedTestApp> {
   return bootstrapTestApp(
-    { tenants: { mode: 'observe' } },
+    {
+      tenants: { mode: 'observe' },
+      tenantIdResolver: registryTenantResolver({ baseDomain: 'app.example.com' })
+    },
     {
       controllers: { auth: true, tenantProbe: true },
       extraModuleProviders: [{ provide: BYMAX_AUTH_TENANT_REGISTRY, useValue: registry }]
