@@ -33,6 +33,8 @@ interface Setup {
   minDays?: number
   noUpdate?: boolean
   noRegistry?: boolean
+  /** The row is deleted between the read and the write. */
+  vanishes?: boolean
 }
 
 interface Harness {
@@ -80,6 +82,7 @@ function movingRegistry(
   if (setup.noUpdate !== true) {
     registry.update = async (id, version, patch) => {
       order.push('registry:update')
+      if (setup.vanishes === true) return 'not_found'
       if (left > 0) {
         left -= 1
         const row = await base.findById(id)
@@ -447,6 +450,22 @@ describe('TenantStatusActions — refusals and failures', () => {
       rejected('auth.tenant_not_found')
     )
     expect(h.events).toEqual([])
+  })
+
+  it('answers 404 when the row is deleted between the read and the write, and records a failure', async () => {
+    const h = await harness({ vanishes: true })
+    await expect(h.actions.suspendTenant(ID, PLATFORM)).rejects.toMatchObject(
+      rejected('auth.tenant_not_found')
+    )
+    expect(h.events.map((e) => e.outcome)).toEqual(['requested', 'failed'])
+  })
+
+  it('cancels a pending row that holds no instant without asking the gate to forget one', async () => {
+    const h = await harness({}, { status: 'pending_deletion', deletionScheduledFor: null })
+    await expect(h.actions.cancelTenantDeletion(ID, PLATFORM)).resolves.toMatchObject({
+      status: 'active'
+    })
+    expect(h.forgotten).toEqual([])
   })
 
   it('answers 501 without a registry, and without update', async () => {
