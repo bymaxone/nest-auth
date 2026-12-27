@@ -43,6 +43,13 @@ const SENDERS: Record<AuthEmailKind, (provider: DefaultAuthEmailProvider) => Pro
   emailChanged: (p) => p.sendEmailChangedNotification(TENANT, EMAIL, 'new@example.com', 'en'),
   emailChangeCancelled: (p) =>
     p.sendEmailChangeCancelledNotification(TENANT, EMAIL, 'new@example.com', 'en'),
+  accountDeletionScheduled: (p) =>
+    p.sendAccountDeletionScheduledNotification(
+      TENANT,
+      EMAIL,
+      new Date('2027-01-10T00:00:00.000Z'),
+      'en'
+    ),
   mfaEnabled: (p) => p.sendMfaEnabledNotification(TENANT, EMAIL, 'en'),
   mfaDisabled: (p) => p.sendMfaDisabledNotification(TENANT, EMAIL, 'en'),
   newSessionAlert: (p) => p.sendNewSessionAlert(TENANT, EMAIL, SESSION, 'en'),

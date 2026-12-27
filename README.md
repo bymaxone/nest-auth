@@ -191,6 +191,9 @@ The package defines **what** it needs — your app provides **how**. The consume
 import { Injectable } from '@nestjs/common'
 import type {
   AuthUser,
+  BeginUserDeletionOutcome,
+  BeginUserDeletionParams,
+  CancelScheduledDeletionOutcome,
   CreateUserData,
   CreateWithOAuthData,
   FindManyUsersByIdsParams,
@@ -198,6 +201,8 @@ import type {
   FindUserByOAuthIdParams,
   IUserRepository,
   LinkOAuthParams,
+  ScheduleUserDeletionOutcome,
+  ScheduleUserDeletionParams,
   TenantScopedUserRef,
   UpdateEmailParams,
   UpdateEmailVerifiedParams,
@@ -327,6 +332,67 @@ export class PrismaUserRepository implements IUserRepository {
   // compound filter, so a row of another tenant is never touched.
   async delete({ id, tenantId }: TenantScopedUserRef): Promise<void> {
     await this.prisma.user.deleteMany({ where: { id, tenantId } })
+  }
+
+  // Optional, and not read yet: `accountDeletion.graceDays` accepts only `0`. These three keep the
+  // deletion of a scheduled account to one winner each, so each is a single conditional write.
+  // They assume two nullable timestamp columns, `deletionScheduledAt` and `deletionStartedAt`. Both
+  // names are reserved on the user row: `Date | null`, read whatever `graceDays` is (a string there
+  // fails the account read, a date refuses the account). A host that writes the date itself must call
+  // `AccountStatusService.invalidate({ userId, tenantId })` and revoke the account's sessions.
+  async scheduleDeletion({
+    id,
+    tenantId,
+    deleteAfter,
+    expectedStatus
+  }: ScheduleUserDeletionParams): Promise<ScheduleUserDeletionOutcome> {
+    const { count } = await this.prisma.user.updateMany({
+      where: { id, tenantId, deletionScheduledAt: null, status: expectedStatus },
+      data: { deletionScheduledAt: deleteAfter }
+    })
+    if (count === 1) return 'scheduled'
+    const row = await this.prisma.user.findFirst({ where: { id, tenantId } })
+    if (row === null) return 'not_found'
+    return row.deletionScheduledAt === null ? 'status_changed' : 'already_scheduled'
+  }
+
+  async cancelScheduledDeletion({
+    id,
+    tenantId
+  }: TenantScopedUserRef): Promise<CancelScheduledDeletionOutcome> {
+    const { count } = await this.prisma.user.updateMany({
+      where: { id, tenantId, deletionScheduledAt: { not: null }, deletionStartedAt: null },
+      data: { deletionScheduledAt: null }
+    })
+    if (count === 1) return 'cancelled'
+    const row = await this.prisma.user.findFirst({ where: { id, tenantId } })
+    if (row === null) return 'not_found'
+    return row.deletionStartedAt === null ? 'not_scheduled' : 'in_progress'
+  }
+
+  async beginDeletion({
+    id,
+    tenantId,
+    expectedDeletionScheduledAt
+  }: BeginUserDeletionParams): Promise<BeginUserDeletionOutcome> {
+    const { count } = await this.prisma.user.updateMany({
+      where: {
+        id,
+        tenantId,
+        deletionScheduledAt: expectedDeletionScheduledAt,
+        deletionStartedAt: null
+      },
+      data: { deletionStartedAt: new Date() }
+    })
+    if (count === 1) return 'begun'
+    const row = await this.prisma.user.findFirst({ where: { id, tenantId } })
+    if (row === null) return 'not_found'
+    // `already_begun` leads to steps that cannot be undone, so it needs both the same due date and a
+    // recorded start; a row that is only scheduled is `not_scheduled`.
+    return row.deletionScheduledAt?.getTime() === expectedDeletionScheduledAt.getTime() &&
+      row.deletionStartedAt !== null
+      ? 'already_begun'
+      : 'not_scheduled'
   }
 
   // Optional: implement it to enable `controllers.profile`.
@@ -2559,7 +2625,7 @@ The fields that name a step come from sets the library owns, typed in the code a
 
 - **`hook`** of `AUTH_HOOK_FAILED`: `beforeRegister`, `afterRegister`, `beforeLogin`, `afterLogin`, `afterLogout`, `afterPlatformLogout`, `onLoginFailed`, `onLockout`, `onRefreshTokenReuseDetected`, `afterMfaEnabled`, `afterMfaDisabled`, `afterMfaRecoveryCodesRegenerated`, `onNewSession`, `afterEmailVerified`, `afterPasswordReset`, `onOAuthLogin`, `afterInvitationAccepted`, `onSessionEvicted`, `onSessionsRevoked`, `onApiKeyRequest`, `onApiKeyLifecycle`, `onAdminAction`, `beforeWorkspaceCreate`, `onWorkspaceEvent`, `beforeAccountDeletion`, `afterAccountDeletion`, `afterProfileUpdated`, `onEmailChangeLifecycle`, `updateLastLogin`, `accessDenied`, `maxSessionsResolver`.
 - **`operation`** of `AUTH_STORE_FAILED` and `AUTH_STORE_DEGRADED`: `account_status_cache_write`, `api_key_last_used_flush`, `api_key_lookup`, `cache_invalidation`, `dead_member_prune`, `grace_pointer_prune`, `logout_marker_clear`, `logout_owner_keep`, `mfa_lock_release`, `mfa_reencryption`, `new_session_user_lookup`, `redis` (a failed call of the Redis store that is not an outage; written `redis:<family>`, such as `redis:rl`, `redis:lf` or `redis:ep`, when the first key the command names has a family), `register_resend_cooldown`, `rehash_on_verify`, `resend_cooldown_release`, `reset_account_lookup`, `reset_cooldown_release`, `reset_cooldown_store`, `reset_issue`, `session_cleanup`, `session_detail_read`, `session_detail_rotation`, `session_record_read`, `workspace_cache_read`, `workspace_cache_write`.
-- **`kind`** of `AUTH_DELIVERY_FAILED`: `passwordResetToken`, `passwordResetOtp`, `emailVerificationOtp`, `passwordChanged`, `emailChangeVerification`, `emailChanged`, `emailChangeCancelled`, `mfaEnabled`, `mfaDisabled`, `newSessionAlert`, `invitation`, `workspaceInvitation`, `email_verification_otp`, `password_changed_notice`, `password_reset_token`, `password_reset_otp`, `mfa_enabled_notice`, `mfa_disabled_notice`, `mfa_reset_notice`, `email_change_notice`, `email_change_cancelled_notice`.
+- **`kind`** of `AUTH_DELIVERY_FAILED`: `passwordResetToken`, `passwordResetOtp`, `emailVerificationOtp`, `passwordChanged`, `emailChangeVerification`, `emailChanged`, `emailChangeCancelled`, `accountDeletionScheduled`, `mfaEnabled`, `mfaDisabled`, `newSessionAlert`, `invitation`, `workspaceInvitation`, `email_verification_otp`, `password_changed_notice`, `password_reset_token`, `password_reset_otp`, `mfa_enabled_notice`, `mfa_disabled_notice`, `mfa_reset_notice`, `email_change_notice`, `email_change_cancelled_notice`.
 
 ---
 
@@ -3088,17 +3154,17 @@ chosen at the throw site — `AuthException` takes no status argument. A client 
 [`conformance/wire-contract.json`](./conformance/wire-contract.json) under
 `errorCatalog.statuses` and asserted against that file.
 
-| Status | Codes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| -----: | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-|  `400` | `auth.validation` · `auth.password_compromised` · `auth.password_reset_token_invalid` · `auth.email_change_token_invalid` · `auth.invalid_invitation_token` · `auth.mfa_not_enabled` · `auth.mfa_setup_required` · `auth.workspace_required`                                                                                                                                                                                                                                                       |
-|  `401` | `auth.invalid_credentials` · `auth.token_invalid` · `auth.refresh_token_invalid` · `auth.mfa_invalid_code` · `auth.mfa_temp_token_invalid` · `auth.otp_invalid` · `auth.oauth_failed` · `auth.platform_auth_required` · `auth.api_key_invalid` · `auth.token_expired` · `auth.token_revoked` · `auth.token_missing` · `auth.otp_expired` · `auth.otp_max_attempts`                                                                                                                                 |
-|  `403` | `auth.account_inactive` · `auth.account_suspended` · `auth.account_banned` · `auth.pending_approval` · `auth.email_not_verified` · `auth.mfa_required` · `auth.insufficient_role` · `auth.forbidden` · `auth.untrusted_origin` · `auth.reauthentication_required` · `auth.api_key_scope_insufficient` · `auth.invitation_email_mismatch` · `auth.registration_closed` · `auth.workspace_limit_reached` · `auth.insufficient_workspace_role` · `auth.workspace_suspended` · `auth.tenant_suspended` |
-|  `404` | `auth.session_not_found` · `auth.api_key_not_found` · `auth.workspace_not_found` · `auth.user_not_found` · `auth.tenant_not_found`                                                                                                                                                                                                                                                                                                                                                                 |
-|  `409` | `auth.email_already_exists` · `auth.mfa_already_enabled` · `auth.mfa_state_conflict` · `auth.oauth_email_mismatch` · `auth.last_owner` · `auth.already_member` · `auth.workspace_pending_deletion` · `auth.api_key_limit_reached` · `auth.last_admin` · `auth.account_state_conflict` · `auth.tenant_conflict`                                                                                                                                                                                     |
-|  `429` | `auth.account_locked` · `auth.too_many_requests`                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-|  `501` | `auth.feature_not_configured`                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-|  `500` | `auth.internal`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-|  `503` | `auth.service_unavailable` · `auth.audit_unavailable` · `auth.audit_failed` · `auth.tenant_registry_unavailable`                                                                                                                                                                                                                                                                                                                                                                                   |
+| Status | Codes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| -----: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+|  `400` | `auth.validation` · `auth.password_compromised` · `auth.password_reset_token_invalid` · `auth.email_change_token_invalid` · `auth.invalid_invitation_token` · `auth.mfa_not_enabled` · `auth.mfa_setup_required` · `auth.workspace_required`                                                                                                                                                                                                                                                                                         |
+|  `401` | `auth.invalid_credentials` · `auth.token_invalid` · `auth.refresh_token_invalid` · `auth.mfa_invalid_code` · `auth.mfa_temp_token_invalid` · `auth.otp_invalid` · `auth.oauth_failed` · `auth.platform_auth_required` · `auth.api_key_invalid` · `auth.token_expired` · `auth.token_revoked` · `auth.token_missing` · `auth.otp_expired` · `auth.otp_max_attempts`                                                                                                                                                                   |
+|  `403` | `auth.account_inactive` · `auth.account_suspended` · `auth.account_banned` · `auth.account_pending_deletion` · `auth.pending_approval` · `auth.email_not_verified` · `auth.mfa_required` · `auth.insufficient_role` · `auth.forbidden` · `auth.untrusted_origin` · `auth.reauthentication_required` · `auth.api_key_scope_insufficient` · `auth.invitation_email_mismatch` · `auth.registration_closed` · `auth.workspace_limit_reached` · `auth.insufficient_workspace_role` · `auth.workspace_suspended` · `auth.tenant_suspended` |
+|  `404` | `auth.session_not_found` · `auth.api_key_not_found` · `auth.workspace_not_found` · `auth.user_not_found` · `auth.tenant_not_found`                                                                                                                                                                                                                                                                                                                                                                                                   |
+|  `409` | `auth.email_already_exists` · `auth.mfa_already_enabled` · `auth.mfa_state_conflict` · `auth.oauth_email_mismatch` · `auth.last_owner` · `auth.already_member` · `auth.workspace_pending_deletion` · `auth.api_key_limit_reached` · `auth.last_admin` · `auth.account_state_conflict` · `auth.tenant_conflict`                                                                                                                                                                                                                       |
+|  `429` | `auth.account_locked` · `auth.too_many_requests`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+|  `501` | `auth.feature_not_configured`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+|  `500` | `auth.internal`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+|  `503` | `auth.service_unavailable` · `auth.audit_unavailable` · `auth.audit_failed` · `auth.tenant_registry_unavailable`                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
 `AUTH_ERROR_STATUS` ships from `@bymax-one/nest-auth/shared`, beside `AUTH_ERROR_CODES`, if you
 need the mapping at runtime — for a typed client, an API document, or a test that asserts against
@@ -3256,7 +3322,7 @@ before any request. The hash is not a credential; it cannot be turned back into 
 - **It does not store your users.** You implement `IUserRepository` (and the workspace, membership and API-key repositories if you enable those); the library never imports an ORM or a database driver.
 - **It does not send email.** You implement `IEmailProvider`; the bundled `DefaultAuthEmailProvider` renders messages and hands them to a transport you supply.
 - **It does not take a custom OAuth provider.** Google, through `oauth.google`, is the only one; `OAuthProviderPlugin` is exported as a type and there is no way to register an implementation.
-- **It does not delete users on its own.** `IUserRepository.delete` is optional: with it, and `controllers.accountDeletion` on, a signed-in user deletes their own account, and the library removes the memberships, sessions and records it holds first. A back office deletes another account through `AuthAccountAdminService.deleteUser`; the route and who may call it are the host's. The tenant's pending invitation addressed to the account is withdrawn only in a process that mounts `controllers.invitations`. When `IUserRepository.delete` committed and then threw, the call fails with the row gone and the second session revocation does not run.
+- **It does not delete users on its own.** `IUserRepository.delete` is optional: with it, and `controllers.accountDeletion` on, a signed-in user deletes their own account, and the library removes the memberships, sessions and records it holds first. A back office deletes another account through `AuthAccountAdminService.deleteUser`; the route and who may call it are the host's. The tenant's pending invitation addressed to the account is withdrawn only in a process that mounts `controllers.invitations`. When `IUserRepository.delete` committed and then threw, the call fails with the row gone and the second session revocation does not run. `IUserRepository` also declares the optional `scheduleDeletion`, `cancelScheduledDeletion` and `beginDeletion`, the conditional writes of a deletion that waits out a grace period (`ScheduleUserDeletionParams` with `ScheduleUserDeletionOutcome`, `CancelScheduledDeletionOutcome`, `BeginUserDeletionParams` with `BeginUserDeletionOutcome`). `accountDeletion.graceDays` accepts only `0`, and the module refuses a higher value at boot.
 - **It does not mount an admin API for service keys, platform operations or account administration.** `ApiKeyService`, the support-desk operations, `AuthAccountAdminService` and `WorkspaceAdminService` are methods; the routes and who may call them are yours.
 - **It does not rate-limit per service key.** Per-address limits on the auth routes are built in; limits on your own routes and on a verified key are yours (`@nestjs/throttler`).
 - **It does not authenticate a WebSocket on `@nestjs/platform-ws`.** `WsJwtGuard` reads a Socket.IO `handshake`, which the raw `ws` adapter does not provide.

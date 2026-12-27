@@ -253,6 +253,25 @@ export interface IEmailProvider {
   ): Promise<void>
 
   /**
+   * Tells the account's address that its deletion was scheduled and when it falls due.
+   *
+   * Called after the owner schedules the deletion, only when `accountDeletion.graceDays` is above
+   * zero. Optional: a provider without it sends nothing and the library still starts, because the
+   * schedule is already recorded and nothing waits on this message.
+   *
+   * @param tenantId - Tenant the account belongs to.
+   * @param email - The account's address, the one the notice goes to.
+   * @param deleteAfter - The instant the deletion falls due.
+   * @param locale - Optional language tag of the account.
+   */
+  sendAccountDeletionScheduledNotification?(
+    tenantId: string,
+    email: string,
+    deleteAfter: Date,
+    locale?: string
+  ): Promise<void>
+
+  /**
    * Notifies the user that multi-factor authentication (MFA) has been enabled on
    * their account.
    *

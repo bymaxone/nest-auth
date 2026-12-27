@@ -179,6 +179,9 @@ export type {
  */
 export type {
   AuthUser,
+  BeginUserDeletionOutcome,
+  BeginUserDeletionParams,
+  CancelScheduledDeletionOutcome,
   CreateUserData,
   CreateWithOAuthData,
   FindManyUsersByIdsParams,
@@ -187,6 +190,8 @@ export type {
   IUserRepository,
   LinkOAuthParams,
   SafeAuthUser,
+  ScheduleUserDeletionOutcome,
+  ScheduleUserDeletionParams,
   TenantScopedUserRef,
   UpdateEmailParams,
   UpdateEmailVerifiedParams,

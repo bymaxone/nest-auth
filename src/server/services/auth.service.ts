@@ -36,7 +36,7 @@ import { AuthRedisService } from '../redis/auth-redis.service'
 import { AccountCreator, bindAccountCreator } from '../utils/account-creator'
 import { announceLogin, recordLogin } from '../utils/announce-login'
 import { logoutNotice } from '../utils/announce-logout'
-import { assertNotBlocked } from '../utils/assert-not-blocked'
+import { assertAccountUsable } from '../utils/assert-not-blocked'
 import { resolveClientAddress } from '../utils/client-address'
 import { heldCredential } from '../utils/held-credential'
 import { LoginFailureReporter } from '../utils/login-failure'
@@ -1268,7 +1268,7 @@ export class AuthService {
   }
 
   private assertUserNotBlocked(user: AuthUser): void {
-    assertNotBlocked(user.status, this.options.blockedStatuses)
+    assertAccountUsable(user, this.options.blockedStatuses)
   }
 
   private async sendVerificationOtp(

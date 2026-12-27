@@ -45,6 +45,7 @@ const TOP_KEYS = {
   invitations: true,
   apiKeys: true,
   events: true,
+  accountDeletion: true,
   roles: true,
   blockedStatuses: true,
   redisNamespace: true,
@@ -174,6 +175,9 @@ const GROUP_KEYS = {
     timeoutMs: true,
     retentionDays: true
   } satisfies Keys<Group<'events'>>,
+  accountDeletion: {
+    graceDays: true
+  } satisfies Keys<Group<'accountDeletion'>>,
   workspaces: {
     enabled: true,
     roles: true,

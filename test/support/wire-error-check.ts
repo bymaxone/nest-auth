@@ -65,6 +65,8 @@ const EVERY_OPERATION: Readonly<Record<string, string>> = {
     'the account-status check is shared by every authenticated route; the suites drive it on some routes, not on each',
   '* 403 auth.account_banned':
     'the account-status check is shared by every authenticated route; the suites drive it on some routes, not on each',
+  '* 403 auth.account_pending_deletion':
+    'the account-state check is shared by the sign-in paths and every route behind `UserStatusGuard`; no end-to-end suite sets a deletion date on a user, so only the unit specs drive it',
   '* 403 auth.email_not_verified':
     'the verification check is shared by every route that requires it; the suites drive it on some routes, not on each',
   '* 429 auth.account_locked':
