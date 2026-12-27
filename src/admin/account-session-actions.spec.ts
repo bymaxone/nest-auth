@@ -161,7 +161,7 @@ describe('revokeOne', () => {
     'refuses the session hash %p before reading anything',
     async (sessionHash) => {
       const s = build()
-      expect(await code(s.actions.revokeOne(REF, DASH, { sessionHash } as never))).toBe(
+      expect(await code(s.actions.revokeOne(REF, DASH, { sessionHash }))).toBe(
         AUTH_ERROR_CODES.VALIDATION
       )
       expect(s.users.findById).not.toHaveBeenCalled()

@@ -20,10 +20,12 @@ type ExpectFalse<T extends false> = T
 export type OneSessionOnly = [
   Expect<Accepts<{ sessionId: string }>>,
   Expect<Accepts<{ sessionHash: string }>>,
+  // The published signature took `{ sessionHash: unknown }`: an untyped body still compiles.
+  Expect<Accepts<{ sessionHash: unknown }>>,
+  Expect<Accepts<{ sessionId: unknown }>>,
   ExpectFalse<Accepts<Record<string, never>>>,
   ExpectFalse<Accepts<{ sessionId: string; sessionHash: string }>>,
-  ExpectFalse<Accepts<{ sessionId: undefined }>>,
-  ExpectFalse<Accepts<{ sessionId: number }>>,
+  ExpectFalse<Accepts<{ sessionId: unknown; sessionHash: unknown }>>,
   ExpectFalse<Accepts<{ sessionId?: string; sessionHash?: string }>>
 ]
 

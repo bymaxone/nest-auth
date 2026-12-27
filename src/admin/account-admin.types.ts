@@ -68,11 +68,11 @@ export interface AdminUserDetail extends AdminUserSummary {
 
 /**
  * The input that names one session to end: exactly one of the two keys. A call with neither, or with both,
- * does not compile; a value that is not a string, or a key that arrives from untyped code, answers
- * `auth.validation` at run time.
+ * does not compile; the value of the key is not typed, so a controller that forwards an untyped body still
+ * compiles, and a value that is not a lowercase hex string answers `auth.validation` at run time.
  */
 export type SessionRevocationInput =
-  { sessionHash: string; sessionId?: never } | { sessionId: string; sessionHash?: never }
+  { sessionHash: unknown; sessionId?: never } | { sessionId: unknown; sessionHash?: never }
 
 /** What `requireEmailReverification` can be asked for besides marking the address unverified. */
 export interface RequireReverificationOptions {

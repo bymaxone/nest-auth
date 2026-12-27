@@ -58,73 +58,92 @@ function port(name: string, calls: string[]): never {
   }) as never
 }
 
+const OPTIONS = {
+  roles: { hierarchy: { OWNER: ['ADMIN', 'MEMBER'], ADMIN: ['MEMBER'], MEMBER: [] } },
+  blockedStatuses: ['suspended'],
+  sessions: { enabled: true }
+} as never
+const STATUSES = { active: 'active', suspended: 'suspended' }
+
+/** Every port the service and its action classes reach, each recording its calls into `calls`. */
+function portsOf(calls: string[]) {
+  return {
+    auth: port('auth', calls),
+    accountStatus: port('accountStatus', calls),
+    users: port('users', calls),
+    directory: port('directory', calls),
+    sessions: port('sessions', calls),
+    mfa: port('mfa', calls),
+    memberships: port('memberships', calls),
+    verificationSend: port('verificationSend', calls),
+    removal: port('removal', calls),
+    dropCode: port('dropCode', calls)
+  }
+}
+
+/** The four action classes over those ports. */
+function actionsOf(runner: AdminAuditRunner, p: ReturnType<typeof portsOf>) {
+  const { auth, accountStatus, users, directory, sessions, mfa, memberships } = p
+  return {
+    actions: new AccountActions(
+      runner,
+      auth,
+      accountStatus,
+      OPTIONS,
+      users,
+      STATUSES,
+      'OWNER',
+      directory
+    ),
+    sessionActions: new AccountSessionActions(runner, auth, sessions, OPTIONS, users),
+    securityActions: new AccountSecurityActions(
+      runner,
+      auth,
+      accountStatus,
+      OPTIONS,
+      users,
+      p.verificationSend,
+      mfa,
+      directory
+    ),
+    deletionActions: new AccountDeletionActions(
+      runner,
+      p.removal,
+      accountStatus,
+      p.dropCode,
+      OPTIONS,
+      users,
+      'OWNER',
+      STATUSES,
+      undefined,
+      memberships,
+      mfa,
+      directory
+    )
+  }
+}
+
 function build() {
   const calls: string[] = []
   const events: AdminAuditEvent[] = []
   const runner = new AdminAuditRunner({
     onAdminAction: (event: AdminAuditEvent): void => void events.push(event)
   })
-  const options = {
-    roles: { hierarchy: { OWNER: ['ADMIN', 'MEMBER'], ADMIN: ['MEMBER'], MEMBER: [] } },
-    blockedStatuses: ['suspended'],
-    sessions: { enabled: true }
-  } as never
-  const statuses = { active: 'active', suspended: 'suspended' }
-  const auth = port('auth', calls)
-  const accountStatus = port('accountStatus', calls)
-  const users = port('users', calls)
-  const directory = port('directory', calls)
-  const sessions = port('sessions', calls)
-  const mfa = port('mfa', calls)
-  const memberships = port('memberships', calls)
-  const actions = new AccountActions(
-    runner,
-    auth,
-    accountStatus,
-    options,
-    users,
-    statuses,
-    'OWNER',
-    directory
-  )
-  const sessionActions = new AccountSessionActions(runner, auth, sessions, options, users)
-  const securityActions = new AccountSecurityActions(
-    runner,
-    auth,
-    accountStatus,
-    options,
-    users,
-    port('verificationSend', calls),
-    mfa,
-    directory
-  )
-  const deletionActions = new AccountDeletionActions(
-    runner,
-    port('removal', calls),
-    accountStatus,
-    port('dropCode', calls),
-    options,
-    users,
-    'OWNER',
-    statuses,
-    undefined,
-    memberships,
-    mfa,
-    directory
-  )
+  const p = portsOf(calls)
+  const a = actionsOf(runner, p)
   const service = new AuthAccountAdminService(
     runner,
-    auth,
-    sessions,
-    options,
-    users,
-    statuses,
-    actions,
-    sessionActions,
-    securityActions,
-    deletionActions,
-    directory,
-    memberships
+    p.auth,
+    p.sessions,
+    OPTIONS,
+    p.users,
+    STATUSES,
+    a.actions,
+    a.sessionActions,
+    a.securityActions,
+    a.deletionActions,
+    p.directory,
+    p.memberships
   )
   return { service, calls, events }
 }
