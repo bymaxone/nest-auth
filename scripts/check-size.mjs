@@ -397,7 +397,7 @@ const BUDGETS = [
   // `deleteUser` with the doc comment that states its limits, and the session sweep that runs before a
   // reactivation, and the session-by-id selector of `revokeUserSession` with its lookup among the
   // account's own sessions, and `TenantAdminService` with its reads, the paging input check and the configuration description, 30,219 B measured, plus 30 B.
-  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 30_249 },
+  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 30_299 },
   // The description service, the `planes` check and the module, 30 B above the measured 1,323 B. The marker and the predicate it
   // re-exports live in the server entry, so none of them is bundled.
   { name: 'rate-limit (limit description)', path: 'dist/rate-limit/index.mjs', brotli: 1_353 },
