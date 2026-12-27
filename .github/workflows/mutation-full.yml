@@ -33,16 +33,17 @@ jobs:
   full:
     uses: bymaxone/.github/.github/workflows/mutation-full.yml@v1
     with:
-      # Thirty shards of two workers each. Thirty is the most the planner accepts (`MAX_SHARDS` in
-      # `bymaxone/.github`, which rejects a larger `shards` before it plans), so a slow shard is
-      # answered by the balance of its weights and not by a larger count: equal planned weights
-      # still ran from 161 minutes to more than 500 in a cold run, so a shard's wall time is not
-      # its weight. The processes of one shard peaked at about 15 GiB on the 16 GB
-      # hosted runner, so the concurrency stays at two.
+      # Sixty shards of two workers each, the most the planner accepts (`MAX_SHARDS` in
+      # `bymaxone/.github`, which rejects a larger `shards` before it plans). A shard's wall time does
+      # not follow its planned weight, which prices a mutant by its measured test duration and a
+      # fixed overhead, so a slice has to be small enough that one it underestimates still fits the
+      # ceiling below. Each shard pays its own dry run, so a count above what the ceiling needs
+      # only adds that cost. The processes of one shard peaked at about 15 GiB on the 16 GB hosted
+      # runner, so the concurrency stays at two.
       # The count and the concurrency are passed here and not written into stryker.config.json,
       # which local runs share.
       node-version: '26'
-      shards: 30
+      shards: 60
       concurrency: 2
       # The ceiling of one shard. Nothing blocks on this job, so a wide ceiling costs only the
       # minutes it uses, while a tight one costs the whole run and leaves the week without a
