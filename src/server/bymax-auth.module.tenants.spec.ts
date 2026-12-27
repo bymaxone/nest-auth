@@ -11,6 +11,7 @@ import { Test } from '@nestjs/testing'
 import { createInMemoryTenantRegistry } from '../testing/in-memory-tenant-registry'
 import {
   BYMAX_AUTH_REDIS_CLIENT,
+  BYMAX_AUTH_REGISTERED_CONTROLLERS,
   BYMAX_AUTH_TENANT_REGISTRY,
   BYMAX_AUTH_USER_REPOSITORY
 } from './bymax-auth.constants'
@@ -122,6 +123,22 @@ describe('BymaxAuthModule — tenant registry', () => {
 
     expect(on.get(TenantProbeController, { strict: false })).toBeInstanceOf(TenantProbeController)
     await on.close()
+  })
+
+  it.each([
+    ['on', { tenantProbe: true }, true],
+    ['off', { tenantProbe: false }, false],
+    ['omitted', {}, false]
+  ])('records the probe as mounted when the flag is %s', async (_label, controllers, mounted) => {
+    const registry = await registryWith('acme-id', 'acme')
+    const app = await boot(
+      moduleOf({ ...BASE, tenants: { mode: 'observe' } }, registry, controllers)
+    )
+
+    expect(app.get<{ tenantProbe: boolean }>(BYMAX_AUTH_REGISTERED_CONTROLLERS)).toEqual(
+      expect.objectContaining({ tenantProbe: mounted })
+    )
+    await app.close()
   })
 
   it('refuses observe mode with no registry provided', async () => {
