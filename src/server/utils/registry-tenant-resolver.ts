@@ -71,7 +71,8 @@ export function registrySlotOf(resolver: unknown): RegistryResolverSlot | undefi
  * ```
  */
 export function registryTenantResolver(config: RegistryTenantResolverConfig): Resolver {
-  const base = normaliseHost(String(config.baseDomain))
+  const given: unknown = config.baseDomain
+  const base = typeof given === 'string' ? normaliseHost(given) : null
   if (base === null || base.port !== null || base.host.startsWith('[')) {
     throw new Error('[BymaxAuthModule] registryTenantResolver baseDomain must be a bare host name')
   }

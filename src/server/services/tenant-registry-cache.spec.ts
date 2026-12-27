@@ -114,7 +114,7 @@ describe('TenantRegistryCache', () => {
     expect(registry.findById).toHaveBeenCalledTimes(1)
   })
 
-  it('fills with NX so a row already filled is not overwritten', async () => {
+  it('answers a cached absence without reading the store', async () => {
     const { redis, store } = fakeRedis()
     store.set(idKey('acme-id'), JSON.stringify({ t: 'absent' }))
     const registry = fakeRegistry([ROW])
@@ -123,6 +123,21 @@ describe('TenantRegistryCache', () => {
     expect(await cache.findById('acme-id')).toBeNull()
     expect(registry.findById).not.toHaveBeenCalled()
     expect(store.get(idKey('acme-id'))).toBe('{"t":"absent"}')
+  })
+
+  it('fills with NX so an entry written while the store is read is not overwritten', async () => {
+    const { redis, store } = fakeRedis()
+    const competing = JSON.stringify({ t: 'absent' })
+    const registry = fakeRegistry([ROW])
+    registry.findById.mockImplementation(() => {
+      store.set(idKey('acme-id'), competing)
+      return Promise.resolve(ROW)
+    })
+    const cache = new TenantRegistryCache(registry, redis, 30)
+
+    expect((await cache.findById('acme-id'))?.id).toBe('acme-id')
+    expect(registry.findById).toHaveBeenCalledTimes(1)
+    expect(store.get(idKey('acme-id'))).toBe(competing)
   })
 
   it('does not touch Redis when the ttl is 0', async () => {

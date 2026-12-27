@@ -1,6 +1,8 @@
 /**
  * @fileoverview `GET tenants/probe` over real HTTP: a public answer that says whether a tenant owns a
  * host, and a 503 that is never cached when the registry cannot answer.
+ *
+ * @layer Test
  */
 
 import request from 'supertest'

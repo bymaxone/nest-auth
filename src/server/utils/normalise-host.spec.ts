@@ -1,3 +1,9 @@
+/**
+ * @fileoverview Behaviour of `normaliseHost`: what it reads as a host and what it refuses.
+ *
+ * @layer Test
+ */
+
 import { normaliseHost } from './normalise-host'
 
 describe('normaliseHost', () => {

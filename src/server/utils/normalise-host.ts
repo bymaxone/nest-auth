@@ -1,9 +1,11 @@
 /**
- * Reads a bare `host[:port]` into the form two hosts are compared in.
+ * @fileoverview Reads a bare `host[:port]` into the form two hosts are compared in.
  *
  * Whatever `URL` would silently repair is refused first, and the port is read from the text, never from
  * `URL`: `URL` drops tabs and newlines, decodes `%61`, turns `\` into `/` and removes a scheme's default
  * port, and each of those would let two different strings name one host, or one string two.
+ *
+ * @layer Utils
  */
 
 import { URLOf } from './captured-builtins'

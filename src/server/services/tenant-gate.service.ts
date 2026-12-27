@@ -18,18 +18,36 @@ import {
   type OnModuleDestroy,
   type OnModuleInit
 } from '@nestjs/common'
+import type { Response } from 'express'
 
-import { BYMAX_AUTH_OPTIONS, BYMAX_AUTH_TENANT_REGISTRY } from '../bymax-auth.constants'
+import {
+  BYMAX_AUTH_OPTIONS,
+  BYMAX_AUTH_REGISTERED_CONTROLLERS,
+  BYMAX_AUTH_TENANT_REGISTRY
+} from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { sha256 } from '../crypto/secure-token'
+import { AuthException } from '../errors/auth-exception'
 import type { ITenantRegistry } from '../interfaces/tenant-registry.interface'
 import { AuthMetricsTally, type TenantRefusalReason } from '../observability/auth-metrics-tally'
 import { logEvent, logStore } from '../observability/log-event'
+import type { RegisteredControllers } from '../openapi/auth-openapi-fragment'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { normaliseHost } from '../utils/normalise-host'
 import { registrySlotOf, type RegistryResolverSlot } from '../utils/registry-tenant-resolver'
 import { Pinned, checked, pinned } from '../utils/settle'
 import { TenantRegistryCache, type GateTenant } from './tenant-registry-cache'
+
+/** The longest host name DNS allows, in characters. */
+const MAX_PROBE_HOST_LENGTH = 253
+
+/** The cache policy of a probe answer. */
+const PROBE_CACHE_CONTROL = 'public, max-age=60'
+
+/** The body of a probe answer. */
+export interface TenantProbeResponse {
+  readonly exists: boolean
+}
 
 const IPV4 = /^\d{1,3}(?:\.\d{1,3}){3}$/u
 
@@ -60,6 +78,7 @@ export class TenantGateService implements OnModuleInit, OnModuleDestroy {
   constructor(
     @Inject(BYMAX_AUTH_OPTIONS) private readonly options: ResolvedOptions,
     @Inject(AuthRedisService) private readonly redis: AuthRedisService,
+    @Inject(BYMAX_AUTH_REGISTERED_CONTROLLERS) private readonly mounted: RegisteredControllers,
     @Optional()
     @Inject(BYMAX_AUTH_TENANT_REGISTRY)
     private readonly registry?: ITenantRegistry | null,
@@ -95,14 +114,14 @@ export class TenantGateService implements OnModuleInit, OnModuleDestroy {
         }
       }
     }
-    if (mode === 'off' && this.options.controllers.tenantProbe) {
+    if (mode === 'off' && this.mounted.tenantProbe) {
       throw new Error(
         '[BymaxAuthModule] controllers.tenantProbe needs tenants.mode other than off.'
       )
     }
     const slot = registrySlotOf(this.options.tenantIdResolver)
     if (slot === undefined) {
-      if (this.options.controllers.tenantProbe) {
+      if (this.mounted.tenantProbe) {
         throw new Error(
           '[BymaxAuthModule] controllers.tenantProbe needs registryTenantResolver as the ' +
             'tenantIdResolver: the probe answers from the same base domain the resolver holds.'
@@ -168,6 +187,37 @@ export class TenantGateService implements OnModuleInit, OnModuleDestroy {
     const host = normaliseHost(input)
     if (host === null || host.port !== null) return false
     return (await pinned(this.resolveHost(host.host, this.baseDomain))) !== null
+  }
+
+  /**
+   * Answers a `GET tenants/probe` with its cache headers.
+   *
+   * A value that is not a string, or is longer than a host name can be, answers `{ exists: false }`
+   * without reading the registry. Every answer is cacheable for a minute; a refusal the library
+   * raises is marked `no-store` and rethrown, and any other failure is rethrown untouched.
+   *
+   * @param host - The raw `host` query value.
+   * @param res - The response; only its header setter is used.
+   * @returns `{ exists }`.
+   * @throws {AuthException} `auth.tenant_registry_unavailable` (503, `no-store`) when the registry cannot answer.
+   */
+  @Pinned()
+  async respondToProbe(
+    host: unknown,
+    res: Pick<Response, 'setHeader'>
+  ): Promise<TenantProbeResponse> {
+    if (typeof host !== 'string' || host.length > MAX_PROBE_HOST_LENGTH) {
+      res.setHeader('Cache-Control', PROBE_CACHE_CONTROL)
+      return { exists: false }
+    }
+    try {
+      const exists = await pinned(this.probe(host))
+      res.setHeader('Cache-Control', PROBE_CACHE_CONTROL)
+      return { exists }
+    } catch (error: unknown) {
+      if (error instanceof AuthException) res.setHeader('Cache-Control', 'no-store')
+      throw error
+    }
   }
 
   /**

@@ -3,9 +3,10 @@
  *
  * A lookup reads the entry with one GET and, on a miss, reads the store and fills the entry with
  * `SET NX EX`. A name entry (a label or a domain) holds only the owning id and is checked against
- * the id entry on every hit; when the owner's row no longer holds the name, the store is read by
- * that name instead, so a renamed label resolves at once and a released one resolves to nothing.
- * Nothing is ever deleted; an entry ages out after `cacheTtlSeconds`, and `0` turns the cache off.
+ * the id entry on every hit; when the cached owner row no longer holds the name, the store is read
+ * by that name instead. The owner's row itself is believed until its entry ages out, so a rename or
+ * a release is seen after at most `cacheTtlSeconds`. Nothing is ever deleted; an entry ages out
+ * after `cacheTtlSeconds`, and `0` turns the cache off.
  *
  * @layer Services
  */

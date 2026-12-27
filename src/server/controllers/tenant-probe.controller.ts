@@ -19,20 +19,13 @@ import { AUTH_THROTTLE_CONFIGS } from '../constants/throttle-configs'
 import { AuthRateLimit } from '../decorators/auth-rate-limit.decorator'
 import { Public } from '../decorators/public.decorator'
 import { Throttle } from '../decorators/throttle.decorator'
-import { AuthException } from '../errors/auth-exception'
 import { AuthRateLimitGuard } from '../guards/auth-rate-limit.guard'
 import { RequestEncodingGuard } from '../guards/request-encoding.guard'
 import { RequestDeadlineInterceptor } from '../interceptors/request-deadline.interceptor'
-import { TenantGateService } from '../services/tenant-gate.service'
-import { Pinned, pinned } from '../utils/settle'
+import { TenantGateService, type TenantProbeResponse } from '../services/tenant-gate.service'
+import { Pinned } from '../utils/settle'
 
-/** The longest host name DNS allows, in characters. */
-const MAX_HOST_LENGTH = 253
-
-/** The body of a probe answer. */
-export interface TenantProbeResponse {
-  readonly exists: boolean
-}
+export type { TenantProbeResponse }
 
 /**
  * `GET tenants/probe` (`controllers.tenantProbe: true`).
@@ -56,21 +49,10 @@ export class TenantProbeController {
   @AuthRateLimit(AUTH_THROTTLE_CONFIGS.tenantProbe)
   @Get('tenants/probe')
   @Pinned()
-  async probe(
+  probe(
     @Query('host') host: unknown,
     @Res({ passthrough: true }) res: Pick<Response, 'setHeader'>
   ): Promise<TenantProbeResponse> {
-    if (typeof host !== 'string' || host.length > MAX_HOST_LENGTH) {
-      res.setHeader('Cache-Control', 'public, max-age=60')
-      return { exists: false }
-    }
-    try {
-      const exists = await pinned(this.gate.probe(host))
-      res.setHeader('Cache-Control', 'public, max-age=60')
-      return { exists }
-    } catch (error: unknown) {
-      if (error instanceof AuthException) res.setHeader('Cache-Control', 'no-store')
-      throw error
-    }
+    return this.gate.respondToProbe(host, res)
   }
 }

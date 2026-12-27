@@ -62,6 +62,15 @@ function moduleOf(
   })
 }
 
+/** Observe mode with the resolver the probe needs; each call holds a resolver of its own. */
+function withResolver(): object {
+  return {
+    ...BASE,
+    tenants: { mode: 'observe' },
+    tenantIdResolver: registryTenantResolver({ baseDomain: 'app.example.com' })
+  }
+}
+
 async function boot(...modules: ReturnType<typeof moduleOf>[]) {
   @Module({ imports: modules })
   class Host {}
@@ -117,9 +126,7 @@ describe('BymaxAuthModule — tenant registry', () => {
 
   it('mounts the probe only when the flag is on', async () => {
     const registry = await registryWith('acme-id', 'acme')
-    const on = await boot(
-      moduleOf({ ...BASE, tenants: { mode: 'observe' } }, registry, { tenantProbe: true })
-    )
+    const on = await boot(moduleOf(withResolver(), registry, { tenantProbe: true }))
 
     expect(on.get(TenantProbeController, { strict: false })).toBeInstanceOf(TenantProbeController)
     await on.close()
@@ -131,9 +138,7 @@ describe('BymaxAuthModule — tenant registry', () => {
     ['omitted', {}, false]
   ])('records the probe as mounted when the flag is %s', async (_label, controllers, mounted) => {
     const registry = await registryWith('acme-id', 'acme')
-    const app = await boot(
-      moduleOf({ ...BASE, tenants: { mode: 'observe' } }, registry, controllers)
-    )
+    const app = await boot(moduleOf(withResolver(), registry, controllers))
 
     expect(app.get<{ tenantProbe: boolean }>(BYMAX_AUTH_REGISTERED_CONTROLLERS)).toEqual(
       expect.objectContaining({ tenantProbe: mounted })
@@ -145,6 +150,37 @@ describe('BymaxAuthModule — tenant registry', () => {
     await expect(boot(moduleOf({ ...BASE, tenants: { mode: 'observe' } }, null))).rejects.toThrow(
       /no BYMAX_AUTH_TENANT_REGISTRY provider/u
     )
+  })
+
+  it('refuses the probe with the mode off', async () => {
+    const registry = await registryWith('acme-id', 'acme')
+
+    await expect(boot(moduleOf(BASE, registry, { tenantProbe: true }))).rejects.toThrow(
+      '[BymaxAuthModule] controllers.tenantProbe needs tenants.mode other than off.'
+    )
+  })
+
+  it.each([
+    ['no tenantIdResolver', {}],
+    ['a resolver of the host own', { tenantIdResolver: () => 'acme-id' }]
+  ])('refuses the probe in observe mode with %s', async (_name, resolver) => {
+    const registry = await registryWith('acme-id', 'acme')
+
+    await expect(
+      boot(
+        moduleOf({ ...BASE, tenants: { mode: 'observe' }, ...resolver }, registry, {
+          tenantProbe: true
+        })
+      )
+    ).rejects.toThrow(/controllers\.tenantProbe needs registryTenantResolver/u)
+  })
+
+  it('accepts the probe in observe mode with registryTenantResolver', async () => {
+    const registry = await registryWith('acme-id', 'acme')
+    const app = await boot(moduleOf(withResolver(), registry, { tenantProbe: true }))
+
+    expect(app.get(TenantGateService, { strict: false }).baseDomain).toBe('app.example.com')
+    await app.close()
   })
 
   it('refuses a registry resolver with the mode off', async () => {
@@ -223,9 +259,9 @@ describe('BymaxAuthModule — tenant registry', () => {
     await again.close()
   })
 
-  // Scenario: a registry is bound and `tenants` is not set. Expected: login, register, password reset
-  // and OAuth start reach the tenant resolution, and nothing reads the registry or writes a `tn:` key.
-  it('reads no registry and writes no tn: key in the mode off, across the four flows', async () => {
+  // Scenario: a registry is bound and `tenants` is not set. Expected: login, register and password
+  // reset reach the tenant resolution, and nothing reads the registry or writes a `tn:` key.
+  it('reads no registry and writes no tn: key in the mode off, across three flows', async () => {
     const registry = await registryWith('acme-id', 'acme')
     const calls = jest.fn()
     const spied = Object.assign(Object.create(registry as object) as ITenantRegistry, {

@@ -14,8 +14,10 @@ import type { AuthRedisService } from '../redis/auth-redis.service'
 import type { ITenantRegistry, TenantPatch } from '../interfaces/tenant-registry.interface'
 import type { TenantResolverRequest } from '../interfaces/tenant-resolver-request.interface'
 import { TenantProbeController } from '../controllers/tenant-probe.controller'
-import type { AuthException } from '../errors/auth-exception'
+import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
+import { AuthException } from '../errors/auth-exception'
 import { registryTenantResolver } from '../utils/registry-tenant-resolver'
+import type { RegisteredControllers } from '../openapi/auth-openapi-fragment'
 import { TenantGateService } from './tenant-gate.service'
 
 function optionsOf(
@@ -86,10 +88,13 @@ async function seededWithIdn(): Promise<ITenantRegistry> {
 function gateOf(
   options: ResolvedOptions,
   registry: ITenantRegistry | undefined,
-  tally?: AuthMetricsTally
+  tally?: AuthMetricsTally,
+  probe = false
 ): { gate: TenantGateService; gets: string[]; redis: AuthRedisService } {
   const { redis, gets } = fakeRedis()
-  return { gate: new TenantGateService(options, redis, registry, tally), gets, redis }
+  // The probe flag travels in the controllers record the module provides, never in the options.
+  const mounted = stubOf<RegisteredControllers>({ tenantProbe: probe })
+  return { gate: new TenantGateService(options, redis, mounted, registry, tally), gets, redis }
 }
 
 /** Changes a seeded row through the registry's own write, reading its version first. */
@@ -155,26 +160,32 @@ describe('TenantGateService boot checks', () => {
   )
 
   it('refuses the probe when the tenant id resolver is not registryTenantResolver', async () => {
-    const options = optionsOf(OBSERVE, {
-      controllers: { tenantProbe: true },
-      tenantIdResolver: () => 'acme-id'
-    })
-    const { gate } = gateOf(options, await seeded())
+    const options = optionsOf(OBSERVE, { tenantIdResolver: () => 'acme-id' })
+    const { gate } = gateOf(options, await seeded(), undefined, true)
 
     expect(() => gate.onModuleInit()).toThrow(PROBE_NEEDS_RESOLVER)
   })
 
   it('refuses the probe with no tenant id resolver at all', async () => {
-    const { gate } = gateOf(
-      optionsOf(OBSERVE, { controllers: { tenantProbe: true } }),
-      await seeded()
-    )
+    const { gate } = gateOf(optionsOf(OBSERVE), await seeded(), undefined, true)
 
     expect(() => gate.onModuleInit()).toThrow(PROBE_NEEDS_RESOLVER)
   })
 
+  it('accepts the probe in observe mode when registryTenantResolver is the resolver', async () => {
+    const resolver = registryTenantResolver({ baseDomain: 'app.example.com' })
+    const { gate } = gateOf(
+      optionsOf(OBSERVE, { tenantIdResolver: resolver }),
+      await seeded(),
+      undefined,
+      true
+    )
+
+    expect(() => gate.onModuleInit()).not.toThrow()
+  })
+
   it('refuses the probe with the mode off', () => {
-    const { gate } = gateOf(optionsOf({}, { controllers: { tenantProbe: true } }), undefined)
+    const { gate } = gateOf(optionsOf({}), undefined, undefined, true)
 
     expect(() => gate.onModuleInit()).toThrow(
       '[BymaxAuthModule] controllers.tenantProbe needs tenants.mode other than off.'
@@ -337,6 +348,96 @@ describe('TenantGateService.probe', () => {
   })
 })
 
+/** A gate whose lookup is the given mock, so a case reads only the probe's answer and cache headers. */
+function probeSetup(probe: jest.Mock): {
+  gate: TenantGateService
+  res: { setHeader: jest.Mock }
+} {
+  const { gate } = gateOf(optionsOf(OBSERVE), undefined, undefined, true)
+  jest.spyOn(gate, 'probe').mockImplementation(probe as never)
+  return { gate, res: { setHeader: jest.fn() } }
+}
+
+describe('TenantGateService.respondToProbe', () => {
+  it('answers {exists} and a 60 second public cache for a host the registry knows', async () => {
+    const probe = jest.fn().mockResolvedValue(true)
+    const { gate, res } = probeSetup(probe)
+
+    await expect(gate.respondToProbe('acme.app.example.com', res)).resolves.toEqual({
+      exists: true
+    })
+    expect(probe).toHaveBeenCalledWith('acme.app.example.com')
+    expect(res.setHeader).toHaveBeenCalledWith('Cache-Control', 'public, max-age=60')
+  })
+
+  it('hands a host in any letter case to the gate, which lowers it', async () => {
+    const probe = jest.fn().mockResolvedValue(true)
+    const { gate, res } = probeSetup(probe)
+
+    await expect(gate.respondToProbe('Acme.Example.com', res)).resolves.toEqual({ exists: true })
+    expect(probe).toHaveBeenCalledWith('Acme.Example.com')
+  })
+
+  it('hands a host of exactly 253 characters to the gate', async () => {
+    const probe = jest.fn().mockResolvedValue(true)
+    const { gate, res } = probeSetup(probe)
+    const host = 'a'.repeat(253)
+
+    await expect(gate.respondToProbe(host, res)).resolves.toEqual({ exists: true })
+    expect(probe).toHaveBeenCalledWith(host)
+  })
+
+  it('answers false for a host nobody owns', async () => {
+    const { gate, res } = probeSetup(jest.fn().mockResolvedValue(false))
+
+    await expect(gate.respondToProbe('nobody.example', res)).resolves.toEqual({ exists: false })
+  })
+
+  it.each([
+    ['a missing value', undefined],
+    ['an array', ['a.com', 'b.com']],
+    ['an object', { a: 1 }],
+    ['a host over 253 characters', `${'a'.repeat(254)}`]
+  ])('answers false with no registry call for %s', async (_name, value) => {
+    const probe = jest.fn()
+    const { gate, res } = probeSetup(probe)
+
+    await expect(gate.respondToProbe(value, res)).resolves.toEqual({ exists: false })
+    expect(probe).not.toHaveBeenCalled()
+    expect(res.setHeader).toHaveBeenCalledWith('Cache-Control', 'public, max-age=60')
+  })
+
+  it.each([
+    ['an empty string', ''],
+    ['a host with a path', 'a.com/x'],
+    ['a host with a port', 'a.com:80']
+  ])('leaves %s to the gate, which answers false', async (_name, value) => {
+    const probe = jest.fn().mockResolvedValue(false)
+    const { gate, res } = probeSetup(probe)
+
+    await expect(gate.respondToProbe(value, res)).resolves.toEqual({ exists: false })
+    expect(probe).toHaveBeenCalledWith(value)
+    expect(res.setHeader).toHaveBeenCalledWith('Cache-Control', 'public, max-age=60')
+  })
+
+  it('refuses to be cached when the registry is unavailable', async () => {
+    const failure = new AuthException(AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE)
+    const { gate, res } = probeSetup(jest.fn().mockRejectedValue(failure))
+
+    await expect(gate.respondToProbe('acme.example.com', res)).rejects.toBe(failure)
+    expect(res.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store')
+    expect(res.setHeader).not.toHaveBeenCalledWith('Cache-Control', 'public, max-age=60')
+  })
+
+  it('rethrows any other failure without a cache header', async () => {
+    const failure = new Error('boom')
+    const { gate, res } = probeSetup(jest.fn().mockRejectedValue(failure))
+
+    await expect(gate.respondToProbe('acme.example.com', res)).rejects.toBe(failure)
+    expect(res.setHeader).not.toHaveBeenCalled()
+  })
+})
+
 describe('probe and registryTenantResolver agree', () => {
   // Scenario: the same raw hosts go to the probe controller and to the resolver. Expected: the probe
   // says a tenant exists exactly when the resolver finds one, whatever the letter case.
@@ -356,8 +457,10 @@ describe('probe and registryTenantResolver agree', () => {
   ])('answers the same for %s', async (host) => {
     const resolver = registryTenantResolver({ baseDomain: 'app.example.com' })
     const { gate } = gateOf(
-      optionsOf(OBSERVE, { controllers: { tenantProbe: true }, tenantIdResolver: resolver }),
-      await seededWithIdn()
+      optionsOf(OBSERVE, { tenantIdResolver: resolver }),
+      await seededWithIdn(),
+      undefined,
+      true
     )
     gate.onModuleInit()
     const controller = new TenantProbeController(gate)

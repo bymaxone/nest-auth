@@ -22,6 +22,15 @@ describe('registryTenantResolver', () => {
     ).toBe('app.example.com')
   })
 
+  it.each([undefined, null, 42, {}])(
+    'refuses a base domain that is not a string: %j',
+    (baseDomain) => {
+      const config = Reflect.apply(Object, undefined, [{ baseDomain }]) as { baseDomain: string }
+
+      expect(() => registryTenantResolver(config)).toThrow(/must be a bare host name/u)
+    }
+  )
+
   it.each(['', 'a.com:80', '[::1]', 'a b.com', 'http://a.com'])(
     'refuses the base domain %j',
     (baseDomain) => {
