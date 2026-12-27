@@ -377,8 +377,10 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // given as `undefined` or as a value that is not a string.
 // The embedded package version can move the compressed size without changing the raw length.
 const BUDGETS = [
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 253_878 },
-  { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_367 },
+  // 30 B above the measured 258,238 B, which holds the tenant registry gate with its cache, the probe route and the tenant options group.
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 258_268 },
+  // 30 B above the measured 1,459 B, which holds the tenant refusal counter and its reasons.
+  { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_489 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
   // check, the account actions with the protected-role and actor-reach rules, the address mask, the module and
   // the key check shared by `forRoot`, `forRootAsync` and `statuses`, and the audit-trail export (the service, its
@@ -394,8 +396,8 @@ const BUDGETS = [
   // input checks, row checks and bounded fan-out, and the second revocation and the invitation withdrawal of
   // `deleteUser` with the doc comment that states its limits, and the session sweep that runs before a
   // reactivation, and the session-by-id selector of `revokeUserSession` with its lookup among the
-  // account's own sessions, 29,017 B measured, plus 30 B.
-  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 29_047 },
+  // account's own sessions, and `TenantAdminService` with its reads, the paging input check and the configuration description, 30,219 B measured, plus 30 B.
+  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 30_249 },
   // The description service, the `planes` check and the module, 30 B above the measured 1,323 B. The marker and the predicate it
   // re-exports live in the server entry, so none of them is bundled.
   { name: 'rate-limit (limit description)', path: 'dist/rate-limit/index.mjs', brotli: 1_353 },
@@ -403,8 +405,8 @@ const BUDGETS = [
   // reference stores, 30 B above the measured 42,196 B, which includes the in-memory workspace directory and its conformance kit (2,339 B over the 39,101 B measured without them, and the one-row paging, the other-tenant rows in every state, the across-tenants filter cases, and the page-of-several-rows, cursor, combined-filter and count-join cases on top), the platform user kit with its last-holder, race and filter cases, and the tenant registry kit's read, near-miss, update, create, list, no-search, search, race, state and limit cases, the write and state helpers they share, and the across-tenants list case that gives the older accounts the larger ids, and the across-tenants tie case with its ten stored rows (five ids shared by two tenants), both through the optional `seedWithId`, the
   // predicate that leaves it out of the list, and the store's tenant-and-id keys. It is a test-time subpath: a host's production bundle never imports it. It imports nothing at run time but Node built-ins, which `testingImportProblems` checks on the built file.
   { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 42_226 },
-  // 30 B above the measured 6,305 B, which holds the platform cookie names and paths of cookie delivery, the tenant vocabulary and error codes, and the pending-deletion error code.
-  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 6_335 },
+  // 30 B above the measured 6,364 B, which holds the platform cookie names and paths of cookie delivery, the tenant vocabulary and error codes, and the pending-deletion error code.
+  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 6_394 },
   // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of 9,442 B, which holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls, the workspace audit read and the account and invitation clients together. A consumer pays only
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
   // as a whole.
@@ -433,12 +435,12 @@ const SURFACES = [
     exports: ['AuthProvider', 'useSession'],
     brotli: 1_571
   },
-  // The measured 5,367 B plus 30 B of headroom.
+  // The measured 5,430 B plus 30 B of headroom.
   {
     name: 'client  workspace surface (+ createWorkspaceClient)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient', 'createWorkspaceClient'],
-    brotli: 5_397
+    brotli: 5_460
   },
   // 30 B above the measured 4,889 B: the auth client with the account and the invitation clients.
   {
