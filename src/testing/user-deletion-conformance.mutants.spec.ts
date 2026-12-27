@@ -183,6 +183,72 @@ const ROWS: readonly (readonly [Flaw, string, readonly string[]])[] = [
     'begin 6: a claim over a later date is not_scheduled',
     ['begin.exact-date', 'begin.date-before-mark']
   ],
+  ['beginTouchesBystander', 'a call changes no row of another tenant', ['begin.tenant-scope']],
+  ['beginTouchesOnEarlier', 'a claim over an earlier date changes nothing', ['begin.exact-date']],
+  [
+    'beginTouchesOnRefusal',
+    'a refused call changes nothing',
+    [
+      'begin.exact-date',
+      'begin.repeat-already-begun',
+      'begin.date-before-mark',
+      'begin.after-cancel',
+      'begin.concurrent-one-winner'
+    ]
+  ],
+  [
+    'beginTouchesOnUnscheduled',
+    'a claim on an unscheduled row changes nothing',
+    ['begin.exact-date', 'begin.after-cancel']
+  ],
+  [
+    'beginTouchesOtherTenant',
+    'a refused call changes no row of another tenant',
+    ['begin.tenant-scope']
+  ],
+  [
+    'cancelAnswersNotScheduled',
+    'cancel: a scheduled account answers cancelled',
+    [
+      'cancel.clears-date-only',
+      'cancel.tenant-scope',
+      'cancel.claimed-is-final',
+      'cancel.not-found',
+      'begin.after-cancel',
+      'race.cancel-against-begin'
+    ]
+  ],
+  ['cancelTouchesBystander', 'a call changes no row of another tenant', ['cancel.tenant-scope']],
+  [
+    'cancelTouchesOnRefusal',
+    'a refused call changes nothing',
+    ['cancel.repeat-not-scheduled', 'cancel.claimed-is-final']
+  ],
+  [
+    'cancelTouchesOtherTenant',
+    'a refused call changes no row of another tenant',
+    ['cancel.tenant-scope']
+  ],
+  [
+    'scheduleTouchesBystander',
+    'a call changes no row of another tenant',
+    ['schedule.tenant-scope', 'cancel.tenant-scope', 'begin.tenant-scope']
+  ],
+  [
+    'scheduleTouchesOnRefusal',
+    'a refused call changes nothing',
+    [
+      'schedule.status-changed',
+      'schedule.first-date-wins',
+      'schedule.already-scheduled-before-status',
+      'schedule.claimed-row'
+    ]
+  ],
+  [
+    'scheduleTouchesOtherTenant',
+    'a refused call changes no row of another tenant',
+    ['schedule.tenant-scope']
+  ],
   [
     'beginChecksThenWrites',
     'begin 5: one winner among claims',
@@ -229,13 +295,22 @@ describe('user deletion conformance kit against a repository that breaks one rul
       'beginNotFoundIsNotScheduled',
       'beginOmitsMark',
       'beginRepeatBegun',
+      'beginTouchesBystander',
+      'beginTouchesOnEarlier',
+      'beginTouchesOnRefusal',
+      'beginTouchesOnUnscheduled',
+      'beginTouchesOtherTenant',
       'cancelAfterClaim',
+      'cancelAnswersNotScheduled',
       'cancelChecksThenWrites',
       'cancelIgnoresTenant',
       'cancelNoop',
       'cancelNotFoundIsNotScheduled',
       'cancelOmitsDate',
       'cancelRepeatCancelled',
+      'cancelTouchesBystander',
+      'cancelTouchesOnRefusal',
+      'cancelTouchesOtherTenant',
       'cancelWritesStatus',
       'scheduleChecksStatusFirst',
       'scheduleChecksThenWrites',
@@ -245,6 +320,9 @@ describe('user deletion conformance kit against a repository that breaks one rul
       'scheduleNotFoundIsStatusChanged',
       'scheduleOmitsNull',
       'scheduleOverwritesDate',
+      'scheduleTouchesBystander',
+      'scheduleTouchesOnRefusal',
+      'scheduleTouchesOtherTenant',
       'scheduleTruncatesToDay',
       'scheduleWritesStatus'
     ])

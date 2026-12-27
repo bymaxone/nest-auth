@@ -235,5 +235,84 @@ export const MESSAGE_ROWS: Readonly<Record<Flaw, Readonly<Record<string, string>
       'a claim over a later date must answer not_scheduled: expected "not_scheduled", got "begun"',
     'begin.date-before-mark':
       'a claimed row asked with another date must answer not_scheduled, never already_begun: expected "not_scheduled", got "already_begun"'
+  },
+  scheduleTouchesOtherTenant: {
+    'schedule.tenant-scope':
+      'scheduling through another tenant: the row must be unchanged: expected {"status":"active","scheduled":null,"started":null}, got {"status":"touched","scheduled":null,"started":null}'
+  },
+  scheduleTouchesBystander: {
+    'schedule.tenant-scope':
+      'scheduling must not touch the other tenant row: the row must be unchanged: expected {"status":"active","scheduled":null,"started":null}, got {"status":"touched","scheduled":null,"started":null}',
+    'cancel.tenant-scope':
+      'arranging a scheduled account must answer scheduled: expected "scheduled", got "status_changed"',
+    'begin.tenant-scope':
+      'arranging a scheduled account must answer scheduled: expected "scheduled", got "status_changed"'
+  },
+  scheduleTouchesOnRefusal: {
+    'schedule.status-changed':
+      'a status_changed answer: the row must be unchanged: expected {"status":"active","scheduled":null,"started":null}, got {"status":"touched","scheduled":null,"started":null}',
+    'schedule.first-date-wins':
+      'an already_scheduled answer: the row must be unchanged: expected {"status":"active","scheduled":"<at>","started":null}, got {"status":"touched","scheduled":"<at>","started":null}',
+    'schedule.already-scheduled-before-status':
+      'an already_scheduled answer over a stale status: the row must be unchanged: expected {"status":"active","scheduled":"<at>","started":null}, got {"status":"touched","scheduled":"<at>","started":null}',
+    'schedule.claimed-row':
+      'scheduling a claimed row: the row must be unchanged: expected {"status":"active","scheduled":"<at>","started":"<at>"}, got {"status":"touched","scheduled":"<at>","started":"<at>"}'
+  },
+  cancelTouchesOtherTenant: {
+    'cancel.tenant-scope':
+      'a cancel through another tenant: the row must be unchanged: expected {"status":"active","scheduled":"<at>","started":null}, got {"status":"touched","scheduled":"<at>","started":null}'
+  },
+  cancelTouchesBystander: {
+    'cancel.tenant-scope':
+      'a cancel must not touch the other tenant row: the row must be unchanged: expected {"status":"active","scheduled":"<at>","started":null}, got {"status":"touched","scheduled":"<at>","started":null}'
+  },
+  cancelTouchesOnRefusal: {
+    'cancel.repeat-not-scheduled':
+      'a cancel of an unscheduled account: the row must be unchanged: expected {"status":"active","scheduled":null,"started":null}, got {"status":"touched","scheduled":null,"started":null}',
+    'cancel.claimed-is-final':
+      'a cancel after the claim: the row must be unchanged: expected {"status":"active","scheduled":"<at>","started":"<at>"}, got {"status":"touched","scheduled":"<at>","started":"<at>"}'
+  },
+  cancelAnswersNotScheduled: {
+    'cancel.clears-date-only':
+      'cancelling a scheduled account must answer cancelled: expected "cancelled", got "not_scheduled"',
+    'cancel.tenant-scope':
+      'a cancel must not reach another tenant\'s account: expected "not_found", got "not_scheduled"',
+    'cancel.claimed-is-final':
+      'a cancel after the claim must answer in_progress: expected "in_progress", got "not_scheduled"',
+    'cancel.not-found':
+      'an account the tenant does not hold must answer not_found: expected "not_found", got "not_scheduled"',
+    'begin.after-cancel':
+      'arranging a cancel must answer cancelled: expected "cancelled", got "not_scheduled"',
+    'race.cancel-against-begin':
+      'a cancel and a claim at once must leave one of [{"answers":{"cancel":"cancelled","begin":"not_scheduled"},"scheduled":null,"claimed":false},{"answers":{"cancel":"in_progress","begin":"begun"},"scheduled":"<at>","claimed":true}], got {"answers":{"cancel":"not_scheduled","begin":"begun"},"scheduled":"<at>","claimed":true}: expected true, got false'
+  },
+  beginTouchesOtherTenant: {
+    'begin.tenant-scope':
+      'a claim through another tenant: the row must be unchanged: expected {"status":"active","scheduled":"<at>","started":null}, got {"status":"touched","scheduled":"<at>","started":null}'
+  },
+  beginTouchesBystander: {
+    'begin.tenant-scope':
+      'a claim must not touch the other tenant row: the row must be unchanged: expected {"status":"active","scheduled":"<at>","started":null}, got {"status":"touched","scheduled":"<at>","started":null}'
+  },
+  beginTouchesOnRefusal: {
+    'begin.exact-date':
+      'a claim over a later date: the row must be unchanged: expected {"status":"active","scheduled":"<at>","started":null}, got {"status":"touched","scheduled":"<at>","started":null}',
+    'begin.repeat-already-begun':
+      'a repeated claim: the row must be unchanged: expected {"status":"active","scheduled":"<at>","started":"<at>"}, got {"status":"touched","scheduled":"<at>","started":"<at>"}',
+    'begin.date-before-mark':
+      'a claim over another date on a claimed row: the row must be unchanged: expected {"status":"active","scheduled":"<at>","started":"<at>"}, got {"status":"touched","scheduled":"<at>","started":"<at>"}',
+    'begin.after-cancel':
+      'a claim after a cancel: the row must be unchanged: expected {"status":"active","scheduled":null,"started":null}, got {"status":"touched","scheduled":null,"started":null}',
+    'begin.concurrent-one-winner': 'a claim must keep the status: expected "active", got "touched"'
+  },
+  beginTouchesOnEarlier: {
+    'begin.exact-date':
+      'a claim over an earlier date: the row must be unchanged: expected {"status":"active","scheduled":"<at>","started":null}, got {"status":"touched","scheduled":"<at>","started":null}'
+  },
+  beginTouchesOnUnscheduled: {
+    'begin.exact-date':
+      'a claim on an unscheduled account: the row must be unchanged: expected {"status":"active","scheduled":null,"started":null}, got {"status":"touched","scheduled":null,"started":null}',
+    'begin.after-cancel':
+      'a claim after a cancel: the row must be unchanged: expected {"status":"active","scheduled":null,"started":null}, got {"status":"touched","scheduled":null,"started":null}'
   }
 }

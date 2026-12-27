@@ -51,6 +51,18 @@ export type Flaw =
   | 'beginOmitsMark'
   | 'beginAcceptsEarlier'
   | 'beginAcceptsLater'
+  | 'scheduleTouchesOtherTenant'
+  | 'scheduleTouchesBystander'
+  | 'scheduleTouchesOnRefusal'
+  | 'cancelTouchesOtherTenant'
+  | 'cancelTouchesBystander'
+  | 'cancelTouchesOnRefusal'
+  | 'cancelAnswersNotScheduled'
+  | 'beginTouchesOtherTenant'
+  | 'beginTouchesBystander'
+  | 'beginTouchesOnRefusal'
+  | 'beginTouchesOnEarlier'
+  | 'beginTouchesOnUnscheduled'
 
 /** The rows of a broken repository, by tenant and id. */
 type Rows = Map<string, AuthUser>
@@ -61,6 +73,32 @@ const gate = async (): Promise<void> => await Promise.resolve()
 const keyOf = (ref: TenantScopedUserRef): string => JSON.stringify([ref.tenantId, ref.id])
 
 const set = (value: Date | null | undefined): boolean => value !== null && value !== undefined
+
+/** The operation a call belongs to, which names the touch flaws. */
+type Operation = 'schedule' | 'cancel' | 'begin'
+
+/** Marks a row as changed, the one effect a touch flaw adds to a correct answer. */
+const touch = (row: AuthUser): void => {
+  row.status = 'touched'
+}
+
+/**
+ * The effect of the touch flaws: the call answers as the port says and still changes a row it must
+ * not: the same id in another tenant, or the row it refused.
+ */
+function touches(
+  rows: Rows,
+  flaw: Flaw | undefined,
+  op: Operation,
+  ref: TenantScopedUserRef,
+  row: AuthUser | undefined,
+  refused: boolean
+): void {
+  const others = [...rows.values()].filter((r) => r.id === ref.id && r.tenantId !== ref.tenantId)
+  if (row === undefined && flaw === `${op}TouchesOtherTenant`) others.forEach(touch)
+  if (row !== undefined && !refused && flaw === `${op}TouchesBystander`) others.forEach(touch)
+  if (row !== undefined && refused && flaw === `${op}TouchesOnRefusal`) touch(row)
+}
 
 /** The row a call acts on: the tenant's, or the first row with the id when the flaw ignores the tenant. */
 function find(rows: Rows, ref: TenantScopedUserRef, ignoresTenant: boolean): AuthUser | undefined {
@@ -91,6 +129,7 @@ function buildSchedule(rows: Rows, flaw: Flaw | undefined) {
   return async (p: ScheduleUserDeletionParams): Promise<ScheduleUserDeletionOutcome> => {
     const row = find(rows, p, flaw === 'scheduleIgnoresTenant')
     const refusal = scheduleRefusal(flaw, row, p)
+    touches(rows, flaw, 'schedule', p, row, refusal !== null)
     if (flaw === 'scheduleChecksThenWrites') await gate()
     if (refusal !== null || row === undefined) return refusal ?? 'not_found'
     row.deletionScheduledAt =
@@ -119,6 +158,8 @@ function buildCancel(rows: Rows, flaw: Flaw | undefined) {
   return async (ref: TenantScopedUserRef): Promise<CancelScheduledDeletionOutcome> => {
     const row = find(rows, ref, flaw === 'cancelIgnoresTenant')
     const refusal = cancelRefusal(flaw, row)
+    touches(rows, flaw, 'cancel', ref, row, refusal !== null)
+    if (flaw === 'cancelAnswersNotScheduled') return 'not_scheduled'
     if (flaw === 'cancelChecksThenWrites') await gate()
     if (refusal !== null || row === undefined) {
       const repeat = flaw === 'cancelRepeatCancelled' && refusal === 'not_scheduled'
@@ -159,10 +200,26 @@ function beginRefusal(
   return begun ? 'already_begun' : null
 }
 
+/** The two touch flaws that depend on why a claim was refused. */
+function touchesBegin(
+  flaw: Flaw | undefined,
+  row: AuthUser | undefined,
+  p: BeginUserDeletionParams,
+  refusal: BeginUserDeletionOutcome | null
+): void {
+  if (row === undefined || refusal !== 'not_scheduled') return
+  const stored = row.deletionScheduledAt?.getTime()
+  const earlier = stored !== undefined && p.expectedDeletionScheduledAt.getTime() < stored
+  if (flaw === 'beginTouchesOnEarlier' && earlier) touch(row)
+  if (flaw === 'beginTouchesOnUnscheduled' && stored === undefined) touch(row)
+}
+
 function buildBegin(rows: Rows, flaw: Flaw | undefined) {
   return async (p: BeginUserDeletionParams): Promise<BeginUserDeletionOutcome> => {
     const row = find(rows, p, flaw === 'beginIgnoresTenant')
     const refusal = beginRefusal(flaw, row, p)
+    touches(rows, flaw, 'begin', p, row, refusal !== null)
+    touchesBegin(flaw, row, p, refusal)
     if (flaw === 'beginChecksThenWrites') await gate()
     if (refusal !== null || row === undefined) return refusal ?? 'not_found'
     if (flaw === 'beginOmitsMark') delete row.deletionStartedAt

@@ -6,7 +6,7 @@
  */
 
 import { createInMemoryUserDeletionStore } from './in-memory-user-deletion-store'
-import { makeDeletionKit } from './user-deletion-case-kit'
+import { makeDeletionKit, UserDeletionCaseSkipped } from './user-deletion-case-kit'
 import { runUserDeletionPortConformance } from './user-deletion-conformance'
 
 describe('user deletion case kit', () => {
@@ -70,5 +70,14 @@ describe('user deletion case kit', () => {
     const report = await runUserDeletionPortConformance({ ...adapter, repository })
 
     expect(report.results.find((r) => r.status === 'failed')?.error).toBe('plain text')
+  })
+
+  it('names a skipped case after the method it needs', () => {
+    const skipped = new UserDeletionCaseSkipped('beginDeletion')
+
+    expect(skipped).toMatchObject({
+      name: 'UserDeletionCaseSkipped',
+      message: 'needs the optional `beginDeletion`'
+    })
   })
 })
