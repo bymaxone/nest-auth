@@ -47,6 +47,10 @@ export type Flaw =
   | 'beginNotFoundIsNotScheduled'
   | 'beginChecksThenWrites'
   | 'beginClearsDate'
+  | 'beginNoMark'
+  | 'beginOmitsMark'
+  | 'beginAcceptsEarlier'
+  | 'beginAcceptsLater'
 
 /** The rows of a broken repository, by tenant and id. */
 type Rows = Map<string, AuthUser>
@@ -131,6 +135,10 @@ function buildCancel(rows: Rows, flaw: Flaw | undefined) {
 /** Whether the row's date is the one the claim names. */
 function dateMatches(flaw: Flaw | undefined, row: AuthUser, p: BeginUserDeletionParams): boolean {
   if (flaw === 'beginIgnoresDate') return true
+  const stored = row.deletionScheduledAt?.getTime()
+  const given = p.expectedDeletionScheduledAt.getTime()
+  if (stored !== undefined && flaw === 'beginAcceptsEarlier' && given <= stored) return true
+  if (stored !== undefined && flaw === 'beginAcceptsLater' && given >= stored) return true
   if (flaw === 'beginAfterCancel' && !set(row.deletionScheduledAt)) return true
   if (flaw === 'beginComparesObjects')
     return row.deletionScheduledAt === p.expectedDeletionScheduledAt
@@ -157,7 +165,8 @@ function buildBegin(rows: Rows, flaw: Flaw | undefined) {
     const refusal = beginRefusal(flaw, row, p)
     if (flaw === 'beginChecksThenWrites') await gate()
     if (refusal !== null || row === undefined) return refusal ?? 'not_found'
-    row.deletionStartedAt = new Date()
+    if (flaw === 'beginOmitsMark') delete row.deletionStartedAt
+    else if (flaw !== 'beginNoMark') row.deletionStartedAt = new Date()
     if (flaw === 'beginClearsDate') row.deletionScheduledAt = null
     return 'begun'
   }

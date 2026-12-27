@@ -69,9 +69,12 @@ async function staysInItsTenant(kit: DeletionKit): Promise<void> {
 async function refusesAnotherDate(kit: DeletionKit): Promise<void> {
   const account = await scheduled(kit)
   const before = await kit.stamp(account)
-  const answer = await kit.beginAnswer(account, new Date(dueDate(1).getTime() + 1))
-  expectEqual(answer, 'not_scheduled', 'a claim over another date must answer not_scheduled')
-  await kit.expectUnchanged(account, before, 'a claim over another date')
+  const later = await kit.beginAnswer(account, new Date(dueDate(1).getTime() + 1))
+  expectEqual(later, 'not_scheduled', 'a claim over a later date must answer not_scheduled')
+  await kit.expectUnchanged(account, before, 'a claim over a later date')
+  const earlier = await kit.beginAnswer(account, new Date(dueDate(1).getTime() - 1))
+  expectEqual(earlier, 'not_scheduled', 'a claim over an earlier date must answer not_scheduled')
+  await kit.expectUnchanged(account, before, 'a claim over an earlier date')
   const bare = await kit.seed(kit.freshTenant())
   const bareBefore = await kit.stamp(bare)
   expectEqual(

@@ -152,6 +152,38 @@ const ROWS: readonly (readonly [Flaw, string, readonly string[]])[] = [
     ['begin.exact-date', 'begin.after-cancel', 'race.cancel-against-begin']
   ],
   [
+    'beginNoMark',
+    'begin: the claim sets the mark',
+    [
+      'cancel.claimed-is-final',
+      'begin.claims-and-keeps-date',
+      'begin.repeat-already-begun',
+      'begin.concurrent-one-winner',
+      'race.cancel-against-begin'
+    ]
+  ],
+  [
+    'beginOmitsMark',
+    'begin: the claim mark is a date, never omitted',
+    [
+      'cancel.claimed-is-final',
+      'begin.claims-and-keeps-date',
+      'begin.repeat-already-begun',
+      'begin.concurrent-one-winner',
+      'race.cancel-against-begin'
+    ]
+  ],
+  [
+    'beginAcceptsEarlier',
+    'begin 6: a claim over an earlier date is not_scheduled',
+    ['begin.exact-date']
+  ],
+  [
+    'beginAcceptsLater',
+    'begin 6: a claim over a later date is not_scheduled',
+    ['begin.exact-date', 'begin.date-before-mark']
+  ],
+  [
     'beginChecksThenWrites',
     'begin 5: one winner among claims',
     ['begin.concurrent-one-winner', 'race.cancel-against-begin']
@@ -184,6 +216,8 @@ describe('user deletion conformance kit against a repository that breaks one rul
 
   it('covers every flaw the repository can break', () => {
     expect(ROWS.map((r) => r[0]).sort()).toEqual([
+      'beginAcceptsEarlier',
+      'beginAcceptsLater',
       'beginAfterCancel',
       'beginChecksThenWrites',
       'beginClearsDate',
@@ -191,7 +225,9 @@ describe('user deletion conformance kit against a repository that breaks one rul
       'beginIgnoresDate',
       'beginIgnoresTenant',
       'beginMarkFirst',
+      'beginNoMark',
       'beginNotFoundIsNotScheduled',
+      'beginOmitsMark',
       'beginRepeatBegun',
       'cancelAfterClaim',
       'cancelChecksThenWrites',
