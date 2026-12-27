@@ -377,9 +377,9 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // given as `undefined` or as a value that is not a string.
 // The embedded package version can move the compressed size without changing the raw length.
 const BUDGETS = [
-  // 30 B above the measured 258,702 B, which holds the tenant registry gate with its cache, the probe route and the tenant options group,
-  // and the cache overwrite that the administrative tenant writes call (the gate's `remember` and the cache's `remember`).
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 258_732 },
+  // 30 B above the measured 259,525 B, which holds the tenant registry gate with its cache, the probe route and the tenant options group,
+  // and the cache overwrite that the administrative tenant writes call (the gate's `remember` and the cache's `remember`), the id entry's compare-and-set script and the report of a due deletion.
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 259_555 },
   // 30 B above the measured 1,459 B, which holds the tenant refusal counter and its reasons.
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_489 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
@@ -398,8 +398,8 @@ const BUDGETS = [
   // `deleteUser` with the doc comment that states its limits, and the session sweep that runs before a
   // reactivation, and the session-by-id selector of `revokeUserSession` with its lookup among the
   // account's own sessions, and `TenantAdminService` with its reads, the paging input check and the configuration description, and the
-  // tenant writes (`TenantAdminActions` with their input check and the registry port helpers), 32,055 B measured, plus 30 B.
-  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 32_085 },
+  // tenant writes (`TenantAdminActions` and `TenantStatusActions` with their input checks and the registry port helpers), 33,509 B measured, plus 30 B.
+  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 33_539 },
   // The description service, the `planes` check and the module, 30 B above the measured 1,323 B. The marker and the predicate it
   // re-exports live in the server entry, so none of them is bundled.
   { name: 'rate-limit (limit description)', path: 'dist/rate-limit/index.mjs', brotli: 1_353 },
