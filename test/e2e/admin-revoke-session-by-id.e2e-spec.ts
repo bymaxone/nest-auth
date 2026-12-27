@@ -54,13 +54,16 @@ function directoryOver(repo: MockUserRepository): IUserDirectoryRepository {
 }
 
 /** Boots the real authentication and admin modules over the one repository the guard and the directory both read. */
-async function bootApp(repo: MockUserRepository): Promise<INestApplication> {
+async function bootApp(
+  repo: MockUserRepository,
+  sessionsEnabled = true
+): Promise<INestApplication> {
   const auth = BymaxAuthModule.registerAsync({
     useFactory: () => ({
       jwt: { secret: JWT_SECRET },
       roles: { hierarchy: { ADMIN: ['MEMBER'], MEMBER: [] } },
       tokenDelivery: 'bearer',
-      sessions: { enabled: true },
+      sessions: { enabled: sessionsEnabled },
       emailVerification: { required: false },
       environment: 'test',
       secureCookies: false,
@@ -168,6 +171,31 @@ describe('administrative revocation of one session by its id (E2E)', () => {
       ])
       await admin.revokeUserSession(ref, PLATFORM, { sessionId: newId })
       await request(http).post('/refresh').send({ refreshToken: rotated.refreshToken }).expect(401)
+    } finally {
+      await app.close()
+    }
+  })
+
+  it('answers 404 for the id of a live session when sessions are disabled', async () => {
+    const repo = createMockUserRepository()
+    const app = await bootApp(repo, false)
+    try {
+      const http = app.getHttpServer()
+      const registered = await request(http)
+        .post('/register')
+        .send({ email: 'target@example.com', password: PASSWORD, name: 'Target', tenantId: 't1' })
+        .expect(201)
+      const first = registered.body as { refreshToken: string; user: { id: string } }
+      const admin = app.get(AuthAccountAdminService, { strict: false })
+      const ref = { tenantId: 't1', userId: first.user.id }
+      const id = createHash('sha256').update(first.refreshToken).digest('hex').slice(0, 8)
+
+      await expect(admin.revokeUserSession(ref, PLATFORM, { sessionId: id })).rejects.toMatchObject(
+        {
+          response: { error: { code: 'auth.session_not_found' } }
+        }
+      )
+      await request(http).post('/refresh').send({ refreshToken: first.refreshToken }).expect(200)
     } finally {
       await app.close()
     }

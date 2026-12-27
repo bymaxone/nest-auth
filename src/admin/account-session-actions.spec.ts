@@ -219,8 +219,8 @@ describe('revokeOne by session id', () => {
     expect(s.sessions.listSessions).not.toHaveBeenCalled()
   })
 
-  // Scenario: sessions are off, so the store lists nothing, and the account has a live session. Expected: an id finds none.
-  it('answers session_not_found for any id when the listing is empty, a live session included', async () => {
+  // Scenario: the listing comes back empty. Expected: an id finds no session, and none is ended.
+  it('answers session_not_found for any id when the listing is empty, and ends nothing', async () => {
     const s = build()
     s.sessions.listSessions.mockResolvedValue([])
     expect(await code(s.actions.revokeOne(REF, DASH, { sessionId: HASH.slice(0, 8) }))).toBe(

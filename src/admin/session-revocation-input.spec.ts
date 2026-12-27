@@ -20,7 +20,7 @@ type ExpectFalse<T extends false> = T
 export type OneSessionOnly = [
   Expect<Accepts<{ sessionId: string }>>,
   Expect<Accepts<{ sessionHash: string }>>,
-  // The published signature took `{ sessionHash: unknown }`: an untyped body still compiles.
+  // A caller may forward a `sessionHash` typed `unknown`: the value is checked when the call runs, not by the compiler.
   Expect<Accepts<{ sessionHash: unknown }>>,
   Expect<Accepts<{ sessionId: unknown }>>,
   ExpectFalse<Accepts<Record<string, never>>>,
@@ -30,8 +30,8 @@ export type OneSessionOnly = [
 ]
 
 describe('the input that names one session to end', () => {
-  // Scenario: the assertions above compiled. Expected: one key is accepted, none or both are not.
-  it('accepts exactly one of the two keys', () => {
+  // Scenario: the assertions above compiled. Expected: the type-check passed; this body only keeps the file a spec.
+  it('lists the accepted and the refused shapes, which the type-check compiles', () => {
     const compiled: OneSessionOnly extends readonly boolean[] ? true : false = true
     expect(compiled).toBe(true)
   })
