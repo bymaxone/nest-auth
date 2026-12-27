@@ -128,16 +128,15 @@ async function registerWithSetup(app: INestApplication): Promise<SetUpDashboardU
  * Registers a fresh dashboard user, enrols MFA, and signs the user in through
  * the MFA challenge so the returned access token carries `mfaVerified: true`.
  *
- * The clock is frozen for the whole flow and moved by whole steps, so every code is made for the
- * step the server is in and no two codes share one.
+ * The clock is frozen before the first request and moved by whole steps, so everything written
+ * carries one instant, every code is made for the step the server is in, and no two share one.
  */
 async function enrolDashboardMfa(): Promise<DashboardMfaFixture> {
   const boot = await bootstrapTestApp()
-  const user = await registerWithSetup(boot.app)
-  const { email, password, secret } = user
-
   const clock = pinTotpClock()
   try {
+    const user = await registerWithSetup(boot.app)
+    const { email, password, secret } = user
     const enable = await request(boot.app.getHttpServer())
       .post('/mfa/verify-enable')
       .set('Authorization', `Bearer ${user.registerAccess}`)
@@ -402,9 +401,8 @@ describe('platform MFA flow (E2E)', () => {
     //   - the next /platform/login produces an mfaTempToken (not a full session)
     //   - exchange the temp token for a platform session via /platform/mfa/challenge
     //
-    // Disable and recovery rotation each live in their own tests below because
-    // each consumes an additional TOTP step from the ±1 anti-replay window, and
-    // we cannot fit four distinct rotations within the three-code budget.
+    // Disable and recovery rotation each live in their own tests below, each on its own app,
+    // so the one scenario stays short and a failure names the operation that caused it.
     it('should enrol, force MFA on next login, and complete the challenge', async () => {
       const boot = await bootstrapWithPlatform()
       const clock = pinTotpClock()
@@ -471,8 +469,8 @@ describe('platform MFA flow (E2E)', () => {
     })
 
     // Verifies that a platform admin can rotate their recovery codes via
-    // /platform/mfa/recovery-codes. Each rotation uses its own boot app so the
-    // TOTP anti-replay budget (T-1, T, T+1 = three codes) is fresh.
+    // /platform/mfa/recovery-codes. Each rotation uses its own boot app, so
+    // no TOTP step an earlier test spent is held by the anti-replay marker.
     it('should regenerate platform recovery codes via /platform/mfa/recovery-codes', async () => {
       const boot = await bootstrapWithPlatform()
       const clock = pinTotpClock()
@@ -528,8 +526,8 @@ describe('platform MFA flow (E2E)', () => {
     })
 
     // Verifies that a platform admin can disable MFA via /platform/mfa/disable.
-    // Lives in its own test so the TOTP anti-replay budget covers enable=T,
-    // challenge=T+1, disable=T-1 inside the same scenario.
+    // Lives in its own test so the steps it spends (enable, challenge and disable, one step
+    // apart) are not shared with another scenario.
     it('should disable platform MFA via /platform/mfa/disable', async () => {
       const boot = await bootstrapWithPlatform()
       const clock = pinTotpClock()
