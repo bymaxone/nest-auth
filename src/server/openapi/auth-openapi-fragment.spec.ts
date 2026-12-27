@@ -44,8 +44,17 @@ const NOTHING: RegisteredControllers = {
   workspaceAudit: false,
   accountDeletion: false,
   profile: false,
-  capabilities: false
+  capabilities: false,
+  tenantProbe: false
 }
+
+/** `logout` lists every form it reads, richest first, then `{}`: it requires nothing. */
+const LOGOUT = [
+  { [AUTH_SECURITY_SCHEMES.accessCookie]: [], [AUTH_SECURITY_SCHEMES.refreshCookie]: [] },
+  { [AUTH_SECURITY_SCHEMES.accessCookie]: [] },
+  { [AUTH_SECURITY_SCHEMES.refreshCookie]: [] },
+  {}
+]
 
 /** The security requirements the pinned operations name, under cookie delivery. */
 const PUBLIC: unknown[] = []
@@ -220,12 +229,7 @@ describe('buildAuthOpenApiFragment', () => {
     expect(securityOf(buildAuthOpenApiFragment(optionsFor('cookie'), EVERYTHING))).toEqual({
       'AuthController.register': PUBLIC,
       'AuthController.login': PUBLIC,
-      'AuthController.logout': [
-        { [AUTH_SECURITY_SCHEMES.accessCookie]: [], [AUTH_SECURITY_SCHEMES.refreshCookie]: [] },
-        { [AUTH_SECURITY_SCHEMES.accessCookie]: [] },
-        { [AUTH_SECURITY_SCHEMES.refreshCookie]: [] },
-        {}
-      ],
+      'AuthController.logout': LOGOUT,
       'AuthController.refresh': [{ [AUTH_SECURITY_SCHEMES.refreshCookie]: [] }],
       'AuthController.me': ACCESS,
       'AuthController.wsTicket': ACCESS,
@@ -244,6 +248,7 @@ describe('buildAuthOpenApiFragment', () => {
       'SessionController.listSessions': ACCESS_WITH_OPTIONAL_REFRESH,
       'SessionController.revokeAllSessions': ACCESS_AND_REFRESH,
       'SessionController.revokeSession': ACCESS,
+      'TenantProbeController.probe': PUBLIC,
       'PlatformAuthController.login': PUBLIC,
       'PlatformAuthController.mfaChallenge': PUBLIC,
       'PlatformAuthController.me': PLATFORM,

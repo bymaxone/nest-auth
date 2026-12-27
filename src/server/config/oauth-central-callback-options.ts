@@ -36,10 +36,12 @@ function isPathOnly(value: string): boolean {
   if (!value.startsWith('/')) return false
   const rest = value.slice(1)
   if (rest.startsWith('/') || rest.charCodeAt(0) <= 0x20) return false
-  return ![...rest].some((char) => {
+  const plain = ![...rest].some((char) => {
     const code = char.charCodeAt(0)
     return code < 0x20 || code === 0x7f || char === '\\'
   })
+  // Dot segments and their escapes collapse when the address is parsed: `/..//host` resolves to `//host`.
+  return plain && !new URLOf(value, 'http://placeholder.invalid').pathname.startsWith('//')
 }
 
 /**

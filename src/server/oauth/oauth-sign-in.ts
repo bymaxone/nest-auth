@@ -167,16 +167,19 @@ export async function resolveSignIn(
  * that names it, and runs the checks that must hold now rather than at the callback.
  *
  * The account is read again, always: the callback could skip that for an account its own request
- * created, but time has passed. The epoch is the record's, not a fresh read, so a revocation in
- * between is not forgotten: the token issued with it is refused at its first use. The hook context
- * is rebuilt from this request and the reloaded account's address.
+ * created, but time has passed. A token epoch that is no longer the record's means the sessions were
+ * revoked since the callback, and the flow is refused here, before the invitation is completed, an
+ * event is written or a second-factor challenge is issued. The epoch passed on is still the record's,
+ * so a revocation that lands after this check is refused when the token is issued or first used. The
+ * hook context is rebuilt from this request and the reloaded account's address.
  *
  * @param deps - What the service owns.
  * @param record - The consumed handoff record.
  * @param request - The handoff request's address, `User-Agent` and headers.
  * @param accepts - The invitation accept service, or `null` when workspaces are not enabled.
  * @returns What {@link openSignIn} signs in.
- * @throws `AuthException(OAUTH_FAILED)` when the account is gone or belongs to another tenant, what
+ * @throws `AuthException(OAUTH_FAILED)` when the account is gone, belongs to another tenant or its
+ *   token epoch changed since the callback, what
  *   {@link assertMaySignIn} refuses, and `INVALID_INVITATION_TOKEN` when the record carries an
  *   invitation and workspaces are not enabled.
  */
@@ -191,6 +194,10 @@ export async function reopenSignIn(
   )
   const authUser = gateAccount(deps, account)
   if (authUser.tenantId !== record.tenantId) throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
+  const current = await pinned(
+    deps.tokenManager.readEpoch(record.userId, record.tenantId, 'dashboard')
+  )
+  if (current !== record.epoch) throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
   const { ip, userAgent, headers } = request
   return checked({
     authUser,

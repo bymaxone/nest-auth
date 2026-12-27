@@ -25,15 +25,72 @@ export interface OAuthCentralCallbackOptions {
    * A wildcard over a single-label host (`*.com`) is refused at boot, except `*.localhost`. A wildcard is safe
    * only over a domain whose every subdomain you control: over a shared suffix such as `co.uk` or `vercel.app`
    * it admits other people's hosts, and the code cannot tell without a list of suffixes.
+   *
+   * Every allowed host, listed or admitted by {@link isAllowedHost}, can start a flow through this backend and so
+   * knows its `oauth_state` value: the cookie check at the handoff stops other browsers, not the host that
+   * started the flow. Allow only hosts whose traffic reaches your own deployment and nobody else's server (a
+   * custom domain only while its DNS points to you), and in a multi-tenant app set a `tenantIdResolver` that reads
+   * the host, which confines a flow to the tenant of the host it started on.
    */
   allowedHosts?: string[]
   /**
    * Decides a host `allowedHosts` does not hold. Called with the normalised host and port as written (`host[:port]`)
-   * and only after the list missed; a throw, a rejection or a value other than `true` is a refusal.
+   * and only after the list missed; a throw, a rejection or a value other than `true` is a refusal, and the
+   * refusal is logged without the host or the error. A host it admits has the same reach as a listed one: see
+   * {@link allowedHosts}.
    */
   isAllowedHost?: (host: string) => boolean | Promise<boolean>
   /** How long a handoff code lives, in seconds: an integer from 10 to 120. Defaults to 60. */
   handoffTtlSeconds?: number
+}
+
+/** The ID-token audiences, shared by both forms of {@link OAuthOptions.google}. */
+interface GoogleIdTokenAudiences {
+  /**
+   * The client IDs whose Google ID tokens `POST oauth/google/token` accepts: the `aud` of every token must be one
+   * of them (an exact match, and every audience of a token with several). Typically the iOS and Android client
+   * IDs of the app, and the web client ID when the app requests a server audience. Without it the native route
+   * answers `401 auth.oauth_failed` for Google.
+   *
+   * @example
+   * ```typescript
+   * idTokenAudiences: ['1234-ios.apps.googleusercontent.com', '1234-android.apps.googleusercontent.com']
+   * ```
+   */
+  idTokenAudiences?: string[]
+}
+
+/** Google with the browser redirect flow: all three credentials, and the ID-token audiences when native apps sign in too. */
+interface GoogleRedirectOptions extends GoogleIdTokenAudiences {
+  /** Google OAuth client ID from Google Cloud Console. */
+  clientId: string
+  /**
+   * Google OAuth client secret from Google Cloud Console.
+   * @remarks Never log this value. Treat with the same care as `jwt.secret`.
+   * The consuming `resolveOptions()` implementation must redact this field
+   * before any diagnostic logging.
+   */
+  clientSecret: string
+  /** Absolute URL for the OAuth callback (must match Google Console configuration). */
+  callbackUrl: string
+  /**
+   * OAuth scopes to request from Google.
+   * Defaults to `['openid', 'email', 'profile']` when not specified.
+   *
+   * @example
+   * ```typescript
+   * scope: ['openid', 'email', 'profile', 'https://www.googleapis.com/auth/calendar.readonly']
+   * ```
+   */
+  scope?: string[]
+}
+
+/** Google by ID token alone: no redirect credentials, so no redirect flow, and no scope to request. */
+interface GoogleIdTokenOnlyOptions extends Required<GoogleIdTokenAudiences> {
+  clientId?: never
+  clientSecret?: never
+  callbackUrl?: never
+  scope?: never
 }
 
 /** Options for OAuth sign-in. See {@link BymaxAuthModuleOptions.oauth}. */
@@ -136,44 +193,13 @@ export interface OAuthOptions {
   errorRedirectUrl?: string
 
   /**
-   * Google OAuth 2.0 configuration.
-   * All three fields are required to enable Google login.
+   * Google sign-in. Either the browser redirect flow (all three of `clientId`, `clientSecret` and
+   * `callbackUrl`, with `idTokenAudiences` optional besides them) or the ID-token route alone (`idTokenAudiences`
+   * with none of the three keys in the block). An unused credential is left out, never passed as `undefined`.
+   * One or two of the three credentials, or a group with neither the credentials nor audiences, stops the boot.
+   * Without the credentials `GET oauth/google` and its callback answer as they do for any provider that is not configured.
    */
-  google?: {
-    /** Google OAuth client ID from Google Cloud Console. */
-    clientId: string
-    /**
-     * Google OAuth client secret from Google Cloud Console.
-     * @remarks Never log this value. Treat with the same care as `jwt.secret`.
-     * The consuming `resolveOptions()` implementation must redact this field
-     * before any diagnostic logging.
-     */
-    clientSecret: string
-    /** Absolute URL for the OAuth callback (must match Google Console configuration). */
-    callbackUrl: string
-    /**
-     * OAuth scopes to request from Google.
-     * Defaults to `['openid', 'email', 'profile']` when not specified.
-     *
-     * @example
-     * ```typescript
-     * scope: ['openid', 'email', 'profile', 'https://www.googleapis.com/auth/calendar.readonly']
-     * ```
-     */
-    scope?: string[]
-    /**
-     * The client IDs whose Google ID tokens `POST oauth/google/token` accepts: the `aud` of every token must be one
-     * of them (an exact match, and every audience of a token with several). Typically the iOS and Android client
-     * IDs of the app, and the web client ID when the app requests a server audience. Without it the native route
-     * answers `401 auth.oauth_failed` for Google.
-     *
-     * @example
-     * ```typescript
-     * idTokenAudiences: ['1234-ios.apps.googleusercontent.com', '1234-android.apps.googleusercontent.com']
-     * ```
-     */
-    idTokenAudiences?: string[]
-  }
+  google?: GoogleRedirectOptions | GoogleIdTokenOnlyOptions
 
   /**
    * Sign in with Apple, by ID token only: `POST oauth/apple/token` verifies the identity token a native app got

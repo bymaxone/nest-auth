@@ -8,6 +8,7 @@ import { originOfRequest, vetOrigin, vetStoredOrigin, type OriginRules } from '.
 
 function rules(central: Partial<OriginRules['central']> = {}, secureCookies = true): OriginRules {
   return {
+    logger: { log: jest.fn(), warn: jest.fn(), error: jest.fn() },
     secureCookies,
     central: {
       enabled: true,
@@ -114,6 +115,36 @@ describe('vetOrigin', () => {
     it('refuses when it rejects', async () => {
       const ask = jest.fn().mockRejectedValue(new Error('boom'))
       await expect(vetOrigin(only(ask), 'https', 'x.example.org')).resolves.toBeNull()
+    })
+
+    it.each([
+      [
+        'throws',
+        () =>
+          jest.fn(() => {
+            throw new Error('secret-text')
+          })
+      ],
+      ['rejects', () => jest.fn().mockRejectedValue(new Error('secret-text'))]
+    ])('logs one refusal when it %s, naming neither the host nor the error', async (_n, make) => {
+      const checked = only(make())
+      const { logger } = checked
+      await expect(vetOrigin(checked, 'https', 'x.example.org')).resolves.toBeNull()
+      expect(logger.warn).toHaveBeenCalledTimes(1)
+      const text = JSON.stringify(jest.mocked(logger.warn).mock.calls)
+      expect(text).toContain('AUTH_OAUTH_ORIGIN_REFUSED')
+      expect(text).toContain('host_check_failed')
+      expect(text).not.toContain('x.example.org')
+      expect(text).not.toContain('secret-text')
+    })
+
+    it.each([
+      ['answers false', false, null],
+      ['answers true', true, 'https://x.example.org']
+    ])('logs nothing when it %s', async (_n, answer, expected) => {
+      const checked = only(jest.fn().mockResolvedValue(answer))
+      await expect(vetOrigin(checked, 'https', 'x.example.org')).resolves.toBe(expected)
+      expect(checked.logger.warn).not.toHaveBeenCalled()
     })
 
     it.each([[false], ['yes'], [1], [{}], [undefined]])('refuses the answer %p', async (answer) => {

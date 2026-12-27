@@ -18,6 +18,7 @@ const EXPECTED_ERROR_CODES = {
   ACCOUNT_INACTIVE: 'auth.account_inactive',
   ACCOUNT_SUSPENDED: 'auth.account_suspended',
   ACCOUNT_BANNED: 'auth.account_banned',
+  ACCOUNT_PENDING_DELETION: 'auth.account_pending_deletion',
   PENDING_APPROVAL: 'auth.pending_approval',
   TOKEN_EXPIRED: 'auth.token_expired',
   TOKEN_REVOKED: 'auth.token_revoked',

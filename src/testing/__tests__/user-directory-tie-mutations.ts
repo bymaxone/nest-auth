@@ -113,3 +113,34 @@ export const tenantBeforeId: Mutation = (base) => ({
     return pageAt(ordered, p)
   }
 })
+
+/** An across-tenants list that orders by id before the instant, the larger id first. */
+export const idBeforeInstant: Mutation = (base) => ({
+  listAcrossTenants: async (p) => {
+    const rows = await everyRow(base.listAcrossTenants as Across, p)
+    const ordered = [...rows].sort(
+      (a, b) =>
+        textOrder(b.id, a.id) ||
+        b.createdAt.getTime() - a.createdAt.getTime() ||
+        textOrder(b.tenantId, a.tenantId)
+    )
+    return pageAt(ordered, p)
+  }
+})
+
+/** An across-tenants list that breaks the tenant tie correctly for the three largest ids and the other way after. */
+export const tenantAscendingBeyondThreeIds: Mutation = (base) => ({
+  listAcrossTenants: async (p) => {
+    const rows = await everyRow(base.listAcrossTenants as Across, p)
+    const ids = [...new Set(rows.map((r) => r.id))]
+    const ordered = [...rows].sort(
+      (a, b) =>
+        b.createdAt.getTime() - a.createdAt.getTime() ||
+        textOrder(b.id, a.id) ||
+        (ids.indexOf(a.id) < 3
+          ? textOrder(b.tenantId, a.tenantId)
+          : textOrder(a.tenantId, b.tenantId))
+    )
+    return pageAt(ordered, p)
+  }
+})

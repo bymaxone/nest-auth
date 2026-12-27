@@ -25,6 +25,12 @@ describe('AuthMetricsTally', () => {
       expect(Object.values(snapshot.logins[plane]).every((count) => count === 0)).toBe(true)
     }
     expect(snapshot.lockouts).toBe(0)
+    expect(snapshot.tenantRefusals).toEqual({
+      unregistered_observed: 0,
+      suspended_observed: 0,
+      pending_deletion_observed: 0,
+      registry_unavailable: 0
+    })
   })
 
   // Scenario: one event of each kind on one plane. Expected: exactly that count moves, on that plane only.
@@ -56,5 +62,20 @@ describe('AuthMetricsTally', () => {
     tally.login('dashboard', 'success')
 
     expect(tally.snapshot().logins.dashboard.success).toBe(1)
+  })
+
+  // Scenario: observe mode finds a tenant the registry lacks. Expected: one count, nothing keyed by the id.
+  it('counts an unregistered tenant without keying it by anything the caller supplied', () => {
+    const tally = new AuthMetricsTally()
+    tally.tenantRefusal('unregistered_observed')
+    tally.tenantRefusal('unregistered_observed')
+    tally.tenantRefusal('registry_unavailable')
+
+    expect(tally.snapshot().tenantRefusals).toEqual({
+      unregistered_observed: 2,
+      suspended_observed: 0,
+      pending_deletion_observed: 0,
+      registry_unavailable: 1
+    })
   })
 })

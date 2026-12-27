@@ -142,7 +142,8 @@ describe('oauth.centralCallback', () => {
     it.each([
       ['a path', '/dashboard'],
       ['a path with a query', '/dashboard?a=1'],
-      ['the root', '/']
+      ['the root', '/'],
+      ['a double slash inside the path', '/a//b']
     ])('accepts a redirect address that is %s', (_name, url) => {
       expect(() =>
         resolveOptions(
@@ -157,7 +158,10 @@ describe('oauth.centralCallback', () => {
       ['a backslash after the slash', '/\\evil.example'],
       ['a relative word', 'dashboard'],
       ['a tab after the slash', '/\t/evil.example'],
-      ['a newline after the slash', '/\n/evil.example']
+      ['a newline after the slash', '/\n/evil.example'],
+      ['a dot segment that collapses to a double slash', '/..//evil.example'],
+      ['a single dot that collapses to a double slash', '/.//evil.example'],
+      ['an escaped dot segment that collapses to a double slash', '/%2e%2e//evil.example']
     ])('refuses %s for each of the three redirect addresses', (_name, url) => {
       for (const key of ['successRedirectUrl', 'mfaRedirectUrl', 'errorRedirectUrl']) {
         expect(() => resolveOptions(given(oauthWith({ [key]: url })))).toThrow(

@@ -31,6 +31,7 @@ const ACCOUNT_REFUSALS: ReadonlySet<string> = new Set([
   AUTH_ERROR_CODES.ACCOUNT_BANNED,
   AUTH_ERROR_CODES.ACCOUNT_SUSPENDED,
   AUTH_ERROR_CODES.ACCOUNT_INACTIVE,
+  AUTH_ERROR_CODES.ACCOUNT_PENDING_DELETION,
   AUTH_ERROR_CODES.PENDING_APPROVAL,
   AUTH_ERROR_CODES.EMAIL_NOT_VERIFIED,
   AUTH_ERROR_CODES.INVALID_INVITATION_TOKEN,
@@ -109,7 +110,7 @@ async function assertSameBrowser(
   req: Request,
   stateCookie: string | undefined
 ): Promise<void> {
-  const rules = { central, secureCookies: deps.options.secureCookies }
+  const rules = { central, secureCookies: deps.options.secureCookies, logger: deps.logger }
   const origin = await pinned(originOfRequest(req, rules))
   if (origin !== record.originHost) refuse(deps, 'host_mismatch')
   if (stateCookie === undefined || !timingSafeCompare(sha256(stateCookie), record.stateHash)) {
@@ -126,8 +127,9 @@ async function assertSameBrowser(
  * Redeems a handoff code and signs the account in.
  *
  * The record is spent first, so a code that fails any later check is gone. A refusal of the account (a blocked
- * status, an unverified address, an invitation that no longer holds) answers `auth.oauth_failed` and is logged
- * as `account_refused`; any other failure, a store outage included, passes through unchanged.
+ * status, an unverified address, an invitation that no longer holds, an account that is gone, one of another
+ * tenant, or a token epoch that moved since the callback) answers `auth.oauth_failed` and is logged once as
+ * `account_refused`; any other failure, a store outage included, passes through unchanged.
  *
  * @throws `AuthException(OAUTH_FAILED)` for a refused code, host, browser, tenant or account.
  */
@@ -153,7 +155,11 @@ export async function redeemHandoffSignIn(
     )
     return checked(await pinned(openSignIn(deps.sign, resolved, client)))
   } catch (error) {
-    if (isAccountRefusal(error)) refuse(deps, 'account_refused')
+    // A gone account, another tenant and a revoked epoch already answer `oauth_failed`, so they are
+    // not in the account codes; they are the same refusal and are logged as one.
+    if (isAccountRefusal(error) || codeOf(error) === AUTH_ERROR_CODES.OAUTH_FAILED) {
+      refuse(deps, 'account_refused')
+    }
     throw error
   }
 }

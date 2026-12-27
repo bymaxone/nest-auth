@@ -430,15 +430,15 @@ if (scenario === 'late-dashboard' || scenario === 'late-platform') {
     {} as never,
     null,
     {} as never,
-    {} as never,
     {
-      verifyTotpWithAntiReplay: (): Promise<boolean> => {
+      settleCode: (): Promise<string> => {
         setTimeout(() => {
-          plantOn(Object.prototype, { valid: true, recoveryIndex: -1 })
+          plantOn(Object.prototype, { verdict: 'ok', spentDigest: undefined })
         }, 10)
-        return new Promise((resolve) => setTimeout(() => resolve(false), 30))
+        return new Promise((resolve) => setTimeout(() => resolve('wrong'), 30))
       }
     } as never,
+    {} as never,
     {} as never,
     {} as never
   )
@@ -446,11 +446,11 @@ if (scenario === 'late-dashboard' || scenario === 'late-platform') {
     challenge['checkCode'](
       {} as never,
       { userId: 'u', context: 'dashboard', tenantId: 't1', epoch: 0 },
-      'SECRET',
+      'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP',
       '123456',
       { totpWindow: 1 } as never
     ),
-    (answer) => `valid:${String((answer as { valid: boolean }).valid)}`
+    (answer) => `verdict:${String((answer as { verdict: string }).verdict)}`
   )
 } else if (scenario === 'species') {
   // The species of promises throws, and a command of the store fails while the root is compromised. The library marks the rejection

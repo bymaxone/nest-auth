@@ -7,9 +7,11 @@
  * @layer OAuth
  */
 
+import type { LoggerService } from '@nestjs/common'
 import type { Request } from 'express'
 
 import type { ResolvedCentralCallback } from '../config/oauth-central-callback-options'
+import { logEvent } from '../observability/log-event'
 import { allows, parseAllowedHost } from '../utils/allowed-host'
 import { URLOf } from '../utils/captured-builtins'
 import { normaliseHost, type NormalisedHost } from '../utils/normalise-host'
@@ -18,6 +20,8 @@ import { awaiting, checked, pinned } from '../utils/settle'
 /** What the origin rules read from the resolved options. */
 export interface OriginRules {
   readonly central: ResolvedCentralCallback
+  /** Where a refusal the host's own function causes is logged. */
+  readonly logger: Pick<LoggerService, 'log' | 'warn' | 'error'>
   /** Cookies are `Secure`, so an origin over plain http is refused. */
   readonly secureCookies: boolean
 }
@@ -40,6 +44,8 @@ async function askHost(rules: OriginRules, host: NormalisedHost): Promise<boolea
   try {
     return (await awaiting(ask(hostAsWritten(host)) as PromiseLike<unknown>)) === true
   } catch {
+    // Neither the host nor the error is logged: both come from the host's function and its callers.
+    logEvent(rules.logger, 'AUTH_OAUTH_ORIGIN_REFUSED', { reason: 'host_check_failed' })
     return false
   }
 }

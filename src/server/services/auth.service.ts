@@ -36,7 +36,7 @@ import { AuthRedisService } from '../redis/auth-redis.service'
 import { AccountCreator, bindAccountCreator } from '../utils/account-creator'
 import { announceLogin, recordLogin } from '../utils/announce-login'
 import { logoutNotice } from '../utils/announce-logout'
-import { assertNotBlocked } from '../utils/assert-not-blocked'
+import { assertAccountUsable } from '../utils/assert-not-blocked'
 import { resolveClientAddress } from '../utils/client-address'
 import { heldCredential } from '../utils/held-credential'
 import { LoginFailureReporter } from '../utils/login-failure'
@@ -69,27 +69,15 @@ import { AuthEventsRecorder } from './auth-events.recorder'
 import { BruteForceService } from './brute-force.service'
 import { OtpService } from './otp.service'
 import { PasswordService } from './password.service'
+import type { RevokeAllSessionsParams } from './revoke-all-sessions-params'
 import { SessionService } from './session.service'
+import { TenantGateService } from './tenant-gate.service'
 import { CREDENTIAL_PROVED, TokenManagerService } from './token-manager.service'
+
+export type { RevokeAllSessionsParams } from './revoke-all-sessions-params'
 
 /** Minimum response time in ms for anti-enumeration endpoints. */
 const ANTI_ENUM_MIN_MS = 300
-
-/**
- * Names the account whose sessions {@link AuthService.revokeAllSessions} ends.
- *
- * An object for the same reason the five `SessionService` entry points take one: two
- * unconstrained `string`s side by side can be swapped without the compiler noticing, and
- * `revokeAllSessions(user.tenantId, user.id)` compiled, derived an unrelated subject, and
- * returned normally — a "sign out everywhere" reported as done that revoked nothing, or that
- * revoked a colliding account instead.
- */
-export interface RevokeAllSessionsParams {
-  /** Internal user ID whose sessions and access tokens are ending. */
-  userId: string
-  /** Tenant that user belongs to; scopes both the session index and the token epoch. */
-  tenantId: string
-}
 
 /**
  * Core authentication service for dashboard (tenant) users.
@@ -163,7 +151,10 @@ export class AuthService {
     @Inject(AccountStatusService) private readonly accountStatus: AccountStatusService,
     @Inject(AuthEventsRecorder)
     @Optional()
-    private readonly events: AuthEventsRecorder | null = null
+    private readonly events: AuthEventsRecorder | null = null,
+    @Inject(TenantGateService)
+    @Optional()
+    private readonly tenantGate: TenantGateService | null = null
   ) {
     this.failures = new LoginFailureReporter(bruteForce, hooks, options, this.logger, events)
     this.accounts = new AccountCreator(
@@ -337,18 +328,10 @@ export class AuthService {
 
     const context = this.buildHookContext({ tenantId, email: dto.email, ip, userAgent, req })
 
-    const locked = await pinned(this.bruteForce.isLockedOut(bfIdentifier))
-    if (locked) {
-      logEvent(this.logger, 'AUTH_LOGIN_LOCKED', { plane: 'dashboard' })
-      const remainingSeconds = await pinned(
-        this.bruteForce.getRemainingLockoutSeconds(bfIdentifier)
-      )
+    if (await pinned(this.bruteForce.isLockedOut(bfIdentifier))) {
       await pinned(
-        this.failures.emit({ email: dto.email, tenantId, reason: 'locked_out' }, context)
+        this.failures.refuseLocked(bfIdentifier, { email: dto.email, tenantId }, context)
       )
-      throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_LOCKED, {
-        retryAfterSeconds: remainingSeconds
-      })
     }
 
     if (this.hooks?.beforeLogin) {
@@ -372,17 +355,15 @@ export class AuthService {
     const passwordMatch = await pinned(
       this.passwordService.compare(dto.password, found.passwordHash)
     )
+    const who = { email: dto.email, tenantId, userId: found.id }
     if (!passwordMatch) {
-      logEvent(this.logger, 'AUTH_LOGIN_INVALID_CREDENTIALS', { plane: 'dashboard' })
-      await pinned(
-        this.failures.record(
-          bfIdentifier,
-          { email: dto.email, tenantId, userId: found.id },
-          context
-        )
-      )
+      // Counted first: an attempt over the limit is answered as locked and logs no refusal. The
+      // reporter writes the refusal line itself, before the appends a refused store can fail.
+      await pinned(this.failures.record(bfIdentifier, who, context, { logRefusal: true }))
       throw new AuthException(AUTH_ERROR_CODES.INVALID_CREDENTIALS)
     }
+    // A correct password found at the limit is refused as a wrong one over the limit is.
+    await pinned(this.failures.admit(bfIdentifier, who, context))
 
     // Read the epoch, then the record, and judge the record: a reset that finished while the
     // password was being compared is in it, and one that finishes later is seen by the session write.
@@ -1221,7 +1202,9 @@ export class AuthService {
   }
 
   private async resolveTenantId(dtoTenantId: string | undefined, req: Request): Promise<string> {
-    return await pinned(resolveTenantId(dtoTenantId, req, this.options.tenantIdResolver))
+    return await pinned(
+      resolveTenantId(dtoTenantId, req, this.options.tenantIdResolver, this.tenantGate)
+    )
   }
 
   private buildHookContext(opts: {
@@ -1278,7 +1261,7 @@ export class AuthService {
   }
 
   private assertUserNotBlocked(user: AuthUser): void {
-    assertNotBlocked(user.status, this.options.blockedStatuses)
+    assertAccountUsable(user, this.options.blockedStatuses)
   }
 
   private async sendVerificationOtp(

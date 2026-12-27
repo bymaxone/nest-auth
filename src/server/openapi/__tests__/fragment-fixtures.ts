@@ -25,7 +25,8 @@ export const DEFAULTS: RegisteredControllers = {
   workspaceAudit: false,
   accountDeletion: false,
   profile: false,
-  capabilities: false
+  capabilities: false,
+  tenantProbe: false
 }
 
 /** Everything mounted. */
@@ -44,7 +45,8 @@ export const EVERYTHING: RegisteredControllers = {
   workspaceAudit: true,
   accountDeletion: true,
   profile: true,
-  capabilities: true
+  capabilities: true,
+  tenantProbe: true
 }
 
 /** The options a deployment resolves with the given delivery mode and cookie names. */

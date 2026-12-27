@@ -9,9 +9,10 @@
  *
  * @remarks
  * Supply an implementation via the `BYMAX_AUTH_BREACH_CHECKER` token. The module registers
- * {@link AllowAllBreachChecker} when none is supplied, which approves every password — the
- * check is opt-in, because it is the only part of the credential path that can reach the
- * network and that is a decision a deployment has to make deliberately.
+ * `CommonPasswordChecker` when none is supplied, an offline check that refuses common,
+ * sequential and repeated passwords — a corpus lookup over the network is opt-in, because it
+ * is the only part of the credential path that can reach the network and that is a decision a
+ * deployment has to make deliberately.
  *
  * A shipped implementation, `HibpBreachChecker`, queries Have I Been Pwned with the
  * k-anonymity range API.

@@ -69,6 +69,12 @@ function optionsOf(
   })
 }
 
+function centralOf(given: Record<string, unknown> | null | undefined) {
+  return given === null
+    ? undefined
+    : { enabled: true, allowedHosts: ['app.example.com'], handoffTtlSeconds: 60, ...given }
+}
+
 function build(overrides: {
   record?: unknown
   user?: Record<string, unknown> | null
@@ -76,6 +82,9 @@ function build(overrides: {
   resolver?: () => string | Promise<string>
   emailRequired?: boolean
   findById?: jest.Mock
+  epoch?: number
+  invitations?: RedeemDeps['invitations']
+  events?: SignInDeps['events']
 }) {
   const getdel = jest
     .fn()
@@ -86,21 +95,15 @@ function build(overrides: {
     overrides.findById ??
     jest.fn().mockResolvedValue(overrides.user === undefined ? USER : overrides.user)
   const issueMfaTempToken = jest.fn().mockResolvedValue('temp-token')
+  const readEpoch = jest.fn().mockResolvedValue(overrides.epoch ?? 4)
   const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {})
-  const central =
-    overrides.central === null
-      ? undefined
-      : {
-          enabled: true,
-          allowedHosts: ['app.example.com'],
-          handoffTtlSeconds: 60,
-          ...overrides.central
-        }
+  const central = centralOf(overrides.central)
   const deps: RedeemDeps = {
     sign: partial<SignInDeps>({
       hooks: null,
+      events: overrides.events ?? null,
       userRepo: partial<IUserRepository>({ findById }),
-      tokenManager: partial<SignInDeps['tokenManager']>({ issueMfaTempToken }),
+      tokenManager: partial<SignInDeps['tokenManager']>({ issueMfaTempToken, readEpoch }),
       sessionService: partial<SignInDeps['sessionService']>({}),
       options: partial<SignInDeps['options']>({
         blockedStatuses: ['BANNED'],
@@ -109,11 +112,11 @@ function build(overrides: {
       logger: new Logger('t')
     }),
     options: optionsOf(central, overrides.resolver),
-    invitations: null,
+    invitations: overrides.invitations ?? null,
     redis: partial<RedeemDeps['redis']>({ getdel }),
     logger: new Logger('t')
   }
-  return { deps, getdel, findById, issueMfaTempToken, warn }
+  return { deps, getdel, findById, issueMfaTempToken, readEpoch, warn }
 }
 
 const req = (host = 'app.example.com'): Request =>
@@ -137,6 +140,7 @@ describe('isAccountRefusal', () => {
     AUTH_ERROR_CODES.ACCOUNT_BANNED,
     AUTH_ERROR_CODES.ACCOUNT_SUSPENDED,
     AUTH_ERROR_CODES.ACCOUNT_INACTIVE,
+    AUTH_ERROR_CODES.ACCOUNT_PENDING_DELETION,
     AUTH_ERROR_CODES.PENDING_APPROVAL,
     AUTH_ERROR_CODES.EMAIL_NOT_VERIFIED,
     AUTH_ERROR_CODES.INVALID_INVITATION_TOKEN,
@@ -340,10 +344,57 @@ describe('redeemHandoffSignIn', () => {
       expect(await failure(redeemHandoffSignIn(deps, CODE, req(), STATE, CLIENT))).toBe(suspended)
     })
 
-    it('answers oauth_failed when the account is gone', async () => {
-      const { deps } = build({ user: null })
+    it('answers oauth_failed when the account is gone, logging one refusal', async () => {
+      const { deps, warn } = build({ user: null })
       const error = await failure(redeemHandoffSignIn(deps, CODE, req(), STATE, CLIENT))
       expect(codeOf(error)).toBe(AUTH_ERROR_CODES.OAUTH_FAILED)
+      expect(reasons(warn).match(/account_refused/g)).toHaveLength(1)
+    })
+
+    it('answers oauth_failed for an account of another tenant, logging one refusal', async () => {
+      const { deps, warn } = build({ user: { ...USER, tenantId: 't2' } })
+      const error = await failure(redeemHandoffSignIn(deps, CODE, req(), STATE, CLIENT))
+      expect(codeOf(error)).toBe(AUTH_ERROR_CODES.OAUTH_FAILED)
+      expect(reasons(warn).match(/account_refused/g)).toHaveLength(1)
+    })
+
+    it('logs one refusal for a blocked account, whose code is an account code', async () => {
+      const { deps, warn } = build({ user: { ...USER, status: 'BANNED' } })
+      await failure(redeemHandoffSignIn(deps, CODE, req(), STATE, CLIENT))
+      expect(reasons(warn).match(/account_refused/g)).toHaveLength(1)
+    })
+  })
+
+  describe('a revocation between the callback and the handoff', () => {
+    it('refuses before the second-factor challenge is issued', async () => {
+      const { deps, issueMfaTempToken, readEpoch, warn } = build({ epoch: 5 })
+      const error = await failure(redeemHandoffSignIn(deps, CODE, req(), STATE, CLIENT))
+      expect(codeOf(error)).toBe(AUTH_ERROR_CODES.OAUTH_FAILED)
+      expect(readEpoch).toHaveBeenCalledWith('u1', 't1', 'dashboard')
+      expect(issueMfaTempToken).not.toHaveBeenCalled()
+      expect(reasons(warn).match(/account_refused/g)).toHaveLength(1)
+    })
+
+    it('completes no invitation and writes no event row', async () => {
+      const completeOAuth = jest.fn().mockResolvedValue(undefined)
+      const settle = jest.fn().mockResolvedValue(undefined)
+      const { deps } = build({
+        epoch: 5,
+        user: { ...USER, mfaEnabled: false },
+        record: { ...RECORD, invitation: { hash: 'a'.repeat(64), hostAsked: false } },
+        invitations: partial<NonNullable<RedeemDeps['invitations']>>({ completeOAuth }),
+        events: partial<NonNullable<SignInDeps['events']>>({ settle })
+      })
+      const error = await failure(redeemHandoffSignIn(deps, CODE, req(), STATE, CLIENT))
+      expect(codeOf(error)).toBe(AUTH_ERROR_CODES.OAUTH_FAILED)
+      expect(completeOAuth).not.toHaveBeenCalled()
+      expect(settle).not.toHaveBeenCalled()
+    })
+
+    it('still hands the record epoch to the second-factor challenge when nothing changed', async () => {
+      const { deps, issueMfaTempToken } = build({ epoch: 4 })
+      await redeemHandoffSignIn(deps, CODE, req(), STATE, CLIENT)
+      expect(issueMfaTempToken).toHaveBeenCalledWith('u1', 'dashboard', 4, 't1')
     })
   })
 })

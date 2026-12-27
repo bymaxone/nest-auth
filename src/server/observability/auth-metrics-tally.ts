@@ -30,8 +30,22 @@ export const MFA_OUTCOMES = ['success', 'invalid', 'locked'] as const
 export type LoginOutcome = (typeof LOGIN_OUTCOMES)[number]
 /** What a refresh attempt ended as, one of {@link REFRESH_OUTCOMES}. */
 export type RefreshOutcome = (typeof REFRESH_OUTCOMES)[number]
+/**
+ * Why a tenant lookup would be refused once the gate enforces; observe mode reports these four and
+ * refuses nothing. The plain `suspended`, `pending_deletion` and `not_found` are reserved for the
+ * stage that really refuses.
+ */
+export const TENANT_REFUSAL_REASONS = [
+  'unregistered_observed',
+  'suspended_observed',
+  'pending_deletion_observed',
+  'registry_unavailable'
+] as const
+
 /** What an MFA verification ended as, one of {@link MFA_OUTCOMES}. */
 export type MfaOutcome = (typeof MFA_OUTCOMES)[number]
+/** Why a tenant lookup would be refused, one of {@link TENANT_REFUSAL_REASONS}. */
+export type TenantRefusalReason = (typeof TENANT_REFUSAL_REASONS)[number]
 
 /** A count for each outcome on each plane. */
 type PlaneCounts<K extends string> = Readonly<Record<AuthPlane, Readonly<Record<K, number>>>>
@@ -61,6 +75,7 @@ export class AuthMetricsTally {
   readonly #refreshes = zeroedPlanes(REFRESH_OUTCOMES)
   readonly #mfa = zeroedPlanes(MFA_OUTCOMES)
   #lockouts = 0
+  readonly #tenantRefusals = zeroed(TENANT_REFUSAL_REASONS)
 
   /** A login attempt on `plane` ended as `outcome`. */
   login(plane: AuthPlane, outcome: LoginOutcome): void {
@@ -82,18 +97,25 @@ export class AuthMetricsTally {
     this.#lockouts += 1
   }
 
+  /** A tenant lookup that the gate would refuse once it enforces (observe mode counts, never refuses). */
+  tenantRefusal(reason: TenantRefusalReason): void {
+    this.#tenantRefusals[reason] += 1
+  }
+
   /** The counts so far, as copies. */
   snapshot(): {
     readonly logins: PlaneCounts<LoginOutcome>
     readonly refreshes: PlaneCounts<RefreshOutcome>
     readonly mfa: PlaneCounts<MfaOutcome>
     readonly lockouts: number
+    readonly tenantRefusals: Readonly<Record<TenantRefusalReason, number>>
   } {
     return {
       logins: structuredClone(this.#logins),
       refreshes: structuredClone(this.#refreshes),
       mfa: structuredClone(this.#mfa),
-      lockouts: this.#lockouts
+      lockouts: this.#lockouts,
+      tenantRefusals: { ...this.#tenantRefusals }
     }
   }
 }

@@ -81,7 +81,9 @@ creates a tenant-owned key; a `workspaceId` without a `tenantId` is refused.
   owner therefore fails closed instead of minting an installation-level key.
 - With a `tenantIdResolver` configured, the guard compares the request's tenant with a tenant-owned
   key's and refuses a mismatch, or a resolver that throws or returns a non-string, as `401
-auth.api_key_invalid` (audit reason `tenant_mismatch`). An installation-level key is never compared.
+auth.api_key_invalid` (audit reason `tenant_mismatch`). The exception is a resolver that reports an outage, by throwing
+  `auth.service_unavailable` or `auth.tenant_registry_unavailable`: that is a `503` the client can retry, and the audit reason is
+  `store_error`, not `tenant_mismatch`. An installation-level key is never compared.
   Without a resolver a tenant-owned key is admitted. The verified principal carries `tenantId`,
   `workspaceId` and `level`, and the audit event carries `tenantId`.
 
@@ -118,6 +120,7 @@ export class AuditHooks implements IAuthHooks {
     // event.outcome: 'allowed' | 'denied'
     // event.reason:  null, or missing | malformed | unknown | wrong_secret | revoked | expired
     //                | scope_insufficient | route_undeclared | store_error | tenant_mismatch
+    // `store_error`: the key lookup or the tenant resolver could not answer; the request ended as a 500 or a 503
     // event.label, event.keyId, event.tenantId, event.method, event.route (the PATTERN, e.g. /videos/:id),
     // event.requiredScopes, event.ip
     await this.audit.write({ ...event, userAgent: context.userAgent })

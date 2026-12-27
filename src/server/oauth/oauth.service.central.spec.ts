@@ -177,6 +177,20 @@ describe('OAuthService in the central callback mode', () => {
       expect(code).toBe(AUTH_ERROR_CODES.OAUTH_ORIGIN_NOT_ALLOWED)
       expect(redis.set).not.toHaveBeenCalled()
       expect(response.redirect).not.toHaveBeenCalled()
+      const logged = JSON.stringify(warn.mock.calls)
+      expect(logged).toContain('AUTH_OAUTH_ORIGIN_REFUSED')
+      expect(logged).toContain('not_allowed')
+      expect(logged).not.toContain('evil.example.net')
+    })
+
+    it('logs host_check_failed and then not_allowed when the host function fails at the start', async () => {
+      const service = await build({}, { isAllowedHost: () => Promise.reject(new Error('down')) })
+      const code = await codeOf(
+        service.initiateOAuth('google', 'tenant-1', req('other.example.net'), res())
+      )
+      expect(code).toBe(AUTH_ERROR_CODES.OAUTH_ORIGIN_NOT_ALLOWED)
+      const reasons = warn.mock.calls.map(([entry]) => (entry as { reason?: string }).reason)
+      expect(reasons).toEqual(['host_check_failed', 'not_allowed'])
     })
 
     it('records no origin when the mode is off', async () => {

@@ -53,6 +53,11 @@ import type {
   WorkspaceAuditPage
 } from '../interfaces/workspace-audit-repository.interface'
 import type {
+  WorkspaceCounts,
+  WorkspaceDirectoryPage,
+  WorkspaceDirectoryRow
+} from '../interfaces/workspace-directory.interface'
+import type {
   AuthWorkspace,
   IWorkspaceRepository
 } from '../interfaces/workspace-repository.interface'
@@ -203,7 +208,9 @@ export const RECORD_CONTRACTS = {
       oauthProvider: '~string',
       oauthProviderId: '~string',
       lastLoginAt: '~date',
-      createdAt: '~date'
+      createdAt: '~date',
+      deletionScheduledAt: 'date|null?',
+      deletionStartedAt: 'date|null?'
     },
     nested: {}
   },
@@ -369,6 +376,9 @@ export const USER_REPOSITORY_CONTRACT: RepositoryContract<IUserRepository> = {
   linkOAuth: 'void',
   createWithOAuth: USER,
   delete: 'void',
+  scheduleDeletion: 'string',
+  cancelScheduledDeletion: 'string',
+  beginDeletion: 'string',
   updateProfile: 'void',
   getLocale: 'string|null',
   findManyByIds: { list: USER }
@@ -431,6 +441,36 @@ export const API_KEY_REPOSITORY_CONTRACT: RepositoryContract<IApiKeyRepository> 
   list: PAGE_OF_API_KEYS
 }
 
+const WORKSPACE_ROW = {
+  fields: {
+    workspace: 'nested',
+    memberCount: 'number',
+    ownerUserIds: 'strings',
+    ownerCount: 'number'
+  },
+  nested: { workspace: WORKSPACE }
+} as const satisfies Contract<WorkspaceDirectoryRow>
+
+const PAGE_OF_WORKSPACE_ROWS = {
+  fields: { items: 'nested', nextCursor: '~string' },
+  nested: { items: { list: WORKSPACE_ROW } }
+} as const satisfies Contract<WorkspaceDirectoryPage>
+
+const WORKSPACE_COUNTS = {
+  fields: { total: 'number', byStatus: 'nested' },
+  nested: {
+    byStatus: {
+      fields: {
+        active: 'number',
+        pending_deletion: 'number',
+        suspended: 'number',
+        deleted: 'number'
+      },
+      nested: {}
+    }
+  }
+} as const satisfies Contract<WorkspaceCounts>
+
 /** What is read from each answer of the workspace repository. */
 export const WORKSPACE_REPOSITORY_CONTRACT: RepositoryContract<IWorkspaceRepository> = {
   createWithOwner: {
@@ -439,7 +479,14 @@ export const WORKSPACE_REPOSITORY_CONTRACT: RepositoryContract<IWorkspaceReposit
   },
   findById: orNothing(WORKSPACE),
   rename: 'string',
-  updateStatus: 'string'
+  updateStatus: 'string',
+  list: PAGE_OF_WORKSPACE_ROWS,
+  count: WORKSPACE_COUNTS,
+  listAcrossTenants: PAGE_OF_WORKSPACE_ROWS,
+  countAcrossTenants: {
+    fields: { ...WORKSPACE_COUNTS.fields, tenants: 'number' },
+    nested: WORKSPACE_COUNTS.nested
+  }
 }
 
 /** What is read from each answer of the membership repository. */
@@ -494,7 +541,9 @@ const SAFE_USER = {
     oauthProvider: '~string',
     oauthProviderId: '~string',
     lastLoginAt: '~date',
-    createdAt: '~date'
+    createdAt: '~date',
+    deletionScheduledAt: 'date|null?',
+    deletionStartedAt: 'date|null?'
   },
   nested: {}
 } as const satisfies Contract<SafeAuthUser>

@@ -215,13 +215,22 @@ describe('oauth sign-in halves', () => {
     beforeEach(() => {
       userRepo.findById.mockResolvedValue(AUTH_USER)
       accepts.completeOAuth.mockResolvedValue(undefined)
+      tokenManager.readEpoch.mockResolvedValue(4)
+    })
+
+    it('refuses a record whose token epoch is no longer the current one', async () => {
+      tokenManager.readEpoch.mockResolvedValue(5)
+
+      await expect(reopenSignIn(deps(), record(), request, accepts)).rejects.toMatchObject({
+        response: { error: { code: 'auth.oauth_failed' } }
+      })
     })
 
     it('reads the account again by id and tenant, and keeps the record epoch', async () => {
       const resolved = await reopenSignIn(deps(), record(), request, accepts)
 
       expect(userRepo.findById).toHaveBeenCalledWith({ id: 'user-1', tenantId: 'tenant-1' })
-      expect(tokenManager.readEpoch).not.toHaveBeenCalled()
+      expect(tokenManager.readEpoch).toHaveBeenCalledWith('user-1', 'tenant-1', 'dashboard')
       expect(resolved.authUser).toBe(AUTH_USER)
       expect(resolved.epoch).toBe(4)
       expect(resolved.created).toBe(false)
