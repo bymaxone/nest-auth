@@ -44,7 +44,8 @@ import type {
   AdminUserPage,
   AdminUserSummary,
   RequireReverificationOptions,
-  ReverificationResult
+  ReverificationResult,
+  SessionRevocationInput
 } from './account-admin.types'
 import { AccountDeletionActions } from './account-deletion-actions'
 import { AccountSecurityActions } from './account-security-actions'
@@ -303,7 +304,9 @@ export class AuthAccountAdminService {
    * @param ref - The tenant and the account.
    * @param actor - The caller, who must outrank the account's role.
    * @param input - Exactly one of `sessionId`, the `id` an `AdminSessionView` carries (what `getUser`
-   *   returns), or `sessionHash`; both or neither answers `auth.validation`.
+   *   returns), or `sessionHash`; both or neither answers `auth.validation`. A `sessionId` needs
+   *   `sessions.enabled`: nothing lists the sessions without it, so every `sessionId` answers
+   *   `auth.session_not_found`, a live session included.
    * @returns The account as it stands afterwards.
    * @throws {@link AuthException} `auth.session_not_found` when the account owns no such session (a `sessionId` goes stale when the
    *   session refreshes: read the account again and use the new id),
@@ -312,7 +315,7 @@ export class AuthAccountAdminService {
   async revokeUserSession(
     ref: AccountRef,
     actor: AdminActorInput,
-    input: { sessionHash?: unknown; sessionId?: unknown }
+    input: SessionRevocationInput
   ): Promise<AdminUserSummary> {
     return await this.sessionActions.revokeOne(ref, actor, input)
   }

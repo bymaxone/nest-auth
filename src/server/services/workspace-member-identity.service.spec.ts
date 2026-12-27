@@ -121,6 +121,21 @@ describe('WorkspaceMemberIdentityService', () => {
       expect(page.items).toEqual([{ member: member('gone', 'viewer'), name: '', email: null }])
     })
 
+    // Scenario: the batch method answers whole account rows, credentials included, as `IUserRepository` lets it.
+    // Expected: a page row carries the member, a name and an address, and nothing else of the account.
+    it('keeps the credentials of a batch row out of the page', async () => {
+      const { service } = build(['a'], {}, (ids) =>
+        ids.map((id) => ({ ...account(id), passwordHash: 'hash-value', mfaSecret: 'secret-value' }))
+      )
+
+      const page = await service.listMembers(WORKSPACE_REF, OWNER)
+
+      expect(page.items).toEqual([
+        { member: member('a', 'viewer'), name: 'Name a', email: 'a@example.com' }
+      ])
+      expect(JSON.stringify(page)).not.toMatch(/hash-value|secret-value/)
+    })
+
     it('ignores an account of another tenant that a batch read returned', async () => {
       const { service } = build(['a'], {}, () => [account('a', 'other')])
 

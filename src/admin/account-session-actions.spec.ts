@@ -212,6 +212,23 @@ describe('revokeOne by session id', () => {
     })
   })
 
+  // Scenario: the hash names the session outright. Expected: nothing lists the account's sessions.
+  it('never lists the sessions when the call names the hash', async () => {
+    const s = build()
+    await s.actions.revokeOne(REF, DASH, { sessionHash: HASH })
+    expect(s.sessions.listSessions).not.toHaveBeenCalled()
+  })
+
+  // Scenario: the listing comes back empty. Expected: an id finds no session, and none is ended.
+  it('answers session_not_found for any id when the listing is empty, and ends nothing', async () => {
+    const s = build()
+    s.sessions.listSessions.mockResolvedValue([])
+    expect(await code(s.actions.revokeOne(REF, DASH, { sessionId: HASH.slice(0, 8) }))).toBe(
+      AUTH_ERROR_CODES.SESSION_NOT_FOUND
+    )
+    expect(s.sessions.revokeOtherSession).not.toHaveBeenCalled()
+  })
+
   it('answers session_not_found for an id the account does not hold, and audits it as failed', async () => {
     const s = build()
     s.sessions.listSessions.mockResolvedValue([listed(OTHER_HASH)])
@@ -230,6 +247,7 @@ describe('revokeOne by session id', () => {
       AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT
     )
     expect(s.sessions.revokeOtherSession).not.toHaveBeenCalled()
+    expect(s.events.at(-1)?.outcome).toBe('failed')
   })
 
   it('lets a store fault of the listing through, never as session_not_found', async () => {
@@ -265,6 +283,8 @@ describe('revokeOne by session id', () => {
     [{ sessionId: HASH.slice(0, 8), sessionHash: HASH }],
     [{}],
     [{ sessionId: undefined, sessionHash: undefined }],
+    [{ sessionHash: HASH, sessionId: null }],
+    [{ sessionId: HASH.slice(0, 8), sessionHash: null }],
     [{ sessionId: 7 }],
     [{ sessionId: 'abc' }],
     [{ sessionId: 'AAAAAAAA' }],
