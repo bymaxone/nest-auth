@@ -42,16 +42,23 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 - `TenantAdminService` on `@bymax-one/nest-auth/admin`: `listTenants`, `getTenant` and `countTenants`, for a
   platform administrator or a named system caller only, and `describeConfig()`, which takes no caller. A registry that does not
   implement `list` or `countByStatus` answers `auth.feature_not_configured`.
-- **`revokeUserSession` accepts `{ sessionId }`.** `AdminUserDetail.sessions[].id` is the first 8 characters of a session
-  hash, and the method took only the 64-character `sessionHash`, which no admin result carries, so a back office
-  could not end one session through `./admin` alone. The input is now exactly one of `{ sessionId }` or
-  `{ sessionHash }` (both or neither is `auth.validation`). The id is resolved only among the sessions of that
-  account in that tenant, after the actor checks and inside the audited run: no match is `auth.session_not_found`,
-  two sessions sharing the id end neither and answer `auth.account_state_conflict`, and a store fault while listing
-  is raised as itself. The hash appears in no result, audit event or error. The id is a prefix of the refresh-token
-  hash, so it changes when the session refreshes: on `auth.session_not_found`, read the account again with `getUser`
-  and use the new id. **Apply to a derived backend:** nothing to change; `{ sessionHash }` keeps working and no wire
-  contract moves.
+- **`revokeUserSession` accepts `{ sessionId }`.** `AdminUserDetail.sessions[].id` is the first 8 characters of a
+  session hash, and the method took only the 64-character `sessionHash`, which no admin result carries, so a back
+  office could not end one session through `./admin` alone. The input is now exactly one of `{ sessionId }` or
+  `{ sessionHash }` (both or neither is `auth.validation`), typed as the exported `SessionRevocationInput`: a call
+  with neither key or with both no longer compiles, and a controller that forwards an untyped body still does. The
+  id is resolved only among the sessions of that account in that tenant, after the actor checks and inside the
+  audited run: no match is `auth.session_not_found`, two sessions sharing the id end neither and answer
+  `auth.account_state_conflict`, and a store fault while listing is raised as itself. The hash appears in no result
+  or audit event, and in no error the library builds (an error raised by the store itself can carry its key, which
+  holds the hash). A `sessionId` needs `sessions.enabled`: without it nothing lists the sessions, so a live session
+  answers `auth.session_not_found`; use `{ sessionHash }` there. The id is a prefix of the refresh-token hash, so it
+  changes when the session refreshes: on `auth.session_not_found`, read the account again with `getUser` and use
+  the new id. **Behavior change:** `{ sessionHash, sessionId: null }`, which was accepted with `sessionId` ignored,
+  is now `auth.validation`, as is a `sessionHash` of `null` beside a `sessionId`; a key set to `undefined` still
+  counts as absent.
+  **Apply to a derived backend:** a caller that sends `{ sessionHash, sessionId: null }` (or the reverse) must omit
+  the null key. Nothing else changes: `{ sessionHash }` keeps working and no wire contract moves.
 - **`oauth.google` accepts `idTokenAudiences` alone.** A backend whose only client is a native app no longer has to
   configure the browser redirect flow to accept Google ID tokens: `oauth: { google: { idTokenAudiences: [...] } }`
   boots in every `tokenDelivery`, registers the ID-token verifier and no redirect plugin, so `GET oauth/google` and its

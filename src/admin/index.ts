@@ -49,7 +49,8 @@ export type {
   AdminUserPage,
   AdminUserSummary,
   RequireReverificationOptions,
-  ReverificationResult
+  ReverificationResult,
+  SessionRevocationInput
 } from './account-admin.types'
 export { WorkspaceAdminService } from './workspace-admin.service'
 export type { ListWorkspacesInput, WorkspaceReference } from './workspace-admin.service'
