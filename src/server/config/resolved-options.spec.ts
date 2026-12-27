@@ -1499,9 +1499,7 @@ describe('resolveOptions — oauth provider validation', () => {
     expect(() => resolveOptions(options)).toThrow(/oauth\.google\.clientId is required/)
   })
 
-  // Scenario: an OAuth provider missing a required field. Expected: the message ends with the
-  // 'OAuth provider is configured.' clause naming the provider. Why: pins the second concatenated
-  // literal of the required-field error so the StringLiteral mutant emptying it is killed.
+  // Scenario: the Google block with a blank client ID. Expected: the refusal names the provider.
   it('should name the configured provider in the required-field error', () => {
     const options = {
       ...MINIMAL_OPTIONS,
