@@ -51,6 +51,10 @@ function fakeRedis(): { redis: AuthRedisService; gets: string[] } {
     set: jest.fn((key: string, value: string) => {
       store.set(key, value)
       return Promise.resolve()
+    }),
+    eval: jest.fn((_script: string, keys: string[], args: string[]) => {
+      store.set(keys[0] ?? '', args[0] ?? '')
+      return Promise.resolve(1)
     })
   })
   return { redis, gets }
@@ -740,8 +744,21 @@ describe('TenantGateService.remember', () => {
 
     await gate.remember(row!)
 
+    expect(jest.mocked(redis.eval)).toHaveBeenCalledTimes(1)
+    expect(jest.mocked(redis.eval).mock.calls[0]?.[2]?.[2]).toBe('30')
+    expect(jest.mocked(redis.set)).toHaveBeenCalledTimes(2)
+    expect(jest.mocked(redis.set).mock.calls.map((call) => call[2])).toEqual([30, 30])
+  })
+
+  it('overwrites the id entry whatever it holds when the tenant was just created', async () => {
+    const registry = await seeded('active')
+    const { gate, redis } = gateOf(optionsOf(OBSERVE), registry)
+    const row = await registry.findById('acme-id')
+
+    await gate.remember(row!, true)
+
+    expect(redis.eval).not.toHaveBeenCalled()
     expect(jest.mocked(redis.set)).toHaveBeenCalledTimes(3)
-    expect(jest.mocked(redis.set).mock.calls.map((call) => call[2])).toEqual([30, 30, 30])
   })
 
   it('does nothing in mode off, where no cache is kept', async () => {
@@ -750,5 +767,6 @@ describe('TenantGateService.remember', () => {
 
     await expect(gate.remember(row!)).resolves.toBeUndefined()
     expect(redis.set).not.toHaveBeenCalled()
+    expect(redis.eval).not.toHaveBeenCalled()
   })
 })

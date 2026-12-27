@@ -159,12 +159,13 @@ export class TenantGateService implements OnModuleInit, OnModuleDestroy {
    * Does nothing when no registry is bound or `tenants.mode` is `off`, which keep no cache.
    *
    * @param tenant - The row the registry returned for the write.
+   * @param created - `true` for the write that created the tenant: it replaces whatever the id entry holds.
    * @throws {AuthException} `auth.tenant_registry_unavailable` when the cache cannot be written.
    */
   @Pinned()
-  async remember(tenant: AuthTenant): Promise<void> {
+  async remember(tenant: AuthTenant, created = false): Promise<void> {
     if (this.cache === null) return
-    await pinned(this.cache.remember(tenant))
+    await pinned(this.cache.remember(tenant, created))
   }
 
   /**

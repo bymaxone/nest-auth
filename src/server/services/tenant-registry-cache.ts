@@ -5,11 +5,12 @@
  * `SET NX EX`. A name entry (a label or a domain) holds only the owning id and is checked against
  * the id entry on every hit; when the cached owner row no longer holds the name, the store is read
  * by that name instead. The owner's row itself is believed until its entry ages out. A write made
- * through the library overwrites the tenant's entries at once (`SET EX`, the id entry first, then
- * the label and each domain), so a lookup that follows it reads the written row. Two writers that cross,
- * one overwriting the cache with a newer row before the other overwrites it with an older one, leave
- * the older row cached for up to `cacheTtlSeconds`. A change made to the store
- * by anything else, a rename or a release included, is seen after at most `cacheTtlSeconds`, plus
+ * through the library overwrites the tenant's entries at once (the id entry first, then the label and
+ * each domain), so a lookup that follows it reads the written row. The id entry is written with its
+ * version checked, so two writers that cross end on the newer row whichever finishes last; a create
+ * replaces the entry whatever it holds. A change made to the store by anything else, a rename or a
+ * release included, and a tenant re-created outside the library under an id whose higher version is
+ * still cached, are seen after at most `cacheTtlSeconds`, plus
  * the time of a store read already in flight, up to {@link TENANT_STORE_DEADLINE_MS}: that read may
  * fill an entry from the row it started with. Nothing is ever deleted; an entry ages out after
  * `cacheTtlSeconds`, and `0` turns the cache off.
@@ -23,6 +24,7 @@ import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { AuthTenant, ITenantRegistry } from '../interfaces/tenant-registry.interface'
 import type { AuthRedisService } from '../redis/auth-redis.service'
+import { writeUnlessNewer } from '../redis/tenant-entry.script'
 import { checked, pinned, withDeadline } from '../utils/settle'
 
 /** How long one store read may take before the registry counts as unavailable, in milliseconds. */
@@ -206,16 +208,25 @@ export class TenantRegistryCache {
    * host label and each of its domains. A cached "absent" for any of them is replaced, so a tenant
    * that was created is found on the next lookup. Writes nothing when `cacheTtlSeconds` is `0`.
    *
+   * A created tenant overwrites its id entry whatever it holds: a host may remove a tenant and create
+   * it again with the same id at version 1. Any other write leaves a row with a higher version in
+   * place, so two writers that cross end on the newer row; that skip is a success. Name entries are
+   * always written: they are checked against the id entry on every read.
+   *
    * @param tenant - The row the registry returned for the write.
+   * @param created - `true` for the write that created the tenant.
    * @throws {AuthException} `auth.tenant_registry_unavailable` when the cache cannot be written; the
    *   entries written before the failure stay and the registry write stands. A repeated create answers a
-   *   collision on `id`; an update with the version the registry now holds overwrites them again.
+   *   collision on `id`; any other write is completed by a repeat that reaches the registry again.
    */
-  async remember(tenant: AuthTenant): Promise<void> {
+  async remember(tenant: AuthTenant, created = false): Promise<void> {
     if (this.ttlSeconds === 0) return
     try {
       const row = toGateTenant(tenant)
-      await pinned(this.overwrite('id', row.id, { t: 'row', row }))
+      const key = this.cacheKey('id', row.id)
+      const value = encode({ t: 'row', row })
+      if (created) await pinned(this.redis.set(key, value, this.ttlSeconds))
+      else await pinned(writeUnlessNewer(this.redis, key, value, row.version, this.ttlSeconds))
       const names: [Kind, string][] = [
         ...(row.hostLabel === null ? [] : [['label', row.hostLabel] as [Kind, string]]),
         ...row.domains.map((domain): [Kind, string] => ['domain', domain])

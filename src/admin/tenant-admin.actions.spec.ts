@@ -50,7 +50,7 @@ interface Harness {
   readonly order: string[]
   readonly events: AdminAuditEvent[]
   /** Flip `fails` to make the next cache writes reject. */
-  readonly cache: { fails: boolean }
+  readonly cache: { fails: boolean; created: boolean[] }
 }
 
 /** Wraps a registry so each write and the id read is appended to `order`; `null` stays `null`. */
@@ -87,12 +87,13 @@ function recordingHooks(setup: Setup, order: string[], events: AdminAuditEvent[]
 function recordingGate(
   setup: Setup,
   order: string[],
-  cache: { fails: boolean }
+  cache: { fails: boolean; created: boolean[] }
 ): TenantGateService {
   return stubOf<TenantGateService>({
     baseDomain: setup.baseDomain ?? null,
-    remember: jest.fn((row: AuthTenant) => {
+    remember: jest.fn((row: AuthTenant, created = false) => {
       order.push(`cache:${row.id}`)
+      cache.created.push(created)
       return cache.fails
         ? Promise.reject(new AuthException(AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE))
         : Promise.resolve()
@@ -107,7 +108,7 @@ function harness(setup: Setup = {}): Harness {
   const { registry: memory } = createInMemoryTenantRegistry()
   const base = setup.registry === undefined ? memory : setup.registry
   const registry = recordingRegistry(base, order)
-  const cache = { fails: setup.cacheFails === true }
+  const cache = { fails: setup.cacheFails === true, created: [] as boolean[] }
   const options: Pick<ResolvedOptions, 'tenants'> = {
     tenants: {
       mode: 'observe',
@@ -451,6 +452,7 @@ describe('TenantAdminActions — createTenant', () => {
       deletionScheduledFor: null
     })
     await expect(h.registry.findById('acme-id')).resolves.toMatchObject({ version: 1 })
+    expect(h.cache.created).toEqual([true])
   })
 
   // Scenario: each unique field already taken. Expected: 409 naming the field; failed, never succeeded; no cache write.
@@ -559,6 +561,7 @@ describe('TenantAdminActions — updateTenant', () => {
     const row = await h.service.updateTenant('acme-id', 1, { displayName: 'Acme 2' }, PLATFORM)
 
     expect(row).toMatchObject({ displayName: 'Acme 2', version: 2, status: 'active' })
+    expect(h.cache.created).toEqual([true, false])
     expect(h.order).toEqual([
       'event:requested',
       'registry:update',

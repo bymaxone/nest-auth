@@ -124,7 +124,7 @@ export class TenantAdminActions {
       { hasHostLabel: wanted.hostLabel !== null, domains: wanted.domains.length },
       async () => {
         const stored = this.sameTenant(wanted.id, await this.write(() => create(row)))
-        await this.overwrite(stored)
+        await this.overwrite(stored, true)
         return stored
       }
     )
@@ -208,7 +208,7 @@ export class TenantAdminActions {
     return row
   }
 
-  private async overwrite(row: AuthTenant): Promise<void> {
-    await this.gate?.remember(row)
+  private async overwrite(row: AuthTenant, created = false): Promise<void> {
+    await this.gate?.remember(row, created)
   }
 }
