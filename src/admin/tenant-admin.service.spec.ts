@@ -11,6 +11,7 @@ import type { ResolvedOptions } from '../server/config/resolved-options'
 import { createInMemoryTenantRegistry } from '../testing/in-memory-tenant-registry'
 import { AdminAuditRunner } from './admin-audit-runner'
 import { TenantAdminActions } from './tenant-admin.actions'
+import { TenantStatusActions } from './tenant-status.actions'
 import { TenantAdminService } from './tenant-admin.service'
 
 const PLATFORM = { plane: 'platform', userId: 'staff-1', role: 'SUPER' } as const
@@ -52,7 +53,8 @@ function serviceOf(
   return new TenantAdminService(
     optionsOf(mode),
     registry,
-    new TenantAdminActions(optionsOf(mode), new AdminAuditRunner({}), undefined, registry)
+    new TenantAdminActions(optionsOf(mode), new AdminAuditRunner({}), undefined, registry),
+    new TenantStatusActions(optionsOf(mode), new AdminAuditRunner({}), undefined, registry)
   )
 }
 
@@ -62,7 +64,8 @@ function build(
   registry: ITenantRegistry | null | undefined
 ): TenantAdminService {
   const actions = new TenantAdminActions(options, new AdminAuditRunner({}), undefined, registry)
-  return new TenantAdminService(options, registry, actions)
+  const statuses = new TenantStatusActions(options, new AdminAuditRunner({}), undefined, registry)
+  return new TenantAdminService(options, registry, actions, statuses)
 }
 
 /** The tenants group a service reads, with the mode given. */

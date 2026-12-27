@@ -55,7 +55,7 @@ const CREATE_KEYS = ['id', 'hostLabel', 'domains', 'displayName', 'metadata'] as
 const PATCH_KEYS = ['displayName', 'hostLabel', 'domains', 'metadata'] as const
 
 /** Requires a plain object whose own keys are all strings, and all in `allowed` when it is given. */
-function recordOf(value: unknown, allowed?: readonly string[]): object {
+export function recordOf(value: unknown, allowed?: readonly string[]): object {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw invalid()
   const proto: unknown = Object.getPrototypeOf(value)
   if (proto !== Object.prototype && proto !== null) throw invalid()

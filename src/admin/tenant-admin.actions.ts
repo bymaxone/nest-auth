@@ -17,11 +17,9 @@ import {
   AuthException,
   BYMAX_AUTH_OPTIONS,
   BYMAX_AUTH_TENANT_REGISTRY,
-  TenantGateService,
-  isTenantConflict
+  TenantGateService
 } from '@bymax-one/nest-auth'
 import type {
-  AdminAuditActor,
   AuthTenant,
   ITenantRegistry,
   NewAuthTenant,
@@ -33,7 +31,6 @@ import { assertActor } from './admin-actor'
 import type { AdminActorInput } from './admin-actor'
 import { AdminAuditRunner } from './admin-audit-runner'
 import { requireMethod } from './tenant-admin-port'
-import { readTenant } from './tenant-admin-rows'
 import {
   readExpectedVersion,
   readNewTenant,
@@ -41,6 +38,12 @@ import {
   readTenantUpdate
 } from './tenant-admin-write-input'
 import type { TenantWriteContext } from './tenant-admin-write-input'
+import {
+  auditedTenantWrite,
+  registryWrite,
+  sameTenant,
+  tenantConflict
+} from './tenant-admin-write-support'
 
 /** Only a platform administrator or a named system caller reaches this surface. */
 const SCOPE = { platformOnly: true, system: true } as const
@@ -117,13 +120,14 @@ export class TenantAdminActions {
       suspendedAt: null,
       deletionScheduledFor: null
     }
-    return this.audited(
+    return auditedTenantWrite(
+      this.audit,
       'auth.tenant.created',
       caller,
       wanted.id,
       { hasHostLabel: wanted.hostLabel !== null, domains: wanted.domains.length },
       async () => {
-        const stored = this.sameTenant(wanted.id, await this.write(() => create(row)))
+        const stored = sameTenant(wanted.id, await registryWrite(() => create(row)))
         await this.overwrite(stored, true)
         return stored
       }
@@ -152,16 +156,17 @@ export class TenantAdminActions {
     const version = readExpectedVersion(expectedVersion)
     const changes = readTenantUpdate(patch, this.context())
     const update = requireMethod(this.registry, 'update', (registry) => registry.update)
-    return this.audited(
+    return auditedTenantWrite(
+      this.audit,
       'auth.tenant.updated',
       caller,
       id,
       { expectedVersion: version, fields: Object.keys(changes).sort().join(',') },
       async () => {
-        const answer = await this.write(() => update(id, version, changes))
+        const answer = await registryWrite(() => update(id, version, changes))
         if (answer === 'not_found') throw new AuthException(AUTH_ERROR_CODES.TENANT_NOT_FOUND)
-        if (answer === 'stale') throw this.conflict('version')
-        const stored = this.sameTenant(id, answer)
+        if (answer === 'stale') throw tenantConflict('version')
+        const stored = sameTenant(id, answer)
         await this.overwrite(stored)
         return stored
       }
@@ -173,39 +178,6 @@ export class TenantAdminActions {
       reservedLabels: this.options.tenants.reservedLabels,
       baseDomain: this.gate?.baseDomain ?? null
     }
-  }
-
-  private audited<T>(
-    action: string,
-    actor: AdminAuditActor,
-    id: string,
-    details: Record<string, string | number | boolean | null>,
-    run: () => Promise<T>
-  ): Promise<T> {
-    return this.audit.run({ action, actor, target: { type: 'tenant', id }, details }, run)
-  }
-
-  /** Runs one registry write: a collision is the caller's `auth.tenant_conflict`, anything else the host's outage. */
-  private async write<T>(call: () => Promise<T>): Promise<T> {
-    try {
-      return await call()
-    } catch (error) {
-      if (isTenantConflict(error)) throw this.conflict(error.field)
-      throw new AuthException(AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE, undefined, {
-        cause: error
-      })
-    }
-  }
-
-  private conflict(field: string): AuthException {
-    return new AuthException(AUTH_ERROR_CODES.TENANT_CONFLICT, { field })
-  }
-
-  /** The row the registry answered, copied; one that is not the tenant asked for is the host's fault. */
-  private sameTenant(id: string, answer: unknown): AuthTenant {
-    const row = readTenant(answer)
-    if (row.id !== id) throw new AuthException(AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE)
-    return row
   }
 
   private async overwrite(row: AuthTenant, created = false): Promise<void> {

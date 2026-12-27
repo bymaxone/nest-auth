@@ -1,0 +1,491 @@
+/**
+ * @fileoverview The four status writes: what each does to a row, when it changes nothing, when it is
+ * refused, how a write that finds the row moved on is retried, and what a failing store or audit leaves.
+ *
+ * @layer Test
+ */
+
+import { AUTH_ERROR_CODES, AuthException } from '@bymax-one/nest-auth'
+import type {
+  AdminAuditEvent,
+  AuthTenant,
+  IAuthHooks,
+  ITenantRegistry,
+  TenantGateService
+} from '@bymax-one/nest-auth'
+
+import type { ResolvedOptions } from '../server/config/resolved-options'
+import { stubOf } from '../server/__tests__/stub-of'
+import { createInMemoryTenantRegistry } from '../testing/in-memory-tenant-registry'
+import { AdminAuditRunner } from './admin-audit-runner'
+import { TenantStatusActions } from './tenant-status.actions'
+
+const PLATFORM = { plane: 'platform', userId: 'staff-1', role: 'SUPER' } as const
+const DAY = 86_400_000
+const LATER = (days: number): Date => new Date(Date.now() + days * DAY)
+
+interface Setup {
+  hook?: 'ok' | 'none' | 'throws'
+  cacheFails?: boolean
+  forgetFails?: boolean
+  /** How many updates meet a row that moved on before they land. */
+  moved?: number
+  minDays?: number
+  noUpdate?: boolean
+  noRegistry?: boolean
+}
+
+interface Harness {
+  readonly actions: TenantStatusActions
+  readonly registry: ITenantRegistry
+  readonly order: string[]
+  readonly events: AdminAuditEvent[]
+  readonly cache: { fails: boolean }
+  readonly forgotten: Date[]
+}
+
+async function seed(
+  registry: Required<ITenantRegistry>,
+  patch: Partial<AuthTenant> = {}
+): Promise<AuthTenant> {
+  const created = await registry.create({
+    id: 'acme-id',
+    displayName: 'Acme',
+    hostLabel: 'acme',
+    domains: [],
+    metadata: {},
+    status: 'active',
+    createdAt: new Date('2026-01-01T00:00:00Z'),
+    suspendedAt: null,
+    deletionScheduledFor: null
+  })
+  if (Object.keys(patch).length === 0) return created
+  const moved = await registry.update('acme-id', created.version, patch)
+  if (typeof moved === 'string') throw new Error('seed failed')
+  return moved
+}
+
+/** A registry that, for the first `moved` updates, lets another writer land first. */
+function movingRegistry(
+  base: Required<ITenantRegistry>,
+  setup: Setup,
+  order: string[]
+): ITenantRegistry {
+  let left = setup.moved ?? 0
+  const registry: ITenantRegistry = {
+    findById: (id) => (order.push('registry:findById'), base.findById(id)),
+    findByHostLabel: (l) => base.findByHostLabel(l),
+    findByDomain: (d) => base.findByDomain(d)
+  }
+  if (setup.noUpdate !== true) {
+    registry.update = async (id, version, patch) => {
+      order.push('registry:update')
+      if (left > 0) {
+        left -= 1
+        const row = await base.findById(id)
+        if (row !== null) await base.update(id, row.version, { displayName: `moved ${left}` })
+      }
+      return base.update(id, version, patch)
+    }
+  }
+  return registry
+}
+
+function hooksOf(setup: Setup, order: string[], events: AdminAuditEvent[]): IAuthHooks {
+  if (setup.hook === 'none') return {}
+  return {
+    onAdminAction: (event: AdminAuditEvent): Promise<void> => {
+      order.push(`event:${event.outcome}`)
+      events.push(event)
+      return setup.hook === 'throws' ? Promise.reject(new Error('audit down')) : Promise.resolve()
+    }
+  }
+}
+
+async function harness(
+  setup: Setup = {},
+  patch: Partial<AuthTenant> | null = {}
+): Promise<Harness> {
+  const order: string[] = []
+  const events: AdminAuditEvent[] = []
+  const forgotten: Date[] = []
+  const { registry: base } = createInMemoryTenantRegistry()
+  if (patch !== null) await seed(base, patch)
+  const registry = setup.noRegistry === true ? null : movingRegistry(base, setup, order)
+  const cache = { fails: setup.cacheFails === true }
+  const gate = stubOf<TenantGateService>({
+    baseDomain: null,
+    remember: jest.fn((row: AuthTenant) => {
+      order.push(`cache:${row.status}`)
+      return cache.fails
+        ? Promise.reject(new AuthException(AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE))
+        : Promise.resolve()
+    }),
+    forgetDeletionDue: jest.fn((_id: string, at: Date) => {
+      order.push('forget')
+      forgotten.push(at)
+      return setup.forgetFails === true
+        ? Promise.reject(new AuthException(AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE))
+        : Promise.resolve()
+    })
+  })
+  const options: Pick<ResolvedOptions, 'tenants'> = {
+    tenants: {
+      mode: 'observe',
+      reservedLabels: [],
+      cacheTtlSeconds: 30,
+      minDeletionDelayDays: setup.minDays ?? 0
+    }
+  }
+  const actions = new TenantStatusActions(
+    options,
+    new AdminAuditRunner(hooksOf(setup, order, events)),
+    gate,
+    registry
+  )
+  return { actions, registry: base, order, events, cache, forgotten }
+}
+
+const rejected = (code: string, details?: object): object => ({
+  response: { error: { code, ...(details === undefined ? {} : { details }) } }
+})
+
+const ID = { tenantId: 'acme-id' }
+const SUSPENDED_AT = new Date('2026-02-01T00:00:00Z')
+
+describe('TenantStatusActions — suspend and resume', () => {
+  // Scenario: an active tenant is suspended. Expected: status and suspendedAt written, version up one,
+  // the cache rewritten between `requested` and `succeeded`, and the reason kept in the event.
+  it('suspends an active tenant between its two events', async () => {
+    const h = await harness()
+
+    const row = await h.actions.suspendTenant({ ...ID, reason: 'unpaid' }, PLATFORM)
+
+    expect(row).toMatchObject({ status: 'suspended', version: 2 })
+    expect(row.suspendedAt).toBeInstanceOf(Date)
+    expect(h.order).toEqual([
+      'registry:findById',
+      'event:requested',
+      'registry:update',
+      'cache:suspended',
+      'event:succeeded'
+    ])
+    expect(h.events[0]).toMatchObject({
+      action: 'auth.tenant.suspended',
+      target: { type: 'tenant', id: 'acme-id' },
+      details: { reason: 'unpaid' }
+    })
+  })
+
+  // Scenario: the tenant is already in the wanted status. Expected: the row is answered, the cache is
+  // rewritten, the registry is not written and no event is recorded.
+  it.each([
+    ['suspend', { status: 'suspended', suspendedAt: SUSPENDED_AT } as const, 'suspendTenant'],
+    ['resume', {}, 'resumeTenant']
+  ] as const)('a repeated %s changes nothing and records nothing', async (_n, patch, method) => {
+    const h = await harness({}, patch)
+
+    const row = await h.actions[method](ID, PLATFORM)
+
+    expect(row.version).toBe('status' in patch ? 2 : 1)
+    expect(h.order).toEqual(['registry:findById', `cache:${row.status}`])
+    expect(h.events).toEqual([])
+  })
+
+  it('resumes a suspended tenant and clears suspendedAt', async () => {
+    const h = await harness({}, { status: 'suspended', suspendedAt: SUSPENDED_AT })
+
+    const row = await h.actions.resumeTenant(ID, PLATFORM)
+
+    expect(row).toMatchObject({ status: 'active', suspendedAt: null, version: 3 })
+    expect(h.events.map((e) => e.outcome)).toEqual(['requested', 'succeeded'])
+  })
+
+  // Scenario: the tenant is pending deletion. Expected: 409 on `status`, before any event.
+  it.each(['suspendTenant', 'resumeTenant'] as const)(
+    '%s refuses a tenant pending deletion',
+    async (method) => {
+      const h = await harness({}, { status: 'pending_deletion', deletionScheduledFor: LATER(10) })
+
+      await expect(h.actions[method](ID, PLATFORM)).rejects.toMatchObject(
+        rejected('auth.tenant_conflict', { field: 'status' })
+      )
+
+      expect(h.order).toEqual(['registry:findById'])
+    }
+  )
+
+  it('refuses a reason of 257 characters, an empty one and one with a control character', async () => {
+    const h = await harness()
+    for (const reason of ['x'.repeat(257), '', 'a\nb', 7 as unknown as string]) {
+      await expect(h.actions.suspendTenant({ ...ID, reason }, PLATFORM)).rejects.toMatchObject(
+        rejected('auth.validation')
+      )
+    }
+    await expect(
+      h.actions.suspendTenant({ ...ID, reason: 'x'.repeat(256) }, PLATFORM)
+    ).resolves.toMatchObject({ status: 'suspended' })
+  })
+
+  it('refuses an unknown key, a bad id and a non-object', async () => {
+    const h = await harness()
+    for (const input of [
+      { ...ID, status: 'x' },
+      { tenantId: '' },
+      { tenantId: '~x' },
+      'acme',
+      []
+    ]) {
+      await expect(
+        h.actions.resumeTenant(input as unknown as { tenantId: string }, PLATFORM)
+      ).rejects.toMatchObject(rejected('auth.validation'))
+    }
+    expect(h.order).toEqual([])
+  })
+})
+
+describe('TenantStatusActions — scheduling and cancelling a deletion', () => {
+  // Scenario: schedule from active. Expected: pending_deletion with the instant, suspendedAt untouched.
+  it('schedules a deletion', async () => {
+    const h = await harness()
+    const at = LATER(10)
+
+    const row = await h.actions.scheduleTenantDeletion(
+      { ...ID, deleteAfter: at, reason: 'churn' },
+      PLATFORM
+    )
+
+    expect(row).toMatchObject({ status: 'pending_deletion', version: 2 })
+    expect(row.deletionScheduledFor?.getTime()).toBe(at.getTime())
+    expect(h.events[0]).toMatchObject({
+      action: 'auth.tenant.deletion_scheduled',
+      details: { deleteAfter: at.toISOString(), reason: 'churn' }
+    })
+  })
+
+  it('keeps suspendedAt when a suspended tenant is scheduled', async () => {
+    const h = await harness({}, { status: 'suspended', suspendedAt: SUSPENDED_AT })
+
+    const row = await h.actions.scheduleTenantDeletion({ ...ID, deleteAfter: LATER(10) }, PLATFORM)
+
+    expect(row.suspendedAt?.getTime()).toBe(SUSPENDED_AT.getTime())
+  })
+
+  it('moves the instant of a deletion that is not yet due, and the same instant is a no-op', async () => {
+    const at = LATER(10)
+    const h = await harness({}, { status: 'pending_deletion', deletionScheduledFor: at })
+
+    await expect(
+      h.actions.scheduleTenantDeletion({ ...ID, deleteAfter: new Date(at) }, PLATFORM)
+    ).resolves.toMatchObject({ version: 2 })
+    expect(h.events).toEqual([])
+
+    const moved = await h.actions.scheduleTenantDeletion(
+      { ...ID, deleteAfter: LATER(20) },
+      PLATFORM
+    )
+    expect(moved.version).toBe(3)
+    expect(h.events.map((e) => e.outcome)).toEqual(['requested', 'succeeded'])
+  })
+
+  it.each([
+    ['not a Date', '2030-01-01'],
+    ['an invalid Date', new Date('nope')],
+    ['absent', undefined]
+  ])('refuses a deleteAfter that is %s', async (_n, deleteAfter) => {
+    const h = await harness()
+    await expect(
+      h.actions.scheduleTenantDeletion({ ...ID, deleteAfter } as never, PLATFORM)
+    ).rejects.toMatchObject(rejected('auth.validation'))
+    expect(h.order).toEqual([])
+  })
+
+  it('refuses an instant sooner than minDeletionDelayDays and accepts one at it', async () => {
+    const h = await harness({ minDays: 7 })
+    await expect(
+      h.actions.scheduleTenantDeletion({ ...ID, deleteAfter: LATER(6) }, PLATFORM)
+    ).rejects.toMatchObject(rejected('auth.validation'))
+    await expect(
+      h.actions.scheduleTenantDeletion({ ...ID, deleteAfter: LATER(7.001) }, PLATFORM)
+    ).resolves.toMatchObject({ status: 'pending_deletion' })
+  })
+
+  // Scenario: cancel restores the status the row had before it was scheduled.
+  it.each([
+    ['an active tenant', {}, 'active'],
+    ['a suspended tenant', { suspendedAt: SUSPENDED_AT }, 'suspended']
+  ] as const)('cancel restores %s', async (_n, extra, status) => {
+    const at = LATER(10)
+    const h = await harness({}, { status: 'pending_deletion', deletionScheduledFor: at, ...extra })
+
+    const row = await h.actions.cancelTenantDeletion(ID, PLATFORM)
+
+    expect(row).toMatchObject({ status, deletionScheduledFor: null })
+    expect(h.forgotten.map((d) => d.getTime())).toEqual([at.getTime()])
+    expect(h.order.indexOf('forget')).toBeLessThan(h.order.indexOf('registry:update'))
+    expect(h.events[0]).toMatchObject({ action: 'auth.tenant.deletion_cancelled' })
+  })
+
+  it('cancel on a tenant with nothing scheduled changes nothing and records nothing', async () => {
+    const h = await harness()
+    await expect(h.actions.cancelTenantDeletion(ID, PLATFORM)).resolves.toMatchObject({
+      version: 1
+    })
+    expect(h.events).toEqual([])
+    expect(h.forgotten).toEqual([])
+  })
+
+  // Scenario: the instant has passed. Expected: cancel and re-schedule both 409 on `status`, no event.
+  it.each(['cancel', 'schedule'] as const)(
+    '%s is refused once the instant has passed',
+    async (kind) => {
+      const h = await harness(
+        {},
+        { status: 'pending_deletion', deletionScheduledFor: new Date(Date.now() - 1000) }
+      )
+      const call =
+        kind === 'cancel'
+          ? h.actions.cancelTenantDeletion(ID, PLATFORM)
+          : h.actions.scheduleTenantDeletion({ ...ID, deleteAfter: LATER(10) }, PLATFORM)
+
+      await expect(call).rejects.toMatchObject(
+        rejected('auth.tenant_conflict', { field: 'status' })
+      )
+
+      expect(h.events).toEqual([])
+    }
+  )
+
+  it('a failed forget fails the cancel with nothing written', async () => {
+    const h = await harness(
+      { forgetFails: true },
+      { status: 'pending_deletion', deletionScheduledFor: LATER(10) }
+    )
+
+    await expect(h.actions.cancelTenantDeletion(ID, PLATFORM)).rejects.toMatchObject(
+      rejected('auth.tenant_registry_unavailable')
+    )
+
+    expect(h.order).not.toContain('registry:update')
+    expect(h.events.map((e) => e.outcome)).toEqual(['requested', 'failed'])
+    expect((await h.registry.findById('acme-id'))?.version).toBe(2)
+  })
+})
+
+describe('TenantStatusActions — the row moves on', () => {
+  // Scenario: another writer lands first, twice. Expected: one `requested`, one `succeeded`, the third
+  // attempt writes.
+  it('retries under one requested and one succeeded', async () => {
+    const h = await harness({ moved: 2 })
+
+    const row = await h.actions.suspendTenant(ID, PLATFORM)
+
+    expect(row).toMatchObject({ status: 'suspended', version: 4 })
+    expect(h.events.map((e) => e.outcome)).toEqual(['requested', 'succeeded'])
+    expect(h.order.filter((e) => e === 'registry:update')).toHaveLength(3)
+  })
+
+  it('answers 409 on version after three attempts and records failed', async () => {
+    const h = await harness({ moved: 3 })
+
+    await expect(h.actions.suspendTenant(ID, PLATFORM)).rejects.toMatchObject(
+      rejected('auth.tenant_conflict', { field: 'version' })
+    )
+
+    expect(h.events.map((e) => e.outcome)).toEqual(['requested', 'failed'])
+    expect(h.order.filter((e) => e === 'registry:update')).toHaveLength(3)
+  })
+
+  it('closes succeeded without a write when the re-read shows the wanted status', async () => {
+    const h = await harness()
+    let landed = false
+    const update = h.registry.update!.bind(h.registry)
+    h.registry.update = async (id, version, patch) => {
+      if (!landed) {
+        landed = true
+        await update(id, version, { status: 'suspended', suspendedAt: SUSPENDED_AT })
+      }
+      return update(id, version, patch)
+    }
+
+    const row = await h.actions.suspendTenant(ID, PLATFORM)
+
+    expect(row.status).toBe('suspended')
+    expect(h.events.map((e) => e.outcome)).toEqual(['requested', 'succeeded'])
+  })
+
+  it('refuses when the re-read shows a status that forbids the move', async () => {
+    const h = await harness({ moved: 0 })
+    const update = h.registry.update!.bind(h.registry)
+    let landed = false
+    h.registry.update = async (id, version, patch) => {
+      if (!landed) {
+        landed = true
+        await update(id, version, { status: 'pending_deletion', deletionScheduledFor: LATER(10) })
+      }
+      return update(id, version, patch)
+    }
+
+    await expect(h.actions.suspendTenant(ID, PLATFORM)).rejects.toMatchObject(
+      rejected('auth.tenant_conflict', { field: 'status' })
+    )
+    expect(h.events.map((e) => e.outcome)).toEqual(['requested', 'failed'])
+  })
+})
+
+describe('TenantStatusActions — refusals and failures', () => {
+  it('answers 404 for a tenant that is not there, before any event', async () => {
+    const h = await harness({}, null)
+    await expect(h.actions.suspendTenant(ID, PLATFORM)).rejects.toMatchObject(
+      rejected('auth.tenant_not_found')
+    )
+    expect(h.events).toEqual([])
+  })
+
+  it('answers 501 without a registry, and without update', async () => {
+    for (const setup of [{ noRegistry: true }, { noUpdate: true }]) {
+      const h = await harness(setup)
+      await expect(h.actions.suspendTenant(ID, PLATFORM)).rejects.toMatchObject(
+        rejected('auth.feature_not_configured')
+      )
+      expect(h.events).toEqual([])
+    }
+  })
+
+  it('answers 503 audit_unavailable without a hook and audit_failed when it throws; nothing is written', async () => {
+    for (const [hook, code] of [
+      ['none', 'auth.audit_unavailable'],
+      ['throws', 'auth.audit_failed']
+    ] as const) {
+      const h = await harness({ hook })
+      await expect(h.actions.suspendTenant(ID, PLATFORM)).rejects.toMatchObject(rejected(code))
+      expect(h.order).not.toContain('registry:update')
+    }
+  })
+
+  // Scenario: the cache fails after the registry wrote. Expected: the error reaches the caller, the
+  // write stands, `failed` is recorded, and the repeat completes (status already wanted → success).
+  it('reports a failed cache write, keeps the write, and the repeat completes', async () => {
+    const h = await harness({ cacheFails: true })
+
+    await expect(h.actions.suspendTenant(ID, PLATFORM)).rejects.toMatchObject(
+      rejected('auth.tenant_registry_unavailable')
+    )
+    expect(h.events.map((e) => e.outcome)).toEqual(['requested', 'failed'])
+    expect((await h.registry.findById('acme-id'))?.status).toBe('suspended')
+
+    h.cache.fails = false
+    await expect(h.actions.suspendTenant(ID, PLATFORM)).resolves.toMatchObject({
+      status: 'suspended'
+    })
+  })
+
+  it('turns a registry that throws into 503 and records failed', async () => {
+    const h = await harness()
+    h.registry.update = (): Promise<never> => Promise.reject(new Error('db down'))
+
+    await expect(h.actions.suspendTenant(ID, PLATFORM)).rejects.toMatchObject(
+      rejected('auth.tenant_registry_unavailable')
+    )
+  })
+})

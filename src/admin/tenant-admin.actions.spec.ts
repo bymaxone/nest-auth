@@ -21,6 +21,7 @@ import { AdminAuditRunner } from './admin-audit-runner'
 import { TenantAdminActions } from './tenant-admin.actions'
 import type { CreateTenantInput } from './tenant-admin.actions'
 import { TenantAdminService } from './tenant-admin.service'
+import { TenantStatusActions } from './tenant-status.actions'
 
 const PLATFORM = { plane: 'platform', userId: 'staff-1', role: 'SUPER' } as const
 const SYSTEM = { system: true, name: 'bootstrap' } as const
@@ -117,14 +118,12 @@ function harness(setup: Setup = {}): Harness {
       minDeletionDelayDays: 0
     }
   }
-  const actions = new TenantAdminActions(
-    options,
-    new AdminAuditRunner(recordingHooks(setup, order, events)),
-    recordingGate(setup, order, cache),
-    registry
-  )
+  const audit = new AdminAuditRunner(recordingHooks(setup, order, events))
+  const gate = recordingGate(setup, order, cache)
+  const actions = new TenantAdminActions(options, audit, gate, registry)
+  const statuses = new TenantStatusActions(options, audit, gate, registry)
   return {
-    service: new TenantAdminService(options, registry, actions),
+    service: new TenantAdminService(options, registry, actions, statuses),
     registry: base ?? memory,
     order,
     events,
@@ -157,6 +156,26 @@ describe('TenantAdminActions — who may write', () => {
     [
       'updateTenant',
       (h: Harness) => h.service.updateTenant('acme-id', 1, { displayName: 'New' }, OWNER_OF_ACME)
+    ],
+    [
+      'suspendTenant',
+      (h: Harness) => h.service.suspendTenant({ tenantId: 'acme-id' }, OWNER_OF_ACME)
+    ],
+    [
+      'resumeTenant',
+      (h: Harness) => h.service.resumeTenant({ tenantId: 'acme-id' }, OWNER_OF_ACME)
+    ],
+    [
+      'scheduleTenantDeletion',
+      (h: Harness) =>
+        h.service.scheduleTenantDeletion(
+          { tenantId: 'acme-id', deleteAfter: new Date(Date.now() + 86_400_000) },
+          OWNER_OF_ACME
+        )
+    ],
+    [
+      'cancelTenantDeletion',
+      (h: Harness) => h.service.cancelTenantDeletion({ tenantId: 'acme-id' }, OWNER_OF_ACME)
     ]
   ])('%s refuses a dashboard owner of the same tenant', async (_name, call) => {
     const h = harness()
