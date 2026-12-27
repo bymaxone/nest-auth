@@ -20,6 +20,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Fixed
 
+- A non-object `events` (text, a boolean, a number or an array) is now refused at boot with an error that names the option and the type received; it used to boot with the defaults and drop the value without a word, so `events.mode: 'required'` written as text was lost. **Apply to a derived backend:** a host that passes anything but an object as `events` now fails at boot; pass the group as an object or leave it out.
 - The service-key guard no longer turns an outage of the host's `tenantIdResolver` into `401 auth.api_key_invalid`. A resolver
   that throws `auth.service_unavailable` or `auth.tenant_registry_unavailable` now gets that 503, and the request ends as a
   `denied` `onApiKeyRequest` event with reason `store_error` that names the key and its tenant, and an `AUTH_STORE_FAILED` log line with operation
