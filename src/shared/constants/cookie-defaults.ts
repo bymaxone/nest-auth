@@ -7,10 +7,9 @@
  * clients can reference them without pulling in any server-side runtime.
  *
  * @remarks
- * If a consumer overrides cookie names on the server (through the
- * `cookies` option the `useFactory` of `BymaxAuthModule.registerAsync()` returns), client code MUST be
- * configured with the matching values — these constants reflect only the
- * library defaults.
+ * If a consumer overrides cookie names on the server (through the `cookies` option the
+ * `useFactory` of `BymaxAuthModule.registerAsync()` returns), client code MUST be configured
+ * with the matching values — these constants reflect only the library defaults.
  */
 
 /**

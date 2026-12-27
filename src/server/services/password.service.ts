@@ -271,9 +271,8 @@ function parseStoredHash(hash: string): ParsedHash | null {
  * @remarks
  * **Cost parameters:** Taken from `options.password` at construction time.
  * Defaults are `costFactor = 131072 (2^17)`, `blockSize = 8`, `parallelization = 1` — OWASP's
- * recommended minimum for scrypt. Override it in
- * the `useFactory` of `BymaxAuthModule.registerAsync()`, returning
- * `{ password: { costFactor: 65536 } }`.
+ * recommended minimum for scrypt. Override it in the `useFactory` of
+ * `BymaxAuthModule.registerAsync()`, returning `{ password: { costFactor: 65536 } }`.
  * Validated at startup by `resolveOptions()` — values below `16384 (2^14)` are rejected.
  *
  * **Security:** Comparison uses `crypto.timingSafeEqual` to prevent timing
