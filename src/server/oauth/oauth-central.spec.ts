@@ -289,7 +289,7 @@ describe('redeemHandoffSignIn', () => {
     await expect(redeemHandoffSignIn(deps, CODE, req(), STATE, CLIENT)).resolves.toBeDefined()
   })
 
-  it('spends the code before it checks anything else, so a refused attempt cannot be retried', async () => {
+  it('spends the code before the host check, so a refused host cannot retry it', async () => {
     const { deps, getdel } = build({})
     await failure(redeemHandoffSignIn(deps, CODE, req('evil.example.net'), STATE, CLIENT))
     expect(getdel).toHaveBeenCalledTimes(1)

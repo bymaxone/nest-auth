@@ -86,6 +86,8 @@ describe('withErrorParam', () => {
   it('treats an address that does not start with a slash as an absolute one', () => {
     const exception = new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
 
-    expect(() => withErrorParam('login', exception)).toThrow()
+    expect(() => withErrorParam('login', exception)).toThrow(
+      expect.objectContaining({ code: 'ERR_INVALID_URL' })
+    )
   })
 })

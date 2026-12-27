@@ -219,6 +219,7 @@ describe('createAuthProxy — classifier branches', () => {
       )
 
       expect(response.headers.get('location')).toBeNull()
+      expect(response.status).toBe(200)
     }
   )
 

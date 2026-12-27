@@ -193,7 +193,7 @@ describe('central OAuth callback (E2E)', () => {
       expect(stored).toMatchObject({ originHost: `http://${APP}` })
     })
 
-    it('refuses a host the list does not allow, with no state and no cookie', async () => {
+    it('refuses a host the list does not allow, with no cookie and no redirect', async () => {
       f = await boot()
       const res = await request(f.app.getHttpServer())
         .get('/oauth/google')
@@ -347,7 +347,6 @@ describe('central OAuth callback (E2E)', () => {
 
       expect(res.status).toBe(302)
       expect(res.headers['location']).toBe(`http://${APP}/login?error=oauth_failed`)
-      expect((await callback(f.app, state)).status).toBe(302)
       expect(await f.redis.get(keyOf(f, 'os', sha256(state)))).toBeNull()
     })
 

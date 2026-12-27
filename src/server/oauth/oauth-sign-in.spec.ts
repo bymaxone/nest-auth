@@ -226,7 +226,7 @@ describe('oauth sign-in halves', () => {
       })
     })
 
-    it('reads the account again by id and tenant, and keeps the record epoch', async () => {
+    it('reads the account again by id and tenant, and answers the record epoch', async () => {
       const resolved = await reopenSignIn(deps(), record(), request, accepts)
 
       expect(userRepo.findById).toHaveBeenCalledWith({ id: 'user-1', tenantId: 'tenant-1' })
@@ -266,15 +266,15 @@ describe('oauth sign-in halves', () => {
     })
 
     it.each([
-      ['an account that is gone', null],
-      ['an account of another tenant', { ...AUTH_USER, tenantId: 'tenant-2' }],
-      ['a blocked account', { ...AUTH_USER, status: 'BANNED' }]
-    ])('refuses %s', async (_name, account) => {
+      ['an account that is gone', null, 'auth.oauth_failed'],
+      ['an account of another tenant', { ...AUTH_USER, tenantId: 'tenant-2' }, 'auth.oauth_failed'],
+      ['a blocked account', { ...AUTH_USER, status: 'BANNED' }, 'auth.account_banned']
+    ])('refuses %s', async (_name, account, code) => {
       userRepo.findById.mockResolvedValue(account)
 
-      await expect(reopenSignIn(deps(), record(), request, accepts)).rejects.toBeInstanceOf(
-        AuthException
-      )
+      await expect(reopenSignIn(deps(), record(), request, accepts)).rejects.toMatchObject({
+        response: { error: { code } }
+      })
     })
 
     it('refuses an address that is not verified where verification is required', async () => {
@@ -285,7 +285,7 @@ describe('oauth sign-in halves', () => {
       }
 
       await expect(reopenSignIn(strict, record(), request, accepts)).rejects.toMatchObject({
-        message: expect.any(String)
+        response: { error: { code: 'auth.email_not_verified' } }
       })
     })
 
@@ -317,7 +317,7 @@ describe('oauth sign-in halves', () => {
           request,
           null
         )
-      ).rejects.toMatchObject({ message: expect.any(String) })
+      ).rejects.toMatchObject({ response: { error: { code: 'auth.invalid_invitation_token' } } })
     })
 
     it('opens the session of the handoff request through openSignIn', async () => {

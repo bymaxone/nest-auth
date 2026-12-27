@@ -145,6 +145,8 @@ describe('vetOrigin', () => {
       const checked = only(jest.fn().mockResolvedValue(answer))
       await expect(vetOrigin(checked, 'https', 'x.example.org')).resolves.toBe(expected)
       expect(checked.logger.warn).not.toHaveBeenCalled()
+      expect(checked.logger.log).not.toHaveBeenCalled()
+      expect(checked.logger.error).not.toHaveBeenCalled()
     })
 
     it.each([[false], ['yes'], [1], [{}], [undefined]])('refuses the answer %p', async (answer) => {
@@ -165,11 +167,17 @@ describe('originOfRequest', () => {
     const req = {
       protocol: 'http',
       host: 'app.example.com',
-      headers: { 'x-forwarded-proto': 'https', 'x-forwarded-host': 'app.example.com' }
+      headers: { 'x-forwarded-proto': 'https', 'x-forwarded-host': 'evil.example.net' }
     }
     await expect(
       originOfRequest(req as never, rules({ allowedHosts: ['app.example.com:443'] }, false))
     ).resolves.toBeNull()
+    await expect(
+      originOfRequest(
+        { ...req, protocol: 'https' } as never,
+        rules({ allowedHosts: ['app.example.com'] }, false)
+      )
+    ).resolves.toBe('https://app.example.com')
   })
 
   it('answers the origin of an allowed request', async () => {

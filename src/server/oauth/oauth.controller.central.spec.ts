@@ -36,6 +36,21 @@ const service = {
   issueIdTokenNonce: jest.fn()
 }
 const delivery = { deliverAuthResponse: jest.fn() }
+/** Every route handler of the controller except `handoff`, by name; the provider routes are among them. */
+function otherHandlers(): Array<[string, object]> {
+  const out: Array<[string, object]> = []
+  for (const name of Object.getOwnPropertyNames(OAuthController.prototype)) {
+    const value: unknown = Object.getOwnPropertyDescriptor(OAuthController.prototype, name)?.value
+    if (name !== 'constructor' && name !== 'handoff' && typeof value === 'function') {
+      out.push([name, value])
+    }
+  }
+  expect(out.map(([name]) => name)).toEqual(
+    expect.arrayContaining(['initiate', 'callback', 'nonce', 'token'])
+  )
+  return out
+}
+
 const CODE = 'a'.repeat(64)
 const STATE = 's'.repeat(64)
 
@@ -144,7 +159,7 @@ describe('OAuthController in the central callback mode', () => {
       expect(service.handleCentralCallback.mock.calls[0]?.[1]).toBeUndefined()
     })
 
-    it('writes the provider error to the log, and the code the provider sent', async () => {
+    it('writes the provider error to the log, and names no provider', async () => {
       const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {})
       service.handleCentralCallback.mockResolvedValue('https://app.example.com/x')
 
@@ -209,6 +224,10 @@ describe('OAuthController in the central callback mode', () => {
         userAgent: 'UA'
       })
       expect(res.clearCookie).toHaveBeenCalledTimes(1)
+      expect(res.clearCookie).toHaveBeenCalledWith(
+        'oauth_state',
+        expect.objectContaining({ httpOnly: true, path: '/' })
+      )
     })
 
     it('passes an empty user agent when the request carries none', async () => {
@@ -263,7 +282,11 @@ describe('OAuthController in the central callback mode', () => {
       const out = await controller.handoff({ code: CODE }, req(), res)
 
       expect(out).toEqual({ mfaRequired: true, mfaTempToken: 'tmp' })
-      expect(res.cookie).toHaveBeenCalled()
+      expect(res.cookie).toHaveBeenCalledWith(
+        'mfa_temp_token',
+        'tmp',
+        expect.objectContaining({ httpOnly: true })
+      )
       expect(delivery.deliverAuthResponse).not.toHaveBeenCalled()
     })
 
@@ -285,6 +308,10 @@ describe('OAuthController in the central callback mode', () => {
 
       expect(res.redirect).toHaveBeenCalledWith('/login?error=oauth_failed')
       expect(res.clearCookie).toHaveBeenCalledTimes(1)
+      expect(res.clearCookie).toHaveBeenCalledWith(
+        'oauth_state',
+        expect.objectContaining({ httpOnly: true, path: '/' })
+      )
     })
 
     it('lets an unavailable store through as the error it is', async () => {
@@ -297,30 +324,43 @@ describe('OAuthController in the central callback mode', () => {
       expect(Reflect.getMetadata(GUARDS_METADATA, OAuthController.prototype.handoff)).toEqual([
         CentralCallbackGuard
       ])
-      expect(
-        Reflect.getMetadata(GUARDS_METADATA, OAuthController.prototype.callback)
-      ).toBeUndefined()
+      expect(Reflect.getMetadata(GUARDS_METADATA, OAuthController)).not.toContain(
+        CentralCallbackGuard
+      )
+      for (const [name, handler] of otherHandlers()) {
+        expect([name, Reflect.getMetadata(GUARDS_METADATA, handler)]).toEqual([name, undefined])
+      }
     })
 
     it('stamps no-referrer on the handoff route alone', () => {
       expect(Reflect.getMetadata(INTERCEPTORS_METADATA, OAuthController.prototype.handoff)).toEqual(
         [NoReferrerInterceptor]
       )
-      expect(
-        Reflect.getMetadata(INTERCEPTORS_METADATA, OAuthController.prototype.callback)
-      ).toBeUndefined()
-      expect(
-        Reflect.getMetadata(INTERCEPTORS_METADATA, OAuthController.prototype.initiate)
-      ).toBeUndefined()
+      expect(Reflect.getMetadata(INTERCEPTORS_METADATA, OAuthController) ?? []).not.toContain(
+        NoReferrerInterceptor
+      )
+      for (const [name, handler] of otherHandlers()) {
+        expect([name, Reflect.getMetadata(INTERCEPTORS_METADATA, handler)]).toEqual([
+          name,
+          undefined
+        ])
+      }
     })
 
-    it('declares the handoff throttle under both decorators, and ahead of the provider routes', () => {
-      expect(Reflect.getMetadata(AUTH_RATE_LIMIT_KEY, OAuthController.prototype.handoff)).toEqual({
-        limit: 10,
-        ttl: 60_000
-      })
+    it('declares the handoff throttle under both decorators', () => {
+      const handler = OAuthController.prototype.handoff
+      expect(Reflect.getMetadata(AUTH_RATE_LIMIT_KEY, handler)).toEqual({ limit: 10, ttl: 60_000 })
+      expect(Reflect.getMetadata('THROTTLER:LIMITdefault', handler)).toBe(10)
+      expect(Reflect.getMetadata('THROTTLER:TTLdefault', handler)).toBe(60_000)
+    })
+
+    it('declares the handoff route ahead of every provider route', () => {
       const names = Object.getOwnPropertyNames(OAuthController.prototype)
-      expect(names.indexOf('handoff')).toBeLessThan(names.indexOf('initiate'))
+      for (const provider of ['initiate', 'callback', 'nonce', 'token']) {
+        expect(names.indexOf('handoff')).toBeGreaterThanOrEqual(0)
+        expect(names.indexOf(provider)).toBeGreaterThanOrEqual(0)
+        expect(names.indexOf('handoff')).toBeLessThan(names.indexOf(provider))
+      }
     })
   })
 })

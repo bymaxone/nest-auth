@@ -123,15 +123,14 @@ describe('oauth invitation', () => {
     })
 
     it('lets a refusal of completeOAuth through', async () => {
-      accepts.completeOAuth.mockRejectedValue(
-        new AuthException(AUTH_ERROR_CODES.INVALID_INVITATION_TOKEN)
-      )
+      const refusal = new AuthException(AUTH_ERROR_CODES.INVALID_INVITATION_TOKEN)
+      accepts.completeOAuth.mockRejectedValue(refusal)
       const reopened = reopenInvitation(accepts, {
         hash: HASH,
         hostAsked: false
       })
 
-      await expect(reopened.complete(USER, false, CONTEXT)).rejects.toBeInstanceOf(AuthException)
+      await expect(reopened.complete(USER, false, CONTEXT)).rejects.toBe(refusal)
     })
   })
 })
