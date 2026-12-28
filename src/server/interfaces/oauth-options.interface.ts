@@ -51,9 +51,10 @@ export interface OAuthCentralCallbackOptions {
    *
    * The library never applies `routePrefix`: the host mounts the controllers, and the library cannot see where.
    * With `app.setGlobalPrefix('api')` alone the path is `'/api/oauth/handoff'`; `'/api/auth/oauth/handoff'` is for a
-   * mount at `api/auth`. Boot refuses the case it can see: with this unset, a provider `callbackUrl` whose path ends
-   * in `/oauth/<provider>/callback` and whose mount before it is not exactly `/<routePrefix>`. Nothing is derived
-   * from the `callbackUrl`, because a proxy may mount the central host differently from the originating hosts.
+   * mount at `api/auth`. Boot refuses the cases it can see: with this unset, a provider `callbackUrl` whose path
+   * contains `//`, or ends in `/oauth/<provider>/callback` with a mount before it that is not exactly
+   * `/<routePrefix>`. Nothing is derived from the `callbackUrl`, because a proxy may mount the central host
+   * differently from the originating hosts.
    */
   handoffPath?: string
 }

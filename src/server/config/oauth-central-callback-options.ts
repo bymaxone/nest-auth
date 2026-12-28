@@ -124,7 +124,8 @@ function pathnameOf(path: string): string {
 /**
  * Refuses a `callbackUrl` whose mount is not `/<routePrefix>`, when `handoffPath` is not set. The library never
  * applies `routePrefix`: the host mounts the controllers, so the callback path shows where they are mounted, and the
- * default handoff address would miss the route and answer `404` whenever the two differ.
+ * default handoff address would miss the route and answer `404` whenever the two differ. A `//` anywhere in the path
+ * is refused first: the router answers `404` to it, and a path that does not end in the tail would skip the comparison.
  */
 function validateCallbackMounts(oauth: object, routePrefix: string): void {
   const expected = pathnameOf(underPrefix(routePrefix, 'oauth')).slice(0, -'/oauth'.length)
@@ -134,6 +135,13 @@ function validateCallbackMounts(oauth: object, routePrefix: string): void {
     if (typeof callbackUrl !== 'string') continue
     const tail = pathnameOf(`/oauth/${provider}/callback`)
     const served = new URLOf(callbackUrl).pathname
+    if (served.includes('//')) {
+      throw new Error(
+        `[BymaxAuthModule] oauth.${provider}.callbackUrl has an empty segment in its path '${served}': the router ` +
+          `answers 404 to a path with '//', so the provider's redirect would never reach the callback. Write the ` +
+          `callbackUrl without '//', or set oauth.centralCallback.handoffPath if a proxy merges the slashes.`
+      )
+    }
     const pathname = served.endsWith('/') ? served.slice(0, -1) : served
     if (!pathname.endsWith(tail)) continue
     const mount = pathname.slice(0, -tail.length)
@@ -142,7 +150,7 @@ function validateCallbackMounts(oauth: object, routePrefix: string): void {
         `[BymaxAuthModule] oauth.${provider}.callbackUrl shows the controllers mounted at '${mount}/', but ` +
           `routePrefix is '${routePrefix}' and the handoff redirect would go to '${expected}${HANDOFF_SUFFIX}' ` +
           `and miss it. Set oauth.centralCallback.handoffPath to the whole public path of the handoff route on ` +
-          `the originating hosts, for example '${`${mount}${HANDOFF_SUFFIX}`.replace(/\/{2,}/g, '/')}'.`
+          `the originating hosts, for example '${mount}${HANDOFF_SUFFIX}'.`
       )
     }
   }

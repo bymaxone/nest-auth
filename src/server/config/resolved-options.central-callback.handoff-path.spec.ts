@@ -187,8 +187,7 @@ describe('oauth.centralCallback.handoffPath', () => {
         'a route prefix under no mount',
         'api/auth',
         'https://auth.example.com/auth/oauth/google/callback'
-      ],
-      ['extra slashes', 'auth', 'https://auth.example.com//api//oauth/google/callback']
+      ]
     ])('is refused for %s', (_name, routePrefix, callbackUrl) => {
       expect(() =>
         resolveOptions(
@@ -258,10 +257,43 @@ describe('oauth.centralCallback.handoffPath', () => {
         ).toThrow(/shows the controllers mounted at '\/api\/'/)
       })
 
-      it('is refused with an empty segment in the mount, and the path it suggests has none', () => {
+      it.each([
+        ['before the mount', '//auth/oauth/google/callback'],
+        ['inside the mount', '/auth//oauth/google/callback'],
+        ['inside the tail', '/auth/oauth//google/callback'],
+        ['before callback', '/auth/oauth/google//callback'],
+        ['at the end', '/auth/oauth/google/callback//'],
+        ['at the end, three slashes', '/auth/oauth/google/callback///']
+      ])('is refused with an empty segment %s, whatever the mount is', (_where, path) => {
+        expect(() => resolveOptions(withPrefix('auth', `https://auth.example.com${path}`))).toThrow(
+          new Error(
+            `[BymaxAuthModule] oauth.google.callbackUrl has an empty segment in its path '${path}': the router ` +
+              `answers 404 to a path with '//', so the provider's redirect would never reach the callback. Write the ` +
+              `callbackUrl without '//', or set oauth.centralCallback.handoffPath if a proxy merges the slashes.`
+          )
+        )
+      })
+
+      it('leaves the query of the callbackUrl out of the message about an empty segment', () => {
+        const callbackUrl =
+          'https://auth.example.com/auth//oauth/google/callback?client_secret=hush#frag'
+        expect(() => resolveOptions(withPrefix('auth', callbackUrl))).toThrow(
+          expect.objectContaining({
+            message: expect.not.stringMatching(/hush|client_secret|frag|\?/)
+          })
+        )
+      })
+
+      it('lets a host that sets handoffPath boot with an empty segment, as a proxy that merges slashes serves it', () => {
         expect(() =>
-          resolveOptions(withPrefix('api', 'https://auth.example.com/api//oauth/google/callback'))
-        ).toThrow(/mounted at '\/api\/\/'.*for example '\/api\/oauth\/handoff'\./s)
+          resolveOptions(
+            given(
+              { handoffPath: '/auth/oauth/handoff' },
+              { routePrefix: 'auth' },
+              { callbackUrl: 'https://auth.example.com/auth//oauth/google/callback//' }
+            )
+          )
+        ).not.toThrow()
       })
 
       it.each([

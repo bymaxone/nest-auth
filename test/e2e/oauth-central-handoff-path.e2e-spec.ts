@@ -210,6 +210,12 @@ describe('central OAuth callback under a global prefix (E2E)', () => {
       )
     })
 
+    it('refuses a callbackUrl that ends in two slashes, which the router answers with 404', async () => {
+      await expect(boot({ at: 'auth', callbackEnd: '//' }, {})).rejects.toThrow(
+        /oauth\.google\.callbackUrl has an empty segment in its path '\/auth\/oauth\/google\/callback\/\/'[\s\S]*or set oauth\.centralCallback\.handoffPath/
+      )
+    })
+
     it('refuses a mount at the root with the default routePrefix', async () => {
       await expect(boot({ at: '' }, {})).rejects.toThrow(/mounted at '\/'[\s\S]*'\/oauth\/handoff'/)
     })
