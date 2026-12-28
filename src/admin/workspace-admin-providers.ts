@@ -14,11 +14,14 @@ import {
   BYMAX_AUTH_OPTIONS,
   BYMAX_AUTH_WORKSPACE_REPOSITORY,
   MembershipService,
+  WorkspaceAccessService,
   WorkspaceInvitationService,
+  WorkspaceService,
   guardWorkspaceRepository
 } from '@bymax-one/nest-auth'
 import type { IUserRepository, IWorkspaceRepository, ResolvedOptions } from '@bymax-one/nest-auth'
 
+import { AdminAuditRunner } from './admin-audit-runner'
 import { BYMAX_AUTH_ADMIN_USERS } from './admin-options'
 import { BYMAX_AUTH_ADMIN_WORKSPACES } from './workspace-admin-tokens'
 import { WorkspaceAdminService } from './workspace-admin.service'
@@ -42,17 +45,36 @@ export function workspaceAdminProviders(): Provider[] {
         options: ResolvedOptions,
         workspaces: IWorkspaceRepository | undefined,
         users: IUserRepository,
+        audit: AdminAuditRunner,
         members?: MembershipService,
+        lifecycle?: WorkspaceService,
+        access?: WorkspaceAccessService,
         invitations?: WorkspaceInvitationService
       ): WorkspaceAdminService | undefined =>
-        options.workspaces === undefined || workspaces === undefined || members === undefined
+        options.workspaces === undefined ||
+        workspaces === undefined ||
+        members === undefined ||
+        lifecycle === undefined ||
+        access === undefined
           ? undefined
-          : new WorkspaceAdminService(options, workspaces, users, members, invitations),
+          : new WorkspaceAdminService(
+              options,
+              workspaces,
+              users,
+              members,
+              lifecycle,
+              access,
+              audit,
+              invitations
+            ),
       inject: [
         BYMAX_AUTH_OPTIONS,
         BYMAX_AUTH_ADMIN_WORKSPACES,
         BYMAX_AUTH_ADMIN_USERS,
+        AdminAuditRunner,
         { token: MembershipService, optional: true },
+        { token: WorkspaceService, optional: true },
+        { token: WorkspaceAccessService, optional: true },
         { token: WorkspaceInvitationService, optional: true }
       ]
     }

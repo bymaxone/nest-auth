@@ -4388,8 +4388,9 @@ port's `removeAllForUser` (every membership status, every workspace status, one 
 `member.removed` audit row per removal). It refuses with `409 auth.last_owner` and
 `details.workspaces` while the account is the only owner of an active or suspended workspace. A
 workspace pending deletion does not block, because no one can finalize it early; the owner's
-membership there is removed, the workspace can no longer be restored, and it is deleted when its
-grace period ends. A cache bump that fails after the commit throws `MembershipBumpFailedError`
+membership there is removed, so no member can restore the workspace any more; an operator still can
+during the grace period, and it then comes back `active` with no owner. It is deleted when its grace
+period ends. A cache bump that fails after the commit throws `MembershipBumpFailedError`
 carrying the removed and the failed memberships. The rules and vectors are in the
 `workspaceAccountRemoval` section of `conformance/wire-contract.json`.
 

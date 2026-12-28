@@ -540,7 +540,8 @@ export const OPERATION_ERRORS: Readonly<
       'auth.account_locked',
       'auth.reauthentication_required',
       'auth.forbidden',
-      'auth.last_owner'
+      'auth.last_owner',
+      'auth.workspace_status_conflict'
     ],
     'AccountDeletionController.readStatus': ['throttle', 'jwt', 'accountStatus']
   },
@@ -656,6 +657,7 @@ export const OPERATION_ERRORS: Readonly<
       'jwt',
       'accountStatus',
       'workspace',
+      'auth.workspace_status_conflict',
       ...REAUTH
     ],
     'WorkspaceController.restore': [
@@ -664,7 +666,8 @@ export const OPERATION_ERRORS: Readonly<
       'throttle',
       'jwt',
       'accountStatus',
-      'workspace'
+      'workspace',
+      'auth.workspace_status_conflict'
     ],
     'WorkspaceController.changeRole': [
       'origin',

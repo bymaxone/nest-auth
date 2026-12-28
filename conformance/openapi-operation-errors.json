@@ -304,7 +304,7 @@
         "auth.reauthentication_required",
         "auth.untrusted_origin"
       ],
-      "409": ["auth.last_owner"],
+      "409": ["auth.last_owner", "auth.workspace_status_conflict"],
       "415": ["auth.validation"],
       "429": ["auth.account_locked", "auth.too_many_requests"]
     },
@@ -842,7 +842,7 @@
         "auth.workspace_suspended"
       ],
       "404": ["auth.workspace_not_found"],
-      "409": ["auth.workspace_pending_deletion"],
+      "409": ["auth.workspace_pending_deletion", "auth.workspace_status_conflict"],
       "415": ["auth.validation"],
       "429": ["auth.too_many_requests"]
     },
@@ -862,7 +862,7 @@
         "auth.workspace_suspended"
       ],
       "404": ["auth.workspace_not_found"],
-      "409": ["auth.workspace_pending_deletion"],
+      "409": ["auth.workspace_pending_deletion", "auth.workspace_status_conflict"],
       "415": ["auth.validation"],
       "429": ["auth.account_locked", "auth.too_many_requests"]
     },

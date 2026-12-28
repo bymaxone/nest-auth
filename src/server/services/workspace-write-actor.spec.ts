@@ -147,6 +147,11 @@ const WORKSPACE_METHODS: Record<string, Entry> = {
     method: 'updateStatus',
     run: (s) => s.workspace.restore(WORKSPACE_REF, ACTOR, CONTEXT)
   },
+  changeStatusForOperator: {
+    kind: 'exempt',
+    reason:
+      'an operator, not a member, authorizes it: the admin service audits the platform or dashboard actor and passes its id and plane in the event'
+  },
   finalizeDeletion: {
     kind: 'exempt',
     reason: 'a host job runs it; no member authorized it, so there is no actor to check'
@@ -272,7 +277,7 @@ describe('the acting member on every write the workspace services make', () => {
       (entry) => entry.kind === 'exempt'
     )
 
-    expect(exempt.length).toBe(8)
+    expect(exempt.length).toBe(9)
     for (const entry of exempt) {
       expect(entry.kind === 'exempt' && entry.reason.length > 20).toBe(true)
     }
