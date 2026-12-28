@@ -110,36 +110,36 @@ function domainsOf(value: unknown, context: TenantWriteContext): readonly string
   // `Array.from` reads a hole as `undefined`, which the check below refuses; `map` would skip it.
   const domains = Array.from(value as unknown[], (item) => {
     if (typeof item !== 'string' || !DOMAIN.test(item)) throw invalid()
-    // A name directly under the base domain is a host label's, which the port cannot see.
+    // The base domain, and any name under it, is a host label's: the gate never resolves it as a domain.
     const base = context.baseDomain
-    if (
-      base !== null &&
-      item.endsWith(`.${base}`) &&
-      !item.slice(0, -base.length - 1).includes('.')
-    ) {
-      throw invalid()
-    }
+    if (base !== null && (item === base || item.endsWith(`.${base}`))) throw invalid()
     return item
   })
   if (new Set(domains).size !== domains.length) throw invalid()
   return domains
 }
 
+/** The length of `value` in characters, as the port counts them: a code point is one. */
+function characters(value: string): number {
+  return Array.from(value).length
+}
+
 function metadataOf(value: unknown): Readonly<Record<string, string>> {
   const record = recordOf(value)
-  const entries = Object.keys(record).map((key): [string, string] => {
+  const keys = Object.keys(record)
+  if (keys.length > MAX_METADATA_KEYS) throw invalid()
+  const entries = keys.map((key): [string, string] => {
     const item: unknown = own(record, key)
     if (
       key.length === 0 ||
-      key.length > MAX_METADATA_KEY ||
+      characters(key) > MAX_METADATA_KEY ||
       typeof item !== 'string' ||
-      item.length > MAX_METADATA_VALUE
+      characters(item) > MAX_METADATA_VALUE
     ) {
       throw invalid()
     }
     return [key, item]
   })
-  if (entries.length > MAX_METADATA_KEYS) throw invalid()
   return Object.fromEntries(entries)
 }
 

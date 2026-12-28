@@ -33,7 +33,7 @@ import {
 } from '../__tests__/tenant-admin.fixtures'
 
 describe('TenantAdminActions — who may write', () => {
-  // Scenario: an actor that is not on the platform plane, table-driven over the S3a writes. Expected:
+  // Scenario: an actor that is not on the platform plane, table-driven over the tenant writes. Expected:
   // `auth.forbidden`, the registry and the audit hook untouched.
   it.each([
     ['createTenant', (h: Harness) => h.service.createTenant(NEW_TENANT, OWNER_OF_ACME)],
@@ -139,7 +139,9 @@ describe('TenantAdminActions — input', () => {
     ['a metadata key of 65 characters', { ...NEW_TENANT, metadata: { ['k'.repeat(65)]: 'v' } }],
     ['a metadata value of 513 characters', { ...NEW_TENANT, metadata: { k: 'v'.repeat(513) } }],
     ['a metadata value that is not a string', { ...NEW_TENANT, metadata: { k: 1 } }],
-    ['an empty metadata key', { ...NEW_TENANT, metadata: { '': 'v' } }]
+    ['an empty metadata key', { ...NEW_TENANT, metadata: { '': 'v' } }],
+    ['a metadata key of 65 emoji', { ...NEW_TENANT, metadata: { ['😀'.repeat(65)]: 'v' } }],
+    ['a metadata value of 513 emoji', { ...NEW_TENANT, metadata: { k: '😀'.repeat(513) } }]
   ])('createTenant refuses %s', async (_name, input) => {
     const h = harness()
 
@@ -150,8 +152,9 @@ describe('TenantAdminActions — input', () => {
     expect(h.order).toEqual([])
   })
 
-  // Scenario: a name directly under the base domain belongs to a host label. Expected: refused; a deeper
-  // name, or one under another domain, is accepted.
+  // Scenario: the base domain and every name under it belong to the host labels. Expected: refused on a create
+  // and on an update; a name that only ends with the same text, with no dot before it, and a name under
+  // another domain are accepted.
   it('accepts an input object that has no prototype', async () => {
     const h = harness()
     const bare = Object.assign(Object.create(null) as object, NEW_TENANT)
@@ -163,18 +166,39 @@ describe('TenantAdminActions — input', () => {
     })
   })
 
-  it('refuses a domain that equals <label>.<baseDomain> and accepts the others', async () => {
+  it.each([
+    ['the base domain itself', 'app.example.org'],
+    ['a name one level under it', 'acme.app.example.org'],
+    ['a name two levels under it', 'a.b.app.example.org']
+  ])('refuses %s as a domain', async (_name, domain) => {
     const h = harness({ baseDomain: 'app.example.org' })
 
     await expect(
-      h.service.createTenant({ ...NEW_TENANT, domains: ['acme.app.example.org'] }, PLATFORM)
+      h.service.createTenant({ ...NEW_TENANT, domains: [domain] }, PLATFORM)
     ).rejects.toMatchObject(rejected('auth.validation'))
     await expect(
-      h.service.createTenant(
-        { ...NEW_TENANT, domains: ['a.b.app.example.org', 'acme.example.com'] },
-        PLATFORM
-      )
-    ).resolves.toMatchObject({ domains: ['a.b.app.example.org', 'acme.example.com'] })
+      h.service.updateTenant('acme-id', 1, { domains: [domain] }, PLATFORM)
+    ).rejects.toMatchObject(rejected('auth.validation'))
+
+    expect(h.order).toEqual([])
+  })
+
+  it('refuses no domain when the module has no base domain, whatever the name ends with', async () => {
+    const h = harness()
+    const domains = ['acme.null', 'acme.example.org']
+
+    await expect(
+      h.service.createTenant({ ...NEW_TENANT, domains }, PLATFORM)
+    ).resolves.toMatchObject({ domains })
+  })
+
+  it('accepts a domain that only ends with the base domain text, or sits under another', async () => {
+    const h = harness({ baseDomain: 'app.example.org' })
+    const domains = ['notapp.example.org', 'acme.example.com', 'example.org']
+
+    await expect(
+      h.service.createTenant({ ...NEW_TENANT, domains }, PLATFORM)
+    ).resolves.toMatchObject({ domains })
   })
 
   // Scenario: the bounds themselves. Expected: accepted.
@@ -182,7 +206,7 @@ describe('TenantAdminActions — input', () => {
     const h = harness()
     const metadata = Object.fromEntries(
       Array.from({ length: 20 }, (_v, i) => [
-        `${'k'.repeat(63)}${i % 10}`.slice(0, 64),
+        `${'k'.repeat(62)}${String(i).padStart(2, '0')}`,
         'v'.repeat(512)
       ])
     )
@@ -197,6 +221,9 @@ describe('TenantAdminActions — input', () => {
       PLATFORM
     )
 
+    expect(Object.keys(metadata)).toHaveLength(20)
+    expect(Object.keys(metadata).every((key) => key.length === 64)).toBe(true)
+    expect(row.metadata).toEqual(metadata)
     expect(row.displayName).toBe('n'.repeat(128))
     expect(row.domains).toHaveLength(10)
     expect(row.hostLabel).toBeNull()
@@ -211,7 +238,9 @@ describe('TenantAdminActions — input', () => {
     ['a last label of four characters', { domains: ['example.info'] }],
     ['128 emoji as a display name', { displayName: '😀'.repeat(128) }],
     ['128 letters as a display name', { displayName: 'n'.repeat(128) }],
-    ['20 metadata keys', { metadata: many(20) }]
+    ['20 metadata keys', { metadata: many(20) }],
+    ['a metadata key of 64 emoji', { metadata: { ['😀'.repeat(64)]: 'v' } }],
+    ['a metadata value of 512 emoji', { metadata: { k: '😀'.repeat(512) } }]
   ])('createTenant accepts %s', async (_name, fields) => {
     const h = harness()
 
@@ -434,9 +463,12 @@ describe('TenantAdminActions — createTenant', () => {
       error: { code: 'auth.tenant_conflict', details: { field } }
     })
     expect(h.order).toEqual(['event:requested', 'registry:create', 'event:failed'])
+    expect(h.events.at(-1)).toMatchObject({ outcome: 'failed' })
+    expect(h.events.at(-1)).not.toHaveProperty(['details', 'outcomeUnknown'])
   })
 
-  // Scenario: the registry throws. Expected: 503 with the host's error as the cause, failed recorded.
+  // Scenario: the registry throws. Expected: 503 with the host's error as the cause, failed recorded, and the
+  // outcome marked unknown because the row may have been stored.
   it('answers 503 when the registry throws, keeping the cause', async () => {
     const { registry } = createInMemoryTenantRegistry()
     const boom = new Error('db down')
@@ -447,6 +479,7 @@ describe('TenantAdminActions — createTenant', () => {
     expect(code(error)).toMatchObject({ error: { code: 'auth.tenant_registry_unavailable' } })
     expect(error.cause).toBe(boom)
     expect(h.order).toEqual(['event:requested', 'registry:create', 'event:failed'])
+    expect(h.events.at(-1)).toMatchObject({ outcome: 'failed', details: { outcomeUnknown: true } })
   })
 
   // Scenario: a registry that answers a different tenant than the one created. Expected: unavailable.
@@ -557,6 +590,8 @@ describe('TenantAdminActions — updateTenant', () => {
     ).rejects.toMatchObject(rejected('auth.tenant_not_found'))
 
     expect(h.order).toEqual(['event:requested', 'registry:update', 'event:failed'])
+    expect(h.events.at(-1)).toMatchObject({ outcome: 'failed' })
+    expect(h.events.at(-1)).not.toHaveProperty(['details', 'outcomeUnknown'])
   })
 
   // Scenario: the caller read version 1 but the row is at 2. Expected: 409 on `version`, nothing retried.
@@ -573,6 +608,8 @@ describe('TenantAdminActions — updateTenant', () => {
       error: { code: 'auth.tenant_conflict', details: { field: 'version' } }
     })
     expect(h.order).toEqual(['event:requested', 'registry:update', 'event:failed'])
+    expect(h.events.at(-1)).toMatchObject({ outcome: 'failed' })
+    expect(h.events.at(-1)).not.toHaveProperty(['details', 'outcomeUnknown'])
   })
 
   // Scenario: a label another tenant holds. Expected: 409 naming `hostLabel`.
@@ -602,6 +639,8 @@ describe('TenantAdminActions — updateTenant', () => {
     await expect(
       h.service.updateTenant('acme-id', 1, { displayName: 'N' }, PLATFORM)
     ).rejects.toMatchObject(rejected('auth.tenant_registry_unavailable'))
+
+    expect(h.events.at(-1)).toMatchObject({ outcome: 'failed', details: { outcomeUnknown: true } })
   })
 
   it('treats a row for another id as unavailable', async () => {

@@ -186,13 +186,21 @@ export class TenantAdminActions {
     return this.audit.open({ action, actor, target: { type: 'tenant', id }, details })
   }
 
-  /** Runs one registry write: a collision is the caller's `auth.tenant_conflict`, anything else the host's outage. */
-  private async write<T>(call: () => Promise<T>): Promise<{ answer: T }> {
+  /**
+   * Runs one registry write: a collision is the caller's `auth.tenant_conflict`, anything else the host's outage.
+   * A collision closes the record `failed`: the registry refused the write. Any other rejection closes it
+   * `failed` with `outcomeUnknown: true`, because the registry may have stored the row before it failed.
+   */
+  private async write<T>(call: () => Promise<T>, record: AdminAuditRecord): Promise<{ answer: T }> {
     try {
       // Boxed: returning the host's object from an async function would read its `then` once more.
       return { answer: await call() }
     } catch (error) {
-      if (isTenantConflict(error)) throw this.conflict(error.field)
+      if (isTenantConflict(error)) {
+        await record.close('failed')
+        throw this.conflict(error.field)
+      }
+      await record.close('failed', { outcomeUnknown: true })
       throw new AuthException(AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE, undefined, {
         cause: error
       })
@@ -205,20 +213,14 @@ export class TenantAdminActions {
 
   /**
    * Runs one registry write and closes the record `failed` when it throws or when `refuse` names a refusal
-   * for what it resolved; nothing was written then, as far as the port says.
+   * for what it resolved; the registry stored nothing then, as far as the port says.
    */
   private async attempt(
     record: AdminAuditRecord,
     call: () => Promise<unknown>,
     refuse?: (answer: unknown) => AuthException | null
   ): Promise<{ answer: unknown }> {
-    let answer: unknown
-    try {
-      answer = (await this.write(call)).answer
-    } catch (error) {
-      await record.close('failed')
-      throw error
-    }
+    const { answer } = await this.write(call, record)
     const refusal = refuse?.(answer) ?? null
     if (refusal === null) return { answer }
     await record.close('failed')

@@ -40,9 +40,9 @@ export interface TenantAdminConfig {
   canList: boolean
   /** Whether the registry implements `countByStatus`. */
   canCount: boolean
-  /** Whether the registry implements `create`, so `createTenant` can run. */
+  /** Whether the registry implements `create`. Reports the registry method only: a write also needs `onAdminAction`. */
   canCreate: boolean
-  /** Whether the registry implements `update`, so `updateTenant` can run. */
+  /** Whether the registry implements `update`. Reports the registry method only: a write also needs `onAdminAction`. */
   canUpdate: boolean
   /** The mode of `tenants.mode`. */
   mode: ResolvedOptions['tenants']['mode']
