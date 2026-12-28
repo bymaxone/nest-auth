@@ -289,6 +289,25 @@ describe('TenantAdminService', () => {
       expect((failure as Error).cause).toBeUndefined()
     })
 
+    // `map` skips a hole, so a sparse page or a sparse domain list must be copied before it is read.
+    it.each([
+      ['a hole in the items', (row: unknown) => ({ items: new Array<unknown>(1), row })],
+      [
+        'a hole in the domains of a row',
+        (row: unknown) => ({ items: [{ ...(row as object), domains: new Array<string>(1) }] })
+      ]
+    ])('answers auth.internal for %s', async (_name, page) => {
+      const registry = await seeded()
+      const row = await registry.findById('acme-id')
+      Object.assign(registry, {
+        list: jest.fn().mockResolvedValue({ ...page(row), nextCursor: null })
+      })
+
+      await expect(serviceOf(registry).listTenants({ limit: 5 }, PLATFORM)).rejects.toMatchObject({
+        response: { error: { code: 'auth.internal' } }
+      })
+    })
+
     it('answers auth.internal for a page of valid rows above the limit', async () => {
       const registry = await seeded()
       const rows = [await registry.findById('acme-id'), await registry.findById('beta-id')]

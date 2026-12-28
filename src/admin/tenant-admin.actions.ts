@@ -127,7 +127,7 @@ export class TenantAdminActions {
       hasHostLabel: wanted.hostLabel !== null,
       domains: wanted.domains.length
     })
-    const answer = await this.attempt(record, () => create(row))
+    const { answer } = await this.attempt(record, () => create(row))
     return this.conclude(record, answer, { id: wanted.id, version: 1, status: 'active' })
   }
 
@@ -157,7 +157,7 @@ export class TenantAdminActions {
       expectedVersion: version,
       fields: Object.keys(changes).sort().join(',')
     })
-    const answer = await this.attempt(
+    const { answer } = await this.attempt(
       record,
       () => update(id, version, changes),
       (a) =>
@@ -187,9 +187,10 @@ export class TenantAdminActions {
   }
 
   /** Runs one registry write: a collision is the caller's `auth.tenant_conflict`, anything else the host's outage. */
-  private async write<T>(call: () => Promise<T>): Promise<T> {
+  private async write<T>(call: () => Promise<T>): Promise<{ answer: T }> {
     try {
-      return await call()
+      // Boxed: returning the host's object from an async function would read its `then` once more.
+      return { answer: await call() }
     } catch (error) {
       if (isTenantConflict(error)) throw this.conflict(error.field)
       throw new AuthException(AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE, undefined, {
@@ -210,16 +211,16 @@ export class TenantAdminActions {
     record: AdminAuditRecord,
     call: () => Promise<unknown>,
     refuse?: (answer: unknown) => AuthException | null
-  ): Promise<unknown> {
+  ): Promise<{ answer: unknown }> {
     let answer: unknown
     try {
-      answer = await this.write(call)
+      answer = (await this.write(call)).answer
     } catch (error) {
       await record.close('failed')
       throw error
     }
     const refusal = refuse?.(answer) ?? null
-    if (refusal === null) return answer
+    if (refusal === null) return { answer }
     await record.close('failed')
     throw refusal
   }

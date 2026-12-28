@@ -14,139 +14,23 @@ import type {
   TenantGateService
 } from '@bymax-one/nest-auth'
 
-import type { ResolvedOptions } from '../server/config/resolved-options'
-import { stubOf } from '../server/__tests__/stub-of'
 import { createInMemoryTenantRegistry } from '../testing/in-memory-tenant-registry'
+import type { ResolvedOptions } from '../server/config/resolved-options'
 import { AdminAuditRunner } from './admin-audit-runner'
 import { TenantAdminActions } from './tenant-admin.actions'
 import type { CreateTenantInput } from './tenant-admin.actions'
-import { TenantAdminService } from './tenant-admin.service'
-
-const PLATFORM = { plane: 'platform', userId: 'staff-1', role: 'SUPER' } as const
-const SYSTEM = { system: true, name: 'bootstrap' } as const
-const OWNER_OF_ACME = {
-  plane: 'dashboard',
-  userId: 'u1',
-  role: 'owner',
-  tenantId: 'acme-id'
-} as const
-
-const NEW_TENANT: CreateTenantInput = { id: 'acme-id', displayName: 'Acme', hostLabel: 'acme' }
-
-interface Setup {
-  /** `none` leaves `onAdminAction` unset; `throws` makes it reject; `ok` records. */
-  hook?: 'ok' | 'none' | 'throws'
-  registry?: ITenantRegistry | null
-  /** Makes `gate.remember` reject. */
-  cacheFails?: boolean
-  baseDomain?: string | null
-  reservedLabels?: string[]
-}
-
-interface Harness {
-  readonly service: TenantAdminService
-  readonly registry: ITenantRegistry
-  /** Everything that happened, in order: `event:<outcome>`, `registry:<method>`, `cache:<id>`. */
-  readonly order: string[]
-  readonly events: AdminAuditEvent[]
-  /** Flip `fails` to make the next cache writes reject. */
-  readonly cache: { fails: boolean }
-}
-
-/** Wraps a registry so each write and the id read is appended to `order`; `null` stays `null`. */
-function recordingRegistry(base: ITenantRegistry | null, order: string[]): ITenantRegistry | null {
-  if (base === null) return null
-  return {
-    findById: (id) => (order.push('registry:findById'), base.findById(id)),
-    findByHostLabel: (l) => base.findByHostLabel(l),
-    findByDomain: (d) => base.findByDomain(d),
-    ...(base.create === undefined
-      ? {}
-      : { create: (row) => (order.push('registry:create'), base.create!(row)) }),
-    ...(base.update === undefined
-      ? {}
-      : {
-          update: (id, v, patch) => (order.push('registry:update'), base.update!(id, v, patch))
-        })
-  }
-}
-
-/** The audit hook of a setup: absent, rejecting, or recording each outcome into `order` and `events`. */
-function recordingHooks(setup: Setup, order: string[], events: AdminAuditEvent[]): IAuthHooks {
-  if (setup.hook === 'none') return {}
-  return {
-    onAdminAction: (event: AdminAuditEvent): Promise<void> => {
-      order.push(`event:${event.outcome}`)
-      events.push(event)
-      return setup.hook === 'throws' ? Promise.reject(new Error('audit down')) : Promise.resolve()
-    }
-  }
-}
-
-/** A gate whose `remember` appends `cache:<id>` to `order` and rejects while `cache.fails` is set. */
-function recordingGate(
-  setup: Setup,
-  order: string[],
-  cache: { fails: boolean }
-): TenantGateService {
-  return stubOf<TenantGateService>({
-    baseDomain: setup.baseDomain ?? null,
-    remember: jest.fn((row: AuthTenant) => {
-      order.push(`cache:${row.id}`)
-      return cache.fails
-        ? Promise.reject(new AuthException(AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE))
-        : Promise.resolve()
-    })
-  })
-}
-
-/** A service over the in-memory registry, recording audit events, registry calls and cache writes in one list. */
-function harness(setup: Setup = {}): Harness {
-  const order: string[] = []
-  const events: AdminAuditEvent[] = []
-  const { registry: memory } = createInMemoryTenantRegistry()
-  const base = setup.registry === undefined ? memory : setup.registry
-  const registry = recordingRegistry(base, order)
-  const cache = { fails: setup.cacheFails === true }
-  const options: Pick<ResolvedOptions, 'tenants'> = {
-    tenants: {
-      mode: 'observe',
-      reservedLabels: setup.reservedLabels ?? ['www'],
-      cacheTtlSeconds: 30,
-      minDeletionDelayDays: 0
-    }
-  }
-  const actions = new TenantAdminActions(
-    options,
-    new AdminAuditRunner(recordingHooks(setup, order, events)),
-    recordingGate(setup, order, cache),
-    registry
-  )
-  return {
-    service: new TenantAdminService(options, registry, actions),
-    registry: base ?? memory,
-    order,
-    events,
-    cache
-  }
-}
-
-function code(error: unknown): unknown {
-  return (error as AuthException).getResponse()
-}
-
-async function failure(promise: Promise<unknown>): Promise<AuthException> {
-  try {
-    await promise
-  } catch (error) {
-    return error as AuthException
-  }
-  throw new Error('expected the call to fail')
-}
-
-const rejected = (code: string): { response: { error: { code: string } } } => ({
-  response: { error: { code } }
-})
+import type { Harness, Setup } from './__tests__/tenant-admin.fixtures'
+import {
+  NEW_TENANT,
+  OWNER_OF_ACME,
+  PLATFORM,
+  SYSTEM,
+  code,
+  failure,
+  harness,
+  rejected,
+  tenantRow
+} from './__tests__/tenant-admin.fixtures'
 
 describe('TenantAdminActions — who may write', () => {
   // Scenario: an actor that is not on the platform plane, table-driven over the S3a writes. Expected:
@@ -535,42 +419,6 @@ describe('TenantAdminActions — createTenant', () => {
     })
   })
 
-  // Scenario: a registry that resolves a row the port does not promise for a create. Expected: 503, no
-  // cache write, no succeeded; the trail says failed with registryAnswered.
-  it.each([
-    ['a row already at version 2', { version: 2 }],
-    ['a row answered as suspended', { status: 'suspended' as const }]
-  ])('refuses %s', async (_name, override) => {
-    const { registry } = createInMemoryTenantRegistry()
-    const h = harness({
-      registry: {
-        ...registry,
-        create: async (row) => ({ ...(await registry.create(row)), ...override })
-      }
-    })
-
-    await expect(h.service.createTenant(NEW_TENANT, PLATFORM)).rejects.toMatchObject(
-      rejected('auth.tenant_registry_unavailable')
-    )
-
-    expect(h.order).toEqual(['event:requested', 'registry:create', 'event:failed'])
-    expect(h.events[1]).toMatchObject({ outcome: 'failed', details: { registryAnswered: true } })
-  })
-
-  it('records a malformed answer as failed with registryAnswered', async () => {
-    const { registry } = createInMemoryTenantRegistry()
-    const h = harness({
-      registry: { ...registry, create: () => Promise.resolve({} as AuthTenant) }
-    })
-
-    await expect(h.service.createTenant(NEW_TENANT, PLATFORM)).rejects.toMatchObject(
-      rejected('auth.internal')
-    )
-
-    expect(h.order).toEqual(['event:requested', 'registry:create', 'event:failed'])
-    expect(h.events[1]).toMatchObject({ details: { registryAnswered: true } })
-  })
-
   it('writes without a gate (no cache is kept)', async () => {
     const { registry } = createInMemoryTenantRegistry()
     const resolved: Pick<ResolvedOptions, 'tenants'> = {
@@ -694,38 +542,6 @@ describe('TenantAdminActions — updateTenant', () => {
     ).rejects.toMatchObject(rejected('auth.tenant_registry_unavailable'))
   })
 
-  // Scenario: the registry answers the row as it was before the write, or with a skipped version.
-  // Expected: 503, no cache write, no succeeded.
-  it.each([
-    ['the pre-update row', 0],
-    ['a version that skipped ahead', 2]
-  ])('refuses %s', async (_name, offset) => {
-    const { registry: base } = createInMemoryTenantRegistry()
-    const wrapped: ITenantRegistry = {
-      ...base,
-      update: async (
-        id: string,
-        v: number,
-        patch: Parameters<NonNullable<typeof base.update>>[2]
-      ) => {
-        const out = await base.update!(id, v, patch)
-        return typeof out === 'string' ? out : { ...out, version: v + offset }
-      }
-    }
-    const { service, order, events } = harness({ registry: wrapped })
-    await service.createTenant(NEW_TENANT, PLATFORM)
-    order.length = 0
-    events.length = 0
-
-    await expect(
-      service.updateTenant('acme-id', 1, { displayName: 'Acme 2' }, PLATFORM)
-    ).rejects.toMatchObject(rejected('auth.tenant_registry_unavailable'))
-
-    expect(order).not.toContain('cache:acme-id')
-    expect(order).not.toContain('event:succeeded')
-    expect(events.at(-1)).toMatchObject({ outcome: 'failed', details: { registryAnswered: true } })
-  })
-
   // Scenario: the cache write fails after the registry wrote. Expected: the caller sees the 503 and the
   // change stands; repeating with the version the registry now holds rewrites the cache and succeeds.
   it('reports a cache failure after the write, and a repeat with the new version completes', async () => {
@@ -757,18 +573,3 @@ describe('TenantAdminActions — updateTenant', () => {
     expect(failing.order).toContain('cache:acme-id')
   })
 })
-
-function tenantRow(id: string): AuthTenant {
-  return {
-    id,
-    hostLabel: null,
-    domains: [],
-    displayName: id,
-    status: 'active',
-    createdAt: new Date('2026-01-01T00:00:00Z'),
-    suspendedAt: null,
-    deletionScheduledFor: null,
-    metadata: {},
-    version: 2
-  }
-}
