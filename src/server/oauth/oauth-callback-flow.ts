@@ -167,7 +167,7 @@ export class OAuthCallbackFlow {
       return this.handleCallbackFailure(res, err)
     }
 
-    return this.finishSignIn(res, req, result)
+    return checked(this.finishSignIn(res, req, result))
   }
 
   /** The exchange of the callback: the service call, pinned, so the handler awaits it with the language's own constructor. */
