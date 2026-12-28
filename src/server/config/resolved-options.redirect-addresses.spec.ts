@@ -36,12 +36,16 @@ describe.each(KEYS)('oauth.%s with the central callback off', (key) => {
     ['a backslash after the slash', '/\\evil.example'],
     ['a tab after the slash', '/\t/evil.example'],
     ['a space after the slash', '/ evil.example'],
-    ['a dot segment that collapses to a second slash', '/..//evil.example']
+    ['a dot segment that collapses to a second slash', '/..//evil.example'],
+    ['a trailing line break', '/dashboard\n'],
+    ['a backslash inside the query', '/search?q=a\\b']
   ])('refuses %s', (_name, url) => {
     expect(() => resolveOptions(given({ [key]: url }))).toThrow(
       new Error(
-        `[BymaxAuthModule] oauth.${key} starts with '/' but is not a plain path: a browser reads ` +
-          `'//host', '/\\host' and a control character after the slash as another host. ` +
+        `[BymaxAuthModule] oauth.${key} starts with '/' but is not a plain path: ` +
+          `a second slash or a space right after the first, a dot segment that collapses to '//', ` +
+          `or a backslash or control character anywhere (a trailing line break included) ` +
+          `can send the redirect to another host or to another path. ` +
           `Write one leading '/' followed by the path, or an https:// address.`
       )
     )

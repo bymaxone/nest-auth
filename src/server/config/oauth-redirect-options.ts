@@ -21,15 +21,18 @@ export function validateOAuthRedirects(
 
 /**
  * Refuses an address that starts with `/` and is not a plain path, in every environment (with the central callback on,
- * the stricter rule of that mode answers instead, in its own words): a browser reads `//host`,
- * `/\host` and a control character after the slash as another host, so the redirect would leave the deployment.
+ * the stricter rule of that mode answers instead, in its own words). As written, `//host`, `/\host` and `/<tab>/host`
+ * leave the host when a browser follows them, and a dot segment such as `/..//host` leaves it once it has been
+ * resolved and sent again, which is what the error redirect does with its error parameter.
  */
 function refuseNonPath(userOptions: BymaxAuthModuleOptions, key: string, url: string): void {
   if (userOptions.oauth?.centralCallback?.enabled === true) return
   if (url.startsWith('/') && !isPathOnly(url)) {
     throw new Error(
-      `[BymaxAuthModule] oauth.${key} starts with '/' but is not a plain path: a browser reads ` +
-        `'//host', '/\\host' and a control character after the slash as another host. ` +
+      `[BymaxAuthModule] oauth.${key} starts with '/' but is not a plain path: ` +
+        `a second slash or a space right after the first, a dot segment that collapses to '//', ` +
+        `or a backslash or control character anywhere (a trailing line break included) ` +
+        `can send the redirect to another host or to another path. ` +
         `Write one leading '/' followed by the path, or an https:// address.`
     )
   }

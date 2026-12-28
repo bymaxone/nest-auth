@@ -7,8 +7,9 @@
 import { URLOf } from '../utils/captured-builtins'
 
 /**
- * Whether the value is a path with one leading slash. A second slash, a backslash, a control character or a space in front would
- * make a browser read the address as another host (`//host`, `/\host`, `/<tab>/host`).
+ * Whether the value is a path with one leading slash. A second slash, a backslash or a control character after the first
+ * slash makes a browser read the address as another host (`//host`, `/\host`, `/<tab>/host`); a backslash or a control
+ * character further in changes the path that is read (`/a\b` is read as `/a/b`, a trailing line break is dropped).
  */
 export function isPathOnly(value: string): boolean {
   if (!value.startsWith('/')) return false
