@@ -307,7 +307,13 @@ Stryker changes operators and literals; it does not remove an entry from an `as 
 array, or change a number inside one. An entry can therefore disappear, or a limit drift, with every
 test green. `scripts/mutate-const-tables.mjs` closes that gap: for every entry of every `as const`
 table in `src/` (nested literals included) it makes one mutant that removes the entry and, for a
-plain integer, one that adds one, and it counts the mutant as killed when the test command fails.
+plain integer, one that adds one, and it judges each mutant from the command's output, not from its
+exit status alone. A mutant is killed only when the output has a test summary that counts a failed
+test, and survives when the command passes. Three other verdicts are not kills: CRASH-ONLY (the run
+crashed, was ended by a signal or has no test summary, and a rerun with `--runInBand` did not
+fail a test either), LOAD-FAILURE (a suite failed to run and no test failed) and TIMEOUT (the run
+outlived `CONST_TABLES_TIMEOUT_MS`, 300000 ms by default, and its process group was killed). Each
+is listed apart from the survivors, and any of them makes the run exit 1.
 
 ```bash
 pnpm mutate:tables                                  # every file; see the cost below
@@ -319,11 +325,17 @@ node scripts/mutate-const-tables.mjs --only src/server/constants/throttle-config
   SIGINT or SIGTERM. Run it in a worktree of its own, on a clean tree, and touch nothing in that
   worktree while it runs. A `SIGKILL` leaves the last mutant behind: `git status` shows it.
 - **`jest.mutants.config.ts`** is the unit config with ts-jest's type check off. With the check on, a
-  removed property that other code reads would fail to compile and count as killed, which a test did
-  not do.
-- **Cost.** The command runs once per mutant, serially. The constants are imported by most of the
-  suite, so `--findRelatedTests` selects most of it: measured here at about 45 seconds per mutant,
-  and about 26 with `--bail=1`, which stops a run at its first failing suite (`pnpm mutate:tables`
+  removed property that other code reads fails to compile, the suite "fails to run" with no failed
+  test, and the script reports the mutant as LOAD-FAILURE, not as killed and not as judged by a test.
+  Measured on a fixture with one `as const` table and one file that reads a removed property: the
+  verdict was `load-failure` with the check on and `killed` with it off.
+- **Cost.** Before the first mutant the command runs twice on each file that holds a table,
+  unmutated, as given and again with `--runInBand` (once when it already has that flag), and the
+  run stops with exit 2 if either fails on one. Then it runs once per mutant,
+  serially, and at most twice when a crash, a load failure or a timeout is run again in band. The
+  constants are imported by most of the suite, so `--findRelatedTests` selects most of it: measured
+  with the previous version of the script, which ran each mutant once, at about 45 seconds per
+  mutant, and about 26 with `--bail=1`, which stops a run at its first failing suite (`pnpm mutate:tables`
   passes it). A run over the whole repository takes hours; the script prints one line per mutant
   on stderr, so count them on a partial run before committing to the rest. Run it file by file with
   `--only`, and start with the tables that carry a security limit (`throttle-configs.ts`).
