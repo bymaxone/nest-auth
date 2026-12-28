@@ -28,7 +28,7 @@ import {
 import type { ResolvedOptions } from '../config/resolved-options'
 import { sha256 } from '../crypto/secure-token'
 import { AuthException } from '../errors/auth-exception'
-import type { ITenantRegistry } from '../interfaces/tenant-registry.interface'
+import type { AuthTenant, ITenantRegistry } from '../interfaces/tenant-registry.interface'
 import { AuthMetricsTally, type TenantRefusalReason } from '../observability/auth-metrics-tally'
 import { logEvent, logStore } from '../observability/log-event'
 import type { RegisteredControllers } from '../openapi/auth-openapi-fragment'
@@ -67,7 +67,7 @@ function observedReason(tenant: GateTenant | null): ObservedReason | null {
 /**
  * Looks tenants up through the registry and its cache.
  *
- * Internal: not part of the package barrel.
+ * Exported from the package barrel for the admin subpath, which overwrites cached entries; a host never builds it.
  */
 @Injectable()
 export class TenantGateService implements OnModuleInit, OnModuleDestroy {
@@ -151,6 +151,20 @@ export class TenantGateService implements OnModuleInit, OnModuleDestroy {
   /** The base domain of the bound `registryTenantResolver`, or `null` when none is bound. */
   get baseDomain(): string | null {
     return this.bound?.baseDomain ?? null
+  }
+
+  /**
+   * Overwrites the cached entries of a tenant the library has just written.
+   *
+   * Does nothing when no registry is bound or `tenants.mode` is `off`, which keep no cache.
+   *
+   * @param tenant - The row the registry returned for the write.
+   * @throws {AuthException} `auth.tenant_registry_unavailable` when the cache cannot be written.
+   */
+  @Pinned()
+  async remember(tenant: AuthTenant): Promise<void> {
+    if (this.cache === null) return
+    await pinned(this.cache.remember(tenant))
   }
 
   /**

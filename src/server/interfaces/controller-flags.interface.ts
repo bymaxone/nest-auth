@@ -112,7 +112,9 @@ export interface ControllerFlags {
   /**
    * Enables `TenantProbeController`: `GET tenants/probe?host=`, a public answer to whether a
    * tenant owns a host, for a sign-up form or a front end that must tell an unknown host from a
-   * suspended one. **Opt-in** — `Default: false`. Needs `tenants.mode` other than `off`.
+   * suspended one. **Opt-in** — `Default: false`. Needs `tenants.mode` other than `off`, and
+   * `registryTenantResolver` as the `tenantIdResolver`: the probe answers from the base domain that
+   * resolver holds.
    *
    * The answer is `{ exists: boolean }` for a tenant of any status and is cacheable for a minute;
    * a registry outage answers 503 and is never cached.
