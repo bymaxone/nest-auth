@@ -63,6 +63,14 @@ describe('TenantAdminActions — who may write', () => {
 
 describe('TenantAdminActions — input', () => {
   const LONG = 'x'.repeat(129)
+  // 62 characters, a dot, four times, then a two-character label: 4 * 63 + 2 = 254 (253 with one).
+  const LABELS_62 = ('a'.repeat(62) + '.').repeat(4)
+  const DOMAIN_254 = `${LABELS_62}ab`
+  class Holder {
+    constructor(fields: object) {
+      Object.assign(this, fields)
+    }
+  }
   const many = (n: number): Record<string, string> =>
     Object.fromEntries(Array.from({ length: n }, (_v, i) => [`k${i}`, 'v']))
 
@@ -79,6 +87,12 @@ describe('TenantAdminActions — input', () => {
     ['an upper case label', { ...NEW_TENANT, hostLabel: 'Acme' }],
     ['a label of two characters', { ...NEW_TENANT, hostLabel: 'ab' }],
     ['a label with an underscore', { ...NEW_TENANT, hostLabel: 'a_b' }],
+    ['a label that ends with an underscore', { ...NEW_TENANT, hostLabel: 'acme_' }],
+    ['129 emoji as a display name', { ...NEW_TENANT, displayName: '😀'.repeat(129) }],
+    ['a display name of spaces and tabs', { ...NEW_TENANT, displayName: ' \t \n ' }],
+    ['a domain name of 254 characters', { ...NEW_TENANT, domains: [DOMAIN_254] }],
+    ['an instance of a class as the input', new Holder(NEW_TENANT)],
+    ['an instance of a class as the metadata', { ...NEW_TENANT, metadata: new Holder({ k: 'v' }) }],
     ['a reserved label', { ...NEW_TENANT, hostLabel: 'www' }],
     ['a label that is not a string', { ...NEW_TENANT, hostLabel: 7 }],
     ['an unknown field', { ...NEW_TENANT, status: 'suspended' }],
@@ -163,6 +177,23 @@ describe('TenantAdminActions — input', () => {
     expect(row.displayName).toBe('n'.repeat(128))
     expect(row.domains).toHaveLength(10)
     expect(row.hostLabel).toBeNull()
+  })
+
+  // Scenario: the edges of each bound. Expected: the largest value is stored, one more is refused above.
+  it.each([
+    ['a domain name of 253 characters', { domains: [`${LABELS_62}a`] }],
+    ['a last label of one character', { domains: ['example.c'] }],
+    ['a last label of two characters', { domains: ['example.co'] }],
+    ['a last label of four characters', { domains: ['example.info'] }],
+    ['128 emoji as a display name', { displayName: '😀'.repeat(128) }],
+    ['128 letters as a display name', { displayName: 'n'.repeat(128) }],
+    ['20 metadata keys', { metadata: many(20) }]
+  ])('createTenant accepts %s', async (_name, fields) => {
+    const h = harness()
+
+    await expect(
+      h.service.createTenant({ ...NEW_TENANT, ...fields }, PLATFORM)
+    ).resolves.toMatchObject({ id: 'acme-id' })
   })
 
   // Scenario: a metadata key `__proto__`. Expected: stored as an own key, never as the prototype.
@@ -292,6 +323,27 @@ describe('TenantAdminActions — the audit trail', () => {
     await h.service.createTenant(NEW_TENANT, SYSTEM)
 
     expect(h.events[0]?.actor).toMatchObject({ id: 'bootstrap' })
+  })
+
+  // Scenario: a create without a host label. Expected: the event says so.
+  it('records a create without a host label as such', async () => {
+    const h = harness()
+
+    await h.service.createTenant({ id: 'acme-id', displayName: 'Acme' }, PLATFORM)
+
+    expect(h.events[0]?.details).toMatchObject({ hasHostLabel: false })
+  })
+
+  // Scenario: a patch whose fields are not in alphabetical order when read. Expected: the event lists
+  // them sorted, whatever the order of the keys.
+  it('lists the fields of an update in alphabetical order', async () => {
+    const h = harness()
+    await h.service.createTenant(NEW_TENANT, PLATFORM)
+    h.events.length = 0
+
+    await h.service.updateTenant('acme-id', 1, { hostLabel: 'other', domains: [] }, PLATFORM)
+
+    expect(h.events[0]?.details).toMatchObject({ fields: 'domains,hostLabel' })
   })
 
   // Scenario: an update. Expected: the event names the fields and the version, never their values.

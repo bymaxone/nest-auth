@@ -24,9 +24,6 @@ export const MAX_METADATA_KEY = 64
 /** The longest metadata value, in characters. */
 export const MAX_METADATA_VALUE = 512
 
-/** The longest display name, in characters, after trimming. */
-export const MAX_DISPLAY_NAME = 128
-
 /** A host label: lower case ASCII letters, digits and inner hyphens, 3 to 63 characters. */
 const LABEL = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/u
 
@@ -97,7 +94,6 @@ export function readExpectedVersion(value: unknown): number {
 function displayNameOf(value: unknown): string {
   if (typeof value !== 'string') throw invalid()
   const name = value.trim()
-  if (name.length === 0 || name.length > MAX_DISPLAY_NAME) throw invalid()
   return text(name)
 }
 
