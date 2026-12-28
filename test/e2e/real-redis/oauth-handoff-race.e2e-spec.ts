@@ -70,7 +70,7 @@ async function boot(namespace: string, account: { n: number }, users?: unknown):
           clientSecret: 'secret',
           callbackUrl: `https://${CENTRAL}/oauth/google/callback`
         },
-        centralCallback: { enabled: true, allowedHosts: [APP] }
+        centralCallback: { enabled: true, allowedHosts: [APP], handoffPath: '/oauth/handoff' }
       }
     },
     {

@@ -44,7 +44,8 @@ export interface OAuthCentralCallbackOptions {
   handoffTtlSeconds?: number
   /**
    * The whole public path of the handoff route on the originating hosts, which the browser is sent to with the
-   * one-time code. It must be a path with one leading `/`, no query and no fragment, and end in `/oauth/handoff`.
+   * one-time code. It must be a path with one leading `/`, no `//` anywhere in it (the router answers `404` to an
+   * empty segment), no query and no fragment, and end in `/oauth/handoff`.
    * Defaults to `/<routePrefix>/oauth/handoff`, which is right only when the app mounts the library at exactly
    * `/<routePrefix>`.
    *

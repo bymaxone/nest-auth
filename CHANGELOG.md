@@ -110,7 +110,8 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   port allows only the default port of the scheme the server redirects to. Boot refuses the mode unless the redirect
   URLs are paths, `tokenDelivery` is `cookie` or `both`, every provider's `callbackUrl` shares one host, the
   `allowedHosts` entries parse (a wildcard over a single-label host is refused, except `*.localhost`) and one of the
-  two host rules is set, `handoffPath` (when set) is a path that ends in `/oauth/handoff`, and, with `handoffPath` unset, no provider `callbackUrl` ends in `/oauth/<provider>/callback` after a mount other than `/<routePrefix>`; a provider named `handoff` is refused in every mode. Capability `auth.oauth.centralCallback`.
+  two host rules is set, `handoffPath` (when set) is a path with no `//` that ends in `/oauth/handoff`, and, with `handoffPath` unset, no provider `callbackUrl` ends in `/oauth/<provider>/callback` after a mount other than `/<routePrefix>` (one trailing slash on the `callbackUrl` is accepted, and a non-ASCII `routePrefix` is compared in the form a URL
+  reports); a provider named `handoff` is refused in every mode. Capability `auth.oauth.centralCallback`.
   See the README section "Central OAuth callback".
   - **Wire contract (version stays 17).** New `oh:` record; `originHost` on the `os:` record; the code
     `auth.oauth_origin_not_allowed` (400, initiation only); the throttle row `oauthHandoff`; the log event

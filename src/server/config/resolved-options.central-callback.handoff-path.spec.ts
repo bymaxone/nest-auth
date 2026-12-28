@@ -60,12 +60,9 @@ describe('oauth.centralCallback.handoffPath', () => {
       }
     )
 
-    it('keeps the path the host wrote, collapsing a run of slashes inside it', () => {
+    it('keeps the path the host wrote', () => {
       expect(handoffPathOf(given({ handoffPath: '/api/v2/auth/oauth/handoff' }))).toBe(
         '/api/v2/auth/oauth/handoff'
-      )
-      expect(handoffPathOf(given({ handoffPath: '/api//auth/oauth/handoff' }))).toBe(
-        '/api/auth/oauth/handoff'
       )
       expect(handoffPathOf(given({ handoffPath: '/oauth/handoff' }))).toBe('/oauth/handoff')
     })
@@ -87,6 +84,36 @@ describe('oauth.centralCallback.handoffPath', () => {
     ])('refuses %s as not a path', (_name, handoffPath) => {
       expect(() => resolveOptions(given({ handoffPath }))).toThrow(
         /oauth\.centralCallback\.handoffPath must be a path/
+      )
+    })
+
+    it.each([
+      '/api//auth/oauth/handoff',
+      '/api/auth//oauth/handoff',
+      '/api/auth/oauth//handoff',
+      '/api///oauth/handoff'
+    ])('refuses %p: the router answers 404 to an empty segment', (handoffPath) => {
+      expect(() => resolveOptions(given({ handoffPath }))).toThrow(
+        /oauth\.centralCallback\.handoffPath must be a path/
+      )
+    })
+
+    it('says in full what the shape rule asks and why', () => {
+      expect(() => resolveOptions(given({ handoffPath: '/api//oauth/handoff' }))).toThrow(
+        new Error(
+          "[BymaxAuthModule] oauth.centralCallback.handoffPath must be a path with a single leading '/', no '//' " +
+            'anywhere in it, and no query or fragment: the browser is sent to it on the host the sign-in started on, ' +
+            'and the router answers 404 to a path with an empty segment.'
+        )
+      )
+    })
+
+    it('says in full what the ending rule asks and why', () => {
+      expect(() => resolveOptions(given({ handoffPath: '/api/auth' }))).toThrow(
+        new Error(
+          "[BymaxAuthModule] oauth.centralCallback.handoffPath must end in '/oauth/handoff': that is the " +
+            'route the library mounts, and a path that ends elsewhere would send the browser to a route that does not redeem the code.'
+        )
       )
     })
 
@@ -213,6 +240,82 @@ describe('oauth.centralCallback.handoffPath', () => {
 
     it('is not checked when the mode is off', () => {
       expect(() => resolveOptions(given({ enabled: false }, {}, globalPrefix))).not.toThrow()
+    })
+
+    describe('the form of the address', () => {
+      const withPrefix = (routePrefix: string, callbackUrl: string): BymaxAuthModuleOptions =>
+        given({}, { routePrefix, cookies: { refreshCookiePath: '/x' } }, { callbackUrl })
+
+      it('is accepted with one trailing slash, which the router serves', () => {
+        expect(() =>
+          resolveOptions(withPrefix('auth', 'https://auth.example.com/auth/oauth/google/callback/'))
+        ).not.toThrow()
+      })
+
+      it('is refused with one trailing slash after a mount that is not the route prefix', () => {
+        expect(() =>
+          resolveOptions(given({}, {}, { callbackUrl: `${globalPrefix.callbackUrl}/` }))
+        ).toThrow(/shows the controllers mounted at '\/api\/'/)
+      })
+
+      it('is refused with an empty segment in the mount, and the path it suggests has none', () => {
+        expect(() =>
+          resolveOptions(withPrefix('api', 'https://auth.example.com/api//oauth/google/callback'))
+        ).toThrow(/mounted at '\/api\/\/'.*for example '\/api\/oauth\/handoff'\./s)
+      })
+
+      it.each([
+        [
+          'raw',
+          'raw',
+          'autenticação',
+          'https://auth.example.com/autenticação/oauth/google/callback'
+        ],
+        [
+          'raw',
+          'percent-encoded',
+          'autenticação',
+          'https://auth.example.com/autentica%C3%A7%C3%A3o/oauth/google/callback'
+        ],
+        [
+          'percent-encoded',
+          'raw',
+          'autentica%C3%A7%C3%A3o',
+          'https://auth.example.com/autenticação/oauth/google/callback'
+        ],
+        [
+          'percent-encoded',
+          'percent-encoded',
+          'autentica%C3%A7%C3%A3o',
+          'https://auth.example.com/autentica%C3%A7%C3%A3o/oauth/google/callback'
+        ]
+      ])(
+        'accepts a non-ASCII mount with the routePrefix %s and the callbackUrl %s',
+        (_prefixForm, _urlForm, routePrefix, callbackUrl) => {
+          expect(() => resolveOptions(withPrefix(routePrefix, callbackUrl))).not.toThrow()
+        }
+      )
+
+      it('refuses another non-ASCII mount', () => {
+        expect(() =>
+          resolveOptions(
+            withPrefix('autenticação', 'https://auth.example.com/outra/oauth/google/callback')
+          )
+        ).toThrow(/shows the controllers mounted at '\/outra\/'/)
+      })
+
+      it('does not throw on a malformed percent sequence in the route prefix', () => {
+        expect(() =>
+          resolveOptions(withPrefix('a%zz', 'https://auth.example.com/a%zz/oauth/google/callback'))
+        ).not.toThrow()
+      })
+
+      it('skips an entry of the group that is not a provider and holds nothing', () => {
+        const options = given()
+        Object.assign(options.oauth as object, { successRedirectUrl: undefined })
+
+        expect(() => resolveOptions(options)).not.toThrow()
+      })
     })
   })
 })

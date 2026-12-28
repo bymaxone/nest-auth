@@ -101,18 +101,24 @@ export function validateOAuthCentralCallback(userOptions: BymaxAuthModuleOptions
 const HANDOFF_SUFFIX = `/${AUTH_OAUTH_ROUTES.handoff}`
 
 function validateHandoffPath(handoffPath: string): void {
-  if (!isPathOnly(handoffPath) || /[?#]/.test(handoffPath)) {
+  if (!isPathOnly(handoffPath) || /[?#]/.test(handoffPath) || handoffPath.includes('//')) {
     throw new Error(
-      `[BymaxAuthModule] oauth.centralCallback.handoffPath must be a path with a single leading '/' and ` +
-        `no query or fragment: the browser is sent to it on the host the sign-in started on.`
+      `[BymaxAuthModule] oauth.centralCallback.handoffPath must be a path with a single leading '/', no '//' ` +
+        `anywhere in it, and no query or fragment: the browser is sent to it on the host the sign-in started on, ` +
+        `and the router answers 404 to a path with an empty segment.`
     )
   }
-  if (!handoffPath.replace(/\/{2,}/g, '/').endsWith(HANDOFF_SUFFIX)) {
+  if (!handoffPath.endsWith(HANDOFF_SUFFIX)) {
     throw new Error(
       `[BymaxAuthModule] oauth.centralCallback.handoffPath must end in '${HANDOFF_SUFFIX}': that is the ` +
         `route the library mounts, and a path that ends elsewhere would send the browser to a route that does not redeem the code.`
     )
   }
+}
+
+/** The pathname of `path` as a URL reports it, so two paths are compared in one form (non-ASCII text is percent-encoded, nothing is decoded). */
+function pathnameOf(path: string): string {
+  return new URLOf(path, 'http://placeholder.invalid').pathname
 }
 
 /**
@@ -121,13 +127,14 @@ function validateHandoffPath(handoffPath: string): void {
  * default handoff address would miss the route and answer `404` whenever the two differ.
  */
 function validateCallbackMounts(oauth: object, routePrefix: string): void {
-  const expected = underPrefix(routePrefix, 'oauth').slice(0, -'/oauth'.length)
+  const expected = pathnameOf(underPrefix(routePrefix, 'oauth')).slice(0, -'/oauth'.length)
   for (const [provider, config] of Object.entries(oauth)) {
     if (OAUTH_NON_PROVIDER_KEYS.has(provider)) continue
     const callbackUrl = (config as { callbackUrl?: unknown }).callbackUrl
     if (typeof callbackUrl !== 'string') continue
-    const tail = `/oauth/${provider}/callback`
-    const pathname = new URLOf(callbackUrl).pathname.replace(/\/{2,}/g, '/')
+    const tail = pathnameOf(`/oauth/${provider}/callback`)
+    const served = new URLOf(callbackUrl).pathname
+    const pathname = served.endsWith('/') ? served.slice(0, -1) : served
     if (!pathname.endsWith(tail)) continue
     const mount = pathname.slice(0, -tail.length)
     if (mount !== expected) {
@@ -135,7 +142,7 @@ function validateCallbackMounts(oauth: object, routePrefix: string): void {
         `[BymaxAuthModule] oauth.${provider}.callbackUrl shows the controllers mounted at '${mount}/', but ` +
           `routePrefix is '${routePrefix}' and the handoff redirect would go to '${expected}${HANDOFF_SUFFIX}' ` +
           `and miss it. Set oauth.centralCallback.handoffPath to the whole public path of the handoff route on ` +
-          `the originating hosts, for example '${mount}${HANDOFF_SUFFIX}'.`
+          `the originating hosts, for example '${`${mount}${HANDOFF_SUFFIX}`.replace(/\/{2,}/g, '/')}'.`
       )
     }
   }
@@ -195,9 +202,7 @@ export function resolveCentralCallback(
     allowedHosts: [...(central.allowedHosts ?? [])],
     ...(central.isAllowedHost === undefined ? {} : { isAllowedHost: central.isAllowedHost }),
     handoffTtlSeconds: central.handoffTtlSeconds ?? DEFAULT_HANDOFF_TTL_SECONDS,
-    handoffPath: (
-      central.handoffPath ?? underPrefix(routePrefix, AUTH_OAUTH_ROUTES.handoff)
-    ).replace(/\/{2,}/g, '/')
+    handoffPath: central.handoffPath ?? underPrefix(routePrefix, AUTH_OAUTH_ROUTES.handoff)
   }
 }
 

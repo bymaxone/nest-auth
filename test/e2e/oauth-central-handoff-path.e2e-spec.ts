@@ -40,6 +40,8 @@ interface Mount {
   readonly routePrefix?: string
   /** `app.setGlobalPrefix` (the default) or a `RouterModule` path. */
   readonly via?: 'global' | 'router'
+  /** What follows `/oauth/google/callback` in the configured `callbackUrl`: nothing, or a trailing slash. */
+  readonly callbackEnd?: string
 }
 
 /** Boots an application mounted as `mount` says, with the central callback on and `central` added to its block. */
@@ -59,13 +61,13 @@ async function boot(mount: Mount, central: Record<string, unknown>): Promise<INe
         ? {}
         : {
             routePrefix: mount.routePrefix,
-            cookies: { refreshCookiePath: `/${mount.routePrefix}` }
+            cookies: { refreshCookiePath: encodeURI(`/${mount.routePrefix}`) }
           }),
       oauth: {
         google: {
           clientId: 'id',
           clientSecret: 'secret',
-          callbackUrl: `https://${CENTRAL}/${mount.at}/oauth/google/callback`
+          callbackUrl: `https://${CENTRAL}${mount.at === '' ? '' : `/${mount.at}`}/oauth/google/callback${mount.callbackEnd ?? ''}`
         },
         centralCallback: { enabled: true, allowedHosts: [APP], ...central }
       }
@@ -85,7 +87,8 @@ async function boot(mount: Mount, central: Record<string, unknown>): Promise<INe
 /** Starts the flow on the app host, finishes it at the central host, and follows the redirect to the path it names. */
 async function followToTheHandoff(
   app: INestApplication,
-  mountedAt: string
+  mountedAt: string,
+  callbackEnd = ''
 ): Promise<{ path: string; res: request.Response }> {
   const started = await request(app.getHttpServer())
     .get(`/${mountedAt}/oauth/google`)
@@ -95,7 +98,7 @@ async function followToTheHandoff(
   const state = new URL(String(started.headers['location'])).searchParams.get('state') ?? ''
 
   const central = await request(app.getHttpServer())
-    .get(`/${mountedAt}/oauth/google/callback`)
+    .get(`/${mountedAt}/oauth/google/callback${callbackEnd}`)
     .query({ code: 'c', state })
     .set('Host', CENTRAL)
   expect(central.status).toBe(302)
@@ -167,6 +170,24 @@ describe('central OAuth callback under a global prefix (E2E)', () => {
     expect(res.status).toBe(200)
   })
 
+  it('serves the callback the host configured with a trailing slash, and the handoff is reached', async () => {
+    app = await boot({ at: 'auth', callbackEnd: '/' }, {})
+
+    const { path, res } = await followToTheHandoff(app, 'auth', '/')
+
+    expect(path).toBe('/auth/oauth/handoff')
+    expect(res.status).toBe(200)
+  })
+
+  it('redirects to the percent-encoded path of a non-ASCII route prefix, and the handoff answers 200', async () => {
+    app = await boot({ at: 'autentica%C3%A7%C3%A3o', routePrefix: 'autenticação' }, {})
+
+    const { path, res } = await followToTheHandoff(app, 'autentica%C3%A7%C3%A3o')
+
+    expect(path).toBe('/autentica%C3%A7%C3%A3o/oauth/handoff')
+    expect(res.status).toBe(200)
+  })
+
   describe('the boot refusals, through registerAsync', () => {
     it.each([
       [
@@ -176,6 +197,7 @@ describe('central OAuth callback under a global prefix (E2E)', () => {
       ],
       ['a query', { handoffPath: '/api/oauth/handoff?x=1' }, /handoffPath must be a path/],
       ['a fragment', { handoffPath: '/api/oauth/handoff#x' }, /handoffPath must be a path/],
+      ['an empty segment', { handoffPath: '/api//oauth/handoff' }, /handoffPath must be a path/],
       ['another route', { handoffPath: '/api/oauth/google' }, /must end in '\/oauth\/handoff'/],
       ['a value that is not text', { handoffPath: 42 }, /handoffPath must be a string/]
     ])('refuses %s', async (_name, central, message) => {
