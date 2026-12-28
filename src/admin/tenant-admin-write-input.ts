@@ -111,7 +111,8 @@ function hostLabelOf(value: unknown, context: TenantWriteContext): string | null
 
 function domainsOf(value: unknown, context: TenantWriteContext): readonly string[] {
   if (!Array.isArray(value) || value.length > MAX_TENANT_DOMAINS) throw invalid()
-  const domains = (value as unknown[]).map((item) => {
+  // `Array.from` reads a hole as `undefined`, which the check below refuses; `map` would skip it.
+  const domains = Array.from(value as unknown[], (item) => {
     if (typeof item !== 'string' || !DOMAIN.test(item)) throw invalid()
     // A name directly under the base domain is a host label's, which the port cannot see.
     const base = context.baseDomain

@@ -211,6 +211,8 @@ describe('TenantAdminActions — input', () => {
     ['a wildcard domain', { ...NEW_TENANT, domains: ['*.example.org'] }],
     ['a single-label domain', { ...NEW_TENANT, domains: ['localhost'] }],
     ['a repeated domain', { ...NEW_TENANT, domains: ['a.example.org', 'a.example.org'] }],
+    // `map` skips a hole, so a sparse list used to pass as one that held nothing.
+    ['a domain list with a hole', { ...NEW_TENANT, domains: new Array<string>(1) }],
     ['domains that are not a list', { ...NEW_TENANT, domains: 'a.example.org' }],
     ['21 metadata keys', { ...NEW_TENANT, metadata: many(21) }],
     ['a metadata key of 65 characters', { ...NEW_TENANT, metadata: { ['k'.repeat(65)]: 'v' } }],
@@ -513,18 +515,60 @@ describe('TenantAdminActions — createTenant', () => {
   })
 
   // Scenario: the cache write fails after the registry wrote. Expected: the caller sees the 503, the
-  // tenant exists, failed is recorded, succeeded is not; the repeat answers a collision on the id.
+  // tenant exists and the trail says succeeded with cacheUpdated: false; the repeat answers a collision.
   it('reports a cache failure after the write and leaves the tenant stored', async () => {
     const h = harness({ cacheFails: true })
 
     const error = await failure(h.service.createTenant(NEW_TENANT, PLATFORM))
 
     expect(code(error)).toMatchObject({ error: { code: 'auth.tenant_registry_unavailable' } })
-    expect(h.order).toEqual(['event:requested', 'registry:create', 'cache:acme-id', 'event:failed'])
+    expect(h.order).toEqual([
+      'event:requested',
+      'registry:create',
+      'cache:acme-id',
+      'event:succeeded'
+    ])
+    expect(h.events[1]).toMatchObject({ outcome: 'succeeded', details: { cacheUpdated: false } })
     await expect(h.registry.findById('acme-id')).resolves.toMatchObject({ version: 1 })
     await expect(h.service.createTenant(NEW_TENANT, PLATFORM)).rejects.toMatchObject({
       response: { error: { code: 'auth.tenant_conflict', details: { field: 'id' } } }
     })
+  })
+
+  // Scenario: a registry that resolves a row the port does not promise for a create. Expected: 503, no
+  // cache write, no succeeded; the trail says failed with registryAnswered.
+  it.each([
+    ['a row already at version 2', { version: 2 }],
+    ['a row answered as suspended', { status: 'suspended' as const }]
+  ])('refuses %s', async (_name, override) => {
+    const { registry } = createInMemoryTenantRegistry()
+    const h = harness({
+      registry: {
+        ...registry,
+        create: async (row) => ({ ...(await registry.create(row)), ...override })
+      }
+    })
+
+    await expect(h.service.createTenant(NEW_TENANT, PLATFORM)).rejects.toMatchObject(
+      rejected('auth.tenant_registry_unavailable')
+    )
+
+    expect(h.order).toEqual(['event:requested', 'registry:create', 'event:failed'])
+    expect(h.events[1]).toMatchObject({ outcome: 'failed', details: { registryAnswered: true } })
+  })
+
+  it('records a malformed answer as failed with registryAnswered', async () => {
+    const { registry } = createInMemoryTenantRegistry()
+    const h = harness({
+      registry: { ...registry, create: () => Promise.resolve({} as AuthTenant) }
+    })
+
+    await expect(h.service.createTenant(NEW_TENANT, PLATFORM)).rejects.toMatchObject(
+      rejected('auth.internal')
+    )
+
+    expect(h.order).toEqual(['event:requested', 'registry:create', 'event:failed'])
+    expect(h.events[1]).toMatchObject({ details: { registryAnswered: true } })
   })
 
   it('writes without a gate (no cache is kept)', async () => {
@@ -652,6 +696,38 @@ describe('TenantAdminActions — updateTenant', () => {
 
   // Scenario: the cache write fails after the registry wrote. Expected: the caller sees the 503 and the
   // change stands; repeating with the version the registry now holds rewrites the cache and succeeds.
+  // Scenario: the registry answers the row as it was before the write, or with a skipped version.
+  // Expected: 503, no cache write, no succeeded.
+  it.each([
+    ['the pre-update row', 0],
+    ['a version that skipped ahead', 2]
+  ])('refuses %s', async (_name, offset) => {
+    const { registry: base } = createInMemoryTenantRegistry()
+    const wrapped: ITenantRegistry = {
+      ...base,
+      update: async (
+        id: string,
+        v: number,
+        patch: Parameters<NonNullable<typeof base.update>>[2]
+      ) => {
+        const out = await base.update!(id, v, patch)
+        return typeof out === 'string' ? out : { ...out, version: v + offset }
+      }
+    }
+    const { service, order, events } = harness({ registry: wrapped })
+    await service.createTenant(NEW_TENANT, PLATFORM)
+    order.length = 0
+    events.length = 0
+
+    await expect(
+      service.updateTenant('acme-id', 1, { displayName: 'Acme 2' }, PLATFORM)
+    ).rejects.toMatchObject(rejected('auth.tenant_registry_unavailable'))
+
+    expect(order).not.toContain('cache:acme-id')
+    expect(order).not.toContain('event:succeeded')
+    expect(events.at(-1)).toMatchObject({ outcome: 'failed', details: { registryAnswered: true } })
+  })
+
   it('reports a cache failure after the write, and a repeat with the new version completes', async () => {
     const failing = await created()
     failing.cache.fails = true
@@ -664,8 +740,9 @@ describe('TenantAdminActions — updateTenant', () => {
       'event:requested',
       'registry:update',
       'cache:acme-id',
-      'event:failed'
+      'event:succeeded'
     ])
+    expect(failing.events.at(-1)).toMatchObject({ details: { cacheUpdated: false } })
     await expect(failing.registry.findById('acme-id')).resolves.toMatchObject({
       displayName: 'Acme 2',
       version: 2

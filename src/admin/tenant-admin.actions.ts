@@ -4,8 +4,12 @@
  * Each write follows one order. The input and the caller are checked with no I/O; the registry method
  * must exist; `requested` is recorded before anything is written; the registry writes; the cached entries
  * of the tenant are overwritten; and only then is `succeeded` recorded. A failure after the registry has
- * written is reported to the caller and the write stands. A repeated `createTenant` then answers a
- * collision on `id`; an `updateTenant` with the version the registry now holds rewrites the cache.
+ * written is reported to the caller and the write stands: when the registry answered the row the port
+ * promises and only the cache overwrite failed, the trail still says `succeeded`, with `cacheUpdated: false`.
+ * An answer that is not that row (another tenant, a version the port does not promise, a malformed row) is
+ * recorded `failed` with `registryAnswered: true`, the cache is not touched, and the library cannot tell what
+ * is stored. A repeated `createTenant` then answers a collision on `id`; an `updateTenant` with the version
+ * the registry now holds rewrites the cache.
  *
  * @layer Admin
  */
@@ -32,6 +36,7 @@ import type {
 import { assertActor } from './admin-actor'
 import type { AdminActorInput } from './admin-actor'
 import { AdminAuditRunner } from './admin-audit-runner'
+import type { AdminAuditRecord } from './admin-audit-runner'
 import { requireMethod } from './tenant-admin-port'
 import { readTenant } from './tenant-admin-rows'
 import {
@@ -104,7 +109,8 @@ export class TenantAdminActions {
    * @throws {@link AuthException} `auth.forbidden`, `auth.validation`, `auth.feature_not_configured`
    *   without a registry that has `create`, `auth.audit_unavailable`, `auth.audit_failed`,
    *   `auth.tenant_conflict` naming the field that is taken, and `auth.tenant_registry_unavailable`
-   *   when the registry or its cache fails; after that last failure the tenant may exist.
+   *   when the registry or its cache fails or answers a row the port does not promise, and
+   *   `auth.internal` for a malformed row; after either of those the tenant may exist.
    */
   async createTenant(input: CreateTenantInput, actor: AdminActorInput): Promise<AuthTenant> {
     const caller = assertActor(actor, SCOPE)
@@ -117,17 +123,12 @@ export class TenantAdminActions {
       suspendedAt: null,
       deletionScheduledFor: null
     }
-    return this.audited(
-      'auth.tenant.created',
-      caller,
-      wanted.id,
-      { hasHostLabel: wanted.hostLabel !== null, domains: wanted.domains.length },
-      async () => {
-        const stored = this.sameTenant(wanted.id, await this.write(() => create(row)))
-        await this.overwrite(stored)
-        return stored
-      }
-    )
+    const record = await this.begin('auth.tenant.created', caller, wanted.id, {
+      hasHostLabel: wanted.hostLabel !== null,
+      domains: wanted.domains.length
+    })
+    const answer = await this.attempt(record, () => create(row))
+    return this.conclude(record, answer, { id: wanted.id, version: 1, status: 'active' })
   }
 
   /**
@@ -152,20 +153,21 @@ export class TenantAdminActions {
     const version = readExpectedVersion(expectedVersion)
     const changes = readTenantUpdate(patch, this.context())
     const update = requireMethod(this.registry, 'update', (registry) => registry.update)
-    return this.audited(
-      'auth.tenant.updated',
-      caller,
-      id,
-      { expectedVersion: version, fields: Object.keys(changes).sort().join(',') },
-      async () => {
-        const answer = await this.write(() => update(id, version, changes))
-        if (answer === 'not_found') throw new AuthException(AUTH_ERROR_CODES.TENANT_NOT_FOUND)
-        if (answer === 'stale') throw this.conflict('version')
-        const stored = this.sameTenant(id, answer)
-        await this.overwrite(stored)
-        return stored
-      }
+    const record = await this.begin('auth.tenant.updated', caller, id, {
+      expectedVersion: version,
+      fields: Object.keys(changes).sort().join(',')
+    })
+    const answer = await this.attempt(
+      record,
+      () => update(id, version, changes),
+      (a) =>
+        a === 'not_found'
+          ? new AuthException(AUTH_ERROR_CODES.TENANT_NOT_FOUND)
+          : a === 'stale'
+            ? this.conflict('version')
+            : null
     )
+    return this.conclude(record, answer, { id, version: version + 1 })
   }
 
   private context(): TenantWriteContext {
@@ -175,14 +177,13 @@ export class TenantAdminActions {
     }
   }
 
-  private audited<T>(
+  private begin(
     action: string,
     actor: AdminAuditActor,
     id: string,
-    details: Record<string, string | number | boolean | null>,
-    run: () => Promise<T>
-  ): Promise<T> {
-    return this.audit.run({ action, actor, target: { type: 'tenant', id }, details }, run)
+    details: Record<string, string | number | boolean | null>
+  ): Promise<AdminAuditRecord> {
+    return this.audit.open({ action, actor, target: { type: 'tenant', id }, details })
   }
 
   /** Runs one registry write: a collision is the caller's `auth.tenant_conflict`, anything else the host's outage. */
@@ -201,14 +202,67 @@ export class TenantAdminActions {
     return new AuthException(AUTH_ERROR_CODES.TENANT_CONFLICT, { field })
   }
 
-  /** The row the registry answered, copied; one that is not the tenant asked for is the host's fault. */
-  private sameTenant(id: string, answer: unknown): AuthTenant {
-    const row = readTenant(answer)
-    if (row.id !== id) throw new AuthException(AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE)
+  /**
+   * Runs one registry write and closes the record `failed` when it throws or when `refuse` names a refusal
+   * for what it resolved; nothing was written then, as far as the port says.
+   */
+  private async attempt(
+    record: AdminAuditRecord,
+    call: () => Promise<unknown>,
+    refuse?: (answer: unknown) => AuthException | null
+  ): Promise<unknown> {
+    let answer: unknown
+    try {
+      answer = await this.write(call)
+    } catch (error) {
+      await record.close('failed')
+      throw error
+    }
+    const refusal = refuse?.(answer) ?? null
+    if (refusal === null) return answer
+    await record.close('failed')
+    throw refusal
+  }
+
+  /**
+   * Checks the row the registry answered against what the port promises, overwrites the cache and closes
+   * the record. A wrong or malformed answer closes `failed` with `registryAnswered: true`, because the library
+   * cannot tell what is stored, and leaves the cache alone. A correct row whose cache overwrite fails closes
+   * `succeeded` with `cacheUpdated: false`, and the caller still gets the fault.
+   */
+  private async conclude(
+    record: AdminAuditRecord,
+    answer: unknown,
+    expected: { id: string; version: number; status?: 'active' }
+  ): Promise<AuthTenant> {
+    let row: AuthTenant
+    try {
+      row = this.promised(answer, expected)
+    } catch (error) {
+      await record.close('failed', { registryAnswered: true })
+      throw error
+    }
+    try {
+      await this.gate?.remember(row)
+    } catch (error) {
+      await record.close('succeeded', { cacheUpdated: false })
+      throw error
+    }
+    await record.close('succeeded')
     return row
   }
 
-  private async overwrite(row: AuthTenant): Promise<void> {
-    await this.gate?.remember(row)
+  /** The row the registry answered, copied; one the port does not promise is the host's fault. */
+  private promised(
+    answer: unknown,
+    expected: { id: string; version: number; status?: 'active' }
+  ): AuthTenant {
+    const row = readTenant(answer)
+    const wrong =
+      row.id !== expected.id ||
+      row.version !== expected.version ||
+      (expected.status !== undefined && row.status !== expected.status)
+    if (wrong) throw new AuthException(AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE)
+    return row
   }
 }
