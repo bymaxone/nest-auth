@@ -36,6 +36,11 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   admin path normalises it. A repository over a case-insensitive
   column, such as a Postgres `uuid`, that finds a row for an upper-case id and returns it in lower case now answers 404:
   pass the id as the repository returns it.
+- `POST /account/delete` declares `auth.workspace_suspended`, `auth.workspace_not_found`, `auth.workspace_pending_deletion`
+  and `auth.insufficient_workspace_role` in the operation error table and in the OpenAPI document, which now has a `404`
+  response for it next to the `403` and `409` ones. The endpoint already answered these codes; only the declaration changes.
+  **Apply to a derived backend:** a client generated from the document, or a test that pins its declared errors, sees the
+  new `404` response and the four codes, and the document's hash changes.
 
 ### Added
 
