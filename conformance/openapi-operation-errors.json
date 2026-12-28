@@ -304,7 +304,7 @@
         "auth.reauthentication_required",
         "auth.untrusted_origin"
       ],
-      "409": ["auth.last_owner"],
+      "409": ["auth.last_owner", "auth.workspace_status_conflict"],
       "415": ["auth.validation"],
       "429": ["auth.account_locked", "auth.too_many_requests"]
     },

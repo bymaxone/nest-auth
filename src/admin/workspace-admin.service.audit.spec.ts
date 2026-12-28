@@ -131,8 +131,30 @@ describe('WorkspaceAdminService audit trail', () => {
     }
   )
 
-  // Scenario: the write loses a race. Expected: `from` stays the first status read, whatever the second read finds.
-  it('keeps the first status read when the write lost a race', async () => {
+  // Scenario: the write loses a race to another operator who made the same change. Expected: a repeat, so the
+  // closing event is `succeeded` and `from` is the status just re-read, which equals `to`.
+  it.each([
+    ['suspend', 'suspended', row({}), row({ status: 'suspended' })],
+    ['reactivate', 'active', row({ status: 'suspended' }), row({})]
+  ] as const)(
+    'reports the status just re-read when %s lost a race to the same change',
+    async (verb, to, first, again) => {
+      const env = audited()
+      env.repo['findById']?.mockResolvedValueOnce(first).mockResolvedValue(again)
+      env.lifecycle.changeStatusForOperator.mockResolvedValue('status_conflict')
+
+      await env.service[`${verb}Workspace`](REF, PLATFORM)
+
+      expect(outcomes(env.trail())).toEqual([
+        { outcome: 'requested', details: { to } },
+        { outcome: 'succeeded', details: { to, from: to } }
+      ])
+    }
+  )
+
+  // Scenario: the write loses a race and the workspace now holds another status. Expected: `failed`, with the
+  // status that refused it as `from`, not the one read before the write.
+  it('reports the refusing status when the write lost a race to another status', async () => {
     const env = audited()
     env.repo['findById']
       ?.mockResolvedValueOnce(row({}))
@@ -141,6 +163,40 @@ describe('WorkspaceAdminService audit trail', () => {
 
     await expect(codeOf(env.service.suspendWorkspace(REF, PLATFORM))).resolves.toBe(
       AUTH_ERROR_CODES.WORKSPACE_STATUS_CONFLICT
+    )
+
+    expect(outcomes(env.trail())[1]).toEqual({
+      outcome: 'failed',
+      details: { to: 'suspended', from: 'pending_deletion' }
+    })
+  })
+
+  // Scenario: a restore loses a race and the workspace was finalized. Expected: `failed` with `from: 'deleted'`.
+  it('reports the refusing status when a restore lost a race', async () => {
+    const env = audited()
+    env.repo['findById']
+      ?.mockResolvedValueOnce(row({ status: 'pending_deletion', deletionScheduledAt: FUTURE }))
+      .mockResolvedValueOnce(row({ status: 'deleted' }))
+    env.lifecycle.changeStatusForOperator.mockResolvedValue('status_conflict')
+
+    await expect(codeOf(env.service.restoreWorkspace(REF, PLATFORM))).resolves.toBe(
+      AUTH_ERROR_CODES.WORKSPACE_STATUS_CONFLICT
+    )
+
+    expect(outcomes(env.trail())[1]).toEqual({
+      outcome: 'failed',
+      details: { to: 'active', from: 'deleted' }
+    })
+  })
+
+  // Scenario: a lost race after which the workspace is gone. Expected: `from` stays the last status read.
+  it('keeps the last status read when the workspace is gone after a lost race', async () => {
+    const env = audited()
+    env.repo['findById']?.mockResolvedValueOnce(row({})).mockResolvedValueOnce(null)
+    env.lifecycle.changeStatusForOperator.mockResolvedValue('status_conflict')
+
+    await expect(codeOf(env.service.suspendWorkspace(REF, PLATFORM))).resolves.toBe(
+      AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND
     )
 
     expect(outcomes(env.trail())[1]).toEqual({

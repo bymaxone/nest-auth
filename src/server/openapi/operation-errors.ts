@@ -540,7 +540,8 @@ export const OPERATION_ERRORS: Readonly<
       'auth.account_locked',
       'auth.reauthentication_required',
       'auth.forbidden',
-      'auth.last_owner'
+      'auth.last_owner',
+      'auth.workspace_status_conflict'
     ],
     'AccountDeletionController.readStatus': ['throttle', 'jwt', 'accountStatus']
   },

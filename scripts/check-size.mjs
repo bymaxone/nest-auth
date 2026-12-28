@@ -377,8 +377,8 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // given as `undefined` or as a value that is not a string.
 // The embedded package version can move the compressed size without changing the raw length.
 const BUDGETS = [
-  // 30 B above the measured 265,300 B, which holds the tenant registry gate with its cache, the probe route and the tenant options group, and the central OAuth callback: its options, the handoff store and its redemption, and the flow that delivers a finished callback, with the handoff path the host writes and the boot rules on the mount and on an empty segment in a callbackUrl, and the workspace status transitions of `WorkspaceAdminService` (suspend, reactivate, restore) with the `auth.workspace_status_conflict` refusal.
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 265_330 },
+  // 30 B above the measured 265,363 B, which holds the tenant registry gate with its cache, the probe route and the tenant options group, and the central OAuth callback: its options, the handoff store and its redemption, and the flow that delivers a finished callback, with the handoff path the host writes and the boot rules on the mount and on an empty segment in a callbackUrl, and the workspace status transitions of `WorkspaceAdminService` (suspend, reactivate, restore) with the `auth.workspace_status_conflict` refusal, and the doc comments that state what a restore leaves behind.
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 265_393 },
   // 30 B above the measured 1,459 B, which holds the tenant refusal counter and its reasons.
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_489 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
@@ -396,8 +396,8 @@ const BUDGETS = [
   // input checks, row checks and bounded fan-out, and the second revocation and the invitation withdrawal of
   // `deleteUser` with the doc comment that states its limits, and the session sweep that runs before a
   // reactivation, and the session-by-id selector of `revokeUserSession` with its lookup among the
-  // account's own sessions, and `TenantAdminService` with its reads, the paging input check and the configuration description, and the workspace status transitions (suspend, reactivate, restore), 31,816 B measured, plus 30 B.
-  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 31_846 },
+  // account's own sessions, and `TenantAdminService` with its reads, the paging input check and the configuration description, and the workspace status transitions (suspend, reactivate, restore) with the doc comments that state what a restore leaves behind, 31,940 B measured, plus 30 B.
+  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 31_970 },
   // The description service, the `planes` check and the module, 30 B above the measured 1,323 B. The marker and the predicate it
   // re-exports live in the server entry, so none of them is bundled.
   { name: 'rate-limit (limit description)', path: 'dist/rate-limit/index.mjs', brotli: 1_353 },

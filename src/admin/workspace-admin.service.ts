@@ -360,6 +360,9 @@ export class WorkspaceAdminService {
    * repeat repairs a bump that failed. A suspended workspace keeps its data: `finalizeDeletion` answers
    * `not_pending` for it.
    *
+   * A failed bump after the write leaves the closing event `failed`. The `reason` reaches `onWorkspaceEvent`:
+   * never forward it to a member. A repeat stores none.
+   *
    * @param ref - The tenant and the workspace.
    * @param actor - A platform actor.
    * @param input - An optional `reason`, one to 500 characters.
@@ -413,7 +416,10 @@ export class WorkspaceAdminService {
    * and not past its schedule; one that is active, suspended or deleted answers `409`, and one that does not
    * exist, belongs to another tenant or is past its grace period answers `404`. When the write went through but
    * the cache bump failed, the workspace is `active`, so a repeat answers `409`: call
-   * `WorkspaceAccessService.invalidateWorkspace` to repair the cache.
+   * `WorkspaceAccessService.invalidateWorkspace` to repair the cache; the closing event is `failed`.
+   *
+   * One whose owner's membership was removed comes back `active` with no owner (`ownerCount` 0): the host
+   * assigns one. It cancels the deletion that owner asked for.
    *
    * @param ref - The tenant and the workspace.
    * @param actor - A dashboard actor of the tenant, or a platform actor.
@@ -494,8 +500,9 @@ export class WorkspaceAdminService {
       contextOf(caller, target)
     )
     if (result === 'applied') return
-    // A write that lost a race: the workspace may already hold the status this call wanted.
+    // Lost a race: the workspace may already hold the status wanted.
     const now = await this.read(target)
+    seen(now.status)
     if (now.status !== status) throw conflict()
     await this.access.invalidateWorkspace(target)
   }
@@ -522,7 +529,7 @@ export class WorkspaceAdminService {
       contextOf(caller, target)
     )
     if (result === 'applied') return
-    await this.read(target)
+    seen((await this.read(target)).status)
     throw conflict()
   }
 
