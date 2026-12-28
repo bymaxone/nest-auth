@@ -162,6 +162,9 @@ async function turnOnSecondFactor(f: Fixture): Promise<void> {
   f.hook.current = { action: 'link' }
 }
 
+/** The cookies a signed-in handoff sets for the session. */
+const SESSION_COOKIES = ['access_token', 'refresh_token', 'has_session'] as const
+
 /** The headers the handoff answers carry whatever the outcome. */
 function expectHandoffHeaders(res: { headers: Record<string, unknown> }): void {
   expect(res.headers['cache-control']).toBe('no-store')
@@ -579,6 +582,56 @@ describe('central OAuth callback (E2E)', () => {
       expect(res.status).toBe(302)
       expect(res.headers['cache-control']).toBe('no-store')
       expect(res.headers['referrer-policy']).toBeUndefined()
+    })
+  })
+
+  describe('the cookies of the handoff response', () => {
+    /** The name of each cookie a response sets, and the attributes of each, by name. */
+    function attributesByName(setCookie: string | string[] | undefined): Map<string, string[]> {
+      const list = Array.isArray(setCookie) ? setCookie : setCookie === undefined ? [] : [setCookie]
+      return new Map(
+        list.map((c) => {
+          const [pair = '', ...rest] = c.split(';')
+          return [pair.split('=')[0] ?? '', rest.map((a) => a.trim().toLowerCase())]
+        })
+      )
+    }
+
+    it('sets every session cookie on the host alone, with no Domain', async () => {
+      f = await boot()
+      const { code, cookie } = await mint(f.app)
+
+      const res = await handoff(f.app, code, APP, cookie)
+
+      expect(res.status).toBe(200)
+      const cookies = attributesByName(res.headers['set-cookie'])
+      for (const name of SESSION_COOKIES) {
+        expect(cookies.has(name)).toBe(true)
+      }
+      for (const [name, attributes] of cookies) {
+        expect({ name, domain: attributes.filter((a) => a.startsWith('domain=')) }).toEqual({
+          name,
+          domain: []
+        })
+      }
+    })
+
+    it('sets the second-factor challenge cookie on the host alone, with no Domain', async () => {
+      f = await boot()
+      await turnOnSecondFactor(f)
+      const { code, cookie } = await mint(f.app)
+
+      const res = await handoff(f.app, code, APP, cookie)
+
+      expect(res.body).toMatchObject({ mfaRequired: true })
+      const cookies = attributesByName(res.headers['set-cookie'])
+      expect(cookies.has('mfa_temp_token')).toBe(true)
+      for (const [name, attributes] of cookies) {
+        expect({ name, domain: attributes.filter((a) => a.startsWith('domain=')) }).toEqual({
+          name,
+          domain: []
+        })
+      }
     })
   })
 

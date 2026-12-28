@@ -40,8 +40,11 @@ function nullableDate(row: Record<string, unknown>, key: string): Date | null {
 
 function domains(row: Record<string, unknown>): string[] {
   const value: unknown = Reflect.get(row, 'domains')
-  if (!Array.isArray(value) || value.some((item) => typeof item !== 'string')) throw fault()
-  return [...(value as string[])]
+  if (!Array.isArray(value)) throw fault()
+  // Copied first: `some` and `map` skip a hole, and a spread would turn it into `undefined`.
+  const copy: unknown[] = Array.from(value as unknown[])
+  if (copy.some((item) => typeof item !== 'string')) throw fault()
+  return copy as string[]
 }
 
 function metadata(row: Record<string, unknown>): Record<string, string> {
@@ -116,7 +119,10 @@ export function readTenantPage(answer: unknown, limit: number): TenantPage {
     if (nextCursor !== null && nextCursor !== undefined && typeof nextCursor !== 'string') {
       throw fault()
     }
-    return { items: (items as unknown[]).map(readTenant), nextCursor: nextCursor ?? null }
+    return {
+      items: Array.from(items as unknown[], (item) => readTenant(item)),
+      nextCursor: nextCursor ?? null
+    }
   } catch (error) {
     throw error instanceof AuthException ? error : fault(error)
   }
