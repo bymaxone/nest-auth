@@ -327,16 +327,13 @@ node scripts/mutate-const-tables.mjs --only src/server/constants/throttle-config
 - **`jest.mutants.config.ts`** is the unit config with ts-jest's type check off. With the check on, a
   removed property that other code reads fails to compile, the suite "fails to run" with no failed
   test, and the script reports the mutant as LOAD-FAILURE, not as killed and not as judged by a test.
-  Measured on a fixture with one `as const` table and one file that reads a removed property: the
-  verdict was `load-failure` with the check on and `killed` with it off.
 - **Cost.** Before the first mutant the command runs twice on each file that holds a table,
   unmutated, as given and again with `--runInBand` (once when it already has that flag), and the
   run stops with exit 2 if either fails on one. Then it runs once per mutant,
   serially, and at most twice when a crash, a load failure or a timeout is run again in band. The
-  constants are imported by most of the suite, so `--findRelatedTests` selects most of it: measured
-  with the previous version of the script, which ran each mutant once, at about 45 seconds per
-  mutant, and about 26 with `--bail=1`, which stops a run at its first failing suite (`pnpm mutate:tables`
-  passes it). A run over the whole repository takes hours; the script prints one line per mutant
+  constants are imported by most of the suite, so `--findRelatedTests` selects most of it and each run
+  is long; `--bail=1` stops it at its first failing suite (`pnpm mutate:tables` passes it). A run over
+  the whole repository takes hours; the script prints one line per mutant
   on stderr, so count them on a partial run before committing to the rest. Run it file by file with
   `--only`, and start with the tables that carry a security limit (`throttle-configs.ts`).
 - A survivor means no test pins that entry. Pin it with a test that reads the entry, or, when it is

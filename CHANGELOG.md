@@ -32,11 +32,10 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   returns a workspace of the same tenant whose `id` is not the one asked for. The existence check refused only an absent row and
   a row of another tenant, so that row passed it and the page was then read for the id that was asked for; the wrong row and an
   unknown workspace now answer alike. `suspendWorkspace`, `reactivateWorkspace` and `restoreWorkspace` make the same check.
-  **Apply to a derived backend:** the id is compared exactly, as `WorkspaceAccessService` already compares it; nothing on the
+  **Apply to a derived backend:** the id is compared exactly; nothing on the
   admin path normalises it (`readWorkspaceRef` only checks 1 to 128 printable characters). A repository over a case-insensitive
-  column, such as a Postgres `uuid`, that finds a row for an upper-case id and returns it in lower case now answers 404 on
-  `listMembers`, `listPendingInvitations`, `suspendWorkspace`, `reactivateWorkspace` and `restoreWorkspace`: pass the id as the
-  repository returns it.
+  column, such as a Postgres `uuid`, that finds a row for an upper-case id and returns it in lower case now answers 404:
+  pass the id as the repository returns it.
 
 ### Added
 

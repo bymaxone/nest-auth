@@ -4391,7 +4391,7 @@ workspace pending deletion does not block, because no one can finalize it early;
 membership there is removed. On the restore route only an owner can restore a workspace pending
 deletion (and the owner role must hold `deleteWorkspace`), so a co-owner still can; when the removed
 account was the only owner no member can restore it, an operator can during the grace
-period, and it then comes back `active` with no owner. It is deleted when its grace period ends. A cache bump that fails after the commit throws `MembershipBumpFailedError`
+period, and it then comes back `active` with no owner. The host's finalize job deletes it when its grace period ends. A cache bump that fails after the commit throws `MembershipBumpFailedError`
 carrying the removed and the failed memberships. The rules and vectors are in the
 `workspaceAccountRemoval` section of `conformance/wire-contract.json`.
 
