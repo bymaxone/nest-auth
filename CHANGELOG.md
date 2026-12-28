@@ -29,6 +29,19 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   `401 auth.api_key_invalid`. **Apply to a derived backend:** a client that retries only on 503 now retries a service call made
   during a resolver outage; an alert on `auth.api_key_invalid` stops counting those calls, and an audit consumer that counts
   `store_error` sees them.
+- `WorkspaceAdminService.listMembers` and `listPendingInvitations` answer `404 auth.workspace_not_found` when the repository's `findById`
+  returns a workspace of the same tenant whose `id` is not the one asked for. The existence check refused only an absent row and
+  a row of another tenant, so that row passed it and the page was then read for the id that was asked for; the wrong row and an
+  unknown workspace now answer alike. `suspendWorkspace`, `reactivateWorkspace` and `restoreWorkspace` make the same check.
+  **Apply to a derived backend:** the id is compared exactly; nothing on the
+  admin path normalises it. A repository over a case-insensitive
+  column, such as a Postgres `uuid`, that finds a row for an upper-case id and returns it in lower case now answers 404:
+  pass the id as the repository returns it.
+- `POST /account/delete` declares `auth.workspace_suspended`, `auth.workspace_not_found`, `auth.workspace_pending_deletion`
+  and `auth.insufficient_workspace_role` in the operation error table and in the OpenAPI document, which now has a `404`
+  response for it next to the `403` and `409` ones. Only the declaration changes.
+  **Apply to a derived backend:** a client generated from the document, or a test that pins its declared errors, sees the
+  new `404` response and the four codes.
 
 ### Added
 
@@ -134,6 +147,9 @@ what moves, and that note is the compatibility contract until strict SemVer begi
     works afterwards.
   - **Log context.** `AUTH_OAUTH_PROVIDER_ERROR` is logged under the Nest context `OAuthCallbackFlow`, not
     `OAuthController`; the event name and its fields do not change. A log filter on the context should match both.
+- `WorkspaceAdminService` gains `suspendWorkspace`, `reactivateWorkspace` and `restoreWorkspace` (#578, stage 2), audited as `auth.workspace.suspended`, `auth.workspace.reactivated` and `auth.workspace.restored` before the write. Suspend and reactivate are for a platform actor; restore also takes a dashboard actor of the tenant. `WorkspaceService.changeStatusForOperator` and the `OperatorWorkspaceChange` type carry the write; the new error code `auth.workspace_status_conflict` (`409`) answers a workspace not in the status the action starts from. The three answer an `AdminWorkspaceChange` (new, exported from `/admin`): the workspace fields always, and `memberCount`, `owners`, `ownerCount` and `pendingInvitationCount` only when the repository has a `list`; without it the calls still work and those four are absent (`getWorkspace` still answers `501`). The `requested` event carries `details: { to }` and the closing event adds `from`, the status read before the write.
+  **Apply to a derived backend:** `WorkspaceAuditEvent` gains `workspace.suspended` (with an optional `reason`) and `workspace.reactivated`, and every event may carry `actorPlane` and `actorId`. A host `IWorkspaceRepository.updateStatus` and `IWorkspaceAuditRepository.append` must store the two new types and the two new fields (an adapter with a closed type column rejects them), and the conformance kit has a new case, `ws.status.operator-round-trip`, which checks the status, the schedule and the compare-and-set through the repository but does not read the audit row back: the port has no way to, so the kit does not verify that your store keeps the types, `actorPlane`, `actorId` or `reason`. `WorkspaceAuditType` and `WORKSPACE_AUDIT_TYPES` list the two new types; a client that switches on the type needs a branch. A member's `scheduleDeletion` or `restore` that loses a race to a suspension now answers `409 auth.workspace_status_conflict` where it answered `404`. `suspendWorkspace`, `reactivateWorkspace` and `restoreWorkspace` return `AdminWorkspaceChange`, a type with the four directory fields optional; a host that read `memberCount` or `owners` from their answer checks for it. `POST /account/delete` can answer `409 auth.workspace_status_conflict` when a workspace it schedules for deletion is suspended after the check. A workspace whose owner's membership was removed (the owner scheduled the deletion, then deleted their account) can be restored by an operator during the grace period, and comes back `active` with **no owner**: `ownerCount` is `0` when the repository has a `list`, no member can become owner through the library, so the host assigns one in its own store, and the restore cancels the deletion that owner asked for. The `reason` of a suspension is also in the event `onWorkspaceEvent` receives: do not forward it to a member. The documentation now says that no member, rather than no one, can restore such a workspace.
+- `AdminWorkspaceSummary` reads are unchanged. `WorkspaceAdminService` is now built with `WorkspaceService`, `WorkspaceAccessService` and `AdminAuditRunner`; a host that constructs it by hand passes them, and one that takes it from `BymaxAuthAdminModule` changes nothing.
 
 ### Documentation
 

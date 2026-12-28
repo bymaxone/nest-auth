@@ -209,6 +209,41 @@ export const messageRows1: readonly MessageRow[] = [
     message: 'nothing moved: expected "active", got undefined'
   },
   {
+    name: 'ws.status.operator-round-trip',
+    at: { call: 0, kind: 'text' },
+    message: 'arranging a workspace: limit_reached'
+  },
+  {
+    name: 'ws.status.operator-round-trip',
+    at: { call: 1, kind: 'null' },
+    message: 'an operator suspends an active workspace: expected "ok", got null'
+  },
+  {
+    name: 'ws.status.operator-round-trip',
+    at: { call: 2, kind: 'null' },
+    message: 'the workspace is suspended: expected "suspended", got undefined'
+  },
+  {
+    name: 'ws.status.operator-round-trip',
+    at: { call: 3, kind: 'null' },
+    message: 'a repeat finds it moved: expected "status_conflict", got null'
+  },
+  {
+    name: 'ws.status.operator-round-trip',
+    at: { call: 4, kind: 'null' },
+    message: 'an operator reactivates it: expected "ok", got null'
+  },
+  {
+    name: 'ws.status.operator-round-trip',
+    at: { call: 5, kind: 'null' },
+    message: 'it is active with no schedule: expected ["active",null], got [null,null]'
+  },
+  {
+    name: 'ws.status.operator-round-trip',
+    at: { call: 6, kind: 'null' },
+    message: 'a second repeat conflicts: expected "status_conflict", got null'
+  },
+  {
     name: 'ws.status.stale-instant-conflict',
     at: { call: 0, kind: 'text' },
     message: 'arranging a workspace: limit_reached'

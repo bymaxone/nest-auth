@@ -27,6 +27,7 @@ import type { INestApplication } from '@nestjs/common'
 import request from 'supertest'
 
 import { PasswordService } from '../../src/server/services/password.service'
+import { pinTotpClock, type TotpClock } from './totp-clock'
 import type { BootstrappedTestApp } from './setup'
 import { bootstrapTestApp, expectAuthError } from './setup'
 
@@ -36,43 +37,6 @@ import { bootstrapTestApp, expectAuthError } from './setup'
 
 const TOTP_STEP_SECONDS = 30
 
-/**
- * A TOTP step that is inside the verifier's ±1 acceptance window **now** and has not already
- * been consumed by the anti-replay marker.
- *
- * The enrolment flow spends two steps — `base` (verify-enable) and `base + 1` (challenge) —
- * and the marker refuses a replay of either. The management calls that follow used a step
- * fixed relative to a freshly read clock, on the assumption that no step boundary had passed
- * since `base`. Under a loaded parallel run that assumption fails: the flow drifts a step, the
- * chosen code lands on one of the two already spent, and the request comes back 401 in a way
- * that looks like a library defect and is not.
- *
- * With a ±1 window and two consumed steps there is exactly one usable step, and which one it
- * is depends on whether the clock has moved:
- *
- * - still inside `base`'s step → only `base - 1` is both unspent and in window;
- * - one or more steps later → `now + 1`, which is ahead of everything spent.
- *
- * @param base - The reference the enrolment codes were derived from.
- * @returns A timestamp to derive the next management code from.
- */
-function unspentStepTime(base: number): number {
-  const step = TOTP_STEP_SECONDS * 1000
-  const spent = [Math.floor(base / step), Math.floor(base / step) + 1]
-  const current = Math.floor(Date.now() / step)
-
-  // Highest unspent counter first, and the order is the point. The `sameStep` form this
-  // replaces decided against `base` and then reached backwards, so a boundary crossing between
-  // the decision and the server's own clock read left the code either spent or below the
-  // window — the same defect `mfa-disable-flow` carried, guarded but not closed. Deciding
-  // against the CURRENT step drops the stale premise, and preferring a counter ABOVE it means
-  // a shift during the round trip moves the code into the window rather than out of it.
-  for (const counter of [current + 1, current, current - 1]) {
-    if (!spent.includes(counter)) return counter * step
-  }
-
-  throw new Error(`every counter in the window ${current - 1}..${current + 1} is spent`)
-}
 const TOTP_DIGITS = 6
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
 
@@ -124,68 +88,97 @@ interface DashboardMfaFixture {
   secret: string
   originalRecoveryCodes: string[]
   accessToken: string
-  /** The reference the enrolment codes were derived from, so later calls can pick an
-   *  unspent step relative to it. See {@link unspentStepTime}. */
-  base: number
+  /** The pinned clock of the flow: each management call advances it to a step of its own. */
+  clock: TotpClock
+  /** Restores the clock and closes the application. */
+  close(): Promise<void>
 }
 
-/**
- * Registers a fresh dashboard user, enrols MFA, and signs the user in through
- * the MFA challenge so the returned access token carries `mfaVerified: true`.
- */
-async function enrolDashboardMfa(): Promise<DashboardMfaFixture> {
-  const boot = await bootstrapTestApp()
+/** A registered dashboard user whose MFA secret is issued and not yet confirmed. */
+interface SetUpDashboardUser {
+  email: string
+  password: string
+  registerAccess: string
+  secret: string
+  originalRecoveryCodes: string[]
+}
+
+/** Registers a fresh dashboard user and asks for an MFA secret. */
+async function registerWithSetup(app: INestApplication): Promise<SetUpDashboardUser> {
   const email = `mfa-rec-${Math.random().toString(36).slice(2)}@example.com`
   const password = 'RecoveryCodes1!'
 
-  const reg = await request(boot.app.getHttpServer())
+  const reg = await request(app.getHttpServer())
     .post('/register')
     .send({ email, password, name: 'Recovery Tester', tenantId: 'tenant-1' })
   expect(reg.status).toBe(201)
   const registerAccess = (reg.body as { accessToken: string }).accessToken
 
-  const setup = await request(boot.app.getHttpServer())
+  const setup = await request(app.getHttpServer())
     .post('/mfa/setup')
     .set('Authorization', `Bearer ${registerAccess}`)
-    .send({ password: password })
-  // NestJS default `@Post` status is 201; the route does not override it
-  // via `@HttpCode`, so the assertion is exact rather than the looser
-  // `[200, 201].toContain(...)` we previously had.
+    .send({ password })
+  // `@Post` answers 201 and the route does not override it, so the assertion is exact.
   expect(setup.status).toBe(201)
-  const setupBody = setup.body as { secret: string; recoveryCodes: string[] }
-  const secret = setupBody.secret
-  const originalRecoveryCodes = setupBody.recoveryCodes
+  const { secret, recoveryCodes } = setup.body as { secret: string; recoveryCodes: string[] }
+  return { email, password, registerAccess, secret, originalRecoveryCodes: recoveryCodes }
+}
 
-  // ONE captured base for every code in this flow. Reading the clock per call lets a
-  // 30-second step boundary pass mid-flow, so two codes computed for "distinct" steps land on
-  // the same one, the anti-replay marker rejects the second, and the failure surfaces far
-  // downstream as a 401 from `Bearer undefined`.
-  const base = Date.now()
+/**
+ * Registers a fresh dashboard user, enrols MFA, and signs the user in through
+ * the MFA challenge so the returned access token carries `mfaVerified: true`.
+ *
+ * The clock is frozen before the first request and moved by whole steps, so everything written
+ * carries one instant, every code is made for the step the server is in, and no two share one.
+ */
+async function enrolDashboardMfa(): Promise<DashboardMfaFixture> {
+  const boot = await bootstrapTestApp()
+  const clock = pinTotpClock()
+  try {
+    const user = await registerWithSetup(boot.app)
+    const { email, password, secret } = user
+    const enable = await request(boot.app.getHttpServer())
+      .post('/mfa/verify-enable')
+      .set('Authorization', `Bearer ${user.registerAccess}`)
+      .send({ code: generateTotp(secret) })
+    expect(enable.status).toBe(204)
 
-  const enable = await request(boot.app.getHttpServer())
-    .post('/mfa/verify-enable')
-    .set('Authorization', `Bearer ${registerAccess}`)
-    .send({ code: generateTotp(secret, base) })
-  expect(enable.status).toBe(204)
+    // Re-login → challenge to obtain a token with `mfaVerified: true`.
+    const login = await request(boot.app.getHttpServer())
+      .post('/login')
+      .send({ email, password, tenantId: 'tenant-1' })
+    expect(login.status).toBe(200)
+    const mfaTempToken = (login.body as { mfaTempToken?: string }).mfaTempToken
+    expect(mfaTempToken).toBeTruthy()
 
-  // Re-login → challenge to obtain a token with `mfaVerified: true`.
-  const login = await request(boot.app.getHttpServer())
-    .post('/login')
-    .send({ email, password, tenantId: 'tenant-1' })
-  expect(login.status).toBe(200)
-  const mfaTempToken = (login.body as { mfaTempToken?: string }).mfaTempToken
-  expect(mfaTempToken).toBeTruthy()
+    // A step of its own: the anti-replay marker holds the enable code's step.
+    clock.advance()
+    const challenge = await request(boot.app.getHttpServer())
+      .post('/mfa/challenge')
+      .send({ mfaTempToken, code: generateTotp(secret) })
+    expect(challenge.status).toBe(200)
+    const accessToken = (challenge.body as { accessToken: string }).accessToken
+    expect(accessToken).toBeTruthy()
 
-  // Step ahead to bypass the anti-replay marker from verify-enable.
-  const nextStepTime = base + TOTP_STEP_SECONDS * 1000
-  const challenge = await request(boot.app.getHttpServer())
-    .post('/mfa/challenge')
-    .send({ mfaTempToken, code: generateTotp(secret, nextStepTime) })
-  expect(challenge.status).toBe(200)
-  const accessToken = (challenge.body as { accessToken: string }).accessToken
-  expect(accessToken).toBeTruthy()
-
-  return { app: boot.app, email, password, secret, originalRecoveryCodes, accessToken, base }
+    const close = async (): Promise<void> => {
+      clock.restore()
+      await boot.app.close()
+    }
+    return {
+      app: boot.app,
+      email,
+      password,
+      secret,
+      accessToken,
+      clock,
+      close,
+      originalRecoveryCodes: user.originalRecoveryCodes
+    }
+  } catch (error: unknown) {
+    clock.restore()
+    await boot.app.close()
+    throw error
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -255,19 +248,18 @@ describe('dashboard regenerate recovery codes flow (E2E)', () => {
 
     beforeAll(async () => {
       fixture = await enrolDashboardMfa()
-      // Anti-replay holds counters T (enable) and T+1 (challenge). T-1 is still
-      // available within the ±1 window and works for the regenerate request.
-      const regenStepTime = unspentStepTime(fixture.base)
+      // Anti-replay holds the enable and challenge steps; the regenerate takes the next.
+      fixture.clock.advance()
       const res = await request(fixture.app.getHttpServer())
         .post('/mfa/recovery-codes')
         .set('Authorization', `Bearer ${fixture.accessToken}`)
-        .send({ code: generateTotp(fixture.secret, regenStepTime) })
+        .send({ code: generateTotp(fixture.secret) })
       expect(res.status).toBe(200)
       regenerateBody = res.body as { recoveryCodes: string[] }
     })
 
     afterAll(async () => {
-      await fixture?.app.close()
+      await fixture?.close()
     })
 
     // Verifies that the regenerate endpoint returns the fresh plain-text codes.
@@ -313,12 +305,12 @@ describe('dashboard regenerate recovery codes flow (E2E)', () => {
         // Capture an original code BEFORE regenerating.
         const oldCode = fixture.originalRecoveryCodes[0] as string
 
-        // Rotate using a TOTP from the still-available T-1 step.
-        const regenStepTime = unspentStepTime(fixture.base)
+        // Rotate using a TOTP from a step of its own.
+        fixture.clock.advance()
         const regen = await request(fixture.app.getHttpServer())
           .post('/mfa/recovery-codes')
           .set('Authorization', `Bearer ${fixture.accessToken}`)
-          .send({ code: generateTotp(fixture.secret, regenStepTime) })
+          .send({ code: generateTotp(fixture.secret) })
         expect(regen.status).toBe(200)
         const newCodes = (regen.body as { recoveryCodes: string[] }).recoveryCodes
         const newCode = newCodes[0] as string
@@ -345,7 +337,7 @@ describe('dashboard regenerate recovery codes flow (E2E)', () => {
         expect(newRes.status).toBe(200)
         expect((newRes.body as { accessToken?: string }).accessToken).toBeTruthy()
       } finally {
-        await fixture.app.close()
+        await fixture.close()
       }
     })
   })
@@ -364,7 +356,7 @@ describe('dashboard regenerate recovery codes flow (E2E)', () => {
 
         expectAuthError(res, 'auth.mfa_invalid_code')
       } finally {
-        await fixture.app.close()
+        await fixture.close()
       }
     })
 
@@ -409,11 +401,11 @@ describe('platform MFA flow (E2E)', () => {
     //   - the next /platform/login produces an mfaTempToken (not a full session)
     //   - exchange the temp token for a platform session via /platform/mfa/challenge
     //
-    // Disable and recovery rotation each live in their own tests below because
-    // each consumes an additional TOTP step from the ±1 anti-replay window, and
-    // we cannot fit four distinct rotations within the three-code budget.
+    // Disable and recovery rotation each live in their own tests below, each on its own app,
+    // so the one scenario stays short and a failure names the operation that caused it.
     it('should enrol, force MFA on next login, and complete the challenge', async () => {
       const boot = await bootstrapWithPlatform()
+      const clock = pinTotpClock()
       try {
         const initialLogin = await platformLogin(boot.app)
 
@@ -422,9 +414,7 @@ describe('platform MFA flow (E2E)', () => {
           .post('/platform/mfa/setup')
           .set('Authorization', `Bearer ${initialLogin.accessToken}`)
           .send({ password: PLATFORM_PASSWORD })
-        // NestJS default `@Post` status is 201; the route does not override it
-        // via `@HttpCode`, so the assertion is exact rather than the looser
-        // `[200, 201].toContain(...)` we previously had.
+        // `@Post` answers 201 and the route does not override it, so the assertion is exact.
         expect(setup.status).toBe(201)
         const setupBody = setup.body as { secret: string; recoveryCodes: string[] }
         expect(setupBody.secret).toMatch(/^[A-Z2-7]+$/)
@@ -461,27 +451,29 @@ describe('platform MFA flow (E2E)', () => {
         expect(challengeBody.accessToken).toBeUndefined()
 
         // Step 4: exchange the temp token for a full session via
-        // /platform/mfa/challenge. Step ahead by 30s so the TOTP differs from
-        // the enable code (anti-replay rejects identical code strings).
-        const nextStepTime = Date.now() + TOTP_STEP_SECONDS * 1000
+        // /platform/mfa/challenge. The clock moves one step so the TOTP differs from
+        // the enable code (anti-replay rejects a step it already holds).
+        clock.advance()
         const challenge = await request(boot.app.getHttpServer())
           .post('/platform/mfa/challenge')
           .send({
             mfaTempToken: challengeBody.mfaTempToken as string,
-            code: generateTotp(setupBody.secret, nextStepTime)
+            code: generateTotp(setupBody.secret)
           })
         expect(challenge.status).toBe(200)
         expect((challenge.body as { accessToken?: string }).accessToken).toBeTruthy()
       } finally {
+        clock.restore()
         await boot.app.close()
       }
     })
 
     // Verifies that a platform admin can rotate their recovery codes via
-    // /platform/mfa/recovery-codes. Each rotation uses its own boot app so the
-    // TOTP anti-replay budget (T-1, T, T+1 = three codes) is fresh.
+    // /platform/mfa/recovery-codes. Each rotation uses its own boot app, so
+    // no TOTP step an earlier test spent is held by the anti-replay marker.
     it('should regenerate platform recovery codes via /platform/mfa/recovery-codes', async () => {
       const boot = await bootstrapWithPlatform()
+      const clock = pinTotpClock()
       try {
         const initialLogin = await platformLogin(boot.app)
         const setup = await request(boot.app.getHttpServer())
@@ -489,33 +481,30 @@ describe('platform MFA flow (E2E)', () => {
           .set('Authorization', `Bearer ${initialLogin.accessToken}`)
           .send({ password: PLATFORM_PASSWORD })
         const secret = (setup.body as { secret: string }).secret
-        // ONE captured base for every code below — see the shared helper for why a per-call
-        // clock read makes this flow flaky across a 30-second step boundary.
-        const base = Date.now()
+        // The clock is pinned and moves by whole steps: a per-call clock read makes the step the
+        // test chose differ from the step the server reads across a 30-second boundary.
         await request(boot.app.getHttpServer())
           .post('/platform/mfa/verify-enable')
           .set('Authorization', `Bearer ${initialLogin.accessToken}`)
-          .send({ code: generateTotp(secret, base) })
+          .send({ code: generateTotp(secret) })
 
-        // Challenge with T+1 to obtain an mfaVerified access token.
+        // Challenge one step on, to obtain an mfaVerified access token.
+        clock.advance()
         const loginAfter = await request(boot.app.getHttpServer())
           .post('/platform/login')
           .send({ email: PLATFORM_EMAIL, password: PLATFORM_PASSWORD })
         const mfaTempToken = (loginAfter.body as { mfaTempToken: string }).mfaTempToken
         const challenge = await request(boot.app.getHttpServer())
           .post('/platform/mfa/challenge')
-          .send({
-            mfaTempToken,
-            code: generateTotp(secret, base + TOTP_STEP_SECONDS * 1000)
-          })
+          .send({ mfaTempToken, code: generateTotp(secret) })
         const mfaVerifiedAccess = (challenge.body as { accessToken: string }).accessToken
 
-        // Regenerate using T-1 — still inside the ±1 anti-replay window and
-        // unused (enable consumed T, challenge consumed T+1).
+        // Regenerate on a step of its own: enable and challenge each hold one.
+        clock.advance()
         const regen = await request(boot.app.getHttpServer())
           .post('/platform/mfa/recovery-codes')
           .set('Authorization', `Bearer ${mfaVerifiedAccess}`)
-          .send({ code: generateTotp(secret, unspentStepTime(base)) })
+          .send({ code: generateTotp(secret) })
         expect(regen.status).toBe(200)
         const regenBody = regen.body as { recoveryCodes: string[] }
         expect(regenBody.recoveryCodes).toHaveLength(8)
@@ -531,15 +520,17 @@ describe('platform MFA flow (E2E)', () => {
         // The dashboard repo is untouched.
         expect(boot.repo.users.size).toBe(0)
       } finally {
+        clock.restore()
         await boot.app.close()
       }
     })
 
     // Verifies that a platform admin can disable MFA via /platform/mfa/disable.
-    // Lives in its own test so the TOTP anti-replay budget covers enable=T,
-    // challenge=T+1, disable=T-1 inside the same scenario.
+    // Lives in its own test so the steps it spends (enable, challenge and disable, one step
+    // apart) are not shared with another scenario.
     it('should disable platform MFA via /platform/mfa/disable', async () => {
       const boot = await bootstrapWithPlatform()
+      const clock = pinTotpClock()
       try {
         const initialLogin = await platformLogin(boot.app)
         const setup = await request(boot.app.getHttpServer())
@@ -547,36 +538,35 @@ describe('platform MFA flow (E2E)', () => {
           .set('Authorization', `Bearer ${initialLogin.accessToken}`)
           .send({ password: PLATFORM_PASSWORD })
         const secret = (setup.body as { secret: string }).secret
-        // ONE captured base for every code below — see the shared helper for why a per-call
-        // clock read makes this flow flaky across a 30-second step boundary.
-        const base = Date.now()
+        // The clock is pinned and moves by whole steps: a per-call clock read makes the step the
+        // test chose differ from the step the server reads across a 30-second boundary.
         await request(boot.app.getHttpServer())
           .post('/platform/mfa/verify-enable')
           .set('Authorization', `Bearer ${initialLogin.accessToken}`)
-          .send({ code: generateTotp(secret, base) })
+          .send({ code: generateTotp(secret) })
 
-        // Challenge with T+1.
+        // Challenge one step on.
+        clock.advance()
         const loginAfter = await request(boot.app.getHttpServer())
           .post('/platform/login')
           .send({ email: PLATFORM_EMAIL, password: PLATFORM_PASSWORD })
         const mfaTempToken = (loginAfter.body as { mfaTempToken: string }).mfaTempToken
         const challenge = await request(boot.app.getHttpServer())
           .post('/platform/mfa/challenge')
-          .send({
-            mfaTempToken,
-            code: generateTotp(secret, base + TOTP_STEP_SECONDS * 1000)
-          })
+          .send({ mfaTempToken, code: generateTotp(secret) })
         const mfaVerifiedAccess = (challenge.body as { accessToken: string }).accessToken
 
-        // Disable using T-1.
+        // Disable on a step of its own.
+        clock.advance()
         const disable = await request(boot.app.getHttpServer())
           .post('/platform/mfa/disable')
           .set('Authorization', `Bearer ${mfaVerifiedAccess}`)
-          .send({ code: generateTotp(secret, unspentStepTime(base)) })
+          .send({ code: generateTotp(secret) })
         expect(disable.status).toBe(204)
         const adminRow = boot.platformRepo.users.get(boot.adminId)
         expect(adminRow?.mfaEnabled).toBe(false)
       } finally {
+        clock.restore()
         await boot.app.close()
       }
     })
@@ -649,13 +639,13 @@ describe('MFA challenge across the two surfaces (E2E)', () => {
   let platformSecret: string
   let dashboardSecret: string
   let dashboardEmail: string
-  let base: number
+  let clock: TotpClock
 
   const DASHBOARD_PASSWORD = 'CrossSurface1!-passphrase'
 
   beforeAll(async () => {
     boot = await bootstrapWithPlatform()
-    base = Date.now()
+    clock = pinTotpClock()
 
     // Enrol the platform admin.
     const platformAccess = (await platformLogin(boot.app)).accessToken
@@ -668,7 +658,7 @@ describe('MFA challenge across the two surfaces (E2E)', () => {
     const platformEnable = await request(boot.app.getHttpServer())
       .post('/platform/mfa/verify-enable')
       .set('Authorization', `Bearer ${platformAccess}`)
-      .send({ code: generateTotp(platformSecret, base) })
+      .send({ code: generateTotp(platformSecret) })
     expect(platformEnable.status).toBe(204)
 
     // Enrol a dashboard user in the SAME application.
@@ -690,11 +680,12 @@ describe('MFA challenge across the two surfaces (E2E)', () => {
     const dashboardEnable = await request(boot.app.getHttpServer())
       .post('/mfa/verify-enable')
       .set('Authorization', `Bearer ${dashboardAccess}`)
-      .send({ code: generateTotp(dashboardSecret, base) })
+      .send({ code: generateTotp(dashboardSecret) })
     expect(dashboardEnable.status).toBe(204)
   })
 
   afterAll(async () => {
+    clock?.restore()
     await boot?.app.close()
   })
 
@@ -723,12 +714,11 @@ describe('MFA challenge across the two surfaces (E2E)', () => {
     // Awaited before the request is built: a server that is not listening is started per request,
     // and a second request issued mid-assembly would close it underneath the first.
     const mfaTempToken = await tempTokenFor('platform')
+    // The enrolment holds the first step of this secret; the challenge takes one of its own.
+    clock.advance()
     const res = await request(boot.app.getHttpServer())
       .post('/mfa/challenge')
-      .send({
-        mfaTempToken,
-        code: generateTotp(platformSecret, unspentStepTime(base))
-      })
+      .send({ mfaTempToken, code: generateTotp(platformSecret) })
 
     expect(res.status).toBe(200)
 
@@ -755,12 +745,10 @@ describe('MFA challenge across the two surfaces (E2E)', () => {
   // being upgraded into a platform session by posting it to a different URL.
   it('refuses a dashboard temp token on the platform route', async () => {
     const mfaTempToken = await tempTokenFor('dashboard')
+    clock.advance()
     const res = await request(boot.app.getHttpServer())
       .post('/platform/mfa/challenge')
-      .send({
-        mfaTempToken,
-        code: generateTotp(dashboardSecret, unspentStepTime(base))
-      })
+      .send({ mfaTempToken, code: generateTotp(dashboardSecret) })
 
     expectAuthError(res, 'auth.platform_auth_required')
   })

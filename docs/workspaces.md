@@ -11,7 +11,9 @@ empty `id`, `role` and `status`. Test the flag rather than looking the user up b
 
 `onWorkspaceEvent(event,
 context)` receives, after what it reports has happened, `workspace.created`, `.renamed`,
-`.deletion_scheduled`, `.restored` and `.deleted`; `member.invited`, `invitation.resent`,
+`.deletion_scheduled`, `.restored`, `.deleted`, `.suspended` and `.reactivated` (the last two, and a
+`.restored` an operator made, carry `actorUserId: null` and name the operator in `actorPlane` and `actorId`;
+`.suspended` may carry the `reason`); `member.invited`, `invitation.resent`,
 `.revoked` and `.accepted`; `member.role_changed`, `.removed` and `.left`; `ownership.transferred`;
 `workspace.switched`; and `access.denied` (with the `surface`, the public `code` and a host-only
 `reason`). It is best-effort and informational. The repository gets no audit row from a
@@ -60,17 +62,28 @@ auth.last_owner` with `details.workspaces` (`{ id, name, status }`, at most 100;
 - **A change between the check and the write can still refuse an entry.** The caller then sees
   `auth.validation` (a transfer target no longer an active member), `auth.insufficient_workspace_role`
   (the caller is no longer an owner), `auth.workspace_not_found` (the workspace is gone or no longer
-  active) or `auth.workspace_pending_deletion` (it was scheduled meanwhile). Entries applied before it
+  active), `auth.workspace_pending_deletion` (it was scheduled meanwhile) or `auth.workspace_status_conflict`
+  (it was suspended meanwhile). Entries applied before it
   stay applied; send the same request again and they are skipped.
+- **A suspended workspace keeps its data.** `finalizeDeletion` answers `not_pending` for it, and a workspace an
+  operator reactivated is `active` with no schedule, so it stays `not_pending` until an owner schedules a deletion
+  again. A member's `scheduleDeletion` or `restore` that loses a race to a suspension answers
+  `409 auth.workspace_status_conflict`; where it reads the suspended status first it answers as before.
 - **A suspended workspace can be handed over, not deleted.** Only an active workspace can be scheduled
   for deletion, so a `delete` entry for a suspended one is refused with `403 auth.workspace_suspended`
   before anything is written. A `transfer` entry for it is accepted. If no active member can receive
-  it, the account stays undeletable until whoever suspended the workspace restores it.
+  it, the account stays undeletable until whoever suspended the workspace reactivates it.
 - **A workspace pending deletion does not block.** No one can finalize a pending deletion before
   its grace period ends, so an owner who scheduled one would otherwise be unable to delete their own
-  account for the whole period. Their membership there is removed with the rest, the workspace can no
-  longer be restored (restoring is owner-only), and your finalize job deletes it when the grace period
-  ends.
+  account for the whole period. Their membership there is removed with the rest. On the restore route
+  only an owner can restore a workspace pending deletion, and the owner role must also hold
+  `deleteWorkspace`; widening `deleteWorkspace` to another role does not let that role restore. So a
+  co-owner still can. When the removed account was the only owner, no member can restore the workspace any
+  more, but an operator still can during the grace period (`WorkspaceAdminService.restoreWorkspace`), and the
+  workspace then comes back `active` with no owner: `ownerCount` is `0` when the repository has a `list`, and
+  no member can become owner through the library, so the host assigns one in its own store. The restore also
+  cancels the deletion that owner asked for. Left alone, your finalize job deletes the workspace when the
+  grace period ends.
 - **If a cache bump fails after the commit,** the call throws `MembershipBumpFailedError` with
   `removed` and `failed`. The removal is already committed, so calling it again removes nothing: drop
   the access of each entry of `failed` with `WorkspaceAccessService.invalidateMembership`, or wait out
