@@ -22,7 +22,7 @@ export function validateOAuthRedirects(
 /**
  * Refuses an address that starts with `/` and is not a plain path, in every environment (with the central callback on,
  * the stricter rule of that mode answers instead, in its own words): a browser reads `//host`,
- * `/\\host` and a control character after the slash as another host, so the redirect would leave the deployment.
+ * `/\host` and a control character after the slash as another host, so the redirect would leave the deployment.
  */
 function refuseNonPath(userOptions: BymaxAuthModuleOptions, key: string, url: string): void {
   if (userOptions.oauth?.centralCallback?.enabled === true) return
