@@ -1,8 +1,7 @@
 /**
  * @fileoverview Root NestJS dynamic module for `@bymax-one/nest-auth`.
  *
- * Exposes `BymaxAuthModule.forRoot()` and `BymaxAuthModule.registerAsync()`
- * as the sole entry points for library configuration.
+ * Exposes `BymaxAuthModule.registerAsync()` as the sole entry point for library configuration.
  *
  * @layer Module
  */

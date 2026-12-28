@@ -66,4 +66,32 @@ describe('WorkspaceAdminService status changes: edges', () => {
       AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND
     )
   })
+
+  describe('a repository that answers another workspace of the same tenant', () => {
+    const OTHER_ROW = { ...WORKSPACE, id: 'w2' }
+
+    // Scenario: the lookup of a status change returns a row whose id is not the one asked for. Expected: 404 and
+    // no write, since the change would otherwise be judged on, and applied to, a different workspace.
+    it('answers 404 and writes nothing for a status change', async () => {
+      const env = setup()
+      env.repo['findById']?.mockResolvedValue(OTHER_ROW)
+
+      await expect(codeOf(env.service.suspendWorkspace(REF, PLATFORM))).resolves.toBe(
+        AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND
+      )
+      expect(env.lifecycle.changeStatusForOperator).not.toHaveBeenCalled()
+    })
+
+    // Scenario: the same wrong row on a read that only checks the workspace exists. Expected: 404 and the
+    // members are not listed.
+    it('answers 404 and reads nothing further for a members page', async () => {
+      const env = setup()
+      env.repo['findById']?.mockResolvedValue(OTHER_ROW)
+
+      await expect(codeOf(env.service.listMembers(REF, PLATFORM))).resolves.toBe(
+        AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND
+      )
+      expect(env.members.listMembers).not.toHaveBeenCalled()
+    })
+  })
 })

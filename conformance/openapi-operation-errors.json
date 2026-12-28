@@ -300,11 +300,18 @@
         "auth.account_suspended",
         "auth.email_not_verified",
         "auth.forbidden",
+        "auth.insufficient_workspace_role",
         "auth.pending_approval",
         "auth.reauthentication_required",
-        "auth.untrusted_origin"
+        "auth.untrusted_origin",
+        "auth.workspace_suspended"
       ],
-      "409": ["auth.last_owner", "auth.workspace_status_conflict"],
+      "404": ["auth.workspace_not_found"],
+      "409": [
+        "auth.last_owner",
+        "auth.workspace_pending_deletion",
+        "auth.workspace_status_conflict"
+      ],
       "415": ["auth.validation"],
       "429": ["auth.account_locked", "auth.too_many_requests"]
     },

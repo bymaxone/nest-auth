@@ -235,7 +235,8 @@ export class WorkspaceService {
   }
 
   /**
-   * Undoes a scheduled deletion while the grace period has not elapsed.
+   * Undoes a scheduled deletion while the grace period has not elapsed. On the restore route only an owner
+   * of the workspace reaches it, and the owner role must hold `deleteWorkspace`.
    *
    * @param ref - The workspace.
    * @param actor - Who restores it, with the role the guard resolved for them.

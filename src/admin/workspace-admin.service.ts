@@ -418,8 +418,8 @@ export class WorkspaceAdminService {
    * the cache bump failed, the workspace is `active`, so a repeat answers `409`: call
    * `WorkspaceAccessService.invalidateWorkspace` to repair the cache; the closing event is `failed`.
    *
-   * One whose owner's membership was removed comes back `active` with no owner (`ownerCount` 0): the host
-   * assigns one. It cancels the deletion that owner asked for.
+   * One whose only owner's membership was removed comes back `active` with no owner (`ownerCount` 0): the
+   * host assigns one. It cancels the deletion that owner asked for.
    *
    * @param ref - The tenant and the workspace.
    * @param actor - A dashboard actor of the tenant, or a platform actor.
@@ -533,9 +533,15 @@ export class WorkspaceAdminService {
     throw conflict()
   }
 
+  /** The workspace asked for; a repository that answers another row, of this tenant or not, finds none. */
   private async read(ref: WorkspaceReference): Promise<AuthWorkspace> {
     const found = await this.workspaces.findById(ref)
-    if (found === null || found === undefined || isOfAnotherTenant(found, ref.tenantId)) {
+    if (
+      found === null ||
+      found === undefined ||
+      found.id !== ref.workspaceId ||
+      isOfAnotherTenant(found, ref.tenantId)
+    ) {
       throw new AuthException(AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND)
     }
     return found
@@ -561,10 +567,7 @@ export class WorkspaceAdminService {
   }
 
   private async requireWorkspace(ref: WorkspaceReference): Promise<void> {
-    const found = await this.workspaces.findById(ref)
-    if (found === null || found === undefined || isOfAnotherTenant(found, ref.tenantId)) {
-      throw new AuthException(AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND)
-    }
+    await this.read(ref)
   }
 
   private async present(

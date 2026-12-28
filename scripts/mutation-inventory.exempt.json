@@ -4,6 +4,10 @@
     "reason": "Reads the sources of src/admin and src/server as text to pin that the main entry never imports the admin subpath; it executes none of them, so it judges no mutant."
   },
   {
+    "file": "src/check-api-surface.spec.ts",
+    "reason": "Runs scripts/check-api-surface.mjs as a child process and imports nothing from src/, so it judges no mutant."
+  },
+  {
     "file": "src/check-double-assertions.spec.ts",
     "reason": "Runs scripts/check-double-assertions.mjs as a child process and imports nothing from src/, so it judges no mutant."
   },
@@ -62,6 +66,10 @@
   {
     "file": "src/server/readme-exports.spec.ts",
     "reason": "Reads the server entry, the options interface and the log helper types with the TypeScript compiler and the README as text; it imports only node modules and typescript and executes no source under src, so the related-test lookup is right to leave it out."
+  },
+  {
+    "file": "src/server/readme-error-statuses.spec.ts",
+    "reason": "Reads the error catalog with the TypeScript compiler and the README as text; it imports only node modules and typescript and executes no source under src, so the related-test lookup is right to leave it out."
   },
   {
     "file": "src/server/services/forged-then.decisions.spec.ts",

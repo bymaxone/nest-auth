@@ -26,6 +26,7 @@ import { resolve, dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { execFileSync, execSync, spawnSync } from 'node:child_process'
+import { judgeListing, parseDryRun } from './tarball-listing.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -201,21 +202,15 @@ try {
       .map((line) => line.replace(/^package\//, '').trim())
       .filter((line) => line !== '' && line !== 'package')
   } else {
-    const packOut = execSync('npm pack --dry-run 2>&1', { cwd: ROOT, encoding: 'utf8' })
-    // Match B, kB, KB, MB etc. in lines that list tarball file entries
-    const SIZE_RE = /\s+[\d.]+\s*(?:[Mm][Bb]|[Kk][Bb]?|[Bb])\s+\S+/
-    const SIZE_STRIP_RE = /.*npm notice\s+[\d.]+\s*(?:[Mm][Bb]|[Kk][Bb]?|[Bb])\s+/
-    contentLines = packOut
-      .split('\n')
-      .filter((l) => l.includes('npm notice') && SIZE_RE.test(l))
-      .map((l) => l.replace(SIZE_STRIP_RE, '').trim())
-      .filter((l) => Boolean(l) && !l.startsWith('npm notice') && !/^sha\d+:/i.test(l))
+    contentLines = parseDryRun(execSync('npm pack --dry-run 2>&1', { cwd: ROOT, encoding: 'utf8' }))
   }
 
-  const unexpected = contentLines.filter(
-    (f) => !ALLOWED_TARBALL_PATHS.some((prefix) => f === prefix || f.startsWith(prefix))
-  )
-  if (unexpected.length === 0) {
+  const { empty, unexpected } = judgeListing(contentLines, ALLOWED_TARBALL_PATHS)
+  if (empty) {
+    fail(
+      'The tarball listing is empty, so nothing was checked (did the tarball or the `npm pack --dry-run` output change shape?)'
+    )
+  } else if (unexpected.length === 0) {
     pass(`Tarball contains only dist/ + meta files (${contentLines.length} entries)`)
   } else {
     for (const f of unexpected) {
