@@ -30,7 +30,8 @@ export const BOOLEAN_OPTIONS: readonly string[] = [
   'rateLimit.writeExternalMarker',
   'workspaces.enabled',
   'apiKeys.enabled',
-  'events.enabled'
+  'events.enabled',
+  'oauth.centralCallback.enabled'
 ]
 
 /** The dotted path of every option that is `true`, `false` or a function. */

@@ -591,6 +591,7 @@ export const OPERATION_ERRORS: Readonly<
       'dto',
       'throttle',
       'auth.oauth_failed',
+      'auth.oauth_origin_not_allowed',
       'auth.invalid_invitation_token'
     ],
     'OAuthController.callback': [
@@ -602,6 +603,7 @@ export const OPERATION_ERRORS: Readonly<
       ...USER_BLOCKED,
       ...WORKSPACE_ACCEPT
     ],
+    'OAuthController.handoff': ['dto', 'throttle', 'auth.oauth_failed'],
     'OAuthController.nonce': ['origin', 'encoding', 'dto', 'throttle', 'auth.oauth_failed'],
     'OAuthController.token': [
       'origin',

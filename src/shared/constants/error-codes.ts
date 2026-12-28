@@ -107,6 +107,7 @@ export const AUTH_ERROR_CODES = {
 
   // OAuth
   OAUTH_FAILED: 'auth.oauth_failed',
+  OAUTH_ORIGIN_NOT_ALLOWED: 'auth.oauth_origin_not_allowed',
   OAUTH_EMAIL_MISMATCH: 'auth.oauth_email_mismatch',
 
   // Platform admin
@@ -240,6 +241,7 @@ export const AUTH_ERROR_STATUS: Readonly<Record<AuthErrorCode, number>> = {
   'auth.reauthentication_required': 403,
   'auth.invalid_invitation_token': 400,
   'auth.oauth_failed': 401,
+  'auth.oauth_origin_not_allowed': 400,
   'auth.oauth_email_mismatch': 409,
   'auth.platform_auth_required': 401,
   'auth.api_key_invalid': 401,

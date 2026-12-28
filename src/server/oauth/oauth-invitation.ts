@@ -16,6 +16,7 @@ import type {
 } from '../services/workspace-invitation-accept.service'
 import { toSafeUser } from '../utils/mfa-safe-user'
 import { checked, pinned } from '../utils/settle'
+import type { HandoffInvitation } from './oauth-handoff-record'
 import type { StoredOAuthState } from './oauth-state'
 
 /** A vetted invitation, waiting for the account its flow signs in. */
@@ -27,7 +28,15 @@ export interface PendingInvitation {
    * account. Answers what to call once the session of `user` is open.
    */
   complete(user: AuthUser, created: boolean, context: HookContext): Promise<() => void>
+  /** What a central callback hands to the originating host so it can complete this invitation there. */
+  state(): HandoffInvitation
 }
+
+/** What the invitation flow reads from the accept service. */
+export type InvitationAccepts = Pick<
+  WorkspaceInvitationAcceptService,
+  'prepareOAuth' | 'judgeNewAccount' | 'completeOAuth' | 'announceCreated'
+>
 
 /**
  * Vets the invitation a flow was started with against the provider's profile.
@@ -41,7 +50,7 @@ export interface PendingInvitation {
  *   refusals of `WorkspaceInvitationAcceptService.prepareOAuth` otherwise.
  */
 export async function vetInvitation(
-  accepts: WorkspaceInvitationAcceptService | null,
+  accepts: InvitationAccepts | null,
   record: StoredOAuthState,
   profile: OAuthProfile
 ): Promise<PendingInvitation | null> {
@@ -55,14 +64,45 @@ export async function vetInvitation(
   )
   let hostAsked = false
   return checked({
+    state: (): HandoffInvitation => ({ hash: loaded.tokenHash, hostAsked }),
     judgeNewAccount: async (account, context): Promise<void> => {
       hostAsked = await pinned(accepts.judgeNewAccount(loaded, account, context))
     },
-    complete: async (user, created, context): Promise<() => void> => {
-      await pinned(accepts.completeOAuth(loaded, user, context, hostAsked))
-      return checked((): void => {
-        if (created) accepts.announceCreated(toSafeUser(user), context)
-      })
-    }
+    complete: completer(accepts, loaded, () => hostAsked)
   })
+}
+
+/** What completes the invitation `loaded` names; `hostAsked` is read when it runs, not when it is built. */
+function completer(
+  accepts: InvitationAccepts,
+  loaded: Pick<LoadedInvitation, 'tokenHash'>,
+  hostAsked: () => boolean
+): PendingInvitation['complete'] {
+  return async (user, created, context): Promise<() => void> => {
+    await pinned(accepts.completeOAuth(loaded, user, context, hostAsked()))
+    return checked((): void => {
+      if (created) accepts.announceCreated(toSafeUser(user), context)
+    })
+  }
+}
+
+/**
+ * Rebuilds what completes an invitation on the originating host of a central callback, from what
+ * {@link PendingInvitation.state} left in the handoff record.
+ *
+ * Only `complete` comes back: the host was asked about a new account at the callback, and nothing
+ * after this can ask it again. `completeOAuth` reads the invitation again by its hash and checks
+ * the tenant, the account's address and that the invitation can still be granted, so a revocation
+ * in between refuses the sign-in.
+ *
+ * @param accepts - The accept service, or `null` when workspaces are not enabled.
+ * @param state - The hash and the answer of the host that the record held.
+ * @throws `AuthException(INVALID_INVITATION_TOKEN)` when workspaces are not enabled.
+ */
+export function reopenInvitation(
+  accepts: InvitationAccepts | null,
+  state: HandoffInvitation
+): Pick<PendingInvitation, 'complete'> {
+  if (accepts === null) throw new AuthException(AUTH_ERROR_CODES.INVALID_INVITATION_TOKEN)
+  return { complete: completer(accepts, { tokenHash: state.hash }, () => state.hostAsked) }
 }

@@ -364,3 +364,80 @@ describe('the ID-token audiences of the resolved options', () => {
     expect(resolved.oauth?.apple?.audiences).not.toBe(apple)
   })
 })
+
+describe('the central-callback allow-list of the resolved options', () => {
+  const GOOGLE = {
+    clientId: 'id',
+    clientSecret: 'secret',
+    callbackUrl: 'https://auth.example.com/cb'
+  }
+
+  /** Options with the mode on and an allow-list the host keeps by reference. */
+  function withAllowList(allowedHosts: unknown): BymaxAuthModuleOptions {
+    return {
+      ...optionsWith({ hierarchy: { MEMBER: [] } }),
+      oauth: { google: { ...GOOGLE }, centralCallback: { enabled: true, allowedHosts } }
+    } as BymaxAuthModuleOptions
+  }
+
+  // Scenario: the list changed by the host after the options resolved. Expected: the resolved options do not change
+  // and do not hold the host's array. Why: a host added later would be an origin the validation never saw.
+  it('holds its own copy of the list', () => {
+    const hosts = ['a.example.com']
+    const resolved = resolveOptions(withAllowList(hosts))
+
+    hosts.push('attacker.example')
+
+    expect(resolved.oauth?.centralCallback?.allowedHosts).toEqual(['a.example.com'])
+    expect(resolved.oauth?.centralCallback?.allowedHosts).not.toBe(hosts)
+  })
+
+  // Scenario: a list the host keeps behind a getter that counts its reads. Expected: one read, by the resolution.
+  // Why: a second read could answer a list the checks never saw.
+  it('reads the list from the host once', () => {
+    let reads = 0
+    const central: Record<string, unknown> = { enabled: true }
+    Object.defineProperty(central, 'allowedHosts', {
+      enumerable: true,
+      get(): string[] {
+        reads += 1
+        return reads === 1 ? ['a.example.com'] : ['attacker.example']
+      }
+    })
+    const options = {
+      ...optionsWith({ hierarchy: { MEMBER: [] } }),
+      oauth: { google: { ...GOOGLE }, centralCallback: central }
+    } as BymaxAuthModuleOptions
+
+    const resolved = resolveOptions(options)
+
+    expect(reads).toBe(1)
+    expect(resolved.oauth?.centralCallback?.allowedHosts).toEqual(['a.example.com'])
+  })
+
+  // Scenario: an entry the host keeps behind a getter that counts its reads. Expected: two reads, the text check of the
+  // option and the copy; the checks of the block and the resolved block read the copy. Why: a further read could answer
+  // an entry the checks never saw.
+  it('reads each entry of the list from the host no more than the text check and the copy do', () => {
+    let reads = 0
+    const hosts: string[] = []
+    Object.defineProperty(hosts, 0, {
+      enumerable: true,
+      get(): string {
+        reads += 1
+        return 'a.example.com'
+      }
+    })
+
+    const resolved = resolveOptions(withAllowList(hosts))
+
+    expect(reads).toBe(2)
+    expect(resolved.oauth?.centralCallback?.allowedHosts).toEqual(['a.example.com'])
+  })
+
+  it('leaves a value that is no list to the checks as it was', () => {
+    expect(() => resolveOptions(withAllowList('a.example.com'))).toThrow(
+      /oauth\.centralCallback\.allowedHosts/
+    )
+  })
+})

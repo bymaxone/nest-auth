@@ -5,6 +5,60 @@
  * @layer Interface
  */
 
+/**
+ * The central OAuth callback: one host receives every provider's redirect, and the browser is handed to the host it
+ * started on, which opens the session there.
+ *
+ * Needs `tokenDelivery` `'cookie'` or `'both'`, a `callbackUrl` with the same host on every provider, and redirect
+ * addresses that are paths (one leading `/`) when they are set.
+ */
+export interface OAuthCentralCallbackOptions {
+  /** Turns the mode on. Defaults to `false`. */
+  enabled?: boolean
+  /**
+   * The hosts a sign-in may start on and be handed back to: an exact host with an optional port, or one leading
+   * wildcard label (`*.example.com` matches exactly one label: not `example.com`, not `a.b.example.com`).
+   * Ports are compared as the origin has them, and the scheme is the one the server redirects to (from
+   * `req.protocol`, which follows `trust proxy`): `a.example.com:443` also allows `a.example.com` over https, and
+   * an entry without a port allows only the scheme's default port.
+   *
+   * A wildcard over a single-label host (`*.com`) is refused at boot, except `*.localhost`. A wildcard is safe
+   * only over a domain whose every subdomain you control: over a shared suffix such as `co.uk` or `vercel.app`
+   * it admits other people's hosts, and the code cannot tell without a list of suffixes.
+   *
+   * Every allowed host, listed or admitted by {@link isAllowedHost}, can start a flow through this backend and so
+   * knows its `oauth_state` value: the cookie check at the handoff stops other browsers, not the host that
+   * started the flow. Allow only hosts whose traffic reaches your own deployment and nobody else's server (a
+   * custom domain only while its DNS points to you), and in a multi-tenant app set a `tenantIdResolver` that reads
+   * the host, which confines a flow to the tenant of the host it started on.
+   */
+  allowedHosts?: string[]
+  /**
+   * Decides a host `allowedHosts` does not hold. Called with the normalised host and port as written (`host[:port]`)
+   * and only after the list missed; a throw, a rejection or a value other than `true` is a refusal, and the
+   * refusal is logged without the host or the error. A host it admits has the same reach as a listed one: see
+   * {@link allowedHosts}.
+   */
+  isAllowedHost?: (host: string) => boolean | Promise<boolean>
+  /** How long a handoff code lives, in seconds: an integer from 10 to 120. Defaults to 60. */
+  handoffTtlSeconds?: number
+  /**
+   * The whole public path of the handoff route on the originating hosts, which the browser is sent to with the
+   * one-time code. It must be a path with one leading `/`, no `//` anywhere in it (the router answers `404` to an
+   * empty segment), no query and no fragment, and end in `/oauth/handoff`.
+   * Defaults to `/<routePrefix>/oauth/handoff`, which is right only when the app mounts the library at exactly
+   * `/<routePrefix>`.
+   *
+   * The library never applies `routePrefix`: the host mounts the controllers, and the library cannot see where.
+   * With `app.setGlobalPrefix('api')` alone the path is `'/api/oauth/handoff'`; `'/api/auth/oauth/handoff'` is for a
+   * mount at `api/auth`. Boot refuses the cases it can see: with this unset, a provider `callbackUrl` whose path
+   * contains `//`, or ends in `/oauth/<provider>/callback` with a mount before it that is not exactly
+   * `/<routePrefix>`. Nothing is derived from the `callbackUrl`, because a proxy may mount the central host
+   * differently from the originating hosts.
+   */
+  handoffPath?: string
+}
+
 /** The ID-token audiences, shared by both forms of {@link OAuthOptions.google}. */
 interface GoogleIdTokenAudiences {
   /**
@@ -56,6 +110,12 @@ interface GoogleIdTokenOnlyOptions extends Required<GoogleIdTokenAudiences> {
 
 /** Options for OAuth sign-in. See {@link BymaxAuthModuleOptions.oauth}. */
 export interface OAuthOptions {
+  /**
+   * The central callback mode: every provider redirects to one host, which hands the browser to the host the
+   * sign-in started on. Off unless `centralCallback.enabled` is `true`.
+   */
+  centralCallback?: OAuthCentralCallbackOptions
+
   /**
    * URL the browser is redirected to after a successful OAuth callback.
    *

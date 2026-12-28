@@ -97,7 +97,20 @@ function assertWholeNumber(
  * @param userOptions - The user-supplied options.
  * @throws {Error} naming the first option that is not a usable number.
  */
+/** The lifetime of a handoff code, kept apart so each function stays short. */
+function validateHandoffTtl(userOptions: BymaxAuthModuleOptions): void {
+  assertWholeNumber(
+    'oauth.centralCallback.handoffTtlSeconds',
+    userOptions.oauth?.centralCallback?.handoffTtlSeconds,
+    10,
+    120,
+    'It is how long a handoff code can be redeemed on the originating host: the code is a bearer of ' +
+      'a sign-in, so a long window is a long time to steal and use it.'
+  )
+}
+
 function validateWholeNumberOptions(userOptions: BymaxAuthModuleOptions): void {
+  validateHandoffTtl(userOptions)
   assertWholeNumber(
     'jwt.accessCookieMaxAgeMs',
     userOptions.jwt.accessCookieMaxAgeMs,

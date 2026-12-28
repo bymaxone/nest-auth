@@ -36,6 +36,7 @@
     "GET /me": "access",
     "GET /oauth/:provider": "none",
     "GET /oauth/:provider/callback": "none",
+    "GET /oauth/handoff": "none",
     "GET /platform/me": "platform",
     "GET /sessions": "accessWithOptionalRefreshCookie",
     "GET /tenants/probe": "none",

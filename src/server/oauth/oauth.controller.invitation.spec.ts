@@ -8,6 +8,7 @@ import { plainToInstance } from 'class-transformer'
 import { validate } from 'class-validator'
 import type { Request, Response } from 'express'
 
+import { OAuthCallbackFlow } from './oauth-callback-flow'
 import { OAuthController } from './oauth.controller'
 import { OAuthService } from './oauth.service'
 import { BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
@@ -32,6 +33,7 @@ describe('OAuthController workspace invitation', () => {
       providers: [
         { provide: OAuthService, useValue: oauthService },
         { provide: TokenDeliveryService, useValue: {} },
+        OAuthCallbackFlow,
         { provide: BYMAX_AUTH_OPTIONS, useValue: {} }
       ]
     })

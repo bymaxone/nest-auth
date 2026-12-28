@@ -20,6 +20,7 @@ export const BYMAX_AUTH_CAPABILITIES = Object.freeze([
   'auth.registration',
   'auth.passwordReset',
   'auth.oauth',
+  'auth.oauth.centralCallback',
   'auth.invitations',
   'auth.emailChange',
   'auth.accountDeletion',
