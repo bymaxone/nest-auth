@@ -46,8 +46,8 @@ function instant(value: unknown): string | null {
 }
 
 /**
- * Says whether a row names a tenant other than the one asked for. A row that names none is not another tenant's:
- * `readRow` refuses it.
+ * Says whether a row names a tenant other than the one asked for. A row that names none is not another tenant's,
+ * so a caller that does not pass the row on to `readRow` asks {@link isOfAnotherTenantStrict} instead.
  *
  * @param item - The row, as the host's repository answered it.
  * @param tenantId - The tenant the read was scoped to.
@@ -61,6 +61,26 @@ export function isOfAnotherTenant(item: unknown, tenantId: string): boolean {
   } catch (error) {
     throw fault(error)
   }
+}
+
+/**
+ * Says whether a row names a tenant other than the one asked for, for a caller that does not pass the row on to
+ * `readRow`. A row that names no tenant is the host's fault, not another tenant's.
+ *
+ * @param item - The row, as the host's repository answered it.
+ * @param tenantId - The tenant the read was scoped to.
+ * @returns `true` when the row's `tenantId` is a string other than `tenantId`.
+ * @throws AuthException `auth.internal` when the row's `tenantId` is not a string or reading it throws.
+ */
+export function isOfAnotherTenantStrict(item: unknown, tenantId: string): boolean {
+  let owner: unknown
+  try {
+    owner = (item as Record<string, unknown>).tenantId
+  } catch (error) {
+    throw fault(error)
+  }
+  if (typeof owner !== 'string') throw fault()
+  return owner !== tenantId
 }
 
 /**

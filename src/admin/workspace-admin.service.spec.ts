@@ -291,6 +291,22 @@ describe('WorkspaceAdminService', () => {
       expect(page.items[0]?.owners[0]).toEqual({ userId: 'u1', name: '', email: '' })
     })
 
+    // Scenario: an owner's user row that names no tenant, or a tenant that is not a string. Expected:
+    // auth.internal, the host's fault, and not an owner whose row is gone.
+    it.each([
+      ['no tenant', { id: 'u1', name: 'X', email: 'x@example.com' }],
+      [
+        'a tenant that is not a string',
+        { id: 'u1', tenantId: 7, name: 'X', email: 'x@example.com' }
+      ]
+    ])('answers internal for an owner row with %s', async (_name, user) => {
+      const { service } = setup({ user })
+
+      await expect(codeOf(service.listWorkspaces({ tenantId: 't1' }, DASH))).resolves.toBe(
+        AUTH_ERROR_CODES.INTERNAL
+      )
+    })
+
     // Scenario: the invitation count fails, stalls, or invitations are not mounted. Expected: `null`.
     it.each([
       ['rejects', { countPending: jest.fn().mockRejectedValue(new Error('down')) }],
@@ -582,6 +598,21 @@ describe('WorkspaceAdminService', () => {
       )
       await expect(codeOf(service.listPendingInvitations(ref, DASH))).resolves.toBe(
         AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND
+      )
+      expect(members.listMembers).not.toHaveBeenCalled()
+    })
+
+    // Scenario: the repository answers a workspace row that names no tenant, or a tenant that is not a string.
+    // Expected: auth.internal, the host's fault, and nothing listed.
+    it.each([
+      ['no tenant', { id: 'w1', status: 'ACTIVE' }],
+      ['a tenant that is not a string', { ...WORKSPACE, tenantId: 7 }]
+    ])('answers internal for a workspace row with %s', async (_name, found) => {
+      const { service, members } = setup({ repo: { findById: jest.fn().mockResolvedValue(found) } })
+
+      await expect(codeOf(service.listMembers(ref, DASH))).resolves.toBe(AUTH_ERROR_CODES.INTERNAL)
+      await expect(codeOf(service.listPendingInvitations(ref, DASH))).resolves.toBe(
+        AUTH_ERROR_CODES.INTERNAL
       )
       expect(members.listMembers).not.toHaveBeenCalled()
     })

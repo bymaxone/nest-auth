@@ -35,7 +35,7 @@ import type {
 } from '@bymax-one/nest-auth'
 
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, MAX_TENANT_IDS, text } from './account-admin-input'
-import { count, isOfAnotherTenant } from './account-admin-rows'
+import { count, isOfAnotherTenant, isOfAnotherTenantStrict } from './account-admin-rows'
 import { assertActor } from './admin-actor'
 import type { AdminActorInput } from './admin-actor'
 import { AdminAuditRunner } from './admin-audit-runner'
@@ -533,14 +533,14 @@ export class WorkspaceAdminService {
     throw conflict()
   }
 
-  /** The workspace asked for; a repository that answers another row, of this tenant or not, finds none. */
+  /** The workspace asked for; another row finds none, and a row that names no tenant is `auth.internal`. */
   private async read(ref: WorkspaceReference): Promise<AuthWorkspace> {
     const found = await this.workspaces.findById(ref)
     if (
       found === null ||
       found === undefined ||
       found.id !== ref.workspaceId ||
-      isOfAnotherTenant(found, ref.tenantId)
+      isOfAnotherTenantStrict(found, ref.tenantId)
     ) {
       throw new AuthException(AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND)
     }
@@ -597,8 +597,8 @@ export class WorkspaceAdminService {
 
   private async owner(tenantId: string, userId: string): Promise<AdminWorkspaceOwner> {
     const found = await this.users.findById({ id: userId, tenantId })
-    // A user of another tenant, or none, is an owner whose row is gone: the id stays and nothing else.
-    if (found === null || found === undefined || isOfAnotherTenant(found, tenantId)) {
+    // A user of another tenant, or none, is an owner whose row is gone; a row naming no tenant is `auth.internal`.
+    if (found === null || found === undefined || isOfAnotherTenantStrict(found, tenantId)) {
       return { userId, name: '', email: '' }
     }
     return {
