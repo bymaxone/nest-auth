@@ -107,6 +107,7 @@ export const AUTH_ERROR_CODES = {
 
   // OAuth
   OAUTH_FAILED: 'auth.oauth_failed',
+  OAUTH_ORIGIN_NOT_ALLOWED: 'auth.oauth_origin_not_allowed',
   OAUTH_EMAIL_MISMATCH: 'auth.oauth_email_mismatch',
 
   // Platform admin
@@ -131,6 +132,7 @@ export const AUTH_ERROR_CODES = {
   WORKSPACE_LIMIT_REACHED: 'auth.workspace_limit_reached',
   WORKSPACE_PENDING_DELETION: 'auth.workspace_pending_deletion',
   WORKSPACE_SUSPENDED: 'auth.workspace_suspended',
+  WORKSPACE_STATUS_CONFLICT: 'auth.workspace_status_conflict',
 
   /**
    * An unexpected internal failure. Raised only by the server's optional `AuthExceptionFilter`,
@@ -240,6 +242,7 @@ export const AUTH_ERROR_STATUS: Readonly<Record<AuthErrorCode, number>> = {
   'auth.reauthentication_required': 403,
   'auth.invalid_invitation_token': 400,
   'auth.oauth_failed': 401,
+  'auth.oauth_origin_not_allowed': 400,
   'auth.oauth_email_mismatch': 409,
   'auth.platform_auth_required': 401,
   'auth.api_key_invalid': 401,
@@ -258,6 +261,7 @@ export const AUTH_ERROR_STATUS: Readonly<Record<AuthErrorCode, number>> = {
   'auth.workspace_limit_reached': 403,
   'auth.workspace_pending_deletion': 409,
   'auth.workspace_suspended': 403,
+  'auth.workspace_status_conflict': 409,
   'auth.internal': 500,
   'auth.service_unavailable': 503,
   'auth.feature_not_configured': 501,

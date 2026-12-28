@@ -153,6 +153,7 @@ export type {
   PlatformJwtPayload
 } from './interfaces/jwt-payload.interface'
 export type { OAuthProfile, OAuthProviderPlugin } from './interfaces/oauth-provider.interface'
+export type { OAuthCentralCallbackOptions } from './interfaces/oauth-options.interface'
 export type {
   AuthPlatformUser,
   CreatePlatformUserData,
@@ -722,6 +723,7 @@ export type {
 export type { WorkspaceInviteData } from './interfaces/email-provider.interface'
 export type {
   FinalizeResult,
+  OperatorWorkspaceChange,
   ScheduledDeletion,
   WorkspaceAccessView
 } from './services/workspace.service'

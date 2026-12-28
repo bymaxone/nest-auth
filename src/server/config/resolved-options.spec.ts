@@ -2768,22 +2768,22 @@ describe('resolveOptions — rateLimit.clientIpSource', () => {
     }
   )
 
-  // The type carries the same rule the validator does, so a TypeScript consumer hears it at
-  // compile time rather than at boot. These are assertions, not illustrations: if the union
-  // stopped rejecting a shape, `@ts-expect-error` would itself become an error and `typecheck`
-  // — a hard CI gate — would fail. Nothing that compiled before stops compiling for a reason
-  // that would not already have refused to start.
+  // The type carries the rule the validator does. A shape that starts to fit turns its `false` below into a type error.
   it('rejects the unsafe shapes at compile time', () => {
-    // @ts-expect-error — the limiter is on by default, so the source cannot be omitted.
-    const missingSource: BymaxAuthModuleOptions['rateLimit'] = {}
-    // @ts-expect-error — nor when `enabled: true` is stated outright.
-    const missingWithEnabled: BymaxAuthModuleOptions['rateLimit'] = { enabled: true }
-    // @ts-expect-error — and a value outside the union is not a source.
-    const wrongValue: BymaxAuthModuleOptions['rateLimit'] = { clientIpSource: 'trusted_proxy' }
-    // Turning the limiter off is the one shape that needs no source: it is never read.
-    const disabled: BymaxAuthModuleOptions['rateLimit'] = { enabled: false }
+    type RateLimit = BymaxAuthModuleOptions['rateLimit']
+    type Fits<T> = [T] extends [RateLimit] ? true : false
+    const fit: [
+      // The limiter is on by default, so the source cannot be omitted,
+      Fits<Record<never, never>>,
+      // nor when `enabled: true` is stated outright,
+      Fits<{ enabled: true }>,
+      // and a value outside the union is not a source.
+      Fits<{ clientIpSource: 'trusted_proxy' }>,
+      // Turning the limiter off is the one shape that needs no source: it is never read.
+      Fits<{ enabled: false }>
+    ] = [false, false, false, true]
 
-    expect([missingSource, missingWithEnabled, wrongValue, disabled]).toHaveLength(4)
+    expect(fit).toStrictEqual([false, false, false, true])
   })
 
   // A deployment that limits at the edge has nothing to declare — the value is never read.

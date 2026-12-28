@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { codeOf, judge, loadCompiler } from './published-snippets.mjs'
+import { codeOf, compileGate, judge, loadCompiler } from './published-snippets.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO = join(HERE, '..')
@@ -183,5 +183,51 @@ describe('published-snippets: the helper', () => {
     })
     assert.deepEqual(real, ['b.ts(1,1): error TS2345: y'])
     assert.equal(context, 2)
+  })
+})
+
+describe('published-snippets: compileGate', () => {
+  /** A consumer tsconfig that is not valid JSON stops the gate with the reason, not with an empty program. */
+  it('throws naming the tsconfig when it cannot be read', () => {
+    const gate = mkdtempSync(join(tmpdir(), 'published-badcfg-'))
+    roots.push(gate)
+    writeFileSync(join(gate, 'tsconfig.json'), '{ "compilerOptions": ')
+
+    assert.throws(
+      () => compileGate(loadCompiler(REPO), gate, gate),
+      /the consumer tsconfig could not be read: .*tsconfig\.json/
+    )
+  })
+
+  /** A readable tsconfig that holds an option the compiler refuses is reported with each reason. */
+  it('throws listing the errors of a tsconfig that is readable but invalid', () => {
+    const gate = mkdtempSync(join(tmpdir(), 'published-invalidcfg-'))
+    roots.push(gate)
+    writeFileSync(
+      join(gate, 'tsconfig.json'),
+      '{ "compilerOptions": { "target": "not-a-target" } }'
+    )
+
+    assert.throws(
+      () => compileGate(loadCompiler(REPO), gate, gate),
+      /the consumer tsconfig is invalid:\n {2}error TS6046/
+    )
+  })
+
+  /** A project that lists no file compiles nothing, which must not read as a clean compile. */
+  it('throws when the consumer project lists no file', () => {
+    const gate = mkdtempSync(join(tmpdir(), 'published-nofiles-'))
+    roots.push(gate)
+    // An empty `files` list is itself an error unless the project has references, which is the shape
+    // that parses cleanly and still names nothing to compile.
+    writeFileSync(
+      join(gate, 'tsconfig.json'),
+      '{ "files": [], "references": [{ "path": "./elsewhere" }] }'
+    )
+
+    assert.throws(
+      () => compileGate(loadCompiler(REPO), gate, gate),
+      /the consumer project lists no file, so nothing was compiled/
+    )
   })
 })

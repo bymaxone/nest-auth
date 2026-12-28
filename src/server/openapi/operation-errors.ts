@@ -540,7 +540,12 @@ export const OPERATION_ERRORS: Readonly<
       'auth.account_locked',
       'auth.reauthentication_required',
       'auth.forbidden',
-      'auth.last_owner'
+      'auth.last_owner',
+      'auth.workspace_suspended',
+      'auth.workspace_not_found',
+      'auth.workspace_pending_deletion',
+      'auth.workspace_status_conflict',
+      'auth.insufficient_workspace_role'
     ],
     'AccountDeletionController.readStatus': ['throttle', 'jwt', 'accountStatus']
   },
@@ -591,6 +596,7 @@ export const OPERATION_ERRORS: Readonly<
       'dto',
       'throttle',
       'auth.oauth_failed',
+      'auth.oauth_origin_not_allowed',
       'auth.invalid_invitation_token'
     ],
     'OAuthController.callback': [
@@ -602,6 +608,7 @@ export const OPERATION_ERRORS: Readonly<
       ...USER_BLOCKED,
       ...WORKSPACE_ACCEPT
     ],
+    'OAuthController.handoff': ['dto', 'throttle', 'auth.oauth_failed'],
     'OAuthController.nonce': ['origin', 'encoding', 'dto', 'throttle', 'auth.oauth_failed'],
     'OAuthController.token': [
       'origin',
@@ -654,6 +661,7 @@ export const OPERATION_ERRORS: Readonly<
       'jwt',
       'accountStatus',
       'workspace',
+      'auth.workspace_status_conflict',
       ...REAUTH
     ],
     'WorkspaceController.restore': [
@@ -662,7 +670,8 @@ export const OPERATION_ERRORS: Readonly<
       'throttle',
       'jwt',
       'accountStatus',
-      'workspace'
+      'workspace',
+      'auth.workspace_status_conflict'
     ],
     'WorkspaceController.changeRole': [
       'origin',

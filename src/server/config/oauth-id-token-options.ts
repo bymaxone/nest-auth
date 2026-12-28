@@ -8,14 +8,16 @@
 /**
  * The keys of the `oauth` block that are not provider blocks: the redirect URLs, which
  * `validateOAuth*RedirectUrl` checks, `idTokenMaxAgeSeconds`, which the numeric checks bound, and
- * `idTokenNonce`, which the enum checks bound.
+ * `idTokenNonce`, which the enum checks bound, and `centralCallback`, which
+ * `validateOAuthCentralCallback` checks.
  */
 export const OAUTH_NON_PROVIDER_KEYS: ReadonlySet<string> = new Set([
   'successRedirectUrl',
   'mfaRedirectUrl',
   'errorRedirectUrl',
   'idTokenMaxAgeSeconds',
-  'idTokenNonce'
+  'idTokenNonce',
+  'centralCallback'
 ])
 
 /**

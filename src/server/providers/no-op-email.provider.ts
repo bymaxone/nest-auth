@@ -20,9 +20,10 @@ import { logEvent } from '../observability/log-event'
  * No-operation email provider for development and testing environments.
  *
  * Implements {@link IEmailProvider} by logging each call via NestJS `Logger`
- * and resolving immediately without sending any real email. Inject this
- * provider via `BymaxAuthModule.forRoot({ emailProvider: NoOpEmailProvider })`
- * when email delivery is not required (local development, integration tests).
+ * and resolving immediately without sending any real email. It is the default: the module
+ * registers it when the `extraProviders` of `BymaxAuthModule.registerAsync()` do not carry
+ * `BYMAX_AUTH_EMAIL_PROVIDER`, which suits local development and integration tests. A real
+ * provider is registered under that token in `extraProviders`.
  *
  * @remarks
  * **Never use this provider in production.** Replace it with a concrete

@@ -31,20 +31,24 @@ describe('workspaceAdminProviders', () => {
     expect(bound).not.toBe(host)
   })
 
-  // Scenario: workspaces off, no repository, no member service. Expected: no service, not a service that throws.
+  // Scenario: workspaces off, or a collaborator missing. Expected: no service, not a service that throws.
   it.each([
-    ['workspaces off', [{}, {}, {}, {}, undefined]],
-    ['no repository', [OPTIONS, undefined, {}, {}, undefined]],
-    ['no member service', [OPTIONS, {}, {}, undefined, undefined]]
+    ['workspaces off', [{}, {}, {}, {}, {}, {}, {}, undefined]],
+    ['no repository', [OPTIONS, undefined, {}, {}, {}, {}, {}, undefined]],
+    ['no member service', [OPTIONS, {}, {}, {}, undefined, {}, {}, undefined]],
+    ['no workspace service', [OPTIONS, {}, {}, {}, {}, undefined, {}, undefined]],
+    ['no access service', [OPTIONS, {}, {}, {}, {}, {}, undefined, undefined]]
   ])('provides no service with %s', (_name, args) => {
     expect(service?.useFactory(...(args as unknown[]))).toBeUndefined()
   })
 
   // Scenario: everything present, with and without invitations. Expected: the service.
   it('provides the service', () => {
-    expect(service?.useFactory(OPTIONS, {}, {}, {}, undefined)).toBeInstanceOf(
+    expect(service?.useFactory(OPTIONS, {}, {}, {}, {}, {}, {}, undefined)).toBeInstanceOf(
       WorkspaceAdminService
     )
-    expect(service?.useFactory(OPTIONS, {}, {}, {}, {})).toBeInstanceOf(WorkspaceAdminService)
+    expect(service?.useFactory(OPTIONS, {}, {}, {}, {}, {}, {}, {})).toBeInstanceOf(
+      WorkspaceAdminService
+    )
   })
 })

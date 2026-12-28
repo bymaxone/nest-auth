@@ -19,6 +19,7 @@ import * as crypto from 'node:crypto'
 import type { INestApplication } from '@nestjs/common'
 import request from 'supertest'
 
+import { pinTotpClock, type TotpClock } from './totp-clock'
 import { bootstrapTestApp, expectAuthError } from './setup'
 
 // ---------------------------------------------------------------------------
@@ -68,69 +69,24 @@ function generateTotp(base32Secret: string, time: number = Date.now()): string {
   return (code % 10 ** TOTP_DIGITS).toString().padStart(TOTP_DIGITS, '0')
 }
 
-/** The TOTP counter covering a wall-clock instant. */
-function counterAt(time: number): number {
-  return Math.floor(time / 1000 / TOTP_STEP_SECONDS)
-}
-
-/**
- * Renders the code for an explicit counter, and returns the counter with it so a caller can
- * record what the anti-replay set has just consumed.
- */
-function totpForCounter(secret: string, counter: number): { code: string; counter: number } {
-  return { code: generateTotp(secret, counter * TOTP_STEP_SECONDS * 1000), counter }
-}
-
-/**
- * Picks a counter the server's ±1 window still accepts and the anti-replay set has NOT
- * consumed, then renders its code.
- *
- * This replaces reaching one step BACKWARDS (`Date.now() - 30s`), which assumed the whole
- * fixture — enable, challenge, disable — lands inside a single 30-second step. When the wall
- * clock crossed a step boundary mid-fixture that assumption inverted: the slot it reached for
- * was the one `verify-enable` had already burned, the anti-replay guard refused it, and
- * `/mfa/disable` answered 401 `auth.mfa_invalid_code`. Every other failure in this file was
- * downstream of that one — the pre-disable token still worked and login still challenged
- * because the disable had not happened.
- *
- * The rate was the fixture's duration over the step length, so it reproduced about once in
- * fifteen runs and never twice in a row, which reads like an infrastructure flake and is not.
- *
- * Candidates are tried HIGHEST first, and that order is the point rather than a detail. A
- * boundary can still cross between deriving the code here and the server verifying it, which
- * shifts the accepted window up by one: a counter above the current step survives that shift,
- * one below falls out of the window. Preferring the highest unconsumed counter therefore keeps
- * the code valid in the case that used to break it.
- *
- * **This narrows the race rather than closing it.** With a ±1 window and two adjacent consumed
- * steps there is exactly one usable counter, and when the fixture is still inside the enrolment
- * step that counter is necessarily the one below — fragile by construction, not by choice. What
- * remains exposed is the few milliseconds between deriving the code and the server reading its
- * clock, against the ~2 seconds the old arithmetic exposed. Closing it completely would mean
- * freezing the clock for the in-process server (`jest.setSystemTime` with `Date` faked), which
- * is a larger change than this defect warrants.
- */
-function unconsumedTotp(secret: string, consumed: readonly number[]): string {
-  const current = counterAt(Date.now())
-  for (const counter of [current + 1, current, current - 1]) {
-    if (!consumed.includes(counter)) return totpForCounter(secret, counter).code
-  }
-  // Unreachable while the fixture consumes two counters and the window offers three; thrown
-  // rather than returning a code that is certain to 401, so the cause is named at the failure.
-  throw new Error(`every counter in the window ${current - 1}..${current + 1} is consumed`)
-}
-
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
 interface MfaEnabledFixture {
   app: INestApplication
+  email: string
+  password: string
   secret: string
   accessToken: string
-  /** Counters the anti-replay set already holds, so a later step can avoid them. */
-  consumed: number[]
+  /** The pinned clock the fixture's codes were made on; each further code needs its own step. */
+  clock: TotpClock
+  /** Restores the clock and closes the application. */
+  close(): Promise<void>
 }
+
+/** A user who finished enrolment and holds an access token that carries `mfaVerified: true`. */
+type EnrolledUser = Pick<MfaEnabledFixture, 'email' | 'password' | 'secret' | 'accessToken'>
 
 /**
  * Registers a fresh user, enables MFA, then re-logs in through the MFA
@@ -139,57 +95,64 @@ interface MfaEnabledFixture {
  * rejected by `MfaRequiredGuard` once MFA is on — the challenge round-trip
  * is the only way to mint a token that can reach `/mfa/disable`.
  */
-async function enableMfa(): Promise<MfaEnabledFixture> {
-  const boot = await bootstrapTestApp()
+async function enrol(app: INestApplication, clock: TotpClock): Promise<EnrolledUser> {
   const email = `mfa-disable-${Math.random().toString(36).slice(2)}@example.com`
   const password = 'DisableMfaPass1!'
 
-  const reg = await request(boot.app.getHttpServer())
+  const reg = await request(app.getHttpServer())
     .post('/register')
     .send({ email, password, name: 'MFA Disable Tester', tenantId: 'tenant-1' })
   expect(reg.status).toBe(201)
   const registerAccess = (reg.body as { accessToken: string }).accessToken
 
-  const setup = await request(boot.app.getHttpServer())
+  const setup = await request(app.getHttpServer())
     .post('/mfa/setup')
     .set('Authorization', `Bearer ${registerAccess}`)
     .send({ password: password })
   expect([200, 201]).toContain(setup.status)
   const secret = (setup.body as { secret: string }).secret
 
-  const enableCode = totpForCounter(secret, counterAt(Date.now()))
-  const enable = await request(boot.app.getHttpServer())
+  const enable = await request(app.getHttpServer())
     .post('/mfa/verify-enable')
     .set('Authorization', `Bearer ${registerAccess}`)
-    .send({ code: enableCode.code })
+    .send({ code: generateTotp(secret) })
   expect(enable.status).toBe(204)
 
-  // verify-enable returns 204 No Content — no fresh tokens are issued.
-  // Replay login → MFA-challenge to obtain a token with mfaVerified: true.
-  const login = await request(boot.app.getHttpServer())
+  // verify-enable issues no tokens: log in again and challenge for an mfaVerified one.
+  const login = await request(app.getHttpServer())
     .post('/login')
     .send({ email, password, tenantId: 'tenant-1' })
   expect(login.status).toBe(200)
   const mfaTempToken = (login.body as { mfaTempToken?: string }).mfaTempToken
   expect(mfaTempToken).toBeTruthy()
 
-  // One step ahead of the enable code: that counter is in the ±1 window and the anti-replay
-  // set does not hold it. Reaching FORWARD is safe across a step boundary — if the clock rolls
-  // over before the server verifies, the code is for the new current step, which is still
-  // accepted and still unconsumed. Reaching backwards is what was not safe; see unconsumedTotp.
-  const challengeCode = totpForCounter(secret, counterAt(Date.now()) + 1)
-  const challenge = await request(boot.app.getHttpServer())
+  // A step of its own: the anti-replay marker holds the enable code's step.
+  clock.advance()
+  const challenge = await request(app.getHttpServer())
     .post('/mfa/challenge')
-    .send({ mfaTempToken, code: challengeCode.code })
+    .send({ mfaTempToken, code: generateTotp(secret) })
   expect(challenge.status).toBe(200)
   const accessToken = (challenge.body as { accessToken: string }).accessToken
   expect(accessToken).toBeTruthy()
+  return { email, password, secret, accessToken }
+}
 
-  return {
-    app: boot.app,
-    secret,
-    accessToken,
-    consumed: [enableCode.counter, challengeCode.counter]
+/**
+ * Boots an app, freezes the clock before anything is written so the whole flow reads one instant,
+ * and enrols a user. A failure on the way restores the clock and closes the application.
+ */
+async function enableMfa(): Promise<MfaEnabledFixture> {
+  const boot = await bootstrapTestApp()
+  const clock = pinTotpClock()
+  const close = async (): Promise<void> => {
+    clock.restore()
+    await boot.app.close()
+  }
+  try {
+    return { app: boot.app, clock, close, ...(await enrol(boot.app, clock)) }
+  } catch (error: unknown) {
+    await close()
+    throw error
   }
 }
 
@@ -204,15 +167,16 @@ describe('mfa disable flow (E2E)', () => {
 
     beforeAll(async () => {
       fixture = await enableMfa()
+      fixture.clock.advance()
       const disable = await request(fixture.app.getHttpServer())
         .post('/mfa/disable')
         .set('Authorization', `Bearer ${fixture.accessToken}`)
-        .send({ code: unconsumedTotp(fixture.secret, fixture.consumed) })
+        .send({ code: generateTotp(fixture.secret) })
       disableStatus = disable.status
     })
 
     afterAll(async () => {
-      await fixture?.app.close()
+      await fixture?.close()
     })
 
     // Verifies that the disable endpoint returns 204 No Content on success.
@@ -234,65 +198,34 @@ describe('mfa disable flow (E2E)', () => {
   })
 
   describe('happy path — a subsequent login no longer issues an mfaTempToken', () => {
-    // Verifies that turning MFA off restores the standard login path. The new
-    // user is registered with a known password so the login can be replayed
-    // here without needing a fresh app instance.
+    // Verifies that turning MFA off restores the standard login path. The user keeps the
+    // password it enrolled with, so the login can be replayed on the same app.
     it('should issue access + refresh tokens directly on /login after disable', async () => {
-      const boot = await bootstrapTestApp()
-      const email = `mfa-disable-relogin-${Math.random().toString(36).slice(2)}@example.com`
-      const password = 'RelogPass1!-xyz'
+      const fixture = await enableMfa()
+      try {
+        fixture.clock.advance()
+        const disable = await request(fixture.app.getHttpServer())
+          .post('/mfa/disable')
+          .set('Authorization', `Bearer ${fixture.accessToken}`)
+          .send({ code: generateTotp(fixture.secret) })
 
-      // Register, enable MFA, then re-login via MFA challenge to mint an
-      // access token with `mfaVerified: true`, then disable MFA.
-      const reg = await request(boot.app.getHttpServer()).post('/register').send({
-        email,
-        password,
-        name: 'Relogin Tester',
-        tenantId: 'tenant-1'
-      })
-      const registerAccess = (reg.body as { accessToken: string }).accessToken
-      const setup = await request(boot.app.getHttpServer())
-        .post('/mfa/setup')
-        .set('Authorization', `Bearer ${registerAccess}`)
-        .send({ password: password })
-      const secret = (setup.body as { secret: string }).secret
-      const enableCode = totpForCounter(secret, counterAt(Date.now()))
-      await request(boot.app.getHttpServer())
-        .post('/mfa/verify-enable')
-        .set('Authorization', `Bearer ${registerAccess}`)
-        .send({ code: enableCode.code })
+        // Asserted rather than assumed. Without this the disable could answer 401 and the test
+        // would fail below on `mfaRequired`, describing a login defect that is not there — a
+        // precondition left unchecked reports the symptom and hides the cause.
+        expect(disable.status).toBe(204)
 
-      const loginChallenge = await request(boot.app.getHttpServer())
-        .post('/login')
-        .send({ email, password, tenantId: 'tenant-1' })
-      const mfaTempToken = (loginChallenge.body as { mfaTempToken: string }).mfaTempToken
-      // Step ahead so the challenge code is not the same as the enable code.
-      const challengeCode = totpForCounter(secret, counterAt(Date.now()) + 1)
-      const challenge = await request(boot.app.getHttpServer())
-        .post('/mfa/challenge')
-        .send({ mfaTempToken, code: challengeCode.code })
-      const mfaVerifiedAccess = (challenge.body as { accessToken: string }).accessToken
-
-      const disable = await request(boot.app.getHttpServer())
-        .post('/mfa/disable')
-        .set('Authorization', `Bearer ${mfaVerifiedAccess}`)
-        .send({ code: unconsumedTotp(secret, [enableCode.counter, challengeCode.counter]) })
-
-      // Asserted rather than assumed. Without this the disable could answer 401 and the test
-      // would fail three lines down on `mfaRequired`, describing a login defect that is not
-      // there — a precondition left unchecked reports the symptom and hides the cause.
-      expect(disable.status).toBe(204)
-
-      // Now login should succeed without an MFA challenge.
-      const login = await request(boot.app.getHttpServer())
-        .post('/login')
-        .send({ email, password, tenantId: 'tenant-1' })
-      expect(login.status).toBe(200)
-      const body = login.body as { mfaRequired?: boolean; accessToken?: string }
-      expect(body.mfaRequired).toBeFalsy()
-      expect(body.accessToken).toBeTruthy()
-
-      await boot.app.close()
+        // Now login should succeed without an MFA challenge.
+        const { email, password } = fixture
+        const login = await request(fixture.app.getHttpServer())
+          .post('/login')
+          .send({ email, password, tenantId: 'tenant-1' })
+        expect(login.status).toBe(200)
+        const body = login.body as { mfaRequired?: boolean; accessToken?: string }
+        expect(body.mfaRequired).toBeFalsy()
+        expect(body.accessToken).toBeTruthy()
+      } finally {
+        await fixture.close()
+      }
     })
   })
 
@@ -316,7 +249,7 @@ describe('mfa disable flow (E2E)', () => {
           .set('Authorization', `Bearer ${fixture.accessToken}`)
         expect((me.body as { mfaEnabled: boolean }).mfaEnabled).toBe(true)
       } finally {
-        await fixture.app.close()
+        await fixture.close()
       }
     })
 
