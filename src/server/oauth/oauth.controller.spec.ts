@@ -381,6 +381,23 @@ describe('OAuthController', () => {
       expect(mockOAuthService.handleCallback).not.toHaveBeenCalled()
     })
 
+    // A refusal wins over a code: a query that carries both is not an authorisation to exchange.
+    it('should refuse a callback that carries both an error and a code', async () => {
+      const mockReq = makeReq()
+      const mockRes = { clearCookie: jest.fn(), redirect: jest.fn() } as unknown as Response
+      await bootstrap({ errorRedirectUrl: '/auth/error' })
+
+      await controller.callback(
+        'google',
+        { code: 'auth-code', state: 'csrf-state-abc', error: 'access_denied' } as never,
+        mockReq,
+        mockRes
+      )
+
+      expect(mockRes.redirect).toHaveBeenCalledWith('/auth/error?error=oauth_failed')
+      expect(mockOAuthService.handleCallback).not.toHaveBeenCalled()
+    })
+
     // With no error redirect configured the refusal propagates as the library's own
     // AuthException — the same shape any other OAuth failure takes on that deployment.
     it('should throw OAUTH_FAILED for a provider error when no error redirect is configured', async () => {
