@@ -31,8 +31,9 @@ export interface WorkspaceRef {
  * Where a workspace is in its life. Only `'active'` grants access: any other value reads as "not a
  * member" to every caller, so a workspace nobody can reach and one that does not exist look alike.
  *
- * - `'pending_deletion'`: scheduled for removal; only an owner can restore it, within the grace. An operator
- *   can too (`WorkspaceAdminService.restoreWorkspace`), including after the owner's membership was removed.
+ * - `'pending_deletion'`: scheduled for removal. Among members only an owner can restore it, and an operator
+ *   can too (`WorkspaceAdminService.restoreWorkspace`), both within the grace period, including after the
+ *   owner's membership was removed.
  * - `'suspended'`: held by the host (a billing or abuse decision). The library sets it only for an operator,
  *   through `WorkspaceAdminService.suspendWorkspace`, which ends the cached access itself. A host
  *   that changes a workspace's status outside the library MUST call
