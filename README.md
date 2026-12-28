@@ -1618,25 +1618,25 @@ Withheld on purpose, because each one helps an attacker more than it helps a scr
 
 With the core capabilities enabled (`BymaxCoreModule.forRoot({ capabilities: { enabled: true } })`), this package reports what it has on, as `@bymax-one/nest-core` collects it. No option is needed: the module registers its contributor, and a host that does not run the core capabilities never reads it. `BYMAX_AUTH_CAPABILITIES` lists the names and `BymaxAuthCapabilityName` is their type. The contribution holds names and on/off flags, never an option value or a secret.
 
-| Name                          | Enabled when                                                          | In the public document |
-| ----------------------------- | --------------------------------------------------------------------- | ---------------------- |
-| `auth`                        | always: the module is registered                                      | no                     |
-| `auth.registration`           | the auth controller is mounted                                        | yes                    |
-| `auth.passwordReset`          | `controllers.passwordReset` is on                                     | yes                    |
-| `auth.oauth`                  | `controllers.oauth` is on and a provider can finish a flow            | yes                    |
-| `auth.oauth.centralCallback`  | `oauth.centralCallback.enabled` is `true`                             | no                     |
-| `auth.invitations`            | `controllers.invitations` is on                                       | yes                    |
-| `auth.emailChange`            | `controllers.emailChange` is on                                       | yes                    |
-| `auth.accountDeletion`        | `controllers.accountDeletion` is on                                   | yes                    |
-| `auth.profile`                | `controllers.profile` is on                                           | yes                    |
-| `auth.workspaces`             | `controllers.workspaces` is on and the `workspaces` group is set      | yes                    |
-| `auth.workspaces.invitations` | `auth.workspaces`, and `controllers.workspaceInvitations` is on       | yes                    |
-| `auth.mfa`                    | `controllers.mfa` is on                                               | no                     |
-| `auth.sessions`               | `controllers.sessions` is on                                          | no                     |
-| `auth.platform`               | `controllers.platform` is on                                          | no                     |
-| `auth.apiKeys`                | `apiKeys.enabled` is `true`                                           | no                     |
-| `auth.rateLimit`              | `rateLimit.enabled` is `true`                                         | no                     |
-| `auth.emailVerification`      | the auth controller is mounted and `emailVerification.required` is on | no                     |
+| Name                          | Enabled when                                                            | In the public document |
+| ----------------------------- | ----------------------------------------------------------------------- | ---------------------- |
+| `auth`                        | always: the module is registered                                        | no                     |
+| `auth.registration`           | the auth controller is mounted                                          | yes                    |
+| `auth.passwordReset`          | `controllers.passwordReset` is on                                       | yes                    |
+| `auth.oauth`                  | `controllers.oauth` is on and a provider can finish a flow              | yes                    |
+| `auth.oauth.centralCallback`  | `controllers.oauth` is on and `oauth.centralCallback.enabled` is `true` | no                     |
+| `auth.invitations`            | `controllers.invitations` is on                                         | yes                    |
+| `auth.emailChange`            | `controllers.emailChange` is on                                         | yes                    |
+| `auth.accountDeletion`        | `controllers.accountDeletion` is on                                     | yes                    |
+| `auth.profile`                | `controllers.profile` is on                                             | yes                    |
+| `auth.workspaces`             | `controllers.workspaces` is on and the `workspaces` group is set        | yes                    |
+| `auth.workspaces.invitations` | `auth.workspaces`, and `controllers.workspaceInvitations` is on         | yes                    |
+| `auth.mfa`                    | `controllers.mfa` is on                                                 | no                     |
+| `auth.sessions`               | `controllers.sessions` is on                                            | no                     |
+| `auth.platform`               | `controllers.platform` is on                                            | no                     |
+| `auth.apiKeys`                | `apiKeys.enabled` is `true`                                             | no                     |
+| `auth.rateLimit`              | `rateLimit.enabled` is `true`                                           | no                     |
+| `auth.emailVerification`      | the auth controller is mounted and `emailVerification.required` is on   | no                     |
 
 The core document is assembled for any reader, so a name marked "no" in the table reaches an administrator's runtime description only. This package's own `GET /capabilities` route is a separate opt-in that the host chose with `controllers.capabilities`, and it can say what the core document leaves out. The contribution does not depend on that route.
 
