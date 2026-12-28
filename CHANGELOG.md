@@ -28,6 +28,13 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   `401 auth.api_key_invalid`. **Apply to a derived backend:** a client that retries only on 503 now retries a service call made
   during a resolver outage; an alert on `auth.api_key_invalid` stops counting those calls, and an audit consumer that counts
   `store_error` sees them.
+- `WorkspaceAdminService` answers `404 auth.workspace_not_found` when the repository's `findById` returns a workspace whose `id` is
+  not the one asked for, whichever tenant it belongs to; it used to carry on with that row, so a status change or a members
+  page could be decided on another workspace than the one named. The wrong row and an unknown workspace now answer alike.
+  **Apply to a derived backend:** the id is compared exactly, as `WorkspaceAccessService` and `MembershipService` already compare
+  it; nothing on the admin path normalises it (`readWorkspaceRef` only checks 1 to 128 printable characters). A repository over a
+  case-insensitive column, such as a Postgres `uuid`, that finds a row for an upper-case id and returns it in lower case now
+  answers 404 for that call: pass the id as the repository returns it.
 
 ### Added
 
