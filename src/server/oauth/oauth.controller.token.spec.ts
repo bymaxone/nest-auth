@@ -60,7 +60,7 @@ describe('OAuthController token()', () => {
   it('delivers the session the service signs in', async () => {
     const req = makeReq()
     mockOAuthService.signInWithIdToken.mockResolvedValue({ accessToken: 'at' })
-    mockTokenDelivery.deliverAuthResponse.mockResolvedValue(MOCK_BEARER_RESPONSE)
+    mockTokenDelivery.deliverAuthResponse.mockReturnValue(MOCK_BEARER_RESPONSE)
 
     const result = await controller.token('apple', dto as never, req, res)
 
