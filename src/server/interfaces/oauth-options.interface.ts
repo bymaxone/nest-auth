@@ -32,7 +32,7 @@ export interface OAuthCentralCallbackOptions {
    * custom domain only while its DNS points to you), and in a multi-tenant app set a `tenantIdResolver` that reads
    * the host, which confines a flow to the tenant of the host it started on.
    */
-  allowedHosts?: string[]
+  allowedHosts?: readonly string[]
   /**
    * Decides a host `allowedHosts` does not hold. Called with the normalised host and port as written (`host[:port]`)
    * and only after the list missed; a throw, a rejection or a value other than `true` is a refusal, and the

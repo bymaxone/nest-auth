@@ -55,7 +55,7 @@ import { TrustedOriginGuard } from '../guards/trusted-origin.guard'
 import { NoReferrerInterceptor } from '../interceptors/no-referrer.interceptor'
 import { NoStoreInterceptor } from '../interceptors/no-store.interceptor'
 import { RequestDeadlineInterceptor } from '../interceptors/request-deadline.interceptor'
-import type { AuthResult, OAuthMfaChallengeResult } from '../interfaces/auth-result.interface'
+import type { OAuthMfaChallengeResult } from '../interfaces/auth-result.interface'
 import { createAuthValidationPipe } from '../pipes/auth-validation.pipe'
 import type {
   BearerAuthResponse,
@@ -216,63 +216,7 @@ export class OAuthController {
     CookieAuthResponse | BearerAuthResponse | BothAuthResponse | OAuthMfaChallengeResult | undefined
   > {
     assertRootIsStandard()
-    // The resolver bounds the IP at 45 characters. The User-Agent is cut to 512 before it reaches
-    // the consumer hook context and the session code, as in the platform controller.
-    const ip = resolveClientAddress(req)
-    const userAgent = String(req.headers['user-agent'] ?? '').slice(0, 512)
-
-    const stateCookie = this.flow.readStateCookie(req)
-
-    // The central callback arrives on a host that never held the state cookie, so it neither reads nor clears one.
-    if (this.options.oauth?.centralCallback?.enabled === true) {
-      return await pinned(this.flow.centralCallback(provider, query, req, res, { ip, userAgent }))
-    }
-
-    // The state cookie is single-use: it is spent the moment the callback is handled, whatever
-    // the outcome. Clearing it up front keeps a failed attempt from leaving a stale cookie
-    // behind for the next flow, whose freshly minted state would then never match.
-    //
-    // Only when the browser actually sent it, though. This route is a `GET`, so `SameSite=Lax`
-    // withholds the cookie from a cross-site *subresource* — an `<img src=…/callback>` on any
-    // page the victim loads carries no cookie — but a `Set-Cookie` deleting it would take
-    // effect all the same. Clearing unconditionally therefore let any page kill an OAuth login
-    // that was still at the consent screen, repeatably, from anywhere.
-    if (stateCookie !== undefined) {
-      this.flow.clearStateCookie(res)
-    }
-
-    // The provider refused before it ever minted a code (RFC 6749 §4.1.2.1) — most often
-    // because the user clicked "Cancel" at the consent screen. That is a normal outcome of a
-    // normal flow, and it used to answer a raw `ValidationPipe` 400 for the missing `code`
-    // instead of the configured error redirect. The provider's value is never echoed back: it
-    // would otherwise be provider-chosen text landing in a URL the browser
-    // follows, and the caller learns nothing from it that `oauth_failed` does not already say.
-    if (query.error !== undefined) {
-      return this.flow.refuseCallback(res, query.error)
-    }
-
-    // A callback carrying neither `code` nor `error`. Reachable: the DTO no longer requires
-    // `code`, so the pipe hands this request straight here and the refusal is the handler's —
-    // `auth.oauth_failed`, the same answer rust-auth gives, rather than the `auth.validation`
-    // the pipe used to produce. A codeless callback is a failed authorization, not a malformed
-    // request, and the two libraries now say so in the same words.
-    //
-    // Refusing outright beats defaulting to an empty string, which would travel to the
-    // provider's token endpoint and come back as their error rather than ours.
-    if (query.code === undefined) {
-      return this.flow.refuseCallback(res, undefined)
-    }
-
-    let result: AuthResult | OAuthMfaChallengeResult
-    try {
-      result = await pinned(
-        this.exchange(provider, query.code, query.state, stateCookie, ip, userAgent, req)
-      )
-    } catch (err) {
-      return this.flow.handleCallbackFailure(res, err)
-    }
-
-    return this.flow.finishSignIn(res, req, result)
+    return await pinned(this.flow.callback(provider, query, req, res))
   }
 
   // ---------------------------------------------------------------------------
@@ -339,30 +283,5 @@ export class OAuthController {
     )
     if (isOAuthMfaChallenge(result)) return result
     return this.tokenDelivery.deliverAuthResponse(res, result, req)
-  }
-
-  // ---------------------------------------------------------------------------
-  // Private helpers
-  // ---------------------------------------------------------------------------
-
-  /** The exchange of the callback: the service call, pinned, so the handler awaits it with the language's own constructor. */
-  private exchange(
-    provider: string,
-    code: string,
-    state: string,
-    stateCookie: string | undefined,
-    ip: string,
-    userAgent: string,
-    req: Request
-  ): Promise<AuthResult | OAuthMfaChallengeResult> {
-    return this.oauthService.handleCallback(
-      provider,
-      code,
-      state,
-      stateCookie,
-      ip,
-      userAgent,
-      req.headers as Record<string, string | string[] | undefined>
-    )
   }
 }

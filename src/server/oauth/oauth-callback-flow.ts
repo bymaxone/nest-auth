@@ -116,6 +116,82 @@ export class OAuthCallbackFlow {
   }
 
   /**
+   * The ordinary callback: reads and spends the state cookie, refuses a provider error or a missing code, exchanges
+   * the code and delivers the sign-in. With the central callback on, the callback of that mode answers instead.
+   *
+   * On an `AuthException` the browser goes to `oauth.errorRedirectUrl` (when set) with `?error=<code>`; any other
+   * error propagates so it surfaces to monitoring.
+   *
+   * @param provider - Provider name from the URL path.
+   * @param query - The validated callback query.
+   * @param req - The request (address, User-Agent, cookies, headers).
+   * @param res - The response in passthrough mode.
+   * @returns The delivered sign-in, the MFA challenge, or `undefined` after a redirect.
+   */
+  async callback(
+    provider: string,
+    query: OAuthCallbackQueryDto,
+    req: Request,
+    res: Response
+  ): Promise<OAuthSignInAnswer> {
+    // The resolver bounds the IP at 45 characters; the User-Agent is cut to 512 before it reaches the hook context
+    // and the session code.
+    const ip = resolveClientAddress(req)
+    const userAgent = String(req.headers['user-agent'] ?? '').slice(0, 512)
+    const stateCookie = this.readStateCookie(req)
+
+    // The central callback arrives on a host that never held the state cookie, so it neither reads nor clears one.
+    if (this.options.oauth?.centralCallback?.enabled === true) {
+      return await pinned(this.centralCallback(provider, query, req, res, { ip, userAgent }))
+    }
+
+    // The state cookie is single-use and spent whatever the outcome, so a failed attempt leaves no stale cookie for
+    // the next flow. It is cleared only when the browser sent it: this route is a `GET`, `SameSite=Lax` withholds the
+    // cookie from a cross-site subresource, and an unconditional clear would let any page the victim loads delete the
+    // cookie of a login still at the consent screen.
+    if (stateCookie !== undefined) this.clearStateCookie(res)
+
+    // A refusal at the provider (RFC 6749 §4.1.2.1, such as "Cancel" at the consent screen) and a callback without a
+    // code both answer `auth.oauth_failed` through the error redirect; the provider's text is never echoed. A missing
+    // code is never defaulted to an empty string, which would reach the token endpoint.
+    if (query.error !== undefined || query.code === undefined) {
+      return this.refuseCallback(res, query.error)
+    }
+
+    let result: AuthResult | OAuthMfaChallengeResult
+    try {
+      result = await pinned(
+        this.exchange(provider, query.code, query.state, stateCookie, ip, userAgent, req)
+      )
+    } catch (err) {
+      return this.handleCallbackFailure(res, err)
+    }
+
+    return checked(this.finishSignIn(res, req, result))
+  }
+
+  /** The exchange of the callback: the service call, pinned, so the handler awaits it with the language's own constructor. */
+  private exchange(
+    provider: string,
+    code: string,
+    state: string,
+    stateCookie: string | undefined,
+    ip: string,
+    userAgent: string,
+    req: Request
+  ): Promise<AuthResult | OAuthMfaChallengeResult> {
+    return this.oauthService.handleCallback(
+      provider,
+      code,
+      state,
+      stateCookie,
+      ip,
+      userAgent,
+      req.headers as Record<string, string | string[] | undefined>
+    )
+  }
+
+  /**
    * The callback of the central mode: resolves the sign-in and redirects the browser to the host it started on.
    * A provider that answered with an error, or without a code, spends the state and sends the browser back too.
    *
