@@ -14,13 +14,13 @@ import type {
   TenantGateService
 } from '@bymax-one/nest-auth'
 
-import { stubOf } from '../../server/__tests__/stub-of'
-import type { ResolvedOptions } from '../../server/config/resolved-options'
-import { createInMemoryTenantRegistry } from '../../testing/in-memory-tenant-registry'
-import { AdminAuditRunner } from '../admin-audit-runner'
-import { TenantAdminActions } from '../tenant-admin.actions'
-import type { CreateTenantInput } from '../tenant-admin.actions'
-import { TenantAdminService } from '../tenant-admin.service'
+import { AdminAuditRunner } from '../admin/admin-audit-runner'
+import { TenantAdminActions } from '../admin/tenant-admin.actions'
+import type { CreateTenantInput } from '../admin/tenant-admin.actions'
+import { TenantAdminService } from '../admin/tenant-admin.service'
+import { stubOf } from '../server/__tests__/stub-of'
+import type { ResolvedOptions } from '../server/config/resolved-options'
+import { createInMemoryTenantRegistry } from '../testing/in-memory-tenant-registry'
 
 export const PLATFORM = { plane: 'platform', userId: 'staff-1', role: 'SUPER' } as const
 export const SYSTEM = { system: true, name: 'bootstrap' } as const

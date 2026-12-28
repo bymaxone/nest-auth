@@ -14,7 +14,7 @@ import {
   harness,
   rejected,
   tenantRow
-} from './__tests__/tenant-admin.fixtures'
+} from '../__tests__/tenant-admin.fixtures'
 
 describe('TenantAdminActions — the answer to createTenant', () => {
   // Scenario: a registry that resolves a row the port does not promise for a create. Expected: 503, no

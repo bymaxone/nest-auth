@@ -19,7 +19,7 @@ import type { ResolvedOptions } from '../server/config/resolved-options'
 import { AdminAuditRunner } from './admin-audit-runner'
 import { TenantAdminActions } from './tenant-admin.actions'
 import type { CreateTenantInput } from './tenant-admin.actions'
-import type { Harness, Setup } from './__tests__/tenant-admin.fixtures'
+import type { Harness, Setup } from '../__tests__/tenant-admin.fixtures'
 import {
   NEW_TENANT,
   OWNER_OF_ACME,
@@ -30,7 +30,7 @@ import {
   harness,
   rejected,
   tenantRow
-} from './__tests__/tenant-admin.fixtures'
+} from '../__tests__/tenant-admin.fixtures'
 
 describe('TenantAdminActions — who may write', () => {
   // Scenario: an actor that is not on the platform plane, table-driven over the S3a writes. Expected:
