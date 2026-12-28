@@ -349,7 +349,7 @@ export interface IMembershipRepository {
    * removed, no audit row is written and the answer names those workspaces. A workspace pending
    * deletion does not block: no one can finalize it early, and its owner must not wait out the
    * grace period to delete their account. Removing the owner's membership there leaves a co-owner
-   * able to restore it; when the account was the only owner no member can any more, an operator
+   * able to restore it; when the account was the only owner no member can, an operator
    * still can while the grace period runs (restoring it brings it back `active` with no owner),
    * and it is deleted when the grace period ends.
    *

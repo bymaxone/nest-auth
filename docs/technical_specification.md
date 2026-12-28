@@ -4390,7 +4390,7 @@ port's `removeAllForUser` (every membership status, every workspace status, one 
 workspace pending deletion does not block, because no one can finalize it early; the owner's
 membership there is removed. On the restore route only an owner can restore a workspace pending
 deletion (and the owner role must hold `deleteWorkspace`), so a co-owner still can; when the removed
-account was the only owner no member can restore it any more, an operator still can during the grace
+account was the only owner no member can restore it, an operator can during the grace
 period, and it then comes back `active` with no owner. It is deleted when its grace period ends. A cache bump that fails after the commit throws `MembershipBumpFailedError`
 carrying the removed and the failed memberships. The rules and vectors are in the
 `workspaceAccountRemoval` section of `conformance/wire-contract.json`.
