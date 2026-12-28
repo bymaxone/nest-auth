@@ -14,6 +14,11 @@
  * The container is this file's own: the shared one the real-Redis run starts is never paused.
  */
 
+import { mkdtempSync, rmSync } from 'node:fs'
+import { createServer, connect, type Server, type Socket } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
 import type { INestApplication } from '@nestjs/common'
 import Redis from 'ioredis'
 import request from 'supertest'
@@ -49,6 +54,8 @@ type Outage = 'pause' | 'stop'
 interface ClientCase {
   readonly name: string
   readonly outage: Outage
+  /** The error the client raises for a command while the store is away. */
+  readonly error: RegExp
   readonly options: {
     readonly commandTimeout?: number
     readonly enableOfflineQueue?: boolean
@@ -66,24 +73,72 @@ const CASES: readonly ClientCase[] = [
   {
     name: 'paused, with a command timeout ("Command timed out")',
     outage: 'pause',
+    error: /Command timed out/,
     options: { commandTimeout: 400 }
   },
   {
     name: 'stopped, with a command timeout ("Command timed out")',
     outage: 'stop',
+    error: /Command timed out/,
     options: { commandTimeout: 400 }
   },
   {
     name: 'stopped, with no offline queue ("Stream isn\'t writeable")',
     outage: 'stop',
+    error: /Stream isn't writeable/,
     options: { commandTimeout: 400, enableOfflineQueue: false }
   },
   {
     name: 'stopped, with a bounded retry count (MaxRetriesPerRequestError)',
     outage: 'stop',
+    error: /Reached the max retries per request limit/,
     options: { maxRetriesPerRequest: 1 }
   }
 ]
+
+/**
+ * A forwarder between the client and the store that listens on a private Unix socket.
+ *
+ * A host port can be handed to another process once the container that held it has stopped, and a
+ * client that keeps retrying then reaches that process and is served. A path inside this
+ * forwarder's own temporary directory cannot be listened on by anything else, so once the
+ * forwarder closes, the store stays unreachable.
+ */
+interface Forwarder {
+  /** The socket path the client connects to. */
+  readonly path: string
+  /** Stops listening, destroys every open connection and removes the directory. */
+  close(): Promise<void>
+}
+
+/** Starts a forwarder from a private socket to `port` on the loopback interface. */
+async function forwardPrivately(port: number): Promise<Forwarder> {
+  const dir = mkdtempSync(join(tmpdir(), 'ro-'))
+  const path = join(dir, 'r.sock')
+  const open = new Set<Socket>()
+  const server: Server = createServer((inbound) => {
+    const outbound = connect(port, '127.0.0.1')
+    for (const side of [inbound, outbound]) {
+      open.add(side)
+      side.on('error', () => undefined)
+      side.on('close', () => {
+        open.delete(side)
+        inbound.destroy()
+        outbound.destroy()
+      })
+    }
+    inbound.pipe(outbound).pipe(inbound)
+  })
+  await new Promise<void>((resolve) => server.listen(path, resolve))
+  return {
+    path,
+    close: async () => {
+      server.close()
+      for (const side of open) side.destroy()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+}
 
 /** Takes the store away the way `outage` says. */
 async function takeAway(store: StartedRedis, outage: Outage): Promise<void> {
@@ -104,8 +159,9 @@ function expectUnavailable(res: request.Response): void {
   expect(res.headers['retry-after']).toBeUndefined()
 }
 
-describe.each(CASES)('Redis outage, $name (real Redis, E2E)', ({ outage, options }) => {
+describe.each(CASES)('Redis outage, $name (real Redis, E2E)', ({ outage, error, options }) => {
   let store: StartedRedis
+  let forwarder: Forwarder | undefined
   let client: Redis
   let app: INestApplication
   let bearer: string
@@ -113,7 +169,12 @@ describe.each(CASES)('Redis outage, $name (real Redis, E2E)', ({ outage, options
 
   beforeAll(async () => {
     store = await startRedisContainer()
-    client = new Redis(store.url, { retryStrategy: () => 200, ...options })
+    if (outage === 'stop') forwarder = await forwardPrivately(store.container.getMappedPort(6379))
+    const settings = { retryStrategy: () => 200, ...options }
+    client =
+      forwarder === undefined
+        ? new Redis(store.url, settings)
+        : new Redis({ path: forwarder.path, ...settings })
     client.on('error', () => undefined)
     const boot = await bootstrapTestApp(
       { tokenDelivery: 'bearer', redisNamespace: 'outage' },
@@ -130,6 +191,7 @@ describe.each(CASES)('Redis outage, $name (real Redis, E2E)', ({ outage, options
     const body = registered.body as { accessToken: string; refreshToken: string }
     bearer = `Bearer ${body.accessToken}`
     refreshToken = body.refreshToken
+    await forwarder?.close()
     await takeAway(store, outage)
   })
 
@@ -144,7 +206,14 @@ describe.each(CASES)('Redis outage, $name (real Redis, E2E)', ({ outage, options
         .unpause()
         .catch(() => undefined)
     }
+    await forwarder?.close()
     await store?.container.stop().catch(() => undefined)
+  })
+
+  // Scenario: a command sent to the client itself while the store is away. Expected: it fails with the
+  // error this configuration raises, so each case below exercises the path its name states.
+  it('fails a command with the error its configuration raises', async () => {
+    await expect(client.ping()).rejects.toThrow(error)
   })
 
   // Scenario: a login, right or wrong password. Expected: the brute-force read comes first and
