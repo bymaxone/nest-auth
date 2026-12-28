@@ -22,8 +22,11 @@ import { stubOf } from '../server/__tests__/stub-of'
 import type { ResolvedOptions } from '../server/config/resolved-options'
 import { createInMemoryTenantRegistry } from '../testing/in-memory-tenant-registry'
 
+/** An actor on the platform plane with the `SUPER` role. */
 export const PLATFORM = { plane: 'platform', userId: 'staff-1', role: 'SUPER' } as const
+/** The system actor, as the bootstrap run presents it. */
 export const SYSTEM = { system: true, name: 'bootstrap' } as const
+/** A dashboard owner of the tenant `acme-id`, which is not a platform actor. */
 export const OWNER_OF_ACME = {
   plane: 'dashboard',
   userId: 'u1',
@@ -31,12 +34,14 @@ export const OWNER_OF_ACME = {
   tenantId: 'acme-id'
 } as const
 
+/** The smallest valid create input: an id, a display name and a host label. */
 export const NEW_TENANT: CreateTenantInput = {
   id: 'acme-id',
   displayName: 'Acme',
   hostLabel: 'acme'
 }
 
+/** Options that shape the registry, the audit hook and the cache of a `harness`. */
 export interface Setup {
   /** `none` leaves `onAdminAction` unset; `throws` makes it reject; `ok` records. */
   hook?: 'ok' | 'none' | 'throws'
@@ -47,6 +52,7 @@ export interface Setup {
   reservedLabels?: string[]
 }
 
+/** What `harness` returns: the service under test and the records of what happened around it. */
 export interface Harness {
   readonly service: TenantAdminService
   readonly registry: ITenantRegistry
@@ -136,10 +142,12 @@ export function harness(setup: Setup = {}): Harness {
   }
 }
 
+/** Returns the whole response body of an `AuthException`, not only its code. */
 export function code(error: unknown): unknown {
   return (error as AuthException).getResponse()
 }
 
+/** Awaits a promise that must reject and returns the rejection, throwing when it resolves; the error is cast, not checked, to be an `AuthException`. */
 export async function failure(promise: Promise<unknown>): Promise<AuthException> {
   try {
     await promise
@@ -149,10 +157,12 @@ export async function failure(promise: Promise<unknown>): Promise<AuthException>
   throw new Error('expected the call to fail')
 }
 
+/** The shape of an `AuthException` rejection with the given error code, for `toMatchObject`. */
 export const rejected = (code: string): { response: { error: { code: string } } } => ({
   response: { error: { code } }
 })
 
+/** An active tenant row with no host label or domains, at version 2. */
 export function tenantRow(id: string): AuthTenant {
   return {
     id,
