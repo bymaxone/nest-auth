@@ -1624,6 +1624,7 @@ With the core capabilities enabled (`BymaxCoreModule.forRoot({ capabilities: { e
 | `auth.registration`           | the auth controller is mounted                                        | yes                    |
 | `auth.passwordReset`          | `controllers.passwordReset` is on                                     | yes                    |
 | `auth.oauth`                  | `controllers.oauth` is on and a provider can finish a flow            | yes                    |
+| `auth.oauth.centralCallback`  | `oauth.centralCallback.enabled` is `true`                             | no                     |
 | `auth.invitations`            | `controllers.invitations` is on                                       | yes                    |
 | `auth.emailChange`            | `controllers.emailChange` is on                                       | yes                    |
 | `auth.accountDeletion`        | `controllers.accountDeletion` is on                                   | yes                    |
@@ -2187,6 +2188,106 @@ or a stored default, and non-members and nonexistent workspaces are indistinguis
 
 ---
 
+## 🔀 Central OAuth callback (one provider redirect, many hosts)
+
+Providers such as Google accept a short list of redirect URIs. When one backend serves many hosts
+(`a.example.com`, `b.example.com`, preview hosts), register one central host with the provider and let it hand
+the browser back to the host the sign-in started on. The block is typed `OAuthCentralCallbackOptions`:
+
+```typescript
+oauth: {
+  google: { clientId, clientSecret, callbackUrl: 'https://auth.example.com/auth/oauth/google/callback' },
+  centralCallback: {
+    enabled: true,
+    allowedHosts: ['app.example.com', '*.preview.example.com'],
+    // handoffTtlSeconds: 60   // 10 to 120
+    // handoffPath: '/api/oauth/handoff'   // when the mount is not /<routePrefix>: see "The handoff path"
+  }
+}
+```
+
+```text
+browser ──GET app.example.com/auth/oauth/google──▶ origin host   stores originHost in the os: state, sets oauth_state
+browser ◀── 302 provider ──────────────────────────
+browser ──GET auth.example.com/auth/oauth/google/callback──▶ central host
+          no cookie check, no token: stores oh:{sha256(code)}, 302 to the origin
+browser ──GET app.example.com/auth/oauth/handoff?code=…──▶ origin host
+          code spent (GETDEL), host and oauth_state cookie compared, then the sign-in opens
+```
+
+- **The handoff path.** The central callback redirects to `<originHost>/<routePrefix>/oauth/handoff?code=…`. The
+  library never applies `routePrefix`: the host mounts the controllers (`app.setGlobalPrefix`, `RouterModule`, a
+  proxy), and the library cannot see where. The default is therefore right only when the app mounts the library at
+  exactly `/<routePrefix>`. With `setGlobalPrefix('api')` alone and the default `routePrefix`, the handoff route is
+  `/api/oauth/handoff`, and the default would send the browser to `/auth/oauth/handoff` and a `404`. Set
+  `centralCallback.handoffPath` to the **whole public path** of the handoff route on the originating hosts, as
+  `cookies.refreshCookiePath` asks: `'/api/oauth/handoff'` for that mount, `'/api/auth/oauth/handoff'` for a mount at
+  `api/auth`. It must be a path with one leading `/`, no `//` (the router answers `404` to an empty segment), no `?`
+  and no `#`, and end in `/oauth/handoff`. Nothing is derived from the `callbackUrl`, because a proxy may mount the
+  central host differently from the originating hosts. Boot refuses the case it can see: with `handoffPath` unset, a
+  provider `callbackUrl` whose path ends in `/oauth/<provider>/callback` and whose mount before that is not exactly
+  `/<routePrefix>`; the error names the mount found, the `routePrefix` and the path to write. A single trailing slash
+  on the `callbackUrl` is accepted (the router serves it), but a `//` anywhere in its path is refused, because the
+  router answers `404` to an empty segment; a host behind a proxy that merges slashes sets `handoffPath`. A
+  non-ASCII `routePrefix` is compared with the `callbackUrl` in one form, the one a URL reports, so written as text
+  or with uppercase `%`-escapes it gives the same answer. `handoffPath` is the way out for a proxy that rewrites
+  paths.
+- **The record holds no credential.** The `oh:` record names the account by id and holds no token, address or
+  profile. It lives `handoffTtlSeconds` (default 60). The code is spent by the first read, so a replay is refused.
+- **The browser that started the flow finishes it.** The handoff compares the sha256 of the `oauth_state` cookie
+  with the one stored, so a code carried to another browser is refused and spent.
+- **Allowed hosts.** `allowedHosts` entries are host names, optionally with a port. An entry without a port
+  allows only the default port of the scheme the server redirects to, so `a.example.com:443` allows
+  `a.example.com` over https and an http request is refused. The scheme and host are the ones Express resolves
+  for the request: without `trust proxy`, `X-Forwarded-Host` and `X-Forwarded-Proto` are ignored, so a client
+  cannot choose them. `*.example.com` matches
+  exactly one label. `isAllowedHost(host)` may replace or extend the list, and only a strict `true` allows a host;
+  a throw, a rejection or any other value refuses it.
+- **Allow only hosts that reach your own deployment.** A host you allow can start a flow through the backend
+  itself, so it also knows the `oauth_state` value, and the cookie check at the handoff stops other browsers, not
+  the host that started the flow. A host run by someone else could therefore receive the handoff of a visitor it
+  sent to the provider and redeem it. This holds for every allowed host, whether it is listed or admitted by
+  `isAllowedHost`: allow only hosts whose traffic reaches your deployment and nobody else's server. A custom
+  domain qualifies only while its DNS points to you. In a multi-tenant app, set a `tenantIdResolver` that reads the
+  host: a flow is then confined to the tenant of the host it started on, and a start that names a tenant is refused.
+- **An account can outlive a flow that never finishes.** The account is created or linked at the central callback,
+  before the browser is checked at the handoff, so a flow finished in another browser can leave an account and no
+  session.
+- **Shared suffixes.** A wildcard is safe only over a domain whose every subdomain you control. Do not write
+  `*.co.uk` or `*.vercel.app`: anyone can register a name under them. A wildcard over a single-label host is
+  refused at boot, except `*.localhost`.
+- **Boot refuses the mode** unless the redirect URLs, where set, are paths; `tokenDelivery` is `cookie` or `both`;
+  every provider's `callbackUrl` has the same host; the `allowedHosts` entries parse; there is an `allowedHosts` or an
+  `isAllowedHost`; `handoffPath`, when set, is a path with no `//` that ends in `/oauth/handoff`; and, with
+  `handoffPath` unset, no `callbackUrl` path contains `//` or ends in `/oauth/<provider>/callback` after a mount other
+  than `/<routePrefix>`. A provider named `handoff` is refused in every mode.
+- **Refusals.** A start from a host that is not allowed answers `400 auth.oauth_origin_not_allowed`. A handoff
+  that is refused for any reason about the code, the host, the browser or the account answers `401
+auth.oauth_failed`, or redirects to `errorRedirectUrl` when one is set, with the cause only in the
+  `AUTH_OAUTH_HANDOFF_REFUSED` log reason. A start refused with `auth.oauth_origin_not_allowed` always logs
+  `AUTH_OAUTH_ORIGIN_REFUSED` with `not_allowed`, which is how a missing `trust proxy` shows: the host the server
+  read is not the one the browser asked for. When `isAllowedHost` threw or rejected, a `host_check_failed` row comes
+  before it. `host_check_failed` can also appear at the central callback and at the handoff, since both ask the
+  function again. Neither the host
+  nor the error of your function is logged. A store outage is not turned into `auth.oauth_failed`, and nothing is
+  signed in.
+- **`errorRedirectUrl`.** A failure at the central callback after the origin is validated goes to the origin
+  host's error page, with the short code of the failure: `error=oauth_failed` for a provider error or a missing
+  code, and the code of an account refusal as it is (for example `error=account_banned`). An invalid state, which
+  names no origin, is answered on the central host.
+- **Invitations and `events.mode: 'required'`.** A workspace invitation is vetted at the callback and completed at
+  the handoff, before the sign-in is recorded. If the event store is down at that moment under `required`, the
+  handoff answers `503`, the membership is already written, no session exists and the code is spent; a new
+  sign-in works once the store is back.
+- **Mode off.** `GET oauth/handoff` answers `404` for any query, a malformed or missing `code` included, and leaves the
+  `oauth_state` cookie as it was.
+- **Response headers.** Every answer of `GET oauth/handoff` that reaches the route carries `Cache-Control: no-store` and
+  `Referrer-Policy: no-referrer`, a refusal and a malformed code included. The throttle's own `429`
+  and the mode-off `404` are answered before the route and carry neither.
+- **Rate limit.** `GET oauth/handoff` is limited to 10 a minute per address (`oauthHandoff`).
+
+---
+
 ## 📱 Native sign-in (Apple and Google ID tokens)
 
 A native app signs in with the ID token its provider's SDK hands it (Sign in with Apple,
@@ -2599,7 +2700,9 @@ A Nest `Logger` calls the host logger and discards what it returns, so a host lo
 | `AUTH_SESSION_LIFETIME_EXCEEDED`       | warn  | refresh: the session has outlived the absolute lifetime cap                                                                                                 | A rotation is refused because the login it descends from is older than jwt.absoluteSessionLifetimeDays                                                                                                                                       | none                                 |
 | `AUTH_TOKEN_REVOCATION_REFUSED`        | warn  | a dashboard token carrying no tenant is refused without a store read                                                                                        | A revocation check cannot name the epoch key of a token (reason: missing_tenant)                                                                                                                                                             | `reason`                             |
 | `AUTH_WS_TICKET_REFUSED`               | warn  | ws-ticket: refused                                                                                                                                          | A WebSocket ticket is refused (reason: mfa_not_satisfied, no_life_left, unknown_or_used, session_revoked, expired, tenant_mismatch, tenant_binding, plane, account_gone, account_blocked)                                                    | `reason`                             |
-| `AUTH_OAUTH_STATE_REFUSED`             | warn  | oauth: callback state refused                                                                                                                               | An OAuth callback is refused (reason: not_bound, provider_mismatch, invalid_or_expired, unparseable)                                                                                                                                         | `reason`                             |
+| `AUTH_OAUTH_ORIGIN_REFUSED`            | warn  | oauth: origin refused                                                                                                                                       | A central-callback origin is refused (reason: not_allowed, host_check_failed)                                                                                                                                                                | `reason`                             |
+| `AUTH_OAUTH_HANDOFF_REFUSED`           | warn  | oauth: handoff refused                                                                                                                                      | A central-callback handoff is refused (reason: origin_not_allowed, not_enabled, invalid_or_expired, unparseable, malformed, host_mismatch, cookie_mismatch, tenant_mismatch, account_refused)                                                | `reason`                             |
+| `AUTH_OAUTH_STATE_REFUSED`             | warn  | oauth: callback state refused                                                                                                                               | An OAuth callback is refused (reason: not_bound, provider_mismatch, origin_missing, origin_unexpected, invalid_or_expired, unparseable)                                                                                                      | `reason`                             |
 | `AUTH_OTP_STORE_FAILED`                | error | email verification: the code could not be stored                                                                                                            | The store refuses the write of an email-verification code                                                                                                                                                                                    | `detail`                             |
 | `AUTH_IDENTIFIER_REFUSED`              | error | brute-force: an identifier was refused                                                                                                                      | An identifier passed to the lockout counter is not usable (reason: forbidden_characters, too_long)                                                                                                                                           | `reason`                             |
 | `AUTH_LOGIN_SUCCEEDED`                 | log   | login: succeeded                                                                                                                                            | A login completes and its tokens are issued (via: password, oauth)                                                                                                                                                                           | `plane`, `userId`, `tenantId`, `via` |
@@ -2928,6 +3031,7 @@ Conditionally registered controllers (mfa, sessions, platform, invitations, oaut
 | POST   | `/password/change`             | `JwtAuthGuard` + `UserStatusGuard`                       | Change the password, proving the current one                 |
 | GET    | `/oauth/:provider`             | Public + `@SkipMfa()`                                    | Initiate OAuth authorization redirect                        |
 | GET    | `/oauth/:provider/callback`    | Public + `@SkipMfa()`                                    | Handle OAuth callback, exchange code, issue tokens           |
+| GET    | `/oauth/handoff`               | Public + `@SkipMfa()`                                    | Redeem a central-callback handoff code and sign in           |
 | POST   | `/oauth/:provider/token`       | Public + `@SkipMfa()`                                    | Sign a native app in with its Apple or Google ID token       |
 
 > **An account holds one pending address change.** `GET /email/change` reads it (`{ pending: null }`

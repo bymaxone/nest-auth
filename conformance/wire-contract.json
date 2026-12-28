@@ -1306,7 +1306,31 @@
         "workspaceInvitation"
       ],
       "workspaceInvitation": "The lowercase hex SHA-256 of the workspace invitation token the flow was started with, written only when it was; the raw token is never stored. A record carrying it as anything but 64 lowercase hex characters is refused as corrupt, and one without it is an ordinary sign-in.",
+      "optionalFields": [
+        "originHost",
+        "workspaceInvitation"
+      ],
+      "originHost": "The origin and host the flow was started on, written only when `oauth.centralCallback` is on, as `<scheme>://<host[:port]>`. A callback with the mode on refuses a record without it; one with the mode off refuses a record that has it.",
       "$comment": "The record of an OAuth flow between its start and its callback, read and deleted in one step by the callback. Both libraries read the same record."
+    },
+    "oauthHandoff": {
+      "key": "oh:{sha256(code)}",
+      "fields": [
+        "v",
+        "userId",
+        "tenantId",
+        "provider",
+        "originHost",
+        "stateHash",
+        "epoch",
+        "created",
+        "oauthLogin"
+      ],
+      "optionalFields": [
+        "invitation"
+      ],
+      "ttlSeconds": "oauth.centralCallback.handoffTtlSeconds, 10 to 120, default 60",
+      "$comment": "The one-time record a central OAuth callback writes for the origin host to redeem at GET oauth/handoff?code=<64 hex>. Only the SHA-256 of the code is a key. It is written once (SET NX) and read and deleted in one step. It holds no user object, no address, no token and no address of the client: the redeeming side loads the account again by id and tenant. A record that is not exactly this shape is refused."
     }
   },
   "credentialFormats": {
@@ -1402,6 +1426,7 @@
     "revokeAllSessions": "5/60",
     "oauthInitiate": "10/60",
     "oauthCallback": "10/60",
+    "oauthHandoff": "10/60",
     "oauthIdToken": "5/60",
     "oauthIdTokenNonce": "10/60",
     "workspaceList": "30/60",
@@ -1676,6 +1701,7 @@
       "auth.reauthentication_required",
       "auth.invalid_invitation_token",
       "auth.oauth_failed",
+      "auth.oauth_origin_not_allowed",
       "auth.oauth_email_mismatch",
       "auth.platform_auth_required",
       "auth.api_key_invalid",
@@ -1782,6 +1808,7 @@
       "auth.reauthentication_required": 403,
       "auth.invalid_invitation_token": 400,
       "auth.oauth_failed": 401,
+      "auth.oauth_origin_not_allowed": 400,
       "auth.oauth_email_mismatch": 409,
       "auth.platform_auth_required": 401,
       "auth.api_key_invalid": 401,

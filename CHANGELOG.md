@@ -101,6 +101,38 @@ what moves, and that note is the compatibility contract until strict SemVer begi
     host that writes the date itself must call `AccountStatusService.invalidate({ userId, tenantId })` and
     revoke the account's sessions, since the status cache and the issued tokens do not learn of it otherwise.
     Nothing else is required.
+- **`oauth.centralCallback`: one provider redirect for many hosts.** With `enabled: true`, the provider returns to one
+  central host, which stores a one-time `oh:{sha256(code)}` record (it names the account by id, with no token, address
+  or profile; TTL `handoffTtlSeconds`, 10 to 120, default 60) and redirects the browser to `<originHost>/<routePrefix>/oauth/handoff?code=` (or to `oauth.centralCallback.handoffPath`, the whole public path of that route, when the app is not mounted at exactly `/<routePrefix>`: under `setGlobalPrefix('api')` alone it is `/api/oauth/handoff`). That route,
+  `GET oauth/handoff` (`AUTH_OAUTH_ROUTES.handoff`, throttle row `oauthHandoff`, 10 a minute per address), spends the
+  code, compares the host and the sha256 of the `oauth_state` cookie, and only then signs the account in. Options:
+  `allowedHosts`, `isAllowedHost` (only a strict `true` allows a host), `handoffTtlSeconds` and `handoffPath`. An entry without a
+  port allows only the default port of the scheme the server redirects to. Boot refuses the mode unless the redirect
+  URLs are paths, `tokenDelivery` is `cookie` or `both`, every provider's `callbackUrl` shares one host, the
+  `allowedHosts` entries parse (a wildcard over a single-label host is refused, except `*.localhost`) and one of the
+  two host rules is set, `handoffPath` (when set) is a path with no `//` that ends in `/oauth/handoff`, and, with `handoffPath` unset, no provider `callbackUrl` path contains `//` (the router answers `404` to it) or ends in `/oauth/<provider>/callback` after a mount other than `/<routePrefix>` (one trailing slash on the `callbackUrl` is accepted, and a non-ASCII `routePrefix` is compared in the form a URL
+  reports); a provider named `handoff` is refused in every mode. Capability `auth.oauth.centralCallback`.
+  See the README section "Central OAuth callback".
+  - **Wire contract (version stays 17).** New `oh:` record; `originHost` on the `os:` record; the code
+    `auth.oauth_origin_not_allowed` (400, initiation only); the throttle row `oauthHandoff`; the log event
+    `AUTH_OAUTH_HANDOFF_REFUSED`. A refused handoff answers `401 auth.oauth_failed` (or redirects to `errorRedirectUrl` when one is set); the cause is only in the log
+    reason. `service_unavailable` and any code outside the account and invitation refusals pass through unchanged.
+  - **Apply to a derived backend:** nothing changes while `centralCallback.enabled` is not `true`. A derived backend
+    that implements the OAuth state record adds `originHost` to `os:`,
+    the `oh:` record and the `GET oauth/handoff` route before it turns the mode on, and takes the new code and
+    throttle row from `conformance/`.
+  - **With the mode off, `GET oauth/handoff` answers `404`** for any query, a malformed or missing `code` included, and leaves
+    the `oauth_state` cookie as it was.
+  - **The client does not refresh after a `401` from the handoff route** (`oauth/handoff` joins the refresh skip list,
+    under the consumer's `routePrefix`): a refresh would replay a code the first request already spent.
+  - **A sign-in in flight during a deploy.** An `os:` record written before the upgrade has no `originHost`: with the
+    mode on, the central callback refuses it (`401 auth.oauth_failed`) and the user starts the sign-in again; a record
+    that has an `originHost` is refused with the mode off, so a rollback does the same.
+  - Under `events.mode: 'required'`, an invitation is completed before the sign-in is recorded: a failing event store
+    at the handoff answers `503`, leaves the membership written, opens no session and spends the code; a new sign-in
+    works afterwards.
+  - **Log context.** `AUTH_OAUTH_PROVIDER_ERROR` is logged under the Nest context `OAuthCallbackFlow`, not
+    `OAuthController`; the event name and its fields do not change. A log filter on the context should match both.
 - `WorkspaceAdminService` gains `suspendWorkspace`, `reactivateWorkspace` and `restoreWorkspace` (#578, stage 2), audited as `auth.workspace.suspended`, `auth.workspace.reactivated` and `auth.workspace.restored` before the write. Suspend and reactivate are for a platform actor; restore also takes a dashboard actor of the tenant. `WorkspaceService.changeStatusForOperator` and the `OperatorWorkspaceChange` type carry the write; the new error code `auth.workspace_status_conflict` (`409`) answers a workspace not in the status the action starts from. The three answer an `AdminWorkspaceChange` (new, exported from `/admin`): the workspace fields always, and `memberCount`, `owners`, `ownerCount` and `pendingInvitationCount` only when the repository has a `list`; without it the calls still work and those four are absent (`getWorkspace` still answers `501`). The `requested` event carries `details: { to }` and the closing event adds `from`, the status read before the write.
   **Apply to a derived backend:** `WorkspaceAuditEvent` gains `workspace.suspended` (with an optional `reason`) and `workspace.reactivated`, and every event may carry `actorPlane` and `actorId`. A host `IWorkspaceRepository.updateStatus` and `IWorkspaceAuditRepository.append` must store the two new types and the two new fields (an adapter with a closed type column rejects them), and the conformance kit has a new case, `ws.status.operator-round-trip`, which checks the status, the schedule and the compare-and-set through the repository but does not read the audit row back: the port has no way to, so the kit does not verify that your store keeps the types, `actorPlane`, `actorId` or `reason`. `WorkspaceAuditType` and `WORKSPACE_AUDIT_TYPES` list the two new types; a client that switches on the type needs a branch. A member's `scheduleDeletion` or `restore` that loses a race to a suspension now answers `409 auth.workspace_status_conflict` where it answered `404`. `suspendWorkspace`, `reactivateWorkspace` and `restoreWorkspace` return `AdminWorkspaceChange`, a type with the four directory fields optional; a host that read `memberCount` or `owners` from their answer checks for it.
 - `AdminWorkspaceSummary` reads are unchanged. `WorkspaceAdminService` is now built with `WorkspaceService`, `WorkspaceAccessService` and `AdminAuditRunner`; a host that constructs it by hand passes them, and one that takes it from `BymaxAuthAdminModule` changes nothing.

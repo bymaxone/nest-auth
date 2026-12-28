@@ -6,6 +6,7 @@
 import { Test } from '@nestjs/testing'
 import type { Request, Response } from 'express'
 
+import { OAuthCallbackFlow } from './oauth-callback-flow'
 import { OAuthController } from './oauth.controller'
 import { OAuthService } from './oauth.service'
 import { BYMAX_AUTH_OPTIONS } from '../bymax-auth.constants'
@@ -41,6 +42,7 @@ describe('OAuthController token()', () => {
       providers: [
         { provide: OAuthService, useValue: mockOAuthService },
         { provide: TokenDeliveryService, useValue: mockTokenDelivery },
+        OAuthCallbackFlow,
         { provide: BYMAX_AUTH_OPTIONS, useValue: {} }
       ]
     })

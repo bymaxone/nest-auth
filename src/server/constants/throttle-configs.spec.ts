@@ -48,6 +48,7 @@ const EXPECTED_THROTTLE_CONFIGS = {
   revokeAllSessions: { default: { limit: 5, ttl: 60000 } },
   oauthInitiate: { default: { limit: 10, ttl: 60000 } },
   oauthCallback: { default: { limit: 10, ttl: 60000 } },
+  oauthHandoff: { default: { limit: 10, ttl: 60000 } },
   oauthIdToken: { default: { limit: 5, ttl: 60000 } },
   oauthIdTokenNonce: { default: { limit: 10, ttl: 60000 } },
   workspaceList: { default: { limit: 30, ttl: 60000 } },

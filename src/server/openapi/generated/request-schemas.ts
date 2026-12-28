@@ -476,6 +476,18 @@ export const REQUEST_SCHEMAS: Readonly<Record<string, DerivedObjectSchema>> = {
       }
     }
   },
+  "OAuthHandoffQueryDto": {
+    "type": "object",
+    "properties": {
+      "code": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+      }
+    },
+    "required": [
+      "code"
+    ]
+  },
   "OAuthInitiateQueryDto": {
     "type": "object",
     "properties": {

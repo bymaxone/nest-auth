@@ -31,6 +31,7 @@ import { MfaSetupDto } from '../dto/mfa-setup.dto'
 import { MfaVerifyDto } from '../dto/mfa-verify.dto'
 import { MyWorkspacesQueryDto } from '../dto/my-workspaces-query.dto'
 import { OAuthCallbackQueryDto } from '../dto/oauth-callback-query.dto'
+import { OAuthHandoffQueryDto } from '../dto/oauth-handoff-query.dto'
 import { OAuthIdTokenNonceDto } from '../dto/oauth-id-token-nonce.dto'
 import { OAuthIdTokenDto } from '../dto/oauth-id-token.dto'
 import { OAuthInitiateQueryDto } from '../dto/oauth-initiate-query.dto'
@@ -77,6 +78,7 @@ export const REQUEST_SCHEMA_DTOS: readonly DtoClass[] = [
   OAuthCallbackQueryDto,
   OAuthIdTokenDto,
   OAuthIdTokenNonceDto,
+  OAuthHandoffQueryDto,
   OAuthInitiateQueryDto,
   PlatformLoginDto,
   PreviewWorkspaceInvitationDto,

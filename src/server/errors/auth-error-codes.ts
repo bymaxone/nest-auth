@@ -253,6 +253,9 @@ export const AUTH_ERROR_CODES = {
   /** Generic OAuth failure — provider rejected the request or returned an error. */
   OAUTH_FAILED: 'auth.oauth_failed',
 
+  /** An OAuth sign-in was started from a host the central callback does not allow. */
+  OAUTH_ORIGIN_NOT_ALLOWED: 'auth.oauth_origin_not_allowed',
+
   /** OAuth provider returned an email that does not match the expected address. */
   OAUTH_EMAIL_MISMATCH: 'auth.oauth_email_mismatch',
 
@@ -483,6 +486,7 @@ export const AUTH_ERROR_STATUS: Readonly<Record<AuthErrorCode, number>> = {
   'auth.reauthentication_required': 403,
   'auth.invalid_invitation_token': 400,
   'auth.oauth_failed': 401,
+  'auth.oauth_origin_not_allowed': 400,
   'auth.oauth_email_mismatch': 409,
   'auth.platform_auth_required': 401,
   'auth.api_key_invalid': 401,
@@ -563,6 +567,7 @@ export const AUTH_ERROR_MESSAGES: Readonly<Record<AuthErrorCode, string>> = {
   'auth.reauthentication_required': 'Please sign in again to change your security settings.',
   'auth.invalid_invitation_token': 'Invalid or expired invitation token',
   'auth.oauth_failed': 'OAuth authentication failed',
+  'auth.oauth_origin_not_allowed': 'The origin host is not allowed to start an OAuth sign-in',
   'auth.oauth_email_mismatch': 'OAuth email does not match',
   'auth.token_missing': 'Token missing',
   'auth.platform_auth_required': 'Platform authentication required',

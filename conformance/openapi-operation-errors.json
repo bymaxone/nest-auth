@@ -102,7 +102,7 @@
       "401": ["auth.token_invalid"]
     },
     "GET /oauth/:provider": {
-      "400": ["auth.invalid_invitation_token", "auth.validation"],
+      "400": ["auth.invalid_invitation_token", "auth.oauth_origin_not_allowed", "auth.validation"],
       "401": ["auth.oauth_failed"],
       "429": ["auth.too_many_requests"]
     },
@@ -122,6 +122,11 @@
         "auth.workspace_limit_reached"
       ],
       "409": ["auth.oauth_email_mismatch"],
+      "429": ["auth.too_many_requests"]
+    },
+    "GET /oauth/handoff": {
+      "400": ["auth.validation"],
+      "401": ["auth.oauth_failed"],
       "429": ["auth.too_many_requests"]
     },
     "GET /platform/me": {

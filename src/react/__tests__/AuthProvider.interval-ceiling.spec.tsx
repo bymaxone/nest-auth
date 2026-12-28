@@ -62,7 +62,26 @@ describe('AuthProvider revalidateInterval ceiling', () => {
     expect(await revalidationsOver(2_147_483_647, DEFAULT_MS)).toBe(0)
   })
 
+  // A period of 0 registers no interval at all. The check comes before the clock moves, because a 0 ms interval
+  // never lets the fake clock advance: asserting on the revalidation count alone would hang the run
+  // instead of failing it.
   it('still disables the loop for 0', async () => {
+    const registered = jest.spyOn(globalThis, 'setInterval')
+    try {
+      const client = createMockClient()
+      client.getMe.mockResolvedValue(MOCK_USER)
+      render(
+        <AuthProvider client={client} revalidateInterval={0}>
+          <div />
+        </AuthProvider>
+      )
+      await act(async () => {
+        await Promise.resolve()
+      })
+      expect(registered).not.toHaveBeenCalled()
+    } finally {
+      registered.mockRestore()
+    }
     expect(await revalidationsOver(0, DEFAULT_MS * 2)).toBe(0)
   })
 })
