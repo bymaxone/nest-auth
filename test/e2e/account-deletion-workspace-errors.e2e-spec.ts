@@ -7,12 +7,14 @@
  * drives the real route to the refusal, checks that the refusal changed nothing, and then reads the
  * row: a code missing from it fails the case that produces it, by name.
  *
- * Two of the four are decided by the library before any write: `auth.workspace_suspended` from the
+ * Two of the five are decided by the library before any write: `auth.workspace_suspended` from the
  * workspace's state, and `auth.insufficient_workspace_role` from a `deleteWorkspace` list that
- * does not accept the owner. The role also answers the write: the repository decides it in the
- * write's own transaction, so a change that lands between the read and the write produces it too,
- * as do `auth.workspace_pending_deletion` and `auth.workspace_not_found`. Each of those cases
- * lands that change at the moment a concurrent request would: right before the repository's write.
+ * does not accept the owner. The other three, and the role again, are the repository's answer to the
+ * write, which it decides in the write's own transaction: `auth.workspace_pending_deletion`,
+ * `auth.workspace_not_found` and `auth.workspace_status_conflict` when another request changed the
+ * workspace's status between the read and the write, and `auth.insufficient_workspace_role` when the
+ * account stopped being an owner in that interval. Each of those cases lands the change at the moment
+ * a concurrent request would: right before the repository's write.
  *
  * @layer Test
  */
@@ -118,7 +120,7 @@ type StatusWrite = (
 function otherRequestMoves(
   s: Scenario,
   status: UpdateWorkspaceStatusParams['status'],
-  type: 'workspace.deletion_scheduled' | 'workspace.deleted'
+  type: 'workspace.deletion_scheduled' | 'workspace.deleted' | 'workspace.renamed'
 ): (inner: StatusWrite) => Promise<unknown> {
   return (inner) =>
     inner({
@@ -205,6 +207,27 @@ describe('POST /account/delete workspace refusals (E2E)', () => {
     expectAuthError(res, 'auth.workspace_pending_deletion')
     expect(signedIn).toBe(true)
     expect(declared()).toContain<AuthErrorCode>('auth.workspace_pending_deletion')
+  })
+
+  /**
+   * Scenario: another request suspends the workspace after this one judged it active and before
+   *   this one's write.
+   * Expected: 409 `auth.workspace_status_conflict`, nothing deleted, and the row declares it.
+   * Why: the compare-and-set answers `status_conflict`, and the workspace now reads suspended, which
+   *   is neither pending deletion nor gone.
+   */
+  it('answers auth.workspace_status_conflict when another request suspended it first', async () => {
+    const s = await scenario()
+    // The library never suspends a workspace, a host does; the repository ignores the audit row.
+    beforeNextStatusWrite(s, otherRequestMoves(s, 'suspended', 'workspace.renamed'))
+
+    const res = await deleteWithWorkspace(s.target.app, s)
+    const signedIn = await stillSignedIn(s)
+    await s.target.app.close()
+
+    expectAuthError(res, 'auth.workspace_status_conflict')
+    expect(signedIn).toBe(true)
+    expect(declared()).toContain<AuthErrorCode>('auth.workspace_status_conflict')
   })
 
   /**
