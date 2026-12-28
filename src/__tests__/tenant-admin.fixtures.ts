@@ -24,7 +24,7 @@ import { createInMemoryTenantRegistry } from '../testing/in-memory-tenant-regist
 
 /** An actor on the platform plane with the `SUPER` role. */
 export const PLATFORM = { plane: 'platform', userId: 'staff-1', role: 'SUPER' } as const
-/** The system actor, as the bootstrap run presents it. */
+/** A system actor named `bootstrap`. */
 export const SYSTEM = { system: true, name: 'bootstrap' } as const
 /** A dashboard owner of the tenant `acme-id`, which is not a platform actor. */
 export const OWNER_OF_ACME = {
@@ -34,7 +34,7 @@ export const OWNER_OF_ACME = {
   tenantId: 'acme-id'
 } as const
 
-/** The smallest valid create input: an id, a display name and a host label. */
+/** A valid create input with an id, a display name and a host label. */
 export const NEW_TENANT: CreateTenantInput = {
   id: 'acme-id',
   displayName: 'Acme',
