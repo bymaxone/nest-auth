@@ -62,6 +62,7 @@ function optionsAt(path: string, value: unknown): BymaxAuthModuleOptions {
     options.platform = { enabled: true }
     options.mfa = { encryptionKey: Buffer.alloc(32, 7).toString('base64'), issuer: 'Example' }
   }
+  if (path === 'oauth.centralCallback.enabled') options.oauth = CENTRAL_HOSTS
   if (path === 'enforceTenantBinding') options.tenantIdResolver = () => 't1'
   if (path === 'secureCookies' && value === false) options.environment = 'development'
   if (path === 'cookies.sameSite' && value === 'none') {
@@ -78,6 +79,9 @@ function optionsAt(path: string, value: unknown): BymaxAuthModuleOptions {
   }
   return untyped<BymaxAuthModuleOptions>(options)
 }
+
+/** The mode, once on, needs a way to say which hosts may start a sign-in. */
+const CENTRAL_HOSTS = { centralCallback: { allowedHosts: ['a.example.com'] } }
 
 /** The values a flag can arrive as from an environment variable or untyped code, none of them a boolean. */
 const NOT_A_BOOLEAN: [string, unknown][] = [

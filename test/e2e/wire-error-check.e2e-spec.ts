@@ -67,4 +67,19 @@ describe('compareWireErrors', () => {
       )
     ).toEqual([])
   })
+
+  // A server error an operation declares for itself is compared like any other pair: observed, it
+  // satisfies the absence check; a different code at that status stays outside the declaration.
+  it('compares a server error the operation declares', () => {
+    const declared: DeclaredErrors = {
+      'POST /login': { '503': ['auth.tenant_registry_unavailable'] }
+    }
+
+    expect(
+      compareWireErrors(declared, [observed(503, 'auth.tenant_registry_unavailable')], true)
+    ).toEqual([])
+    expect(compareWireErrors(declared, [observed(503, 'auth.service_unavailable')], true)).toEqual([
+      'declared POST /login 503 auth.tenant_registry_unavailable; observed: never, and no reason in NOT_EXERCISED'
+    ])
+  })
 })

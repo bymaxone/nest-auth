@@ -278,8 +278,8 @@ export class MembershipService {
    *
    * Refuses while the account is the only owner of an active or suspended workspace, so the host can
    * transfer ownership or schedule deletion first. A workspace pending deletion does not block:
-   * no one can finalize it early, so the owner's membership there is removed too, the workspace can
-   * no longer be restored, and the host's finalize job deletes it when its grace period ends.
+   * no one can finalize it early, so the owner's membership there is removed too. No member can then restore
+   * it (an operator can: it returns `active`, ownerless), and the finalize job deletes it after its grace.
    *
    * @param tenantId - The account's tenant.
    * @param userId - The account.

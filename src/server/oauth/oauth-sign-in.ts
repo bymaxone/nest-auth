@@ -39,7 +39,12 @@ import { runDetached } from '../utils/run-detached'
 import { sanitizeHeaders } from '../utils/sanitize-headers'
 import { checked, pinned } from '../utils/settle'
 import { assertMaySignIn, createAccount, linkAccount } from './oauth-account'
-import type { PendingInvitation } from './oauth-invitation'
+import type { HandoffRecord } from './oauth-handoff-record'
+import {
+  reopenInvitation,
+  type InvitationAccepts,
+  type PendingInvitation
+} from './oauth-invitation'
 
 /** What both halves read from the service that owns them. */
 export interface SignInDeps {
@@ -82,9 +87,11 @@ export interface ResolvedSignIn {
   readonly authUser: AuthUser
   /** The token epoch read before the account was. */
   readonly epoch: number
-  readonly hookResult: OAuthLoginResult
+  /** Whether the flow created the account: the one fact of the hook's answer the sign-in reads again. */
+  readonly created: boolean
   readonly hookContext: HookContext
-  readonly invitation: PendingInvitation | null
+  /** What completes the invitation once the session is open; only `complete` is read after the resolve. */
+  readonly invitation: Pick<PendingInvitation, 'complete'> | null
   readonly via: SignInVia
 }
 
@@ -145,7 +152,64 @@ export async function resolveSignIn(
           recordRegistered(deps.events ?? null, resolved, { via: flow.via, ip, userAgent })
       : undefined
   const { epoch, authUser } = await pinned(loadForSignIn(deps, resolved, register))
-  return checked({ authUser, epoch, hookResult, hookContext, invitation, via: flow.via })
+  return checked({
+    authUser,
+    epoch,
+    created: hookResult.action === 'create',
+    hookContext,
+    invitation,
+    via: flow.via
+  })
+}
+
+/**
+ * Rebuilds the resolved sign-in a central callback left for the originating host, from the record
+ * that names it, and runs the checks that must hold now rather than at the callback.
+ *
+ * The account is read again, always: the callback could skip that for an account its own request
+ * created, but time has passed. A token epoch that is no longer the record's means the sessions were
+ * revoked since the callback, and the flow is refused here, before the invitation is completed, an
+ * event is written or a second-factor challenge is issued. The epoch passed on is still the record's,
+ * so a revocation that lands after this check is refused when the token is issued or first used. The
+ * hook context is rebuilt from this request and the reloaded account's address.
+ *
+ * @param deps - What the service owns.
+ * @param record - The consumed handoff record.
+ * @param request - The handoff request's address, `User-Agent` and headers.
+ * @param accepts - The invitation accept service, or `null` when workspaces are not enabled.
+ * @returns What {@link openSignIn} signs in.
+ * @throws `AuthException(OAUTH_FAILED)` when the account is gone, belongs to another tenant or its
+ *   token epoch changed since the callback, what
+ *   {@link assertMaySignIn} refuses, and `INVALID_INVITATION_TOKEN` when the record carries an
+ *   invitation and workspaces are not enabled.
+ */
+export async function reopenSignIn(
+  deps: SignInDeps,
+  record: HandoffRecord,
+  request: Pick<SignInFlow, 'ip' | 'userAgent' | 'headers'>,
+  accepts: InvitationAccepts | null
+): Promise<ResolvedSignIn> {
+  const account = await pinned(
+    deps.userRepo.findById({ id: record.userId, tenantId: record.tenantId })
+  )
+  const authUser = gateAccount(deps, account)
+  if (authUser.tenantId !== record.tenantId) throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
+  const current = await pinned(
+    deps.tokenManager.readEpoch(record.userId, record.tenantId, 'dashboard')
+  )
+  if (current !== record.epoch) throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
+  const { ip, userAgent, headers } = request
+  return checked({
+    authUser,
+    epoch: record.epoch,
+    created: record.created,
+    hookContext: {
+      ...callbackHookContext(record.tenantId, authUser.email, ip, userAgent, headers),
+      oauthLogin: record.oauthLogin
+    },
+    invitation: record.invitation ? reopenInvitation(accepts, record.invitation) : null,
+    via: 'oauth'
+  })
 }
 
 /**
@@ -188,8 +252,11 @@ async function askHook(
 }
 
 /**
- * Reads the epoch, then the account, and runs the sign-in gates; refuses with `OAUTH_FAILED`.
+ * Reads the epoch, then the account, and runs the sign-in gates.
  * `register` is given for an account the flow created, which is not read again.
+ *
+ * @throws `AuthException(OAUTH_FAILED)` when the account is gone, and what {@link assertMaySignIn}
+ *   refuses: a blocked status, or an address that is not verified where verification is required.
  */
 async function loadForSignIn(
   deps: SignInDeps,
@@ -199,9 +266,14 @@ async function loadForSignIn(
   const { epoch, account } = await pinned(
     readEpochThenLoad(deps.tokenManager, deps.userRepo, resolved, register === undefined, register)
   )
+  return checked({ epoch, authUser: gateAccount(deps, account) })
+}
+
+/** Refuses an account that is gone, or that the sign-in gates refuse; answers the account otherwise. */
+function gateAccount(deps: SignInDeps, account: AuthUser | null): AuthUser {
   if (!account) throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
   assertMaySignIn(account, deps.options)
-  return checked({ epoch, authUser: account })
+  return account
 }
 
 /**
@@ -214,8 +286,7 @@ async function completeAndOpen(
   resolved: ResolvedSignIn,
   client: SignInClient
 ): Promise<AuthResult> {
-  const { invitation, authUser, hookResult, hookContext } = resolved
-  const created = hookResult.action === 'create'
+  const { invitation, authUser, created, hookContext } = resolved
   const announce = await pinned(
     invitation?.complete(authUser, created, { ...hookContext, userId: authUser.id })
   )

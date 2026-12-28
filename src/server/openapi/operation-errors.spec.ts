@@ -280,3 +280,13 @@ describe('buildAuthOpenApiFragment — error responses', () => {
     jest.dontMock('./operation-errors')
   })
 })
+
+describe('the account deletion row', () => {
+  // Scenario: deleting an account schedules the deletion of a workspace its owner chose to delete, and the
+  // write refuses a workspace that was suspended after the check. Expected: the operation declares the code.
+  it('declares the status conflict a scheduled workspace deletion can answer', () => {
+    const row = OPERATION_ERRORS.accountDeletion['AccountDeletionController.deleteAccount']
+
+    expect(row).toContain('auth.workspace_status_conflict')
+  })
+})

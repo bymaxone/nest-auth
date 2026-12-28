@@ -36,7 +36,8 @@ const NOTHING: RegisteredControllers = {
   workspaceAudit: false,
   accountDeletion: false,
   profile: false,
-  capabilities: false
+  capabilities: false,
+  tenantProbe: false
 }
 
 const EVERYTHING: RegisteredControllers = {
@@ -520,6 +521,8 @@ const DECISION: Readonly<Record<keyof ResolvedOptions, 'exposed' | 'withheld'>> 
   invitations: 'withheld',
   apiKeys: 'withheld',
   events: 'withheld',
+  tenants: 'withheld',
+  accountDeletion: 'withheld',
   workspaces: 'exposed',
   registration: 'exposed',
   emailChange: 'withheld',

@@ -192,7 +192,7 @@ describe('the ID-token audiences at boot', () => {
   // split is Google's only.
   it('keeps the three credentials required for any other provider', () => {
     expect(() => resolveOptions(withOAuth({ github: { idTokenAudiences: ['a'] } }))).toThrow(
-      'oauth.github.clientId is required'
+      "[BymaxAuthModule] oauth.github.clientId is required when the 'github' OAuth provider is configured."
     )
   })
 

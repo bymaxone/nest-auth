@@ -49,6 +49,7 @@ import { codeLifetimeSeconds } from './code-delivery.service'
 import { OtpService } from './otp.service'
 import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
+import { TenantGateService } from './tenant-gate.service'
 
 // ---------------------------------------------------------------------------
 // Module-level constants
@@ -70,17 +71,8 @@ export const VERIFIED_TOKEN_TTL_SECONDS = 300
 const PASSWORD_RESET_PURPOSE = 'password_reset'
 
 // ---------------------------------------------------------------------------
-// Private types
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
 // PasswordResetService
 // ---------------------------------------------------------------------------
-
-/** The envelope an {@link AuthException} carries, read to tell one refusal from another. */
-interface ErrorBody {
-  error?: { code?: string }
-}
 
 /**
  * Manages the password-reset lifecycle for dashboard users.
@@ -123,7 +115,10 @@ export class PasswordResetService {
     @Inject(PasswordService) private readonly passwordService: PasswordService,
     @Inject(AuthRedisService) private readonly redis: AuthRedisService,
     @Inject(SessionService) private readonly sessionService: SessionService,
-    @Inject(BruteForceService) private readonly bruteForce: BruteForceService
+    @Inject(BruteForceService) private readonly bruteForce: BruteForceService,
+    @Inject(TenantGateService)
+    @Optional()
+    private readonly tenantGate: TenantGateService | null = null
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -157,7 +152,7 @@ export class PasswordResetService {
     // not to be trusted. Without this a caller on one tenant could drive reset mail at accounts
     // in another, and a reset started under the resolved tenant could never be completed —
     // the stored context and this step would disagree about which tenant it belonged to.
-    const tenantId = await pinned(resolveTenantId(dto.tenantId, req, this.options.tenantIdResolver))
+    const tenantId = await pinned(this.tenantOf(dto.tenantId, req))
     // The address is canonicalized here for the same reason the tenant is resolved here: every
     // control on this path is keyed on it. The OTP record, its five-attempt ceiling and the
     // resend cooldown all hang off `hmac(len(tenantId):tenantId:email)`, so left raw, `USER@x.com` and
@@ -210,7 +205,7 @@ export class PasswordResetService {
     // not to be trusted. Without this a caller on one tenant could drive reset mail at accounts
     // in another, and a reset started under the resolved tenant could never be completed —
     // the stored context and this step would disagree about which tenant it belonged to.
-    const tenantId = await pinned(resolveTenantId(dto.tenantId, req, this.options.tenantIdResolver))
+    const tenantId = await pinned(this.tenantOf(dto.tenantId, req))
     dto = { ...dto, tenantId, email: normalizeEmail(dto.email) }
     // The proof is classified first, without being looked up or spent: more than one, none, or one
     // the configured method does not accept is refused as an invalid token whatever password the
@@ -259,7 +254,7 @@ export class PasswordResetService {
     // not to be trusted. Without this a caller on one tenant could drive reset mail at accounts
     // in another, and a reset started under the resolved tenant could never be completed —
     // the stored context and this step would disagree about which tenant it belonged to.
-    const tenantId = await pinned(resolveTenantId(dto.tenantId, req, this.options.tenantIdResolver))
+    const tenantId = await pinned(this.tenantOf(dto.tenantId, req))
     dto = { ...dto, tenantId, email: normalizeEmail(dto.email) }
     const identifier = this.otpIdentifier(tenantId, dto.email)
     await pinned(this.otpService.verify(PASSWORD_RESET_PURPOSE, identifier, dto.otp))
@@ -311,7 +306,7 @@ export class PasswordResetService {
     // not to be trusted. Without this a caller on one tenant could drive reset mail at accounts
     // in another, and a reset started under the resolved tenant could never be completed —
     // the stored context and this step would disagree about which tenant it belonged to.
-    const tenantId = await pinned(resolveTenantId(dto.tenantId, req, this.options.tenantIdResolver))
+    const tenantId = await pinned(this.tenantOf(dto.tenantId, req))
     dto = { ...dto, tenantId, email: normalizeEmail(dto.email) }
     const start = Date.now()
 
@@ -619,7 +614,10 @@ export class PasswordResetService {
         })
       )
     } catch (err: unknown) {
-      const body = err instanceof AuthException ? (err.getResponse() as ErrorBody) : undefined
+      const body =
+        err instanceof AuthException
+          ? (err.getResponse() as { error?: { code?: string } })
+          : undefined
       if (body?.error?.code !== AUTH_ERROR_CODES.SESSION_NOT_FOUND) throw err
       await pinned(this.endAllSessions(userId, tenantId))
     }
@@ -848,9 +846,10 @@ export class PasswordResetService {
     )
   }
 
-  // ---------------------------------------------------------------------------
-  // Private helpers — misc
-  // ---------------------------------------------------------------------------
+  /** The tenant a request resolves to, which the registry gate is told about. */
+  private tenantOf(dtoTenantId: string | null | undefined, req: Request): Promise<string> {
+    return resolveTenantId(dtoTenantId, req, this.options.tenantIdResolver, this.tenantGate)
+  }
 
   /**
    * Derives the HMAC-SHA-256 OTP identifier for a `tenantId + email` pair, over `otpRecordSubject`.

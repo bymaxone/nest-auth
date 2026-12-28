@@ -8,7 +8,14 @@
 import { Logger } from '@nestjs/common'
 import type { LoggerService } from '@nestjs/common'
 
-import { logEvent } from './log-event'
+import {
+  logAuditAppend,
+  logDelivery,
+  logEventAppend,
+  logHook,
+  logUnhandled,
+  logEvent
+} from './log-event'
 import { AUTH_LOG_EVENTS } from './log-events'
 import type { AuthLogEvent } from './log-events'
 
@@ -94,5 +101,58 @@ describe('logEvent', () => {
     expect(() => logEvent(new Logger('Unit'), event, { detail: 'x' })).not.toThrow()
 
     expect(host.received).toHaveLength(1)
+  })
+})
+
+describe('the named log helpers', () => {
+  afterEach(() => {
+    Logger.overrideLogger(['log', 'warn', 'error', 'debug', 'verbose', 'fatal'])
+  })
+
+  /** Runs one write and returns the single object the host logger received. */
+  function written(write: (logger: Logger) => void): Record<string, unknown> {
+    const host = hostLogger()
+    Logger.overrideLogger(host)
+    write(new Logger('Unit'))
+    expect(host.received).toHaveLength(1)
+    return (host.received[0] as [string, unknown[]])[1][0] as Record<string, unknown>
+  }
+
+  it('writes a failed hook with its name and how it failed', () => {
+    expect(written((l) => logHook(l, 'afterLogin', 'rejected'))).toMatchObject({
+      event: 'AUTH_HOOK_FAILED',
+      hook: 'afterLogin',
+      how: 'rejected'
+    })
+  })
+
+  it('writes a failed audit append with the event type and the code', () => {
+    expect(written((l) => logAuditAppend(l, 'member.invited', 'auth.internal'))).toMatchObject({
+      event: 'AUTH_WORKSPACE_AUDIT_APPEND_FAILED',
+      type: 'member.invited',
+      code: 'auth.internal'
+    })
+  })
+
+  it('writes a failed event append with the event type only', () => {
+    const line = written((l) => logEventAppend(l, 'LOGIN_SUCCESS' as never))
+
+    expect(line).toMatchObject({ event: 'AUTH_EVENT_APPEND_FAILED', type: 'LOGIN_SUCCESS' })
+  })
+
+  it('writes a failed delivery with its kind and a description, never the error text', () => {
+    const line = written((l) => logDelivery(l, 'password_reset' as never, new Error('smtp secret')))
+
+    expect(line).toMatchObject({ event: 'AUTH_DELIVERY_FAILED', kind: 'password_reset' })
+    expect(JSON.stringify(line)).not.toContain('smtp secret')
+    expect(typeof line['detail']).toBe('string')
+  })
+
+  it('writes an unhandled exception with its surface and a description', () => {
+    const line = written((l) => logUnhandled(l, 'rpc', new Error('db password')))
+
+    expect(line).toMatchObject({ event: 'AUTH_UNHANDLED_EXCEPTION', surface: 'rpc' })
+    expect(JSON.stringify(line)).not.toContain('db password')
+    expect(typeof line['detail']).toBe('string')
   })
 })

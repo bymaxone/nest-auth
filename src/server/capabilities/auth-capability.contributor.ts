@@ -38,6 +38,10 @@ const RULES: Readonly<Record<BymaxAuthCapabilityName, CapabilityRule>> = {
     },
     isPublic: true
   },
+  'auth.oauth.centralCallback': {
+    isEnabled: (o, m) => m.oauth && o.oauth?.centralCallback?.enabled === true,
+    isPublic: false
+  },
   'auth.invitations': { isEnabled: (_o, m) => m.invitations, isPublic: true },
   'auth.emailChange': { isEnabled: (_o, m) => m.emailChange, isPublic: true },
   'auth.accountDeletion': { isEnabled: (_o, m) => m.accountDeletion, isPublic: true },

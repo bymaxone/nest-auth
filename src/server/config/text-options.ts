@@ -28,6 +28,7 @@ export const TEXT_OPTIONS: readonly string[] = [
   'platform.cookies.accessCookiePath',
   'platform.cookies.refreshCookiePath',
   'platform.cookies.mfaTempCookiePath',
+  'oauth.centralCallback.handoffPath',
   'mfa.issuer',
   'apiKeys.pepper',
   'redisNamespace',
@@ -41,7 +42,8 @@ export const TEXT_LIST_OPTIONS: readonly string[] = [
   'platform.trustedOrigins',
   'password.blocklist',
   'oauth.google.idTokenAudiences',
-  'oauth.apple.audiences'
+  'oauth.apple.audiences',
+  'oauth.centralCallback.allowedHosts'
 ]
 
 /** The groups a host passes as an object, each optional. */
@@ -57,6 +59,7 @@ export const OBJECT_GROUPS: readonly string[] = [
   'invitations',
   'emailChange',
   'oauth',
+  'oauth.centralCallback',
   'roles',
   'workspaces',
   'workspaces.roles',
@@ -64,7 +67,10 @@ export const OBJECT_GROUPS: readonly string[] = [
   'jwt',
   'mfa',
   'apiKeys',
-  'openapi'
+  'openapi',
+  'accountDeletion',
+  'events',
+  'tenants'
 ]
 
 /** The value at a dotted path, or `undefined` when a step is missing or is not an object. */

@@ -37,7 +37,7 @@ import type {
   WorkspaceRef
 } from '../interfaces/workspace-repository.interface'
 import { logEvent } from '../observability/log-event'
-import { assertNotBlocked } from '../utils/assert-not-blocked'
+import { assertAccountUsable } from '../utils/assert-not-blocked'
 import { freezeObject, hasOwn } from '../utils/captured-builtins'
 import { ownMembership } from '../utils/host-scope'
 import { toSafeUser } from '../utils/mfa-safe-user'
@@ -196,7 +196,8 @@ export class WorkspaceInvitationAcceptService {
    * the owner cap, and asks the host's `beforeWorkspaceCreate` unless `hostAsked`, before it
    * creates the workspace.
    *
-   * @param loaded - What {@link prepareOAuth} returned.
+   * @param loaded - What {@link prepareOAuth} returned; only its hash is read, and the invitation is
+   *   read again by it.
    * @param user - The account the flow signed in.
    * @param context - Request metadata for the hooks.
    * @param hostAsked - What {@link judgeNewAccount} answered, when the flow called it.
@@ -206,7 +207,7 @@ export class WorkspaceInvitationAcceptService {
    *   not own another workspace of; none of them spends the token.
    */
   async completeOAuth(
-    loaded: LoadedInvitation,
+    loaded: Pick<LoadedInvitation, 'tokenHash'>,
     user: AuthUser,
     context: HookContext,
     hostAsked = false
@@ -630,9 +631,12 @@ function refOf(record: StoredWorkspaceInvitation): WorkspaceRef {
 }
 
 /** Whether an account's status is outside the blocked set. */
-function isInGoodStanding(user: { status: string }, blocked: readonly string[]): boolean {
+function isInGoodStanding(
+  user: { status: string; deletionScheduledAt?: Date | null },
+  blocked: readonly string[]
+): boolean {
   try {
-    assertNotBlocked(user.status, blocked)
+    assertAccountUsable(user, blocked)
     return true
   } catch {
     return false

@@ -32,7 +32,8 @@ const EVERYTHING: RegisteredControllers = {
   workspaceAudit: true,
   accountDeletion: true,
   profile: true,
-  capabilities: true
+  capabilities: true,
+  tenantProbe: true
 }
 
 /**
@@ -40,9 +41,9 @@ const EVERYTHING: RegisteredControllers = {
  * delivery, per dashboard delivery. A change to any operation, response or scheme changes the hash.
  */
 const BEARER_FRAGMENT_SHA256 = {
-  cookie: 'ab01d96efc4bc1cfaff058eb72187e7283597b0185af355789e244ca9580ccc8',
-  bearer: '625cf8b9e625228bfdc2a96fde4ea26cb87084968555bdbd117ef9e1bfa7550f',
-  both: 'eaffe1407bc7d041c5990d7e8db926d1d7e627666490faec5818d25917f981fd'
+  cookie: 'b6c2e5390a9d017d5383488b765b98a10aa07eb3c563b24978e8a2adad00c1db',
+  bearer: 'e87c4a122600a2499a6c963b653727eb78ed558da7c99eaa12fb68f231d561e4',
+  both: 'b17dcb2e971d59a7fec4a43393a483815c0d0b9b45f8f02ae8c17f9cc754f7c0'
 } as const
 
 function optionsFor(

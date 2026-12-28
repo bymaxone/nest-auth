@@ -48,6 +48,29 @@ export interface ScheduledDeletion {
 /** Why {@link WorkspaceService.finalizeDeletion} did not finalize. */
 export type FinalizeResult = 'deleted' | 'not_found' | 'not_pending' | 'not_due'
 
+/**
+ * A status change an operator decided, on the plane they signed in on.
+ *
+ * `suspend` moves an `active` workspace to `suspended`, `reactivate` a `suspended` one to `active`,
+ * and `restore` a `pending_deletion` one to `active`. The service derives the statuses and the audit
+ * event from the action, so no caller pairs one action with another's event. The restore carries the
+ * schedule instant read just before, so a finalizer that ran in between wins.
+ */
+export type OperatorWorkspaceChange = {
+  /** The workspace. */
+  ref: WorkspaceRef
+  /** The operator: their plane and their id on it. Never a member of the workspace by that fact. */
+  actor: { plane: 'dashboard' | 'platform'; id: string }
+} & (
+  | {
+      action: 'suspend'
+      /** Why, when the operator said; kept in the audit trail and shown to no member. */
+      reason?: string
+    }
+  | { action: 'reactivate' }
+  | { action: 'restore'; expectedDeletionScheduledAt: Date | null }
+)
+
 /** A workspace and the caller's role in it. */
 export interface WorkspaceAccessView {
   workspace: AuthWorkspace
@@ -246,6 +269,66 @@ export class WorkspaceService {
   }
 
   /**
+   * Writes a status change an operator decided: persists its audit event in the same write, ends
+   * every member's cached access and reports the event.
+   *
+   * It authorizes nothing. The caller has already checked who may do this, the tenant and the status
+   * the action starts from. A refused write is answered, not thrown, so the caller can read the
+   * workspace again and decide whether the change already holds.
+   *
+   * @param change - The action, the workspace and the operator.
+   * @param context - Request metadata for the hook.
+   * @returns `applied`, or `status_conflict` when the stored status was not the one the action
+   *   starts from: nothing was written, nothing reported.
+   * @throws {AuthException} `auth.workspace_not_found` when the workspace is gone; or the error of
+   *   the cache bump after a write that went through, in which case the event is still reported and
+   *   the workspace already holds the new status, so this method cannot write it again:
+   *   `WorkspaceAccessService.invalidateWorkspace` repairs the cache.
+   */
+  async changeStatusForOperator(
+    change: OperatorWorkspaceChange,
+    context: HookContext
+  ): Promise<'applied' | 'status_conflict'> {
+    const { ref, actor } = change
+    const base = {
+      ...ref,
+      actorUserId: null,
+      actorPlane: actor.plane,
+      actorId: actor.id,
+      at: now()
+    }
+    const [status, expectedStatus, audit] =
+      change.action === 'suspend'
+        ? ([
+            'suspended',
+            'active',
+            {
+              type: 'workspace.suspended',
+              ...base,
+              ...(change.reason === undefined ? {} : { reason: change.reason })
+            }
+          ] as const)
+        : change.action === 'reactivate'
+          ? (['active', 'suspended', { type: 'workspace.reactivated', ...base }] as const)
+          : (['active', 'pending_deletion', { type: 'workspace.restored', ...base }] as const)
+    const result = await pinned(
+      this.workspaces.updateStatus({
+        ...ref,
+        status,
+        expectedStatus,
+        ...(change.action === 'restore'
+          ? { expectedDeletionScheduledAt: change.expectedDeletionScheduledAt }
+          : {}),
+        deletionScheduledAt: null,
+        audit
+      })
+    )
+    if (result === 'status_conflict') return 'status_conflict'
+    await pinned(this.settle(result, ref, () => this.events.emit(audit, context)))
+    return 'applied'
+  }
+
+  /**
    * Marks a workspace deleted once its grace period is over. A host job calls it; purging the
    * workspace's data is the host's work.
    *
@@ -402,7 +485,9 @@ export class WorkspaceService {
       throw new AuthException(
         current?.status === 'pending_deletion'
           ? AUTH_ERROR_CODES.WORKSPACE_PENDING_DELETION
-          : AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND
+          : current?.status === 'suspended'
+            ? AUTH_ERROR_CODES.WORKSPACE_STATUS_CONFLICT
+            : AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND
       )
     }
     await pinned(reportAfter(() => this.access.invalidateWorkspace(ref), report))
