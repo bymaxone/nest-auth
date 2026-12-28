@@ -162,10 +162,10 @@ async function turnOnSecondFactor(f: Fixture): Promise<void> {
   f.hook.current = { action: 'link' }
 }
 
-/** The headers the handoff answers carry whatever the outcome. */
 /** The cookies a signed-in handoff sets for the session. */
 const SESSION_COOKIES = ['access_token', 'refresh_token', 'has_session'] as const
 
+/** The headers the handoff answers carry whatever the outcome. */
 function expectHandoffHeaders(res: { headers: Record<string, unknown> }): void {
   expect(res.headers['cache-control']).toBe('no-store')
   expect(res.headers['referrer-policy']).toBe('no-referrer')

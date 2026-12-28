@@ -23,7 +23,7 @@ const OPTIONS = {
   routePrefix: 'auth',
   secureCookies: false,
   cookies: { sameSite: 'lax', mfaTempCookiePath: '/auth/mfa' }
-} as unknown as ResolvedOptions
+} as ResolvedOptions
 
 describe('OAuthController callback() with an error and a code', () => {
   let controller: OAuthController
@@ -55,8 +55,8 @@ describe('OAuthController callback() with an error and a code', () => {
       ip: '1.2.3.4',
       headers: { 'user-agent': 'TestBrowser/1.0' },
       cookies: { oauth_state: 'csrf-state-abc' }
-    } as unknown as Request
-    const res = { clearCookie: jest.fn(), redirect: jest.fn() } as unknown as Response
+    } as Request
+    const res = { clearCookie: jest.fn(), redirect: jest.fn() } as Partial<Response> as Response
 
     await controller.callback(
       'google',
