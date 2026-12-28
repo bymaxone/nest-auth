@@ -7,10 +7,12 @@
  * drives the real route to the refusal, checks that the refusal changed nothing, and then reads the
  * row: a code missing from it fails the case that produces it, by name.
  *
- * One of the four, `auth.workspace_suspended`, is decided by the library from the workspace's
- * state. The other three are the repository's answer to the write, which only a change that lands
- * between the read and the write produces, so each of those cases lands that change at the moment
- * a concurrent request would: right before the repository's write.
+ * Two of the four are decided by the library before any write: `auth.workspace_suspended` from the
+ * workspace's state, and `auth.insufficient_workspace_role` from a `deleteWorkspace` list that
+ * does not accept the owner. The role also answers the write: the repository decides it in the
+ * write's own transaction, so a change that lands between the read and the write produces it too,
+ * as do `auth.workspace_pending_deletion` and `auth.workspace_not_found`. Each of those cases
+ * lands that change at the moment a concurrent request would: right before the repository's write.
  *
  * @layer Test
  */
@@ -49,7 +51,7 @@ function declared(): readonly string[] {
 }
 
 /** Boots the application with workspaces and the deletion route, and creates one owned workspace. */
-async function scenario(): Promise<Scenario> {
+async function scenario(deleteWorkspace?: readonly string[]): Promise<Scenario> {
   const repositories = memoryRepositories()
   const userRepository = Object.assign(createMockUserRepository(), {
     // Without a `delete` the application refuses to boot; no case here reaches it.
@@ -59,7 +61,8 @@ async function scenario(): Promise<Scenario> {
     {
       workspaces: {
         enabled: true,
-        roles: { hierarchy: { owner: ['viewer'], viewer: [] }, ownerRole: 'owner' }
+        roles: { hierarchy: { owner: ['viewer'], viewer: [] }, ownerRole: 'owner' },
+        ...(deleteWorkspace === undefined ? {} : { permissions: { deleteWorkspace } })
       }
     },
     {
@@ -208,8 +211,8 @@ describe('POST /account/delete workspace refusals (E2E)', () => {
    * Scenario: another request deletes the workspace after this one judged it active and before
    *   this one's write.
    * Expected: 404 `auth.workspace_not_found`, nothing deleted, and the row declares it.
-   * Why: the compare-and-set answers `status_conflict`; a workspace that is not pending deletion
-   *   is gone as far as this caller is concerned.
+   * Why: the compare-and-set answers `status_conflict`, and a workspace that is now deleted is
+   *   not found by this caller.
    */
   it('answers auth.workspace_not_found when another request deleted it first', async () => {
     const s = await scenario()
@@ -225,12 +228,30 @@ describe('POST /account/delete workspace refusals (E2E)', () => {
   })
 
   /**
+   * Scenario: `permissions.deleteWorkspace` is an empty list, which the configuration accepts, and
+   *   the account asks to delete a workspace it owns along with itself. No write is intercepted.
+   * Expected: 403 `auth.insufficient_workspace_role`, nothing deleted, and the row declares it.
+   * Why: an empty list accepts no role, the owner included, so the library refuses the entry
+   *   before any write.
+   */
+  it('answers auth.insufficient_workspace_role when no role may delete a workspace', async () => {
+    const s = await scenario([])
+
+    const res = await deleteWithWorkspace(s.target.app, s)
+    const signedIn = await stillSignedIn(s)
+    await s.target.app.close()
+
+    expectAuthError(res, 'auth.insufficient_workspace_role')
+    expect(signedIn).toBe(true)
+    expect(declared()).toContain<AuthErrorCode>('auth.insufficient_workspace_role')
+  })
+
+  /**
    * Scenario: the account stops being an owner of the workspace after this request judged the
    *   entry and before its write.
    * Expected: 403 `auth.insufficient_workspace_role`, nothing deleted, and the row declares it.
-   * Why: the owner role always satisfies `deleteWorkspace` (the configuration refuses an owner
-   *   that does not include every role), so the pre-write judgement cannot refuse; the write is
-   *   made as the role the request read and the repository answers `actor_changed` when it moved.
+   * Why: the write is made as the role the request read, and the repository answers
+   *   `actor_changed` when it moved. The configured list does not refuse here: the owner is in it.
    */
   it('answers auth.insufficient_workspace_role when the role changed before the write', async () => {
     const s = await scenario()
