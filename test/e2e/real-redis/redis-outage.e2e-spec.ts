@@ -7,7 +7,7 @@
  * client can act on: a typed `503 auth.service_unavailable` in the library's envelope, with none of
  * the store's text in the body, and nothing admitted. These specs drive the real HTTP stack, the
  * real exception filter and a real ioredis client through the three ways the store goes away:
- * paused (it holds the connection and never answers), stopped (the connection is refused) and
+ * paused (it holds the connection and never answers), stopped (the socket path is gone, so the client cannot connect) and
  * stopped under the two other client configurations a host may use (no offline queue, a bounded
  * retry count), which are the other two errors ioredis raises.
  *
@@ -45,7 +45,7 @@ const UNAVAILABLE = {
 
 /** Fragments of what ioredis and the network say, none of which may reach a body. */
 const STORE_TEXT =
-  /redis|ioredis|timed out|connection is closed|writeable|max retries|econn|127\.0\.0\.1|localhost/i
+  /redis|ioredis|timed out|connection is closed|writeable|max retries|econn|enoent|r\.sock|127\.0\.0\.1|localhost/i
 
 /** How the store goes away. */
 type Outage = 'pause' | 'stop'
@@ -66,8 +66,9 @@ interface ClientCase {
 /**
  * The deadline (`commandTimeout`) is exercised only where the store accepts the connection and
  * never answers: the paused case, and the stopped case whose offline queue holds the command until
- * the deadline. The other two stopped cases fail at once on a refused connection and say nothing about
- * a deadline; they are the fail-fast-on-refusal cases.
+ * the deadline. The other two stopped cases fail at once, because the socket path is gone and the
+ * client cannot connect, and say nothing about a deadline; they are the cases that fail fast on an
+ * unreachable store.
  */
 const CASES: readonly ClientCase[] = [
   {
@@ -100,9 +101,10 @@ const CASES: readonly ClientCase[] = [
  * A forwarder between the client and the store that listens on a private Unix socket.
  *
  * A host port can be handed to another process once the container that held it has stopped, and a
- * client that keeps retrying then reaches that process and is served. A path inside this
- * forwarder's own temporary directory cannot be listened on by anything else, so once the
- * forwarder closes, the store stays unreachable.
+ * client that keeps retrying then reaches that process and is served. The socket path sits in a
+ * temporary directory that is private to this user and is removed on close, so once the forwarder
+ * closes no unrelated process is handed that path the way a host port is, and the store stays
+ * unreachable.
  */
 interface Forwarder {
   /** The socket path the client connects to. */
@@ -215,6 +217,16 @@ describe.each(CASES)('Redis outage, $name (real Redis, E2E)', ({ outage, error, 
   it('fails a command with the error its configuration raises', async () => {
     await expect(client.ping()).rejects.toThrow(error)
   })
+
+  // Scenario: the connection error the client raises while a stopped store stays away (the socket
+  // path is gone). Expected: the text matches the leak pattern, so a body that carried it would be
+  // caught by the 503 rows below.
+  if (outage === 'stop') {
+    it('raises a connection error the leak pattern recognises', async () => {
+      const failure = await new Promise<Error>((resolve) => client.once('error', resolve))
+      expect(failure.message).toMatch(STORE_TEXT)
+    })
+  }
 
   // Scenario: a login, right or wrong password. Expected: the brute-force read comes first and
   // fails, so neither password gets a 401 or a token.
