@@ -72,15 +72,18 @@ auth.last_owner` with `details.workspaces` (`{ id, name, status }`, at most 100;
 - **A suspended workspace can be handed over, not deleted.** Only an active workspace can be scheduled
   for deletion, so a `delete` entry for a suspended one is refused with `403 auth.workspace_suspended`
   before anything is written. A `transfer` entry for it is accepted. If no active member can receive
-  it, the account stays undeletable until whoever suspended the workspace restores it.
+  it, the account stays undeletable until whoever suspended the workspace reactivates it.
 - **A workspace pending deletion does not block.** No one can finalize a pending deletion before
   its grace period ends, so an owner who scheduled one would otherwise be unable to delete their own
-  account for the whole period. Their membership there is removed with the rest, so no member can restore
-  the workspace any more (a member's restore needs `deleteWorkspace`, which only the owner holds unless you configured otherwise). An operator still can during the grace period
-  (`WorkspaceAdminService.restoreWorkspace`), and the workspace then comes back `active` with no owner:
-  `ownerCount` is `0` when the repository has a `list`, and no member can become owner through the library, so
-  the host assigns one in its own store. The restore also cancels the deletion that owner asked for. Left
-  alone, your finalize job deletes the workspace when the grace period ends.
+  account for the whole period. Their membership there is removed with the rest. On the restore route
+  only an owner can restore a workspace pending deletion, and the owner role must also hold
+  `deleteWorkspace`; widening `deleteWorkspace` to another role does not let that role restore. So a
+  co-owner still can. When the removed account was the only owner, no member can restore the workspace any
+  more, but an operator still can during the grace period (`WorkspaceAdminService.restoreWorkspace`), and the
+  workspace then comes back `active` with no owner: `ownerCount` is `0` when the repository has a `list`, and
+  no member can become owner through the library, so the host assigns one in its own store. The restore also
+  cancels the deletion that owner asked for. Left alone, your finalize job deletes the workspace when the
+  grace period ends.
 - **If a cache bump fails after the commit,** the call throws `MembershipBumpFailedError` with
   `removed` and `failed`. The removal is already committed, so calling it again removes nothing: drop
   the access of each entry of `failed` with `WorkspaceAccessService.invalidateMembership`, or wait out

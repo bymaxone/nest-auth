@@ -418,8 +418,8 @@ export class WorkspaceAdminService {
    * the cache bump failed, the workspace is `active`, so a repeat answers `409`: call
    * `WorkspaceAccessService.invalidateWorkspace` to repair the cache; the closing event is `failed`.
    *
-   * One whose owner's membership was removed comes back `active` with no owner (`ownerCount` 0): the host
-   * assigns one. It cancels the deletion that owner asked for.
+   * One whose only owner's membership was removed comes back `active` with no owner (`ownerCount` 0): the
+   * host assigns one. It cancels the deletion that owner asked for.
    *
    * @param ref - The tenant and the workspace.
    * @param actor - A dashboard actor of the tenant, or a platform actor.
