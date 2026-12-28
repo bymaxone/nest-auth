@@ -533,9 +533,15 @@ export class WorkspaceAdminService {
     throw conflict()
   }
 
+  /** The workspace asked for; a repository that answers another row, of this tenant or not, finds none. */
   private async read(ref: WorkspaceReference): Promise<AuthWorkspace> {
     const found = await this.workspaces.findById(ref)
-    if (found === null || found === undefined || isOfAnotherTenant(found, ref.tenantId)) {
+    if (
+      found === null ||
+      found === undefined ||
+      found.id !== ref.workspaceId ||
+      isOfAnotherTenant(found, ref.tenantId)
+    ) {
       throw new AuthException(AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND)
     }
     return found
@@ -561,10 +567,7 @@ export class WorkspaceAdminService {
   }
 
   private async requireWorkspace(ref: WorkspaceReference): Promise<void> {
-    const found = await this.workspaces.findById(ref)
-    if (found === null || found === undefined || isOfAnotherTenant(found, ref.tenantId)) {
-      throw new AuthException(AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND)
-    }
+    await this.read(ref)
   }
 
   private async present(
