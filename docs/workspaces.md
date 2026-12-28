@@ -76,7 +76,7 @@ auth.last_owner` with `details.workspaces` (`{ id, name, status }`, at most 100;
 - **A workspace pending deletion does not block.** No one can finalize a pending deletion before
   its grace period ends, so an owner who scheduled one would otherwise be unable to delete their own
   account for the whole period. Their membership there is removed with the rest, so no member can restore
-  the workspace any more (a member's restore is owner-only). An operator still can during the grace period
+  the workspace any more (a member's restore needs `deleteWorkspace`, which only the owner holds unless you configured otherwise). An operator still can during the grace period
   (`WorkspaceAdminService.restoreWorkspace`), and the workspace then comes back `active` with no owner:
   `ownerCount` is `0` when the repository has a `list`, and no member can become owner through the library, so
   the host assigns one in its own store. The restore also cancels the deletion that owner asked for. Left
