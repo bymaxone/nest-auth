@@ -179,7 +179,8 @@ describe('TenantAdminActions — input', () => {
     expect(row.hostLabel).toBeNull()
   })
 
-  // Scenario: the edges of each bound. Expected: the largest value is stored, one more is refused above.
+  // Scenario: the edges of each bound. Expected: the value is accepted and the returned row carries exactly the
+  // fields sent, so a value that is cut or changed on the way in fails the case.
   it.each([
     ['a domain name of 253 characters', { domains: [`${LABELS_62}a`] }],
     ['a last label of one character', { domains: ['example.c'] }],
@@ -193,7 +194,7 @@ describe('TenantAdminActions — input', () => {
 
     await expect(
       h.service.createTenant({ ...NEW_TENANT, ...fields }, PLATFORM)
-    ).resolves.toMatchObject({ id: 'acme-id' })
+    ).resolves.toMatchObject({ id: 'acme-id', ...fields })
   })
 
   // Scenario: a metadata key `__proto__`. Expected: stored as an own key, never as the prototype.
