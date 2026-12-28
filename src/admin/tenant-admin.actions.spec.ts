@@ -211,7 +211,7 @@ describe('TenantAdminActions — input', () => {
     ['a wildcard domain', { ...NEW_TENANT, domains: ['*.example.org'] }],
     ['a single-label domain', { ...NEW_TENANT, domains: ['localhost'] }],
     ['a repeated domain', { ...NEW_TENANT, domains: ['a.example.org', 'a.example.org'] }],
-    // `map` skips a hole, so a sparse list used to pass as one that held nothing.
+    // `map` skips a hole, so without the check a sparse list would pass as one that holds nothing.
     ['a domain list with a hole', { ...NEW_TENANT, domains: new Array<string>(1) }],
     ['domains that are not a list', { ...NEW_TENANT, domains: 'a.example.org' }],
     ['21 metadata keys', { ...NEW_TENANT, metadata: many(21) }],
@@ -694,8 +694,6 @@ describe('TenantAdminActions — updateTenant', () => {
     ).rejects.toMatchObject(rejected('auth.tenant_registry_unavailable'))
   })
 
-  // Scenario: the cache write fails after the registry wrote. Expected: the caller sees the 503 and the
-  // change stands; repeating with the version the registry now holds rewrites the cache and succeeds.
   // Scenario: the registry answers the row as it was before the write, or with a skipped version.
   // Expected: 503, no cache write, no succeeded.
   it.each([
@@ -728,6 +726,8 @@ describe('TenantAdminActions — updateTenant', () => {
     expect(events.at(-1)).toMatchObject({ outcome: 'failed', details: { registryAnswered: true } })
   })
 
+  // Scenario: the cache write fails after the registry wrote. Expected: the caller sees the 503 and the
+  // change stands; repeating with the version the registry now holds rewrites the cache and succeeds.
   it('reports a cache failure after the write, and a repeat with the new version completes', async () => {
     const failing = await created()
     failing.cache.fails = true
