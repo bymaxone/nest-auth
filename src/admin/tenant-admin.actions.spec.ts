@@ -49,6 +49,29 @@ describe('TenantAdminActions — who may write', () => {
     expect(h.order).toEqual([])
   })
 
+  // Scenario: a `tenantId` planted on Object.prototype equal to the dashboard owner's own tenant. Expected: still
+  // `auth.forbidden`, since the scope itself says platform only; nothing is written and the key is removed.
+  it.each([
+    ['createTenant', (h: Harness) => h.service.createTenant(NEW_TENANT, OWNER_OF_ACME)],
+    [
+      'updateTenant',
+      (h: Harness) => h.service.updateTenant('acme-id', 1, { displayName: 'New' }, OWNER_OF_ACME)
+    ]
+  ])(
+    '%s refuses the owner when the tenant id is planted on Object.prototype',
+    async (_name, call) => {
+      const h = harness()
+      Object.assign(Object.prototype, { tenantId: OWNER_OF_ACME.tenantId })
+      try {
+        await expect(call(h)).rejects.toMatchObject(rejected('auth.forbidden'))
+
+        expect(h.order).toEqual([])
+      } finally {
+        Reflect.deleteProperty(Object.prototype, 'tenantId')
+      }
+    }
+  )
+
   it.each([
     ['a platform administrator', PLATFORM],
     ['a system caller', SYSTEM]

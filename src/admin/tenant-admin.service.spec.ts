@@ -118,6 +118,29 @@ describe('TenantAdminService', () => {
       }
       expect(spy).not.toHaveBeenCalled()
     })
+    // Scenario: a `tenantId` planted on Object.prototype equal to the dashboard administrator's own tenant.
+    // Expected: still `auth.forbidden` on every read, since the scope itself says platform only; the registry
+    // is not read and the key is removed afterwards.
+    it('refuses a dashboard administrator when the tenant id is planted on Object.prototype', async () => {
+      const registry = await seeded()
+      const spy = jest.spyOn(registry, 'findById')
+      const service = serviceOf(registry)
+      Object.assign(Object.prototype, { tenantId: DASHBOARD.tenantId })
+      try {
+        for (const call of [
+          () => callWith(service, 'listTenants', [{}, DASHBOARD]),
+          () => callWith(service, 'getTenant', [{ tenantId: 'acme-id' }, DASHBOARD]),
+          () => callWith(service, 'countTenants', [DASHBOARD])
+        ]) {
+          await expect(call()).rejects.toMatchObject({
+            response: { error: { code: 'auth.forbidden' } }
+          })
+        }
+        expect(spy).not.toHaveBeenCalled()
+      } finally {
+        Reflect.deleteProperty(Object.prototype, 'tenantId')
+      }
+    })
   })
 
   describe('describeConfig', () => {
