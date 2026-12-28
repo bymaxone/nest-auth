@@ -42,10 +42,21 @@ function listedIn(readme: string): Listed[] {
   return listed
 }
 
-/** The code-to-status entries of `AUTH_ERROR_STATUS`, read from the source of the catalog. */
-function catalogIn(source: string): Map<string, number> {
+/** What `catalogIn` read: the entries it understood and the text of every property it did not. */
+interface Catalog {
+  readonly entries: Map<string, number>
+  readonly unreadable: string[]
+}
+
+/**
+ * The code-to-status entries of `AUTH_ERROR_STATUS`, read from the source of the catalog. A property
+ * that is not a string key with a numeric literal, such as a spread, a computed key or a named
+ * constant, is kept in `unreadable` so that it cannot go missing from both sides.
+ */
+function catalogIn(source: string): Catalog {
   const file = ts.createSourceFile('auth-error-codes.ts', source, ts.ScriptTarget.Latest, true)
   const entries = new Map<string, number>()
+  const unreadable: string[] = []
   const visit = (node: ts.Node): void => {
     if (
       ts.isVariableDeclaration(node) &&
@@ -60,22 +71,25 @@ function catalogIn(source: string): Map<string, number> {
           ts.isNumericLiteral(property.initializer)
         ) {
           entries.set(property.name.text, Number(property.initializer.text))
+        } else {
+          unreadable.push(property.getText(file))
         }
       }
     }
     ts.forEachChild(node, visit)
   }
   visit(file)
-  return entries
+  return { entries, unreadable }
 }
 
 /** What is wrong with the table against the catalog, one line each; empty when they agree. */
 function problemsOf(readme: string, source: string): string[] {
   const listed = listedIn(readme)
-  const catalog = catalogIn(source)
+  const { entries: catalog, unreadable } = catalogIn(source)
   const problems: string[] = []
   if (catalog.size === 0) problems.push('the catalog holds no status entry')
   if (listed.length === 0) problems.push('the status table holds no code')
+  for (const text of unreadable) problems.push(`unreadable catalog entry: ${text}`)
   const seen = new Set<string>()
   for (const { code, status } of listed) {
     if (seen.has(code)) problems.push(`listed twice: ${code}`)
@@ -146,6 +160,22 @@ describe('problemsOf', () => {
       'the status table holds no code'
     )
     expect(problemsOf(table(), CATALOG)).toContain('the status table holds no code')
+  })
+
+  it('should report a catalog entry it cannot read, whatever the table says', () => {
+    const source = `export const AUTH_ERROR_STATUS = {
+  'auth.a': 400,
+  'auth.b': HttpStatus.FORBIDDEN,
+  [KEY]: 403,
+  ...OTHER
+}`
+    const readme = table('| `400` | `auth.a` |')
+
+    expect(problemsOf(readme, source)).toStrictEqual([
+      "unreadable catalog entry: 'auth.b': HttpStatus.FORBIDDEN",
+      'unreadable catalog entry: [KEY]: 403',
+      'unreadable catalog entry: ...OTHER'
+    ])
   })
 
   it('should fail on a catalog it cannot read', () => {
