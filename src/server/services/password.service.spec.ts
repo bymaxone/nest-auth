@@ -774,13 +774,13 @@ describe('PasswordService', () => {
     // instead surface as a 500 from every credential path.
     it.each([
       ['an r above the ceiling', 'ln=14,r=256,p=1'],
-      // The case above cannot show that the `r` ceiling does any work: `128 * 2^14 * 256` is
-      // exactly 512 MiB, and the working-set bound is a strict `>`, so with the ceiling removed
-      // the record lands one byte inside it and is refused anyway. Dropping ln to 10 moves the
-      // working set to 32 MiB — far inside — so nothing but the ceiling itself refuses this one.
+      // 128 * 2^14 * 256 is exactly 512 MiB and the bound is a strict `>`, so the row above is accepted
+      // without the `r` ceiling; at ln=10 the working set is 32 MiB and only the ceiling refuses it.
       ['an r above the ceiling at a cost the working-set bound does not catch', 'ln=10,r=256,p=1'],
       ['an r that overflows maxmem', 'ln=14,r=4294967295,p=1'],
       ['a p above the ceiling', 'ln=14,r=8,p=256'],
+      // Without the ceiling the row above only dies by its 5 s timeout; here an accepted record is stale.
+      ['a p above the ceiling at a cost below the configured one', 'ln=1,r=1,p=256'],
       ['a p large enough to reject the params', 'ln=14,r=8,p=999999999']
     ])('refuses %s without throwing', async (_label, params) => {
       const service = await serviceAt(16_384)
