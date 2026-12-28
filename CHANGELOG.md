@@ -20,6 +20,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
 
 ### Fixed
 
+- `oauth.successRedirectUrl`, `oauth.mfaRedirectUrl` and `oauth.errorRedirectUrl` now refuse, at boot and in every environment, an address that starts with `/` but is not a plain path: `//host`, `/\host`, a control character or a space after the slash, and a dot segment that collapses to a second slash. A browser reads each of those as another host, so the redirect left the deployment; before, only a production boot refused an address that was neither a path nor `https://`, and `//host` passed that test. **Apply to a derived backend:** a host that configured one of these values with a leading `//` or `/\` now fails at boot; write one leading `/` and the path, or an `https://` address.
 - A non-object `events` (text, a boolean, a number or an array) is now refused at boot with an error that names the option and what it received; it used to boot with the defaults and drop the value without a word, so `events.mode: 'required'` written as text was lost. **Apply to a derived backend:** a host that passes anything but an object as `events` now fails at boot; pass the group as an object or leave it out.
 - The service-key guard no longer turns an outage of the host's `tenantIdResolver` into `401 auth.api_key_invalid`. A resolver
   that throws `auth.service_unavailable` or `auth.tenant_registry_unavailable` now gets that 503, and the request ends as a
