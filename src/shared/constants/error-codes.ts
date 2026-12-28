@@ -19,6 +19,7 @@ export const AUTH_ERROR_CODES = {
   ACCOUNT_INACTIVE: 'auth.account_inactive',
   ACCOUNT_SUSPENDED: 'auth.account_suspended',
   ACCOUNT_BANNED: 'auth.account_banned',
+  ACCOUNT_PENDING_DELETION: 'auth.account_pending_deletion',
   PENDING_APPROVAL: 'auth.pending_approval',
 
   // Tokens and sessions
@@ -106,6 +107,7 @@ export const AUTH_ERROR_CODES = {
 
   // OAuth
   OAUTH_FAILED: 'auth.oauth_failed',
+  OAUTH_ORIGIN_NOT_ALLOWED: 'auth.oauth_origin_not_allowed',
   OAUTH_EMAIL_MISMATCH: 'auth.oauth_email_mismatch',
 
   // Platform admin
@@ -206,6 +208,7 @@ export const AUTH_ERROR_STATUS: Readonly<Record<AuthErrorCode, number>> = {
   'auth.account_inactive': 403,
   'auth.account_suspended': 403,
   'auth.account_banned': 403,
+  'auth.account_pending_deletion': 403,
   'auth.pending_approval': 403,
   'auth.token_expired': 401,
   'auth.token_revoked': 401,
@@ -238,6 +241,7 @@ export const AUTH_ERROR_STATUS: Readonly<Record<AuthErrorCode, number>> = {
   'auth.reauthentication_required': 403,
   'auth.invalid_invitation_token': 400,
   'auth.oauth_failed': 401,
+  'auth.oauth_origin_not_allowed': 400,
   'auth.oauth_email_mismatch': 409,
   'auth.platform_auth_required': 401,
   'auth.api_key_invalid': 401,

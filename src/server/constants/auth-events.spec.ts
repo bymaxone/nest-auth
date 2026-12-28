@@ -49,6 +49,8 @@ describe('AUTH_EVENT_VOCABULARY', () => {
       'sessions_revoked',
       'oauth_login',
       'account_deleted',
+      'account_deletion_scheduled',
+      'account_deletion_cancelled',
       'unlock'
     ])
   })

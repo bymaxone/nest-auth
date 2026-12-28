@@ -50,12 +50,30 @@ import { assertWellFormed } from './unpaired-surrogate'
  *   `undefined` both mean the body named none.
  * @param req - The request, handed to the configured resolver.
  * @param resolver - The configured `tenantIdResolver`, if any.
+ * @param observer - The tenant gate, when the registry is consulted. It is told which tenant the
+ *   flow resolved and never changes the outcome: in `observe` mode it only counts and logs.
  * @returns The resolved tenant when a resolver is configured, otherwise the body's value.
  * @throws {@link AuthException} with `VALIDATION` when no resolver is configured and the body
  *   named no tenant, so nothing in the request can scope it — or when a resolver IS configured
  *   and the body named one anyway, which the deployment does not honour.
  */
 export async function resolveTenantId(
+  dtoTenantId: string | null | undefined,
+  req: Request,
+  resolver?: (req: TenantResolverRequest) => string | Promise<string>,
+  observer?: TenantObserver | null
+): Promise<string> {
+  const tenantId = await pinned(decide(dtoTenantId, req, resolver))
+  if (observer) await pinned(observer.assertUsable(tenantId))
+  return tenantId
+}
+
+/** What {@link resolveTenantId} tells about the tenant a flow resolved. */
+export interface TenantObserver {
+  assertUsable(tenantId: string): Promise<void>
+}
+
+async function decide(
   dtoTenantId: string | null | undefined,
   req: Request,
   resolver?: (req: TenantResolverRequest) => string | Promise<string>

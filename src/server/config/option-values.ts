@@ -59,7 +59,8 @@ const COPIED: readonly {
   { path: ['mfa'], keys: ['previousEncryptionKeys'], copy: copyList },
   { path: ['apiKeys'], keys: ['scopes'], copy: copyList },
   { path: ['oauth', 'google'], keys: ['idTokenAudiences'], copy: copyList },
-  { path: ['oauth', 'apple'], keys: ['audiences'], copy: copyList }
+  { path: ['oauth', 'apple'], keys: ['audiences'], copy: copyList },
+  { path: ['oauth', 'centralCallback'], keys: ['allowedHosts'], copy: copyList }
 ]
 
 /**

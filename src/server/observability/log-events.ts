@@ -96,6 +96,16 @@ export const AUTH_LOG_EVENTS = {
     message: 'ws-ticket: refused',
     fields: ['reason']
   },
+  AUTH_OAUTH_ORIGIN_REFUSED: {
+    level: 'warn',
+    message: 'oauth: origin refused',
+    fields: ['reason']
+  },
+  AUTH_OAUTH_HANDOFF_REFUSED: {
+    level: 'warn',
+    message: 'oauth: handoff refused',
+    fields: ['reason']
+  },
   AUTH_OAUTH_STATE_REFUSED: {
     level: 'warn',
     message: 'oauth: callback state refused',
@@ -351,6 +361,16 @@ export const AUTH_LOG_EVENTS = {
     level: 'warn',
     message: 'a stored record is not valid',
     fields: ['record']
+  },
+  AUTH_TENANT_UNREGISTERED: {
+    level: 'log',
+    message: 'a request resolved to a tenant the registry does not hold',
+    fields: ['tenantId']
+  },
+  AUTH_TENANT_UNUSABLE: {
+    level: 'log',
+    message: 'a request resolved to a tenant that is suspended or pending deletion',
+    fields: ['tenantId', 'reason']
   },
   AUTH_PROVIDER_MISSING: {
     level: 'warn',

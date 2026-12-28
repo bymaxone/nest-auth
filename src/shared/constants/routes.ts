@@ -39,7 +39,9 @@ export const AUTH_DASHBOARD_ROUTES = {
   /** POST — request a fresh email-verification token. */
   resendVerification: 'resend-verification',
   /** GET — public description of what this server offers; cacheable, with an `ETag`. */
-  capabilities: 'capabilities'
+  capabilities: 'capabilities',
+  /** GET — whether a tenant owns a host (`?host=`); public, rate-limited, off unless enabled. */
+  tenantProbe: 'tenants/probe'
 } as const
 
 /**
@@ -218,6 +220,8 @@ export const AUTH_INVITATION_ROUTES = {
  * the ID-token route serves `'google'` and `'apple'` when configured for ID tokens.
  */
 export const AUTH_OAUTH_ROUTES = {
+  /** GET — the origin host redeems the one-time code a central callback handed it (central callback only). */
+  handoff: 'oauth/handoff',
   /** GET — redirect the browser to the provider's consent screen. */
   initiate: 'oauth/:provider',
   /** GET — the provider redirects back here with the authorization code. */
@@ -355,6 +359,8 @@ const AUTH_REFRESH_SKIP_CONTROLLER_PATHS = [
   'mfa/challenge',
   // Invitation acceptance issues tokens
   'invitations/accept',
+  // A refresh would replay a handoff code that the first request already spent.
+  'oauth/handoff',
   // The address-change confirmation is public: the holder is proving control of a mailbox,
   // not of a session.
   'email/change/confirm',

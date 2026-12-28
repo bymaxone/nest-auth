@@ -81,6 +81,7 @@ const EMAIL_METHOD_NAMES = Object.keys({
   sendEmailChangeVerification: true,
   sendEmailChangedNotification: true,
   sendEmailChangeCancelledNotification: true,
+  sendAccountDeletionScheduledNotification: true,
   sendMfaEnabledNotification: true,
   sendMfaDisabledNotification: true,
   sendNewSessionAlert: true,

@@ -64,6 +64,8 @@ export const AUTH_EVENT_VOCABULARY = {
   sessions_revoked: SESSIONS_REVOKED_REASONS,
   oauth_login: [],
   account_deleted: [],
+  account_deletion_scheduled: [],
+  account_deletion_cancelled: [],
   unlock: []
 } as const satisfies Readonly<Record<string, readonly string[]>>
 

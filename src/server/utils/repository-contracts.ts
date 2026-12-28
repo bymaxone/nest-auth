@@ -208,7 +208,9 @@ export const RECORD_CONTRACTS = {
       oauthProvider: '~string',
       oauthProviderId: '~string',
       lastLoginAt: '~date',
-      createdAt: '~date'
+      createdAt: '~date',
+      deletionScheduledAt: 'date|null?',
+      deletionStartedAt: 'date|null?'
     },
     nested: {}
   },
@@ -374,6 +376,9 @@ export const USER_REPOSITORY_CONTRACT: RepositoryContract<IUserRepository> = {
   linkOAuth: 'void',
   createWithOAuth: USER,
   delete: 'void',
+  scheduleDeletion: 'string',
+  cancelScheduledDeletion: 'string',
+  beginDeletion: 'string',
   updateProfile: 'void',
   getLocale: 'string|null',
   findManyByIds: { list: USER }
@@ -536,7 +541,9 @@ const SAFE_USER = {
     oauthProvider: '~string',
     oauthProviderId: '~string',
     lastLoginAt: '~date',
-    createdAt: '~date'
+    createdAt: '~date',
+    deletionScheduledAt: 'date|null?',
+    deletionStartedAt: 'date|null?'
   },
   nested: {}
 } as const satisfies Contract<SafeAuthUser>

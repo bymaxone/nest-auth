@@ -46,6 +46,9 @@ export const AUTH_ERROR_CODES = {
   /** User account status is BANNED. */
   ACCOUNT_BANNED: 'auth.account_banned',
 
+  /** The account has a scheduled deletion and may not act until it is cancelled or carried out. */
+  ACCOUNT_PENDING_DELETION: 'auth.account_pending_deletion',
+
   /** User account is pending manual approval. */
   PENDING_APPROVAL: 'auth.pending_approval',
 
@@ -250,6 +253,9 @@ export const AUTH_ERROR_CODES = {
   /** Generic OAuth failure — provider rejected the request or returned an error. */
   OAUTH_FAILED: 'auth.oauth_failed',
 
+  /** An OAuth sign-in was started from a host the central callback does not allow. */
+  OAUTH_ORIGIN_NOT_ALLOWED: 'auth.oauth_origin_not_allowed',
+
   /** OAuth provider returned an email that does not match the expected address. */
   OAUTH_EMAIL_MISMATCH: 'auth.oauth_email_mismatch',
 
@@ -438,6 +444,7 @@ export const AUTH_ERROR_STATUS: Readonly<Record<AuthErrorCode, number>> = {
   'auth.account_inactive': 403,
   'auth.account_suspended': 403,
   'auth.account_banned': 403,
+  'auth.account_pending_deletion': 403,
   'auth.pending_approval': 403,
   'auth.token_expired': 401,
   'auth.token_revoked': 401,
@@ -470,6 +477,7 @@ export const AUTH_ERROR_STATUS: Readonly<Record<AuthErrorCode, number>> = {
   'auth.reauthentication_required': 403,
   'auth.invalid_invitation_token': 400,
   'auth.oauth_failed': 401,
+  'auth.oauth_origin_not_allowed': 400,
   'auth.oauth_email_mismatch': 409,
   'auth.platform_auth_required': 401,
   'auth.api_key_invalid': 401,
@@ -516,6 +524,7 @@ export const AUTH_ERROR_MESSAGES: Readonly<Record<AuthErrorCode, string>> = {
   'auth.account_inactive': 'Account inactive',
   'auth.account_suspended': 'Account suspended',
   'auth.account_banned': 'Account banned',
+  'auth.account_pending_deletion': 'Account scheduled for deletion',
   'auth.pending_approval': 'Account pending approval',
   'auth.token_expired': 'Token expired',
   'auth.token_revoked': 'Token revoked',
@@ -548,6 +557,7 @@ export const AUTH_ERROR_MESSAGES: Readonly<Record<AuthErrorCode, string>> = {
   'auth.reauthentication_required': 'Please sign in again to change your security settings.',
   'auth.invalid_invitation_token': 'Invalid or expired invitation token',
   'auth.oauth_failed': 'OAuth authentication failed',
+  'auth.oauth_origin_not_allowed': 'The origin host is not allowed to start an OAuth sign-in',
   'auth.oauth_email_mismatch': 'OAuth email does not match',
   'auth.token_missing': 'Token missing',
   'auth.platform_auth_required': 'Platform authentication required',

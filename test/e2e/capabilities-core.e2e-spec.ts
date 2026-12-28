@@ -135,16 +135,28 @@ describe.each(WIRINGS)('the capability contribution through %s', (_label, useFac
         pepper: JWT_SECRET.split('').reverse().join(''),
         scopes: ['reports:read']
       },
-      emailVerification: { required: true }
+      emailVerification: { required: true },
+      oauth: {
+        google: {
+          clientId: 'id',
+          clientSecret: 'secret',
+          callbackUrl: 'https://auth.example.com/auth/oauth/google/callback'
+        },
+        centralCallback: { enabled: true, allowedHosts: ['app.example.com'] }
+      }
     })
-    moduleRef = await boot(() => everything(), { mfa: true, sessions: true, platform: true }, [
-      { provide: BYMAX_AUTH_PLATFORM_USER_REPOSITORY, useValue: {} },
-      { provide: BYMAX_AUTH_API_KEY_REPOSITORY, useValue: {} }
-    ])
+    moduleRef = await boot(
+      () => everything(),
+      { mfa: true, sessions: true, platform: true, oauth: true },
+      [
+        { provide: BYMAX_AUTH_PLATFORM_USER_REPOSITORY, useValue: {} },
+        { provide: BYMAX_AUTH_API_KEY_REPOSITORY, useValue: {} }
+      ]
+    )
     const publicDocument = moduleRef.get(CapabilitiesService, { strict: false }).getPublicDocument()
     const hidden = BYMAX_AUTH_CAPABILITIES.filter((name) => !(name in PUBLIC_BARE))
 
-    expect(hidden).toHaveLength(7)
+    expect(hidden).toHaveLength(8)
     expect(hidden.filter((name) => authEntries(moduleRef)[name] !== true)).toEqual([])
     expect(
       Object.keys(publicDocument.capabilities).filter((name) => hidden.includes(name as never))

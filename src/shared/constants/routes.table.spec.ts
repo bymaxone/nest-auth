@@ -34,7 +34,8 @@ const EXPECTED_DASHBOARD_ROUTES = {
   wsTicket: 'ws-ticket',
   verifyEmail: 'verify-email',
   resendVerification: 'resend-verification',
-  capabilities: 'capabilities'
+  capabilities: 'capabilities',
+  tenantProbe: 'tenants/probe'
 }
 
 /** The reviewed value. Edit it and `AUTH_MFA_ROUTES` together, in one change. */
@@ -99,6 +100,7 @@ const EXPECTED_INVITATION_ROUTES = {
 
 /** The reviewed value. Edit it and `AUTH_OAUTH_ROUTES` together, in one change. */
 const EXPECTED_OAUTH_ROUTES = {
+  handoff: 'oauth/handoff',
   initiate: 'oauth/:provider',
   callback: 'oauth/:provider/callback',
   token: 'oauth/:provider/token',
@@ -137,7 +139,8 @@ const EXPECTED_ROUTES = {
     wsTicket: 'ws-ticket',
     verifyEmail: 'verify-email',
     resendVerification: 'resend-verification',
-    capabilities: 'capabilities'
+    capabilities: 'capabilities',
+    tenantProbe: 'tenants/probe'
   },
   mfa: {
     setup: 'mfa/setup',
@@ -183,6 +186,7 @@ const EXPECTED_ROUTES = {
   },
   account: { delete: 'account/delete', status: 'account/deletion' },
   oauth: {
+    handoff: 'oauth/handoff',
     initiate: 'oauth/:provider',
     callback: 'oauth/:provider/callback',
     token: 'oauth/:provider/token',
