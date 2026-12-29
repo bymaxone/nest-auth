@@ -75,16 +75,35 @@ export interface AccountClient {
    */
   getAccountDeletion(init?: { signal?: AbortSignal }): Promise<AccountDeletionStatus>
   /**
-   * Deletes the signed-in account. Resolves with nothing (204).
+   * Deletes the signed-in account. With `accountDeletion.graceDays` at 0 it is deleted at once and
+   * the call resolves with nothing (204); above 0 it is scheduled (202) and the call resolves with
+   * the date the deletion becomes final unless it is cancelled before.
    *
    * @param input - `password`, for an account that has one; an OAuth-only account sends none.
    *   `workspaces` settles each workspace the caller solely owns: `transfer` hands it to `toUserId`,
    *   `delete` schedules its deletion. Every sole-owned workspace must be named, or the server
    *   answers 409 `auth.last_owner` and changes nothing.
+   * @returns `{ deleteAfter }` (ISO 8601) when the deletion is scheduled; `undefined` when done.
    */
   deleteAccount(input?: {
     password?: string
     workspaces?: readonly WorkspaceResolution[]
+  }): Promise<{ deleteAfter: string } | undefined>
+  /**
+   * Withdraws a scheduled deletion. The account holds no session, so it proves itself: address,
+   * password and, for an account with a second factor, its code. Resolves with nothing (204),
+   * also when nothing was scheduled.
+   *
+   * An account with no password cannot cancel here: it sets one through the password reset, which
+   * works while the deletion is scheduled and opens no session, then calls this.
+   *
+   * @param input - The proof; `tenantId` only where the server's resolver asks for it.
+   */
+  cancelAccountDeletion(input: {
+    email: string
+    password: string
+    mfaCode?: string
+    tenantId?: string
   }): Promise<void>
 }
 
@@ -127,10 +146,18 @@ export function createAccountClient(config: AuthClientConfig): AccountClient {
           signal: init?.signal ?? null
         })
       ),
-    deleteAccount: (input) =>
-      send(AUTH_ACCOUNT_ROUTES.delete, {
-        password: input?.password,
-        workspaces: input?.workspaces
+    deleteAccount: async (input): Promise<{ deleteAfter: string } | undefined> => {
+      const response = await authFetch(url(AUTH_ACCOUNT_ROUTES.delete), {
+        method: 'POST',
+        body: JSON.stringify({ password: input?.password, workspaces: input?.workspaces })
       })
+      // 202 carries the due date of a deletion that waits; 204 is one that happened at once.
+      if (response.status !== 202) {
+        await expectNoContent(response)
+        return undefined
+      }
+      return parseJsonOrThrow<{ deleteAfter: string }>(response)
+    },
+    cancelAccountDeletion: (input) => send(AUTH_ACCOUNT_ROUTES.cancelDeletion, input)
   }
 }

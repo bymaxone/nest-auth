@@ -76,6 +76,36 @@ export const REQUEST_SCHEMAS: Readonly<Record<string, DerivedObjectSchema>> = {
       "token"
     ]
   },
+  "CancelAccountDeletionDto": {
+    "type": "object",
+    "properties": {
+      "email": {
+        "type": "string",
+        "maxLength": 255,
+        "format": "email"
+      },
+      "password": {
+        "type": "string",
+        "maxLength": 128,
+        "minLength": 1
+      },
+      "tenantId": {
+        "type": "string",
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+        "maxLength": 128,
+        "minLength": 1
+      },
+      "mfaCode": {
+        "type": "string",
+        "pattern": "^(\\d{6}|[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4})$",
+        "maxLength": 29
+      }
+    },
+    "required": [
+      "email",
+      "password"
+    ]
+  },
   "ChangeEmailDto": {
     "type": "object",
     "properties": {

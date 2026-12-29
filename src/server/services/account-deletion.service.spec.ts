@@ -71,9 +71,9 @@ let events: { settle: jest.Mock }
 let invitations: { withdrawInvitationFor: jest.Mock }
 let hooks: IAuthHooks | null
 
-function build(): AccountDeletionService {
+function build(accountDeletion = { graceDays: 0 }): AccountDeletionService {
   return new AccountDeletionService(
-    { hmacKey: HMAC_KEY } as never,
+    { hmacKey: HMAC_KEY, accountDeletion } as never,
     userRepo as never,
     redis as never,
     reauthentication as never,
@@ -172,6 +172,23 @@ describe('AccountDeletionService', () => {
 
     it('boots when the repository implements delete', () => {
       expect(() => build().onModuleInit()).not.toThrow()
+    })
+
+    it('asks for the scheduling methods only when the grace period is above zero', () => {
+      expect(() => build({ graceDays: 0 }).onModuleInit()).not.toThrow()
+      expect(() => build({ graceDays: 7 }).onModuleInit()).toThrow(
+        /requires the user repository to implement scheduleDeletion, cancelScheduledDeletion, and beginDeletion/
+      )
+    })
+
+    it('boots with a grace period when the repository schedules', () => {
+      Object.assign(userRepo, {
+        scheduleDeletion: jest.fn(),
+        cancelScheduledDeletion: jest.fn(),
+        beginDeletion: jest.fn()
+      })
+
+      expect(() => build({ graceDays: 7 }).onModuleInit()).not.toThrow()
     })
   })
 

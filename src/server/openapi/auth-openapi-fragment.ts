@@ -305,7 +305,9 @@ export const OPERATIONS: Readonly<
   },
   accountDeletion: {
     'AccountDeletionController.deleteAccount': 'access',
-    'AccountDeletionController.readStatus': 'access'
+    'AccountDeletionController.readStatus': 'access',
+    // Public: a scheduled account holds no session; the call proves the account itself.
+    'AccountDeletionController.cancelDeletion': 'none'
   },
   profile: {
     'ProfileController.update': 'access'

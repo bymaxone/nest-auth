@@ -116,6 +116,16 @@ const EXPECTED_LOG_EVENTS = {
     message: 'account deletion: account deleted',
     fields: ['tenantId', 'userId']
   },
+  AUTH_ACCOUNT_DELETION_CANCEL_PASSWORD_ACCEPTED: {
+    level: 'log',
+    message: 'account deletion cancel: password accepted',
+    fields: ['tenantId', 'userId']
+  },
+  AUTH_ACCOUNT_DELETION_CANCEL_PROVED: {
+    level: 'log',
+    message: 'account deletion cancel: proof accepted',
+    fields: ['tenantId', 'userId']
+  },
   AUTH_EMAIL_CHANGE_REQUESTED: {
     level: 'log',
     message: 'email change: verification sent',

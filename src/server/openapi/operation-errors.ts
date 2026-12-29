@@ -541,13 +541,29 @@ export const OPERATION_ERRORS: Readonly<
       'auth.reauthentication_required',
       'auth.forbidden',
       'auth.last_owner',
+      'auth.account_state_conflict',
+      'auth.token_invalid',
       'auth.workspace_suspended',
       'auth.workspace_not_found',
       'auth.workspace_pending_deletion',
       'auth.workspace_status_conflict',
       'auth.insufficient_workspace_role'
     ],
-    'AccountDeletionController.readStatus': ['throttle', 'jwt', 'accountStatus']
+    'AccountDeletionController.readStatus': ['throttle', 'jwt', 'accountStatus'],
+    'AccountDeletionController.cancelDeletion': [
+      'origin',
+      'encoding',
+      'dto',
+      'throttle',
+      'auth.invalid_credentials',
+      'auth.account_locked',
+      'auth.mfa_required',
+      'auth.mfa_invalid_code',
+      'auth.mfa_not_enabled',
+      'auth.token_invalid',
+      'auth.account_state_conflict',
+      'auth.mfa_state_conflict'
+    ]
   },
   profile: {
     'ProfileController.update': ['origin', 'encoding', 'dto', 'throttle', 'jwt', 'accountStatus']

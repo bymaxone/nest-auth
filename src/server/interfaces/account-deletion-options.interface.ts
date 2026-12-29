@@ -13,10 +13,6 @@ export interface AccountDeletionOptions {
    * the account cannot sign in or be used until the owner cancels or the host's sweeper finalizes
    * it. An integer from 0 to 90. Default: `0`.
    *
-   * Only `0` is accepted: no component reads the grace period, so a value above `0` is refused at
-   * boot instead of deleting at once. The requirements below describe what a value above `0` will
-   * ask of the host.
-   *
    * Above `0` the user repository must implement `scheduleDeletion`, `cancelScheduledDeletion` and
    * `beginDeletion`, and `controllers.accountDeletion` must be on.
    *

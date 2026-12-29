@@ -58,8 +58,6 @@ export type AccountDeletionMounts = Pick<ControllerFlags, 'accountDeletion' | 'p
  * - An account that signed up through OAuth has no password until it resets one, and cancelling
  *   takes the password, so without the reset controller it could never cancel.
  *
- * - Last, any value above `0` is refused, because no component reads the grace period.
- *
  * Passwordless sign-in is driven by the host's own code and cannot be seen here; a host that
  * issues sessions for password-less accounts keeps the reset controller on for the same reason.
  *
@@ -91,18 +89,31 @@ export function assertAccountDeletionOptions(
         'cancelling a deletion takes the password.'
     )
   }
-  assertGraceDaysUnsupported()
 }
 
+/** The repository methods a grace period needs, in the order the port declares them. */
+const SCHEDULING_METHODS = ['scheduleDeletion', 'cancelScheduledDeletion', 'beginDeletion'] as const
+
 /**
- * Refuses a grace period above zero. No component reads `graceDays`, so the deletion route would
- * remove the account at once while the host believes it schedules the deletion.
+ * Refuses a repository that cannot hold a scheduled deletion. Nothing is asked while `graceDays`
+ * is `0`, so a host that deletes at once implements none of the three.
  *
- * @throws {Error} Always: `0` is the only value that does what it says.
+ * A value that is present but not callable counts as missing: a missing method makes the
+ * service throw at the first request, and a non-callable one fails there with a `TypeError`, so
+ * neither would boot into a deployment that works.
+ *
+ * @param repository - The configured user repository.
+ * @param graceDays - The resolved grace period.
+ * @throws {Error} Naming every missing method.
  */
-function assertGraceDaysUnsupported(): never {
+export function assertSchedulingPort(repository: object, graceDays: number): void {
+  if (graceDays === 0) return
+  const missing = SCHEDULING_METHODS.filter(
+    (name) => typeof Reflect.get(repository, name) !== 'function'
+  )
+  if (missing.length === 0) return
+  const names = new Intl.ListFormat('en').format(missing)
   throw new Error(
-    '[BymaxAuthModule] this version does not schedule deletions; accountDeletion.graceDays accepts ' +
-      'only 0.'
+    `[BymaxAuthModule] accountDeletion.graceDays above 0 requires the user repository to implement ${names}.`
   )
 }

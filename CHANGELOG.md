@@ -96,14 +96,13 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   unset environment variable read into it, is refused, not read as left out. A host that reads
   `options.oauth.google.clientId`, `clientSecret` or `callbackUrl` as a `string` now sees `string | undefined`
   and has to narrow it.
-- **Scheduled account deletion, the first part (#580).** The server core is in; the schedule itself does not run
-  yet, so the module refuses any `accountDeletion.graceDays` above `0` at boot (`0` is the only accepted value and
-  `POST /account/delete` deletes at once, as before).
+- **Scheduled account deletion (#580).** With `accountDeletion.graceDays` above `0`, `POST account/delete` schedules the
+  deletion instead of carrying it out; with `0`, the default, it deletes at once, as before.
   What is added:
-  - `accountDeletion: { graceDays }` (an integer from `0` to `90`, default `0`), of which only `0` boots.
-    The requirements a value above `0` will carry are already checked before the refusal:
-    `controllers.accountDeletion: true` and, together with `oauth`, a mounted password reset, so an account
-    that signed up through a provider can set a password to cancel with.
+  - `accountDeletion: { graceDays }` (an integer from `0` to `90`, default `0`).
+    A value above `0` is checked at boot: `controllers.accountDeletion: true`, together with `oauth` a mounted
+    password reset, so an account that signed up through a provider can set a password to cancel with, and a
+    user repository that implements `scheduleDeletion`, `cancelScheduledDeletion` and `beginDeletion`.
   - Three optional methods on `IUserRepository`, `scheduleDeletion`, `cancelScheduledDeletion` and
     `beginDeletion`, the optional columns `deletionScheduledAt` and `deletionStartedAt` on `AuthUser`, and the
     types `ScheduleUserDeletionParams`, `ScheduleUserDeletionOutcome`, `CancelScheduledDeletionOutcome`,
@@ -124,6 +123,43 @@ what moves, and that note is the compatibility contract until strict SemVer begi
     host that writes the date itself must call `AccountStatusService.invalidate({ userId, tenantId })` and
     revoke the account's sessions, since the status cache and the issued tokens do not learn of it otherwise.
     Nothing else is required.
+  - With `graceDays` above `0`, `POST account/delete` answers `202` with `{ deleteAfter }` instead of `204`, after every
+    session has ended, and the client's `deleteAccount` returns that date (`undefined` for a deletion at once). The
+    generated document states both answers, and the route's `409 auth.account_state_conflict` (the account moved
+    under the request) is declared with the others.
+  - The public route `POST account/delete/cancel` (`AUTH_ACCOUNT_ROUTES.cancelDeletion`, client
+    `cancelAccountDeletion`) withdraws a scheduled deletion on the account's own proof: e-mail, password and, for
+    an account with a second factor, its code. A wrong password, an unknown address and an account without one answer alike and count toward
+    the sign-in lockout; a wrong second-factor code counts toward the sign-in challenge's attempt limit. An
+    account that signed up through a provider sets a password through password reset first. It has its own
+    throttle row, `accountDeletionCancel`. Every accepted password leaves `AUTH_ACCOUNT_DELETION_CANCEL_PASSWORD_ACCEPTED`, whatever the second factor
+    then answers, and a complete proof also leaves
+    `AUTH_ACCOUNT_DELETION_CANCEL_PROVED`, whether or not a deletion was scheduled. Both carry the tenant and the
+    account and never the address. The answer is the same `204` whether or not a deletion was scheduled, and `409
+auth.account_state_conflict` once the final deletion has begun. With `events.mode: 'required'`, a cancel can
+    clear the date and then answer `503`; the repeat answers `204` and records no event. An account removed in
+    between answers `401 auth.token_invalid`, not `204`, and the transition lock can answer `409
+auth.mfa_state_conflict`. A recovery code, or a secret held under a retired key, works on an account whose
+    deletion is scheduled: the write that spends the code, or re-encrypts the secret, accepts an account pending
+    deletion. The route is mounted with
+    `controllers.accountDeletion` whatever `graceDays` is, so an account scheduled before a change to `0` can
+    still cancel, and `beforeLogin` does not run on it.
+  - `AccountDeletionService.cancel(ref, context?)`, which withdraws a deletion without a proof for a caller that
+    already holds one, and `AccountDeletionService.finalizeDue(ref, context?)`, which a host job calls for each
+    account whose date has passed. It answers `deleted`, `not_found`, `not_scheduled`, `not_due` or `blocked`.
+  - The hooks `onAccountDeletionScheduled` and `onAccountDeletionCancelled`, with the types
+    `ScheduledDeletionAccount` and `CancelledDeletionAccount`.
+    **Apply to a derived backend:** a host that enables a grace period must have its client accept `202` as well as
+    `204` and give a person without a password a way to reach password reset; lowering `graceDays` to `0` later leaves already
+    scheduled accounts scheduled, and `cancel` and `finalizeDue` still need their repository methods.
+  - A workspace ownership hand-over, including the one a deletion asks for, and a role change to the owner role
+    refuse a receiver whose account is scheduled for deletion (`auth.validation`, naming `userId`).
+    **Apply to a derived backend:** `transferOwnership`, a `transfer` entry of `deleteAccount` and a `changeRole`
+    to the owner role that named such a receiver succeeded before and now answer `400 auth.validation`; a host that offers the receiver list should leave
+    out accounts whose `deletionScheduledAt` is set. Roll a grace period out to every instance together. An instance still on the
+    earlier version reads the new cached pending marker as not blocked, and a cached status written by the earlier
+    version stays valid until its TTL (`userStatusCacheTtlSeconds`), so a scheduled account can pass the account
+    check on such an instance for that long.
 - **`oauth.centralCallback`: one provider redirect for many hosts.** With `enabled: true`, the provider returns to one
   central host, which stores a one-time `oh:{sha256(code)}` record (it names the account by id, with no token, address
   or profile; TTL `handoffTtlSeconds`, 10 to 120, default 60) and redirects the browser to `<originHost>/<routePrefix>/oauth/handoff?code=` (or to `oauth.centralCallback.handoffPath`, the whole public path of that route, when the app is not mounted at exactly `/<routePrefix>`: under `setGlobalPrefix('api')` alone it is `/api/oauth/handoff`). That route,

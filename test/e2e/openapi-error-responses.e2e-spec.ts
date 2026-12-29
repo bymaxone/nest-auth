@@ -265,6 +265,7 @@ describe('OpenAPI error responses (E2E)', () => {
     'GET /oauth/:provider',
     'GET /oauth/:provider/callback',
     'GET /oauth/handoff',
+    'POST /account/delete/cancel',
     'POST /login',
     'POST /mfa/challenge',
     'POST /oauth/:provider/nonce',

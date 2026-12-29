@@ -86,6 +86,7 @@ const TENANT_GATE_INVENTORY: Readonly<Record<string, Row>> = {
   'GET /oauth/:provider': decided('OAuthService.initiateOAuth'),
   'POST /oauth/:provider/nonce': decided('OAuthService.issueIdTokenNonce'),
   'POST /oauth/:provider/token': decided('OAuthService.signInWithIdToken'),
+  'POST /account/delete/cancel': decided('AccountDeletionCancelService.cancel'),
 
   'POST /refresh': recorded('the tenant of the refresh session being rotated'),
   'POST /mfa/challenge': recorded('the tenant of the MFA temp token'),
@@ -418,7 +419,7 @@ async function bootEnforcing(registry: ITenantRegistry, cacheTtlSeconds = 0): Pr
         }
       }
     }),
-    controllers: { auth: true, passwordReset: true, oauth: true },
+    controllers: { auth: true, passwordReset: true, oauth: true, accountDeletion: true },
     extraProviders: [
       { provide: BYMAX_AUTH_REDIS_CLIENT, useValue: redis },
       { provide: BYMAX_AUTH_USER_REPOSITORY, useValue: repo },
@@ -484,7 +485,11 @@ const REQUESTS: Readonly<Record<string, (app: INestApplication, tenantId: string
   'POST /oauth/:provider/token': (app, tenantId) =>
     request(app.getHttpServer())
       .post('/oauth/google/token')
-      .send({ idToken: 'not-a-token', nonce: 'a'.repeat(32), tenantId })
+      .send({ idToken: 'not-a-token', nonce: 'a'.repeat(32), tenantId }),
+  'POST /account/delete/cancel': (app, tenantId) =>
+    request(app.getHttpServer())
+      .post('/account/delete/cancel')
+      .send({ email: 'a@example.com', password: 'Passw0rd!long', tenantId })
 }
 
 const WIRED = Object.entries(TENANT_GATE_INVENTORY)

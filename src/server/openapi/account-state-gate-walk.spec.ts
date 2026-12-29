@@ -37,6 +37,10 @@ const DASHBOARD_PUBLIC: Readonly<Record<string, readonly [Disposition, string]>>
   'GET /oauth/:provider/callback': ['refuses', OAUTH_SPEC],
   'POST /oauth/:provider/token': ['refuses', OAUTH_SPEC],
   'GET /oauth/handoff': ['refuses', CENTRAL_OAUTH_SPEC],
+  'POST /account/delete/cancel': [
+    'open',
+    'withdraws the scheduled deletion on purpose, after the holder proves the account'
+  ],
   'POST /logout': ['open', 'ends sessions only; a scheduled account must be able to leave'],
   'POST /password/forgot-password': ['open', 'the way back to a password, needed to cancel'],
   'POST /password/resend-otp': ['open', 'part of the password reset'],

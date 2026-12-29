@@ -37,6 +37,7 @@ import { ChangePasswordDto } from '../../src/server/dto/change-password.dto'
 import { MfaSetupDto } from '../../src/server/dto/mfa-setup.dto'
 
 import { CreateInvitationDto } from '../../src/server/dto/create-invitation.dto'
+import { CancelAccountDeletionDto } from '../../src/server/dto/cancel-account-deletion.dto'
 import { DeleteAccountDto, WorkspaceResolutionDto } from '../../src/server/dto/delete-account.dto'
 import { OAuthIdTokenNonceDto } from '../../src/server/dto/oauth-id-token-nonce.dto'
 import { OAuthIdTokenDto } from '../../src/server/dto/oauth-id-token.dto'
@@ -330,6 +331,14 @@ const WORKSPACE_ROWS: Row[] = [
       'an empty object': WRONG_PASSWORD,
       'an array': VALIDATION
     }
+  },
+  {
+    dto: CancelAccountDeletionDto,
+    method: 'post',
+    path: () => '/account/delete/cancel',
+    auth: 'none',
+    body: { tenantId: TENANT, email: 'null-cancel@example.com', password: PASSWORD },
+    expected: { ...TENANT_REQUIRED, mfaCode: WRONG_PASSWORD }
   },
   {
     dto: WorkspaceResolutionDto,
