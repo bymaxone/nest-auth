@@ -2157,8 +2157,7 @@ of a tenant row for a client.
 through too, logged as `AUTH_TENANT_UNUSABLE` (fields `tenantId` and `reason`) once per tenant, reason and cache window, and
 counted as `reason="suspended_observed"` or `reason="pending_deletion_observed"`; a tenant that changes reason inside a window
 is logged again. A registry that cannot answer is logged, counted as `reason="registry_unavailable"` and let through. A slow registry can delay a credential request by up to 3 seconds per registry read that misses the cache in observe
-mode. A request whose tenant comes from the registry host resolver reads twice (`resolveHost`, then `assertUsable`), so up to 6 seconds; a request whose tenant comes from the body or another resolver reads once. That is the plain lookup. A lookup that finds a due deletion adds a second read of the row and the
-`auth.tenant.deletion_due` hook, up to 3 seconds each; these bounds leave out the Redis commands, which the
+mode, apart from the Redis commands, which the
 client's `commandTimeout` bounds. With the default
 `mode: 'off'` nothing reads the registry. Options: `reservedLabels` (labels a tenant may not take, besides the built-in list),
 `cacheTtlSeconds` (seconds a registry answer is cached in Redis, `0` to `300`, default `30`) and `minDeletionDelayDays`
