@@ -188,6 +188,29 @@ describe('TenantGateService.assertUsable in enforce mode', () => {
     expect(eventsReceived(warn)).toEqual([])
   })
 
+  // The registry cache answers its own failure with a 503 and keeps nothing of the store's error, so the
+  // cause the gate attaches is that answer.
+  it('carries the registry-unavailable answer of the cache as the cause of the 503', async () => {
+    const registry = await seeded()
+    const broken = stubOf<ITenantRegistry>({
+      ...registry,
+      findById: jest.fn(() => Promise.reject(new Error('db down')))
+    })
+    const gate = gateOf(broken, new AuthMetricsTally())
+
+    const caught = await gate.assertUsable('acme-id').then(
+      () => undefined,
+      (e: unknown) => e
+    )
+
+    expect(caught).toBeInstanceOf(AuthException)
+    const cause = (caught as AuthException).cause
+    expect(cause).toBeInstanceOf(AuthException)
+    expect(((cause as AuthException).getResponse() as { error: { code: string } }).error.code).toBe(
+      AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE
+    )
+  })
+
   // A row whose status the library does not know cannot be judged usable; only `active` passes.
   it.each([0, 30])(
     'refuses with a 503 a row of an unknown status, with the cache at %i seconds',
