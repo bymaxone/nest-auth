@@ -162,6 +162,25 @@ describe('TenantRegistryCache.remember', () => {
     await expect(cache.findById('a-id')).resolves.toMatchObject({ hostLabel: null })
   })
 
+  // Scenario: A's write that holds the label is delayed; A releases the label, B takes it and both of
+  // their writes land, then A's delayed write lands. Expected: the label resolves to B, and the stale
+  // write leaves neither A's newer row nor the answer for the label changed.
+  it('answers the new holder of a label after a delayed write of the old holder lands', async () => {
+    const { redis, store } = fakeRedis()
+    const a = tenant('a-id', 'shared')
+    const released = { ...a, hostLabel: null, version: 2 }
+    const taken = tenant('b-id', 'shared')
+    const cache = new TenantRegistryCache(registryOf([released, taken]), redis, TTL)
+
+    await cache.remember(released)
+    await cache.remember(taken)
+    await cache.remember(a)
+
+    await expect(cache.findByHostLabel('shared')).resolves.toMatchObject({ id: 'b-id' })
+    await expect(cache.findById('a-id')).resolves.toMatchObject({ version: 2, hostLabel: null })
+    expect(heldVersion(store.get(keyOf('id', 'a-id')))).toBe(2)
+  })
+
   // Scenario: (a) the label moves, but only B is remembered (A's own write is the one that failed).
   // Expected: the pointer to A is no longer believed because A's overwritten row lacks the label.
   it('does not believe a name entry whose owner no longer holds the name', async () => {
