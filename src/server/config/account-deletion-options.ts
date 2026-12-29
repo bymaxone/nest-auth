@@ -112,7 +112,7 @@ export function assertSchedulingPort(repository: object, graceDays: number): voi
     (name) => typeof Reflect.get(repository, name) !== 'function'
   )
   if (missing.length === 0) return
-  const names = new Intl.ListFormat('en', { type: 'conjunction' }).format(missing)
+  const names = new Intl.ListFormat('en').format(missing)
   throw new Error(
     `[BymaxAuthModule] accountDeletion.graceDays above 0 requires the user repository to implement ${names}.`
   )
