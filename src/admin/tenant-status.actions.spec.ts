@@ -29,19 +29,15 @@ interface Setup {
   hook?: 'ok' | 'none' | 'throws'
   cacheFails?: boolean
   forgetFails?: boolean
-  /** How many updates meet a row that moved on before they land. */
-  moved?: number
+  moved?: number // how many updates meet a row that moved on before they land
   minDays?: number
   noUpdate?: boolean
   noRegistry?: boolean
-  /** The row is deleted between the read and the write. */
-  vanishes?: boolean
-  /** What the registry answers in place of the row it stored. */
+  vanishes?: boolean // the row is deleted between the read and the write
   answer?: (stored: AuthTenant) => unknown
-  /** What `findById` answers in place of the row it holds. */
   readAnswer?: (held: AuthTenant | null) => unknown
-  /** Runs while the host's audit hook answers `requested`. */
-  duringRequested?: () => void
+  duringRequested?: () => void // runs while the audit hook answers `requested`
+  duringForget?: () => void // runs while the report record is forgotten
 }
 
 interface Harness {
@@ -142,6 +138,7 @@ async function harness(
     forgetDeletionDue: jest.fn((_id: string, at: Date) => {
       order.push('forget')
       forgotten.push(at)
+      setup.duringForget?.()
       return setup.forgetFails === true
         ? Promise.reject(new AuthException(AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE))
         : Promise.resolve()
@@ -718,18 +715,18 @@ describe('TenantStatusActions — the instant that passes while the audit waits'
   const clock = (now: number): void => void jest.useFakeTimers({ now, advanceTimers: true })
   afterEach(() => jest.useRealTimers())
 
-  // Scenario: the instant of a pending deletion passes while the host's audit hook answers `requested`.
-  // Expected: 409 `status`, the record closed `failed`, and neither the report record forgotten nor the row updated.
-  it.each<[string, 'cancelTenantDeletion' | 'scheduleTenantDeletion']>([
-    ['a cancel', 'cancelTenantDeletion'],
-    ['a reschedule', 'scheduleTenantDeletion']
-  ])('refuses %s once the instant has passed in the wait', async (_name, method) => {
+  // Scenario: the instant of a pending deletion passes while the audit hook answers `requested`, or (a
+  // cancel) while the report record is forgotten. Expected: 409 `status`, the record closed `failed`, the
+  // row not updated; in the audit wait nothing is forgotten either (a repeated report is allowed).
+  it.each<['duringRequested' | 'duringForget', 'cancelTenantDeletion' | 'scheduleTenantDeletion']>([
+    ['duringRequested', 'cancelTenantDeletion'],
+    ['duringRequested', 'scheduleTenantDeletion'],
+    ['duringForget', 'cancelTenantDeletion']
+  ])('refuses a write when the instant passes %s (%s)', async (when, method) => {
     const start = Date.now()
     clock(start)
     const h = await harness(
-      {
-        duringRequested: () => jest.setSystemTime(start + 3 * DAY)
-      },
+      { [when]: () => jest.setSystemTime(start + 3 * DAY) },
       { status: 'pending_deletion', deletionScheduledFor: new Date(start + DAY) }
     )
     const input = method === 'cancelTenantDeletion' ? ID : { ...ID, deleteAfter: LATER(9) }
@@ -739,9 +736,8 @@ describe('TenantStatusActions — the instant that passes while the audit waits'
     )
 
     expect(h.events.map((e) => e.outcome)).toEqual(['requested', 'failed'])
-    expect(h.order).not.toContain('forget')
     expect(h.order).not.toContain('registry:update')
-    expect(h.forgotten).toEqual([])
+    expect(h.forgotten).toHaveLength(when === 'duringForget' ? 1 : 0)
   })
 })
 
