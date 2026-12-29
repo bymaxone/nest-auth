@@ -5,15 +5,15 @@
  * `SET NX EX`. A name entry (a label or a domain) holds only the owning id and is checked against
  * the id entry on every hit; when the cached owner row no longer holds the name, the store is read
  * by that name instead. The owner's row itself is believed until its entry ages out. A write made
- * through the library overwrites the tenant's entries at once (the id entry first, then the label and
- * each domain), so a lookup that follows it reads the written row. The id entry is written with its
- * version checked, so two writers that cross end on the newer row whichever finishes last, except
- * that a create replaces the entry whatever it holds, so a create that finishes last puts its version
- * back. A change made to the store by anything else, a rename or a release included, and a tenant
- * re-created outside the library under an id whose higher version is still cached, are seen after at
- * most `cacheTtlSeconds`, plus the time of a store read already in flight, up to
- * {@link TENANT_STORE_DEADLINE_MS}: that read may fill an entry from the row it started with. Nothing is ever deleted; an entry ages out after
- * `cacheTtlSeconds`, and `0` turns the cache off.
+ * through the library overwrites the tenant's entries at once (the id entry first, then the label
+ * and each domain), so a lookup that follows it reads the written row. The id entry is written with
+ * its version checked, so two writers that cross end on the newer row whichever finishes last,
+ * except that a create replaces the entry whatever it holds, so a create that finishes last puts its
+ * version back. A change made to the store by anything else, a rename or a release included, and a
+ * tenant re-created outside the library under an id whose higher version is still cached, are seen
+ * after at most `cacheTtlSeconds`, plus the time of a store read already in flight, up to
+ * {@link TENANT_STORE_DEADLINE_MS}: that read may fill an entry from the row it started with.
+ * Nothing is ever deleted; an entry ages out after `cacheTtlSeconds`, and `0` turns the cache off.
  *
  * @layer Services
  */
@@ -311,7 +311,8 @@ export class TenantRegistryCache {
   }
 
   /**
-   * Reads one tenant from the registry itself, past the cache.
+   * Reads one tenant from the registry itself, past the cache. It sets no deadline and lets the
+   * registry's rejection through, so the caller bounds the read and handles its failure.
    *
    * @param id - The tenant id.
    * @returns The row the registry holds, or `null`.

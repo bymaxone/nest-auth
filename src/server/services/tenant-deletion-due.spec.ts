@@ -66,11 +66,34 @@ const logger = new Logger('test')
 
 type Read = (id: string) => Promise<AuthTenant | null>
 
+/** The full row a registry holds for the tenant of `row()`, with the fields a case changes. */
+function stored(patch: Partial<AuthTenant> = {}): AuthTenant {
+  return {
+    id: 'acme-id',
+    hostLabel: 'acme',
+    domains: [],
+    displayName: 'Acme',
+    status: 'pending_deletion',
+    createdAt: new Date('2026-01-01T00:00:00Z'),
+    suspendedAt: null,
+    deletionScheduledFor: DUE,
+    metadata: {},
+    version: 3,
+    ...patch
+  }
+}
+
 /** A registry that holds the very row the lookup read. */
 const agreeing =
   (tenant: GateTenant): Read =>
   () =>
-    Promise.resolve(tenant as unknown as AuthTenant)
+    Promise.resolve(
+      stored({
+        id: tenant.id,
+        status: tenant.status,
+        deletionScheduledFor: tenant.deletionScheduledFor
+      })
+    )
 
 /** Reports with a registry that, unless the case says otherwise, agrees with the row the lookup read. */
 function reportDeletionDue(
@@ -150,21 +173,27 @@ describe('reportDeletionDue', () => {
   // moved to a later instant, the tenant is gone, or the read fails. Expected: no event, no marker of ninety
   // days, the claim left to expire, and a lookup that answers normally.
   describe('a cached row the registry does not confirm', () => {
-    const held = (patch: Partial<GateTenant>): Read => agreeing(row(patch))
+    const held = (patch: Partial<AuthTenant>): Read => {
+      return () => Promise.resolve(stored(patch))
+    }
+    // Each row changes one thing against what the lookup read, so each check is the only one that stops it.
     it.each([
-      ['the tenant is active again', held({ status: 'active', deletionScheduledFor: null })],
+      ['the tenant is active again', held({ status: 'active', deletionScheduledFor: null }), 0],
+      ['the status is another one at the same instant', held({ status: 'suspended' }), 0],
       [
         'the deletion moved to a later instant',
-        held({ deletionScheduledFor: new Date(NOW.getTime() + 86_400_000) })
+        held({ deletionScheduledFor: new Date(NOW.getTime() + 86_400_000) }),
+        0
       ],
-      ['the registry has no such tenant', () => Promise.resolve(null)],
-      ['the registry answers another tenant', held({ id: 'other-id' })],
+      ['the registry has no such tenant', () => Promise.resolve(null), 0],
+      ['the registry answers another tenant', held({ id: 'other-id' }), 0],
       [
         'the registry answers an instant that is not a Date',
-        held({ deletionScheduledFor: 5 as never })
+        held({ deletionScheduledFor: 5 as never }),
+        0
       ],
-      ['the read rejects', () => Promise.reject(new Error('db down'))]
-    ])('reports nothing when %s', async (_name, read) => {
+      ['the read rejects', () => Promise.reject(new Error('db down')), 1]
+    ])('reports nothing when %s', async (_name, read, failures) => {
       const s = store()
       const events: AdminAuditEvent[] = []
 
@@ -173,7 +202,8 @@ describe('reportDeletionDue', () => {
       ).resolves.toBeUndefined()
 
       expect(events).toEqual([])
-      expect([...s.keys.values()].every((m) => m.ttl === 60)).toBe(true)
+      expect([...s.keys.values()]).toEqual([{ value: '1', ttl: 60 }])
+      expect(logged()).toBe(failures)
     })
 
     it('reports nothing when the read hangs past the deadline', async () => {

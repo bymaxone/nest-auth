@@ -6,8 +6,8 @@
  * report is at least once: a claim of sixty seconds keeps concurrent lookups from reporting together, a
  * hook that throws leaves the claim to expire so a later lookup reports again, and a hook that returns
  * leaves a marker for ninety days. The wait for the hook is bounded at three seconds: a hook that does not
- * answer in that time is logged, writes no marker and leaves the claim to expire, so it is reported again,
- * and a lookup is delayed by at most that long. A lookup never fails because of the report.
+ * answer in that time is logged, writes no marker and leaves the claim to expire, so it is reported again.
+ * A lookup never fails because of the report.
  *
  * The row a lookup read can come from the cache, which may still hold a deletion that has since been
  * cancelled or moved. Once a lookup holds the claim it reads the row again from the registry, within
