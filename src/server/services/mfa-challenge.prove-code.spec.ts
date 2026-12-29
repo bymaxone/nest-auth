@@ -5,6 +5,8 @@
  * @layer Service
  */
 
+import { Logger } from '@nestjs/common'
+
 import { encrypt } from '../crypto/aes-gcm'
 import { generateHotp, generateTotpSecret } from '../crypto/totp'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
@@ -142,6 +144,26 @@ describe('MfaChallengeService.proveDashboardCode', () => {
       'tenant-1',
       expect.objectContaining({ valid: false })
     )
+  })
+
+  // Scenario: a wrong code. Expected: the invalid-code line is written with the dashboard plane
+  // and the challenge flow, and names no account.
+  it('logs a wrong code with its plane and flow', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+    const { base32 } = generateTotpSecret()
+    const { service } = build(enrolled([], base32))
+
+    await codeOf(service.proveDashboardCode('user-1', 'tenant-1', '000000', MFA))
+
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: 'AUTH_MFA_CODE_INVALID',
+        plane: 'dashboard',
+        flow: 'challenge'
+      })
+    )
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(/user-1|tenant-1/)
+    warn.mockRestore()
   })
 
   // Scenario: the account sits at the ceiling. Expected: ACCOUNT_LOCKED before any code is read.

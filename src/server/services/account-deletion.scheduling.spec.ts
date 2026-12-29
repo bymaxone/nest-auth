@@ -5,6 +5,8 @@
  * @layer Service
  */
 
+import { Logger } from '@nestjs/common'
+
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import type { HookContext } from '../interfaces/auth-hooks.interface'
@@ -198,6 +200,25 @@ describe('AccountDeletionService, scheduled deletion', () => {
       expect(details.workspaces).toHaveLength(100)
     })
 
+    // Scenario: the sole-owner list fills a page exactly and the scan is complete. Expected: the
+    // refusal lists them all and does not claim that more exist.
+    it('does not flag more when the list fills a page exactly', async () => {
+      const rows = Array.from({ length: 100 }, (_, i) => ({
+        id: `ws-${i}`,
+        name: `W${i}`,
+        status: 'active'
+      }))
+      const { service } = build(user(), { scan: { rows, complete: true } })
+
+      const err = await refusal(service.deleteAccount(CALLER, 'pw', CONTEXT))
+
+      const { details } = (
+        err.getResponse() as { error: { details: { workspaces: unknown[]; more: boolean } } }
+      ).error
+      expect(details.more).toBeUndefined()
+      expect(details.workspaces).toHaveLength(100)
+    })
+
     // Scenario: ending the sessions fails. Expected: the request fails and no date is written.
     it('writes no date when the first revocation fails', async () => {
       const { service, repo } = build(user())
@@ -326,6 +347,26 @@ describe('AccountDeletionService, scheduled deletion', () => {
       expect(failing).toHaveBeenCalledTimes(1)
     })
 
+    // Scenario: the notice cannot be sent. Expected: the failure is written as a delivery event of
+    // the scheduled-deletion kind, so an operator can see the account was never told.
+    it('logs a notice that cannot be sent', async () => {
+      const error = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
+      const failing = jest.fn(async () => {
+        throw new Error('smtp down')
+      })
+      const { service } = build(user(), {
+        emailProvider: { sendAccountDeletionScheduledNotification: failing }
+      })
+
+      await service.deleteAccount(CALLER, 'pw', CONTEXT)
+      await jest.advanceTimersByTimeAsync(0)
+
+      expect(error).toHaveBeenCalledWith(
+        expect.objectContaining({ event: 'AUTH_DELIVERY_FAILED', kind: 'accountDeletionScheduled' })
+      )
+      error.mockRestore()
+    })
+
     // Scenario: the row came back without the deletion columns. Expected: a clear error before
     // anything is written, because a date the library cannot read back would never be honoured.
     it('refuses a row read without the deletion columns', async () => {
@@ -350,6 +391,29 @@ describe('AccountDeletionService, scheduled deletion', () => {
       const { service } = build(user(), { repo: { scheduleDeletion: undefined } })
 
       await expect(service.deleteAccount(CALLER, 'pw', CONTEXT)).rejects.toThrow(/scheduleDeletion/)
+    })
+
+    // Scenario: the repository lacks the method. Expected: the error also says how to recover.
+    it('tells a missing port method how to recover', async () => {
+      const { service } = build(user(), { repo: { scheduleDeletion: undefined } })
+
+      await expect(service.deleteAccount(CALLER, 'pw', CONTEXT)).rejects.toThrow(
+        'implement it, or clear the scheduled rows before lowering accountDeletion.graceDays to 0.'
+      )
+    })
+
+    // Scenario: only one of the two deletion columns is missing, either one. Expected: the same
+    // refusal, and its text says what to return.
+    it.each([
+      ['deletionScheduledAt', { deletionScheduledAt: undefined }],
+      ['deletionStartedAt', { deletionStartedAt: undefined }]
+    ])('refuses a row without %s and says what to return', async (_name, over) => {
+      const { service, repo } = build(user(over))
+
+      await expect(service.deleteAccount(CALLER, 'pw', CONTEXT)).rejects.toThrow(
+        'which accountDeletion.graceDays above 0 needs: return null for a row with no schedule.'
+      )
+      expect(repo['scheduleDeletion']).not.toHaveBeenCalled()
     })
   })
 
@@ -512,6 +576,13 @@ describe('AccountDeletionService, scheduled deletion', () => {
       await expect(service.finalizeDue(REF)).resolves.toBe(result)
     })
 
+    // Scenario: the date is this very instant. Expected: the account is due, not deferred.
+    it('treats a date that is exactly now as due', async () => {
+      const { service } = build(due({ deletionScheduledAt: new Date(Date.now()) }))
+
+      await expect(service.finalizeDue(REF)).resolves.toBe('deleted')
+    })
+
     // Scenario: the date is in the future. Expected: not_due and no claim.
     it('does not claim before the date', async () => {
       const { service, repo } = build(user({ deletionScheduledAt: new Date(Date.now() + DAY) }))
@@ -580,6 +651,19 @@ describe('AccountDeletionService, scheduled deletion', () => {
       })
 
       await expect(service.finalizeDue(REF)).resolves.toBe('not_found')
+    })
+
+    // Scenario: a refusal with another code after the claim. Expected: it propagates; only the
+    // last-owner refusal is answered as blocked.
+    it('lets a refusal with another code propagate', async () => {
+      const { service, memberships } = build(due())
+      memberships.removeAllForUser.mockRejectedValueOnce(
+        new AuthException(AUTH_ERROR_CODES.FORBIDDEN)
+      )
+
+      const err = await refusal(service.finalizeDue(REF))
+
+      expect(codeOf(err)).toBe(AUTH_ERROR_CODES.FORBIDDEN)
     })
 
     // Scenario: any other failure after the claim. Expected: it propagates, so the job retries.

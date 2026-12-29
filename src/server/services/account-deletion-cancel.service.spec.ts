@@ -208,6 +208,39 @@ describe('AccountDeletionCancelService', () => {
     expect(hooks.onLockout).not.toHaveBeenCalled()
   })
 
+  // Scenario: the address is locked, and the password is wrong. Expected: each refusal writes its
+  // own warning for the dashboard plane, and nothing else about the account.
+  it.each([
+    ['a locked address', { locked: true }, 'AUTH_LOGIN_LOCKED'],
+    ['a wrong password', { compare: () => false }, 'AUTH_LOGIN_INVALID_CREDENTIALS']
+  ])('writes the sign-in warning for %s', async (_name, over, event) => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+    const { service } = build(row(), over)
+
+    await refusal(service.cancel(BODY, REQ))
+
+    expect(warn).toHaveBeenCalledWith({
+      plane: 'dashboard',
+      event,
+      message: expect.any(String)
+    })
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(/a@b\.co|user-1|tenant-1/)
+    warn.mockRestore()
+  })
+
+  // Scenario: the request carries no user-agent header. Expected: the hook context holds an empty
+  // string, which the account service passes on to its hooks.
+  it('hands an empty user agent to the context when the header is absent', async () => {
+    const { service, deletion } = build(row())
+
+    await service.cancel(BODY, { headers: {}, ip: '1.1.1.1', socket: {} } as never)
+
+    expect(deletion.cancel).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ userAgent: '' })
+    )
+  })
+
   // Scenario: a reset replaced the hash while the comparison ran, or the row vanished. Expected:
   // the re-read judges it again: the old password no longer passes.
   it.each([

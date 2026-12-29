@@ -51,4 +51,14 @@ describe('MfaRecordService.loadForDeletionProof', () => {
       response: { error: { code: 'auth.token_invalid' } }
     })
   })
+
+  it.each([[''], [undefined]])('refuses a blank tenant (%p) before any read', async (tenant) => {
+    const repo = { findById: jest.fn() }
+    const service = new MfaRecordService(OPTIONS, repo as never, null, {} as never)
+
+    await expect(service.loadForDeletionProof('u1', tenant as never)).rejects.toMatchObject({
+      response: { error: { code: 'auth.validation' } }
+    })
+    expect(repo.findById).not.toHaveBeenCalled()
+  })
 })
