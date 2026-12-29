@@ -71,14 +71,22 @@ export class AccountDeletionCancelService {
     @Inject(PasswordService) private readonly passwords: PasswordService,
     @Inject(BruteForceService) private readonly bruteForce: BruteForceService,
     @Inject(AccountDeletionService) private readonly deletion: AccountDeletionService,
-    @Inject(BYMAX_AUTH_HOOKS) @Optional() hooks: IAuthHooks | null = null,
-    @Inject(AuthEventsRecorder) @Optional() events: AuthEventsRecorder | null = null,
+    @Inject(BYMAX_AUTH_HOOKS) @Optional() private readonly hooks: IAuthHooks | null = null,
+    @Inject(AuthEventsRecorder)
+    @Optional()
+    private readonly events: AuthEventsRecorder | null = null,
     @Inject(MfaService) @Optional() private readonly mfa: MfaService | null = null,
     @Inject(TenantGateService)
     @Optional()
     private readonly tenantGate: TenantGateService | null = null
   ) {
-    this.failures = new LoginFailureReporter(bruteForce, hooks, options, this.logger, events)
+    this.failures = new LoginFailureReporter(
+      this.bruteForce,
+      this.hooks,
+      this.options,
+      this.logger,
+      this.events
+    )
   }
 
   /**
