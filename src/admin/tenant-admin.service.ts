@@ -28,6 +28,12 @@ import { askRegistry, requireMethod, requireRegistry } from './tenant-admin-port
 import { readTenant, readTenantCounts, readTenantPage } from './tenant-admin-rows'
 import { TenantAdminActions } from './tenant-admin.actions'
 import type { CreateTenantInput, UpdateTenantInput } from './tenant-admin.actions'
+import { TenantStatusActions } from './tenant-status.actions'
+import type {
+  ScheduleTenantDeletionInput,
+  SuspendTenantInput,
+  TenantIdInput
+} from './tenant-status.actions'
 
 /** Only a platform administrator or a named system caller reaches this surface. */
 const SCOPE = { platformOnly: true, system: true } as const
@@ -58,7 +64,8 @@ export class TenantAdminService {
     @Optional()
     @Inject(BYMAX_AUTH_TENANT_REGISTRY)
     private readonly registry: ITenantRegistry | null | undefined,
-    @Inject(TenantAdminActions) private readonly actions: TenantAdminActions
+    @Inject(TenantAdminActions) private readonly actions: TenantAdminActions,
+    @Inject(TenantStatusActions) private readonly statuses: TenantStatusActions
   ) {}
 
   /**
@@ -164,5 +171,56 @@ export class TenantAdminService {
     actor: AdminActorInput
   ): Promise<AuthTenant> {
     return this.actions.updateTenant(tenantId, expectedVersion, patch, actor)
+  }
+
+  /**
+   * Suspends an active tenant. Suspending a suspended tenant answers with its row and records nothing.
+   *
+   * @param input - `{ tenantId, reason? }`.
+   * @param actor - A platform administrator or a system caller.
+   * @returns The stored row.
+   * @throws {@link AuthException} See {@link TenantStatusActions.suspendTenant}.
+   */
+  suspendTenant(input: SuspendTenantInput, actor: AdminActorInput): Promise<AuthTenant> {
+    return this.statuses.suspendTenant(input, actor)
+  }
+
+  /**
+   * Resumes a suspended tenant.
+   *
+   * @param input - `{ tenantId }`.
+   * @param actor - A platform administrator or a system caller.
+   * @returns The stored row.
+   * @throws {@link AuthException} See {@link TenantStatusActions.resumeTenant}.
+   */
+  resumeTenant(input: TenantIdInput, actor: AdminActorInput): Promise<AuthTenant> {
+    return this.statuses.resumeTenant(input, actor)
+  }
+
+  /**
+   * Schedules the deletion of a tenant for a later instant.
+   *
+   * @param input - `{ tenantId, deleteAfter, reason? }`.
+   * @param actor - A platform administrator or a system caller.
+   * @returns The stored row.
+   * @throws {@link AuthException} See {@link TenantStatusActions.scheduleTenantDeletion}.
+   */
+  scheduleTenantDeletion(
+    input: ScheduleTenantDeletionInput,
+    actor: AdminActorInput
+  ): Promise<AuthTenant> {
+    return this.statuses.scheduleTenantDeletion(input, actor)
+  }
+
+  /**
+   * Cancels a scheduled deletion that is not yet due.
+   *
+   * @param input - `{ tenantId }`.
+   * @param actor - A platform administrator or a system caller.
+   * @returns The stored row.
+   * @throws {@link AuthException} See {@link TenantStatusActions.cancelTenantDeletion}.
+   */
+  cancelTenantDeletion(input: TenantIdInput, actor: AdminActorInput): Promise<AuthTenant> {
+    return this.statuses.cancelTenantDeletion(input, actor)
   }
 }

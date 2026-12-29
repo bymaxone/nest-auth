@@ -32,7 +32,10 @@ export interface AuthTenant {
   readonly status: TenantStatus
   /** When the tenant was registered. */
   readonly createdAt: Date
-  /** When the tenant was last suspended, `null` when it never was. */
+  /**
+   * When the tenant was suspended: `null` unless it is suspended, or pending deletion after being
+   * suspended. Resuming clears it, and cancelling a deletion relies on that.
+   */
   readonly suspendedAt: Date | null
   /** When a scheduled deletion becomes due. Set exactly when `status` is `'pending_deletion'`. */
   readonly deletionScheduledFor: Date | null
@@ -47,7 +50,8 @@ export type NewAuthTenant = Omit<AuthTenant, 'version'>
 
 /**
  * The fields `update` may change. A key that is absent is left alone; `id` is immutable and has no key.
- * A registry stores the status fields as given; the caller decides them together.
+ * A registry stores the status fields as given; the caller decides them together. Instants keep their
+ * milliseconds: a value read back is the one written.
  */
 export interface TenantPatch {
   /** The new display name. */

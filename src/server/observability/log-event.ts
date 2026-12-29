@@ -93,6 +93,7 @@ export type StoreOperation =
   | 'session_record_read'
   | 'session_detail_rotation'
   | 'tenant_registry_observe'
+  | 'tenant_deletion_due'
   | 'workspace_cache_read'
   | 'workspace_cache_write'
 

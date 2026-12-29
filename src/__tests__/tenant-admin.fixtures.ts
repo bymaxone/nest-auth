@@ -18,6 +18,7 @@ import { AdminAuditRunner } from '../admin/admin-audit-runner'
 import { TenantAdminActions } from '../admin/tenant-admin.actions'
 import type { CreateTenantInput } from '../admin/tenant-admin.actions'
 import { TenantAdminService } from '../admin/tenant-admin.service'
+import { TenantStatusActions } from '../admin/tenant-status.actions'
 import { stubOf } from '../server/__tests__/stub-of'
 import type { ResolvedOptions } from '../server/config/resolved-options'
 import { createInMemoryTenantRegistry } from '../testing/in-memory-tenant-registry'
@@ -61,6 +62,8 @@ export interface Harness {
   readonly events: AdminAuditEvent[]
   /** Flip `fails` to make the next cache writes reject. */
   readonly cache: { fails: boolean }
+  /** The `created` argument of each `gate.remember`, in order: true only for a create. */
+  readonly remembered: boolean[]
 }
 
 /** Wraps a registry so each write and the id read is appended to `order`; `null` stays `null`. */
@@ -98,12 +101,14 @@ function recordingHooks(setup: Setup, order: string[], events: AdminAuditEvent[]
 function recordingGate(
   setup: Setup,
   order: string[],
-  cache: { fails: boolean }
+  cache: { fails: boolean },
+  remembered: boolean[]
 ): TenantGateService {
   return stubOf<TenantGateService>({
     baseDomain: setup.baseDomain ?? null,
-    remember: jest.fn((row: AuthTenant) => {
+    remember: jest.fn((row: AuthTenant, created: boolean) => {
       order.push(`cache:${row.id}`)
+      remembered.push(created)
       return cache.fails
         ? Promise.reject(new AuthException(AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE))
         : Promise.resolve()
@@ -127,18 +132,18 @@ export function harness(setup: Setup = {}): Harness {
       minDeletionDelayDays: 0
     }
   }
-  const actions = new TenantAdminActions(
-    options,
-    new AdminAuditRunner(recordingHooks(setup, order, events)),
-    recordingGate(setup, order, cache),
-    registry
-  )
+  const audit = new AdminAuditRunner(recordingHooks(setup, order, events))
+  const remembered: boolean[] = []
+  const gate = recordingGate(setup, order, cache, remembered)
+  const actions = new TenantAdminActions(options, audit, gate, registry)
+  const statuses = new TenantStatusActions(options, audit, gate, registry)
   return {
-    service: new TenantAdminService(options, registry, actions),
+    service: new TenantAdminService(options, registry, actions, statuses),
     registry: base ?? memory,
     order,
     events,
-    cache
+    cache,
+    remembered
   }
 }
 

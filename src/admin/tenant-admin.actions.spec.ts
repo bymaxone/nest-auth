@@ -123,6 +123,14 @@ describe('TenantAdminActions — input', () => {
     ['an array input', []],
     ['an object with a foreign prototype', Object.create({ id: 'acme-id' })],
     ['an object with a symbol key', { ...NEW_TENANT, [Symbol('x')]: 1 }],
+    // `own()` reads an accessor as absent, so a getter would be dropped instead of refused.
+    [
+      'a field given as a getter',
+      Object.defineProperty({ ...NEW_TENANT }, 'hostLabel', {
+        get: () => 'acme',
+        enumerable: true
+      })
+    ],
     [
       'eleven domains',
       { ...NEW_TENANT, domains: Array.from({ length: 11 }, (_v, i) => `d${i}.example.org`) }
@@ -179,6 +187,20 @@ describe('TenantAdminActions — input', () => {
     await expect(
       h.service.updateTenant('acme-id', 1, { domains: [domain] }, PLATFORM)
     ).rejects.toMatchObject(rejected('auth.validation'))
+
+    expect(h.order).toEqual([])
+  })
+
+  it('refuses a patch whose field is a getter, and writes nothing', async () => {
+    const h = harness()
+    const patch = Object.defineProperty({ displayName: 'New' }, 'hostLabel', {
+      get: () => 'fresh',
+      enumerable: true
+    })
+
+    await expect(h.service.updateTenant('acme-id', 1, patch, PLATFORM)).rejects.toMatchObject(
+      rejected('auth.validation')
+    )
 
     expect(h.order).toEqual([])
   })
@@ -361,6 +383,7 @@ describe('TenantAdminActions — the audit trail', () => {
       'cache:acme-id',
       'event:succeeded'
     ])
+    expect(h.remembered).toEqual([true])
     expect(h.events[0]).toMatchObject({
       action: 'auth.tenant.created',
       actor: { id: 'staff-1', plane: 'platform' },
@@ -550,6 +573,7 @@ describe('TenantAdminActions — updateTenant', () => {
     await h.service.createTenant({ ...NEW_TENANT, domains: ['acme.example.com'] }, PLATFORM)
     h.order.length = 0
     h.events.length = 0
+    h.remembered.length = 0
     return h
   }
 
@@ -560,6 +584,7 @@ describe('TenantAdminActions — updateTenant', () => {
     const row = await h.service.updateTenant('acme-id', 1, { displayName: 'Acme 2' }, PLATFORM)
 
     expect(row).toMatchObject({ displayName: 'Acme 2', version: 2, status: 'active' })
+    expect(h.remembered).toEqual([false])
     expect(h.order).toEqual([
       'event:requested',
       'registry:update',

@@ -226,6 +226,21 @@ describe('a registry that echoes a value it did not give up', () => {
   })
 })
 
+describe('a registry that stores an instant to the second', () => {
+  const whole = (value: Date | null | undefined): Date | null | undefined =>
+    value instanceof Date ? new Date(Math.floor(value.getTime() / 1000) * 1000) : value
+
+  it.each(['suspendedAt', 'deletionScheduledFor'] as const)('cuts %s', async (key) => {
+    const base = sound()
+    const failed = await failuresOf({
+      ...base,
+      update: (id, version, patch) =>
+        base.update(id, version, key in patch ? { ...patch, [key]: whole(patch[key]) } : patch)
+    })
+    expect(failed['state.sequence']).toMatch(SEQUENCE_STEP)
+  })
+})
+
 describe('a registry that reserves the domains of a create that is then rejected', () => {
   /** Holds each domain before the later ones are checked, and hands out a row for a held domain. */
   function reserving(visible: boolean): Required<ITenantRegistry> {

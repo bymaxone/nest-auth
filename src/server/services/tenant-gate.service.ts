@@ -21,13 +21,16 @@ import {
 import type { Response } from 'express'
 
 import {
+  BYMAX_AUTH_HOOKS,
   BYMAX_AUTH_OPTIONS,
   BYMAX_AUTH_REGISTERED_CONTROLLERS,
   BYMAX_AUTH_TENANT_REGISTRY
 } from '../bymax-auth.constants'
 import type { ResolvedOptions } from '../config/resolved-options'
 import { sha256 } from '../crypto/secure-token'
+import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
+import type { IAuthHooks } from '../interfaces/auth-hooks.interface'
 import type { AuthTenant, ITenantRegistry } from '../interfaces/tenant-registry.interface'
 import { AuthMetricsTally, type TenantRefusalReason } from '../observability/auth-metrics-tally'
 import { logEvent, logStore } from '../observability/log-event'
@@ -36,6 +39,7 @@ import { AuthRedisService } from '../redis/auth-redis.service'
 import { normaliseHost } from '../utils/normalise-host'
 import { registrySlotOf, type RegistryResolverSlot } from '../utils/registry-tenant-resolver'
 import { Pinned, checked, pinned } from '../utils/settle'
+import { forgetDeletionDue, reportDeletionDue } from './tenant-deletion-due'
 import { TenantRegistryCache, type GateTenant } from './tenant-registry-cache'
 
 /** The longest host name DNS allows, in characters. */
@@ -82,7 +86,8 @@ export class TenantGateService implements OnModuleInit, OnModuleDestroy {
     @Optional()
     @Inject(BYMAX_AUTH_TENANT_REGISTRY)
     private readonly registry?: ITenantRegistry | null,
-    @Optional() @Inject(AuthMetricsTally) private readonly tally?: AuthMetricsTally
+    @Optional() @Inject(AuthMetricsTally) private readonly tally?: AuthMetricsTally,
+    @Optional() @Inject(BYMAX_AUTH_HOOKS) private readonly hooks?: IAuthHooks
   ) {
     this.cache =
       this.registry && options.tenants.mode !== 'off'
@@ -159,12 +164,13 @@ export class TenantGateService implements OnModuleInit, OnModuleDestroy {
    * Does nothing when no registry is bound or `tenants.mode` is `off`, which keep no cache.
    *
    * @param tenant - The row the registry returned for the write.
+   * @param created - `true` for the write that created the tenant: it replaces whatever the id entry holds.
    * @throws {AuthException} `auth.tenant_registry_unavailable` when the cache cannot be written.
    */
   @Pinned()
-  async remember(tenant: AuthTenant): Promise<void> {
+  async remember(tenant: AuthTenant, created = false): Promise<void> {
     if (this.cache === null) return
-    await pinned(this.cache.remember(tenant))
+    await pinned(this.cache.remember(tenant, created))
   }
 
   /**
@@ -181,12 +187,51 @@ export class TenantGateService implements OnModuleInit, OnModuleDestroy {
   async resolveHost(host: string, baseDomain: string | null): Promise<GateTenant | null> {
     if (this.cache === null || host.startsWith('[') || IPV4.test(host)) return null
     if (host === baseDomain) return null
+    let found: GateTenant | null
     if (baseDomain !== null && host.endsWith(`.${baseDomain}`)) {
       const label = host.slice(0, host.length - baseDomain.length - 1)
       if (label.includes('.') || this.options.tenants.reservedLabels.includes(label)) return null
-      return checked(await pinned(this.cache.findByHostLabel(label)))
+      found = checked(await pinned(this.cache.findByHostLabel(label)))
+    } else {
+      found = checked(await pinned(this.cache.findByDomain(host)))
     }
-    return checked(await pinned(this.cache.findByDomain(host)))
+    await pinned(this.noteDue(this.cache, found))
+    return checked(found)
+  }
+
+  /**
+   * Forgets that a scheduled deletion instant was reported, once the deletion is cancelled.
+   *
+   * Does nothing when no registry is bound or `tenants.mode` is `off`.
+   *
+   * @param tenantId - The tenant.
+   * @param scheduledFor - The instant that was scheduled.
+   * @throws {AuthException} `auth.tenant_registry_unavailable` when the store cannot be written.
+   */
+  @Pinned()
+  async forgetDeletionDue(tenantId: string, scheduledFor: Date): Promise<void> {
+    if (this.cache === null) return
+    try {
+      await pinned(forgetDeletionDue(this.redis, tenantId, scheduledFor))
+    } catch (error: unknown) {
+      throw new AuthException(AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE, undefined, {
+        cause: error
+      })
+    }
+  }
+
+  private async noteDue(cache: TenantRegistryCache, tenant: GateTenant | null): Promise<void> {
+    if (tenant === null) return
+    await pinned(
+      reportDeletionDue(
+        this.redis,
+        this.hooks,
+        this.logger,
+        (id) => cache.readStore(id),
+        tenant,
+        new Date()
+      )
+    )
   }
 
   /**
@@ -248,7 +293,9 @@ export class TenantGateService implements OnModuleInit, OnModuleDestroy {
     if (this.cache === null) return
     let reason: ObservedReason | null
     try {
-      reason = observedReason(await pinned(this.cache.findById(tenantId)))
+      const found = await pinned(this.cache.findById(tenantId))
+      reason = observedReason(found)
+      await pinned(this.noteDue(this.cache, found))
     } catch (error: unknown) {
       this.tally?.tenantRefusal('registry_unavailable')
       logStore(this.logger, 'AUTH_STORE_DEGRADED', 'tenant_registry_observe', error)

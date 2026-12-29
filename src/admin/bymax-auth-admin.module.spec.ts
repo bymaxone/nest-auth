@@ -52,6 +52,7 @@ import { BymaxAuthAdminModule } from './bymax-auth-admin.module'
 import { BYMAX_AUTH_ADMIN_PROTECTED_ROLE } from './protected-role'
 import { BYMAX_AUTH_ADMIN_WORKSPACES } from './workspace-admin-tokens'
 import { TenantAdminActions } from './tenant-admin.actions'
+import { TenantStatusActions } from './tenant-status.actions'
 import { TenantAdminService } from './tenant-admin.service'
 import { WorkspaceAdminService } from './workspace-admin.service'
 
@@ -323,6 +324,7 @@ const EXPECTED_PROVIDERS = [
   PlatformAdminCredentials,
   PlatformAdminService,
   TenantAdminActions,
+  TenantStatusActions,
   TenantAdminService,
   ...WORKSPACE_PROVIDERS,
   {

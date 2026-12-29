@@ -51,8 +51,11 @@ export interface NewTenantInput {
 const CREATE_KEYS = ['id', 'hostLabel', 'domains', 'displayName', 'metadata'] as const
 const PATCH_KEYS = ['displayName', 'hostLabel', 'domains', 'metadata'] as const
 
-/** Requires a plain object whose own keys are all strings, and all in `allowed` when it is given. */
-function recordOf(value: unknown, allowed?: readonly string[]): object {
+/**
+ * Requires a plain object whose own keys are all strings, and all in `allowed` when it is given, and
+ * whose own properties all hold a value, none an accessor.
+ */
+export function recordOf(value: unknown, allowed?: readonly string[]): object {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw invalid()
   const proto: unknown = Object.getPrototypeOf(value)
   if (proto !== Object.prototype && proto !== null) throw invalid()
@@ -61,6 +64,10 @@ function recordOf(value: unknown, allowed?: readonly string[]): object {
       (key) => typeof key !== 'string' || (allowed !== undefined && !allowed.includes(key))
     )
   ) {
+    throw invalid()
+  }
+  // A getter is no value the caller gave: `own()` would read it as absent and drop it silently.
+  if (Object.values(Object.getOwnPropertyDescriptors(value)).some((d) => !('value' in d))) {
     throw invalid()
   }
   return value

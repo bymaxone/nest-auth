@@ -21,6 +21,11 @@ export type { TenantAdminConfig } from './tenant-admin.service'
 export type { TenantListInput } from './tenant-admin-input'
 export type { CreateTenantInput, UpdateTenantInput } from './tenant-admin.actions'
 export type {
+  ScheduleTenantDeletionInput,
+  SuspendTenantInput,
+  TenantIdInput
+} from './tenant-status.actions'
+export type {
   ChangeOwnPasswordInput,
   CreatePlatformAdministratorInput,
   PlatformAdministratorListInput,
