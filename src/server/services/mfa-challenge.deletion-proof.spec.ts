@@ -33,26 +33,8 @@ const SCHEDULED = new Date('2030-01-01T00:00:00.000Z')
 
 type Row = Record<string, unknown>
 
-/** The real record service and challenge service over an in-memory account row. */
-function build(row: Row): {
-  challenge: MfaChallengeService
-  management: MfaManagementService
-  records: MfaRecordService
-  row: Row
-} {
-  const options = { hmacKey: HMAC, previousHmacKeys: [], blockedStatuses: ['BANNED'] } as never
-  const repo = {
-    findById: jest.fn(async () => row),
-    updateMfa: jest.fn(async (arg: { data: Row }) => {
-      Object.assign(row, arg.data)
-    })
-  }
-  const redis = {
-    setIfAbsent: jest.fn(async () => true),
-    setnx: jest.fn(async () => true),
-    eval: jest.fn(async () => 1)
-  }
-  const records = new MfaRecordService(options, repo as never, null, redis as never)
+/** The lockout and token doubles the two services are built over. */
+function doubles(): { lockout: unknown; tokenManager: unknown } {
   const lockout = {
     isLockedOut: jest.fn(async () => false),
     settleCode: jest.fn(
@@ -74,6 +56,30 @@ function build(row: Row): {
       jti: 'jti-1'
     }))
   }
+  return { lockout, tokenManager }
+}
+
+/** The real record service and challenge service over an in-memory account row. */
+function build(row: Row): {
+  challenge: MfaChallengeService
+  management: MfaManagementService
+  records: MfaRecordService
+  row: Row
+} {
+  const options = { hmacKey: HMAC, previousHmacKeys: [], blockedStatuses: ['BANNED'] } as never
+  const repo = {
+    findById: jest.fn(async () => row),
+    updateMfa: jest.fn(async (arg: { data: Row }) => {
+      Object.assign(row, arg.data)
+    })
+  }
+  const redis = {
+    setIfAbsent: jest.fn(async () => true),
+    setnx: jest.fn(async () => true),
+    eval: jest.fn(async () => 1)
+  }
+  const records = new MfaRecordService(options, repo as never, null, redis as never)
+  const { lockout, tokenManager } = doubles()
   const management = new MfaManagementService(
     options,
     null,
