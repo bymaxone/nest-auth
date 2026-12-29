@@ -19,6 +19,7 @@ import { AccountStatusService } from './account-status.service'
 import { AuthRevocationService } from './auth-revocation.service'
 import { AuthTokenVerifierService } from './auth-token-verifier.service'
 import { verifyOptions } from '../__tests__/dependency-shadows'
+import { eventsReceived, expectEvent } from '../__tests__/log-events'
 
 /** Extracts the canonical error code from a thrown AuthException response body. */
 function errorCodeOf(err: unknown): string {
@@ -605,6 +606,7 @@ describe('AuthTokenVerifierService', () => {
         }
       ]
     ])('refuses the token when the resolver answers %s', async (_why, impl) => {
+      const logged = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
       resolver.mockImplementation(impl)
 
       const err = await verifier
@@ -613,6 +615,8 @@ describe('AuthTokenVerifierService', () => {
 
       expect(errorCodeOf(err)).toBe(AUTH_ERROR_CODES.TOKEN_INVALID)
       expect(mockAccountStatus.assertDashboardAccountUsable).not.toHaveBeenCalled()
+      expect(eventsReceived(logged)).toEqual([])
+      logged.mockRestore()
     })
 
     // Scenario: the resolver cannot reach its registry or Redis. Expected: the outage reaches the
@@ -621,7 +625,8 @@ describe('AuthTokenVerifierService', () => {
     it.each([
       ['the registry', AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE],
       ['Redis', AUTH_ERROR_CODES.SERVICE_UNAVAILABLE]
-    ])('rethrows an outage of %s unchanged', async (_what, code) => {
+    ])('rethrows an outage of %s unchanged and logs it as a store failure', async (_what, code) => {
+      const logged = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
       resolver.mockRejectedValue(new AuthException(code))
 
       const err = await verifier
@@ -630,6 +635,12 @@ describe('AuthTokenVerifierService', () => {
 
       expect(errorCodeOf(err)).toBe(code)
       expect(mockAccountStatus.assertDashboardAccountUsable).not.toHaveBeenCalled()
+      expect(eventsReceived(logged)).toEqual(['AUTH_STORE_FAILED'])
+      expectEvent(logged, 'AUTH_STORE_FAILED', {
+        operation: 'tenant_binding_lookup',
+        detail: '<error>'
+      })
+      logged.mockRestore()
     })
 
     // Scenario: the caller passes the TCP peer as `request.remoteAddress` and the host trusts it.
