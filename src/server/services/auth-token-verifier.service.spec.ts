@@ -615,6 +615,23 @@ describe('AuthTokenVerifierService', () => {
       expect(mockAccountStatus.assertDashboardAccountUsable).not.toHaveBeenCalled()
     })
 
+    // Scenario: the resolver cannot reach its registry or Redis. Expected: the outage reaches the
+    // caller as it is, not as TOKEN_INVALID, and the account is never consulted. Why: an outage
+    // must not read as a bad token, or a client signs in again against a service that is down.
+    it.each([
+      ['the registry', AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE],
+      ['Redis', AUTH_ERROR_CODES.SERVICE_UNAVAILABLE]
+    ])('rethrows an outage of %s unchanged', async (_what, code) => {
+      resolver.mockRejectedValue(new AuthException(code))
+
+      const err = await verifier
+        .verifyAccessToken('tok', { plane: 'dashboard', request })
+        .catch((e: unknown) => e)
+
+      expect(errorCodeOf(err)).toBe(code)
+      expect(mockAccountStatus.assertDashboardAccountUsable).not.toHaveBeenCalled()
+    })
+
     // Scenario: the caller passes the TCP peer as `request.remoteAddress` and the host trusts it.
     // Expected: the resolver sees the forwarded host. Why: the verifier is the other door a stream
     // authenticates through, and it must resolve the tenant the way the guard does.

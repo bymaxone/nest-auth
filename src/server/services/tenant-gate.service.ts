@@ -4,8 +4,10 @@
  *
  * In `observe` mode the gate refuses nothing. Each credential flow reports the tenant its resolver
  * decided; a tenant the registry does not hold is logged once per window and counted, and a
- * registry outage is only logged. The gate also resolves a host to its owner for
- * `registryTenantResolver` and answers the public probe.
+ * registry outage is only logged. In `enforce` mode `assertUsable` refuses an unregistered tenant
+ * (404), a suspended or pending-deletion one (403) and a registry that cannot answer (503), and
+ * counts each refusal. The gate also resolves a host to its owner for `registryTenantResolver` and
+ * answers the public probe.
  *
  * @layer Services
  */
@@ -280,27 +282,52 @@ export class TenantGateService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Reports the tenant a credential flow resolved.
+   * Checks the tenant a credential flow resolved.
    *
-   * In `observe` mode nothing is refused. A tenant the registry does not hold, one that is suspended
-   * and one that is pending deletion are each counted on every lookup and logged once per window
-   * and reason; a registry failure is counted and logged, and the flow goes on.
+   * In `observe` mode nothing is refused: a tenant the registry does not hold, one that is suspended
+   * and one that is pending deletion are each counted on every lookup and logged once per window and
+   * reason, and a registry failure is counted and logged. In `enforce` mode each of those is refused
+   * and counted under its own reason. Does nothing in `off` mode.
    *
    * @param tenantId - The id the host's resolver decided.
+   * @throws {AuthException} In `enforce` mode only: `auth.tenant_not_found` (404), `auth.tenant_suspended`
+   *   (403, `details.status` is `suspended` or `pending_deletion`) or `auth.tenant_registry_unavailable` (503).
    */
   @Pinned()
   async assertUsable(tenantId: string): Promise<void> {
     if (this.cache === null) return
-    let reason: ObservedReason | null
+    const enforcing = this.options.tenants.mode === 'enforce'
+    let found: GateTenant | null
     try {
-      const found = await pinned(this.cache.findById(tenantId))
-      reason = observedReason(found)
+      found = await pinned(this.cache.findById(tenantId))
       await pinned(this.noteDue(this.cache, found))
     } catch (error: unknown) {
       this.tally?.tenantRefusal('registry_unavailable')
       logStore(this.logger, 'AUTH_STORE_DEGRADED', 'tenant_registry_observe', error)
+      if (enforcing)
+        throw new AuthException(AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE, undefined, {
+          cause: error
+        })
       return
     }
+    if (enforcing) this.refuseUnusable(found)
+    else await pinned(this.observe(tenantId, observedReason(found)))
+  }
+
+  /** Counts and throws for a tenant that enforce mode refuses; returns for a usable one. */
+  private refuseUnusable(tenant: GateTenant | null): void {
+    if (tenant === null) {
+      this.tally?.tenantRefusal('not_found')
+      throw new AuthException(AUTH_ERROR_CODES.TENANT_NOT_FOUND)
+    }
+    if (tenant.status === 'suspended' || tenant.status === 'pending_deletion') {
+      this.tally?.tenantRefusal(tenant.status)
+      throw new AuthException(AUTH_ERROR_CODES.TENANT_SUSPENDED, { status: tenant.status })
+    }
+  }
+
+  /** Counts and logs what observe mode lets through. */
+  private async observe(tenantId: string, reason: ObservedReason | null): Promise<void> {
     if (reason === null) return
     // The registry answered, so the lookup is counted whatever happens to the log below.
     this.tally?.tenantRefusal(reason)

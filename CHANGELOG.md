@@ -44,6 +44,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   response for it next to the `403` and `409` ones. Only the declaration changes.
   **Apply to a derived backend:** a client generated from the document, or a test that pins its declared errors, sees the
   new `404` response and the four codes.
+- The tenant gate's refusal counter and its binding path now tell an outage from a refusal. The refusal reasons gained `not_found`, `suspended` and `pending_deletion`, counted when the gate refuses a lookup; the existing `*_observed` reasons still count what observe mode would refuse. `resolveTenantId` now takes the gate as a required fourth argument (`TenantObserver | null`; `null` means the caller makes no registry lookup), and rethrows what the gate refuses with. `assertTenantBinding` rethrows an outage of the tenant registry or of Redis unchanged where it answered `401 auth.token_invalid`, as the service-key guard already did, and a WebSocket ticket redeem that meets such an outage logs the store event `tenant_binding_lookup` instead of an `AUTH_WS_TICKET_REFUSED` line with reason `tenant_binding`. **Apply to a derived backend:** a host that calls `resolveTenantId` itself passes the gate or `null` as the fourth argument; a `tenantIdResolver` that throws `auth.tenant_registry_unavailable` or `auth.service_unavailable` while `enforceTenantBinding` is on now gets that `503` from the verifier and the WebSocket handshake, not `401`.
 
 ### Added
 

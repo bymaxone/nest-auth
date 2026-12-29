@@ -116,7 +116,8 @@ async function assertSameBrowser(
   }
   const resolver = deps.options.tenantIdResolver
   if (resolver !== undefined) {
-    const tenantId = await pinned(resolveTenantId(undefined, req, resolver))
+    // The resolved tenant is only compared with the one the handoff recorded, so no registry lookup is made here.
+    const tenantId = await pinned(resolveTenantId(undefined, req, resolver, null))
     if (tenantId !== record.tenantId) refuse(deps, 'tenant_mismatch')
   }
 }

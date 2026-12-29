@@ -27,6 +27,7 @@ import { ApiKeyVerifierService } from '../services/api-key-verifier.service'
 import { levelOf, tenantOf, workspaceOf } from '../utils/api-key-owner'
 import { applyFunction, freezeObject, hasOwn } from '../utils/captured-builtins'
 import { resolveClientAddress } from '../utils/client-address'
+import { isRegistryUnavailable } from '../utils/is-registry-unavailable'
 import { assertRootIsStandard, rethrowRefusal } from '../utils/object-prototype-guard'
 import { attachedApiKey } from '../utils/request-attachments'
 import { runDetached } from '../utils/run-detached'
@@ -43,13 +44,6 @@ function principalOf(key: AuthApiKey): ApiKeyPrincipal {
     workspaceId: workspaceOf(key),
     level: levelOf(key)
   })
-}
-
-/** Whether `error` is the typed 503 of a tenant registry that could not answer. */
-function isRegistryUnavailable(error: unknown): boolean {
-  if (!(error instanceof AuthException)) return false
-  const body = error.getResponse() as { error?: { code?: unknown } }
-  return body.error?.code === AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE
 }
 
 /** A request after this guard admitted it. */

@@ -111,7 +111,7 @@ export class AuthMetrics implements MetricsContributor {
     })
     new Counter({
       name: 'bymax_auth_tenant_refusals_total',
-      help: 'Tenant lookups the gate would refuse once it enforces, by reason (observe mode).',
+      help: 'Tenant lookups the gate refused, or in observe mode would refuse, by reason.',
       labelNames: ['reason'],
       registers: [registry],
       collect(): void {

@@ -31,14 +31,17 @@ export type LoginOutcome = (typeof LOGIN_OUTCOMES)[number]
 /** What a refresh attempt ended as, one of {@link REFRESH_OUTCOMES}. */
 export type RefreshOutcome = (typeof REFRESH_OUTCOMES)[number]
 /**
- * Why a tenant lookup would be refused once the gate enforces; observe mode reports these four and
- * refuses nothing. The plain `suspended`, `pending_deletion` and `not_found` are reserved for the
- * stage that really refuses.
+ * Why a tenant lookup was, or in observe mode would be, refused. The three `*_observed` reasons
+ * count what observe mode lets through; `not_found`, `suspended` and `pending_deletion` count what
+ * enforce mode refuses; `registry_unavailable` counts a lookup the registry could not answer in either.
  */
 export const TENANT_REFUSAL_REASONS = [
   'unregistered_observed',
   'suspended_observed',
   'pending_deletion_observed',
+  'not_found',
+  'suspended',
+  'pending_deletion',
   'registry_unavailable'
 ] as const
 

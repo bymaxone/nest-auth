@@ -157,6 +157,24 @@ describe('WsTicketService.redeem under enforceTenantBinding', () => {
     expectEvent(warn, 'AUTH_WS_TICKET_REFUSED', { reason: 'tenant_binding' })
   })
 
+  // A registry that cannot answer is an outage the caller can retry, not a ticket to call invalid: the 503
+  // reaches the caller, and the log says the lookup failed rather than that the binding refused.
+  it.each([
+    ['the tenant registry', AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE],
+    ['Redis', AUTH_ERROR_CODES.SERVICE_UNAVAILABLE]
+  ] as const)(
+    'rethrows an outage of %s and does not log a binding refusal',
+    async (_name, code) => {
+      tenantIdResolver.mockRejectedValueOnce(new AuthException(code))
+
+      await expect(
+        service.redeem('t', undefined, { request: handshake('acme.example.com') })
+      ).rejects.toMatchObject({ response: { error: { code } } })
+
+      expect(eventsReceived(warn)).toEqual(['AUTH_STORE_DEGRADED'])
+    }
+  )
+
   // `X-Forwarded-Host` from a peer the host does not trust is the client choosing its own host:
   // the `Host` header stands, and it names another tenant.
   it('ignores a forwarded host sent by an untrusted peer', async () => {
