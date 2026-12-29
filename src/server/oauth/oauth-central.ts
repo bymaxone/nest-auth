@@ -16,6 +16,7 @@ import { AuthException } from '../errors/auth-exception'
 import type { AuthResult, OAuthMfaChallengeResult } from '../interfaces/auth-result.interface'
 import { logEvent } from '../observability/log-event'
 import type { AuthRedisService } from '../redis/auth-redis.service'
+import type { TenantGateService } from '../services/tenant-gate.service'
 import type { WorkspaceInvitationAcceptService } from '../services/workspace-invitation-accept.service'
 import { resolveTenantId, type TenantObserver } from '../utils/resolve-tenant-id'
 import { checked, pinned } from '../utils/settle'
@@ -93,8 +94,8 @@ export interface RedeemDeps {
   readonly invitations: WorkspaceInvitationAcceptService | null
   readonly redis: Pick<AuthRedisService, 'getdel' | 'setIfAbsent'>
   readonly logger: Pick<LoggerService, 'log' | 'warn' | 'error'>
-  /** What tells whether the tenant of a redeemed handoff may sign in; `null` when no gate is wired. */
-  readonly tenantGate: TenantObserver | null
+  /** What tells whether the tenant of a redeemed handoff may sign in and which hosts are tenants'; `null` when no gate is wired. */
+  readonly tenantGate: (TenantObserver & Pick<TenantGateService, 'isHostAllowed'>) | null
 }
 
 function refuse(deps: RedeemDeps, reason: string): never {
@@ -110,7 +111,12 @@ async function assertSameBrowser(
   req: Request,
   stateCookie: string | undefined
 ): Promise<void> {
-  const rules = { central, secureCookies: deps.options.secureCookies, logger: deps.logger }
+  const rules = {
+    central,
+    secureCookies: deps.options.secureCookies,
+    logger: deps.logger,
+    tenantGate: deps.tenantGate
+  }
   const origin = await pinned(originOfRequest(req, rules))
   if (origin !== record.originHost) refuse(deps, 'host_mismatch')
   if (stateCookie === undefined || !timingSafeCompare(sha256(stateCookie), record.stateHash)) {

@@ -5,6 +5,7 @@
  * @layer Test
  */
 
+import type { TenantStatus as SharedTenantStatus } from '../../../shared/constants/tenant-statuses'
 import { createInMemoryTenantRegistry } from '../../../testing/in-memory-tenant-registry'
 import { stubOf } from '../../__tests__/stub-of'
 import type { ResolvedOptions } from '../../config/resolved-options'
@@ -22,7 +23,7 @@ export const BASE_DOMAIN = 'app.example.com'
 export const TENANT_ID = 'tenant-1'
 
 /** What a spec can do to the tenant the registry holds. */
-export type TenantStatus = 'active' | 'suspended'
+export type TenantStatus = SharedTenantStatus
 
 /** The gate, the tally it counts into, and the registry behind it. */
 export interface RealGate {
@@ -88,7 +89,7 @@ export async function realGate(
       status,
       createdAt: new Date('2026-01-01T00:00:00Z'),
       suspendedAt: status === 'suspended' ? new Date('2026-02-01T00:00:00Z') : null,
-      deletionScheduledFor: null,
+      deletionScheduledFor: status === 'pending_deletion' ? new Date('2099-01-01T00:00:00Z') : null,
       metadata: {}
     })
   }

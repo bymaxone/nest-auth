@@ -201,7 +201,8 @@ export class OAuthService {
       originOfRequest(req, {
         central,
         secureCookies: this.options.secureCookies,
-        logger: this.logger
+        logger: this.logger,
+        tenantGate: this.tenantGate
       })
     )
     if (origin === null) {
@@ -375,7 +376,8 @@ export class OAuthService {
     const rules = {
       central: this.options.oauth?.centralCallback as ResolvedCentralCallback,
       secureCookies: this.options.secureCookies,
-      logger: this.logger
+      logger: this.logger,
+      tenantGate: this.tenantGate
     }
     const origin = await pinned(vetStoredOrigin(rules, record.originHost))
     if (origin === null) {

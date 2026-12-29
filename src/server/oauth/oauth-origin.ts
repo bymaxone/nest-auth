@@ -12,6 +12,7 @@ import type { Request } from 'express'
 
 import type { ResolvedCentralCallback } from '../config/oauth-central-callback-options'
 import { logEvent } from '../observability/log-event'
+import type { TenantGateService } from '../services/tenant-gate.service'
 import { allows, parseAllowedHost } from '../utils/allowed-host'
 import { URLOf } from '../utils/captured-builtins'
 import { normaliseHost, type NormalisedHost } from '../utils/normalise-host'
@@ -24,6 +25,8 @@ export interface OriginRules {
   readonly logger: Pick<LoggerService, 'log' | 'warn' | 'error'>
   /** Cookies are `Secure`, so an origin over plain http is refused. */
   readonly secureCookies: boolean
+  /** What tells whether a registered tenant owns a host; `null` when no gate is wired. */
+  readonly tenantGate: Pick<TenantGateService, 'isHostAllowed'> | null
 }
 
 /** The default port of an http(s) scheme, or `undefined` for any other text, an inherited member's name included. */
@@ -51,6 +54,41 @@ async function askHost(rules: OriginRules, host: NormalisedHost): Promise<boolea
 }
 
 /**
+ * Whether a registered tenant owns the host. Asked only for a host without a port other than the scheme's own:
+ * a tenant's address never carries one. A registry failure is a refusal, logged once as `host_check_failed`.
+ */
+async function ownedByTenant(
+  rules: OriginRules,
+  host: NormalisedHost,
+  defaultPort: string
+): Promise<boolean> {
+  if (rules.tenantGate === null) return false
+  if (host.port !== null && host.port !== defaultPort) return false
+  try {
+    return await pinned(rules.tenantGate.isHostAllowed(host.host))
+  } catch {
+    logEvent(rules.logger, 'AUTH_OAUTH_ORIGIN_REFUSED', { reason: 'host_check_failed' })
+    return false
+  }
+}
+
+/** Whether the host may start a flow: it is listed, else the host's own function decides, else the registry does. */
+async function admits(
+  rules: OriginRules,
+  host: NormalisedHost,
+  defaultPort: string
+): Promise<boolean> {
+  const listed = rules.central.allowedHosts.some((entry) => {
+    const parsed = parseAllowedHost(entry)
+    return parsed !== null && allows(parsed, host, defaultPort)
+  })
+  if (listed) return true
+  // The host's own function, when given, keeps the decision: the registry is not asked behind it.
+  if (rules.central.isAllowedHost !== undefined) return await pinned(askHost(rules, host))
+  return await pinned(ownedByTenant(rules, host, defaultPort))
+}
+
+/**
  * Answers the canonical origin (`scheme://host[:port]`, the default port dropped) when the allow-list or the
  * host's function allows it, and `null` otherwise.
  */
@@ -63,11 +101,7 @@ export async function vetOrigin(
   if (defaultPort === undefined || (scheme === 'http' && rules.secureCookies)) return null
   const host = normaliseHost(hostText)
   if (host === null) return null
-  const listed = rules.central.allowedHosts.some((entry) => {
-    const parsed = parseAllowedHost(entry)
-    return parsed !== null && allows(parsed, host, defaultPort)
-  })
-  if (!listed && !(await pinned(askHost(rules, host)))) return null
+  if (!(await pinned(admits(rules, host, defaultPort)))) return null
   const port = host.port === null || host.port === defaultPort ? '' : `:${host.port}`
   return checked(`${scheme}://${host.host}${port}`)
 }
