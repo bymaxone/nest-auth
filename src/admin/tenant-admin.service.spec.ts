@@ -597,4 +597,34 @@ describe('TenantAdminService', () => {
       })
     })
   })
+  // Scenario: each status write is called through the service. Expected: it reaches the status actions and
+  // answers the stored row, so the service is a thin delegate with no rule of its own.
+  describe('the status writes', () => {
+    it('suspends, resumes, schedules and cancels through the status actions', async () => {
+      const registry = await seeded()
+      const hooks = { onAdminAction: (): Promise<void> => Promise.resolve() }
+      const options = optionsOf('observe')
+      const service = new TenantAdminService(
+        options,
+        registry,
+        new TenantAdminActions(options, new AdminAuditRunner(hooks), undefined, registry),
+        new TenantStatusActions(options, new AdminAuditRunner(hooks), undefined, registry)
+      )
+      const id = { tenantId: 'acme-id' }
+
+      await expect(service.suspendTenant(id, PLATFORM)).resolves.toMatchObject({
+        status: 'suspended'
+      })
+      await expect(service.resumeTenant(id, PLATFORM)).resolves.toMatchObject({ status: 'active' })
+      await expect(
+        service.scheduleTenantDeletion(
+          { ...id, deleteAfter: new Date(Date.now() + 86_400_000) },
+          PLATFORM
+        )
+      ).resolves.toMatchObject({ status: 'pending_deletion' })
+      await expect(service.cancelTenantDeletion(id, PLATFORM)).resolves.toMatchObject({
+        status: 'active'
+      })
+    })
+  })
 })

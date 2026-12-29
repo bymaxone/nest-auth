@@ -175,6 +175,12 @@ function loose(h: Harness, method: Method, input: unknown): Promise<AuthTenant> 
 }
 const SUSPENDED_AT = new Date('2026-02-01T00:00:00Z')
 
+const poisoned = {
+  get then(): never {
+    throw new Error('host secret')
+  }
+}
+
 describe('TenantStatusActions — suspend and resume', () => {
   // Scenario: an active tenant is suspended. Expected: status and suspendedAt written, version up one,
   // the cache rewritten between `requested` and `succeeded`, and the reason kept in the event.
@@ -603,6 +609,16 @@ describe('TenantStatusActions — the row the registry answers', () => {
     }
   )
 
+  it('a read that answers another tenant is 503 and writes nothing', async () => {
+    const h = await harness({ readAnswer: (held) => held && { ...held, id: 'other' } })
+
+    await expect(h.actions.suspendTenant(ID, PLATFORM)).rejects.toMatchObject(
+      rejected('auth.tenant_registry_unavailable')
+    )
+
+    expect(h.order).not.toContain('registry:update')
+  })
+
   it.each(CALLS)(
     '%s: a malformed row is 500 auth.internal, failed with registryAnswered',
     async (method, input, patch) => {
@@ -659,11 +675,6 @@ describe('TenantStatusActions — the row the registry answers', () => {
   })
 
   it('an answer whose then throws closes the record and does not leak the host error', async () => {
-    const poisoned = {
-      get then(): never {
-        throw new Error('host secret')
-      }
-    }
     const h = await harness()
     h.registry.update = (): Promise<never> => Promise.resolve(poisoned) as Promise<never>
 
@@ -677,11 +688,6 @@ describe('TenantStatusActions — the row the registry answers', () => {
   })
 
   it('a find whose answer has a throwing then is refused before any event', async () => {
-    const poisoned = {
-      get then(): never {
-        throw new Error('host secret')
-      }
-    }
     const h = await harness({ readAnswer: () => poisoned })
 
     const failure: unknown = await h.actions
@@ -711,13 +717,12 @@ describe('TenantStatusActions — the row the registry answers', () => {
 })
 
 describe('TenantStatusActions — the instant that passes while the audit waits', () => {
-  // Only the date is moved: timers keep running on real time, so the audit hook and the writes still settle.
+  // Only the date is moved: timers keep running, so the audit hook and the writes still settle.
   const clock = (now: number): void => void jest.useFakeTimers({ now, advanceTimers: true })
   afterEach(() => jest.useRealTimers())
 
-  // Scenario: the instant of a pending deletion passes while the audit hook answers `requested`, or (a
-  // cancel) while the report record is forgotten. Expected: 409 `status`, the record closed `failed`, the
-  // row not updated; in the audit wait nothing is forgotten either (a repeated report is allowed).
+  // Scenario: the instant passes in the audit wait or (a cancel) while the report record is forgotten.
+  // Expected: 409 `status`, the record closed `failed`, the row not updated.
   it.each<['duringRequested' | 'duringForget', 'cancelTenantDeletion' | 'scheduleTenantDeletion']>([
     ['duringRequested', 'cancelTenantDeletion'],
     ['duringRequested', 'scheduleTenantDeletion'],
