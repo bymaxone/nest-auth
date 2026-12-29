@@ -122,7 +122,8 @@ describe('observability against @bymax-one/nest-core', () => {
       samples.map((line) => /outcome="([^"]*)"/.exec(line)?.[1]).filter(Boolean)
     )
 
-    expect(samples).toHaveLength(2 * (5 + 4 + 3) + 5)
+    // One lockout sample and seven tenant-refusal reasons.
+    expect(samples).toHaveLength(2 * (5 + 4 + 3) + 1 + 7)
     expect([...planes].sort()).toEqual(['dashboard', 'platform'])
     expect([...outcomes].sort()).toEqual(
       [

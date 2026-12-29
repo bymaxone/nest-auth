@@ -49,22 +49,26 @@ import { assertWellFormed } from './unpaired-surrogate'
  * @param dtoTenantId - The tenant the caller named in the request body, if any. `null` and
  *   `undefined` both mean the body named none.
  * @param req - The request, handed to the configured resolver.
- * @param resolver - The configured `tenantIdResolver`, if any.
- * @param observer - The tenant gate, when the registry is consulted. It is told which tenant the
- *   flow resolved and never changes the outcome: in `observe` mode it only counts and logs.
+ * @param resolver - The configured `tenantIdResolver`, or `undefined` when none is set.
+ * @param observer - The tenant gate, or `null` for a caller that must not consult the registry. It
+ *   is required so a caller that forgets it fails to compile. The gate is told which tenant the flow
+ *   resolved: in `observe` mode it counts and logs and the flow goes on, in `enforce` mode it throws
+ *   for a tenant that is unregistered, suspended or pending deletion, or when the registry cannot answer.
  * @returns The resolved tenant when a resolver is configured, otherwise the body's value.
  * @throws {@link AuthException} with `VALIDATION` when no resolver is configured and the body
  *   named no tenant, so nothing in the request can scope it — or when a resolver IS configured
- *   and the body named one anyway, which the deployment does not honour.
+ *   and the body named one anyway, which the deployment does not honour. With an `observer` in
+ *   `enforce` mode also `auth.tenant_not_found` (404), `auth.tenant_suspended` (403) and
+ *   `auth.tenant_registry_unavailable` (503).
  */
 export async function resolveTenantId(
   dtoTenantId: string | null | undefined,
   req: Request,
-  resolver?: (req: TenantResolverRequest) => string | Promise<string>,
-  observer?: TenantObserver | null
+  resolver: ((req: TenantResolverRequest) => string | Promise<string>) | undefined,
+  observer: TenantObserver | null
 ): Promise<string> {
   const tenantId = await pinned(decide(dtoTenantId, req, resolver))
-  if (observer) await pinned(observer.assertUsable(tenantId))
+  if (observer !== null) await pinned(observer.assertUsable(tenantId))
   return tenantId
 }
 

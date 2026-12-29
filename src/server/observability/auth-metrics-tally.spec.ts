@@ -29,6 +29,9 @@ describe('AuthMetricsTally', () => {
       unregistered_observed: 0,
       suspended_observed: 0,
       pending_deletion_observed: 0,
+      not_found: 0,
+      suspended: 0,
+      pending_deletion: 0,
       registry_unavailable: 0
     })
   })
@@ -75,6 +78,9 @@ describe('AuthMetricsTally', () => {
       unregistered_observed: 2,
       suspended_observed: 0,
       pending_deletion_observed: 0,
+      not_found: 0,
+      suspended: 0,
+      pending_deletion: 0,
       registry_unavailable: 1
     })
   })

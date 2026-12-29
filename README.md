@@ -2175,7 +2175,8 @@ of a tenant row for a client.
 `bymax_auth_tenant_refusals_total{reason="unregistered_observed"}`. A tenant that is suspended or pending deletion is let
 through too, logged as `AUTH_TENANT_UNUSABLE` (fields `tenantId` and `reason`) once per tenant, reason and cache window, and
 counted as `reason="suspended_observed"` or `reason="pending_deletion_observed"`; a tenant that changes reason inside a window
-is logged again. A registry that cannot answer is logged, counted as `reason="registry_unavailable"` and let through. A slow registry can delay a credential request by up to 3 seconds per registry read that misses the cache in observe
+is logged again. A registry that cannot answer is logged, counted as `reason="registry_unavailable"` and let through; so is a
+row whose `status` is not one of `TENANT_STATUSES`. A slow registry can delay a credential request by up to 3 seconds per registry read that misses the cache in observe
 mode, apart from the Redis commands, which the
 client's `commandTimeout` bounds. With the default
 `mode: 'off'` nothing reads the registry. Options: `reservedLabels` (labels a tenant may not take, besides the built-in list),
@@ -2184,8 +2185,8 @@ client's `commandTimeout` bounds. With the default
 
 `registryTenantResolver({ baseDomain })` is a ready `tenantIdResolver`: `acme.example.com` resolves to the tenant whose host
 label is `acme`, and any other host to the tenant that lists it as a domain. An IP address, an apex, a reserved label, a
-malformed host or an unknown name answers `auth.tenant_not_found`, and a registry that cannot answer answers
-`auth.tenant_registry_unavailable` (503), never "invalid credential". With this resolver and a non-zero `cacheTtlSeconds`, a Redis outage answers 503 as well,
+malformed host or an unknown name answers `auth.tenant_not_found`, and a registry that cannot answer, or a row whose `status`
+is not one of `TENANT_STATUSES`, answers `auth.tenant_registry_unavailable` (503), never "invalid credential". With this resolver and a non-zero `cacheTtlSeconds`, a Redis outage answers 503 as well,
 even when the registry is healthy: the answer is read through the Redis cache. One resolver belongs to one module: passing it to two
 modules fails at boot, and it needs `tenants.mode` other than `off`. Keep your own resolver during observe, and switch to
 `registryTenantResolver` when the counter is flat: that resolver refuses an unknown host in observe mode too.
@@ -2193,6 +2194,7 @@ modules fails at boot, and it needs `tenants.mode` other than `off`. Keep your o
 `controllers.tenantProbe: true` (off by default) mounts `GET /tenants/probe?host=`, a public, rate-limited answer to
 `{ exists }` for a host name in any letter case, cacheable for 60 seconds. It needs `tenants.mode` other than `off` and
 `registryTenantResolver` as the `tenantIdResolver`, because the probe reads the base domain from it; boot fails otherwise.
+A registry that cannot answer, or a row whose `status` is not one of `TENANT_STATUSES`, answers the probe `503 auth.tenant_registry_unavailable` (`no-store`), not `{ exists }`.
 With `mode` other than `off`, the bound registry must implement `findById`, `findByHostLabel` and `findByDomain`; boot
 fails naming the missing method.
 
@@ -2808,7 +2810,7 @@ A Nest `Logger` calls the host logger and discards what it returns, so a host lo
 The fields that name a step come from sets the library owns, typed in the code and listed here; none is ever text a host or a store wrote.
 
 - **`hook`** of `AUTH_HOOK_FAILED`: `beforeRegister`, `afterRegister`, `beforeLogin`, `afterLogin`, `afterLogout`, `afterPlatformLogout`, `onLoginFailed`, `onLockout`, `onRefreshTokenReuseDetected`, `afterMfaEnabled`, `afterMfaDisabled`, `afterMfaRecoveryCodesRegenerated`, `onNewSession`, `afterEmailVerified`, `afterPasswordReset`, `onOAuthLogin`, `afterInvitationAccepted`, `onSessionEvicted`, `onSessionsRevoked`, `onApiKeyRequest`, `onApiKeyLifecycle`, `onAdminAction`, `beforeWorkspaceCreate`, `onWorkspaceEvent`, `beforeAccountDeletion`, `afterAccountDeletion`, `onAccountDeletionScheduled`, `onAccountDeletionCancelled`, `afterProfileUpdated`, `onEmailChangeLifecycle`, `updateLastLogin`, `accessDenied`, `maxSessionsResolver`.
-- **`operation`** of `AUTH_STORE_FAILED` and `AUTH_STORE_DEGRADED`: `account_status_cache_write`, `api_key_last_used_flush`, `api_key_lookup`, `api_key_tenant`, `cache_invalidation`, `dead_member_prune`, `grace_pointer_prune`, `logout_marker_clear`, `logout_owner_keep`, `mfa_lock_release`, `mfa_reencryption`, `new_session_user_lookup`, `redis` (a failed call of the Redis store that is not an outage; written `redis:<family>`, such as `redis:rl`, `redis:lf` or `redis:ep`, when the first key the command names has a family), `register_resend_cooldown`, `rehash_on_verify`, `resend_cooldown_release`, `reset_account_lookup`, `reset_cooldown_release`, `reset_cooldown_store`, `reset_issue`, `session_cleanup`, `session_detail_read`, `session_detail_rotation`, `session_record_read`, `tenant_deletion_due`, `tenant_registry_observe`, `workspace_cache_read`, `workspace_cache_write`.
+- **`operation`** of `AUTH_STORE_FAILED` and `AUTH_STORE_DEGRADED`: `account_status_cache_write`, `api_key_last_used_flush`, `api_key_lookup`, `api_key_tenant`, `cache_invalidation`, `dead_member_prune`, `grace_pointer_prune`, `logout_marker_clear`, `logout_owner_keep`, `mfa_lock_release`, `mfa_reencryption`, `new_session_user_lookup`, `redis` (a failed call of the Redis store that is not an outage; written `redis:<family>`, such as `redis:rl`, `redis:lf` or `redis:ep`, when the first key the command names has a family), `register_resend_cooldown`, `rehash_on_verify`, `resend_cooldown_release`, `reset_account_lookup`, `reset_cooldown_release`, `reset_cooldown_store`, `reset_issue`, `session_cleanup`, `session_detail_read`, `session_detail_rotation`, `session_record_read`, `tenant_binding_lookup`, `tenant_deletion_due`, `tenant_registry_lookup`, `tenant_registry_observe`, `workspace_cache_read`, `workspace_cache_write`.
 - **`kind`** of `AUTH_DELIVERY_FAILED`: `passwordResetToken`, `passwordResetOtp`, `emailVerificationOtp`, `passwordChanged`, `emailChangeVerification`, `emailChanged`, `emailChangeCancelled`, `accountDeletionScheduled`, `mfaEnabled`, `mfaDisabled`, `newSessionAlert`, `invitation`, `workspaceInvitation`, `email_verification_otp`, `password_changed_notice`, `password_reset_token`, `password_reset_otp`, `mfa_enabled_notice`, `mfa_disabled_notice`, `mfa_reset_notice`, `email_change_notice`, `email_change_cancelled_notice`.
 
 ---

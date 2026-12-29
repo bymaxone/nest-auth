@@ -17,10 +17,16 @@ export const TENANTS_MAX_DELETION_DELAY_DAYS = 365
 /** A host label: lower case ASCII letters, digits and inner hyphens, 1 to 63 characters. */
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u
 
+/**
+ * Wider than the public {@link TenantsMode}: the option validator refuses `'enforce'`, so only
+ * resolved options can carry it.
+ */
+export type ResolvedTenantsMode = TenantsMode | 'enforce'
+
 /** The tenants group with every field present. */
 export interface ResolvedTenantsOptions {
   /** Whether and how the registry is consulted. */
-  readonly mode: TenantsMode
+  readonly mode: ResolvedTenantsMode
   /** Every label a tenant may not take: the built-in list plus the host's own, each once. */
   readonly reservedLabels: readonly string[]
   /** Seconds a registry answer is cached; `0` disables the cache. */

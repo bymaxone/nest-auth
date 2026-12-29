@@ -4,8 +4,10 @@
  *
  * In `observe` mode the gate refuses nothing. Each credential flow reports the tenant its resolver
  * decided; a tenant the registry does not hold is logged once per window and counted, and a
- * registry outage is only logged. The gate also resolves a host to its owner for
- * `registryTenantResolver` and answers the public probe.
+ * registry outage is only logged. In `enforce` mode `assertUsable` refuses an unregistered tenant
+ * (404), a suspended or pending-deletion one (403) and a registry that cannot answer (503), and
+ * counts each refusal. The gate also resolves a host to its owner for `registryTenantResolver` and
+ * answers the public probe.
  *
  * @layer Services
  */
@@ -60,6 +62,17 @@ type ObservedReason = Extract<
   TenantRefusalReason,
   'unregistered_observed' | 'suspended_observed' | 'pending_deletion_observed'
 >
+
+/** What enforce mode refuses a tenant for. */
+type RefusedReason = Extract<TenantRefusalReason, 'not_found' | 'suspended' | 'pending_deletion'>
+
+/** The reasons the gate counts and logs for a tenant it found unusable, in either mode. */
+type ReportedReason = ObservedReason | RefusedReason
+
+/** Whether the reason is a tenant the registry does not hold. */
+function isUnregistered(reason: ReportedReason): boolean {
+  return reason === 'unregistered_observed' || reason === 'not_found'
+}
 
 /** The reason a looked-up tenant would be refused once the gate enforces, or `null` for a usable one. */
 function observedReason(tenant: GateTenant | null): ObservedReason | null {
@@ -280,27 +293,54 @@ export class TenantGateService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Reports the tenant a credential flow resolved.
+   * Checks the tenant a credential flow resolved.
    *
-   * In `observe` mode nothing is refused. A tenant the registry does not hold, one that is suspended
-   * and one that is pending deletion are each counted on every lookup and logged once per window
-   * and reason; a registry failure is counted and logged, and the flow goes on.
+   * In `observe` mode nothing is refused: a tenant the registry does not hold, one that is suspended
+   * and one that is pending deletion are each counted on every lookup and logged once per window and
+   * reason, and a registry failure is counted and logged. In `enforce` mode each of those is refused
+   * and counted under its own reason. Does nothing in `off` mode.
    *
    * @param tenantId - The id the host's resolver decided.
+   * @throws {AuthException} In `enforce` mode only: `auth.tenant_not_found` (404), `auth.tenant_suspended`
+   *   (403, `details.status` is `suspended` or `pending_deletion`) or `auth.tenant_registry_unavailable` (503).
    */
   @Pinned()
   async assertUsable(tenantId: string): Promise<void> {
     if (this.cache === null) return
-    let reason: ObservedReason | null
+    const enforcing = this.options.tenants.mode === 'enforce'
+    let found: GateTenant | null
     try {
-      const found = await pinned(this.cache.findById(tenantId))
-      reason = observedReason(found)
+      found = await pinned(this.cache.findById(tenantId))
       await pinned(this.noteDue(this.cache, found))
     } catch (error: unknown) {
       this.tally?.tenantRefusal('registry_unavailable')
-      logStore(this.logger, 'AUTH_STORE_DEGRADED', 'tenant_registry_observe', error)
-      return
+      if (!enforcing) {
+        logStore(this.logger, 'AUTH_STORE_DEGRADED', 'tenant_registry_observe', error)
+        return
+      }
+      logStore(this.logger, 'AUTH_STORE_FAILED', 'tenant_registry_lookup', error)
+      throw new AuthException(AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE, undefined, {
+        cause: error
+      })
     }
+    if (enforcing) await pinned(this.refuseUnusable(tenantId, found))
+    else await pinned(this.report(tenantId, observedReason(found)))
+  }
+
+  /** Counts, logs and throws for a tenant that enforce mode refuses; returns for an active one. */
+  private async refuseUnusable(tenantId: string, tenant: GateTenant | null): Promise<void> {
+    if (tenant === null) {
+      await pinned(this.report(tenantId, 'not_found'))
+      throw new AuthException(AUTH_ERROR_CODES.TENANT_NOT_FOUND)
+    }
+    const { status } = tenant
+    if (status === 'active') return
+    await pinned(this.report(tenantId, status))
+    throw new AuthException(AUTH_ERROR_CODES.TENANT_SUSPENDED, { status })
+  }
+
+  /** Counts a tenant the gate saw as unusable, then logs it once per window; a failed log changes nothing. */
+  private async report(tenantId: string, reason: ReportedReason | null): Promise<void> {
     if (reason === null) return
     // The registry answered, so the lookup is counted whatever happens to the log below.
     this.tally?.tenantRefusal(reason)
@@ -311,18 +351,17 @@ export class TenantGateService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async logOncePerWindow(tenantId: string, reason: ObservedReason): Promise<void> {
+  private async logOncePerWindow(tenantId: string, reason: ReportedReason): Promise<void> {
     const ttl = Math.max(1, this.options.tenants.cacheTtlSeconds)
-    const key = `tn:${reason === 'unregistered_observed' ? 'unreg' : reason}:${sha256(tenantId)}`
+    const key = `tn:${isUnregistered(reason) ? 'unreg' : reason}:${sha256(tenantId)}`
     const first = await pinned(this.redis.setIfAbsent(key, '1', ttl))
     if (!first) return
     this.writeObserved(tenantId.slice(0, 128), reason)
   }
 
-  /** Writes the event for a tenant id the host's resolver decided, already cut to 128 characters. */
-  private writeObserved(tenantId: string, reason: ObservedReason): void {
-    if (reason === 'unregistered_observed')
-      logEvent(this.logger, 'AUTH_TENANT_UNREGISTERED', { tenantId })
+  /** Writes the event for a tenant id the flow decided, already cut to 128 characters. */
+  private writeObserved(tenantId: string, reason: ReportedReason): void {
+    if (isUnregistered(reason)) logEvent(this.logger, 'AUTH_TENANT_UNREGISTERED', { tenantId })
     else logEvent(this.logger, 'AUTH_TENANT_UNUSABLE', { tenantId, reason })
   }
 }

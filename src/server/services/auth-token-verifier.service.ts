@@ -20,8 +20,11 @@ import {
 } from '../guards/utils/assert-token-type'
 import type { DashboardJwtPayload, PlatformJwtPayload } from '../interfaces/jwt-payload.interface'
 import type { WorkspaceRoleList } from '../interfaces/workspace-options.interface'
+import { logStore } from '../observability/log-event'
+import { isServiceUnavailable } from '../redis/redis-outage'
 import { assertTenantBinding, tenantBindingEnforced } from '../utils/assert-tenant-binding'
 import type { HandshakeLike } from '../utils/handshake-request'
+import { isRegistryUnavailable } from '../utils/is-registry-unavailable'
 import { assertRootIsStandard, refusedOr } from '../utils/object-prototype-guard'
 import { assertPlatformMfaPolicy } from '../utils/platform-mfa-policy'
 import { assertWorkspaceId } from '../utils/resolve-request-workspace'
@@ -287,6 +290,10 @@ export class AuthTokenVerifierService {
    *   `EMAIL_NOT_VERIFIED` code when the account is no longer usable, whether or not a challenge is
    *   pending; or `MFA_REQUIRED` when the account is usable, has MFA enabled and this token
    *   predates its challenge.
+   * @throws {@link AuthException} with `TENANT_REGISTRY_UNAVAILABLE` or `SERVICE_UNAVAILABLE`, as the
+   *   resolver threw it, when `enforceTenantBinding` is on, a `request` was passed and the registry
+   *   or Redis could not answer; the outage is logged as `AUTH_STORE_FAILED` and never reads as a
+   *   bad token.
    * @throws {@link AuthException} with `auth.validation` naming `workspaceId`, only after the token is
    *   verified, when `options.workspace` carries a malformed id or workspaces are not enabled.
    * @throws {TypeError} When `options.plane` is neither `'dashboard'` nor `'platform'` — a caller
@@ -451,11 +458,19 @@ export class AuthTokenVerifierService {
    *
    * @param tenantId - The tenant the token was issued for.
    * @param request - The request the token arrived on, when the caller supplied one.
-   * @throws {@link AuthException} with `TOKEN_INVALID` as {@link assertTenantBinding} documents.
+   * @throws {@link AuthException} with `TOKEN_INVALID` as {@link assertTenantBinding} documents, or
+   *   with the `TENANT_REGISTRY_UNAVAILABLE` / `SERVICE_UNAVAILABLE` outage it rethrows, logged here.
    */
   private async assertBound(tenantId: string, request: HandshakeLike | undefined): Promise<void> {
     if (request !== undefined) {
-      await pinned(assertTenantBinding(this.options, request, tenantId))
+      try {
+        await pinned(assertTenantBinding(this.options, request, tenantId))
+      } catch (error) {
+        // An outage the caller can retry is a store event, not a refusal of the token.
+        if (isRegistryUnavailable(error) || isServiceUnavailable(error))
+          logStore(this.logger, 'AUTH_STORE_FAILED', 'tenant_binding_lookup', error)
+        throw error
+      }
       return
     }
     if (tenantBindingEnforced(this.options) && !this.warnedUnbound) {
