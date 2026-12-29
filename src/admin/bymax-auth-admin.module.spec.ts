@@ -20,7 +20,9 @@ import {
   BYMAX_AUTH_WORKSPACE_REPOSITORY,
   BymaxAuthModule,
   MembershipService,
-  WorkspaceInvitationService
+  WorkspaceAccessService,
+  WorkspaceInvitationService,
+  WorkspaceService
 } from '@bymax-one/nest-auth'
 
 import { completeEmailProvider } from '../server/__tests__/complete-email-provider'
@@ -103,7 +105,10 @@ const WORKSPACE_PROVIDERS = [
       BYMAX_AUTH_OPTIONS,
       BYMAX_AUTH_ADMIN_WORKSPACES,
       BYMAX_AUTH_ADMIN_USERS,
+      AdminAuditRunner,
       { token: MembershipService, optional: true },
+      { token: WorkspaceService, optional: true },
+      { token: WorkspaceAccessService, optional: true },
       { token: WorkspaceInvitationService, optional: true }
     ]
   }

@@ -144,6 +144,7 @@ const SKIP_CONTROLLER_PATHS = [
   'password/resend-otp',
   'mfa/challenge',
   'invitations/accept',
+  'oauth/handoff',
   'email/change/confirm',
   'platform/login',
   'platform/refresh',

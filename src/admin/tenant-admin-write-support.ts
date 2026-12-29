@@ -2,14 +2,31 @@
  * @fileoverview What every tenant write shares: how a registry failure is told, the row it answers with,
  * and the audit around it.
  *
+ * A write opens its audit record, calls the registry once or more, checks the row the registry answered
+ * against what the port promises, overwrites the cache and closes the record. The answer of the host is
+ * boxed before it is read, because returning the host's object from an async function would read its
+ * `then` once more, outside any `try`.
+ *
  * @layer Admin
  */
 
 import { AUTH_ERROR_CODES, AuthException, isTenantConflict } from '@bymax-one/nest-auth'
-import type { AdminAuditActor, AuthTenant } from '@bymax-one/nest-auth'
+import type {
+  AdminAuditActor,
+  AuthTenant,
+  TenantGateService,
+  TenantStatus
+} from '@bymax-one/nest-auth'
 
-import type { AdminAuditRunner } from './admin-audit-runner'
+import type { AdminAuditRecord, AdminAuditRunner } from './admin-audit-runner'
 import { readTenant } from './tenant-admin-rows'
+
+/** What the row a write answers must be: its id, its version and, when named, its status. */
+export interface PromisedRow {
+  readonly id: string
+  readonly version: number
+  readonly status?: TenantStatus
+}
 
 /**
  * The `409 auth.tenant_conflict` for one field.
@@ -22,17 +39,48 @@ export function tenantConflict(field: string): AuthException {
 }
 
 /**
- * Runs one registry call: a collision is the caller's `auth.tenant_conflict`, anything else the host's outage.
+ * Records `requested` for a write on one tenant.
+ *
+ * @param audit - The audit runner.
+ * @param action - The action name.
+ * @param actor - The caller.
+ * @param id - The tenant.
+ * @param details - Facts for the trail.
+ * @returns The record, to be closed once the write ends.
+ * @throws {@link AuthException} `auth.audit_unavailable` or `auth.audit_failed`; nothing has run then.
+ */
+export function openWrite(
+  audit: AdminAuditRunner,
+  action: string,
+  actor: AdminAuditActor,
+  id: string,
+  details: Record<string, string | number | boolean | null>
+): Promise<AdminAuditRecord> {
+  return audit.open({ action, actor, target: { type: 'tenant', id }, details })
+}
+
+/**
+ * Runs one registry write: a collision is the caller's `auth.tenant_conflict`, anything else the host's
+ * outage. A collision closes the record `failed`: the registry refused the write. Any other rejection
+ * closes it `failed` with `outcomeUnknown: true`, because the registry may have stored the row.
  *
  * @param call - The registry call.
- * @returns What it answered.
+ * @param record - The open audit record.
+ * @returns The answer, boxed.
  * @throws {@link AuthException} `auth.tenant_conflict` or `auth.tenant_registry_unavailable`.
  */
-export async function registryWrite<T>(call: () => Promise<T>): Promise<T> {
+export async function registryWrite<T>(
+  call: () => Promise<T>,
+  record: AdminAuditRecord
+): Promise<{ answer: T }> {
   try {
-    return await call()
+    return { answer: await call() }
   } catch (error) {
-    if (isTenantConflict(error)) throw tenantConflict(error.field)
+    if (isTenantConflict(error)) {
+      await record.close('failed')
+      throw tenantConflict(error.field)
+    }
+    await record.close('failed', { outcomeUnknown: true })
     throw new AuthException(AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE, undefined, {
       cause: error
     })
@@ -40,37 +88,79 @@ export async function registryWrite<T>(call: () => Promise<T>): Promise<T> {
 }
 
 /**
- * The row the registry answered, copied; one that is not the tenant asked for is the host's fault.
+ * Closes the record `failed` and throws when `refuse` names a refusal for what the registry resolved;
+ * the registry stored nothing then, as far as the port says.
  *
- * @param id - The tenant asked for.
- * @param answer - What the registry returned.
- * @returns The row.
- * @throws {@link AuthException} `auth.tenant_registry_unavailable` for another tenant's row.
+ * @param record - The open audit record.
+ * @param answer - What the registry resolved.
+ * @param refuse - Names the refusal for an answer, or `null`.
+ * @throws The refusal.
  */
-export function sameTenant(id: string, answer: unknown): AuthTenant {
-  const row = readTenant(answer)
-  if (row.id !== id) throw new AuthException(AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE)
+export async function refuseAnswer(
+  record: AdminAuditRecord,
+  answer: unknown,
+  refuse: (answer: unknown) => AuthException | null
+): Promise<void> {
+  const refusal = refuse(answer)
+  if (refusal === null) return
+  await record.close('failed')
+  throw refusal
+}
+
+/**
+ * Checks the row the registry answered against what the port promises, overwrites the cache and closes
+ * the record. A wrong or malformed answer closes `failed` with `registryAnswered: true`, because the
+ * library cannot tell what is stored, and leaves the cache alone. A correct row whose cache overwrite
+ * fails closes `succeeded` with `cacheUpdated: false`, and the caller still gets the fault.
+ *
+ * @param gate - The tenant gate that owns the cache, when there is one.
+ * @param record - The open audit record.
+ * @param answer - What the registry resolved.
+ * @param expected - The id, version and, when named, status the row must have.
+ * @param created - `true` for the write that created the tenant.
+ * @returns A copy of the row.
+ * @throws {@link AuthException} `auth.tenant_registry_unavailable` or `auth.internal`.
+ */
+export async function concludeWrite(
+  gate: TenantGateService | undefined,
+  record: AdminAuditRecord,
+  answer: unknown,
+  expected: PromisedRow,
+  created = false
+): Promise<AuthTenant> {
+  let row: AuthTenant
+  try {
+    row = promisedRow(answer, expected)
+  } catch (error) {
+    await record.close('failed', { registryAnswered: true })
+    throw error
+  }
+  try {
+    await gate?.remember(row, created)
+  } catch (error) {
+    await record.close('succeeded', { cacheUpdated: false })
+    throw error
+  }
+  await record.close('succeeded')
   return row
 }
 
 /**
- * Audits and runs one write on a tenant.
+ * Reads a row the registry answered and requires it to be the row of `expected`. One the port does not
+ * promise is the host's fault.
  *
- * @param audit - The runner.
- * @param action - `auth.tenant.<verb>`.
- * @param actor - The caller.
- * @param id - The tenant.
- * @param details - Facts safe to keep.
- * @param run - The write.
- * @returns What it returned.
+ * @param answer - What the registry resolved.
+ * @param expected - The id, version and, when named, status the row must have.
+ * @returns A copy of the row.
+ * @throws {@link AuthException} `auth.tenant_registry_unavailable` for another id, version or status;
+ *   `auth.internal` for a malformed row.
  */
-export function auditedTenantWrite<T>(
-  audit: AdminAuditRunner,
-  action: string,
-  actor: AdminAuditActor,
-  id: string,
-  details: Record<string, string | number | boolean | null>,
-  run: () => Promise<T>
-): Promise<T> {
-  return audit.run({ action, actor, target: { type: 'tenant', id }, details }, run)
+export function promisedRow(answer: unknown, expected: PromisedRow): AuthTenant {
+  const row = readTenant(answer)
+  const wrong =
+    row.id !== expected.id ||
+    row.version !== expected.version ||
+    (expected.status !== undefined && row.status !== expected.status)
+  if (wrong) throw new AuthException(AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE)
+  return row
 }

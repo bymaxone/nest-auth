@@ -121,6 +121,29 @@ describe('TenantAdminService', () => {
       }
       expect(spy).not.toHaveBeenCalled()
     })
+    // Scenario: a `tenantId` planted on Object.prototype equal to the dashboard administrator's own tenant.
+    // Expected: still `auth.forbidden` on every read, since the scope itself says platform only; the registry
+    // is not read and the key is removed afterwards.
+    it('refuses a dashboard administrator when the tenant id is planted on Object.prototype', async () => {
+      const registry = await seeded()
+      const spy = jest.spyOn(registry, 'findById')
+      const service = serviceOf(registry)
+      Object.assign(Object.prototype, { tenantId: DASHBOARD.tenantId })
+      try {
+        for (const call of [
+          () => callWith(service, 'listTenants', [{}, DASHBOARD]),
+          () => callWith(service, 'getTenant', [{ tenantId: 'acme-id' }, DASHBOARD]),
+          () => callWith(service, 'countTenants', [DASHBOARD])
+        ]) {
+          await expect(call()).rejects.toMatchObject({
+            response: { error: { code: 'auth.forbidden' } }
+          })
+        }
+        expect(spy).not.toHaveBeenCalled()
+      } finally {
+        Reflect.deleteProperty(Object.prototype, 'tenantId')
+      }
+    })
   })
 
   describe('describeConfig', () => {
@@ -290,6 +313,25 @@ describe('TenantAdminService', () => {
 
       expect(code(failure)).toMatchObject({ error: { code: 'auth.internal' } })
       expect((failure as Error).cause).toBeUndefined()
+    })
+
+    // `map` skips a hole, so a sparse page or a sparse domain list must be copied before it is read.
+    it.each([
+      ['a hole in the items', (row: unknown) => ({ items: new Array<unknown>(1), row })],
+      [
+        'a hole in the domains of a row',
+        (row: unknown) => ({ items: [{ ...(row as object), domains: new Array<string>(1) }] })
+      ]
+    ])('answers auth.internal for %s', async (_name, page) => {
+      const registry = await seeded()
+      const row = await registry.findById('acme-id')
+      Object.assign(registry, {
+        list: jest.fn().mockResolvedValue({ ...page(row), nextCursor: null })
+      })
+
+      await expect(serviceOf(registry).listTenants({ limit: 5 }, PLATFORM)).rejects.toMatchObject({
+        response: { error: { code: 'auth.internal' } }
+      })
     })
 
     it('answers auth.internal for a page of valid rows above the limit', async () => {

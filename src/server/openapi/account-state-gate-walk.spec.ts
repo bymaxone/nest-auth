@@ -23,6 +23,9 @@ type Disposition =
 /** Goes through `handleCallback` and `signInWithIdToken`, the two services behind the OAuth routes. */
 const OAUTH_SPEC = 'src/server/oauth/oauth.service.pending-deletion.spec.ts'
 
+/** The central callback and the handoff that follows it: the callback, then the redemption that re-reads the row. */
+const CENTRAL_OAUTH_SPEC = 'src/server/oauth/oauth.service.central.pending-deletion.spec.ts'
+
 const DASHBOARD_PUBLIC: Readonly<Record<string, readonly [Disposition, string]>> = {
   'POST /login': ['refuses', 'src/server/utils/login-gate.pending-deletion.spec.ts'],
   'POST /refresh': ['refuses', 'src/server/services/auth.service.pending-deletion.spec.ts'],
@@ -33,6 +36,7 @@ const DASHBOARD_PUBLIC: Readonly<Record<string, readonly [Disposition, string]>>
   ],
   'GET /oauth/:provider/callback': ['refuses', OAUTH_SPEC],
   'POST /oauth/:provider/token': ['refuses', OAUTH_SPEC],
+  'GET /oauth/handoff': ['refuses', CENTRAL_OAUTH_SPEC],
   'POST /logout': ['open', 'ends sessions only; a scheduled account must be able to leave'],
   'POST /password/forgot-password': ['open', 'the way back to a password, needed to cancel'],
   'POST /password/resend-otp': ['open', 'part of the password reset'],

@@ -225,7 +225,7 @@ export class TenantRegistryCache {
       const row = toGateTenant(tenant)
       const key = this.cacheKey('id', row.id)
       const value = encode({ t: 'row', row })
-      if (created) await pinned(this.redis.set(key, value, this.ttlSeconds))
+      if (created) await pinned(this.overwrite('id', row.id, { t: 'row', row }))
       else await pinned(writeUnlessNewer(this.redis, key, value, row.version, this.ttlSeconds))
       const names: [Kind, string][] = [
         ...(row.hostLabel === null ? [] : [['label', row.hostLabel] as [Kind, string]]),

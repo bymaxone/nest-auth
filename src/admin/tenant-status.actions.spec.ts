@@ -35,6 +35,10 @@ interface Setup {
   noRegistry?: boolean
   /** The row is deleted between the read and the write. */
   vanishes?: boolean
+  /** What the registry answers in place of the row it stored. */
+  answer?: (stored: AuthTenant) => unknown
+  /** What `findById` answers in place of the row it holds. */
+  readAnswer?: (held: AuthTenant | null) => unknown
 }
 
 interface Harness {
@@ -75,7 +79,11 @@ function movingRegistry(
 ): ITenantRegistry {
   let left = setup.moved ?? 0
   const registry: ITenantRegistry = {
-    findById: (id) => (order.push('registry:findById'), base.findById(id)),
+    findById: async (id) => {
+      order.push('registry:findById')
+      const held = await base.findById(id)
+      return setup.readAnswer === undefined ? held : (setup.readAnswer(held) as AuthTenant | null)
+    },
     findByHostLabel: (l) => base.findByHostLabel(l),
     findByDomain: (d) => base.findByDomain(d)
   }
@@ -88,7 +96,10 @@ function movingRegistry(
         const row = await base.findById(id)
         if (row !== null) await base.update(id, row.version, { displayName: `moved ${left}` })
       }
-      return base.update(id, version, patch)
+      const stored = await base.update(id, version, patch)
+      return setup.answer === undefined || typeof stored === 'string'
+        ? stored
+        : (setup.answer(stored) as AuthTenant)
     }
   }
   return registry
@@ -492,13 +503,14 @@ describe('TenantStatusActions — refusals and failures', () => {
 
   // Scenario: the cache fails after the registry wrote. Expected: the error reaches the caller, the
   // write stands, `failed` is recorded, and the repeat completes (status already wanted → success).
-  it('reports a failed cache write, keeps the write, and the repeat completes', async () => {
+  it('reports a failed cache write as succeeded with cacheUpdated false, and the repeat completes', async () => {
     const h = await harness({ cacheFails: true })
 
     await expect(h.actions.suspendTenant(ID, PLATFORM)).rejects.toMatchObject(
       rejected('auth.tenant_registry_unavailable')
     )
-    expect(h.events.map((e) => e.outcome)).toEqual(['requested', 'failed'])
+    expect(h.events.map((e) => e.outcome)).toEqual(['requested', 'succeeded'])
+    expect(h.events[1]?.details).toMatchObject({ cacheUpdated: false })
     expect((await h.registry.findById('acme-id'))?.status).toBe('suspended')
 
     h.cache.fails = false
@@ -514,5 +526,152 @@ describe('TenantStatusActions — refusals and failures', () => {
     await expect(h.actions.suspendTenant(ID, PLATFORM)).rejects.toMatchObject(
       rejected('auth.tenant_registry_unavailable')
     )
+  })
+})
+
+describe('TenantStatusActions — the row the registry answers', () => {
+  const CALLS: [Method, unknown, Partial<AuthTenant> | null][] = [
+    ['suspendTenant', ID, {}],
+    ['resumeTenant', ID, { status: 'suspended', suspendedAt: SUSPENDED_AT }],
+    ['scheduleTenantDeletion', { ...ID, deleteAfter: LATER(3) }, {}],
+    ['cancelTenantDeletion', ID, { status: 'pending_deletion', deletionScheduledFor: LATER(3) }]
+  ]
+
+  it.each(CALLS)(
+    '%s: an answer at the old version is 503, failed with registryAnswered, no cache',
+    async (method, input, patch) => {
+      const h = await harness(
+        { answer: (stored) => ({ ...stored, version: stored.version - 1 }) },
+        patch
+      )
+
+      await expect(loose(h, method, input)).rejects.toMatchObject(
+        rejected('auth.tenant_registry_unavailable')
+      )
+
+      expect(h.events.map((e) => e.outcome)).toEqual(['requested', 'failed'])
+      expect(h.events[1]?.details).toMatchObject({ registryAnswered: true })
+      expect(h.order.filter((e) => e.startsWith('cache:'))).toEqual([])
+    }
+  )
+
+  it.each(CALLS)(
+    '%s: the row of another tenant is 503 and leaves the cache alone',
+    async (method, input, patch) => {
+      const h = await harness({ answer: (stored) => ({ ...stored, id: 'other-id' }) }, patch)
+
+      await expect(loose(h, method, input)).rejects.toMatchObject(
+        rejected('auth.tenant_registry_unavailable')
+      )
+
+      expect(h.events[1]?.details).toMatchObject({ registryAnswered: true })
+      expect(h.order.filter((e) => e.startsWith('cache:'))).toEqual([])
+    }
+  )
+
+  it.each(CALLS)(
+    '%s: a malformed row is 500 auth.internal, failed with registryAnswered',
+    async (method, input, patch) => {
+      const h = await harness({ answer: () => ({ id: 'acme-id' }) }, patch)
+
+      await expect(loose(h, method, input)).rejects.toMatchObject(rejected('auth.internal'))
+
+      expect(h.events.map((e) => e.outcome)).toEqual(['requested', 'failed'])
+      expect(h.events[1]?.details).toMatchObject({ registryAnswered: true })
+      expect(h.order.filter((e) => e.startsWith('cache:'))).toEqual([])
+    }
+  )
+
+  it('refuses a domain list with a hole, in the write answer and in the row it reads', async () => {
+    const hole = (stored: AuthTenant): unknown => {
+      const domains: string[] = []
+      domains[0] = 'a.example.org'
+      domains[2] = 'b.example.org'
+      return { ...stored, domains }
+    }
+    const written = await harness({ answer: hole })
+    await expect(written.actions.suspendTenant(ID, PLATFORM)).rejects.toMatchObject(
+      rejected('auth.internal')
+    )
+    expect(written.order.filter((e) => e.startsWith('cache:'))).toEqual([])
+
+    const read = await harness({ readAnswer: (held) => (held === null ? null : hole(held)) })
+    await expect(read.actions.suspendTenant(ID, PLATFORM)).rejects.toMatchObject(
+      rejected('auth.internal')
+    )
+    expect(read.events).toEqual([])
+  })
+
+  it('a registry that rejects leaves the record failed with outcomeUnknown', async () => {
+    const h = await harness()
+    h.registry.update = (): Promise<never> => Promise.reject(new Error('db down'))
+
+    await expect(h.actions.suspendTenant(ID, PLATFORM)).rejects.toMatchObject(
+      rejected('auth.tenant_registry_unavailable')
+    )
+
+    expect(h.events.map((e) => e.outcome)).toEqual(['requested', 'failed'])
+    expect(h.events[1]?.details).toMatchObject({ outcomeUnknown: true })
+  })
+
+  it('a stale version or a missing tenant is plain failed, not outcomeUnknown', async () => {
+    const h = await harness({ vanishes: true })
+
+    await expect(h.actions.suspendTenant(ID, PLATFORM)).rejects.toMatchObject(
+      rejected('auth.tenant_not_found')
+    )
+
+    expect(h.events[1]?.details).not.toHaveProperty('outcomeUnknown')
+  })
+
+  it('an answer whose then throws closes the record and does not leak the host error', async () => {
+    const poisoned = {
+      get then(): never {
+        throw new Error('host secret')
+      }
+    }
+    const h = await harness()
+    h.registry.update = (): Promise<never> => Promise.resolve(poisoned) as Promise<never>
+
+    const failure: unknown = await h.actions
+      .suspendTenant(ID, PLATFORM)
+      .catch((error: unknown) => error)
+
+    expect(failure).toBeInstanceOf(AuthException)
+    expect(JSON.stringify((failure as AuthException).getResponse())).not.toContain('host secret')
+    expect(h.events.map((e) => e.outcome)).toEqual(['requested', 'failed'])
+  })
+
+  it('a find whose answer has a throwing then is refused before any event', async () => {
+    const poisoned = {
+      get then(): never {
+        throw new Error('host secret')
+      }
+    }
+    const h = await harness({ readAnswer: () => poisoned })
+
+    const failure: unknown = await h.actions
+      .suspendTenant(ID, PLATFORM)
+      .catch((error: unknown) => error)
+
+    expect(failure).toMatchObject(rejected('auth.tenant_registry_unavailable'))
+    expect(JSON.stringify((failure as AuthException).getResponse())).not.toContain('host secret')
+    expect(h.events).toEqual([])
+  })
+
+  it('a re-read that fails after a stale answer closes the record failed', async () => {
+    const h = await harness({ moved: 1 })
+    let reads = 0
+    const find = h.registry.findById.bind(h.registry)
+    h.registry.findById = (id): Promise<AuthTenant | null> => {
+      reads += 1
+      return reads === 1 ? find(id) : Promise.reject(new Error('read down'))
+    }
+
+    await expect(h.actions.suspendTenant(ID, PLATFORM)).rejects.toMatchObject(
+      rejected('auth.tenant_registry_unavailable')
+    )
+
+    expect(h.events.map((e) => e.outcome)).toEqual(['requested', 'failed'])
   })
 })

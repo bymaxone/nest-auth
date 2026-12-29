@@ -52,6 +52,25 @@ describe('the directory conformance kit', () => {
     expect(report.results.map((r) => r.name)).toEqual([...workspaceDirectoryCaseNames])
   })
 
+  // Scenario: a store whose pages hold at most two rows, which the port allows: it promises a cursor, not a full
+  // page. Expected: every case passes, because each read follows the cursor.
+  it('passes every case on a store that caps its pages at two rows', async () => {
+    const cap =
+      <P extends { limit: number }, R>(read: (p: P) => Promise<R>) =>
+      (p: P): Promise<R> =>
+        read({ ...p, limit: Math.min(p.limit, 2) })
+    const report = await runWorkspaceDirectoryConformance(
+      adapterOver((ws) => ({
+        ...ws,
+        list: cap(ws.list!.bind(ws)),
+        listAcrossTenants: cap(ws.listAcrossTenants!.bind(ws))
+      })),
+      { requireAll: true }
+    )
+
+    expect(report.results.filter((r) => r.status !== 'passed')).toEqual([])
+  })
+
   // Scenario: a repository without the four methods. Expected: each case is skipped, by name, and a
   // `requireAll` run fails each instead.
   it('skips every case by name without the methods, and fails them under requireAll', async () => {

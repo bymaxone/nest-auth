@@ -71,7 +71,7 @@ function observedReason(tenant: GateTenant | null): ObservedReason | null {
 /**
  * Looks tenants up through the registry and its cache.
  *
- * Internal: not part of the package barrel.
+ * Exported from the package barrel for the admin subpath, which overwrites cached entries; a host never builds it.
  */
 @Injectable()
 export class TenantGateService implements OnModuleInit, OnModuleDestroy {

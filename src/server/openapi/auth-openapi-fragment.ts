@@ -74,7 +74,7 @@ export const AUTH_SECURITY_SCHEMES = {
 } as const
 
 /**
- * The delivery setting, as `BymaxAuthModule.forRoot` accepts it.
+ * The delivery setting, as the options `BymaxAuthModule.registerAsync()` resolves accept it.
  *
  * Aliased from the option rather than restated as a literal union, so a mode added there reaches
  * every derivation below it without anyone remembering to widen a second copy.
@@ -319,6 +319,8 @@ export const OPERATIONS: Readonly<
   oauth: {
     'OAuthController.initiate': 'none',
     'OAuthController.callback': 'none',
+    // The one-time code in the query and the state cookie of the browser that started the flow are the credential.
+    'OAuthController.handoff': 'none',
     // Issues the nonce of a sign-in that has no session yet; the provider and the optional tenant are the whole input.
     'OAuthController.nonce': 'none',
     // The provider's ID token in the body is the credential; the caller has no session yet.

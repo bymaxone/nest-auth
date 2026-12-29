@@ -27,18 +27,22 @@ import type {
   AuthTenant,
   ITenantRegistry,
   ResolvedOptions,
-  TenantPatch
+  TenantPatch,
+  TenantStatus
 } from '@bymax-one/nest-auth'
 
 import { assertActor } from './admin-actor'
 import type { AdminActorInput } from './admin-actor'
 import { AdminAuditRunner } from './admin-audit-runner'
+import type { AdminAuditRecord } from './admin-audit-runner'
 import { askRegistry, requireMethod, requireRegistry } from './tenant-admin-port'
+import { readTenant } from './tenant-admin-rows'
 import { readDeleteAfter, readStatusRequest } from './tenant-admin-status-input'
 import {
-  auditedTenantWrite,
+  concludeWrite,
+  openWrite,
+  refuseAnswer,
   registryWrite,
-  sameTenant,
   tenantConflict
 } from './tenant-admin-write-support'
 
@@ -48,8 +52,22 @@ const SCOPE = { platformOnly: true, system: true } as const
 /** How many times a write that finds the row moved on is tried. */
 const ATTEMPTS = 3
 
+/** A patch that names the status the row must have afterwards. */
+type StatusPatch = TenantPatch & { readonly status: TenantStatus }
+
 /** What the status of a row asks for. */
-type Decision = { readonly kind: 'noop' } | { readonly kind: 'patch'; readonly patch: TenantPatch }
+type Decision = { readonly kind: 'noop' } | { readonly kind: 'patch'; readonly patch: StatusPatch }
+
+/** Reads the row of a tenant from the registry the host bound. */
+type Find = (id: string) => Promise<AuthTenant | null>
+
+/** What one status write calls. */
+interface Call {
+  readonly id: string
+  readonly find: Find
+  readonly update: NonNullable<ITenantRegistry['update']>
+  readonly move: Move
+}
 
 /** What a caller passes to suspend a tenant. */
 export interface SuspendTenantInput {
@@ -112,7 +130,9 @@ export class TenantStatusActions {
    * @throws {@link AuthException} `auth.forbidden`, `auth.validation`, `auth.feature_not_configured`
    *   without a registry that has `update`, `auth.tenant_not_found`, `auth.tenant_conflict` with
    *   `details.field` `'status'` for a tenant pending deletion and `'version'` when the row keeps
-   *   moving, `auth.audit_unavailable`, `auth.audit_failed` and `auth.tenant_registry_unavailable`.
+   *   moving, `auth.audit_unavailable`, `auth.audit_failed`, `auth.tenant_registry_unavailable` (a
+   call that rejects closes the audit record `failed` with `outcomeUnknown: true`, since the row may
+   have been stored) and `auth.internal` (HTTP 500) when the registry answers a malformed row.
    */
   async suspendTenant(input: SuspendTenantInput, actor: AdminActorInput): Promise<AuthTenant> {
     const caller = assertActor(actor, SCOPE)
@@ -230,48 +250,89 @@ export class TenantStatusActions {
     const first = await this.read(find, id)
     const decision = move.decide(first, new Date())
     if (decision.kind === 'noop') return this.settle(first)
-    return auditedTenantWrite(this.audit, move.action, caller, id, move.details, () =>
-      this.attempt(id, find, update, move, first, decision)
-    )
+    const record = await openWrite(this.audit, move.action, caller, id, move.details)
+    return this.attempt(record, { id, find, update, move }, first, decision)
   }
 
+  /**
+   * Writes against the version read; a write that finds the row moved on reads it again and decides again.
+   * Every way out closes the record: the helpers close it for what the registry did, and a step that
+   * runs before a write closes it `failed`, because nothing was written then.
+   */
   private async attempt(
-    id: string,
-    find: (id: string) => Promise<AuthTenant | null>,
-    update: NonNullable<ITenantRegistry['update']>,
-    move: Move,
+    record: AdminAuditRecord,
+    call: Call,
     first: AuthTenant,
     firstDecision: Decision
   ): Promise<AuthTenant> {
     let row = first
     let decision = firstDecision
     for (let attempt = 1; ; attempt += 1) {
-      if (decision.kind === 'noop') return this.settle(row)
+      if (decision.kind === 'noop') return this.unchanged(record, row)
       const { patch } = decision
-      if (row.status === 'pending_deletion' && patch.deletionScheduledFor === null) {
-        await this.forget(id, row)
+      const version = row.version
+      const current = row
+      if (current.status === 'pending_deletion' && patch.deletionScheduledFor === null) {
+        await this.beforeWrite(record, () => this.forget(call.id, current))
       }
-      const answer = await registryWrite(() => update(id, row.version, patch))
-      if (answer === 'not_found') throw new AuthException(AUTH_ERROR_CODES.TENANT_NOT_FOUND)
-      if (answer !== 'stale') return this.settle(sameTenant(id, answer))
-      if (attempt === ATTEMPTS) throw tenantConflict('version')
-      row = await this.read(find, id)
-      decision = move.decide(row, new Date())
+      const { answer } = await registryWrite(() => call.update(call.id, version, patch), record)
+      if (answer !== 'stale') {
+        await refuseAnswer(record, answer, (a) =>
+          a === 'not_found' ? new AuthException(AUTH_ERROR_CODES.TENANT_NOT_FOUND) : null
+        )
+        return concludeWrite(this.gate, record, answer, {
+          id: call.id,
+          version: version + 1,
+          status: patch.status
+        })
+      }
+      if (attempt === ATTEMPTS) {
+        await record.close('failed')
+        throw tenantConflict('version')
+      }
+      row = await this.beforeWrite(record, () => this.read(call.find, call.id))
+      const moved = row
+      decision = await this.beforeWrite(record, () => call.move.decide(moved, new Date()))
     }
   }
 
-  private finder(): (id: string) => Promise<AuthTenant | null> {
+  /** Runs a step that precedes a registry write; its failure closes the record `failed`. */
+  private async beforeWrite<T>(record: AdminAuditRecord, step: () => T | Promise<T>): Promise<T> {
+    try {
+      return await step()
+    } catch (error) {
+      await record.close('failed')
+      throw error
+    }
+  }
+
+  /** A re-read found the row already as the move wants it: the cache is rewritten and the record closes. */
+  private async unchanged(record: AdminAuditRecord, row: AuthTenant): Promise<AuthTenant> {
+    try {
+      await this.gate?.remember(row, false)
+    } catch (error) {
+      await record.close('succeeded', { cacheUpdated: false })
+      throw error
+    }
+    await record.close('succeeded')
+    return row
+  }
+
+  private finder(): Find {
     const bound = requireRegistry(this.registry)
     return (id) => bound.findById(id)
   }
 
-  private async read(
-    find: (id: string) => Promise<AuthTenant | null>,
-    id: string
-  ): Promise<AuthTenant> {
-    const answer = await askRegistry(() => find(id))
+  /**
+   * Reads the row of a tenant. The answer is boxed before it is read, copied through the row check and
+   * must be the tenant asked for.
+   */
+  private async read(find: Find, id: string): Promise<AuthTenant> {
+    const { answer } = await askRegistry(async () => ({ answer: await find(id) }))
     if (answer === null) throw new AuthException(AUTH_ERROR_CODES.TENANT_NOT_FOUND)
-    return sameTenant(id, answer)
+    const row = readTenant(answer)
+    if (row.id !== id) throw new AuthException(AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE)
+    return row
   }
 
   /** Removes the record that the instant of a deletion was reported, so a later schedule reports again. */

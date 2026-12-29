@@ -188,6 +188,12 @@ export const AUTH_THROTTLE_CONFIGS = {
   oauthCallback: { default: { limit: 10, ttl: 60_000 } },
 
   /**
+   * GET /auth/oauth/handoff — 10 requests per minute per IP. Each request redeems one single-use code, and a
+   * browser makes one per sign-in, so the limit leaves room for a retry while capping a guess of codes.
+   */
+  oauthHandoff: { default: { limit: 10, ttl: 60_000 } },
+
+  /**
    * POST /auth/oauth/:provider/token — 5 requests per minute per IP. One request is a whole native
    * sign-in, so it carries the `login` limit, and each one may cost a signature check.
    */

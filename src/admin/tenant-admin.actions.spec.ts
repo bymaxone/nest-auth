@@ -14,168 +14,32 @@ import type {
   TenantGateService
 } from '@bymax-one/nest-auth'
 
-import type { ResolvedOptions } from '../server/config/resolved-options'
-import { stubOf } from '../server/__tests__/stub-of'
 import { createInMemoryTenantRegistry } from '../testing/in-memory-tenant-registry'
+import type { ResolvedOptions } from '../server/config/resolved-options'
 import { AdminAuditRunner } from './admin-audit-runner'
 import { TenantAdminActions } from './tenant-admin.actions'
 import type { CreateTenantInput } from './tenant-admin.actions'
-import { TenantAdminService } from './tenant-admin.service'
-import { TenantStatusActions } from './tenant-status.actions'
-
-const PLATFORM = { plane: 'platform', userId: 'staff-1', role: 'SUPER' } as const
-const SYSTEM = { system: true, name: 'bootstrap' } as const
-const OWNER_OF_ACME = {
-  plane: 'dashboard',
-  userId: 'u1',
-  role: 'owner',
-  tenantId: 'acme-id'
-} as const
-
-const NEW_TENANT: CreateTenantInput = { id: 'acme-id', displayName: 'Acme', hostLabel: 'acme' }
-
-interface Setup {
-  /** `none` leaves `onAdminAction` unset; `throws` makes it reject; `ok` records. */
-  hook?: 'ok' | 'none' | 'throws'
-  registry?: ITenantRegistry | null
-  /** Makes `gate.remember` reject. */
-  cacheFails?: boolean
-  baseDomain?: string | null
-  reservedLabels?: string[]
-}
-
-interface Harness {
-  readonly service: TenantAdminService
-  readonly registry: ITenantRegistry
-  /** Everything that happened, in order: `event:<outcome>`, `registry:<method>`, `cache:<id>`. */
-  readonly order: string[]
-  readonly events: AdminAuditEvent[]
-  /** Flip `fails` to make the next cache writes reject. */
-  readonly cache: { fails: boolean; created: boolean[] }
-}
-
-/** Wraps a registry so each write and the id read is appended to `order`; `null` stays `null`. */
-function recordingRegistry(base: ITenantRegistry | null, order: string[]): ITenantRegistry | null {
-  if (base === null) return null
-  return {
-    findById: (id) => (order.push('registry:findById'), base.findById(id)),
-    findByHostLabel: (l) => base.findByHostLabel(l),
-    findByDomain: (d) => base.findByDomain(d),
-    ...(base.create === undefined
-      ? {}
-      : { create: (row) => (order.push('registry:create'), base.create!(row)) }),
-    ...(base.update === undefined
-      ? {}
-      : {
-          update: (id, v, patch) => (order.push('registry:update'), base.update!(id, v, patch))
-        })
-  }
-}
-
-/** The audit hook of a setup: absent, rejecting, or recording each outcome into `order` and `events`. */
-function recordingHooks(setup: Setup, order: string[], events: AdminAuditEvent[]): IAuthHooks {
-  if (setup.hook === 'none') return {}
-  return {
-    onAdminAction: (event: AdminAuditEvent): Promise<void> => {
-      order.push(`event:${event.outcome}`)
-      events.push(event)
-      return setup.hook === 'throws' ? Promise.reject(new Error('audit down')) : Promise.resolve()
-    }
-  }
-}
-
-/** A gate whose `remember` appends `cache:<id>` to `order` and rejects while `cache.fails` is set. */
-function recordingGate(
-  setup: Setup,
-  order: string[],
-  cache: { fails: boolean; created: boolean[] }
-): TenantGateService {
-  return stubOf<TenantGateService>({
-    baseDomain: setup.baseDomain ?? null,
-    remember: jest.fn((row: AuthTenant, created = false) => {
-      order.push(`cache:${row.id}`)
-      cache.created.push(created)
-      return cache.fails
-        ? Promise.reject(new AuthException(AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE))
-        : Promise.resolve()
-    })
-  })
-}
-
-/** A service over the in-memory registry, recording audit events, registry calls and cache writes in one list. */
-function harness(setup: Setup = {}): Harness {
-  const order: string[] = []
-  const events: AdminAuditEvent[] = []
-  const { registry: memory } = createInMemoryTenantRegistry()
-  const base = setup.registry === undefined ? memory : setup.registry
-  const registry = recordingRegistry(base, order)
-  const cache = { fails: setup.cacheFails === true, created: [] as boolean[] }
-  const options: Pick<ResolvedOptions, 'tenants'> = {
-    tenants: {
-      mode: 'observe',
-      reservedLabels: setup.reservedLabels ?? ['www'],
-      cacheTtlSeconds: 30,
-      minDeletionDelayDays: 0
-    }
-  }
-  const audit = new AdminAuditRunner(recordingHooks(setup, order, events))
-  const gate = recordingGate(setup, order, cache)
-  const actions = new TenantAdminActions(options, audit, gate, registry)
-  const statuses = new TenantStatusActions(options, audit, gate, registry)
-  return {
-    service: new TenantAdminService(options, registry, actions, statuses),
-    registry: base ?? memory,
-    order,
-    events,
-    cache
-  }
-}
-
-function code(error: unknown): unknown {
-  return (error as AuthException).getResponse()
-}
-
-async function failure(promise: Promise<unknown>): Promise<AuthException> {
-  try {
-    await promise
-  } catch (error) {
-    return error as AuthException
-  }
-  throw new Error('expected the call to fail')
-}
-
-const rejected = (code: string): { response: { error: { code: string } } } => ({
-  response: { error: { code } }
-})
+import type { Harness, Setup } from '../__tests__/tenant-admin.fixtures'
+import {
+  NEW_TENANT,
+  OWNER_OF_ACME,
+  PLATFORM,
+  SYSTEM,
+  code,
+  failure,
+  harness,
+  rejected,
+  tenantRow
+} from '../__tests__/tenant-admin.fixtures'
 
 describe('TenantAdminActions — who may write', () => {
-  // Scenario: an actor that is not on the platform plane, table-driven over the S3a writes. Expected:
+  // Scenario: an actor that is not on the platform plane, table-driven over the tenant writes. Expected:
   // `auth.forbidden`, the registry and the audit hook untouched.
   it.each([
     ['createTenant', (h: Harness) => h.service.createTenant(NEW_TENANT, OWNER_OF_ACME)],
     [
       'updateTenant',
       (h: Harness) => h.service.updateTenant('acme-id', 1, { displayName: 'New' }, OWNER_OF_ACME)
-    ],
-    [
-      'suspendTenant',
-      (h: Harness) => h.service.suspendTenant({ tenantId: 'acme-id' }, OWNER_OF_ACME)
-    ],
-    [
-      'resumeTenant',
-      (h: Harness) => h.service.resumeTenant({ tenantId: 'acme-id' }, OWNER_OF_ACME)
-    ],
-    [
-      'scheduleTenantDeletion',
-      (h: Harness) =>
-        h.service.scheduleTenantDeletion(
-          { tenantId: 'acme-id', deleteAfter: new Date(Date.now() + 86_400_000) },
-          OWNER_OF_ACME
-        )
-    ],
-    [
-      'cancelTenantDeletion',
-      (h: Harness) => h.service.cancelTenantDeletion({ tenantId: 'acme-id' }, OWNER_OF_ACME)
     ]
   ])('%s refuses a dashboard owner of the same tenant', async (_name, call) => {
     const h = harness()
@@ -184,6 +48,29 @@ describe('TenantAdminActions — who may write', () => {
 
     expect(h.order).toEqual([])
   })
+
+  // Scenario: a `tenantId` planted on Object.prototype equal to the dashboard owner's own tenant. Expected: still
+  // `auth.forbidden`, since the scope itself says platform only; nothing is written and the key is removed.
+  it.each([
+    ['createTenant', (h: Harness) => h.service.createTenant(NEW_TENANT, OWNER_OF_ACME)],
+    [
+      'updateTenant',
+      (h: Harness) => h.service.updateTenant('acme-id', 1, { displayName: 'New' }, OWNER_OF_ACME)
+    ]
+  ])(
+    '%s refuses the owner when the tenant id is planted on Object.prototype',
+    async (_name, call) => {
+      const h = harness()
+      Object.assign(Object.prototype, { tenantId: OWNER_OF_ACME.tenantId })
+      try {
+        await expect(call(h)).rejects.toMatchObject(rejected('auth.forbidden'))
+
+        expect(h.order).toEqual([])
+      } finally {
+        Reflect.deleteProperty(Object.prototype, 'tenantId')
+      }
+    }
+  )
 
   it.each([
     ['a platform administrator', PLATFORM],
@@ -199,6 +86,14 @@ describe('TenantAdminActions — who may write', () => {
 
 describe('TenantAdminActions — input', () => {
   const LONG = 'x'.repeat(129)
+  // 62 characters, a dot, four times, then a two-character label: 4 * 63 + 2 = 254 (253 with one).
+  const LABELS_62 = ('a'.repeat(62) + '.').repeat(4)
+  const DOMAIN_254 = `${LABELS_62}ab`
+  class Holder {
+    constructor(fields: object) {
+      Object.assign(this, fields)
+    }
+  }
   const many = (n: number): Record<string, string> =>
     Object.fromEntries(Array.from({ length: n }, (_v, i) => [`k${i}`, 'v']))
 
@@ -215,6 +110,12 @@ describe('TenantAdminActions — input', () => {
     ['an upper case label', { ...NEW_TENANT, hostLabel: 'Acme' }],
     ['a label of two characters', { ...NEW_TENANT, hostLabel: 'ab' }],
     ['a label with an underscore', { ...NEW_TENANT, hostLabel: 'a_b' }],
+    ['a label that ends with an underscore', { ...NEW_TENANT, hostLabel: 'acme_' }],
+    ['129 emoji as a display name', { ...NEW_TENANT, displayName: '😀'.repeat(129) }],
+    ['a display name of spaces and tabs', { ...NEW_TENANT, displayName: ' \t \n ' }],
+    ['a domain name of 254 characters', { ...NEW_TENANT, domains: [DOMAIN_254] }],
+    ['an instance of a class as the input', new Holder(NEW_TENANT)],
+    ['an instance of a class as the metadata', { ...NEW_TENANT, metadata: new Holder({ k: 'v' }) }],
     ['a reserved label', { ...NEW_TENANT, hostLabel: 'www' }],
     ['a label that is not a string', { ...NEW_TENANT, hostLabel: 7 }],
     ['an unknown field', { ...NEW_TENANT, status: 'suspended' }],
@@ -231,12 +132,16 @@ describe('TenantAdminActions — input', () => {
     ['a wildcard domain', { ...NEW_TENANT, domains: ['*.example.org'] }],
     ['a single-label domain', { ...NEW_TENANT, domains: ['localhost'] }],
     ['a repeated domain', { ...NEW_TENANT, domains: ['a.example.org', 'a.example.org'] }],
+    // `map` skips a hole, so without the check a sparse list would pass as one that holds nothing.
+    ['a domain list with a hole', { ...NEW_TENANT, domains: new Array<string>(1) }],
     ['domains that are not a list', { ...NEW_TENANT, domains: 'a.example.org' }],
     ['21 metadata keys', { ...NEW_TENANT, metadata: many(21) }],
     ['a metadata key of 65 characters', { ...NEW_TENANT, metadata: { ['k'.repeat(65)]: 'v' } }],
     ['a metadata value of 513 characters', { ...NEW_TENANT, metadata: { k: 'v'.repeat(513) } }],
     ['a metadata value that is not a string', { ...NEW_TENANT, metadata: { k: 1 } }],
-    ['an empty metadata key', { ...NEW_TENANT, metadata: { '': 'v' } }]
+    ['an empty metadata key', { ...NEW_TENANT, metadata: { '': 'v' } }],
+    ['a metadata key of 65 emoji', { ...NEW_TENANT, metadata: { ['😀'.repeat(65)]: 'v' } }],
+    ['a metadata value of 513 emoji', { ...NEW_TENANT, metadata: { k: '😀'.repeat(513) } }]
   ])('createTenant refuses %s', async (_name, input) => {
     const h = harness()
 
@@ -247,8 +152,9 @@ describe('TenantAdminActions — input', () => {
     expect(h.order).toEqual([])
   })
 
-  // Scenario: a name directly under the base domain belongs to a host label. Expected: refused; a deeper
-  // name, or one under another domain, is accepted.
+  // Scenario: the base domain and every name under it belong to the host labels. Expected: refused on a create
+  // and on an update; a name that only ends with the same text, with no dot before it, and a name under
+  // another domain are accepted.
   it('accepts an input object that has no prototype', async () => {
     const h = harness()
     const bare = Object.assign(Object.create(null) as object, NEW_TENANT)
@@ -260,18 +166,39 @@ describe('TenantAdminActions — input', () => {
     })
   })
 
-  it('refuses a domain that equals <label>.<baseDomain> and accepts the others', async () => {
+  it.each([
+    ['the base domain itself', 'app.example.org'],
+    ['a name one level under it', 'acme.app.example.org'],
+    ['a name two levels under it', 'a.b.app.example.org']
+  ])('refuses %s as a domain', async (_name, domain) => {
     const h = harness({ baseDomain: 'app.example.org' })
 
     await expect(
-      h.service.createTenant({ ...NEW_TENANT, domains: ['acme.app.example.org'] }, PLATFORM)
+      h.service.createTenant({ ...NEW_TENANT, domains: [domain] }, PLATFORM)
     ).rejects.toMatchObject(rejected('auth.validation'))
     await expect(
-      h.service.createTenant(
-        { ...NEW_TENANT, domains: ['a.b.app.example.org', 'acme.example.com'] },
-        PLATFORM
-      )
-    ).resolves.toMatchObject({ domains: ['a.b.app.example.org', 'acme.example.com'] })
+      h.service.updateTenant('acme-id', 1, { domains: [domain] }, PLATFORM)
+    ).rejects.toMatchObject(rejected('auth.validation'))
+
+    expect(h.order).toEqual([])
+  })
+
+  it('refuses no domain when the module has no base domain, whatever the name ends with', async () => {
+    const h = harness()
+    const domains = ['acme.null', 'acme.example.org']
+
+    await expect(
+      h.service.createTenant({ ...NEW_TENANT, domains }, PLATFORM)
+    ).resolves.toMatchObject({ domains })
+  })
+
+  it('accepts a domain that only ends with the base domain text, or sits under another', async () => {
+    const h = harness({ baseDomain: 'app.example.org' })
+    const domains = ['notapp.example.org', 'acme.example.com', 'example.org']
+
+    await expect(
+      h.service.createTenant({ ...NEW_TENANT, domains }, PLATFORM)
+    ).resolves.toMatchObject({ domains })
   })
 
   // Scenario: the bounds themselves. Expected: accepted.
@@ -279,7 +206,7 @@ describe('TenantAdminActions — input', () => {
     const h = harness()
     const metadata = Object.fromEntries(
       Array.from({ length: 20 }, (_v, i) => [
-        `${'k'.repeat(63)}${i % 10}`.slice(0, 64),
+        `${'k'.repeat(62)}${String(i).padStart(2, '0')}`,
         'v'.repeat(512)
       ])
     )
@@ -294,9 +221,32 @@ describe('TenantAdminActions — input', () => {
       PLATFORM
     )
 
+    expect(Object.keys(metadata)).toHaveLength(20)
+    expect(Object.keys(metadata).every((key) => key.length === 64)).toBe(true)
+    expect(row.metadata).toEqual(metadata)
     expect(row.displayName).toBe('n'.repeat(128))
     expect(row.domains).toHaveLength(10)
     expect(row.hostLabel).toBeNull()
+  })
+
+  // Scenario: the edges of each bound. Expected: the value is accepted and the returned row carries exactly the
+  // fields sent, so a value that is cut or changed on the way in fails the case.
+  it.each([
+    ['a domain name of 253 characters', { domains: [`${LABELS_62}a`] }],
+    ['a last label of one character', { domains: ['example.c'] }],
+    ['a last label of two characters', { domains: ['example.co'] }],
+    ['a last label of four characters', { domains: ['example.info'] }],
+    ['128 emoji as a display name', { displayName: '😀'.repeat(128) }],
+    ['128 letters as a display name', { displayName: 'n'.repeat(128) }],
+    ['20 metadata keys', { metadata: many(20) }],
+    ['a metadata key of 64 emoji', { metadata: { ['😀'.repeat(64)]: 'v' } }],
+    ['a metadata value of 512 emoji', { metadata: { k: '😀'.repeat(512) } }]
+  ])('createTenant accepts %s', async (_name, fields) => {
+    const h = harness()
+
+    await expect(
+      h.service.createTenant({ ...NEW_TENANT, ...fields }, PLATFORM)
+    ).resolves.toMatchObject({ id: 'acme-id', ...fields })
   })
 
   // Scenario: a metadata key `__proto__`. Expected: stored as an own key, never as the prototype.
@@ -428,6 +378,27 @@ describe('TenantAdminActions — the audit trail', () => {
     expect(h.events[0]?.actor).toMatchObject({ id: 'bootstrap' })
   })
 
+  // Scenario: a create without a host label. Expected: the event says so.
+  it('records a create without a host label as such', async () => {
+    const h = harness()
+
+    await h.service.createTenant({ id: 'acme-id', displayName: 'Acme' }, PLATFORM)
+
+    expect(h.events[0]?.details).toMatchObject({ hasHostLabel: false })
+  })
+
+  // Scenario: a patch whose fields are not in alphabetical order when read. Expected: the event lists
+  // them sorted, whatever the order of the keys.
+  it('lists the fields of an update in alphabetical order', async () => {
+    const h = harness()
+    await h.service.createTenant(NEW_TENANT, PLATFORM)
+    h.events.length = 0
+
+    await h.service.updateTenant('acme-id', 1, { hostLabel: 'other', domains: [] }, PLATFORM)
+
+    expect(h.events[0]?.details).toMatchObject({ fields: 'domains,hostLabel' })
+  })
+
   // Scenario: an update. Expected: the event names the fields and the version, never their values.
   it('records the fields an update names and the version it expected, not their values', async () => {
     const h = harness()
@@ -471,7 +442,6 @@ describe('TenantAdminActions — createTenant', () => {
       deletionScheduledFor: null
     })
     await expect(h.registry.findById('acme-id')).resolves.toMatchObject({ version: 1 })
-    expect(h.cache.created).toEqual([true])
   })
 
   // Scenario: each unique field already taken. Expected: 409 naming the field; failed, never succeeded; no cache write.
@@ -493,9 +463,12 @@ describe('TenantAdminActions — createTenant', () => {
       error: { code: 'auth.tenant_conflict', details: { field } }
     })
     expect(h.order).toEqual(['event:requested', 'registry:create', 'event:failed'])
+    expect(h.events.at(-1)).toMatchObject({ outcome: 'failed' })
+    expect(h.events.at(-1)).not.toHaveProperty(['details', 'outcomeUnknown'])
   })
 
-  // Scenario: the registry throws. Expected: 503 with the host's error as the cause, failed recorded.
+  // Scenario: the registry throws. Expected: 503 with the host's error as the cause, failed recorded, and the
+  // outcome marked unknown because the row may have been stored.
   it('answers 503 when the registry throws, keeping the cause', async () => {
     const { registry } = createInMemoryTenantRegistry()
     const boom = new Error('db down')
@@ -506,6 +479,7 @@ describe('TenantAdminActions — createTenant', () => {
     expect(code(error)).toMatchObject({ error: { code: 'auth.tenant_registry_unavailable' } })
     expect(error.cause).toBe(boom)
     expect(h.order).toEqual(['event:requested', 'registry:create', 'event:failed'])
+    expect(h.events.at(-1)).toMatchObject({ outcome: 'failed', details: { outcomeUnknown: true } })
   })
 
   // Scenario: a registry that answers a different tenant than the one created. Expected: unavailable.
@@ -534,14 +508,20 @@ describe('TenantAdminActions — createTenant', () => {
   })
 
   // Scenario: the cache write fails after the registry wrote. Expected: the caller sees the 503, the
-  // tenant exists, failed is recorded, succeeded is not; the repeat answers a collision on the id.
+  // tenant exists and the trail says succeeded with cacheUpdated: false; the repeat answers a collision.
   it('reports a cache failure after the write and leaves the tenant stored', async () => {
     const h = harness({ cacheFails: true })
 
     const error = await failure(h.service.createTenant(NEW_TENANT, PLATFORM))
 
     expect(code(error)).toMatchObject({ error: { code: 'auth.tenant_registry_unavailable' } })
-    expect(h.order).toEqual(['event:requested', 'registry:create', 'cache:acme-id', 'event:failed'])
+    expect(h.order).toEqual([
+      'event:requested',
+      'registry:create',
+      'cache:acme-id',
+      'event:succeeded'
+    ])
+    expect(h.events[1]).toMatchObject({ outcome: 'succeeded', details: { cacheUpdated: false } })
     await expect(h.registry.findById('acme-id')).resolves.toMatchObject({ version: 1 })
     await expect(h.service.createTenant(NEW_TENANT, PLATFORM)).rejects.toMatchObject({
       response: { error: { code: 'auth.tenant_conflict', details: { field: 'id' } } }
@@ -580,7 +560,6 @@ describe('TenantAdminActions — updateTenant', () => {
     const row = await h.service.updateTenant('acme-id', 1, { displayName: 'Acme 2' }, PLATFORM)
 
     expect(row).toMatchObject({ displayName: 'Acme 2', version: 2, status: 'active' })
-    expect(h.cache.created).toEqual([true, false])
     expect(h.order).toEqual([
       'event:requested',
       'registry:update',
@@ -611,6 +590,8 @@ describe('TenantAdminActions — updateTenant', () => {
     ).rejects.toMatchObject(rejected('auth.tenant_not_found'))
 
     expect(h.order).toEqual(['event:requested', 'registry:update', 'event:failed'])
+    expect(h.events.at(-1)).toMatchObject({ outcome: 'failed' })
+    expect(h.events.at(-1)).not.toHaveProperty(['details', 'outcomeUnknown'])
   })
 
   // Scenario: the caller read version 1 but the row is at 2. Expected: 409 on `version`, nothing retried.
@@ -627,6 +608,8 @@ describe('TenantAdminActions — updateTenant', () => {
       error: { code: 'auth.tenant_conflict', details: { field: 'version' } }
     })
     expect(h.order).toEqual(['event:requested', 'registry:update', 'event:failed'])
+    expect(h.events.at(-1)).toMatchObject({ outcome: 'failed' })
+    expect(h.events.at(-1)).not.toHaveProperty(['details', 'outcomeUnknown'])
   })
 
   // Scenario: a label another tenant holds. Expected: 409 naming `hostLabel`.
@@ -656,6 +639,8 @@ describe('TenantAdminActions — updateTenant', () => {
     await expect(
       h.service.updateTenant('acme-id', 1, { displayName: 'N' }, PLATFORM)
     ).rejects.toMatchObject(rejected('auth.tenant_registry_unavailable'))
+
+    expect(h.events.at(-1)).toMatchObject({ outcome: 'failed', details: { outcomeUnknown: true } })
   })
 
   it('treats a row for another id as unavailable', async () => {
@@ -686,8 +671,9 @@ describe('TenantAdminActions — updateTenant', () => {
       'event:requested',
       'registry:update',
       'cache:acme-id',
-      'event:failed'
+      'event:succeeded'
     ])
+    expect(failing.events.at(-1)).toMatchObject({ details: { cacheUpdated: false } })
     await expect(failing.registry.findById('acme-id')).resolves.toMatchObject({
       displayName: 'Acme 2',
       version: 2
@@ -702,18 +688,3 @@ describe('TenantAdminActions — updateTenant', () => {
     expect(failing.order).toContain('cache:acme-id')
   })
 })
-
-function tenantRow(id: string): AuthTenant {
-  return {
-    id,
-    hostLabel: null,
-    domains: [],
-    displayName: id,
-    status: 'active',
-    createdAt: new Date('2026-01-01T00:00:00Z'),
-    suspendedAt: null,
-    deletionScheduledFor: null,
-    metadata: {},
-    version: 2
-  }
-}

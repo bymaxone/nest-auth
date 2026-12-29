@@ -60,7 +60,7 @@ function strings(value: unknown, accept: (item: string) => void): string[] | und
   if (value === undefined) return undefined
   if (!Array.isArray(value) || value.length === 0 || value.length > MAX_FILTER_VALUES)
     throw invalid()
-  const out = value.map((item: unknown) => text(item))
+  const out = Array.from(value as unknown[], (item) => text(item))
   out.forEach(accept)
   return out
 }
@@ -139,5 +139,5 @@ export function readListFilters(
 export function readTenantIds(value: unknown): string[] | undefined {
   if (value === undefined) return undefined
   if (!Array.isArray(value) || value.length === 0 || value.length > MAX_TENANT_IDS) throw invalid()
-  return value.map((item: unknown) => text(item))
+  return Array.from(value as unknown[], (item) => text(item))
 }

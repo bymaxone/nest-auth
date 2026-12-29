@@ -41,6 +41,7 @@ import { GoogleOAuthPlugin } from './google/google-oauth.plugin'
 import { hasGoogleRedirectCredentials } from './google/google-redirect-credentials'
 import { buildIdTokenVerifiers } from './id-token/id-token-verifier'
 import type { OAuthIdTokenVerifier } from './id-token/id-token-verifier'
+import { OAuthCallbackFlow } from './oauth-callback-flow'
 import { OAUTH_ID_TOKEN_VERIFIERS, OAUTH_PLUGINS } from './oauth.constants'
 import { OAuthController } from './oauth.controller'
 import { OAuthService } from './oauth.service'
@@ -92,6 +93,16 @@ export function oauthOptionFactories(): Provider[] {
       inject: [BYMAX_AUTH_OPTIONS]
     }
   ]
+}
+
+/**
+ * Every provider `BymaxAuthModule.registerAsync()` registers for OAuth: the option factories, the service and the
+ * flow its controller delegates to.
+ *
+ * @returns The providers, in registration order.
+ */
+export function oauthRegisteredProviders(): Provider[] {
+  return [...oauthOptionFactories(), OAuthService, OAuthCallbackFlow]
 }
 
 /**
@@ -152,6 +163,7 @@ export class OAuthModule {
       { provide: OAUTH_PLUGINS, useValue: buildOAuthPlugins(options) },
       { provide: OAUTH_ID_TOKEN_VERIFIERS, useValue: buildOAuthIdTokenVerifiers(options) },
       OAuthService,
+      OAuthCallbackFlow,
       guardedViewProvider(
         BYMAX_AUTH_USER_REPOSITORY,
         GUARDED_USER_REPOSITORY,

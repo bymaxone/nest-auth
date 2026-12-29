@@ -22,7 +22,7 @@ import { auditedRun, readSummary, readTargetRow, scopeOf } from './account-actio
 import type { AccountRef } from './account-action-support'
 import { invalid } from './account-admin-input'
 import type { UnlockedRow } from './account-admin-rows'
-import type { AdminUserSummary } from './account-admin.types'
+import type { AdminUserSummary, SessionRevocationInput } from './account-admin.types'
 import { assertOutranks } from './actor-reach'
 import type { AdminActorInput } from './admin-actor'
 import { AdminAuditRunner } from './admin-audit-runner'
@@ -120,6 +120,8 @@ export class AccountSessionActions {
    * @param actor - The caller, who must outrank the account's role.
    * @param input - Exactly one of `sessionId`, the `id` of an `AdminSessionView`, or `sessionHash`, the
    *   64-character hash a session listing of the owner side reports. Both or neither is `auth.validation`.
+   *   A `sessionId` needs `sessions.enabled`: nothing lists the sessions without it, so every `sessionId`
+   *   answers `auth.session_not_found`, a live session included.
    * @returns The account as it stands afterwards.
    * @throws {@link AuthException} `auth.session_not_found` when the account owns no such session (a `sessionId` goes stale when the
    *   session refreshes: read the account again and use the new id),
@@ -128,7 +130,7 @@ export class AccountSessionActions {
   async revokeOne(
     ref: AccountRef,
     actor: AdminActorInput,
-    input: { sessionHash?: unknown; sessionId?: unknown }
+    input: SessionRevocationInput
   ): Promise<AdminUserSummary> {
     const selector = selectorOf(input)
     const { tenantId, userId, caller } = scopeOf(ref, actor)

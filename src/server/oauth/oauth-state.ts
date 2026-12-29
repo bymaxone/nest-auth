@@ -50,6 +50,11 @@ export interface StoredOAuthState {
    * carries it as anything but 64 hex characters is corrupt.
    */
   workspaceInvitation?: string
+  /**
+   * The origin (`scheme://host[:port]`) the flow started on, written only when the central callback is on:
+   * the callback hands the browser back to it. A record that carries it as anything but text is corrupt.
+   */
+  originHost?: string
 }
 
 /** Narrows an unknown value to `StoredOAuthState` after `JSON.parse`. */
@@ -64,6 +69,8 @@ export function isStoredOAuthState(value: unknown): value is StoredOAuthState {
   if (typeof v['provider'] !== 'string') return false
   if (typeof v['tenantId'] !== 'string') return false
   if (typeof v['codeVerifier'] !== 'string') return false
+  const origin = v['originHost']
+  if (origin !== undefined && (typeof origin !== 'string' || origin === '')) return false
   const invitation = v['workspaceInvitation']
   return invitation === undefined || (typeof invitation === 'string' && SHA256_HEX.test(invitation))
 }

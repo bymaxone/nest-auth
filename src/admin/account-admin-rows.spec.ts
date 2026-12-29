@@ -6,7 +6,13 @@
 
 import { AUTH_ERROR_CODES, AuthException } from '@bymax-one/nest-auth'
 
-import { isOfAnotherTenant, readCounts, readPage, readRow } from './account-admin-rows'
+import {
+  isOfAnotherTenant,
+  isOfAnotherTenantStrict,
+  readCounts,
+  readPage,
+  readRow
+} from './account-admin-rows'
 
 const ROW = {
   id: 'u1',
@@ -256,5 +262,43 @@ describe('isOfAnotherTenant', () => {
     expect(thrown).toBeInstanceOf(AuthException)
     expect((thrown as AuthException).cause).toBe(boom)
     expect(codeOf(() => isOfAnotherTenant(hostile, 't1'))).toBe(AUTH_ERROR_CODES.INTERNAL)
+  })
+})
+
+describe('isOfAnotherTenantStrict', () => {
+  // Scenario: a row naming the same tenant and another tenant. Expected: only the other one is another tenant's.
+  it.each([
+    ['the same tenant', { tenantId: 't1' }, false],
+    ['another tenant', { tenantId: 't2' }, true]
+  ])('answers %s', (_name, item, expected) => {
+    expect(isOfAnotherTenantStrict(item, 't1')).toBe(expected)
+  })
+
+  // Scenario: a row that names no tenant, a tenant that is not a string, and no row at all. Expected: auth.internal.
+  it.each([
+    ['no tenant', {}],
+    ['a tenant that is not a string', { tenantId: 7 }],
+    ['no row', undefined]
+  ])('refuses a row with %s as auth.internal', (_name, item) => {
+    expect(codeOf(() => isOfAnotherTenantStrict(item, 't1'))).toBe(AUTH_ERROR_CODES.INTERNAL)
+  })
+
+  // Scenario: a row whose tenantId getter throws. Expected: auth.internal with the cause kept.
+  it('turns a throwing getter into auth.internal with its cause', () => {
+    const boom = new Error('boom')
+    const hostile = Object.defineProperty({}, 'tenantId', {
+      get: () => {
+        throw boom
+      }
+    })
+    let thrown: unknown
+    try {
+      isOfAnotherTenantStrict(hostile, 't1')
+    } catch (error) {
+      thrown = error
+    }
+
+    expect((thrown as AuthException).cause).toBe(boom)
+    expect(codeOf(() => isOfAnotherTenantStrict(hostile, 't1'))).toBe(AUTH_ERROR_CODES.INTERNAL)
   })
 })

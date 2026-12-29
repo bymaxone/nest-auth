@@ -1,8 +1,7 @@
 /**
  * @fileoverview Root NestJS dynamic module for `@bymax-one/nest-auth`.
  *
- * Exposes `BymaxAuthModule.forRoot()` and `BymaxAuthModule.registerAsync()`
- * as the sole entry points for library configuration.
+ * Exposes `BymaxAuthModule.registerAsync()` as the sole entry point for library configuration.
  *
  * @layer Module
  */
@@ -65,7 +64,7 @@ import { NoStoreInterceptor } from './interceptors/no-store.interceptor'
 import type { AuthModuleAsyncOptions } from './interfaces/auth-module-options.interface'
 import { fallbackProvidersOf, hasProviderToken, userPortExports } from './module-providers'
 import { OAuthController } from './oauth/oauth.controller'
-import { oauthOptionFactories } from './oauth/oauth.module'
+import { oauthRegisteredProviders } from './oauth/oauth.module'
 import { OAuthService } from './oauth/oauth.service'
 import { OBSERVABILITY_EXPORTS, OBSERVABILITY_PROVIDERS } from './observability/providers'
 import type { RegisteredControllers } from './openapi/auth-openapi-fragment'
@@ -513,8 +512,8 @@ export class BymaxAuthModule {
 
     // OAuth providers — the plugins and the ID-token verifiers are built lazily from
     // BYMAX_AUTH_OPTIONS, so they run after the resolved options are available. OAuthService
-    // is registered as a class provider alongside them.
-    const oauthProviders: Provider[] = includeOAuth ? [...oauthOptionFactories(), OAuthService] : []
+    // is registered as a class provider alongside them, with the flow its controller delegates to.
+    const oauthProviders: Provider[] = includeOAuth ? oauthRegisteredProviders() : []
 
     const invitationProviders: Provider[] = includeInvitations ? INVITATION_PROVIDERS : []
 

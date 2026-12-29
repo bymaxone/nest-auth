@@ -41,6 +41,28 @@ export interface AdminWorkspaceSummary {
   pendingInvitationCount: number | null
 }
 
+/** The members of {@link AdminWorkspaceSummary} that name the workspace itself, with no directory read. */
+type AdminWorkspaceFields = Pick<
+  AdminWorkspaceSummary,
+  'id' | 'tenantId' | 'name' | 'status' | 'createdAt' | 'deletionScheduledAt'
+>
+
+/** The members of {@link AdminWorkspaceSummary} that only the host's directory (`IWorkspaceRepository.list`) can answer. */
+type AdminWorkspaceDirectoryFields = Partial<
+  Pick<AdminWorkspaceSummary, 'memberCount' | 'owners' | 'ownerCount' | 'pendingInvitationCount'>
+>
+
+/**
+ * What `suspendWorkspace`, `reactivateWorkspace` and `restoreWorkspace` return: the workspace as it stands
+ * after the change.
+ *
+ * The workspace fields are always present. `memberCount`, `owners`, `ownerCount` and `pendingInvitationCount`
+ * are present, with the values {@link AdminWorkspaceSummary} has, when the host's repository implements `list`;
+ * without it they are **absent**, never `null`, `0` or `[]`: absent means this host has no directory.
+ * `getWorkspace` still answers `501 auth.feature_not_configured` there.
+ */
+export type AdminWorkspaceChange = AdminWorkspaceFields & AdminWorkspaceDirectoryFields
+
 /** One page of workspaces. */
 export interface AdminWorkspacePage {
   items: AdminWorkspaceSummary[]

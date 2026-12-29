@@ -4,8 +4,12 @@
  * Each write follows one order. The input and the caller are checked with no I/O; the registry method
  * must exist; `requested` is recorded before anything is written; the registry writes; the cached entries
  * of the tenant are overwritten; and only then is `succeeded` recorded. A failure after the registry has
- * written is reported to the caller and the write stands. A repeated `createTenant` then answers a
- * collision on `id`; an `updateTenant` with the version the registry now holds rewrites the cache.
+ * written is reported to the caller and the write stands: when the registry answered the row the port
+ * promises and only the cache overwrite failed, the trail still says `succeeded`, with `cacheUpdated: false`.
+ * An answer that is not that row (another tenant, a version the port does not promise, a malformed row) is
+ * recorded `failed` with `registryAnswered: true`, the cache is not touched, and the library cannot tell what
+ * is stored. A repeated `createTenant` then answers a collision on `id`; an `updateTenant` with the version
+ * the registry now holds rewrites the cache.
  *
  * @layer Admin
  */
@@ -39,9 +43,10 @@ import {
 } from './tenant-admin-write-input'
 import type { TenantWriteContext } from './tenant-admin-write-input'
 import {
-  auditedTenantWrite,
+  concludeWrite,
+  openWrite,
+  refuseAnswer,
   registryWrite,
-  sameTenant,
   tenantConflict
 } from './tenant-admin-write-support'
 
@@ -107,7 +112,8 @@ export class TenantAdminActions {
    * @throws {@link AuthException} `auth.forbidden`, `auth.validation`, `auth.feature_not_configured`
    *   without a registry that has `create`, `auth.audit_unavailable`, `auth.audit_failed`,
    *   `auth.tenant_conflict` naming the field that is taken, and `auth.tenant_registry_unavailable`
-   *   when the registry or its cache fails; after that last failure the tenant may exist.
+   *   when the registry or its cache fails or answers a row the port does not promise, and
+   *   `auth.internal` for a malformed row; after either of those the tenant may exist.
    */
   async createTenant(input: CreateTenantInput, actor: AdminActorInput): Promise<AuthTenant> {
     const caller = assertActor(actor, SCOPE)
@@ -120,17 +126,17 @@ export class TenantAdminActions {
       suspendedAt: null,
       deletionScheduledFor: null
     }
-    return auditedTenantWrite(
-      this.audit,
-      'auth.tenant.created',
-      caller,
-      wanted.id,
-      { hasHostLabel: wanted.hostLabel !== null, domains: wanted.domains.length },
-      async () => {
-        const stored = sameTenant(wanted.id, await registryWrite(() => create(row)))
-        await this.overwrite(stored, true)
-        return stored
-      }
+    const record = await openWrite(this.audit, 'auth.tenant.created', caller, wanted.id, {
+      hasHostLabel: wanted.hostLabel !== null,
+      domains: wanted.domains.length
+    })
+    const { answer } = await registryWrite(() => create(row), record)
+    return concludeWrite(
+      this.gate,
+      record,
+      answer,
+      { id: wanted.id, version: 1, status: 'active' },
+      true
     )
   }
 
@@ -156,21 +162,19 @@ export class TenantAdminActions {
     const version = readExpectedVersion(expectedVersion)
     const changes = readTenantUpdate(patch, this.context())
     const update = requireMethod(this.registry, 'update', (registry) => registry.update)
-    return auditedTenantWrite(
-      this.audit,
-      'auth.tenant.updated',
-      caller,
-      id,
-      { expectedVersion: version, fields: Object.keys(changes).sort().join(',') },
-      async () => {
-        const answer = await registryWrite(() => update(id, version, changes))
-        if (answer === 'not_found') throw new AuthException(AUTH_ERROR_CODES.TENANT_NOT_FOUND)
-        if (answer === 'stale') throw tenantConflict('version')
-        const stored = sameTenant(id, answer)
-        await this.overwrite(stored)
-        return stored
-      }
+    const record = await openWrite(this.audit, 'auth.tenant.updated', caller, id, {
+      expectedVersion: version,
+      fields: Object.keys(changes).sort().join(',')
+    })
+    const { answer } = await registryWrite(() => update(id, version, changes), record)
+    await refuseAnswer(record, answer, (a) =>
+      a === 'not_found'
+        ? new AuthException(AUTH_ERROR_CODES.TENANT_NOT_FOUND)
+        : a === 'stale'
+          ? tenantConflict('version')
+          : null
     )
+    return concludeWrite(this.gate, record, answer, { id, version: version + 1 })
   }
 
   private context(): TenantWriteContext {
@@ -178,9 +182,5 @@ export class TenantAdminActions {
       reservedLabels: this.options.tenants.reservedLabels,
       baseDomain: this.gate?.baseDomain ?? null
     }
-  }
-
-  private async overwrite(row: AuthTenant, created = false): Promise<void> {
-    await this.gate?.remember(row, created)
   }
 }

@@ -55,12 +55,32 @@ const status = async (run: Promise<unknown>): Promise<number> =>
     (e: unknown) => (e as { getStatus(): number }).getStatus()
   )
 
+/**
+ * Drives `run` on fake timers and checks the rule "one wait of `timeoutMs`, not two in a row":
+ * nothing has settled one millisecond before the deadline, the answer is 503 at the deadline, and
+ * no timer is left pending. Two waits in sequence would still be pending at `timeoutMs`.
+ */
+const answersAtTheDeadline = async (run: Promise<unknown>, timeoutMs: number): Promise<void> => {
+  let answer: number | undefined
+  void status(run).then((code) => {
+    answer = code
+  })
+  await jest.advanceTimersByTimeAsync(timeoutMs - 1)
+  expect(answer).toBeUndefined()
+  await jest.advanceTimersByTimeAsync(1)
+  expect(answer).toBe(503)
+  expect(jest.getTimerCount()).toBe(0)
+}
+
 describe('events.mode required', () => {
   beforeEach(() => {
     for (const level of ['log', 'warn', 'error'] as const)
       jest.spyOn(Logger.prototype, level).mockImplementation(() => undefined)
   })
-  afterEach(() => jest.restoreAllMocks())
+  afterEach(() => {
+    jest.useRealTimers()
+    jest.restoreAllMocks()
+  })
 
   // Scenario: a refused login whose append fails. Expected: onLoginFailed fires first, then 503.
   it('fires onLoginFailed before the 503', async () => {
@@ -116,13 +136,10 @@ describe('events.mode required', () => {
     })
 
     it('answers in about one timeoutMs when the store never answers', async () => {
+      jest.useFakeTimers()
       const append = hanging()
       const { hooks, record } = crossing(append, 150)
-      const began = Date.now()
-      expect(await status(record())).toBe(503)
-      const waited = Date.now() - began
-      expect(waited).toBeGreaterThanOrEqual(140)
-      expect(waited).toBeLessThan(260)
+      await answersAtTheDeadline(record(), 150)
       expect(hooks.onLockout).toHaveBeenCalledTimes(1)
       expect(typesOf(append)).toEqual(['login_failed', 'lockout'])
     })
@@ -200,12 +217,9 @@ describe('events.mode required', () => {
     })
 
     it('answers in about one timeoutMs when the store never answers', async () => {
+      jest.useFakeTimers()
       const append = hanging()
-      const began = Date.now()
-      expect(await status(login(build(true, false, append, 150, true).service))).toBe(503)
-      const waited = Date.now() - began
-      expect(waited).toBeGreaterThanOrEqual(140)
-      expect(waited).toBeLessThan(260)
+      await answersAtTheDeadline(login(build(true, false, append, 150, true).service), 150)
       expect(typesOf(append)).toEqual(['login_failed', 'lockout'])
     })
 

@@ -17,9 +17,31 @@ import type {
 
 import { count, fault, readPage } from './account-admin-rows'
 import { MAX_OWNERS_PER_ROW, WORKSPACE_STATUSES } from './workspace-admin-input'
-import type { AdminWorkspaceCounts } from './workspace-admin.types'
+import type { AdminWorkspaceChange, AdminWorkspaceCounts } from './workspace-admin.types'
 
 export { readPage }
+
+/**
+ * The members of a summary that name the workspace itself.
+ *
+ * @param workspace - The workspace as stored.
+ * @returns Its id, tenant, name, status and instants, the instants as ISO strings.
+ */
+export function workspaceFields(
+  workspace: AuthWorkspace
+): Pick<
+  AdminWorkspaceChange,
+  'id' | 'tenantId' | 'name' | 'status' | 'createdAt' | 'deletionScheduledAt'
+> {
+  return {
+    id: workspace.id,
+    tenantId: workspace.tenantId,
+    name: workspace.name,
+    status: workspace.status,
+    createdAt: workspace.createdAt.toISOString(),
+    deletionScheduledAt: workspace.deletionScheduledAt?.toISOString() ?? null
+  }
+}
 
 function record(value: unknown): Record<string, unknown> {
   if (typeof value !== 'object' || value === null) throw fault()
@@ -88,7 +110,8 @@ export function readWorkspaceRow(
   if (scope !== undefined && ![scope].flat().includes(workspace.tenantId)) throw fault()
   const owners = field(row, 'ownerUserIds')
   if (!Array.isArray(owners) || owners.length > MAX_OWNERS_PER_ROW) throw fault()
-  const ownerUserIds = (owners as unknown[]).map((owner) => {
+  // `Array.from` reads a hole as `undefined`, which the check below refuses; `map` would skip it.
+  const ownerUserIds = Array.from(owners as unknown[], (owner) => {
     if (typeof owner !== 'string' || owner === '') throw fault()
     return owner
   })

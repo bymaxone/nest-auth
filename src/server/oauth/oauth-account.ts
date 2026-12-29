@@ -3,8 +3,8 @@
  * a token's address may link to, create an account, and link an identity to one; and the form of
  * the address they all look it up by.
  *
- * Each takes what it reads and logs through, so `OAuthService` keeps the order of the flow and these
- * keep the rules of the store.
+ * Each takes what it reads and logs through, so `oauth-sign-in.ts` keeps the order of the flow and
+ * these keep the rules of the store.
  *
  * @layer OAuth
  */
