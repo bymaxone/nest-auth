@@ -21,11 +21,23 @@ import type {
 import type { AdminAuditRecord, AdminAuditRunner } from './admin-audit-runner'
 import { readTenant } from './tenant-admin-rows'
 
-/** What the row a write answers must be: its id, its version and, when named, its status. */
+/**
+ * What the row a write answers must be: its id, its version and, when named, its status and instants.
+ * An instant is compared by its epoch milliseconds, `null` for none.
+ */
 export interface PromisedRow {
   readonly id: string
   readonly version: number
   readonly status?: TenantStatus
+  readonly suspendedAt?: Date | null
+  readonly deletionScheduledFor?: Date | null
+}
+
+/** Whether a stored instant is the one promised, to the millisecond. */
+function sameInstant(stored: Date | null, promised: Date | null): boolean {
+  return stored === null || promised === null
+    ? stored === promised
+    : stored.getTime() === promised.getTime()
 }
 
 /**
@@ -116,7 +128,7 @@ export async function refuseAnswer(
  * @param gate - The tenant gate that owns the cache, when there is one.
  * @param record - The open audit record.
  * @param answer - What the registry resolved.
- * @param expected - The id, version and, when named, status the row must have.
+ * @param expected - The id, version and, when named, status and instants the row must have.
  * @param created - `true` for the write that created the tenant.
  * @returns A copy of the row.
  * @throws {@link AuthException} `auth.tenant_registry_unavailable` or `auth.internal`.
@@ -150,9 +162,9 @@ export async function concludeWrite(
  * promise is the host's fault.
  *
  * @param answer - What the registry resolved.
- * @param expected - The id, version and, when named, status the row must have.
+ * @param expected - The id, version and, when named, status and instants the row must have.
  * @returns A copy of the row.
- * @throws {@link AuthException} `auth.tenant_registry_unavailable` for another id, version or status;
+ * @throws {@link AuthException} `auth.tenant_registry_unavailable` for another id, version, status or instant;
  *   `auth.internal` for a malformed row.
  */
 export function promisedRow(answer: unknown, expected: PromisedRow): AuthTenant {
@@ -160,7 +172,10 @@ export function promisedRow(answer: unknown, expected: PromisedRow): AuthTenant 
   const wrong =
     row.id !== expected.id ||
     row.version !== expected.version ||
-    (expected.status !== undefined && row.status !== expected.status)
+    (expected.status !== undefined && row.status !== expected.status) ||
+    (expected.suspendedAt !== undefined && !sameInstant(row.suspendedAt, expected.suspendedAt)) ||
+    (expected.deletionScheduledFor !== undefined &&
+      !sameInstant(row.deletionScheduledFor, expected.deletionScheduledFor))
   if (wrong) throw new AuthException(AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE)
   return row
 }

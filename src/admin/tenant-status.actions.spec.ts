@@ -11,11 +11,12 @@ import type {
   AuthTenant,
   IAuthHooks,
   ITenantRegistry,
+  TenantUpdateFailure,
   TenantGateService
 } from '@bymax-one/nest-auth'
 
-import type { ResolvedOptions } from '../server/config/resolved-options'
 import { stubOf } from '../server/__tests__/stub-of'
+import type { ResolvedOptions } from '../server/config/resolved-options'
 import { createInMemoryTenantRegistry } from '../testing/in-memory-tenant-registry'
 import { AdminAuditRunner } from './admin-audit-runner'
 import { TenantStatusActions } from './tenant-status.actions'
@@ -39,6 +40,8 @@ interface Setup {
   answer?: (stored: AuthTenant) => unknown
   /** What `findById` answers in place of the row it holds. */
   readAnswer?: (held: AuthTenant | null) => unknown
+  /** Runs while the host's audit hook answers `requested`. */
+  duringRequested?: () => void
 }
 
 interface Harness {
@@ -88,7 +91,7 @@ function movingRegistry(
     findByDomain: (d) => base.findByDomain(d)
   }
   if (setup.noUpdate !== true) {
-    registry.update = async (id, version, patch) => {
+    registry.update = async (id, version, patch): Promise<AuthTenant | TenantUpdateFailure> => {
       order.push('registry:update')
       if (setup.vanishes === true) return 'not_found'
       if (left > 0) {
@@ -111,6 +114,7 @@ function hooksOf(setup: Setup, order: string[], events: AdminAuditEvent[]): IAut
     onAdminAction: (event: AdminAuditEvent): Promise<void> => {
       order.push(`event:${event.outcome}`)
       events.push(event)
+      if (event.outcome === 'requested') setup.duringRequested?.()
       return setup.hook === 'throws' ? Promise.reject(new Error('audit down')) : Promise.resolve()
     }
   }
@@ -246,6 +250,26 @@ describe('TenantStatusActions — suspend and resume', () => {
     await expect(
       h.actions.suspendTenant({ ...ID, reason: 'x'.repeat(256) }, PLATFORM)
     ).resolves.toMatchObject({ status: 'suspended' })
+  })
+
+  // Scenario: a reason that is a getter, or holds an unpaired surrogate. Expected: `auth.validation`; a getter
+  // is not read as an absent reason, and nothing is recorded or written.
+  it.each([
+    [
+      'a getter',
+      Object.defineProperty({ ...ID }, 'reason', { get: () => 'why', enumerable: true })
+    ],
+    ['a lone high surrogate', { ...ID, reason: 'a\ud800b' }],
+    ['a lone low surrogate', { ...ID, reason: 'a\udc00b' }]
+  ])('refuses a reason that is %s', async (_name, input) => {
+    const h = await harness()
+
+    await expect(loose(h, 'suspendTenant', input)).rejects.toMatchObject(
+      rejected('auth.validation')
+    )
+
+    expect(h.events).toEqual([])
+    expect(h.order).toEqual([])
   })
 
   it('refuses an unknown key, a bad id and a non-object', async () => {
@@ -434,6 +458,7 @@ describe('TenantStatusActions — the row moves on', () => {
 
     expect(row.status).toBe('suspended')
     expect(h.events.map((e) => e.outcome)).toEqual(['requested', 'succeeded'])
+    expect(h.events[1]?.details).toMatchObject({ changed: false })
   })
 
   it('refuses when the re-read shows a status that forbids the move', async () => {
@@ -673,5 +698,97 @@ describe('TenantStatusActions — the row the registry answers', () => {
     )
 
     expect(h.events.map((e) => e.outcome)).toEqual(['requested', 'failed'])
+  })
+})
+
+describe('TenantStatusActions — the instant that passes while the audit waits', () => {
+  // Only the date is moved: timers keep running on real time, so the audit hook and the writes still settle.
+  const clock = (now: number): void => void jest.useFakeTimers({ now, advanceTimers: true })
+  afterEach(() => jest.useRealTimers())
+
+  // Scenario: the instant of a pending deletion passes while the host's audit hook answers `requested`.
+  // Expected: 409 `status`, the record closed `failed`, and neither the report record forgotten nor the row updated.
+  it.each<[string, 'cancelTenantDeletion' | 'scheduleTenantDeletion']>([
+    ['a cancel', 'cancelTenantDeletion'],
+    ['a reschedule', 'scheduleTenantDeletion']
+  ])('refuses %s once the instant has passed in the wait', async (_name, method) => {
+    const start = Date.now()
+    clock(start)
+    const h = await harness(
+      {
+        duringRequested: () => jest.setSystemTime(start + 3 * DAY)
+      },
+      { status: 'pending_deletion', deletionScheduledFor: new Date(start + DAY) }
+    )
+    const input = method === 'cancelTenantDeletion' ? ID : { ...ID, deleteAfter: LATER(9) }
+
+    await expect(loose(h, method, input)).rejects.toMatchObject(
+      rejected('auth.tenant_conflict', { field: 'status' })
+    )
+
+    expect(h.events.map((e) => e.outcome)).toEqual(['requested', 'failed'])
+    expect(h.order).not.toContain('forget')
+    expect(h.order).not.toContain('registry:update')
+    expect(h.forgotten).toEqual([])
+  })
+})
+
+describe('TenantStatusActions — the row the registry stored must carry the instants written', () => {
+  const at = (iso: string): Date => new Date(iso)
+
+  // Scenario: a registry that answers the right id, version and status but another instant: the old
+  // one kept, one cut to the second, or one that was never cleared. Expected: `failed` with
+  // `registryAnswered: true`, `auth.tenant_registry_unavailable`, and the cache left alone.
+  it.each<
+    [
+      string,
+      'scheduleTenantDeletion' | 'suspendTenant' | 'resumeTenant',
+      Partial<AuthTenant>,
+      (s: AuthTenant) => unknown
+    ]
+  >([
+    [
+      'a reschedule that keeps the old instant',
+      'scheduleTenantDeletion',
+      { status: 'pending_deletion', deletionScheduledFor: LATER(3) },
+      (s) => ({ ...s, deletionScheduledFor: LATER(3) })
+    ],
+    [
+      'a schedule cut to the second',
+      'scheduleTenantDeletion',
+      {},
+      (s) => ({
+        ...s,
+        deletionScheduledFor: new Date(
+          Math.floor((s.deletionScheduledFor?.getTime() ?? 0) / 1000) * 1000
+        )
+      })
+    ],
+    [
+      'a suspend that stores another instant',
+      'suspendTenant',
+      {},
+      (s) => ({ ...s, suspendedAt: at('2020-01-01T00:00:00Z') })
+    ],
+    [
+      'a resume that leaves the suspension instant',
+      'resumeTenant',
+      { status: 'suspended', suspendedAt: at('2026-02-01T00:00:00Z') },
+      (s) => ({ ...s, suspendedAt: at('2026-02-01T00:00:00Z') })
+    ]
+  ])('closes failed for %s', async (_name, method, seeded, answer) => {
+    const h = await harness({ answer }, seeded)
+    const input =
+      method === 'scheduleTenantDeletion'
+        ? { ...ID, deleteAfter: new Date(LATER(9).getTime() + 123) }
+        : ID
+
+    await expect(loose(h, method, input)).rejects.toMatchObject(
+      rejected('auth.tenant_registry_unavailable')
+    )
+
+    expect(h.events.map((e) => e.outcome)).toEqual(['requested', 'failed'])
+    expect(h.events[1]?.details).toMatchObject({ registryAnswered: true })
+    expect(h.order.some((e) => e.startsWith('cache:'))).toBe(false)
   })
 })

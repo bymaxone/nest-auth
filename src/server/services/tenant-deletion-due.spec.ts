@@ -176,7 +176,8 @@ describe('reportDeletionDue', () => {
     const held = (patch: Partial<AuthTenant>): Read => {
       return () => Promise.resolve(stored(patch))
     }
-    // Each row changes one thing against what the lookup read, so each check is the only one that stops it.
+    // "Active again" is the row a cancel really leaves (the status changes and the instant is cleared); each of the
+    // other rows changes one thing against what the lookup read, so each check is the only one that stops it.
     it.each([
       ['the tenant is active again', held({ status: 'active', deletionScheduledFor: null }), 0],
       ['the status is another one at the same instant', held({ status: 'suspended' }), 0],

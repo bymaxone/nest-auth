@@ -16,8 +16,8 @@ export const MAX_REASON_LENGTH = 256
 /** Milliseconds in a day. */
 const DAY_MS = 86_400_000
 
-/** A character a reason may not hold. */
-const CONTROL = /\p{Cc}/u
+/** A character a reason may not hold: a control character or an unpaired surrogate. */
+const CONTROL = /[\p{Cc}\p{Cs}]/u
 
 /** The tenant a status write names and the reason it was given, if any. */
 export interface StatusRequest {
@@ -34,7 +34,7 @@ export interface StatusRequest {
  * @param keys - The keys this write takes besides `tenantId`.
  * @returns The tenant id and the reason, `null` when none was given.
  * @throws {@link AuthException} `auth.validation` for any other key, a key not in `keys`, a reason that is empty,
- *   longer than 256 characters or holds a control character, and an id that is malformed.
+ *   longer than 256 characters or holds a control character or an unpaired surrogate, and an id that is malformed.
  */
 export function readStatusRequest(
   raw: unknown,

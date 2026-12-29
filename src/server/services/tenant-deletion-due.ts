@@ -14,7 +14,8 @@
  * {@link TENANT_STORE_DEADLINE_MS}, and reports only when the registry still holds that tenant pending
  * deletion at the same instant; any other row, no row, or a read that fails or is late reports nothing,
  * writes no marker and leaves the claim to expire. A lookup is therefore delayed by at most the store
- * read plus the wait for the hook.
+ * read plus the wait for the hook. These bounds leave out the Redis commands (the claim, the marker),
+ * which the client's `commandTimeout` bounds.
  *
  * @layer Services
  */

@@ -172,7 +172,9 @@ export class TenantStatusActions {
 
   /**
    * Schedules the deletion of a tenant. The library deletes nothing: once the instant passes, the host's
-   * `onAdminAction` hook receives `auth.tenant.deletion_due`, at least once, and the host purges.
+   * `onAdminAction` hook receives `auth.tenant.deletion_due`, at least once, and the host purges. The
+   * report comes from a lookup of the tenant, so a tenant nobody looks up is never reported, nor is any
+   * while `tenants.mode` is `off`: a host that needs certainty lists the pending tenants itself.
    *
    * @param input - `{ tenantId, deleteAfter, reason? }`; `deleteAfter` a `Date` at least
    *   `tenants.minDeletionDelayDays` days ahead.
@@ -248,26 +250,26 @@ export class TenantStatusActions {
     const update = requireMethod(this.registry, 'update', (registry) => registry.update)
     const find = this.finder()
     const first = await this.read(find, id)
-    const decision = move.decide(first, new Date())
-    if (decision.kind === 'noop') return this.settle(first)
+    if (move.decide(first, new Date()).kind === 'noop') return this.settle(first)
     const record = await openWrite(this.audit, move.action, caller, id, move.details)
-    return this.attempt(record, { id, find, update, move }, first, decision)
+    return this.attempt(record, { id, find, update, move }, first)
   }
 
   /**
-   * Writes against the version read; a write that finds the row moved on reads it again and decides again.
-   * Every way out closes the record: the helpers close it for what the registry did, and a step that
-   * runs before a write closes it `failed`, because nothing was written then.
+   * Writes against the version read; a write that finds the row moved on reads it again. Every attempt
+   * decides on its row first, after the audit hook has had its wait, so an instant that passes in that
+   * wait is seen. Every way out closes the record: the helpers close it for what the registry did, and a
+   * step that runs before a write closes it `failed`, because nothing was written then.
    */
   private async attempt(
     record: AdminAuditRecord,
     call: Call,
-    first: AuthTenant,
-    firstDecision: Decision
+    first: AuthTenant
   ): Promise<AuthTenant> {
     let row = first
-    let decision = firstDecision
     for (let attempt = 1; ; attempt += 1) {
+      const held = row
+      const decision = await this.beforeWrite(record, () => call.move.decide(held, new Date()))
       if (decision.kind === 'noop') return this.unchanged(record, row)
       const { patch } = decision
       const version = row.version
@@ -283,7 +285,11 @@ export class TenantStatusActions {
         return concludeWrite(this.gate, record, answer, {
           id: call.id,
           version: version + 1,
-          status: patch.status
+          status: patch.status,
+          ...(patch.suspendedAt === undefined ? {} : { suspendedAt: patch.suspendedAt }),
+          ...(patch.deletionScheduledFor === undefined
+            ? {}
+            : { deletionScheduledFor: patch.deletionScheduledFor })
         })
       }
       if (attempt === ATTEMPTS) {
@@ -291,8 +297,6 @@ export class TenantStatusActions {
         throw tenantConflict('version')
       }
       row = await this.beforeWrite(record, () => this.read(call.find, call.id))
-      const moved = row
-      decision = await this.beforeWrite(record, () => call.move.decide(moved, new Date()))
     }
   }
 
@@ -306,15 +310,18 @@ export class TenantStatusActions {
     }
   }
 
-  /** A re-read found the row already as the move wants it: the cache is rewritten and the record closes. */
+  /**
+   * A re-read found the row already as the move wants it: the cache is rewritten and the record closes
+   * `succeeded` with `changed: false`, since this call wrote nothing.
+   */
   private async unchanged(record: AdminAuditRecord, row: AuthTenant): Promise<AuthTenant> {
     try {
       await this.gate?.remember(row, false)
     } catch (error) {
-      await record.close('succeeded', { cacheUpdated: false })
+      await record.close('succeeded', { changed: false, cacheUpdated: false })
       throw error
     }
-    await record.close('succeeded')
+    await record.close('succeeded', { changed: false })
     return row
   }
 
