@@ -151,9 +151,8 @@ const TENANT_GATE_INVENTORY: Readonly<Record<string, Row>> = {
 }
 
 /**
- * The routes whose tenant is read from a record or a token and that do not yet refuse an unusable
- * tenant. The list shrinks as each is wired; a route cannot leave it, or join it, without this
- * file changing.
+ * The routes whose tenant is read from a record or a token and that do not refuse an unusable
+ * tenant. A route cannot leave this list, or join it, without this file changing.
  */
 const UNWIRED: readonly string[] = [
   'GET /oauth/:provider/callback',
@@ -316,7 +315,7 @@ describe('tenant gate inventory', () => {
     expect(faultsOf(TENANT_GATE_INVENTORY, mounted)).toEqual([])
   })
 
-  it('pins the routes that do not refuse an unusable tenant yet', () => {
+  it('pins the routes that do not refuse an unusable tenant', () => {
     const unwired = Object.entries(TENANT_GATE_INVENTORY)
       .filter(([, row]) => row.bucket !== 'D' && !row.wired)
       .map(([route]) => route)
@@ -396,7 +395,7 @@ function watchedUsers(): { repo: Record<string, jest.Mock>; calls: jest.Mock[] }
   return { repo, calls: Object.values(repo) }
 }
 
-/** Boots the module over a registry, then turns on the mode this slice proves. */
+/** Boots the module over a registry, then sets the resolved mode to `enforce`. */
 async function bootEnforcing(registry: ITenantRegistry, cacheTtlSeconds = 0): Promise<Booted> {
   const redis = new RedisMock()
   await redis.flushall()
@@ -431,8 +430,8 @@ async function bootEnforcing(registry: ITenantRegistry, cacheTtlSeconds = 0): Pr
   const app = module.createNestApplication({ logger: false })
   app.useGlobalFilters(new AuthExceptionFilter())
   await app.init()
-  // `enforce` is not an option a host can choose yet, so the resolved options the gate reads are
-  // the one place it is switched on; the gate reads the mode on every call.
+  // The option validator refuses `enforce`, so it is set on the resolved options, which the gate
+  // reads on every call.
   const options = app.get<ResolvedOptions>(BYMAX_AUTH_OPTIONS)
   Object.defineProperty(options, 'tenants', {
     value: { ...options.tenants, mode: 'enforce' },

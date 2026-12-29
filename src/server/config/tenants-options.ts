@@ -18,8 +18,8 @@ export const TENANTS_MAX_DELETION_DELAY_DAYS = 365
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u
 
 /**
- * The mode a resolved module holds. It carries `'enforce'` before the public {@link TenantsMode}
- * does, so the gate can be proved while the option still refuses that value.
+ * Wider than the public {@link TenantsMode}: the option validator refuses `'enforce'`, so only
+ * resolved options can carry it.
  */
 export type ResolvedTenantsMode = TenantsMode | 'enforce'
 
