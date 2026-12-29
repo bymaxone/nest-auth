@@ -144,7 +144,7 @@ what moves, and that note is the compatibility contract until strict SemVer begi
     `ScheduledDeletionAccount` and `CancelledDeletionAccount`.
     **Apply to a derived backend:** a host that enables a grace period must have its client accept `202` as well as
     `204` and give a person without a password a way to reach password reset; lowering `graceDays` to `0` later leaves already
-    scheduled accounts scheduled, and `cancel` and `finalizeDue` still need the three repository methods.
+    scheduled accounts scheduled, and `cancel` and `finalizeDue` still need their repository methods.
   - A workspace ownership hand-over, including the one a deletion asks for, refuses a receiver whose account is
     scheduled for deletion (`auth.validation`, naming `userId`).
     **Apply to a derived backend:** `transferOwnership` and a `transfer` entry of `deleteAccount` that named such a
