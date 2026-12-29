@@ -307,10 +307,16 @@ export class OAuthService {
     const record = await pinned(
       consumeState({ redis: this.redis, logger: this.logger }, provider, state, stateCookie)
     )
+    await pinned(this.assertTenantUsable(record.tenantId))
     const { flow, invitation } = await pinned(
       this.profileFlow(plugin, record, code, { ip, userAgent, headers })
     )
     return checked(await pinned(this.signInWithProfile(flow, invitation)))
+  }
+
+  /** Asks the tenant gate about the tenant a stored flow belongs to; does nothing when no gate is wired. */
+  private async assertTenantUsable(tenantId: string): Promise<void> {
+    if (this.tenantGate !== null) await pinned(this.tenantGate.assertUsable(tenantId))
   }
 
   /**
@@ -378,6 +384,7 @@ export class OAuthService {
     }
     try {
       if (code === undefined) throw new AuthException(AUTH_ERROR_CODES.OAUTH_FAILED)
+      await pinned(this.assertTenantUsable(record.tenantId))
       const { flow, invitation } = await pinned(this.profileFlow(plugin, record, code, client))
       const resolved = await pinned(resolveSignIn(this.signInDeps(), flow, invitation))
       const handoff = await pinned(
@@ -412,7 +419,8 @@ export class OAuthService {
         options: this.options,
         invitations: this.invitations,
         redis: this.redis,
-        logger: this.logger
+        logger: this.logger,
+        tenantGate: this.tenantGate
       },
       code,
       req,
