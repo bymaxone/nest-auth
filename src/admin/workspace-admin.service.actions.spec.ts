@@ -236,6 +236,63 @@ describe('WorkspaceAdminService status changes', () => {
     })
   })
 
+  describe('with a row that names no tenant', () => {
+    const OWNER_WITHOUT_TENANT = { id: 'u1', name: 'X', email: 'x@example.com' }
+
+    // Scenario: an owner's user row names no tenant. The write and its audit close happen before the answer is
+    // read back. Expected: the status is written, the closing event is `succeeded`, and the call then answers
+    // `auth.internal`; a repeat answers `auth.internal` too, until the repository is fixed.
+    it.each([
+      ['suspendWorkspace', 'active', 'suspended'],
+      ['reactivateWorkspace', 'suspended', 'active']
+    ] as const)(
+      '%s writes, closes as succeeded, then answers internal for an owner row with no tenant',
+      async (verb, from, to) => {
+        const env = setup({ user: OWNER_WITHOUT_TENANT })
+        env.repo['findById']?.mockResolvedValue(row({ status: from }))
+
+        await expect(codeOf(env.service[verb](REF, PLATFORM))).resolves.toBe(
+          AUTH_ERROR_CODES.INTERNAL
+        )
+        expect(env.lifecycle.changeStatusForOperator).toHaveBeenCalledTimes(1)
+        expect(env.audit.close).toHaveBeenCalledWith('succeeded', { from })
+
+        env.repo['findById']?.mockResolvedValue(row({ status: to }))
+        await expect(codeOf(env.service[verb](REF, PLATFORM))).resolves.toBe(
+          AUTH_ERROR_CODES.INTERNAL
+        )
+        expect(env.lifecycle.changeStatusForOperator).toHaveBeenCalledTimes(1)
+      }
+    )
+
+    // Scenario: the same owner row on a restore. Expected: the write is made and the closing event is `succeeded`
+    // before the read-back answers `auth.internal`.
+    it('restoreWorkspace writes, closes as succeeded, then answers internal', async () => {
+      const env = setup({ user: OWNER_WITHOUT_TENANT })
+      env.repo['findById']?.mockResolvedValue(
+        row({ status: 'pending_deletion', deletionScheduledFor: FUTURE })
+      )
+
+      await expect(codeOf(env.service.restoreWorkspace(REF, PLATFORM))).resolves.toBe(
+        AUTH_ERROR_CODES.INTERNAL
+      )
+      expect(env.lifecycle.changeStatusForOperator).toHaveBeenCalledTimes(1)
+      expect(env.audit.close).toHaveBeenCalledWith('succeeded', expect.anything())
+    })
+
+    // Scenario: the workspace row itself names no tenant. Expected: the read before the write refuses it, so
+    // nothing is written; this is the case that differs from an owner row.
+    it('refuses a workspace row with no tenant before the write', async () => {
+      const env = setup()
+      env.repo['findById']?.mockResolvedValue({ ...row({}), tenantId: undefined })
+
+      await expect(codeOf(env.service.suspendWorkspace(REF, PLATFORM))).resolves.toBe(
+        AUTH_ERROR_CODES.INTERNAL
+      )
+      expect(env.lifecycle.changeStatusForOperator).not.toHaveBeenCalled()
+    })
+  })
+
   describe('reactivateWorkspace', () => {
     it('moves a suspended workspace to active as the platform operator', async () => {
       const env = setup()

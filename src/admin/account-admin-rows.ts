@@ -47,7 +47,8 @@ function instant(value: unknown): string | null {
 
 /**
  * Says whether a row names a tenant other than the one asked for. A row that names none is not another tenant's,
- * so a caller that does not pass the row on to `readRow` asks {@link isOfAnotherTenantStrict} instead.
+ * so a caller that does not pass the row on to a reader that requires the tenant asks
+ * {@link isOfAnotherTenantStrict} instead.
  *
  * @param item - The row, as the host's repository answered it.
  * @param tenantId - The tenant the read was scoped to.
@@ -64,8 +65,8 @@ export function isOfAnotherTenant(item: unknown, tenantId: string): boolean {
 }
 
 /**
- * Says whether a row names a tenant other than the one asked for, for a caller that does not pass the row on to
- * `readRow`. A row that names no tenant is the host's fault, not another tenant's.
+ * Says whether a row names a tenant other than the one asked for, for a caller that does not pass the row on to a
+ * reader that requires the tenant. A row that names no tenant is the host's fault, not another tenant's.
  *
  * @param item - The row, as the host's repository answered it.
  * @param tenantId - The tenant the read was scoped to.
