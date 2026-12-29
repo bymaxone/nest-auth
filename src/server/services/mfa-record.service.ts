@@ -480,7 +480,7 @@ export class MfaRecordService {
     }
     if (!isDateSet(user.deletionScheduledAt))
       assertAccountUsable(user, this.options.blockedStatuses)
-    return user
+    return checked(user)
   }
 
   /**
