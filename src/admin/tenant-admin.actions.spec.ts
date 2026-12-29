@@ -383,6 +383,7 @@ describe('TenantAdminActions — the audit trail', () => {
       'cache:acme-id',
       'event:succeeded'
     ])
+    expect(h.remembered).toEqual([true])
     expect(h.events[0]).toMatchObject({
       action: 'auth.tenant.created',
       actor: { id: 'staff-1', plane: 'platform' },
@@ -572,6 +573,7 @@ describe('TenantAdminActions — updateTenant', () => {
     await h.service.createTenant({ ...NEW_TENANT, domains: ['acme.example.com'] }, PLATFORM)
     h.order.length = 0
     h.events.length = 0
+    h.remembered.length = 0
     return h
   }
 
@@ -582,6 +584,7 @@ describe('TenantAdminActions — updateTenant', () => {
     const row = await h.service.updateTenant('acme-id', 1, { displayName: 'Acme 2' }, PLATFORM)
 
     expect(row).toMatchObject({ displayName: 'Acme 2', version: 2, status: 'active' })
+    expect(h.remembered).toEqual([false])
     expect(h.order).toEqual([
       'event:requested',
       'registry:update',

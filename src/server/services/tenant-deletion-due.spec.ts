@@ -158,7 +158,9 @@ describe('reportDeletionDue', () => {
     ['an active row', row({ status: 'active', deletionScheduledFor: null })],
     ['a suspended row', row({ status: 'suspended', deletionScheduledFor: null })],
     ['an instant still ahead', row({ deletionScheduledFor: new Date(NOW.getTime() + 1) })],
-    ['a pending row with no instant', row({ deletionScheduledFor: null })]
+    ['a pending row with no instant', row({ deletionScheduledFor: null })],
+    ['a suspended row that carries a past instant', row({ status: 'suspended' })],
+    ['an active row that carries a past instant', row({ status: 'active' })]
   ])('reports nothing for %s', async (_name, tenant) => {
     const s = store()
     const events: AdminAuditEvent[] = []

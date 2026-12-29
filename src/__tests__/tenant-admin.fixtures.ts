@@ -62,6 +62,8 @@ export interface Harness {
   readonly events: AdminAuditEvent[]
   /** Flip `fails` to make the next cache writes reject. */
   readonly cache: { fails: boolean }
+  /** The `created` argument of each `gate.remember`, in order: true only for a create. */
+  readonly remembered: boolean[]
 }
 
 /** Wraps a registry so each write and the id read is appended to `order`; `null` stays `null`. */
@@ -99,12 +101,14 @@ function recordingHooks(setup: Setup, order: string[], events: AdminAuditEvent[]
 function recordingGate(
   setup: Setup,
   order: string[],
-  cache: { fails: boolean }
+  cache: { fails: boolean },
+  remembered: boolean[]
 ): TenantGateService {
   return stubOf<TenantGateService>({
     baseDomain: setup.baseDomain ?? null,
-    remember: jest.fn((row: AuthTenant) => {
+    remember: jest.fn((row: AuthTenant, created: boolean) => {
       order.push(`cache:${row.id}`)
+      remembered.push(created)
       return cache.fails
         ? Promise.reject(new AuthException(AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE))
         : Promise.resolve()
@@ -129,7 +133,8 @@ export function harness(setup: Setup = {}): Harness {
     }
   }
   const audit = new AdminAuditRunner(recordingHooks(setup, order, events))
-  const gate = recordingGate(setup, order, cache)
+  const remembered: boolean[] = []
+  const gate = recordingGate(setup, order, cache, remembered)
   const actions = new TenantAdminActions(options, audit, gate, registry)
   const statuses = new TenantStatusActions(options, audit, gate, registry)
   return {
@@ -137,7 +142,8 @@ export function harness(setup: Setup = {}): Harness {
     registry: base ?? memory,
     order,
     events,
-    cache
+    cache,
+    remembered
   }
 }
 

@@ -209,10 +209,12 @@ describe('TenantGateService — deletion due', () => {
 
   it('turns a store failure while forgetting into auth.tenant_registry_unavailable', async () => {
     const { gate, redis } = gateOf(optionsOf(OBSERVE), await seeded())
-    jest.mocked(redis.del).mockRejectedValueOnce(new Error('redis down'))
+    const failure = new Error('redis down')
+    jest.mocked(redis.del).mockRejectedValueOnce(failure)
 
     await expect(gate.forgetDeletionDue('acme-id', new Date())).rejects.toMatchObject({
-      response: { error: { code: 'auth.tenant_registry_unavailable' } }
+      response: { error: { code: 'auth.tenant_registry_unavailable' } },
+      cause: failure
     })
   })
 })

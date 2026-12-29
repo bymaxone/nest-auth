@@ -274,7 +274,7 @@ export class TenantStatusActions {
       const { patch } = decision
       const version = row.version
       const current = row
-      if (current.status === 'pending_deletion' && patch.deletionScheduledFor === null) {
+      if (patch.deletionScheduledFor === null) {
         await this.beforeWrite(record, () => this.forget(call.id, current))
         // The forget awaited Redis, so the instant may have passed in that wait: decide once more.
         await this.beforeWrite(record, () => call.move.decide(current, new Date()))
