@@ -7,8 +7,8 @@
  * by that name instead. The owner's row itself is believed until its entry ages out. A write made
  * through the library overwrites the tenant's entries at once (the id entry first, then the label and
  * each domain), so a lookup that follows it reads the written row. The id entry is written with its
- * version checked, so two writers that cross end on the newer row whichever finishes last; a create
- * replaces the entry whatever it holds. A change made to the store by anything else, a rename or a
+ * version checked, so two writers that cross end on the newer row whichever finishes last, except that
+ * a create replaces the entry whatever it holds, so a create that finishes last puts its version back. A change made to the store by anything else, a rename or a
  * release included, and a tenant re-created outside the library under an id whose higher version is
  * still cached, are seen after at most `cacheTtlSeconds`, plus
  * the time of a store read already in flight, up to {@link TENANT_STORE_DEADLINE_MS}: that read may
@@ -210,8 +210,11 @@ export class TenantRegistryCache {
    *
    * A created tenant overwrites its id entry whatever it holds: a host may remove a tenant and create
    * it again with the same id at version 1. Any other write leaves a row with a higher version in
-   * place, so two writers that cross end on the newer row; that skip is a success. Name entries are
-   * always written: they are checked against the id entry on every read.
+   * place, so two writers that cross end on the newer row; that skip is a success. A create is the
+   * exception: if a later write of the same tenant (a suspend at version 2, say) reaches the cache
+   * before the create's own cache step finishes, the create then puts version 1, `active`, back, and
+   * that stays for up to `cacheTtlSeconds`. Name entries are always written: they are checked against
+   * the id entry on every read.
    *
    * @param tenant - The row the registry returned for the write.
    * @param created - `true` for the write that created the tenant.

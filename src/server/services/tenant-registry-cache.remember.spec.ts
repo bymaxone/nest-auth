@@ -288,6 +288,18 @@ describe('TenantRegistryCache.remember', () => {
       expect(cached(store)).toMatchObject({ row: { version: 2 } })
     })
 
+    // Scenario: a suspend writes version 2, then the create's own cache step runs. Expected: the entry
+    // holds version 1 again; this pins the documented limit of a create that finishes last.
+    it('puts version 1 back when a create finishes after a later write of the tenant', async () => {
+      const { redis, store } = fakeRedis()
+      const cache = new TenantRegistryCache(registryOf([]), redis, TTL)
+      await cache.remember(v(2))
+
+      await cache.remember(v(1), true)
+
+      expect(cached(store)).toMatchObject({ row: { version: 1 } })
+    })
+
     // Scenario: a host removed the tenant and created it again at version 1 while version 4 is cached.
     // Expected: a create overwrites unconditionally.
     it('replaces a cached higher version when the write is a create', async () => {

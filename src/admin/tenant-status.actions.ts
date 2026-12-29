@@ -131,8 +131,8 @@ export class TenantStatusActions {
    *   without a registry that has `update`, `auth.tenant_not_found`, `auth.tenant_conflict` with
    *   `details.field` `'status'` for a tenant pending deletion and `'version'` when the row keeps
    *   moving, `auth.audit_unavailable`, `auth.audit_failed`, `auth.tenant_registry_unavailable` (a
-   call that rejects closes the audit record `failed` with `outcomeUnknown: true`, since the row may
-   have been stored) and `auth.internal` (HTTP 500) when the registry answers a malformed row.
+   *   call that rejects closes the audit record `failed` with `outcomeUnknown: true`, since the row may
+   *   have been stored) and `auth.internal` (HTTP 500) when the registry answers a malformed row.
    */
   async suspendTenant(input: SuspendTenantInput, actor: AdminActorInput): Promise<AuthTenant> {
     const caller = assertActor(actor, SCOPE)
