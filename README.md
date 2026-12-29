@@ -2175,6 +2175,7 @@ modules fails at boot, and it needs `tenants.mode` other than `off`. Keep your o
 `controllers.tenantProbe: true` (off by default) mounts `GET /tenants/probe?host=`, a public, rate-limited answer to
 `{ exists }` for a host name in any letter case, cacheable for 60 seconds. It needs `tenants.mode` other than `off` and
 `registryTenantResolver` as the `tenantIdResolver`, because the probe reads the base domain from it; boot fails otherwise.
+A registry that cannot answer, or a row whose `status` is not one of `TENANT_STATUSES`, answers the probe `503 auth.tenant_registry_unavailable` (`no-store`), not `{ exists }`.
 With `mode` other than `off`, the bound registry must implement `findById`, `findByHostLabel` and `findByDomain`; boot
 fails naming the missing method.
 

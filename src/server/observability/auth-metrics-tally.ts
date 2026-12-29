@@ -34,6 +34,8 @@ export type RefreshOutcome = (typeof REFRESH_OUTCOMES)[number]
  * Why a tenant lookup was, or in observe mode would be, refused. The three `*_observed` reasons
  * count what observe mode lets through; `not_found`, `suspended` and `pending_deletion` count what
  * enforce mode refuses; `registry_unavailable` counts a lookup the registry could not answer in either.
+ * They count what `assertUsable` checks: a refusal that `registryTenantResolver` raises earlier, for an
+ * unknown host or a registry outage while resolving it, is not counted here.
  */
 export const TENANT_REFUSAL_REASONS = [
   'unregistered_observed',
@@ -100,7 +102,7 @@ export class AuthMetricsTally {
     this.#lockouts += 1
   }
 
-  /** A tenant lookup that the gate would refuse once it enforces (observe mode counts, never refuses). */
+  /** A tenant lookup the gate refused, or in observe mode would refuse once it enforces; this only counts. */
   tenantRefusal(reason: TenantRefusalReason): void {
     this.#tenantRefusals[reason] += 1
   }

@@ -57,7 +57,9 @@ import { assertWellFormed } from './unpaired-surrogate'
  * @returns The resolved tenant when a resolver is configured, otherwise the body's value.
  * @throws {@link AuthException} with `VALIDATION` when no resolver is configured and the body
  *   named no tenant, so nothing in the request can scope it — or when a resolver IS configured
- *   and the body named one anyway, which the deployment does not honour.
+ *   and the body named one anyway, which the deployment does not honour. With an `observer` in
+ *   `enforce` mode also `auth.tenant_not_found` (404), `auth.tenant_suspended` (403) and
+ *   `auth.tenant_registry_unavailable` (503).
  */
 export async function resolveTenantId(
   dtoTenantId: string | null | undefined,

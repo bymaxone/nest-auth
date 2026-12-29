@@ -271,7 +271,9 @@ export class WsTicketService {
    *   expected one or the request's, or none where one is required, is of another plane than the one
    *   asked for, or its account is gone — deliberately
    *   indistinguishable to the caller — and the `auth.*` code of the status when the account is
-   *   blocked.
+   *   blocked. Under `enforceTenantBinding` also `auth.tenant_registry_unavailable` or
+   *   `auth.service_unavailable` (503) when the resolver cannot answer; the ticket is spent before
+   *   that check, so the same ticket answers `auth.token_invalid` afterwards and the client needs a new one.
    */
   async redeem(
     ticket: string,
@@ -333,7 +335,8 @@ export class WsTicketService {
    * @param expectedTenant - Whether the caller passed `expectedTenantId`, which `redeem` has
    *   already held the snapshot to.
    * @throws {@link AuthException} `auth.token_invalid` when the request resolves to another
-   *   tenant or to none.
+   *   tenant or to none; `auth.tenant_registry_unavailable` or `auth.service_unavailable` (503)
+   *   when the resolver cannot answer, with the ticket already spent.
    */
   private async assertBound(
     tenantId: string,
@@ -344,7 +347,8 @@ export class WsTicketService {
       try {
         await pinned(assertTenantBinding(this.options, request, tenantId))
       } catch (error) {
-        // An outage the caller can retry is a store event, not a refusal of the binding.
+        // An outage is a store event, not a refusal of the binding. The ticket is already spent by
+        // then, so the caller needs a new one before it tries again.
         if (isRegistryUnavailable(error) || isServiceUnavailable(error))
           logStore(this.logger, 'AUTH_STORE_FAILED', 'tenant_binding_lookup', error)
         else logEvent(this.logger, 'AUTH_WS_TICKET_REFUSED', { reason: 'tenant_binding' })

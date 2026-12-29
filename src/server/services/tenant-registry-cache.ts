@@ -130,8 +130,11 @@ function asUnavailable(error: unknown): never {
 /**
  * Cached lookups of a tenant by id, host label and custom domain.
  *
- * A registry or cache failure of any kind, including a store call that outlasts
- * {@link TENANT_STORE_DEADLINE_MS}, surfaces as `auth.tenant_registry_unavailable`.
+ * A registry failure of any kind, including a store call that outlasts
+ * {@link TENANT_STORE_DEADLINE_MS}, and a cache failure that is not already an `AuthException`
+ * surface as `auth.tenant_registry_unavailable`. An `AuthException` from the cache, such as
+ * `auth.service_unavailable` from a Redis outage, keeps its own code here; `assertUsable` maps it
+ * to the registry code.
  */
 export class TenantRegistryCache {
   constructor(
@@ -149,6 +152,10 @@ export class TenantRegistryCache {
    */
   async findById(id: string): Promise<GateTenant | null> {
     try {
+      // A host resolver can hand back `undefined` behind a type assertion, and a registry may drop an
+      // undefined filter and answer some row; the id is refused before any cache or registry read.
+      if (typeof id !== 'string')
+        throw new AuthException(AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE)
       return checked(await pinned(this.lookup('id', id, (key) => this.registry.findById(key), id)))
     } catch (error) {
       return asUnavailable(error)
