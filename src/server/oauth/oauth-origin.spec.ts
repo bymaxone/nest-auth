@@ -274,12 +274,17 @@ describe('vetOrigin with the registry', () => {
     expect(gate.isHostAllowed).not.toHaveBeenCalled()
   })
 
-  it('admits a tenant host on the default port, written out', async () => {
+  it('refuses an http tenant host while cookies are secure, even on port 80', async () => {
     const gate = gateOf(() => Promise.resolve(true))
 
     await expect(
       vetOrigin(registryRules(gate), 'http', 'acme.app.example.com:80')
     ).resolves.toBeNull()
+  })
+
+  it('admits a tenant host on the default port, written out', async () => {
+    const gate = gateOf(() => Promise.resolve(true))
+
     await expect(
       vetOrigin({ ...registryRules(gate), secureCookies: false }, 'http', 'acme.app.example.com:80')
     ).resolves.toBe('http://acme.app.example.com')
@@ -288,7 +293,7 @@ describe('vetOrigin with the registry', () => {
   it.each([
     ['false', () => Promise.resolve(false)],
     ['a throw', () => Promise.reject(new Error('boom'))],
-    ['a value that is not true', () => Promise.resolve('yes' as unknown as boolean)]
+    ['a value that is not true', () => Promise.resolve<boolean>(JSON.parse('"yes"'))]
   ])('keeps the decision with the host function when it answers %s', async (_name, answer) => {
     const gate = gateOf(() => Promise.resolve(true))
     const isAllowedHost = jest.fn(answer)

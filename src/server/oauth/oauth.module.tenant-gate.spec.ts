@@ -1,6 +1,7 @@
 /**
  * @fileoverview The module hands the OAuth service the tenant gate it builds: a handoff for a suspended tenant
- * is counted through the module's own wiring, so a gate passed as `null` by mistake cannot go unnoticed.
+ * reaches that gate and is counted in the module's own tally, so a gate passed as `null` by mistake cannot go
+ * unnoticed.
  *
  * @layer Test
  */
@@ -11,6 +12,7 @@ import type { Request } from 'express'
 
 import { partial } from './__tests__/partial'
 import { OAuthService } from './oauth.service'
+import { AuthException } from '../errors/auth-exception'
 import { sha256 } from '../crypto/secure-token'
 import { createInMemoryTenantRegistry } from '../../testing/in-memory-tenant-registry'
 import {
@@ -19,6 +21,7 @@ import {
   BYMAX_AUTH_USER_REPOSITORY
 } from '../bymax-auth.constants'
 import { BymaxAuthModule } from '../bymax-auth.module'
+import { AuthMetricsTally } from '../observability/auth-metrics-tally'
 import { TenantGateService } from '../services/tenant-gate.service'
 import { registryTenantResolver } from '../utils/registry-tenant-resolver'
 
@@ -83,7 +86,10 @@ async function boot() {
         controllers: { oauth: true } as never,
         extraProviders: [
           redis,
-          { provide: BYMAX_AUTH_USER_REPOSITORY, useValue: {} },
+          {
+            provide: BYMAX_AUTH_USER_REPOSITORY,
+            useValue: { findById: jest.fn().mockResolvedValue(null) }
+          },
           { provide: BYMAX_AUTH_TENANT_REGISTRY, useValue: registry }
         ] as never
       })
@@ -105,6 +111,7 @@ describe('BymaxAuthModule — the tenant gate of the OAuth service', () => {
     const app = await boot()
     const service = app.get(OAuthService, { strict: false })
     const gate = app.get(TenantGateService, { strict: false })
+    const tally = app.get(AuthMetricsTally, { strict: false })
     const asked = jest.spyOn(gate, 'assertUsable')
     const req = partial<Request>({
       protocol: 'https',
@@ -115,12 +122,18 @@ describe('BymaxAuthModule — the tenant gate of the OAuth service', () => {
     })
 
     expect(Reflect.get(service, 'tenantGate')).toBe(gate)
-    await service
+    const answer = await service
       .redeemHandoff('c'.repeat(64), req, STATE, { ip: '1.1.1.1', userAgent: 'jest' })
-      .catch(() => undefined)
+      .then(
+        () => 'signed in',
+        (error: unknown) => (error as AuthException).getResponse() as { error: { code: string } }
+      )
 
+    // Observe never refuses: the handoff goes on past the gate and ends at the user lookup, which finds nobody.
+    expect(answer).toEqual({ error: expect.objectContaining({ code: 'auth.oauth_failed' }) })
     expect(asked).toHaveBeenCalledTimes(1)
     expect(asked).toHaveBeenCalledWith('acme-id')
+    expect(tally.snapshot().tenantRefusals.suspended_observed).toBe(1)
     await app.close()
   })
 })
