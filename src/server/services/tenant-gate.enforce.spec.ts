@@ -8,6 +8,7 @@
 
 import { Logger } from '@nestjs/common'
 
+import { eventsReceived, expectEvent } from '../__tests__/log-events'
 import { stubOf } from '../__tests__/stub-of'
 import { createInMemoryTenantRegistry } from '../../testing/in-memory-tenant-registry'
 import { resolveOptions, type ResolvedOptions } from '../config/resolved-options'
@@ -31,11 +32,12 @@ function enforcing(cacheTtlSeconds = 0): ResolvedOptions {
   return { ...resolved, tenants: { ...resolved.tenants, mode: 'enforce' } }
 }
 
-function fakeRedis(): AuthRedisService {
+function fakeRedis(failMarker = false): AuthRedisService {
   const store = new Map<string, string>()
   return stubOf<AuthRedisService>({
     get: jest.fn((key: string) => Promise.resolve(store.get(key) ?? null)),
     setIfAbsent: jest.fn((key: string, value: string) => {
+      if (failMarker) return Promise.reject(new Error('redis down'))
       if (store.has(key)) return Promise.resolve(false)
       store.set(key, value)
       return Promise.resolve(true)
@@ -75,10 +77,11 @@ async function updated(registry: ITenantRegistry, patch: TenantPatch): Promise<v
 function gateOf(
   registry: ITenantRegistry,
   tally: AuthMetricsTally,
-  options = enforcing()
+  options = enforcing(),
+  failMarker = false
 ): TenantGateService {
   const mounted = stubOf<RegisteredControllers>({ tenantProbe: false })
-  return new TenantGateService(options, fakeRedis(), mounted, registry, tally)
+  return new TenantGateService(options, fakeRedis(failMarker), mounted, registry, tally)
 }
 
 /** The code, status and details of what `run` threw. */
@@ -97,9 +100,14 @@ async function refusal(run: () => Promise<unknown>): Promise<{
 }
 
 describe('TenantGateService.assertUsable in enforce mode', () => {
+  let warn: jest.SpyInstance
+  let log: jest.SpyInstance
+  let error: jest.SpyInstance
+
   beforeEach(() => {
-    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
-    jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined)
+    warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+    log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined)
+    error = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
   })
 
   afterEach(() => {
@@ -172,7 +180,86 @@ describe('TenantGateService.assertUsable in enforce mode', () => {
       status: 503
     })
     expect(tally.snapshot().tenantRefusals.registry_unavailable).toBe(1)
+    // The caller is refused, so the lookup is an error and not a degraded step.
+    expectEvent(error, 'AUTH_STORE_FAILED', {
+      operation: 'tenant_registry_lookup',
+      detail: '<error>'
+    })
+    expect(eventsReceived(warn)).toEqual([])
   })
+
+  // A row whose status the library does not know cannot be judged usable; only `active` passes.
+  it.each([0, 30])(
+    'refuses with a 503 a row of an unknown status, with the cache at %i seconds',
+    async (ttl) => {
+      const tally = new AuthMetricsTally()
+      const registry = await seeded()
+      const unknown = stubOf<ITenantRegistry>({
+        ...registry,
+        findById: jest.fn(async (id: string) => {
+          const row = await registry.findById(id)
+          return row === null ? null : { ...row, status: 'archived' as unknown as 'active' }
+        })
+      })
+      const gate = gateOf(unknown, tally, enforcing(ttl))
+
+      for (let i = 0; i < 2; i++)
+        await expect(refusal(() => gate.assertUsable('acme-id'))).resolves.toMatchObject({
+          code: AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE,
+          status: 503
+        })
+      expect(tally.snapshot().tenantRefusals.registry_unavailable).toBe(2)
+      expectEvent(error, 'AUTH_STORE_FAILED', {
+        operation: 'tenant_registry_lookup',
+        detail: '<error>'
+      })
+    }
+  )
+
+  it('logs an unregistered tenant once per window, cut to 128 characters', async () => {
+    const gate = gateOf(await seeded(), new AuthMetricsTally(), enforcing(30))
+    const long = 'x'.repeat(200)
+
+    await gate.assertUsable(long).catch(() => undefined)
+    await gate.assertUsable(long).catch(() => undefined)
+
+    expect(eventsReceived(log)).toEqual(['AUTH_TENANT_UNREGISTERED'])
+    expectEvent(log, 'AUTH_TENANT_UNREGISTERED', { tenantId: 'x'.repeat(128) })
+  })
+
+  it.each(['suspended', 'pending_deletion'] as const)(
+    'logs a %s tenant once per window with its reason',
+    async (status) => {
+      const registry = await seeded()
+      await updated(registry, { status, suspendedAt: new Date() })
+      const gate = gateOf(registry, new AuthMetricsTally(), enforcing(30))
+
+      await gate.assertUsable('acme-id').catch(() => undefined)
+      await gate.assertUsable('acme-id').catch(() => undefined)
+
+      expect(eventsReceived(log)).toEqual(['AUTH_TENANT_UNUSABLE'])
+      expectEvent(log, 'AUTH_TENANT_UNUSABLE', { tenantId: 'acme-id', reason: status })
+    }
+  )
+
+  // The log is a side effect of the refusal: when its marker cannot be written the caller still gets the same answer.
+  it.each([
+    ['unregistered', 'missing-id', AUTH_ERROR_CODES.TENANT_NOT_FOUND, 404],
+    ['suspended', 'acme-id', AUTH_ERROR_CODES.TENANT_SUSPENDED, 403]
+  ] as const)(
+    'refuses a %s tenant unchanged when Redis fails writing the log marker',
+    async (_name, id, code, status) => {
+      const tally = new AuthMetricsTally()
+      const gate = gateOf(await seeded('suspended'), tally, enforcing(), true)
+
+      await expect(refusal(() => gate.assertUsable(id))).resolves.toMatchObject({ code, status })
+      expect(eventsReceived(log)).toEqual([])
+      expectEvent(warn, 'AUTH_STORE_DEGRADED', {
+        operation: 'tenant_registry_observe',
+        detail: '<error>'
+      })
+    }
+  )
 
   it('stops refusing a tenant that is resumed, with the cache off', async () => {
     const tally = new AuthMetricsTally()

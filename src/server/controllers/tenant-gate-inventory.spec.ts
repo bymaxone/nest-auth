@@ -11,7 +11,8 @@
  * @layer Test
  */
 
-import { readdirSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /// <reference path="../../../test/e2e/ioredis-mock.d.ts" />
@@ -46,28 +47,28 @@ type Constructor = new (...args: never[]) => object
  * How a route meets the tenant gate.
  *
  * - `A`: the tenant is decided from the request by `resolveTenantId`, which asks the gate.
- * - `B`: the tenant is read from a record or a token the request presents, and the gate is asked
- *   about that tenant at the site named by the row.
+ * - `B`: the tenant is read from a record or a token the request presents; the row names the site
+ *   that reads it, and `wired` says whether the gate is asked there.
  * - `D`: exempt, and the row says why.
  */
 type Bucket = 'A' | 'B' | 'D'
 
 interface Row {
   readonly bucket: Bucket
-  /** Whether the route refuses an unusable tenant in `enforce` mode today. */
+  /** Whether the route refuses an unusable tenant in `enforce` mode. */
   readonly wired: boolean
   /** Required for `D`; for the others, the site the gate is asked from. */
   readonly reason: string
 }
 
 const AUTHENTICATED =
-  'Authenticated: the tenant of a signed-in user is checked where the access token is verified, ' +
-  'so it is not asked twice here.'
+  'Authenticated: the access token is verified before the handler runs, and its tenant is only ' +
+  'compared with the request tenant, and only under `enforceTenantBinding`; the gate is not asked here.'
 const NO_TENANT = 'Acts on the platform plane, which has no tenant.'
 
 /** Row of a route whose tenant the request names and `resolveTenantId` decides. */
 const decided = (site: string): Row => ({ bucket: 'A', wired: true, reason: site })
-/** Row of a route whose tenant is read from a record or token and is not yet asked of the gate. */
+/** Row of a route whose tenant is read from a record or token, named by the site that reads it. */
 const recorded = (site: string): Row => ({ bucket: 'B', wired: false, reason: site })
 /** Row of an exempt route. */
 const exempt = (reason: string): Row => ({ bucket: 'D', wired: false, reason })
@@ -206,13 +207,22 @@ function routesOf(controller: Constructor): string[] {
   return routes
 }
 
+/**
+ * The source files under a directory, at any depth, that declare a controller.
+ *
+ * @param root - The directory to read.
+ * @returns The absolute paths of the non-spec TypeScript files that contain `@Controller(`.
+ */
+function controllerFilesUnder(root: string): string[] {
+  return readdirSync(root, { recursive: true, encoding: 'utf8' })
+    .filter((name) => name.endsWith('.ts') && !name.endsWith('.spec.ts') && !name.endsWith('.d.ts'))
+    .map((name) => join(root, name))
+    .filter((file) => readFileSync(file, 'utf8').includes('@Controller('))
+}
+
 /** Every controller class the library ships. */
 async function shippedControllers(): Promise<Constructor[]> {
-  const server = join(__dirname, '..')
-  const files = [
-    ...readdirSync(join(server, 'controllers')).map((name) => join(server, 'controllers', name)),
-    ...readdirSync(join(server, 'oauth')).map((name) => join(server, 'oauth', name))
-  ].filter((file) => /\.controller\.ts$/.test(file))
+  const files = controllerFilesUnder(join(__dirname, '..'))
   const found: Constructor[] = []
   for (const file of files) {
     const loaded = (await import(file)) as Record<string, unknown>
@@ -254,6 +264,21 @@ describe('tenant gate inventory', () => {
       @Post()
       two(): void {}
     }
+
+    // A controller outside `controllers/` and `oauth/` must still be found.
+    it('finds a controller declared at any depth', () => {
+      const root = mkdtempSync(join(tmpdir(), 'gate-inventory-'))
+      try {
+        mkdirSync(join(root, 'a', 'b'), { recursive: true })
+        writeFileSync(join(root, 'a', 'b', 'x.ts'), "@Controller('x') export class X {}")
+        writeFileSync(join(root, 'a', 'b', 'x.spec.ts'), "@Controller('x') export class Y {}")
+        writeFileSync(join(root, 'a', 'plain.ts'), 'export const z = 1')
+
+        expect(controllerFilesUnder(root)).toEqual([join(root, 'a', 'b', 'x.ts')])
+      } finally {
+        rmSync(root, { recursive: true, force: true })
+      }
+    })
 
     // The check has to be able to fail, or the sweep over the shipped controllers proves nothing.
     it('reads the mounted routes of a controller', () => {

@@ -346,7 +346,7 @@ export class WsTicketService {
       } catch (error) {
         // An outage the caller can retry is a store event, not a refusal of the binding.
         if (isRegistryUnavailable(error) || isServiceUnavailable(error))
-          logStore(this.logger, 'AUTH_STORE_DEGRADED', 'tenant_binding_lookup', error)
+          logStore(this.logger, 'AUTH_STORE_FAILED', 'tenant_binding_lookup', error)
         else logEvent(this.logger, 'AUTH_WS_TICKET_REFUSED', { reason: 'tenant_binding' })
         throw error
       }

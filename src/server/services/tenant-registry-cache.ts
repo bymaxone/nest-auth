@@ -304,6 +304,9 @@ export class TenantRegistryCache {
       const row = settled.value
       if (row !== null && expectId !== undefined && row.id !== expectId)
         throw new AuthException(AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE)
+      // A status the library does not know is a row it cannot judge: it is no answer, and it is never cached.
+      if (row !== null && !(TENANT_STATUSES as readonly string[]).includes(row.status))
+        throw new AuthException(AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE)
       return checked(row === null ? null : toGateTenant(row))
     } catch {
       throw new AuthException(AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE)

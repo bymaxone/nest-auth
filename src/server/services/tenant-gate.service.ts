@@ -63,6 +63,17 @@ type ObservedReason = Extract<
   'unregistered_observed' | 'suspended_observed' | 'pending_deletion_observed'
 >
 
+/** What enforce mode refuses a tenant for. */
+type RefusedReason = Extract<TenantRefusalReason, 'not_found' | 'suspended' | 'pending_deletion'>
+
+/** The reasons the gate counts and logs for a tenant it found unusable, in either mode. */
+type ReportedReason = ObservedReason | RefusedReason
+
+/** Whether the reason is a tenant the registry does not hold. */
+function isUnregistered(reason: ReportedReason): boolean {
+  return reason === 'unregistered_observed' || reason === 'not_found'
+}
+
 /** The reason a looked-up tenant would be refused once the gate enforces, or `null` for a usable one. */
 function observedReason(tenant: GateTenant | null): ObservedReason | null {
   if (tenant === null) return 'unregistered_observed'
@@ -303,31 +314,33 @@ export class TenantGateService implements OnModuleInit, OnModuleDestroy {
       await pinned(this.noteDue(this.cache, found))
     } catch (error: unknown) {
       this.tally?.tenantRefusal('registry_unavailable')
-      logStore(this.logger, 'AUTH_STORE_DEGRADED', 'tenant_registry_observe', error)
-      if (enforcing)
-        throw new AuthException(AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE, undefined, {
-          cause: error
-        })
-      return
+      if (!enforcing) {
+        logStore(this.logger, 'AUTH_STORE_DEGRADED', 'tenant_registry_observe', error)
+        return
+      }
+      logStore(this.logger, 'AUTH_STORE_FAILED', 'tenant_registry_lookup', error)
+      throw new AuthException(AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE, undefined, {
+        cause: error
+      })
     }
-    if (enforcing) this.refuseUnusable(found)
-    else await pinned(this.observe(tenantId, observedReason(found)))
+    if (enforcing) await pinned(this.refuseUnusable(tenantId, found))
+    else await pinned(this.report(tenantId, observedReason(found)))
   }
 
-  /** Counts and throws for a tenant that enforce mode refuses; returns for a usable one. */
-  private refuseUnusable(tenant: GateTenant | null): void {
+  /** Counts, logs and throws for a tenant that enforce mode refuses; returns for an active one. */
+  private async refuseUnusable(tenantId: string, tenant: GateTenant | null): Promise<void> {
     if (tenant === null) {
-      this.tally?.tenantRefusal('not_found')
+      await pinned(this.report(tenantId, 'not_found'))
       throw new AuthException(AUTH_ERROR_CODES.TENANT_NOT_FOUND)
     }
-    if (tenant.status === 'suspended' || tenant.status === 'pending_deletion') {
-      this.tally?.tenantRefusal(tenant.status)
-      throw new AuthException(AUTH_ERROR_CODES.TENANT_SUSPENDED, { status: tenant.status })
-    }
+    const { status } = tenant
+    if (status === 'active') return
+    await pinned(this.report(tenantId, status))
+    throw new AuthException(AUTH_ERROR_CODES.TENANT_SUSPENDED, { status })
   }
 
-  /** Counts and logs what observe mode lets through. */
-  private async observe(tenantId: string, reason: ObservedReason | null): Promise<void> {
+  /** Counts a tenant the gate saw as unusable, then logs it once per window; a failed log changes nothing. */
+  private async report(tenantId: string, reason: ReportedReason | null): Promise<void> {
     if (reason === null) return
     // The registry answered, so the lookup is counted whatever happens to the log below.
     this.tally?.tenantRefusal(reason)
@@ -338,18 +351,17 @@ export class TenantGateService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async logOncePerWindow(tenantId: string, reason: ObservedReason): Promise<void> {
+  private async logOncePerWindow(tenantId: string, reason: ReportedReason): Promise<void> {
     const ttl = Math.max(1, this.options.tenants.cacheTtlSeconds)
-    const key = `tn:${reason === 'unregistered_observed' ? 'unreg' : reason}:${sha256(tenantId)}`
+    const key = `tn:${isUnregistered(reason) ? 'unreg' : reason}:${sha256(tenantId)}`
     const first = await pinned(this.redis.setIfAbsent(key, '1', ttl))
     if (!first) return
     this.writeObserved(tenantId.slice(0, 128), reason)
   }
 
-  /** Writes the event for a tenant id the host's resolver decided, already cut to 128 characters. */
-  private writeObserved(tenantId: string, reason: ObservedReason): void {
-    if (reason === 'unregistered_observed')
-      logEvent(this.logger, 'AUTH_TENANT_UNREGISTERED', { tenantId })
+  /** Writes the event for a tenant id the flow decided, already cut to 128 characters. */
+  private writeObserved(tenantId: string, reason: ReportedReason): void {
+    if (isUnregistered(reason)) logEvent(this.logger, 'AUTH_TENANT_UNREGISTERED', { tenantId })
     else logEvent(this.logger, 'AUTH_TENANT_UNUSABLE', { tenantId, reason })
   }
 }

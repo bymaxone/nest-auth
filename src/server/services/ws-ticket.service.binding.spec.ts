@@ -105,10 +105,12 @@ async function build(enforced: boolean): Promise<WsTicketService> {
 describe('WsTicketService.redeem under enforceTenantBinding', () => {
   let service: WsTicketService
   let warn: jest.SpyInstance
+  let error: jest.SpyInstance
 
   beforeEach(async () => {
     jest.clearAllMocks()
     warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {})
+    error = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => {})
     redis.redeemWsTicket.mockResolvedValue(snapshot())
     revocation.isAccessTokenRevoked.mockResolvedValue(false)
     userRepo.findById.mockResolvedValue({ id: 'user-9', tenantId: 'tenant-9', status: 'ACTIVE' })
@@ -158,7 +160,7 @@ describe('WsTicketService.redeem under enforceTenantBinding', () => {
   })
 
   // A registry that cannot answer is an outage the caller can retry, not a ticket to call invalid: the 503
-  // reaches the caller, and the log says the lookup failed rather than that the binding refused.
+  // reaches the caller, and the log says the lookup failed (an error: the caller is refused, not served without it) rather than that the binding refused.
   it.each([
     ['the tenant registry', AUTH_ERROR_CODES.TENANT_REGISTRY_UNAVAILABLE],
     ['Redis', AUTH_ERROR_CODES.SERVICE_UNAVAILABLE]
@@ -171,7 +173,12 @@ describe('WsTicketService.redeem under enforceTenantBinding', () => {
         service.redeem('t', undefined, { request: handshake('acme.example.com') })
       ).rejects.toMatchObject({ response: { error: { code } } })
 
-      expect(eventsReceived(warn)).toEqual(['AUTH_STORE_DEGRADED'])
+      expect(eventsReceived(error)).toEqual(['AUTH_STORE_FAILED'])
+      expectEvent(error, 'AUTH_STORE_FAILED', {
+        operation: 'tenant_binding_lookup',
+        detail: '<error>'
+      })
+      expect(eventsReceived(warn)).toEqual([])
     }
   )
 
