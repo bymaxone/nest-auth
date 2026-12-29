@@ -442,24 +442,36 @@ describe('TenantStatusActions — the row moves on', () => {
     expect(h.order.filter((e) => e === 'registry:update')).toHaveLength(3)
   })
 
-  it('closes succeeded without a write when the re-read shows the wanted status', async () => {
-    const h = await harness()
-    let landed = false
-    const update = h.registry.update!.bind(h.registry)
-    h.registry.update = async (id, version, patch) => {
-      if (!landed) {
-        landed = true
-        await update(id, version, { status: 'suspended', suspendedAt: SUSPENDED_AT })
+  // Scenario: the re-read shows the wanted status, and the cache then answers or fails. Expected: no write,
+  // `succeeded` with `changed: false` (and `cacheUpdated: false` plus the error to the caller when it fails).
+  it.each([true, false])(
+    'closes succeeded without a write when the re-read shows the wanted status (cache fails: %s)',
+    async (cacheFails) => {
+      const h = await harness({ cacheFails })
+      let landed = false
+      const update = h.registry.update!.bind(h.registry)
+      h.registry.update = async (id, version, patch) => {
+        if (!landed) {
+          landed = true
+          await update(id, version, { status: 'suspended', suspendedAt: SUSPENDED_AT })
+        }
+        return update(id, version, patch)
       }
-      return update(id, version, patch)
+
+      const call = h.actions.suspendTenant(ID, PLATFORM)
+      if (cacheFails) {
+        await expect(call).rejects.toMatchObject(rejected('auth.tenant_registry_unavailable'))
+      } else {
+        expect((await call).status).toBe('suspended')
+      }
+
+      expect(h.events.map((e) => e.outcome)).toEqual(['requested', 'succeeded'])
+      expect(h.events[1]?.details).toMatchObject({
+        changed: false,
+        ...(cacheFails ? { cacheUpdated: false } : {})
+      })
     }
-
-    const row = await h.actions.suspendTenant(ID, PLATFORM)
-
-    expect(row.status).toBe('suspended')
-    expect(h.events.map((e) => e.outcome)).toEqual(['requested', 'succeeded'])
-    expect(h.events[1]?.details).toMatchObject({ changed: false })
-  })
+  )
 
   it('refuses when the re-read shows a status that forbids the move', async () => {
     const h = await harness({ moved: 0 })
@@ -734,11 +746,9 @@ describe('TenantStatusActions — the instant that passes while the audit waits'
 })
 
 describe('TenantStatusActions — the row the registry stored must carry the instants written', () => {
-  const at = (iso: string): Date => new Date(iso)
-
-  // Scenario: a registry that answers the right id, version and status but another instant: the old
-  // one kept, one cut to the second, or one that was never cleared. Expected: `failed` with
-  // `registryAnswered: true`, `auth.tenant_registry_unavailable`, and the cache left alone.
+  const whole = (d: Date | null): Date => new Date(Math.floor((d?.getTime() ?? 0) / 1000) * 1000)
+  // Scenario: a registry answers the right id, version and status but another instant (kept, cut or not
+  // cleared). Expected: `failed` with `registryAnswered: true`, 503, and the cache left alone.
   it.each<
     [
       string,
@@ -757,30 +767,25 @@ describe('TenantStatusActions — the row the registry stored must carry the ins
       'a schedule cut to the second',
       'scheduleTenantDeletion',
       {},
-      (s) => ({
-        ...s,
-        deletionScheduledFor: new Date(
-          Math.floor((s.deletionScheduledFor?.getTime() ?? 0) / 1000) * 1000
-        )
-      })
+      (s) => ({ ...s, deletionScheduledFor: whole(s.deletionScheduledFor) })
     ],
     [
       'a suspend that stores another instant',
       'suspendTenant',
       {},
-      (s) => ({ ...s, suspendedAt: at('2020-01-01T00:00:00Z') })
+      (s) => ({ ...s, suspendedAt: SUSPENDED_AT })
     ],
     [
       'a resume that leaves the suspension instant',
       'resumeTenant',
-      { status: 'suspended', suspendedAt: at('2026-02-01T00:00:00Z') },
-      (s) => ({ ...s, suspendedAt: at('2026-02-01T00:00:00Z') })
+      { status: 'suspended', suspendedAt: SUSPENDED_AT },
+      (s) => ({ ...s, suspendedAt: SUSPENDED_AT })
     ]
   ])('closes failed for %s', async (_name, method, seeded, answer) => {
     const h = await harness({ answer }, seeded)
     const input =
       method === 'scheduleTenantDeletion'
-        ? { ...ID, deleteAfter: new Date(LATER(9).getTime() + 123) }
+        ? { ...ID, deleteAfter: new Date(Math.ceil(LATER(9).getTime() / 1000) * 1000 + 123) }
         : ID
 
     await expect(loose(h, method, input)).rejects.toMatchObject(

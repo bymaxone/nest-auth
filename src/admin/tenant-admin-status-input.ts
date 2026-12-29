@@ -17,7 +17,7 @@ export const MAX_REASON_LENGTH = 256
 const DAY_MS = 86_400_000
 
 /** A character a reason may not hold: a control character or an unpaired surrogate. */
-const CONTROL = /[\p{Cc}\p{Cs}]/u
+const UNSAFE_CHAR = /[\p{Cc}\p{Cs}]/u
 
 /** The tenant a status write names and the reason it was given, if any. */
 export interface StatusRequest {
@@ -46,7 +46,7 @@ export function readStatusRequest(
     if (typeof reason !== 'string' || reason.length === 0 || reason.length > MAX_REASON_LENGTH) {
       throw invalid()
     }
-    if (CONTROL.test(reason)) throw invalid()
+    if (UNSAFE_CHAR.test(reason)) throw invalid()
   }
   return {
     id: readNewTenantId(own(record, 'tenantId')),
