@@ -101,6 +101,23 @@ describe('MembershipService.changeRole to the owner role and a scheduled deletio
     expect(memberships['changeRole']).toHaveBeenCalledTimes(1)
   })
 
+  // Scenario: a member who already holds the owner role, then schedules a deletion, is given the
+  // owner role again (a retry of a change whose cache bump failed). Expected: it resolves, the
+  // cached membership is invalidated, nothing is written and the account is not read.
+  it('keeps the retry of an owner who is already an owner', async () => {
+    const users = usersWith(DUE)
+    const { service, memberships, access } = build(true, false, users)
+    memberships['find']?.mockResolvedValue(member('u2', 'owner'))
+
+    await expect(
+      service.changeRole(WORKSPACE_REF, 'u2', 'owner', OWNER, CONTEXT)
+    ).resolves.toBeUndefined()
+
+    expect(access.invalidateMembership).toHaveBeenCalledTimes(1)
+    expect(memberships['changeRole']).not.toHaveBeenCalled()
+    expect(users.findById).not.toHaveBeenCalled()
+  })
+
   // Scenario: an account with no date is given the owner role. Expected: written.
   it('gives the owner role to an account with nothing scheduled', async () => {
     const { service, memberships } = build(true, false, usersWith(null))

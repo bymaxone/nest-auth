@@ -101,7 +101,8 @@ export class AccountDeletionCancelService {
    * @param req - The incoming request, for the tenant, the client address and the hook context.
    * @throws {AuthException} `auth.account_locked`, `auth.invalid_credentials`, `auth.mfa_required`,
    *   `auth.mfa_invalid_code`, `auth.mfa_not_enabled` or `auth.token_invalid` when the account's
-   *   second factor changes between the two reads or the account is gone, `auth.mfa_state_conflict` when a second-factor change holds the lock, or `auth.account_state_conflict` once the final
+   *   second factor changes between the two reads or the account is gone, `auth.mfa_state_conflict`
+   *   when a second-factor change holds the lock, or `auth.account_state_conflict` once the final
    *   deletion began. With `events.mode: 'required'` a refused append can answer `503` after the
    *   date is cleared; a repeat then answers `204` and records nothing, as the deletions do.
    */

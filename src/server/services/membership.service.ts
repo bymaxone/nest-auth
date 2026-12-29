@@ -379,13 +379,15 @@ export class MembershipService {
       throw new AuthException(AUTH_ERROR_CODES.INSUFFICIENT_WORKSPACE_ROLE)
     }
     const target = await pinned(this.activeMember(ref, userId, actor))
-    if (role === ownerRole) await pinned(this.assertNotPendingDeletion(ref, userId))
     if (target.role === role) {
       // Nothing to write. A retry of a change whose cache bump failed lands here, and it still has
       // to end the access the first attempt left cached.
       await pinned(this.access.invalidateMembership({ ...ref, userId }))
       return
     }
+    // Only a role that really changes: a member who already holds the owner role and later
+    // schedules a deletion keeps the retry above.
+    if (role === ownerRole) await pinned(this.assertNotPendingDeletion(ref, userId))
 
     const event = {
       type: 'member.role_changed' as const,

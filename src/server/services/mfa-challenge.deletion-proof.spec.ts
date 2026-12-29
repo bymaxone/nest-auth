@@ -10,7 +10,11 @@ import { encrypt } from '../crypto/aes-gcm'
 import { generateHotp, generateTotpSecret } from '../crypto/totp'
 import { generateRecoveryCodes } from '../utils/mfa-recovery-codes'
 import { decryptWithRotation } from '../utils/mfa-secret-cipher'
+import { Logger } from '@nestjs/common'
+
+import { expectEvent } from '../__tests__/log-events'
 import { MfaChallengeService } from './mfa-challenge.service'
+import { MfaManagementService } from './mfa-management.service'
 import { MfaRecordService } from './mfa-record.service'
 
 /** TEST FIXTURE ONLY: structurally valid 32-byte AES-256-GCM keys, not credentials. */
@@ -30,7 +34,12 @@ const SCHEDULED = new Date('2030-01-01T00:00:00.000Z')
 type Row = Record<string, unknown>
 
 /** The real record service and challenge service over an in-memory account row. */
-function build(row: Row): { challenge: MfaChallengeService; records: MfaRecordService; row: Row } {
+function build(row: Row): {
+  challenge: MfaChallengeService
+  management: MfaManagementService
+  records: MfaRecordService
+  row: Row
+} {
   const options = { hmacKey: HMAC, previousHmacKeys: [], blockedStatuses: ['BANNED'] } as never
   const repo = {
     findById: jest.fn(async () => row),
@@ -56,18 +65,38 @@ function build(row: Row): { challenge: MfaChallengeService; records: MfaRecordSe
       ) => (proof.valid && (await proof.claim()) ? 'ok' : 'wrong')
     )
   }
+  const tokenManager = {
+    verifyMfaTempToken: jest.fn(async () => ({
+      userId: 'user-1',
+      context: 'dashboard',
+      tenantId: 'tenant-1',
+      epoch: 0,
+      jti: 'jti-1'
+    }))
+  }
+  const management = new MfaManagementService(
+    options,
+    null,
+    redis as never,
+    lockout as never,
+    records,
+    {} as never,
+    {} as never,
+    repo as never,
+    null
+  )
   const challenge = new MfaChallengeService(
     options,
     {} as never,
     null,
-    {} as never,
+    tokenManager as never,
     lockout as never,
     records,
     {} as never,
     {} as never,
     null
   )
-  return { challenge, records, row }
+  return { challenge, management, records, row }
 }
 
 function account(over: Row, base32: string, codes: string[], key = KEY): Row {
@@ -138,15 +167,58 @@ describe('every other transition keeps the status gate', () => {
     expect(row['mfaRecoveryCodes']).toEqual(['d'])
   })
 
+  // Scenario: the sign-in challenge, with a recovery code, on a scheduled account. Expected: 403
+  // auth.account_pending_deletion, and the row keeps its codes.
+  it('refuses the sign-in challenge and keeps the codes', async () => {
+    const { base32 } = generateTotpSecret()
+    const { plainCodes, hashedCodes } = generateRecoveryCodes(2, HMAC)
+    const { challenge, row } = build(
+      account({ deletionScheduledAt: SCHEDULED }, base32, hashedCodes)
+    )
+
+    await expect(
+      challenge.challenge('temp', plainCodes[0] as string, '1.1.1.1', 'ua', MFA)
+    ).rejects.toMatchObject({ response: { error: { code: 'auth.account_pending_deletion' } } })
+    expect(row['mfaRecoveryCodes']).toEqual(hashedCodes)
+  })
+
+  // Scenario: a management call, regenerating the codes, on a scheduled account. Expected: the
+  // same 403, and the codes stay.
+  it('refuses regenerating the recovery codes and keeps the codes', async () => {
+    const { base32 } = generateTotpSecret()
+    const { hashedCodes } = generateRecoveryCodes(2, HMAC)
+    const { management, row } = build(
+      account({ deletionScheduledAt: SCHEDULED }, base32, hashedCodes)
+    )
+
+    await expect(
+      management.regenerateRecoveryCodes(
+        'user-1',
+        '123456',
+        '1.1.1.1',
+        'ua',
+        'dashboard',
+        'tenant-1',
+        MFA
+      )
+    ).rejects.toMatchObject({ response: { error: { code: 'auth.account_pending_deletion' } } })
+    expect(row['mfaRecoveryCodes']).toEqual(hashedCodes)
+  })
+
+  // Scenario: the default re-encryption on a scheduled account. Expected: it resolves after
+  // logging the store failure, and the secret is untouched.
   it('does not re-encrypt through the default path on a scheduled account', async () => {
     const { base32 } = generateTotpSecret()
     const { records, row } = build(account({ deletionScheduledAt: SCHEDULED }, base32, [], OLD_KEY))
     const before = row['mfaSecret']
+    const spy = jest.spyOn(Logger.prototype, 'error').mockImplementation()
 
-    await records
-      .reencryptSecret('user-1', 'dashboard', base32, 'tenant-1', MFA_ROTATED)
-      .catch(() => undefined)
+    await expect(
+      records.reencryptSecret('user-1', 'dashboard', base32, 'tenant-1', MFA_ROTATED)
+    ).resolves.toBeUndefined()
 
     expect(row['mfaSecret']).toBe(before)
+    expectEvent(spy, 'AUTH_STORE_FAILED', { operation: 'mfa_reencryption', detail: '<error>' })
+    spy.mockRestore()
   })
 })

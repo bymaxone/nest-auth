@@ -134,14 +134,15 @@ what moves, and that note is the compatibility contract until strict SemVer begi
     throttle row, `accountDeletionCancel`. Every accepted password leaves `AUTH_ACCOUNT_DELETION_CANCEL_PASSWORD_ACCEPTED`, whatever the second factor
     then answers, and a complete proof also leaves
     `AUTH_ACCOUNT_DELETION_CANCEL_PROVED`, whether or not a deletion was scheduled. Both carry the tenant and the
-    account and never the address. The answer is the same `204` whether or not a deletion was scheduled, and `409 auth.account_state_conflict` once the
-    final deletion has begun. With `events.mode: 'required'`, a cancel can clear the date and
-    then answer `503`; the repeat answers `204` and records no event. An account removed in between answers
-    `401 auth.token_invalid`, not `204`, and the transition lock can answer `409 auth.mfa_state_conflict`. A
-    recovery code, or a secret held under a retired key, works on an account whose deletion is scheduled: the
-    proof reads the account the way the proof does, inside the lock, while every other second-factor call
-    keeps refusing it. The route is mounted with `controllers.accountDeletion` whatever `graceDays` is, so an
-    account scheduled before a change to `0` can still cancel, and `beforeLogin` does not run on it.
+    account and never the address. The answer is the same `204` whether or not a deletion was scheduled, and `409
+auth.account_state_conflict` once the final deletion has begun. With `events.mode: 'required'`, a cancel can
+    clear the date and then answer `503`; the repeat answers `204` and records no event. An account removed in
+    between answers `401 auth.token_invalid`, not `204`, and the transition lock can answer `409
+auth.mfa_state_conflict`. A recovery code, or a secret held under a retired key, works on an account whose
+    deletion is scheduled: the write that spends the code, or re-encrypts the secret, accepts an account pending
+    deletion, while every other second-factor call keeps refusing it. The route is mounted with
+    `controllers.accountDeletion` whatever `graceDays` is, so an account scheduled before a change to `0` can
+    still cancel, and `beforeLogin` does not run on it.
   - `AccountDeletionService.cancel(ref, context?)`, which withdraws a deletion without a proof for a caller that
     already holds one, and `AccountDeletionService.finalizeDue(ref, context?)`, which a host job calls for each
     account whose date has passed. It answers `deleted`, `not_found`, `not_scheduled`, `not_due` or `blocked`.
