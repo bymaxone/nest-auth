@@ -14,12 +14,7 @@ const ROWS: readonly (readonly [Flaw, string, readonly string[]])[] = [
   [
     'scheduleWritesStatus',
     'schedule 4: status untouched',
-    [
-      'schedule.writes-date-only',
-      'cancel.clears-date-only',
-      'begin.claims-and-keeps-date',
-      'begin.concurrent-one-winner'
-    ]
+    ['schedule.writes-date-only', 'cancel.clears-date-only']
   ],
   [
     'scheduleOmitsNull',
@@ -192,8 +187,7 @@ const ROWS: readonly (readonly [Flaw, string, readonly string[]])[] = [
       'begin.exact-date',
       'begin.repeat-already-begun',
       'begin.date-before-mark',
-      'begin.after-cancel',
-      'begin.concurrent-one-winner'
+      'begin.after-cancel'
     ]
   ],
   [

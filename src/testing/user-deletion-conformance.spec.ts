@@ -1,6 +1,5 @@
 /**
- * @fileoverview The user deletion kit run against the in-memory store, against repositories that lack
- * a method, and through its runner.
+ * @fileoverview The user deletion kit run against the in-memory store and through its runner.
  *
  * @layer Testing
  */

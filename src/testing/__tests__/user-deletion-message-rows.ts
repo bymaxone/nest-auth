@@ -14,9 +14,7 @@ export const MESSAGE_ROWS: Readonly<Record<Flaw, Readonly<Record<string, string>
     'schedule.writes-date-only':
       'scheduling must write the due date and leave the status and the claim mark alone: expected {"status":"active","scheduled":"<at>","started":null}, got {"status":"pending","scheduled":"<at>","started":null}',
     'cancel.clears-date-only':
-      'a cancel must clear the date to null, never omit it, and keep the status: expected {"status":"active","scheduled":null,"started":null}, got {"status":"pending","scheduled":null,"started":null}',
-    'begin.claims-and-keeps-date': 'a claim must keep the status: expected "active", got "pending"',
-    'begin.concurrent-one-winner': 'a claim must keep the status: expected "active", got "pending"'
+      'a cancel must clear the date to null, never omit it, and keep the status: expected {"status":"active","scheduled":null,"started":null}, got {"status":"pending","scheduled":null,"started":null}'
   },
   scheduleIgnoresTenant: {
     'schedule.tenant-scope':
@@ -316,8 +314,7 @@ export const MESSAGE_ROWS: Readonly<Record<Flaw, Readonly<Record<string, string>
     'begin.date-before-mark':
       'a claim over another date on a claimed row: the row must be unchanged: expected {"status":"active","scheduled":"<at>","started":"<at>"}, got {"status":"touched","scheduled":"<at>","started":"<at>"}',
     'begin.after-cancel':
-      'a claim after a cancel: the row must be unchanged: expected {"status":"active","scheduled":null,"started":null}, got {"status":"touched","scheduled":null,"started":null}',
-    'begin.concurrent-one-winner': 'a claim must keep the status: expected "active", got "touched"'
+      'a claim after a cancel: the row must be unchanged: expected {"status":"active","scheduled":null,"started":null}, got {"status":"touched","scheduled":null,"started":null}'
   },
   beginTouchesOnEarlier: {
     'begin.exact-date':

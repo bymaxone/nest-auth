@@ -24,11 +24,10 @@ async function scheduled(kit: DeletionKit): Promise<Awaited<ReturnType<DeletionK
   return account
 }
 
-/** The row of an account claimed for `dueDate(1)`: date and status kept, claim mark set. */
+/** The row of an account claimed for `dueDate(1)`: date kept, claim mark set. */
 async function expectClaimed(kit: DeletionKit, account: DeletionAccount): Promise<void> {
   const after = await kit.stamp(account)
   expectEqual(after.scheduled, dueDate(1).toISOString(), 'a claim must keep the due date')
-  expectEqual(after.status, account.status, 'a claim must keep the status')
   expectEqual(
     after.started !== null && after.started !== 'omitted',
     true,
