@@ -127,19 +127,18 @@ export function createInMemoryUserDeletionStore(): InMemoryUserDeletionStore {
   const seedWithId: InMemoryUserDeletionStore['seedWithId'] = async (account, id) => {
     const row = rowOf(account, id)
     rows.set(keyOf(row), row)
-    return await Promise.resolve(copy(row))
+    return copy(row)
   }
   const seed: InMemoryUserDeletionStore['seed'] = async (account) =>
     await seedWithId(account, randomUUID())
   const repository: InMemoryUserDeletionStore['repository'] = {
-    findById: async (ref) => await Promise.resolve(copyOrNull(rows.get(keyOf(ref)))),
-    scheduleDeletion: async (p) => await Promise.resolve(schedule(rows, p)),
-    cancelScheduledDeletion: async (ref) => await Promise.resolve(cancel(rows, ref)),
-    beginDeletion: async (p) => await Promise.resolve(begin(rows, p))
+    findById: async (ref) => copyOrNull(rows.get(keyOf(ref))),
+    scheduleDeletion: async (p) => schedule(rows, p),
+    cancelScheduledDeletion: async (ref) => cancel(rows, ref),
+    beginDeletion: async (p) => begin(rows, p)
   }
   const reset = async (): Promise<void> => {
     rows.clear()
-    await Promise.resolve()
   }
   return {
     repository,
