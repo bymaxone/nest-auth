@@ -227,8 +227,13 @@ export class MfaChallengeService {
    * @param tenantId - The tenant the account belongs to.
    * @param code - A six-digit TOTP code or a recovery code.
    * @param mfa - The resolved MFA configuration.
+   * It opens no session and does not refuse an account whose deletion is scheduled, whatever its
+   * status. A recovery code is spent inside the transition lock, which refuses a blocked account
+   * with nothing scheduled and a row whose final deletion began.
    * @throws {@link AuthException} `ACCOUNT_LOCKED` at the ceiling, `MFA_NOT_ENABLED` when the
-   *   account has no factor, `MFA_INVALID_CODE` on a wrong code.
+   *   account has no factor, `MFA_INVALID_CODE` on a wrong code; for a recovery code also
+   *   `MFA_STATE_CONFLICT` when another transition holds the lock, `ACCOUNT_STATE_CONFLICT` once
+   *   the final deletion began, or the status error of a blocked account with nothing scheduled.
    */
   async proveDashboardCode(
     userId: string,

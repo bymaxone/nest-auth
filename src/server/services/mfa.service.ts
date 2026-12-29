@@ -615,7 +615,12 @@ export class MfaService {
    * @param userId - The account.
    * @param tenantId - The tenant the account belongs to.
    * @param code - A six-digit TOTP code or a recovery code (which is spent).
-   * @throws `ACCOUNT_LOCKED`, `MFA_NOT_ENABLED` or `MFA_INVALID_CODE`.
+   * It opens no session and does not refuse an account whose deletion is scheduled, whatever its
+   * status; a recovery code is also refused for a blocked account with nothing scheduled, and once
+   * the final deletion began.
+   * @throws `ACCOUNT_LOCKED`, `MFA_NOT_ENABLED` or `MFA_INVALID_CODE`; for a recovery code also
+   *   `MFA_STATE_CONFLICT`, `ACCOUNT_STATE_CONFLICT` or the status error of a blocked account with
+   *   nothing scheduled.
    */
   async proveCode(userId: string, tenantId: string, code: string): Promise<void> {
     await pinned(this.challengeFlow.proveDashboardCode(userId, tenantId, code, this.mfaOptions))

@@ -95,15 +95,17 @@ export class AccountDeletionCancelService {
    * Every accepted password leaves `AUTH_ACCOUNT_DELETION_CANCEL_PASSWORD_ACCEPTED`, whatever the
    * second factor then answers, and a complete proof also leaves `AUTH_ACCOUNT_DELETION_CANCEL_PROVED`,
    * whether or not a deletion was scheduled. Both carry the tenant and the account and never the
-   * address; the answer to the caller is the same either way.
+   * address; the answer to the caller is the same either way, except that a recovery code is refused
+   * for a blocked account with nothing scheduled, with that status's error.
    *
    * @param dto - The proof: address, password and, for an account with a second factor, its code.
    * @param req - The incoming request, for the tenant, the client address and the hook context.
    * @throws {AuthException} `auth.account_locked`, `auth.invalid_credentials`, `auth.mfa_required`,
    *   `auth.mfa_invalid_code`, `auth.mfa_not_enabled` or `auth.token_invalid` when the account's
    *   second factor changes between the two reads or the account is gone, `auth.mfa_state_conflict`
-   *   when a second-factor change holds the lock, or `auth.account_state_conflict` once the final
-   *   deletion began. With `events.mode: 'required'` a refused append can answer `503` after the
+   *   when a second-factor change holds the lock, the status error (such as `auth.account_banned`)
+   *   for a recovery code on a blocked account with nothing scheduled, or
+   *   `auth.account_state_conflict` once the final deletion began. With `events.mode: 'required'` a refused append can answer `503` after the
    *   date is cleared; a repeat then answers `204` and records nothing, as the deletions do.
    */
   async cancel(dto: CancelProof, req: Request): Promise<void> {

@@ -6,12 +6,12 @@
  * @layer Test
  */
 
+import { Logger } from '@nestjs/common'
+
 import { encrypt } from '../crypto/aes-gcm'
 import { generateHotp, generateTotpSecret } from '../crypto/totp'
 import { generateRecoveryCodes } from '../utils/mfa-recovery-codes'
 import { decryptWithRotation } from '../utils/mfa-secret-cipher'
-import { Logger } from '@nestjs/common'
-
 import { expectEvent } from '../__tests__/log-events'
 import { MfaChallengeService } from './mfa-challenge.service'
 import { MfaManagementService } from './mfa-management.service'
@@ -155,6 +155,72 @@ describe('the deletion proof on an account whose deletion is scheduled', () => {
       secret: base32,
       stale: false
     })
+  })
+})
+
+describe('the deletion proof reads the row inside the lock by its deletion state', () => {
+  const STARTED = new Date('2030-01-02T00:00:00.000Z')
+
+  // Scenario: a banned account with nothing scheduled proves with a recovery code. Expected: the
+  // status gate still refuses it, and the codes stay.
+  it('refuses a banned account with no date and keeps its codes', async () => {
+    const { base32 } = generateTotpSecret()
+    const { plainCodes, hashedCodes } = generateRecoveryCodes(2, HMAC)
+    const { challenge, row } = build(account({ status: 'BANNED' }, base32, hashedCodes))
+
+    await expect(
+      challenge.proveDashboardCode('user-1', 'tenant-1', plainCodes[0] as string, MFA)
+    ).rejects.toMatchObject({ response: { error: { code: 'auth.account_banned' } } })
+    expect(row['mfaRecoveryCodes']).toEqual(hashedCodes)
+  })
+
+  // Scenario: the final deletion began between the first read and the lock. Expected: 409
+  // auth.account_state_conflict, and neither the codes nor the secret are written.
+  it.each<[string, Row]>([
+    ['scheduled', { deletionScheduledAt: SCHEDULED, deletionStartedAt: STARTED }],
+    ['banned', { deletionScheduledAt: SCHEDULED, deletionStartedAt: STARTED, status: 'BANNED' }]
+  ])('refuses a row whose final deletion began (%s) and writes nothing', async (_n, over) => {
+    const { base32 } = generateTotpSecret()
+    const { plainCodes, hashedCodes } = generateRecoveryCodes(2, HMAC)
+    const { challenge, row } = build(account(over, base32, hashedCodes))
+    const secret = row['mfaSecret']
+
+    await expect(
+      challenge.proveDashboardCode('user-1', 'tenant-1', plainCodes[0] as string, MFA)
+    ).rejects.toMatchObject({ response: { error: { code: 'auth.account_state_conflict' } } })
+    expect(row['mfaRecoveryCodes']).toEqual(hashedCodes)
+    expect(row['mfaSecret']).toBe(secret)
+  })
+
+  // Scenario: an active account with no date proves with a recovery code. Expected: accepted.
+  it('accepts an active account with no date', async () => {
+    const { base32 } = generateTotpSecret()
+    const { plainCodes, hashedCodes } = generateRecoveryCodes(2, HMAC)
+    const { challenge, row } = build(account({}, base32, hashedCodes))
+
+    await expect(
+      challenge.proveDashboardCode('user-1', 'tenant-1', plainCodes[0] as string, MFA)
+    ).resolves.toBeUndefined()
+    expect(row['mfaRecoveryCodes']).toEqual([hashedCodes[1]])
+  })
+
+  // Scenario: the detached re-encryption on a row whose final deletion began. Expected: it
+  // resolves, the secret is unchanged and the failure is logged.
+  it('does not re-encrypt a row whose final deletion began', async () => {
+    const { base32 } = generateTotpSecret()
+    const { records, row } = build(
+      account({ deletionScheduledAt: SCHEDULED, deletionStartedAt: STARTED }, base32, [], OLD_KEY)
+    )
+    const before = row['mfaSecret']
+    const spy = jest.spyOn(Logger.prototype, 'error').mockImplementation()
+
+    await expect(
+      records.reencryptSecret('user-1', 'dashboard', base32, 'tenant-1', MFA_ROTATED, true)
+    ).resolves.toBeUndefined()
+
+    expect(row['mfaSecret']).toBe(before)
+    expectEvent(spy, 'AUTH_STORE_FAILED', { operation: 'mfa_reencryption', detail: '<error>' })
+    spy.mockRestore()
   })
 })
 

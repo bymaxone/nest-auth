@@ -209,6 +209,7 @@ const UNREACHED: Readonly<Record<string, readonly string[]>> = {
     'POST /platform/refresh'
   ],
   '409 auth.mfa_state_conflict': [
+    'POST /account/delete/cancel',
     'POST /mfa/challenge',
     'POST /mfa/disable',
     'POST /mfa/recovery-codes',

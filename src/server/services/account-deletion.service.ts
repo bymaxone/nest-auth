@@ -41,6 +41,7 @@ import type {
 import { logDelivery, logEvent, logStore } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { sendWithLocale } from '../utils/email-locale'
+import { isDateSet } from '../utils/is-date-set'
 import { toSafeUser } from '../utils/mfa-safe-user'
 import { normalizeEmail } from '../utils/normalize-email'
 import { runDetached } from '../utils/run-detached'
@@ -396,8 +397,8 @@ export class AccountDeletionService implements OnModuleInit {
   async cancel(ref: TenantScopedUserRef, context?: HookContext): Promise<CancelDeletionResult> {
     const user = await pinned(this.userRepo.findById(ref))
     if (user === null) throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
-    if (!isSet(user.deletionScheduledAt)) return 'not_scheduled'
-    if (isSet(user.deletionStartedAt)) {
+    if (!isDateSet(user.deletionScheduledAt)) return 'not_scheduled'
+    if (isDateSet(user.deletionStartedAt)) {
       throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT)
     }
     await pinned(this.revokeFirst(user.id, ref.tenantId))
@@ -455,7 +456,7 @@ export class AccountDeletionService implements OnModuleInit {
     const user = await pinned(this.userRepo.findById(ref))
     if (user === null) return 'not_found'
     const due = user.deletionScheduledAt
-    if (!isSet(due)) return 'not_scheduled'
+    if (!isDateSet(due)) return 'not_scheduled'
     if (due.getTime() > Date.now()) return 'not_due'
     if (await pinned(this.ownsAlone(ref))) return 'blocked'
     const claim = await pinned(
@@ -523,8 +524,8 @@ export class AccountDeletionService implements OnModuleInit {
     const due = user?.deletionScheduledAt
     const blockingWorkspaces = (scan?.rows ?? []).slice(0, MAX_PAGE_SIZE)
     return checked({
-      status: isSet(due) ? 'scheduled' : 'none',
-      deleteAfter: isSet(due) ? due.toISOString() : null,
+      status: isDateSet(due) ? 'scheduled' : 'none',
+      deleteAfter: isDateSet(due) ? due.toISOString() : null,
       graceDays: this.graceDays,
       blockingWorkspaces
     })
@@ -716,11 +717,6 @@ function missingPort(name: string): never {
 /** The stable code an {@link AuthException} carries in its body. */
 function errorCode(err: AuthException): unknown {
   return (err.getResponse() as { error?: { code?: unknown } }).error?.code
-}
-
-/** Whether a nullable date column holds a date; a column an adapter leaves out holds none. */
-function isSet(value: Date | null | undefined): value is Date {
-  return value !== null && value !== undefined
 }
 
 /**

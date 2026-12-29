@@ -28,6 +28,7 @@ import type { AuthUser, IUserRepository } from '../interfaces/user-repository.in
 import { logStore } from '../observability/log-event'
 import { AuthRedisService } from '../redis/auth-redis.service'
 import { assertAccountUsable, assertNotBlocked } from '../utils/assert-not-blocked'
+import { isDateSet } from '../utils/is-date-set'
 import { MFA_LOG_CONTEXT } from '../utils/mfa-log-context'
 import { assertDashboardTenant } from '../utils/mfa-plane-tenant'
 import { encryptMfaSecret, holdsSecret, type MfaSecretKeys } from '../utils/mfa-secret-cipher'
@@ -230,17 +231,21 @@ export class MfaRecordService {
 
   /**
    * The same serialized read-modify-write as {@link transition}, for the proof that withdraws a
-   * scheduled deletion of a dashboard account. The record is read inside the lock the way
-   * {@link loadForDeletionProof} reads it, so an account that is pending deletion, which
-   * `transition`'s status gate refuses, can still spend a recovery code or re-encrypt its secret
-   * under the lock; a blocked status is not lifted by it, since only the MFA columns are written.
+   * scheduled deletion of a dashboard account. The record read inside the lock decides:
+   * - a final deletion already begun refuses with `ACCOUNT_STATE_CONFLICT` and writes nothing, as
+   *   that deletion owns the row and a write could put the secret and codes back on it;
+   * - a scheduled deletion that has not begun is accepted whatever the status, so a ban neither
+   *   stops a withdrawal nor is lifted by it, since only the MFA columns are written;
+   * - an account with no date takes the same status check as {@link loadAccount}.
    * Every other caller keeps the gate by calling `transition`.
    *
    * @param userId - The account being transitioned.
    * @param tenantId - The tenant the account belongs to.
    * @param mutate - Given the record inside the lock, returns the update or `null` to abandon.
    * @returns `true` when a write happened, `false` when `mutate` abandoned the transition.
-   * @throws {@link AuthException} `MFA_STATE_CONFLICT` when another transition holds the lock.
+   * @throws {@link AuthException} `MFA_STATE_CONFLICT` when another transition holds the lock,
+   *   `ACCOUNT_STATE_CONFLICT` once the final deletion began, or the status error for a blocked
+   *   account with no scheduled deletion.
    */
   async transitionForDeletionProof(
     userId: string,
@@ -252,7 +257,7 @@ export class MfaRecordService {
         'dashboard',
         userId,
         tenantId,
-        () => this.loadForDeletionProof(userId, tenantId),
+        () => this.loadInsideDeletionProof(userId, tenantId),
         mutate
       )
     )
@@ -456,6 +461,26 @@ export class MfaRecordService {
     const user = await pinned(this.userRepo.findById({ id: userId, tenantId }))
     if (!user) throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
     return checked(user)
+  }
+
+  /**
+   * The read {@link transitionForDeletionProof} makes inside the lock: the account of
+   * {@link loadForDeletionProof}, refused once the final deletion began, and refused when blocked
+   * unless a deletion is scheduled.
+   *
+   * @param userId - The account.
+   * @param tenantId - The tenant the account belongs to.
+   * @returns The account record.
+   * @throws {@link AuthException} `ACCOUNT_STATE_CONFLICT` or the status error described above.
+   */
+  private async loadInsideDeletionProof(userId: string, tenantId: string): Promise<AuthUser> {
+    const user = await pinned(this.loadForDeletionProof(userId, tenantId))
+    if (isDateSet(user.deletionStartedAt)) {
+      throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT)
+    }
+    if (!isDateSet(user.deletionScheduledAt))
+      assertAccountUsable(user, this.options.blockedStatuses)
+    return user
   }
 
   /**
