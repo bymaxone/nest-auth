@@ -43,7 +43,7 @@ describe('MembershipService: a receiver whose account is scheduled for deletion'
   })
 
   // Scenario: no date, a null date, or a row from an adapter that omits the column.
-  // Expected: the receiver is accepted, as before.
+  // Expected: the receiver is accepted.
   it.each([[null], [undefined]])('accepts a receiver whose date is %p', async (date) => {
     const { service, memberships } = build(true, false, usersWith(date))
     memberships['find']?.mockResolvedValue(member('u2', 'viewer'))

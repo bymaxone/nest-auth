@@ -236,7 +236,7 @@ export class AccountDeletionService implements OnModuleInit {
     await pinned(this.announce(user, tenantId, context))
   }
 
-  /** The grace period in days; a host that never set one deletes at once, as it always did. */
+  /** The grace period in days; omitted means 0, which deletes at once. */
   private get graceDays(): number {
     return (
       (this.options.accountDeletion as Partial<ResolvedOptions['accountDeletion']> | undefined)
