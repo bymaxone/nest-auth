@@ -137,20 +137,15 @@ interface Account {
   id: string
   email: string
   secret?: string
-  /** When the enrolment consumed its code, so a later proof can name a step it did not. */
-  enrolledAt?: number
 }
 
 /**
- * A code the enrolment did not consume. The enrolment spent the code of its own step, and a code
- * answers once, so the proof uses a neighbouring step of the clock now; which one depends on
- * whether the clock has crossed into the next step since.
+ * A code the enrolment did not consume. The enrolment spent the code of its own step, which is
+ * never later than the clock now, so the step after the clock's is never the spent one; the
+ * server accepts it as the next step, or as the current one once the clock has crossed into it.
  */
 function freshCode(account: Account): string {
-  const consumed = Math.floor((account.enrolledAt as number) / STEP_MS)
-  const now = Math.floor(Date.now() / STEP_MS)
-  const step = [now - 1, now + 1].find((s) => s !== consumed) as number
-  return totp(account.secret as string, step * STEP_MS)
+  return totp(account.secret as string, (Math.floor(Date.now() / STEP_MS) + 1) * STEP_MS)
 }
 
 /** Registers an account, optionally enrols a second factor, and schedules its deletion. */
@@ -166,18 +161,16 @@ async function scheduled(
   const body = registered.body as { accessToken: string; user: { id: string } }
   const bearer = `Bearer ${body.accessToken}`
   let secret: string | undefined
-  let enrolledAt = 0
   if (withMfa) {
     const setup = await request(http)
       .post('/mfa/setup')
       .set('Authorization', bearer)
       .send({ password: PASSWORD })
     secret = (setup.body as { secret: string }).secret
-    enrolledAt = Date.now()
     await request(http)
       .post('/mfa/verify-enable')
       .set('Authorization', bearer)
-      .send({ code: totp(secret, enrolledAt) })
+      .send({ code: totp(secret, Date.now()) })
   }
   if (secret !== undefined) {
     // The enrolled token has not answered a second factor, so the route would ask for one first:
@@ -188,7 +181,7 @@ async function scheduled(
       ...stored,
       deletionScheduledAt: new Date(Date.now() + 86_400_000)
     })
-    return { id: body.user.id, email, secret, enrolledAt }
+    return { id: body.user.id, email, secret }
   }
   const res = await request(http)
     .post('/account/delete')

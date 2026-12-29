@@ -232,8 +232,11 @@ describe('AccountDeletionCancelService', () => {
 
     afterEach(() => jest.restoreAllMocks())
 
-    // Scenario: the proof is complete, and there was nothing to cancel. Expected: a line naming the
-    // tenant and the account, none naming the address, and the same line as for a real cancel.
+    const names = (spy: jest.SpyInstance): unknown[] =>
+      events(spy).map((l) => (l as { event?: string }).event)
+
+    // Scenario: the proof is complete, and there was nothing to cancel. Expected: both lines, each
+    // naming the tenant and the account, none naming the address, and the same for a real cancel.
     it.each([['cancelled'], ['not_scheduled']])('logs a complete proof (%s)', async (outcome) => {
       const spy = logged()
       const { service, deletion } = build(row())
@@ -243,6 +246,11 @@ describe('AccountDeletionCancelService', () => {
 
       expect(events(spy)).toEqual([
         expect.objectContaining({
+          event: 'AUTH_ACCOUNT_DELETION_CANCEL_PASSWORD_ACCEPTED',
+          tenantId: 'tenant-1',
+          userId: 'user-1'
+        }),
+        expect.objectContaining({
           event: 'AUTH_ACCOUNT_DELETION_CANCEL_PROVED',
           tenantId: 'tenant-1',
           userId: 'user-1'
@@ -251,22 +259,40 @@ describe('AccountDeletionCancelService', () => {
       expect(JSON.stringify(spy.mock.calls)).not.toContain('a@b.co')
     })
 
-    // Scenario: the password matched and the second factor is missing. Expected: one line, no
-    // "proved" line, and no address.
-    it('logs an accepted password that is answered with mfa_required', async () => {
+    // Scenario: the password matched and the second factor is missing, wrong or locked, the case
+    // of someone who holds the password and is trying codes. Expected: the accepted password is
+    // logged with the account, there is no "proved" line, and the address stays out.
+    it.each([
+      ['a missing code', undefined, undefined],
+      ['a wrong code', '000000', AUTH_ERROR_CODES.MFA_INVALID_CODE],
+      ['a locked challenge', '000000', AUTH_ERROR_CODES.ACCOUNT_LOCKED]
+    ])('logs an accepted password answered with %s', async (_name, mfaCode, rejection) => {
       const spy = logged()
-      const { service } = build(row({ mfaEnabled: true }))
+      const { service, mfa } = build(row({ mfaEnabled: true }))
+      if (rejection !== undefined) mfa.proveCode.mockRejectedValueOnce(new AuthException(rejection))
 
-      await refusal(service.cancel(BODY, REQ))
+      await refusal(service.cancel({ ...BODY, mfaCode }, REQ))
 
       expect(events(spy)).toEqual([
         expect.objectContaining({
-          event: 'AUTH_ACCOUNT_DELETION_CANCEL_MFA_REQUIRED',
+          event: 'AUTH_ACCOUNT_DELETION_CANCEL_PASSWORD_ACCEPTED',
           tenantId: 'tenant-1',
           userId: 'user-1'
         })
       ])
       expect(JSON.stringify(spy.mock.calls)).not.toContain('a@b.co')
+    })
+
+    // Scenario: the store fails when the failure counter is reset. Expected: the accepted password
+    // was already logged, and the proof was not.
+    it('logs an accepted password before the failure counter is reset', async () => {
+      const spy = logged()
+      const { service, bruteForce } = build(row())
+      bruteForce.resetFailures.mockRejectedValueOnce(new Error('store down'))
+
+      await expect(service.cancel(BODY, REQ)).rejects.toThrow('store down')
+
+      expect(names(spy)).toEqual(['AUTH_ACCOUNT_DELETION_CANCEL_PASSWORD_ACCEPTED'])
     })
 
     // Scenario: a wrong password. Expected: neither line, so a line always means an accepted password.

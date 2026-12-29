@@ -19,6 +19,7 @@ import { BymaxAuthModule } from './bymax-auth.module'
 import { TenantProbeController } from './controllers/tenant-probe.controller'
 import type { ITenantRegistry } from './interfaces/tenant-registry.interface'
 import { AuthMetricsTally } from './observability/auth-metrics-tally'
+import { AccountDeletionCancelService } from './services/account-deletion-cancel.service'
 import { AuthService } from './services/auth.service'
 import { PasswordResetService } from './services/password-reset.service'
 import { TenantGateService } from './services/tenant-gate.service'
@@ -121,6 +122,24 @@ describe('BymaxAuthModule — tenant registry', () => {
     for (const service of [AuthService, PasswordResetService]) {
       expect(Reflect.get(app.get(service, { strict: false }), 'tenantGate')).toBe(gate)
     }
+    await app.close()
+  })
+
+  // The gate is injected optionally, so a provider that went missing would leave the service
+  // without one and nothing would fail. Compiled only: the repository stub cannot delete.
+  it('hands the gate to the account deletion cancel service', async () => {
+    const registry = await registryWith('acme-id', 'acme')
+    const app = await Test.createTestingModule({
+      imports: [
+        moduleOf({ ...BASE, tenants: { mode: 'observe' } }, registry, { accountDeletion: true })
+      ]
+    }).compile()
+
+    const gate = app.get(TenantGateService, { strict: false })
+    const cancel = app.get(AccountDeletionCancelService, { strict: false })
+
+    expect(gate).toBeInstanceOf(TenantGateService)
+    expect(Reflect.get(cancel, 'tenantGate')).toBe(gate)
     await app.close()
   })
 

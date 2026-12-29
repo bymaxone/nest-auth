@@ -463,6 +463,10 @@ export class MembershipService {
    * tenant, and the giver's demotion is part of the same write, so there is never a moment with no
    * owner or with the giver demoted and the receiver not yet promoted.
    *
+   * The refusal of a receiver whose own deletion is scheduled is judged before the write, so a
+   * schedule that lands in between can leave a scheduled owner; the final deletion then answers
+   * `blocked` and waits for the workspace to be settled.
+   *
    * @param ref - The workspace.
    * @param actor - The owner handing it over, with the role they hold.
    * @param toUserId - The active member who becomes an owner.
@@ -472,10 +476,6 @@ export class MembershipService {
    *   `auth.validation` for a role outside the hierarchy, the owner role, a transfer to oneself or
    *   to a member who is not active in this workspace, `auth.workspace_not_found` when the giver is
    *   no longer an active owner.
-   *
-   * The refusal of a receiver whose own deletion is scheduled is judged before the write, so a
-   * schedule that lands in between can leave a scheduled owner; the final deletion then answers
-   * `blocked` and waits for the workspace to be settled.
    */
   async transferOwnership(
     ref: WorkspaceRef,

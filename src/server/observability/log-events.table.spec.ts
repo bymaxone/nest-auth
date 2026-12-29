@@ -116,9 +116,9 @@ const EXPECTED_LOG_EVENTS = {
     message: 'account deletion: account deleted',
     fields: ['tenantId', 'userId']
   },
-  AUTH_ACCOUNT_DELETION_CANCEL_MFA_REQUIRED: {
+  AUTH_ACCOUNT_DELETION_CANCEL_PASSWORD_ACCEPTED: {
     level: 'log',
-    message: 'account deletion cancel: password accepted, second factor required',
+    message: 'account deletion cancel: password accepted',
     fields: ['tenantId', 'userId']
   },
   AUTH_ACCOUNT_DELETION_CANCEL_PROVED: {

@@ -132,10 +132,10 @@ what moves, and that note is the compatibility contract until strict SemVer begi
     the sign-in lockout; a wrong second-factor code counts toward the sign-in challenge's attempt limit. An
     account that signed up through a provider sets a password through password reset first. It has its own
     throttle row, `accountDeletionCancel`, and is listed in the strict request-encoding routes of the wire
-    contract. Every accepted password leaves a log line carrying the tenant and the account and never the address:
-    `AUTH_ACCOUNT_DELETION_CANCEL_PROVED` once the proof is complete, whether or not a deletion was scheduled, and
-    `AUTH_ACCOUNT_DELETION_CANCEL_MFA_REQUIRED` when the password matched and the answer asks for the code. The
-    answer to the caller is the same either way. With `events.mode: 'required'`, a cancel can clear the date and
+    contract. Every accepted password leaves `AUTH_ACCOUNT_DELETION_CANCEL_PASSWORD_ACCEPTED`, whether the second factor
+    then answers or not (a missing, wrong, replayed or locked code included), and a complete proof also leaves
+    `AUTH_ACCOUNT_DELETION_CANCEL_PROVED`, whether or not a deletion was scheduled. Both carry the tenant and the
+    account and never the address. The answer to the caller is the same either way. With `events.mode: 'required'`, a cancel can clear the date and
     then answer `503`; the repeat answers `204` and records no event.
   - `AccountDeletionService.cancel(ref, context?)`, which withdraws a deletion without a proof for a caller that
     already holds one, and `AccountDeletionService.finalizeDue(ref, context?)`, which a host job calls for each

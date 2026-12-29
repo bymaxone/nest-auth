@@ -84,14 +84,13 @@ export class AccountDeletionCancelService {
   /**
    * Withdraws the deletion, or does nothing when the account has none scheduled.
    *
+   * Every accepted password leaves `AUTH_ACCOUNT_DELETION_CANCEL_PASSWORD_ACCEPTED`, whatever the
+   * second factor then answers, and a complete proof also leaves `AUTH_ACCOUNT_DELETION_CANCEL_PROVED`,
+   * whether or not a deletion was scheduled. Both carry the tenant and the account and never the
+   * address; the answer to the caller is the same either way.
+   *
    * @param dto - The proof: address, password and, for an account with a second factor, its code.
    * @param req - The incoming request, for the tenant, the client address and the hook context.
-   *
-   * Every accepted password leaves a log line carrying the tenant and the account and never the
-   * address: `AUTH_ACCOUNT_DELETION_CANCEL_MFA_REQUIRED` when the answer is `auth.mfa_required`, and
-   * `AUTH_ACCOUNT_DELETION_CANCEL_PROVED` once the proof is complete, whether or not a deletion was
-   * scheduled. The answer to the caller is the same either way.
-   *
    * @throws {AuthException} `auth.account_locked`, `auth.invalid_credentials`, `auth.mfa_required`,
    *   `auth.mfa_invalid_code`, `auth.mfa_not_enabled` or `auth.token_invalid` when the account's
    *   second factor changes between the two reads, or `auth.account_state_conflict` once the final
@@ -114,6 +113,10 @@ export class AccountDeletionCancelService {
     await pinned(this.failures.admit(identifier, { email, tenantId, userId: found.id }, context))
     const account = await pinned(this.userRepo.findById({ id: found.id, tenantId }))
     const user = await pinned(heldCredential(this.passwords, account, found, dto.password))
+    logEvent(this.logger, 'AUTH_ACCOUNT_DELETION_CANCEL_PASSWORD_ACCEPTED', {
+      tenantId,
+      userId: user.id
+    })
     await pinned(this.bruteForce.resetFailures(identifier))
     if (user.mfaEnabled) await pinned(this.proveSecondFactor(user, dto.mfaCode))
     logEvent(this.logger, 'AUTH_ACCOUNT_DELETION_CANCEL_PROVED', { tenantId, userId: user.id })
@@ -165,10 +168,6 @@ export class AccountDeletionCancelService {
   private async proveSecondFactor(user: AuthUser, code: string | undefined): Promise<void> {
     // `null` reaches here past `@IsOptional()`, so anything but a non-empty string is an absent code.
     if (typeof code !== 'string' || code === '' || this.mfa === null) {
-      logEvent(this.logger, 'AUTH_ACCOUNT_DELETION_CANCEL_MFA_REQUIRED', {
-        tenantId: user.tenantId,
-        userId: user.id
-      })
       throw new AuthException(AUTH_ERROR_CODES.MFA_REQUIRED)
     }
     await pinned(this.mfa.proveCode(user.id, user.tenantId, code))
