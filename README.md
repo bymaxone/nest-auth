@@ -2294,9 +2294,11 @@ auth.oauth_failed`, or redirects to `errorRedirectUrl` when one is set, with the
   `AUTH_OAUTH_HANDOFF_REFUSED` log reason. A start refused with `auth.oauth_origin_not_allowed` always logs
   `AUTH_OAUTH_ORIGIN_REFUSED` with `not_allowed`, which is how a missing `trust proxy` shows: the host the server
   read is not the one the browser asked for. When `isAllowedHost` threw or rejected, a `host_check_failed` row comes
-  before it. A registry that cannot answer refuses the host in `observe` and in `enforce`, logs `host_check_failed`
-  and counts `registry_unavailable`, once for each lookup. `host_check_failed` can also appear at the central
-  callback and at the handoff, since both ask the function or the registry again. Neither the host
+  before it. A sign-in start with a `registryTenantResolver` answers `503 auth.tenant_registry_unavailable` from the
+  resolver when the registry cannot answer, before the host is checked. At the central callback and at the handoff,
+  a registry that cannot answer refuses the host in `observe` and in `enforce`, logs `host_check_failed` and counts
+  `registry_unavailable` for each lookup; both also ask the function again, so `host_check_failed` can appear there
+  when it threw or rejected. Neither the host
   nor the error of your function is logged. A store outage is not turned into `auth.oauth_failed`, and nothing is
   signed in.
 - **`errorRedirectUrl`.** A failure at the central callback after the origin is validated goes to the origin
