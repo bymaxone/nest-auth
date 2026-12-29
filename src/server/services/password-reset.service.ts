@@ -121,12 +121,12 @@ export class PasswordResetService {
     @Inject(AuthRedisService) private readonly redis: AuthRedisService,
     @Inject(SessionService) private readonly sessionService: SessionService,
     @Inject(BruteForceService) private readonly bruteForce: BruteForceService,
-    @Inject(AuthEventsRecorder)
-    @Optional()
-    private readonly events: AuthEventsRecorder | null = null,
     @Inject(TenantGateService)
     @Optional()
-    private readonly tenantGate: TenantGateService | null = null
+    private readonly tenantGate: TenantGateService | null = null,
+    @Inject(AuthEventsRecorder)
+    @Optional()
+    private readonly events: AuthEventsRecorder | null = null
   ) {}
 
   // ---------------------------------------------------------------------------

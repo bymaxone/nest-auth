@@ -35,6 +35,7 @@ import { OtpService } from './otp.service'
 import { PasswordResetService } from './password-reset.service'
 import { PasswordService } from './password.service'
 import { SessionService } from './session.service'
+import { TenantGateService } from './tenant-gate.service'
 import { settleDefaults, settleMocks } from '../__tests__/settle-mocks'
 
 const REQUEST = {
@@ -389,5 +390,19 @@ describe('PasswordResetService account events', () => {
         service.changePassword('u1', 'tenant1', dto, 'raw-refresh')
       ).resolves.toBeUndefined()
     })
+  })
+})
+
+describe('PasswordResetService constructor', () => {
+  // A host that constructs the class by hand passes the older parameters positionally; the tenant
+  // gate was there before the recorder, so the recorder stays last.
+  it('takes the tenant gate before the event recorder, the recorder last', () => {
+    const injected = (Reflect.getMetadata('self:paramtypes', PasswordResetService) ?? []) as {
+      index: number
+      param: unknown
+    }[]
+    const byIndex = [...injected].sort((a, b) => a.index - b.index).map((entry) => entry.param)
+
+    expect(byIndex.slice(-2)).toEqual([TenantGateService, AuthEventsRecorder])
   })
 })

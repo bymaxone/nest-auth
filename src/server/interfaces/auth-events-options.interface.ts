@@ -30,7 +30,10 @@ export interface AuthEventsOptions {
    *   a removed account is gone (the audit of an administrator's removal closes `succeeded`,
    *   and a retry answers `404 auth.user_not_found`). Enabling, disabling and an administrator's
    *   reset of the second factor store theirs last as well: the factor has already changed and
-   *   its sessions are ended before the `503`. A wrong code at the MFA challenge answers
+   *   its sessions are ended before the `503`. A password change, a password reset, an e-mail
+   *   change, an e-mail verification and `AuthService.unlockAccount` do the same: the new password
+   *   or address is written, or the lockout counter cleared, before the `503`, and the token or
+   *   code of a reset, a change or a verification is already spent, so a retry with it is refused. A wrong code at the MFA challenge answers
    *   `503 auth.service_unavailable` in place of `auth.mfa_invalid_code`, with the failure already
    *   counted. A store outage is an outage of every action that records an event.
    *   `timeoutMs` stops the wait, not the write: after a timeout the store may still accept the
@@ -61,9 +64,11 @@ export interface AuthEventsOptions {
    * volume leaves out successful `login` events. Never empty. Default: every type.
    *
    * The library records `login`, `oauth_login`, `login_failed`, `lockout`, `logout`, `register`,
-   * `refresh_token_reuse`, `account_deleted`, `mfa_enabled`, `mfa_disabled`, `mfa_reset` and
-   * `mfa_challenge_failed`. Every other name of the vocabulary is accepted
-   * and records nothing, so `types: ['password_changed']` yields an empty log without an error.
+   * `refresh_token_reuse`, `account_deleted`, `account_deletion_scheduled`,
+   * `account_deletion_cancelled`, `mfa_enabled`, `mfa_disabled`, `mfa_reset`,
+   * `mfa_challenge_failed`, `password_changed`, `password_reset`, `email_verified`,
+   * `email_changed` and `unlock`. `sessions_revoked` is accepted and records nothing, so
+   * `types: ['sessions_revoked']` yields an empty log without an error.
    */
   types?: readonly AuthEventType[]
 
@@ -107,8 +112,9 @@ export interface AuthEventsOptions {
 export interface WithAuthEventsOption {
   /**
    * The authentication event log: sign-ins, failed sign-ins, lockouts, logouts, registrations,
-   * refresh-token reuse, account deletions and the second factor (its enabling, disabling and reset,
-   * and a wrong code at the challenge), appended through a repository the host implements.
+   * refresh-token reuse, account deletions, the second factor (its enabling, disabling and reset,
+   * and a wrong code at the challenge), and the password, address and unlock flows (a password
+   * change or reset, an e-mail change or verification, and the host's `unlockAccount`), appended through a repository the host implements.
    *
    * Opt-in. Enabling it also requires `BYMAX_AUTH_EVENT_REPOSITORY` in `extraProviders`, so a
    * half-configured feature fails at startup instead of recording nothing.
