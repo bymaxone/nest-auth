@@ -140,7 +140,7 @@ auth.account_state_conflict` once the final deletion has begun. With `events.mod
     between answers `401 auth.token_invalid`, not `204`, and the transition lock can answer `409
 auth.mfa_state_conflict`. A recovery code, or a secret held under a retired key, works on an account whose
     deletion is scheduled: the write that spends the code, or re-encrypts the secret, accepts an account pending
-    deletion, while every other second-factor call keeps refusing it. The route is mounted with
+    deletion. The route is mounted with
     `controllers.accountDeletion` whatever `graceDays` is, so an account scheduled before a change to `0` can
     still cancel, and `beforeLogin` does not run on it.
   - `AccountDeletionService.cancel(ref, context?)`, which withdraws a deletion without a proof for a caller that
