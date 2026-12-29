@@ -11,6 +11,15 @@
     "Known limit, stated rather than hidden: a future transform that is the identity on that canary would escape both checks. The rejected alternative was reading class-transformer cjs/storage internals, which has no type declarations and is an unpublished path that can move between minors."
   ],
   "descriptions": {
+    "CancelAccountDeletionDto": {
+      "email": {
+        "description": "Trimmed and lowercased before validation and before the service sees it, so the stored identity matches the case-insensitive lookup and every e-mail-keyed control (brute-force counter, OTP records, reset tokens). Send any casing; the server canonicalises it.",
+        "probe": {
+          "input": "  MiXeD@Example.COM  ",
+          "expected": "mixed@example.com"
+        }
+      }
+    },
     "ChangeEmailDto": {
       "newEmail": {
         "description": "Trimmed and lowercased before validation and before the service sees it, so the stored identity matches the case-insensitive lookup and every e-mail-keyed control (brute-force counter, OTP records, reset tokens). Send any casing; the server canonicalises it.",

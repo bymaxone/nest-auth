@@ -146,6 +146,7 @@ const SKIP_CONTROLLER_PATHS = [
   'invitations/accept',
   'oauth/handoff',
   'email/change/confirm',
+  'account/delete/cancel',
   'platform/login',
   'platform/refresh',
   'platform/logout',

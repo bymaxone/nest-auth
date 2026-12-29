@@ -311,4 +311,13 @@ describe('MfaService.challengePlatformOnly', () => {
       response: { error: { code: AUTH_ERROR_CODES.MFA_TEMP_TOKEN_INVALID } }
     })
   })
+  // Scenario: a flow that opens no session asks for the proof. Expected: the sign-in challenge's
+  // own check runs for that account, under the configured MFA options.
+  it('should hand a proof request to the sign-in challenge flow', async () => {
+    const prove = jest.spyOn(challengeFlow, 'proveDashboardCode').mockResolvedValue(undefined)
+
+    await service.proveCode('user-1', 'tenant-1', '123456')
+
+    expect(prove).toHaveBeenCalledWith('user-1', 'tenant-1', '123456', mockOptions.mfa)
+  })
 })

@@ -368,17 +368,17 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // subpath inject the repository.
 // It also carries the second-factor event records: `record-account-event`, the one module that entered the bundle,
 // and its four call sites.
-// The server line includes the second session revocation after the row's removal, the invitation withdrawal of
-// both deletion paths, the comments that state where that withdrawal runs, and the lockout verdict settled
-// together with the count in both logins,
+// The server line holds the measured entry plus 30 B of headroom. It includes the second session
+// revocation after the row's removal, the invitation withdrawal of both deletion paths, the comments that
+// state where that withdrawal runs, and the lockout verdict settled together with the count in both logins,
 // the second-factor flows, the e-mail change, the password change and the re-authentication prompt. It also
 // carries the Google sign-in options that take ID-token audiences without redirect credentials: the options
 // check, the redirect-credentials helper and the capability read, and the refusal of a credential
 // given as `undefined` or as a value that is not a string.
 // The embedded package version can move the compressed size without changing the raw length.
 const BUDGETS = [
-  // 30 B above the measured 267,201 B, which holds the tenant registry gate with its cache, the probe route and the tenant options group, and the central OAuth callback: its options, the handoff store and its redemption, and the flow that delivers a finished callback, with the handoff path the host writes and the boot rules on the mount and on an empty segment in a callbackUrl, and the workspace status transitions of `WorkspaceAdminService` (suspend, reactivate, restore) with the `auth.workspace_status_conflict` refusal, and the doc comments that state what a restore leaves behind, and the workspace refusals declared in the `deleteAccount` row of the operation table, and the refusal of a redirect address that starts with two slashes, with the callback run inside the flow, and the cache overwrite that the administrative tenant writes call (the gate's `remember` and the cache's `remember`), with the version-checked write of the id entry and the deletion-due report of the gate with its second read of the row from the registry.
-  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 267_231 },
+  // 30 B above the measured 272,474 B, which holds the scheduled account deletion with its port check and the cancel route, the tenant registry gate with its cache, the probe route and the tenant options group, and the central OAuth callback: its options, the handoff store and its redemption, and the flow that delivers a finished callback, with the handoff path the host writes and the boot rules on the mount and on an empty segment in a callbackUrl, and the workspace status transitions of `WorkspaceAdminService` (suspend, reactivate, restore) with the `auth.workspace_status_conflict` refusal, and the doc comments that state what a restore leaves behind, and the workspace refusals declared in the `deleteAccount` row of the operation table, and the refusal of a redirect address that starts with two slashes, with the callback run inside the flow, and the cache overwrite that the administrative tenant writes call (the gate's `remember` and the cache's `remember`), with the version-checked write of the id entry and the deletion-due report of the gate with its second read of the row from the registry, and the second-factor proof for a scheduled deletion with its read inside the lock.
+  { name: 'server  (NestJS module)', path: 'dist/server/index.mjs', brotli: 272_504 },
   // 30 B above the measured 1,459 B, which holds the tenant refusal counter and its reasons.
   { name: 'observ. (metrics + health)', path: 'dist/observability/index.mjs', brotli: 1_489 },
   // The admin subpath: the actor assertion, the audit runner with its timeout, `createUser` with its input
@@ -405,12 +405,12 @@ const BUDGETS = [
   // reference stores, 30 B above the measured 42,462 B, which includes the in-memory workspace directory and its conformance kit (2,339 B over the 39,101 B measured without them, and the one-row paging, the other-tenant rows in every state, the across-tenants filter cases, and the page-of-several-rows, cursor, combined-filter and count-join cases on top), the platform user kit with its last-holder, race and filter cases, and the tenant registry kit's read, near-miss, update, create, list, no-search, search, race, state and limit cases, the write and state helpers they share, and the across-tenants list case that gives the older accounts the larger ids, and the across-tenants tie case with its ten stored rows (five ids shared by two tenants), both through the optional `seedWithId`, the
   // predicate that leaves it out of the list, and the store's tenant-and-id keys. It is a test-time subpath: a host's production bundle never imports it. It imports nothing at run time but Node built-ins, which `testingImportProblems` checks on the built file, and the instants with milliseconds that the kit writes.
   { name: 'testing (conformance kit)', path: 'dist/testing/index.mjs', brotli: 42_492 },
-  // 30 B above the measured 6,438 B, which holds the platform cookie names and paths of cookie delivery, the tenant vocabulary and error codes, and the pending-deletion error code.
-  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 6_468 },
-  // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of 9,442 B, which holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls, the workspace audit read and the account and invitation clients together. A consumer pays only
+  // 30 B above the measured 6,552 B, which holds the platform cookie names and paths of cookie delivery, the tenant vocabulary and error codes, and the pending-deletion error code, and the cancel route of a scheduled deletion.
+  { name: 'shared  (types + constants)', path: 'dist/shared/index.mjs', brotli: 6_582 },
+  // The client entry is the whole barrel, compressed as shipped: 30 B above its measurement of 9,512 B, which holds the bearer and platform clients, `createIdTokenClient`, the capabilities calls, the workspace audit read and the account and invitation clients together, the account client with the scheduled deletion's date and its cancellation. A consumer pays only
   // for its imports, which the surface lines below measure; this line catches growth of the barrel
   // as a whole.
-  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 9_472 },
+  { name: 'client  (fetch auth client)', path: 'dist/client/index.mjs', brotli: 9_542 },
   // The react entry is every provider and hook, compressed as shipped: 30 B above its measurement of
   // 5,884 B.
   { name: 'react   (hooks + AuthProvider)', path: 'dist/react/index.mjs', brotli: 5_914 },
@@ -442,12 +442,12 @@ const SURFACES = [
     exports: ['createAuthClient', 'createWorkspaceClient'],
     brotli: 5_464
   },
-  // 30 B above the measured 4,949 B: the auth client with the account and the invitation clients.
+  // 30 B above the measured 5,002 B: the auth client with the account and the invitation clients, the account client carrying the scheduled deletion's date and its cancellation.
   {
     name: 'client  account surface (+ account, invitation)',
     from: 'dist/client/index.mjs',
     exports: ['createAuthClient', 'createAccountClient', 'createInvitationClient'],
-    brotli: 4_979
+    brotli: 5_032
   },
   // 30 B above the measured 5,322 B: the platform client with the bearer transport it shares, the session revocation, the MFA management and the WebSocket ticket.
   {
@@ -697,13 +697,14 @@ async function errorClassProblems() {
  * clients must hold none of the others' strings, so it is that string that proves a factory was
  * dropped. The MFA route is no marker: `createAuthClient` reads `AUTH_MFA_ROUTES.challenge`, which
  * keeps the whole object, so the key of a method only `createMfaClient` returns stands in for it.
- * The invitation route carries its quotes: unquoted it is a substring of the workspace route
+ * The account route is no marker either: the refresh-skip list in the shared constants names `account/delete/cancel`, so
+ * the key of the method only `createAccountClient` returns stands in for it. The invitation route carries its quotes: unquoted it is a substring of the workspace route
  * `workspaces/:workspaceId/invitations/revoke`.
  */
 const CLIENT_MARKERS = {
   createMfaClient: 'regenerateRecoveryCodes',
   createSessionsClient: 'sessions/:id',
-  createAccountClient: 'account/delete',
+  createAccountClient: 'cancelAccountDeletion',
   createInvitationClient: '"invitations/revoke"',
   createWorkspaceClient: 'listWorkspaces',
   createPlatformAuthClient: 'No platform session to refresh'

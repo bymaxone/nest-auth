@@ -94,6 +94,13 @@ const OAUTH_SECURITY = {
   'OAuthController.token': PUBLIC
 }
 
+/** Cancelling a scheduled deletion takes no session: the holder proves the account in the body. */
+const ACCOUNT_DELETION_SECURITY = {
+  'AccountDeletionController.deleteAccount': ACCESS,
+  'AccountDeletionController.readStatus': ACCESS,
+  'AccountDeletionController.cancelDeletion': PUBLIC
+}
+
 describe('buildAuthOpenApiFragment', () => {
   // Verifies the fragment self-describes its contract revision. A fragment crossing a package
   // boundary is data, and only the value travelling at runtime can say which shape it is.
@@ -101,6 +108,18 @@ describe('buildAuthOpenApiFragment', () => {
     const fragment = buildAuthOpenApiFragment(optionsFor('cookie'), DEFAULTS)
 
     expect(fragment.contractVersion).toBe(OPENAPI_CONTRACT_VERSION)
+  })
+
+  // Verifies the account deletion route states both of its successes: the deletion done at once
+  // (204) and the one that waits (202, with the date). Stating only the body would drop the 204.
+  it('keeps both successes of the deletion route', () => {
+    const fragment = buildAuthOpenApiFragment(optionsFor('cookie'), EVERYTHING)
+    const responses = fragment.operations['AccountDeletionController.deleteAccount']?.[
+      'responses'
+    ] as Record<string, unknown>
+
+    expect(Object.keys(responses)).toEqual(expect.arrayContaining(['202', '204']))
+    expect(JSON.stringify(responses['202'])).toContain('deleteAfter')
   })
 
   // Verifies the default registration describes exactly the thirteen operations it mounts —
@@ -289,8 +308,7 @@ describe('buildAuthOpenApiFragment', () => {
       'CapabilitiesController.describe': PUBLIC,
       'EmailChangeController.confirmChange': PUBLIC,
       'EmailChangePendingController.read': ACCESS,
-      'AccountDeletionController.deleteAccount': ACCESS,
-      'AccountDeletionController.readStatus': ACCESS,
+      ...ACCOUNT_DELETION_SECURITY,
       'ProfileController.update': ACCESS,
       ...OAUTH_SECURITY
     })

@@ -49,6 +49,7 @@
     "PATCH /workspaces/:workspaceId": "access",
     "PATCH /workspaces/:workspaceId/members/:userId": "access",
     "POST /account/delete": "access",
+    "POST /account/delete/cancel": "none",
     "POST /email/change": "access",
     "POST /email/change/confirm": "none",
     "POST /email/change/resend": "access",

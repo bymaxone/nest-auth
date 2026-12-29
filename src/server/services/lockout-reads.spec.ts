@@ -19,6 +19,7 @@ const READS = new Set(['isLockedOut', 'getRemainingLockoutSeconds'])
 /** Reads whose answer is the refusal itself, so a fault must propagate. `file#method`. */
 const DECISIONS = new Set([
   'auth.service.ts#login',
+  'account-deletion-cancel.service.ts#assertNotLocked',
   'auth.service.ts#isAccountLockedOut',
   'auth.service.ts#getAccountLockoutSeconds',
   'platform-auth.service.ts#login',

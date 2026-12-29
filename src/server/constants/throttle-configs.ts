@@ -144,6 +144,14 @@ export const AUTH_THROTTLE_CONFIGS = {
    */
   accountDeletion: { default: { limit: 3, ttl: 300_000 } },
 
+  /**
+   * POST /auth/account/delete/cancel — 5 requests per minute per IP.
+   *
+   * The route is public and checks a password, so it is a guessing door like sign-in and carries
+   * the same limit; the account's own lockout counts on top of it.
+   */
+  accountDeletionCancel: { default: { limit: 5, ttl: 60_000 } },
+
   /** GET /auth/account/deletion — 30 requests per minute per IP. A read an account screen makes on mount. */
   accountDeletionStatus: { default: { limit: 30, ttl: 60_000 } },
 
