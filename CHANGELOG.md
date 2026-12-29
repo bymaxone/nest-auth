@@ -127,6 +127,12 @@ what moves, and that note is the compatibility contract until strict SemVer begi
     session has ended, and the client's `deleteAccount` returns that date (`undefined` for a deletion at once). The
     generated document states both answers, and the route's `409 auth.account_state_conflict` (the account moved
     under the request) is declared with the others.
+  - A scheduled deletion that names workspaces writes the date first and changes a workspace only after
+    it. A refused or repeated schedule (`auth.account_state_conflict`, `auth.token_invalid`, or the stored date
+    answered again) leaves every workspace as it was. The sole-owned workspaces are read once more after
+    `beforeAccountDeletion`, so an empty list, or a workspace acquired meanwhile, answers `auth.last_owner`
+    before any session ends. An entry that fails withdraws the date, drops the cached status and rethrows the
+    entry's own error, with no e-mail, hook or event. Entries applied before the failing one stay applied.
   - The public route `POST account/delete/cancel` (`AUTH_ACCOUNT_ROUTES.cancelDeletion`, client
     `cancelAccountDeletion`) withdraws a scheduled deletion on the account's own proof: e-mail, password and, for
     an account with a second factor, its code. A wrong password, an unknown address and an account without one answer alike and count toward

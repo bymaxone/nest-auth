@@ -10,7 +10,6 @@ import type { OnModuleInit } from '@nestjs/common'
 
 import type {
   AccountDeletionStatus,
-  BlockingWorkspace,
   WorkspaceResolution
 } from '../../shared/types/account-deletion.types'
 import {
@@ -21,7 +20,6 @@ import {
 } from '../bymax-auth.constants'
 import { assertSchedulingPort } from '../config/account-deletion-options'
 import type { ResolvedOptions } from '../config/resolved-options'
-import type { ResolvedWorkspaceOptions } from '../config/workspace-options'
 import { otpRecordSubject } from '../constants/tenant-email-subjects'
 import { hmacSha256 } from '../crypto/secure-token'
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
@@ -48,7 +46,7 @@ import { runDetached } from '../utils/run-detached'
 import { revokeEverySession } from '../utils/session-revocation'
 import { checked, pinned, PinnedAll } from '../utils/settle'
 import { raiseFirst, settleWrites } from '../utils/settle-writes'
-import { acceptsWorkspaceRole } from '../utils/workspace-access-decision'
+import { assertResolutionsConsistent, judgeEntry, lastOwner } from './account-deletion-resolutions'
 import { AccountStatusService } from './account-status.service'
 import { AuthEventsRecorder } from './auth-events.recorder'
 import { InvitationService } from './invitation.service'
@@ -203,8 +201,11 @@ export class AccountDeletionService implements OnModuleInit {
     )
     const applyResolutions = await pinned(this.planResolutions(caller, resolutions))
     await pinned(this.assertAllowed(user, context))
+    if (waits) {
+      await pinned(this.assertAllNamed(ref.tenantId, user.id, resolutions))
+      return checked(await pinned(this.schedule(user, ref.tenantId, context, applyResolutions)))
+    }
     await pinned(applyResolutions(context))
-    if (waits) return checked(await pinned(this.schedule(user, ref.tenantId, context)))
     await pinned(this.removeAccount(user, ref.tenantId, context))
     return undefined
   }
@@ -247,8 +248,18 @@ export class AccountDeletionService implements OnModuleInit {
   /**
    * Schedules the deletion of an account whose caller has proved who they are and whom the host
    * allowed. Every session ends first, so a failure there leaves nothing scheduled. The date is then
-   * written, and a second revocation and the cache drop follow, each best effort.
+   * written, and only a written date goes on: the cache drop and a second revocation (each best
+   * effort), then the workspace entries, then the news. A refused or repeated schedule therefore
+   * leaves every workspace as it was.
    *
+   * An entry that throws withdraws the date and the original error is rethrown; if the withdrawal
+   * fails too it is logged and the original error still wins. The withdrawal names the account only,
+   * so a cancel and a new schedule that land in that window would be withdrawn with it. Entries
+   * applied before the failing one stay applied, and a stop between the write and the entries leaves a
+   * scheduled account with an unresolved workspace, which {@link finalizeDue} holds as `blocked` and a
+   * cancel undoes.
+   *
+   * @param applyResolutions - The step that carries out the workspace entries, as the caller.
    * @returns The due date: the one just written, or the stored one when the request ran twice.
    * @throws {AuthException} `auth.last_owner` while the account solely owns a workspace,
    *   `auth.account_state_conflict` when the row's status moved or a cancel won the race, and
@@ -257,9 +268,9 @@ export class AccountDeletionService implements OnModuleInit {
   private async schedule(
     user: AuthUser,
     tenantId: string,
-    context: HookContext
+    context: HookContext,
+    applyResolutions: (context: HookContext) => Promise<void>
   ): Promise<AccountDeletionSchedule> {
-    await pinned(this.assertNoSoleOwnedWorkspace(tenantId, user.id))
     await pinned(this.revokeFirst(user.id, tenantId))
     const deleteAfter = new Date(Date.now() + this.graceDays * DAY_MS)
     const outcome = await pinned(
@@ -272,7 +283,7 @@ export class AccountDeletionService implements OnModuleInit {
     )
     switch (outcome) {
       case 'scheduled':
-        await pinned(this.afterScheduling(user, tenantId, deleteAfter, context))
+        await pinned(this.afterScheduling(user, tenantId, deleteAfter, context, applyResolutions))
         return checked({ deleteAfter })
       case 'already_scheduled':
         return checked({ deleteAfter: await pinned(this.storedDate(user.id, tenantId)) })
@@ -293,15 +304,25 @@ export class AccountDeletionService implements OnModuleInit {
     return checked(stored)
   }
 
-  /** What follows a written due date: the cache and a second revocation, then the news. */
+  /**
+   * What follows a written due date: the cache and a second revocation, the workspace entries, then
+   * the news. A failing entry withdraws the date before the news is sent.
+   */
   private async afterScheduling(
     user: AuthUser,
     tenantId: string,
     deleteAfter: Date,
-    context: HookContext
+    context: HookContext,
+    applyResolutions: (context: HookContext) => Promise<void>
   ): Promise<void> {
     await pinned(this.dropCachedStatus(user.id, tenantId))
     await pinned(this.revokeAgain(user.id, tenantId, 'all_sessions_revoked'))
+    try {
+      await pinned(applyResolutions(context))
+    } catch (err: unknown) {
+      await pinned(this.withdrawSchedule(user.id, tenantId))
+      throw err
+    }
     this.notifyScheduled(user, tenantId, deleteAfter)
     const after = this.hooks?.onAccountDeletionScheduled?.bind(this.hooks)
     if (after !== undefined) {
@@ -309,6 +330,25 @@ export class AccountDeletionService implements OnModuleInit {
       runDetached(this.logger, () => after(account, context), 'onAccountDeletionScheduled')
     }
     await pinned(this.settleEvent('account_deletion_scheduled', user.id, tenantId, context))
+  }
+
+  /**
+   * Takes back a date whose workspace entries failed, and drops the cached status. Best effort: the
+   * caller is about to rethrow the entry's own error, which is the one it can act on, so a failure
+   * here is logged and not raised.
+   */
+  private async withdrawSchedule(userId: string, tenantId: string): Promise<void> {
+    try {
+      await pinned(
+        (this.userRepo.cancelScheduledDeletion ?? missingPort('cancelScheduledDeletion')).call(
+          this.userRepo,
+          { id: userId, tenantId }
+        )
+      )
+    } catch (err: unknown) {
+      logStore(this.logger, 'AUTH_STORE_FAILED', 'scheduled_deletion_withdrawal', err)
+    }
+    await pinned(this.dropCachedStatus(userId, tenantId))
   }
 
   /** Mails the account the due date. Not awaited: the date is already written. */
@@ -365,16 +405,23 @@ export class AccountDeletionService implements OnModuleInit {
   }
 
   /**
-   * Refuses the account while it solely owns a workspace nothing resolved, as a deletion that
-   * removes the memberships would.
+   * Reads the workspaces the account solely owns once more, after the host's hook, and refuses the
+   * request when one is not named, or when the read does not reach the last page. The first judgement
+   * predates the hook, and an empty list is not judged at all.
    *
-   * @throws {AuthException} `auth.last_owner` with the blocking workspaces.
+   * @throws {AuthException} `auth.last_owner` with the workspaces nothing resolved.
    */
-  private async assertNoSoleOwnedWorkspace(tenantId: string, userId: string): Promise<void> {
+  private async assertAllNamed(
+    tenantId: string,
+    userId: string,
+    resolutions: readonly WorkspaceResolution[] | undefined
+  ): Promise<void> {
     const scan = await pinned(this.memberships?.soleOwnedBlocking(tenantId, userId))
     if (scan === undefined) return
+    const named = new Set((resolutions ?? []).map((entry) => entry.workspaceId))
+    const unnamed = scan.rows.filter((workspace) => !named.has(workspace.id))
     const more = scan.rows.length > MAX_PAGE_SIZE || !scan.complete
-    if (scan.rows.length > 0 || more) throw lastOwner(scan.rows.slice(0, MAX_PAGE_SIZE), more)
+    if (unnamed.length > 0 || more) throw lastOwner(unnamed.slice(0, MAX_PAGE_SIZE), more)
   }
 
   /**
@@ -667,41 +714,6 @@ export class AccountDeletionService implements OnModuleInit {
   }
 }
 
-/** What judging one entry needs: the services that will perform it and who performs it. */
-interface EntryJudgment {
-  memberships: MembershipService
-  group: ResolvedWorkspaceOptions
-  tenantId: string
-  actor: { userId: string; role: string }
-}
-
-/**
- * Judges one entry against what its write will need, so a refusal comes before any write.
- *
- * @throws {AuthException} The refusal the write would have met: an invalid transfer target, a
- *   delete the role may not perform, or a workspace that is not active.
- */
-async function judgeEntry(
-  entry: WorkspaceResolution,
-  status: string | undefined,
-  { memberships, group, tenantId, actor }: EntryJudgment
-): Promise<void> {
-  if (entry.action === 'transfer') {
-    const ref = { tenantId, workspaceId: entry.workspaceId }
-    // `assertResolutionsConsistent` refused a transfer without a receiver before this ran.
-    const toUserId = entry.toUserId as string
-    memberships.assertMayTransfer(actor, toUserId, null)
-    await pinned(memberships.assertTransferTarget(ref, toUserId))
-    return
-  }
-  if (!acceptsWorkspaceRole(group.permissions.deleteWorkspace, actor.role, group.roles.hierarchy)) {
-    throw new AuthException(AUTH_ERROR_CODES.INSUFFICIENT_WORKSPACE_ROLE)
-  }
-  // Only an active workspace can be scheduled; refusing here keeps the write from failing
-  // part-way through the entries.
-  if (status !== 'active') throw new AuthException(AUTH_ERROR_CODES.WORKSPACE_SUSPENDED)
-}
-
 /**
  * Refuses a call whose repository method is absent. The boot check requires the three methods only
  * while `graceDays` is above 0, so rows scheduled earlier can outlive a host that lowered it to 0
@@ -746,40 +758,3 @@ function systemContext(user: AuthUser): HookContext {
 
 /** The step of a deletion that has no workspace to resolve. */
 const NOTHING = async (): Promise<void> => undefined
-
-/** The `409` for workspaces the account would leave without an owner. */
-function lastOwner(workspaces: BlockingWorkspace[], more: boolean): AuthException {
-  return new AuthException(AUTH_ERROR_CODES.LAST_OWNER, { workspaces, ...(more && { more }) })
-}
-
-/**
- * Refuses, from the body alone, a list that contradicts itself: a workspace named twice, a transfer
- * with no receiver or to the caller, a delete that names a receiver. Spends nothing, so it runs
- * before the password is checked.
- */
-function assertResolutionsConsistent(
-  callerId: string,
-  resolutions: readonly WorkspaceResolution[] | undefined
-): void {
-  const seen = new Set<string>()
-  const problems: Array<{ field: string; message: string }> = []
-  resolutions?.forEach((entry, index) => {
-    const at = `workspaces.${index}`
-    // A JSON `null` passes `@IsOptional()`; as a receiver it means none was given.
-    const receiver = entry.toUserId ?? undefined
-    if (seen.has(entry.workspaceId)) {
-      problems.push({ field: `${at}.workspaceId`, message: 'workspaceId is named more than once' })
-    }
-    seen.add(entry.workspaceId)
-    if (entry.action === 'delete' && receiver !== undefined) {
-      problems.push({ field: `${at}.toUserId`, message: 'toUserId applies to a transfer only' })
-    }
-    if (entry.action === 'transfer' && receiver === undefined) {
-      problems.push({ field: `${at}.toUserId`, message: 'toUserId is required for a transfer' })
-    }
-    if (entry.action === 'transfer' && receiver === callerId) {
-      problems.push({ field: `${at}.toUserId`, message: 'ownership cannot be handed to oneself' })
-    }
-  })
-  if (problems.length > 0) throw new AuthException(AUTH_ERROR_CODES.VALIDATION, problems)
-}
