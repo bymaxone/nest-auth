@@ -98,8 +98,9 @@ const SCHEDULING_METHODS = ['scheduleDeletion', 'cancelScheduledDeletion', 'begi
  * Refuses a repository that cannot hold a scheduled deletion. Nothing is asked while `graceDays`
  * is `0`, so a host that deletes at once implements none of the three.
  *
- * A value that is present but not callable counts as missing: the service calls each method as
- * `method?.()`, so it would boot and then skip the write.
+ * A value that is present but not callable counts as missing: a missing method makes the
+ * service throw at the first request, and a non-callable one fails there with a `TypeError`, so
+ * neither would boot into a deployment that works.
  *
  * @param repository - The configured user repository.
  * @param graceDays - The resolved grace period.

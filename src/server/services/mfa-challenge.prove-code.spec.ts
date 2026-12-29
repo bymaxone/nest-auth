@@ -114,8 +114,8 @@ describe('MfaChallengeService.proveDashboardCode', () => {
     expect(records.transition).not.toHaveBeenCalled()
   })
 
-  // Scenario: a wrong code. Expected: MFA_INVALID_CODE, settled on the challenge counter with the lost claim.
-  it('counts a wrong code on the sign-in challenge counter', async () => {
+  // Scenario: a valid code whose replay claim is lost. Expected: MFA_INVALID_CODE, settled on the challenge counter.
+  it('counts a replayed code on the sign-in challenge counter', async () => {
     const { base32 } = generateTotpSecret()
     const { service, lockout } = build(enrolled([], base32), { antiReplay: false })
 
@@ -125,6 +125,23 @@ describe('MfaChallengeService.proveDashboardCode', () => {
 
     expect(JSON.stringify(body)).toContain(AUTH_ERROR_CODES.MFA_INVALID_CODE)
     expect(lockout.settleCode).toHaveBeenCalledTimes(1)
+  })
+
+  // Scenario: a code that is wrong. Expected: MFA_INVALID_CODE, settled as invalid on the challenge counter.
+  it('counts a wrong code on the sign-in challenge counter', async () => {
+    const { base32 } = generateTotpSecret()
+    const { service, lockout } = build(enrolled([], base32))
+
+    const body = await codeOf(service.proveDashboardCode('user-1', 'tenant-1', '000000', MFA))
+
+    expect(JSON.stringify(body)).toContain(AUTH_ERROR_CODES.MFA_INVALID_CODE)
+    expect(lockout.settleCode).toHaveBeenCalledWith(
+      'challenge',
+      'dashboard',
+      'user-1',
+      'tenant-1',
+      expect.objectContaining({ valid: false })
+    )
   })
 
   // Scenario: the account sits at the ceiling. Expected: ACCOUNT_LOCKED before any code is read.

@@ -191,6 +191,11 @@ describe('AccountDeletionService, scheduled deletion', () => {
       const err = await refusal(service.deleteAccount(CALLER, 'pw', CONTEXT))
 
       expect(codeOf(err)).toBe(AUTH_ERROR_CODES.LAST_OWNER)
+      const { details } = (
+        err.getResponse() as { error: { details: { workspaces: unknown[]; more: boolean } } }
+      ).error
+      expect(details.more).toBe(true)
+      expect(details.workspaces).toHaveLength(100)
     })
 
     // Scenario: ending the sessions fails. Expected: the request fails and no date is written.
@@ -208,6 +213,13 @@ describe('AccountDeletionService, scheduled deletion', () => {
     it('answers with the date when the steps after the write fail', async () => {
       const { service, accountStatus, calls } = build(user())
       accountStatus.invalidate.mockRejectedValueOnce(new Error('cache down'))
+      revokeEverySession.mockImplementationOnce(async (_r, _h, _l, input: { reason: string }) => {
+        calls.push(`revoke:${input.reason}`)
+      })
+      revokeEverySession.mockImplementationOnce(async (_r, _h, _l, input: { reason: string }) => {
+        calls.push(`revoke:${input.reason}`)
+        throw new Error('second revoke down')
+      })
 
       const answer = await service.deleteAccount(CALLER, 'pw', CONTEXT)
 
@@ -408,6 +420,7 @@ describe('AccountDeletionService, scheduled deletion', () => {
       await expect(service.cancel(REF)).resolves.toBe('cancelled')
 
       expect(events.settle).toHaveBeenCalledTimes(1)
+      expect(events.settle).toHaveBeenCalledWith(expect.objectContaining({ ip: '', userAgent: '' }))
     })
 
     it('names a missing port method', async () => {
@@ -446,10 +459,12 @@ describe('AccountDeletionService, scheduled deletion', () => {
         deletionScheduledAt: new Date(Date.now() - DAY),
         deletionStartedAt: new Date()
       })
-      const { service } = build(claimed)
+      const { service, repo, calls } = build(claimed)
       expect(codeOf(await refusal(service.cancel(REF, CONTEXT)))).toBe(
         AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT
       )
+      expect(repo['cancelScheduledDeletion']).not.toHaveBeenCalled()
+      expect(calls).toEqual([])
 
       const race = build(user({ deletionScheduledAt: new Date(Date.now() + DAY) }), {
         repo: { cancelScheduledDeletion: jest.fn(async () => 'in_progress') }

@@ -123,14 +123,20 @@ what moves, and that note is the compatibility contract until strict SemVer begi
     revoke the account's sessions, since the status cache and the issued tokens do not learn of it otherwise.
     Nothing else is required.
   - With `graceDays` above `0`, `POST account/delete` answers `202` with `{ deleteAfter }` instead of `204`, after every
-    session has ended, and the client's `deleteAccount` returns that date (`undefined` for a deletion at once).
+    session has ended, and the client's `deleteAccount` returns that date (`undefined` for a deletion at once). The
+    generated document states both answers, and the route's `409 auth.account_state_conflict` (the account moved
+    under the request) is declared with the others.
   - The public route `POST account/delete/cancel` (`AUTH_ACCOUNT_ROUTES.cancelDeletion`, client
     `cancelAccountDeletion`) withdraws a scheduled deletion on the account's own proof: e-mail, password and, for
     an account with a second factor, its code. Every refusal of the password step answers alike and counts toward
     the sign-in lockout; a wrong second-factor code counts toward the sign-in challenge's attempt limit. An
     account that signed up through a provider sets a password through password reset first. It has its own
     throttle row, `accountDeletionCancel`, and is listed in the strict request-encoding routes of the wire
-    contract.
+    contract. Every accepted password leaves a log line carrying the tenant and the account and never the address:
+    `AUTH_ACCOUNT_DELETION_CANCEL_PROVED` once the proof is complete, whether or not a deletion was scheduled, and
+    `AUTH_ACCOUNT_DELETION_CANCEL_MFA_REQUIRED` when the password matched and the answer asks for the code. The
+    answer to the caller is the same either way. With `events.mode: 'required'`, a cancel can clear the date and
+    then answer `503`; the repeat answers `204` and records no event.
   - `AccountDeletionService.cancel(ref, context?)`, which withdraws a deletion without a proof for a caller that
     already holds one, and `AccountDeletionService.finalizeDue(ref, context?)`, which a host job calls for each
     account whose date has passed. It answers `deleted`, `not_found`, `not_scheduled`, `not_due` or `blocked`.

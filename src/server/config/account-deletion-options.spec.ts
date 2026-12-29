@@ -157,8 +157,7 @@ describe('assertSchedulingPort', () => {
     )
   })
 
-  // The service calls each one as `repo.method?.()`, so a value that is not callable would boot and
-  // then skip the write.
+  // A value that is not callable would boot and then fail at the first request, so boot refuses it.
   it.each([[null], [1], ['scheduleDeletion'], [{}]])('refuses %p as an implementation', (value) => {
     const repo = { ...full(), beginDeletion: value }
 

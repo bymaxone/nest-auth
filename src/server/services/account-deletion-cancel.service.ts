@@ -34,6 +34,7 @@ import { AuthEventsRecorder } from './auth-events.recorder'
 import { BruteForceService } from './brute-force.service'
 import { MfaService } from './mfa.service'
 import { PasswordService } from './password.service'
+import { TenantGateService } from './tenant-gate.service'
 
 /** What the cancel route reads from its body. */
 export interface CancelProof {
@@ -72,7 +73,10 @@ export class AccountDeletionCancelService {
     @Inject(AccountDeletionService) private readonly deletion: AccountDeletionService,
     @Inject(BYMAX_AUTH_HOOKS) @Optional() hooks: IAuthHooks | null = null,
     @Inject(AuthEventsRecorder) @Optional() events: AuthEventsRecorder | null = null,
-    @Inject(MfaService) @Optional() private readonly mfa: MfaService | null = null
+    @Inject(MfaService) @Optional() private readonly mfa: MfaService | null = null,
+    @Inject(TenantGateService)
+    @Optional()
+    private readonly tenantGate: TenantGateService | null = null
   ) {
     this.failures = new LoginFailureReporter(bruteForce, hooks, options, this.logger, events)
   }
@@ -82,13 +86,22 @@ export class AccountDeletionCancelService {
    *
    * @param dto - The proof: address, password and, for an account with a second factor, its code.
    * @param req - The incoming request, for the tenant, the client address and the hook context.
+   *
+   * Every accepted password leaves a log line carrying the tenant and the account and never the
+   * address: `AUTH_ACCOUNT_DELETION_CANCEL_MFA_REQUIRED` when the answer is `auth.mfa_required`, and
+   * `AUTH_ACCOUNT_DELETION_CANCEL_PROVED` once the proof is complete, whether or not a deletion was
+   * scheduled. The answer to the caller is the same either way.
+   *
    * @throws {AuthException} `auth.account_locked`, `auth.invalid_credentials`, `auth.mfa_required`,
    *   `auth.mfa_invalid_code`, `auth.mfa_not_enabled` or `auth.token_invalid` when the account's
    *   second factor changes between the two reads, or `auth.account_state_conflict` once the final
-   *   deletion began.
+   *   deletion began. With `events.mode: 'required'` a refused append can answer `503` after the
+   *   date is cleared; a repeat then answers `204` and records nothing, as the deletions do.
    */
   async cancel(dto: CancelProof, req: Request): Promise<void> {
-    const tenantId = await pinned(resolveTenantId(dto.tenantId, req, this.options.tenantIdResolver))
+    const tenantId = await pinned(
+      resolveTenantId(dto.tenantId, req, this.options.tenantIdResolver, this.tenantGate)
+    )
     const email = normalizeEmail(dto.email)
     const identifier = hmacSha256(dashboardLockoutSubject(tenantId, email), this.options.hmacKey)
     const context = this.context(req, tenantId, email)
@@ -103,6 +116,7 @@ export class AccountDeletionCancelService {
     const user = await pinned(heldCredential(this.passwords, account, found, dto.password))
     await pinned(this.bruteForce.resetFailures(identifier))
     if (user.mfaEnabled) await pinned(this.proveSecondFactor(user, dto.mfaCode))
+    logEvent(this.logger, 'AUTH_ACCOUNT_DELETION_CANCEL_PROVED', { tenantId, userId: user.id })
     await pinned(this.deletion.cancel({ id: user.id, tenantId }, { ...context, userId: user.id }))
   }
 
@@ -149,7 +163,12 @@ export class AccountDeletionCancelService {
 
   /** Asks for the code, then checks it against the sign-in challenge's attempt counter. */
   private async proveSecondFactor(user: AuthUser, code: string | undefined): Promise<void> {
-    if (code === undefined || code === '' || this.mfa === null) {
+    // `null` reaches here past `@IsOptional()`, so anything but a non-empty string is an absent code.
+    if (typeof code !== 'string' || code === '' || this.mfa === null) {
+      logEvent(this.logger, 'AUTH_ACCOUNT_DELETION_CANCEL_MFA_REQUIRED', {
+        tenantId: user.tenantId,
+        userId: user.id
+      })
       throw new AuthException(AUTH_ERROR_CODES.MFA_REQUIRED)
     }
     await pinned(this.mfa.proveCode(user.id, user.tenantId, code))

@@ -308,6 +308,7 @@
       ],
       "404": ["auth.workspace_not_found"],
       "409": [
+        "auth.account_state_conflict",
         "auth.last_owner",
         "auth.workspace_pending_deletion",
         "auth.workspace_status_conflict"

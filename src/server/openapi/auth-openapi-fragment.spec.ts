@@ -110,6 +110,18 @@ describe('buildAuthOpenApiFragment', () => {
     expect(fragment.contractVersion).toBe(OPENAPI_CONTRACT_VERSION)
   })
 
+  // Verifies the account deletion route states both of its successes: the deletion done at once
+  // (204) and the one that waits (202, with the date). Stating only the body would drop the 204.
+  it('keeps both successes of the deletion route', () => {
+    const fragment = buildAuthOpenApiFragment(optionsFor('cookie'), EVERYTHING)
+    const responses = fragment.operations['AccountDeletionController.deleteAccount']?.[
+      'responses'
+    ] as Record<string, unknown>
+
+    expect(Object.keys(responses)).toEqual(expect.arrayContaining(['202', '204']))
+    expect(JSON.stringify(responses['202'])).toContain('deleteAfter')
+  })
+
   // Verifies the default registration describes exactly the thirteen operations it mounts —
   // and nothing else. Naming a handler the document does not contain fails a consumer's document
   // build, so over-declaring is not a harmless excess: it is a broken build in their repository.

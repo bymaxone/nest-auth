@@ -5,6 +5,8 @@
  * @layer Service
  */
 
+import { Logger } from '@nestjs/common'
+
 import { AUTH_ERROR_CODES } from '../errors/auth-error-codes'
 import { AuthException } from '../errors/auth-exception'
 import { dashboardLockoutSubject } from '../constants/tenant-email-subjects'
@@ -51,6 +53,7 @@ function build(
     locked?: boolean
     atLimit?: boolean
     mfa?: boolean
+    gate?: { assertUsable: jest.Mock }
   } = {}
 ): Built {
   const passwords = {
@@ -79,7 +82,8 @@ function build(
     deletion as never,
     hooks as never,
     null,
-    over.mfa === false ? null : (mfa as never)
+    over.mfa === false ? null : (mfa as never),
+    (over.gate ?? null) as never
   )
   return { service, passwords, bruteForce, deletion, mfa, repo, hooks }
 }
@@ -219,12 +223,79 @@ describe('AccountDeletionCancelService', () => {
     expect(deletion.cancel).not.toHaveBeenCalled()
   })
 
+  describe('what the log records', () => {
+    const logged = (): jest.SpyInstance => jest.spyOn(Logger.prototype, 'log').mockImplementation()
+    const events = (spy: jest.SpyInstance): unknown[] =>
+      spy.mock.calls
+        .map(([line]) => line as { event?: string })
+        .filter((l) => l.event?.startsWith('AUTH_ACCOUNT_DELETION_CANCEL'))
+
+    afterEach(() => jest.restoreAllMocks())
+
+    // Scenario: the proof is complete, and there was nothing to cancel. Expected: a line naming the
+    // tenant and the account, none naming the address, and the same line as for a real cancel.
+    it.each([['cancelled'], ['not_scheduled']])('logs a complete proof (%s)', async (outcome) => {
+      const spy = logged()
+      const { service, deletion } = build(row())
+      deletion.cancel.mockResolvedValueOnce(outcome)
+
+      await service.cancel(BODY, REQ)
+
+      expect(events(spy)).toEqual([
+        expect.objectContaining({
+          event: 'AUTH_ACCOUNT_DELETION_CANCEL_PROVED',
+          tenantId: 'tenant-1',
+          userId: 'user-1'
+        })
+      ])
+      expect(JSON.stringify(spy.mock.calls)).not.toContain('a@b.co')
+    })
+
+    // Scenario: the password matched and the second factor is missing. Expected: one line, no
+    // "proved" line, and no address.
+    it('logs an accepted password that is answered with mfa_required', async () => {
+      const spy = logged()
+      const { service } = build(row({ mfaEnabled: true }))
+
+      await refusal(service.cancel(BODY, REQ))
+
+      expect(events(spy)).toEqual([
+        expect.objectContaining({
+          event: 'AUTH_ACCOUNT_DELETION_CANCEL_MFA_REQUIRED',
+          tenantId: 'tenant-1',
+          userId: 'user-1'
+        })
+      ])
+      expect(JSON.stringify(spy.mock.calls)).not.toContain('a@b.co')
+    })
+
+    // Scenario: a wrong password. Expected: neither line, so a line always means an accepted password.
+    it('logs neither line for a wrong password', async () => {
+      const spy = logged()
+      const { service } = build(row(), { compare: () => false })
+
+      await refusal(service.cancel(BODY, REQ))
+
+      expect(events(spy)).toEqual([])
+    })
+  })
+
+  // Scenario: the tenant gate is wired. Expected: the resolved tenant is shown to it, as sign-in does.
+  it('tells the tenant gate which tenant the request resolved', async () => {
+    const gate = { assertUsable: jest.fn(async () => undefined) }
+    const { service } = build(row(), { gate })
+
+    await service.cancel(BODY, REQ)
+
+    expect(gate.assertUsable).toHaveBeenCalledWith('tenant-1')
+  })
+
   describe('an account with a second factor', () => {
     // Scenario: the password is right and no code came. Expected: mfa_required, not counted.
-    it.each([[undefined], ['']])('asks for the code (%p)', async (mfaCode) => {
+    it.each([[undefined], [''], [null]])('asks for the code (%p)', async (mfaCode) => {
       const { service, bruteForce, deletion, mfa } = build(row({ mfaEnabled: true }))
 
-      const body = await refusal(service.cancel({ ...BODY, mfaCode }, REQ))
+      const body = await refusal(service.cancel({ ...BODY, mfaCode } as never, REQ))
 
       expect(body).toContain(AUTH_ERROR_CODES.MFA_REQUIRED)
       expect(bruteForce.settleFailure).not.toHaveBeenCalled()

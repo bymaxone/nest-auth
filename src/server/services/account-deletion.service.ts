@@ -170,8 +170,9 @@ export class AccountDeletionService implements OnModuleInit {
    *   caller's role changed before the write, `auth.token_invalid` when the account no longer
    *   exists, `auth.invalid_credentials`, `auth.account_locked` or
    *   `auth.reauthentication_required` when the re-proof fails, `auth.forbidden` when
-   *   `beforeAccountDeletion` refuses, and `auth.last_owner` while the account is the only owner of
-   *   a workspace. A `delete` entry for a workspace that is not active answers
+   *   `beforeAccountDeletion` refuses, `auth.last_owner` while the account is the only owner of
+   *   a workspace, and, with a grace period, `auth.account_state_conflict` when the row's status
+   *   moved or a cancel won the race. A `delete` entry for a workspace that is not active answers
    *   `auth.workspace_suspended` before anything is written. Once the entries are applied,
    *   `auth.workspace_not_found` answers a workspace that is gone or whose owner the caller no
    *   longer is, `auth.workspace_pending_deletion` one scheduled for deletion in the meantime, and
@@ -661,7 +662,6 @@ export class AccountDeletionService implements OnModuleInit {
   }
 }
 
-/** The step of a deletion that has no workspace to resolve. */
 /** What judging one entry needs: the services that will perform it and who performs it. */
 interface EntryJudgment {
   memberships: MembershipService
@@ -744,6 +744,7 @@ function systemContext(user: AuthUser): HookContext {
   }
 }
 
+/** The step of a deletion that has no workspace to resolve. */
 const NOTHING = async (): Promise<void> => undefined
 
 /** The `409` for workspaces the account would leave without an owner. */

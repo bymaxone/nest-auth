@@ -75,12 +75,15 @@ export interface AccountClient {
    */
   getAccountDeletion(init?: { signal?: AbortSignal }): Promise<AccountDeletionStatus>
   /**
-   * Deletes the signed-in account. Resolves with nothing (204).
+   * Deletes the signed-in account. With `accountDeletion.graceDays` at 0 it is deleted at once and
+   * the call resolves with nothing (204); above 0 it is scheduled (202) and the call resolves with
+   * the date the deletion becomes final unless it is cancelled before.
    *
    * @param input - `password`, for an account that has one; an OAuth-only account sends none.
    *   `workspaces` settles each workspace the caller solely owns: `transfer` hands it to `toUserId`,
    *   `delete` schedules its deletion. Every sole-owned workspace must be named, or the server
    *   answers 409 `auth.last_owner` and changes nothing.
+   * @returns `{ deleteAfter }` (ISO 8601) when the deletion is scheduled; `undefined` when done.
    */
   deleteAccount(input?: {
     password?: string

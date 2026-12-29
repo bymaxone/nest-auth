@@ -172,6 +172,23 @@ export const SUCCESS_RESPONSES: ReadonlyMap<string, Readonly<Record<string, obje
       properties: { exists: { type: 'boolean' } }
     })
   ],
+  [
+    'AccountDeletionController.deleteAccount',
+    {
+      '204': { description: 'The account was deleted at once (`accountDeletion.graceDays` is 0).' },
+      ...json('202', 'The deletion is scheduled; every session has ended.', {
+        type: 'object',
+        required: ['deleteAfter'],
+        properties: {
+          deleteAfter: {
+            type: 'string',
+            format: 'date-time',
+            description: 'When the deletion becomes final unless it is cancelled before.'
+          }
+        }
+      })
+    }
+  ],
   ['PasswordResetController.forgotPassword', delivery],
   ['PasswordResetController.resendOtp', delivery],
   [

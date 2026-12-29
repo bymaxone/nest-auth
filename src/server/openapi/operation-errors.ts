@@ -541,6 +541,8 @@ export const OPERATION_ERRORS: Readonly<
       'auth.reauthentication_required',
       'auth.forbidden',
       'auth.last_owner',
+      'auth.account_state_conflict',
+      'auth.token_invalid',
       'auth.workspace_suspended',
       'auth.workspace_not_found',
       'auth.workspace_pending_deletion',

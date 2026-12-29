@@ -3,7 +3,10 @@
  * the refusal once the final deletion has begun.
  *
  * The unit specs prove each step of the proof; these put its three refusals on the wire, so the
- * declared answers of `POST /account/delete/cancel` are the ones a client reads.
+ * declared answers of `POST /account/delete/cancel` are the ones a client reads. They also pin that
+ * the route shares the sign-in lockout (failures here lock `POST /login`, a success resets them)
+ * and that the password-reset flow is what gives a password-less account the proof to cancel with,
+ * while a second factor, if enrolled, is still asked for after the reset.
  *
  * @layer Test
  */
@@ -134,6 +137,20 @@ interface Account {
   id: string
   email: string
   secret?: string
+  /** When the enrolment consumed its code, so a later proof can name a step it did not. */
+  enrolledAt?: number
+}
+
+/**
+ * A code the enrolment did not consume. The enrolment spent the code of its own step, and a code
+ * answers once, so the proof uses a neighbouring step of the clock now; which one depends on
+ * whether the clock has crossed into the next step since.
+ */
+function freshCode(account: Account): string {
+  const consumed = Math.floor((account.enrolledAt as number) / STEP_MS)
+  const now = Math.floor(Date.now() / STEP_MS)
+  const step = [now - 1, now + 1].find((s) => s !== consumed) as number
+  return totp(account.secret as string, step * STEP_MS)
 }
 
 /** Registers an account, optionally enrols a second factor, and schedules its deletion. */
@@ -149,16 +166,18 @@ async function scheduled(
   const body = registered.body as { accessToken: string; user: { id: string } }
   const bearer = `Bearer ${body.accessToken}`
   let secret: string | undefined
+  let enrolledAt = 0
   if (withMfa) {
     const setup = await request(http)
       .post('/mfa/setup')
       .set('Authorization', bearer)
       .send({ password: PASSWORD })
     secret = (setup.body as { secret: string }).secret
+    enrolledAt = Date.now()
     await request(http)
       .post('/mfa/verify-enable')
       .set('Authorization', bearer)
-      .send({ code: totp(secret, Date.now()) })
+      .send({ code: totp(secret, enrolledAt) })
   }
   if (secret !== undefined) {
     // The enrolled token has not answered a second factor, so the route would ask for one first:
@@ -169,7 +188,7 @@ async function scheduled(
       ...stored,
       deletionScheduledAt: new Date(Date.now() + 86_400_000)
     })
-    return { id: body.user.id, email, secret }
+    return { id: body.user.id, email, secret, enrolledAt }
   }
   const res = await request(http)
     .post('/account/delete')
@@ -223,10 +242,26 @@ describe('scheduled account deletion, withdrawn over HTTP (E2E)', () => {
     ) as string
     expectAuthError(await cancel(target, account.email, wrong), 'auth.mfa_invalid_code')
 
-    const res = await cancel(target, account.email, totp(secret, Date.now() - STEP_MS))
+    const res = await cancel(target, account.email, freshCode(account))
 
     expect(res.status).toBe(204)
     expect(repo.users.get(account.id)?.deletionScheduledAt).toBeNull()
+  })
+
+  it('treats a null second factor like an absent one, and a null tenant like an absent one', async () => {
+    const account = await scheduled({ app: target.app, repo }, 'null-fields@example.com', true)
+    const http = target.app.getHttpServer()
+
+    const noCode = await request(http)
+      .post('/account/delete/cancel')
+      .send({ email: account.email, password: PASSWORD, tenantId: TENANT, mfaCode: null })
+    const noTenant = await request(http)
+      .post('/account/delete/cancel')
+      .send({ email: account.email, password: PASSWORD, tenantId: null })
+
+    expectAuthError(noCode, 'auth.mfa_required')
+    expectAuthError(noTenant, 'auth.validation')
+    expect(repo.users.get(account.id)?.deletionScheduledAt).not.toBeNull()
   })
 
   it('shares the sign-in lockout: failures on the cancel route lock POST /login for that address', async () => {
@@ -329,7 +364,6 @@ describe('scheduled account deletion of an account with no password (E2E)', () =
 
   it('still asks for the second factor after the reset, so the reset alone is not enough', async () => {
     const account = await scheduled({ app: target.app, repo }, 'oauth-mfa-cancel@example.com', true)
-    const secret = account.secret as string
     removePassword(account.id)
 
     await resetPassword(account.email)
@@ -337,12 +371,7 @@ describe('scheduled account deletion of an account with no password (E2E)', () =
       await cancel(target, account.email, undefined, NEW_PASSWORD),
       'auth.mfa_required'
     )
-    const res = await cancel(
-      target,
-      account.email,
-      totp(secret, Date.now() - STEP_MS),
-      NEW_PASSWORD
-    )
+    const res = await cancel(target, account.email, freshCode(account), NEW_PASSWORD)
 
     expect(res.status).toBe(204)
     expect(repo.users.get(account.id)?.deletionScheduledAt).toBeNull()
