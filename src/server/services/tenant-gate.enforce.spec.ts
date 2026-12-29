@@ -198,7 +198,7 @@ describe('TenantGateService.assertUsable in enforce mode', () => {
         ...registry,
         findById: jest.fn(async (id: string) => {
           const row = await registry.findById(id)
-          return row === null ? null : { ...row, status: 'archived' as unknown as 'active' }
+          return row === null ? null : Object.assign({}, row, { status: 'archived' })
         })
       })
       const gate = gateOf(unknown, tally, enforcing(ttl))
