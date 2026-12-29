@@ -263,7 +263,7 @@ export class AccountDeletionService implements OnModuleInit {
    *   access can throw. Every entry before it stays applied too.
    * - A failed withdrawal is logged as `scheduled_deletion_withdrawal` and is the only sign of it.
    *   The account stays scheduled, the caller got an error, and no mail, hook or event went out; the
-   *   host cancels it or repeats the request.
+   *   host cancels it, then asks again; a repeat finds the stored date and applies no entry.
    * - A second request that arrives while the entries run answers 202 with the stored date, and
    *   that date is withdrawn if the first request's entry fails.
    * - A cancel that lands while the entries run does not stop them, and the scheduled notice still
@@ -605,9 +605,9 @@ export class AccountDeletionService implements OnModuleInit {
    * Judges every named workspace and refuses the unnamed ones, writing nothing.
    *
    * @returns The step that carries out the entries that still apply (those naming a workspace the
-   *   account solely owns now), as the caller, and the ids of those entries. A transfer keeps the caller a co-owner, so a later
-   *   failure leaves the workspace owned and a retry completes. Nothing to carry out is a step that
-   *   does nothing.
+   *   account solely owns now), as the caller, and the ids of those entries. A transfer keeps the
+   *   caller a co-owner, so a later failure leaves the workspace owned and a retry completes. Nothing
+   *   to carry out is a step that does nothing.
    */
   private async planResolutions(
     caller: AccountDeletionCaller,
@@ -770,11 +770,11 @@ function systemContext(user: AuthUser): HookContext {
   }
 }
 
-/** The step of a deletion that has no workspace to resolve. */
 /** The judged workspace entries: the step that carries them out, and the workspace ids it covers. */
 interface ResolutionPlan {
   readonly apply: (context: HookContext) => Promise<void>
   readonly applied: ReadonlySet<string>
 }
 
+/** The step of a deletion that has no workspace to resolve. */
 const NOTHING = async (): Promise<void> => undefined

@@ -130,16 +130,16 @@ what moves, and that note is the compatibility contract until strict SemVer begi
   - A scheduled deletion that names workspaces writes the date first and changes a workspace only after
     it. A refused or repeated schedule (`auth.account_state_conflict`, `auth.token_invalid`, or the stored date
     answered again) leaves every workspace as it was. The sole-owned workspaces are read once more after
-    `beforeAccountDeletion`, so an empty list, a workspace acquired meanwhile, or a workspace the body names
-    but the first read did not list (it is never judged or applied) answers `auth.last_owner`, naming it,
-    before any session ends. An entry that fails withdraws the date, drops the cached status and rethrows the
+    `beforeAccountDeletion`. When the account solely owns a workspace, an empty list, a workspace acquired
+    meanwhile, or a workspace the body names but the first read did not list (it is never judged or
+    applied) answers `auth.last_owner`, naming it, before any session ends. An entry that fails withdraws the date, drops the cached status and rethrows the
     entry's own error, with no e-mail, hook or event. The failing entry may itself be stored (a workspace
     write lands, then dropping the cached access throws), and every entry before it stays applied. A
     failed withdrawal is logged as `scheduled_deletion_withdrawal`: the account stays scheduled and the
-    caller got an error, so cancel it or repeat the request. A repeat that arrives while the entries run
+    caller got an error, so cancel it, then ask again; a repeat finds the stored date and applies no entry. A repeat that arrives while the entries run
     answers `202` with the date, which is withdrawn if the first request's entry fails; a cancel that
     lands meanwhile does not stop the entries. An entry refused at write time leaves the account's
-    sessions ended; before, it ended none.
+    sessions ended when `graceDays` is above 0; with `graceDays: 0` no session ends first.
   - `POST account/delete/cancel` now declares, in the generated OpenAPI document and in
     `conformance/openapi-operation-errors.json`, the four blocked-status answers it could already give:
     `403 auth.account_banned`, `auth.account_suspended`, `auth.pending_approval` and `auth.account_inactive`.
