@@ -199,10 +199,11 @@ export class AccountDeletionService implements OnModuleInit {
         caller.sid
       )
     )
-    const applyResolutions = await pinned(this.planResolutions(caller, resolutions))
+    const plan = await pinned(this.planResolutions(caller, resolutions))
+    const applyResolutions = plan.apply
     await pinned(this.assertAllowed(user, context))
     if (waits) {
-      await pinned(this.assertAllNamed(ref.tenantId, user.id, resolutions))
+      await pinned(this.assertAllNamed(ref.tenantId, user.id, plan.applied))
       return checked(await pinned(this.schedule(user, ref.tenantId, context, applyResolutions)))
     }
     await pinned(applyResolutions(context))
@@ -252,20 +253,29 @@ export class AccountDeletionService implements OnModuleInit {
    * effort), then the workspace entries, then the news. A refused or repeated schedule therefore
    * leaves every workspace as it was.
    *
-   * An entry that throws withdraws the date and the original error is rethrown; if the withdrawal
-   * fails too it is logged and the original error still wins. The withdrawal names the account only
-   * and compares no date, since a store with a coarser timestamp would then refuse a legitimate
-   * withdrawal. So a cancel plus a new schedule between the claim and the withdrawal is withdrawn
-   * too: the account stays and its owner asks again, and nothing is deleted. Entries
-   * applied before the failing one stay applied, and a stop between the write and the entries leaves a
-   * scheduled account with an unresolved workspace, which {@link finalizeDue} holds as `blocked` and a
-   * cancel undoes.
+   * An entry that throws withdraws the date and the original error is rethrown. The withdrawal
+   * names the account only and compares no date, since a store with a coarser timestamp would refuse
+   * a legitimate withdrawal. So a cancel plus a new schedule between the claim and the withdrawal is
+   * withdrawn too: the account stays and its owner asks again; nothing is deleted.
+   *
+   * Limits:
+   * - The failing entry may itself be stored: a workspace write lands, then dropping the cached
+   *   access can throw. Every entry before it stays applied too.
+   * - A failed withdrawal is logged as `scheduled_deletion_withdrawal` and is the only sign of it.
+   *   The account stays scheduled, the caller got an error, and no mail, hook or event went out; the
+   *   host cancels it or repeats the request.
+   * - A second request that arrives while the entries run answers 202 with the stored date, and
+   *   that date is withdrawn if the first request's entry fails.
+   * - A cancel that lands while the entries run does not stop them, and the scheduled notice still
+   *   follows the cancelled one.
+   * - A stop between the write and the entries leaves a scheduled account with an unresolved
+   *   workspace, which {@link finalizeDue} holds as `blocked` and a cancel undoes.
    *
    * @param applyResolutions - The step that carries out the workspace entries, as the caller.
    * @returns The due date: the one just written, or the stored one when the request ran twice.
-   * @throws {AuthException} `auth.last_owner` while the account solely owns a workspace,
-   *   `auth.account_state_conflict` when the row's status moved or a cancel won the race, and
-   *   `auth.token_invalid` when the account is gone.
+   * @throws {AuthException} `auth.account_state_conflict` when the row's status moved or a cancel won
+   *   the race, `auth.token_invalid` when the account is gone, and, once the date is written, the
+   *   error of the entry that failed (rethrown as it was).
    */
   private async schedule(
     user: AuthUser,
@@ -408,20 +418,21 @@ export class AccountDeletionService implements OnModuleInit {
 
   /**
    * Reads the workspaces the account solely owns once more, after the host's hook, and refuses the
-   * request when one is not named, or when the read does not reach the last page. The first judgement
-   * predates the hook, and an empty list is not judged at all.
+   * request when one is not among those the plan will apply, or when the read does not reach the last
+   * page. The first judgement predates the hook, and an empty list is not judged at all. The ids
+   * compared are the ones that will be applied, not the ones in the body: an entry the first read
+   * dropped is never judged or applied, so naming it does not cover it.
    *
    * @throws {AuthException} `auth.last_owner` with the workspaces nothing resolved.
    */
   private async assertAllNamed(
     tenantId: string,
     userId: string,
-    resolutions: readonly WorkspaceResolution[] | undefined
+    applied: ReadonlySet<string>
   ): Promise<void> {
     const scan = await pinned(this.memberships?.soleOwnedBlocking(tenantId, userId))
     if (scan === undefined) return
-    const named = new Set((resolutions ?? []).map((entry) => entry.workspaceId))
-    const unnamed = scan.rows.filter((workspace) => !named.has(workspace.id))
+    const unnamed = scan.rows.filter((workspace) => !applied.has(workspace.id))
     const more = scan.rows.length > MAX_PAGE_SIZE || !scan.complete
     if (unnamed.length > 0 || more) throw lastOwner(unnamed.slice(0, MAX_PAGE_SIZE), more)
   }
@@ -594,23 +605,23 @@ export class AccountDeletionService implements OnModuleInit {
    * Judges every named workspace and refuses the unnamed ones, writing nothing.
    *
    * @returns The step that carries out the entries that still apply (those naming a workspace the
-   *   account solely owns now), as the caller. A transfer keeps the caller a co-owner, so a later
+   *   account solely owns now), as the caller, and the ids of those entries. A transfer keeps the caller a co-owner, so a later
    *   failure leaves the workspace owned and a retry completes. Nothing to carry out is a step that
    *   does nothing.
    */
   private async planResolutions(
     caller: AccountDeletionCaller,
     resolutions: readonly WorkspaceResolution[] | undefined
-  ): Promise<(context: HookContext) => Promise<void>> {
+  ): Promise<ResolutionPlan> {
     const group = this.options.workspaces
     const { memberships, workspaces } = this
     // The three are registered together: without the workspaces an account owns none to resolve.
     if (group === undefined || memberships === undefined || workspaces === undefined) {
-      return checked(NOTHING)
+      return { apply: checked(NOTHING), applied: new Set() }
     }
     // A JSON `null` passes `@IsOptional()` and reaches here as no list at all.
     const entries = resolutions ?? []
-    if (entries.length === 0) return checked(NOTHING)
+    if (entries.length === 0) return { apply: checked(NOTHING), applied: new Set() }
     const { rows: blocking, complete } = await pinned(
       memberships.soleOwnedBlocking(caller.tenantId, caller.sub)
     )
@@ -633,7 +644,7 @@ export class AccountDeletionService implements OnModuleInit {
         judgeEntry(entry, status, { memberships, group, tenantId: caller.tenantId, actor })
       )
     }
-    return checked(async (context: HookContext) => {
+    const apply = checked(async (context: HookContext) => {
       for (const entry of applicable) {
         const ref = { tenantId: caller.tenantId, workspaceId: entry.workspaceId }
         if (entry.action === 'transfer') {
@@ -645,6 +656,7 @@ export class AccountDeletionService implements OnModuleInit {
         }
       }
     })
+    return { apply, applied: new Set(applicable.map((entry) => entry.workspaceId)) }
   }
 
   /**
@@ -759,4 +771,10 @@ function systemContext(user: AuthUser): HookContext {
 }
 
 /** The step of a deletion that has no workspace to resolve. */
+/** The judged workspace entries: the step that carries them out, and the workspace ids it covers. */
+interface ResolutionPlan {
+  readonly apply: (context: HookContext) => Promise<void>
+  readonly applied: ReadonlySet<string>
+}
+
 const NOTHING = async (): Promise<void> => undefined

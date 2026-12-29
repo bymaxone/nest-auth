@@ -223,8 +223,9 @@ describe('AccountDeletionService, workspace entries around the schedule write', 
     expect(rig.events.settle).not.toHaveBeenCalled()
   })
 
-  // Scenario: the withdrawal itself fails. Expected: the original error still reaches the caller and
-  // the failed withdrawal is logged. Why: the entry's refusal is what the caller can act on.
+  // Scenario: the withdrawal itself fails. Expected: the original error still reaches the caller,
+  // the failed withdrawal is logged under its own operation, and the cached status is still dropped.
+  // Why: the entry's refusal is what the caller can act on.
   it('rethrows the original error and logs when the withdrawal fails too', async () => {
     const rig = build()
     const failure = new AuthException(AUTH_ERROR_CODES.WORKSPACE_PENDING_DELETION)
@@ -233,12 +234,18 @@ describe('AccountDeletionService, workspace entries around the schedule write', 
 
     await expect(rig.service.deleteAccount(CALLER, 'pw', CONTEXT, DELETE_W1)).rejects.toBe(failure)
 
-    expect(rig.logger).toHaveBeenCalled()
+    expect(rig.logger).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: 'AUTH_STORE_FAILED',
+        operation: 'scheduled_deletion_withdrawal'
+      })
+    )
+    expect(rig.calls.slice(-1)).toEqual(['drop-cache'])
     expect(rig.mail).not.toHaveBeenCalled()
   })
 
   // Scenario: the account solely owns a workspace and the body names none. Expected: last_owner
-  // before any session is revoked or any date written. Why: the read that refuses now precedes the
+  // before any session is revoked or any date written. Why: the read that refuses precedes the
   // first write, whatever the list holds.
   it.each([[undefined], [[]]])(
     'refuses an unnamed workspace for the list %j before revoking or writing',
@@ -252,6 +259,26 @@ describe('AccountDeletionService, workspace entries around the schedule write', 
       expect(rig.repo.scheduleDeletion).not.toHaveBeenCalled()
     }
   )
+
+  // Scenario: the body names W1 and W2, the first read lists W1 only (W2 is dropped, so it is never
+  // judged or applied), and W2 becomes sole-owned while the host's hook runs. Expected: last_owner
+  // naming W2 before any session is revoked. Why: naming a workspace the plan does not apply does
+  // not cover it; the second read is compared with the ids that will be applied.
+  it('refuses a workspace named in the body that the first read did not list', async () => {
+    const rig = build()
+    rig.memberships.soleOwnedBlocking
+      .mockResolvedValueOnce({ rows: [W1], complete: true })
+      .mockResolvedValueOnce({ rows: [W1, W2], complete: true })
+    const both = [...DELETE_W1, { workspaceId: 'w2', action: 'delete' as const }]
+
+    const err = await refusal(rig.service.deleteAccount(CALLER, 'pw', CONTEXT, both))
+
+    expect(codeOf(err)).toBe(AUTH_ERROR_CODES.LAST_OWNER)
+    expect(JSON.stringify(err.getResponse())).toContain('Beta')
+    expect(JSON.stringify(err.getResponse())).not.toContain('Acme')
+    expect(rig.calls).toEqual(['reauth', 'host-hook'])
+    expect(rig.workspaces.scheduleDeletion).not.toHaveBeenCalled()
+  })
 
   // Scenario: a workspace is acquired while the host's hook runs. Expected: last_owner before the
   // first revocation, nothing written. Why: the first judgement predates the hook, so the read is

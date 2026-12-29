@@ -226,6 +226,53 @@ describe('POST /account/delete with a grace period and workspaces (E2E)', () => 
     expect(row?.deletionScheduledAt).toBeNull()
   })
 
+  // Scenario: the account names a transfer to a member of the workspace. Expected: 202, the receiver
+  // holds the owner role, and the account is scheduled. Why: the transfer runs after the date is
+  // written, through the real membership service and its write.
+  it('transfers the workspace after the account is scheduled', async () => {
+    const s = await scenario()
+    const other = await request(s.target.app.getHttpServer()).post('/register').send({
+      email: 'receiver@example.com',
+      password: PASSWORD,
+      name: 'Receiver',
+      tenantId: TENANT
+    })
+    const receiverId = (other.body as { user: { id: string } }).user.id
+    await s.repositories.memberships.create({
+      tenantId: TENANT,
+      workspaceId: s.workspaceId,
+      userId: receiverId,
+      role: 'viewer',
+      invitedByUserId: null,
+      audit: {
+        type: 'workspace.renamed',
+        tenantId: TENANT,
+        workspaceId: s.workspaceId,
+        actorUserId: s.userId,
+        at: new Date().toISOString()
+      }
+    })
+
+    const res = await request(s.target.app.getHttpServer())
+      .post('/account/delete')
+      .set('Authorization', `Bearer ${s.accessToken}`)
+      .send({
+        password: PASSWORD,
+        workspaces: [{ workspaceId: s.workspaceId, action: 'transfer', toUserId: receiverId }]
+      })
+    const row = await s.repo.findById({ id: s.userId, tenantId: TENANT })
+    const receiver = await s.repositories.memberships.find({
+      tenantId: TENANT,
+      workspaceId: s.workspaceId,
+      userId: receiverId
+    })
+    await s.target.app.close()
+
+    expect(res.status).toBe(202)
+    expect(receiver?.role).toBe('owner')
+    expect(row?.deletionScheduledAt).toBeInstanceOf(Date)
+  })
+
   // Scenario: the plain request. Expected: 202, the account scheduled and the workspace scheduled
   // after it.
   it('schedules the account, then the workspace', async () => {
