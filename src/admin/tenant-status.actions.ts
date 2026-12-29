@@ -288,10 +288,8 @@ export class TenantStatusActions {
           id: call.id,
           version: version + 1,
           status: patch.status,
-          ...(patch.suspendedAt === undefined ? {} : { suspendedAt: patch.suspendedAt }),
-          ...(patch.deletionScheduledFor === undefined
-            ? {}
-            : { deletionScheduledFor: patch.deletionScheduledFor })
+          suspendedAt: patch.suspendedAt,
+          deletionScheduledFor: patch.deletionScheduledFor
         })
       }
       if (attempt === ATTEMPTS) {

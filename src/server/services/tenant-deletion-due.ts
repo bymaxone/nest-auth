@@ -113,8 +113,7 @@ export async function reportDeletionDue(
               details: { deletionScheduledFor: scheduledFor.toISOString() }
             })
           )),
-        REPORT_TIMEOUT_MS,
-        'tenant deletion report timed out'
+        REPORT_TIMEOUT_MS
       )
     )
     // Read the box: a hook that threw or did not answer in time throws here and leaves the claim to expire.

@@ -718,8 +718,7 @@ describe('TenantStatusActions — instants that sit on a boundary', () => {
     expect(h.order).toContain('registry:update')
   })
 
-  // Scenario: moves that clear no instant. Expected: no report record is forgotten and each attempt
-  // decides once on the row it read.
+  // Scenario: moves that clear no instant. Expected: no report record is forgotten.
   it.each([
     ['suspendTenant', {}],
     ['scheduleTenantDeletion', { status: 'pending_deletion', deletionScheduledFor: LATER(5) }]

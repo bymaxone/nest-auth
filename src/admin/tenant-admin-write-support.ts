@@ -29,8 +29,8 @@ export interface PromisedRow {
   readonly id: string
   readonly version: number
   readonly status?: TenantStatus
-  readonly suspendedAt?: Date | null
-  readonly deletionScheduledFor?: Date | null
+  readonly suspendedAt?: Date | null | undefined
+  readonly deletionScheduledFor?: Date | null | undefined
 }
 
 /** Whether a stored instant is the one promised, to the millisecond. */

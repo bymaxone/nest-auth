@@ -21,10 +21,14 @@ import { stubOf } from '../server/__tests__/stub-of'
 import type { ResolvedOptions } from '../server/config/resolved-options'
 import { createInMemoryTenantRegistry } from '../testing/in-memory-tenant-registry'
 
+/** The platform caller every write in these specs is made by. */
 export const PLATFORM = { plane: 'platform', userId: 'staff-1', role: 'SUPER' } as const
+/** One day in milliseconds. */
 export const DAY = 86_400_000
+/** The instant `days` days from now. */
 export const LATER = (days: number): Date => new Date(Date.now() + days * DAY)
 
+/** What a case changes in the rig: the hook, the cache, the registry and the clock hooks. */
 export interface Setup {
   hook?: 'ok' | 'none' | 'throws'
   cacheFails?: boolean
@@ -40,6 +44,7 @@ export interface Setup {
   duringForget?: () => void // runs while the report record is forgotten
 }
 
+/** The actions under test and the records of what reached the registry, the hook and the cache. */
 export interface Harness {
   readonly remembered: Array<[AuthTenant, boolean]>
   readonly actions: TenantStatusActions
@@ -117,6 +122,13 @@ function hooksOf(setup: Setup, order: string[], events: AdminAuditEvent[]): IAut
   }
 }
 
+/**
+ * Builds the actions over an in-memory registry that holds one tenant, `acme-id`.
+ *
+ * @param setup - What the case changes in the rig.
+ * @param patch - Fields of the seeded row, or `null` for a registry with no tenant.
+ * @returns The actions and what the rig records.
+ */
 export async function harness(
   setup: Setup = {},
   patch: Partial<AuthTenant> | null = {}
@@ -164,12 +176,15 @@ export async function harness(
   return { actions, registry: base, order, events, cache, forgotten, remembered }
 }
 
+/** The shape of an `AuthException` body with `code` and, when given, `details`. */
 export const rejected = (code: string, details?: object): object => ({
   response: { error: { code, ...(details === undefined ? {} : { details }) } }
 })
 
+/** The input of a write that names only the tenant. */
 export const ID = { tenantId: 'acme-id' }
 
+/** The four status writes. */
 export type Method =
   'suspendTenant' | 'resumeTenant' | 'scheduleTenantDeletion' | 'cancelTenantDeletion'
 
@@ -177,8 +192,10 @@ export type Method =
 export function loose(h: Harness, method: Method, input: unknown): Promise<AuthTenant> {
   return Reflect.apply(h.actions[method], h.actions, [input, PLATFORM]) as Promise<AuthTenant>
 }
+/** An instant for a row that was suspended before the case began. */
 export const SUSPENDED_AT = new Date('2026-02-01T00:00:00Z')
 
+/** A value whose `then` throws, as a host's broken thenable does. */
 export const poisoned = {
   get then(): never {
     throw new Error('host secret')
