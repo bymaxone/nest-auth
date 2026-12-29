@@ -84,8 +84,8 @@ const touch = (row: AuthUser): void => {
   row.status = 'touched'
 }
 
-/** The accounts a `cancelTouchesOnRepeat` store has already cancelled once. */
-const cancelledOnce = new Set<string>()
+/** The rows a `cancelTouchesOnRepeat` store has already cancelled once, tracked by the row itself. */
+const cancelledOnce = new WeakSet<AuthUser>()
 
 /**
  * The effect of the touch flaws: the call answers as the port says and still changes a row it must
@@ -104,9 +104,8 @@ function touches(
   if (row !== undefined && !refused && flaw === `${op}TouchesBystander`) others.forEach(touch)
   if (row !== undefined && refused && flaw === `${op}TouchesOnRefusal`) touch(row)
   if (op === 'cancel' && flaw === 'cancelTouchesOnRepeat' && row !== undefined) {
-    const key = `${ref.tenantId}:${ref.id}`
-    if (refused && cancelledOnce.has(key)) touch(row)
-    if (!refused) cancelledOnce.add(key)
+    if (refused && cancelledOnce.has(row)) touch(row)
+    if (!refused) cancelledOnce.add(row)
   }
 }
 

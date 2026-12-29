@@ -8,6 +8,7 @@
 
 import { brokenAdapter, type Flaw } from './__tests__/user-deletion-mutations'
 import { runUserDeletionPortConformance } from './user-deletion-conformance'
+import type { UserDeletionPortAdapter } from './user-deletion-conformance.types'
 
 /** The flaw, the port rule it breaks and the cases that must fail. */
 const ROWS: readonly (readonly [Flaw, string, readonly string[]])[] = [
@@ -283,6 +284,52 @@ describe('user deletion conformance kit against a repository that breaks one rul
       ...failing
     ])
     expect(report.skipped).toBe(0)
+  })
+
+  describe('the repeat-cancel flaw tracks the row it cancelled, not a joined key', () => {
+    const due = new Date('2030-01-01T00:00:00.000Z')
+
+    const cancelOnce = async (adapter: UserDeletionPortAdapter, tenantId: string, id: string) => {
+      const row = await adapter.seedWithId?.({ tenantId, status: adapter.status }, id)
+      await adapter.repository.scheduleDeletion?.({
+        tenantId,
+        id,
+        deleteAfter: due,
+        expectedStatus: adapter.status
+      })
+      return { row, outcome: await adapter.repository.cancelScheduledDeletion?.({ tenantId, id }) }
+    }
+
+    it('keeps two accounts whose fields join to one string apart', async () => {
+      const adapter = brokenAdapter('cancelTouchesOnRepeat')
+      await cancelOnce(adapter, 'a:b', 'c')
+      await adapter.seedWithId?.({ tenantId: 'a', status: adapter.status }, 'b:c')
+
+      const outcome = await adapter.repository.cancelScheduledDeletion?.({
+        tenantId: 'a',
+        id: 'b:c'
+      })
+      const after = await adapter.repository.findById({ tenantId: 'a', id: 'b:c' })
+
+      expect(outcome).toBe('not_scheduled')
+      expect(after?.status).toBe(adapter.status)
+    })
+
+    it('does not carry a cancel from one adapter into another that holds the same account', async () => {
+      const first = brokenAdapter('cancelTouchesOnRepeat')
+      const second = brokenAdapter('cancelTouchesOnRepeat')
+      await cancelOnce(first, 't', 'same')
+      await second.seedWithId?.({ tenantId: 't', status: second.status }, 'same')
+
+      const outcome = await second.repository.cancelScheduledDeletion?.({
+        tenantId: 't',
+        id: 'same'
+      })
+      const after = await second.repository.findById({ tenantId: 't', id: 'same' })
+
+      expect(outcome).toBe('not_scheduled')
+      expect(after?.status).toBe(second.status)
+    })
   })
 
   it('covers every flaw the repository can break', () => {
