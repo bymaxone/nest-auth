@@ -35,7 +35,7 @@ import type {
 } from '@bymax-one/nest-auth'
 
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, MAX_TENANT_IDS, text } from './account-admin-input'
-import { count, isOfAnotherTenant } from './account-admin-rows'
+import { count, isOfAnotherTenant, isOfAnotherTenantStrict } from './account-admin-rows'
 import { assertActor } from './admin-actor'
 import type { AdminActorInput } from './admin-actor'
 import { AdminAuditRunner } from './admin-audit-runner'
@@ -185,8 +185,9 @@ export class WorkspaceAdminService {
    * @param params - The tenant, the filters and the page; a limit above 100 is refused.
    * @param actor - The caller: a dashboard actor of the same tenant, or a platform actor.
    * @returns One page of summaries.
-   * @throws {@link AuthException} `auth.validation`, `auth.forbidden`, or `auth.feature_not_configured` when the
-   *   host's repository has no `list`.
+   * @throws {@link AuthException} `auth.validation`, `auth.forbidden`, `auth.feature_not_configured` when the
+   *   host's repository has no `list`, or `auth.internal` for a malformed row or an owner's user row that names no
+   *   tenant.
    */
   async listWorkspaces(
     params: ListWorkspacesInput,
@@ -226,7 +227,8 @@ export class WorkspaceAdminService {
    * @param actor - A platform actor.
    * @returns One page of summaries.
    * @throws {@link AuthException} `auth.forbidden` for a dashboard actor, `auth.validation`, or
-   *   `auth.feature_not_configured` when the host's repository has no `listAcrossTenants`.
+   *   `auth.feature_not_configured` when the host's repository has no `listAcrossTenants`, or `auth.internal` for
+   *   a malformed row or an owner's user row that names no tenant.
    */
   async listWorkspacesAcrossTenants(
     params: RawWorkspaceListParams,
@@ -275,8 +277,9 @@ export class WorkspaceAdminService {
    * @param ref - The tenant and the workspace.
    * @param actor - The caller, as for {@link listWorkspaces}.
    * @returns The summary.
-   * @throws {@link AuthException} `auth.workspace_not_found`, `auth.forbidden`, `auth.validation`, or
-   *   `auth.feature_not_configured`.
+   * @throws {@link AuthException} `auth.workspace_not_found`, `auth.forbidden`, `auth.validation`,
+   *   `auth.feature_not_configured`, or `auth.internal` for a malformed row or an owner's user row that names no
+   *   tenant.
    */
   async getWorkspace(
     ref: WorkspaceReference,
@@ -312,7 +315,8 @@ export class WorkspaceAdminService {
    * @param page - The cursor and the size; a size above 100 is refused.
    * @returns One page of memberships, each rebuilt field by field from `AuthMembership`; a foreign row is dropped.
    * @throws {@link AuthException} `auth.workspace_not_found`, `auth.forbidden`, `auth.validation`, or
-   *   `auth.internal` for a malformed membership row or a page longer than the limit.
+   *   `auth.internal` for a malformed membership row, a workspace row that names no tenant, or a page longer than
+   *   the limit.
    */
   async listMembers(
     ref: WorkspaceReference,
@@ -333,7 +337,8 @@ export class WorkspaceAdminService {
    * @param page - The cursor and the size; a size above 100 is refused.
    * @returns One page of invitations.
    * @throws {@link AuthException} `auth.workspace_not_found`, `auth.forbidden`, `auth.validation`, or
-   *   `auth.feature_not_configured` when invitations are not mounted.
+   *   `auth.feature_not_configured` when invitations are not mounted, or `auth.internal` for a workspace row that
+   *   names no tenant.
    */
   async listPendingInvitations(
     ref: WorkspaceReference,
@@ -372,7 +377,8 @@ export class WorkspaceAdminService {
    *   `suspendWorkspace` (and for `reactivateWorkspace`), and `409` for `restoreWorkspace`.
    * @throws {@link AuthException} `auth.forbidden` for a dashboard actor, `auth.validation`,
    *   `auth.workspace_not_found` (also for another tenant's workspace), `auth.workspace_status_conflict` when the
-   *   workspace is neither active nor suspended, or `auth.feature_not_configured`.
+   *   workspace is neither active nor suspended, `auth.feature_not_configured`, or `auth.internal` for a
+   *   workspace row that names no tenant.
    */
   async suspendWorkspace(
     ref: WorkspaceReference,
@@ -533,14 +539,14 @@ export class WorkspaceAdminService {
     throw conflict()
   }
 
-  /** The workspace asked for; a repository that answers another row, of this tenant or not, finds none. */
+  /** The workspace asked for; another row finds none, and a row that names no tenant is `auth.internal`. */
   private async read(ref: WorkspaceReference): Promise<AuthWorkspace> {
     const found = await this.workspaces.findById(ref)
     if (
       found === null ||
       found === undefined ||
       found.id !== ref.workspaceId ||
-      isOfAnotherTenant(found, ref.tenantId)
+      isOfAnotherTenantStrict(found, ref.tenantId)
     ) {
       throw new AuthException(AUTH_ERROR_CODES.WORKSPACE_NOT_FOUND)
     }
@@ -597,8 +603,8 @@ export class WorkspaceAdminService {
 
   private async owner(tenantId: string, userId: string): Promise<AdminWorkspaceOwner> {
     const found = await this.users.findById({ id: userId, tenantId })
-    // A user of another tenant, or none, is an owner whose row is gone: the id stays and nothing else.
-    if (found === null || found === undefined || isOfAnotherTenant(found, tenantId)) {
+    // A user of another tenant, or none, is an owner whose row is gone; a row naming no tenant is `auth.internal`.
+    if (found === null || found === undefined || isOfAnotherTenantStrict(found, tenantId)) {
       return { userId, name: '', email: '' }
     }
     return {

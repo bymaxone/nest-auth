@@ -396,8 +396,8 @@ const BUDGETS = [
   // input checks, row checks and bounded fan-out, and the second revocation and the invitation withdrawal of
   // `deleteUser` with the doc comment that states its limits, and the session sweep that runs before a
   // reactivation, and the session-by-id selector of `revokeUserSession` with its lookup among the
-  // account's own sessions, and `TenantAdminService` with its reads, the paging input check and the configuration description, and the workspace status transitions (suspend, reactivate, restore) with the doc comments that state what a restore leaves behind, and the workspace id check of `read()`, and the tenant writes (`TenantAdminActions` with their input check and the registry port helpers), 34,205 B measured, plus 30 B.
-  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 34_235 },
+  // account's own sessions, and `TenantAdminService` with its reads, the paging input check and the configuration description, and the workspace status transitions (suspend, reactivate, restore) with the doc comments that state what a restore leaves behind, and the workspace id check of `read()`, and the tenant writes (`TenantAdminActions` with their input check and the registry port helpers), and the refusal of a workspace or user row that names no tenant and the check for a hole in a list, with their doc comments, 34,311 B measured, plus 30 B.
+  { name: 'admin   (audited actions)', path: 'dist/admin/index.mjs', brotli: 34_341 },
   // The description service, the `planes` check and the module, 30 B above the measured 1,323 B. The marker and the predicate it
   // re-exports live in the server entry, so none of them is bundled.
   { name: 'rate-limit (limit description)', path: 'dist/rate-limit/index.mjs', brotli: 1_353 },

@@ -131,7 +131,7 @@ export interface OAuthOptions {
    * in the redirect response body. The module throws at startup if the
    * combination is misconfigured.
    *
-   * In production (`NODE_ENV === 'production'`), the URL must use HTTPS or
+   * In production (`options.environment === 'production'`, the default), the URL must use HTTPS or
    * be a relative path (starts with `/`) — same posture as `callbackUrl`.
    *
    * @throws {Error} When the value fails validation at module initialisation.

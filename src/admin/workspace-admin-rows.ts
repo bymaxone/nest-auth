@@ -110,7 +110,8 @@ export function readWorkspaceRow(
   if (scope !== undefined && ![scope].flat().includes(workspace.tenantId)) throw fault()
   const owners = field(row, 'ownerUserIds')
   if (!Array.isArray(owners) || owners.length > MAX_OWNERS_PER_ROW) throw fault()
-  const ownerUserIds = (owners as unknown[]).map((owner) => {
+  // `Array.from` reads a hole as `undefined`, which the check below refuses; `map` would skip it.
+  const ownerUserIds = Array.from(owners as unknown[], (owner) => {
     if (typeof owner !== 'string' || owner === '') throw fault()
     return owner
   })
