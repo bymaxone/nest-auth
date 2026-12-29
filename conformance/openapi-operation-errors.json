@@ -320,7 +320,7 @@
       "400": ["auth.mfa_not_enabled", "auth.validation"],
       "401": ["auth.invalid_credentials", "auth.mfa_invalid_code", "auth.token_invalid"],
       "403": ["auth.mfa_required", "auth.untrusted_origin"],
-      "409": ["auth.account_state_conflict"],
+      "409": ["auth.account_state_conflict", "auth.mfa_state_conflict"],
       "415": ["auth.validation"],
       "429": ["auth.account_locked", "auth.too_many_requests"]
     },

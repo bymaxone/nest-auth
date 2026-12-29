@@ -71,3 +71,43 @@ describe('MembershipService: a receiver whose account is scheduled for deletion'
     expect(users.findById).not.toHaveBeenCalled()
   })
 })
+
+describe('MembershipService.changeRole to the owner role and a scheduled deletion', () => {
+  const DUE = new Date('2026-12-30T00:00:00Z')
+
+  // Scenario: a member whose account is scheduled for deletion is given the owner role.
+  // Expected: refused as a hand-over is, naming userId, and nothing is written.
+  it('refuses the owner role for a scheduled account and writes nothing', async () => {
+    const users = usersWith(DUE)
+    const { service, memberships } = build(true, false, users)
+    memberships['find']?.mockResolvedValue(member('u2', 'viewer'))
+
+    expect(await code(service.changeRole(WORKSPACE_REF, 'u2', 'owner', OWNER, CONTEXT))).toBe(
+      AUTH_ERROR_CODES.VALIDATION
+    )
+    expect(users.findById).toHaveBeenCalledWith({ id: 'u2', tenantId: WORKSPACE_REF.tenantId })
+    expect(memberships['changeRole']).not.toHaveBeenCalled()
+  })
+
+  // Scenario: the same member is given a role below owner. Expected: written, the account is not read.
+  it('leaves every other role alone', async () => {
+    const users = usersWith(DUE)
+    const { service, memberships } = build(true, false, users)
+    memberships['find']?.mockResolvedValue(member('u2', 'viewer'))
+
+    await service.changeRole(WORKSPACE_REF, 'u2', 'editor', OWNER, CONTEXT)
+
+    expect(users.findById).not.toHaveBeenCalled()
+    expect(memberships['changeRole']).toHaveBeenCalledTimes(1)
+  })
+
+  // Scenario: an account with no date is given the owner role. Expected: written.
+  it('gives the owner role to an account with nothing scheduled', async () => {
+    const { service, memberships } = build(true, false, usersWith(null))
+    memberships['find']?.mockResolvedValue(member('u2', 'viewer'))
+
+    await service.changeRole(WORKSPACE_REF, 'u2', 'owner', OWNER, CONTEXT)
+
+    expect(memberships['changeRole']).toHaveBeenCalledTimes(1)
+  })
+})

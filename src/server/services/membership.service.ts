@@ -359,7 +359,8 @@ export class MembershipService {
    * @throws {AuthException} `auth.validation` for a role outside the hierarchy,
    *   `auth.insufficient_workspace_role` when the actor would grant or change above their own role,
    *   `auth.workspace_not_found` for a member who is not active, `auth.last_owner` when it would
-   *   leave the workspace without an owner.
+   *   leave the workspace without an owner; `auth.validation` naming `userId` when the role is the
+   *   owner role and the member's account is scheduled for deletion, as a hand-over refuses it.
    */
   async changeRole(
     ref: WorkspaceRef,
@@ -378,6 +379,7 @@ export class MembershipService {
       throw new AuthException(AUTH_ERROR_CODES.INSUFFICIENT_WORKSPACE_ROLE)
     }
     const target = await pinned(this.activeMember(ref, userId, actor))
+    if (role === ownerRole) await pinned(this.assertNotPendingDeletion(ref, userId))
     if (target.role === role) {
       // Nothing to write. A retry of a change whose cache bump failed lands here, and it still has
       // to end the access the first attempt left cached.

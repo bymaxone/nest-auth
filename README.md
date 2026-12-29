@@ -1593,7 +1593,7 @@ With `accountDeletion.graceDays` above `0` the same `POST /account/delete` sched
 
 From then on the account cannot sign in or use a token (`403 auth.account_pending_deletion`; a sign-in's answer also carries `details.deleteAfter`), whatever its stored `status` says; the library never writes `status` for this. A suspended or banned account keeps that status: a ban neither stops the deletion nor is lifted by a cancel.
 
-**Cancelling.** `POST /account/delete/cancel` takes `{ email, password, mfaCode? }` (and `tenantId` where your resolver asks for it) and answers `204`; the account holds no session, so it proves itself the way a sign-in does. The e-mail is canonicalized, a locked address is refused before any hash is computed, and an unknown address, an account with no password and a wrong password all answer `401 auth.invalid_credentials` after the same work, each counting toward the sign-in lockout, the same bucket `POST /login` uses for that address. The route itself is throttled separately, by the `accountDeletionCancel` row. A matching password resets the lockout. `beforeLogin` does not run on this route, so a host that vetoes sign-ins there (an IP list, a CAPTCHA) must guard this route itself; `onLoginFailed` and `onLockout` do run. For an account with a second factor, a missing `mfaCode` answers `403 auth.mfa_required` (not counted anywhere) and a wrong one `401 auth.mfa_invalid_code`, counted by the same MFA attempt limit as the sign-in challenge and not toward the password lockout; a recovery code is spent as at sign-in. Cancelling an account with nothing scheduled answers `204` and changes nothing. A deletion the job has already claimed answers `409 auth.account_state_conflict`.
+**Cancelling.** `POST /account/delete/cancel` takes `{ email, password, mfaCode? }` (and `tenantId` where your resolver asks for it) and answers `204`; the account holds no session, so it proves itself the way a sign-in does. The e-mail is canonicalized, a locked address is refused before any hash is computed, and an unknown address, an account with no password and a wrong password all answer `401 auth.invalid_credentials` after the same work, each counting toward the sign-in lockout, the same bucket `POST /login` uses for that address. The route itself is throttled separately, by the `accountDeletionCancel` row. A matching password resets the lockout. `beforeLogin` does not run on this route, so a host that vetoes sign-ins there (an IP list, a CAPTCHA) must guard this route itself; `onLoginFailed` and `onLockout` do run. For an account with a second factor, a missing `mfaCode` answers `403 auth.mfa_required` (not counted anywhere) and a wrong one `401 auth.mfa_invalid_code`, counted by the same MFA attempt limit as the sign-in challenge and not toward the password lockout; a recovery code is spent as at sign-in. Cancelling an account with nothing scheduled answers `204` and changes nothing; an account removed in between answers `401 auth.token_invalid`, and a second-factor change in flight can answer `409 auth.mfa_state_conflict`. A recovery code is spent, and a secret under a retired key re-encrypted, on an account whose deletion is scheduled. The route is mounted with `controllers.accountDeletion` whatever `graceDays` is, so an account scheduled before a change to `0` can still cancel. A deletion the job has already claimed answers `409 auth.account_state_conflict`.
 
 **An account with no password** (one that signed up through a provider) cannot prove itself with one, so it sets a password through the password reset, which works while a deletion is scheduled and opens no session, and then calls the route. With a second factor the reset alone is not enough: the code is still required.
 
@@ -3023,54 +3023,55 @@ values with `CodeDeliveryService.describe('email_verification' | 'password_reset
 
 Conditionally registered controllers (mfa, sessions, platform, invitations, oauth, password-reset) only mount their endpoints when the corresponding feature is enabled in `BymaxAuthModule.registerAsync()`.
 
-| Method | Path                           | Auth / Guard                                             | Description                                                  |
-| ------ | ------------------------------ | -------------------------------------------------------- | ------------------------------------------------------------ |
-| POST   | `/register`                    | Public                                                   | Register a new dashboard user and issue tokens               |
-| POST   | `/login`                       | Public                                                   | Authenticate with email/password (may return MFA challenge)  |
-| POST   | `/logout`                      | Public (reads both credentials)                          | Revoke the session and its access tokens                     |
-| POST   | `/refresh`                     | Public (refresh cookie or body)                          | Rotate refresh token, issue new access token                 |
-| GET    | `/me`                          | `JwtAuthGuard`                                           | Current dashboard user payload                               |
-| POST   | `/ws-ticket`                   | `JwtAuthGuard`, `UserStatusGuard`                        | Mint a single-use ticket for a WebSocket upgrade             |
-| POST   | `/verify-email`                | Public                                                   | Verify email with OTP                                        |
-| POST   | `/resend-verification`         | Public                                                   | Resend email-verification OTP                                |
-| POST   | `/password/forgot-password`    | Public                                                   | Request password reset (token or OTP)                        |
-| POST   | `/password/reset-password`     | Public                                                   | Submit new password with reset token                         |
-| POST   | `/password/verify-otp`         | Public                                                   | Verify password-reset OTP                                    |
-| POST   | `/password/resend-otp`         | Public                                                   | Resend password-reset OTP                                    |
-| POST   | `/mfa/setup`                   | `JwtAuthGuard`, `UserStatusGuard`                        | Generate TOTP secret and recovery codes                      |
-| POST   | `/mfa/verify-enable`           | `JwtAuthGuard`, `UserStatusGuard`                        | Confirm setup and enable MFA                                 |
-| POST   | `/mfa/challenge`               | Public + `@SkipMfa()`                                    | Submit TOTP/recovery code after login                        |
-| POST   | `/mfa/disable`                 | `JwtAuthGuard`, `UserStatusGuard`                        | Disable MFA for the current user                             |
-| POST   | `/mfa/recovery-codes`          | `JwtAuthGuard`, `UserStatusGuard`                        | Replace the recovery codes, proving a fresh OTP              |
-| GET    | `/sessions`                    | `JwtAuthGuard`, `UserStatusGuard`                        | List active sessions for the current user                    |
-| POST   | `/sessions/revoke-all`         | `JwtAuthGuard`, `UserStatusGuard`                        | Revoke every session except the caller's                     |
-| DELETE | `/sessions/:id`                | `JwtAuthGuard`, `UserStatusGuard`                        | Revoke a specific session                                    |
-| POST   | `/invitations`                 | `JwtAuthGuard`, `UserStatusGuard`, `InvitationRoleGuard` | Create a tenant invitation                                   |
-| POST   | `/invitations/accept`          | Public                                                   | Accept an invitation and create the user                     |
-| POST   | `/invitations/revoke`          | `JwtAuthGuard`, `UserStatusGuard`, `InvitationRoleGuard` | Withdraw a pending invitation                                |
-| GET    | `/email/change`                | `JwtAuthGuard`, `UserStatusGuard`                        | Read the pending address change, or `null` (never the token) |
-| POST   | `/email/change`                | `JwtAuthGuard`, `UserStatusGuard`                        | Request an address change (re-proves the current password)   |
-| POST   | `/email/change/confirm`        | Public                                                   | Confirm it with the token mailed to the new address          |
-| POST   | `/email/change/resend`         | `JwtAuthGuard`, `UserStatusGuard`                        | Mail the pending change again, with a new token              |
-| DELETE | `/email/change`                | `JwtAuthGuard`, `UserStatusGuard`                        | Withdraw the pending address change                          |
-| GET    | `/account/deletion`            | `JwtAuthGuard`, `UserStatusGuard`                        | What a deletion would meet: the workspaces that block it     |
-| POST   | `/account/delete`              | `JwtAuthGuard`, `UserStatusGuard`                        | Delete the caller's own account (re-proves the caller)       |
-| POST   | `/platform/login`              | Public                                                   | Platform admin login (separate token context)                |
-| POST   | `/platform/mfa/challenge`      | Public                                                   | Platform admin MFA challenge                                 |
-| GET    | `/platform/me`                 | `JwtPlatformGuard`                                       | Current platform admin payload                               |
-| POST   | `/platform/ws-ticket`          | `JwtPlatformGuard`                                       | Mint a single-use ticket for a platform WebSocket upgrade    |
-| POST   | `/platform/logout`             | Public (refresh token in body)                           | Revoke the session and its access tokens                     |
-| POST   | `/platform/refresh`            | Public (refresh token in body)                           | Rotate the platform refresh token                            |
-| DELETE | `/platform/sessions`           | `JwtPlatformGuard`                                       | Revoke all platform sessions                                 |
-| POST   | `/platform/mfa/setup`          | `JwtPlatformGuard`                                       | Generate the admin's TOTP secret and recovery codes          |
-| POST   | `/platform/mfa/verify-enable`  | `JwtPlatformGuard`                                       | Confirm setup and enable MFA for the admin                   |
-| POST   | `/platform/mfa/disable`        | `JwtPlatformGuard`                                       | Disable the admin's MFA, proving a fresh OTP                 |
-| POST   | `/platform/mfa/recovery-codes` | `JwtPlatformGuard`                                       | Replace the admin's recovery codes                           |
-| POST   | `/password/change`             | `JwtAuthGuard` + `UserStatusGuard`                       | Change the password, proving the current one                 |
-| GET    | `/oauth/:provider`             | Public + `@SkipMfa()`                                    | Initiate OAuth authorization redirect                        |
-| GET    | `/oauth/:provider/callback`    | Public + `@SkipMfa()`                                    | Handle OAuth callback, exchange code, issue tokens           |
-| GET    | `/oauth/handoff`               | Public + `@SkipMfa()`                                    | Redeem a central-callback handoff code and sign in           |
-| POST   | `/oauth/:provider/token`       | Public + `@SkipMfa()`                                    | Sign a native app in with its Apple or Google ID token       |
+| Method | Path                           | Auth / Guard                                             | Description                                                   |
+| ------ | ------------------------------ | -------------------------------------------------------- | ------------------------------------------------------------- |
+| POST   | `/register`                    | Public                                                   | Register a new dashboard user and issue tokens                |
+| POST   | `/login`                       | Public                                                   | Authenticate with email/password (may return MFA challenge)   |
+| POST   | `/logout`                      | Public (reads both credentials)                          | Revoke the session and its access tokens                      |
+| POST   | `/refresh`                     | Public (refresh cookie or body)                          | Rotate refresh token, issue new access token                  |
+| GET    | `/me`                          | `JwtAuthGuard`                                           | Current dashboard user payload                                |
+| POST   | `/ws-ticket`                   | `JwtAuthGuard`, `UserStatusGuard`                        | Mint a single-use ticket for a WebSocket upgrade              |
+| POST   | `/verify-email`                | Public                                                   | Verify email with OTP                                         |
+| POST   | `/resend-verification`         | Public                                                   | Resend email-verification OTP                                 |
+| POST   | `/password/forgot-password`    | Public                                                   | Request password reset (token or OTP)                         |
+| POST   | `/password/reset-password`     | Public                                                   | Submit new password with reset token                          |
+| POST   | `/password/verify-otp`         | Public                                                   | Verify password-reset OTP                                     |
+| POST   | `/password/resend-otp`         | Public                                                   | Resend password-reset OTP                                     |
+| POST   | `/mfa/setup`                   | `JwtAuthGuard`, `UserStatusGuard`                        | Generate TOTP secret and recovery codes                       |
+| POST   | `/mfa/verify-enable`           | `JwtAuthGuard`, `UserStatusGuard`                        | Confirm setup and enable MFA                                  |
+| POST   | `/mfa/challenge`               | Public + `@SkipMfa()`                                    | Submit TOTP/recovery code after login                         |
+| POST   | `/mfa/disable`                 | `JwtAuthGuard`, `UserStatusGuard`                        | Disable MFA for the current user                              |
+| POST   | `/mfa/recovery-codes`          | `JwtAuthGuard`, `UserStatusGuard`                        | Replace the recovery codes, proving a fresh OTP               |
+| GET    | `/sessions`                    | `JwtAuthGuard`, `UserStatusGuard`                        | List active sessions for the current user                     |
+| POST   | `/sessions/revoke-all`         | `JwtAuthGuard`, `UserStatusGuard`                        | Revoke every session except the caller's                      |
+| DELETE | `/sessions/:id`                | `JwtAuthGuard`, `UserStatusGuard`                        | Revoke a specific session                                     |
+| POST   | `/invitations`                 | `JwtAuthGuard`, `UserStatusGuard`, `InvitationRoleGuard` | Create a tenant invitation                                    |
+| POST   | `/invitations/accept`          | Public                                                   | Accept an invitation and create the user                      |
+| POST   | `/invitations/revoke`          | `JwtAuthGuard`, `UserStatusGuard`, `InvitationRoleGuard` | Withdraw a pending invitation                                 |
+| GET    | `/email/change`                | `JwtAuthGuard`, `UserStatusGuard`                        | Read the pending address change, or `null` (never the token)  |
+| POST   | `/email/change`                | `JwtAuthGuard`, `UserStatusGuard`                        | Request an address change (re-proves the current password)    |
+| POST   | `/email/change/confirm`        | Public                                                   | Confirm it with the token mailed to the new address           |
+| POST   | `/email/change/resend`         | `JwtAuthGuard`, `UserStatusGuard`                        | Mail the pending change again, with a new token               |
+| DELETE | `/email/change`                | `JwtAuthGuard`, `UserStatusGuard`                        | Withdraw the pending address change                           |
+| GET    | `/account/deletion`            | `JwtAuthGuard`, `UserStatusGuard`                        | What a deletion would meet: the workspaces that block it      |
+| POST   | `/account/delete`              | `JwtAuthGuard`, `UserStatusGuard`                        | Delete the caller's own account (re-proves the caller)        |
+| POST   | `/account/delete/cancel`       | Public                                                   | Withdraw a scheduled deletion (proves e-mail, password, code) |
+| POST   | `/platform/login`              | Public                                                   | Platform admin login (separate token context)                 |
+| POST   | `/platform/mfa/challenge`      | Public                                                   | Platform admin MFA challenge                                  |
+| GET    | `/platform/me`                 | `JwtPlatformGuard`                                       | Current platform admin payload                                |
+| POST   | `/platform/ws-ticket`          | `JwtPlatformGuard`                                       | Mint a single-use ticket for a platform WebSocket upgrade     |
+| POST   | `/platform/logout`             | Public (refresh token in body)                           | Revoke the session and its access tokens                      |
+| POST   | `/platform/refresh`            | Public (refresh token in body)                           | Rotate the platform refresh token                             |
+| DELETE | `/platform/sessions`           | `JwtPlatformGuard`                                       | Revoke all platform sessions                                  |
+| POST   | `/platform/mfa/setup`          | `JwtPlatformGuard`                                       | Generate the admin's TOTP secret and recovery codes           |
+| POST   | `/platform/mfa/verify-enable`  | `JwtPlatformGuard`                                       | Confirm setup and enable MFA for the admin                    |
+| POST   | `/platform/mfa/disable`        | `JwtPlatformGuard`                                       | Disable the admin's MFA, proving a fresh OTP                  |
+| POST   | `/platform/mfa/recovery-codes` | `JwtPlatformGuard`                                       | Replace the admin's recovery codes                            |
+| POST   | `/password/change`             | `JwtAuthGuard` + `UserStatusGuard`                       | Change the password, proving the current one                  |
+| GET    | `/oauth/:provider`             | Public + `@SkipMfa()`                                    | Initiate OAuth authorization redirect                         |
+| GET    | `/oauth/:provider/callback`    | Public + `@SkipMfa()`                                    | Handle OAuth callback, exchange code, issue tokens            |
+| GET    | `/oauth/handoff`               | Public + `@SkipMfa()`                                    | Redeem a central-callback handoff code and sign in            |
+| POST   | `/oauth/:provider/token`       | Public + `@SkipMfa()`                                    | Sign a native app in with its Apple or Google ID token        |
 
 > **An account holds one pending address change.** `GET /email/change` reads it (`{ pending: null }`
 > when there is none) and never shows the token. A second `POST /email/change` replaces the first. Both

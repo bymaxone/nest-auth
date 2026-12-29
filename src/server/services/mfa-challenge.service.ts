@@ -29,6 +29,7 @@ import { markingPlane, onPlane } from '../observability/observed-outcome'
 import { recordLogin } from '../utils/announce-login'
 import type { LockoutVerdict } from '../utils/lockout-verdict'
 import { MFA_LOG_CONTEXT } from '../utils/mfa-log-context'
+import { assertDashboardTenant } from '../utils/mfa-plane-tenant'
 import { verifyRecoveryCode } from '../utils/mfa-recovery-codes'
 import { platformUserAsSafeUser, toSafePlatformUser, toSafeUser } from '../utils/mfa-safe-user'
 import { decryptWithRotation, encryptMfaSecret, holdsSecret } from '../utils/mfa-secret-cipher'
@@ -252,7 +253,7 @@ export class MfaChallengeService {
       logEvent(this.logger, 'AUTH_MFA_CODE_INVALID', { plane: context, flow: 'challenge' })
       throw new AuthException(AUTH_ERROR_CODES.MFA_INVALID_CODE)
     }
-    await pinned(this.settleRecovery(scope, opened, spentDigest, mfa))
+    await pinned(this.settleRecovery(scope, opened, spentDigest, mfa, true))
   }
 
   /** The claims prove the sign-in, so its record follows them and precedes the session. */
@@ -394,25 +395,38 @@ export class MfaChallengeService {
    * @param spentDigest - The stored digest the recovery code matched, or `undefined` after a TOTP
    *   challenge.
    * @param mfa - The resolved MFA configuration.
+   * @param forDeletionProof - The proof that withdraws a scheduled deletion: its writes read the
+   *   account the way that proof does, so a pending deletion does not refuse them.
    */
   private async settleRecovery(
     scope: ChallengeScope,
     opened: { secret: string; stale: boolean },
     spentDigest: string | undefined,
-    mfa: MfaConfig
+    mfa: MfaConfig,
+    forDeletionProof = false
   ): Promise<void> {
     const { userId, context, tenantId } = scope
     if (spentDigest === undefined) {
       if (opened.stale) {
-        void this.records.reencryptSecret(userId, context, opened.secret, tenantId, mfa)
+        void this.records.reencryptSecret(
+          userId,
+          context,
+          opened.secret,
+          tenantId,
+          mfa,
+          forDeletionProof
+        )
       }
       return
     }
-    await pinned(
-      this.records.transition(context, userId, tenantId, (current) =>
-        spliceSpentCode(current, spentDigest, opened, mfa)
-      )
-    )
+    const splice = (current: AuthUser | AuthPlatformUser): MfaRecordUpdate | null =>
+      spliceSpentCode(current, spentDigest, opened, mfa)
+    if (!forDeletionProof) {
+      await pinned(this.records.transition(context, userId, tenantId, splice))
+      return
+    }
+    assertDashboardTenant(tenantId)
+    await pinned(this.records.transitionForDeletionProof(userId, tenantId, splice))
   }
 
   /**

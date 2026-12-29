@@ -137,6 +137,7 @@ interface Account {
   id: string
   email: string
   secret?: string
+  recoveryCodes?: string[]
 }
 
 /**
@@ -161,12 +162,14 @@ async function scheduled(
   const body = registered.body as { accessToken: string; user: { id: string } }
   const bearer = `Bearer ${body.accessToken}`
   let secret: string | undefined
+  let recoveryCodes: string[] | undefined
   if (withMfa) {
     const setup = await request(http)
       .post('/mfa/setup')
       .set('Authorization', bearer)
       .send({ password: PASSWORD })
     secret = (setup.body as { secret: string }).secret
+    recoveryCodes = (setup.body as { recoveryCodes: string[] }).recoveryCodes
     await request(http)
       .post('/mfa/verify-enable')
       .set('Authorization', bearer)
@@ -181,7 +184,7 @@ async function scheduled(
       ...stored,
       deletionScheduledAt: new Date(Date.now() + 86_400_000)
     })
-    return { id: body.user.id, email, secret }
+    return { id: body.user.id, email, secret, ...(recoveryCodes ? { recoveryCodes } : {}) }
   }
   const res = await request(http)
     .post('/account/delete')
@@ -239,6 +242,22 @@ describe('scheduled account deletion, withdrawn over HTTP (E2E)', () => {
 
     expect(res.status).toBe(204)
     expect(repo.users.get(account.id)?.deletionScheduledAt).toBeNull()
+  })
+
+  it('withdraws the deletion with a recovery code, spends the code, and refuses its repeat', async () => {
+    const account = await scheduled({ app: target.app, repo }, 'recovery-cancel@example.com', true)
+    const [first, second] = account.recoveryCodes as [string, string]
+    const digests = (): number => repo.users.get(account.id)?.mfaRecoveryCodes?.length ?? 0
+    const before = digests()
+
+    const res = await cancel(target, account.email, first)
+
+    expect(res.status).toBe(204)
+    expect(repo.users.get(account.id)?.deletionScheduledAt).toBeNull()
+    expect(digests()).toBe(before - 1)
+    // The code is spent: it answers as a wrong code, and the other one still works.
+    expectAuthError(await cancel(target, account.email, first), 'auth.mfa_invalid_code')
+    expect((await cancel(target, account.email, second)).status).toBe(204)
   })
 
   it('treats a null second factor like an absent one, and a null tenant like an absent one', async () => {

@@ -388,12 +388,15 @@ export class AccountDeletionService implements OnModuleInit {
    * @param ref - The account.
    * @param context - Request metadata for the hook; a job's has none, so a minimal one is used. A
    *   `context.actor` reaches `onAccountDeletionCancelled`, but the recorded event does not carry it.
-   * @returns `cancelled`, or `not_scheduled` when there was nothing to cancel, for any reason.
-   * @throws {AuthException} `auth.account_state_conflict` once the final deletion has begun.
+   * @returns `cancelled`, or `not_scheduled` when the account exists and nothing was scheduled.
+   * @throws {AuthException} `auth.account_state_conflict` once the final deletion has begun,
+   *   `auth.token_invalid` when the account no longer exists, whether the first read or the port
+   *   finds it gone.
    */
   async cancel(ref: TenantScopedUserRef, context?: HookContext): Promise<CancelDeletionResult> {
     const user = await pinned(this.userRepo.findById(ref))
-    if (!isSet(user?.deletionScheduledAt)) return 'not_scheduled'
+    if (user === null) throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
+    if (!isSet(user.deletionScheduledAt)) return 'not_scheduled'
     if (isSet(user.deletionStartedAt)) {
       throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT)
     }
@@ -405,6 +408,7 @@ export class AccountDeletionService implements OnModuleInit {
       )
     )
     if (outcome === 'in_progress') throw new AuthException(AUTH_ERROR_CODES.ACCOUNT_STATE_CONFLICT)
+    if (outcome === 'not_found') throw new AuthException(AUTH_ERROR_CODES.TOKEN_INVALID)
     if (outcome !== 'cancelled') return 'not_scheduled'
     await pinned(this.dropCachedStatus(user.id, ref.tenantId))
     await pinned(this.announceCancelled(user, ref.tenantId, context ?? systemContext(user)))

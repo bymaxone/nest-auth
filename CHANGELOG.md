@@ -136,7 +136,12 @@ what moves, and that note is the compatibility contract until strict SemVer begi
     `AUTH_ACCOUNT_DELETION_CANCEL_PROVED`, whether or not a deletion was scheduled. Both carry the tenant and the
     account and never the address. The answer is the same `204` whether or not a deletion was scheduled, and `409 auth.account_state_conflict` once the
     final deletion has begun. With `events.mode: 'required'`, a cancel can clear the date and
-    then answer `503`; the repeat answers `204` and records no event.
+    then answer `503`; the repeat answers `204` and records no event. An account removed in between answers
+    `401 auth.token_invalid`, not `204`, and the transition lock can answer `409 auth.mfa_state_conflict`. A
+    recovery code, or a secret held under a retired key, works on an account whose deletion is scheduled: the
+    proof reads the account the way the proof does, inside the lock, while every other second-factor call
+    keeps refusing it. The route is mounted with `controllers.accountDeletion` whatever `graceDays` is, so an
+    account scheduled before a change to `0` can still cancel, and `beforeLogin` does not run on it.
   - `AccountDeletionService.cancel(ref, context?)`, which withdraws a deletion without a proof for a caller that
     already holds one, and `AccountDeletionService.finalizeDue(ref, context?)`, which a host job calls for each
     account whose date has passed. It answers `deleted`, `not_found`, `not_scheduled`, `not_due` or `blocked`.
@@ -145,10 +150,10 @@ what moves, and that note is the compatibility contract until strict SemVer begi
     **Apply to a derived backend:** a host that enables a grace period must have its client accept `202` as well as
     `204` and give a person without a password a way to reach password reset; lowering `graceDays` to `0` later leaves already
     scheduled accounts scheduled, and `cancel` and `finalizeDue` still need their repository methods.
-  - A workspace ownership hand-over, including the one a deletion asks for, refuses a receiver whose account is
-    scheduled for deletion (`auth.validation`, naming `userId`).
-    **Apply to a derived backend:** `transferOwnership` and a `transfer` entry of `deleteAccount` that named such a
-    receiver succeeded before and now answer `400 auth.validation`; a host that offers the receiver list should leave
+  - A workspace ownership hand-over, including the one a deletion asks for, and a role change to the owner role
+    refuse a receiver whose account is scheduled for deletion (`auth.validation`, naming `userId`).
+    **Apply to a derived backend:** `transferOwnership`, a `transfer` entry of `deleteAccount` and a `changeRole`
+    to the owner role that named such a receiver succeeded before and now answer `400 auth.validation`; a host that offers the receiver list should leave
     out accounts whose `deletionScheduledAt` is set. Roll a grace period out to every instance together. An instance still on the
     earlier version reads the new cached pending marker as not blocked, and a cached status written by the earlier
     version stays valid until its TTL (`userStatusCacheTtlSeconds`), so a scheduled account can pass the account

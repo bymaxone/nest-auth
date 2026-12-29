@@ -505,6 +505,27 @@ describe('AccountDeletionService, scheduled deletion', () => {
       expect(calls).toEqual([])
     })
 
+    // Scenario: the row is gone at the first read, or the port finds it gone at the write.
+    // Expected: auth.token_invalid both times, never not_scheduled, and nothing announced.
+    it('refuses an account that no longer exists', async () => {
+      const { service } = build(null)
+
+      await expect(service.cancel(REF, CONTEXT)).rejects.toMatchObject({
+        response: { error: { code: AUTH_ERROR_CODES.TOKEN_INVALID } }
+      })
+    })
+
+    it('refuses an account the store finds gone at the write', async () => {
+      const { service, hooks } = build(user({ deletionScheduledAt: new Date(Date.now() + DAY) }), {
+        repo: { cancelScheduledDeletion: jest.fn(async () => 'not_found') }
+      })
+
+      await expect(service.cancel(REF, CONTEXT)).rejects.toMatchObject({
+        response: { error: { code: AUTH_ERROR_CODES.TOKEN_INVALID } }
+      })
+      expect(hooks['onAccountDeletionCancelled']).not.toHaveBeenCalled()
+    })
+
     // Scenario: the store says nothing was scheduled by the time of the write. Expected:
     // not_scheduled and no announcement.
     it('answers not_scheduled when the store finds nothing to clear', async () => {

@@ -50,6 +50,7 @@ function build(
     claimTotp: jest.fn(async () => over.antiReplay ?? true),
     claimRecoveryCode: jest.fn(async () => over.claim ?? true),
     transition: jest.fn(async () => undefined),
+    transitionForDeletionProof: jest.fn(async () => undefined),
     reencryptSecret: jest.fn(async () => undefined)
   }
   const service = new MfaChallengeService(
@@ -212,7 +213,9 @@ describe('MfaChallengeService.proveDashboardCode', () => {
     await service.proveDashboardCode('user-1', 'tenant-1', plainCodes[0] ?? '', MFA)
 
     expect(records.claimRecoveryCode).toHaveBeenCalledTimes(1)
-    expect(records.transition).toHaveBeenCalledTimes(1)
+    // The deletion proof's own serialized transition, never the status-gated one.
+    expect(records.transitionForDeletionProof).toHaveBeenCalledTimes(1)
+    expect(records.transition).not.toHaveBeenCalled()
   })
 
   // Scenario: a recovery code another request already claimed. Expected: refused as a wrong code.

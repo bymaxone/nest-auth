@@ -561,7 +561,8 @@ export const OPERATION_ERRORS: Readonly<
       'auth.mfa_invalid_code',
       'auth.mfa_not_enabled',
       'auth.token_invalid',
-      'auth.account_state_conflict'
+      'auth.account_state_conflict',
+      'auth.mfa_state_conflict'
     ]
   },
   profile: {

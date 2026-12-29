@@ -142,26 +142,32 @@ export class MfaRecordService {
    * @param secretBase32 - The decrypted secret.
    * @param tenantId - The tenant the account belongs to, so the write is scoped like the read.
    * @param keys - The secret-cipher keys; the secret is written under the current one.
+   * @param forDeletionProof - Read the account the way {@link loadForDeletionProof} does, for the
+   *   proof that withdraws a scheduled deletion; every other caller leaves it off.
    */
   async reencryptSecret(
     userId: string,
     context: 'dashboard' | 'platform',
     secretBase32: string,
     tenantId: string | undefined,
-    keys: MfaSecretKeys
+    keys: MfaSecretKeys,
+    forDeletionProof = false
   ): Promise<void> {
+    const mutate = (current: AuthUser | AuthPlatformUser): MfaRecordUpdate | null => {
+      if (!current.mfaEnabled || !holdsSecret(current.mfaSecret, secretBase32, keys)) return null
+      return {
+        mfaEnabled: true,
+        mfaSecret: encryptMfaSecret(secretBase32, keys),
+        mfaRecoveryCodes: current.mfaRecoveryCodes ?? []
+      }
+    }
     try {
-      await pinned(
-        this.transition(context, userId, tenantId, (current) => {
-          if (!current.mfaEnabled || !holdsSecret(current.mfaSecret, secretBase32, keys))
-            return null
-          return {
-            mfaEnabled: true,
-            mfaSecret: encryptMfaSecret(secretBase32, keys),
-            mfaRecoveryCodes: current.mfaRecoveryCodes ?? []
-          }
-        })
-      )
+      if (!forDeletionProof) {
+        await pinned(this.transition(context, userId, tenantId, mutate))
+        return
+      }
+      assertDashboardTenant(tenantId)
+      await pinned(this.transitionForDeletionProof(userId, tenantId, mutate))
     } catch (err: unknown) {
       rethrowRefusal(err)
       logStore(this.logger, 'AUTH_STORE_FAILED', 'mfa_reencryption', err)
@@ -211,6 +217,58 @@ export class MfaRecordService {
     tenantId: string | undefined,
     mutate: (current: AuthUser | AuthPlatformUser) => MfaRecordUpdate | null
   ): Promise<boolean> {
+    return await pinned(
+      this.serialized(
+        context,
+        userId,
+        tenantId,
+        () => this.loadAccount(context, userId, tenantId),
+        mutate
+      )
+    )
+  }
+
+  /**
+   * The same serialized read-modify-write as {@link transition}, for the proof that withdraws a
+   * scheduled deletion of a dashboard account. The record is read inside the lock the way
+   * {@link loadForDeletionProof} reads it, so an account that is pending deletion, which
+   * `transition`'s status gate refuses, can still spend a recovery code or re-encrypt its secret
+   * under the lock; a blocked status is not lifted by it, since only the MFA columns are written.
+   * Every other caller keeps the gate by calling `transition`.
+   *
+   * @param userId - The account being transitioned.
+   * @param tenantId - The tenant the account belongs to.
+   * @param mutate - Given the record inside the lock, returns the update or `null` to abandon.
+   * @returns `true` when a write happened, `false` when `mutate` abandoned the transition.
+   * @throws {@link AuthException} `MFA_STATE_CONFLICT` when another transition holds the lock.
+   */
+  async transitionForDeletionProof(
+    userId: string,
+    tenantId: string,
+    mutate: (current: AuthUser) => MfaRecordUpdate | null
+  ): Promise<boolean> {
+    return await pinned(
+      this.serialized(
+        'dashboard',
+        userId,
+        tenantId,
+        () => this.loadForDeletionProof(userId, tenantId),
+        mutate
+      )
+    )
+  }
+
+  /**
+   * Takes the account's transition lock, reads the record inside it with `read`, and writes what
+   * `mutate` returns; the one body behind {@link transition} and {@link transitionForDeletionProof}.
+   */
+  private async serialized<T extends AuthUser | AuthPlatformUser>(
+    context: 'dashboard' | 'platform',
+    userId: string,
+    tenantId: string | undefined,
+    read: () => Promise<T>,
+    mutate: (current: T) => MfaRecordUpdate | null
+  ): Promise<boolean> {
     // One lock per account, keyed by the length-prefixed subject, which carries the tenant on the
     // dashboard plane: two tenants' user `1` do not share it, so one tenant's transition cannot make
     // the other's fail with `MFA_STATE_CONFLICT`.
@@ -228,7 +286,7 @@ export class MfaRecordService {
     try {
       // Re-read inside the lock. The caller's copy was read before the lock existed and may
       // already be stale — reusing it would leave exactly the window this method closes.
-      const current = await pinned(this.loadAccount(context, userId, tenantId))
+      const current = await pinned(read())
       const update = mutate(current)
       if (update === null) return false
       await pinned(this.persist(context, userId, tenantId, update))

@@ -1,0 +1,152 @@
+/**
+ * @fileoverview The second-factor proof that withdraws a scheduled deletion runs through the REAL
+ * record service: a recovery code spends, and a secret held under a retired key re-encrypts, on an
+ * account whose deletion is scheduled, while every other transition keeps refusing that account.
+ *
+ * @layer Test
+ */
+
+import { encrypt } from '../crypto/aes-gcm'
+import { generateHotp, generateTotpSecret } from '../crypto/totp'
+import { generateRecoveryCodes } from '../utils/mfa-recovery-codes'
+import { decryptWithRotation } from '../utils/mfa-secret-cipher'
+import { MfaChallengeService } from './mfa-challenge.service'
+import { MfaRecordService } from './mfa-record.service'
+
+/** TEST FIXTURE ONLY: structurally valid 32-byte AES-256-GCM keys, not credentials. */
+const KEY = Buffer.from('nest-auth-test-encryption-key-32').toString('base64')
+const OLD_KEY = Buffer.from('nest-auth-test-retired-key-32-by').toString('base64')
+const HMAC = 'f'.repeat(64)
+const MFA = { encryptionKey: KEY, issuer: 'T', totpWindow: 1, recoveryCodeCount: 2 } as never
+const MFA_ROTATED = {
+  encryptionKey: KEY,
+  previousEncryptionKeys: [OLD_KEY],
+  issuer: 'T',
+  totpWindow: 1,
+  recoveryCodeCount: 2
+} as never
+const SCHEDULED = new Date('2030-01-01T00:00:00.000Z')
+
+type Row = Record<string, unknown>
+
+/** The real record service and challenge service over an in-memory account row. */
+function build(row: Row): { challenge: MfaChallengeService; records: MfaRecordService; row: Row } {
+  const options = { hmacKey: HMAC, previousHmacKeys: [], blockedStatuses: ['BANNED'] } as never
+  const repo = {
+    findById: jest.fn(async () => row),
+    updateMfa: jest.fn(async (arg: { data: Row }) => {
+      Object.assign(row, arg.data)
+    })
+  }
+  const redis = {
+    setIfAbsent: jest.fn(async () => true),
+    setnx: jest.fn(async () => true),
+    eval: jest.fn(async () => 1)
+  }
+  const records = new MfaRecordService(options, repo as never, null, redis as never)
+  const lockout = {
+    isLockedOut: jest.fn(async () => false),
+    settleCode: jest.fn(
+      async (
+        _f: string,
+        _c: string,
+        _u: string,
+        _t: string,
+        proof: { valid: boolean; claim: () => Promise<boolean> }
+      ) => (proof.valid && (await proof.claim()) ? 'ok' : 'wrong')
+    )
+  }
+  const challenge = new MfaChallengeService(
+    options,
+    {} as never,
+    null,
+    {} as never,
+    lockout as never,
+    records,
+    {} as never,
+    {} as never,
+    null
+  )
+  return { challenge, records, row }
+}
+
+function account(over: Row, base32: string, codes: string[], key = KEY): Row {
+  return {
+    id: 'user-1',
+    tenantId: 'tenant-1',
+    email: 'a@b.co',
+    status: 'ACTIVE',
+    mfaEnabled: true,
+    mfaSecret: encrypt(base32, key),
+    mfaRecoveryCodes: codes,
+    ...over
+  }
+}
+
+const flush = async (): Promise<void> => {
+  for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve))
+}
+
+describe('the deletion proof on an account whose deletion is scheduled', () => {
+  it.each<[string, Row]>([
+    ['scheduled', { deletionScheduledAt: SCHEDULED }],
+    ['scheduled and banned', { deletionScheduledAt: SCHEDULED, status: 'BANNED' }]
+  ])('spends a recovery code (%s) and keeps the rest of the row', async (_name, over) => {
+    const { base32 } = generateTotpSecret()
+    const { plainCodes, hashedCodes } = generateRecoveryCodes(2, HMAC)
+    const { challenge, row } = build(account(over, base32, hashedCodes))
+
+    await expect(
+      challenge.proveDashboardCode('user-1', 'tenant-1', plainCodes[0] as string, MFA)
+    ).resolves.toBeUndefined()
+
+    expect(row['mfaRecoveryCodes']).toEqual([hashedCodes[1]])
+    expect(row['deletionScheduledAt']).toBe(SCHEDULED)
+    expect(row['status']).toBe(over['status'] ?? 'ACTIVE')
+  })
+
+  it('re-encrypts a secret held under a retired key', async () => {
+    const { base32 } = generateTotpSecret()
+    const { challenge, row } = build(
+      account({ deletionScheduledAt: SCHEDULED }, base32, [], OLD_KEY)
+    )
+    const code = generateHotp(base32, Math.floor(Date.now() / 30_000))
+
+    await challenge.proveDashboardCode('user-1', 'tenant-1', code, MFA_ROTATED)
+    await flush()
+
+    const stored = row['mfaSecret'] as string
+    expect(decryptWithRotation(stored, { encryptionKey: KEY })).toEqual({
+      secret: base32,
+      stale: false
+    })
+  })
+})
+
+describe('every other transition keeps the status gate', () => {
+  it('refuses a transition on a scheduled account and writes nothing', async () => {
+    const { base32 } = generateTotpSecret()
+    const { records, row } = build(account({ deletionScheduledAt: SCHEDULED }, base32, ['d']))
+    const mutate = jest.fn(() => ({ mfaEnabled: false, mfaSecret: null, mfaRecoveryCodes: null }))
+
+    await expect(
+      records.transition('dashboard', 'user-1', 'tenant-1', mutate)
+    ).rejects.toMatchObject({
+      response: { error: { code: 'auth.account_pending_deletion' } }
+    })
+    expect(mutate).not.toHaveBeenCalled()
+    expect(row['mfaRecoveryCodes']).toEqual(['d'])
+  })
+
+  it('does not re-encrypt through the default path on a scheduled account', async () => {
+    const { base32 } = generateTotpSecret()
+    const { records, row } = build(account({ deletionScheduledAt: SCHEDULED }, base32, [], OLD_KEY))
+    const before = row['mfaSecret']
+
+    await records
+      .reencryptSecret('user-1', 'dashboard', base32, 'tenant-1', MFA_ROTATED)
+      .catch(() => undefined)
+
+    expect(row['mfaSecret']).toBe(before)
+  })
+})
