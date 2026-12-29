@@ -133,6 +133,13 @@ what moves, and that note is the compatibility contract until strict SemVer begi
     `beforeAccountDeletion`, so an empty list, or a workspace acquired meanwhile, answers `auth.last_owner`
     before any session ends. An entry that fails withdraws the date, drops the cached status and rethrows the
     entry's own error, with no e-mail, hook or event. Entries applied before the failing one stay applied.
+  - `POST account/delete/cancel` now declares, in the generated OpenAPI document and in
+    `conformance/openapi-operation-errors.json`, the four blocked-status answers it could already give:
+    `403 auth.account_banned`, `auth.account_suspended`, `auth.pending_approval` and `auth.account_inactive`,
+    for an account that is not scheduled and whose status blocks sign-in. `auth.account_pending_deletion` is
+    not listed: the route never answers it. **Apply to a derived backend:** nothing changes at runtime. A client
+    generated from the document gains the four cases; regenerate it, and add a branch for them if it switches
+    on the route's codes.
   - The public route `POST account/delete/cancel` (`AUTH_ACCOUNT_ROUTES.cancelDeletion`, client
     `cancelAccountDeletion`) withdraws a scheduled deletion on the account's own proof: e-mail, password and, for
     an account with a second factor, its code. A wrong password, an unknown address and an account without one answer alike and count toward

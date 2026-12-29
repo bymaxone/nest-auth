@@ -47,12 +47,8 @@ interface Rig {
 }
 
 /** A scheduled-deletion service whose every write records its name, in order, in `calls`. */
-function build(outcome = 'scheduled'): Rig {
-  const calls: string[] = []
-  revokeEverySession.mockReset()
-  revokeEverySession.mockImplementation(async (_r, _h, _l, input: { reason: string }) => {
-    calls.push(`revoke:${input.reason}`)
-  })
+/** The user repository: the first read finds the account unscheduled, later reads find the date. */
+function userRepository(calls: string[], outcome: string): Rig['repo'] {
   const repo = {
     findById: jest.fn(async () => ({ ...ROW, deletionScheduledAt: new Date('2031-01-01') })),
     scheduleDeletion: jest.fn(async () => {
@@ -65,6 +61,32 @@ function build(outcome = 'scheduled'): Rig {
     })
   }
   repo.findById.mockResolvedValueOnce(ROW as never)
+  return repo as never
+}
+
+/** The workspace collaborators, each recording its write in `calls`. */
+function workspaceDoubles(calls: string[]): Pick<Rig, 'memberships' | 'workspaces'> {
+  return {
+    memberships: {
+      soleOwnedBlocking: jest.fn(async () => ({ rows: [W1], complete: true })),
+      assertMayTransfer: jest.fn(),
+      assertTransferTarget: jest.fn(async () => undefined),
+      transferOwnership: jest.fn(async () => void calls.push('transfer')),
+      removeAllForUser: jest.fn(async () => undefined)
+    } as never,
+    workspaces: {
+      scheduleDeletion: jest.fn(async () => void calls.push('workspace-delete'))
+    } as never
+  }
+}
+
+function build(outcome = 'scheduled'): Rig {
+  const calls: string[] = []
+  revokeEverySession.mockReset()
+  revokeEverySession.mockImplementation(async (_r, _h, _l, input: { reason: string }) => {
+    calls.push(`revoke:${input.reason}`)
+  })
+  const repo = userRepository(calls, outcome)
   const hooks = {
     beforeAccountDeletion: jest.fn(async () => {
       calls.push('host-hook')
@@ -73,16 +95,7 @@ function build(outcome = 'scheduled'): Rig {
     onAccountDeletionScheduled: jest.fn(() => void calls.push('scheduled-hook'))
   }
   const events = { settle: jest.fn(async () => void calls.push('event')) }
-  const memberships = {
-    soleOwnedBlocking: jest.fn(async () => ({ rows: [W1], complete: true })),
-    assertMayTransfer: jest.fn(),
-    assertTransferTarget: jest.fn(async () => undefined),
-    transferOwnership: jest.fn(async () => void calls.push('transfer')),
-    removeAllForUser: jest.fn(async () => undefined)
-  }
-  const workspaces = {
-    scheduleDeletion: jest.fn(async () => void calls.push('workspace-delete'))
-  }
+  const { memberships, workspaces } = workspaceDoubles(calls)
   const mail = jest.fn(async () => void calls.push('mail'))
   const service = new AccountDeletionService(
     {

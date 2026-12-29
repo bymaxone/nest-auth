@@ -253,8 +253,10 @@ export class AccountDeletionService implements OnModuleInit {
    * leaves every workspace as it was.
    *
    * An entry that throws withdraws the date and the original error is rethrown; if the withdrawal
-   * fails too it is logged and the original error still wins. The withdrawal names the account only,
-   * so a cancel and a new schedule that land in that window would be withdrawn with it. Entries
+   * fails too it is logged and the original error still wins. The withdrawal names the account only
+   * and compares no date, since a store with a coarser timestamp would then refuse a legitimate
+   * withdrawal. So a cancel plus a new schedule between the claim and the withdrawal is withdrawn
+   * too: the account stays and its owner asks again, and nothing is deleted. Entries
    * applied before the failing one stay applied, and a stop between the write and the entries leaves a
    * scheduled account with an unresolved workspace, which {@link finalizeDue} holds as `blocked` and a
    * cancel undoes.
