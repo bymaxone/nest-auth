@@ -6,6 +6,7 @@
 
 import type { BymaxAuthModuleOptions } from '../interfaces/auth-module-options.interface'
 import { validateOAuthCentralCallback } from './oauth-central-callback-options'
+import { isPathOnly } from './path-only'
 
 /** Validates the three post-callback redirect addresses of `oauth`, each by its own rules, then the central callback that holds them to paths. */
 export function validateOAuthRedirects(
@@ -16,6 +17,25 @@ export function validateOAuthRedirects(
   validateOAuthMfaRedirectUrl(userOptions, isProduction)
   validateOAuthErrorRedirectUrl(userOptions, isProduction)
   validateOAuthCentralCallback(userOptions)
+}
+
+/**
+ * Refuses an address that starts with `/` and is not a plain path, in every environment (with the central callback on,
+ * the stricter rule of that mode answers instead, in its own words). As written, `//host`, `/\host` and `/<tab>/host`
+ * leave the host when a browser follows them, and a dot segment such as `/..//host` leaves it once it has been
+ * resolved and sent again, which is what the error redirect does with its error parameter.
+ */
+function refuseNonPath(userOptions: BymaxAuthModuleOptions, key: string, url: string): void {
+  if (userOptions.oauth?.centralCallback?.enabled === true) return
+  if (url.startsWith('/') && !isPathOnly(url)) {
+    throw new Error(
+      `[BymaxAuthModule] oauth.${key} starts with '/' but is not a plain path: ` +
+        `a second slash or a space right after the first, a dot segment that collapses to '//', ` +
+        `or a backslash or control character anywhere (a trailing line break included) ` +
+        `can send the redirect to another host or to another path. ` +
+        `Write one leading '/' followed by the path, or an https:// address.`
+    )
+  }
 }
 
 /**
@@ -43,6 +63,8 @@ function validateOAuthSuccessRedirectUrl(
       `[BymaxAuthModule] oauth.successRedirectUrl must be a non-empty string when set.`
     )
   }
+
+  refuseNonPath(userOptions, 'successRedirectUrl', url)
 
   const isSafe = url.startsWith('/') || url.startsWith('https://')
   if (isProduction && !isSafe) {
@@ -87,6 +109,8 @@ function validateOAuthMfaRedirectUrl(
     throw new Error(`[BymaxAuthModule] oauth.mfaRedirectUrl must be a non-empty string when set.`)
   }
 
+  refuseNonPath(userOptions, 'mfaRedirectUrl', url)
+
   const isSafe = url.startsWith('/') || url.startsWith('https://')
   if (isProduction && !isSafe) {
     throw new Error(
@@ -113,6 +137,8 @@ function validateOAuthErrorRedirectUrl(
   if (typeof url !== 'string' || url.length === 0) {
     throw new Error(`[BymaxAuthModule] oauth.errorRedirectUrl must be a non-empty string when set.`)
   }
+
+  refuseNonPath(userOptions, 'errorRedirectUrl', url)
 
   const isSafe = url.startsWith('/') || url.startsWith('https://')
   if (isProduction && !isSafe) {

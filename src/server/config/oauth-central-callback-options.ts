@@ -15,6 +15,7 @@ import { URLOf } from '../utils/captured-builtins'
 import { DEFAULT_OPTIONS } from './default-options'
 import { describeReceived } from './describe-received'
 import { OAUTH_NON_PROVIDER_KEYS } from './oauth-id-token-options'
+import { isPathOnly } from './path-only'
 
 /** The block as the services read it: the mode, a list they own and a lifetime that is always set. */
 export interface ResolvedCentralCallback {
@@ -36,22 +37,6 @@ function underPrefix(routePrefix: string, route: string): string {
 
 /** The three redirect addresses the mode holds to paths. */
 const REDIRECT_KEYS = ['successRedirectUrl', 'mfaRedirectUrl', 'errorRedirectUrl'] as const
-
-/**
- * Whether the value is a path with one leading slash. A second slash, a backslash, a control character or a space in front would
- * make a browser read the address as another host (`//host`, `/\host`, `/<tab>/host`).
- */
-function isPathOnly(value: string): boolean {
-  if (!value.startsWith('/')) return false
-  const rest = value.slice(1)
-  if (rest.startsWith('/') || rest.charCodeAt(0) <= 0x20) return false
-  const plain = ![...rest].some((char) => {
-    const code = char.charCodeAt(0)
-    return code < 0x20 || code === 0x7f || char === '\\'
-  })
-  // Dot segments and their escapes collapse when the address is parsed: `/..//host` resolves to `//host`.
-  return plain && !new URLOf(value, 'http://placeholder.invalid').pathname.startsWith('//')
-}
 
 /**
  * Refuses a configuration the mode cannot run safely: a redirect address that is not a path, a delivery that

@@ -57,6 +57,7 @@ import type { BymaxAuthAdminPlatformOptions } from './platform-admin-options'
 import { PlatformAdminService } from './platform-admin.service'
 import { guardAdminPlatformUsers } from './platform-user-writes'
 import { BYMAX_AUTH_ADMIN_PROTECTED_ROLE, resolveProtectedRole } from './protected-role'
+import { TenantAdminActions } from './tenant-admin.actions'
 import { TenantAdminService } from './tenant-admin.service'
 import { workspaceAdminProviders } from './workspace-admin-providers'
 import { WorkspaceAdminService } from './workspace-admin.service'
@@ -333,6 +334,7 @@ function assemble(
       PlatformAdminActions,
       PlatformAdminCredentials,
       PlatformAdminService,
+      TenantAdminActions,
       TenantAdminService,
       ...workspaceAdminProviders(),
       ...optionProviders,
